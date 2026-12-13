@@ -2,9 +2,13 @@
 -- The gas station's fuel pumps going up (docs/CAREER.md). Neighborhood/GasStation builds each pump
 -- as one Model tagged "CareerPump" (the stocked Career/GasPump, or its own parts); the pumps under
 -- one parent are one forecourt (four, on two islands).
---   • What sets one off, at the first hit, on a job: a player's round (any gun), a fire staff's
---     bolt, a napalm glob, the flamethrower's stream, a fireball, all through server/Gun's
---     carTarget: the tag makes a pump a "Car" to Gun.cast, and Gun.carHit lands here. Never a blow
+--   • What sets one off, on a job: a player's rounds (any gun), a fire staff's bolts, napalm
+--     globs, the flamethrower's stream, a fireball, all through server/Gun's carTarget: the tag
+--     makes a pump a "Car" to Gun.cast, and Gun.carHit lands here. Not the first one (2026-12-13,
+--     the owner: "gas station pumps shouldnt explode in one bullet, maybe 3 to 5"): each pump
+--     takes HITS of them, its own number picked at its first, and says how it stands in the attr
+--     CarHP (1 down to 0: client/CarHealth's bar over it, as over a car). A hit worth AT_ONCE or
+--     more (a fireball) is all it takes. Never a blow
 --     by hand: the bat's and the axe's reach it the same way, and are told by what's in the
 --     attacker's hands (Items.equipped). A blast within BLAST_REACH of one (Grenades.onExplode: a
 --     grenade, a car going up, a fireball beside it) lights it too: it goes a CHAIN later.
@@ -37,6 +41,8 @@ local Pumps = {}
 local TAG = "CareerPump" -- (Neighborhood/GasStation's)
 local BLAST = 2.5 -- × a grenade's radii (a car going up is 2.2, a fireball 2.5)
 local BLAST_REACH = 10 -- studs from its middle: another blast this near lights it
+local HITS = { 3, 5 } -- rounds (bolts, globs, ticks of the stream) a pump takes before it goes up
+local AT_ONCE = 30 -- what a hit's worth (Gun.carHit's amount) from which one's enough: a fireball's 45
 local CHAIN = { 0.25, 0.6 } -- seconds from one pump to the next
 local CAUGHT_SLACK = 0.25 -- s: whoever the blast that lit a pump caught counts as caught by its chain
 local FIRE_RADIUS = 12 -- studs of burning fuel round its foot, and the fireball's look
@@ -59,6 +65,7 @@ local rng = Random.new()
 local job = 0 -- (a job's start and end: no fuse still burning goes off)
 local lit: { [Model]: number } = {} -- its turn's coming (when its chain began, server time)
 local spares: { [Model]: Model } = {} -- a blown pump's copy, as it was (restore)
+local struck: { [Model]: { n: number, need: number } } = {} -- the hits it's taken, of those it takes
 
 local function heist(): boolean
 	return gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") == "Heist"
@@ -167,6 +174,8 @@ blow = function(model: Model, by: Player?, t0: number?)
 	end
 	local chain = t0 or lit[model]
 	lit[model] = nil
+	struck[model] = nil
+	model:SetAttribute("CarHP", nil) -- (whole, for the copy below; and no bar over a husk)
 	local began = chain or workspace:GetServerTimeNow()
 	local at, foot = where(model)
 	-- (As it was, for a town that's kept: restore.)
@@ -248,9 +257,20 @@ end
 
 -- A player's weapon on a pump (server/Gun's carTarget: a round, a bolt, a glob, the stream, a
 -- fireball; the bat and the axe too, which do nothing).
-local function onHit(model: Model, _amount: number, by: Player?)
-	if heist() and not isBlown(model) and not byHand(by) then
+local function onHit(model: Model, amount: number, by: Player?)
+	if not heist() or isBlown(model) or byHand(by) then
+		return
+	end
+	local s = struck[model]
+	if not s then
+		s = { n = 0, need = rng:NextInteger(HITS[1], HITS[2]) }
+		struck[model] = s
+	end
+	s.n += 1
+	if s.n >= s.need or amount >= AT_ONCE then
 		blow(model, by)
+	else
+		model:SetAttribute("CarHP", math.floor((1 - s.n / s.need) * 100 + 0.5) / 100)
 	end
 end
 
@@ -281,6 +301,13 @@ local function restore()
 	end
 	table.clear(spares)
 	table.clear(lit)
+	-- (And the ones only shot at are as good as new.)
+	for model in struck do
+		if model.Parent then
+			model:SetAttribute("CarHP", nil)
+		end
+	end
+	table.clear(struck)
 end
 
 -- API ------------------------------------------------------------------------------------------------
@@ -381,11 +408,16 @@ function Pumps.debug(d: { [string]: any })
 				wholeN += 1
 			end
 		end
+		local hit = struck[near]
 		return string.format(
 			"%snearest pump %.0f studs off: %s · %d on its forecourt (%d whole, %d lit, %d blown)",
 			if boom then "boom · " else "",
 			nearD,
-			if isBlown(near) then "blown" elseif lit[near] ~= nil then "lit" else "whole",
+			if isBlown(near)
+				then "blown"
+				elseif lit[near] ~= nil then "lit"
+				elseif hit then string.format("whole, hit %d of %d", hit.n, hit.need)
+				else "whole",
 			n,
 			wholeN,
 			litN,

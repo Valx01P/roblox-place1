@@ -2,7 +2,7 @@
 -- The free-roam cars, client side (the server drives them: Server.Vehicles.FreeCar):
 --   • the driver's controls → Net.Request:FireServer("Drive", { car = true, ... }): W/S or the
 --     triggers (RT gas, LT brake/reverse) or the touch thumbstick, A/D or the stick to steer,
---     SPACE / A handbrake, L / d-pad down lights, H / Y horn, E / X (anyone) to get out
+--     LEFT SHIFT / A handbrake, L / d-pad down lights, H / Y horn, SPACE / E / X (anyone) to get out
 --   • in a car: first person (Client.Avatar locks it), the view turns with the car, leans a
 --     little with it, shakes on rough ground and jolts on a crash or a hard landing; no jumping,
 --     no other prompts (a locker's would yank you out of a moving car)
@@ -511,10 +511,12 @@ local function bindControls()
 		return
 	end
 	bound = true
+	-- (Left Shift, not Space: Space gets you out, as it does of any seat. 2026-12-13, the owner:
+	-- "you should be able to press space to hop out of your car".)
 	ContextActionService:BindActionAtPriority("FreeCarHandbrake", function(_, state)
 		held.handbrake = state == Enum.UserInputState.Begin or state == Enum.UserInputState.Change
 		return sink()
-	end, true, PRIORITY, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+	end, true, PRIORITY, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonA)
 	ContextActionService:BindActionAtPriority("FreeCarPedals", function(_, state, input)
 		local v = if state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel
 			then 0
@@ -541,7 +543,7 @@ local function bindControls()
 			pending.exit = true
 		end
 		return sink()
-	end, true, PRIORITY, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
+	end, true, PRIORITY, Enum.KeyCode.E, Enum.KeyCode.Space, Enum.KeyCode.ButtonX)
 	ContextActionService:SetTitle("FreeCarHandbrake", "Brake")
 	ContextActionService:SetTitle("FreeCarHorn", "Horn")
 	ContextActionService:SetTitle("FreeCarLights", "Lights")
@@ -859,7 +861,7 @@ local function updateHud(model: Model?, seatIndex: number)
 		then ""
 		elseif not driver then (if pad then "X get out" else "E get out")
 		elseif pad then "RT/LT drive · A handbrake · Down lights · Y horn · X out"
-		else "SPACE handbrake · L lights · H horn · E out"
+		else "SHIFT handbrake · L lights · H horn · SPACE / E out"
 end
 
 -- Inside / outside ---------------------------------------------------------------------------------

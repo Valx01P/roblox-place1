@@ -1,7 +1,7 @@
 -- ModuleScript → Client.CarHealth
 -- A car's health, over its roof, while it's being hurt (2026-12-13, the owner: "when i shoot at
 -- cars, i dont see an hp bar on top of a lot of them, so i dont know how close i am to exploding
--- them"). Any model tagged FreeCar or CareerPoliceCar that carries the attribute CarHP (0..1 of
+-- them"). Any model tagged FreeCar, CareerPoliceCar or CareerPump that carries the attribute CarHP (0..1 of
 -- its health: server Vehicles/FreeCar's `hurt` for a car that wears, Career/Cops' `carHurt` for
 -- the police's): each time it drops, a bar shows over that car for SHOW seconds, green down to
 -- red, and then goes. Nothing over a car that's whole and let be; gone with the car, or a moment
@@ -14,7 +14,7 @@ local RunService = game:GetService("RunService")
 
 local CarHealth = {}
 
-local TAGS = { "FreeCar", "CareerPoliceCar" }
+local TAGS = { "FreeCar", "CareerPoliceCar", "CareerPump" } -- (a gas pump takes a few rounds too: Career/Pumps)
 local ATTR = "CarHP"
 local SHOW = 6 -- seconds a bar stays after the last blow
 local GONE = 1.5 -- ...after the one that wrecked it

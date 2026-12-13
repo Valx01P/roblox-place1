@@ -594,13 +594,20 @@ end
 
 -- Only the equipped prop is visible (everyone sees the same thing; local only).
 local function seatedSelf(rig: Rig): boolean
-	-- Your own body (and what's in your hand) vanishes while you sit in a seat: from the driver's
-	-- seat you'd be staring at your own lap. Everyone else still sees you sitting there.
+	-- Your own body (and what's in your hand) vanishes while you sit in a seat, in first person:
+	-- from the driver's seat you'd be staring at your own lap. Everyone else still sees you sitting
+	-- there, and so do you with the camera out behind the car (2026-12-13, the owner: "in third
+	-- person i dont see myself in a car while driving it").
 	if rig.player ~= player then
 		return false
 	end
 	local h = rig.character:FindFirstChildOfClass("Humanoid")
-	return h ~= nil and h.SeatPart ~= nil
+	if h == nil or h.SeatPart == nil then
+		return false
+	end
+	local cam = workspace.CurrentCamera
+	local head = rig.character:FindFirstChild("Head") :: BasePart?
+	return cam == nil or head == nil or (cam.CFrame.Position - head.Position).Magnitude < 2
 end
 
 local function heldVisibility(rig: Rig)

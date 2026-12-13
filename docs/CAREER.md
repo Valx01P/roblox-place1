@@ -3135,6 +3135,11 @@ sections above say what was seen. What changed on the way, and what was added af
   `Loosened` and the share left), `career staff [seconds]` (holds the trigger for you),
   `career axe`. Not yet seen in a live game: every number, and whether chopped pieces fall
   clear of the hole (debris that's settled is anchored and can't be chopped again).
+- **You see yourself at the wheel in third person** (`client/Avatar.seatedSelf`). Your own
+  body was hidden whenever you sat, whatever the view; now only with the camera at your head.
+- **Space gets you out of a car** (`client/Vehicles/FreeCar`: `FreeCarExit` on Space as well as
+  E; the server's "Too fast to get out" still holds). The handbrake moved from Space to Left
+  Shift (pad A as before); the car's hint line says so. Night 1's own car is as it was.
 - **The pale man in the park** (the skinwalker) has no body of its own to upload: its mesh
   was never made (see "let go" above). It wears the pale cave creep's (`EnemyRig.BORROWS`);
   a session started before that change shows the stand-in block.
@@ -3152,9 +3157,13 @@ sections above say what was seen. What changed on the way, and what was added af
   Career car wears (`Wrecks`: 100 hp, a round is `Damage × Wreck.GunMult`), so every one you can
   blow up has it; a car that's whole and let be shows nothing.
 - **The gas station's pumps blow up** (`Career/Pumps`). Each pump is a Model tagged
-  `CareerPump`, registered with `Gun.carTarget`, so on a job the first round, fire bolt, napalm
-  glob, flamethrower tick or fireball that hits one sets it off; the bat and the axe do
-  nothing. A blast within 10 studs (a grenade, a car going up) lights it too, a moment later.
+  `CareerPump`, registered with `Gun.carTarget`, so on a job rounds, fire bolts, napalm globs,
+  the flamethrower's stream and fireballs set it off; the bat and the axe do nothing. Not at
+  the first hit (the owner, later the same day: "gas station pumps shouldnt explode in one
+  bullet, maybe 3 to 5"): each pump takes 3 to 5 of them (`HITS`, its own number picked at its
+  first; the stream's ticks count, so fire has it in a quarter second), a hit worth 30 or more
+  (a fireball) is enough alone, and it says how it stands in `CarHP`, so the health bar shows
+  over it as over a car. A blast within 10 studs (a grenade, a car going up) lights it too, a moment later.
   The explosion is `Grenades.explode` at 2.5 times a grenade, whoever set it off's, with the
   fireball's look on top, a 12-stud pool of burning fuel for a minute, and the canopy and
   islands torn loose by `Career/Demolish`. The pump is left a black, burning husk (attr
