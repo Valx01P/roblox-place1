@@ -161,11 +161,12 @@ local HEAR = 120 -- a shot or a blast this close to an officer: a call to that s
 local LIGHT_NEAR = 30 -- studs from a street light that count as lit
 local SWAP_UNSEEN = 150 -- a bay's cruiser turns into the SUV only with nobody this close
 -- Officer HP off a hit, by what did it (a run-over: RUNOVER_PER studs/s a point; 15 kills a patrolman).
+-- Not a round's, though (2026-12-13): a bullet is the end of any officer, tactical ones too, the
+-- way it is of a resident or a guard. Only their cars (CAR_HP) and the creatures take more than one.
 -- The bat only staggers them: half a point a blow, six to put a patrolman down; on the tonic
 -- TONIC_BAT a blow (three), never his life in one swing (tonicBlow).
 local HURT: { [string]: number } = { Gun = 1, Flame = 1, Bat = 0.5, Axe = 2, Blast = 3, Car = 1, Hit = 1 }
 local TONIC_BAT = 1
-local HEADSHOT = 2 -- × a round's HURT, in the head (server/Gun says which)
 local RUNOVER_PER = 5
 local BLAST_KILL = 7 -- (a grenade's blast that didn't reach them itself: killed within this...)
 local BLAST_HURT = 14 -- ...knocked down and hurt within this
@@ -1972,19 +1973,16 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 	local spec = SPECS[kind] or SPECS.Patrol
 	local o: Officer? = nil
 	-- A round in him (server/Gun, the flamethrower: Bystanders' onShot).
-	local function onShot(by: Player?, from: Vector3, impulse: Vector3?, head: boolean?): boolean
+	local function onShot(by: Player?, from: Vector3, impulse: Vector3?, _head: boolean?): boolean
 		local me = o
 		if me and me.state ~= "Dead" then
 			local cause = causeOf(by, "Gun")
 			if cause == "Car" then
 				cause = "Gun"
 			end
-			-- (C's axe reaches him here, one call a point of its damage: a point each. A round in
-			-- the head: HEADSHOT times a body shot's.)
-			local dmg = if cause == "Axe" then 1 else HURT[cause] or 1
-			if head and cause == "Gun" then
-				dmg *= HEADSHOT
-			end
+			-- (C's axe reaches him here, one call a point of its damage: a point each. A round, or
+			-- a bolt: all he has, wherever it lands.)
+			local dmg = if cause == "Gun" then math.max(me.hp, 1) elseif cause == "Axe" then 1 else HURT[cause] or 1
 			hurt(me, dmg, by, from, impulse, cause)
 		end
 		return true

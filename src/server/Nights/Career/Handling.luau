@@ -23,12 +23,13 @@
 --     pushed along the car's way. Grenades find panes with Handling.panesNear and break panes in
 --     their path with Handling.sweepPanes.
 --   • Phase 2d: glass takes rounds (server Gun.glassHit → Handling.shootWindow). A pane has
---     health by what it is: a display case lid (attr Case) 2, a storefront or station pane
---     (CarSmash, or 30 sq studs and up) 6, a house window 3 (attr GlassHealth overrides). Each
---     round leaves a hole on both faces with a tink and goes on through; at half health and below
---     the pane shows cracks on both faces and goes a touch whiter; at 0 it shatters as before.
+--     health by what it is (2026-12-13: one or two rounds, no more): a house window or a display
+--     case lid (attr Case) 1, a storefront or station pane (CarSmash, or 30 sq studs and up) 2
+--     (attr GlassHealth overrides, never past GLASS_MAX). Each round that doesn't break it leaves
+--     a hole on both faces with a tink and goes on through; at half health and below the pane
+--     shows cracks on both faces and goes a touch whiter; at 0 it shatters as before.
 --     A car at speed, a grenade's blast, a thrown thing and an axe still break it at once (the
---     axe takes two on a 6-round pane: Handling.strikeWindow). Holes and cracks go with the pane
+--     axe takes two on a big pane: Handling.strikeWindow). Holes and cracks go with the pane
 --     at a heist's start (resetWindows) and at a rebuild.
 --   • Heavy (Size L loot): two hands. While you hold one, player attribute CarryingHeavy = true
 --     (cleared by every way it leaves your hands: put down, thrown, stowed, too far, dead, a new
@@ -900,21 +901,23 @@ end
 
 -- Glass that takes rounds (phase 2d) -----------------------------------------------------------------
 
--- How many rounds it takes: a case's lid 2, a storefront or station pane 6, a house window 3.
+-- How many rounds it takes: a house window or a case's lid one, a storefront or station pane two
+-- (the first cracks it right across). Never more than GLASS_MAX, whatever a pane's attr asks.
+local GLASS_MAX = 2
 local function maxHealth(pane: BasePart): number
 	local given = tonumber(pane:GetAttribute("GlassHealth"))
 	if given and given >= 1 then
-		return math.floor(given)
+		return math.min(math.floor(given), GLASS_MAX)
 	end
 	if pane:GetAttribute("Case") then
-		return 2
+		return 1
 	end
 	local s = pane.Size
 	local area = math.max(s.X * s.Y, s.Y * s.Z, s.X * s.Z)
 	if pane:GetAttribute("CarSmash") or area >= 30 then
-		return 6
+		return GLASS_MAX
 	end
-	return 3
+	return 1
 end
 
 -- No holes, no cracks, its own look back.
@@ -1318,7 +1321,7 @@ function Handling.shootWindow(pane: BasePart, by: Player?, at: Vector3, dir: Vec
 end
 
 -- An axe (a heavy blow) into `pane`: a house window or a case breaks at once; a storefront or
--- station pane (6 rounds) cracks right across first and goes at the second. True if it broke.
+-- station pane (two rounds) cracks right across first and goes at the second. True if it broke.
 function Handling.strikeWindow(pane: BasePart, by: Player?, push: Vector3?, at: Vector3?): boolean
 	local state = panes[pane]
 	if not state or state.broken or state.boarded or not pane.Parent then
@@ -1326,7 +1329,7 @@ function Handling.strikeWindow(pane: BasePart, by: Player?, push: Vector3?, at: 
 	end
 	local max = maxHealth(pane)
 	local health = state.health or max
-	if max >= 6 and health > max / 2 then
+	if max >= GLASS_MAX and health > max / 2 then
 		state.health = math.floor(max / 2)
 		addHole(state, at or pane.Position)
 		crack(state)

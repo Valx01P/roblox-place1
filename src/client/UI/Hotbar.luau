@@ -505,7 +505,8 @@ local function attempt(how: string)
 		end
 		local cam = workspace.CurrentCamera
 		Net.Request:FireServer("Use", cam and cam.CFrame.LookVector)
-	elseif info and fresh then
+	elseif info and fresh and not Config.isWeapon(item) then
+		-- (Never for a weapon: picking one up or clicking with it puts no words on the screen.)
 		deps.HUD.notify(info.Icon .. " " .. info.Hint, Color3.fromRGB(255, 210, 140))
 	end
 end

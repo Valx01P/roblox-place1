@@ -47,7 +47,7 @@ local Guards = {}
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
-local HP = 4 -- gun hits
+local HP = 1 -- gun hits (2026-12-13: a person takes one bullet; only police cars and creatures take more)
 local KO_TIME = 15 -- (knocked out: as a resident's)
 local STAGGER_TIME = 2 -- a first bat blow knocks him over this long (a second within 25 s: out)
 local WALK = 7
@@ -1076,15 +1076,15 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		stagger = STAGGER_TIME,
 		dress = uniform,
 		lines = {},
-		-- A round in him (server/Gun through Bystanders' onShot): HP of them and he's dead. One
-		-- on the floor (out cold or tied) dies to the first.
-		onShot = function(by: Player?, from: Vector3, impulse: Vector3?, head: boolean?): boolean
+		-- A round in him (server/Gun through Bystanders' onShot; the flamethrower, a bolt and a
+		-- blast come the same way): HP of them and he's dead, which is the first, wherever it lands.
+		onShot = function(by: Player?, from: Vector3, impulse: Vector3?, _head: boolean?): boolean
 			local me = g
 			if not me or me.state == "Dead" then
 				return true
 			end
 			local t = os.clock()
-			me.hp -= if head then 2 else 1 -- (a round in the head: two of a body shot)
+			me.hp -= 1
 			if me.state == "Out" or me.state == "Tied" then
 				me.hp = 0
 			end

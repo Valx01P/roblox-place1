@@ -1446,15 +1446,16 @@ the axe's blow on it with no click), `career boards open | close`,
   normal, shooter, dir) -> boolean`, asked in the shot's cast for each solid part it meets.
   Handling sets it (heist town only) to `Handling.shootWindow(pane, by, at, dir)`. The round
   makes a hole and goes on through the pane (it can still hit whoever's behind it).
-  - Health: a case lid (attr `Case`) 2; a `CarSmash` pane, or any of 30 sq studs or more, 6; a
-    house window 3. Attr `GlassHealth` on a pane overrides it.
+  - Health (2026-12-13, was 2 / 6 / 3: "windows should shatter in 1-2 bullets"): a house window
+    or a case lid (attr `Case`) 1; a `CarSmash` pane, or any of 30 sq studs or more, 2. Attr
+    `GlassHealth` on a pane overrides it, never past 2.
   - Each round: a hole (an invisible plate through the pane, the lead's image on both faces,
     0.6 stud, a random turn, at most 14) and a tink (`CareerGlassHit`, pitched up).
   - At half health and below: the cracks image as Decals over both big faces, the pane's
     Transparency down 0.12 and its Color 25 % toward white (its own look saved). At 0 the usual
     shatter.
   - Still at once: a car at speed, a grenade's blast (every pane within 16), a thrown thing. The
-    axe (`Handling.strikeWindow`) breaks a house window or a case at once; a 6-round pane cracks
+    axe (`Handling.strikeWindow`) breaks a house window or a case at once; a two-round pane cracks
     right across at the first blow (Noise `"Glass"` 40) and goes at the second. The bat still
     doesn't touch glass (Items is not C's).
   - Holes and cracks are cleared when the pane breaks (the saved look is the clean one), at
@@ -3004,6 +3005,27 @@ sections above say what was seen. What changed on the way, and what was added af
 - **Checks**: `lune run tools/check/compile.luau` compiles every script (selene can't see Luau's
   200-local limit, which stopped Creatures and Monsters loading once). Test hook:
   `career hotbarkey use|e|light|hold<N>` beside `page|1..0`.
-- **Still owed**: the king's and the walker's own bodies (stand-ins: Roblox's generator refused
-  both, and the meshes made on the GPU pods on 2026-12-12 are still on the stopped pods).
+- **The king's and the walker's own bodies: let go** (the owner, 2026-12-13: Roblox's generator
+  refused both drawings as too gory). They no longer walk as faceless block stand-ins:
+  `EnemyRig.BORROWS` gives the walker the pale cave creep's body and the king Bigfoot's, each at
+  its own size (`SPECS`). A template put in the store under `Skinwalker` or `FleshKing` takes
+  over. The meshes made on the GPU pods on 2026-12-12 are still on the stopped pods.
+
+## Second playtest list (lead, 2026-12-13)
+
+- **Everything unlocked for testing** (`Config.TestUnlock`, `Data.testUnlock`). A tester (anyone
+  in Studio, or the game's owner on a live server) joins owning every gun and perk, a full box of
+  rounds and the minigun's belt, and all of Career's gear with full packs. The grants are marked
+  `Test_<Id>` / `Test_Career_<Id>` and never written to the save, so switching it off (`false`)
+  gives the real save back. Buying one for real clears its mark.
+- **A weapon in hand puts no words on the screen.** Gone: the toast the first time a gun is
+  drawn (`client/Gun`), and the hint line and the "F: gun light on" line while a gun, the bat or
+  the axe is held (`UI/HUD`, `Config.isWeapon`). Other things in hand keep their line. The
+  "Gun light: full / low / off" word on F and "Out of rounds" stay: they answer a key.
+- **A person takes one bullet.** Guards (`HP` 1, was 4; whatever reaches a guard's `onShot` is
+  the end of him, a flame or a blast too, as it is of a resident) and every officer, tactical
+  ones too (`Cops.onShot`: a round or a bolt is all he has; was 3 and 10, double in the head).
+  The bat, the axe, the flamethrower and a grenade hurt officers as before. Only police cars
+  (`CAR_HP`) and the creatures take more than one round.
+- **Glass goes in one or two rounds** (`Handling.maxHealth`): see phase 2d above.
 

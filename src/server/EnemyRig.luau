@@ -16,8 +16,9 @@
 --     onSpawn = EnemyRig.animate,                  -- (pieces need nothing: the client animates them)
 --     health = 4, ...
 --   })
--- Until a template is imported, `build` gives a stand-in of the right size (a dark, faceless
--- block body; StandIn = true) so a night still plays; EnemyRig.available(name) says which.
+-- Until a template is imported, `build` borrows another body if EnemyRig.BORROWS names one (at
+-- this one's own size), else gives a stand-in of the right size (a dark, faceless block body;
+-- StandIn = true), so a night still plays; EnemyRig.available(name) says whether there's a body.
 
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -61,10 +62,20 @@ EnemyRig.ANIMS = {
 local WALK_NATURAL = 6.4
 local RUN_NATURAL = 12.8
 
+-- A body that was never made wears one that was, at its own size (SPECS[name]). 2026-12-13: the
+-- flesh king's and the skinwalker's drawings were turned down by Roblox's mesh generator (too
+-- gory) and let go: the walker wears the pale cave creep's body (thin, pale, grinning: close to
+-- its own drawing), the king Bigfoot's (the one hulking body there is). A template put in the
+-- store under their own names takes over at once.
+EnemyRig.BORROWS = { Skinwalker = "CaveCreepPale", FleshKing = "Bigfoot" } :: { [string]: string }
+
 local function template(name: string): Model?
 	local store = ServerStorage:FindFirstChild("CreatorStore")
 	local folder = store and store:FindFirstChild("Enemies")
 	local t = folder and folder:FindFirstChild(name)
+	if not t and folder and EnemyRig.BORROWS[name] then
+		t = folder:FindFirstChild(EnemyRig.BORROWS[name])
+	end
 	return if t and t:IsA("Model") then t else nil
 end
 

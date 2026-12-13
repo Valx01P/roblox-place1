@@ -345,6 +345,11 @@ end
 
 Config.StartingCoins = 60
 Config.TestCoins = 10000 -- (Studio and the owner's account start a session with at least this: testing; 0 = off)
+-- The same people (anyone in Studio, the game's owner on a live server) also hold every weapon
+-- from the start of each session: every gun and perk with full rounds, and all of Career's gear
+-- (every tool brought, every pack full). Server Data.testUnlock. What they hadn't really bought
+-- isn't written to their save, so `false` here puts them back on what they own (to try the store).
+Config.TestUnlock = true
 Config.Rewards = {
 	Participate = 5,
 	Fuse = 6,

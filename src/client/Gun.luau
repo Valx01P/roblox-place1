@@ -51,7 +51,6 @@ local SMOKE = "rbxasset://textures/particles/smoke_main.dds" -- (built in)
 local DUST = Color3.fromRGB(122, 116, 104)
 local GORE = Color3.fromRGB(80, 18, 16)
 local NEWS_RANGE = 120 -- "X shot Y" reaches the feed of those who could have seen it
-local hinted: { [string]: boolean } = {}
 local aimParams = RaycastParams.new()
 aimParams.FilterType = Enum.RaycastFilterType.Exclude
 aimParams.IgnoreWater = true
@@ -700,16 +699,6 @@ local function kickView()
 	kickApplied = want
 end
 
-local function onEquipped()
-	local id = player:GetAttribute("Equipped")
-	if typeof(id) ~= "string" or not Config.Guns[id] or hinted[id] then
-		return
-	end
-	hinted[id] = true
-	local info = Config.Items[id]
-	deps.HUD.notify(info.Icon .. " " .. info.Hint, BRASS)
-end
-
 -- deps: { Audio, Avatar, HUD, Scares, Confirm }
 function Gun.init(dependencies)
 	deps = dependencies
@@ -734,7 +723,6 @@ function Gun.init(dependencies)
 			w.sound:Destroy()
 		end
 	end)
-	player:GetAttributeChangedSignal("Equipped"):Connect(onEquipped)
 	RunService:BindToRenderStep("GigglesGunKick", Enum.RenderPriority.Camera.Value + 2, kickView)
 end
 

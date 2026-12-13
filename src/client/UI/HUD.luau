@@ -1132,8 +1132,10 @@ function HUD.init(
 		elseif battery < 25 then
 			windHint.Text = if night.WindEnabled == false then "Battery low..." else "Battery low. Hold B to wind"
 		else
+			-- (Nothing for a weapon in hand, 2026-12-13: picking one puts no words on the screen.)
 			local held = player:GetAttribute("Equipped") or "Flashlight"
 			windHint.Text = if player:GetAttribute("FlashlightOn")
+					or Config.isWeapon(held)
 					or not Config.lightSource(player, held)
 					or player:GetAttribute("FreeCarSeat") == 1 -- (driving: the headlights, not your torch)
 				then ""
@@ -1141,17 +1143,16 @@ function HUD.init(
 				elseif Config.headlamp(player, held) then "F: headlamp on"
 				else "F: gun light on"
 		end
-		-- Carried items show on the hotbar now; this line just explains the one in your hand.
+		-- Carried items show on the hotbar now; this line just explains the one in your hand. Not a
+		-- weapon, though: a gun, the bat or the axe in hand says nothing (its square, the store and
+		-- the inventory card have the keys).
 		local equipped = player:GetAttribute("Equipped") or "Flashlight"
 		local info = Config.Items[equipped]
-		-- (A gun's own light steps full → low → off on F: the note says what F does next.)
-		local lightNote = if not (Config.Guns[equipped] and Config.lightSource(player, equipped))
-			then ""
-			elseif not Config.gunLight(player, equipped) then " · F: light"
-			elseif player:GetAttribute("FlashlightOn") ~= true then " · F: light on"
-			elseif Config.gunLightLow(player, equipped) then " · F: light off (it's on low)"
-			else " · F: light to low"
-		carryLabel.Text = if info and equipped ~= "Flashlight" then info.Icon .. " " .. info.Hint .. lightNote else ""
+		carryLabel.Text = if info
+				and equipped ~= "Flashlight"
+				and not Config.isWeapon(equipped)
+			then info.Icon .. " " .. info.Hint
+			else ""
 		-- A full hotbar (ten squares and the page chip, or a narrow screen) reaches these two lines
 		-- and covered them: when it would, they sit just over its top instead, from its left edge
 		-- (clear of the hearts).

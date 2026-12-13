@@ -60,8 +60,19 @@ function Data.load(player: Player)
 			coins.Value = Config.TestCoins
 		end
 	end
+	-- (Every weapon, Config.TestUnlock: once, and only after whatever the save gave them, so what
+	-- it marks as not really theirs is exactly that. Never in the way of the load if it fails.)
+	local function unlock()
+		if tester and Config.TestUnlock then
+			local ok, err = pcall(Data.testUnlock, player)
+			if not ok then
+				warn("[Data] testUnlock:", err)
+			end
+		end
+	end
 	topUp()
 	if not store then
+		unlock()
 		return
 	end
 	local ok, saved = false, nil
@@ -81,6 +92,7 @@ function Data.load(player: Player)
 	end
 	if not ok then
 		warn("[Data] couldn't read", player.Name, saved, "(this session won't be saved over it)")
+		unlock()
 		return
 	end
 	if type(saved) == "table" then
@@ -95,6 +107,7 @@ function Data.load(player: Player)
 		end
 	end
 	topUp()
+	unlock()
 	loaded[player] = true
 end
 
@@ -265,6 +278,41 @@ end
 function Data.giveGear(player: Player, id: string, owned: boolean?)
 	player:SetAttribute(Config.gearAttr(id), if owned == false then nil else true)
 	player:SetAttribute("Lent_" .. id, nil)
+	player:SetAttribute("Test_" .. id, nil) -- (really theirs now, or really gone: testUnlock's mark is off)
+end
+
+-- Playtesting (Config.TestUnlock; Data.load calls it for anyone in Studio and for the game's
+-- owner): every weapon in hand from the start. Each gun and perk, the pocket and the belts full,
+-- and all of Career's gear: every tool (brought), every pack full. A gun, perk or tool they
+-- hadn't bought is marked "Test_<Id>" (Career's: "Test_Career_<Id>") and left out of the save
+-- (gearPayload, careerPayload), so it's theirs for the session only; rounds and packs are simply
+-- full (and saved as what's left of them, as the test coins are).
+function Data.testUnlock(player: Player)
+	for _, list in { Config.Gear, Config.Perks } do
+		for _, gear in list do
+			if not Data.ownsGear(player, gear.Id) then
+				player:SetAttribute(Config.gearAttr(gear.Id), true)
+				player:SetAttribute("Test_" .. gear.Id, true)
+			end
+			if gear.AmmoAttr and gear.Belt then
+				player:SetAttribute(gear.AmmoAttr, gear.Belt)
+			end
+		end
+	end
+	Data.setAmmo(player, Config.MaxAmmo)
+	for _, g in CareerShared.Gear do
+		if g.kind == "consumable" then
+			player:SetAttribute(CareerShared.countAttr(g.id), g.cap or g.pack or 1)
+		else
+			if not CareerShared.owns(player, g.id) then
+				CareerShared.give(player, g.id)
+				player:SetAttribute("Test_Career_" .. g.id, true)
+			end
+			if g.kind == "tool" then
+				player:SetAttribute(CareerShared.kitAttr(g.id), true)
+			end
+		end
+	end
 end
 
 -- Gear found out there (N1's glovebox gun): in your hands like owned gear, but only for the night.
@@ -325,14 +373,20 @@ end
 
 function Data.gearPayload(player: Player): { [string]: boolean }
 	local out = {}
+	-- (Not what's only lent for the night, nor what testUnlock put in their hands.)
+	local function theirs(id: string): boolean
+		return Data.ownsGear(player, id)
+			and not player:GetAttribute("Lent_" .. id)
+			and not player:GetAttribute("Test_" .. id)
+	end
 	for _, gear in Config.Gear do
-		if Data.ownsGear(player, gear.Id) and not player:GetAttribute("Lent_" .. gear.Id) then
+		if theirs(gear.Id) then
 			out[gear.Id] = true
 		end
 	end
 	out.NapalmLauncher = out.NapalmLauncher == true -- (false, not nil: loadGear's old-save rule)
 	for _, perk in Config.Perks do
-		if Data.ownsGear(player, perk.Id) then
+		if theirs(perk.Id) then
 			out[perk.Id] = true
 		end
 	end
@@ -399,10 +453,12 @@ function Data.loadCareer(player: Player, saved: any)
 			player:SetAttribute(CareerShared.countAttr(g.id), if n > 0 then n else nil)
 		elseif g.kind == "basic" then
 			-- (the flashlight, the bat: yours unless lost on a job, brought unless left at base)
+			player:SetAttribute("Test_Career_" .. g.id, nil) -- (the save's word, not testUnlock's)
 			player:SetAttribute(CareerShared.lostAttr(g.id), if lost[g.id] == true then true else nil)
 			player:SetAttribute(CareerShared.kitAttr(g.id), if kit[g.id] == false then false else nil)
 		else
 			local owned = tools[g.id] == true
+			player:SetAttribute("Test_Career_" .. g.id, nil) -- (the save's word, not testUnlock's)
 			player:SetAttribute(CareerShared.toolAttr(g.id), if owned then true else nil)
 			if g.kind == "tool" then
 				player:SetAttribute(CareerShared.kitAttr(g.id), if owned then kit[g.id] ~= false else nil)
@@ -429,13 +485,17 @@ function Data.careerPayload(player: Player): { [string]: any }
 				out.Counts[g.id] = n
 			end
 		elseif g.kind == "basic" then
-			if player:GetAttribute(CareerShared.lostAttr(g.id)) == true then
+			-- (Lost on a job; or lost and only back in their hands by testUnlock.)
+			if
+				player:GetAttribute(CareerShared.lostAttr(g.id)) == true
+				or player:GetAttribute("Test_Career_" .. g.id)
+			then
 				out.Lost[g.id] = true
 			end
 			if player:GetAttribute(CareerShared.kitAttr(g.id)) == false then
 				out.Kit[g.id] = false
 			end
-		elseif CareerShared.owns(player, g.id) then
+		elseif CareerShared.owns(player, g.id) and not player:GetAttribute("Test_Career_" .. g.id) then
 			out.Tools[g.id] = true
 			if g.kind == "tool" and player:GetAttribute(CareerShared.kitAttr(g.id)) == false then
 				out.Kit[g.id] = false
