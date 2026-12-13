@@ -24,6 +24,12 @@ Theme.Colors = {
 Theme.Title = Enum.Font.Oswald
 Theme.Body = Enum.Font.SpecialElite
 Theme.Bold = Enum.Font.GothamBold
+-- Anything read as a sentence or two (an item's description, a status line): a clean regular
+-- face, a comfortable size and air between the lines. (The typewriter Body at 15 was hard to read
+-- in the store, 2026-12-13: uneven strokes, tight lines. Body stays for short atmospheric lines.)
+Theme.Read = Enum.Font.Gotham
+Theme.ReadSize = 17
+Theme.ReadLine = 1.3 -- (LineHeight: × the face's own line spacing)
 -- Handwriting for the HUD's goal checklist. (IndieFlower, the car's glovebox-note hand, read too
 -- thin and small on a dark screen; PatrickHand is the chunkier, more legible hand.)
 Theme.Hand = Enum.Font.PatrickHand
@@ -101,6 +107,25 @@ function Theme.label(props: { [string]: any }): TextLabel
 		TextScaled = false,
 		TextSize = 18,
 		TextWrapped = true,
+		RichText = true,
+	})
+	apply(l, props)
+	return l
+end
+
+-- A block of reading text (Theme.Read): left, from the top, wrapped, full-strength off-white.
+-- `props` override any of it (a smaller TextSize for a quiet line, a muted colour).
+function Theme.reading(props: { [string]: any }): TextLabel
+	local l = Theme.new("TextLabel", {
+		BackgroundTransparency = 1,
+		Font = Theme.Read,
+		TextColor3 = Theme.Colors.Text,
+		TextScaled = false,
+		TextSize = Theme.ReadSize,
+		LineHeight = Theme.ReadLine,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
 		RichText = true,
 	})
 	apply(l, props)

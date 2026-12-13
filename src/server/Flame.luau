@@ -1,8 +1,18 @@
 -- ModuleScript → ServerScriptService.Server.Flame
--- The napalm launcher's fire (Config.Guns.Flamethrower .Lob, Config.Flame), and every other fire's.
--- From server/Gun's "Use", each click (held: every Cooldown, ~0.28 s) is one glob (Flame.lob),
--- from the head along the look (Gun.use already lined that up with the crosshair, first or third
--- person), at the gun's GlobSpeed (plus yours, flying on 100% oxygen), falling at GlobGravity.
+-- The fire: the flamethrower's stream, the napalm launcher's globs (Config.Guns, Config.Flame), and
+-- every other fire's (the fire staff's bolts, the molotovs, a wreck, the oxygen's fireballs).
+-- The FLAMETHROWER (Config.Guns.Flamethrower: .Flame, no .Lob). From server/Gun's "Use", every
+--   Cooldown while it's held (0.1 s) is one tick of the stream (Flame.fire): from the head along the
+--   look, Range studs at the most, stopped by the first solid thing. Whatever's in it (a cone of
+--   ConeAngle either side, nothing solid between) burns: a minion takes StreamDamage a tick and
+--   catches fire, the teacher's licked, a bystander goes down as if shot (once in a while), a car
+--   takes StreamCarDamage a tick. Where it ends, the floor under it is left burning (a PATCH: down
+--   a wall to its foot, out of thin air onto what's STREAM_DROP below). Everyone's client draws it
+--   ("FlameFx": shooter, from, to; client/Flame, the shooter's own from the click).
+-- The NAPALM LAUNCHER (Config.Guns.NapalmLauncher: .Flame, .Lob). Each click (held: every Cooldown,
+--   ~0.28 s) is one glob (Flame.lob), from the head along the look (Gun.use already lined that up
+--   with the crosshair, first or third person), at the gun's GlobSpeed (plus yours, flying on 100%
+--   oxygen), falling at GlobGravity.
 --   The server flies every glob itself (GLOB_STEP), along Gun.cast's path: through every player
 --   and anything you'd walk through; a night's pane breaks as it gets there (Flame.paneHit, Career/
 --   Arms) or takes it as a round (Gun.glassHit). It bursts on the first creature, the teacher,
@@ -11,25 +21,28 @@
 --   Flame, the shooter's own from the click).
 --   Where it bursts: a fire PATCH on the floor under it (down a wall, off a roof's edge onto the
 --   roof), now and then a spatter beside it, and within GlobRadius (Flame.igniteNear) a minion takes
---   GlobDamage and catches fire: it burns BurnTime seconds (refreshed while it's still in the flames
---   or a patch) for BurnDps (Minions.damage { source = "Fire", burn = true }: no knock or stagger
---   each tick), flames and a flickering glow on it. What dies burning is left charred, smoking a while.
+--   GlobDamage and catches fire. A bystander (a night's locals) in it goes down as if shot, once in
+--   a while. A car struck takes GlobCarDamage (Gun.carHit).
+-- BURNING. A minion alight burns BurnTime seconds (refreshed while it's still in the flames or a
+--   patch) for BurnDps (Minions.damage { source = "Fire", burn = true }: no knock or stagger each
+--   tick), flames and a flickering glow on it. What dies burning is left charred, smoking a while.
 --   The teacher can't burn, but he catches fire (Monster's burn, Config.Monster.Burn): he screams
 --   with the pain as he catches light and keeps coming, slower, while the flames lick up his body
---   (Burn.Time after the last of it). Three globs on him in a few seconds and he goes down (15 s,
---   half a gun's knockdown; not again for a while once he's up). (Career's, killable: GlobDamage too.)
---   A bystander (a night's locals) in it goes down as if shot, once in a while. A car struck takes
---   GlobCarDamage (Gun.carHit).
---   (The old stream, Flame.fire, is retired: a gun without .Lob would still use it.)
---   Where the stream lands, a fire PATCH: it burns PatchLife seconds and dies out over PatchFade,
---   lighting everything round it like the super flashlight (client/Flame flickers it). One within
---   PatchMerge studs of another just keeps that one going; at most PatchCap (the oldest goes out).
---   A patch sets any minion that walks through it alight, and hurts a bystander who walks into it
---   (as the stream does, once in a while). Nothing here hurts a player (Flame.patch's opts.hurt
---   can, but no fire in the game uses it: the crew never burn in their own flames).
---   It's heard (Noise "Flame"): the gun's Noise where a glob bursts, a third of it where it's
---   fired, each at most every NoiseGap seconds a shooter.
---   Debug: GigglesDebug "napalm" (Flame.debugLob).
+--   (Burn.Time after the last of it). Three licks on him in a few seconds and he goes down (15 s,
+--   half a gun's knockdown; not again for a while once he's up). (Career's, killable: damage too.)
+-- A PATCH burns PatchLife seconds and dies out over PatchFade, lighting everything round it like
+--   the super flashlight (client/Flame flickers it). One lit within PatchMerge studs of another
+--   just keeps that one going; at most PatchCap (the one longest left alone goes out). A patch sets
+--   any minion that walks through it alight, and hurts a bystander who walks into it (as the stream
+--   does, once in a while). Nothing here hurts a player (Flame.patch's opts.hurt can, but no fire
+--   in the game uses it: the crew never burn in their own flames).
+-- A POOL of fire is one big patch (Flame.spill's opts.radius: the ground a fireball leaves burning,
+--   Career/Oxygen): flames on its middle and on a ring of spots round it, each on the floor there
+--   and this side of any wall; in the fire is within POOL_SPOT of any of them. One landing on
+--   another feeds it; it swallows the ordinary patches under it; at most PoolCap of them.
+-- It's heard (Noise "Flame"): the gun's Noise where the stream starts or a glob bursts (a third of
+--   it where a glob's fired), each at most every NoiseGap seconds a shooter.
+-- Debug: GigglesDebug "flame" (Flame.debugSpray: the stream), "napalm" (Flame.debugLob: a glob).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -72,10 +85,23 @@ type Patch = {
 	by: Player?,
 	emitters: { [ParticleEmitter]: number }, -- (each one's own rate, for the fade)
 	light: PointLight,
+	bright: number, -- (the light's Brightness, burning at full)
 	hurt: boolean?, -- (Flame.patch's: it burns players who stand in it too)
+	reach: number, -- studs round `at` it burns, flat (PatchRadius; a pool's own radius)
+	spots: { Vector3 }?, -- a pool's: where its flames stand (its middle, then the ring)
 }
+-- (In the order they were last lit or fed: the first is the one longest left alone.)
 local patches: { Patch } = {}
 local PLAYER_BURN = 10 -- hp/s, standing in a patch that burns players (Flame.patch opts.hurt)
+-- A pool of fire (Flame.spill's opts.radius): one big patch.
+local POOL_RING = 6 -- spots round its middle...
+local POOL_OUT = 0.62 -- ...this share of its radius out
+local POOL_SPOT = 4.7 -- studs round each spot that are in the fire (the ring's are ~7.4 apart at 12)
+local POOL_BED = 5 -- studs square, the bed of flames at each spot
+local POOL_MERGE = 0.75 -- × its radius: another pool landing this near its middle just feeds it
+local POOL_SWALLOW = 0.85 -- × its radius: the ordinary patches this near go out into it
+local POOL_HEAT = 2 -- patches a pool counts as, to what stands in it (Flame.heatAt)
+local STREAM_DROP = 14 -- studs the stream's fire falls (or runs down a wall) to the floor it lights
 
 -- Flame.burn's: anything set alight (a body, a burnt-out car), burning down on a timer.
 -- (fade: once it's burnt down, each emitter's rate and the glow's Base as they were, dying away.)
@@ -321,6 +347,75 @@ local function onTeacher(player: Player, model: Model)
 	end
 end
 
+-- The floor ---------------------------------------------------------------------------------------
+-- The floor and walls only (not players, creatures, people or the fire).
+local floorParams = RaycastParams.new()
+floorParams.FilterType = Enum.RaycastFilterType.Exclude
+floorParams.RespectCanCollide = true
+floorParams.IgnoreWater = false
+local floorAt = -1
+local FLOOR_STALE = 0.2 -- s the list of who's left out of it is good for (a stream asks ten times a second)
+local DRIP = 40 -- studs down from a glob's burst to the floor it runs down onto
+
+local function everyone(): { Instance }
+	local list: { Instance } = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(list, p.Character)
+		end
+	end
+	return list
+end
+
+local function refreshFloor()
+	local t = os.clock()
+	if t - floorAt < FLOOR_STALE then
+		return
+	end
+	floorAt = t
+	local skip = everyone()
+	table.insert(skip, flames())
+	local minions = workspace:FindFirstChild("Minions")
+	if minions then
+		table.insert(skip, minions)
+	end
+	for _, m in Game.Monster.models() do
+		table.insert(skip, m)
+	end
+	if Game.Bystanders then
+		for model in Game.Bystanders.shootable() do
+			table.insert(skip, model)
+		end
+	end
+	floorParams.FilterDescendantsInstances = skip
+end
+
+-- The floor under fire at `at` (stepped `normal` off what it struck: a wall's runs down to its
+-- foot, a ceiling's drips to the floor): nil over nothing within `drop` (DRIP), or onto water.
+local function floorUnder(at: Vector3, normal: Vector3, drop: number?): Vector3?
+	local start = at + normal * 0.8 + Vector3.new(0, 0.6, 0)
+	local r = workspace:Raycast(start, Vector3.new(0, -(drop or DRIP), 0), floorParams)
+	if r and r.Material ~= Enum.Material.Water then
+		return r.Position
+	end
+	return nil
+end
+
+-- `dist` from a floor point toward `angle`, on the floor there and this side of any wall. (`step`:
+-- how far up or down the floor may be by then; 2.8 by default, a pool's ring more.)
+local function spotFrom(center: Vector3, angle: number, dist: number, step: number?): Vector3?
+	local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+	local lift = Vector3.new(0, 1.2, 0)
+	if workspace:Raycast(center + lift, dir * dist, floorParams) then
+		return nil
+	end
+	local r = workspace:Raycast(center + lift + dir * dist, Vector3.new(0, -(1.2 + (step or 2.8)), 0), floorParams)
+	if r and r.Material ~= Enum.Material.Water then
+		return r.Position
+	end
+	return nil
+end
+
 -- Patches ---------------------------------------------------------------------------------------
 -- (Creatures keep out of one: server/Steer steers round every part tagged PATCH_TAG, a circle of
 -- its Radius; and its FireZone's PathfindingModifier makes their paths pay dear to cross it.)
@@ -335,37 +430,108 @@ local function removePatch(p: Patch)
 	p.part:Destroy()
 end
 
-local function startPatch(at: Vector3, by: Player?, life: number?, hurt: boolean?)
-	local t = os.clock()
-	local lasts = life or F.PatchLife
-	for _, p in patches do
-		if (p.at - at).Magnitude < F.PatchMerge then
-			p.untilT = math.max(p.untilT, t + lasts) -- (keeps it going, and brings a dying one back)
-			p.by = by or p.by
-			p.hurt = p.hurt or hurt
-			return
+-- Is `pos` in patch `p`'s flames: within its reach, flat, and no more than `below` under it or
+-- `above` over it? (A pool: within POOL_SPOT of any of its spots, each at its own height.)
+local function inPatch(p: Patch, pos: Vector3, below: number, above: number): boolean
+	local spots = p.spots
+	if not spots then
+		local off = pos - p.at
+		return off.Y > -below and off.Y < above and off.X * off.X + off.Z * off.Z < p.reach * p.reach
+	end
+	local far = p.reach + POOL_SPOT
+	local dx, dz = pos.X - p.at.X, pos.Z - p.at.Z
+	if dx * dx + dz * dz > far * far then
+		return false
+	end
+	for _, s in spots do
+		local off = pos - s
+		if off.Y > -below and off.Y < above and off.X * off.X + off.Z * off.Z < POOL_SPOT * POOL_SPOT then
+			return true
 		end
 	end
-	if #patches >= F.PatchCap then
-		removePatch(patches[1]) -- (the oldest)
-	end
+	return false
+end
+
+-- A part of a patch: unseen, in nothing's way.
+local function bed(name: string, size: Vector3, cf: CFrame): Part
 	local part = Instance.new("Part")
-	part.Name = "FirePatch"
-	part.Size = Vector3.new(3.2, 0.6, 3.2)
+	part.Name = name
+	part.Size = size
 	part.Anchored = true
 	part.CanCollide = false
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
 	part.Transparency = 1
-	part.CFrame = CFrame.new(at + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, math.random() * math.pi * 2, 0)
+	part.CFrame = cf
+	return part
+end
+
+-- Fire on the floor at `at`: a patch, or with `radius` a pool of fire that wide. Fire already
+-- there is fed instead (it burns on, `life` from now at the least): nil. Else the new patch.
+local function startPatch(at: Vector3, by: Player?, life: number?, hurt: boolean?, radius: number?): Patch?
+	local t = os.clock()
+	local lasts = life or F.PatchLife
+	local wide = radius ~= nil and radius > F.PatchRadius + 1
+	for i, p in patches do
+		local fed: boolean
+		if p.spots then
+			-- (A pool: anything landing in its flames; another pool, near its middle.)
+			local off = p.at - at
+			fed = if wide
+				then Vector3.new(off.X, 0, off.Z).Magnitude < p.reach * POOL_MERGE and math.abs(off.Y) < 8
+				else inPatch(p, at, 6, 6)
+		else
+			fed = not wide and (p.at - at).Magnitude < F.PatchMerge
+		end
+		if fed then
+			p.untilT = math.max(p.untilT, t + lasts) -- (keeps it going, and brings a dying one back)
+			p.by = by or p.by
+			p.hurt = p.hurt or hurt
+			table.remove(patches, i) -- (to the back: the one longest left alone goes out first)
+			table.insert(patches, p)
+			return nil
+		end
+	end
+	local reach = if wide then radius :: number else F.PatchRadius
+	if wide then
+		-- The ordinary patches under it go out into it; and no more than PoolCap pools.
+		local pools, oldest = 0, nil
+		for i = #patches, 1, -1 do
+			local p = patches[i]
+			local off = p.at - at
+			if p.spots then
+				pools += 1
+				oldest = p
+			elseif
+				not p.hurt
+				and Vector3.new(off.X, 0, off.Z).Magnitude < reach * POOL_SWALLOW
+				and math.abs(off.Y) < 6
+			then
+				removePatch(p)
+			end
+		end
+		if oldest and pools >= (F.PoolCap or 16) then
+			removePatch(oldest)
+		end
+	end
+	if #patches >= F.PatchCap then
+		removePatch(patches[1]) -- (the one longest left alone)
+	end
+	local side = if wide then POOL_BED + 1 else 3.2
+	local part = bed(
+		"FirePatch",
+		Vector3.new(side, 0.6, side),
+		CFrame.new(at + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, math.random() * math.pi * 2, 0)
+	)
 	local emitters = {}
-	local fire = fireEmitter(part, 34, 2.4, 1.2)
+	local fire = if wide then fireEmitter(part, 30, 5, 1.4) else fireEmitter(part, 34, 2.4, 1.2)
 	emitters[fire] = fire.Rate
-	local tongues = fireEmitter(part, 10, 3.6, 1.5) -- (a few tall ones)
+	-- (A few tall ones.)
+	local tongues = if wide then fireEmitter(part, 8, 7.5, 1.9) else fireEmitter(part, 10, 3.6, 1.5)
 	tongues.Name = "Tongues"
 	emitters[tongues] = tongues.Rate
-	local smoke = smokeEmitter(part, 5, 6)
+	local smoke = if wide then smokeEmitter(part, 7, 13) else smokeEmitter(part, 5, 6)
 	emitters[smoke] = smoke.Rate
 	local embers = Instance.new("ParticleEmitter")
 	embers.Name = "Embers"
@@ -375,50 +541,64 @@ local function startPatch(at: Vector3, by: Player?, life: number?, hurt: boolean
 	embers.LightInfluence = 0
 	embers.Size = seq(0.16, 0.04)
 	embers.Lifetime = NumberRange.new(1.2, 2.4)
-	embers.Speed = NumberRange.new(3, 7)
+	embers.Speed = if wide then NumberRange.new(5, 12) else NumberRange.new(3, 7)
 	embers.SpreadAngle = Vector2.new(30, 30)
 	embers.EmissionDirection = Enum.NormalId.Top
 	embers.Acceleration = Vector3.new(0, 2, 0)
 	embers.Drag = 1
-	embers.Rate = 6
+	embers.Rate = if wide then 14 else 6
 	embers.Parent = part
 	emitters[embers] = embers.Rate
+	-- A pool's ring: a bed of flames at each spot the floor's there for.
+	local spots: { Vector3 }? = nil
+	if wide then
+		local list = { at }
+		refreshFloor()
+		local turn = math.random() * math.pi * 2
+		for i = 1, POOL_RING do
+			local spot = spotFrom(at, turn + i / POOL_RING * math.pi * 2, reach * POOL_OUT, 6)
+			if spot then
+				table.insert(list, spot)
+				local b = bed(
+					"Spot",
+					Vector3.new(POOL_BED, 0.5, POOL_BED),
+					CFrame.new(spot + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, math.random() * math.pi * 2, 0)
+				)
+				local e = fireEmitter(b, 12, 3.6, 1.2)
+				emitters[e] = e.Rate
+				b.Parent = part
+			end
+		end
+		spots = list
+	end
 	-- (Up off the ground, so it lights the walls, the trees and whoever's near, not just the dirt.)
 	local lift = Instance.new("Attachment")
 	lift.Name = "LightAt"
-	lift.Position = Vector3.new(0, 2.5, 0)
+	lift.Position = Vector3.new(0, if wide then 4 else 2.5, 0)
 	lift.Parent = part
-	local light = glow(lift, F.PatchRange, F.PatchBrightness)
+	local bright = if wide then F.PatchBrightness * 1.4 else F.PatchBrightness
+	local light = glow(lift, if wide then math.min(60, F.PatchRange * 1.2) else F.PatchRange, bright)
 	if Sounds.FlameCrackle and Sounds.FlameCrackle ~= "" then
 		local s = Instance.new("Sound")
 		s.Name = "Crackle"
 		s.SoundId = Sounds.FlameCrackle
 		s.Looped = true
-		s.Volume = 0.22
-		s.PlaybackSpeed = 0.33 + math.random() * 0.06
-		s.RollOffMinDistance = 6
-		s.RollOffMaxDistance = 60
+		s.Volume = if wide then 0.4 else 0.22
+		s.PlaybackSpeed = (if wide then 0.27 else 0.33) + math.random() * 0.06
+		s.RollOffMinDistance = if wide then 12 else 6
+		s.RollOffMaxDistance = if wide then 110 else 60
 		s.Parent = part
 		s:Play()
 	end
-	part:SetAttribute("Radius", F.PatchRadius)
+	part:SetAttribute("Radius", reach)
 	CollectionService:AddTag(part, PATCH_TAG)
-	local zone = Instance.new("Part")
-	zone.Name = "FireZone"
-	zone.Size = Vector3.new(F.PatchRadius * 2 + 1, 6, F.PatchRadius * 2 + 1)
-	zone.CFrame = CFrame.new(at + Vector3.new(0, 2, 0))
-	zone.Anchored = true
-	zone.CanCollide = false
-	zone.CanQuery = false
-	zone.CanTouch = false
-	zone.CastShadow = false
-	zone.Transparency = 1
+	local zone = bed("FireZone", Vector3.new(reach * 2 + 1, 6, reach * 2 + 1), CFrame.new(at + Vector3.new(0, 2, 0)))
 	local cost = Instance.new("PathfindingModifier")
 	cost.Label = PATCH_LABEL
 	cost.Parent = zone
 	zone.Parent = part
 	part.Parent = flames()
-	table.insert(patches, {
+	local patch: Patch = {
 		part = part,
 		at = at,
 		born = t,
@@ -426,8 +606,13 @@ local function startPatch(at: Vector3, by: Player?, life: number?, hurt: boolean
 		by = by,
 		emitters = emitters,
 		light = light,
+		bright = bright,
 		hurt = hurt,
-	})
+		reach = reach,
+		spots = spots,
+	}
+	table.insert(patches, patch)
+	return patch
 end
 
 -- Players standing in a patch that burns them (every tick, 0.25 s).
@@ -439,8 +624,7 @@ local function scorch(p: Patch)
 		if not h or not r or h.Health <= 0 or h.SeatPart or pl:GetAttribute("Status") ~= "Alive" then
 			continue
 		end
-		local off = r.Position - p.at
-		if Vector3.new(off.X, 0, off.Z).Magnitude < F.PatchRadius and off.Y > -2 and off.Y < 6 then
+		if inPatch(p, r.Position, 2, 6) then
 			local amount = PLAYER_BURN * 0.25
 			if amount >= h.Health then
 				pl:SetAttribute("DeathCause", "Burned")
@@ -484,22 +668,17 @@ local function tickPatches(t: number)
 		for e, rate in p.emitters do
 			e.Rate = rate * k
 		end
-		p.light:SetAttribute("Base", F.PatchBrightness * k)
-		p.light.Brightness = F.PatchBrightness * k
+		p.light:SetAttribute("Base", p.bright * k)
+		p.light.Brightness = p.bright * k
 		if k > 0.3 and p.hurt then
 			scorch(p)
 		end
 		if k > 0.3 and people then
 			-- People who walk into it (residents, guards, police) are hurt by it, as by the stream.
 			for npc, part in people do
-				local off = part.Position - p.at
-				if
-					Vector3.new(off.X, 0, off.Z).Magnitude < F.PatchRadius
-					and off.Y > -3
-					and off.Y < 6
-					and t - (bystanderAt[npc] or -10) > BYSTANDER_GAP
-				then
+				if inPatch(p, part.Position, 3, 6) and t - (bystanderAt[npc] or -10) > BYSTANDER_GAP then
 					bystanderAt[npc] = t
+					local off = part.Position - p.at
 					local away = Vector3.new(off.X, 0, off.Z)
 					away = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
 					pcall(Game.Bystanders.shot, npc, p.at, p.by, away * 10 + Vector3.new(0, 12, 0))
@@ -508,8 +687,7 @@ local function tickPatches(t: number)
 		end
 		if k > 0.3 then
 			for _, m in live do
-				local off = (m.PrimaryPart :: BasePart).Position - p.at
-				if Vector3.new(off.X, 0, off.Z).Magnitude < F.PatchRadius and math.abs(off.Y) < 6 then
+				if inPatch(p, (m.PrimaryPart :: BasePart).Position, 6, 6) then
 					ignite(m, p.by, p.at)
 				end
 			end
@@ -547,61 +725,73 @@ local function tickBurning(t: number)
 end
 
 -- The stream -------------------------------------------------------------------------------------
--- (Retired: the napalm launcher lobs globs instead, Flame.lob below. Kept for a gun without .Lob.)
+-- (The flamethrower's. The napalm launcher lobs globs instead, Flame.lob below.)
 
 -- One tick of `player`'s stream (server/Gun.use: owned, in hand, able, off cooldown). `from` and
--- `look` as Gun lined them up; `inRound`: out on a night (not the lobby).
-function Flame.fire(player: Player, gun: any, from: Vector3, look: Vector3, inRound: boolean)
+-- `look` as Gun lined them up; `inRound`: out on a night (not the lobby). Returns where it ended,
+-- the floor it lit there (nil: none within STREAM_DROP, or water) and how many it caught this
+-- tick: creatures, the teacher, people, a car (Flame.debugSpray's).
+function Flame.fire(
+	player: Player,
+	gun: any,
+	from: Vector3,
+	look: Vector3,
+	inRound: boolean
+): (Vector3, Vector3?, number)
 	local character = player.Character
 	local ignore: { Instance } = { character :: Instance }
 	local hit = solidRay(from, look * gun.Range, ignore)
 	local to = if hit then hit.Position else from + look * gun.Range
 	local length = (to - from).Magnitude
-	-- Where it lands burns. Into thin air, the burning stuff falls short onto whatever's below.
-	if hit and hit.Material ~= Enum.Material.Water then
-		startPatch(hit.Position + hit.Normal * 0.4, player) -- (off a wall, not in it)
-	elseif not hit then
-		local fall = solidRay(to, Vector3.new(0, -10, 0), ignore)
-		if fall and fall.Material ~= Enum.Material.Water then
-			startPatch(fall.Position, player)
+	-- Where it ends, the floor burns: under what it struck (up a wall, the fire runs down to its
+	-- foot), or out in thin air whatever's below what falls from it.
+	local floor: Vector3? = nil
+	if not hit or hit.Material ~= Enum.Material.Water then
+		refreshFloor()
+		floor = floorUnder(to, if hit then hit.Normal else Vector3.zero, STREAM_DROP)
+		if floor then
+			startPatch(floor, player)
 		end
 	end
 	Net.Event:FireAllClients("FlameFx", player, from, to)
+	local caught = 0
+	if not inRound then
+		return to, floor, caught -- (the lobby: the fire on the ground, nothing more)
+	end
 	local t = os.clock()
-	if inRound then
-		local minions = workspace:FindFirstChild("Minions")
-		for _, m in if minions then minions:GetChildren() else {} do
-			local root = if m:IsA("Model") then m.PrimaryPart else nil
-			if
-				root
-				and m:GetAttribute("Minion")
-				and m:GetAttribute("MinionState") ~= "Dead"
-				and inStream(from, look, length, root.Position, ignore)
-			then
-				if burning[m] then
-					burning[m].untilT = t + F.BurnTime
-					if Game.Minions.damage(m, from, F.StreamDamage, player, { source = "Fire", burn = true }) then
-						char(m)
-						extinguish(m)
-					end
-				else
-					ignite(m, player, from)
+	local minions = workspace:FindFirstChild("Minions")
+	for _, m in if minions then minions:GetChildren() else {} do
+		local root = if m:IsA("Model") then m.PrimaryPart else nil
+		if
+			root
+			and m:GetAttribute("Minion")
+			and m:GetAttribute("MinionState") ~= "Dead"
+			and inStream(from, look, length, root.Position, ignore)
+		then
+			caught += 1
+			if burning[m] then
+				burning[m].untilT = t + F.BurnTime
+				if Game.Minions.damage(m, from, F.StreamDamage, player, { source = "Fire", burn = true }) then
+					char(m)
+					extinguish(m)
 				end
+			else
+				ignite(m, player, from)
 			end
 		end
-		for _, model in Game.Monster.models() do
-			local part = model:FindFirstChild("UpperTorso") or model.PrimaryPart
-			if part and part:IsA("BasePart") and inStream(from, look, length, part.Position, ignore) then
-				onTeacher(player, model)
-			end
+	end
+	for _, model in Game.Monster.models() do
+		local part = model:FindFirstChild("UpperTorso") or model.PrimaryPart
+		if part and part:IsA("BasePart") and inStream(from, look, length, part.Position, ignore) then
+			caught += 1
+			onTeacher(player, model)
 		end
-		if Game.Bystanders then
-			for npc, part in Game.Bystanders.shootable() do
-				if
-					t - (bystanderAt[npc] or -10) > BYSTANDER_GAP
-					and part:IsA("BasePart")
-					and inStream(from, look, length, part.Position, ignore)
-				then
+	end
+	if Game.Bystanders then
+		for npc, part in Game.Bystanders.shootable() do
+			if part:IsA("BasePart") and inStream(from, look, length, part.Position, ignore) then
+				caught += 1
+				if t - (bystanderAt[npc] or -10) > BYSTANDER_GAP then
 					bystanderAt[npc] = t
 					local push = Vector3.new(look.X, 0, look.Z)
 					push = if push.Magnitude > 0.1 then push.Unit * 26 else Vector3.zero
@@ -609,14 +799,20 @@ function Flame.fire(player: Player, gun: any, from: Vector3, look: Vector3, inRo
 				end
 			end
 		end
-		if t >= (nextNoise[player] or 0) then
-			nextNoise[player] = t + F.NoiseGap
-			Game.Noise.emit(from, gun.Noise, "Flame", player)
-		end
 	end
+	-- A car it's playing on (its end on the bodywork).
+	local G = Game.Gun
+	if hit and G and typeof(G.carAt) == "function" and typeof(G.carHit) == "function" and G.carAt(hit.Instance) then
+		caught += 1
+		G.carHit(hit.Instance, gun.StreamCarDamage or 2, player)
+	end
+	if t >= (nextNoise[player] or 0) then
+		nextNoise[player] = t + F.NoiseGap
+		Game.Noise.emit(from, gun.Noise, "Flame", player)
+	end
+	return to, floor, caught
 end
 
--- Every patch out (Studio debug, or a fresh map).
 -- Blazes: burning down, out, and charred when it's time.
 local function tickBlazes(t: number)
 	for model, b in blazes do
@@ -741,6 +937,7 @@ function Flame.burn(model: Model, seconds: number, opts: { [string]: any }?)
 	}
 end
 
+-- Every patch out (Studio debug, or a fresh map).
 function Flame.clear()
 	for i = #patches, 1, -1 do
 		removePatch(patches[i])
@@ -757,7 +954,8 @@ function Flame.clear()
 end
 
 -- Fire round `pos` right now: how many live patches within `radius` (flat; up to 6 above or
--- below), and who lit the newest of them. (Career/Wrecks: a car left burning goes up.)
+-- below), and who lit the newest of them. A pool of fire counts from its edge, as POOL_HEAT of
+-- them. (Career/Wrecks: a car left burning goes up.)
 function Flame.heatAt(pos: Vector3, radius: number): (number, Player?)
 	local t = os.clock()
 	local n, by, newest = 0, nil, -math.huge
@@ -766,8 +964,9 @@ function Flame.heatAt(pos: Vector3, radius: number): (number, Player?)
 			continue
 		end
 		local off = p.at - pos
-		if Vector3.new(off.X, 0, off.Z).Magnitude < radius and math.abs(off.Y) < 6 then
-			n += 1
+		local reach = if p.spots then radius + p.reach - F.PatchRadius else radius
+		if Vector3.new(off.X, 0, off.Z).Magnitude < reach and math.abs(off.Y) < 6 then
+			n += if p.spots then POOL_HEAT else 1
 			if p.born > newest then
 				newest, by = p.born, p.by
 			end
@@ -776,9 +975,24 @@ function Flame.heatAt(pos: Vector3, radius: number): (number, Player?)
 	return n, by
 end
 
--- How many patches are burning (debug).
-function Flame.count(): number
-	return #patches
+-- How many patches are burning, and how many of them are pools of fire (debug).
+function Flame.count(): (number, number)
+	local pools = 0
+	for _, p in patches do
+		if p.spots then
+			pools += 1
+		end
+	end
+	return #patches, pools
+end
+
+-- How many creatures are alight right now (debug).
+function Flame.alight(): number
+	local n = 0
+	for _ in burning do
+		n += 1
+	end
+	return n
 end
 
 -- (Arms, phase 2e: the fire staff and the molotov.) Fire round `pos` right now, a bolt landing or
@@ -832,16 +1046,17 @@ end
 -- (Arms, phase 2e.) A patch as Flame.patch lights one (a minute; never hurts a player), with
 -- opts.glow its light's share of a patch's reach (0: no light of its own: a molotov's ring and a
 -- bolt's spatters, lit by the patch in their middle). Merged into a patch already there, that one
--- keeps its own light. Returns whether a new patch was lit.
+-- keeps its own light. opts.radius (wider than a patch's own): a POOL of fire that many studs
+-- round `at` instead (the oxygen's fireballs; `at` on the floor), its own light whatever opts.glow.
+-- Returns whether a new patch was lit.
 function Flame.spill(at: Vector3, by: Player?, opts: { [string]: any }?): boolean
 	local o = opts or {}
-	local last = patches[#patches]
-	startPatch(at, by, if typeof(o.life) == "number" then o.life else nil, false)
-	local p = patches[#patches]
-	if not p or p == last then
+	local life = if typeof(o.life) == "number" then o.life else nil
+	local p = startPatch(at, by, life, false, if typeof(o.radius) == "number" then o.radius else nil)
+	if not p then
 		return false
 	end
-	if typeof(o.glow) == "number" then
+	if typeof(o.glow) == "number" and not p.spots then
 		if o.glow <= 0 then
 			p.light.Enabled = false
 		else
@@ -872,7 +1087,6 @@ local GLOB_STEP = 1 / 20 -- s: how often the globs in the air move on (each a ca
 local GLOBS_EACH = 30 -- in the air at once, a shooter (a cap on the server's work: more are refused)
 local GLOB_SPATTER = 0.35 -- a glob's chance of a second patch beside the first
 local SPATTER = { 5.2, 6 } -- studs out from the first (PatchMerge is 5: nearer would just feed it)
-local DRIP = 40 -- studs down from the burst to the floor it runs down onto
 local INHERIT_MAX = 140 -- studs/s of a flier's own speed a glob carries, at the most
 local nextBurstNoise: { [Player]: number } = {}
 
@@ -881,67 +1095,10 @@ local nextBurstNoise: { [Player]: number } = {}
 -- holds (a round's hole, and on).
 Flame.paneHit = nil :: ((BasePart, Player?, Vector3, Vector3) -> boolean)?
 
--- The floor and walls only (not players, creatures, people or the fire); and water by itself.
-local floorParams = RaycastParams.new()
-floorParams.FilterType = Enum.RaycastFilterType.Exclude
-floorParams.RespectCanCollide = true
-floorParams.IgnoreWater = false
+-- Water by itself (a glob into it goes out).
 local waterParams = RaycastParams.new()
 waterParams.FilterType = Enum.RaycastFilterType.Include
 waterParams.IgnoreWater = false
-
-local function everyone(): { Instance }
-	local list: { Instance } = {}
-	for _, p in Players:GetPlayers() do
-		if p.Character then
-			table.insert(list, p.Character)
-		end
-	end
-	return list
-end
-
-local function refreshFloor()
-	local skip = everyone()
-	table.insert(skip, flames())
-	local minions = workspace:FindFirstChild("Minions")
-	if minions then
-		table.insert(skip, minions)
-	end
-	for _, m in Game.Monster.models() do
-		table.insert(skip, m)
-	end
-	if Game.Bystanders then
-		for model in Game.Bystanders.shootable() do
-			table.insert(skip, model)
-		end
-	end
-	floorParams.FilterDescendantsInstances = skip
-end
-
--- The floor under a burst at `at` (stepped `normal` off what it struck: a wall's runs down to its
--- foot, a ceiling's drips to the floor): nil over nothing within DRIP, or onto water.
-local function floorUnder(at: Vector3, normal: Vector3): Vector3?
-	local start = at + normal * 0.8 + Vector3.new(0, 0.6, 0)
-	local r = workspace:Raycast(start, Vector3.new(0, -DRIP, 0), floorParams)
-	if r and r.Material ~= Enum.Material.Water then
-		return r.Position
-	end
-	return nil
-end
-
--- `dist` from a floor point toward `angle`, on the floor there and this side of any wall.
-local function spotFrom(center: Vector3, angle: number, dist: number): Vector3?
-	local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
-	local lift = Vector3.new(0, 1.2, 0)
-	if workspace:Raycast(center + lift, dir * dist, floorParams) then
-		return nil
-	end
-	local r = workspace:Raycast(center + lift + dir * dist, Vector3.new(0, -4, 0), floorParams)
-	if r and r.Material ~= Enum.Material.Water then
-		return r.Position
-	end
-	return nil
-end
 
 -- Glob `g` bursts on `hit` (Gun.cast's): the fire on the floor under it, and round it whatever's in
 -- reach alight.
@@ -972,7 +1129,10 @@ local function burst(g: Glob, hit: any)
 	end
 	local radius = gun.GlobRadius or 5
 	local struck = if hit.kind == "Minion" or hit.kind == "Monster" then hit.who else nil
-	Flame.igniteNear(centre, radius, by, { damage = gun.GlobDamage or 1, hit = struck })
+	local caught = Flame.igniteNear(centre, radius, by, { damage = gun.GlobDamage or 1, hit = struck })
+	if g.report then
+		g.report.caught = caught
+	end
 	-- People in it go down as if shot (police count it, residents die of it), once in a while.
 	local B = Game.Bystanders
 	local t = os.clock()
@@ -1139,25 +1299,38 @@ local function aimAt(from: Vector3, to: Vector3, speed: number, g: number, high:
 	return (level.Unit * math.cos(angle) + Vector3.yAxis * math.sin(angle)).Unit
 end
 
+-- The way `player` faces, tipped `degrees` up from level (-90 straight down); nil with no body.
+local function debugAim(player: Player, degrees: any, default: number): (Vector3?, Vector3?)
+	local c = player.Character
+	local head = c and c:FindFirstChild("Head") :: BasePart?
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not head or not root then
+		return nil, nil
+	end
+	local face = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	face = if face.Magnitude > 0.05 then face.Unit else Vector3.zAxis
+	local pitch = math.rad(math.clamp(tonumber(degrees) or default, -90, 90))
+	return head.Position, (face * math.cos(pitch) + Vector3.yAxis * math.sin(pitch)).Unit
+end
+
 -- Debug (GigglesDebug "napalm"): one glob from `player`'s head as if their launcher fired it (no
 -- launcher needed, no cooldown). `what`: degrees up from level the way they face (default 45; -90
 -- straight down), "monster" onto the teacher (the flat arc; `b` "high": the mortar's), a Vector3
 -- onto that spot (`b` "high" too), "count" what's in the air and burning now. Waits for it to come
 -- down (12 s at most): where, on what ("World", "Minion", "Monster", "Bystander", "Car", "Water",
--- "Gone"), the floor it lit, how long it flew, and the patches burning.
+-- "Gone"), the floor it lit, how long it flew, how many it set alight within its radius, and the
+-- patches burning.
 function Flame.debugLob(player: Player, what: any, b: any): any
 	if what == "count" then
-		return { InAir = #globs, Patches = Flame.count(), Cap = F.PatchCap }
+		local n, pools = Flame.count()
+		return { InAir = #globs, Patches = n, Pools = pools, Alight = Flame.alight(), Cap = F.PatchCap }
 	end
-	local c = player.Character
-	local head = c and c:FindFirstChild("Head") :: BasePart?
-	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not head or not root then
+	local gun = Config.Guns.NapalmLauncher
+	local speed = gun.GlobSpeed or 110
+	local from, look = debugAim(player, what, 45)
+	if not from or not look then
 		return "no character"
 	end
-	local gun = Config.Guns.Flamethrower
-	local speed = gun.GlobSpeed or 110
-	local from = head.Position
 	local target: Vector3? = nil
 	if what == "monster" then
 		local m = Game.Monster.model()
@@ -1169,14 +1342,8 @@ function Flame.debugLob(player: Player, what: any, b: any): any
 	elseif typeof(what) == "Vector3" then
 		target = what
 	end
-	local look: Vector3
 	if target then
 		look = aimAt(from, target, speed, gun.GlobGravity or 55, b == "high")
-	else
-		local face = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-		face = if face.Magnitude > 0.05 then face.Unit else Vector3.zAxis
-		local pitch = math.rad(math.clamp(tonumber(what) or 45, -90, 90))
-		look = (face * math.cos(pitch) + Vector3.yAxis * math.sin(pitch)).Unit
 	end
 	local report: { [string]: any } = {}
 	local g = launch(player, gun, from, look * speed, player:GetAttribute("Status") == "Alive")
@@ -1195,7 +1362,53 @@ function Flame.debugLob(player: Player, what: any, b: any): any
 			if report.at then (report.at - from).Magnitude else 0
 		),
 		Pitch = string.format("%.1f°", math.deg(math.asin(math.clamp(look.Y, -1, 1)))),
-		Patches = Flame.count(),
+		Radius = gun.GlobRadius or 5,
+		Caught = report.caught or 0, -- (creatures and the teacher set alight by it; none in the lobby)
+		Alight = Flame.alight(),
+		Patches = (Flame.count()),
+	}
+end
+
+-- Debug (GigglesDebug "flame"): `player`'s flamethrower, as if held down (none needed), from their
+-- head the way they face, tipped `degrees` up from level (default -12: onto the ground a few
+-- strides off), for `seconds` (default 1, 5 at the most). What it did: how far the stream reached,
+-- where it ended and the floor it lit there, how many it caught (the most in any one tick), the
+-- patches it lit, and what's burning now.
+function Flame.debugSpray(player: Player, degrees: any, seconds: any): any
+	local gun = Config.Guns.Flamethrower
+	local from, look = debugAim(player, degrees, -12)
+	if not from or not look then
+		return "no character"
+	end
+	local inRound = player:GetAttribute("Status") == "Alive"
+	local before = Flame.count()
+	local ticks = math.max(1, math.floor(math.clamp(tonumber(seconds) or 1, 0, 5) / gun.Cooldown + 0.5))
+	local to, floor, most = from, nil :: Vector3?, 0
+	for i = 1, ticks do
+		local head = player.Character and player.Character:FindFirstChild("Head")
+		if not head or not head:IsA("BasePart") then
+			break
+		end
+		from = head.Position
+		local caught: number
+		to, floor, caught = Flame.fire(player, gun, from, look, inRound)
+		most = math.max(most, caught)
+		if i < ticks then
+			task.wait(gun.Cooldown)
+		end
+	end
+	local n, pools = Flame.count()
+	return {
+		Ticks = ticks,
+		Reach = string.format("%.1f of %d studs", (to - from).Magnitude, gun.Range),
+		Ended = to,
+		Floor = floor or "none (nothing under it, or water)",
+		Pitch = string.format("%.1f°", math.deg(math.asin(math.clamp(look.Y, -1, 1)))),
+		Caught = most, -- (in the stream at once: creatures, the teacher, people, a car; none in the lobby)
+		Alight = Flame.alight(),
+		Lit = n - before,
+		Patches = n,
+		Pools = pools,
 	}
 end
 

@@ -17,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 local CollectionService = game:GetService("CollectionService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Gun = require(script.Parent.Parent.Parent.Gun)
 
 local Arms = {}
@@ -34,7 +35,8 @@ local EMBER = Color3.fromRGB(190, 60, 20)
 local GLASS = Color3.fromRGB(150, 170, 130)
 local WINDOW_TAG = "CareerWindow"
 local ECHO_WINDOW = 1.5 -- seconds: the server's echo of your own bolt comes back within this
-local MAX_BOLTS = 12 -- in the air at once (a cap on the effect, not on the game)
+-- (24 since the staff's bolts fly 3000 studs, 2026-12-13: held down, more of them are up at once.)
+local MAX_BOLTS = 24 -- in the air at once (a cap on the effect, not on the game)
 
 local ownBolts: { number } = {} -- (when you fired each one not yet echoed)
 local live = 0
@@ -200,13 +202,13 @@ end
 
 -- A bolt from `from` to `to` at `speed` studs/s: flown, then its burst where it ends.
 local function flyBolt(from: Vector3, to: Vector3, speed: number)
-	if live >= MAX_BOLTS then
-		burst(to, 1)
-		return
-	end
 	local d = to - from
 	local dist = d.Magnitude
 	local time = dist / math.max(speed, 1)
+	if live >= MAX_BOLTS then
+		task.delay(time, burst, to, 1) -- (not drawn in the air: its burst when it would have got there)
+		return
+	end
 	local p, l = boltPart(from)
 	live += 1
 	sound("Swing", from, { Volume = 0.45, PlaybackSpeed = 0.7, RollOffMaxDistance = 80 })
@@ -242,7 +244,7 @@ local function flyBolt(from: Vector3, to: Vector3, speed: number)
 		p.CFrame = CFrame.new(from + d * k)
 	end)
 end
-Arms.flyBolt = flyBolt -- (client Career/Oxygen: the fire from your own fingertips, drawn at the click)
+Arms.flyBolt = flyBolt -- (for whoever draws one; the oxygen's fireballs are client/Flame's own now)
 
 local aimParams = RaycastParams.new()
 aimParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -265,7 +267,7 @@ local function onOwnBolt(gun: any, muzzle: Vector3, origin: Vector3, look: Vecto
 		table.insert(skip, cam)
 	end
 	aimParams.FilterDescendantsInstances = skip
-	local range = gun.Range or 120
+	local range = Shared.fireReach(origin, look, gun.Range or 120) -- (as server Career/Arms flies it)
 	local hit = workspace:Raycast(origin, look * range, aimParams)
 	local to = if hit then hit.Position else origin + look * range
 	table.insert(ownBolts, os.clock())

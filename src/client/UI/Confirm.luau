@@ -14,27 +14,36 @@
 -- offer that came from using something keeps it from asking again straight away.
 -- Never in a Career round: there everything's ordered at the base computer (client
 -- Nights/Career/Session's store; Shared.Nights.Career.inRound).
+-- The line about the thing is reading text (Theme.reading, 2026-12-13: it was small and grey):
+-- it takes the lines it needs, and the card grows under it.
 
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local ItemView = require(script.Parent.ItemView)
 local Theme = require(script.Parent.Theme)
 
 local Confirm = {}
 
 local player = Players.LocalPlayer
 local C = Theme.Colors
-local W, H = 360, 170
+local W = 360
 local PAD = 14
 local PIC = 52
 local BUTTON_H = 40
+local DETAIL_Y = PAD + 42 -- the line about it, under the question
+local DETAIL_SIZE = 14
+local DETAIL_LINE = 1.2 -- (LineHeight)
+local DETAIL_MIN, DETAIL_MAX = 34, 86 -- its height: two lines' worth at the least, five at the most
+local BALANCE_H = 16
 local ARM = 0.35 -- presses this soon after it comes up don't count (a held or spammed click)
 local REOPEN = 0.4 -- and nothing new comes up this soon after one goes away
 local SNOOZE = 4 -- said no to an offer from using something: using it again only clicks, for now
@@ -52,6 +61,7 @@ type View = {
 	question: string,
 	detail: string,
 	picture: string?,
+	model: string?, -- (with no picture: the item whose own model shows, UI/ItemView)
 	send: (() -> ())?, -- nil: they can't afford it (just OK)
 	still: () -> boolean, -- false once there's nothing left to offer (bought, found more...)
 }
@@ -67,6 +77,7 @@ local watch: RBXScriptConnection? = nil
 
 local gui: ScreenGui
 local panel: Frame
+local cardH = DETAIL_Y + DETAIL_MIN + 4 + BALANCE_H + 10 + BUTTON_H + PAD -- (render sets it)
 local scale: UIScale
 local picture: ImageLabel
 local question: TextLabel
@@ -142,6 +153,7 @@ local function viewFor(id: string, how: string): View?
 					Config.money(cheapest.Price)
 				),
 				picture = Config.IconImages[id],
+				model = id,
 				still = still,
 			}
 		end
@@ -161,6 +173,7 @@ local function viewFor(id: string, how: string): View?
 				),
 			detail = troll.Description or "",
 			picture = Config.IconImages[id],
+			model = id,
 			send = function()
 				Net.Request:FireServer("Buy", id, pack.Count)
 			end,
@@ -180,6 +193,7 @@ local function viewFor(id: string, how: string): View?
 				question = "Not enough cash.",
 				detail = string.format("The %s costs %s.", gun.Name, Config.money(gun.Price)),
 				picture = Config.IconImages[id],
+				model = id,
 				still = still,
 			}
 		end
@@ -187,6 +201,7 @@ local function viewFor(id: string, how: string): View?
 			question = string.format("Buy the %s for %s?", gun.Name, Config.money(gun.Price)),
 			detail = gun.Description or "",
 			picture = Config.IconImages[id],
+			model = id,
 			send = function()
 				Net.Request:FireServer("BuyGear", id)
 			end,
@@ -206,6 +221,7 @@ local function viewFor(id: string, how: string): View?
 				question = "Not enough cash.",
 				detail = string.format("The %s costs %s.", perk.Title, Config.money(perk.Price)),
 				picture = Config.IconImages[id],
+				model = id,
 				still = still,
 			}
 		end
@@ -213,6 +229,7 @@ local function viewFor(id: string, how: string): View?
 			question = string.format("Buy the %s for %s?", perk.Name, Config.money(perk.Price)),
 			detail = perk.Description,
 			picture = Config.IconImages[id],
+			model = id,
 			send = function()
 				Net.Request:FireServer("BuyPerk", id)
 			end,
@@ -277,17 +294,18 @@ local function fit()
 		return
 	end
 	local view = cam.ViewportSize
-	local s = math.clamp(math.min((view.X - 32) / W, (view.Y - 120) / H), 0.6, 1)
+	local s = math.clamp(math.min((view.X - 32) / W, (view.Y - 120) / cardH), 0.6, 1)
 	scale.Scale = s
-	local top = math.max(8, math.min(view.Y / 2 + 40, view.Y - 100 - H * s))
+	local top = math.max(8, math.min(view.Y / 2 + 40, view.Y - 100 - cardH * s))
 	panel.Position = UDim2.fromOffset(view.X / 2, top)
 end
 
 local function render(view: View)
 	local image = view.picture
-	picture.Visible = image ~= nil
+	local viewed = ItemView.set(picture, if image then nil else view.model)
+	picture.Visible = image ~= nil or viewed
 	picture.Image = image or ""
-	local x = if image then PAD + PIC + 12 else PAD
+	local x = if image or viewed then PAD + PIC + 12 else PAD
 	for _, label in { question, detail, balance } do
 		label.Position = UDim2.fromOffset(x, label.Position.Y.Offset)
 		label.Size = UDim2.new(1, -(x + PAD), 0, label.Size.Y.Offset)
@@ -295,20 +313,35 @@ local function render(view: View)
 	question.Text = view.question
 	detail.Text = view.detail
 	balance.Text = "You have " .. Config.money(coins())
+	-- The line about it gets the height it needs; the balance, the buttons and the card's foot
+	-- follow it down.
+	local need = DETAIL_MIN
+	local ok, bounds = pcall(function()
+		return TextService:GetTextSize(view.detail, DETAIL_SIZE, Theme.Read, Vector2.new(W - x - PAD - 2, 1000))
+	end)
+	if ok then
+		need = math.clamp(math.ceil(bounds.Y * DETAIL_LINE) + 2, DETAIL_MIN, DETAIL_MAX)
+	end
+	detail.Size = UDim2.new(1, -(x + PAD), 0, need)
+	balance.Position = UDim2.fromOffset(x, DETAIL_Y + need + 4)
+	cardH = DETAIL_Y + need + 4 + BALANCE_H + 10 + BUTTON_H + PAD
+	panel.Size = UDim2.fromOffset(W, cardH)
 	local buyKey, noKey = keyHints()
 	local half = (W - PAD * 2 - 10) / 2
+	local buttonY = cardH - PAD - BUTTON_H
+	buyButton.Position = UDim2.fromOffset(PAD, buttonY)
 	if view.send then
 		buyButton.Visible = true
 		buyButton.Text = caption("BUY", buyKey)
 		noButton.Text = caption("NO", noKey)
 		noButton.TextColor3 = C.Muted
-		noButton.Position = UDim2.fromOffset(PAD + half + 10, H - PAD - BUTTON_H)
+		noButton.Position = UDim2.fromOffset(PAD + half + 10, buttonY)
 		noButton.Size = UDim2.fromOffset(half, BUTTON_H)
 	else
 		buyButton.Visible = false
 		noButton.Text = "OK"
 		noButton.TextColor3 = C.Text
-		noButton.Position = UDim2.fromOffset((W - half) / 2, H - PAD - BUTTON_H)
+		noButton.Position = UDim2.fromOffset((W - half) / 2, buttonY)
 		noButton.Size = UDim2.fromOffset(half, BUTTON_H)
 	end
 end
@@ -445,7 +478,7 @@ function Confirm.init(dependencies)
 	panel = Theme.panel({
 		Name = "Card",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Size = UDim2.fromOffset(W, H),
+		Size = UDim2.fromOffset(W, cardH),
 		Visible = false,
 		Parent = gui,
 	})
@@ -473,10 +506,18 @@ function Confirm.init(dependencies)
 		return label
 	end
 	question = text(PAD, 42, { Font = Theme.Bold, TextSize = 17, TextColor3 = C.Text })
-	detail = text(PAD + 42, 32, { Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = C.Muted })
-	balance = text(PAD + 76, 16, { Font = Theme.Bold, TextSize = 13, TextColor3 = GOLD })
+	detail = Theme.reading({
+		Position = UDim2.fromOffset(PAD, DETAIL_Y),
+		Size = UDim2.new(1, -PAD * 2, 0, DETAIL_MIN),
+		TextSize = DETAIL_SIZE,
+		LineHeight = DETAIL_LINE,
+		TextTransparency = 0.1,
+		Text = "",
+		Parent = panel,
+	})
+	balance = text(DETAIL_Y + DETAIL_MIN + 4, BALANCE_H, { Font = Theme.Bold, TextSize = 13, TextColor3 = GOLD })
 	buyButton = Theme.button({
-		Position = UDim2.fromOffset(PAD, H - PAD - BUTTON_H),
+		Position = UDim2.fromOffset(PAD, cardH - PAD - BUTTON_H),
 		Size = UDim2.fromOffset((W - PAD * 2 - 10) / 2, BUTTON_H),
 		BackgroundColor3 = BUY_BACK,
 		RichText = true,
@@ -485,7 +526,7 @@ function Confirm.init(dependencies)
 		Parent = panel,
 	})
 	noButton = Theme.button({
-		Position = UDim2.fromOffset(PAD + (W - PAD * 2 - 10) / 2 + 10, H - PAD - BUTTON_H),
+		Position = UDim2.fromOffset(PAD + (W - PAD * 2 - 10) / 2 + 10, cardH - PAD - BUTTON_H),
 		Size = UDim2.fromOffset((W - PAD * 2 - 10) / 2, BUTTON_H),
 		RichText = true,
 		TextSize = 16,

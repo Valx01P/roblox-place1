@@ -59,7 +59,7 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b)
 	if typeof(action) ~= "string" then
 		return
 	end
-	if action == "EndVote" then
+	if action == "EndVote" or action == "GetUp" then
 		Game.Round.onRequest(player, action, a)
 	elseif action == "TentSet" or action == "TentStart" or action == "TentLeave" then
 		Game.Tents.onRequest(player, action, a, b)
@@ -71,6 +71,8 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b)
 		Game.Gun.buyPerk(player, a) -- (Config.Perks: the gun light, the super flashlight)
 	elseif action == "BuyAmmo" then
 		Game.Gun.buyAmmo(player)
+	elseif action == "GunLight" then
+		Game.Gun.setLight(player, a) -- (UI/Hotbar's F with a lit gun in hand: "Low" | "Full")
 	elseif action == "Equip" or action == "Use" then
 		Game.Items.onRequest(player, action, a, b) -- ("Use": the camera's look, and its origin)
 	elseif action == "Struggle" then
@@ -173,7 +175,8 @@ if RunService:IsStudio() then
 			return {
 				Pistol = Game.Data.ownsGear(who, "Pistol"),
 				Rifle = Game.Data.ownsGear(who, "Rifle"),
-				Flamethrower = Game.Data.ownsGear(who, "Flamethrower"), -- (the napalm launcher)
+				Flamethrower = Game.Data.ownsGear(who, "Flamethrower"), -- (the stream)
+				NapalmLauncher = Game.Data.ownsGear(who, "NapalmLauncher"), -- (its own item, 2026-12-13)
 				Minigun = Game.Data.ownsGear(who, "Minigun"),
 				FireStaff = Game.Data.ownsGear(who, "FireStaff"),
 				Belt = who:GetAttribute(Config.Guns.Minigun.AmmoAttr),
@@ -187,6 +190,12 @@ if RunService:IsStudio() then
 			-- at most) and returns where, on what, the floor it lit, how long it flew, the patches
 			-- burning. "count": globs in the air and patches burning now.
 			return Game.Flame.debugLob(player, a, b)
+		elseif cmd == "flame" and player then
+			-- flame [degrees] [seconds]: player 1's flamethrower as if held down (none needed), from
+			-- their head the way they face, `a` degrees up from level (-12 by default: onto the ground
+			-- a few strides off), for `b` seconds (1; 5 at most). Returns how far the stream reached,
+			-- where it ended, the floor it lit, how many it caught, the patches burning.
+			return Game.Flame.debugSpray(player, a, b)
 		elseif cmd == "monster" then
 			if a == "activate" then
 				Game.Monster.activate()

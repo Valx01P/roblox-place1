@@ -951,10 +951,87 @@ local function debugTown(arg: any): string
 	)
 end
 
--- Studio: `night career phase Base|Heist`, `clock 6:40`, `sell`, `coins 500`, `town [seed]`.
+-- `career hotbar [n]`: things for the hotbar until it has `n` squares (default: all there is), to
+-- try its pages (client UI/Hotbar: ten a page): each gun, the gear that's held (tools, full
+-- packs), three of each troll, then a candy bar, the cutters and a fuse. Returns how many it has.
+local function debugHotbar(player: Player, arg: any): string
+	local want = tonumber(arg) or math.huge
+	local function squares(): number
+		local n = 0
+		for _, item in Config.ItemOrder do
+			if Game.Items.has(player, item) then
+				n += 1
+			end
+		end
+		return n
+	end
+	local grants: { () -> () } = {}
+	for _, gun in Config.Gear do
+		table.insert(grants, function()
+			Game.Gun.grant(player, gun.Id)
+		end)
+	end
+	for _, g in Shared.Gear do
+		if g.hotbar and g.kind == "consumable" then
+			table.insert(grants, function()
+				player:SetAttribute(Shared.countAttr(g.id), g.cap or g.pack or 1)
+			end)
+		elseif g.hotbar and g.kind == "tool" then
+			table.insert(grants, function()
+				Shared.give(player, g.id)
+				player:SetAttribute(Shared.kitAttr(g.id), true)
+			end)
+		end
+	end
+	for _, troll in Config.Shop do
+		table.insert(grants, function()
+			Game.Trolls.grant(player, troll.Id, 3)
+		end)
+	end
+	for _, item in { "Snack", "Cutters", "Fuse" } do
+		table.insert(grants, function()
+			Game.Items.give(player, item, 1)
+		end)
+	end
+	for _, grant in grants do
+		if squares() >= want then
+			break
+		end
+		grant()
+	end
+	return string.format("hotbar: %d squares", squares())
+end
+
+-- Studio: `night career phase Base|Heist`, `clock 6:40`, `sell`, `coins 500`, `town [seed]`,
+-- `shop [upgrades|gear|weapons|pranks]` (onto the stool, the store open at that section),
+-- `shopkey up|down|left|right|enter` (that key at the store), `hotbar [n]` (fill the hotbar to n
+-- squares), `hotbarkey page|1..0|use|e|hold3|light` (the hotbar's page key, a square's number
+-- key, one click, E, the button held 3 seconds, F).
 function Session.debug(player: Player, sub: string, arg: any): any
 	if sub == "town" then
 		return debugTown(arg)
+	elseif sub == "shop" then
+		local to = Base.offStool and Base.offStool()
+		local c = player.Character
+		if not storeOpen() or not c or not to or not Game.Survivors.isAlive(player) then
+			return "shop: no store to sit at (phase " .. S.phase .. ")"
+		end
+		if not player:GetAttribute("AtComputer") then
+			c:PivotTo(to) -- (by the stool first: the client shuts a store opened from far off)
+			task.wait(0.3)
+			player:SetAttribute("AtComputer", true)
+			sitDown(player)
+		end
+		Net.Event:FireClient(player, "CareerShop", arg)
+		return "shop open" .. (if arg then " at " .. tostring(arg) else "")
+	elseif sub == "shopkey" then
+		Net.Event:FireClient(player, "CareerShopKey", arg)
+		return "shopkey " .. tostring(arg)
+	elseif sub == "hotbar" then
+		return debugHotbar(player, arg)
+	elseif sub == "hotbarkey" then
+		Net.Event:FireClient(player, "HotbarKey", arg)
+		return "hotbarkey " .. tostring(arg)
 	elseif sub == "phase" then
 		local want = string.lower(tostring(arg or ""))
 		if want == "heist" and S.phase == "Base" then

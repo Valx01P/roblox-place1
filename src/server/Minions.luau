@@ -59,6 +59,9 @@
 --                          -- hurt, it heals `rate` of `health` a second (0.1) back up to full
 --                          -- (server/Regen; Career's creatures). Never while it's dead or playing
 --                          -- dead; a second wind's rise starts the wait over
+--     stays = nil,         -- true: it never walks off for good. Minions.leave does nothing to it
+--                          -- (its own kill left for dead, Out of reach's `leave`, a night's own
+--                          -- call): Career's king and its walker in the park, there all night
 --   })
 --   Game.Minions.spawn("Crawler", cframe) -> Model
 --   Game.Minions.clear()   -- Round also clears them at every round start/end
@@ -255,6 +258,8 @@ type Minion = {
 	-- It thinks it killed someone (Minions.leave), or it's given up on someone out of its reach:
 	-- gone once nobody within `sight` (default 40) can see it.
 	leaving: { from: Vector3, goal: Vector3, untilT: number, sight: number? }?,
+	walkTo: Vector3?, -- its hold asked for a walk this tick (Minions.walk), at walkSpeed
+	walkSpeed: number,
 	ignore: { [Player]: number }, -- lets them be till then (Minions.forget; see Out of reach)
 	roam: Roam?, -- pacing about below someone it couldn't get to, before it goes (Out of reach)
 	stuck: number, -- seconds it's got no nearer whoever it's after while they're out of its reach
@@ -579,6 +584,8 @@ function Minions.spawn(kind: string, cf: CFrame): Model?
 				lastT = t,
 			}
 			else nil,
+		walkTo = nil,
+		walkSpeed = 0,
 		ignore = {},
 		roam = nil,
 		stuck = 0,
@@ -709,8 +716,8 @@ end
 -- to watch it go (or it's been walking a good while), it's gone for good.
 function Minions.leave(model: Model, from: Vector3?)
 	local m = byModel[model]
-	if not m or m.leaving or m.ally then
-		return
+	if not m or m.leaving or m.ally or m.def.stays then
+		return -- (`stays`: it's there all night, whoever it's killed)
 	end
 	m.target = nil
 	m.door = nil
@@ -2615,6 +2622,19 @@ function Minions.investigate(model: Model, pos: Vector3): boolean
 	return true
 end
 
+-- From inside a def's `hold` (which then returns true): this tick it walks toward `goal` at
+-- `speed` (default its `wander`) instead of standing still, the way Minions walks anything: a
+-- straight run or its path, round parked cars and fire, unsticking itself. A night's own route
+-- (Career's walker in the park). Ask again every tick it should keep walking; no bite, no
+-- targeting meanwhile, as in any hold.
+function Minions.walk(model: Model, goal: Vector3, speed: number?)
+	local m = byModel[model]
+	if m then
+		m.walkTo = goal
+		m.walkSpeed = speed or d(m.def, "wander", 5)
+	end
+end
+
 -- Its home (where it wanders, and its leash is measured from) is now `pos`: a night's own way of
 -- letting one roam further (Night 1's big one, sent after someone by the troll).
 function Minions.rehome(model: Model, pos: Vector3)
@@ -2792,7 +2812,7 @@ local function roamStep(m: Minion, t: number): boolean
 	local from = if r then r.Position else m.root.Position
 	if (m.home - from).Magnitude >= cfg.home then
 		m.heard = m.home
-	elseif cfg.leave then
+	elseif cfg.leave and not m.def.stays then
 		Minions.leave(m.model, from)
 		if m.leaving then
 			m.leaving.sight = LEAVE_SIGHT -- (they're up high, maybe with a torch: it goes farther first)
@@ -3267,10 +3287,19 @@ local function step(m: Minion, t: number)
 		moveTo(m, leaving.goal, t)
 		return
 	end
-	-- A night can hold a minion still (e.g. frozen in a flashlight beam): no moving, no biting.
+	-- A night can hold a minion still (e.g. frozen in a flashlight beam): no moving, no biting. Or
+	-- walk it somewhere itself meanwhile (Minions.walk, asked from inside the hold): its own route.
+	m.walkTo = nil
 	if def.hold and def.hold(m.model, t) then
-		m.humanoid.WalkSpeed = 0
-		m.humanoid:MoveTo(m.root.Position)
+		local to = m.walkTo
+		if to then
+			cues(m, t) -- (walking, it's heard as ever)
+			m.humanoid.WalkSpeed = m.walkSpeed
+			moveTo(m, to, t)
+		else
+			m.humanoid.WalkSpeed = 0
+			m.humanoid:MoveTo(m.root.Position)
+		end
 		return
 	end
 	cues(m, t)

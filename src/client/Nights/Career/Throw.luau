@@ -392,7 +392,15 @@ local function shake(amount: number, time: number)
 	end)
 end
 
+-- (The oxygen's fireballs come ten a second, 2026-12-13: a blast within BLAST_CROWD of the last
+-- goes lighter: no shadows off its flash, a third of the smoke and sparks, a quieter boom and no
+-- debris coming down after it.)
+local BLAST_CROWD = 0.3
+local lastBlast = -99
+
 local function blast(pos: Vector3, radius: number)
+	local crowded = os.clock() - lastBlast < BLAST_CROWD
+	lastBlast = os.clock()
 	local holder = Instance.new("Part")
 	holder.Name = "CareerBlast"
 	holder.Anchored = true
@@ -409,7 +417,7 @@ local function blast(pos: Vector3, radius: number)
 	light.Color = Color3.fromRGB(255, 196, 130)
 	light.Brightness = 9
 	light.Range = 46
-	light.Shadows = true
+	light.Shadows = not crowded
 	light.Parent = holder
 	tween(light, 0.55, { Brightness = 0 }, Enum.EasingStyle.Quad)
 	-- The fireball: quick, then gone into the smoke.
@@ -479,16 +487,19 @@ local function blast(pos: Vector3, radius: number)
 		Acceleration = Vector3.new(0, -workspace.Gravity * 0.15, 0),
 		Drag = 3,
 	})
-	smoke:Emit(26)
-	sparks:Emit(45)
-	dust:Emit(16)
+	smoke:Emit(if crowded then 9 else 26)
+	sparks:Emit(if crowded then 15 else 45)
+	dust:Emit(if crowded then 5 else 16)
 	-- The sound: the boom, then what comes down.
 	local audio = ctx and ctx.Audio
 	if audio then
-		audio.playAt("CareerBlast", pos, { Volume = 1.6, RollOffMaxDistance = 600, RollOffMinDistance = 20 })
-		task.delay(0.35, function()
-			audio.playAt("CareerBlastDebris", pos, { Volume = 0.8, RollOffMaxDistance = 220 })
-		end)
+		local volume = if crowded then 1.1 else 1.6
+		audio.playAt("CareerBlast", pos, { Volume = volume, RollOffMaxDistance = 600, RollOffMinDistance = 20 })
+		if not crowded then
+			task.delay(0.35, function()
+				audio.playAt("CareerBlastDebris", pos, { Volume = 0.8, RollOffMaxDistance = 220 })
+			end)
+		end
 	end
 	-- The shake, by how close.
 	local h = head()

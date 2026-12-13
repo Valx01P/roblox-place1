@@ -7,7 +7,8 @@
 --
 -- The kinds, most common first (Monsters' table):
 --   Creep    cave creeps in groups, plain and pale bodies mixed (Night 1's own def: Night1/Creeps.def)
---   Grinner  the long-legged grinning thing (Career's own since phase 1): trails you tree to tree
+--   Grinner  the long-legged grinning thing (Career's own since phase 1): trails you tree to tree,
+--            and out here it's quick: faster than you can run (QUICK, 2026-12-13)
 --   Hall     the tall thin thing from the school's halls, out here in the dark: a beam pins it,
 --            then it slinks off and comes round again (from Night1/Enemies' hallHold)
 --   Cultist  robed, in groups of 3–5 on the sidewalks and the dark edges from the heist's start
@@ -21,9 +22,14 @@
 --            Night1/Bigfoot's brain: its charge, the rear-up in a torch beam, the creep calls, its
 --            second wind and its kill, Night1/Bigfoot.KILL)
 --   Called   grinners the teacher calls out of the trees (Monsters): tougher and quicker
---   Shade, Skinwalker, Brute  (2026-12-12, see bruteDef): a silent masked stalker a beam
---            drives back, a pale one that trails you with a person's sounds and charges a beam,
---            and a slow, loud, very tough thing covered in faces that knocks you flat
+-- The night's three fixtures, out from the heist's start like the cultists (not the encounters, not
+-- in the cap, never culled; 2026-12-13, see "The king, the shades, the walker" below):
+--   Brute    the king: the huge thing covered in faces, one a night. Slow; the moment it has
+--            someone it calls a pack of quick grinners (Summoned) onto them, up to 8 of its own up
+--   Shade    black, a white mask: a few, each alone in a dark spot. The first time one of the crew
+--            hurts one, 4 more (ShadeKin) come out of the shadows round it, once
+--   Skinwalker  the pale grinning man: walks the park's ring path and the roadside beside it,
+--            stops and stares at whoever it sees, and sprints at anyone who comes close
 -- Every kind but the cultists heals when it's let be (Minions' regen: 8 s after its last hurt, a
 -- tenth of its health a second back up to full; the big one not while it's playing dead).
 -- No ghost kids, no rats, no bats. The abandoned house's own (Creatures.stockHouse) are the same
@@ -36,18 +42,29 @@
 -- (Minions' alias: the car, first-sight thoughts). They all go round parked cars and keep out of
 -- fire on the ground (server/Steer: Minions' walking, and this file's own `steer`; the cultists'
 -- ring round a car stands beside it), charging through only for someone right there (Minions).
+-- None of them comes into the world at the base camp by itself (2026-12-13, "The base camp" below:
+-- Creatures.inBase, one check every way of putting one out goes through); only a debug spawn does.
 --
 --   Creatures.setup(Game, map, hooks)   once at build (defines the kinds). hooks (all optional):
 --       onGrinnerDeath(model, killer?), mayCall(): boolean (false: no new ones, 6 AM on),
---       inTruck(pos): boolean
+--       room(): number (how many more the king or a shade may bring out now), inTruck(pos): boolean
 --   Creatures.K                     key → Minions kind
---   Creatures.spawnOne(key, feet, toward?) -> Model?      one, tracked
---   Creatures.group(key, at, n, spread?, toward?) -> { Model }
---   Creatures.bigfoot(who, dist?) -> Model?              the big one, in the trees near `who`
---   Creatures.called(at, n, lureTo?) -> { Model }        the teacher's grinners
+--   Creatures.spawnOne(key, feet, toward?, opts?) -> Model?   one, tracked (opts.debug: a debug
+--                                                   spawn, the one thing that may stand in the base)
+--   Creatures.group(key, at, n, spread?, toward?, opts?) -> { Model }
+--   Creatures.bigfoot(who, dist?, debug?) -> Model?      the big one, in the trees near `who`
+--   Creatures.called(at, n, lureTo?, debug?) -> { Model }   the teacher's grinners
+--   Creatures.inBase(pos) -> boolean                     the base camp (and BASE_MARGIN round it)
+--   Creatures.baseBox() · baseTrial(n, anchors) · baseNow() · baseRefused()   (debug: Monsters'
+--                                                   basecamp) · Creatures.QUICK (its `pace`)
+--   Creatures.king(at?, toward?) -> Model?               tonight's king (one a night; `at`: debug)
+--   Creatures.shade(at?) -> Model? · Creatures.shades(n) -> number · Creatures.shadesUp()
+--   Creatures.walker(at?) -> Model?                      a skinwalker on its route
+--   Creatures.kingCall(who) · kingReport(from?) · shadeReport(from?) · walkerReport(from?) ·
+--   fixedReport() · nearestOf(key, from) · parkSpot()    (debug: Monsters' king | shade | walker)
 --   Creatures.stockHouse(house) -> number · Creatures.houseTick() · Creatures.wakeHouse(why?)
 --   Creatures.houseNoise(pos, radius) · Creatures.openCell() · Creatures.houseReport()
---   Creatures.cultists(n, near?) -> number · Creatures.cultReport() · Creatures.take(player)
+--   Creatures.cultists(n, near?, debug?) -> number · Creatures.cultReport() · Creatures.take(player)
 --   Creatures.provokeNearest(player) · Creatures.wounds() (Career/Wounds, if it's there)
 --   Creatures.carHit(model, car)    the big one driven into: it rears up and roars
 --   Creatures.tracked()  { [Model]: Info } · Creatures.alive(filter?) · Creatures.newNight()
@@ -76,8 +93,10 @@ local K = {
 	Gnome = "CareerGnome",
 	Dog = "CareerDog",
 	Bigfoot = "CareerBigfoot",
-	Brute = "CareerBrute",
-	Shade = "CareerShade",
+	Brute = "CareerBrute", -- (the king)
+	Summoned = "CareerKingGrinner", -- (what it calls)
+	Shade = "CareerShade", -- (an original)
+	ShadeKin = "CareerShadeKin", -- (the four that come when one's hurt)
 	Skinwalker = "CareerSkinwalker",
 	-- The abandoned house's (Creatures.stockHouse).
 	HouseCreep = "CareerHouseCreep",
@@ -103,10 +122,37 @@ local hooks: { [string]: any } = {}
 local defined = false
 local rng = Random.new()
 
-type Info = { key: string, at: number, group: number?, house: boolean?, called: boolean? }
+-- (fixed: one of the night's fixtures, the king, an original shade, a walker: not an encounter.
+-- by: what brought it out, "King" | "Shade". debug: put out by a debug command, or brought out by
+-- one that was: the base camp, the hour and the ceiling don't hold it. born: where it was put.)
+type Info = {
+	key: string,
+	at: number,
+	group: number?,
+	house: boolean?,
+	called: boolean?,
+	fixed: boolean?,
+	by: string?,
+	debug: boolean?,
+	born: Vector3?,
+}
 local tracked: { [Model]: Info } = {}
 local groupN = 0
 local groups: { [number]: { Model } } = {}
+local spared: { [Player]: number } = {} -- (back on their feet: the walker doesn't run at them till then)
+
+-- Luau gives one function 200 locals, and this file's top level had run out of them (2026-12-13).
+-- So each kind's own code sits in a `do` block below, its locals its own, and what the rest of the
+-- file needs of a block it's handed through one of these, not through a local each:
+--   defs.<Key>()   the kind's Minions def (define)
+--   Big.*          the big one's block: forget() (newNight), trial(try, n, anchor, anyWay) (baseTrial)
+--   Fixed.*        the fixtures' block: forget(), gone(model) (spawnOne), lifeLost(model, t)
+--                  (onPlayerDied), trial(try, n, anchor, anyWay)
+-- A new kind goes the same way: its own `do` block, its def in `defs`. (tools/check/compile.luau
+-- compiles the file as Studio does: selene can't see this limit.)
+local defs: { [string]: () -> { [string]: any } } = {}
+local Big: { [string]: any } = {}
+local Fixed: { [string]: any } = {}
 
 -- Helpers ------------------------------------------------------------------------------------------
 
@@ -284,6 +330,7 @@ end
 -- spots are past TRUCK_SAFE: a creep waiting there took a fresh life before it could step.)
 local RESPAWN_GRACE = 8
 function Creatures.onPlayerRespawned(player: Player)
+	spared[player] = os.clock() + RESPAWN_GRACE
 	for m in tracked do
 		if m.Parent then
 			pcall(Game.Minions.forget, m, player, RESPAWN_GRACE)
@@ -329,6 +376,91 @@ function Creatures.refuge(pos: Vector3): boolean
 	return typeof(truck) == "CFrame" and (truck.Position - pos).Magnitude < TRUCK_SAFE
 end
 local refuge = Creatures.refuge
+
+-- The base camp (2026-12-13): nothing out here comes into the world there by itself. Not an
+-- encounter, not one of the night's fixtures, not what one of them brings out. It's one check, so a
+-- new kind has it for free: Creatures.spawnOne puts nothing on a spot in the base's corner of the
+-- map (Career/Base's CORNER: the fenced yard and the grass round it) or within BASE_MARGIN of it,
+-- and everything that picks a spot or a way to walk (wildSpot, streetSpot, yardSpot, spotNear,
+-- group, edgePoint, sidewalk, the walker's waypoints) passes over the same ground, so what would
+-- have stood there stands somewhere else instead. The one way round it is a debug spawn (opts.debug:
+-- Monsters' spawn, king, shade, walker): the base is where they're tried out, by day. One put out
+-- that way is as it would be anywhere, and what it brings out is debug too (Info.debug). It's
+-- where they're put, not where they go: one that's after someone follows them as far as its leash.
+local BASE_MARGIN = 30 -- (the town keeps as far off the base itself: Layout's overlap(a, BASE, 30))
+local baseBox: any = nil -- (false: Career/Base has no corner to read)
+local baseRefused = 0 -- spots spawnOne has turned down tonight (the pickers should leave it none)
+
+local function baseCorner(): any?
+	if baseBox == nil then
+		local mod = script.Parent:FindFirstChild("Base")
+		local ok, b = false, nil
+		if mod and mod:IsA("ModuleScript") then
+			ok, b = pcall(require, mod)
+		end
+		local box = if ok and type(b) == "table" and type(b.corner) == "function" then b.corner() else nil
+		local whole = type(box) == "table"
+			and type(box.x0) == "number"
+			and type(box.x1) == "number"
+			and type(box.z0) == "number"
+			and type(box.z1) == "number"
+		baseBox = if whole then box else false
+		if not whole then
+			warn("[Career/Creatures] no Base.corner(): nothing keeps them off the base camp")
+		end
+	end
+	return if baseBox then baseBox else nil
+end
+
+-- Past the town's walls (the invisible Boundary round the playable box: the map's Bounds), or
+-- within WALL_MARGIN of them. The trees go on beyond the wall and so do the wilds' circles, so a
+-- spot picked out there left its creature shut outside, where it could see nobody and reach nobody
+-- (2026-12-13, seen live: the king stood 6 studs past the west wall all night, its pack with it).
+-- The same rule as the base, and the same check: nothing's put there but by a debug spawn.
+local WALL_MARGIN = 8
+local function outOfTown(pos: Vector3): boolean
+	local b = map and map.Bounds
+	if type(b) ~= "table" or typeof(b.min) ~= "Vector3" or typeof(b.max) ~= "Vector3" then
+		return false
+	end
+	return pos.X < b.min.X + WALL_MARGIN
+		or pos.X > b.max.X - WALL_MARGIN
+		or pos.Z < b.min.Z + WALL_MARGIN
+		or pos.Z > b.max.Z - WALL_MARGIN
+end
+
+function Creatures.inBase(pos: Vector3): boolean
+	if outOfTown(pos) then
+		return true
+	end
+	local b = baseCorner()
+	return b ~= nil
+		and pos.X > b.x0 - BASE_MARGIN
+		and pos.X < b.x1 + BASE_MARGIN
+		and pos.Z > b.z0 - BASE_MARGIN
+		and pos.Z < b.z1 + BASE_MARGIN
+end
+local inBase = Creatures.inBase
+
+-- The ground inBase keeps clear (the corner and the margin round it), for a debug listing.
+function Creatures.baseBox(): { x0: number, x1: number, z0: number, z1: number }?
+	local b = baseCorner()
+	if not b then
+		return nil
+	end
+	return {
+		x0 = b.x0 - BASE_MARGIN,
+		x1 = b.x1 + BASE_MARGIN,
+		z0 = b.z0 - BASE_MARGIN,
+		z1 = b.z1 + BASE_MARGIN,
+	}
+end
+
+-- Put out by a debug command (or brought out by one that was).
+local function debugOne(m: Model): boolean
+	local info = tracked[m]
+	return info ~= nil and info.debug == true
+end
 
 -- Out of every survivor's sight and nobody within `clearOf`.
 function Creatures.hidden(p: Vector3, clearOf: number): boolean
@@ -391,7 +523,14 @@ function Creatures.wildSpot(near: Vector3?, minD: number?, maxD: number?, clear:
 		local r = math.sqrt(rng:NextNumber()) * (w.radius or 40)
 		local cen = w.center
 		local g = ground(V3(cen.X + math.cos(a) * r, cen.Y, cen.Z + math.sin(a) * r))
-		if g and fits(g, near, lo, hi) and not refuge(g) and roomFor(g, box or CREEP_BOX) and hidden(g, c) then
+		if
+			g
+			and fits(g, near, lo, hi)
+			and not refuge(g)
+			and not inBase(g)
+			and roomFor(g, box or CREEP_BOX)
+			and hidden(g, c)
+		then
 			return g
 		end
 	end
@@ -410,7 +549,14 @@ function Creatures.streetSpot(near: Vector3?, minD: number?, maxD: number?, clea
 		if typeof(n) == "Vector3" and not lampNear(n, 26) then
 			local a = rng:NextNumber(0, math.pi * 2)
 			local g = ground(n + V3(math.cos(a), 0, math.sin(a)) * rand(4, 14))
-			if g and fits(g, near, lo, hi) and not refuge(g) and roomFor(g, CREEP_BOX) and hidden(g, c) then
+			if
+				g
+				and fits(g, near, lo, hi)
+				and not refuge(g)
+				and not inBase(g)
+				and roomFor(g, CREEP_BOX)
+				and hidden(g, c)
+			then
 				return g
 			end
 		end
@@ -432,7 +578,14 @@ function Creatures.yardSpot(near: Vector3?, minD: number?, maxD: number?, clear:
 			-- (front faces the door: its back is the street. Out to one side, along the yard.)
 			local side = front.RightVector * (if rng:NextNumber() < 0.5 then -1 else 1)
 			local g = ground(front.Position + side * rand(14, 26) - front.LookVector * rand(-4, 10))
-			if g and fits(g, near, lo, hi) and not refuge(g) and not lampNear(g, 18) and hidden(g, c) then
+			if
+				g
+				and fits(g, near, lo, hi)
+				and not refuge(g)
+				and not inBase(g)
+				and not lampNear(g, 18)
+				and hidden(g, c)
+			then
 				return g
 			end
 		end
@@ -441,10 +594,18 @@ function Creatures.yardSpot(near: Vector3?, minD: number?, maxD: number?, clear:
 end
 
 -- About `dist` from `origin` along `base` (or a little either side), clear of everyone by `clear`,
--- out of sight if it can be (else any spot that fits). (From Night1/Enemies.woodsSpot.)
+-- out of sight if it can be (else any spot that fits). (From Night1/Enemies.woodsSpot.) `anywhere`:
+-- in the base camp too (a debug spawn's spot, and what a debug one brings out).
 local SPOT_ANGLES = { 0, 25, -25, 50, -50, 80, -80, 115, -115, 150, -150, 180 }
 local SPOT_STRETCH = { 1, 0.85, 1.2 }
-function Creatures.spotNear(origin: Vector3, base: Vector3, dist: number, clear: number, box: Vector3?): Vector3?
+function Creatures.spotNear(
+	origin: Vector3,
+	base: Vector3,
+	dist: number,
+	clear: number,
+	box: Vector3?,
+	anywhere: boolean?
+): Vector3?
 	local b = flat(base)
 	b = if b.Magnitude > 0.05 then b.Unit else Vector3.zAxis
 	local eyes = {}
@@ -459,7 +620,7 @@ function Creatures.spotNear(origin: Vector3, base: Vector3, dist: number, clear:
 		local dir = CFrame.Angles(0, RAD(deg), 0):VectorToWorldSpace(b)
 		for _, k in SPOT_STRETCH do
 			local g = ground(origin + dir * dist * k)
-			if g and not refuge(g) and roomFor(g, box or CREEP_BOX) then
+			if g and not refuge(g) and (anywhere or not inBase(g)) and roomFor(g, box or CREEP_BOX) then
 				local ok, seen = true, false
 				refreshRays()
 				for _, e in eyes do
@@ -642,33 +803,7 @@ end
 
 -- The woods dog's body (from Night4/Dogs, copied in phase 1) ----------------------------------------
 
-local FUR = {
-	Color3.fromRGB(74, 62, 50),
-	Color3.fromRGB(58, 52, 46),
-	Color3.fromRGB(96, 80, 60),
-	Color3.fromRGB(44, 40, 38),
-}
-local rngDog = Random.new(77)
-
-local function piece(model: Model, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material?): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.CFrame = cf
-	p.Color = color
-	p.Material = mat or Enum.Material.Fabric
-	p.Anchored = false
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.Massless = true
-	p.CastShadow = true
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = model
-	return p
-end
-
+-- (The cultists' daggers are welded on with it too.)
 local function weld(a: BasePart, b: BasePart)
 	local w = Instance.new("WeldConstraint")
 	w.Part0 = a
@@ -676,169 +811,272 @@ local function weld(a: BasePart, b: BasePart)
 	w.Parent = b
 end
 
-local function motor(name: string, p0: BasePart, p1: BasePart, jointWorld: CFrame)
-	local m = Instance.new("Motor6D")
-	m.Name = name
-	m.Part0 = p0
-	m.Part1 = p1
-	m.C0 = p0.CFrame:ToObjectSpace(jointWorld)
-	m.C1 = p1.CFrame:ToObjectSpace(jointWorld)
-	m.Parent = p0
-	return m
-end
+do
+	local FUR = {
+		Color3.fromRGB(74, 62, 50),
+		Color3.fromRGB(58, 52, 46),
+		Color3.fromRGB(96, 80, 60),
+		Color3.fromRGB(44, 40, 38),
+	}
+	local rngDog = Random.new(77)
 
--- (From Night4/Dogs.buildDog: client/Nights/Career/People animates it, AnimRig "CareerDog".)
-local function buildDog(cf: CFrame): Model
-	local m = Instance.new("Model")
-	m.Name = "WoodsDog"
-	local fur = FUR[rngDog:NextInteger(1, #FUR)]:Lerp(Color3.new(0, 0, 0), 0.15)
-	local dark = fur:Lerp(Color3.new(0, 0, 0), 0.35)
-	local HIP = 1.2
-	local base = cf * CFrame.new(0, HIP + 0.9, 0)
-	local root = Instance.new("Part")
-	root.Name = "HumanoidRootPart"
-	root.Size = V3(1.4, 1.8, 3.2)
-	root.CFrame = base
-	root.Transparency = 1
-	root.CanCollide = true
-	root.CanQuery = true
-	root.CastShadow = false
-	root.Parent = m
-	local function W(x: number, y: number, z: number): CFrame
-		return base * CFrame.new(x, y, z)
+	local function piece(
+		model: Model,
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = mat or Enum.Material.Fabric
+		p.Anchored = false
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = true
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = model
+		return p
 	end
-	local body = piece(m, "Body", V3(1.15, 1.15, 2.6), W(0, 0.5, 0), fur)
-	motor("Root", root, body, W(0, 0.5, 0))
-	weld(body, piece(m, "Chest", V3(1.25, 1.35, 1.1), W(0, 0.45, -0.85), fur))
-	weld(body, piece(m, "Haunch", V3(1.2, 1.05, 0.9), W(0, 0.55, 0.95), dark))
-	for i = 0, 2 do
-		weld(body, piece(m, "Rib", V3(1.18, 0.07, 0.12), W(0, 0.2 + i * 0.16, -0.25 + i * 0.22), dark))
+
+	local function motor(name: string, p0: BasePart, p1: BasePart, jointWorld: CFrame)
+		local m = Instance.new("Motor6D")
+		m.Name = name
+		m.Part0 = p0
+		m.Part1 = p1
+		m.C0 = p0.CFrame:ToObjectSpace(jointWorld)
+		m.C1 = p1.CFrame:ToObjectSpace(jointWorld)
+		m.Parent = p0
+		return m
 	end
-	weld(body, piece(m, "Ruff", V3(1.3, 1.0, 0.6), W(0, 0.85, -1.3), dark))
-	local head = piece(m, "Head", V3(0.85, 0.8, 0.9), W(0, 1.25, -1.85), fur)
-	motor("Neck", body, head, W(0, 1.0, -1.45))
-	weld(head, piece(m, "Muzzle", V3(0.5, 0.42, 0.75), W(0, 1.1, -2.5), fur))
-	weld(
-		head,
-		piece(
-			m,
-			"Nose",
-			V3(0.22, 0.18, 0.12),
-			W(0, 1.24, -2.88),
-			Color3.fromRGB(20, 18, 18),
-			Enum.Material.SmoothPlastic
-		)
-	)
-	for _, s in { -1, 1 } do
-		local ear =
-			piece(m, "Ear", V3(0.2, 0.42, 0.14), W(s * 0.28, 1.78, -1.75) * CFrame.Angles(0, 0, RAD(s * -14)), dark)
-		weld(head, ear)
-		local eye = piece(
-			m,
-			"Eye",
-			V3(0.1, 0.1, 0.06),
-			W(s * 0.26, 1.38, -2.27),
-			Color3.fromRGB(230, 196, 90),
-			Enum.Material.Neon
-		)
-		eye.CastShadow = false
-		weld(head, eye)
-	end
-	local jaw = piece(m, "Jaw", V3(0.44, 0.18, 0.7), W(0, 0.86, -2.45), dark)
-	motor("Jaw", head, jaw, W(0, 0.94, -2.1))
-	for _, s in { -1, 1 } do
+
+	-- (From Night4/Dogs.buildDog: client/Nights/Career/People animates it, AnimRig "CareerDog".)
+	local function buildDog(cf: CFrame): Model
+		local m = Instance.new("Model")
+		m.Name = "WoodsDog"
+		local fur = FUR[rngDog:NextInteger(1, #FUR)]:Lerp(Color3.new(0, 0, 0), 0.15)
+		local dark = fur:Lerp(Color3.new(0, 0, 0), 0.35)
+		local HIP = 1.2
+		local base = cf * CFrame.new(0, HIP + 0.9, 0)
+		local root = Instance.new("Part")
+		root.Name = "HumanoidRootPart"
+		root.Size = V3(1.4, 1.8, 3.2)
+		root.CFrame = base
+		root.Transparency = 1
+		root.CanCollide = true
+		root.CanQuery = true
+		root.CastShadow = false
+		root.Parent = m
+		local function W(x: number, y: number, z: number): CFrame
+			return base * CFrame.new(x, y, z)
+		end
+		local body = piece(m, "Body", V3(1.15, 1.15, 2.6), W(0, 0.5, 0), fur)
+		motor("Root", root, body, W(0, 0.5, 0))
+		weld(body, piece(m, "Chest", V3(1.25, 1.35, 1.1), W(0, 0.45, -0.85), fur))
+		weld(body, piece(m, "Haunch", V3(1.2, 1.05, 0.9), W(0, 0.55, 0.95), dark))
+		for i = 0, 2 do
+			weld(body, piece(m, "Rib", V3(1.18, 0.07, 0.12), W(0, 0.2 + i * 0.16, -0.25 + i * 0.22), dark))
+		end
+		weld(body, piece(m, "Ruff", V3(1.3, 1.0, 0.6), W(0, 0.85, -1.3), dark))
+		local head = piece(m, "Head", V3(0.85, 0.8, 0.9), W(0, 1.25, -1.85), fur)
+		motor("Neck", body, head, W(0, 1.0, -1.45))
+		weld(head, piece(m, "Muzzle", V3(0.5, 0.42, 0.75), W(0, 1.1, -2.5), fur))
 		weld(
-			jaw,
+			head,
 			piece(
 				m,
-				"Fang",
-				V3(0.06, 0.16, 0.06),
-				W(s * 0.15, 1.0, -2.75),
-				Color3.fromRGB(220, 212, 190),
+				"Nose",
+				V3(0.22, 0.18, 0.12),
+				W(0, 1.24, -2.88),
+				Color3.fromRGB(20, 18, 18),
 				Enum.Material.SmoothPlastic
 			)
 		)
+		for _, s in { -1, 1 } do
+			local ear =
+				piece(m, "Ear", V3(0.2, 0.42, 0.14), W(s * 0.28, 1.78, -1.75) * CFrame.Angles(0, 0, RAD(s * -14)), dark)
+			weld(head, ear)
+			local eye = piece(
+				m,
+				"Eye",
+				V3(0.1, 0.1, 0.06),
+				W(s * 0.26, 1.38, -2.27),
+				Color3.fromRGB(230, 196, 90),
+				Enum.Material.Neon
+			)
+			eye.CastShadow = false
+			weld(head, eye)
+		end
+		local jaw = piece(m, "Jaw", V3(0.44, 0.18, 0.7), W(0, 0.86, -2.45), dark)
+		motor("Jaw", head, jaw, W(0, 0.94, -2.1))
+		for _, s in { -1, 1 } do
+			weld(
+				jaw,
+				piece(
+					m,
+					"Fang",
+					V3(0.06, 0.16, 0.06),
+					W(s * 0.15, 1.0, -2.75),
+					Color3.fromRGB(220, 212, 190),
+					Enum.Material.SmoothPlastic
+				)
+			)
+		end
+		local tail = piece(m, "Tail", V3(0.22, 0.22, 1.3), W(0, 0.75, 1.95) * CFrame.Angles(RAD(35), 0, 0), dark)
+		motor("Tail", body, tail, W(0, 0.95, 1.4))
+		local legLen = HIP + 0.9 + 0.3 - 0.05
+		for _, spec in
+			{
+				{ "FrontLeft", -0.4, -1.0 },
+				{ "FrontRight", 0.4, -1.0 },
+				{ "BackLeft", -0.4, 1.0 },
+				{ "BackRight", 0.4, 1.0 },
+			}
+		do
+			local pivot = W(spec[2], 0.3, spec[3])
+			local leg = piece(m, spec[1] .. "Leg", V3(0.3, legLen, 0.32), pivot * CFrame.new(0, -legLen / 2, 0), fur)
+			motor(spec[1] .. "Hip", body, leg, pivot)
+			weld(leg, piece(m, "Paw", V3(0.36, 0.18, 0.46), pivot * CFrame.new(0, -legLen + 0.09, -0.08), dark))
+		end
+		local h = Instance.new("Humanoid")
+		h.HipHeight = HIP
+		h.MaxHealth = 100
+		h.Health = 100
+		h.Parent = m
+		m.PrimaryPart = root
+		m:SetAttribute("AnimRig", "CareerDog")
+		return m
 	end
-	local tail = piece(m, "Tail", V3(0.22, 0.22, 1.3), W(0, 0.75, 1.95) * CFrame.Angles(RAD(35), 0, 0), dark)
-	motor("Tail", body, tail, W(0, 0.95, 1.4))
-	local legLen = HIP + 0.9 + 0.3 - 0.05
-	for _, spec in
-		{
-			{ "FrontLeft", -0.4, -1.0 },
-			{ "FrontRight", 0.4, -1.0 },
-			{ "BackLeft", -0.4, 1.0 },
-			{ "BackRight", 0.4, 1.0 },
-		}
-	do
-		local pivot = W(spec[2], 0.3, spec[3])
-		local leg = piece(m, spec[1] .. "Leg", V3(0.3, legLen, 0.32), pivot * CFrame.new(0, -legLen / 2, 0), fur)
-		motor(spec[1] .. "Hip", body, leg, pivot)
-		weld(leg, piece(m, "Paw", V3(0.36, 0.18, 0.46), pivot * CFrame.new(0, -legLen + 0.09, -0.08), dark))
-	end
-	local h = Instance.new("Humanoid")
-	h.HipHeight = HIP
-	h.MaxHealth = 100
-	h.Health = 100
-	h.Parent = m
-	m.PrimaryPart = root
-	m:SetAttribute("AnimRig", "CareerDog")
-	return m
-end
 
--- A dog runs in bursts (as Night 4's pack): a lope faster than your sprint, then it stops to snarl,
--- so on open ground a sprint gains on it.
-local dogState: { [Model]: { burstUntil: number?, pauseUntil: number?, was: boolean } } = {}
+	-- A dog runs in bursts (as Night 4's pack): a lope faster than your sprint, then it stops to snarl,
+	-- so on open ground a sprint gains on it.
+	local dogState: { [Model]: { burstUntil: number?, pauseUntil: number?, was: boolean } } = {}
 
-local function dogHold(model: Model, t: number): boolean
-	local root = model.PrimaryPart
-	if not root then
+	local function dogHold(model: Model, t: number): boolean
+		local root = model.PrimaryPart
+		if not root then
+			return false
+		end
+		local s = dogState[model]
+		if not s then
+			s = { burstUntil = nil, pauseUntil = nil, was = false }
+			dogState[model] = s
+			model.Destroying:Connect(function()
+				dogState[model] = nil
+			end)
+		end
+		local chasing = model:GetAttribute("MinionState") == "Chase"
+		if chasing and not s.was then
+			s.pauseUntil = t + 0.6 -- (hackles up, a bark: then it comes)
+			s.burstUntil = nil
+		end
+		s.was = chasing
+		local _, tr = targetOf(model)
+		if s.pauseUntil then
+			if t < s.pauseUntil then
+				if tr then
+					face(root, tr.Position)
+				end
+				return true
+			end
+			s.pauseUntil = nil
+		end
+		if chasing then
+			s.burstUntil = s.burstUntil or (t + rng:NextNumber(2, 3))
+			if tr and flatDist(tr.Position, root.Position) < 8 then
+				s.burstUntil = math.max(s.burstUntil :: number, t + 0.6)
+			elseif t >= (s.burstUntil :: number) then
+				s.burstUntil = nil
+				s.pauseUntil = t + rng:NextNumber(0.8, 1.1)
+				if rng:NextNumber() < 0.5 then
+					sfx("CareerGrowl", root, {
+						Volume = 0.8,
+						PlaybackSpeed = rng:NextNumber(0.78, 0.86),
+						RollOffMinDistance = 8,
+						RollOffMaxDistance = 90,
+					})
+				end
+				return true
+			end
+		else
+			s.burstUntil = nil
+		end
 		return false
 	end
-	local s = dogState[model]
-	if not s then
-		s = { burstUntil = nil, pauseUntil = nil, was = false }
-		dogState[model] = s
-		model.Destroying:Connect(function()
-			dogState[model] = nil
-		end)
+
+	function defs.Dog(): { [string]: any }
+		return {
+			alias = "WoodsDog",
+			build = buildDog,
+			health = 4,
+			speed = 21, -- (in its bursts: a lope faster than you can run, then it stops)
+			wander = 4,
+			sight = 44,
+			sightRange = outdoorSight,
+			stealthSight = false, -- (by nose)
+			hearing = 0.9,
+			reach = 3.6,
+			damage = 14,
+			biteCooldown = 1.1,
+			knock = 0.2,
+			knockName = "dog",
+			shriek = 150,
+			leash = 160,
+			voice = 0.82,
+			sounds = { Alert = "CareerBark", Bite = "CareerDogBite", Hit = "CareerDogYelp", Die = "CareerDogYelp" },
+			stalk = {
+				when = gate,
+				range = 130,
+				far = 50,
+				near = 18,
+				closeTime = 55,
+				speed = 14,
+				spot = 24,
+				exposed = 5,
+				light = 42,
+				bold = 2,
+				persist = 3,
+				shake = 34,
+				shakeTime = 1.5,
+				giveUp = 35,
+				perTarget = 1,
+				leash = 520,
+				safe = function(pos: Vector3): boolean
+					return refuge(pos)
+				end,
+				onRepel = onRepel,
+			},
+			warn = {
+				range = 95,
+				rustle = { "StalkRustle1", "StalkRustle2", "StalkRustle3", "StalkRustle4", "LeafStep" },
+				step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
+				brush = { "StalkBrush1", "StalkBrush2", "CareerGrowl" },
+				crack = { "StalkCrack1", "StalkCrack2", "CareerTwig", "TwigSnap" },
+				run = { "StalkCrash1", "StalkCrash2", "StalkCrash3" },
+				crackChance = 0.14,
+				pitch = 0.92,
+			},
+			inspect = {
+				"Nobody's dog. Not for a long time.",
+				"Its ribs show through the fur. It was hungry.",
+			},
+			killTitle = "RUN TO GROUND",
+			killText = "The dogs out past the houses never stop moving.",
+			feedText = "was run down by dogs",
+			resultText = "Run down by the dogs",
+			rewardName = "wild dog",
+			agent = { AgentRadius = 1.2, AgentHeight = 3.5, AgentCanJump = false, WaypointSpacing = 4 },
+			hold = guarded(dogHold),
+			unreachable = { leave = true },
+		}
 	end
-	local chasing = model:GetAttribute("MinionState") == "Chase"
-	if chasing and not s.was then
-		s.pauseUntil = t + 0.6 -- (hackles up, a bark: then it comes)
-		s.burstUntil = nil
-	end
-	s.was = chasing
-	local _, tr = targetOf(model)
-	if s.pauseUntil then
-		if t < s.pauseUntil then
-			if tr then
-				face(root, tr.Position)
-			end
-			return true
-		end
-		s.pauseUntil = nil
-	end
-	if chasing then
-		s.burstUntil = s.burstUntil or (t + rng:NextNumber(2, 3))
-		if tr and flatDist(tr.Position, root.Position) < 8 then
-			s.burstUntil = math.max(s.burstUntil :: number, t + 0.6)
-		elseif t >= (s.burstUntil :: number) then
-			s.burstUntil = nil
-			s.pauseUntil = t + rng:NextNumber(0.8, 1.1)
-			if rng:NextNumber() < 0.5 then
-				sfx("CareerGrowl", root, {
-					Volume = 0.8,
-					PlaybackSpeed = rng:NextNumber(0.78, 0.86),
-					RollOffMinDistance = 8,
-					RollOffMaxDistance = 90,
-				})
-			end
-			return true
-		end
-	else
-		s.burstUntil = nil
-	end
-	return false
 end
 
 -- The hall creep out here (from Night1/Enemies' hallHold) -------------------------------------------
@@ -846,208 +1084,324 @@ end
 -- into the dark, waits, and comes round again. It hunts by sight: crouched, dark and not running,
 -- far off, you're nothing to it. Spotting someone new it stops to watch them first.
 
-local HALL_LIGHT = Config.FlashlightRange * 0.75
-local HALL_CONE = math.cos(RAD(22))
-local HALL_DAZE = 1.4
-local HALL_SLINK = 15
-local hallStates: { [Model]: { [string]: any } } = {}
+local hallHold: (Model, number) -> boolean -- (the house's variant wants it bare: define)
+do
+	local HALL_LIGHT = Config.FlashlightRange * 0.75
+	local HALL_CONE = math.cos(RAD(22))
+	local HALL_DAZE = 1.4
+	local HALL_SLINK = 15
+	local hallStates: { [Model]: { [string]: any } } = {}
 
-local function hallState(model: Model): { [string]: any }
-	local s = hallStates[model]
-	if not s then
-		s = {}
-		hallStates[model] = s
-		model.Destroying:Connect(function()
-			hallStates[model] = nil
-		end)
+	local function hallState(model: Model): { [string]: any }
+		local s = hallStates[model]
+		if not s then
+			s = {}
+			hallStates[model] = s
+			model.Destroying:Connect(function()
+				hallStates[model] = nil
+			end)
+		end
+		return s
 	end
-	return s
-end
 
--- Somewhere to slink off to, away from whoever lit it, best of all out of their sight.
-local function slinkPoint(root: BasePart, from: Vector3): Vector3
-	local here = root.Position
-	local away = flat(here - from)
-	away = if away.Magnitude > 0.1 then away.Unit else -flat(root.CFrame.LookVector).Unit
-	refreshRays()
-	local best, bestScore = nil, -math.huge
-	for _, deg in { 0, 35, -35, 70, -70 } do
-		local dir = CFrame.Angles(0, RAD(deg), 0):VectorToWorldSpace(away)
-		local g = ground(here + dir * rand(18, 26))
-		if g and not refuge(g) then
-			local score = -math.abs(deg) * 0.1
-			if not clearLine(from, g + V3(0, 3, 0)) then
-				score += 25
-			end
-			if score > bestScore then
-				best, bestScore = g, score
+	-- Somewhere to slink off to, away from whoever lit it, best of all out of their sight.
+	local function slinkPoint(root: BasePart, from: Vector3): Vector3
+		local here = root.Position
+		local away = flat(here - from)
+		away = if away.Magnitude > 0.1 then away.Unit else -flat(root.CFrame.LookVector).Unit
+		refreshRays()
+		local best, bestScore = nil, -math.huge
+		for _, deg in { 0, 35, -35, 70, -70 } do
+			local dir = CFrame.Angles(0, RAD(deg), 0):VectorToWorldSpace(away)
+			local g = ground(here + dir * rand(18, 26))
+			if g and not refuge(g) then
+				local score = -math.abs(deg) * 0.1
+				if not clearLine(from, g + V3(0, 3, 0)) then
+					score += 25
+				end
+				if score > bestScore then
+					best, bestScore = g, score
+				end
 			end
 		end
+		return best or (here + away * 20)
 	end
-	return best or (here + away * 20)
-end
 
-local function unseen(p: Player, dist: number): boolean
-	return dist > 18
-		and p:GetAttribute("Crouching") == true
-		and not p:GetAttribute("FlashlightOn")
-		and not p:GetAttribute("Sprinting")
-end
+	local function unseen(p: Player, dist: number): boolean
+		return dist > 18
+			and p:GetAttribute("Crouching") == true
+			and not p:GetAttribute("FlashlightOn")
+			and not p:GetAttribute("Sprinting")
+	end
 
-local function hallHold(model: Model, t: number): boolean
-	local root = model.PrimaryPart
-	if not root then
+	function hallHold(model: Model, t: number): boolean
+		local root = model.PrimaryPart
+		if not root then
+			return false
+		end
+		local s = hallState(model)
+		local _, head = beamOn(model, HALL_LIGHT, HALL_CONE, 2)
+		if head then
+			if s.mode ~= "pinned" then
+				s.mode = "pinned"
+				local away = flat(root.Position - head.Position)
+				if away.Magnitude > 0.1 then
+					root.AssemblyLinearVelocity = away.Unit * 9 + V3(0, 2, 0)
+				end
+				if t > (s.hissAt or 0) then
+					s.hissAt = t + 3
+					sfx("N1CreepHiss", root.Position + V3(0, 5, 0), { Volume = 0.8, PlaybackSpeed = 0.8 })
+				end
+			end
+			s.litAt = t
+			s.lightFrom = head.Position
+			setFrozen(model, true)
+			return true
+		end
+		if s.mode == "pinned" then
+			if t - (s.litAt or 0) < HALL_DAZE then
+				return true -- (still stunned)
+			end
+			setFrozen(model, false)
+			s.mode = "slink"
+			s.untilT = t + 5
+			s.goal = slinkPoint(root, s.lightFrom or root.Position)
+		end
+		if s.mode == "slink" then
+			if t < s.untilT and s.goal and flatDist(s.goal, root.Position) > 3 then
+				steer(model, s.goal, HALL_SLINK)
+				return true
+			end
+			s.mode = "lurk"
+			s.untilT = t + rand(2.5, 4.5)
+			s.noWatchUntil = t + 8
+		end
+		if s.mode == "lurk" then
+			-- (Standing still in the dark. Walk right up to it and it's on you.)
+			if t < s.untilT and not anyoneWithin(root.Position, 8) then
+				return true
+			end
+			s.mode = nil
+		end
+		if s.mode == "watch" then
+			local p: Player? = s.watching
+			local r = p and Game.Survivors.isAlive(p) and rootOf(p) or nil
+			if p and r and t < s.untilT and (r.Position - root.Position).Magnitude >= 11 then
+				face(root, r.Position)
+				return true
+			end
+			s.mode = nil
+			s.noWatchUntil = t + 8
+		end
+		local target, tr = targetOf(model)
+		local tid = if target then target.UserId else 0
+		local fresh = tid ~= (s.lastTid or 0)
+		s.lastTid = tid
+		if not target or not tr then
+			return false
+		end
+		local d = (tr.Position - root.Position).Magnitude
+		if unseen(target, d) then
+			s.mode = "lurk"
+			s.untilT = t + rand(2.5, 4)
+			return true
+		end
+		if fresh and d > 16 and t >= (s.noWatchUntil or 0) then
+			s.mode = "watch"
+			s.watching = target
+			s.untilT = t + rand(1.8, 3)
+			face(root, tr.Position)
+			return true
+		end
 		return false
 	end
-	local s = hallState(model)
-	local _, head = beamOn(model, HALL_LIGHT, HALL_CONE, 2)
-	if head then
-		if s.mode ~= "pinned" then
-			s.mode = "pinned"
-			local away = flat(root.Position - head.Position)
-			if away.Magnitude > 0.1 then
-				root.AssemblyLinearVelocity = away.Unit * 9 + V3(0, 2, 0)
-			end
-			if t > (s.hissAt or 0) then
-				s.hissAt = t + 3
-				sfx("N1CreepHiss", root.Position + V3(0, 5, 0), { Volume = 0.8, PlaybackSpeed = 0.8 })
-			end
-		end
-		s.litAt = t
-		s.lightFrom = head.Position
-		setFrozen(model, true)
-		return true
+
+	function defs.Hall(): { [string]: any }
+		return {
+			alias = "HallCreep",
+			build = EnemyRig.builder("HallCreep"),
+			onSpawn = function(m: Model)
+				EnemyRig.animate(m, { lookIdle = true })
+			end,
+			health = 9,
+			speed = 17,
+			wander = 4,
+			sight = 60,
+			sightRange = outdoorSight,
+			hearing = 0.35,
+			reach = 5,
+			damage = 34,
+			biteCooldown = 1.35,
+			knock = 0.55,
+			knockback = 0.15,
+			stagger = 0.4,
+			poise = 1.4,
+			finisher = { lift = 2.2, reach = 2.6, time = 2.1 },
+			shriek = 0, -- (it doesn't make a sound)
+			unreachable = { leave = true },
+			drops = { ammo = { 0.7, 3, 5 }, coins = { 0.6, 3, 6 } },
+			leash = 200,
+			voice = 0.82,
+			sounds = { Alert = "N1CreepHiss", Bite = "N1CreepSlash", Hit = "N1CreepHit", Die = "N1CreepDie" },
+			warn = {
+				range = 70,
+				near = 12,
+				rustle = { "StalkRustle1", "StalkRustle2", "LeafStep" },
+				step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
+				brush = { "StalkBrush1", "StalkBrush2" },
+				crack = { "StalkCrack1", "TwigSnap" },
+				run = { "StalkCrash1", "StalkCrash2" },
+				crackChance = 0.1,
+				pitch = 0.8,
+				volume = 0.7,
+			},
+			inspect = {
+				"Its arms hang past its knees. Even now.",
+				"Fingers like blades. It came out of the dark between the houses.",
+			},
+			killTitle = "OPENED UP",
+			killText = "It was out there in the dark all along. You never put a light on it.",
+			feedText = "was cut down by something tall in the dark",
+			resultText = "Cut down in the dark",
+			rewardName = "hall stalker",
+			agent = { AgentRadius = 1.3, AgentHeight = 7.5, AgentCanJump = false, WaypointSpacing = 4 },
+			hold = guarded(hallHold),
+		}
 	end
-	if s.mode == "pinned" then
-		if t - (s.litAt or 0) < HALL_DAZE then
-			return true -- (still stunned)
-		end
-		setFrozen(model, false)
-		s.mode = "slink"
-		s.untilT = t + 5
-		s.goal = slinkPoint(root, s.lightFrom or root.Position)
-	end
-	if s.mode == "slink" then
-		if t < s.untilT and s.goal and flatDist(s.goal, root.Position) > 3 then
-			steer(model, s.goal, HALL_SLINK)
-			return true
-		end
-		s.mode = "lurk"
-		s.untilT = t + rand(2.5, 4.5)
-		s.noWatchUntil = t + 8
-	end
-	if s.mode == "lurk" then
-		-- (Standing still in the dark. Walk right up to it and it's on you.)
-		if t < s.untilT and not anyoneWithin(root.Position, 8) then
-			return true
-		end
-		s.mode = nil
-	end
-	if s.mode == "watch" then
-		local p: Player? = s.watching
-		local r = p and Game.Survivors.isAlive(p) and rootOf(p) or nil
-		if p and r and t < s.untilT and (r.Position - root.Position).Magnitude >= 11 then
-			face(root, r.Position)
-			return true
-		end
-		s.mode = nil
-		s.noWatchUntil = t + 8
-	end
-	local target, tr = targetOf(model)
-	local tid = if target then target.UserId else 0
-	local fresh = tid ~= (s.lastTid or 0)
-	s.lastTid = tid
-	if not target or not tr then
-		return false
-	end
-	local d = (tr.Position - root.Position).Magnitude
-	if unseen(target, d) then
-		s.mode = "lurk"
-		s.untilT = t + rand(2.5, 4)
-		return true
-	end
-	if fresh and d > 16 and t >= (s.noWatchUntil or 0) then
-		s.mode = "watch"
-		s.watching = target
-		s.untilT = t + rand(1.8, 3)
-		face(root, tr.Position)
-		return true
-	end
-	return false
 end
 
 -- The gnomes (from Night4/Gnomes) -------------------------------------------------------------------
 -- They move only while nobody's looking at them: one inside anyone's view (about the screen, light
 -- on or off) with a clear line to it stops dead, mid-step. What you hear is ceramic scraping.
 
-local TAN_H = math.tan(RAD(50))
-local TAN_V = math.tan(RAD(36))
-local VIEW_RANGE = 110
+do
+	local TAN_H = math.tan(RAD(50))
+	local TAN_V = math.tan(RAD(36))
+	local VIEW_RANGE = 110
 
-local function watched(m: Model, root: BasePart): boolean
-	local head = m:FindFirstChild("Head")
-	local top = if head and head:IsA("BasePart") then head.Position else root.Position + V3(0, 1, 0)
-	local mid = root.Position
-	local minions = workspace:FindFirstChild("Minions")
-	for _, p in survivors() do
-		if p:GetAttribute("Hidden") then
-			continue
-		end
-		local c = p.Character
-		local eye = c and c:FindFirstChild("Head")
-		local r = rootOf(p)
-		if not eye or not eye:IsA("BasePart") or not r then
-			continue
-		end
-		local from = eye.Position
-		if (top - from).Magnitude > VIEW_RANGE then
-			continue
-		end
-		local f = lookOf(p, r)
-		local h = flat(f)
-		h = if h.Magnitude > 0.01 then h.Unit else Vector3.zAxis
-		local right = h:Cross(Vector3.yAxis).Unit
-		local up = right:Cross(f).Unit
-		local filter: { Instance } = { c }
-		if minions then
-			table.insert(filter, minions)
-		end
-		litParams.FilterDescendantsInstances = filter
-		for _, target in { top, mid } do
-			local to = target - from
-			local z = to:Dot(f)
-			if
-				z > 0.3
-				and math.abs(to:Dot(right)) < z * TAN_H
-				and math.abs(to:Dot(up)) < z * TAN_V
-				and workspace:Raycast(from, to, litParams) == nil
-			then
-				return true
+	local function watched(m: Model, root: BasePart): boolean
+		local head = m:FindFirstChild("Head")
+		local top = if head and head:IsA("BasePart") then head.Position else root.Position + V3(0, 1, 0)
+		local mid = root.Position
+		local minions = workspace:FindFirstChild("Minions")
+		for _, p in survivors() do
+			if p:GetAttribute("Hidden") then
+				continue
+			end
+			local c = p.Character
+			local eye = c and c:FindFirstChild("Head")
+			local r = rootOf(p)
+			if not eye or not eye:IsA("BasePart") or not r then
+				continue
+			end
+			local from = eye.Position
+			if (top - from).Magnitude > VIEW_RANGE then
+				continue
+			end
+			local f = lookOf(p, r)
+			local h = flat(f)
+			h = if h.Magnitude > 0.01 then h.Unit else Vector3.zAxis
+			local right = h:Cross(Vector3.yAxis).Unit
+			local up = right:Cross(f).Unit
+			local filter: { Instance } = { c }
+			if minions then
+				table.insert(filter, minions)
+			end
+			litParams.FilterDescendantsInstances = filter
+			for _, target in { top, mid } do
+				local to = target - from
+				local z = to:Dot(f)
+				if
+					z > 0.3
+					and math.abs(to:Dot(right)) < z * TAN_H
+					and math.abs(to:Dot(up)) < z * TAN_V
+					and workspace:Raycast(from, to, litParams) == nil
+				then
+					return true
+				end
 			end
 		end
-	end
-	return false
-end
-
-local function gnomeHold(m: Model, _t: number): boolean
-	local root = m.PrimaryPart
-	if not root then
 		return false
 	end
-	local ok, seen = pcall(watched, m, root)
-	seen = ok and seen == true
-	if m:GetAttribute("Frozen") ~= seen then
-		m:SetAttribute("Frozen", seen)
-		if seen then
-			local v = root.AssemblyLinearVelocity -- (dead still, not a skid to a stop)
-			root.AssemblyLinearVelocity = V3(0, math.min(v.Y, 0), 0)
+
+	local function gnomeHold(m: Model, _t: number): boolean
+		local root = m.PrimaryPart
+		if not root then
+			return false
 		end
+		local ok, seen = pcall(watched, m, root)
+		seen = ok and seen == true
+		if m:GetAttribute("Frozen") ~= seen then
+			m:SetAttribute("Frozen", seen)
+			if seen then
+				local v = root.AssemblyLinearVelocity -- (dead still, not a skid to a stop)
+				root.AssemblyLinearVelocity = V3(0, math.min(v.Y, 0), 0)
+			end
+		end
+		if seen then
+			return true
+		end
+		local tp = targetOf(m)
+		return tp ~= nil and riding(tp) -- (nobody in a car: it waits)
 	end
-	if seen then
-		return true
+
+	function defs.Gnome(): { [string]: any }
+		-- (From backup/removed-2026-12-11 Night4/Gnomes.)
+		return {
+			alias = "Gnome",
+			build = EnemyRig.builder("Gnome"),
+			onSpawn = EnemyRig.animate,
+			health = 4,
+			speed = 17, -- (faster than a walk: turn your back and they close in)
+			wander = 3,
+			sight = 40,
+			sightRange = outdoorSight,
+			stealthSight = false,
+			hearing = 0.4,
+			reach = 3.4,
+			damage = 12,
+			biteCooldown = 1.0,
+			knock = 0.1,
+			knockback = 0.5,
+			stagger = 0.4,
+			poise = 0.9,
+			shriek = 0, -- (silent)
+			unreachable = { leave = true },
+			drops = { coins = { 0.35, 1, 3 }, ammo = { 0.08, 2, 2 } },
+			leash = 90,
+			voice = 0.86,
+			sounds = {
+				Alert = "CareerGnomeWobble",
+				Bite = "CareerGnomeBite",
+				Hit = "CareerGnomeHit",
+				Die = "CareerGnomeBreak",
+			},
+			-- Ceramic scraping on the path behind you while it moves.
+			warn = {
+				range = 45,
+				near = 8,
+				rustle = { "CareerGnomeScrape" },
+				step = { "CareerGnomeScrape" },
+				brush = { "CareerGnomeScrape" },
+				crack = { "CareerGnomeWobble" },
+				run = { "CareerGnomeScrape" },
+				crackChance = 0.15,
+				pitch = 1.25,
+				volume = 0.5,
+			},
+			inspect = {
+				"It's... painted clay. But it bled.",
+				"A painted smile. Real teeth behind it.",
+			},
+			killTitle = "YOU LOOKED AWAY",
+			killText = "They were facing the house when you walked past.",
+			feedText = "was dragged down by lawn gnomes",
+			resultText = "Looked away",
+			rewardName = "gnome",
+			agent = { AgentRadius = 0.8, AgentHeight = 2.6, AgentCanJump = false },
+			hold = guarded(gnomeHold),
+		}
 	end
-	local tp = targetOf(m)
-	return tp ~= nil and riding(tp) -- (nobody in a car: it waits)
 end
 
 -- The big one (a copy of Night1/Bigfoot's brain, out here) ------------------------------------------
@@ -1068,86 +1422,8 @@ if Night1 then
 	N1Creeps = if okC then c else nil
 end
 
-local BIG_TUNE = (N1Bigfoot and N1Bigfoot.TUNE and N1Bigfoot.TUNE.Medium)
-	or { health = 14, bite = 24, charge = 30, speed = 30, rear = 2.6, immune = 6, gap = { 6, 9 }, cap = 6 }
-local REAR_ANIM = (N1Bigfoot and N1Bigfoot.REAR_ANIM) or "rbxassetid://507770677"
-local ARRIVE_DIST = 80
-local ARRIVE_CLEAR = 55
-local SEEK_TIME = 45
-local SEEK_EVERY = 4
-local SIGHT_LIT = 46
-local SIGHT_DARK = 26
-local LIT_NEAR = 80
-local CHARGE_MIN = 14
-local CHARGE_MAX = 40
-local CHARGE_TIME = 1.7
-local CHARGE_DIST = 48
-local WINDUP = 1.0
-local TURN_RATE = RAD(110)
-local HIT_RADIUS = 4.6
-local RECOVER = 1.7
-local STUN = 2.8
-local HIT_RECOVER = 1.1
-local DAZZLE_RANGE = Config.FlashlightRange * 0.75
-local DAZZLE_COS = math.cos(RAD(16))
-local CALL_RANGE = 150
-local CALL_GAP = { 25, 40 }
-local CALL_GAP_FIGHT = { 15, 22 }
-local CALL_FIRST = { 9, 15 }
-local CALL_TIME = 1.8
-local CALL_SIZE = { 2, 3 }
-local CALL_PER_PLAYER = 2
-local CALL_CAP_MAX = 12
-local CALL_DIST = 24
-local CALL_CLEAR = 20
-local CALL_LURE = 90
-local KNOCK = 0.6
-local KNOCK_NAME = "something huge"
-local KNOCK_GRACE = 0.9
-local SHOT_RETREAT = 0.2
-local RETREAT_TIME = 7
-local RETREAT_FORGET = 18
-local BIG_LEASH = 160
-local RISE_AFTER = 5
-local RISE_HEALTH = 0.5
-local RISE_HEAVE = 1.1
-local SHOVE_TIME = 1.4 -- (driven into: reared up roaring this long)
-
-local THOUGHT_ARRIVE = "That wasn't one of them. Something bigger, out in the trees."
-local THOUGHT_CALL = "It's calling them. More of those pale things, coming out of the trees."
-local THOUGHT_DEAD = "It's down. Nothing's answering it now."
-local THOUGHT_RISE = "It's getting up. It's getting UP."
-
-local bigDef: { [string]: any } = {}
-
-type Brain = {
-	phase: string, -- "Free" | "Call" | "Windup" | "Charge" | "Recover" | "Rear" | "Retreat"
-	phaseAt: number,
-	until_: number,
-	lastT: number,
-	home: Vector3,
-	dir: Vector3,
-	from: Vector3,
-	lastPos: Vector3,
-	victim: Player?,
-	dazzledBy: Player?,
-	lastTarget: Player?,
-	hit: { [Player]: boolean },
-	nextCharge: number,
-	immuneUntil: number,
-	rearTrack: AnimationTrack?,
-	graceUntil: number?,
-	seekWho: Player?,
-	seekUntil: number,
-	nextSeek: number,
-	nextCall: number,
-	down: boolean,
-}
-local brains: { [Model]: Brain } = {}
-local called: { Model } = {} -- every creep it's brought tonight
-local calledOnce = false
-local lastWarn = 0
-
+-- (Three the rest of the file has a use for too: a thought for everyone near, whoever's nearest,
+-- where one's eyes are.)
 local function thinkNear(pos: Vector3, range: number, text: string)
 	for _, p in survivors() do
 		local r = rootOf(p)
@@ -1179,649 +1455,905 @@ local function eyeOf(m: Model, root: BasePart): Vector3
 	return root.Position + V3(0, 4, 0)
 end
 
-local function turn(root: BasePart, at: Vector3, maxStep: number)
-	local look = flat(root.CFrame.LookVector)
-	local want = flat(at - root.Position)
-	if look.Magnitude < 0.01 or want.Magnitude < 0.5 then
-		return
-	end
-	look, want = look.Unit, want.Unit
-	local ang = math.acos(math.clamp(look:Dot(want), -1, 1))
-	if ang < 0.01 then
-		return
-	end
-	local s = if look:Cross(want).Y >= 0 then 1 else -1
-	local nl = CFrame.Angles(0, math.min(ang, maxStep) * s, 0):VectorToWorldSpace(look)
-	root.CFrame = CFrame.lookAt(root.Position, root.Position + nl)
-end
+do
+	local BIG_TUNE = (N1Bigfoot and N1Bigfoot.TUNE and N1Bigfoot.TUNE.Medium)
+		or { health = 14, bite = 24, charge = 30, speed = 30, rear = 2.6, immune = 6, gap = { 6, 9 }, cap = 6 }
+	local REAR_ANIM = (N1Bigfoot and N1Bigfoot.REAR_ANIM) or "rbxassetid://507770677"
+	local ARRIVE_DIST = 80
+	local ARRIVE_CLEAR = 55
+	local SEEK_TIME = 45
+	local SEEK_EVERY = 4
+	local SIGHT_LIT = 46
+	local SIGHT_DARK = 26
+	local LIT_NEAR = 80
+	local CHARGE_MIN = 14
+	local CHARGE_MAX = 40
+	local CHARGE_TIME = 1.7
+	local CHARGE_DIST = 48
+	local WINDUP = 1.0
+	local TURN_RATE = RAD(110)
+	local HIT_RADIUS = 4.6
+	local RECOVER = 1.7
+	local STUN = 2.8
+	local HIT_RECOVER = 1.1
+	local DAZZLE_RANGE = Config.FlashlightRange * 0.75
+	local DAZZLE_COS = math.cos(RAD(16))
+	local CALL_RANGE = 150
+	local CALL_GAP = { 25, 40 }
+	local CALL_GAP_FIGHT = { 15, 22 }
+	local CALL_FIRST = { 9, 15 }
+	local CALL_TIME = 1.8
+	local CALL_SIZE = { 2, 3 }
+	local CALL_PER_PLAYER = 2
+	local CALL_CAP_MAX = 12
+	local CALL_DIST = 24
+	local CALL_CLEAR = 20
+	local CALL_LURE = 90
+	local KNOCK = 0.6
+	local KNOCK_NAME = "something huge"
+	local KNOCK_GRACE = 0.9
+	local SHOT_RETREAT = 0.2
+	local RETREAT_TIME = 7
+	local RETREAT_FORGET = 18
+	local BIG_LEASH = 160
+	local RISE_AFTER = 5
+	local RISE_HEALTH = 0.5
+	local RISE_HEAVE = 1.1
+	local SHOVE_TIME = 1.4 -- (driven into: reared up roaring this long)
 
-local function gap(): number
-	return rand(BIG_TUNE.gap[1], BIG_TUNE.gap[2])
-end
+	local THOUGHT_ARRIVE = "That wasn't one of them. Something bigger, out in the trees."
+	local THOUGHT_CALL = "It's calling them. More of those pale things, coming out of the trees."
+	local THOUGHT_DEAD = "It's down. Nothing's answering it now."
+	local THOUGHT_RISE = "It's getting up. It's getting UP."
 
-local function setPhase(m: Model, b: Brain, phase: string, t: number, dur: number?)
-	b.phase = phase
-	b.phaseAt = t
-	b.until_ = t + (dur or 0)
-	m:SetAttribute("BigfootPhase", phase)
-end
+	local bigDef: { [string]: any } = {}
 
-local function litNear(pos: Vector3): boolean
-	for _, p in survivors() do
-		if p:GetAttribute("FlashlightOn") and not p:GetAttribute("Hidden") then
-			local r = rootOf(p)
-			if r and (r.Position - pos).Magnitude < LIT_NEAR then
-				return true
-			end
+	type Brain = {
+		phase: string, -- "Free" | "Call" | "Windup" | "Charge" | "Recover" | "Rear" | "Retreat"
+		phaseAt: number,
+		until_: number,
+		lastT: number,
+		home: Vector3,
+		dir: Vector3,
+		from: Vector3,
+		lastPos: Vector3,
+		victim: Player?,
+		dazzledBy: Player?,
+		lastTarget: Player?,
+		hit: { [Player]: boolean },
+		nextCharge: number,
+		immuneUntil: number,
+		rearTrack: AnimationTrack?,
+		graceUntil: number?,
+		seekWho: Player?,
+		seekUntil: number,
+		nextSeek: number,
+		nextCall: number,
+		down: boolean,
+	}
+	local brains: { [Model]: Brain } = {}
+	local called: { Model } = {} -- every creep it's brought tonight
+	local calledOnce = false
+	local lastWarn = 0
+
+	local function turn(root: BasePart, at: Vector3, maxStep: number)
+		local look = flat(root.CFrame.LookVector)
+		local want = flat(at - root.Position)
+		if look.Magnitude < 0.01 or want.Magnitude < 0.5 then
+			return
 		end
+		look, want = look.Unit, want.Unit
+		local ang = math.acos(math.clamp(look:Dot(want), -1, 1))
+		if ang < 0.01 then
+			return
+		end
+		local s = if look:Cross(want).Y >= 0 then 1 else -1
+		local nl = CFrame.Angles(0, math.min(ang, maxStep) * s, 0):VectorToWorldSpace(look)
+		root.CFrame = CFrame.lookAt(root.Position, root.Position + nl)
 	end
-	return false
-end
 
-local function dazzler(m: Model, root: BasePart): Player?
-	local eye = eyeOf(m, root)
-	local facing = flat(root.CFrame.LookVector)
-	for _, p in survivors() do
-		if p:GetAttribute("FlashlightOn") and onFoot(p) then
-			local c = p.Character
-			local head = c and c:FindFirstChild("Head")
-			local r = rootOf(p)
-			if head and head:IsA("BasePart") and r then
-				local to = eye - head.Position
-				local dist = to.Magnitude
-				local toward = flat(head.Position - root.Position)
-				if
-					dist > 1.5
-					and dist < DAZZLE_RANGE * Config.lightReach(p)
-					and lookOf(p, r):Dot(to.Unit) > DAZZLE_COS
-					and (toward.Magnitude < 1 or facing:Dot(toward.Unit) > 0.2)
-					and clearLine(head.Position, eye)
-				then
-					return p
+	local function gap(): number
+		return rand(BIG_TUNE.gap[1], BIG_TUNE.gap[2])
+	end
+
+	local function setPhase(m: Model, b: Brain, phase: string, t: number, dur: number?)
+		b.phase = phase
+		b.phaseAt = t
+		b.until_ = t + (dur or 0)
+		m:SetAttribute("BigfootPhase", phase)
+	end
+
+	local function litNear(pos: Vector3): boolean
+		for _, p in survivors() do
+			if p:GetAttribute("FlashlightOn") and not p:GetAttribute("Hidden") then
+				local r = rootOf(p)
+				if r and (r.Position - pos).Magnitude < LIT_NEAR then
+					return true
 				end
 			end
 		end
-	end
-	return nil
-end
-
-local function knockDown(p: Player, root: BasePart, force: number, dur: number)
-	local r = rootOf(p)
-	if not r or not Game.Items then
-		return
-	end
-	local away = flat(r.Position - root.Position)
-	away = if away.Magnitude > 0.1 then away.Unit else flat(root.CFrame.LookVector).Unit
-	if Game.Items.ragdoll(p, away * force + V3(0, force * 0.42, 0), dur, KNOCK_NAME, "Car") then
-		local b = brains[root.Parent :: Model]
-		if b then
-			b.graceUntil = math.max(b.graceUntil or 0, os.clock() + dur + KNOCK_GRACE)
-		end
-	end
-end
-
-local function maul(p: Player, root: BasePart)
-	local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-	if not h or h.Health <= 0 then
-		return
-	end
-	local dmg = BIG_TUNE.charge
-	if h.Health - dmg <= 0 and Game.Minions.finisher(root.Parent :: Model, p, true) then
-		return
-	end
-	sfx("N1BigfootMaul", root.Position, { Volume = 1.2, PlaybackSpeed = 0.85 })
-	sfx("N1BigfootThud", root.Position, { Volume = 1, PlaybackSpeed = 0.75 })
-	Net.Event:FireClient(p, "Bitten", root.Position, dmg)
-	if h.Health - dmg <= 0 then
-		Net.Event:FireClient(p, "Card", bigDef.killTitle, bigDef.killText, 3)
-		Net.Event:FireAllClients("Feed", p.DisplayName .. " " .. bigDef.feedText .. ".")
-		p:SetAttribute("DeathCause", bigDef.resultText)
-		Game.Minions.leftForDead(root.Parent :: Model, p)
-	else
-		knockDown(p, root, 52, 1.5)
-	end
-	h:TakeDamage(dmg)
-end
-
-local function calledAlive(): number
-	local n = 0
-	for i = #called, 1, -1 do
-		local c = called[i]
-		if not c.Parent then
-			table.remove(called, i)
-		elseif c:GetAttribute("MinionState") ~= "Dead" then
-			n += 1
-		end
-	end
-	return n
-end
-
-local function callCap(): number
-	return math.min(CALL_CAP_MAX, BIG_TUNE.cap + (participants() - 1) * CALL_PER_PLAYER)
-end
-
-local function mayCall(): boolean
-	if not hooks.mayCall then
-		return true
-	end
-	local ok, yes = pcall(hooks.mayCall)
-	return ok and yes == true
-end
-
-local function letOut(at: Vector3, n: number)
-	local group = Creatures.group("Creep", at, n, 5)
-	if #group == 0 then
-		return
-	end
-	for _, c in group do
-		table.insert(called, c)
-	end
-	sfx("StalkCrash" .. rng:NextInteger(1, 3), at, {
-		Volume = 1.1,
-		PlaybackSpeed = 0.8,
-		RollOffMode = Enum.RollOffMode.InverseTapered,
-		RollOffMinDistance = 12,
-		RollOffMaxDistance = 110,
-	})
-	Game.Minions.scream(group)
-	local _, r = nearest(at, CALL_LURE)
-	if r then
-		for _, c in group do
-			Game.Minions.investigate(c, r.Position)
-		end
-	end
-end
-
-local function call(m: Model, b: Brain, t: number, root: BasePart): boolean
-	if not mayCall() then
-		b.nextCall = t + 10 -- (dawn's coming: nothing new comes out now)
 		return false
 	end
-	local cap = callCap()
-	local up = calledAlive()
-	if up >= cap then
-		b.nextCall = t + 6
-		return false
-	end
-	local who, near = nearest(root.Position, CALL_RANGE, true)
-	if not who then
-		b.nextCall = t + 4
-		return false
-	end
-	local away = if near then flat(root.Position - near.Position) else flat(-root.CFrame.LookVector)
-	local at = spotNear(root.Position, away, CALL_DIST, CALL_CLEAR)
-		or spotNear(root.Position, away, CALL_DIST * 1.5, CALL_CLEAR)
-	if not at then
-		b.nextCall = t + 6
-		return false
-	end
-	local n = rng:NextInteger(CALL_SIZE[1], CALL_SIZE[2]) + (if participants() >= 3 then 1 else 0)
-	n = math.min(n, cap - up)
-	local fighting = m:GetAttribute("MinionState") == "Chase"
-	local g = if fighting then CALL_GAP_FIGHT else CALL_GAP
-	b.nextCall = t + CALL_TIME + rand(g[1], g[2])
-	setPhase(m, b, "Call", t, CALL_TIME)
-	m:SetAttribute("Frozen", true)
-	local tr = b.rearTrack
-	if tr then
-		tr:Play(0.2, 1, 1.1)
-		task.delay(0.5, function()
-			if b.phase == "Call" and tr.IsPlaying then
-				tr:AdjustSpeed(0)
+
+	local function dazzler(m: Model, root: BasePart): Player?
+		local eye = eyeOf(m, root)
+		local facing = flat(root.CFrame.LookVector)
+		for _, p in survivors() do
+			if p:GetAttribute("FlashlightOn") and onFoot(p) then
+				local c = p.Character
+				local head = c and c:FindFirstChild("Head")
+				local r = rootOf(p)
+				if head and head:IsA("BasePart") and r then
+					local to = eye - head.Position
+					local dist = to.Magnitude
+					local toward = flat(head.Position - root.Position)
+					if
+						dist > 1.5
+						and dist < DAZZLE_RANGE * Config.lightReach(p)
+						and lookOf(p, r):Dot(to.Unit) > DAZZLE_COS
+						and (toward.Magnitude < 1 or facing:Dot(toward.Unit) > 0.2)
+						and clearLine(head.Position, eye)
+					then
+						return p
+					end
+				end
 			end
-		end)
-	end
-	farSfx("N1BigfootRoar", eyeOf(m, root), 1.6, 0.7)
-	if not calledOnce then
-		calledOnce = true
-		local pos = root.Position
-		task.delay(2.5, function()
-			thinkNear(pos, CALL_RANGE + 40, THOUGHT_CALL)
-		end)
-	end
-	task.delay(1, function()
-		if m.Parent and m:GetAttribute("MinionState") ~= "Dead" then
-			letOut(at, n)
 		end
-	end)
-	return true
-end
-
-local function endCall(m: Model, b: Brain)
-	m:SetAttribute("Frozen", false)
-	if b.rearTrack and b.rearTrack.IsPlaying then
-		b.rearTrack:Stop(0.4)
+		return nil
 	end
-end
 
-local function rear(m: Model, b: Brain, t: number, p: Player?, root: BasePart, dur: number?)
-	if b.phase == "Call" then
-		endCall(m, b)
-	end
-	setPhase(m, b, "Rear", t, dur or BIG_TUNE.rear)
-	b.dazzledBy = p
-	b.victim = nil
-	m:SetAttribute("Frozen", true)
-	local tr = b.rearTrack
-	if tr then
-		tr:Play(0.2, 1, 0.85)
-		task.delay(0.55, function()
-			if b.phase == "Rear" and tr.IsPlaying then
-				tr:AdjustSpeed(0)
-			end
-		end)
-	end
-	sfx("N1BigfootRear", eyeOf(m, root), { Volume = 1.3, PlaybackSpeed = 0.8 })
-end
-
-local function endRear(m: Model, b: Brain, t: number)
-	m:SetAttribute("Frozen", false)
-	if b.rearTrack and b.rearTrack.IsPlaying then
-		b.rearTrack:Stop(0.45)
-	end
-	b.immuneUntil = t + BIG_TUNE.immune
-end
-
-local function windup(m: Model, b: Brain, t: number, p: Player, root: BasePart)
-	setPhase(m, b, "Windup", t, WINDUP)
-	b.victim = p
-	sfx("N1BigfootHuff", root.Position, { Volume = 1.1, PlaybackSpeed = 0.8 })
-end
-
-local function drive(m: Model, h: Humanoid, speed: number, goal: Vector3)
-	task.defer(function()
-		if m.Parent and m:GetAttribute("MinionState") ~= "Dead" then
-			h.WalkSpeed = speed
-			h:MoveTo(goal)
-		end
-	end)
-end
-
-local function charge(m: Model, b: Brain, t: number, root: BasePart, h: Humanoid)
-	setPhase(m, b, "Charge", t, CHARGE_TIME)
-	local look = flat(root.CFrame.LookVector)
-	b.dir = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
-	b.from = root.Position
-	b.lastPos = root.Position
-	b.hit = {}
-	sfx("N1BigfootCharge", root.Position, { Volume = 1.3, PlaybackSpeed = 0.75 })
-	drive(m, h, BIG_TUNE.speed, b.from + b.dir * 90)
-end
-
-local function recover(m: Model, b: Brain, t: number, dur: number, root: BasePart)
-	setPhase(m, b, "Recover", t, dur)
-	b.nextCharge = t + dur + gap()
-	sfx("N1BigfootHuff", root.Position, { Volume = 0.9, PlaybackSpeed = 0.7 })
-end
-
-local function retreat(m: Model, b: Brain, t: number, root: BasePart, forgetFor: number)
-	local tp = targetOf(m)
-	for _, p in survivors() do
+	local function knockDown(p: Player, root: BasePart, force: number, dur: number)
 		local r = rootOf(p)
-		if p == tp or p == b.victim or (r and (r.Position - root.Position).Magnitude < 40) then
-			Game.Minions.forget(m, p, forgetFor)
+		if not r or not Game.Items then
+			return
 		end
-	end
-	b.victim = nil
-	b.seekWho = nil
-	setPhase(m, b, "Retreat", t, RETREAT_TIME)
-	sfx("N1BigfootHuff", root.Position, { Volume = 1.2, PlaybackSpeed = 0.65 })
-end
-
-local function charging(m: Model, b: Brain, root: BasePart, h: Humanoid, t: number): boolean
-	local pos = root.Position
-	local moved = flatDist(pos, b.lastPos)
-	b.lastPos = pos
-	for _, p in survivors() do
-		if not b.hit[p] and onFoot(p) then
-			local r = rootOf(p)
-			if r and flatDist(r.Position, pos) < HIT_RADIUS and math.abs(r.Position.Y - pos.Y) < 7 then
-				b.hit[p] = true
-				maul(p, root)
-				recover(m, b, t, HIT_RECOVER, root)
-				return true
+		local away = flat(r.Position - root.Position)
+		away = if away.Magnitude > 0.1 then away.Unit else flat(root.CFrame.LookVector).Unit
+		if Game.Items.ragdoll(p, away * force + V3(0, force * 0.42, 0), dur, KNOCK_NAME, "Car") then
+			local b = brains[root.Parent :: Model]
+			if b then
+				b.graceUntil = math.max(b.graceUntil or 0, os.clock() + dur + KNOCK_GRACE)
 			end
 		end
 	end
-	if t - b.phaseAt > 0.35 and moved < 0.5 then
-		sfx("N1TreeCrack", pos + b.dir * 2, { Volume = 0.9, PlaybackSpeed = 1.15 })
-		sfx("N1BigfootThud", pos, { Volume = 1.1, PlaybackSpeed = 0.7 })
-		recover(m, b, t, STUN, root)
-		return true
-	end
-	if
-		flatDist(pos, b.from) >= CHARGE_DIST
-		or t >= b.until_
-		or (pos - b.home).Magnitude > BIG_LEASH * 1.1
-		or refuge(pos + b.dir * 4) -- (never on into a lit house)
-	then
-		recover(m, b, t, RECOVER, root)
-		return true
-	end
-	drive(m, h, BIG_TUNE.speed, b.from + b.dir * 90)
-	return true
-end
 
-local function brainOf(m: Model): Brain
-	local b = brains[m]
-	if not b then
-		local t = os.clock()
-		b = {
-			phase = "Free",
-			phaseAt = t,
-			until_ = t,
-			lastT = t,
-			home = m:GetPivot().Position,
-			dir = Vector3.zAxis,
-			from = Vector3.zero,
-			lastPos = Vector3.zero,
-			victim = nil,
-			dazzledBy = nil,
-			lastTarget = nil,
-			hit = {},
-			nextCharge = t + 2,
-			immuneUntil = 0,
-			rearTrack = nil,
-			graceUntil = nil,
-			seekWho = nil,
-			seekUntil = 0,
-			nextSeek = 0,
-			nextCall = t + rand(CALL_FIRST[1], CALL_FIRST[2]),
-			down = false,
-		}
-		brains[m] = b
-	end
-	return b
-end
-
-local function think(m: Model, t: number): boolean
-	local root = m.PrimaryPart
-	local h = m:FindFirstChildOfClass("Humanoid")
-	if not root or not h then
-		return false
-	end
-	local b = brainOf(m)
-	local dt = math.clamp(t - b.lastT, 0, 0.3)
-	b.lastT = t
-	refreshRays()
-	bigDef.sight = if litNear(root.Position) then SIGHT_LIT else SIGHT_DARK
-
-	-- A torch in its eyes: it rears up, whatever it was doing.
-	if b.phase ~= "Rear" and b.phase ~= "Retreat" and t >= b.immuneUntil then
-		local p = dazzler(m, root)
-		if p then
-			rear(m, b, t, p, root)
+	local function maul(p: Player, root: BasePart)
+		local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		if not h or h.Health <= 0 then
+			return
 		end
+		local dmg = BIG_TUNE.charge
+		if h.Health - dmg <= 0 and Game.Minions.finisher(root.Parent :: Model, p, true) then
+			return
+		end
+		sfx("N1BigfootMaul", root.Position, { Volume = 1.2, PlaybackSpeed = 0.85 })
+		sfx("N1BigfootThud", root.Position, { Volume = 1, PlaybackSpeed = 0.75 })
+		Net.Event:FireClient(p, "Bitten", root.Position, dmg)
+		if h.Health - dmg <= 0 then
+			Net.Event:FireClient(p, "Card", bigDef.killTitle, bigDef.killText, 3)
+			Net.Event:FireAllClients("Feed", p.DisplayName .. " " .. bigDef.feedText .. ".")
+			p:SetAttribute("DeathCause", bigDef.resultText)
+			Game.Minions.leftForDead(root.Parent :: Model, p)
+		else
+			knockDown(p, root, 52, 1.5)
+		end
+		h:TakeDamage(dmg)
 	end
 
-	if b.phase == "Rear" then
-		if t < b.until_ then
+	local function calledAlive(): number
+		local n = 0
+		for i = #called, 1, -1 do
+			local c = called[i]
+			if not c.Parent then
+				table.remove(called, i)
+			elseif c:GetAttribute("MinionState") ~= "Dead" then
+				n += 1
+			end
+		end
+		return n
+	end
+
+	local function callCap(): number
+		return math.min(CALL_CAP_MAX, BIG_TUNE.cap + (participants() - 1) * CALL_PER_PLAYER)
+	end
+
+	local function mayCall(): boolean
+		if not hooks.mayCall then
 			return true
 		end
-		endRear(m, b, t)
-		local p = b.dazzledBy
-		local r = p and onFoot(p) and rootOf(p)
-		if p and r and not refuge(r.Position) then
+		local ok, yes = pcall(hooks.mayCall)
+		return ok and yes == true
+	end
+
+	local function letOut(at: Vector3, n: number, dbg: boolean?)
+		local group = Creatures.group("Creep", at, n, 5, nil, { debug = dbg })
+		if #group == 0 then
+			return
+		end
+		for _, c in group do
+			table.insert(called, c)
+		end
+		sfx("StalkCrash" .. rng:NextInteger(1, 3), at, {
+			Volume = 1.1,
+			PlaybackSpeed = 0.8,
+			RollOffMode = Enum.RollOffMode.InverseTapered,
+			RollOffMinDistance = 12,
+			RollOffMaxDistance = 110,
+		})
+		Game.Minions.scream(group)
+		local _, r = nearest(at, CALL_LURE)
+		if r then
+			for _, c in group do
+				Game.Minions.investigate(c, r.Position)
+			end
+		end
+	end
+
+	local function call(m: Model, b: Brain, t: number, root: BasePart): boolean
+		if not mayCall() then
+			b.nextCall = t + 10 -- (dawn's coming: nothing new comes out now)
+			return false
+		end
+		local cap = callCap()
+		local up = calledAlive()
+		if up >= cap then
+			b.nextCall = t + 6
+			return false
+		end
+		local who, near = nearest(root.Position, CALL_RANGE, true)
+		if not who then
+			b.nextCall = t + 4
+			return false
+		end
+		local away = if near then flat(root.Position - near.Position) else flat(-root.CFrame.LookVector)
+		local dbg = debugOne(m)
+		local at = spotNear(root.Position, away, CALL_DIST, CALL_CLEAR, nil, dbg)
+			or spotNear(root.Position, away, CALL_DIST * 1.5, CALL_CLEAR, nil, dbg)
+		if not at then
+			b.nextCall = t + 6
+			return false
+		end
+		local n = rng:NextInteger(CALL_SIZE[1], CALL_SIZE[2]) + (if participants() >= 3 then 1 else 0)
+		n = math.min(n, cap - up)
+		local fighting = m:GetAttribute("MinionState") == "Chase"
+		local g = if fighting then CALL_GAP_FIGHT else CALL_GAP
+		b.nextCall = t + CALL_TIME + rand(g[1], g[2])
+		setPhase(m, b, "Call", t, CALL_TIME)
+		m:SetAttribute("Frozen", true)
+		local tr = b.rearTrack
+		if tr then
+			tr:Play(0.2, 1, 1.1)
+			task.delay(0.5, function()
+				if b.phase == "Call" and tr.IsPlaying then
+					tr:AdjustSpeed(0)
+				end
+			end)
+		end
+		farSfx("N1BigfootRoar", eyeOf(m, root), 1.6, 0.7)
+		if not calledOnce then
+			calledOnce = true
+			local pos = root.Position
+			task.delay(2.5, function()
+				thinkNear(pos, CALL_RANGE + 40, THOUGHT_CALL)
+			end)
+		end
+		task.delay(1, function()
+			if m.Parent and m:GetAttribute("MinionState") ~= "Dead" then
+				letOut(at, n, dbg)
+			end
+		end)
+		return true
+	end
+
+	local function endCall(m: Model, b: Brain)
+		m:SetAttribute("Frozen", false)
+		if b.rearTrack and b.rearTrack.IsPlaying then
+			b.rearTrack:Stop(0.4)
+		end
+	end
+
+	local function rear(m: Model, b: Brain, t: number, p: Player?, root: BasePart, dur: number?)
+		if b.phase == "Call" then
+			endCall(m, b)
+		end
+		setPhase(m, b, "Rear", t, dur or BIG_TUNE.rear)
+		b.dazzledBy = p
+		b.victim = nil
+		m:SetAttribute("Frozen", true)
+		local tr = b.rearTrack
+		if tr then
+			tr:Play(0.2, 1, 0.85)
+			task.delay(0.55, function()
+				if b.phase == "Rear" and tr.IsPlaying then
+					tr:AdjustSpeed(0)
+				end
+			end)
+		end
+		sfx("N1BigfootRear", eyeOf(m, root), { Volume = 1.3, PlaybackSpeed = 0.8 })
+	end
+
+	local function endRear(m: Model, b: Brain, t: number)
+		m:SetAttribute("Frozen", false)
+		if b.rearTrack and b.rearTrack.IsPlaying then
+			b.rearTrack:Stop(0.45)
+		end
+		b.immuneUntil = t + BIG_TUNE.immune
+	end
+
+	local function windup(m: Model, b: Brain, t: number, p: Player, root: BasePart)
+		setPhase(m, b, "Windup", t, WINDUP)
+		b.victim = p
+		sfx("N1BigfootHuff", root.Position, { Volume = 1.1, PlaybackSpeed = 0.8 })
+	end
+
+	local function drive(m: Model, h: Humanoid, speed: number, goal: Vector3)
+		task.defer(function()
+			if m.Parent and m:GetAttribute("MinionState") ~= "Dead" then
+				h.WalkSpeed = speed
+				h:MoveTo(goal)
+			end
+		end)
+	end
+
+	local function charge(m: Model, b: Brain, t: number, root: BasePart, h: Humanoid)
+		setPhase(m, b, "Charge", t, CHARGE_TIME)
+		local look = flat(root.CFrame.LookVector)
+		b.dir = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+		b.from = root.Position
+		b.lastPos = root.Position
+		b.hit = {}
+		sfx("N1BigfootCharge", root.Position, { Volume = 1.3, PlaybackSpeed = 0.75 })
+		drive(m, h, BIG_TUNE.speed, b.from + b.dir * 90)
+	end
+
+	local function recover(m: Model, b: Brain, t: number, dur: number, root: BasePart)
+		setPhase(m, b, "Recover", t, dur)
+		b.nextCharge = t + dur + gap()
+		sfx("N1BigfootHuff", root.Position, { Volume = 0.9, PlaybackSpeed = 0.7 })
+	end
+
+	local function retreat(m: Model, b: Brain, t: number, root: BasePart, forgetFor: number)
+		local tp = targetOf(m)
+		for _, p in survivors() do
+			local r = rootOf(p)
+			if p == tp or p == b.victim or (r and (r.Position - root.Position).Magnitude < 40) then
+				Game.Minions.forget(m, p, forgetFor)
+			end
+		end
+		b.victim = nil
+		b.seekWho = nil
+		setPhase(m, b, "Retreat", t, RETREAT_TIME)
+		sfx("N1BigfootHuff", root.Position, { Volume = 1.2, PlaybackSpeed = 0.65 })
+	end
+
+	local function charging(m: Model, b: Brain, root: BasePart, h: Humanoid, t: number): boolean
+		local pos = root.Position
+		local moved = flatDist(pos, b.lastPos)
+		b.lastPos = pos
+		for _, p in survivors() do
+			if not b.hit[p] and onFoot(p) then
+				local r = rootOf(p)
+				if r and flatDist(r.Position, pos) < HIT_RADIUS and math.abs(r.Position.Y - pos.Y) < 7 then
+					b.hit[p] = true
+					maul(p, root)
+					recover(m, b, t, HIT_RECOVER, root)
+					return true
+				end
+			end
+		end
+		if t - b.phaseAt > 0.35 and moved < 0.5 then
+			sfx("N1TreeCrack", pos + b.dir * 2, { Volume = 0.9, PlaybackSpeed = 1.15 })
+			sfx("N1BigfootThud", pos, { Volume = 1.1, PlaybackSpeed = 0.7 })
+			recover(m, b, t, STUN, root)
+			return true
+		end
+		if
+			flatDist(pos, b.from) >= CHARGE_DIST
+			or t >= b.until_
+			or (pos - b.home).Magnitude > BIG_LEASH * 1.1
+			or refuge(pos + b.dir * 4) -- (never on into a lit house)
+		then
+			recover(m, b, t, RECOVER, root)
+			return true
+		end
+		drive(m, h, BIG_TUNE.speed, b.from + b.dir * 90)
+		return true
+	end
+
+	local function brainOf(m: Model): Brain
+		local b = brains[m]
+		if not b then
+			local t = os.clock()
+			b = {
+				phase = "Free",
+				phaseAt = t,
+				until_ = t,
+				lastT = t,
+				home = m:GetPivot().Position,
+				dir = Vector3.zAxis,
+				from = Vector3.zero,
+				lastPos = Vector3.zero,
+				victim = nil,
+				dazzledBy = nil,
+				lastTarget = nil,
+				hit = {},
+				nextCharge = t + 2,
+				immuneUntil = 0,
+				rearTrack = nil,
+				graceUntil = nil,
+				seekWho = nil,
+				seekUntil = 0,
+				nextSeek = 0,
+				nextCall = t + rand(CALL_FIRST[1], CALL_FIRST[2]),
+				down = false,
+			}
+			brains[m] = b
+		end
+		return b
+	end
+
+	local function think(m: Model, t: number): boolean
+		local root = m.PrimaryPart
+		local h = m:FindFirstChildOfClass("Humanoid")
+		if not root or not h then
+			return false
+		end
+		local b = brainOf(m)
+		local dt = math.clamp(t - b.lastT, 0, 0.3)
+		b.lastT = t
+		refreshRays()
+		bigDef.sight = if litNear(root.Position) then SIGHT_LIT else SIGHT_DARK
+
+		-- A torch in its eyes: it rears up, whatever it was doing.
+		if b.phase ~= "Rear" and b.phase ~= "Retreat" and t >= b.immuneUntil then
+			local p = dazzler(m, root)
+			if p then
+				rear(m, b, t, p, root)
+			end
+		end
+
+		if b.phase == "Rear" then
+			if t < b.until_ then
+				return true
+			end
+			endRear(m, b, t)
+			local p = b.dazzledBy
+			local r = p and onFoot(p) and rootOf(p)
+			if p and r and not refuge(r.Position) then
+				local d = flatDist(r.Position, root.Position)
+				if d >= CHARGE_MIN * 0.6 and d <= CHARGE_MAX + 6 then
+					windup(m, b, t, p, root)
+					return true
+				end
+			end
+			setPhase(m, b, "Free", t)
+		end
+
+		if b.phase == "Call" then
+			if t < b.until_ then
+				local _, r = targetOf(m)
+				if r then
+					turn(root, r.Position, TURN_RATE * 0.4 * dt)
+				end
+				return true
+			end
+			endCall(m, b)
+			setPhase(m, b, "Free", t)
+		end
+
+		if b.phase == "Windup" then
+			local p = b.victim
+			local r = p and onFoot(p) and rootOf(p)
+			if not r then
+				setPhase(m, b, "Free", t)
+				return false
+			end
+			turn(root, r.Position, TURN_RATE * dt)
+			if t >= b.until_ then
+				charge(m, b, t, root, h)
+			end
+			return true
+		end
+
+		if b.phase == "Charge" then
+			return charging(m, b, root, h, t)
+		end
+
+		if b.phase == "Recover" then
+			if t < b.until_ then
+				local _, r = targetOf(m)
+				if r and b.until_ - t < 0.7 then
+					turn(root, r.Position, TURN_RATE * 0.5 * dt)
+				end
+				return true
+			end
+			setPhase(m, b, "Free", t)
+		end
+
+		if b.phase == "Retreat" then
+			if t >= b.until_ or flatDist(root.Position, b.home) < 6 then
+				setPhase(m, b, "Free", t)
+				return false
+			end
+			drive(m, h, (bigDef.speed or 13.5) * 1.1, b.home)
+			return true
+		end
+
+		if b.graceUntil and t < b.graceUntil then
+			local _, r = targetOf(m)
+			if r then
+				turn(root, r.Position, TURN_RATE * 0.5 * dt)
+			end
+			return true
+		end
+
+		if t >= b.nextCall and call(m, b, t, root) then
+			return true
+		end
+
+		local p, r = targetOf(m)
+		if not p or m:GetAttribute("MinionState") ~= "Chase" then
+			b.lastTarget = nil
+			-- Following the one it came for (as if it heard them), until it sees someone.
+			local who = b.seekWho
+			if who and t >= b.seekUntil then
+				b.seekWho = nil
+			elseif who and t >= b.nextSeek then
+				b.nextSeek = t + SEEK_EVERY
+				local wr = onFoot(who) and rootOf(who)
+				if wr and flatDist(wr.Position, b.home) < BIG_LEASH and not refuge(wr.Position) then
+					Game.Minions.investigate(m, wr.Position)
+				else
+					b.seekWho = nil -- (hidden, in the car, somewhere safe, or too far: it stops)
+				end
+			end
+			return false
+		end
+		b.seekWho = nil
+		if r and refuge(r.Position) then
+			Game.Minions.forget(m, p, GIVE_UP)
+			return false
+		end
+		if riding(p) then
+			-- Never anyone in a car: it stands and watches them go.
+			if r and (r.Position - root.Position).Magnitude < (bigDef.sight or SIGHT_DARK) * 1.6 + 2 then
+				if clearLine(root.Position, r.Position) then
+					turn(root, r.Position, TURN_RATE * 0.5 * dt)
+				end
+				return true
+			end
+			return false
+		end
+		if b.lastTarget ~= p then
+			b.lastTarget = p
+			b.nextCharge = math.max(b.nextCharge, t + 1.6)
+		end
+		if r and t >= b.nextCharge then
 			local d = flatDist(r.Position, root.Position)
-			if d >= CHARGE_MIN * 0.6 and d <= CHARGE_MAX + 6 then
+			if
+				d >= CHARGE_MIN
+				and d <= CHARGE_MAX
+				and (root.Position - b.home).Magnitude < BIG_LEASH
+				and clearLine(root.Position, r.Position)
+			then
 				windup(m, b, t, p, root)
 				return true
 			end
 		end
-		setPhase(m, b, "Free", t)
+		return false
 	end
 
-	if b.phase == "Call" then
-		if t < b.until_ then
-			local _, r = targetOf(m)
-			if r then
-				turn(root, r.Position, TURN_RATE * 0.4 * dt)
+	local function bigHold(m: Model, t: number): boolean
+		threshold(m)
+		local ok, res = pcall(think, m, t)
+		if not ok then
+			if os.clock() - lastWarn > 5 then
+				lastWarn = os.clock()
+				warn("[Career/Creatures] bigfoot:", res)
 			end
-			return true
-		end
-		endCall(m, b)
-		setPhase(m, b, "Free", t)
-	end
-
-	if b.phase == "Windup" then
-		local p = b.victim
-		local r = p and onFoot(p) and rootOf(p)
-		if not r then
-			setPhase(m, b, "Free", t)
 			return false
 		end
-		turn(root, r.Position, TURN_RATE * dt)
-		if t >= b.until_ then
-			charge(m, b, t, root, h)
-		end
-		return true
+		return res == true
 	end
 
-	if b.phase == "Charge" then
-		return charging(m, b, root, h, t)
-	end
-
-	if b.phase == "Recover" then
-		if t < b.until_ then
-			local _, r = targetOf(m)
-			if r and b.until_ - t < 0.7 then
-				turn(root, r.Position, TURN_RATE * 0.5 * dt)
-			end
-			return true
-		end
-		setPhase(m, b, "Free", t)
-	end
-
-	if b.phase == "Retreat" then
-		if t >= b.until_ or flatDist(root.Position, b.home) < 6 then
-			setPhase(m, b, "Free", t)
-			return false
-		end
-		drive(m, h, (bigDef.speed or 13.5) * 1.1, b.home)
-		return true
-	end
-
-	if b.graceUntil and t < b.graceUntil then
-		local _, r = targetOf(m)
-		if r then
-			turn(root, r.Position, TURN_RATE * 0.5 * dt)
-		end
-		return true
-	end
-
-	if t >= b.nextCall and call(m, b, t, root) then
-		return true
-	end
-
-	local p, r = targetOf(m)
-	if not p or m:GetAttribute("MinionState") ~= "Chase" then
-		b.lastTarget = nil
-		-- Following the one it came for (as if it heard them), until it sees someone.
-		local who = b.seekWho
-		if who and t >= b.seekUntil then
-			b.seekWho = nil
-		elseif who and t >= b.nextSeek then
-			b.nextSeek = t + SEEK_EVERY
-			local wr = onFoot(who) and rootOf(who)
-			if wr and flatDist(wr.Position, b.home) < BIG_LEASH and not refuge(wr.Position) then
-				Game.Minions.investigate(m, wr.Position)
-			else
-				b.seekWho = nil -- (hidden, in the car, somewhere safe, or too far: it stops)
-			end
-		end
-		return false
-	end
-	b.seekWho = nil
-	if r and refuge(r.Position) then
-		Game.Minions.forget(m, p, GIVE_UP)
-		return false
-	end
-	if riding(p) then
-		-- Never anyone in a car: it stands and watches them go.
-		if r and (r.Position - root.Position).Magnitude < (bigDef.sight or SIGHT_DARK) * 1.6 + 2 then
-			if clearLine(root.Position, r.Position) then
-				turn(root, r.Position, TURN_RATE * 0.5 * dt)
-			end
-			return true
-		end
-		return false
-	end
-	if b.lastTarget ~= p then
-		b.lastTarget = p
-		b.nextCharge = math.max(b.nextCharge, t + 1.6)
-	end
-	if r and t >= b.nextCharge then
-		local d = flatDist(r.Position, root.Position)
-		if
-			d >= CHARGE_MIN
-			and d <= CHARGE_MAX
-			and (root.Position - b.home).Magnitude < BIG_LEASH
-			and clearLine(root.Position, r.Position)
-		then
-			windup(m, b, t, p, root)
-			return true
-		end
-	end
-	return false
-end
-
-local function bigHold(m: Model, t: number): boolean
-	threshold(m)
-	local ok, res = pcall(think, m, t)
-	if not ok then
-		if os.clock() - lastWarn > 5 then
-			lastWarn = os.clock()
-			warn("[Career/Creatures] bigfoot:", res)
-		end
-		return false
-	end
-	return res == true
-end
-
-local function bigHurt(m: Model, _by: Player?, opts: { [string]: any }?)
-	if not (opts and opts.source == "Gun") or rng:NextNumber() >= SHOT_RETREAT then
-		return
-	end
-	local b = brains[m]
-	local root = m.PrimaryPart
-	if not b or not root or (b.phase ~= "Free" and b.phase ~= "Recover" and b.phase ~= "Windup") then
-		return
-	end
-	retreat(m, b, os.clock(), root, RETREAT_FORGET)
-end
-
-local function attachBig(m: Model)
-	local b = brainOf(m)
-	m:SetAttribute("BigfootPhase", b.phase)
-	m.Destroying:Connect(function()
-		brains[m] = nil
-	end)
-	local h = m:FindFirstChildOfClass("Humanoid")
-	local animator = h and h:FindFirstChildOfClass("Animator")
-	if animator and REAR_ANIM ~= "" and m:GetAttribute("AnimRig") == "Enemy" then
-		local a = Instance.new("Animation")
-		a.AnimationId = REAR_ANIM
-		local ok, tr = pcall(function()
-			return animator:LoadAnimation(a)
-		end)
-		if ok and tr then
-			tr.Priority = Enum.AnimationPriority.Action
-			tr.Looped = false
-			b.rearTrack = tr
-		end
-	end
-	m:GetAttributeChangedSignal("KillBeat"):Connect(function()
-		local tr = b.rearTrack
-		local beat = m:GetAttribute("KillBeat")
-		if not tr or typeof(beat) ~= "string" then
+	local function bigHurt(m: Model, _by: Player?, opts: { [string]: any }?)
+		if not (opts and opts.source == "Gun") or rng:NextNumber() >= SHOT_RETREAT then
 			return
 		end
-		if string.find(beat, "^lift") or string.find(beat, "^wind") then
-			tr:Play(0.12, 1, 1.5)
-			task.delay(0.3, function()
-				if tr.IsPlaying and m:GetAttribute("KillBeat") == beat then
-					tr:AdjustSpeed(0)
-				end
-			end)
-		elseif tr.IsPlaying then
-			tr:Stop(if string.find(beat, "^slam") then 0.05 else 0.3)
-		end
-	end)
-	m:GetAttributeChangedSignal("KillAt"):Connect(function()
-		if m:GetAttribute("KillAt") == nil and b.rearTrack and b.rearTrack.IsPlaying and b.phase ~= "Rear" then
-			b.rearTrack:Stop(0.3)
-		end
-	end)
-	m:GetAttributeChangedSignal("BiteAt"):Connect(function()
-		if m:GetAttribute("MinionState") == "Dead" or rng:NextNumber() > KNOCK then
-			return
-		end
-		local p = targetOf(m)
+		local b = brains[m]
 		local root = m.PrimaryPart
-		if not p or not root or not onFoot(p) then
+		if not b or not root or (b.phase ~= "Free" and b.phase ~= "Recover" and b.phase ~= "Windup") then
 			return
 		end
-		local r = rootOf(p)
-		local ph = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-		if r and ph and ph.Health > 0 and (r.Position - root.Position).Magnitude < (bigDef.reach or 5) + 2 then
-			knockDown(p, root, 34, 1.1)
-		end
-	end)
-end
-
-local function bigFallen(m: Model)
-	local b = brains[m]
-	if b then
-		if b.phase == "Call" then
-			endCall(m, b)
-		end
-		m:SetAttribute("Frozen", false)
-		if b.rearTrack and b.rearTrack.IsPlaying then
-			b.rearTrack:Stop(0.1)
-		end
-		setPhase(m, b, "Free", os.clock())
-		b.down = true
-		b.victim = nil
-		b.seekWho = nil
-		b.graceUntil = nil
+		retreat(m, b, os.clock(), root, RETREAT_FORGET)
 	end
-	local root = m.PrimaryPart
-	if root then
-		local pos = root.Position
-		task.delay(2.5, function()
-			thinkNear(pos, 160, THOUGHT_DEAD)
+
+	local function attachBig(m: Model)
+		local b = brainOf(m)
+		m:SetAttribute("BigfootPhase", b.phase)
+		m.Destroying:Connect(function()
+			brains[m] = nil
+		end)
+		local h = m:FindFirstChildOfClass("Humanoid")
+		local animator = h and h:FindFirstChildOfClass("Animator")
+		if animator and REAR_ANIM ~= "" and m:GetAttribute("AnimRig") == "Enemy" then
+			local a = Instance.new("Animation")
+			a.AnimationId = REAR_ANIM
+			local ok, tr = pcall(function()
+				return animator:LoadAnimation(a)
+			end)
+			if ok and tr then
+				tr.Priority = Enum.AnimationPriority.Action
+				tr.Looped = false
+				b.rearTrack = tr
+			end
+		end
+		m:GetAttributeChangedSignal("KillBeat"):Connect(function()
+			local tr = b.rearTrack
+			local beat = m:GetAttribute("KillBeat")
+			if not tr or typeof(beat) ~= "string" then
+				return
+			end
+			if string.find(beat, "^lift") or string.find(beat, "^wind") then
+				tr:Play(0.12, 1, 1.5)
+				task.delay(0.3, function()
+					if tr.IsPlaying and m:GetAttribute("KillBeat") == beat then
+						tr:AdjustSpeed(0)
+					end
+				end)
+			elseif tr.IsPlaying then
+				tr:Stop(if string.find(beat, "^slam") then 0.05 else 0.3)
+			end
+		end)
+		m:GetAttributeChangedSignal("KillAt"):Connect(function()
+			if m:GetAttribute("KillAt") == nil and b.rearTrack and b.rearTrack.IsPlaying and b.phase ~= "Rear" then
+				b.rearTrack:Stop(0.3)
+			end
+		end)
+		m:GetAttributeChangedSignal("BiteAt"):Connect(function()
+			if m:GetAttribute("MinionState") == "Dead" or rng:NextNumber() > KNOCK then
+				return
+			end
+			local p = targetOf(m)
+			local root = m.PrimaryPart
+			if not p or not root or not onFoot(p) then
+				return
+			end
+			local r = rootOf(p)
+			local ph = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+			if r and ph and ph.Health > 0 and (r.Position - root.Position).Magnitude < (bigDef.reach or 5) + 2 then
+				knockDown(p, root, 34, 1.1)
+			end
 		end)
 	end
-end
 
-local function bigRising(m: Model)
-	local root = m.PrimaryPart
-	if not root then
-		return
-	end
-	local t = os.clock()
-	local b = brainOf(m)
-	b.down = false
-	setPhase(m, b, "Free", t)
-	b.immuneUntil = 0
-	b.nextCharge = t + RISE_HEAVE + 2
-	b.nextCall = t + RISE_HEAVE + rand(5, 9)
-	local who = nearest(root.Position, 250)
-	if who then
-		b.seekWho = who
-		b.seekUntil = t + SEEK_TIME
-		b.nextSeek = t + RISE_HEAVE + 0.5
-	end
-	sfx("N1BigfootRear", root, { Volume = 1.3, PlaybackSpeed = 0.6 })
-	task.delay(RISE_HEAVE * 0.6, function()
-		if m.Parent then
-			farSfx("N1BigfootRoar", eyeOf(m, root), 1.7, 0.62)
+	local function bigFallen(m: Model)
+		local b = brains[m]
+		if b then
+			if b.phase == "Call" then
+				endCall(m, b)
+			end
+			m:SetAttribute("Frozen", false)
+			if b.rearTrack and b.rearTrack.IsPlaying then
+				b.rearTrack:Stop(0.1)
+			end
+			setPhase(m, b, "Free", os.clock())
+			b.down = true
+			b.victim = nil
+			b.seekWho = nil
+			b.graceUntil = nil
 		end
-	end)
-	local pos = root.Position
-	task.delay(0.9, function()
-		thinkNear(pos, 130, THOUGHT_RISE)
-	end)
+		local root = m.PrimaryPart
+		if root then
+			local pos = root.Position
+			task.delay(2.5, function()
+				thinkNear(pos, 160, THOUGHT_DEAD)
+			end)
+		end
+	end
+
+	local function bigRising(m: Model)
+		local root = m.PrimaryPart
+		if not root then
+			return
+		end
+		local t = os.clock()
+		local b = brainOf(m)
+		b.down = false
+		setPhase(m, b, "Free", t)
+		b.immuneUntil = 0
+		b.nextCharge = t + RISE_HEAVE + 2
+		b.nextCall = t + RISE_HEAVE + rand(5, 9)
+		local who = nearest(root.Position, 250)
+		if who then
+			b.seekWho = who
+			b.seekUntil = t + SEEK_TIME
+			b.nextSeek = t + RISE_HEAVE + 0.5
+		end
+		sfx("N1BigfootRear", root, { Volume = 1.3, PlaybackSpeed = 0.6 })
+		task.delay(RISE_HEAVE * 0.6, function()
+			if m.Parent then
+				farSfx("N1BigfootRoar", eyeOf(m, root), 1.7, 0.62)
+			end
+		end)
+		local pos = root.Position
+		task.delay(0.9, function()
+			thinkNear(pos, 130, THOUGHT_RISE)
+		end)
+	end
+
+	function defs.Bigfoot(): { [string]: any }
+		bigDef = {
+			alias = "Bigfoot", -- (the car throws itself off it: FreeCar's BIG kinds)
+			carProof = true,
+			build = EnemyRig.builder("Bigfoot"),
+			onSpawn = function(m: Model)
+				attachBig(m)
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if hum then
+					hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+				end
+				EnemyRig.animate(m, { lookIdle = true, rises = true })
+			end,
+			health = BIG_TUNE.health,
+			speed = 13.5,
+			wander = 4.5,
+			sight = SIGHT_DARK,
+			ownLight = true,
+			sightRange = outdoorSight,
+			hearing = 0.9,
+			reach = 5.2,
+			damage = BIG_TUNE.bite,
+			biteCooldown = 1.8,
+			knock = 0,
+			knockback = 0.1,
+			stagger = 0.3,
+			poise = 1.8,
+			finisher = (N1Bigfoot and N1Bigfoot.KILL) or { reach = 3.6, time = 2.4, lift = 3, throw = 90 },
+			shriek = 100,
+			answersShriek = function(): boolean
+				return false
+			end,
+			drops = { ammo = { 1, 4, 5 }, coins = { 1, 6, 10 } },
+			reward = 3,
+			leash = BIG_LEASH,
+			voice = 0.8,
+			sounds = { Alert = "N1BigfootRoar", Bite = "N1BigfootMaul", Hit = "N1BigfootHurt", Die = "N1BigfootDie" },
+			warn = {
+				range = 120,
+				near = 18,
+				rustle = { "StalkRustle1", "StalkRustle2", "StalkRustle3", "StalkRustle4" },
+				step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
+				brush = { "StalkBrush1", "StalkBrush2", "StalkBrush3" },
+				crack = { "StalkCrack1", "StalkCrack2", "StalkCrack3", "StalkCrack4", "TwigSnap" },
+				run = { "StalkCrash1", "StalkCrash2", "StalkCrash3" },
+				crackChance = 0.4,
+				pitch = 0.7,
+				volume = 1.15,
+			},
+			inspect = {
+				"It's real. Nobody's ever going to believe this.",
+				"Its hands are almost human.",
+			},
+			killTitle = "TOO BIG TO RUN FROM",
+			killText = "It called them all night. You followed the sound.",
+			feedText = "was torn apart by something huge in the trees",
+			resultText = "Torn apart behind the houses",
+			rewardName = "bigfoot",
+			agent = { AgentRadius = 1.8, AgentHeight = 9.5, AgentCanJump = false },
+			hold = bigHold,
+			onHurt = bigHurt,
+			secondWind = {
+				after = RISE_AFTER,
+				health = RISE_HEALTH,
+				heave = RISE_HEAVE,
+				onFall = bigFallen,
+				onRise = bigRising,
+			},
+			onDeath = function(m: Model)
+				brains[m] = nil
+				local root = m.PrimaryPart
+				if root then
+					local pos = root.Position
+					task.delay(2.5, function()
+						thinkNear(pos, 160, THOUGHT_DEAD)
+					end)
+				end
+			end,
+		}
+		return bigDef
+	end
+
+	-- The big one, in the trees about `dist` (ARRIVE_DIST) from `who`, away from the town, out of
+	-- their sight where it can be: it roars, a tree cracks far off, and it comes looking for them.
+	-- (`dbg`: a debug spawn, in the base camp too.)
+	function Creatures.bigfoot(who: Player, dist: number?, dbg: boolean?): Model?
+		local r = rootOf(who)
+		if not r then
+			return nil
+		end
+		local centre = V3(4000, 0, 0)
+		local houses = (map and map.Houses) or {}
+		if #houses > 0 then
+			local sum = Vector3.zero
+			for _, h in houses do
+				sum += if typeof(h.front) == "CFrame" then h.front.Position else Vector3.zero
+			end
+			centre = sum / #houses
+		end
+		local away = flat(r.Position - centre)
+		local base = dist or ARRIVE_DIST
+		for _, k in { 1, 1.4, 0.8 } do
+			local at = spotNear(r.Position, away, base * k, math.min(ARRIVE_CLEAR, base * k * 0.7), BIG_BOX, dbg)
+			if at then
+				local m = Creatures.spawnOne("Bigfoot", at, r.Position, { debug = dbg })
+				if m then
+					local t = os.clock()
+					local b = brainOf(m)
+					b.home = at
+					b.seekWho = who
+					b.seekUntil = t + SEEK_TIME
+					b.nextSeek = t + 2.5
+					farSfx("N1BigfootRoar", at + V3(0, 7, 0), 1.4, 0.65)
+					task.delay(0.6, function()
+						farSfx("N1TreeCrack", at + V3(0, 4, 0), 1, 0.9)
+					end)
+					task.delay(3, function()
+						thinkNear(at, 220, THOUGHT_ARRIVE)
+					end)
+				end
+				return m
+			end
+		end
+		return nil
+	end
+
+	-- Is the big one out there (on its feet, or playing dead)?
+	function Creatures.bigfootOut(): boolean
+		for m, b in brains do
+			if m.Parent and (m:GetAttribute("MinionState") ~= "Dead" or b.down) then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- Driven into (FreeCar.onBigHit: the car's already thrown): the big one rears up and roars at it.
+	function Creatures.carHit(model: Model, car: Model?): boolean
+		local b = brains[model]
+		local root = model.PrimaryPart
+		if not b or b.down or not root or model:GetAttribute("MinionState") == "Dead" then
+			return false
+		end
+		local t = os.clock()
+		if car and car.Parent then
+			turn(root, car:GetPivot().Position, math.pi)
+		end
+		rear(model, b, t, nil, root, SHOVE_TIME)
+		task.delay(0.25, function()
+			if model.Parent then
+				farSfx("N1BigfootRoar", eyeOf(model, root), 1.8, 0.6)
+			end
+		end)
+		return true
+	end
+
+	-- A new night: no brains, nothing called.
+	function Big.forget()
+		table.clear(brains)
+		table.clear(called)
+		calledOnce = false
+	end
+
+	-- The base camp's trial (Creatures.baseTrial): where it arrives, and where its creeps come out.
+	function Big.trial(try: any, n: number, anchor: (number) -> Vector3, anyWay: () -> Vector3)
+		try("the big one's arrival", n, function(i: number): Vector3?
+			return spotNear(anchor(i), anyWay(), ARRIVE_DIST, ARRIVE_CLEAR, BIG_BOX)
+		end)
+		try("the big one's call", n, function(i: number): Vector3?
+			return spotNear(anchor(i), anyWay(), CALL_DIST, CALL_CLEAR)
+		end)
+	end
 end
 
 -- The kinds ----------------------------------------------------------------------------------------
@@ -1843,7 +2375,21 @@ local function grinnerDied(model: Model, killer: Player?)
 	end
 end
 
-local function grinnerDef(): { [string]: any }
+-- The grinners out here are quick (the user, 2026-12-13: "forest creep enemies or grinners as we
+-- called them, should be quick movers"). Studs a second, against yours: a walk is 12 and a run 20
+-- (Config.WalkSpeed / RunSpeed; 24.5 at a run in the best shoes). Every grinner of the night goes
+-- by these: the encounters', the teacher's, the king's and the abandoned house's. Night 1's
+-- grinner (Night1/Enemies) keeps its own pace.
+local QUICK = {
+	wander = 10, -- about its home with nobody to go for (it was 5)
+	stalk = 19, -- trailing you (x1.4 catching up; it was 13)
+	speed = 24, -- coming for you: you can't outrun it, get indoors or into a car (it was 17)
+	called = 26, -- the teacher's (it was 18.5)
+	summoned = 25, -- the king's
+}
+Creatures.QUICK = QUICK -- (Monsters' `pace`)
+
+function defs.Grinner(): { [string]: any }
 	return {
 		alias = "ForestCreep",
 		build = EnemyRig.builder("ForestCreep"),
@@ -1851,8 +2397,8 @@ local function grinnerDef(): { [string]: any }
 			EnemyRig.animate(m, { lookIdle = true })
 		end,
 		health = 5,
-		speed = 17, -- (a little under your sprint: keep running and you get away)
-		wander = 5,
+		speed = QUICK.speed,
+		wander = QUICK.wander,
 		sight = 60,
 		sightRange = outdoorSight,
 		hearing = 0.8,
@@ -1874,7 +2420,7 @@ local function grinnerDef(): { [string]: any }
 			far = 60,
 			near = 30,
 			closeTime = 70,
-			speed = 13,
+			speed = QUICK.stalk,
 			spot = 38,
 			exposed = 5,
 			light = 56,
@@ -1908,7 +2454,7 @@ local function grinnerDef(): { [string]: any }
 end
 
 -- Night 1's creep def (Night1/Creeps.def), else the same numbers here.
-local function creepDef(): { [string]: any }
+function defs.Creep(): { [string]: any }
 	local base: { [string]: any }? = nil
 	if N1Creeps and type(N1Creeps.def) == "function" then
 		local ok, d = pcall(N1Creeps.def, Game)
@@ -1955,267 +2501,6 @@ local function creepDef(): { [string]: any }
 	d.sightRange = outdoorSight
 	d.hold = guarded(d.hold)
 	return d
-end
-
-local function hallDef(): { [string]: any }
-	return {
-		alias = "HallCreep",
-		build = EnemyRig.builder("HallCreep"),
-		onSpawn = function(m: Model)
-			EnemyRig.animate(m, { lookIdle = true })
-		end,
-		health = 9,
-		speed = 17,
-		wander = 4,
-		sight = 60,
-		sightRange = outdoorSight,
-		hearing = 0.35,
-		reach = 5,
-		damage = 34,
-		biteCooldown = 1.35,
-		knock = 0.55,
-		knockback = 0.15,
-		stagger = 0.4,
-		poise = 1.4,
-		finisher = { lift = 2.2, reach = 2.6, time = 2.1 },
-		shriek = 0, -- (it doesn't make a sound)
-		unreachable = { leave = true },
-		drops = { ammo = { 0.7, 3, 5 }, coins = { 0.6, 3, 6 } },
-		leash = 200,
-		voice = 0.82,
-		sounds = { Alert = "N1CreepHiss", Bite = "N1CreepSlash", Hit = "N1CreepHit", Die = "N1CreepDie" },
-		warn = {
-			range = 70,
-			near = 12,
-			rustle = { "StalkRustle1", "StalkRustle2", "LeafStep" },
-			step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
-			brush = { "StalkBrush1", "StalkBrush2" },
-			crack = { "StalkCrack1", "TwigSnap" },
-			run = { "StalkCrash1", "StalkCrash2" },
-			crackChance = 0.1,
-			pitch = 0.8,
-			volume = 0.7,
-		},
-		inspect = {
-			"Its arms hang past its knees. Even now.",
-			"Fingers like blades. It came out of the dark between the houses.",
-		},
-		killTitle = "OPENED UP",
-		killText = "It was out there in the dark all along. You never put a light on it.",
-		feedText = "was cut down by something tall in the dark",
-		resultText = "Cut down in the dark",
-		rewardName = "hall stalker",
-		agent = { AgentRadius = 1.3, AgentHeight = 7.5, AgentCanJump = false, WaypointSpacing = 4 },
-		hold = guarded(hallHold),
-	}
-end
-
--- The three added 2026-12-12 (bodies: assets/enemies/<FleshKing|Shade|Skinwalker>), one way each
--- to come at you that the others don't:
---   Brute       the big thing covered in faces: slow (you out-walk it), heard a long way off
---               (heavy steps, the faces moaning), very hard to put down, and one blow knocks you flat
---   Shade       the black thing with the white mask: silent, all but invisible in the dark, it trails
---               you and gets very close; a beam held on it drives it back every time
---   Skinwalker  the pale grinning man: it trails you making a person's sounds (a cough, someone
---               panting, a door handle), and a beam held on it makes it charge at once
-local function bruteDef(): { [string]: any }
-	return {
-		alias = "FleshKing",
-		build = EnemyRig.builder("FleshKing"),
-		onSpawn = function(m: Model)
-			EnemyRig.animate(m, { lookIdle = true })
-		end,
-		health = 26,
-		speed = 11.5,
-		wander = 3.5,
-		sight = 48,
-		sightRange = outdoorSight,
-		hearing = 0.9,
-		reach = 6,
-		damage = 45,
-		biteCooldown = 2,
-		knock = 0.75,
-		knockback = 0.05,
-		stagger = 0.25,
-		poise = 3,
-		finisher = { lift = 3, reach = 3.4, time = 2.4 },
-		shriek = 160,
-		unreachable = { leave = true },
-		drops = { ammo = { 1, 4, 8 }, coins = { 1, 6, 12 } },
-		leash = 160,
-		voice = 0.6,
-		sounds = { Alert = "N1CaveAlert", Bite = "N1BigfootMaul", Hit = "N1CreepHit", Die = "N1CreepDie" },
-		warn = {
-			range = 120,
-			near = 16,
-			rustle = { "N1BigfootHuff" },
-			step = { "N1BigfootThud" },
-			brush = { "StalkBrush1", "StalkBrush2", "StalkBrush3" },
-			crack = { "StalkCrack3", "StalkCrack4", "TwigSnap" },
-			run = { "StalkCrash1", "StalkCrash2", "StalkCrash3" },
-			crackChance = 0.3,
-			pitch = 0.62,
-			volume = 1,
-		},
-		inspect = {
-			"Faces. All over it. Some of them still look surprised.",
-			"One of the faces on its arm has its mouth open. I don't look closer.",
-		},
-		killTitle = "CRUSHED",
-		killText = "You heard it coming the whole way. It never had to hurry.",
-		feedText = "was crushed by something covered in faces",
-		resultText = "Crushed in the dark",
-		rewardName = "flesh brute",
-		agent = { AgentRadius = 2, AgentHeight = 9.5, AgentCanJump = false, WaypointSpacing = 4 },
-		hold = guarded(nil),
-	}
-end
-
-local function shadeDef(): { [string]: any }
-	return {
-		alias = "Shade",
-		build = EnemyRig.builder("Shade"),
-		onSpawn = function(m: Model)
-			EnemyRig.animate(m, { lookIdle = true })
-		end,
-		health = 4,
-		speed = 17.5,
-		wander = 4,
-		sight = 55,
-		sightRange = outdoorSight,
-		hearing = 0.5,
-		reach = 4.6,
-		damage = 24,
-		biteCooldown = 1.05,
-		knock = 0.2,
-		knockback = 0.45,
-		stagger = 0.45,
-		finisher = { reach = 2.6, time = 1.7 },
-		shriek = 0,
-		unreachable = { leave = true },
-		drops = { ammo = { 0.5, 2, 4 }, coins = { 0.6, 2, 5 } },
-		leash = 200,
-		stalk = {
-			when = gate,
-			range = 130,
-			far = 45,
-			near = 12,
-			closeTime = 60,
-			speed = 14,
-			spot = 22,
-			exposed = 6,
-			patience = 4,
-			light = 62,
-			lightCone = 26,
-			bold = 99, -- (a beam drives it back every time)
-			giveUp = 30,
-			persist = 3,
-			perTarget = 1,
-			leash = 480,
-			safe = function(pos: Vector3): boolean
-				return refuge(pos)
-			end,
-			onRepel = onRepel,
-		},
-		warn = {
-			range = 60,
-			near = 10,
-			rustle = {},
-			step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
-			brush = { "StalkStep1", "StalkStep3" },
-			crack = { "StalkCrack1" },
-			run = { "StalkBrush1", "StalkBrush2" },
-			crackChance = 0.05,
-			pitch = 0.95,
-			volume = 0.45,
-		},
-		voice = 0.7,
-		sounds = { Alert = "N1CreepHiss", Bite = "N1CreepSlash", Hit = "N1GrinHit", Die = "N1CreepDie" },
-		inspect = {
-			"The mask's the only part of it the light picks out.",
-			"There's no face under the mask. Just more of the black.",
-		},
-		killTitle = "UNSEEN",
-		killText = "It was right behind you. It always was.",
-		feedText = "was taken by something they never saw",
-		resultText = "Taken in the dark",
-		rewardName = "shade",
-		agent = { AgentRadius = 1.2, AgentHeight = 7, AgentCanJump = false },
-		hold = guarded(nil),
-	}
-end
-
-local function skinwalkerDef(): { [string]: any }
-	return {
-		alias = "Skinwalker",
-		build = EnemyRig.builder("Skinwalker"),
-		onSpawn = function(m: Model)
-			EnemyRig.animate(m, { lookIdle = true })
-		end,
-		health = 6,
-		speed = 19,
-		wander = 5,
-		sight = 60,
-		sightRange = outdoorSight,
-		hearing = 1,
-		reach = 4.8,
-		damage = 28,
-		biteCooldown = 1,
-		knock = 0.3,
-		knockback = 0.35,
-		stagger = 0.35,
-		poise = 1.2,
-		finisher = { reach = 2.6, time = 1.9 },
-		shriek = 120,
-		unreachable = { leave = true },
-		drops = { ammo = { 0.6, 2, 5 }, coins = { 0.7, 3, 6 } },
-		leash = 220,
-		stalk = {
-			when = gate,
-			range = 150,
-			far = 55,
-			near = 22,
-			closeTime = 65,
-			speed = 15,
-			spot = 30,
-			exposed = 4,
-			light = 58,
-			bold = 0, -- (a beam held on it: it comes, now)
-			giveUp = 30,
-			persist = 5,
-			perTarget = 1,
-			leash = 520,
-			safe = function(pos: Vector3): boolean
-				return refuge(pos)
-			end,
-		},
-		-- Not leaves: a person's sounds, from wherever it is.
-		warn = {
-			range = 95,
-			near = 14,
-			rustle = { "CareerCultGrunt", "CareerOxygenInhale" },
-			step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
-			brush = { "Rattle", "CareerCultGrunt" },
-			crack = { "CareerTwig", "StalkCrack2" },
-			run = { "StalkCrash1", "StalkCrash2" },
-			crackChance = 0.2,
-			pitch = 0.93,
-			volume = 0.75,
-		},
-		voice = 0.72,
-		sounds = { Alert = "N1CaveDie", Bite = "N1GrinBite", Hit = "N1CaveHit", Die = "N1GrinDie" },
-		inspect = {
-			"It looks like a man. Almost. The grin goes back too far.",
-			"That breathing I kept hearing. It was this.",
-		},
-		killTitle = "FOLLOWED",
-		killText = "Someone was breathing behind you all night. It wasn't your crew.",
-		feedText = "was run down by something that sounded like a person",
-		resultText = "Followed in the dark",
-		rewardName = "pale man",
-		agent = { AgentRadius = 1.2, AgentHeight = 7, AgentCanJump = false },
-		hold = guarded(nil),
-	}
 end
 
 -- The cultists (docs/CAREER.md, phase 2c) ----------------------------------------------------------
@@ -2323,19 +2608,21 @@ local function node(i: number?): Vector3?
 	return if typeof(n) == "Vector3" then n else nil
 end
 
--- The sidewalk beside the road from node a to node b, at b (on the group's side).
+-- The sidewalk beside the road from node a to node b, at b (on the group's side). Nil where the
+-- road has gone into the base camp: nobody's put there, and nobody's walk goes that way.
 local function sidewalk(a: number, b: number, side: number): Vector3?
 	local pa, pb = node(a), node(b)
 	if not pa or not pb then
 		return nil
 	end
 	local d = flat(pb - pa)
-	if d.Magnitude < 0.5 then
-		return pb
+	local p = pb
+	if d.Magnitude >= 0.5 then
+		local across = d.Unit:Cross(Vector3.yAxis) * side
+		p = pb + across * CULT_SIDEWALK - d.Unit * 6 -- (short of the junction itself)
+		p = ground(p) or p
 	end
-	local across = d.Unit:Cross(Vector3.yAxis) * side
-	local p = pb + across * CULT_SIDEWALK - d.Unit * 6 -- (short of the junction itself)
-	return ground(p) or p
+	return if inBase(p) then nil else p
 end
 
 -- The dark edge: a point on a wild's rim, toward the houses.
@@ -2349,7 +2636,7 @@ local function edgePoint(near: Vector3?): Vector3?
 		local w = wilds[rng:NextInteger(1, #wilds)]
 		local a = rng:NextNumber(0, math.pi * 2)
 		local g = ground(w.center + V3(math.cos(a), 0, math.sin(a)) * (w.radius or 40) * rand(0.75, 1))
-		if g and not refuge(g) and not oldHouseGrounds(g, 10) then -- (the cult keeps out of it)
+		if g and not refuge(g) and not inBase(g) and not oldHouseGrounds(g, 10) then -- (the cult keeps out of it)
 			local d = if near then math.abs(flatDist(g, near) - 70) else 0
 			if d < bestD then
 				best, bestD = g, d
@@ -2375,8 +2662,11 @@ local function nextGoal(g: Cult, here: Vector3)
 		if #choices > 0 then
 			local n = choices[rng:NextInteger(1, #choices)] -- (a dead end: back up the other side)
 			g.from, g.to = g.to, n
-			g.goal = sidewalk(g.from :: number, n, g.side)
-			return
+			local p = sidewalk(g.from :: number, n, g.side)
+			if p then
+				g.goal = p
+				return
+			end
 		end
 	end
 	g.goal = edgePoint(here) or here
@@ -2780,7 +3070,7 @@ local function arm(m: Model)
 	blade.Parent = m
 end
 
-local function cultistDef(): { [string]: any }
+function defs.Cultist(): { [string]: any }
 	-- (The body and voice from backup/removed-2026-12-11 Night3/Cultists; the rest phase 2c's.)
 	return {
 		alias = "Cultist",
@@ -2832,210 +3122,1314 @@ local function cultistDef(): { [string]: any }
 	}
 end
 
-local function gnomeDef(): { [string]: any }
-	-- (From backup/removed-2026-12-11 Night4/Gnomes.)
-	return {
-		alias = "Gnome",
-		build = EnemyRig.builder("Gnome"),
-		onSpawn = EnemyRig.animate,
-		health = 4,
-		speed = 17, -- (faster than a walk: turn your back and they close in)
-		wander = 3,
-		sight = 40,
-		sightRange = outdoorSight,
-		stealthSight = false,
-		hearing = 0.4,
-		reach = 3.4,
-		damage = 12,
-		biteCooldown = 1.0,
-		knock = 0.1,
-		knockback = 0.5,
-		stagger = 0.4,
-		poise = 0.9,
-		shriek = 0, -- (silent)
-		unreachable = { leave = true },
-		drops = { coins = { 0.35, 1, 3 }, ammo = { 0.08, 2, 2 } },
-		leash = 90,
-		voice = 0.86,
-		sounds = {
-			Alert = "CareerGnomeWobble",
-			Bite = "CareerGnomeBite",
-			Hit = "CareerGnomeHit",
-			Die = "CareerGnomeBreak",
-		},
-		-- Ceramic scraping on the path behind you while it moves.
-		warn = {
-			range = 45,
-			near = 8,
-			rustle = { "CareerGnomeScrape" },
-			step = { "CareerGnomeScrape" },
-			brush = { "CareerGnomeScrape" },
-			crack = { "CareerGnomeWobble" },
-			run = { "CareerGnomeScrape" },
-			crackChance = 0.15,
-			pitch = 1.25,
-			volume = 0.5,
-		},
-		inspect = {
-			"It's... painted clay. But it bled.",
-			"A painted smile. Real teeth behind it.",
-		},
-		killTitle = "YOU LOOKED AWAY",
-		killText = "They were facing the house when you walked past.",
-		feedText = "was dragged down by lawn gnomes",
-		resultText = "Looked away",
-		rewardName = "gnome",
-		agent = { AgentRadius = 0.8, AgentHeight = 2.6, AgentCanJump = false },
-		hold = guarded(gnomeHold),
-	}
-end
+-- The king, the shades, the walker (2026-12-13) -----------------------------------------------------
+-- The three bodies added 2026-12-12 (assets/enemies/<FleshKing | Shade | Skinwalker>), as the user
+-- asked for them the day after. None is an encounter: Monsters puts them out once, at the heist's
+-- start, like the cultists (Info.fixed: not in the cap, never culled). What the king and a shade
+-- bring out is counted like any encounter (Info.by).
+--   The king (key Brute): one a night, far off in the dark, moving along the woods' edge now and
+--     then. Slow and heavy: you out-walk it. It notices anyone in plain view within KING.sight
+--     whatever they do, and the moment it's after someone it stands and calls: KING.callAt seconds
+--     on, a pack of its grinners (key Summoned: quick, and they come straight for you) is out of
+--     the dark behind it. Again every KING.gap seconds while it's after anyone, never more than
+--     KING.cap of its own up at once. Seen, you run: a lit house, the truck or a car is the way
+--     out. Kill it and what it called runs off.
+--   The shades (key Shade): a few, each alone in a dark spot, trailing whoever comes near. The
+--     first time one of the crew hurts an original (or kills it outright), SHADE.kin more (key
+--     ShadeKin) come out of the shadows round it and go for whoever did it. Once: a hit on one
+--     that's called brings nothing, and nor does a hit on the ones that came.
+--   The walker (key Skinwalker): walks the park's ring path, and now and then goes out of a gate
+--     and along the roadside beside the park. Anyone in plain view within SKIN.see: it stops,
+--     turns to them and stares for as long as they're there. Anyone on foot within SKIN.charge:
+--     it sprints at them (SKIN.speed: faster than you run).
+-- The king and the walker stay all night whoever they've killed (Minions' `stays`): a life lost
+-- beside one, it stands over the body (KING.sated) or goes back to its walk (SKIN.calm) while they
+-- get up. An original shade that's had its kill goes, like anything else (Monsters puts another out
+-- in time).
+-- None of them, and nothing they bring out, is put in the base camp (inBase, above). A debug one
+-- (Creatures.king / shade / walker with a spot: Monsters' king here, shade here, walker here) can be,
+-- and there it's as it would be anywhere: the king calls whatever the hour, a shade's four come, and
+-- the walker, too far from the park to walk it, walks a small round where it was put (SKIN.beat).
 
-local function dogDef(): { [string]: any }
-	return {
-		alias = "WoodsDog",
-		build = buildDog,
-		health = 4,
-		speed = 21, -- (in its bursts: a lope faster than you can run, then it stops)
+do
+	local KING = {
+		health = 45, -- bat hits (a pistol round is 2): it isn't there to be fought
+		speed = 11.5, -- under your walk (12)
 		wander = 4,
-		sight = 44,
-		sightRange = outdoorSight,
-		stealthSight = false, -- (by nose)
-		hearing = 0.9,
-		reach = 3.6,
-		damage = 14,
-		biteCooldown = 1.1,
-		knock = 0.2,
-		knockName = "dog",
-		shriek = 150,
-		leash = 160,
-		voice = 0.82,
-		sounds = { Alert = "CareerBark", Bite = "CareerDogBite", Hit = "CareerDogYelp", Die = "CareerDogYelp" },
-		stalk = {
-			when = gate,
-			range = 130,
-			far = 50,
-			near = 18,
-			closeTime = 55,
-			speed = 14,
-			spot = 24,
-			exposed = 5,
-			light = 42,
-			bold = 2,
-			persist = 3,
-			shake = 34,
-			shakeTime = 1.5,
-			giveUp = 35,
-			perTarget = 1,
-			leash = 520,
-			safe = function(pos: Vector3): boolean
-				return refuge(pos)
-			end,
-			onRepel = onRepel,
-		},
-		warn = {
-			range = 95,
-			rustle = { "StalkRustle1", "StalkRustle2", "StalkRustle3", "StalkRustle4", "LeafStep" },
-			step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
-			brush = { "StalkBrush1", "StalkBrush2", "CareerGrowl" },
-			crack = { "StalkCrack1", "StalkCrack2", "CareerTwig", "TwigSnap" },
-			run = { "StalkCrash1", "StalkCrash2", "StalkCrash3" },
-			crackChance = 0.14,
-			pitch = 0.92,
-		},
-		inspect = {
-			"Nobody's dog. Not for a long time.",
-			"Its ribs show through the fur. It was hungry.",
-		},
-		killTitle = "RUN TO GROUND",
-		killText = "The dogs out past the houses never stop moving.",
-		feedText = "was run down by dogs",
-		resultText = "Run down by the dogs",
-		rewardName = "wild dog",
-		agent = { AgentRadius = 1.2, AgentHeight = 3.5, AgentCanJump = false, WaypointSpacing = 4 },
-		hold = guarded(dogHold),
-		unreachable = { leave = true },
+		sight = 70, -- anyone in plain view this close, whatever they do: it has faces all round it
+		group = { 5, 8 }, -- how many a call brings...
+		cap = 8, -- ...and how many of its own are up at once, at most
+		gap = { 20, 28 }, -- seconds between calls while it's after someone (the first: at once)
+		callTime = 2.2, -- it stands and calls this long...
+		callAt = 1.1, -- ...and this far in, they're out
+		dist = 26, -- they come out about this far from it, on its far side from whoever it's after...
+		clear = 16, -- ...this clear of everyone, out of sight where it can be...
+		spread = 8, -- ...in a patch this wide
+		lure = 160, -- (nobody to send them at: whoever's on foot this close to them)
+		packHealth = 4, -- one of its grinners (an encounter's has 5)
+		sated = 12, -- a life lost beside it: it stands over the body this long (they're up again at 7)
+		roam = { 80, 140 }, -- seconds between its moves along the dark edge, with nobody to go for
+		far = 220, -- (the heist's start) nobody this close to where it's put, if the map has the room
 	}
-end
+	local KING_CALL_LINE = "Every face on it is calling. Something's answering. A lot of somethings."
+	local KING_DEAD_LINE = "It's down. Whatever it called is running."
 
-local function bigfootDef(): { [string]: any }
-	return {
-		alias = "Bigfoot", -- (the car throws itself off it: FreeCar's BIG kinds)
-		carProof = true,
-		build = EnemyRig.builder("Bigfoot"),
-		onSpawn = function(m: Model)
-			attachBig(m)
-			local hum = m:FindFirstChildOfClass("Humanoid")
-			if hum then
-				hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
-			end
-			EnemyRig.animate(m, { lookIdle = true, rises = true })
-		end,
-		health = BIG_TUNE.health,
-		speed = 13.5,
-		wander = 4.5,
-		sight = SIGHT_DARK,
-		ownLight = true,
-		sightRange = outdoorSight,
-		hearing = 0.9,
-		reach = 5.2,
-		damage = BIG_TUNE.bite,
-		biteCooldown = 1.8,
-		knock = 0,
-		knockback = 0.1,
-		stagger = 0.3,
-		poise = 1.8,
-		finisher = (N1Bigfoot and N1Bigfoot.KILL) or { reach = 3.6, time = 2.4, lift = 3, throw = 90 },
-		shriek = 100,
-		answersShriek = function(): boolean
-			return false
-		end,
-		drops = { ammo = { 1, 4, 5 }, coins = { 1, 6, 10 } },
-		reward = 3,
-		leash = BIG_LEASH,
-		voice = 0.8,
-		sounds = { Alert = "N1BigfootRoar", Bite = "N1BigfootMaul", Hit = "N1BigfootHurt", Die = "N1BigfootDie" },
-		warn = {
-			range = 120,
-			near = 18,
-			rustle = { "StalkRustle1", "StalkRustle2", "StalkRustle3", "StalkRustle4" },
-			step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
-			brush = { "StalkBrush1", "StalkBrush2", "StalkBrush3" },
-			crack = { "StalkCrack1", "StalkCrack2", "StalkCrack3", "StalkCrack4", "TwigSnap" },
-			run = { "StalkCrash1", "StalkCrash2", "StalkCrash3" },
-			crackChance = 0.4,
-			pitch = 0.7,
-			volume = 1.15,
-		},
-		inspect = {
-			"It's real. Nobody's ever going to believe this.",
-			"Its hands are almost human.",
-		},
-		killTitle = "TOO BIG TO RUN FROM",
-		killText = "It called them all night. You followed the sound.",
-		feedText = "was torn apart by something huge in the trees",
-		resultText = "Torn apart behind the houses",
-		rewardName = "bigfoot",
-		agent = { AgentRadius = 1.8, AgentHeight = 9.5, AgentCanJump = false },
-		hold = bigHold,
-		onHurt = bigHurt,
-		secondWind = {
-			after = RISE_AFTER,
-			health = RISE_HEALTH,
-			heave = RISE_HEAVE,
-			onFall = bigFallen,
-			onRise = bigRising,
-		},
-		onDeath = function(m: Model)
-			brains[m] = nil
-			local root = m.PrimaryPart
-			if root then
-				local pos = root.Position
-				task.delay(2.5, function()
-					thinkNear(pos, 160, THOUGHT_DEAD)
-				end)
-			end
-		end,
+	local SHADE = {
+		health = 6, -- an original (bat hits; a pistol round is 2, 4 in the head: one shot doesn't drop it)
+		kinHealth = 4, -- one of the four
+		kin = 4, -- how many come the first time an original's hurt
+		fan = { 60, -60, 140, -140 }, -- where: degrees off straight behind it, as whoever hurt it sees it...
+		dist = { 12, 20 }, -- ...this far from it...
+		clear = 8, -- ...this clear of everyone, out of sight where they can be
+		every = 0.25, -- seconds between one coming out and the next
+		range = 75, -- an original picks up the trail of anyone this close to its spot...
+		leash = 130, -- ...and follows them this far from it, no further
+		lamp = 34, -- its spot: no street lamp this close...
+		apart = 90, -- ...no other original...
+		truck = 100, -- ...and not the truck
+		clearOf = 70, -- (nobody this close, and out of sight, when it's put there)
 	}
+	local SHADE_LINE = "More of them. They were in the dark the whole time."
+
+	local SKIN = {
+		health = 6,
+		walk = 7, -- its walk (yours is 12)
+		speed = 26, -- its sprint (your run is 20)
+		see = 75, -- anyone in plain view this close: it stops and stares
+		look = 0.2, -- (seconds between its looks)
+		lookAway = 3, -- seconds out of its sight before it walks on
+		charge = 26, -- anyone on foot this close, in plain view: it comes
+		again = 8, -- (a charge that came to nothing at once: none for this long)
+		sight = 55, -- once it's coming (Minions' sight: it keeps you out to x1.6 of this)
+		leash = 150, -- how far it follows, from where it started to run
+		search = 6, -- lost you: where it last saw you, this long; then back to its walk
+		calm = 20, -- a life lost beside it: its walk, and nothing else, this long
+		street = 0.35, -- at one of the park's gates: the chance it goes out and walks the roadside
+		ring = 52, -- the park's ring path (Neighborhood's RING_R)
+		points = 12, -- waypoints round it (the through path's gates: a quarter and three quarters round)
+		kerb = 4, -- the roadside: this far out from the park's edge (inside the lamp posts' line)
+		corner = 6, -- ...and it turns back this short of the park's corners
+		arrive = 3, -- this close to a waypoint is there
+		patience = 12, -- seconds past a leg's walking time before it gives that waypoint up
+		parkReach = 160, -- (debug) put this far from the park's middle or less, it joins the ring; else...
+		beat = 16, -- ...it walks a round this far out from where it was put
+	}
+
+	-- How many more the king or a shade may bring out right now (Monsters' hard ceiling; none from
+	-- 06:00, like every call).
+	local function roomLeft(): number
+		if not hooks.room then
+			return math.huge
+		end
+		local ok, n = pcall(hooks.room)
+		return if ok and typeof(n) == "number" then n else 0
+	end
+
+	-- How many of what `by` ("King" | "Shade") brought out are still up.
+	local function broughtBy(by: string): number
+		return Creatures.alive(function(info)
+			return info.by == by
+		end)
+	end
+
+	local function distOf(m: Model, from: Vector3?): string
+		local r = m.PrimaryPart
+		return if r and from then string.format("%.0f studs off", (r.Position - from).Magnitude) else "?"
+	end
+
+	-- The king ------------------------------------------------------------------------------------------
+
+	type King = {
+		model: Model?,
+		out: boolean, -- tonight's has been put out (alive or dead: there's no second)
+		nextCall: number,
+		callUntil: number?,
+		face: Vector3?,
+		satedUntil: number,
+		nextRoam: number,
+		calls: number,
+		said: boolean,
+	}
+	local king: King = {
+		model = nil,
+		out = false,
+		nextCall = 0,
+		callUntil = nil,
+		face = nil,
+		satedUntil = 0,
+		nextRoam = 0,
+		calls = 0,
+		said = false,
+	}
+
+	local function kingUp(): Model?
+		local m = king.model
+		return if m and alive(m) then m else nil
+	end
+
+	-- Its call's answered: `n` of its grinners out of the dark at `at`, one scream, and straight for
+	-- `who` (else whoever's nearest out on foot).
+	local function kingPack(at: Vector3, n: number, who: Player?, dbg: boolean?)
+		local wr = if who and who.Parent then rootOf(who) else nil
+		local toward = if wr then wr.Position else nil
+		local group = Creatures.group("Summoned", at, n, KING.spread, toward, { by = "King", debug = dbg })
+		if #group == 0 then
+			return
+		end
+		sfx("StalkCrash" .. rng:NextInteger(1, 3), at, {
+			Volume = 1.2,
+			PlaybackSpeed = 0.75,
+			RollOffMode = Enum.RollOffMode.InverseTapered,
+			RollOffMinDistance = 12,
+			RollOffMaxDistance = 130,
+		})
+		Game.Minions.scream(group)
+		local prey = if who and who.Parent and onFoot(who) then who else (nearest(at, KING.lure))
+		if prey then
+			for _, c in group do
+				Game.Minions.engage(c, prey, true)
+			end
+		end
+	end
+
+	-- Where its pack comes out: behind it, as `from` sees it (never in the base camp, but a debug
+	-- king's).
+	local function packSpot(origin: Vector3, from: Vector3, dbg: boolean?): Vector3?
+		local away = flat(origin - from)
+		return spotNear(origin, away, KING.dist, KING.clear, nil, dbg)
+			or spotNear(origin, away, KING.dist * 1.5, KING.clear, nil, dbg)
+	end
+
+	-- It stands and calls them onto `who`. `force` (debug), or a debug king: whatever the hour and the
+	-- ceiling. False if nothing can come (its own are all up, no room, nowhere to bring them out).
+	local function kingCalls(
+		model: Model,
+		t: number,
+		root: BasePart,
+		who: Player,
+		wr: BasePart,
+		force: boolean?
+	): boolean
+		local dbg = debugOne(model)
+		local mine = KING.cap - broughtBy("King")
+		local room = if force or dbg then mine else math.min(mine, roomLeft())
+		if room <= 0 then
+			king.nextCall = t + 6
+			return false
+		end
+		local at = packSpot(root.Position, wr.Position, dbg)
+		if not at then
+			king.nextCall = t + 4
+			return false
+		end
+		local n = math.min(room, rng:NextInteger(KING.group[1], KING.group[2]))
+		king.nextCall = t + KING.callTime + rand(KING.gap[1], KING.gap[2])
+		king.callUntil = t + KING.callTime
+		king.face = wr.Position
+		king.calls += 1
+		model:SetAttribute("KingCalling", true)
+		farSfx("N1BigfootRoar", eyeOf(model, root), 1.7, 0.5)
+		sfx("N1CaveAlert", root, { Volume = 1.2, PlaybackSpeed = 0.55, RollOffMaxDistance = 220 }) -- (the faces)
+		if not king.said then
+			king.said = true
+			local pos = root.Position
+			task.delay(2.6, function()
+				thinkNear(pos, 200, KING_CALL_LINE)
+			end)
+		end
+		task.delay(KING.callAt, function()
+			if king.model == model and alive(model) then
+				kingPack(at, n, who, dbg)
+			end
+		end)
+		return true
+	end
+
+	local function kingHold(model: Model, t: number): boolean
+		threshold(model)
+		local root = model.PrimaryPart
+		if king.model ~= model or not root then
+			return false
+		end
+		-- Mid call: stood where it is, turned to whoever it's calling them onto.
+		if king.callUntil then
+			if t < king.callUntil then
+				if king.face then
+					task.defer(face, root, king.face)
+				end
+				return true
+			end
+			king.callUntil = nil
+			model:SetAttribute("KingCalling", nil)
+		end
+		if t < king.satedUntil then
+			return true -- (stood over the body: whoever that was has time to get up and go)
+		end
+		local p, pr = targetOf(model)
+		if p and pr then
+			if t >= king.nextCall and not refuge(pr.Position) and kingCalls(model, t, root, p, pr) then
+				return true
+			end
+			return false
+		end
+		-- Nobody to go for: now and then it moves on along the dark edge, and that's its home now. (A
+		-- debug one stays where it was put.)
+		if t >= king.nextRoam and not debugOne(model) then
+			king.nextRoam = t + rand(KING.roam[1], KING.roam[2])
+			local g = edgePoint(root.Position)
+			if g and Game.Minions.investigate(model, g) then
+				Game.Minions.rehome(model, g)
+			end
+		end
+		return false
+	end
+
+	-- Dead: what it called runs (off and gone, as after a kill).
+	local function kingDied(model: Model, _killer: Player?)
+		local root = model.PrimaryPart
+		local pos = if root then root.Position else nil
+		king.callUntil = nil
+		model:SetAttribute("KingCalling", nil)
+		for m, info in tracked do
+			if info.by == "King" and alive(m) then
+				pcall(Game.Minions.leave, m, pos)
+			end
+		end
+		if pos then
+			task.delay(2.5, function()
+				thinkNear(pos, 160, KING_DEAD_LINE)
+			end)
+		end
+	end
+
+	function defs.Brute(): { [string]: any }
+		return {
+			alias = "FleshKing",
+			carProof = true, -- (a car's no way through it)
+			stays = true, -- (one a night: its kill isn't its cue to go)
+			build = EnemyRig.builder("FleshKing"),
+			onSpawn = function(m: Model)
+				EnemyRig.animate(m, { lookIdle = true })
+			end,
+			health = KING.health,
+			speed = KING.speed,
+			wander = KING.wander,
+			sight = KING.sight,
+			stealthSight = false, -- (crouched, dark, behind it: all one to it)
+			sightRange = outdoorSight,
+			hearing = 0.9,
+			reach = 6,
+			damage = 45,
+			biteCooldown = 2,
+			knock = 0.75,
+			knockName = "thing with the faces",
+			knockback = 0.05,
+			stagger = 0.25,
+			poise = 3,
+			finisher = { lift = 3, reach = 3.4, time = 2.4 },
+			shriek = 160,
+			drops = { ammo = { 1, 4, 8 }, coins = { 1, 6, 12 } },
+			leash = 160,
+			voice = 0.6,
+			sounds = { Alert = "N1CaveAlert", Bite = "N1BigfootMaul", Hit = "N1CreepHit", Die = "N1CreepDie" },
+			-- Heard a long way off: heavy steps, and the faces.
+			warn = {
+				range = 120,
+				near = 16,
+				rustle = { "N1BigfootHuff" },
+				step = { "N1BigfootThud" },
+				brush = { "StalkBrush1", "StalkBrush2", "StalkBrush3" },
+				crack = { "StalkCrack3", "StalkCrack4", "TwigSnap" },
+				run = { "StalkCrash1", "StalkCrash2", "StalkCrash3" },
+				crackChance = 0.3,
+				pitch = 0.62,
+				volume = 1,
+			},
+			inspect = {
+				"Faces. All over it. Some of them still look surprised.",
+				"One of the faces on its arm has its mouth open. I don't look closer.",
+			},
+			killTitle = "CRUSHED",
+			killText = "You saw it, and you stayed. It never had to hurry.",
+			feedText = "was crushed by something covered in faces",
+			resultText = "Crushed in the dark",
+			rewardName = "king",
+			agent = { AgentRadius = 2, AgentHeight = 9.5, AgentCanJump = false, WaypointSpacing = 4 },
+			hold = kingHold,
+			onHurt = function(_m: Model, _by: Player?, _opts: any)
+				king.satedUntil = 0 -- (hit: it's done standing there)
+			end,
+			onDeath = kingDied,
+		}
+	end
+
+	-- What it calls: grinners, a little quicker and frailer than an encounter's, that don't hang back
+	-- (Creatures sends each straight at someone; lost, they're back on them in seconds, and a beam
+	-- brings them on instead of driving them off).
+	function defs.Summoned(): { [string]: any }
+		local def = defs.Grinner()
+		def.health = KING.packHealth
+		def.speed = QUICK.summoned
+		def.onDeath = nil -- (not one of the night's own: killing it doesn't bring the big one)
+		def.drops = { coins = { 0.3, 1, 3 } } -- (a pack of eight isn't a payday)
+		def.stalk.perTarget = KING.cap -- (the whole pack on one of you)
+		def.stalk.far = 34
+		def.stalk.near = 14
+		def.stalk.closeTime = 20
+		def.stalk.patience = 1
+		def.stalk.spot = 50
+		def.stalk.bold = 0
+		def.stalk.onRepel = nil
+		def.inspect = {
+			"It came when the faces called.",
+			"Still grinning. They all were.",
+		}
+		def.killTitle = "RUN DOWN"
+		def.killText = "It called, and they came running."
+		def.feedText = "was run down by what the faces called"
+		def.resultText = "Run down by the king's pack"
+		return def
+	end
+
+	-- Where tonight's is put: in the trees, nobody within KING.far if the map has the room (else
+	-- nearer), off the old house's grounds.
+	local function kingSpot(): Vector3?
+		for _, clear in { KING.far, KING.far * 0.6, 70 } do
+			for _ = 1, 4 do
+				local g = Creatures.wildSpot(nil, 0, math.huge, clear, BIG_BOX)
+				if g and not oldHouseGrounds(g, 30) then
+					return g
+				end
+			end
+		end
+		return nil
+	end
+
+	-- Tonight's king (one a night: nil once it's been out, alive or dead), far off in the trees. With
+	-- `at` (debug): there, facing `toward`; tonight's moved there if it's up, else a new one.
+	function Creatures.king(at: Vector3?, toward: Vector3?): Model?
+		if not Game then
+			return nil
+		end
+		local t = os.clock()
+		local up = kingUp()
+		if at and up then
+			local look = if toward then V3(toward.X, at.Y, toward.Z) else at + V3(0, 0, -1)
+			local root = up.PrimaryPart
+			local rise =
+				math.clamp(if root then root.Position.Y - (ground(root.Position) or root.Position).Y else 4, 2, 8)
+			up:PivotTo(CFrame.lookAt(at + V3(0, rise, 0), look + V3(0, rise, 0)))
+			Game.Minions.rehome(up, at)
+			local info = tracked[up]
+			if info then
+				info.debug = true -- (moved by hand: where it stands now isn't the night's doing)
+			end
+			return up
+		end
+		if king.out and not at then
+			return nil
+		end
+		local feet = at or kingSpot()
+		if not feet then
+			return nil
+		end
+		local m = Creatures.spawnOne("Brute", feet, toward, { fixed = true, debug = at ~= nil })
+		if m then
+			king.model = m
+			king.out = true
+			king.nextCall = 0
+			king.callUntil = nil
+			king.satedUntil = 0
+			king.nextRoam = t + rand(KING.roam[1], KING.roam[2])
+			king.calls = 0
+		end
+		return m
+	end
+
+	-- It calls now, onto `who` (debug: whatever its timer, the hour and the ceiling; never past
+	-- KING.cap of its own).
+	function Creatures.kingCall(who: Player): string
+		local m = kingUp()
+		local root = m and m.PrimaryPart
+		local wr = rootOf(who)
+		if not m or not root or not wr then
+			return "no king up (night king here)"
+		end
+		local t = os.clock()
+		if king.callUntil and t < king.callUntil then
+			return "it's calling already"
+		end
+		king.satedUntil = 0
+		if kingCalls(m, t, root, who, wr, true) then
+			return string.format(
+				"it calls: %d of its own up of %d, more out in %.1fs",
+				broughtBy("King"),
+				KING.cap,
+				KING.callAt
+			)
+		end
+		return if broughtBy("King") >= KING.cap
+			then string.format("all %d of its own are up", KING.cap)
+			else "nowhere to bring them out"
+	end
+
+	function Creatures.kingReport(from: Vector3?): string
+		local m = king.model
+		if not m or not m.Parent then
+			return if king.out then "king: gone" else "king: not out tonight"
+		end
+		if not alive(m) then
+			return string.format("king: dead · %d of its own still up", broughtBy("King"))
+		end
+		local t = os.clock()
+		local hp, full = Game.Minions.healthOf(m)
+		return string.format(
+			"king: %s%s, %s, hp %.1f/%d · %d/%d of its own up, %d calls · next call %s",
+			tostring(m:GetAttribute("MinionState")),
+			if king.callUntil then " (calling)" elseif t < king.satedUntil then " (sated)" else "",
+			distOf(m, from),
+			hp or 0,
+			full or KING.health,
+			broughtBy("King"),
+			KING.cap,
+			king.calls,
+			if t >= king.nextCall
+				then "the moment it's after someone"
+				else string.format("in %ds", math.ceil(king.nextCall - t))
+		)
+	end
+
+	-- The shades ----------------------------------------------------------------------------------------
+
+	type ShadeInfo = { called: boolean }
+	local shades: { [Model]: ShadeInfo } = {} -- the originals (the four that come aren't in it)
+	local shadeSaid = false
+
+	-- Where the `i`th of an original's four comes out: round `at`, fanned off `away` (straight behind
+	-- it, as whoever hurt it sees it). Never in the base camp, but a debug shade's.
+	local function kinSpot(at: Vector3, away: Vector3, i: number, dbg: boolean?): Vector3?
+		local deg = SHADE.fan[(i - 1) % #SHADE.fan + 1]
+		local dir = CFrame.Angles(0, RAD(deg), 0):VectorToWorldSpace(away)
+		return spotNear(at, dir, rand(SHADE.dist[1], SHADE.dist[2]), SHADE.clear, nil, dbg)
+	end
+
+	-- One of the crew has hurt an original (or killed it): the first time, SHADE.kin more come out of
+	-- the shadows round it, one after another, and go for whoever did it.
+	local function shadeCall(model: Model, by: Player?)
+		local s = shades[model]
+		local root = model.PrimaryPart
+		if not s or s.called or not root or not by or not by.Parent then
+			return
+		end
+		local dbg = debugOne(model)
+		if not dbg and roomLeft() <= 0 then
+			return -- (06:00 on, nothing new comes out: not these either)
+		end
+		s.called = true
+		model:SetAttribute("ShadeCalled", true)
+		local at = root.Position
+		local br = rootOf(by)
+		local away = flat(at - (if br then br.Position else at + root.CFrame.LookVector))
+		away = if away.Magnitude > 0.5 then away.Unit else Vector3.zAxis
+		groupN += 1
+		local id = groupN
+		local kin: { Model } = {}
+		groups[id] = kin
+		for i = 1, SHADE.kin do
+			local feet = kinSpot(at, away, i, dbg) or ground(at) or at
+			task.delay(SHADE.every * i, function()
+				if shades[model] ~= s or not by.Parent then
+					return -- (the heist's over, or they've gone)
+				end
+				local r = rootOf(by)
+				local opts = { group = id, by = "Shade", debug = dbg }
+				local m = Creatures.spawnOne("ShadeKin", feet, if r then r.Position else nil, opts)
+				if m then
+					table.insert(kin, m)
+					Game.Minions.engage(m, by, i > 1) -- (the first of them hisses; the rest just come)
+				end
+			end)
+		end
+		if not shadeSaid then
+			shadeSaid = true
+			task.delay(1.6, function()
+				thinkNear(at, 90, SHADE_LINE)
+			end)
+		end
+	end
+
+	function defs.Shade(): { [string]: any }
+		return {
+			alias = "Shade",
+			build = EnemyRig.builder("Shade"),
+			onSpawn = function(m: Model)
+				EnemyRig.animate(m, { lookIdle = true })
+			end,
+			health = SHADE.health,
+			speed = 17.5,
+			wander = 4,
+			sight = 55,
+			sightRange = outdoorSight,
+			hearing = 0.5,
+			reach = 4.6,
+			damage = 24,
+			biteCooldown = 1.05,
+			knock = 0.2,
+			knockback = 0.45,
+			stagger = 0.45,
+			finisher = { reach = 2.6, time = 1.7 },
+			shriek = 0,
+			drops = { ammo = { 0.5, 2, 4 }, coins = { 0.6, 2, 5 } },
+			leash = 90,
+			-- It keeps to its dark spot: whoever comes near it, it trails (out of their sight, closing
+			-- in), and a beam held on it drives it back every time.
+			stalk = {
+				when = gate,
+				range = SHADE.range,
+				far = 40,
+				near = 12,
+				closeTime = 45,
+				speed = 14,
+				spot = 22,
+				exposed = 6,
+				patience = 4,
+				light = 62,
+				lightCone = 26,
+				bold = 99,
+				giveUp = 30,
+				persist = 3,
+				perTarget = 1,
+				leash = SHADE.leash,
+				safe = function(pos: Vector3): boolean
+					return refuge(pos)
+				end,
+				onRepel = onRepel,
+			},
+			warn = {
+				range = 60,
+				near = 10,
+				rustle = {},
+				step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
+				brush = { "StalkStep1", "StalkStep3" },
+				crack = { "StalkCrack1" },
+				run = { "StalkBrush1", "StalkBrush2" },
+				crackChance = 0.05,
+				pitch = 0.95,
+				volume = 0.45,
+			},
+			voice = 0.7,
+			sounds = { Alert = "N1CreepHiss", Bite = "N1CreepSlash", Hit = "N1GrinHit", Die = "N1CreepDie" },
+			inspect = {
+				"The mask's the only part of it the light picks out.",
+				"There's no face under the mask. Just more of the black.",
+			},
+			killTitle = "UNSEEN",
+			killText = "There was one of them. Then you hit it.",
+			feedText = "was taken by the things in the dark",
+			resultText = "Taken in the dark",
+			rewardName = "shade",
+			agent = { AgentRadius = 1.2, AgentHeight = 7, AgentCanJump = false },
+			hold = guarded(nil),
+			onHurt = function(model: Model, by: Player?, _opts: any)
+				shadeCall(model, by)
+			end,
+			onDeath = function(model: Model, killer: Player?)
+				shadeCall(model, killer)
+			end,
+		}
+	end
+
+	-- One of the four: the same thing, a little frailer, that brings nobody and follows you anywhere.
+	function defs.ShadeKin(): { [string]: any }
+		local def = defs.Shade()
+		def.health = SHADE.kinHealth
+		def.onHurt = nil
+		def.onDeath = nil
+		def.unreachable = { leave = true }
+		def.leash = 200
+		def.stalk.range = 130
+		def.stalk.leash = 480
+		def.stalk.perTarget = SHADE.kin + 1 -- (all of them, and the one they came for, on one of you)
+		return def
+	end
+
+	-- A dark spot for an original: a yard's dark edge, a dark stretch of road or the woods, out of
+	-- everyone's sight, away from the lamps, the truck, the old house and the other originals.
+	local function darkSpot(): Vector3?
+		local truck = map and map.TruckSpot
+		for i = 1, 18 do
+			local g: Vector3?
+			if i % 3 == 1 then
+				g = Creatures.yardSpot(nil, 0, math.huge, SHADE.clearOf)
+			elseif i % 3 == 2 then
+				g = Creatures.streetSpot(nil, 0, math.huge, SHADE.clearOf)
+			else
+				g = Creatures.wildSpot(nil, 0, math.huge, SHADE.clearOf)
+			end
+			if
+				g
+				and not lampNear(g, SHADE.lamp)
+				and not oldHouseGrounds(g, 20)
+				and not (typeof(truck) == "CFrame" and flatDist(truck.Position, g) < SHADE.truck)
+				and roomFor(g, CREEP_BOX)
+			then
+				local apart = true
+				for m in shades do
+					local r = alive(m) and m.PrimaryPart
+					if r and flatDist(r.Position, g) < SHADE.apart then
+						apart = false
+						break
+					end
+				end
+				if apart then
+					return g
+				end
+			end
+		end
+		return nil
+	end
+
+	-- An original, alone in a dark spot (`at`: there instead, debug).
+	function Creatures.shade(at: Vector3?): Model?
+		if not Game then
+			return nil
+		end
+		local feet = at or darkSpot()
+		if not feet then
+			return nil
+		end
+		local m = Creatures.spawnOne("Shade", feet, nil, { fixed = true, debug = at ~= nil })
+		if m then
+			shades[m] = { called = false }
+		end
+		return m
+	end
+
+	-- `n` originals, each in its own dark spot. Returns how many found one.
+	function Creatures.shades(n: number): number
+		local count = 0
+		for _ = 1, n do
+			if Creatures.shade() then
+				count += 1
+			end
+		end
+		return count
+	end
+
+	-- Originals still up.
+	function Creatures.shadesUp(): number
+		local n = 0
+		for m in shades do
+			if alive(m) then
+				n += 1
+			end
+		end
+		return n
+	end
+
+	-- Has this original called its four? nil: it isn't an original.
+	function Creatures.shadeCalled(model: Model): boolean?
+		local s = shades[model]
+		return if s then s.called else nil
+	end
+
+	function Creatures.shadeReport(from: Vector3?): string
+		local rows = {}
+		for m, s in shades do
+			if m.Parent then
+				table.insert(
+					rows,
+					string.format(
+						"%s %s, %s",
+						if alive(m) then tostring(m:GetAttribute("MinionState")) else "dead",
+						distOf(m, from),
+						if s.called then "has called" else "hasn't called"
+					)
+				)
+			end
+		end
+		return string.format(
+			"shades: %d originals up%s · %d of the ones they called up",
+			Creatures.shadesUp(),
+			if #rows > 0 then " (" .. table.concat(rows, "; ") .. ")" else "",
+			broughtBy("Shade")
+		)
+	end
+
+	-- The walker ----------------------------------------------------------------------------------------
+
+	type Walker = {
+		mode: string, -- "Walk" | "Stare" | "Charge" | "Search" (the model's Walker attribute)
+		route: { Vector3 }, -- the waypoints ahead, the next first
+		lap: string, -- what it's walking: "ring" | "street" | "edge" | "beat"
+		beat: Vector3?, -- (debug, put far from the park) the middle of its own small round
+		ring: number, -- (the park) the ring point it's at or making for, and which way round it goes
+		dir: number,
+		from: number?, -- (no park) the road node it left and the one it's walking to, and its side
+		to: number?,
+		side: number,
+		legAt: number, -- (no next leg sooner than)
+		walkT: number, -- its last walking tick; seconds spent on this waypoint, of those it's allowed
+		spent: number,
+		allow: number,
+		nextLook: number,
+		stare: Player?,
+		seenAt: number,
+		nextCharge: number,
+		chargeAt: number,
+		chaseAt: number, -- Minions last had it after someone at
+		lastSeen: Vector3?,
+		searchUntil: number,
+		calmUntil: number,
+	}
+	local walkers: { [Model]: Walker } = {}
+	local parkPlanned: any = nil -- (false: no park in this town)
+
+	-- The park's walk: waypoints round its ring path, and at each of the through path's two gates
+	-- (where it crosses the ring, +z and -z) the way out between the hedges (`out`) and the two ends
+	-- of the roadside along that side of the park (`a`, `b`).
+	local function parkPlan(): any
+		if parkPlanned ~= nil then
+			return parkPlanned or nil
+		end
+		parkPlanned = false
+		local park = map and map.Park
+		if type(park) ~= "table" or typeof(park.center) ~= "Vector3" or typeof(park.size) ~= "Vector3" then
+			return nil
+		end
+		local c: Vector3 = park.center
+		local hw, hd = park.size.X / 2, park.size.Z / 2
+		local r = math.min(SKIN.ring, math.min(hw, hd) - 12)
+		if r < 16 then
+			return nil
+		end
+		local function at(x: number, z: number): Vector3
+			return V3(c.X + x, c.Y + 3, c.Z + z)
+		end
+		local ring: { Vector3 } = {}
+		for i = 1, SKIN.points do
+			local a = (i - 1) / SKIN.points * math.pi * 2
+			ring[i] = at(math.cos(a) * r, math.sin(a) * r)
+		end
+		local gates: { [number]: { out: Vector3, a: Vector3, b: Vector3 } } = {}
+		for _, s in { 1, -1 } do
+			local i = math.round(SKIN.points * (if s == 1 then 0.25 else 0.75)) + 1
+			local z = s * (hd + SKIN.kerb)
+			gates[i] = { out = at(0, z), a = at(-(hw - SKIN.corner), z), b = at(hw - SKIN.corner, z) }
+		end
+		parkPlanned = { center = c, ring = ring, gates = gates }
+		return parkPlanned
+	end
+
+	-- Its next leg, once it's walked the last: on round the ring to the next gate, or (at a gate, now
+	-- and then) out to the roadside, along it to one corner of the park, back past the gate to the
+	-- other, and in again. No park: the sidewalks as the cultists walk them, else the dark edge.
+	local function walkerRoute(w: Walker, here: Vector3)
+		local beat = w.beat
+		if beat then
+			w.lap = "beat"
+			w.route = {}
+			local a0 = rng:NextNumber(0, math.pi * 2)
+			for i = 1, 6 do
+				local a = a0 + w.dir * (i - 1) / 6 * math.pi * 2
+				local g = ground(beat + V3(math.cos(a), 0, math.sin(a)) * SKIN.beat)
+				if g and not refuge(g) and roomFor(g, CREEP_BOX) then
+					table.insert(w.route, g + V3(0, 3, 0))
+				end
+			end
+			return
+		end
+		local plan = parkPlan()
+		if plan then
+			local way = plan.gates[w.ring]
+			if way and w.lap ~= "street" and rng:NextNumber() < SKIN.street then
+				w.lap = "street"
+				local first, second = way.a, way.b
+				if rng:NextNumber() < 0.5 then
+					first, second = second, first
+				end
+				w.route = { way.out, first, way.out, second, way.out, plan.ring[w.ring] }
+				return
+			end
+			w.lap = "ring"
+			w.route = {}
+			repeat
+				w.ring = (w.ring - 1 + w.dir) % #plan.ring + 1
+				table.insert(w.route, plan.ring[w.ring])
+			until plan.gates[w.ring] or #w.route >= #plan.ring
+			return
+		end
+		local nexts = (w.to and adjacency()[w.to]) or {}
+		local choices = {}
+		for _, n in nexts do
+			if n ~= w.from then
+				table.insert(choices, n)
+			end
+		end
+		if #choices == 0 then
+			choices = nexts
+		end
+		if w.to and #choices > 0 then
+			local n = choices[rng:NextInteger(1, #choices)] -- (a dead end: back up the other side)
+			w.from, w.to = w.to, n
+			local p = sidewalk(w.from :: number, n, w.side)
+			if p then
+				w.lap = "street"
+				w.route = { p + V3(0, 3, 0) }
+				return
+			end
+		end
+		local e = edgePoint(here)
+		w.lap = "edge"
+		w.route = if e then { e + V3(0, 3, 0) } else {}
+	end
+
+	-- (No waypoint of its walk is in the base camp, whatever the map's park and roads are; a debug
+	-- one's can be.)
+	local function walkerLeg(w: Walker, here: Vector3, dbg: boolean?)
+		walkerRoute(w, here)
+		if not dbg then
+			for i = #w.route, 1, -1 do
+				if inBase(w.route[i]) then
+					table.remove(w.route, i)
+				end
+			end
+		end
+	end
+
+	local function walkerMode(model: Model, w: Walker, mode: string)
+		if w.mode ~= mode then
+			w.mode = mode
+			model:SetAttribute("Walker", mode)
+		end
+	end
+
+	-- In its plain view: within SKIN.see, a clear line, not hidden, not in a bush, not indoors.
+	local function walkerSees(eye: Vector3, p: Player, pr: BasePart): boolean
+		if p:GetAttribute("Hidden") or p:GetAttribute("InBush") or p:GetAttribute("InCutscene") then
+			return false
+		end
+		local at = pr.Position
+		if (at - eye).Magnitude > SKIN.see or refuge(at) or Creatures.sheltered(at, eye) then
+			return false
+		end
+		return clearLine(eye, at + V3(0, 1.5, 0))
+	end
+
+	local function walkerHold(model: Model, t: number): boolean
+		threshold(model)
+		local w = walkers[model]
+		local root = model.PrimaryPart
+		if not w or not root then
+			return false
+		end
+		local here = root.Position
+		local eye = here + V3(0, 2, 0)
+		local st = model:GetAttribute("MinionState")
+		-- Coming for someone (its own charge, or it's been hit): that's Minions' chase.
+		if st == "Chase" or st == "Hurt" then
+			walkerMode(model, w, "Charge")
+			w.chaseAt = t
+			w.stare = nil
+			local _, pr = targetOf(model)
+			if pr then
+				refreshRays()
+				if clearLine(eye, pr.Position + V3(0, 1.5, 0)) then
+					w.lastSeen = pr.Position
+				end
+			end
+			return false
+		end
+		if w.mode == "Charge" then
+			if t - w.chaseAt < 0.6 then
+				return false
+			end
+			if t - w.chargeAt < 1.5 then
+				w.nextCharge = t + SKIN.again -- (it came to nothing at once: they're somewhere it can't see)
+			end
+			-- Lost them: to where it last saw them, as to a noise, and it looks about there a while.
+			local last = w.lastSeen
+			w.lastSeen = nil
+			if last and t >= w.calmUntil and Game.Minions.investigate(model, last) then
+				walkerMode(model, w, "Search")
+				w.searchUntil = t + SKIN.search
+				return false
+			end
+			walkerMode(model, w, "Walk")
+		elseif w.mode == "Search" then
+			if t < w.searchUntil and t >= w.calmUntil then
+				return false
+			end
+			walkerMode(model, w, "Walk")
+		end
+		-- Its walk. Whoever's in plain view: close, it comes; else it stops and stares.
+		if t < w.calmUntil then
+			w.stare = nil
+		elseif t >= w.nextLook then
+			w.nextLook = t + SKIN.look
+			refreshRays()
+			local best: Player?, bestD: number = nil, math.huge
+			for _, p in survivors() do
+				local pr = rootOf(p)
+				if pr and walkerSees(eye, p, pr) then
+					local dist = (pr.Position - here).Magnitude
+					if dist < SKIN.charge and t >= w.nextCharge and t >= (spared[p] or 0) and onFoot(p) then
+						walkerMode(model, w, "Charge")
+						w.chaseAt, w.chargeAt = t, t
+						w.lastSeen = pr.Position
+						w.stare = nil
+						Game.Minions.rehome(model, here) -- (its leash: from where it starts to run)
+						Game.Minions.engage(model, p)
+						return false
+					end
+					if dist < bestD then
+						best, bestD = p, dist
+					end
+				end
+			end
+			if best then
+				w.stare, w.seenAt = best, t
+			end
+		end
+		local sp = w.stare
+		if sp then
+			local pr = if sp.Parent and Game.Survivors.isAlive(sp) then rootOf(sp) else nil
+			if pr and t - w.seenAt <= SKIN.lookAway then
+				walkerMode(model, w, "Stare")
+				task.defer(face, root, pr.Position)
+				return true -- (stopped where it was, turned to them)
+			end
+			w.stare = nil
+		end
+		walkerMode(model, w, "Walk")
+		w.spent += math.clamp(t - w.walkT, 0, 0.3)
+		w.walkT = t
+		local goal: Vector3? = w.route[1]
+		if goal and (flatDist(goal, here) < SKIN.arrive or w.spent > w.allow) then
+			table.remove(w.route, 1)
+			goal = nil
+		end
+		if not goal then
+			if #w.route == 0 and t >= w.legAt then
+				w.legAt = t + 1
+				walkerLeg(w, here, debugOne(model))
+			end
+			goal = w.route[1]
+			if not goal then
+				return true -- (nowhere to walk just now: it stands)
+			end
+			w.spent = 0
+			w.allow = flatDist(goal, here) / SKIN.walk * 1.5 + SKIN.patience
+		end
+		-- (Wherever it's walked to is home: Minions' leash is from where it starts to run.)
+		Game.Minions.rehome(model, here)
+		Game.Minions.walk(model, goal, SKIN.walk)
+		return true
+	end
+
+	function defs.Skinwalker(): { [string]: any }
+		return {
+			alias = "Skinwalker",
+			stays = true, -- (the park's its own: a kill isn't its cue to go)
+			build = EnemyRig.builder("Skinwalker"),
+			onSpawn = function(m: Model)
+				EnemyRig.animate(m) -- (no looking about: stood still, it's looking at you)
+			end,
+			health = SKIN.health,
+			speed = SKIN.speed,
+			wander = SKIN.walk,
+			sight = SKIN.sight,
+			sightRange = outdoorSight,
+			hearing = 0, -- (a noise doesn't take it off its walk)
+			reach = 4.8,
+			damage = 28,
+			biteCooldown = 1,
+			knock = 0.3,
+			knockback = 0.35,
+			stagger = 0.35,
+			poise = 1.2,
+			finisher = { reach = 2.6, time = 1.9 },
+			shriek = 120,
+			drops = { ammo = { 0.6, 2, 5 }, coins = { 0.7, 3, 6 } },
+			leash = SKIN.leash,
+			-- Not leaves: a person's sounds, from wherever it's walking.
+			warn = {
+				range = 95,
+				near = 14,
+				rustle = { "CareerCultGrunt", "CareerOxygenInhale" },
+				step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
+				brush = { "Rattle", "CareerCultGrunt" },
+				crack = { "CareerTwig", "StalkCrack2" },
+				run = { "StalkCrash1", "StalkCrash2" },
+				crackChance = 0.2,
+				pitch = 0.93,
+				volume = 0.75,
+			},
+			voice = 0.72,
+			sounds = { Alert = "N1CaveDie", Bite = "N1GrinBite", Hit = "N1CaveHit", Die = "N1GrinDie" },
+			inspect = {
+				"It looks like a man. Almost. The grin goes back too far.",
+				"It only stood there and looked. Until I got close.",
+			},
+			killTitle = "TOO CLOSE",
+			killText = "He only stood and watched you. Then you walked up to him.",
+			feedText = "walked up to the man in the park",
+			resultText = "Got too close to the man in the park",
+			rewardName = "pale man",
+			agent = { AgentRadius = 1.2, AgentHeight = 7, AgentCanJump = false },
+			hold = walkerHold,
+		}
+	end
+
+	local function newWalker(dir: number): Walker
+		return {
+			mode = "",
+			route = {},
+			lap = "",
+			beat = nil,
+			ring = 1,
+			dir = dir,
+			from = nil,
+			to = nil,
+			side = if rng:NextNumber() < 0.5 then 1 else -1,
+			legAt = 0,
+			walkT = 0,
+			spent = 0,
+			allow = 0,
+			nextLook = 0,
+			stare = nil,
+			seenAt = 0,
+			nextCharge = 0,
+			chargeAt = 0,
+			chaseAt = 0,
+			lastSeen = nil,
+			searchUntil = 0,
+			calmUntil = 0,
+		}
+	end
+
+	-- Where a new one starts, its walk from there set in `w`: on the park's ring path at a point that
+	-- isn't a gate, out of sight where it can be and away from any other (no park: a sidewalk nobody
+	-- can see, else the dark edge). `at` (debug): there instead; near the park it walks to the ring
+	-- from there, anywhere else its round is where it stands.
+	local function walkerStart(w: Walker, at: Vector3?): Vector3?
+		local plan = parkPlan()
+		if at and not (plan and flatDist(at, plan.center) <= SKIN.parkReach) then
+			w.beat = at
+			return at
+		end
+		if plan then
+			local pick, pickScore = nil, -math.huge
+			for i, p in plan.ring do
+				if not plan.gates[i] then
+					local score = rng:NextNumber()
+					if at then
+						score = -flatDist(p, at)
+					else
+						if hidden(p, 50) then
+							score += 10
+						end
+						for m in walkers do
+							local r = alive(m) and m.PrimaryPart
+							if r and flatDist(r.Position, p) < 40 then
+								score -= 5
+							end
+						end
+					end
+					if score > pickScore then
+						pick, pickScore = i, score
+					end
+				end
+			end
+			w.ring = pick or 1
+			return at or ground(plan.ring[w.ring]) or (plan.ring[w.ring] - V3(0, 3, 0))
+		end
+		local nodes = (map and map.Road and map.Road.nodes) or {}
+		local adj = adjacency()
+		for _ = 1, 20 do
+			if #nodes < 2 then
+				break
+			end
+			local a = rng:NextInteger(1, #nodes)
+			local nexts = adj[a]
+			if nexts and #nexts > 0 then
+				local b = nexts[rng:NextInteger(1, #nexts)]
+				local p = sidewalk(b, a, w.side)
+				if p and not refuge(p) and hidden(p, 80) then
+					w.from, w.to = b, a
+					return p
+				end
+			end
+		end
+		return edgePoint(nil)
+	end
+
+	-- A walker on its route (`at`: there instead, debug).
+	function Creatures.walker(at: Vector3?): Model?
+		if not Game then
+			return nil
+		end
+		local count = 0
+		for _ in walkers do
+			count += 1
+		end
+		local w = newWalker(if count % 2 == 0 then 1 else -1) -- (two go round opposite ways)
+		local feet = walkerStart(w, at)
+		if not feet then
+			return nil
+		end
+		local m = Creatures.spawnOne("Skinwalker", feet, nil, { fixed = true, debug = at ~= nil })
+		if m then
+			walkers[m] = w
+			walkerMode(m, w, "Walk")
+		end
+		return m
+	end
+
+	function Creatures.walkerReport(from: Vector3?): string
+		local rows = {}
+		local t = os.clock()
+		for m, w in walkers do
+			if m.Parent then
+				local goal = w.route[1]
+				local r = m.PrimaryPart
+				table.insert(
+					rows,
+					string.format(
+						"%s%s, %s, on the %s%s",
+						if alive(m) then w.mode else "dead",
+						if w.stare then " at " .. w.stare.Name elseif t < w.calmUntil then " (calm)" else "",
+						distOf(m, from),
+						if w.lap ~= "" then w.lap else "way",
+						if goal and r then string.format(", %.0f to its next point", flatDist(goal, r.Position)) else ""
+					)
+				)
+			end
+		end
+		return string.format(
+			"walkers: %s · %s",
+			if #rows > 0 then table.concat(rows, "; ") else "none",
+			if parkPlan() then "the park's ring and roadside" else "no park: the sidewalks"
+		)
+	end
+
+	-- Somewhere in the park to watch them from (debug): on the plaza by the fountain, in their view
+	-- from all round the ring and out of their charge.
+	function Creatures.parkSpot(): Vector3?
+		local plan = parkPlan()
+		return if plan then plan.center + V3(14, 3, 0) else nil
+	end
+
+	-- The nearest `key` that's up to `from` (debug).
+	function Creatures.nearestOf(key: string, from: Vector3): Model?
+		local best, bestD = nil, math.huge
+		for m, info in tracked do
+			local r = m.PrimaryPart
+			if info.key == key and r and alive(m) then
+				local dist = (r.Position - from).Magnitude
+				if dist < bestD then
+					best, bestD = m, dist
+				end
+			end
+		end
+		return best
+	end
+
+	-- The three in a line (Monsters.describe).
+	function Creatures.fixedReport(): string
+		local modes = {}
+		for m, w in walkers do
+			if alive(m) then
+				table.insert(modes, w.mode)
+			end
+		end
+		return string.format(
+			"king %s (%d/%d of its own) · shades %d (+%d called) · walkers %s",
+			if kingUp() then "up" elseif king.out then "dead" else "not out",
+			broughtBy("King"),
+			KING.cap,
+			Creatures.shadesUp(),
+			broughtBy("Shade"),
+			if #modes > 0 then table.concat(modes, ", ") else "none"
+		)
+	end
+
+	-- What the rest of the file needs of the three (Fixed, at the top) ---------------------------------
+
+	-- One of them's gone from the world.
+	function Fixed.gone(m: Model)
+		shades[m] = nil
+		walkers[m] = nil
+	end
+
+	-- A life lost beside `m`. True if it's the king or a walker: they don't walk off like the rest,
+	-- they're there all night. The king stands where it is a while, a walker takes up its walk again,
+	-- and whoever that was has time to get up and go.
+	function Fixed.lifeLost(m: Model, t: number): boolean
+		local w = walkers[m]
+		if m == king.model then
+			king.satedUntil = t + KING.sated
+			king.nextCall = math.max(king.nextCall, t + KING.sated + 6)
+			return true
+		elseif w then
+			w.calmUntil = t + SKIN.calm
+			w.stare = nil
+			return true
+		end
+		return false
+	end
+
+	-- A new night: no king yet, no shades, no walkers, and the park's walk planned again.
+	function Fixed.forget()
+		table.clear(shades)
+		table.clear(walkers)
+		shadeSaid = false
+		parkPlanned = nil
+		king.model, king.out, king.said = nil, false, false
+		king.nextCall, king.callUntil, king.face = 0, nil, nil
+		king.satedUntil, king.nextRoam, king.calls = 0, 0, 0
+	end
+
+	-- The base camp's trial (Creatures.baseTrial): the three's own ways of picking a spot.
+	function Fixed.trial(try: any, n: number, anchor: (number) -> Vector3, anyWay: () -> Vector3)
+		local few = math.max(20, math.floor(n / 5)) -- (these three try many spots a time themselves)
+		try("the king's spot", few, kingSpot)
+		try("the king's pack", n, function(i: number): Vector3?
+			local o = anchor(i)
+			return packSpot(o, o + anyWay() * 30, false)
+		end)
+		try("a shade's dark spot", few, darkSpot)
+		try("a shade's four", n, function(i: number): Vector3?
+			return kinSpot(anchor(i), anyWay(), i, false)
+		end)
+		try("a walker's start", few, function(): Vector3?
+			return walkerStart(newWalker(1), nil)
+		end)
+		-- (Its walk: the park's ring and roadside as planned, then legs of it as they're handed out.)
+		local plan = parkPlan()
+		local points: { Vector3 } = {}
+		if plan then
+			for i, p in plan.ring do
+				table.insert(points, p)
+				local way = plan.gates[i]
+				if way then
+					table.insert(points, way.out)
+					table.insert(points, way.a)
+					table.insert(points, way.b)
+				end
+			end
+		end
+		try("the park walk's points", #points, function(i: number): Vector3?
+			return points[i]
+		end)
+		local legs = newWalker(1)
+		try("a walker's leg", n, function(i: number): Vector3?
+			if #legs.route == 0 then
+				walkerLeg(legs, anchor(i), false)
+			end
+			return table.remove(legs.route, 1)
+		end)
+	end
 end
 
 -- The abandoned house's stock ------------------------------------------------------------------------
@@ -3127,13 +4521,13 @@ end
 -- Setup ---------------------------------------------------------------------------------------------
 
 local function define()
-	local creep = creepDef()
+	local creep = defs.Creep()
 	local creepHold = creep.hold
-	local grinner = grinnerDef()
-	local calledG = grinnerDef()
+	local grinner = defs.Grinner()
+	local calledG = defs.Grinner()
 	-- The teacher's (Monsters): tougher and quicker, and they come looking.
 	calledG.health = 9
-	calledG.speed = 18.5
+	calledG.speed = QUICK.called
 	calledG.sight = 70
 	calledG.poise = 1.8
 	calledG.stalk = table.clone(grinner.stalk)
@@ -3146,15 +4540,17 @@ local function define()
 	}
 	calledG.killText = "He called them out of the trees, and they came."
 	calledG.rewardName = "grinner"
-	local hall = hallDef()
-	local cult = cultistDef()
-	local gnome = gnomeDef()
-	local dog = dogDef()
-	local brute, shade, skinwalker = bruteDef(), shadeDef(), skinwalkerDef()
-	bigDef = bigfootDef()
+	local hall = defs.Hall()
+	local cult = defs.Cultist()
+	local gnome = defs.Gnome()
+	local dog = defs.Dog()
+	local big = defs.Bigfoot()
+	local king, summoned = defs.Brute(), defs.Summoned()
+	local shade, shadeKin = defs.Shade(), defs.ShadeKin()
+	local skinwalker = defs.Skinwalker()
 	-- Let be a while, every creature out here heals back up (Minions' regen: server/Regen), the
 	-- house's too (its variants are copies). Not the cultists: they're people, and people don't.
-	for _, def in { creep, grinner, calledG, hall, gnome, dog, bigDef, brute, shade, skinwalker } do
+	for _, def in { creep, grinner, calledG, hall, gnome, dog, big, king, summoned, shade, shadeKin, skinwalker } do
 		def.regen = REGEN
 	end
 	local M = Game.Minions
@@ -3165,9 +4561,11 @@ local function define()
 	M.define(K.Cultist, cult)
 	M.define(K.Gnome, gnome)
 	M.define(K.Dog, dog)
-	M.define(K.Bigfoot, bigDef)
-	M.define(K.Brute, brute)
+	M.define(K.Bigfoot, big)
+	M.define(K.Brute, king)
+	M.define(K.Summoned, summoned)
 	M.define(K.Shade, shade)
+	M.define(K.ShadeKin, shadeKin)
 	M.define(K.Skinwalker, skinwalker)
 	-- (The house: the same bodies, inside. Creep's hold had the threshold in front of Night 1's.)
 	local houseCreep = houseVariant(creep, nil)
@@ -3183,7 +4581,8 @@ end
 -- that. It walks off and is gone, after its next one somewhere else, unless someone else is right
 -- there to go for. (The killer's own leave is Minions' leaveAfter, and only with a life to spare;
 -- this is the rest of the pack, and a last life too. The old house's and the cult's keep to their
--- own ways.)
+-- own ways. The king and the walkers don't go, they stay all night: the king stands where it is a
+-- while, a walker takes up its walk again, and whoever that was has time to get up and go.)
 local DONE_RADIUS = 45
 local NEXT_PREY = 28
 function Creatures.onPlayerDied(player: Player, position: Vector3?)
@@ -3205,6 +4604,7 @@ function Creatures.onPlayerDied(player: Player, position: Vector3?)
 				table.insert(others, r.Position)
 			end
 		end
+		local t = os.clock()
 		for m in tracked do
 			local root = m.PrimaryPart
 			local h = m:FindFirstChildOfClass("Humanoid")
@@ -3221,7 +4621,7 @@ function Creatures.onPlayerDied(player: Player, position: Vector3?)
 					break
 				end
 			end
-			if not prey then
+			if not prey and not Fixed.lifeLost(m, t) then
 				pcall(Game.Minions.leave, m, from)
 			end
 		end
@@ -3240,10 +4640,17 @@ end
 
 -- Spawning ---------------------------------------------------------------------------------------------
 
--- One `key` standing on `feet`, facing `toward` (else any way), tracked.
+-- One `key` standing on `feet`, facing `toward` (else any way), tracked. Everything this file puts
+-- out comes through here, so this is where the base camp's rule holds for every kind: nil for a
+-- spot in the base, unless it's a debug spawn (opts.debug).
 function Creatures.spawnOne(key: string, feet: Vector3, toward: Vector3?, opts: { [string]: any }?): Model?
 	local kind = K[key]
 	if not kind or not Game then
+		return nil
+	end
+	local dbg = opts ~= nil and opts.debug == true
+	if not dbg and inBase(feet) then
+		baseRefused += 1
 		return nil
 	end
 	local cf = CFrame.new(feet) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
@@ -3259,10 +4666,15 @@ function Creatures.spawnOne(key: string, feet: Vector3, toward: Vector3?, opts: 
 			group = opts and opts.group,
 			house = opts and opts.house,
 			called = opts and opts.called,
+			fixed = opts and opts.fixed,
+			by = opts and opts.by,
+			debug = if dbg then true else nil,
+			born = feet,
 		}
 		m.Destroying:Connect(function()
 			tracked[m] = nil
 			housed[m] = nil
+			Fixed.gone(m)
 		end)
 	end
 	return m
@@ -3282,7 +4694,7 @@ function Creatures.group(key: string, at: Vector3, n: number, spread: number?, t
 			local a = rng:NextNumber(0, math.pi * 2)
 			local r = (spread or 6) * math.sqrt(rng:NextNumber())
 			local g = ground(at + V3(math.cos(a) * r, 0, math.sin(a) * r))
-			if g and not refuge(g) and roomFor(g, box) then
+			if g and not refuge(g) and (o.debug or not inBase(g)) and roomFor(g, box) then
 				feet = g
 				break
 			end
@@ -3296,63 +4708,10 @@ function Creatures.group(key: string, at: Vector3, n: number, spread: number?, t
 	return out
 end
 
--- The big one, in the trees about `dist` (ARRIVE_DIST) from `who`, away from the town, out of
--- their sight where it can be: it roars, a tree cracks far off, and it comes looking for them.
-function Creatures.bigfoot(who: Player, dist: number?): Model?
-	local r = rootOf(who)
-	if not r then
-		return nil
-	end
-	local centre = V3(4000, 0, 0)
-	local houses = (map and map.Houses) or {}
-	if #houses > 0 then
-		local sum = Vector3.zero
-		for _, h in houses do
-			sum += if typeof(h.front) == "CFrame" then h.front.Position else Vector3.zero
-		end
-		centre = sum / #houses
-	end
-	local away = flat(r.Position - centre)
-	local base = dist or ARRIVE_DIST
-	for _, k in { 1, 1.4, 0.8 } do
-		local at = spotNear(r.Position, away, base * k, math.min(ARRIVE_CLEAR, base * k * 0.7), BIG_BOX)
-		if at then
-			local m = Creatures.spawnOne("Bigfoot", at, r.Position)
-			if m then
-				local t = os.clock()
-				local b = brainOf(m)
-				b.home = at
-				b.seekWho = who
-				b.seekUntil = t + SEEK_TIME
-				b.nextSeek = t + 2.5
-				farSfx("N1BigfootRoar", at + V3(0, 7, 0), 1.4, 0.65)
-				task.delay(0.6, function()
-					farSfx("N1TreeCrack", at + V3(0, 4, 0), 1, 0.9)
-				end)
-				task.delay(3, function()
-					thinkNear(at, 220, THOUGHT_ARRIVE)
-				end)
-			end
-			return m
-		end
-	end
-	return nil
-end
-
--- Is the big one out there (on its feet, or playing dead)?
-function Creatures.bigfootOut(): boolean
-	for m, b in brains do
-		if m.Parent and (m:GetAttribute("MinionState") ~= "Dead" or b.down) then
-			return true
-		end
-	end
-	return false
-end
-
 -- The teacher's call (Monsters): `n` of his grinners out of the trees at `at`, a scream, and they
--- go to look where `lureTo` is.
-function Creatures.called(at: Vector3, n: number, lureTo: Vector3?): { Model }
-	local group = Creatures.group("Called", at, n, 6, lureTo, { called = true })
+-- go to look where `lureTo` is. (`dbg`: a debug spawn.)
+function Creatures.called(at: Vector3, n: number, lureTo: Vector3?, dbg: boolean?): { Model }
+	local group = Creatures.group("Called", at, n, 6, lureTo, { called = true, debug = dbg })
 	if #group > 0 then
 		sfx("StalkCrash" .. rng:NextInteger(1, 3), at, {
 			Volume = 1.1,
@@ -3369,26 +4728,6 @@ function Creatures.called(at: Vector3, n: number, lureTo: Vector3?): { Model }
 		end
 	end
 	return group
-end
-
--- Driven into (FreeCar.onBigHit: the car's already thrown): the big one rears up and roars at it.
-function Creatures.carHit(model: Model, car: Model?): boolean
-	local b = brains[model]
-	local root = model.PrimaryPart
-	if not b or b.down or not root or model:GetAttribute("MinionState") == "Dead" then
-		return false
-	end
-	local t = os.clock()
-	if car and car.Parent then
-		turn(root, car:GetPivot().Position, math.pi)
-	end
-	rear(model, b, t, nil, root, SHOVE_TIME)
-	task.delay(0.25, function()
-		if model.Parent then
-			farSfx("N1BigfootRoar", eyeOf(model, root), 1.8, 0.6)
-		end
-	end)
-	return true
 end
 
 -- The abandoned house -------------------------------------------------------------------------------
@@ -3939,45 +5278,53 @@ end
 
 -- The cultists' groups ------------------------------------------------------------------------------
 
+-- Where a group starts: on a sidewalk nobody can see, away from the lamps (`street`: with the road
+-- nodes it's walking from and to), else the dark edge, never the abandoned house's grounds.
+local function cultSpot(street: boolean, side: number): (Vector3?, number?, number?)
+	if street then
+		local nodes = (map and map.Road and map.Road.nodes) or {}
+		local adj = adjacency()
+		for _ = 1, 20 do
+			if #nodes < 2 then
+				break
+			end
+			local a = rng:NextInteger(1, #nodes)
+			local nexts = adj[a]
+			if nexts and #nexts > 0 then
+				local b = nexts[rng:NextInteger(1, #nexts)]
+				local p = sidewalk(b, a, side)
+				if p and not refuge(p) and not lampNear(p, 14) and hidden(p, 100) then
+					return p, b, a
+				end
+			end
+		end
+	end
+	for _ = 1, 8 do -- (never in the abandoned house or its yard: that's its creatures')
+		local p = Creatures.wildSpot(nil, 0, math.huge, 100)
+		if p and not oldHouseGrounds(p, 10) then
+			return p, nil, nil
+		end
+	end
+	return nil, nil, nil
+end
+
 -- `n` groups of 3–5 (2–3 from the heist's start: Monsters), out of everyone's sight: the first on a
--- sidewalk, the next at the dark edge, and so on. Returns how many came.
-function Creatures.cultists(n: number, near: Vector3?): number
+-- sidewalk, the next at the dark edge, and so on. Returns how many came. (`near`, with `dbg`: the
+-- first group there instead, a debug spawn.)
+function Creatures.cultists(n: number, near: Vector3?, dbg: boolean?): number
 	local total = 0
 	local nodes = (map and map.Road and map.Road.nodes) or {}
-	local adj = adjacency()
 	for gi = 1, n do
-		local street = gi % 2 == 1 and #nodes > 1 and near == nil
+		local side = if rng:NextNumber() < 0.5 then 1 else -1
 		local at: Vector3? = if gi == 1 then near else nil
-		local from, to, side = nil, nil, if rng:NextNumber() < 0.5 then 1 else -1
-		if street then
-			for _ = 1, 20 do
-				local a = rng:NextInteger(1, #nodes)
-				local nexts = adj[a]
-				if nexts and #nexts > 0 then
-					local b = nexts[rng:NextInteger(1, #nexts)]
-					local p = sidewalk(b, a, side)
-					if p and not refuge(p) and not lampNear(p, 14) and hidden(p, 100) then
-						at, from, to = p, b, a
-						break
-					end
-				end
-			end
-		end
+		local from, to = nil, nil
 		if not at then
-			street = false
-			for _ = 1, 8 do -- (never in the abandoned house or its yard: that's its creatures')
-				local p = Creatures.wildSpot(nil, 0, math.huge, 100)
-				if p and not oldHouseGrounds(p, 10) then
-					at = p
-					break
-				end
-			end
+			at, from, to = cultSpot(gi % 2 == 1 and #nodes > 1 and near == nil, side)
 		end
-		if at and not from then
-			street = false
-		end
+		local street = at ~= nil and from ~= nil
 		if at then
-			local group = Creatures.group("Cultist", at, rng:NextInteger(3, 5), 3.5, nil, { cult = true })
+			local opts = { cult = true, debug = dbg }
+			local group = Creatures.group("Cultist", at, rng:NextInteger(3, 5), 3.5, nil, opts)
 			if #group > 0 then
 				local info = tracked[group[1]]
 				local id = info and info.group or 0
@@ -4076,12 +5423,102 @@ function Creatures.alive(filter: ((Info, Model) -> boolean)?): number
 	return n
 end
 
+-- The base camp's rule, tried (debug: Monsters' basecamp). Every way this file has of picking a
+-- spot by itself, `n` times each, with nothing put out: for each, how many spots came back (got)
+-- and how many of those were in the base (bad: 0, every one). `anchors`: where one of the crew, or
+-- one of them, might be standing (in the base and at its edges): what's put near someone is tried
+-- from each in turn. Yields (a row a frame: it's thousands of rays).
+type Trial = { name: string, got: number, bad: number }
+function Creatures.baseTrial(n: number, anchors: { Vector3 }): { Trial }
+	local rows: { Trial } = {}
+	local function try(name: string, times: number, pick: (number) -> Vector3?)
+		local row: Trial = { name = name, got = 0, bad = 0 }
+		for i = 1, times do
+			local ok, g = pcall(pick, i)
+			if ok and typeof(g) == "Vector3" then
+				row.got += 1
+				if inBase(g) then
+					row.bad += 1
+				end
+			end
+		end
+		table.insert(rows, row)
+		task.wait()
+	end
+	local function anchor(i: number): Vector3
+		return anchors[(i - 1) % math.max(1, #anchors) + 1] or Vector3.zero
+	end
+	local function anyWay(): Vector3
+		local a = rng:NextNumber(0, math.pi * 2)
+		return V3(math.cos(a), 0, math.sin(a))
+	end
+	try("wild spot", n, function()
+		return Creatures.wildSpot(nil, 0, math.huge, 0)
+	end)
+	try("street spot", n, function()
+		return Creatures.streetSpot(nil, 0, math.huge, 0)
+	end)
+	try("yard spot", n, function()
+		return Creatures.yardSpot(nil, 0, math.huge, 0)
+	end)
+	try("spot near someone", n, function(i)
+		return spotNear(anchor(i), anyWay(), rand(12, 90), 0)
+	end)
+	try("dark edge", n, function()
+		return edgePoint(nil)
+	end)
+	try("sidewalk", n, function()
+		local nodes = (map and map.Road and map.Road.nodes) or {}
+		local a = if #nodes > 0 then rng:NextInteger(1, #nodes) else 0
+		local nexts = adjacency()[a]
+		local b = if nexts and #nexts > 0 then nexts[rng:NextInteger(1, #nexts)] else nil
+		return if b then sidewalk(b, a, if rng:NextNumber() < 0.5 then 1 else -1) else nil
+	end)
+	Fixed.trial(try, n, anchor, anyWay)
+	try("a cult group's spot", math.max(20, math.floor(n / 5)), function(i)
+		return (cultSpot(i % 2 == 1, 1))
+	end)
+	Big.trial(try, n, anchor, anyWay)
+	return rows
+end
+
+-- Every one standing in the base camp right now, and how it comes to be there: a debug spawn (or
+-- what one brought out), or one that walked in after someone from where it was put. "PUT THERE"
+-- is the rule broken: there should never be one.
+function Creatures.baseNow(): { string }
+	local rows = {}
+	for m, info in tracked do
+		local r = m.PrimaryPart
+		if m.Parent and r and inBase(r.Position) then
+			local how: string
+			if info.debug then
+				how = if info.by then "brought out by a debug " .. string.lower(info.by) else "debug spawn"
+			elseif info.born and inBase(info.born) then
+				how = "PUT THERE by the night itself"
+			else
+				how = string.format(
+					"walked in (put out %.0f studs from here)",
+					if info.born then flatDist(info.born, r.Position) else 0
+				)
+			end
+			table.insert(rows, string.format("%s%s: %s", info.key, if alive(m) then "" else " (dead)", how))
+		end
+	end
+	table.sort(rows)
+	return rows
+end
+
+-- Spots in the base that spawnOne has turned down tonight (the pickers sent one there: none should).
+function Creatures.baseRefused(): number
+	return baseRefused
+end
+
 -- A new heist (and its end): forget last night's.
 function Creatures.newNight()
 	table.clear(tracked)
 	table.clear(groups)
-	table.clear(brains)
-	table.clear(called)
+	Big.forget()
+	Fixed.forget()
 	table.clear(housed)
 	table.clear(repelHinted)
 	table.clear(boards)
@@ -4096,7 +5533,8 @@ function Creatures.newNight()
 	end
 	cell = nil
 	roadAdj = nil
-	calledOnce = false
+	table.clear(spared)
+	baseRefused = 0
 end
 
 return Creatures

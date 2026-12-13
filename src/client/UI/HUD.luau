@@ -277,10 +277,12 @@ local function build()
 			Position = UDim2.new(0, 46, 1, y),
 			Size = UDim2.new(1, -46, 0, 14),
 			BackgroundTransparency = 1,
-			Font = Enum.Font.Gotham,
-			TextSize = 13,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 14,
 			TextColor3 = QUIET,
-			TextTransparency = 0.25,
+			TextTransparency = 0.1,
+			TextStrokeColor3 = Color3.new(0, 0, 0),
+			TextStrokeTransparency = 0.6, -- (it sits over the world when the hotbar lifts it)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Text = "",
 			Parent = statusPanel,
@@ -1075,12 +1077,17 @@ function HUD.init(
 		local back = player:GetAttribute("RespawnAt")
 		local respawnText = ""
 		if inNight and status == "Dead" and player:GetAttribute("Respawning") and typeof(back) == "number" then
-			local secs = math.max(0, math.ceil(back - workspace:GetServerTimeNow()))
-			respawnText = string.format(
-				"Back on your feet in %d...   %s",
-				secs,
-				if lives <= 1 then "last life" else string.format("%d lives left", lives)
-			)
+			-- (Getting up is theirs to ask for from RespawnFrom: client Spectate. Left alone, up at
+			-- RespawnAt.)
+			local t = workspace:GetServerTimeNow()
+			local secs = math.max(0, math.ceil(back - t))
+			local from = player:GetAttribute("RespawnFrom")
+			local left = if lives <= 1 then "last life" else string.format("%d lives left", lives)
+			if typeof(from) == "number" and t < from then
+				respawnText = string.format("You're down.   %s", left)
+			else
+				respawnText = string.format("SPACE: get back up   ·   %s   ·   on your own in %d", left, secs)
+			end
 		end
 		if respawnLabel.Text ~= respawnText then
 			respawnLabel.Text = respawnText
@@ -1137,8 +1144,45 @@ function HUD.init(
 		-- Carried items show on the hotbar now; this line just explains the one in your hand.
 		local equipped = player:GetAttribute("Equipped") or "Flashlight"
 		local info = Config.Items[equipped]
-		local lightNote = if Config.Guns[equipped] and Config.lightSource(player, equipped) then " · F: light" else ""
+		-- (A gun's own light steps full → low → off on F: the note says what F does next.)
+		local lightNote = if not (Config.Guns[equipped] and Config.lightSource(player, equipped))
+			then ""
+			elseif not Config.gunLight(player, equipped) then " · F: light"
+			elseif player:GetAttribute("FlashlightOn") ~= true then " · F: light on"
+			elseif Config.gunLightLow(player, equipped) then " · F: light off (it's on low)"
+			else " · F: light to low"
 		carryLabel.Text = if info and equipped ~= "Flashlight" then info.Icon .. " " .. info.Hint .. lightNote else ""
+		-- A full hotbar (ten squares and the page chip, or a narrow screen) reaches these two lines
+		-- and covered them: when it would, they sit just over its top instead, from its left edge
+		-- (clear of the hearts).
+		local barGui = player.PlayerGui:FindFirstChild("Hotbar")
+		local hotbar = barGui and barGui:FindFirstChild("Bar")
+		local hintX, lift = 46, 0
+		if hotbar and hotbar:IsA("GuiObject") and hotbar.Visible then
+			local panelX = statusPanel.AbsolutePosition.X
+			local reach = panelX + 46 + math.max(windHint.TextBounds.X, carryLabel.TextBounds.X)
+			if reach + 10 > hotbar.AbsolutePosition.X then
+				lift = math.max(
+					0,
+					statusPanel.AbsolutePosition.Y + statusPanel.AbsoluteSize.Y - hotbar.AbsolutePosition.Y + 6
+				)
+				hintX = math.max(46, math.floor(hotbar.AbsolutePosition.X - panelX + 4))
+				-- (Career's line of what's in the pouch, client Career/Bag, sits just over the bar
+				-- too: the two go above it, not across it.)
+				local bagGui = player.PlayerGui:FindFirstChild("CareerBag")
+				local pouch = bagGui and bagGui:FindFirstChild("Counts")
+				if pouch and pouch:IsA("TextLabel") and pouch.Visible and pouch.Text ~= "" then
+					lift = math.max(
+						lift,
+						statusPanel.AbsolutePosition.Y + statusPanel.AbsoluteSize.Y - pouch.AbsolutePosition.Y + 3
+					)
+				end
+			end
+		end
+		if windHint.Position.X.Offset ~= hintX or windHint.Position.Y.Offset ~= -lift then
+			windHint.Position = UDim2.new(0, hintX, 1, -lift)
+			carryLabel.Position = UDim2.new(0, hintX, 1, -18 - lift)
+		end
 
 		-- (In a vent client/Crawl shows its own line: W / S crawl · E climb out.)
 		local crawling = player:GetAttribute("Crawling") ~= nil

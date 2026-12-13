@@ -18,10 +18,14 @@
 --     there, you fall (server Career/Body counts that one).
 --   • Fire from the fingertips: flying with the flashlight or the bat in hand, the hotbar's click
 --     (mouse, R2, the touch Use button; UI/Hotbar.addIntercept, after Carry and the book) is a
---     fireball from your left hand to the crosshair, drawn here at once (client Career/Arms.flyBolt)
---     and sent as a "Drive" { career = "Oxygen", fire = true, ... }; held down, one every Cooldown.
+--     fireball from your left hand to the crosshair, as far off as that is (Range, the town's edge:
+--     Shared.fireReach), drawn here at once (client/Flame.fireball) and sent as a "Drive"
+--     { career = "Oxygen", fire = true, ... }. Tapped, ClickGap apart at the least; held down, one
+--     every Cooldown. E throws it too (tapped or held), when E has nothing else to work (a prompt
+--     in reach: client/Reach.busy), as it uses any weapon in hand (UI/Hotbar).
 -- Inert until the server gives you a dose: Career only.
 
+local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -31,8 +35,9 @@ local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
-local Arms = require(script.Parent.Arms)
+local Flame = require(script.Parent.Parent.Parent.Flame)
 local FreeLook = require(script.Parent.Parent.Parent.FreeLook)
+local Reach = require(script.Parent.Parent.Parent.Reach)
 
 local Oxygen = {}
 
@@ -75,6 +80,8 @@ local BOX = {
 local DESCENT_MIN, DESCENT_MAX = 6, 95 -- studs/s the last seconds bring you down at
 local SOFT = 12 -- studs over your feet: the last of it slow
 local FIRST_PERSON = 1.6 -- studs from the head: the camera's in it
+local FIRE_KEY = Enum.KeyCode.E -- (throws fire too, as it uses a weapon in hand: UI/Hotbar's USE_KEY)
+local WINDOW_TAG = "CareerWindow" -- (a fireball goes through the glass: the server breaks each pane)
 local GREY = Color3.fromRGB(38, 38, 40)
 local QUIET = Color3.fromRGB(220, 212, 196)
 
@@ -92,7 +99,7 @@ local jumpAt = -99
 local landedAt = -99
 local groundedFor = 0
 local yaw = Vector3.new(0, 0, -1)
-local held = false -- (the click held down: it keeps firing)
+local held = false -- (the click, or E, held down: it keeps firing)
 local lastFire = -99
 local hinted = false
 local wind: Sound? = nil
@@ -350,7 +357,7 @@ local function hint()
 		text = "Look where you want to go. The stick takes you there, A up, B down. R2 throws fire."
 			.. " Click the right stick in to fly on while you aim round."
 	else
-		text = "Look where you want to go. W takes you there, Space up, C down. Click throws fire."
+		text = "Look where you want to go. W takes you there, Space up, C down. Click or E throws fire."
 			.. " Hold Alt to fly on while you aim round."
 	end
 	pcall(HUD.notify, text, QUIET)
@@ -582,14 +589,22 @@ local function shoot(gap: number)
 	lastFire = t
 	local origin = cam.CFrame.Position
 	local look = cam.CFrame.LookVector
-	rayParams.FilterDescendantsInstances = { c }
-	local reach = (origin - head.Position).Magnitude + O.Range
+	-- Where it'll land, near enough as the server casts it: through every player and the glass, as
+	-- far as its Range or the town's edge.
+	local skip: { Instance } = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(skip, p.Character)
+		end
+	end
+	for _, pane in CollectionService:GetTagged(WINDOW_TAG) do
+		table.insert(skip, pane)
+	end
+	rayParams.FilterDescendantsInstances = skip
+	local reach = Shared.fireReach(origin, look, (origin - head.Position).Magnitude + O.Range)
 	local hit = workspace:Raycast(origin, look * reach, rayParams)
 	local to = if hit then hit.Position else origin + look * reach
-	local fx = Arms.flyBolt
-	if typeof(fx) == "function" then
-		pcall(fx, from, to, O.BoltSpeed)
-	end
+	pcall(Flame.fireball, from, to, O.BoltSpeed)
 	Net.Request:FireServer("Drive", {
 		career = "Oxygen",
 		fire = true,
@@ -600,16 +615,26 @@ local function shoot(gap: number)
 	})
 end
 
--- (UI/Hotbar.addIntercept: the click, flying with empty hands.)
+-- (UI/Hotbar.addIntercept: the click, flying with empty hands. `repeated`: not a fresh click but
+-- the hotbar's own repeat of one held down, or E, with the bat in hand: the held pace.)
 local function mine(repeated: boolean): boolean
 	if not canFire() then
 		return false
 	end
-	if not repeated then
+	if repeated then
+		shoot(O.Cooldown)
+	else
 		held = true
 		shoot(O.ClickGap)
 	end
 	return true
+end
+
+-- Is E down as the fire's key: nothing typed into, and no prompt in reach for it to work first?
+local function keyDown(): boolean
+	return UserInputService:IsKeyDown(FIRE_KEY)
+		and UserInputService:GetFocusedTextBox() == nil
+		and not Reach.busy(FIRE_KEY)
 end
 
 local function stillHeld(): boolean
@@ -625,8 +650,25 @@ local function stillHeld(): boolean
 	pcall(function()
 		pad = UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2)
 	end)
-	held = mouse or pad -- (let go: a touch tap is one fireball)
+	-- (The hotbar's own word on it too: the touch Use button, E with a weapon in hand.)
+	local hotbar = ctx and ctx.Hotbar
+	local bar = hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true
+	held = mouse or pad or bar or keyDown() -- (let go: a touch tap is one fireball)
 	return held
+end
+
+-- E pressed, flying with empty hands: a fireball, and more while it's held. (With the bat in hand
+-- the hotbar sends E through `mine` as well: lastFire keeps the two to one fireball.)
+local function onKey(input: InputObject, processed: boolean)
+	if processed or input.KeyCode ~= FIRE_KEY or not canFire() or Reach.busy(FIRE_KEY) then
+		return
+	end
+	local C = ctx and ctx.Controls
+	if C and ((C.isCursorFree and C.isCursorFree()) or (C.isMenuOpen and C.isMenuOpen())) then
+		return
+	end
+	held = true
+	shoot(O.ClickGap)
 end
 
 -- The breath you hear, and the screen ------------------------------------------------------------------
@@ -736,6 +778,7 @@ function Oxygen.init(c: any)
 	UserInputService.JumpRequest:Connect(function()
 		jumpAt = os.clock()
 	end)
+	UserInputService.InputBegan:Connect(onKey)
 	player.CharacterAdded:Connect(function()
 		-- (a new body: the old one's constraints went with it)
 		flying = false

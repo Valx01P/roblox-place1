@@ -56,7 +56,12 @@ function Config.partySize(night: string?): number
 	return (night and Config.NightPartySize[night]) or 4
 end
 Config.TentCountdown = 5 -- seconds from the host's START to leaving
-Config.RespawnDelay = 7 -- caught with a life left: back on your feet this long after
+-- Caught with a life left, you stay down, looking at your own body, till you choose to get back
+-- up (Space / the button: client Spectate → the "GetUp" request): no sooner than RespawnMin
+-- after you fell, and on your own after RespawnDelay if you never ask (so nobody can hold a night
+-- open lying there). 7 s and no choice till 2026-12-13.
+Config.RespawnMin = 3
+Config.RespawnDelay = 30
 -- MonsterStunMult scales how long a gun stun holds the teacher (Config.Monster.Stun.Time).
 Config.Modes = {
 	Easy = { Lives = 3, CarDamages = 1, MonsterStunMult = 1.25 },
@@ -463,7 +468,11 @@ end
 --   Sound      Sounds key of the shot; SoundEnd cuts the clip after its first shot (seconds)
 --   Kick       camera kick per shot, degrees (client/Gun)
 --   Volume     the shot's loudness (its clip's own level differs)
---   Unlimited  never uses rounds · Auto: fires while the button's held
+--   Cooldown   the least seconds between two shots: tap as fast as you like down to it (the server
+--              holds you to it, less a little slack: Config.serverGap)
+--   Hold       seconds between shots while the button (or E) stays down: every gun keeps firing
+--              by itself (UI/Hotbar). None: its Cooldown if it's Auto, else Config.holdGap's rule
+--   Unlimited  never uses rounds · Auto: full auto (held down, it fires at its Cooldown)
 --   Description  the buy confirm's line about it
 Config.AmmoAttr = "Ammo" -- the pistol's rounds: nil when you have none
 Config.MaxAmmo = 40
@@ -482,10 +491,11 @@ Config.Guns = {
 		Title = "9mm Pistol",
 		Icon = "🔫",
 		Description = "A 9mm sidearm, yours to keep. Comes with 12 rounds. Loud.",
-		Hint = "Click: shoot · loud: it carries",
+		Hint = "Click / E: shoot · hold: keeps firing · loud: it carries",
 		Price = 120,
 		Rounds = 12, -- comes loaded with these
-		Cooldown = 0.15, -- (as fast as you can click)
+		Cooldown = 0.1, -- (as fast as you can tap: 0.15 lost every other click of a fast hand)
+		Hold = 0.24, -- (held down: about four a second, well under the AK's nine)
 		Range = 150,
 		Damage = 2,
 		HeadDamage = 4, -- (twice a body shot: a cap or hair on the head counts, server/Gun)
@@ -506,7 +516,7 @@ Config.Guns = {
 		Title = "AK-47",
 		Icon = "🎯",
 		Description = "Full auto, never runs dry, yours to keep. Everything hears it.",
-		Hint = "Hold click: full auto · never runs out · LOUD",
+		Hint = "Hold click / E: full auto · never runs out · LOUD",
 		Price = 400,
 		Rounds = 0,
 		Unlimited = true,
@@ -525,30 +535,70 @@ Config.Guns = {
 		Volume = 0.5, -- (nine a second: each one quieter; a third down from 0.75 on request)
 		Kick = 1.5,
 	},
-	-- The napalm launcher (still "Flamethrower" inside: saves, the shop, the Career board, its model
-	-- and icon go by that; server/Flame, client/Flame). Each click (held: every Cooldown) lobs a
+	-- The flamethrower (server/Flame, client/Flame; 2026-12-13: a stream again, its own item. For a
+	-- day this id was the napalm launcher, which is NapalmLauncher below now: server/Data gives
+	-- whoever owned "Flamethrower" before the split both). Held down (Auto: a tick every Cooldown)
+	-- it sprays a stream of fire from the nozzle down the aim, Range studs at the most and stopped
+	-- by the first solid thing. Every creature in it takes Config.Flame.StreamDamage a tick and
+	-- catches fire, the teacher is licked (Config.Monster.Burn), people go down as if shot, a car
+	-- takes StreamCarDamage a tick, and the floor where it lands is left burning (a fire patch,
+	-- Config.Flame). Never runs dry; never hurts a player. Flame: true routes "Use" to
+	-- server/Flame (no Lob: the stream, Flame.fire). OwnLight: its pilot flame lights it.
+	Flamethrower = {
+		Id = "Flamethrower",
+		Name = "FLAMER",
+		Title = "Flamethrower",
+		Icon = "🔥",
+		Description = "Hold the trigger and it sprays fire a few strides ahead. Whatever's in it burns, "
+			.. "and the ground where it lands, a minute. Never runs dry.",
+		Hint = "Hold click / E: spray fire · short reach · sets things alight",
+		Price = 350,
+		Rounds = 0,
+		Unlimited = true,
+		Auto = true,
+		Flame = true,
+		OwnLight = true,
+		Cooldown = 0.1, -- (a tick of the stream: ten a second while it's held)
+		Range = 30, -- studs the stream reaches
+		StreamCarDamage = 2, -- a tick on a car (Gun.carHit: 20 a second; a few seconds and it goes up)
+		Damage = 0, -- (Config.Flame.StreamDamage instead)
+		HeadDamage = 0,
+		StunHit = 0, -- (fire doesn't stun him: it burns him down, Config.Monster.Burn)
+		Noise = 140, -- where you stand (at most every Config.Flame.NoiseGap)
+		Force = 0,
+		Lift = 0,
+		Length = 3.4,
+		Sound = "FlameLoop", -- (the stream's roar, looped while it's on)
+		SoundEnd = 0,
+		Volume = 0.6,
+		Kick = 0,
+	},
+	-- The napalm launcher (2026-12-13: its own item; for a day before it went by "Flamethrower";
+	-- server/Flame, client/Flame). Each click (held: every Cooldown) lobs a
 	-- glob of burning napalm from the nozzle down the aim at GlobSpeed, falling at GlobGravity: aimed
 	-- level it carries ~45 studs and drops, aimed high it comes down far off (~220 studs at 45°),
 	-- like a mortar; from the air it falls on what's below. Where it bursts: a fire patch on the
 	-- floor under it (Config.Flame), and whatever's within GlobRadius alight (creatures take
 	-- GlobDamage first; a car struck GlobCarDamage). Never runs dry; never hurts a player.
-	-- Flame: true routes "Use" to server/Flame; Lob: the napalm (without it, the old stream:
-	-- Flame.fire, retired). OwnLight: its pilot flame lights it (no gun light).
-	Flamethrower = {
-		Id = "Flamethrower",
+	-- Flame: true routes "Use" to server/Flame; Lob: the napalm (Flame.lob). OwnLight: its pilot
+	-- flame lights it (no gun light); PilotDrop: how far under the bore that flame sits (a fat barrel).
+	-- (No picture yet, so no Config.IconImages entry: the hotbar shows its emoji.)
+	NapalmLauncher = {
+		Id = "NapalmLauncher",
 		Name = "NAPALM",
 		Title = "Napalm launcher",
-		Icon = "🔥",
+		Icon = "☄️",
 		Description = "Lobs burning napalm. Aim high and it comes down far off. Whatever it lands on "
 			.. "burns, and the ground with it, a minute. Never runs dry.",
-		Hint = "Click: lob napalm · aim high to reach far · sets things alight",
-		Price = 350,
+		Hint = "Click / E: lob napalm · hold: keeps lobbing · aim high to reach far",
+		Price = 500,
 		Rounds = 0,
 		Unlimited = true,
 		Auto = true,
 		Flame = true,
 		Lob = true,
 		OwnLight = true,
+		PilotDrop = 0.27,
 		Cooldown = 0.28, -- (about three and a half a second, held)
 		Range = 200, -- (over the shoulder, how far the aim looks for what's under the crosshair)
 		GlobSpeed = 110, -- studs/s out of the nozzle (plus yours, flying on 100% oxygen)
@@ -563,7 +613,7 @@ Config.Guns = {
 		Noise = 120, -- where it bursts (a third of it where it's fired)
 		Force = 0,
 		Lift = 0,
-		Length = 3.4,
+		Length = 3.1,
 		Sound = "FlameLoop", -- (the glob's hiss in the air)
 		SoundEnd = 0,
 		Volume = 0.6,
@@ -582,7 +632,7 @@ Config.Guns = {
 		Icon = "🔫",
 		Description = "Six barrels on a motor. Hold to spin it up, then nothing stands in front of it. "
 			.. "Heavy: you walk slow with it. A full belt every job. Heard across town.",
-		Hint = "Hold click: spin up, then fire · heavy · LOUD",
+		Hint = "Hold click / E: spin up, then fire · heavy · LOUD",
 		Price = 1800,
 		Only = "Career",
 		Rounds = 1200,
@@ -615,6 +665,10 @@ Config.Guns = {
 	-- it lands 1-3 fire patches (Config.Flame), creatures and the teacher within BoltRadius take
 	-- BoltDamage and catch fire, people there are hit as by a round, a car takes BoltCarDamage.
 	-- Every pane on its way breaks. Never hurts a player. OwnLight: its coal glows (no gun light).
+	-- (2026-12-13: Range 120 → 3000, BoltSpeed 150 → 240. It flies straight, so the range was all
+	-- that stopped it: now it reaches the ground from the oxygen's ceiling at any slant and crosses
+	-- the town end to end, 12.5 s in the air at the very most. Career/Arms stops it at the town's
+	-- edge, Shared.Nights.Career.fireReach.)
 	FireStaff = {
 		Id = "FireStaff",
 		Name = "FIRE STAFF",
@@ -622,7 +676,7 @@ Config.Guns = {
 		Icon = "🔥",
 		Description = "Old wood, black with soot, a coal in its claws. Each strike throws a bolt of fire: "
 			.. "the ground burns a minute where it lands, and glass in its way breaks.",
-		Hint = "Click: a bolt of fire · sets things alight",
+		Hint = "Click / E: a bolt of fire · hold: keeps throwing · sets things alight",
 		Price = 1200,
 		Only = "Career",
 		Rounds = 0,
@@ -630,8 +684,9 @@ Config.Guns = {
 		Bolt = true,
 		OwnLight = true,
 		Cooldown = 0.15, -- (a click, a bolt: spam it)
-		Range = 120,
-		BoltSpeed = 150,
+		Hold = 0.2, -- (held down: five bolts a second)
+		Range = 3000,
+		BoltSpeed = 240,
 		BoltRadius = 4,
 		BoltDamage = 2,
 		BoltCarDamage = 10,
@@ -653,21 +708,27 @@ Config.Gear = {
 	Config.Guns.Pistol,
 	Config.Guns.Rifle,
 	Config.Guns.Flamethrower,
+	Config.Guns.NapalmLauncher,
 	Config.Guns.Minigun,
 	Config.Guns.FireStaff,
 }
 
--- The fire (server/Flame): the napalm launcher's, and every other fire's. A minion caught takes
--- StreamDamage the first time and catches fire: it burns BurnTime seconds at BurnDps (refreshed
--- while it's in the flames). The teacher catches fire instead, a lick at most every TeacherGap
--- seconds a burner (Config.Monster.Burn: slowed, then down a while; never killed). Where a glob
--- bursts, a fire PATCH burns PatchLife seconds (dying out over PatchFade), lit like the super flashlight
--- (PatchRange, PatchBrightness); a new one within PatchMerge studs of another just keeps that one
--- going; at most PatchCap at once (the oldest goes out). A patch sets any minion within
--- PatchRadius alight. Nothing here hurts a player. (The fire staff's bolts and the molotovs light
--- patches too, through Flame.patch: PatchCap went 24 → 36 for them.)
+-- The fire (server/Flame): the flamethrower's, the napalm launcher's, and every other fire's. A
+-- minion caught takes StreamDamage the first time (and every tick it's in the flamethrower's
+-- stream, a cone of ConeAngle either side of the aim) and catches fire: it burns BurnTime seconds
+-- at BurnDps (refreshed while it's in the flames). The teacher catches fire instead, a lick at most
+-- every TeacherGap seconds a burner (Config.Monster.Burn: slowed, then down a while; never killed).
+-- Where the stream lands or a glob bursts, a fire PATCH burns PatchLife seconds (dying out over
+-- PatchFade), lit like the super flashlight (PatchRange, PatchBrightness); a new one within
+-- PatchMerge studs of another just keeps that one going; at most PatchCap at once (the one longest
+-- left alone goes out). A patch sets any minion within PatchRadius alight. Nothing here hurts a
+-- player. (The fire staff's bolts and the molotovs light patches too, through Flame.patch: PatchCap
+-- went 24 → 36 for them.)
+-- A POOL of fire is one big patch (Flame.spill's opts.radius: the ground an oxygen fireball leaves
+-- burning), its flames standing on a ring of spots round the middle; at most PoolCap of the PatchCap
+-- are pools.
 Config.Flame = {
-	ConeAngle = 14, -- (the old stream's, retired: Flame.fire)
+	ConeAngle = 14, -- the stream's, degrees either side of the aim (Flame.fire)
 	StreamDamage = 0.4,
 	BurnTime = 6,
 	BurnDps = 0.6,
@@ -679,6 +740,7 @@ Config.Flame = {
 	PatchMerge = 5,
 	PatchCap = 36,
 	PatchRadius = 3.5,
+	PoolCap = 16, -- (each is about two patches' worth of flames for a client to draw)
 	NoiseGap = 0.5, -- (a Noise every this many seconds while it's going, not every tick)
 }
 
@@ -691,8 +753,9 @@ end
 -- with them (server/Data, the same Gear record). Nothing to hold, so no hotbar square once
 -- yours; till then a dim one past the divider with its price, and picking it asks (UI/Confirm,
 -- "BuyPerk"; server/Gun.buyPerk checks it).
---   GunLight    a light under the barrel of any gun you hold: F turns it on and off. It's your
---               flashlight as far as anything out there can tell (FlashlightOn, the same battery).
+--   GunLight    a light under the barrel of any gun you hold: F steps it full → low → off
+--               (Config.GunLightLow below). It's your flashlight as far as anything out there can
+--               tell (FlashlightOn, the same battery).
 --   SuperLight  a far brighter bulb: the flashlight (and the gun light) reaches over twice as far,
 --               wider, and what freezes in a beam freezes from further off.
 Config.Perks = {
@@ -701,7 +764,7 @@ Config.Perks = {
 		Name = "GUN LIGHT",
 		Title = "gun light",
 		Icon = "🔦",
-		Description = "A light under the barrel of any gun you hold. Same battery. F: on / off.",
+		Description = "A light under the barrel of any gun you hold. Same battery. F: full, low, off.",
 		Price = 90,
 	},
 	{
@@ -720,6 +783,12 @@ end
 -- The super flashlight, against the plain one: range, cone angle, brightness.
 -- (`Near`: the wide close-in layer's own boost, kept small so pale walls don't blow out.)
 Config.SuperLight = { Range = 2, Angle = 1.3, Brightness = 1.9, Near = 1.25 }
+-- The gun light's low setting (2026-12-13: the super bulb under an AK washed rooms out). F with a
+-- lit gun in hand steps full → low → off (UI/Hotbar); low is the player attribute "GunLightLow"
+-- (server/Gun.setLight), kept while the light's off or the gun's put away. Low is the plain bulb,
+-- never the super one, at this share of its brightness and reach (client/Avatar, for you and for
+-- everyone watching), and the super bulb's extra reach is off with it (Config.lightReach).
+Config.GunLightLow = { Brightness = 0.5, Range = 0.75 }
 
 function Config.ownsPerk(player: Instance, id: string): boolean
 	return player:GetAttribute(Config.gearAttr(id)) == true
@@ -729,6 +798,12 @@ end
 function Config.gunLight(player: Instance, item: string?): boolean
 	local gun = item and Config.Guns[item]
 	return gun ~= nil and not gun.OwnLight and Config.ownsPerk(player, "GunLight")
+end
+
+-- Is the light in their hands (default: whatever they hold) a gun light turned down low?
+function Config.gunLightLow(player: Instance, item: string?): boolean
+	local held = item or player:GetAttribute("Equipped") or "Flashlight"
+	return player:GetAttribute("GunLightLow") == true and Config.gunLight(player, held)
 end
 
 -- Does their light shine from Career's headlamp (the Headlamp upgrade: "CareerHeadlamp", set only
@@ -755,6 +830,9 @@ end
 
 -- How far their light reaches, against the plain flashlight (the super flashlight's Range).
 function Config.lightReach(player: Instance): number
+	if Config.gunLightLow(player) then
+		return 1 -- (a gun light turned down low: the plain bulb's reach, whatever bulb you own)
+	end
 	return if Config.ownsPerk(player, "SuperLight") then Config.SuperLight.Range else 1
 end
 
@@ -880,6 +958,7 @@ Config.ItemOrder = {
 	"Pistol",
 	"Rifle",
 	"Flamethrower",
+	"NapalmLauncher",
 	"Minigun",
 	"FireStaff",
 	"Snack",
@@ -924,10 +1003,70 @@ for _, troll in Config.Shop do
 	}
 	table.insert(Config.ItemOrder, troll.Id)
 end
-Config.BatCooldown = 0.22 -- (spam it: every click swings)
+Config.BatCooldown = 0.2 -- (spam it: every click swings)
+Config.BatHold = 0.36 -- (held down: the next swing as this one finishes)
 Config.BatRange = 7.5
 Config.BatForce = 48
 Config.BatRagdollTime = 1.6
+
+-- How fast what's in your hands goes ---------------------------------------------------------------
+-- A weapon is a gun (anything in Config.Guns, whenever it was added), the bat, or a night's own
+-- item that swings (Items .Swing: Career's axe; not a troll). Each can be tapped as fast as you
+-- like down to its Cooldown, and held down (the mouse button, R2, the touch Use button, or E) it
+-- keeps going by itself every Hold seconds (UI/Hotbar). With no Hold of its own: its Cooldown if
+-- it's a full-auto gun (.Auto), else twice its Cooldown and HoldMin at the least. The server holds
+-- each to serverGap: its Cooldown less UseSlack (the network bunches clicks up a little), and
+-- never under 60% of it.
+Config.UseSlack = 0.12
+Config.HoldMin = 0.25
+
+function Config.isWeapon(item: string?): boolean
+	if not item then
+		return false
+	elseif item == "Bat" or Config.Guns[item] then
+		return true
+	end
+	local info = Config.Items[item]
+	return info ~= nil and info.Swing == true and not info.Troll
+end
+
+-- The least seconds between two uses of `item` (a tap as fast as you can).
+function Config.useGap(item: string): number
+	if item == "Bat" then
+		return Config.BatCooldown
+	end
+	local gun = Config.Guns[item]
+	local info = Config.Items[item]
+	local gap = (gun and gun.Cooldown) or (info and info.Cooldown)
+	return if typeof(gap) == "number" then gap else 0.5
+end
+
+-- Seconds between uses while it's held down; nil for anything that isn't a weapon (it doesn't repeat).
+function Config.holdGap(item: string): number?
+	if not Config.isWeapon(item) then
+		return nil
+	end
+	local gap = Config.useGap(item)
+	local gun = Config.Guns[item]
+	local info = Config.Items[item]
+	local hold = if item == "Bat" then Config.BatHold else (gun and gun.Hold) or (info and info.Hold)
+	if typeof(hold) == "number" then
+		return math.max(gap, hold)
+	elseif gun and gun.Auto then
+		return gap
+	end
+	return math.max(gap * 2, Config.HoldMin)
+end
+
+-- What the server holds `item` to (server/Gun, server/Items): a weapon's Cooldown less the slack;
+-- anything else its Cooldown as it is.
+function Config.serverGap(item: string): number
+	local gap = Config.useGap(item)
+	if not Config.isWeapon(item) then
+		return gap
+	end
+	return math.max(gap - Config.UseSlack, gap * 0.6)
+end
 
 -- Tags used to share map pieces with clients -----------------------------------
 Config.Tags = {

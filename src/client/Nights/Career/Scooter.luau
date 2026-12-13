@@ -2,10 +2,14 @@
 -- The electric scooter, client side (server Career/Scooter builds it and decides what hurts;
 -- docs/CAREER.md).
 --   • Your own ride, while player attr CareerScooter is set and the model CareerScooterRide is in
---     your character: the humanoid driven at the scooter's own pace (up to TOP studs/s on good
---     ground, less on grass, sand, mud; a short ramp up, momentum, S brakes), A / D or the stick
---     steers (the view turns with it) and with W held it also eases round to where you look (not
---     while free look's on, Left Alt held: client/FreeLook).
+--     your character: the humanoid driven at the scooter's own pace (up to TOP studs/s, 50 mph, on
+--     any hard ground: a road, a pavement, concrete, a gravel shoulder, a floor; a little less
+--     on grass, earth, sand, mud once the wheels have been on it SOFT_HOLD; a short ramp up,
+--     momentum, S brakes), A / D or the stick steers (the view turns with it; a stick FULL_STICK
+--     of the way forward is flat out, so steering with it costs no pace) and with W held it also
+--     eases round to where you look (not while free look's on, Left Alt held: client/FreeLook).
+--     Rolling freely, the body's kept at the pace on the speedo (PUSH_FROM): what it reads is
+--     what you're doing.
 --     Space jumps higher than on foot. In the air: Q / Y spins it round, Z / X whips the deck
 --     round under your feet, R / B flips it backward (big air only). Land before a trick's round
 --     and you're thrown ("bail"); land far too hard, too.
@@ -13,7 +17,8 @@
 --     whole window at GLASS, a person at HIT: the server's told ("crash" / "hit") and you're
 --     thrown. A sudden dead stop against something the look-ahead missed counts as a crash too.
 --     L / F / d-pad right: the headlight (F stays the headlamp's if you wear one). The speed
---     (MPH) and the light, bottom right; a quiet hint line.
+--     (MPH) and the light, bottom right; a quiet hint line. While player attr CareerScooterDebug
+--     is set (the server's `career scooter speed`), the server's told the pace every REPORT_EVERY.
 --   • Everyone's, on every client: the motor's whine and the wheels by speed and ground, a clack
 --     on landing, the wheels turning, the bar steering, the lean into a turn, the tricks (player
 --     attr CareerScooterTrick, from the rider's word: the spin, the tailwhip, the flip), the rider
@@ -47,7 +52,7 @@ local LIGHT_OFF = "CareerScooterLightOff"
 -- Riding (studs, seconds) ---------------------------------------------------------------------
 local TOP = 67 -- flat out on good ground: 50 mph on the HUD's scale (the car's 62; server Career/Scooter's TOP)
 local ACCEL = 34 -- studs/s² from a standstill, tapering off toward the top...
-local ACCEL_MIN = 4 -- ...to this
+local ACCEL_MIN = 10 -- ...to this (0 to 50 mph in about two and a half seconds, and soon back at it after a dip)
 local COAST = 4 -- studs/s² slowing with nothing on the throttle, plus...
 local DRAG = 0.025 -- ...this × the speed
 local BRAKE = 70 -- studs/s² on the brake
@@ -68,6 +73,14 @@ local MOUNT_GRACE = 0.3 -- s after getting on before a dead stop counts as a cra
 local LAND_GRACE = 0.15 -- ...and after a landing
 local CLEAR_WAIT = 2 -- s to wait for the server after a throw before driving again
 local PRIORITY = 3500 -- (above Controls and the hotbar; under the cars' 3600)
+local FULL_STICK = 0.6 -- of a stick's travel forward (or back) is all of the throttle (or the brake)
+local HARD = 0.7 -- Vehicles.Surfaces' speed from which ground is hard: all of TOP on it
+local SOFT_HOLD = 0.35 -- s on soft ground before it costs any pace (not a worn road's patches, a kerb's strip of lawn)
+local PUSH_FROM = 0.8 -- rolling at this much of the pace asked, or more, the body's topped up to it...
+local PUSH_GAP = 1 -- ...less this, studs/s
+local STALL = 8 -- studs/s the pace asked may run ahead of what the body's really doing
+local DEBUG = "CareerScooterDebug" -- player attr (server `career scooter speed`): report the pace
+local REPORT_EVERY = 0.5
 
 -- Looks -----------------------------------------------------------------------------------------
 local LEAN_MAX = math.rad(16)
@@ -130,11 +143,13 @@ local function surfaceOf(mat: Enum.Material): any
 	return Vehicles.Surfaces[mat.Name] or Vehicles.Surfaces.Default
 end
 
--- × the top speed on this ground: soft ground costs it a little (grass about 42 mph). (It cost the
--- wheels more than a car once, m ^ 1.5: 28 mph on the lawns, most of the town off the street.)
+-- × the top speed on this ground: all of it on anything hard (HARD: asphalt, pavement, concrete,
+-- the gravel shoulder, a floor: it read 49 on a sidewalk and 48 on the shoulder once, never the
+-- 50 it's sold as); soft ground costs it a little (grass about 42 mph). (It cost the wheels more
+-- than a car once, m ^ 1.5: 28 mph on the lawns, most of the town off the street.)
 local function surfaceMult(mat: Enum.Material): number
 	local m = (surfaceOf(mat).speed :: number) or 1
-	return 0.6 + 0.4 * math.min(m, 1)
+	return if m >= HARD then 1 else 0.6 + 0.4 * math.min(m, 1)
 end
 
 local function send(value: { [string]: any })
@@ -405,6 +420,8 @@ local me = {
 	trick = nil :: Trick?,
 	sent = nil :: number?,
 	camSaved = nil :: CFrame?,
+	softAt = nil :: number?, -- (os.clock() the wheels came onto soft ground)
+	toldAt = 0, -- (the last speed report: DEBUG)
 }
 
 local function trickU(tr: Trick, t: number): number
@@ -1085,6 +1102,7 @@ local function startRide(c: Model, h: Humanoid, root: BasePart)
 	local v = root.AssemblyLinearVelocity
 	me.speed = math.clamp(Vector3.new(v.X, 0, v.Z):Dot(headingOf(me.yaw)), 0, TOP)
 	me.steer, me.yawRate, me.camTurn, me.slow = 0, 0, 0, 0
+	me.softAt = nil
 	me.since = os.clock()
 	me.airborne = h.FloorMaterial == Enum.Material.Air
 	me.takeoffAt, me.landedAt, me.fallMax = os.clock(), os.clock(), 0
@@ -1251,15 +1269,27 @@ local function drive(dt: number)
 	if tr and trickU(tr, os.clock()) >= 1 then
 		me.trick = nil -- (round: another can start)
 	end
-	-- Throttle, brake, bar.
+	-- Throttle, brake, bar. (Keys read 1; a stick's forward travel reads all of it from FULL_STICK:
+	-- pushed up and to one side to steer, it was 0.7 of the throttle and 35 mph.)
 	local mv = moveVector()
-	local throttle = math.clamp(-mv.Z, -1, 1)
+	local throttle = math.clamp(-mv.Z / FULL_STICK, -1, 1)
 	local steerIn = math.clamp(-mv.X, -1, 1)
 	local grounded = hum.FloorMaterial ~= Enum.Material.Air
 	local speed = me.speed
 	local k = math.clamp(speed / TOP, 0, 1)
+	local surf = 1
 	if grounded then
-		local surf = surfaceMult(hum.FloorMaterial)
+		-- (Soft ground costs pace only once the wheels have been on it SOFT_HOLD.)
+		surf = surfaceMult(hum.FloorMaterial)
+		if surf >= 1 then
+			me.softAt = nil
+		else
+			local since = me.softAt or os.clock()
+			me.softAt = since
+			if os.clock() - since < SOFT_HOLD then
+				surf = 1
+			end
+		end
 		if throttle > 0.1 then
 			local target = TOP * surf * throttle
 			if speed < target then
@@ -1309,6 +1339,29 @@ local function drive(dt: number)
 	hum.WalkSpeed = speed
 	hum:Move(if speed > 0.05 then heading else Vector3.zero, false)
 	hum.JumpHeight = if Shared.tonicActive(player) then Shared.Tonic.Jump else JUMP
+	-- Rolling freely but short of the pace asked (a humanoid's own legs at a WalkSpeed this high,
+	-- a rise in the road): topped up to it, the way it's already going. Not from a standstill and
+	-- not against something: under PUSH_FROM of the pace it's the humanoid's alone, and a dead
+	-- stop is still a crash (afterPhysics).
+	local v = body.AssemblyLinearVelocity
+	local real = Vector3.new(v.X, 0, v.Z).Magnitude
+	if grounded and throttle > 0.1 and real >= speed * PUSH_FROM and real < speed - PUSH_GAP then
+		local up = (speed - PUSH_GAP) / real
+		body.AssemblyLinearVelocity = Vector3.new(v.X * up, v.Y, v.Z * up)
+	end
+	-- (Asked for by the server's `career scooter speed`: what the speedo says and what's under it.)
+	if player:GetAttribute(DEBUG) == true and os.clock() - me.toldAt >= REPORT_EVERY then
+		me.toldAt = os.clock()
+		send({
+			act = "report",
+			speed = speed,
+			real = real,
+			mph = math.floor(speed * Vehicles.SpeedScale + 0.5),
+			floor = hum.FloorMaterial.Name,
+			surf = surf,
+			throttle = throttle,
+		})
+	end
 end
 
 -- Heartbeat: after physics. What actually happened: the take-offs, the landings, a dead stop.
@@ -1371,7 +1424,9 @@ local function afterPhysics()
 		end
 	end
 	if t - me.since > MOUNT_GRACE then
-		me.speed = math.min(me.speed, math.max(fwd, 0) + 8) -- (pushing against something: no phantom pace)
+		-- (Pushing against something: no phantom pace. By how fast the body's going, whichever way:
+		-- through a bend it runs wide of the heading, and by the heading alone that read as slowing.)
+		me.speed = math.min(me.speed, Vector3.new(v.X, 0, v.Z).Magnitude + STALL)
 	end
 end
 

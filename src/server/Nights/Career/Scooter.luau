@@ -28,6 +28,8 @@
 --     trick  Spin | Whip | Flip: player attr CareerScooterTrick = "<kind>:<dir>:<n>", so every
 --            client plays it (the tailwhip's deck, a quiet whoosh).
 --     light  the headlight on / off.     off  folded away (the client's own reasons: water).
+--     report the rider's own speedo (asked for by `career scooter speed`: player attr
+--            CareerScooterDebug), for the test only.
 --   A claimed speed never counts past what the server saw over the last second (CLAIM_SLACK).
 -- A throw never kills: it stops at 1 health. Falls still hurt as on foot (server Career/Body: no
 -- "Riding" attribute here, so the monsters and the police treat you as on foot, too).
@@ -37,7 +39,8 @@
 --
 -- Studio: `night career scooter` (yours, brought, in your hands) · `career scooter take` ·
 -- `career scooter info` · `career scooter bail` (thrown, a test) · `career ride` (on it now,
--- anywhere in a career session: a test) · `career ride off`.
+-- anywhere in a career session: a test) · `career ride off` · `career scooter speed [reset|off]`
+-- (mph now, the best of the last second and of the ride, 0 to 50, and the rider's own speedo).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -65,6 +68,9 @@ local CREATURE = 30 -- ...into a creature (the client's word what="creature")
 local STUMBLE = 38 -- folding it away faster than this, you stumble off
 local CLAIM_SLACK = 12 -- studs/s a client's word may run past the best the server saw
 local PEAK_FALL = 30 -- studs/s a second: how fast that best is forgotten
+local STILL = 5 -- studs/s: under this it's standing (the 0 of `career scooter speed`'s 0 to 50)
+local FAST = TOP - 1 -- ...and from this the speedo reads 50
+local DEBUG = "CareerScooterDebug" -- player attr: the rider's client reports its speedo (`career scooter speed`)
 local NOISE_EVERY = 0.5
 local WHINE_MIN, WHINE_MAX = 14, 42 -- the whine's noise radius, crawling / flat out
 local CRASH_NOISE = 60
@@ -119,6 +125,10 @@ type Ride = {
 	since: number,
 	speed: number,
 	peak: number,
+	best: number, -- the fastest the server saw it go, this ride (`career scooter speed`)
+	stillAt: number?, -- (os.clock() it last stood still: the 0 to 50 runs from it)
+	toFast: number?, -- seconds the last run from a standstill took to FAST
+	told: { [string]: any }?, -- the rider's last "report" (its speedo), and when
 	noiseAt: number,
 	lightAt: number,
 	trickN: number,
@@ -793,6 +803,10 @@ local function mount(p: Player, forced: boolean?): (boolean, string)
 		since = os.clock(),
 		speed = 0,
 		peak = 0,
+		best = 0,
+		stillAt = os.clock(),
+		toFast = nil,
+		told = nil,
 		noiseAt = 0,
 		lightAt = os.clock(),
 		trickN = 0,
@@ -987,6 +1001,22 @@ function Scooter.onRequest(player: Player, value: any): boolean?
 		onCrash(player, r, value)
 	elseif act == "hit" then
 		onHit(player, r, value)
+	elseif act == "report" then
+		-- (The rider's speedo, asked for by `career scooter speed`: read back there, nothing else.)
+		if player:GetAttribute(DEBUG) == true then
+			local was = r.told
+			local mph = tonumber(value.mph) or 0
+			r.told = {
+				speed = tonumber(value.speed) or 0,
+				real = tonumber(value.real) or 0,
+				mph = mph,
+				best = math.max(mph, if was then was.best else 0),
+				floor = string.sub(tostring(value.floor), 1, 24),
+				surf = tonumber(value.surf) or 0,
+				throttle = tonumber(value.throttle) or 0,
+				t = t,
+			}
+		end
 	end
 	return true
 end
@@ -1019,6 +1049,12 @@ local function keep(r: Ride, p: Player, t: number, dt: number)
 	local s = Vector3.new(v.X, 0, v.Z).Magnitude
 	r.speed = s
 	r.peak = math.max(s, r.peak - dt * PEAK_FALL)
+	r.best = math.max(r.best, s)
+	if s < STILL then
+		r.stillAt = t
+	elseif r.stillAt and s >= FAST then
+		r.toFast, r.stillAt = t - r.stillAt, nil -- (0 to 50, for `career scooter speed`)
+	end
 	if s > 4 and t >= r.noiseAt then
 		r.noiseAt = t + NOISE_EVERY
 		noise(rootPart.Position, WHINE_MIN + (WHINE_MAX - WHINE_MIN) * math.clamp(s / TOP, 0, 1), "Scooter", p)
@@ -1177,6 +1213,54 @@ local function info(p: Player): string
 	return table.concat(lines, "\n")
 end
 
+-- `career scooter speed [reset|off]`: how fast it goes, in the speedo's mph (Vehicles.SpeedScale).
+-- What the server saw (now, the best of the last second, the best this ride, the last run from a
+-- standstill to 50) and the rider's own speedo (asked for from here on: the pace it's asking, the
+-- pace the body's doing, the ground under the wheels and what it costs, the throttle). "reset"
+-- starts the bests again; "off" stops the reports.
+local function speedText(p: Player, how: string?): string
+	local function mph(studs: number): number
+		return math.floor(studs * Vehicles.SpeedScale + 0.5)
+	end
+	if how == "off" then
+		p:SetAttribute(DEBUG, nil)
+		return "speed reports off"
+	end
+	p:SetAttribute(DEBUG, true)
+	local r = rides[p]
+	if not r then
+		return "not on it (`career ride` first): the rider's speedo reports from now on"
+	end
+	if how == "reset" then
+		r.best, r.peak, r.toFast, r.told = r.speed, r.speed, nil, nil
+		r.stillAt = if r.speed < STILL then os.clock() else nil
+	end
+	local told = r.told
+	return string.format(
+		"now %d mph (%.1f studs/s) · best of the last second %d mph · best this ride %d mph (%.1f studs/s)"
+			.. " · 0 to 50 mph %s · the rider's speedo %s",
+		mph(r.speed),
+		r.speed,
+		mph(r.peak),
+		mph(r.best),
+		r.best,
+		if r.toFast then string.format("in %.1f s", r.toFast) else "not yet (from a standstill)",
+		if told
+			then string.format(
+				"%d mph (asking %.1f, doing %.1f studs/s) on %s ×%.2f, throttle %.2f, %.1f s ago; its best %d mph",
+				told.mph,
+				told.speed,
+				told.real,
+				told.floor,
+				told.surf,
+				told.throttle,
+				os.clock() - told.t,
+				told.best
+			)
+			else "not heard from yet (ask again in a second)"
+	)
+end
+
 function Scooter.debug(d: { [string]: any })
 	d.scooter = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or ""))
@@ -1194,6 +1278,8 @@ function Scooter.debug(d: { [string]: any })
 			end
 			throwOff(player, r, math.max(r.speed, 40), r.root.CFrame.LookVector, 6, "bail (test)")
 			return "thrown"
+		elseif string.sub(what, 1, 5) == "speed" then
+			return speedText(player, string.match(what, "^speed%s+(%a+)"))
 		end
 		if not Game.CareerGear then
 			return "no Game.CareerGear"

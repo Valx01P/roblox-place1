@@ -207,13 +207,47 @@ local OXYGEN = {
 	Ramp = 0.55, -- seconds to full speed
 	Ceiling = 500, -- studs over the ground under you
 	Warn = 6, -- the last seconds: laboured breaths, the edges grey, and you're brought down
-	Cooldown = 0.45, -- seconds between fireballs, the click held down
-	ClickGap = 0.12, -- seconds between fireballs, clicked (spam it)
-	BoltSpeed = 230, -- studs/s
-	Range = 650, -- studs a fireball flies
-	Blast = 1.1, -- × a grenade's blast where it lands
-	DemolishRadius = 13, -- studs of a house torn loose round it (server Career/Demolish)
+	-- The fireballs (2026-12-13, the user's call: an explosion, a much bigger one, spammed, and as
+	-- far as it'll go. Before: Cooldown 0.45, ClickGap 0.12, BoltSpeed 230, Range 650, Blast 1.1,
+	-- DemolishRadius 13, and one to three ordinary fire patches.)
+	Cooldown = 0.16, -- seconds between fireballs, the click held down (six a second)
+	ClickGap = 0.1, -- seconds between fireballs, clicked (spam it)
+	BoltSpeed = 320, -- studs/s
+	-- (It flies straight: the range is all that stops it. 3000 reaches the ground from the Ceiling
+	-- at any slant down to 10°, and crosses the town corner to corner; 9.4 s in the air at the most.)
+	Range = 3000, -- studs a fireball flies (fireReach below stops it at the town's edge)
+	Blast = 2.5, -- × a grenade's blast where it lands (a car going up is 2.2: nothing's bigger)
+	FireRadius = 12, -- studs of ground left burning round it (server/Flame: a pool of fire)
+	DemolishRadius = 20, -- studs of a house torn loose round it (server Career/Demolish)
+	DemolishParts = 90, -- ...and how many parts of it, a fireball, at the most (Demolish's own: 60)
 }
+
+-- Fire thrown a long way (the fireballs', the fire staff's bolts) stops FIRE_PAD past the night's
+-- own ground (x 3000..5000, z ±1000: Origin ± 1000), so none of it comes down on another night's
+-- map: how far a shot from `from` along `look` (a unit vector) may run, `range` at the most.
+-- Thrown from anywhere else (the lobby), FIRE_AWAY: about what a bolt flew before it flew this far.
+local TOWN = { x0 = 3000, x1 = 5000, z0 = -1000, z1 = 1000 }
+local FIRE_PAD = 120
+local FIRE_AWAY = 200
+local function fireReach(from: Vector3, look: Vector3, range: number): number
+	local x0, x1 = TOWN.x0 - FIRE_PAD, TOWN.x1 + FIRE_PAD
+	local z0, z1 = TOWN.z0 - FIRE_PAD, TOWN.z1 + FIRE_PAD
+	if from.X < x0 or from.X > x1 or from.Z < z0 or from.Z > z1 then
+		return math.min(range, FIRE_AWAY)
+	end
+	local reach = range
+	if look.X > 1e-4 then
+		reach = math.min(reach, (x1 - from.X) / look.X)
+	elseif look.X < -1e-4 then
+		reach = math.min(reach, (x0 - from.X) / look.X)
+	end
+	if look.Z > 1e-4 then
+		reach = math.min(reach, (z1 - from.Z) / look.Z)
+	elseif look.Z < -1e-4 then
+		reach = math.min(reach, (z0 - from.Z) / look.Z)
+	end
+	return math.max(reach, 1)
+end
 
 local function oxygenActive(player: Instance): boolean
 	local untilT = player:GetAttribute("CareerOxygenUntil")
@@ -276,7 +310,8 @@ end
 local GUNS = {
 	{ id = "Pistol", name = "Pistol" },
 	{ id = "Rifle", name = "AK-47" },
-	{ id = "Flamethrower", name = "Napalm launcher" }, -- (still "Flamethrower" inside)
+	{ id = "Flamethrower", name = "Flamethrower" },
+	{ id = "NapalmLauncher", name = "Napalm launcher" }, -- (2026-12-13: its own item)
 	{ id = "Minigun", name = "Minigun" },
 	{ id = "FireStaff", name = "Fire staff" },
 }
@@ -739,7 +774,8 @@ return {
 		-- A quick card: you come back to this mode night after night (Config.introTime: ~5 s, not 12).
 		IntroLastHold = 0.4,
 		IntroNameTime = 3.2,
-		Controls = "E take · Click hold · R throw · WASD drive · Shift run · C crouch · 1-9 items",
+		-- ("Q more": past ten things the hotbar pages, client UI/Hotbar's PAGE_KEY.)
+		Controls = "E take · Click hold · R throw · WASD drive · Shift run · C crouch · 1-0 items · Q more",
 		MaxRoundTime = 6 * 3600, -- (unused: Round gives a career session no time limit)
 		Career = true, -- (Round: a session of heists, not a night you win or lose)
 		MonsterActivateDelay = 60,
@@ -764,13 +800,14 @@ return {
 		CareerAxe = {
 			Icon = "🪓",
 			Name = "AXE",
-			Hint = "Click: swing · breaks doors down, loudly",
+			Hint = "Click / E: swing · hold: keeps swinging · breaks doors down, loudly",
 			Attr = "CareerTool_Axe",
 			Kit = "CareerKit_Axe",
 			Only = "Career",
 			Use = true,
 			Swing = true,
-			Cooldown = 0.55, -- (a little slower than the bat)
+			Cooldown = 0.3, -- (a tap; a little slower than the bat. 0.55 till 2026-12-13: it felt stuck)
+			Hold = 0.5, -- (held down, or E: Config.holdGap)
 		},
 		CareerGrenade = {
 			Icon = "💣",
@@ -913,6 +950,7 @@ return {
 	-- 100% oxygen (OXYGEN, oxygenActive above).
 	Oxygen = OXYGEN,
 	oxygenActive = oxygenActive,
+	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 
 	-- C (phase 2): a grenade's throw, the same on the client's aim arc (client Career/Throw) and the
 	-- server's projectile (server Career/Grenades). It leaves Forward studs in front of the head

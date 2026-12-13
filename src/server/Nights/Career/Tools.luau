@@ -13,9 +13,10 @@
 --   • Blowtorch on a metal door: hold E 8 s ("Cut the lock", "You need a BLOWTORCH." without it),
 --     Noise "Torch" 70 every second; a vault's 15 s and 90 (the mansion's guards come). The lock's
 --     cut out and the door swings open. Sparks at the lock (model attr TorchAt, client Throw).
---   • Axe (the hotbar's CareerAxe): click. A locked wooden door takes 3 hits and the leaf flies off
---     its hinges (an open doorway till the morning); an unlocked one bursts open at the first.
---     Steel only rings. Every hit on a door is Noise "Axe" (90). As a weapon it's the bat, a beat
+--   • Axe (the hotbar's CareerAxe): click. One blow takes a door off its hinges (an open doorway
+--     till the morning), wood or steel, locked or not, open or shut: the axe never just opens one.
+--     Only a vault's rings (AXE_BREAKS). The blow is Noise "Axe" (90). A car takes it as the bat's
+--     (a locked parked one: the glass in, open, the alarm). As a weapon it's the bat, a beat
 --     slower: creatures, the teacher (killable in Career) and police officers take 2; residents,
 --     guests and guards are knocked out, never killed; a friend is knocked flat. Glass breaks (a
 --     storefront's pane at the second blow: Handling.strikeWindow); a safe only rings.
@@ -70,9 +71,13 @@ local TORCHABLE_TAG = "CareerTorchable" -- a door the blowtorch is at (client Th
 local TORCH_TIME = 6
 local PRY_TIME = 2.5
 local CHOP_TIME = 4
-local AXE_DOOR_HITS = 3
+-- The door grades one blow of the axe takes off the hinges (the owner's rule: it breaks a door
+-- down, it never opens one). A vault's is the one it rings off: the torch's job, the mansion's prize.
+local AXE_BREAKS = { wood = true, metal = true, vault = false }
+local AXE_CAR = 12 -- hp off a car a blow (the bat's: Shared Vehicles.Wreck.Bat)
+local DEBUG_DOOR_GAP = 5 -- studs back from a door `career door` stands you (inside the axe's reach)
 local AXE_BOARD_HITS = 5
-local AXE_COOLDOWN = 0.55
+local AXE_COOLDOWN = 0.18 -- (Shared Items.CareerAxe.Cooldown, 0.3 a tap, less the network's slack: Config.serverGap)
 local AXE_LAND = 0.16 -- seconds from the click to the blow landing
 local AXE_RANGE = 7
 local AXE_REACH = 8 -- the ray at doors, glass and safes, from the head
@@ -348,6 +353,203 @@ local function fling(inst: Instance, vel: Vector3, spin: Vector3): Instance?
 	return copy
 end
 
+-- A door smashed apart (the axe, a blast), not pushed through whole: the leaf splits into loose
+-- planks (shards, if it's glass), each panel, rail and handle is its own piece, and a ragged stub
+-- stays on the hinge side. Every piece goes its own way into the room, away from the blow at `at`
+-- (the nearest go hardest), and after a few seconds lies where it fell: anchored, and nothing you
+-- can trip on or a path has to go round. One container, so the morning's reset takes it whole.
+-- Nil for a leaf that isn't a plain block (the caller flings it in one piece).
+local SHATTER_SETTLE = 5
+local SHATTER_MAX = 26 -- (pieces a door, the stub's not counted)
+local function shatter(model: Instance, leaf: BasePart, away: Vector3, at: Vector3): Instance?
+	if not leaf:IsA("Part") or leaf.Shape ~= Enum.PartType.Block then
+		return nil
+	end
+	local cf, size = leaf.CFrame, leaf.Size
+	local axes = { cf.RightVector, cf.UpVector, cf.LookVector }
+	local dims = { size.X, size.Y, size.Z }
+	-- Which of the leaf's own axes is its height, its width and its thickness.
+	local hi = 1
+	for i = 2, 3 do
+		if math.abs(axes[i].Y) > math.abs(axes[hi].Y) then
+			hi = i
+		end
+	end
+	local a, b = hi % 3 + 1, (hi + 1) % 3 + 1
+	local wi, ti = a, b
+	if dims[a] < dims[b] then
+		wi, ti = b, a
+	end
+	local W, H, T = dims[wi], dims[hi], dims[ti]
+	if W < 1 or H < 2 then
+		return nil
+	end
+	local function vec(w: number, h: number, t: number): Vector3
+		local v = { 0, 0, 0 }
+		v[wi], v[hi], v[ti] = w, h, t
+		return Vector3.new(v[1], v[2], v[3])
+	end
+
+	local box = Instance.new("Model")
+	box.Name = "DoorWreck"
+	local loose: { BasePart } = {}
+	local function dress(p: BasePart, anchored: boolean)
+		p.Anchored = anchored
+		p.CanCollide = not anchored
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = false
+		p.Parent = box
+		if not anchored then
+			table.insert(loose, p)
+		end
+	end
+	-- A slab of the leaf: `w0..w1` across, `h0..h1` up (both from its middle).
+	local function slab(w0: number, w1: number, h0: number, h1: number, anchored: boolean)
+		local p = Instance.new("Part")
+		p.Name = if anchored then "Stub" else "Plank"
+		p.Material = leaf.Material
+		p.Color = leaf.Color
+		p.Transparency = leaf.Transparency
+		p.Reflectance = leaf.Reflectance
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.CastShadow = (w1 - w0) * (h1 - h0) > 2
+		p.Size = vec(w1 - w0, h1 - h0, T)
+		p.CFrame = cf * CFrame.new(vec((w0 + w1) / 2, (h0 + h1) / 2, 0))
+		dress(p, anchored)
+	end
+
+	-- The hinge side: the far one from the handle (a guess when it has none).
+	local hinge = if rng:NextNumber() < 0.5 then -1 else 1
+	local others: { BasePart } = {}
+	for _, p in partsOf(model) do
+		if p ~= leaf and p.Transparency < 1 then
+			table.insert(others, p)
+			local rel = cf:PointToObjectSpace(p.Position)
+			local across = (if wi == 1 then rel.X elseif wi == 2 then rel.Y else rel.Z)
+			if math.max(p.Size.X, p.Size.Y, p.Size.Z) < 0.8 and math.abs(across) > W * 0.25 then
+				hinge = if across > 0 then -1 else 1
+			end
+		end
+	end
+
+	-- What's left on the hinges: a few ragged lengths of the edge, not all the way up.
+	local glass = leaf.Material == Enum.Material.Glass
+	local stub = if glass then 0 else math.min(0.55, W * 0.14)
+	if stub > 0 then
+		local y = -H / 2
+		while y < H / 2 - 0.2 do
+			local len = math.min(H / 2 - y, rng:NextNumber(0.9, 2.2))
+			if rng:NextNumber() < 0.72 then
+				local w = stub * rng:NextNumber(0.4, 1)
+				if hinge > 0 then
+					slab(W / 2 - w, W / 2, y, y + len, true)
+				else
+					slab(-W / 2, -W / 2 + w, y, y + len, true)
+				end
+			end
+			y += len
+		end
+	end
+
+	-- The rest of it: three to five planks across (a pane: squares), each broken in two or three
+	-- lengths (a pane's: three or four): never fewer than six pieces of a door.
+	local w0, w1 = -W / 2, W / 2
+	if hinge > 0 then
+		w1 -= stub
+	else
+		w0 += stub
+	end
+	local span = w1 - w0
+	local n = math.clamp(math.floor(span / (if glass then 0.95 else 1.05) + 0.5), 3, 5)
+	local edges = { w0 }
+	for i = 1, n - 1 do
+		edges[i + 1] = w0 + span * (i + rng:NextNumber(-0.22, 0.22)) / n
+	end
+	edges[n + 1] = w1
+	for i = 1, n do
+		local cuts = if glass then rng:NextInteger(2, 3) else rng:NextInteger(1, 2)
+		local hs = { -H / 2 }
+		for c = 1, cuts do
+			hs[c + 1] = -H / 2 + H * (c + rng:NextNumber(-0.3, 0.3)) / (cuts + 1)
+		end
+		hs[cuts + 2] = H / 2
+		for c = 1, cuts + 1 do
+			if #loose < SHATTER_MAX then
+				slab(edges[i], edges[i + 1], hs[c], hs[c + 1], false)
+			end
+		end
+	end
+
+	-- Its panels, rails, plates and handles: each its own piece (a long one snaps in two).
+	for _, p in others do
+		if #loose >= SHATTER_MAX then
+			break
+		end
+		local longest = math.max(p.Size.X, p.Size.Y, p.Size.Z)
+		if p:IsA("Part") and p.Shape == Enum.PartType.Block and longest > 3 then
+			local k = if p.Size.X == longest then 1 elseif p.Size.Y == longest then 2 else 3
+			local at0 = rng:NextNumber(0.35, 0.65)
+			for half = 1, 2 do
+				local c = p:Clone()
+				c:ClearAllChildren()
+				local len = longest * (if half == 1 then at0 else 1 - at0)
+				local mid = if half == 1 then -longest / 2 + len / 2 else longest / 2 - len / 2
+				local sz = { p.Size.X, p.Size.Y, p.Size.Z }
+				local off = { 0, 0, 0 }
+				sz[k], off[k] = len, mid
+				c.Size = Vector3.new(sz[1], sz[2], sz[3])
+				c.CFrame = p.CFrame * CFrame.new(off[1], off[2], off[3])
+				dress(c, false)
+			end
+		else
+			local c = p:Clone()
+			for _, d in c:GetDescendants() do
+				if not (d:IsA("DataModelMesh") or d:IsA("SurfaceAppearance") or d:IsA("Decal")) then
+					d:Destroy()
+				end
+			end
+			dress(c, false)
+		end
+	end
+	for _, p in box:GetDescendants() do
+		for _, tag in CollectionService:GetTags(p) do
+			CollectionService:RemoveTag(p, tag)
+		end
+	end
+
+	box.Parent = debrisFolder()
+	local across = axes[wi]
+	for _, p in loose do
+		pcall(function()
+			p:SetNetworkOwner(nil)
+		end)
+		local off = p.Position - at
+		local push = 1.3 - math.clamp(off.Magnitude / H, 0, 0.7)
+		local burst = off - away * off:Dot(away)
+		burst = if burst.Magnitude > 0.05 then burst.Unit else Vector3.zero
+		p.AssemblyLinearVelocity = away * rng:NextNumber(20, 38) * push
+			+ burst * rng:NextNumber(3, 11)
+			+ across * rng:NextNumber(-5, 5)
+			+ Vector3.new(0, rng:NextNumber(5, 15), 0)
+		p.AssemblyAngularVelocity =
+			Vector3.new(rng:NextNumber(-12, 12), rng:NextNumber(-12, 12), rng:NextNumber(-12, 12))
+	end
+	task.delay(SHATTER_SETTLE, function()
+		if not box.Parent then
+			return
+		end
+		for _, p in loose do
+			if p.Parent then
+				p.Anchored = true
+				p.CanCollide = false
+			end
+		end
+	end)
+	return box
+end
+
 -- Splinters off a hit (wood) or a few sparks (metal): small loose bits, gone in a few seconds.
 local function chips(at: Vector3, away: Vector3, color: Color3, material: Enum.Material, n: number)
 	for _ = 1, n do
@@ -452,8 +654,9 @@ local function doorUnlock(e: Door)
 	end
 end
 
--- Off its hinges: the leaf flies into the room, away from whoever swung, and the gap's open.
-local function breakOff(e: Door, by: Player?, from: Vector3)
+-- Smashed in: the door comes apart and its pieces fly into the room, away from whoever swung (the
+-- blow landed at `at`), and the gap's open. (A leaf that can't be cut up goes in one piece.)
+local function breakOff(e: Door, by: Player?, from: Vector3, at: Vector3?)
 	if e.broken then
 		return
 	end
@@ -466,50 +669,66 @@ local function breakOff(e: Door, by: Player?, from: Vector3)
 	end
 	local away = flat(e.leaf.Position - from)
 	away = if away.Magnitude > 0.1 then away.Unit else e.leaf.CFrame.LookVector
-	e.debris = fling(
-		e.model,
-		away * rng:NextNumber(24, 32) + Vector3.new(0, rng:NextNumber(6, 10), 0),
-		Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-5, 5), rng:NextNumber(-3, 3))
-	)
+	local lp = e.leaf.Position
+	local blow = at or Vector3.new(lp.X, math.clamp(from.Y + 1, lp.Y - 2.5, lp.Y + 2.5), lp.Z)
+	e.debris = shatter(e.model, e.leaf, away, blow)
+		or fling(
+			e.model,
+			away * rng:NextNumber(24, 32) + Vector3.new(0, rng:NextNumber(6, 10), 0),
+			Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-5, 5), rng:NextNumber(-3, 3))
+		)
 	e.saved = hide(partsOf(e.model))
+	chips(
+		blow,
+		away,
+		e.leaf.Color,
+		if e.leaf.Material == Enum.Material.Glass then Enum.Material.Glass else e.leaf.Material,
+		8
+	)
+	if e.leaf.Material == Enum.Material.Glass then
+		sfx("CareerGlass" .. rng:NextInteger(1, 3), lp, { Volume = 1, RollOffMaxDistance = 200 })
+	end
 	e.model:SetAttribute("Forced", "axe")
 	sfx("CareerDoorBreak", e.leaf.Position, { Volume = 1.3, RollOffMaxDistance = 260 })
 	forced("door", e.model, e.house, by, "axe")
 end
 
--- The axe into a door: true if it was one (the blow's spent on it).
-local function axeDoor(e: Door, by: Player, from: Vector3)
+-- The axe into a door: true if it was one (the blow's spent on it). One blow and it's off its
+-- hinges, locked or not, open or shut (it never just opens one); only a vault's rings.
+local function axeDoor(e: Door, by: Player, from: Vector3, at: Vector3?)
 	if e.broken then
 		return false
 	end
-	local state = e.state
 	local pos = e.leaf.Position
-	if e.grade ~= "wood" then
+	if not AXE_BREAKS[e.grade] then
 		sfx("CareerClank", pos, { Volume = 0.8, PlaybackSpeed = 0.75 })
 		noise(pos, AXE_NOISE * 0.6, "Axe", by)
-		notify(by, "It's steel. The axe won't get through.", "steeldoor", 6)
+		notify(by, "It's a vault door. The axe won't get through.", "steeldoor", 6)
 		return true
 	end
+	local wood = e.grade == "wood"
 	noise(pos, AXE_NOISE, "Axe", by)
-	sfx("CareerAxeDoor", pos, { Volume = 1.1, PlaybackSpeed = rng:NextNumber(0.92, 1.06), RollOffMaxDistance = 220 })
+	if wood then
+		local pitch = rng:NextNumber(0.92, 1.06)
+		sfx("CareerAxeDoor", pos, { Volume = 1.1, PlaybackSpeed = pitch, RollOffMaxDistance = 220 })
+	else
+		sfx("CareerClank", pos, { Volume = 1, PlaybackSpeed = 0.75, RollOffMaxDistance = 220 })
+	end
 	local back = flat(from - pos)
 	chips(
 		pos + Vector3.new(0, rng:NextNumber(-0.5, 0.8), 0),
 		if back.Magnitude > 0.1 then back.Unit else Vector3.yAxis,
 		e.leaf.Color,
-		Enum.Material.Wood,
-		4
+		if wood then Enum.Material.Wood else Enum.Material.Metal,
+		if wood then 6 else 4
 	)
-	if state.locked then
-		e.hits += 1
-		if e.hits >= AXE_DOOR_HITS then
-			breakOff(e, by, from)
-		end
-	elseif not state.open and typeof(state.set) == "function" then
-		state.set(true) -- (it wasn't locked: it bursts open)
-		e.model:SetAttribute("Forced", "axe")
-		forced("door", e.model, e.house, by, "axe")
+	-- (A friend's torch on its lock: there's no lock left to cut.)
+	for p in e.torchers do
+		e.torchers[p] = nil
+		Net.Event:FireAllClients("SfxStop", "torch" .. p.UserId)
 	end
+	e.model:SetAttribute("Torching", nil)
+	breakOff(e, by, from, at)
 	return true
 end
 
@@ -721,6 +940,44 @@ local function addDoor(house: any?, model: Instance, state: any)
 		Net.Event:FireClient(player, "Sfx", "Unlock", leaf.Position, { Volume = 0.35, RollOffMaxDistance = 30 })
 		forced("door", model, house, player, "pick")
 	end)
+	-- With the axe in your hands a door's prompts are the axe's: its own E (or a click on the
+	-- prompt), "Pick the lock" and "Cut the lock" are all the same blow. The axe never just opens
+	-- a door, and with a prompt in reach E (a weapon's key too) is the prompt's, so it did. Put the
+	-- axe away to open or pick one quietly. (Not a vault's: its prompts are as ever.)
+	local function axeBlow(player: Player)
+		local Items = Game and Game.Items
+		if
+			e.broken
+			or not AXE_BREAKS[grade]
+			or not Items
+			or Items.equipped(player) ~= AXE_ITEM
+			or not canUse(player, leaf)
+			or not near(player, leaf.Position, 12)
+		then
+			return
+		end
+		-- (Marked busy at once, so Search's own handler leaves the door be when it runs after ours;
+		-- the blow lands once both have run.)
+		local was = state.busy
+		state.busy = true
+		task.defer(function()
+			state.busy = was
+			local r = rootOf(player)
+			if r and not e.broken then
+				lastSwing[player] = os.clock()
+				sfx("Swing", r.Position, { Volume = 0.35, PlaybackSpeed = 0.78 })
+				axeDoor(e, player, r.Position)
+			end
+		end)
+	end
+	local own = state.prompt
+	if typeof(own) == "Instance" and own:IsA("ProximityPrompt") then
+		own.Triggered:Connect(axeBlow)
+	end
+	pick.PromptButtonHoldBegan:Connect(axeBlow)
+	if e.torch then
+		e.torch.PromptButtonHoldBegan:Connect(axeBlow)
+	end
 	-- Search.reset (each heist's start): whole again, after it's shut and locked.
 	state.onReset = function()
 		for p in e.torchers do
@@ -1418,6 +1675,14 @@ local function swingAxe(player: Player, look: Vector3)
 				consider(inst, d, "pane")
 			elseif safe then
 				consider(safe, d, "safe")
+			elseif
+				inRound
+				and Game.Gun
+				and typeof(Game.Gun.carAt) == "function"
+				and Game.Gun.carAt(inst)
+				and not Seated.vehicle(player.Character) -- (not the one you're sitting in)
+			then
+				consider(inst, d, "car")
 			end
 		end
 		-- (A body only in the open: nothing solid between your eyes and it, server Items.clearReach.)
@@ -1467,7 +1732,7 @@ local function swingAxe(player: Player, look: Vector3)
 		end
 		local from = r.Position
 		if what == "door" then
-			axeDoor(best, player, from)
+			axeDoor(best, player, from, hit and hit.Position)
 		elseif what == "boards" then
 			axeBoards(best, player, from)
 		elseif what == "pane" then
@@ -1477,6 +1742,11 @@ local function swingAxe(player: Player, look: Vector3)
 			sfx("CareerClank", hit and hit.Position or from, { Volume = 0.7, PlaybackSpeed = 0.8 })
 			noise(from, 30, "Axe", player)
 			notify(player, "The axe just rings off the steel.", "safeaxe", 6)
+		elseif what == "car" then
+			-- (As the bat's blow, Items.batCar: it dents it; a locked parked car's glass goes in, it's
+			-- open and its alarm goes, Parked.forceIn.)
+			sfx("Slap", hit and hit.Position or from, { PlaybackSpeed = 0.45, Volume = 0.8 })
+			pcall(Game.Gun.carHit, best, AXE_CAR, player)
 		elseif what == "minion" then
 			Game.Minions.damage(best, from, AXE_DAMAGE, player, { source = "Axe" })
 			noise(from, Config.Noise.Slap * 0.6, "Bonk", player)
@@ -1517,8 +1787,27 @@ local function swingAxe(player: Player, look: Vector3)
 	end)
 end
 
--- The axe in your hand: a hickory haft, a red head, a bright edge (Items' prop frame: the haft out
--- of the fist along the hand's -Z, the blade forward along -Y, like the bat).
+-- The axe in your hand: a fire axe (ServerStorage.CreatorStore.Career.Axe: a red head with a pick,
+-- a bright edge, a wooden haft, a black grip), one mesh on the hand. Items' prop frame: the haft
+-- out of the fist along the hand's -Z, the blade forward along -Y, like the bat. The mesh's own
+-- frame: the haft along Y (the head at +Y), the edge at +X; the fist closes round the grip 0.62
+-- up from its end, and the axe is turned in the fist (40 about the haft, tipped 15 forward) so your
+-- own view shows the head's face and its edge, not a red sliver seen from behind. (No such model
+-- in the store: the plain one built of parts, below.)
+local AXE_MESH_SCALE = 1.1 -- (3.3 long, the head 1.07 across)
+local AXE_MESH_HOLD = CFrame.Angles(math.rad(40), 0, math.rad(-15)) -- (see below)
+	* CFrame.new(1.03, 0.05, 0)
+	* CFrame.Angles(0, 0, -math.pi / 2)
+local function axeMesh(): MeshPart?
+	local store = game:GetService("ServerStorage"):FindFirstChild("CreatorStore")
+	local career = store and store:FindFirstChild("Career")
+	local m = career and career:FindFirstChild("Axe")
+	if m and m:IsA("MeshPart") then
+		return m
+	end
+	return m and m:FindFirstChildWhichIsA("MeshPart", true)
+end
+
 local function buildAxe(character: Model, hand: BasePart, isR6: boolean)
 	local Items = Game and Game.Items
 	if not Items then
@@ -1529,7 +1818,29 @@ local function buildAxe(character: Model, hand: BasePart, isR6: boolean)
 		old:Destroy()
 	end
 	local grip = if isR6 then CFrame.new(0, -0.95, 0) else CFrame.new(0, -0.2, 0)
-	local _, piece = Items.prop(character, AXE_ITEM, hand, grip * Items.UP)
+	local model, piece = Items.prop(character, AXE_ITEM, hand, grip * Items.UP)
+	local tpl = axeMesh()
+	if tpl then
+		local p = tpl:Clone()
+		p.Name = "Axe"
+		p.Size = tpl.Size * AXE_MESH_SCALE
+		p.Anchored = false
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = false
+		local c0 = grip * Items.UP * AXE_MESH_HOLD
+		p.CFrame = hand.CFrame * c0
+		local w = Instance.new("Weld")
+		w.Name = "HeldGrip"
+		w.Part0 = hand
+		w.Part1 = p
+		w.C0 = c0
+		w.Parent = p
+		p.Parent = model
+		return
+	end
 	local cyl = Enum.PartType.Cylinder
 	piece(
 		"Knob",
@@ -1899,6 +2210,71 @@ function Tools.debug(d: { [string]: any })
 			if what == "unlock" then " (unlocked)" else "",
 			table.concat(list, " | ")
 		)
+	end
+	-- `career door [locked | unlocked | metal | vault | info | hit]`: stands you in front of the
+	-- nearest whole door of that sort, facing it, the axe in your hand if you've brought it
+	-- ("locked", the default, and "unlocked": wooden ones); "info" says what the nearest door is
+	-- (broken ones too); "hit" lands the axe's blow on it with no click, and says what it is now.
+	d.door = function(player: Player, what: any)
+		local r = rootOf(player)
+		local c = player.Character
+		if not r or not c then
+			return "no character"
+		end
+		local want = string.lower(tostring(what or "locked"))
+		local best: Door?, bestD = nil, math.huge
+		for _, e in doors do
+			local ok = e.leaf.Parent ~= nil
+			if want == "locked" or want == "unlocked" then
+				ok = ok and not e.broken and e.grade == "wood" and (e.state.locked == true) == (want == "locked")
+			elseif want == "metal" or want == "vault" then
+				ok = ok and not e.broken and e.grade == want
+			elseif want == "hit" then
+				ok = ok and not e.broken
+			end
+			local dd = (e.leaf.Position - r.Position).Magnitude
+			if ok and dd < bestD then
+				best, bestD = e, dd
+			end
+		end
+		if not best then
+			return "no such door (career doors lists the locked ones)"
+		end
+		local e = best
+		local function describe(): string
+			return string.format(
+				"%s %s (%s) %.0f studs off · locked %s · open %s · broken %s · forced %s",
+				tostring(e.house and e.house.id or "?"),
+				tostring(e.model:GetAttribute("Kind") or e.model.Name),
+				e.grade,
+				bestD,
+				tostring(e.state.locked == true),
+				tostring(e.state.open == true),
+				tostring(e.broken),
+				tostring(e.model:GetAttribute("Forced"))
+			)
+		end
+		if want == "info" then
+			return describe()
+		elseif want == "hit" then
+			axeDoor(e, player, r.Position)
+			return describe()
+		end
+		-- (On your side of it, DEBUG_DOOR_GAP studs back along the leaf's thin axis, feet on its sill.)
+		local cf, size = boxOf(e.model)
+		local axis = flat(if size.X < size.Z then cf.RightVector else cf.LookVector)
+		axis = if axis.Magnitude > 0.1 then axis.Unit else Vector3.zAxis
+		local side = if (r.Position - cf.Position):Dot(axis) >= 0 then 1 else -1
+		local spot = Vector3.new(cf.Position.X, cf.Position.Y - size.Y / 2 + 3.2, cf.Position.Z)
+			+ axis * side * DEBUG_DOOR_GAP
+		c:PivotTo(CFrame.lookAt(spot, Vector3.new(cf.Position.X, spot.Y, cf.Position.Z)))
+		local Items = Game and Game.Items
+		local armed = false
+		if Items and Items.has(player, AXE_ITEM) then
+			Items.equip(player, AXE_ITEM)
+			armed = true
+		end
+		return describe() .. if armed then " · axe in hand" else " · no axe (career gear all)"
 	end
 	d.boards = function(player: Player, what: any)
 		local n = 0

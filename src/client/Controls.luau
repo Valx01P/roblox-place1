@@ -1,7 +1,12 @@
 -- Player input: hold B wind the flashlight · hold Shift sprint · C crouch · V view · Tab frees the
 -- cursor · E / Space leaves a hiding spot. Works on gamepad and touch through ContextActionService.
 -- Clicking, F and the 1-9 item keys live in UI/Hotbar (click with the flashlight out toggles it;
--- F switches to it from any item and toggles it). Hold Left Alt: free look (client/FreeLook).
+-- F switches to it from any item and toggles it; Q turns the hotbar's page once there are more
+-- than ten things on it). Hold Left Alt: free look (client/FreeLook).
+-- E is the prompts' key (take, open, unlock: ProximityPrompts; client/Reach), and with a weapon in
+-- hand and nothing in reach for it to work it uses the weapon, as the click does (UI/Hotbar, which
+-- also keeps a held weapon firing). F with a lit gun in hand steps the gun light full → low → off
+-- (UI/Hotbar.lightKey), through Controls.toggleFlashlight for the on and the off.
 
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")

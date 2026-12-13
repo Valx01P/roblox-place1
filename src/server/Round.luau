@@ -5,7 +5,8 @@
 -- right here in this one.
 --
 -- Lives: every survivor starts with the mode's Lives. Caught with one to spare, you're back on
--- your feet after Config.RespawnDelay with everything you carried (nights only drop what you
+-- your feet when you ask to be (the "GetUp" request, from Config.RespawnMin after you fell; on
+-- your own after Config.RespawnDelay) with everything you carried (nights only drop what you
 -- had when it's the end: Round.isRespawning). Attacked (the teacher, a creature: the "Attacked"
 -- attribute), it thought you were dead and left (Monster, Minions.leave): you come to where you
 -- fell. Anything else (a fall, the water) puts you at the night's safest spawn. Out of lives,
@@ -25,7 +26,8 @@
 --   EndOption ("Next" | "Retry"), EndNight (what that option plays), EndHost (UserId),
 --   EndChoice ("" while open; then "Next" | "Lobby", or after a wipe "Retry" (someone goes
 --   again) | "Lobby" (nobody does)).
--- Player attributes: Lives, LivesMax, Respawning, RespawnAt (server time), EndVoter, EndVote
+-- Player attributes: Lives, LivesMax, Respawning, RespawnFrom (server time: they can ask to get
+--   up from then), RespawnAt (server time: up on their own then), EndVoter, EndVote
 --   ("Next" | "Lobby"; after a wipe "Retry" | "Lobby").
 --
 -- Career (a night whose Difficulty has Career = true, docs/CAREER.md): a session of heists, not a
@@ -288,6 +290,7 @@ local handledDeath: { [Player]: number } = {}
 local lastPos: { [Player]: Vector3 } = {}
 -- Caught with a life to spare: the respawn that's coming (a serial, so a stale one never fires).
 local respawnPending: { [Player]: number } = {}
+local gettingUp: { [Player]: number } = {} -- (the fall, respawnPending's serial, they're getting up from now)
 local respawnSerial = 0
 -- Attacked with a life to spare: where they fell (they come to there).
 local fellAt: { [Player]: Vector3 } = {}
@@ -370,17 +373,21 @@ end
 
 local function clearRespawn(p: Player)
 	respawnPending[p] = nil
+	gettingUp[p] = nil
 	fellAt[p] = nil
 	if p.Parent == Players then
 		p:SetAttribute("Respawning", nil)
 		p:SetAttribute("RespawnAt", nil)
+		p:SetAttribute("RespawnFrom", nil)
 	end
 end
 
 local function respawn(player: Player, serial: number)
-	if respawnPending[player] ~= serial then
+	-- (Once per fall: they asked to get up, and the timer came round while the body loaded.)
+	if respawnPending[player] ~= serial or gettingUp[player] == serial then
 		return
 	end
+	gettingUp[player] = serial
 	local stillOn = player.Parent == Players
 		and player:GetAttribute("Status") == "Dead"
 		and noRespawn ~= token
@@ -490,7 +497,9 @@ function Round.onPlayerDied(player: Player)
 		serial = respawnSerial
 		respawnPending[player] = serial
 		player:SetAttribute("Respawning", true)
-		player:SetAttribute("RespawnAt", workspace:GetServerTimeNow() + Config.RespawnDelay)
+		local t = workspace:GetServerTimeNow()
+		player:SetAttribute("RespawnFrom", t + Config.RespawnMin)
+		player:SetAttribute("RespawnAt", t + Config.RespawnDelay)
 	end
 	local r = Game.Survivors.root(player)
 	local night = Round.night()
@@ -988,7 +997,19 @@ local warnedAt: { [number]: number } = {}
 -- "EndVote" from the results card: "Next" | "Lobby", or after a wipe "Retry" | "Lobby". A pick
 -- can change until the vote closes.
 function Round.onRequest(player: Player, action: string, value: any)
-	if action == "EndVote" then
+	if action == "GetUp" then
+		-- Down with a life to spare, and they've chosen to get back up (client Spectate).
+		local serial = respawnPending[player]
+		local from = player:GetAttribute("RespawnFrom")
+		if
+			serial
+			and gettingUp[player] ~= serial
+			and typeof(from) == "number"
+			and workspace:GetServerTimeNow() >= from - 0.25
+		then
+			task.spawn(respawn, player, serial)
+		end
+	elseif action == "EndVote" then
 		local v = vote
 		if not v or v.choice or not player:GetAttribute("EndVoter") then
 			return
@@ -1040,6 +1061,7 @@ function Round.init(game_)
 	Players.PlayerRemoving:Connect(function(p)
 		earned[p] = nil
 		respawnPending[p] = nil
+		gettingUp[p] = nil
 		-- Quitting mid-round counts as dying for the night's objectives: whatever they carried
 		-- (keys, the only crowbar...) is dropped where they stood, so nobody gets soft-locked.
 		-- That includes quitting while being caught: the monster marks you Dead a moment before

@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local ItemView = require(script.Parent.ItemView)
 local Theme = require(script.Parent.Theme)
 
 local Shop = {}
@@ -70,17 +71,24 @@ function Shop.isOpen(): boolean
 	return window ~= nil and window.Visible
 end
 
--- An item's picture (Config.IconImages) at `size`, or its emoji until it has one.
+-- An item's picture (Config.IconImages) at `size`; with none, its own model (UI/ItemView); with
+-- neither, its emoji.
 local function picture(id: string, emoji: string, parent: Instance, props: { [string]: any })
 	local image = Config.IconImages[id]
-	local base = if image
-		then Theme.new("ImageLabel", {
+	local base
+	if image then
+		base = Theme.new("ImageLabel", {
 			BackgroundTransparency = 1,
 			ScaleType = Enum.ScaleType.Fit,
 			Image = image,
 			Parent = parent,
 		})
-		else Theme.label({ TextSize = 32, Text = emoji, Parent = parent })
+	elseif ItemView.has(id) then
+		base = Theme.new("Frame", { BackgroundTransparency = 1, Parent = parent })
+		ItemView.set(base, id)
+	else
+		base = Theme.label({ TextSize = 32, Text = emoji, Parent = parent })
+	end
 	for k, v in props do
 		(base :: any)[k] = v
 	end

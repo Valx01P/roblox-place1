@@ -788,7 +788,8 @@ function Items.use(player: Player, lookValue: any, originValue: any)
 	local item = Items.equipped(player)
 	local t = os.clock()
 	if item == "Bat" then
-		if (lastUse[player] or 0) + Config.BatCooldown > t then
+		-- (Config.BatCooldown less the network's slack, as the guns': a spammed swing isn't lost.)
+		if (lastUse[player] or 0) + Config.serverGap("Bat") > t then
 			return
 		end
 		lastUse[player] = t
@@ -811,7 +812,8 @@ function Items.use(player: Player, lookValue: any, originValue: any)
 		Game.Gun.use(player, item, lookValue, originValue)
 	elseif useHandlers[item] and Items.has(player, item) then
 		local info = Config.Items[item]
-		local cooldown = (info and info.Cooldown) or 0.5
+		-- (Its Cooldown; a weapon's, like Career's axe, less the network's slack: Config.serverGap.)
+		local cooldown = Config.serverGap(item)
 		if (lastUse[player] or 0) + cooldown > t then
 			return
 		end

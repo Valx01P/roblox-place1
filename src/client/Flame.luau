@@ -1,17 +1,32 @@
--- The napalm launcher, client side (Config.Guns.Flamethrower .Lob; server/Flame flies every glob
--- and resolves the fire).
---   A glob: a ball of burning napalm wrapped in flame, a short trail of fire and smoke behind it,
---   its own glow, and a hiss as it goes (the gas loop, higher than the old stream's; a few at a
---   time). It follows the server's arc (from, vel, the gun's GlobGravity), drawn from the shooter's
---   nozzle onto that arc over its first CONVERGE seconds. Yours from the click (Flame.lob, from
---   client/Gun: a hollow thump and a whoosh); everyone else's from server/Flame's "NapalmFx"
---   (shooter, id, from, vel), the server's echo of yours matched to it by direction, not drawn twice.
+-- The fire on screen (server/Flame resolves it all): the flamethrower's stream, the napalm
+-- launcher's globs, the oxygen's fireballs and their explosions, and every fire's flicker.
+--   The FLAMETHROWER's stream (Config.Guns.Flamethrower): a jet of fire from the nozzle to where it
+--   ends, its smoke, a glow that goes with it and the gas roaring, while it's held. Yours from the
+--   click (Flame.fired, from client/Gun: it follows your crosshair every frame); everyone else's
+--   from server/Flame's "FlameFx" (shooter, from, to), each tick of it. Each particle lives as long
+--   as it takes to reach the stream's end: no flames through the wall you're hosing.
+--   The NAPALM LAUNCHER's glob (Config.Guns.NapalmLauncher): a ball of burning napalm wrapped in
+--   flame, a short trail of fire and smoke behind it, its own glow, and a hiss as it goes (the gas
+--   loop, higher than the stream's; a few at a time). It follows the server's arc (from, vel, the
+--   gun's GlobGravity), drawn from the shooter's nozzle onto that arc over its first CONVERGE
+--   seconds. Yours from the click (Flame.lob, from client/Gun: a hollow thump and a whoosh);
+--   everyone else's from server/Flame's "NapalmFx" (shooter, id, from, vel), the server's echo of
+--   yours matched to it by direction, not drawn twice.
 --   Where it comes down (what it meets in the world here, or server/Flame's "NapalmHit": id, at,
 --   normal, what, whichever is first): a swell of flame, burning gobs flung out, sparks, smoke, a
 --   flash of light, a low whoomph and a short roar; into water, a hiss and steam. The server's
 --   spot more than AGAIN studs from ours gets a quieter burst of its own (the fire is there:
 --   server/Flame's patch).
---   (The old stream, retired with the flamethrower, is kept below for a gun without .Lob.)
+--   The oxygen's FIREBALL (server Career/Oxygen): a big ball of fire with a long tail, straight
+--   from the hand to where the server has it land. Yours from the click (Flame.fireball, from
+--   client Career/Oxygen); everyone else's from "FireballFx" (shooter, from, to, speed). At most
+--   MAX_FIREBALLS drawn at once.
+--   Its EXPLOSION ("FireBlast": centre, the fire's radius, normal, on something), on top of the
+--   blast every grenade has (client Career/Throw's "CareerBlast"): a white-hot core and a fireball
+--   swelling the fire's width across, a ring of fire racing out over the ground, flames flung out
+--   and a column of them rolling up into black smoke, burning debris raining back, a flash that
+--   lights the street, a second, deeper boom and a roar. Spammed, at most one a FULL_GAP gets all
+--   of it; the rest a lighter one (the ball, the ring, the flash), so a storm of them still runs.
 --   Every light tagged "FlameLight" (the fire patches, burning creatures, the pilot flame)
 --   flickers here, around its "Base" brightness.
 
@@ -29,11 +44,13 @@ local Flame = {}
 
 local player = Players.LocalPlayer
 local deps: any
-local GUN = Config.Guns.Flamethrower
+local STREAM = Config.Guns.Flamethrower -- (the stream's gun)
+local NAPALM = Config.Guns.NapalmLauncher -- (the globs')
 local FIRE = "rbxasset://textures/particles/fire_main.dds"
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
-local SPEED = 40 -- studs/s down the stream (a particle lives as long as it takes to reach the end)
+local SPEED = 50 -- studs/s down the stream (a particle lives as long as it takes to reach the end)
+local STREAM_LIFE = STREAM.Range / SPEED + 0.05 -- s: the longest any of it lives (the full reach)
 local HOLD = 0.22 -- a stream keeps going this long after its last tick
 local FLICKER_RANGE = 240
 -- The napalm's.
@@ -49,8 +66,7 @@ local AGAIN = 6 -- studs: the server's burst this far from where ours was is dra
 local KEEP = 4 -- s an ended glob is remembered (for the server's word on where it ended)
 local INHERIT_MAX = 140 -- studs/s of a flier's own speed a glob carries (server/Flame's)
 
--- The stream (retired: the launcher lobs napalm now; kept for a gun without .Lob, whose reach is
--- the gun's Range, 22 when the flamethrower had one) --------------------------------------------
+-- The stream (the flamethrower's: its reach is the gun's Range) ------------------------------------
 
 type Stream = {
 	holder: BasePart,
@@ -140,7 +156,7 @@ local function makeStream(): Stream
 		Acceleration = Vector3.new(0, 7, 0),
 		RotSpeed = NumberRange.new(-120, 120),
 		Rotation = NumberRange.new(0, 360),
-		Rate = 110,
+		Rate = 130,
 	})
 	local smoke = emitter(h, {
 		Name = "Smoke",
@@ -191,9 +207,10 @@ local function streamOf(p: Player): Stream
 	return s
 end
 
-local function muzzleOf(p: Player): Vector3?
+-- The nozzle of gun `id` in `p`'s hands (server/Gun's held model), if it's out.
+local function muzzleOf(p: Player, id: string): Vector3?
 	local c = p.Character
-	local held = c and c:FindFirstChild("Held" .. GUN.Id)
+	local held = c and c:FindFirstChild("Held" .. id)
 	local m = held and held:FindFirstChild("Muzzle", true)
 	if m and m:IsA("BasePart") then
 		return m.Position
@@ -215,9 +232,9 @@ local function setOn(s: Stream, on: boolean)
 	if on then
 		if not s.sound and deps and deps.Audio then
 			s.sound = deps.Audio.loopAt(
-				GUN.Sound,
+				STREAM.Sound,
 				s.holder,
-				{ Volume = GUN.Volume, PlaybackSpeed = 0.55, RollOffMinDistance = 8, RollOffMaxDistance = 90 }
+				{ Volume = STREAM.Volume, PlaybackSpeed = 0.55, RollOffMinDistance = 8, RollOffMaxDistance = 90 }
 			)
 		end
 	elseif s.sound then
@@ -246,8 +263,8 @@ local function myTarget(from: Vector3): Vector3?
 		table.insert(skip, flames)
 	end
 	aimParams.FilterDescendantsInstances = skip
-	local hit = workspace:Raycast(start, look * GUN.Range, aimParams)
-	return if hit then hit.Position else start + look * GUN.Range
+	local hit = workspace:Raycast(start, look * STREAM.Range, aimParams)
+	return if hit then hit.Position else start + look * STREAM.Range
 end
 
 local function step()
@@ -262,23 +279,24 @@ local function step()
 		end
 		local c = p.Character
 		local head = c and c:FindFirstChild("Head") :: BasePart?
-		local active = t < s.untilT and head ~= nil and p:GetAttribute("Equipped") == GUN.Id
+		local active = t < s.untilT and head ~= nil and p:GetAttribute("Equipped") == STREAM.Id
 		if not active or not head then
 			setOn(s, false)
 			continue
 		end
-		local from = muzzleOf(p) or ((head :: BasePart).Position + (head :: BasePart).CFrame.LookVector * 1.5)
+		local from = muzzleOf(p, STREAM.Id)
+			or ((head :: BasePart).Position + (head :: BasePart).CFrame.LookVector * 1.5)
 		local to = if p == player then myTarget(from) else s.to
 		if not to or (to - from).Magnitude < 0.5 then
-			to = from + (head :: BasePart).CFrame.LookVector * GUN.Range
+			to = from + (head :: BasePart).CFrame.LookVector * STREAM.Range
 		end
 		local d = to - from
-		local len = math.clamp(d.Magnitude, 1, GUN.Range)
+		local len = math.clamp(d.Magnitude, 1, STREAM.Range)
 		local dir = d.Unit
 		s.holder.CFrame = CFrame.lookAt(from, from + dir)
 		-- (Each particle lives as long as it takes to reach where the stream ends: no flames
 		-- through the wall you're hosing.)
-		local life = math.clamp(len / SPEED, 0.08, 0.6)
+		local life = math.clamp(len / SPEED, 0.08, STREAM_LIFE)
 		s.fire.Lifetime = NumberRange.new(life * 0.85, life)
 		s.smoke.Lifetime = NumberRange.new(life * 1.6, life * 2.6)
 		s.glowPart.CFrame = CFrame.new(from + dir * math.min(len * 0.5, 8))
@@ -663,10 +681,10 @@ local function newGlob(id: number?, from: Vector3, vel: Vector3, start: Vector3?
 		id = id,
 		from = from,
 		vel = vel,
-		fall = Vector3.new(0, -(GUN.GlobGravity or 55), 0),
+		fall = Vector3.new(0, -(NAPALM.GlobGravity or 55), 0),
 		offset = if near and start then start - from else Vector3.zero,
 		t0 = os.clock(),
-		life = GUN.GlobLife or 10,
+		life = NAPALM.GlobLife or 10,
 		at = if near and start then start else from,
 		seed = math.random() * 100,
 		ended = false,
@@ -678,7 +696,7 @@ local function newGlob(id: number?, from: Vector3, vel: Vector3, start: Vector3?
 		g.part, g.light = p, l
 		local A = deps and deps.Audio
 		if hissing < MAX_HISS and A then
-			local s = A.loopAt(GUN.Sound, p, {
+			local s = A.loopAt(NAPALM.Sound, p, {
 				Volume = 0.2,
 				PlaybackSpeed = 0.78 + math.random() * 0.1,
 				RollOffMinDistance = 6,
@@ -841,7 +859,7 @@ local function onLaunch(shooter: any, id: any, from: any, vel: any)
 			return
 		end
 	end
-	local muzzle = muzzleOf(shooter)
+	local muzzle = muzzleOf(shooter, NAPALM.Id)
 	newGlob(id, from, vel, muzzle)
 	launchSound(if muzzle and (muzzle - from).Magnitude < 6 then muzzle else from, false)
 end
@@ -862,6 +880,358 @@ local function onBurst(id: any, at: any, normal: any, what: any)
 	end
 end
 
+-- The oxygen's fireballs ---------------------------------------------------------------------------
+
+local MAX_FIREBALLS = 24 -- drawn in the air at once (a cap on the effect, not on the game)
+local FULL_GAP = 0.2 -- s: one explosion this often gets all of it; the ones between, the lighter one
+local FAR_BLAST = 500 -- studs from the camera: further than this, the lighter one too
+local WHITE_HOT = Color3.fromRGB(255, 246, 220)
+
+type Fireball = {
+	part: BasePart,
+	light: PointLight,
+	from: Vector3,
+	d: Vector3,
+	t0: number,
+	time: number,
+	seed: number,
+}
+local fireballs: { Fireball } = {}
+local lastFull = -99
+
+-- The ball of fire: flames rolling round it, a long tail of fire and smoke, its own glow.
+local function fireballPart(at: Vector3): (Part, PointLight)
+	local p = holder("GigglesFireball")
+	p.Shape = Enum.PartType.Ball
+	p.Size = Vector3.new(1.7, 1.7, 1.7)
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(255, 190, 110)
+	p.Transparency = 0.05
+	p.CFrame = CFrame.new(at)
+	emitter(p, {
+		Name = "Ball",
+		Enabled = true,
+		LockedToPart = true, -- (round it, not left behind)
+		Texture = FIRE,
+		Color = ColorSequence.new(HOT, FLAME),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = seq(3.4, 1),
+		Transparency = seq(0.1, 1),
+		Lifetime = NumberRange.new(0.1, 0.22),
+		Speed = NumberRange.new(1, 3),
+		SpreadAngle = Vector2.new(180, 180),
+		RotSpeed = NumberRange.new(-200, 200),
+		Rotation = NumberRange.new(0, 360),
+		Rate = 70,
+	})
+	emitter(p, {
+		Name = "Tail",
+		Enabled = true,
+		Texture = FIRE,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, FLAME),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(220, 90, 30)),
+			ColorSequenceKeypoint.new(1, EMBER),
+		}),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = seq(2.6, 0.4),
+		Transparency = seq(0.2, 1),
+		Lifetime = NumberRange.new(0.3, 0.5),
+		Speed = NumberRange.new(0, 1.5),
+		SpreadAngle = Vector2.new(180, 180),
+		Acceleration = Vector3.new(0, 3, 0),
+		Rotation = NumberRange.new(0, 360),
+		Rate = 110,
+	})
+	emitter(p, {
+		Name = "Smoke",
+		Enabled = true,
+		Texture = SMOKE,
+		Color = ColorSequence.new(Color3.fromRGB(40, 36, 34)),
+		LightInfluence = 1,
+		Size = seq(1.2, 4.5),
+		Transparency = seq(0.5, 1),
+		Lifetime = NumberRange.new(0.8, 1.4),
+		Speed = NumberRange.new(0.3, 1.2),
+		SpreadAngle = Vector2.new(180, 180),
+		Acceleration = Vector3.new(0, 2, 0),
+		Drag = 1,
+		Rotation = NumberRange.new(0, 360),
+		Rate = 14,
+	})
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 0.7, 0)
+	a0.Parent = p
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -0.7, 0)
+	a1.Parent = p
+	local tr = Instance.new("Trail")
+	tr.Attachment0 = a0
+	tr.Attachment1 = a1
+	tr.Color = ColorSequence.new(HOT, EMBER)
+	tr.Transparency = seq(0.15, 1)
+	tr.LightEmission = 1
+	tr.LightInfluence = 0
+	tr.Lifetime = 0.3
+	tr.FaceCamera = true
+	tr.Parent = p
+	local l = Instance.new("PointLight")
+	l.Color = FIRE_LIGHT
+	l.Range = 26
+	l.Brightness = 3.2
+	l.Shadows = false
+	l.Parent = p
+	return p, l
+end
+
+-- A fireball from `from` straight to `to` at `speed` studs/s (client Career/Oxygen: your own, at
+-- the click; anyone else's from "FireballFx"). It's gone where it ends: the explosion there is
+-- the server's word ("FireBlast", and Career/Throw's "CareerBlast"), a moment after yours arrives.
+function Flame.fireball(from: Vector3, to: Vector3, speed: number)
+	sound("Swing", from, {
+		Volume = 0.5,
+		PlaybackSpeed = 0.58 + math.random() * 0.08,
+		RollOffMinDistance = 8,
+		RollOffMaxDistance = 110,
+	})
+	if #fireballs >= MAX_FIREBALLS then
+		return -- (not drawn in the air; it still goes off where it lands)
+	end
+	local d = to - from
+	local p, l = fireballPart(from)
+	table.insert(fireballs, {
+		part = p,
+		light = l,
+		from = from,
+		d = d,
+		t0 = os.clock(),
+		time = d.Magnitude / math.max(speed, 1),
+		seed = math.random() * 100,
+	})
+end
+
+local function stepFireballs()
+	if #fireballs == 0 then
+		return
+	end
+	local t = os.clock()
+	for i = #fireballs, 1, -1 do
+		local f = fireballs[i]
+		local p = f.part
+		local k = if f.time > 0 then (t - f.t0) / f.time else 1
+		if k < 1 and p.Parent then
+			p.CFrame = CFrame.new(f.from + f.d * k)
+			f.light.Brightness = 3 + math.noise(t * 9, f.seed) * 1.1
+			continue
+		end
+		table.remove(fireballs, i)
+		if p.Parent then
+			-- (The ball goes at once; its tail dies away.)
+			p.CFrame = CFrame.new(f.from + f.d)
+			p.Transparency = 1
+			f.light.Enabled = false
+			for _, e in p:GetChildren() do
+				if e:IsA("ParticleEmitter") then
+					e.Enabled = false
+				end
+			end
+			task.delay(1.6, function()
+				p:Destroy()
+			end)
+		end
+	end
+end
+
+-- "FireballFx" (shooter, from, to, speed): someone else's fireball, from server Career/Oxygen.
+local function onFireball(_shooter: any, from: any, to: any, speed: any)
+	if typeof(from) == "Vector3" and typeof(to) == "Vector3" and typeof(speed) == "number" then
+		Flame.fireball(from, to, speed)
+	end
+end
+
+-- A ball of light swelling at `at` from `size0` to `size1` across and gone, over `time`.
+local function swell(at: Vector3, color: Color3, size0: number, size1: number, time: number, clear: number): Part
+	local ball = holder("GigglesFireBlastBall")
+	ball.Shape = Enum.PartType.Ball
+	ball.Material = Enum.Material.Neon
+	ball.Color = color
+	ball.Transparency = clear
+	ball.Size = Vector3.new(size0, size0, size0)
+	ball.CFrame = CFrame.new(at)
+	TweenService:Create(ball, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(size1, size1, size1),
+		Transparency = 1,
+	}):Play()
+	return ball
+end
+
+-- A fireball goes off at `at` (`radius`: the fire's, the ground it leaves burning; `normal`: off
+-- what it struck; `grounded`: on something, not out in the air). `full`: all of it, not the
+-- lighter one.
+local function fireBlast(at: Vector3, radius: number, normal: Vector3, grounded: boolean, full: boolean)
+	local p = holder("GigglesFireBlast")
+	p.CFrame = CFrame.new(at)
+	local junk: { Instance } = { p }
+	-- The flash: the whole street lit, a moment.
+	local l = Instance.new("PointLight")
+	l.Color = FIRE_LIGHT
+	l.Range = 60
+	l.Brightness = if full then 14 else 8
+	l.Shadows = false
+	l.Parent = p
+	TweenService:Create(l, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Brightness = 0 })
+		:Play()
+	-- A white-hot core, then the fireball itself, as wide as the fire it leaves.
+	table.insert(junk, swell(at, WHITE_HOT, 3, radius * 0.9, 0.16, 0))
+	local ball = swell(at, FLAME, 4, radius * 2, 0.36, 0.15)
+	TweenService:Create(ball, TweenInfo.new(0.36), { Color = EMBER }):Play()
+	table.insert(junk, ball)
+	-- A ring of fire racing out over what it struck.
+	if grounded then
+		local ring = holder("GigglesFireBlastRing")
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Material = Enum.Material.Neon
+		ring.Color = FLAME
+		ring.Transparency = 0.25
+		ring.Size = Vector3.new(0.5, 4, 4)
+		-- (A cylinder's axis is its X: stood along the normal, it lies flat on the ground or the wall.)
+		ring.CFrame = CFrame.lookAt(at, at + normal) * CFrame.Angles(0, math.rad(90), 0)
+		TweenService:Create(ring, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(0.3, radius * 3.2, radius * 3.2),
+			Transparency = 1,
+		}):Play()
+		table.insert(junk, ring)
+	end
+	-- Flames flung out every way.
+	local flames = emitter(p, {
+		Texture = FIRE,
+		Color = ColorSequence.new(HOT, EMBER),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = seq(radius * 0.5, radius * 0.12),
+		Transparency = seq(0.05, 1),
+		Lifetime = NumberRange.new(0.45, 0.95),
+		Speed = NumberRange.new(radius * 1.6, radius * 3.4),
+		SpreadAngle = Vector2.new(180, 180),
+		Acceleration = Vector3.new(0, 8, 0),
+		Drag = 3.2,
+		RotSpeed = NumberRange.new(-120, 120),
+		Rotation = NumberRange.new(0, 360),
+	})
+	flames:Emit(if full then 34 else 10)
+	-- Burning debris thrown up, raining back.
+	local gobs = emitter(p, {
+		Texture = FIRE,
+		Color = ColorSequence.new(FLAME, EMBER),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = seq(1.1, 0.4),
+		Transparency = seq(0.1, 0.9),
+		Lifetime = NumberRange.new(0.8, 1.5),
+		Speed = NumberRange.new(25, 55),
+		SpreadAngle = Vector2.new(75, 75),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.new(0, -workspace.Gravity * 0.4, 0),
+		Drag = 0.4,
+	})
+	gobs:Emit(if full then 22 else 6)
+	local sparks = emitter(p, {
+		Texture = SPARK,
+		Color = ColorSequence.new(HOT),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Size = seq(0.3, 0),
+		Lifetime = NumberRange.new(0.5, 1.2),
+		Speed = NumberRange.new(30, 70),
+		SpreadAngle = Vector2.new(180, 180),
+		Acceleration = Vector3.new(0, -workspace.Gravity * 0.25, 0),
+		Drag = 1,
+	})
+	sparks:Emit(if full then 36 else 8)
+	local smoke = emitter(p, {
+		Texture = SMOKE,
+		Color = ColorSequence.new(Color3.fromRGB(40, 36, 34), Color3.fromRGB(84, 80, 76)),
+		LightInfluence = 1,
+		Size = seq(radius * 0.5, radius * 1.5),
+		Transparency = seq(0.35, 1),
+		Lifetime = NumberRange.new(2.5, 4.5),
+		Speed = NumberRange.new(4, 12),
+		SpreadAngle = Vector2.new(70, 70),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.new(0, 4, 0),
+		Drag = 1.6,
+		RotSpeed = NumberRange.new(-25, 25),
+		Rotation = NumberRange.new(0, 360),
+	})
+	smoke:Emit(if full then 12 else 3)
+	if full then
+		-- A column of fire rolling up out of it, into black smoke.
+		local column = emitter(p, {
+			Texture = FIRE,
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, HOT),
+				ColorSequenceKeypoint.new(0.4, FLAME),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(60, 30, 20)),
+			}),
+			LightEmission = 0.7,
+			LightInfluence = 0,
+			Size = seq(radius * 0.45, radius * 0.8),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.1),
+				NumberSequenceKeypoint.new(0.5, 0.35),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Lifetime = NumberRange.new(0.9, 1.7),
+			Speed = NumberRange.new(10, 22),
+			SpreadAngle = Vector2.new(28, 28),
+			EmissionDirection = Enum.NormalId.Top,
+			Acceleration = Vector3.new(0, 5, 0),
+			Drag = 1.2,
+			RotSpeed = NumberRange.new(-60, 60),
+			Rotation = NumberRange.new(0, 360),
+		})
+		column:Emit(16)
+		-- A second, deeper boom under the blast's own, and the fire's roar.
+		sound("CareerBlast", at, {
+			Volume = 1.3,
+			PlaybackSpeed = 0.55 + math.random() * 0.06,
+			RollOffMinDistance = 30,
+			RollOffMaxDistance = 900,
+		})
+		sound("FlameLoop", at, {
+			Volume = 0.9,
+			PlaybackSpeed = 0.5 + math.random() * 0.05,
+			RollOffMinDistance = 14,
+			RollOffMaxDistance = 220,
+			FadeAfter = 1.1,
+		})
+	end
+	task.delay(5, function()
+		for _, x in junk do
+			x:Destroy()
+		end
+	end)
+end
+
+-- "FireBlast" (centre, the fire's radius, normal, on something): a fireball's gone off there.
+local function onBlast(at: any, radius: any, normal: any, grounded: any)
+	if typeof(at) ~= "Vector3" then
+		return
+	end
+	local r = if typeof(radius) == "number" then math.clamp(radius, 4, 30) else 12
+	local n = if typeof(normal) == "Vector3" and normal.Magnitude > 0.5 then normal.Unit else Vector3.yAxis
+	local t = os.clock()
+	local cam = workspace.CurrentCamera
+	local near = cam == nil or (cam.CFrame.Position - at).Magnitude < FAR_BLAST
+	local full = near and t - lastFull >= FULL_GAP
+	if full then
+		lastFull = t
+	end
+	fireBlast(at, r, n, grounded ~= false, full)
+end
+
 -- deps: { Audio }
 function Flame.init(dependencies)
 	deps = dependencies
@@ -871,7 +1241,11 @@ function Flame.init(dependencies)
 		elseif kind == "NapalmHit" then
 			onBurst(...)
 		elseif kind == "FlameFx" then
-			onFx(...) -- (the old stream's)
+			onFx(...) -- (the flamethrower's stream)
+		elseif kind == "FireballFx" then
+			onFireball(...)
+		elseif kind == "FireBlast" then
+			onBlast(...)
 		end
 	end)
 	for _, l in CollectionService:GetTagged("FlameLight") do
@@ -884,6 +1258,7 @@ function Flame.init(dependencies)
 	RunService.RenderStepped:Connect(function()
 		step()
 		stepGlobs()
+		stepFireballs()
 		flicker()
 	end)
 end

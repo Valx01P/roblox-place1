@@ -3,6 +3,8 @@
 -- unanchored, only the HumanoidRootPart collides, feet at the origin. An older template of the
 -- same name is moved to ServerStorage._Removed (never destroyed).
 local NAME = "__NAME__"
+-- Where the mesh came from (the template's Source attribute); left as the placeholder: the Hunyuan line.
+local SOURCE = "__SOURCE__"
 local SS = game:GetService("ServerStorage")
 local store = SS:FindFirstChild("CreatorStore")
 assert(store, "no CreatorStore")
@@ -78,7 +80,11 @@ for _, d in m:GetDescendants() do
 end
 m.PrimaryPart.PivotOffset = m.PrimaryPart.PivotOffset * CFrame.new(0, lowest - m:GetPivot().Y, 0)
 m:PivotTo(CFrame.new())
-m:SetAttribute("Source", "Hunyuan3D 2.1 from assets/enemies/" .. NAME .. "; Roblox avatar auto-setup (Development)")
+m:SetAttribute(
+	"Source",
+	(if SOURCE:sub(1, 2) == "__" then "Hunyuan3D 2.1 from assets/enemies/" .. NAME else SOURCE)
+		.. "; Roblox avatar auto-setup (Development)"
+)
 m.Parent = folder
 local counts = {}
 for _, d in m:GetDescendants() do

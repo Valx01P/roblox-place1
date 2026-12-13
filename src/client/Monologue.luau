@@ -183,18 +183,19 @@ local LINES: { [string]: any } = {
 			"That's not a bear. Bears don't stand like that.",
 			"Something huge in the trees. On two legs. Watching.",
 		},
-		-- Career (2026-12-12)
+		-- Career (2026-12-12; 2026-12-13: each says what to do about it. The king: run. A shade:
+		-- leave it be. The walker: keep your distance.)
 		FleshKing = {
-			"Something huge. Its skin... those are faces. All over it.",
-			"It's moaning. No. They are. Every face on it.",
+			"Something huge. Its skin... those are faces. All over it. I'm not staying to count them.",
+			"Every face on it just turned my way. Run. Don't look back, run.",
 		},
 		Shade = {
-			"A mask. Just a white mask, floating in the dark.",
-			"There's someone standing there. I can only see the face.",
+			"A mask. Just a white mask, floating in the dark. Only the one. I'd leave it that way.",
+			"There's someone standing there. I can only see the face. I'm not touching it.",
 		},
 		Skinwalker = {
-			"Someone's there. He's smiling at me. He hasn't stopped.",
-			"That's not a person. It's trying to look like one.",
+			"Someone's there. He's stopped walking. He's just looking at me, and smiling.",
+			"He isn't coming over. He's only watching. I shouldn't get any closer than this.",
 		},
 		-- Any kind without its own lines.
 		default = {

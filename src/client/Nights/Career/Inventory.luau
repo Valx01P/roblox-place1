@@ -21,6 +21,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local CareerIcons = require(ReplicatedStorage.Shared.CareerIcons)
 local LootView = require(script.Parent.LootView)
+local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Inventory = {}
@@ -117,8 +118,9 @@ end
 
 -- Building --------------------------------------------------------------------------------------
 
--- At the row's start, the thing's picture: `icon` an image (the kit's: Shared.CareerIcons) or
--- `lootId` a loot kind, its own model (Career/LootView).
+-- At the row's start, the thing's picture: `icon` an image (the kit's: Shared.CareerIcons),
+-- `lootId` a loot kind, its own model (Career/LootView), or `kitId` a piece of kit with no image,
+-- its own model (UI/ItemView).
 local function row(
 	order: number,
 	name: string,
@@ -126,8 +128,12 @@ local function row(
 	detailColor: Color3?,
 	onDrop: (() -> ())?,
 	icon: string?,
-	lootId: string?
+	lootId: string?,
+	kitId: string?
 )
+	if icon or not ItemView.has(kitId) then
+		kitId = nil
+	end
 	listHeight += ROW_H + 4
 	local f = Theme.new("Frame", {
 		Size = UDim2.new(1, -6, 0, ROW_H),
@@ -139,7 +145,7 @@ local function row(
 	})
 	Theme.corner(f, 4)
 	local indent = 10
-	if icon or lootId then
+	if icon or lootId or kitId then
 		local pic = Theme.new("ImageLabel", {
 			Name = "Icon",
 			AnchorPoint = Vector2.new(0, 0.5),
@@ -153,6 +159,8 @@ local function row(
 		Theme.corner(pic, 3)
 		if lootId then
 			LootView.set(pic, lootId)
+		elseif kitId then
+			ItemView.set(pic, kitId)
 		end
 		indent = ROW_H + 4
 	end
@@ -170,11 +178,13 @@ local function row(
 		Parent = f,
 	})
 	if detail then
+		-- (a worth in the title face; a note, the pouch's line, in the reading one: the typewriter
+		-- at 12 was hard to make out. With no DROP at the row's end the line runs to it.)
 		Theme.label({
 			Position = UDim2.fromScale(0.5, 0),
-			Size = UDim2.new(0.5, -100, 1, 0),
-			Font = if detailColor then Theme.Title else Theme.Body,
-			TextSize = if detailColor then 16 else 12,
+			Size = UDim2.new(0.5, if onDrop then -100 else -10, 1, 0),
+			Font = if detailColor then Theme.Title else Theme.Read,
+			TextSize = if detailColor then 16 else 13,
 			TextColor3 = detailColor or MUTED,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -249,11 +259,11 @@ local function rebuild()
 		local id = tostring(k.id)
 		local name = tostring(k.name or id)
 		if k.kind == "pouch" then
-			row(nextOrder(), name, pouchLine(), nil, nil, CareerIcons.kit(k))
+			row(nextOrder(), name, pouchLine(), nil, nil, CareerIcons.kit(k), nil, id)
 		else
 			row(nextOrder(), name, if hand == id then "In your hands" else "", nil, function()
 				send({ career = "Drop", gear = id })
-			end, CareerIcons.kit(k))
+			end, CareerIcons.kit(k), nil, id)
 		end
 	end
 	section(nextOrder(), "LOOT BAG")
@@ -262,9 +272,18 @@ local function rebuild()
 		local v = tonumber(e.value) or 0
 		worth += v
 		local name = tostring(e.name or "?")
-		row(nextOrder(), name, Config.money(v), VALUE_COLOR, function()
-			send({ career = "Drop", loot = i, name = name })
-		end, if e.gear then CareerIcons.kit({ id = e.gear }) else nil, if e.gear then nil else tostring(e.id))
+		row(
+			nextOrder(),
+			name,
+			Config.money(v),
+			VALUE_COLOR,
+			function()
+				send({ career = "Drop", loot = i, name = name })
+			end,
+			if e.gear then CareerIcons.kit({ id = e.gear }) else nil,
+			if e.gear then nil else tostring(e.id),
+			if e.gear then tostring(e.gear) else nil
+		)
 	end
 	for _ = #loot + 1, size do
 		row(nextOrder(), "Empty", nil)
@@ -354,7 +373,7 @@ local function build()
 	})
 	footLabel = Theme.label({
 		Size = UDim2.new(1, -110, 1, 0),
-		Font = Theme.Body,
+		Font = Theme.Read,
 		TextSize = 13,
 		TextColor3 = MUTED,
 		TextXAlignment = Enum.TextXAlignment.Left,

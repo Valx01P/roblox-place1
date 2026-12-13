@@ -21,10 +21,14 @@
 --   while he has a friend in his grip and they tear free. The shooter hears about it in one
 --   quiet line ("He's reeling. Run.").
 --   Every shot in a night is heard a long way off (Noise): that's the price.
--- One "GunFx" event tells every client what happened; client/Gun draws and plays it.
--- The napalm launcher (Config.Guns .Flame, .Lob; still "Flamethrower" inside) goes through the same
--- checks, then server/Flame lobs a glob of napalm instead of a bullet (Flame.lob: it flies it and
--- resolves where it bursts).
+-- One "GunFx" event tells every client what happened; client/Gun draws and plays it (a round
+-- that struck the world carries the part it struck: a bullet hole there, on each client).
+-- How fast: each click is held to Config.serverGap (the gun's Cooldown less a little slack);
+-- client UI/Hotbar repeats it while the button or E is held (Config.holdGap). The gun light's
+-- low setting is Gun.setLight ("GunLight").
+-- The fire guns (Config.Guns .Flame; two items since 2026-12-13) go through the same checks, then
+-- server/Flame takes it instead of a bullet: the napalm launcher (.Lob) lobs a glob (Flame.lob: it
+-- flies it and resolves where it bursts), the flamethrower sprays a tick of its stream (Flame.fire).
 -- The minigun (.SpinUp, Career only): held down it winds up first, SpinUp seconds with no rounds
 -- ("GunSpin" lets everyone else hear it), then each tick fires .Pellets rounds, each up to .Spread
 -- degrees off the look, from its own belt (.AmmoAttr, at most .Belt: Gun.fillBelts fills it, and
@@ -52,15 +56,36 @@ local Game
 local BRASS = Color3.fromRGB(230, 200, 140)
 local WARN = Color3.fromRGB(255, 160, 160)
 local QUIET = Color3.fromRGB(232, 224, 210) -- (the HUD's own off-white: what a shot did to him)
--- The client holds clicks to the gun's Cooldown; network jitter can bunch two of them up a little.
-local SLACK = 0.12
+-- The client holds clicks to the gun's Cooldown; network jitter can bunch two of them up a little
+-- (Config.serverGap: the Cooldown less Config.UseSlack, the same for the bat and the axe in Items).
 local nextShot: { [Player]: number } = {}
 local nextBuy: { [Player]: number } = {}
 local nextNoise: { [Player]: number } = {} -- (a burst gun: heard every NoiseGap, not every tick)
 local placed: { any } = {} -- this round's boxes of rounds (debug: Gun.where)
+-- (Studio only, for Gun.rates: when each player's last uses were let through, and of what.)
+local STUDIO = RunService:IsStudio()
+local USES_KEPT = 10 -- seconds
+local uses: { [Player]: { { t: number, id: string } } } = {}
 
 local function notify(player: Player, text: string, color: Color3?)
 	Net.Event:FireClient(player, "Notify", text, color or BRASS)
+end
+
+-- The server let a use of `id` through (a gun's click here; a swing, from "Swings": Gun.init).
+local function noteUse(player: Player, id: string)
+	if not STUDIO then
+		return
+	end
+	local list = uses[player]
+	if not list then
+		list = {}
+		uses[player] = list
+	end
+	local t = os.clock()
+	while list[1] and t - list[1].t > USES_KEPT do
+		table.remove(list, 1)
+	end
+	table.insert(list, { t = t, id = id })
 end
 
 -- FreeCar (server/Vehicles/FreeCar), looked up the first time a round hits a car.
@@ -135,7 +160,7 @@ local function marks(part: BasePart, pivot: CFrame, gun, muzzle: Vector3)
 	local tip = pivot:PointToObjectSpace(muzzle)
 	local support = if gun.Id == "FireStaff"
 		then Vector3.new(0, -0.03, tip.Z * 0.34) -- (further up the shaft)
-		elseif gun.Id == "Rifle" or gun.Id == "Flamethrower" or gun.Id == "Minigun" then Vector3.new(
+		elseif gun.Id == "Rifle" or gun.Flame or gun.Id == "Minigun" then Vector3.new(
 			0,
 			tip.Y - 0.28,
 			tip.Z * 0.48
@@ -368,6 +393,44 @@ local function primitiveFlamethrower(character: Model, hand: BasePart, isR6: boo
 	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
 end
 
+-- A napalm launcher, about 3.1 long (2026-12-13: its own item, so its own look): a pistol grip and
+-- a stock, a short receiver, one fat olive tube with a steel ring round its mouth, a red drum of
+-- napalm under it with a hazard band, a front grip and a leaf sight. Its pilot flame hangs under
+-- the bore (addPilot, gun.PilotDrop).
+local LAUNCHER_OLIVE = Color3.fromRGB(62, 70, 48)
+local HAZARD = Color3.fromRGB(196, 160, 40)
+local function primitiveNapalmLauncher(character: Model, hand: BasePart, isR6: boolean, gun)
+	local frame = grip(isR6)
+	local _, part = Game.Items.prop(character, gun.Id, hand, frame)
+	local cyl = Enum.PartType.Cylinder
+	local handle = part(
+		"Grip",
+		Vector3.new(0.13, 0.44, 0.2),
+		CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+		BLACK,
+		POLYMER
+	)
+	part("Receiver", Vector3.new(0.26, 0.32, 0.72), CFrame.new(0, 0.22, -0.18), STEEL, METAL)
+	part("Stock", Vector3.new(0.13, 0.28, 0.62), CFrame.new(0, 0.14, 0.48), BLACK, POLYMER)
+	part("ButtPad", Vector3.new(0.15, 0.36, 0.06), CFrame.new(0, 0.12, 0.82), DARK, Enum.Material.Rubber)
+	part("Guard", Vector3.new(0.035, 0.03, 0.2), CFrame.new(0, 0.02, -0.14), BLACK, POLYMER)
+	part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.08, -0.1), DARK, METAL)
+	part("Tube", Vector3.new(1.7, 0.42, 0.42), CFrame.new(0, 0.24, -1.36) * ALONG, LAUNCHER_OLIVE, METAL, cyl)
+	part("TubeBand", Vector3.new(0.08, 0.46, 0.46), CFrame.new(0, 0.24, -1.3) * ALONG, DARK, METAL, cyl)
+	part("MouthRing", Vector3.new(0.1, 0.5, 0.5), CFrame.new(0, 0.24, -2.2) * ALONG, STEEL, METAL, cyl)
+	part("Bore", Vector3.new(0.04, 0.34, 0.34), CFrame.new(0, 0.24, -2.24) * ALONG, BLACK, METAL, cyl)
+	part("Drum", Vector3.new(0.5, 0.56, 0.56), CFrame.new(0, -0.08, -0.66) * ALONG, TANK_RED, METAL, cyl)
+	part("DrumBand", Vector3.new(0.1, 0.58, 0.58), CFrame.new(0, -0.08, -0.66) * ALONG, HAZARD, METAL, cyl)
+	part("DrumCap", Vector3.new(0.05, 0.4, 0.4), CFrame.new(0, -0.08, -0.38) * ALONG, DARK, METAL, cyl)
+	part("FrontGrip", Vector3.new(0.12, 0.34, 0.15), CFrame.new(0, -0.14, -1.5), BLACK, POLYMER)
+	part("FrontGripMount", Vector3.new(0.14, 0.08, 0.2), CFrame.new(0, 0.04, -1.5), DARK, METAL)
+	part("LeafSight", Vector3.new(0.04, 0.2, 0.04), CFrame.new(0, 0.54, -0.9), DARK, METAL)
+	part("RearSight", Vector3.new(0.08, 0.07, 0.08), CFrame.new(0, 0.42, 0.08), DARK, METAL)
+	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0.24, -2.28), DARK, METAL)
+	muzzle.Transparency = 1
+	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
+end
+
 -- A minigun, about 3.4 long: a pistol grip and a spade handle at the back, a blocky receiver with
 -- the motor on its right, six barrels round a spindle held by three clamps, a front grip under
 -- them, a carry handle on top, and the ammo can on the left with its feed chute.
@@ -465,7 +528,8 @@ local function primitiveFireStaff(character: Model, hand: BasePart, isR6: boolea
 end
 
 -- The pilot flame: a small blue-hearted flame under the nozzle, always lit while it's held (it's
--- what lights you up between globs; client/Flame flickers its glow).
+-- what lights you up between globs; client/Flame flickers its glow). gun.PilotDrop: how far under
+-- the bore it hangs (0.12; the napalm launcher's fat tube more).
 local function addPilot(character: Model, gun)
 	local m = character:FindFirstChild("Held" .. gun.Id)
 	local aim = m and m:FindFirstChild("AimGrip", true)
@@ -482,7 +546,7 @@ local function addPilot(character: Model, gun)
 	p.Shape = Enum.PartType.Ball
 	p.Material = Enum.Material.Neon
 	p.Color = Color3.fromRGB(120, 170, 255)
-	p.CFrame = pivot * CFrame.new(tip + Vector3.new(0, -0.12, 0.06))
+	p.CFrame = pivot * CFrame.new(tip + Vector3.new(0, -(gun.PilotDrop or 0.12), 0.06))
 	p.Anchored = false
 	p.CanCollide = false
 	p.CanQuery = false
@@ -711,6 +775,7 @@ end
 local PRIMITIVES = {
 	Rifle = primitiveRifle,
 	Flamethrower = primitiveFlamethrower,
+	NapalmLauncher = primitiveNapalmLauncher,
 	Minigun = primitiveMinigun,
 	FireStaff = primitiveFireStaff,
 }
@@ -829,10 +894,12 @@ end
 
 type Hit = { kind: string, part: BasePart, position: Vector3, normal: Vector3, who: any }
 -- opts.ignore: more to pass straight through (the fire staff's bolt: every player). opts.glass:
--- in place of Gun.glassHit (same arguments; true = through the pane, and on).
+-- in place of Gun.glassHit (same arguments; true = through the pane, and on). opts.passes: how
+-- many things it may go through on its way (12; fire thrown across the town asks for more).
 type CastOpts = {
 	ignore: { Instance }?,
 	glass: ((BasePart, Vector3, Vector3, Player, Vector3) -> boolean)?,
+	passes: number?,
 }
 
 -- The round's path from `from` along `reach`: what it hit first ("Minion", "Monster", "Player",
@@ -843,7 +910,7 @@ local function cast(shooter: Player, from: Vector3, reach: Vector3, opts: CastOp
 		table.insert(ignore, x)
 	end
 	local npcs = if Game.Bystanders then Game.Bystanders.shootable() else {} -- (down ones too)
-	for _ = 1, 12 do
+	for _ = 1, (opts and opts.passes) or 12 do
 		castParams.FilterDescendantsInstances = ignore
 		local r = workspace:Raycast(from, reach, castParams)
 		if not r then
@@ -1136,7 +1203,8 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 		return
 	end
 	-- (One gun in hand at a time, so one clock; a fast gun's slack is held to a share of its own.)
-	nextShot[player] = t + math.max(gun.Cooldown - SLACK, gun.Cooldown * 0.6)
+	nextShot[player] = t + Config.serverGap(id)
+	noteUse(player, id)
 	-- Only trust a sane unit vector.
 	local look = head.CFrame.LookVector
 	if typeof(lookValue) == "Vector3" and lookValue.Magnitude > 0.5 and lookValue.Magnitude < 1.5 then
@@ -1160,7 +1228,7 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 		if gun.Lob then
 			Flame.lob(player, gun, from, look, inRound, originValue) -- (the napalm: one glob)
 		else
-			Flame.fire(player, gun, from, look, inRound) -- (the old stream, retired)
+			Flame.fire(player, gun, from, look, inRound) -- (the flamethrower: a tick of its stream)
 		end
 		return
 	end
@@ -1199,6 +1267,7 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 				what = what,
 				normal = hit and hit.normal,
 				victim = victimName,
+				part = if hit and what == "World" then hit.part else nil, -- (client/Gun: a hole in it)
 			})
 		end
 		Net.Event:FireAllClients("GunBurst", player, id, from, hits)
@@ -1211,7 +1280,9 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	local hit = cast(player, from, look * gun.Range)
 	local to = if hit then hit.position else from + look * gun.Range
 	local what, victimName = resolve(player, gun, hit, look, from, inRound, false)
-	Net.Event:FireAllClients("GunFx", player, id, from, to, what, hit and hit.normal, victimName)
+	-- (The part a "World" round struck goes with it: client/Gun leaves a hole in it.)
+	local struck = if hit and what == "World" then hit.part else nil
+	Net.Event:FireAllClients("GunFx", player, id, from, to, what, hit and hit.normal, victimName, struck)
 	if inRound then
 		Game.Noise.emit(from, gun.Noise, "Gunshot", player) -- the teacher, the minions, night hooks
 	end
@@ -1313,10 +1384,110 @@ function Gun.buyPerk(player: Player, id: any)
 	notify(
 		player,
 		if perk.Id == "GunLight"
-			then "Bought the gun light. F turns it on with a gun in your hands."
+			then "Bought the gun light. F with a gun in your hands: full, low, off."
 			else string.format("Bought the %s.", perk.Title)
 	)
 	task.spawn(pcall, Game.Data.save, player)
+end
+
+-- The gun light's setting ("GunLight", from UI/Hotbar's F with a gun that has the gun light in
+-- hand, as it steps full → low → off): "Low" turns it down (player attribute GunLightLow:
+-- client/Avatar dims the lamp for everyone, Config.lightReach drops the super bulb's reach),
+-- anything else back up to full. On and off stay the light's own switch (FlashlightOn: Survivors'
+-- "Flashlight", which is also the headlamp's "off till I say").
+function Gun.setLight(player: Player, mode: any)
+	if Config.ownsPerk(player, "GunLight") then
+		player:SetAttribute("GunLightLow", if mode == "Low" then true else nil)
+	end
+end
+
+-- Studio (`night gunlight [full|low|off]`): the gun light fitted if it wasn't, and set as F would
+-- set it; with no argument, just what it's at. Returns the state in a line.
+function Gun.debugLight(player: Player, mode: any): string
+	local want = if typeof(mode) == "string" then string.lower(mode) else nil
+	local held = Game.Items.equipped(player)
+	if want == "full" or want == "low" or want == "off" then
+		if not Config.ownsPerk(player, "GunLight") then
+			Game.Data.giveGear(player, "GunLight")
+		end
+		if want == "off" then
+			player:SetAttribute("FlashlightOn", false)
+		else
+			Gun.setLight(player, if want == "low" then "Low" else "Full")
+			if Config.lightSource(player, held) and (player:GetAttribute("Battery") or 0) > 0 then
+				player:SetAttribute("FlashlightOn", true)
+			end
+		end
+		if player:GetAttribute("CareerHeadlamp") == true then
+			-- (as Survivors' "Flashlight": off, the headlamp stays off till it's switched on again)
+			player:SetAttribute("CareerHeadlampOff", if want == "off" then true else nil)
+		end
+	end
+	local on = player:GetAttribute("FlashlightOn") == true
+	local low = player:GetAttribute("GunLightLow") == true
+	return string.format(
+		"gun light %s · holding %s (%s) · FlashlightOn %s · GunLightLow %s · reach x%s · headlamp off %s",
+		if not on then "off" elseif low then "low" else "full",
+		held,
+		if Config.gunLight(player, held) then "its gun light" else "no gun light on it",
+		tostring(on),
+		tostring(low),
+		tostring(Config.lightReach(player)),
+		tostring(player:GetAttribute("CareerHeadlampOff") == true)
+	)
+end
+
+-- Studio (`night rates [seconds]`): every weapon's pace (tap: the least seconds between two uses;
+-- hold: between uses while it's held down; server: what the server holds it to), and `player`'s
+-- uses the server let through in the last `seconds` (5; USES_KEPT at the most): how many of each,
+-- how many a second over the time they span, and the shortest gap between two of them.
+function Gun.rates(player: Player, seconds: number?): { [string]: any }
+	local window = math.clamp(seconds or 5, 1, USES_KEPT)
+	local weapons: { [string]: string } = {}
+	local function add(id: string)
+		if weapons[id] == nil and Config.isWeapon(id) then
+			weapons[id] = string.format(
+				"tap %.2f · hold %.2f · server %.2f",
+				Config.useGap(id),
+				Config.holdGap(id) or 0,
+				Config.serverGap(id)
+			)
+		end
+	end
+	add("Bat")
+	for id in Config.Guns do
+		add(id)
+	end
+	for id in Config.Items do
+		add(id)
+	end
+	local t = os.clock()
+	local accepted: { [string]: number } = {}
+	local count, first, last, minGap = 0, t, t, math.huge
+	for _, u in uses[player] or {} do
+		if t - u.t <= window then
+			accepted[u.id] = (accepted[u.id] or 0) + 1
+			if count == 0 then
+				first = u.t
+			else
+				minGap = math.min(minGap, u.t - last)
+			end
+			last = u.t
+			count += 1
+		end
+	end
+	local function round(x: number): number
+		return math.floor(x * 1000 + 0.5) / 1000
+	end
+	return {
+		Seconds = window,
+		Holding = Game.Items.equipped(player),
+		Weapons = weapons,
+		Accepted = accepted,
+		Count = count,
+		PerSecond = if count > 1 and last > first then round((count - 1) / (last - first)) else 0,
+		MinGap = if count > 1 then round(minGap) else 0,
+	}
 end
 
 -- A box of rounds, offered when the pistol clicks empty ("BuyAmmo"): Config.AmmoPack, up to the
@@ -1639,6 +1810,38 @@ function Gun.where(): { any }
 	return out
 end
 
+-- The inventory's picture of a gun that has no uploaded image (Config.IconImages): the gun's own
+-- Creator Store model, a still copy in ReplicatedStorage.ItemModels.<Id> (the gun's frame: barrel
+-- along -Z, up +Y, its grip on the origin) for client UI/ItemView to show. (As Career's loot: the
+-- thing itself, no uploaded photo.) A part-built gun has no copy: its emoji stays.
+local function publishModels()
+	local folder = ReplicatedStorage:FindFirstChild("ItemModels")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "ItemModels"
+		folder.Parent = ReplicatedStorage
+	end
+	for _, gun in Config.Gear do
+		local tpl = template(gun.Id)
+		if not tpl or Config.IconImages[gun.Id] or folder:FindFirstChild(gun.Id) then
+			continue
+		end
+		local m = tpl:Clone()
+		strip(m)
+		m.Name = gun.Id
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanQuery = false
+				d.CanTouch = false
+			end
+		end
+		m:PivotTo(CFrame.new())
+		m.Parent = folder
+	end
+end
+
 function Gun.init(game_)
 	Game = game_
 	Flame.init(Game)
@@ -1646,6 +1849,7 @@ function Gun.init(game_)
 	for _, gun in Config.Gear do
 		Game.Items.registerProp(gun.Id, builder(gun))
 	end
+	publishModels()
 	-- A belt-fed gun (the minigun) comes with a full belt the moment it's yours (bought, loaded
 	-- with the save, given), so the hotbar never reads 0 before the first job; taken away, so is
 	-- its belt.
@@ -1671,7 +1875,21 @@ function Gun.init(game_)
 	for _, p in Players:GetPlayers() do
 		watchBelts(p)
 	end
+	-- (Studio, for Gun.rates: the bat's and the axe's swings count too. "Swings" ticks up at each
+	-- one the server lets through: Items, Career/Tools.)
+	if STUDIO then
+		local function watchSwings(p: Player)
+			p:GetAttributeChangedSignal("Swings"):Connect(function()
+				noteUse(p, Game.Items.equipped(p))
+			end)
+		end
+		Players.PlayerAdded:Connect(watchSwings)
+		for _, p in Players:GetPlayers() do
+			watchSwings(p)
+		end
+	end
 	Players.PlayerRemoving:Connect(function(p)
+		uses[p] = nil
 		nextShot[p] = nil
 		nextBuy[p] = nil
 		lastLine[p] = nil

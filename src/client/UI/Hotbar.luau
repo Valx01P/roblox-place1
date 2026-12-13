@@ -2,7 +2,7 @@
 --   1 Flashlight (equipped at spawn; click toggles it) · 2 Bat (click swings) · then the pistol
 --   and the rifle while they're yours (the rounds they share on the label; client/Gun shoots)
 --   then whatever you carry (bolt cutters, fuses, night items): a square each, as many as you
---   carry (no empty squares, no limit: past 0 they're picked with a click or the bumpers),
+--   carry (no empty squares, no limit: past ten they're on the next page, below),
 --   then, past a divider, what can be bought: a square for every troll (the ones you have with
 --   their charges left), each gun and each perk not yet yours (Config.Perks: the gun light, the
 --   super flashlight), the ones to buy dimmed with their price.
@@ -10,10 +10,23 @@
 --   shop window); once bought it goes in your hands, and an owned gun moves up to its own slot.
 --   In a Career round there's nothing to buy here (its store is the base computer): only what
 --   you have, the trolls with charges left among it, and no square or key ever asks.
+-- More than ten squares (2026-12-13): the bar shows a page of ten at a time, the number keys pick
+-- from the page shown, and a chip at the bar's end (the key's cap, "PAGE", "1/2") turns it: Q
+-- (PAGE_KEY), or a click / tap on the chip. The page follows what's in your hands (the bumpers,
+-- F, a buy), so every square is a key or two away. (Not the mouse wheel: that's the camera's
+-- zoom, first person out to third.)
 -- The bar shrinks to fit narrow screens. Gamepad: L1/R1 cycle (landing on something to buy
 -- asks), R2 uses. Touch: tap a square, then the Use button.
 -- Switching away from the flashlight stows it (light off); coming back turns it back on if it
 -- was on. The server owns `Equipped`; this predicts it so swaps feel instant.
+-- A weapon in hand (Config.isWeapon: any gun, the bat, the axe), 2026-12-13:
+--   E uses it too, when E has nothing else to work (no prompt on screen, none a moment ago:
+--   client/Reach.busy). E is the weapon's only: it never grabs or throws what Carry would.
+--   Tapped, it goes as fast as you tap, down to its Cooldown (Config.useGap); a tap a moment
+--   early waits its turn instead of being lost. Held down (the button, R2, the Use button or
+--   E), it keeps going by itself every Config.holdGap. The server checks each one.
+-- F: the light. With a gun that has the gun light in hand it steps that light full → low → off
+-- (stepGunLight); with anything else it's the flashlight / the headlamp, on and off, as ever.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -24,12 +37,15 @@ local UserInputService = game:GetService("UserInputService")
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Reach = require(script.Parent.Parent.Reach)
+local ItemView = require(script.Parent.ItemView)
 local Theme = require(script.Parent.Theme)
 
 local Hotbar = {}
 -- A night can take the click first (Career: client Carry's click-to-hold and throws, then the spell
 -- book, then 100% Oxygen's fireballs): Hotbar.addIntercept(fn, order), lowest order asked first.
--- Called with `repeated` true for full auto's held-down repeats; returns true if it took the click.
+-- Called with `repeated` true for anything but a fresh click (a held-down repeat, E, a tap going
+-- late: none of them should pick something up or toggle it); returns true if it took the click.
 -- (One list, not wrappers round wrappers: those swapped places every frame and lost Carry's.)
 local intercepts: { { fn: (repeated: boolean) -> boolean, order: number } } = {}
 function Hotbar.addIntercept(fn: (repeated: boolean) -> boolean, order: number?)
@@ -61,7 +77,11 @@ local predicted: string? = nil
 local predictedAt = 0
 local lightMemory = false
 local lastUse = 0
-local triggerHeld = false -- the mouse button / R2 down: an Auto gun keeps firing
+local triggerHeld = false -- the mouse button / R2 / the Use button down: a weapon keeps going
+local keyHeld = false -- USE_KEY down, with a weapon in hand and nothing in reach for it to work
+local queuedAt: number? = nil -- a tap that came a moment early: when its turn comes
+local USE_KEY = Enum.KeyCode.E -- (the prompts' own key: client/Reach.busy says when it's theirs)
+local QUEUE_MAX = 0.35 -- a tap this far ahead of its turn, at the most, waits for it
 local SLOT = 64
 local GAP = 8
 local KEYS = {
@@ -76,6 +96,12 @@ local KEYS = {
 	Enum.KeyCode.Nine,
 	Enum.KeyCode.Zero,
 }
+-- More squares than number keys: a page of PAGE_SIZE shows at a time (the keys pick from it) and
+-- PAGE_KEY turns it. (Q: free on foot. The scooter's spin takes it in the air, at its own higher
+-- priority, and spectating rebinds it while you're down; neither has a hotbar to page.)
+local PAGE_SIZE = #KEYS
+local PAGE_KEY = Enum.KeyCode.Q
+local CHIP_W = 52 -- the page chip at the bar's end
 local TROLL_STROKE = Color3.fromRGB(110, 50, 110)
 local TROLL_TEXT = Color3.fromRGB(255, 160, 210)
 local GOLD = Color3.fromRGB(255, 196, 90)
@@ -100,6 +126,13 @@ local slots: { Slot } = {}
 local bar: Frame
 local barScale: UIScale
 local divider: Frame
+local chip: TextButton -- the page chip: PAGE_KEY's cap, "PAGE", "1/2" (shown past one page)
+local chipKey: TextLabel
+local chipPage: TextLabel
+local page = 1 -- the page of squares shown (1 = the first PAGE_SIZE)
+local focusItem: string? = nil -- what the page last followed, and where in the list it was
+local focusAt = 0
+local pageLabel = PAGE_KEY.Name -- (the key's own letter on this keyboard, once init has asked)
 
 -- (A night's own item, like Career's axe, only in a round of that night: Config.itemInReach.)
 local function has(item: string): boolean
@@ -252,13 +285,55 @@ function Hotbar.equip(item: string)
 	end
 end
 
--- F: the flashlight from anywhere. In hand already (or a gun with the gun light): toggle it.
--- Holding something else: switch to it and switch it on (Hotbar.equip relights it once it's
+-- F with a gun that has the gun light in hand: full → low → off → full. Off and on are the
+-- light's own switch (Controls.toggleFlashlight: FlashlightOn, the battery, and with it the
+-- headlamp's "off till I say", so a light switched off here stays off whatever you hold next).
+-- Low is the gun light's alone (Config.GunLightLow; "GunLight" → server/Gun.setLight, predicted
+-- here through Avatar): it's kept while the light's off or the gun's away, until F brings the
+-- light back up from off, which is always to full.
+local function stepGunLight()
+	local low = deps.Avatar.isGunLightLow()
+	local function set(value: boolean)
+		deps.Avatar.setPredictedGunLow(value)
+		Net.Request:FireServer("GunLight", if value then "Low" else "Full")
+	end
+	local said = "off"
+	if not deps.Avatar.isLightOn() then
+		if low then
+			set(false)
+		end
+		deps.Controls.toggleFlashlight() -- (a dead battery says so, and stays off)
+		if not deps.Avatar.isLightOn() then
+			return
+		end
+		said = "full"
+	elseif not low then
+		set(true)
+		deps.Audio.play("Click", { Volume = 0.5, PlaybackSpeed = 0.98 })
+		said = "low"
+	else
+		deps.Controls.toggleFlashlight()
+		if deps.Avatar.isLightOn() then
+			return -- (it couldn't be switched: a cutscene, the wheel)
+		end
+	end
+	deps.HUD.notify("🔦 Gun light: " .. said, Color3.fromRGB(255, 210, 140))
+end
+
+-- F: the flashlight from anywhere. In hand already: toggle it. A gun with the gun light in hand:
+-- step that light (stepGunLight). Under the headlamp, whatever you hold: toggle it. Holding
+-- something else: switch to the flashlight and switch it on (Hotbar.equip relights it once it's
 -- back in hand).
 function Hotbar.lightKey()
-	-- (Career's headlamp lights with no flashlight on you too: left at base, dropped or lost.)
+	-- (Career's headlamp lights with no flashlight on you too: left at base, dropped or lost. So
+	-- does a gun's own light.)
 	local lamp = player:GetAttribute("CareerHeadlamp") == true
-	if not canAct() or not (has("Flashlight") or lamp) or deps.Controls.inScene() or handsFull(true) then
+	local gunLit = Config.gunLight(player, Hotbar.equipped()) and player:GetAttribute("CarryingHeavy") ~= true
+	if not canAct() or not (has("Flashlight") or lamp or gunLit) or deps.Controls.inScene() or handsFull(true) then
+		return
+	end
+	if gunLit then
+		stepGunLight()
 		return
 	end
 	if Config.lightSource(player, Hotbar.equipped()) then
@@ -299,6 +374,36 @@ local function offer(item: string, how: string)
 	end)
 end
 
+-- The page the number keys pick from: PAGE_SIZE squares of `list` at a time. It follows what's in
+-- your hands (or being asked about) whenever that changes or moves in the list (the bumpers, F, a
+-- buy, something before it used up), and otherwise stays where PAGE_KEY left it.
+-- Returns how many squares come before the page's first, and how many pages there are.
+local function paging(list: { string }): (number, number)
+	local pages = math.max(1, math.ceil(#list / PAGE_SIZE))
+	local focus = deps.Confirm.showing() or Hotbar.equipped()
+	local at = table.find(list, focus) or 0
+	if focus ~= focusItem or at ~= focusAt then
+		focusItem, focusAt = focus, at
+		if at > 0 then
+			page = math.ceil(at / PAGE_SIZE)
+		end
+	end
+	page = math.clamp(page, 1, pages)
+	return (page - 1) * PAGE_SIZE, pages
+end
+
+-- PAGE_KEY, or a click on the page chip: the next page of squares, round to the first again.
+-- False (and nothing done) with one page or no bar.
+local function flipPage(): boolean
+	local _, pages = paging((layout()))
+	if not bar.Visible or pages <= 1 then
+		return false
+	end
+	page = page % pages + 1
+	deps.Audio.play("Click", { Volume = 0.25, PlaybackSpeed = 0.8 })
+	return true
+end
+
 -- The bumpers step through every square with something in it: what you have goes in your hands,
 -- something to buy asks (and the next step carries on from it).
 local function cycle(step: number)
@@ -316,9 +421,11 @@ local function cycle(step: number)
 	end
 end
 
--- The square at `index` (keys 1-9, 0 / a tap): equip what's in it, or ask to buy it.
+-- The square at `index` of the page shown (keys 1-9, 0 / a tap): equip what's in it, or ask to
+-- buy it.
 local function pick(index: number)
-	local item = (layout())[index]
+	local list = layout()
+	local item = list[paging(list) + index]
 	if not item or handsFull() then
 		return
 	elseif has(item) then
@@ -329,11 +436,18 @@ local function pick(index: number)
 	end
 end
 
-function Hotbar.use(repeated: boolean?)
+-- A use of what's in your hands. `how`:
+--   "click"   a fresh press (the mouse, R2, the Use button, a tap on its square): the intercepts
+--             get first say, and whatever's in hand answers
+--   "key"     E: a weapon's only
+--   "queued"  a tap that came a moment early, going now its turn has come
+--   "hold"    held down: the weapon's own repeat, Config.holdGap apart
+local function attempt(how: string)
 	if not canAct() or deps.Controls.inScene() then
 		return
 	end
-	if intercepted(repeated == true) then
+	local fresh = how == "click"
+	if intercepted(not fresh) then
 		return
 	end
 	if player:GetAttribute("CarryingHeavy") == true then
@@ -341,10 +455,15 @@ function Hotbar.use(repeated: boolean?)
 	end
 	local item = Hotbar.equipped()
 	if item == "Flashlight" then
-		deps.Controls.toggleFlashlight()
+		if fresh then
+			deps.Controls.toggleFlashlight()
+		end
 		return
 	end
 	local info = Config.Items[item]
+	if not fresh and not Config.isWeapon(item) then
+		return -- (only a weapon repeats, or answers to E)
+	end
 	if item == "Bat" or (info and info.Use) then
 		-- (Not in the intro, a cutscene or on the results card: the server ignores those clicks, so
 		-- don't swing at nothing.)
@@ -358,15 +477,27 @@ function Hotbar.use(repeated: boolean?)
 			offer(item, "use") -- (that was the last one: the server's putting the light back)
 			return
 		end
-		-- The bat, a troll, or a night item with a server-side use (Items.registerUse).
-		local cooldown = if item == "Bat" then Config.BatCooldown else (info.Cooldown or 0.5)
+		-- The bat, a troll, or a night item with a server-side use (Items.registerUse): tapped, as
+		-- fast as its Cooldown; held down, a weapon's own slower pace.
+		local gap = Config.useGap(item)
+		if how == "hold" then
+			gap = Config.holdGap(item) or gap
+		end
 		local t = os.clock()
-		if t - lastUse < cooldown or cooling(item) > 0 then
+		local wait = lastUse + gap - t
+		if wait > 0 or cooling(item) > 0 then
+			-- (A weapon's tap a moment early isn't lost: it goes when its turn comes, the Heartbeat below.)
+			if how ~= "hold" and wait > 0 and wait <= QUEUE_MAX and Config.isWeapon(item) then
+				queuedAt = lastUse + gap
+			end
 			return
 		end
 		lastUse = t
+		queuedAt = nil
 		if Config.Guns[item] and deps.Gun then
-			deps.Gun.fire(item) -- (the shot's own feedback, then the "Use" with the camera's aim)
+			-- (The shot's own feedback, then the "Use" with the camera's aim. Only a fresh click on an
+			-- empty gun offers a box of rounds: E is the buy confirm's "yes".)
+			deps.Gun.fire(item, not fresh)
 			return
 		end
 		if item == "Bat" or info.Swing then
@@ -374,9 +505,20 @@ function Hotbar.use(repeated: boolean?)
 		end
 		local cam = workspace.CurrentCamera
 		Net.Request:FireServer("Use", cam and cam.CFrame.LookVector)
-	elseif info then
+	elseif info and fresh then
 		deps.HUD.notify(info.Icon .. " " .. info.Hint, Color3.fromRGB(255, 210, 140))
 	end
+end
+
+-- A click with what's in your hands (`repeated`: a held-down repeat of one).
+function Hotbar.use(repeated: boolean?)
+	attempt(if repeated then "hold" else "click")
+end
+
+-- Is the use button down: the mouse, R2, the Use button, or E as a weapon's? (For a night's own
+-- held fire, like Career/Oxygen's fireballs, to keep going under E too.)
+function Hotbar.isHeld(): boolean
+	return triggerHeld or keyHeld
 end
 
 -- UI --------------------------------------------------------------------------------------
@@ -466,7 +608,8 @@ local function makeSlot(index: number): Slot
 		Parent = b,
 	})
 	b.Activated:Connect(function()
-		local item = (layout())[index]
+		local list = layout()
+		local item = list[paging(list) + index]
 		if item and Hotbar.equipped() == item and Theme.isTouch() then
 			Hotbar.use() -- tap the held item again to use it on touch screens
 		else
@@ -493,30 +636,52 @@ local function refresh()
 		return
 	end
 	local list, regular = layout()
-	while #slots < #list do
+	-- The page shown: squares `first + 1` to `first + shown` of the list, under keys 1 to 0.
+	local first, pages = paging(list)
+	local shown = math.min(#list - first, PAGE_SIZE)
+	while #slots < math.min(#list, PAGE_SIZE) do
 		table.insert(slots, makeSlot(#slots + 1))
 	end
-	divider.LayoutOrder = regular * 2 + 1
-	divider.Visible = #list > regular
+	-- (the divider only where this page has squares on both sides of it)
+	local split = regular - first
+	divider.LayoutOrder = split * 2 + 1
+	divider.Visible = split > 0 and split < shown
+	chip.Visible = pages > 1
+	if chip.Visible then
+		-- (its key for a keyboard; a touch screen or a pad just has the chip to tap, the bumpers)
+		local last = UserInputService:GetLastInputType()
+		local keys = not Theme.isTouch() and not string.find(last.Name, "Gamepad", 1, true)
+		chipKey.Text = if keys then pageLabel else "›"
+		chipPage.Text = string.format("%d/%d", page, pages)
+	end
+	-- (for a test to read: "<squares> <page>/<pages>", e.g. "23 2/3")
+	local paged = string.format("%d %d/%d", #list, page, pages)
+	if bar:GetAttribute("Paged") ~= paged then
+		bar:SetAttribute("Paged", paged)
+	end
 	-- Shrink the whole bar to fit the screen (a phone in portrait, a night with a full pocket).
 	local cam = workspace.CurrentCamera
-	local width = #list * (SLOT + GAP) + (if divider.Visible then 2 + GAP else 0)
+	local width = shown * (SLOT + GAP)
+		+ (if divider.Visible then 2 + GAP else 0)
+		+ (if chip.Visible then CHIP_W + GAP else 0)
 	barScale.Scale = if cam then math.clamp((cam.ViewportSize.X - 24) / width, 0.4, 1) else 1
 	local equipped = Hotbar.equipped()
 	local offered = deps.Confirm.showing() -- (the square being asked about, if any)
 	for i, s in slots do
-		local item = list[i] or nil
+		local item = if i <= shown then list[first + i] else nil
 		local info = item and Config.Items[item]
 		local troll = item and trollById[item]
 		local gun = item and Config.Guns[item]
 		local perk = item and Config.PerkById[item]
-		s.button.Visible = i <= #list
+		s.button.Visible = i <= shown
 		s.badge.Text = ""
 		s.shade.Visible = false
 		local owned = item ~= nil and has(item)
 		local forSale = (troll ~= nil or gun ~= nil or perk ~= nil) and not owned
 		local picture = item and Config.IconImages[item]
-		s.image.Visible = picture ~= nil
+		-- (No picture: the item's own model in its place, if there's one to show. UI/ItemView.)
+		local viewed = ItemView.set(s.image, if picture then nil else item, if forSale then 0.6 else 0)
+		s.image.Visible = picture ~= nil or viewed
 		s.image.Image = picture or ""
 		s.image.ImageTransparency = if forSale then 0.6 else 0
 		if info and forSale then
@@ -552,7 +717,7 @@ local function refresh()
 			s.icon.Text = ""
 			s.name.Text = ""
 		end
-		if picture then
+		if picture or viewed then
 			s.icon.Text = "" -- (the picture's in its place)
 		end
 		local on = item ~= nil and item == equipped
@@ -578,6 +743,13 @@ local function bind()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, table.unpack(KEYS))
+	-- More squares than keys: PAGE_KEY turns the page they pick from (passed on with one page).
+	ContextActionService:BindAction("GigglesPage", function(_, state)
+		if state == Enum.UserInputState.Begin and flipPage() then
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, PAGE_KEY)
 	ContextActionService:BindAction("GigglesLight", function(_, state)
 		if state == Enum.UserInputState.Begin then
 			Hotbar.lightKey()
@@ -604,32 +776,61 @@ local function bind()
 	ContextActionService:SetPosition("GigglesUse", UDim2.new(1, -190, 1, -170))
 	-- Mouse: clicks on UI never reach here (gameProcessed), nor while the cursor is freed or a
 	-- panel's up (a stray click beside the buy confirm mustn't spend a troll).
+	-- USE_KEY (E) with a weapon in hand uses it, unless E has something to work: a prompt on
+	-- screen or only just gone (Reach.busy), or anything that sank the key (a hiding place's
+	-- "leave", the car's "get out", the buy confirm's "yes": gameProcessed). It's never sunk here,
+	-- so all of those still get it.
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed or input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+		if gameProcessed or deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
 			return
 		end
-		if deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
-			return
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			triggerHeld = true
+			attempt("click")
+		elseif input.KeyCode == USE_KEY and Config.isWeapon(Hotbar.equipped()) and not Reach.busy(USE_KEY) then
+			keyHeld = true
+			attempt("key")
 		end
-		triggerHeld = true
-		Hotbar.use()
 	end)
 	UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			triggerHeld = false
+		elseif input.KeyCode == USE_KEY then
+			keyHeld = false
 		end
 	end)
-	-- Full auto (Config.Guns .Auto): held down, it keeps going at the gun's own cooldown.
+	-- (The window's lost focus: the release never comes, and nothing should go on firing.)
+	UserInputService.WindowFocusReleased:Connect(function()
+		triggerHeld, keyHeld, queuedAt = false, false, nil
+	end)
+	-- Held down, a weapon keeps going by itself at its own pace (Config.holdGap: full auto at the
+	-- gun's Cooldown, the pistol, the bat and the axe slower), and a tap that came a moment early
+	-- goes as its turn comes. Anything else in hand: the hold's over (switching to a gun with the
+	-- button still down doesn't start it firing).
 	RunService.Heartbeat:Connect(function()
-		if not triggerHeld then
+		if not (triggerHeld or keyHeld or queuedAt) then
 			return
 		end
-		local gun = Config.Guns[Hotbar.equipped()]
-		if not gun or not gun.Auto or deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
-			triggerHeld = triggerHeld and gun ~= nil and gun.Auto == true
+		local item = Hotbar.equipped()
+		local gap = Config.holdGap(item)
+		if not gap then
+			triggerHeld, keyHeld, queuedAt = false, false, nil
+			return
+		elseif deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
+			keyHeld, queuedAt = false, nil -- (a panel's up: E is the panel's own there)
 			return
 		end
-		Hotbar.use(true)
+		if keyHeld and not UserInputService:IsKeyDown(USE_KEY) then
+			keyHeld = false -- (its release went to something else: the chat, the Roblox menu)
+		end
+		local t = os.clock()
+		if queuedAt and t >= queuedAt then
+			queuedAt = nil
+			attempt("queued")
+		end
+		if (triggerHeld or keyHeld) and t - lastUse >= gap then
+			attempt("hold")
+		end
 	end)
 end
 
@@ -664,7 +865,96 @@ function Hotbar.init(dependencies)
 		Visible = false,
 		Parent = bar,
 	})
+	-- The page chip, last on the bar once there's more than a page of squares: PAGE_KEY in a key
+	-- cap, "PAGE", and "1/2". A click or a tap turns the page too.
+	chip = Theme.new("TextButton", {
+		Name = "Page",
+		Size = UDim2.fromOffset(CHIP_W, SLOT),
+		BackgroundColor3 = C.Panel,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		LayoutOrder = 1000,
+		Visible = false,
+		Parent = bar,
+	})
+	Theme.corner(chip, 9)
+	Theme.stroke(chip, C.Stroke, 2)
+	chipKey = Theme.label({
+		Name = "Key",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 7),
+		Size = UDim2.fromOffset(26, 22),
+		BackgroundColor3 = C.PanelLight,
+		BackgroundTransparency = 0,
+		Font = Theme.Bold,
+		TextSize = 15,
+		TextColor3 = GOLD,
+		TextWrapped = false,
+		Text = "",
+		Parent = chip,
+	})
+	Theme.corner(chipKey, 5)
+	Theme.stroke(chipKey, C.Muted, 1)
+	Theme.label({
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 32),
+		Size = UDim2.new(1, 0, 0, 12),
+		Font = Theme.Bold,
+		TextSize = 10,
+		TextColor3 = C.Muted,
+		TextWrapped = false,
+		Text = "PAGE",
+		Parent = chip,
+	})
+	chipPage = Theme.label({
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -4),
+		Size = UDim2.new(1, 0, 0, 16),
+		Font = Theme.Bold,
+		TextSize = 14,
+		TextColor3 = C.Text,
+		TextWrapped = false,
+		Text = "",
+		Parent = chip,
+	})
+	chip.Activated:Connect(flipPage)
+	-- (the key's own letter on this keyboard's layout, if the engine knows it)
+	local ok, letter = pcall(function()
+		return UserInputService:GetStringForKeyCode(PAGE_KEY)
+	end)
+	if ok and typeof(letter) == "string" and letter ~= "" then
+		pageLabel = string.upper(letter)
+	end
 	bind()
+	-- (a test's hand on it, from the server's debug `career hotbarkey`: "page", a square's key,
+	-- "use" (one click), "e" (USE_KEY, as the binding takes it), "hold3" (the button down for 3
+	-- seconds), "light" (F))
+	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
+		if kind ~= "HotbarKey" then
+			return
+		elseif a == "page" then
+			flipPage()
+		elseif a == "use" then
+			attempt("click")
+		elseif a == "e" then
+			if Config.isWeapon(Hotbar.equipped()) and not Reach.busy(USE_KEY) then
+				attempt("key")
+			end
+		elseif a == "light" then
+			Hotbar.lightKey()
+		elseif type(a) == "string" and string.sub(a, 1, 4) == "hold" then
+			triggerHeld = true
+			attempt("click")
+			task.delay(tonumber(string.sub(a, 5)) or 2, function()
+				triggerHeld = false
+			end)
+		elseif tonumber(a) then
+			local n = math.floor(tonumber(a) :: number)
+			pick(if n == 0 then PAGE_SIZE else n)
+		end
+	end)
 	player.CharacterAdded:Connect(function()
 		predicted = nil
 		lightMemory = false

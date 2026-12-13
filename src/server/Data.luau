@@ -310,6 +310,13 @@ function Data.loadGear(player: Player, saved: any, ammo: any)
 		-- (A save from the old one-gun shop says "Gun": that was the pistol's slot.)
 		Data.giveGear(player, gear.Id, owned[gear.Id] == true or (gear.Id == "Pistol" and owned.Gun == true))
 	end
+	-- (2026-12-13: the napalm launcher is its own item now. A save from before the split has no
+	-- word on it, and whoever owned "Flamethrower" then had paid for the napalm it was: they keep
+	-- both. gearPayload writes false for it from here on, so buying the flamethrower later doesn't
+	-- bring the launcher with it.)
+	if owned.NapalmLauncher == nil and owned.Flamethrower == true then
+		Data.giveGear(player, "NapalmLauncher", true)
+	end
 	for _, perk in Config.Perks do -- (the perks keep to the same record: Config.Perks)
 		Data.giveGear(player, perk.Id, owned[perk.Id] == true)
 	end
@@ -323,6 +330,7 @@ function Data.gearPayload(player: Player): { [string]: boolean }
 			out[gear.Id] = true
 		end
 	end
+	out.NapalmLauncher = out.NapalmLauncher == true -- (false, not nil: loadGear's old-save rule)
 	for _, perk in Config.Perks do
 		if Data.ownsGear(player, perk.Id) then
 			out[perk.Id] = true

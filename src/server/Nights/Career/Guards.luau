@@ -100,9 +100,9 @@ local LETTERS = Color3.fromRGB(236, 238, 242)
 
 -- Natural skin: peach through light to dark brown.
 local SKINS = {
-	Color3.fromRGB(232, 182, 150),
-	Color3.fromRGB(198, 140, 104),
-	Color3.fromRGB(156, 102, 68),
+	Color3.fromRGB(202, 128, 104),
+	Color3.fromRGB(176, 110, 82),
+	Color3.fromRGB(140, 90, 62),
 	Color3.fromRGB(108, 68, 44),
 }
 local FACES = { 144075659, 7074764 }

@@ -25,7 +25,10 @@
 --            on every fresh body)
 --   Regen    Career/Body heals you faster after a few seconds unhurt (no attribute)
 --   Headlamp CareerHeadlamp = true: a lamp on your head whatever you hold (Config.headlamp), lit
---            when bought and on by itself on every job (Career/Body) till F switches it off
+--            when bought and on by itself on every job (Career/Body) till F switches it off.
+--            (With a gun that has the gun light in hand, F steps that light full → low → off
+--            instead, client UI/Hotbar; its off is this same switch, so the headlamp stays off
+--            with it till F again. Low is the gun light's alone: GunLightLow, server/Gun.setLight.)
 --   Heavy    CareerHeavy = the level (1-2): the heavy carry reads it
 -- (Levels of 0 leave those attributes nil; Upgrades.clear takes every one off.)
 -- The gear (phase 2): abilities and tools are yours once bought ("CareerTool_<Id>") till they're
@@ -366,7 +369,7 @@ function Upgrades.buyPerk(player: Player, id: any): string
 	notify(
 		player,
 		if perk.Id == "GunLight"
-			then "Gun light: fitted. F with a gun in your hands."
+			then "Gun light: fitted. F with a gun in your hands: full, low, off."
 			else string.format("%s: fitted.", title)
 	)
 	saveSoon(player)

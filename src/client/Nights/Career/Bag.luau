@@ -22,6 +22,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local CareerIcons = require(ReplicatedStorage.Shared.CareerIcons)
 local LootView = require(script.Parent.LootView)
+local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Bag = {}
@@ -215,8 +216,11 @@ local function refresh()
 			s.name.Text = tostring(e.name or "?")
 			s.value.Text = money(v)
 			-- (gear you picked back up: its hotbar icon; loot: its own model)
-			s.icon.Image = if e.gear then CareerIcons.kit({ id = e.gear }) or "" else ""
+			-- (gear with no image: its own model too, UI/ItemView)
+			local kitIcon = if e.gear then CareerIcons.kit({ id = e.gear }) else nil
+			s.icon.Image = kitIcon or ""
 			LootView.set(s.icon, if e.gear then nil else e.id)
+			ItemView.set(s.icon, if e.gear and not kitIcon then tostring(e.gear) else nil)
 			s.icon.Visible = true
 			s.frame.BackgroundTransparency = 0.3
 		else

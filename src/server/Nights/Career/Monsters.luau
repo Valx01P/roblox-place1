@@ -24,6 +24,17 @@
 --   The cultists: 2–3 groups of 3–5 from the heist's start, on the sidewalks and the dark edges,
 --   not part of the encounters (and not in the cap). They only stare, unless you hit one: then
 --   the group cuts you, and takes you to the abandoned house's cell instead of killing you.
+--   The night's fixtures (2026-12-13; Creatures has what each does), out from the heist's start
+--   like the cultists, not encounters, not in the cap, never culled: the king (one a night, far
+--   off: it calls packs of quick grinners onto whoever it's after), the shades (FIXED.shades of
+--   them, each alone in a dark spot: hurt one and four more come, once; one that's gone is put
+--   back in time) and the walkers (FIXED.walkers, on the park's ring path and the roadside by it:
+--   they stop and stare, and sprint at whoever comes close). What the king and a shade bring out
+--   is counted in the cap like any encounter (the director waits while a pack's up), and nothing
+--   of theirs comes out past HARD_CAP or after 06:00.
+--   The base camp (2026-12-13): nothing is ever put out there (Creatures.inBase: every spot this
+--   and Creatures pick passes over it, and Creatures.spawnOne turns one down). Only a debug spawn
+--   stands there: `career spawn <Kind>`, `king here`, `shade here`, `walker here`.
 --   The abandoned house (kind "Abandoned", if the map has it): stocked at the heist's start,
 --   dormant until someone's inside or its boards come off (Creatures.stockHouse); its cell.
 --   A torch held on outdoors in the dark draws them (a "CareerLight" noise where you stand).
@@ -38,11 +49,14 @@
 --   Monsters.bodyCount() -> number                 people killed this heist
 --   Monsters.describe() -> string
 --   Monsters.debug(d)   career creatures | spawn <Kind> | kills <n> | teacher hp|hit|kill|call |
---                       hp [radius] | cultists [provoke] | cell open|take|wake | monsters
+--                       hp [radius] | cultists [provoke] | cell open|take|wake | monsters |
+--                       king [here|go|call|kill] | shade [here|go|hit] | walker [here|park|go] |
+--                       pace [radius] | basecamp [n]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 local Server = script.Parent.Parent.Parent
@@ -77,10 +91,8 @@ local WEIGHTS = {
 	{ "Grinner", 24 },
 	{ "Hall", 12 },
 	{ "Gnome", 12 },
-	{ "Shade", 9 },
-	{ "Skinwalker", 8 },
-	{ "Brute", 5 }, -- (2026-12-12: the three new bodies)
 	-- (no dogs: the user's call, 2026-12-11. Their def stays in Creatures, never spawned.)
+	-- (no king, shades or walkers: they're the night's fixtures, below, since 2026-12-13.)
 }
 local SIZES = {
 	Creep = { 2, 3 },
@@ -88,13 +100,21 @@ local SIZES = {
 	Hall = { 1, 1 },
 	Gnome = { 2, 4 },
 	Dog = { 2, 2 },
-	Shade = { 1, 1 },
-	Skinwalker = { 1, 1 },
-	Brute = { 1, 1 },
+	Summoned = { 5, 8 }, -- (debug spawn: a pack as the king calls one)
+	ShadeKin = { 4, 4 }, -- (debug spawn: the four)
 }
-local SPREAD = { Creep = 6, Gnome = 9, Dog = 4 }
+local SPREAD = { Creep = 6, Gnome = 9, Dog = 4, Summoned = 8, ShadeKin = 8 }
 local CULT_GROUPS = { 2, 3 } -- (from the heist's start; a crew of three or more always gets 3)
-local STALKS = { Grinner = true, Dog = true, Shade = true, Skinwalker = true } -- (they find you themselves: Minions' stalk)
+local STALKS = { Grinner = true, Dog = true } -- (they find you themselves: Minions' stalk)
+
+-- The night's fixtures, put out once at the heist's start (the king: one, Creatures.king's own rule).
+local FIXED = {
+	shades = { 3, 4 }, -- originals, each in its own dark spot
+	shadeRefill = 300, -- seconds: this often, one that's gone is put back somewhere dark (not from 06:00)
+	walkers = { 1, 2 }, -- on the park's walk (a crew of three or more always gets 2)
+}
+-- What the king and the shades bring out can go past the cap (a pack is 8), never past this.
+local HARD_CAP = 28
 
 local BIGFOOT_AFTER = { 20, 40 } -- seconds after the grinner's down
 local BIGFOOT_GIVE_UP = 180 -- (nobody out on foot all that while: the next grinner may bring it)
@@ -137,6 +157,9 @@ local lastAt = 0 -- (the last encounter)
 local jitter = 1
 local firstAt = 0
 local nextTry = 0
+
+local shadesTonight = 0 -- (how many originals this heist keeps up)
+local shadeRefillAt = 0
 
 local bigfoot = { done = false, pending = false, who = nil :: Player?, at = 0, giveUpAt = 0 }
 
@@ -312,10 +335,11 @@ local function cap(): number
 	return math.min(CAP_MAX, CAP + math.floor(m / 120) + math.min(3, participants() - 1))
 end
 
--- (Not the house's, not the cultists: they're there from the start, apart from all this.)
+-- (Not the house's, not the cultists, not the fixtures: they're there from the start, apart from all
+-- this. What the king and a shade bring out is in it.)
 local function outdoorAlive(): number
 	return Creatures.alive(function(info)
-		return not info.house and info.key ~= "Cultist"
+		return not info.house and not info.fixed and info.key ~= "Cultist"
 	end)
 end
 
@@ -437,7 +461,7 @@ local function encounter(t: number, key: string?, force: boolean?): number
 end
 
 -- What's been out a long while after nobody, far from everyone and out of sight, goes back into the
--- dark (room for what comes next). Never the big one, the dead, or the house's.
+-- dark (room for what comes next). Never the big one, the dead, the house's, or a fixture.
 local function cull(t: number)
 	for m, info in Creatures.tracked() do
 		local st = m:GetAttribute("MinionState")
@@ -445,6 +469,7 @@ local function cull(t: number)
 		if
 			m.Parent
 			and not info.house
+			and not info.fixed
 			and info.key ~= "Bigfoot"
 			and info.key ~= "Cultist"
 			and t - info.at > LINGER
@@ -508,6 +533,36 @@ local function direct(t: number)
 			nextTry = t + 8 -- (nowhere to put it, or no room: try again in a bit)
 		end
 	end
+	-- An original shade that's gone (killed, or off after its kill): another, somewhere dark.
+	if t >= shadeRefillAt then
+		shadeRefillAt = t + FIXED.shadeRefill
+		if not dawn() and Creatures.shadesUp() < shadesTonight then
+			Creatures.shade()
+		end
+	end
+end
+
+-- The night's fixtures, out at the heist's start: the king, the shades, the walkers (each on its
+-- own: one that can't be put out doesn't stop the rest).
+local function fixtures()
+	local function put(what: string, f: () -> ())
+		local ok, err = pcall(f)
+		if not ok then
+			warn("[Career/Monsters] " .. what .. ":", err)
+		end
+	end
+	put("king", function()
+		Creatures.king()
+	end)
+	put("shades", function()
+		Creatures.shades(shadesTonight)
+	end)
+	put("walkers", function()
+		local n = if participants() >= 3 then FIXED.walkers[2] else rng:NextInteger(FIXED.walkers[1], FIXED.walkers[2])
+		for _ = 1, n do
+			Creatures.walker()
+		end
+	end)
 end
 
 -- A torch on, outdoors in the dark: something out there notices.
@@ -528,7 +583,8 @@ end
 
 -- The teacher ------------------------------------------------------------------------------------------
 
--- The woods' edge (each wild's rim, toward the houses) and the dark stretches of road.
+-- The woods' edge (each wild's rim, toward the houses) and the dark stretches of road. None of it
+-- in the base camp.
 local function fillPatrol()
 	table.clear(patrol)
 	local centre = V3(4000, 0, 0)
@@ -547,7 +603,7 @@ local function fillPatrol()
 		for _, turn in { -0.6, 0, 0.6 } do
 			local d = CFrame.Angles(0, turn, 0):VectorToWorldSpace(dir)
 			local g = Creatures.ground(c + d * (w.radius or 40) * 0.8)
-			if g and not Creatures.refuge(g) then
+			if g and not Creatures.refuge(g) and not Creatures.inBase(g) then
 				table.insert(patrol, g + V3(0, 2, 0))
 			end
 		end
@@ -556,14 +612,14 @@ local function fillPatrol()
 	for i, n in nodes do
 		if i % 2 == 0 and typeof(n) == "Vector3" and not Creatures.lampNear(n, 32) then
 			local g = Creatures.ground(n)
-			if g and not Creatures.refuge(g) then
+			if g and not Creatures.refuge(g) and not Creatures.inBase(g) then
 				table.insert(patrol, g + V3(0, 2, 0))
 			end
 		end
 	end
 	if #patrol == 0 then
 		for _, n in nodes do
-			if typeof(n) == "Vector3" then
+			if typeof(n) == "Vector3" and not Creatures.inBase(n) then
 				table.insert(patrol, n + V3(0, 2, 0))
 			end
 		end
@@ -615,6 +671,15 @@ local function park()
 	end
 end
 
+-- Where he comes out: in the trees somewhere near `near`, out of everyone's sight (else anywhere
+-- in them; never the base camp: Creatures.wildSpot).
+local function wakeSpot(near: Vector3?): Vector3?
+	local box = V3(3, 8, 3)
+	return (near and Creatures.wildSpot(near, 110, 220, 100, box))
+		or (near and Creatures.wildSpot(near, 80, 320, 80, box))
+		or Creatures.wildSpot(nil, 0, math.huge, 130, box)
+end
+
 -- Out of the trees somewhere near one of the crew (out of their sight), and off toward them.
 local function wake(): boolean
 	local _, _, root = api.parts()
@@ -627,9 +692,7 @@ local function wake(): boolean
 		who, r = pickWho()
 	end
 	local near = r and r.Position
-	local at = (near and Creatures.wildSpot(near, 110, 220, 100, V3(3, 8, 3)))
-		or (near and Creatures.wildSpot(near, 80, 320, 80, V3(3, 8, 3)))
-		or Creatures.wildSpot(nil, 0, math.huge, 130, V3(3, 8, 3))
+	local at = wakeSpot(near)
 	if not at then
 		return false
 	end
@@ -1003,6 +1066,8 @@ function Monsters.start(out: any?)
 	teacher.near = nil
 	teacher.nextRoll = t + ROLL_EVERY
 	table.clear(lastLight)
+	shadesTonight = rng:NextInteger(FIXED.shades[1], FIXED.shades[2])
+	shadeRefillAt = t + FIXED.shadeRefill
 	task.delay(1.5, function() -- (after every part's start: the house's boards are up)
 		if not active then
 			return
@@ -1013,6 +1078,7 @@ function Monsters.start(out: any?)
 		if not ok then
 			warn("[Career/Monsters] cultists:", err)
 		end
+		fixtures()
 	end)
 end
 
@@ -1071,8 +1137,23 @@ function Monsters.describe(): string
 		end
 	end
 	local parts = {}
+	-- (Brute: the king. Summoned: its pack. ShadeKin: the four a shade brings.)
 	for _, key in
-		{ "Creep", "Grinner", "Hall", "Shade", "Skinwalker", "Brute", "Gnome", "Dog", "Called", "Bigfoot", "Cultist" }
+		{
+			"Creep",
+			"Grinner",
+			"Hall",
+			"Gnome",
+			"Dog",
+			"Called",
+			"Bigfoot",
+			"Cultist",
+			"Brute",
+			"Summoned",
+			"Shade",
+			"ShadeKin",
+			"Skinwalker",
+		}
 	do
 		if up[key] then
 			table.insert(parts, string.format("%s %d", key, up[key]))
@@ -1083,7 +1164,7 @@ function Monsters.describe(): string
 	local st = if api then api.state() else "?"
 	local hp = Game and Game.Monster and Game.Monster.health and Game.Monster.health()
 	return string.format(
-		"%s · %s · outdoors %d/%d (%s), %d bodies · %d killed → every %ds, next in %ds%s · big one %s · teacher %s%s%s%s · %s · %s",
+		"%s · %s · outdoors %d/%d (%s), %d bodies · %d killed → every %ds, next in %ds%s · big one %s · teacher %s%s%s%s · %s · %s · %s",
 		if active then "on" else "off",
 		if minutes then string.format("%02d:%02d", (23 + math.floor(minutes / 60)) % 24, minutes % 60) else "--:--",
 		outdoorAlive(),
@@ -1100,7 +1181,8 @@ function Monsters.describe(): string
 		if teacher.dead then " (dead)" elseif teacher.out then " (out)" elseif teacher.shown then " (been)" else "",
 		if teacher.out then string.format(", %d of his up", calledUp()) else "",
 		Creatures.cultReport(),
-		Creatures.houseReport()
+		Creatures.houseReport(),
+		Creatures.fixedReport()
 	)
 end
 
@@ -1126,6 +1208,13 @@ local KEYS = {
 	brute = "Brute",
 	fleshking = "Brute",
 	faces = "Brute",
+	king = "Brute",
+	monsterking = "Brute",
+	summoned = "Summoned",
+	kinggrinner = "Summoned",
+	pack = "Summoned",
+	shadekin = "ShadeKin",
+	kin = "ShadeKin",
 }
 
 function Monsters.debug(dbg: { [string]: any })
@@ -1134,7 +1223,9 @@ function Monsters.debug(dbg: { [string]: any })
 	end
 	dbg.creatures = dbg.monsters
 	-- career spawn <Kind>: one (or its usual group) about 30 studs in front of you; the cap and the
-	-- hour don't matter. "encounter": a roll on the table, placed as the night would.
+	-- hour don't matter, and nor does the base camp: these are debug spawns (Creatures' opts.debug),
+	-- the one thing that may stand there, and one put out this way is as it would be anywhere.
+	-- "encounter": a roll on the table, placed as the night would (so never in the base).
 	dbg.spawn = function(player: Player, arg: any): string
 		local raw = string.lower(tostring(arg or ""))
 		if raw == "encounter" or raw == "" then
@@ -1147,24 +1238,308 @@ function Monsters.debug(dbg: { [string]: any })
 		local key = KEYS[raw]
 		local r = Game.Survivors.root(player)
 		if not key or not r then
-			return "career spawn creep|grinner|called|hall|shade|skinwalker|brute|cultist|gnome|bigfoot|encounter"
+			return "career spawn creep|grinner|called|hall|gnome|cultist|bigfoot|king|pack|shade|shadekin|walker|encounter"
 		end
-		local ahead = Creatures.spotNear(r.Position, r.CFrame.LookVector, 30, 14)
-			or (r.Position + r.CFrame.LookVector * 30)
+		local look = r.CFrame.LookVector
+		local ahead = Creatures.spotNear(r.Position, look, 30, 14, nil, true) or (r.Position + look * 30)
 		if key == "Cultist" then
-			local n = Creatures.cultists(1, ahead)
+			local n = Creatures.cultists(1, ahead, true)
 			return string.format("%d cultists out (passive: hit one to set them off)", n)
 		end
 		if key == "Bigfoot" then
-			local m = Creatures.bigfoot(player, 45)
+			local m = Creatures.bigfoot(player, 45, true)
 			bigfoot.done = bigfoot.done or m ~= nil
 			return if m then "the big one's in the trees" else "nowhere to put it"
 		end
+		-- (The fixtures: as `king here`, `shade here`, `walker here`.)
+		if key == "Brute" then
+			return dbg.king(player, "here")
+		elseif key == "Shade" then
+			return dbg.shade(player, "here")
+		elseif key == "Skinwalker" then
+			return dbg.walker(player, "here")
+		end
 		local size = SIZES[key] or { 1, 2 }
 		local group = if key == "Called"
-			then Creatures.called(ahead, 2, r.Position)
-			else Creatures.group(key, ahead, rng:NextInteger(size[1], size[2]), SPREAD[key], r.Position)
+			then Creatures.called(ahead, 2, r.Position, true)
+			else Creatures.group(
+				key,
+				ahead,
+				rng:NextInteger(size[1], size[2]),
+				SPREAD[key],
+				r.Position,
+				{ debug = true }
+			)
 		return string.format("%d %s out", #group, key)
+	end
+	-- A spot `dist` studs in front of `r` (debug spawns: in the base camp too), and you put down
+	-- somewhere (on your feet, looking at `look`).
+	local function inFront(r: BasePart, dist: number, clear: number, box: Vector3?): Vector3
+		local look = r.CFrame.LookVector
+		local at = Creatures.spotNear(r.Position, look, dist, clear, box, true)
+		if not at then
+			local straight = r.Position + flat(look).Unit * dist
+			at = Creatures.ground(straight) or straight
+		end
+		return at
+	end
+	local function putPlayer(player: Player, at: Vector3, look: Vector3?)
+		local c = player.Character
+		if c then
+			local feet = Creatures.ground(at) or at
+			local pos = feet + V3(0, 3.5, 0)
+			c:PivotTo(if look then CFrame.lookAt(pos, V3(look.X, pos.Y, look.Z)) else CFrame.new(pos))
+		end
+	end
+	-- career king [here | go | call | kill]: tonight's king and its pack. here: it's 40 studs in
+	-- front of you (tonight's moved, else a new one: a debug spawn, so the base camp, the hour and
+	-- the ceiling don't hold it or its packs). go: you're put 60 studs from where the night put it,
+	-- in its view. call: it calls a pack onto you now. kill: it's dead (its pack runs).
+	dbg.king = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		local r = Game.Survivors.root(player)
+		if not r then
+			return "no body"
+		end
+		local m = Creatures.nearestOf("Brute", r.Position)
+		local mr = m and m.PrimaryPart
+		if what == "here" then
+			local put = Creatures.king(inFront(r, 40, 20, V3(4, 10, 4)), r.Position)
+			return (if put then "the king's 40 studs in front of you" else "nowhere to put it")
+				.. " · "
+				.. Creatures.kingReport(r.Position)
+		elseif what == "go" then
+			if not mr then
+				return "no king up · " .. Creatures.kingReport(r.Position)
+			end
+			local at = Creatures.spotNear(mr.Position, mr.CFrame.LookVector, 60, 0, nil, true)
+				or (mr.Position + mr.CFrame.LookVector * 60)
+			putPlayer(player, at, mr.Position)
+			return "you're 60 studs from it · " .. Creatures.kingReport(at)
+		elseif what == "call" then
+			return Creatures.kingCall(player)
+		elseif what == "kill" then
+			if not m then
+				return "no king up"
+			end
+			Game.Minions.damage(m, r.Position, 999, player)
+			return Creatures.kingReport(r.Position)
+		end
+		return Creatures.kingReport(r.Position)
+	end
+	-- career shade [here | go | hit]: the originals and what they've called. here: an original 25
+	-- studs in front of you (a debug spawn). go: you're put 45 studs from the nearest of the night's
+	-- own. hit: the nearest original takes 1 from you, as from a bat: the first time its four come
+	-- out round it (over a second), after that nothing does.
+	dbg.shade = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		local r = Game.Survivors.root(player)
+		if not r then
+			return "no body"
+		end
+		local m = Creatures.nearestOf("Shade", r.Position)
+		local mr = m and m.PrimaryPart
+		if what == "here" then
+			local put = Creatures.shade(inFront(r, 25, 10))
+			return (if put then "an original, 25 studs in front of you" else "nowhere to put it")
+				.. " · "
+				.. Creatures.shadeReport(r.Position)
+		elseif what == "go" then
+			if not mr then
+				return "no original up · " .. Creatures.shadeReport(r.Position)
+			end
+			local at = Creatures.spotNear(mr.Position, mr.CFrame.LookVector, 45, 0, nil, true)
+				or (mr.Position + mr.CFrame.LookVector * 45)
+			putPlayer(player, at, mr.Position)
+			return "you're 45 studs from one · " .. Creatures.shadeReport(at)
+		elseif what == "hit" then
+			if not m then
+				return "no original up (career shade here)"
+			end
+			local had = Creatures.shadeCalled(m) == true
+			local died = Game.Minions.damage(m, r.Position, 1, player)
+			return string.format(
+				"hit the nearest original (%s): %s · %s",
+				if died then "dead" else "still up",
+				if had then "it had called already, nothing more comes" else "its four are coming out",
+				Creatures.shadeReport(r.Position)
+			)
+		end
+		return Creatures.shadeReport(r.Position)
+	end
+	-- career walker [here | park | go]: the walkers and what each is doing (Walk | Stare | Charge |
+	-- Search). here: one 45 studs in front of you (a debug spawn: by the park it takes the ring, away
+	-- from it, at the base say, it walks a small round where it's put). park: one more on the park's
+	-- ring, put as the night puts them. go: you're put on the plaza in the middle of the park.
+	dbg.walker = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		local r = Game.Survivors.root(player)
+		if not r then
+			return "no body"
+		end
+		if what == "here" then
+			local put = Creatures.walker(inFront(r, 45, 20))
+			return (if put then "a walker, 45 studs in front of you" else "nowhere to put it")
+				.. " · "
+				.. Creatures.walkerReport(r.Position)
+		elseif what == "park" then
+			local put = Creatures.walker()
+			return (if put then "one more on its walk" else "nowhere to put it")
+				.. " · "
+				.. Creatures.walkerReport(r.Position)
+		elseif what == "go" then
+			local at = Creatures.parkSpot()
+			if not at then
+				return "no park in this town · " .. Creatures.walkerReport(r.Position)
+			end
+			putPlayer(player, at, nil)
+			return "you're on the park's plaza · " .. Creatures.walkerReport(at)
+		end
+		return Creatures.walkerReport(r.Position)
+	end
+	-- career pace [radius]: how fast everything within `radius` studs of you (default 120) is going,
+	-- nearest first: what it's doing, the speed it's set to and the speed it's making, against yours
+	-- (and the grinners' table, Creatures.QUICK).
+	dbg.pace = function(player: Player, arg: any): string
+		local r = Game.Survivors.root(player)
+		if not r then
+			return "no body"
+		end
+		local radius = tonumber(arg) or 120
+		local near: { { d: number, line: string } } = {}
+		for model, info in Creatures.tracked() do
+			local root = model.PrimaryPart
+			local h = model:FindFirstChildOfClass("Humanoid")
+			local dist = if root and model.Parent then (root.Position - r.Position).Magnitude else math.huge
+			if root and h and h.Health > 0 and dist <= radius then
+				table.insert(near, {
+					d = dist,
+					line = string.format(
+						"%s %s %.0fst: set %.1f, going %.1f",
+						info.key,
+						tostring(model:GetAttribute("MinionState")),
+						dist,
+						h.WalkSpeed,
+						flat(root.AssemblyLinearVelocity).Magnitude
+					),
+				})
+			end
+		end
+		table.sort(near, function(a, b)
+			return a.d < b.d
+		end)
+		local lines = {}
+		for i = 1, math.min(#near, 12) do
+			table.insert(lines, near[i].line)
+		end
+		local q = Creatures.QUICK
+		return string.format(
+			"you: walk %d, run %d, going %.1f · a grinner: about %d, trailing %d, coming %d (the teacher's %d, the king's %d) · %s",
+			Config.WalkSpeed,
+			Config.RunSpeed,
+			flat(r.AssemblyLinearVelocity).Magnitude,
+			q.wander,
+			q.stalk,
+			q.speed,
+			q.called,
+			q.summoned,
+			if #lines > 0 then table.concat(lines, " · ") else string.format("nothing within %d", radius)
+		)
+	end
+	-- career basecamp [n]: the rule that nothing's put out in the base camp, tried. Every way there
+	-- is of picking a spot, `n` times each (default 300; a fifth as many for the ones that try many
+	-- spots a time themselves) with nothing put out: the director's encounters and the teacher's
+	-- own, as if one of the crew stood in the base and at its edges, and Creatures' (its pickers, the
+	-- fixtures, what they bring out, the cult, the big one). Then what spawnOne has turned down
+	-- tonight, and whatever's standing in the base right now and how it comes to be there (a debug
+	-- spawn, walked in after someone, or put there: the rule broken). Takes a second or two.
+	dbg.basecamp = function(player: Player, arg: any): string
+		local box = Creatures.baseBox()
+		if not box then
+			return "no base camp to keep them out of (Career/Base.corner)"
+		end
+		local n = math.clamp(math.floor(tonumber(arg) or 300), 1, 2000)
+		-- Where one of the crew might stand: the base's middle, each side half way out, at its edge
+		-- and just past it, and where you are.
+		local cx, cz = (box.x0 + box.x1) / 2, (box.z0 + box.z1) / 2
+		local hw, hd = (box.x1 - box.x0) / 2, (box.z1 - box.z0) / 2
+		local anchors = { V3(cx, 4, cz) }
+		for _, k in { 0.5, 1, 1.15 } do
+			for _, side in { V3(1, 0, 0), V3(-1, 0, 0), V3(0, 0, 1), V3(0, 0, -1) } do
+				table.insert(anchors, V3(cx + side.X * hw * k, 4, cz + side.Z * hd * k))
+			end
+		end
+		local r = Game.Survivors.root(player)
+		if r then
+			table.insert(anchors, r.Position)
+		end
+		local function anchor(i: number): Vector3
+			return anchors[(i - 1) % #anchors + 1]
+		end
+		local rows: { { name: string, got: number, bad: number } } = {}
+		local function try(name: string, times: number, pick: (number) -> Vector3?)
+			local row = { name = name, got = 0, bad = 0 }
+			for i = 1, times do
+				local ok, g = pcall(pick, i)
+				if ok and typeof(g) == "Vector3" then
+					row.got += 1
+					if Creatures.inBase(g) then
+						row.bad += 1
+					end
+				end
+			end
+			table.insert(rows, row)
+			task.wait() -- (a row a frame: it's thousands of rays)
+		end
+		local BODIES = { 0, 5, 15 } -- (the body count: with more dead they come closer in, the streets too)
+		try("an encounter (the director)", n, function(i)
+			return placeFor(pickKind(), anchor(i), BODIES[i % #BODIES + 1])
+		end)
+		try("the teacher's way out", n, function(i)
+			return wakeSpot(anchor(i))
+		end)
+		try("the teacher's walk", #patrol, function(i)
+			return patrol[i]
+		end)
+		try("the teacher's call", n, function(i)
+			local a = rng:NextNumber(0, math.pi * 2)
+			return Creatures.spotNear(anchor(i), V3(math.cos(a), 0, math.sin(a)), 30, 24)
+		end)
+		for _, row in Creatures.baseTrial(n, anchors) do
+			table.insert(rows, row)
+		end
+		local lines, bad, got = {}, 0, 0
+		for _, row in rows do
+			bad += row.bad
+			got += row.got
+			table.insert(lines, string.format("  %-28s %d in the base of %d spots", row.name, row.bad, row.got))
+		end
+		local here = Creatures.baseNow()
+		local troot: BasePart? = nil
+		if api then
+			local _, _, root = api.parts()
+			troot = root
+		end
+		if troot and not parked and Creatures.inBase(troot.Position) then
+			table.insert(here, "the teacher: walked in (he's put out in the trees: his way out, above)")
+		end
+		return string.format(
+			"base camp: x %d..%d, z %d..%d (its corner and the margin round it); you're %s it\n"
+				.. "%s: %d of %d spots picked were in the base (up to %d tries each)\n%s\n"
+				.. "turned down at spawnOne tonight: %d\nstanding in the base now: %s",
+			box.x0,
+			box.x1,
+			box.z0,
+			box.z1,
+			if r and Creatures.inBase(r.Position) then "in" else "out of",
+			if bad == 0 then "RULE HOLDS" else "RULE BROKEN",
+			bad,
+			got,
+			n,
+			table.concat(lines, "\n"),
+			Creatures.baseRefused(),
+			if #here > 0 then "\n  " .. table.concat(here, "\n  ") else "nothing"
+		)
 	end
 	dbg.kills = function(_player: Player, arg: any): string
 		local n = tonumber(arg)
@@ -1301,6 +1676,13 @@ function Monsters.init(a: any, b: any?, _ctx: any?)
 		onGrinnerDeath = onGrinnerDeath,
 		mayCall = function(): boolean
 			return active and not dawn() and outdoorAlive() < cap()
+		end,
+		-- (How many more the king or a shade may bring out now: none out of the heist or from 06:00.)
+		room = function(): number
+			if not active or dawn() then
+				return 0
+			end
+			return math.max(0, HARD_CAP - outdoorAlive())
 		end,
 		inTruck = inTruck,
 	})

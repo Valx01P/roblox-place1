@@ -12,23 +12,27 @@
 --     gun lights and rounds; an owned gun's "Bring tonight" box) and PRANKS (the trolls); see "The
 --     shop computer" below. The only place a Career round sells anything (UI/Hotbar and UI/Confirm
 --     sell nothing there). What's brought is the kit and takes no loot room; the footer gives the
---     loot bag's slots (Shared.bagSize).
+--     loot bag's slots (Shared.bagSize). By keyboard: the arrow keys move the picked row (up / down)
+--     and the section (left / right), Enter orders the picked item (as ORDER does).
 --   • base camp by day (you come back at dawn: an area with the DAY sky and BASE_GRADE, the
 --     town's woods backdrop hidden meanwhile; no crickets: client Career/World's birdsong) and the
 --     inside of the truck
 -- Everything here is inert unless GameState.Mode == "Career".
 
 local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
 local HttpService = game:GetService("HttpService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Session = {}
@@ -39,6 +43,7 @@ local ctx: any = nil
 local C = Theme.Colors
 local OFF = Color3.fromRGB(232, 224, 210)
 local MUTED = Color3.fromRGB(170, 160, 146)
+local MUTED_HEX = "#aaa092" -- (MUTED, for rich text)
 local DAWN = Color3.fromRGB(236, 196, 150)
 
 local function here(): boolean
@@ -352,23 +357,69 @@ end
 -- tonight" box (dropped on a job and not picked up, its page says it's on the floor). The server
 -- holds AtComputer while you're on it (client Controls.inScene: clicks don't reach the torch or the
 -- hotbar); LOG OFF, Esc, walking off, going down or leaving the base closes it ("LogOff").
+-- Keys (2026-12-13; bound while you're on it, "CareerStoreKeys"): up / down move the picked row,
+-- left / right the section, Enter (the keypad's too) orders the picked item exactly as its ORDER
+-- button does; when there's nothing to order or you're short, a quiet line says which. A gamepad:
+-- the d-pad, A orders, B logs off.
+-- Sizes (2026-12-13, "the level is literally bigger" than the name): Oswald runs small for its
+-- TextSize (tall line, narrow letters), so a row's name is NAME_SIZE and its price TAG_SIZE, well
+-- over the status line's; the page's line about the item is Theme.reading (a clean face, more
+-- line spacing). The window is a plain Frame, not a CanvasGroup (a group's texture softened every
+-- word in it): it comes up and goes behind a veil of the page's colour instead.
 
 local SITE = "LATE SHIFT SUPPLY"
 local HOST = "lateshift-supply.example"
 local SECTIONS = { "UPGRADES", "GEAR", "WEAPONS", "PRANKS" }
-local LIST_W = 350 -- (the section's list on the left; the picked item's page fills the rest)
-local ROW_H = 66
+local STORE_W, STORE_H = 1000, 680
+local STORE_SCALE_MIN, STORE_SCALE_MAX = 0.45, 1.3 -- (it grows on a big screen: bigger words)
+local SITE_PAD_L, SITE_PAD_R = 20, 16
+local BODY_Y = 108 -- (under the site's header and its sections)
+local BODY_H = STORE_H - 74 - 20 - BODY_Y - 32 -- (less the browser's bars, the padding, the footer)
+local LIST_W = 420 -- (the section's list on the left; the picked item's page fills the rest)
+local PAGE_GAP = 22
+local PAGE_W = STORE_W - SITE_PAD_L - SITE_PAD_R - LIST_W - PAGE_GAP
+local ROW_H = 80 -- a row: the name large, the status under it, the price at its right
+local ROW_GAP = 5
+local THUMB = 60
+local TEXT_X = THUMB + 22 -- (where a row's words start, right of the thumbnail)
+local NAME_SIZE = 30 -- the row's name: the biggest thing in it
+local TAG_SIZE = 26 -- the price, or Owned / Maxed / Full in its place
+local TAG_W = 108
+local STATUS_SIZE = 16 -- the status line under the name ("Level 1 of 3")
+-- The picked item's page, top to bottom: the picture, the name, the line about it, then (from
+-- the bottom up) the till and the status over it.
+local PIC_H = 168
+local PAGE_NAME_Y, PAGE_NAME_H, PAGE_NAME_SIZE = PIC_H + 10, 40, 34
+local DESC_Y = PAGE_NAME_Y + PAGE_NAME_H + 6
+local TILL_H = 68
+local STATUS_H = 26
+local STATUS_UP = TILL_H + 10 -- (the status line's bottom, up from the page's)
+local DESC_H = BODY_H - DESC_Y - STATUS_UP - STATUS_H - 8
+local DESC_SIZES = { Theme.ReadSize, 16, 15, 14, 13 } -- (a longer line than fits steps down)
+local STORE_ARM = 0.7 -- seconds after it opens before a key counts (it's still coming up)
+local ORDER_GAP = 0.45 -- seconds between Enter's orders (the server takes one every 0.4)
+local STORE_KEYS = "CareerStoreKeys"
 local CHROME = Color3.fromRGB(32, 32, 36)
 local ADDRESS = Color3.fromRGB(24, 24, 27)
 local PAGE = Color3.fromRGB(17, 16, 18)
 local PICTURE = Color3.fromRGB(10, 10, 12)
-local STORE_W, STORE_H = 1000, 680
 
 -- An item: its row in its section's list, and its page on the right (shown while it's picked).
-type Entry = { section: string, order: number, name: string, row: TextButton, page: Frame }
+-- `press` is its ORDER (the button's click; `byKey`: Enter, which says why when it can't).
+type Entry = {
+	section: string,
+	order: number,
+	name: string,
+	row: TextButton,
+	page: Frame,
+	press: (byKey: boolean) -> (),
+}
 
 local storeGui: ScreenGui
-local store: CanvasGroup
+local store: Frame
+local storeStroke: UIStroke
+local storeContent: Frame -- (everything in the window: hidden while the veil comes and goes)
+local storeVeil: Frame
 local storeScale: UIScale
 local urlLabel: TextLabel
 local toast: TextLabel
@@ -386,6 +437,7 @@ local openedAt = 0 -- (os.clock: the computer opened; the stool move settles in 
 local satDown = false -- (on the stool since: standing up off it logs you off)
 local camFrom: CFrame? = nil
 local toastSerial = 0
+local lastOrderKey = 0 -- (os.clock: Enter's last order)
 local closeComputer: () -> () -- (below)
 
 local function findScreen(): BasePart?
@@ -407,13 +459,18 @@ local function slug(text: string): string
 	return (string.gsub(s, "%-+$", ""))
 end
 
--- A row on the left: the picked one lit, a thin line down its edge (the one under the mouse half lit).
+-- A row on the left: the picked one lit, a line down its edge and a thin ring round it (the arrow
+-- keys move it: it has to be plain which one Enter orders); the one under the mouse half lit.
 local hovered: Entry? = nil
 local function styleRow(e: Entry, on: boolean)
 	e.row.BackgroundTransparency = if on then 0.05 elseif e == hovered then 0.3 else 0.55
 	local line = e.row:FindFirstChild("Line") :: Frame?
 	if line then
 		line.Visible = on
+	end
+	local ring = e.row:FindFirstChild("Pick") :: UIStroke?
+	if ring then
+		ring.Transparency = if on then 0.5 else 1
 	end
 end
 
@@ -495,8 +552,19 @@ local function setButton(b: TextButton, text: string, live: boolean)
 	b.TextTransparency = if live then 0 else 0.5
 end
 
--- ORDER (or what stands in for it: OWNED, MAXED, FULL...). The price goes on the button's
--- attributes for the page's till and the row to show.
+-- The key that orders, for whatever was used last (none on a touch screen).
+local function orderKey(): string
+	local last = UserInputService:GetLastInputType()
+	if string.find(last.Name, "Gamepad", 1, true) then
+		return "A"
+	elseif last == Enum.UserInputType.Touch then
+		return ""
+	end
+	return "Enter"
+end
+
+-- ORDER (or what stands in for it: OWNED, MAXED, FULL...), its key small beside it. The price
+-- goes on the button's attributes for the page's till and the row to show.
 local function orderButton(b: TextButton, price: number?, label: string?, count: number?)
 	b:SetAttribute("Price", price)
 	b:SetAttribute("Count", count)
@@ -505,7 +573,12 @@ local function orderButton(b: TextButton, price: number?, label: string?, count:
 		setButton(b, label or "SOLD OUT", false)
 		return
 	end
-	setButton(b, if count then string.format("ORDER %d", count) else "ORDER", coins() >= price)
+	local text = if count then string.format("ORDER %d", count) else "ORDER"
+	local key = orderKey()
+	if key ~= "" then
+		text = string.format('%s  <font size="13" color="%s">%s</font>', text, MUTED_HEX, key)
+	end
+	setButton(b, text, coins() >= price)
 end
 
 local function titleCase(text: string): string
@@ -527,10 +600,28 @@ local function bagSlots(): number
 	return Shared.bagSize(player)
 end
 
+-- The largest of `sizes` at which `text` (in Theme.Read, at Theme.ReadLine) fits a box `width` by
+-- `height`; the smallest when none does. (So a longer line about an item than today's steps
+-- down a size or two; it never runs into what's under it.)
+local function readingSize(text: string, width: number, height: number, sizes: { number }): number
+	for _, size in sizes do
+		local ok, bounds = pcall(function()
+			return TextService:GetTextSize(text, size, Theme.Read, Vector2.new(width, 10000))
+		end)
+		if not ok then
+			return sizes[1]
+		elseif bounds.Y * Theme.ReadLine <= height then
+			return size
+		end
+	end
+	return sizes[#sizes]
+end
+
 type CardOpts = {
 	name: string,
 	desc: string,
-	icon: string?, -- (Config.IconImages: else the name stands in for a picture)
+	icon: string?, -- (Config.IconImages: else its own model, else the name stands in)
+	model: string?, -- (the item whose own model shows with no icon: UI/ItemView)
 	check: boolean?, -- (a "Bring tonight" box in the status's place)
 }
 type CardParts = {
@@ -554,6 +645,17 @@ local function picture(holder: Frame, opts: CardOpts, size: number, textSize: nu
 			ScaleType = Enum.ScaleType.Fit,
 			Parent = holder,
 		})
+	elseif ItemView.has(opts.model) then
+		-- (No uploaded picture: the thing itself.)
+		local view = Theme.new("Frame", {
+			Name = "Model",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(size, size),
+			BackgroundTransparency = 1,
+			Parent = holder,
+		})
+		ItemView.set(view, opts.model)
 	else
 		Theme.label({
 			Size = UDim2.fromScale(1, 1),
@@ -567,10 +669,10 @@ local function picture(holder: Frame, opts: CardOpts, size: number, textSize: nu
 	end
 end
 
--- An item: its row in the section's list (a thumbnail, the name, a status line, the price) and its
--- page on the right (the picture large, the name, the line about it, the status or the "Bring
--- tonight" box, and the till: the price and ORDER). `refresh` sets the page's parts; the row
--- copies them.
+-- An item: its row in the section's list (a thumbnail, the name large, a status line under it, the
+-- price or Owned / Maxed at its right) and its page on the right (the picture large, the name,
+-- the line about it, the status or the "Bring tonight" box, and the till: the price and ORDER).
+-- `refresh` sets the page's parts; the row copies them.
 local function card(
 	shelf: ScrollingFrame,
 	order: number,
@@ -591,30 +693,35 @@ local function card(
 		Parent = shelf,
 	})
 	Theme.corner(row, 5)
+	local ring = Theme.stroke(row, OFF, 1, 1)
+	ring.Name = "Pick"
 	Theme.new("Frame", {
 		Name = "Line",
-		Position = UDim2.fromOffset(0, 9),
-		Size = UDim2.new(0, 2, 1, -18),
+		Position = UDim2.fromOffset(0, 10),
+		Size = UDim2.new(0, 3, 1, -20),
 		BackgroundColor3 = OFF,
-		BackgroundTransparency = 0.2,
+		BackgroundTransparency = 0.1,
 		BorderSizePixel = 0,
 		Visible = false,
 		Parent = row,
 	})
 	local thumb = Theme.new("Frame", {
-		Position = UDim2.fromOffset(8, 7),
-		Size = UDim2.fromOffset(52, 52),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(THUMB, THUMB),
 		BackgroundColor3 = PICTURE,
 		BorderSizePixel = 0,
 		Parent = row,
 	})
 	Theme.corner(thumb, 4)
-	picture(thumb, opts, 46, 11)
+	picture(thumb, opts, THUMB - 6, 12)
+	-- The name: the row's biggest words. (It stops short of the price; a longer one ends in "...".)
 	Theme.label({
-		Position = UDim2.fromOffset(72, 8),
-		Size = UDim2.new(1, -172, 0, 26),
+		Name = "ItemName",
+		Position = UDim2.fromOffset(TEXT_X, 9),
+		Size = UDim2.new(1, -(TEXT_X + TAG_W + 20), 0, 36),
 		Font = Theme.Title,
-		TextSize = 22,
+		TextSize = NAME_SIZE,
 		TextColor3 = OFF,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextWrapped = false,
@@ -622,24 +729,26 @@ local function card(
 		Text = opts.name,
 		Parent = row,
 	})
-	local sub = Theme.label({
-		Position = UDim2.fromOffset(72, 37),
-		Size = UDim2.new(1, -84, 0, 20),
-		Font = Theme.Body,
-		TextSize = 15,
+	local sub = Theme.reading({
+		Name = "Status",
+		Position = UDim2.fromOffset(TEXT_X, 47),
+		Size = UDim2.new(1, -(TEXT_X + 12), 0, 22),
+		TextSize = STATUS_SIZE,
+		LineHeight = 1,
 		TextColor3 = MUTED,
-		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
 		TextWrapped = false,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Text = "",
 		Parent = row,
 	})
 	local tag = Theme.label({
+		Name = "Price",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 8),
-		Size = UDim2.fromOffset(88, 26),
+		Position = UDim2.new(1, -12, 0, 9),
+		Size = UDim2.fromOffset(TAG_W, 36),
 		Font = Theme.Title,
-		TextSize = 20,
+		TextSize = TAG_SIZE,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextWrapped = false,
 		Text = "",
@@ -654,18 +763,19 @@ local function card(
 		Parent = pages,
 	})
 	local pic = Theme.new("Frame", {
-		Size = UDim2.new(1, 0, 0, 200),
+		Size = UDim2.new(1, 0, 0, PIC_H),
 		BackgroundColor3 = PICTURE,
 		BorderSizePixel = 0,
 		Parent = page,
 	})
 	Theme.corner(pic, 6)
-	picture(pic, opts, 176, 34)
+	picture(pic, opts, PIC_H - 20, 34)
 	Theme.label({
-		Position = UDim2.fromOffset(0, 212),
-		Size = UDim2.new(1, 0, 0, 32),
+		Name = "ItemName",
+		Position = UDim2.fromOffset(0, PAGE_NAME_Y),
+		Size = UDim2.new(1, 0, 0, PAGE_NAME_H),
 		Font = Theme.Title,
-		TextSize = 28,
+		TextSize = PAGE_NAME_SIZE,
 		TextColor3 = OFF,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextWrapped = false,
@@ -673,26 +783,26 @@ local function card(
 		Text = opts.name,
 		Parent = page,
 	})
-	local desc = Theme.label({
-		Position = UDim2.fromOffset(0, 250),
-		Size = UDim2.new(1, 0, 1, -346),
-		Font = Theme.Body,
-		TextSize = 15,
+	-- The line about it: the reading face, full strength, air between the lines.
+	local desc = Theme.reading({
+		Name = "About",
+		Position = UDim2.fromOffset(0, DESC_Y),
+		Size = UDim2.new(1, 0, 0, DESC_H),
+		TextSize = readingSize(opts.desc, PAGE_W - 4, DESC_H, DESC_SIZES),
 		TextColor3 = OFF,
-		TextTransparency = 0.18,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Top,
 		Text = opts.desc,
 		Parent = page,
 	})
-	local status = Theme.label({
+	local status = Theme.reading({
+		Name = "Status",
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 0, 1, -72),
-		Size = UDim2.new(1, 0, 0, 24),
-		Font = Theme.Title,
+		Position = UDim2.new(0, 0, 1, -STATUS_UP),
+		Size = UDim2.new(1, 0, 0, STATUS_H),
 		TextSize = 16,
+		LineHeight = 1,
 		TextColor3 = MUTED,
-		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextWrapped = false,
 		Text = "",
 		Parent = page,
 	})
@@ -700,7 +810,7 @@ local function card(
 	local till = Theme.new("Frame", {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 62),
+		Size = UDim2.new(1, 0, 0, TILL_H),
 		BackgroundColor3 = C.PanelLight,
 		BackgroundTransparency = 0.3,
 		BorderSizePixel = 0,
@@ -708,34 +818,35 @@ local function card(
 	})
 	Theme.corner(till, 6)
 	local priceHead = Theme.label({
-		Position = UDim2.fromOffset(14, 8),
-		Size = UDim2.fromOffset(220, 14),
+		Position = UDim2.fromOffset(14, 7),
+		Size = UDim2.fromOffset(160, 14),
 		Font = Theme.Title,
-		TextSize = 12,
+		TextSize = 13,
 		TextColor3 = MUTED,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Text = "PRICE",
 		Parent = till,
 	})
 	local priceText = Theme.label({
-		Position = UDim2.fromOffset(14, 22),
-		Size = UDim2.fromOffset(220, 32),
+		Position = UDim2.fromOffset(14, 21),
+		Size = UDim2.fromOffset(160, 40),
 		Font = Theme.Title,
-		TextSize = 26,
+		TextSize = 32,
 		TextColor3 = OFF,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextWrapped = false,
 		Text = "",
 		Parent = till,
 	})
-	local short = Theme.label({
+	local short = Theme.reading({
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -184, 0.5, 0),
-		Size = UDim2.fromOffset(170, 20),
-		Font = Theme.Body,
-		TextSize = 13,
+		Position = UDim2.new(1, -194, 0.5, 0),
+		Size = UDim2.fromOffset(150, 20),
+		TextSize = 14,
+		LineHeight = 1,
 		TextColor3 = MUTED,
 		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
 		TextWrapped = false,
 		Text = "",
 		Parent = till,
@@ -743,28 +854,42 @@ local function card(
 	local button = Theme.button({
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.fromOffset(160, 38),
+		Size = UDim2.fromOffset(170, 44),
 		Font = Theme.Title,
-		TextSize = 18,
+		TextSize = 20,
+		RichText = true, -- (its key, small beside ORDER)
 		Text = "",
 		BackgroundColor3 = C.Panel,
 		Parent = till,
 	})
-	button.MouseButton1Click:Connect(function()
-		if button.Active then
+	-- ORDER, by the button or by Enter (`byKey`). With nothing to order (it's yours, maxed, full)
+	-- or not enough cash the button's dimmed or gone and a click does nothing; Enter says which,
+	-- where "Order placed" would go.
+	local function press(byKey: boolean)
+		if button.Visible and button.Active then
 			click()
 			onOrder()
+		elseif byKey then
+			local price = button:GetAttribute("Price")
+			if type(price) == "number" then
+				showToast(string.format("%s · %s short", opts.name, commas(math.max(0, price - coins()))))
+			else
+				showToast(opts.name .. " · " .. titleCase(tostring(button:GetAttribute("State") or "Sold out")))
+			end
 		end
+	end
+	button.MouseButton1Click:Connect(function()
+		press(false)
 	end)
 	local parts: CardParts = { frame = row, status = status, button = button, desc = desc }
 	if opts.check then
 		local box = Theme.new("TextButton", {
 			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.new(0, 0, 1, -72),
-			Size = UDim2.fromOffset(160, 24),
+			Position = UDim2.new(0, 0, 1, -STATUS_UP),
+			Size = UDim2.fromOffset(200, STATUS_H),
 			BackgroundTransparency = 1,
 			Font = Theme.Title,
-			TextSize = 16,
+			TextSize = 20,
 			TextColor3 = OFF,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Text = "Bring tonight",
@@ -772,11 +897,11 @@ local function card(
 			Visible = false,
 			Parent = page,
 		})
-		Theme.new("UIPadding", { PaddingLeft = UDim.new(0, 24), Parent = box })
+		Theme.new("UIPadding", { PaddingLeft = UDim.new(0, 28), Parent = box })
 		local square = Theme.new("Frame", {
 			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, -24, 0.5, 0), -- (in the padding, left of the words)
-			Size = UDim2.fromOffset(15, 15),
+			Position = UDim2.new(0, -28, 0.5, 0), -- (in the padding, left of the words)
+			Size = UDim2.fromOffset(18, 18),
 			BackgroundTransparency = 1,
 			Parent = box,
 		})
@@ -784,7 +909,7 @@ local function card(
 		local tick = Theme.new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(9, 9),
+			Size = UDim2.fromOffset(10, 10),
 			BackgroundColor3 = OFF,
 			BorderSizePixel = 0,
 			Parent = square,
@@ -799,7 +924,8 @@ local function card(
 		parts.tick = tick
 	end
 
-	local entry: Entry = { section = shelf.Name, order = order, name = opts.name, row = row, page = page }
+	local entry: Entry =
+		{ section = shelf.Name, order = order, name = opts.name, row = row, page = page, press = press }
 	table.insert(entries, entry)
 	row.MouseButton1Click:Connect(function()
 		if picked[entry.section] ~= entry then
@@ -829,6 +955,7 @@ local function card(
 			priceHead.Text = if type(count) == "number" then string.format("PRICE FOR %d", count) else "PRICE"
 			priceText.Text = commas(price)
 			priceText.TextColor3 = OFF
+			priceText.Position = UDim2.fromOffset(14, 21)
 			short.Text = if wallet < price then commas(price - wallet) .. " short" else ""
 			button.Visible = true
 			tag.Text = commas(price)
@@ -838,6 +965,7 @@ local function card(
 			priceHead.Text = ""
 			priceText.Text = state
 			priceText.TextColor3 = MUTED
+			priceText.Position = UDim2.fromOffset(14, 14) -- (no "PRICE" over it: in the till's middle)
 			short.Text = ""
 			button.Visible = false -- (nothing to order: the state stands in the price's place)
 			tag.Text = state
@@ -857,7 +985,7 @@ local function section(body: Frame, name: string): ScrollingFrame
 		Size = UDim2.new(0, LIST_W, 1, 0),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		ScrollBarThickness = 4,
+		ScrollBarThickness = 5,
 		ScrollBarImageColor3 = MUTED,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -866,8 +994,15 @@ local function section(body: Frame, name: string): ScrollingFrame
 		Parent = body,
 	})
 	Theme.new("UIListLayout", {
-		Padding = UDim.new(0, 5),
+		Padding = UDim.new(0, ROW_GAP),
 		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = f,
+	})
+	-- (a pixel clear all round: the picked row's ring isn't cut by the list's edge)
+	Theme.new("UIPadding", {
+		PaddingTop = UDim.new(0, 1),
+		PaddingBottom = UDim.new(0, 1),
+		PaddingLeft = UDim.new(0, 1),
 		Parent = f,
 	})
 	sectionLists[name] = f
@@ -876,35 +1011,77 @@ end
 
 local coinsLabel: TextLabel
 
+-- The footer's quiet line of keys, for whatever was used last (none on a touch screen).
+local function keysLine(): string
+	local key = orderKey()
+	if key == "A" then
+		return "D-pad: pick  ·  A: order  ·  B: log off"
+	elseif key == "" then
+		return ""
+	end
+	return "Arrow keys: pick  ·  Enter: order"
+end
+
 local function buildShop()
 	storeGui = Theme.screen("CareerStore", 21)
 	storeGui.Enabled = false
-	store = Theme.new("CanvasGroup", {
+	store = Theme.new("Frame", {
 		Name = "Browser",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(STORE_W, STORE_H),
 		BackgroundColor3 = PAGE,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		GroupTransparency = 1,
 		Parent = storeGui,
 	})
 	Theme.corner(store, 8)
-	Theme.stroke(store, C.Stroke, 1.5)
+	storeStroke = Theme.stroke(store, C.Stroke, 1.5, 1)
 	storeScale = Theme.new("UIScale", { Parent = store })
+	storeContent = Theme.new("Frame", {
+		Name = "Content",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = store,
+	})
+	-- The veil it comes up and goes behind (veilStore): the page's colour, over everything in it.
+	storeVeil = Theme.new("Frame", {
+		Name = "Veil",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = PAGE,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 10,
+		Visible = false,
+		Parent = store,
+	})
+	Theme.corner(storeVeil, 8)
 
-	-- The browser: a tab, the address bar, LOG OFF.
+	-- The browser: a tab, the address bar, LOG OFF. (The bar's top corners are the window's own
+	-- round ones; the strip along its foot squares off the bottom two.)
 	local chrome = Theme.new("Frame", {
 		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundColor3 = CHROME,
 		BorderSizePixel = 0,
-		Parent = store,
+		Parent = storeContent,
+	})
+	Theme.corner(chrome, 8)
+	Theme.new("Frame", {
+		Name = "Foot",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 12),
+		BackgroundColor3 = CHROME,
+		BorderSizePixel = 0,
+		Parent = chrome,
 	})
 	local tab = Theme.new("Frame", {
 		Position = UDim2.fromOffset(10, 7),
 		Size = UDim2.fromOffset(230, 29),
 		BackgroundColor3 = ADDRESS,
 		BorderSizePixel = 0,
+		ZIndex = 2,
 		Parent = chrome,
 	})
 	Theme.corner(tab, 6)
@@ -926,6 +1103,7 @@ local function buildShop()
 		TextSize = 15,
 		Text = "LOG OFF",
 		BackgroundColor3 = ADDRESS,
+		ZIndex = 2,
 		Parent = chrome,
 	})
 	local addressRow = Theme.new("Frame", {
@@ -933,7 +1111,7 @@ local function buildShop()
 		Size = UDim2.new(1, 0, 0, 38),
 		BackgroundColor3 = ADDRESS,
 		BorderSizePixel = 0,
-		Parent = store,
+		Parent = storeContent,
 	})
 	Theme.label({
 		Position = UDim2.fromOffset(12, 0),
@@ -970,11 +1148,11 @@ local function buildShop()
 		Position = UDim2.fromOffset(0, 74),
 		Size = UDim2.new(1, 0, 1, -74),
 		BackgroundTransparency = 1,
-		Parent = store,
+		Parent = storeContent,
 	})
 	Theme.new("UIPadding", {
-		PaddingLeft = UDim.new(0, 20),
-		PaddingRight = UDim.new(0, 16),
+		PaddingLeft = UDim.new(0, SITE_PAD_L),
+		PaddingRight = UDim.new(0, SITE_PAD_R),
 		PaddingTop = UDim.new(0, 12),
 		PaddingBottom = UDim.new(0, 8),
 		Parent = site,
@@ -988,48 +1166,52 @@ local function buildShop()
 		Text = SITE,
 		Parent = site,
 	})
-	Theme.label({
+	Theme.reading({
 		Position = UDim2.fromOffset(0, 36),
 		Size = UDim2.new(1, -240, 0, 18),
-		Font = Theme.Body,
 		TextSize = 14,
+		LineHeight = 1,
 		TextColor3 = MUTED,
-		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextWrapped = false,
 		Text = "Tools and kit for night work. Yours the moment you order.",
 		Parent = site,
 	})
-	Theme.label({
+	Theme.reading({
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 4),
+		Position = UDim2.new(1, 0, 0, 2),
 		Size = UDim2.fromOffset(220, 16),
-		Font = Theme.Body,
 		TextSize = 13,
+		LineHeight = 1,
 		TextColor3 = MUTED,
 		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextWrapped = false,
 		Text = "Account balance",
 		Parent = site,
 	})
 	coinsLabel = Theme.label({
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 22),
-		Size = UDim2.fromOffset(220, 26),
+		Position = UDim2.new(1, 0, 0, 20),
+		Size = UDim2.fromOffset(220, 34),
 		Font = Theme.Title,
-		TextSize = 22,
+		TextSize = 28,
 		TextColor3 = OFF,
 		TextXAlignment = Enum.TextXAlignment.Right,
+		TextWrapped = false,
 		Text = "",
 		Parent = site,
 	})
 	local nav = Theme.new("Frame", {
 		Position = UDim2.fromOffset(0, 64),
-		Size = UDim2.new(1, 0, 0, 32),
+		Size = UDim2.new(1, -240, 0, 32),
 		BackgroundTransparency = 1,
 		Parent = site,
 	})
 	Theme.new("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 26),
+		Padding = UDim.new(0, 28),
 		Parent = nav,
 	})
 	Theme.new("Frame", {
@@ -1045,7 +1227,7 @@ local function buildShop()
 			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundTransparency = 1,
 			Font = Theme.Title,
-			TextSize = 20,
+			TextSize = 22,
 			TextColor3 = MUTED,
 			Text = name,
 			AutoButtonColor = false,
@@ -1072,13 +1254,13 @@ local function buildShop()
 		sectionButtons[name] = b
 	end
 	local body = Theme.new("Frame", {
-		Position = UDim2.fromOffset(0, 108),
-		Size = UDim2.new(1, 0, 1, -140),
+		Position = UDim2.fromOffset(0, BODY_Y),
+		Size = UDim2.new(1, 0, 0, BODY_H),
 		BackgroundTransparency = 1,
 		Parent = site,
 	})
 	Theme.new("Frame", {
-		Position = UDim2.fromOffset(LIST_W + 9, 0),
+		Position = UDim2.fromOffset(LIST_W + PAGE_GAP // 2, 0),
 		Size = UDim2.new(0, 1, 1, 0),
 		BackgroundColor3 = C.Stroke,
 		BackgroundTransparency = 0.4,
@@ -1087,37 +1269,41 @@ local function buildShop()
 	})
 	pages = Theme.new("Frame", {
 		Name = "Pages",
-		Position = UDim2.fromOffset(LIST_W + 22, 0),
-		Size = UDim2.new(1, -(LIST_W + 22), 1, 0),
+		Position = UDim2.fromOffset(LIST_W + PAGE_GAP, 0),
+		Size = UDim2.fromOffset(PAGE_W, BODY_H),
 		BackgroundTransparency = 1,
 		Parent = body,
 	})
-	footLabel = Theme.label({
+	footLabel = Theme.reading({
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(0.55, 0, 0, 24),
-		Font = Theme.Body,
+		Size = UDim2.new(0.6, 0, 0, 24),
 		TextSize = 13,
+		LineHeight = 1,
 		TextColor3 = MUTED,
-		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextWrapped = false,
 		Text = "",
 		Parent = site,
 	})
 	toast = Theme.label({
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.new(0.45, 0, 0, 24),
+		Size = UDim2.new(0.4, 0, 0, 24),
 		Font = Theme.Title,
-		TextSize = 16,
+		TextSize = 18,
 		TextColor3 = OFF,
 		TextTransparency = 1,
 		TextXAlignment = Enum.TextXAlignment.Right,
+		TextWrapped = false,
 		Text = "",
 		Parent = site,
 	})
 	table.insert(shopRefresh, function()
 		coinsLabel.Text = commas(coins())
+		local keys = keysLine()
 		footLabel.Text = string.format("Loot bag: %d slots.", bagSlots())
+			.. (if keys ~= "" then "     " .. keys else "")
 	end)
 
 	-- Upgrades: a level at a time, kept for good.
@@ -1201,6 +1387,7 @@ local function buildShop()
 			-- (the game's own line, less "yours to keep": out here it's yours till it's lost)
 			desc = (string.gsub(gun.Description or "", ", yours to keep", "")),
 			icon = Config.IconImages[gun.Id],
+			model = gun.Id,
 			check = true, -- (its "Bring tonight" box once it's yours)
 		}
 		card(guns, i, opts, function(c)
@@ -1315,9 +1502,206 @@ local function refreshShop()
 	end
 end
 
--- Onto the screen: the camera eases in, then the store comes up.
-local function openComputer()
+-- The store's keys ------------------------------------------------------------------------------
+-- The picked row is the keyboard's: up / down move it, left / right change the section, Enter
+-- orders it (the row's own `press`: ORDER's click).
+
+-- The shown section's rows, top to bottom (the ones in the list now).
+local function shownRows(): { Entry }
+	local rows = {}
+	for _, e in entries do
+		if e.section == shownSection and e.row.Visible then
+			table.insert(rows, e)
+		end
+	end
+	table.sort(rows, function(a, b)
+		return a.order < b.order
+	end)
+	return rows
+end
+
+-- Scroll `e`'s list so its row is in view (the keys can pick one past the edge). Twice, a frame
+-- apart: the second look is after the list has moved, and settles what the first left over.
+local function reveal(e: Entry)
+	local frame = sectionLists[e.section]
+	if not frame then
+		return
+	end
+	task.spawn(function()
+		for _ = 1, 2 do
+			local top = e.row.AbsolutePosition.Y - frame.AbsolutePosition.Y
+			local over = top + e.row.AbsoluteSize.Y - frame.AbsoluteSize.Y
+			if top < 0 then
+				frame.CanvasPosition += Vector2.new(0, top - 2)
+			elseif over > 0 then
+				frame.CanvasPosition += Vector2.new(0, over + 2)
+			end
+			task.wait()
+		end
+	end)
+end
+
+local function stepRow(by: number)
+	local rows = shownRows()
+	if #rows == 0 then
+		return
+	end
+	local at = table.find(rows, picked[shownSection]) or 1
+	local to = rows[math.clamp(at + by, 1, #rows)]
+	if to ~= picked[shownSection] then
+		click()
+		picked[shownSection] = to
+		showPicked()
+	end
+	reveal(to)
+end
+
+local function stepSection(by: number)
+	local at = table.find(SECTIONS, shownSection) or 1
+	local to = math.clamp(at + by, 1, #SECTIONS)
+	if to ~= at then
+		click()
+		showSection(SECTIONS[to])
+	end
+end
+
+-- Enter: the picked item's ORDER, if there's one picked (an empty list has none). One every
+-- ORDER_GAP at most; what it costs and whether you can pay are read fresh first.
+local function orderPicked()
+	local t = os.clock()
+	if t - lastOrderKey < ORDER_GAP then
+		return
+	end
+	refreshShop()
+	local e = picked[shownSection]
+	if not e or not e.row.Visible then
+		return
+	end
+	lastOrderKey = t
+	e.press(true)
+end
+
+local STORE_KEY: { [Enum.KeyCode]: string } = {
+	[Enum.KeyCode.Up] = "up",
+	[Enum.KeyCode.Down] = "down",
+	[Enum.KeyCode.Left] = "left",
+	[Enum.KeyCode.Right] = "right",
+	[Enum.KeyCode.Return] = "enter",
+	[Enum.KeyCode.KeypadEnter] = "enter",
+	[Enum.KeyCode.DPadUp] = "up",
+	[Enum.KeyCode.DPadDown] = "down",
+	[Enum.KeyCode.DPadLeft] = "left",
+	[Enum.KeyCode.DPadRight] = "right",
+	[Enum.KeyCode.ButtonA] = "enter",
+	[Enum.KeyCode.ButtonB] = "back",
+}
+
+-- A key by name: "up" | "down" | "left" | "right" | "enter" | "back". (The keys below, and the
+-- server's debug `career shopkey`, through "CareerShopKey".)
+local function storeKey(name: string)
+	if not atComputer then
+		return
+	elseif name == "up" then
+		stepRow(-1)
+	elseif name == "down" then
+		stepRow(1)
+	elseif name == "left" then
+		stepSection(-1)
+	elseif name == "right" then
+		stepSection(1)
+	elseif name == "enter" then
+		orderPicked()
+	elseif name == "back" then
+		closeComputer()
+	end
+end
+
+-- Sunk while you're on it: the arrows don't walk you off the stool, Enter and A go nowhere else.
+-- (Nothing counts in its first moments: the window's still coming up.)
+local function onStoreKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+	local name = STORE_KEY[input.KeyCode]
+	if not atComputer or not name then
+		return Enum.ContextActionResult.Pass
+	end
+	if state == Enum.UserInputState.Begin and os.clock() - openedAt >= STORE_ARM then
+		storeKey(name)
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function bindStoreKeys(on: boolean)
+	if not on then
+		ContextActionService:UnbindAction(STORE_KEYS)
+		return
+	end
+	local keys = {}
+	for key in STORE_KEY do
+		table.insert(keys, key)
+	end
+	ContextActionService:BindActionAtPriority(
+		STORE_KEYS,
+		onStoreKey,
+		false,
+		Enum.ContextActionPriority.High.Value, -- (over walking, jumping and the hotbar's)
+		table.unpack(keys)
+	)
+end
+
+-- As big as the screen lets it be: whole on a small one, grown on a big one (with room left round
+-- it), so the words are never smaller than they need be.
+local function fitStore()
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(STORE_W, STORE_H)
+	local s = math.min((vp.X - 24) / STORE_W, (vp.Y - 24) / STORE_H)
+	if s > 1 then
+		s = math.max(1, math.min((vp.X - 96) / STORE_W, (vp.Y - 96) / STORE_H))
+	end
+	storeScale.Scale = math.clamp(s, STORE_SCALE_MIN, STORE_SCALE_MAX)
+end
+
+-- The window there or not, all at once (under the veil).
+local function setStoreShown(on: boolean)
+	storeContent.Visible = on
+	store.BackgroundTransparency = if on then 0 else 1
+	storeStroke.Transparency = if on then 0 else 1
+end
+
+-- Up or away behind its veil: the veil darkens where the window stands, the window's swapped in
+-- or out under it, and the veil clears. `my`: the computer's serial (a later open or close wins).
+local function veilStore(show: boolean, my: number)
+	local cover, clear = if show then 0.12 else 0.1, if show then 0.22 else 0.12
+	if show then
+		storeGui.Enabled = true
+		setStoreShown(false)
+		storeVeil.BackgroundTransparency = 1
+	end
+	storeVeil.Visible = true
+	Theme.tween(storeVeil, cover, { BackgroundTransparency = 0 })
+	task.delay(cover + 0.01, function()
+		if my ~= computerSerial then
+			return
+		end
+		setStoreShown(show)
+		Theme.tween(storeVeil, clear, { BackgroundTransparency = 1 })
+		task.delay(clear + 0.01, function()
+			if my == computerSerial then
+				storeVeil.Visible = false
+				if not show then
+					storeGui.Enabled = false
+				end
+			end
+		end)
+	end)
+end
+
+-- Onto the screen: the camera eases in, then the store comes up. (`onSection`: the one to open
+-- on, any case: the server's debug `career shop gear`.)
+local function openComputer(onSection: any)
+	local want = if typeof(onSection) == "string" then string.upper(onSection) else nil
 	if atComputer then
+		if want and sectionLists[want] then
+			showSection(want) -- (already on it: just the section asked for)
+		end
 		return
 	elseif not here() or not alive() then
 		send("Drive", { career = "LogOff" }) -- (the server set AtComputer: let it go)
@@ -1348,14 +1732,17 @@ local function openComputer()
 	if ctx and ctx.Controls then
 		ctx.Controls.setCursorFree(true)
 	end
-	local vp = if cam then cam.ViewportSize else Vector2.new(STORE_W, STORE_H)
-	storeScale.Scale = math.clamp(math.min((vp.X - 24) / STORE_W, (vp.Y - 24) / STORE_H), 0.45, 1)
+	bindStoreKeys(true)
+	fitStore()
+	setStoreShown(false) -- (one still on its way out from a moment ago: gone, this one comes up fresh)
+	storeVeil.Visible = false
+	if want and sectionLists[want] then
+		showSection(want)
+	end
 	refreshShop()
 	task.delay(0.4, function()
 		if my == computerSerial and atComputer then
-			storeGui.Enabled = true
-			store.GroupTransparency = 1
-			Theme.tween(store, 0.3, { GroupTransparency = 0 })
+			veilStore(true, my)
 		end
 	end)
 end
@@ -1369,12 +1756,8 @@ closeComputer = function()
 	computerSerial += 1
 	local my = computerSerial
 	send("Drive", { career = "LogOff" })
-	Theme.tween(store, 0.2, { GroupTransparency = 1 })
-	task.delay(0.22, function()
-		if my == computerSerial then
-			storeGui.Enabled = false
-		end
-	end)
+	bindStoreKeys(false)
+	veilStore(false, my)
 	if ctx and ctx.Controls then
 		ctx.Controls.setCursorFree(false)
 	end
@@ -1436,6 +1819,7 @@ local function checkComputer()
 	then
 		closeComputer()
 	else
+		fitStore() -- (a window resized meanwhile)
 		refreshShop()
 	end
 end
@@ -1743,7 +2127,9 @@ function Session.init(c)
 				openPanelFor(jobsPanel, jobBoard)
 			end
 		elseif kind == "CareerShop" then
-			openComputer()
+			openComputer(a) -- (`a`: a section to open on, from the server's debug; nil from the prompt)
+		elseif kind == "CareerShopKey" then
+			storeKey(string.lower(tostring(a))) -- (debug: a key at the store, as if pressed)
 		end
 	end)
 	UserInputService.InputBegan:Connect(function(input)

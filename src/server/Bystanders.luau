@@ -176,6 +176,32 @@ local function keyOf(look: Look): string
 	}, "/")
 end
 
+-- Skin that still reads as skin under a torch, the sun and the bloom. A pale tone washes out to a
+-- blank white there (a helmeted officer looked like a mannequin), and a greyish one never looked
+-- alive. So whatever a look asks for is pulled into pink-peach through to dark brown: a warm hue,
+-- at least SKIN_SAT saturated, no brighter than SKIN_BRIGHT. Every body built here goes through
+-- it: no night's list can put a grey or white face on anyone.
+local SKIN_DEFAULT = Color3.fromRGB(186, 116, 88)
+local SKIN_HUE = { 8 / 360, 28 / 360 }
+local SKIN_SAT = { 0.46, 0.62 }
+local SKIN_BRIGHT = { 0.26, 0.81 }
+local function humanSkin(c: Color3?): Color3
+	local h, s, v = (c or SKIN_DEFAULT):ToHSV()
+	if h > 0.5 then
+		h = 0 -- (a red just under the wrap-around: the pink end)
+	end
+	return Color3.fromHSV(
+		math.clamp(h, SKIN_HUE[1], SKIN_HUE[2]),
+		math.clamp(s, SKIN_SAT[1], SKIN_SAT[2]),
+		math.clamp(v, SKIN_BRIGHT[1], SKIN_BRIGHT[2])
+	)
+end
+Bystanders.humanSkin = humanSkin
+
+-- Hair nobody here wears (the free "Pal Hair": it reads as a default avatar, not a person in this
+-- town) → what they get instead.
+local HAIR_SWAP = { [63690008] = 4637254498 }
+
 local function strip(m: Instance)
 	for _, d in m:GetDescendants() do
 		if d:IsA("BaseScript") or d:IsA("ModuleScript") or d:IsA("RemoteEvent") or d:IsA("BindableEvent") then
@@ -197,9 +223,9 @@ local function template(look: Look): Model?
 	local desc = Instance.new("HumanoidDescription")
 	desc.Shirt = look.shirt or 0
 	desc.Pants = look.pants or 0
-	desc.HairAccessory = if look.hair then tostring(look.hair) else ""
+	desc.HairAccessory = if look.hair then tostring(HAIR_SWAP[look.hair] or look.hair) else ""
 	desc.Face = look.face or 0
-	local skin = look.skin or Color3.fromRGB(204, 160, 130)
+	local skin = humanSkin(look.skin)
 	desc.HeadColor, desc.TorsoColor = skin, look.torso or skin
 	desc.LeftArmColor, desc.RightArmColor = skin, skin
 	desc.LeftLegColor, desc.RightLegColor = look.legs or skin, look.legs or skin

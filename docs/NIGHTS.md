@@ -200,7 +200,10 @@ still counts as in play. Everyone in the night gets a warning at 5 minutes and a
 ### Lives, getting caught and getting back up
 
 - A caught survivor loses a life. With one to spare they're `Status = "Dead"` with
-  `Respawning = true` and `RespawnAt` (server time) for `Config.RespawnDelay` (7 s), then get a
+  `Respawning = true`, looking at their own body (`client/Spectate`: Q / E to watch a friend),
+  until they ask to get up (Space / pad A / the button: the `"GetUp"` request, from
+  `RespawnFrom` = `Config.RespawnMin`, 3 s, after the fall) or `RespawnAt` comes round
+  (`Config.RespawnDelay`, 30 s; it was 7 s with no choice until 2026-12-13). Then they get a
   fresh body at the spawn **farthest from the monster** among `Night.respawns()` (or
   `Night.spawns()`), keeping their battery charge. Anything transient is reset (`Hidden`,
   `Riding`, `Ragdoll`, the light...). Then `Night.onPlayerRespawned(player)` runs.
@@ -459,9 +462,11 @@ only music in the game: there's none at rest and none when the teacher spots or 
   | Range / `"Gunshot"` noise radius | 150 / 260 | 200 / 420 |
   | Friend knock (no harm, as the bat does) | 42 out, 22 up | 40 out, 20 up |
 
-  **The napalm launcher** (`Config.Guns.Flamethrower`: still that id for saves, the board and its
-  model; shown as NAPALM / "Napalm launcher"; `src/server/Flame.luau`, `src/client/Flame.luau`,
-  tuned in the gun's `Glob*` keys and `Config.Flame`): 350 coins, never runs dry. Each click (held:
+  **The napalm launcher** (its own item since 2026-12-13: `Config.Guns.NapalmLauncher`, $500,
+  model `CreatorStore.Gear.NapalmLauncher`; `Flamethrower` is the stream weapon again, $350, and
+  whoever owned the old one has both: docs/CAREER.md "Fire weapons". What follows was written
+  under the old id and is the launcher's; `src/server/Flame.luau`, `src/client/Flame.luau`,
+  tuned in the gun's `Glob*` keys and `Config.Flame`): 500 coins, never runs dry. Each click (held:
   every 0.28 s, about 3.5 a second) lobs a burning glob from the nozzle along the aim at 110 studs/s,
   falling at 55 studs/s² (the world's is 196): aimed level it carries about 45 studs and drops; aimed
   high it comes down far off like a mortar (about 220 studs at 45°, 2.8 s in the air); flying on
@@ -486,7 +491,7 @@ only music in the game: there's none at rest and none when the teacher spots or 
   `FlameLoop`. Its pilot flame lights you a little while it's held (no gun light on it). Heard as
   `"Flame"` noise: 120 where it bursts, 40 where it's fired (each at most every 0.5 s). The old
   stream (`Flame.fire`) is retired, kept for a gun without `Lob`.
-  Debug: `:Invoke("gun", "Flamethrower")`; `:Invoke("napalm", 45)` (one glob from player 1, 45° up
+  Debug: `:Invoke("gun", "NapalmLauncher")`; `:Invoke("napalm", 45)` (one glob from player 1, 45° up
   the way they face; `-90` straight down), `:Invoke("napalm", "monster")` (onto the teacher;
   `"monster", "high"` the mortar arc), `:Invoke("napalm", Vector3.new(...))`, `:Invoke("napalm",
   "count")`. Each waits till it's down and returns where it landed, on what, and the patches.
@@ -686,12 +691,16 @@ Game.Minions.define("Crawler", {
                                  -- says what did it (server/Gun: { source = "Gun", gun = id }; a bat: nil)
   unreachable = nil,             -- false: never gives up on someone it can't get to; a table
                                  -- overrides UNREACH's fields (Out of reach, below)
+  stays = nil,                   -- true: it never walks off for good (`Minions.leave` does nothing
+                                 -- to it: after its kill, out of reach, a night's own call).
+                                 -- Career's king and its walkers, there all night (2026-12-13)
 })
 Game.Minions.spawn("Crawler", cf)   Game.Minions.spawnOnce(id, "Crawler", cf)
 Game.Minions.count(kind?)   Game.Minions.clear()   Game.Minions.describe(model) -- debug line
 Game.Minions.damage(model, from, amount?, by?, opts?)   Game.Minions.finisher(model, player, force?)
 Game.Minions.engage(model, player, quiet?)   Game.Minions.forget(model, player, seconds?)
 Game.Minions.leave(model, from?)   Game.Minions.roaming(model)
+Game.Minions.walk(model, goal, speed?)   -- from inside a `hold` only (A night's own moves, below)
 ```
 
 **Picking you out.** Before it's after anyone, a (non-stalking) kind notices a survivor in
@@ -848,6 +857,12 @@ doesn't stalk, else "spot" (walked up in plain view), "exposed" (stood still in 
 - `onHurt(model, by, opts)` runs after any hit it lives through, last (after the stagger and the
   "it's yours now"), so the night can overrule it. Night 1's grinner charges, flanks or bolts this
   way (below).
+- `Minions.walk(model, goal, speed?)`, called from inside a `hold` that then returns true, walks it
+  toward `goal` that tick instead of standing it still (2026-12-13): Minions' own walking (a
+  straight run or its path, round parked cars and fire, unsticking itself), at `speed` (default
+  its `wander`), with its `warn` sounds. Ask again every tick it should keep walking. Career's
+  walker goes round the park this way, and nothing else of Minions (no targeting, no bite) runs
+  meanwhile.
 
 **Fighting free (`finisher`).** A kind with a `finisher` turns the bite that would kill you into a
 short kill animation (`Minions.finisher`): it seizes you (held `reach` studs in front of it, `lift`
@@ -906,6 +921,16 @@ Kinds are global across nights: give a new one a name no other night defines.
   too big-headed, for Studio's avatar auto-setup. They are cut into the 15 R15 parts instead
   (`assets/enemies/tools/r15split.py`, arms bent down and cuts capped by `r15bend.py`) and
   joined as a classic Motor6D R15 rig (`build_r15.lua`).
+  - 2026-12-13: **Shade** and the **Cultist** are Roblox-generated meshes (Studio's mesh
+    generator from `model_images/new_shadow_enemy.webp` and `cultist_enemy.webp`), rigged by
+    avatar auto-setup. The Shade's texture came out mid-grey, so its body parts'
+    `SurfaceAppearance.Color` is tinted (52, 52, 58) and its head (235, 235, 235): black body,
+    white mask. The Cultist replaces the Hunyuan body whose auto-rig had put the whole robe on
+    the left upper leg (15 parts, one of them everything): that mesh is fine, and its re-cut
+    (`assets/enemies/Cultist/Cultist_R15v2.glb` + joints, `NECK=4.72` for the hood) is ready
+    for `build_r15.lua` once it is imported. FleshKing and Skinwalker have no body yet (the
+    generator's moderation refused both), so they use the stand-in.
+  - The steps, and the scripts that run them from a terminal, are in `tools/studio/README.md`.
 - **Seats are safe:** minions don't see, bite, knock down or grab anyone in a seat (a car, a
   cart, the `Riding` attribute). They lose interest until the player gets out. Bigfoot already
   ignores riders. The teacher is unaffected.

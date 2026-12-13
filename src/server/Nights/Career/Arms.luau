@@ -5,7 +5,9 @@
 -- a player (nothing here asks Flame to).
 --   • The fire staff (Config.Guns.FireStaff, .Bolt): server/Gun checks the click (owned, in hand,
 --     on your feet, off its cooldown) and hands it here (Gun.bolt). The bolt flies straight from
---     the head down the look at BoltSpeed, out to Range, along Gun.cast's path: through every
+--     the head down the look at BoltSpeed, out to Range (2026-12-13: 3000 studs, from the sky to
+--     the ground and across the town; no further than the town's edge, Shared.fireReach), along
+--     Gun.cast's path: through every
 --     player (it never hurts one), anything you'd walk through and the panes. It stops at the
 --     first creature, the teacher, person, car or solid thing. Every client draws it
 --     ("CareerBolt": shooter, from, to, speed; client Career/Arms, the shooter's own from the
@@ -28,7 +30,10 @@
 --   • The napalm launcher's globs (server/Flame flies them): Flame.paneHit, set here, breaks a pane
 --     outright as one gets there (Handling.breakWindow), and the glob carries on in.
 --   Debug (`night career <sub>`): `arms` (the minigun, the fire staff, a full belt, 3 molotovs),
---   `belt [n]` (the minigun's belt: full, or n), `fires [out]` (how many patches burn / put them out).
+--   `belt [n]` (the minigun's belt: full, or n), `fires [out]` (how many patches burn / put them out),
+--   `bolt [degrees]` (one bolt of the staff from your head at that pitch: where it landed, on what),
+--   `rates [seconds]` (every weapon's tap / hold / server pace, and the uses the server let through:
+--   Gun.rates), `gunlight [full|low|off]` (the gun light's setting, as F steps it: Gun.debugLight).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -36,6 +41,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
 
@@ -50,6 +56,7 @@ local MOLOTOV_SPLASH = 6 -- creatures this close catch at once
 local MOLOTOV_NOISE_GLASS = 70
 local MOLOTOV_NOISE_FIRE = 140
 local THROW_NOISE = 1 / 3 -- of the staff's Noise, where the bolt leaves
+local CAST_PASSES = 48 -- things a bolt flies through on its way, at the most (Gun.cast's 12 is for 200 studs)
 
 local Game: any = nil
 local inited = false
@@ -182,17 +189,20 @@ local function land(player: Player, gun: any, at: Vector3, hit: any, look: Vecto
 	end
 end
 
--- Gun.bolt: one bolt from `from` down `look` (server/Gun has checked the click).
-local function fly(player: Player, gun: any, from: Vector3, look: Vector3, inRound: boolean)
+-- Gun.bolt: one bolt from `from` down `look` (server/Gun has checked the click). As far as the
+-- staff's Range and no further than the town's edge (Shared.fireReach). Returns where it ends and
+-- Gun.cast's hit there (the debug's; nil, nil with no Gun).
+local function fly(player: Player, gun: any, from: Vector3, look: Vector3, inRound: boolean): (Vector3?, any)
 	local G = Game.Gun
 	if not G or typeof(G.cast) ~= "function" then
-		return
+		return nil, nil
 	end
-	local range = gun.Range or 120
+	local range = Shared.fireReach(from, look, gun.Range or 120)
 	local speed = math.max(gun.BoltSpeed or 150, 1)
 	local panes: { { pane: BasePart, d: number } } = {}
 	local hit = G.cast(player, from, look * range, {
 		ignore = characters(),
+		passes = CAST_PASSES,
 		glass = function(part: BasePart, at: Vector3): boolean
 			if CollectionService:HasTag(part, WINDOW_TAG) and not Handling.isBroken(part) then
 				table.insert(panes, { pane = part, d = (at - from).Magnitude })
@@ -204,7 +214,7 @@ local function fly(player: Player, gun: any, from: Vector3, look: Vector3, inRou
 	local to = if hit then hit.position else from + look * range
 	Net.Event:FireAllClients("CareerBolt", player, from, to, speed)
 	if not inRound then
-		return -- (the lobby: the look of it, nothing more)
+		return to, hit -- (the lobby: the look of it, nothing more)
 	end
 	if Game.Noise then
 		Game.Noise.emit(from, (gun.Noise or 110) * THROW_NOISE, "Flame", player)
@@ -226,6 +236,7 @@ local function fly(player: Player, gun: any, from: Vector3, look: Vector3, inRou
 			warn("[Career] a fire bolt's landing failed:", err)
 		end
 	end)
+	return to, hit
 end
 
 -- The molotov -------------------------------------------------------------------------------------------
@@ -375,6 +386,58 @@ function Arms.debug(d: { [string]: any })
 			return "out"
 		end
 		return string.format("%d patches burning (cap %d)", F.count(), Config.Flame.PatchCap)
+	end
+	-- `career bolt [degrees]`: one bolt of the fire staff from your head the way you face, tipped
+	-- `degrees` up from level (-20 by default; -90 straight down); no staff needed, no cooldown.
+	-- Waits till it lands: on what, where, how far and how long it flew, its radius, and what's
+	-- burning after it (the patches it lit, the creatures alight).
+	d.bolt = function(player: Player, degrees: any): any
+		local F = flame()
+		local c = player.Character
+		local head = c and c:FindFirstChild("Head")
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		if not F or not head or not root or not head:IsA("BasePart") or not root:IsA("BasePart") then
+			return "no Flame, or no character"
+		end
+		local gun = Config.Guns.FireStaff
+		local pitch = math.rad(math.clamp(tonumber(degrees) or -20, -90, 90))
+		local face = flatUnit(root.CFrame.LookVector, Vector3.zAxis)
+		local look = (face * math.cos(pitch) + Vector3.yAxis * math.sin(pitch)).Unit
+		local from = head.Position
+		local patches, alight = F.count(), F.alight()
+		local to, hit = fly(player, gun, from, look, player:GetAttribute("Status") == "Alive")
+		if not to then
+			return "no Gun.cast"
+		end
+		local flight = (to - from).Magnitude / math.max(gun.BoltSpeed or 150, 1)
+		task.wait(flight + 0.3)
+		return {
+			On = if hit then hit.kind else "Air (the end of its reach)",
+			Landed = to,
+			Flew = string.format("%.2f s, %.0f studs", flight, (to - from).Magnitude),
+			Radius = gun.BoltRadius or 4,
+			Lit = F.count() - patches,
+			Alight = string.format("%d (%d before it)", F.alight(), alight),
+			Patches = (F.count()),
+		}
+	end
+	-- `career rates [seconds]`: every weapon's pace (tap / hold / what the server holds it to) and
+	-- what the server let through of yours in the last few seconds (5; 10 at most): Gun.rates.
+	d.rates = function(player: Player, seconds: any)
+		local G = Game and Game.Gun
+		if not G or typeof(G.rates) ~= "function" then
+			return "no Gun"
+		end
+		return G.rates(player, tonumber(seconds))
+	end
+	-- `career gunlight [full|low|off]`: the gun light fitted (if it wasn't) and set as F would set
+	-- it; no argument: what it's at. Gun.debugLight.
+	d.gunlight = function(player: Player, mode: any)
+		local G = Game and Game.Gun
+		if not G or typeof(G.debugLight) ~= "function" then
+			return "no Gun"
+		end
+		return G.debugLight(player, mode)
 	end
 end
 

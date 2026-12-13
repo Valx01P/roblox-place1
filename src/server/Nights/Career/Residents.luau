@@ -106,7 +106,6 @@ local PANTS = {
 	Sneakers = 382538503, -- Black Jeans with Sneakers
 }
 local HAIR = {
-	Pal = 63690008,
 	Bun = 62724852,
 	Charmer = 376548738,
 	Updo = 451220849,
@@ -123,15 +122,17 @@ local SLEEVE = {
 	Hoodie = Color3.fromRGB(74, 98, 132), -- (the denim jacket over it)
 	Jersey = Color3.fromRGB(40, 112, 62),
 }
--- Natural skin: pink and peach through light to dark brown (nothing grey or washed out).
+-- Natural skin: pink and peach through light to dark brown. (Deeper than a swatch of the real
+-- thing: the paler ones washed out to white under a torch, the sun or the bloom, 2026-12-13.
+-- Bystanders.humanSkin holds every body to that range anyway.)
 local SKIN = {
-	Pink = Color3.fromRGB(240, 192, 168),
-	Peach = Color3.fromRGB(232, 182, 150),
-	Fair = Color3.fromRGB(224, 170, 136),
-	Tan = Color3.fromRGB(198, 140, 104),
-	Olive = Color3.fromRGB(176, 120, 84),
-	Brown = Color3.fromRGB(156, 102, 68),
-	Umber = Color3.fromRGB(122, 80, 54),
+	Pink = Color3.fromRGB(206, 128, 108),
+	Peach = Color3.fromRGB(200, 128, 100),
+	Fair = Color3.fromRGB(190, 120, 92),
+	Tan = Color3.fromRGB(176, 110, 82),
+	Olive = Color3.fromRGB(160, 102, 72),
+	Brown = Color3.fromRGB(140, 90, 62),
+	Umber = Color3.fromRGB(116, 74, 50),
 	Dark = Color3.fromRGB(92, 58, 38),
 }
 
@@ -155,7 +156,7 @@ local LOOKS = {
 	{
 		shirt = SHIRT.Guitar,
 		pants = PANTS.WhiteShoes,
-		hair = HAIR.Pal,
+		hair = HAIR.Charmer,
 		hairColor = GREY,
 		face = FACE.Chill,
 		skin = SKIN.Fair,

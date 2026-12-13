@@ -1,0 +1,55 @@
+# Studio and Blender helpers (command line)
+
+Small scripts for driving the open Roblox Studio place and Blender from a terminal, for playtest
+automation and the enemy-model steps. They talk to Studio through its own MCP server
+(`/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP`), so Studio must be open on the place with
+"MCP Ready" showing. Python 3 only, no packages.
+
+| Script | What it does |
+|---|---|
+| `studiod.py` | Keeps one Studio MCP connection alive and serves calls on a unix socket. Start it first and leave it running: `python3 tools/studio/studiod.py` |
+| `studio.py <tool> '<json>'` | One MCP tool call (`get_studio_state`, `start_stop_play`, `save_place`, `get_console_output`, ...). `studio.py lua <Edit\|Server\|Client> <file\|->` runs Luau (only the first return value comes back); `studio.py shot out.png [x y z lx ly lz]` takes a screenshot (six bare numbers: the camera's place and what it looks at; words like `cam` are ignored without a warning). `studio_id` is filled in for you; if Studio says the id "is not connected" after a long pause, `studio.py __studio__ '{}'` picks it up again. |
+| `dbg.py <cmd> [a] [b] [c]` | `ServerStorage.GigglesDebug:Invoke(cmd, a, b, c)` in the running playtest, e.g. `dbg.py start Career`, `dbg.py night gear all`, `dbg.py night copcar boom`. |
+| `rbxm_export.py <instance path> <out.rbxm>` | Saves an instance of the open place as a binary model file (Studio's SerializationService; the bytes come back in chunks). |
+| `prep_enemy.sh <Name> "<source>"` | `Workspace.<Name>Static_autosetup` → `ServerStorage.CreatorStore.Enemies.<Name>` (runs `assets/enemies/tools/prep_r15.lua`). |
+| `blender.py <command> ['<json>']` | One command to the Blender MCP add-on on localhost:9876 (`get_scene_info`; `blender.py code <file\|->` runs Python in the open Blender). |
+
+## Adding or replacing an enemy body
+
+1. Get a one-piece, T-posed mesh into `Workspace` as a Model named `<Name>Static` (5.6 studs tall,
+   facing -Z): import a GLB from `assets/enemies/<Name>/`, or generate one in Studio.
+2. Rig it: Studio's avatar auto-setup (Development), which leaves `<Name>Static_autosetup`; check the
+   15 parts' sizes look like body parts (a robe or a very thin body can end up on one leg). When it
+   can't, cut the GLB with `assets/enemies/tools/r15split.py` + `r15bend.py`, import that, and run
+   `build_r15.lua` instead.
+3. `tools/studio/prep_enemy.sh <Name> "<where the mesh came from>"`.
+4. Take the working models out of `Workspace` (it must stay empty: the map is built at run time).
+5. Save the store back to the repo, because Rojo syncs `ServerStorage.CreatorStore` from
+   `assets/CreatorStore.rbxm` and would otherwise drop the new template on the next connect:
+   back up the old file into `backup/creatorstore/`, then
+   `python3 tools/studio/rbxm_export.py ServerStorage.CreatorStore assets/CreatorStore.rbxm`.
+6. Rojo then adds its own copy of every instance it did not create, so each new template is there
+   twice (and a replaced one is rewritten in place wherever the old instance was moved to). Delete
+   the copy you made by hand and keep Rojo's (the later one), and check the store's descendant count
+   matches the file's.
+
+Uploading a local file through the MCP (`open_cloud_invoke` with `files`) only works from a folder the
+place's owner has approved in Studio: Assistant Settings → MCP Permissions.
+
+## Notes from use
+
+- **Keys in a playtest**: `studio.py user_keyboard_input '{"datamodel_type":"Client","actions":[{"action":"keyDown","key_code":"W"},{"action":"wait","wait_time_ms":4000},{"action":"keyUp","key_code":"W"}]}'`.
+  `VirtualInputManager` is closed to scripts there; for the hotbar and the mouse button use the
+  game's own hook, `dbg.py night career hotbarkey page|1..0|use|e|light|hold<N>`.
+- **Aiming the first-person view**: from the Client, `workspace.CurrentCamera.CFrame =
+  CFrame.lookAt(cam.CFrame.Position, target)`; it stays where you put it.
+- **Rojo and `PrimaryPart`**: when Rojo rebuilds a model from `assets/CreatorStore.rbxm` it can
+  drop the `PrimaryPart` reference, and the pivot falls back to the bounding box's middle. Set
+  `WorldPivot` on the model itself before exporting (the gun templates do), and read a template's
+  main part as `m.PrimaryPart or m:FindFirstChild("Handle")`.
+- **Pictures in Edit mode** come out black on an empty map: put a few PointLights and a backdrop
+  in a temporary `Workspace._PhotoStudio` folder and delete it afterwards.
+- **Before a commit**: `stylua src`, `selene src`, and `lune run tools/check/compile.luau` (it
+  compiles every script: selene can't see Luau's limit of 200 locals in one function, which
+  stops a module loading at run time).
+

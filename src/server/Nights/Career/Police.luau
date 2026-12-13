@@ -13,7 +13,8 @@
 --                                         tapered roll-off); the car's Siren attribute stays off
 --   Police.TAG                           "CareerPoliceCar"
 --   Police.doors(kind) -> { CFrame }     where the crew gets out (car space, on the ground)
---   Police.looks(kind) -> { look }       Bystanders looks: "Patrol" (also the station's) | "Tactical"
+--   Police.looks(kind) -> { look }       Bystanders looks: "Patrol" (also the station's) | "Tactical";
+--                                         all in long sleeves the colour of the shirt (navy)
 --   Police.dress(kind) -> (model) -> ()  welded uniform bits: cap, badge and belt ("Patrol", "Station":
 --                                         no torch indoors) or helmet, vest and slung rifle ("Tactical")
 --
@@ -434,32 +435,47 @@ end
 
 -- Free Roblox-made catalog faces and hair (as Night 4's locals); the uniform is the body's own colour.
 local FACES = { 144075659, 7074764 }
-local HAIR = { 4637254498, 63690008 }
+local HAIR = { 4637254498, 376548738 } -- (short and spiked, or swept: never the "Pal Hair")
+local HAIR_COLORS = {
+	Color3.fromRGB(64, 44, 32),
+	Color3.fromRGB(30, 28, 28),
+	Color3.fromRGB(150, 110, 62),
+	Color3.fromRGB(96, 62, 40),
+}
+-- Skin: pink through to dark brown, none pale enough to wash out white under a torch or the sun
+-- (Bystanders.humanSkin holds every body to that anyway).
 local SKINS = {
-	Color3.fromRGB(226, 182, 150),
-	Color3.fromRGB(196, 150, 120),
-	Color3.fromRGB(150, 104, 76),
-	Color3.fromRGB(104, 72, 54),
+	Color3.fromRGB(204, 128, 106),
+	Color3.fromRGB(184, 114, 88),
+	Color3.fromRGB(150, 98, 70),
+	Color3.fromRGB(104, 68, 48),
 }
 local NAVY = Color3.fromRGB(30, 38, 60)
 local NAVY_DARK = Color3.fromRGB(22, 26, 40)
 local GOLD = Color3.fromRGB(196, 164, 92)
 local OLIVE_DARK = Color3.fromRGB(40, 42, 38)
 
+-- Long sleeves the colour of the shirt on every officer (Bystanders' look.sleeves, as the residents
+-- have): a bare body's arms are skin otherwise, which read as a uniform with the sleeves torn off.
+-- Patrol and the station wear navy; the tactical unit a darker navy under its black vest (it was
+-- charcoal: blue says police from across the street).
 local LOOKS: { [string]: { any } } = { Patrol = {}, Tactical = {} }
 for i, skin in SKINS do
 	table.insert(LOOKS.Patrol, {
 		face = FACES[(i - 1) % #FACES + 1],
 		hair = HAIR[(i - 1) % #HAIR + 1],
+		hairColor = HAIR_COLORS[(i - 1) % #HAIR_COLORS + 1],
 		skin = skin,
 		torso = NAVY,
 		legs = NAVY_DARK,
+		sleeves = NAVY,
 	})
 	table.insert(LOOKS.Tactical, {
 		face = FACES[(i - 1) % #FACES + 1],
 		skin = skin,
-		torso = CHARCOAL,
+		torso = NAVY_DARK,
 		legs = OLIVE_DARK,
+		sleeves = NAVY_DARK,
 	})
 end
 

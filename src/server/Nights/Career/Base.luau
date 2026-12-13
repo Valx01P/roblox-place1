@@ -1795,6 +1795,12 @@ function Base.home(): CFrame
 	return HOME
 end
 
+-- The base's corner of the map (world x/z: the fenced yard and the grass round it), a copy to read:
+-- Career/Creatures puts nothing out in it (its inBase).
+function Base.corner(): { x0: number, x1: number, z0: number, z1: number }
+	return table.clone(CORNER)
+end
+
 -- The roll-up door: open (rolled under the roof) or shut. `animate` rolls it (about 1.4 s).
 function Base.setDoor(open: boolean, animate: boolean?)
 	local d, m = door, truck

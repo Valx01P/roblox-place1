@@ -263,6 +263,8 @@ Agents don't use Studio (the lead tests live). Keep `selene src` at 0/0/0 for yo
 stylua on your own files only. Add Studio debug helpers to `Night.debug` through your module
 (`Module.debug(d)`, which A's init calls):
 - A: `career phase Base|Heist`, `career clock 6:40`, `career sell`, `career coins n`;
+  `career shop [section]`, `career shopkey up|down|left|right|enter`, `career hotbar [n]`,
+  `career hotbarkey page|1..0` (2026-12-13: the store's keys and the hotbar's pages);
 - C: `career loot`, `career bag`;
 - D: `career call H1`, `career cops`, `career residents`.
 
@@ -469,9 +471,9 @@ house.partyFloor = { center = Vector3, size = Vector3 }?  -- Party only: where t
   - Nothing else opens them, except a grenade in Rich/Mansion homes, which blows the door off.
 - **Locked doors.** A door state with `locked = true` gets one of these, depending on what you have:
   - **Lockpick** (ability): hold E 4 s ("Pick the lock"). Silent.
-  - **Axe:** equip and click the door; 3 hits break it, the leaf flies off, then it's an open
-    doorway. Each hit makes `Noise` `"Axe"` radius 90. The axe opens unlocked doors too, with
-    one hit.
+  - **Axe:** equip and click the door; one hit breaks it, the leaf flies off, then it's an open
+    doorway. The hit makes `Noise` `"Axe"` radius 90. Locked or not, open or shut: the axe never
+    just opens a door (2026-12-13; it was 3 hits on a locked one, and an unlocked one swung open).
 - **Window cutter:** hold E 2.5 s on a pane ("Cut the glass"). The pane is removed cleanly, with
   no glass noise, and "Climb through" works as for a broken pane.
 - **Grenade** (hotbar item, a count):
@@ -621,7 +623,7 @@ house.partyFloor = { center = Vector3, size = Vector3 }?  -- Party only: where t
   - `kitSlots(player)` counts brought tools that aren't abilities, plus one for each consumable
     pack you have (2026-12-12: just a count now, no bag room).
   - The Bag upgrade gets 6 levels (+2 each: 8 slots up to 20).
-  - Weapons (pistol, AK, napalm launcher) also show on the board, using the existing `Gun.buy` /
+  - Weapons (pistol, AK, flamethrower, napalm launcher) also show on the board, using the existing `Gun.buy` /
     `BuyGear` path.
   - Every attribute here is **saved** (Data's Career record, next to the upgrade levels).
 - **Hotbar.** `Items` entries in `shared/Nights/Career.luau` for `CareerAxe` and `CareerGrenade`
@@ -676,7 +678,8 @@ is `Shared.bagSize`: 8 + 2 a level, loot only (2026-12-12).
 
 **Hotbar**: `Items.CareerAxe`, `Items.CareerGrenade` and `Items.CareerMedkit` in
 `Shared.Nights.Career`.
-- Axe: Attr `CareerTool_Axe`, `Kit = "CareerKit_Axe"`, `Use`, `Swing`, Cooldown 0.55.
+- Axe: Attr `CareerTool_Axe`, `Kit = "CareerKit_Axe"`, `Use`, `Swing`, Cooldown 0.3 a tap, Hold 0.5
+  held (2026-12-13, was 0.55: "Weapon input" below).
 - Grenade: Attr `CareerCount_Grenade`, `Use`, Cooldown 1. The hotbar fires `Use` on the press; C's
   hold-to-aim can take the click first through `Hotbar.intercept`.
 - Medkit: Attr `CareerCount_Medkit`, `Use`, Cooldown 1 (K's Wounds registers the use).
@@ -866,7 +869,11 @@ The user's later asks, condensed:
     - a row has a thumbnail, the name, a status line ("Level 1 of 3", "Yours till it's lost",
       "Have 5 / 20", "Owned · bringing tonight" or "Owned · left at base") and the price, dimmed when you
       can't pay it, or the state (`Owned`, `Maxed`, `Full`, `Locked`);
-    - a click picks it; the section's first item is picked until then;
+    - a click picks it; the section's first item is picked until then. The picked row is lit,
+      with a line down its edge and a thin ring round it;
+    - keys (2026-12-13): up / down move the picked row (the list scrolls to it), left / right
+      change the section, Enter or keypad Enter orders the picked item as its ORDER button does.
+      See "Hotbar pages and the store's keys and text" at the end;
     - the page shows the picture large, the name, the line about it, the status (or the
       "Bring tonight" box for an owned tool or gun), and a till: `PRICE` (`PRICE FOR 5` for a
       pack), how short you are, and `ORDER` / `ORDER 5`. When there's nothing to order, the state
@@ -1054,7 +1061,11 @@ People.luau's old `CareerCruiser` and cuff code no longer fires: cars carry the 
   `wounded`.
 
 **Debug:** `career call [H1]` · `cops` · `pool` · `wanted [off|list]` · `swat` · `wound` ·
-`down [test]` · `armor <n>`.
+`down [test]` · `armor <n>`. 2026-12-13: `police` (what they have on you: cleared, the grace
+left, wanted, last known, what last put them on you, officers and units after you) ·
+`arrest [hot]` (the cuffs now, and `police` before and half a second after; `hot` first puts
+everything on you) · `burn` (an old fire of yours hurts the nearest officer: held against you or
+not) · `cleared [on|off]`.
 
 # Phase 2c: cultists and the cell (2026-12-11, later still)
 
@@ -1343,15 +1354,25 @@ server always checks again.
   `CareerCell` model: M's cell gets nothing of ours). Nothing hands out `Key_Career*` keys, so
   the tools are the way in. Three grades:
   - **Wood:** "Pick the lock" (Lockpick, 4 s, no Noise, a faint ratchet only you hear) unlocks.
-    The axe: 3 hits on a locked door and the leaf flies off (a loose copy, settled after 5 s; the
-    door's hidden and its prompt off till Search's reset); one hit opens an unlocked one; Noise
-    `"Axe"` 90 a hit.
+    The axe (2026-12-13): one hit and the door is smashed apart, not pushed through whole
+    (`shatter` in Tools: the leaf in three to five planks broken in two or three lengths, each
+    panel, rail and handle its own piece, a ragged stub left on the hinge side; every piece
+    flies into the room away from the blow and lies where it fell after 5 s, anchored and not in
+    anyone's way; the door's hidden and its prompt off till Search's reset), locked or unlocked,
+    open or shut; it never just opens a door. A glass leaf goes in shards. A leaf that isn't a
+    plain block still goes in one piece (`fling`). Noise `"Axe"` 90, `Forced = "axe"`, `Tools.onForced("door", ...,
+    "axe")` as before. The door's own E (or a click on its prompt) with the axe in hand is the
+    same blow: with a prompt in reach E is the prompt's, and it used to open the door. So is
+    the start of a hold on "Pick the lock" or "Cut the lock" (never a vault's): put the axe
+    away to open or pick a door quietly.
   - **Metal** (a Metal / DiamondPlate / CorrodedMetal leaf that isn't a vault: the police
     evidence room's, barred doors): the pick works but takes 8 s; or "Cut the lock" (Blowtorch,
-    8 s, Need "You need a BLOWTORCH.", Noise `"Torch"` 70 every second). The axe rings off.
+    8 s, Need "You need a BLOWTORCH.", Noise `"Torch"` 70 every second). The axe takes these off
+    their hinges in one hit too (2026-12-13, `AXE_BREAKS` in Tools: it rang off them before); at
+    the station that trips the alarm, as an unlocked evidence door does.
   - **Vault** (model attr `Kind == "Vault"` or named `VaultDoor`: the mansion's): no pick; "Cut
     the lock" takes 15 s with Noise `"Torch"` 90 every second (the guards come). The axe rings
-    off; grenades open no door.
+    off (the one door it doesn't break); grenades open no door.
   - Torched: unlocked and swung open, model attr `Forced = "torch"`. While torching, the door
     model is tagged `CareerTorchable` with `Torching` and `TorchAt` (the lock's world CFrame on
     your side), for client Throw's sparks.
@@ -1368,9 +1389,12 @@ server always checks again.
   and settle after 4 s; model attr `Open`. Panes inside the boards' box (+1.5) are boarded
   (`Handling.setBoarded`): no breaking, cutting or climbing till they're off. Grenades never
   open boards. Everything is put back at a heist's start and at 7 AM.
-- The axe (`CareerAxe`): 0.55 s, the blow lands 0.16 s after the click, nearest first among a
-  door / boards / glass / safe along your look (8 studs) and a creature, the teacher, a person or
-  a player in front (7). Creatures take 2 (`Minions.damage`, `source = "Axe"`); the teacher
+- The axe (`CareerAxe`): 0.3 s a tap, 0.5 s held (2026-12-13, was 0.55; the server's floor is
+  `AXE_COOLDOWN` 0.18), the blow lands 0.16 s after the click, nearest first among a
+  door / boards / glass / safe / car along your look (8 studs) and a creature, the teacher, a
+  person or a player in front (7). A car takes it as the bat's blow (2026-12-13: `Gun.carHit`, 12
+  hp; a locked parked car's glass goes in, it's open and its alarm goes; never the one you're
+  sitting in). Creatures take 2 (`Minions.damage`, `source = "Axe"`); the teacher
   `Monster.damage(model, 2, by, "Axe", from)`; police (`Officer`) two `Bystanders.shot`; anyone
   else `Bystanders.bonk` (never killed); a friend is knocked flat. A primitive held axe (a haft,
   a red head, a bright edge).
@@ -1410,7 +1434,10 @@ gone), and "Grenades 2 · Zip ties 3" bottom left when you've any.
 `CareerBlast`, `CareerBlastDebris`, `CareerPry`.
 
 **Debug.** `career safe` (a test Rich safe in front of you), `career safe open | list`,
-`career doors` (locked ones with their grade, nearest first), `career doors unlock`, `career boards open | close`,
+`career doors` (locked ones with their grade, nearest first), `career doors unlock`,
+`career door [locked | unlocked | metal | vault]` (stands you in front of the nearest whole door of
+that sort, the axe in hand; default locked), `career door info | hit` (what the nearest door is;
+the axe's blow on it with no click), `career boards open | close`,
 `career grenade [n]` (gives n, default 3), `career grenade boom` (one goes off 10 studs ahead).
 `career smoke [n]` (gives n smoke bombs, default 2), `career smoke here` (a cloud 8 studs ahead).
 
@@ -1481,16 +1508,20 @@ cell, the cultists). Creatures has no part hooks, so Career/init calls nothing i
 
 **Kinds** (all `Career*`, so Night 1's defs are never overwritten):
 - **Creep:** Night 1's def, plain and pale bodies.
-- **Grinner:** as phase 1.
+- **Grinner:** as phase 1. Quick since 2026-12-13: about its home at 10, trailing you at 19, coming
+  for you at 24 (it was 5, 13, 17; your run is 20). See "The king, the shades, the walker" below.
 - **Hall:** a beam pins it, then it slinks off and comes round.
 - **Gnome:** moves only while unwatched.
 - ~~**Dog:** as phase 1.~~ Cut 2026-12-11 (the user: no dogs as monsters).
-- **Called:** the teacher's grinners. 9 health (×1.8), speed 18.5 and bolder.
+- **Called:** the teacher's grinners. 9 health (×1.8), speed 26 (18.5 until 2026-12-13) and bolder.
 - **Bigfoot:** Night 1's brain copied (charge, rear in a beam, creep calls capped 6 + 2 a
   survivor, second wind, KILL). It's carProof.
 - **Cultist:** see below.
+- **Brute** (the king), **Summoned**, **Shade**, **ShadeKin**, **Skinwalker** (2026-12-13): the
+  night's fixtures and what they bring out. See "The king, the shades, the walker" below.
 
 Every outdoor kind turns back at a lit house's door and the truck's back, and can't see in.
+None is ever put out in the base camp (2026-12-13: "No monsters at the base camp" below).
 
 **The encounters** (they count people killed only, via `Bystanders.onKilled`, else polling):
 - **Rate:**
@@ -1502,7 +1533,8 @@ Every outdoor kind turns back at a lit house's door and the truck's back, and ca
 - **Table:** Creep 42 (2–3, +1 at 10+), Grinner 24 (1, sometimes 2 at 15+), Hall 12, Gnome 12
   (2–4, in yards). (Dog 8 cut 2026-12-11: no dogs.)
 - **Cap:** 14 + 1 every two hours + 1 a survivor past the first (up to 3), at most 20. The house
-  and the cultists aren't counted.
+  and the cultists aren't counted, nor the king, the original shades and the walkers (2026-12-13);
+  what the king and a shade bring out is.
 - **Linger:** after 240 s, one that's after nobody and is hidden from everyone within 160 studs
   goes.
 - **06:00 on:** nothing new at all, no calls included. What's out keeps going.
@@ -1566,6 +1598,9 @@ Every outdoor kind turns back at a lit house's door and the truck's back, and ca
 - `teacher hp|kill|call`
 - `cultists [provoke]`
 - `cell open|take|wake`
+- 2026-12-13: `king [here|go|call|kill]`, `shade [here|go|hit]`, `walker [here|park|go]`,
+  `pace [radius]`, `basecamp [n]`, and `spawn` takes `king|pack|shade|shadekin|walker` too. See
+  "The king, the shades, the walker" below.
 
 # Phase 2d: a different town every heist, voices, cops vs monsters (2026-12-11)
 
@@ -2127,7 +2162,9 @@ it (Survivors.stepNoise). Conditioning (Health, 3) raises MaxHealth to 100 + 25 
 body. Recovery (Regen, 3) heals 1/2/3.5 health a second on top of the body's own (Roblox's 1% a
 second) after 6 s unhurt, never the wounded, downed or dead. Headlamp (1) sets CareerHeadlamp:
 F lights a lamp on your head (same battery) whenever you hold anything but the flashlight or a
-gun with its gun light. Heavy lifting (Heavy, 2) sets CareerHeavy for the heavy carry. Falls
+gun with its gun light (with that gun in hand F steps the gun's light instead: full, low, off;
+off is the one switch both share, so the headlamp stays off too: "Weapon input", 2026-12-13).
+Heavy lifting (Heavy, 2) sets CareerHeavy for the heavy carry. Falls
 (Career/Body, server-side): the drop from the highest point to the landing, in 11-stud storeys:
 up to 2 almost nothing, 3 about 15, 4 about 72, 5+ lethal or near it; the tonic makes up to 2.5
 free and halves the rest. Teleports, slow descents, water, seats, ragdoll, down, hidden, grabbed,
@@ -2156,19 +2193,24 @@ flashlight and bat are bought again at the computer ($25 / $40).
 Three Career-only weapons. The **minigun** ($1,800) winds up for 0.6 s while you hold the trigger,
 then sprays two wide rounds a tick from its own belt (`MinigunBelt`, 1,200, full every job, never
 bought). It slows you in hand and more while firing, and is heard across town. The **fire staff**
-($1,200, never runs out) throws a bolt of fire every click (0.15 s at most: spam it), up to 120 studs: through players,
+($1,200, never runs out) throws a bolt of fire every click (0.15 s at most: spam it), up to 3,000
+studs (2026-12-13, from 120: from the sky to the ground, across the town; "Fire weapons" below): through players,
 breaking every window on its way; where it lands one to three fire patches, creatures and the
 teacher within 4 burned, people hit as a round would, 10 to a car. The **molotov** (gear, 3 for
 $150, the pouch) is thrown like a grenade, breaks on the first thing it strikes (or the window in
 its way) and lights 5–7 patches over ~6 studs (inside, through a window). Every fire patch from
 any source burns a minute and fades; it hurts creatures and people who walk in, never players.
-The **napalm launcher** (the old flamethrower, any night; docs/NIGHTS.md) lobs burning globs that
+The **napalm launcher** (its own item since 2026-12-13, `NapalmLauncher`, $500, any night; "Fire
+weapons" below) lobs burning globs that
 arc and fall (aimed high, a mortar ~220 studs off; from 100% oxygen flight, onto what's below): a
 patch where each bursts, creatures and the teacher within 5 caught (killable here: 1 a glob, then
-the burn), people hit as by the old stream, 8 to a car; a heist pane in its way breaks outright and
+the burn), people hit as by the stream, 8 to a car; a heist pane in its way breaks outright and
 it carries on in (`Flame.paneHit`, set by `Career/Arms`). Studio: `napalm [deg|monster|count]`.
+The **flamethrower** (`Flamethrower`, $350, any night) is a stream again: held, a jet of fire 30
+studs long that burns what's in it and lights the floor where it ends. Studio: `flame [deg] [s]`.
 Server `Career/Arms`, `Gun`, `Flame`; client `Career/Arms`, `Gun`. Studio: `career arms`,
-`career belt [n]`, `career fires [out]`, `career molotov [n|boom]`. (Not yet seen live: the
+`career belt [n]`, `career fires [out]`, `career bolt [deg]`, `career molotov [n|boom]`, `career rates [seconds]`,
+`career gunlight [full|low|off]` (2026-12-13: "Weapon input" below). (Not yet seen live: the
 minigun's held fire; Studio ran at 1–2 fps in the background, too slow for its wind-up.)
 
 ## The spell book (agent + lead; verified live)
@@ -2211,7 +2253,43 @@ FreeCar gained `opts.onLocked` (true = handled, a string = said instead), `opts.
 ## The cops and the monsters let go (lead)
 `Cops`: after an arrest (and when someone respawns or dies), a unit that isn't busy with anyone
 else wraps up and drives off (`wrapUp`: back to the car, Return, Leave). Verified: the arrest,
-then gone within ~15 s. `Creatures.onPlayerDied`: tracked creatures within 45 studs of someone
+then gone within ~15 s.
+
+**An arrest is a clean slate (2026-12-13, agent; verified live: wanted, a unit hunting → after
+the arrest not wanted, the unit called off, nobody after you for the 40 s watched).** "After getting
+arrested, the police keep finding me somehow." What survived a life lost, and what's done now
+(all in `Cops`; the new state and helpers live in one table, `slate`, because the file's
+top-level chunk is 2 locals from Luau's limit of 200):
+- What they'd left behind was blamed on them again. A fire patch burns 60 s and hurts officers
+  in their name (`Flame` → `Bystanders.shot(npc, patch, by)`); `hurt` then made them wanted and
+  sent the officer, his unit (`radio`) and the strong units (`known`) to **where they stood at
+  that moment**, at the truck. The same through a police car cooked by that fire (`carFire`),
+  and the car going up (`Grenades.explode` → `Cops.alert` and the Explosion noise, both in their
+  name). Now `slate.culprit(by, from)`: nobody arrested or dead; once `cleared`, only a hit from
+  their own hands (within `HANDS` 16 studs of them) or within `LOUD_FRESH` 3 s and `LOUD_REACH`
+  200 studs of a shot of their own (`slate.fired`: a Gunshot, Flame or Explosion noise within
+  `OWN_NOISE` 90 studs of them; a noise a beat behind its hit still counts, `LOUD_LAG`). The
+  officer or the car is hurt all the same. Players who haven't lost a life are blamed as before.
+- A call still on the line named them: `Cops.dispatch(house, "911", who)` un-cleared a dead or
+  just-respawned player, and the car came. Now `slate.named`: the call is theirs only if they're
+  on their feet, past the grace and (once cleared) within `REPORT_NEAR` 80 studs of the place
+  or in that house; a call about someone dead or in the grace sends no car unless another
+  survivor is there. `Cops.alarm` (a camera, a guard) the same.
+- Any loud shot anywhere un-cleared them (`heard`). Now only one an officer is in earshot of.
+- Officers kept the spot: `letGo` dropped the target but left `lastSeenPos`, the sweep and the
+  Hunt, and a strong unit on the road kept its `target`. Now all of it goes, Hunt and Pursue end,
+  and a car still **on its way** only for them (`unit.suspects`: who its call named; or hunting
+  them) is called off, `slate.standDown`: one that hasn't pulled out stays, one on the road turns
+  for home with lights and siren off, and the HUD's ETA goes. Not if someone else is named,
+  wanted, being chased, or within 80 studs of where it was going.
+- The grace (`RESPAWN_GRACE` 20 s unseen) now starts at the death and again at the respawn, and a
+  fresh crime ends it.
+
+Still a crime after the slate: seen in a house or carrying something heavy, a shot or a blast
+in an officer's earshot, hurting an officer or a police car by hand, a call or a camera while
+you're there, a police car's door. `career police` says what last put them on you.
+
+`Creatures.onPlayerDied`: tracked creatures within 45 studs of someone
 downed or killed walk off (`Minions.leave`) unless another living player is within 28. Verified:
 the creeps despawned one by one over ~20 s after the kill.
 
@@ -2227,9 +2305,12 @@ press, `client/FreeLook`), Space/A rises and C/B sinks (touch: Up / Down);
 ground. The last 6 s or more: laboured breathing, greying edges, a guided soft landing; Body never
 counts the flight as a fall, but a breath that ends high up falls as usual. Flying with the
 flashlight or bat in hand, **every click throws a fireball** from the left fingertips to the
-crosshair (`ClickGap` 0.12 s; held down, one every 0.45 s): 230 studs/s, range 650, along Gun.cast,
-breaking panes on the way. Where it lands: `Grenades.explode` ×1.1 (the thrower spared, teammates
-flung), `Gun.carHit` 45 on a car, fire patches, and `Career/Demolish.blast` within 13 studs.
+crosshair (2026-12-13, "Fire weapons" below: `ClickGap` 0.1 s; held down, or E, one every 0.16 s):
+320 studs/s, range 3,000 (to the town's edge at most), along Gun.cast,
+breaking panes on the way. Where it lands: `Grenades.explode` ×2.5 (the thrower spared, teammates
+flung only within 14 studs), `Gun.carHit` 45 on a car, a pool of fire 12 studs round, and
+`Career/Demolish.blast` within 20 studs (up to 90 parts a fireball). (Before: 0.12 / 0.45 s, 230
+studs/s, range 650, ×1.1, one to three fire patches, 13 studs.)
 Demolish indexes the town's `House_*` models and Landmarks (never the abandoned house) on their
 first hit; each blast tears loose up to 60 parts nearest first (furniture models up to 18 studs
 whole), charred, flung, colliding, prompts off, anchored at rest or after 15 s (500 in the air at
@@ -2237,11 +2318,54 @@ most). Wooden doors come off (`Tools.blowDoor`), panes break, cameras and speake
 knocked flying (`Handling.knock`). Ground-level flats, basements, parts over 60 studs, trees,
 safes, boards, cells, holdables and cars never move. 7 AM (`clear`) puts every part back. The
 "Someone called the police." line now shows once per 15 s (a fireball spree called them house after
-house). Studio: `career oxygen [n]`, `career fly [off]`, `career demolish`, `career debris [clear]`.
+house). Studio: `career oxygen [n]`, `career fly [off]`, `career fireball [deg]`, `career demolish`,
+`career debris [clear]`.
 
 ## Rapid fire (lead, the user's call)
 The fire staff, the spell book and the oxygen fireballs fire on every click (0.12–0.15 s at most,
-server-checked). The minigun alone stays hold-to-fire: it already sprays.
+server-checked). The minigun alone stays hold-to-fire: it already sprays. (2026-12-13: every
+weapon now does both, a tap and a hold: next section.)
+
+## Weapon input, rates, bullet holes, the gun light's low (agent, 2026-12-13; verified live: E and hold fire, the rates, holes, the light's three steps)
+Every night, not Career alone. **E uses the weapon in your hands** (`Config.isWeapon`: the bat,
+anything in `Config.Guns`, an item with `Swing`), as a click does, unless E has something to work:
+a prompt on screen or gone within 0.35 s (`client/Reach.busy`), or anything that sank the key (a
+hiding place's "leave", the car's "get out", the buy confirm's "yes"). E is never sunk, never
+grabs or throws what Carry would, and never opens the box-of-rounds offer on an empty gun (E is
+that confirm's "yes"). The mouse, R2 and the Use button are as they were.
+
+**A tap and a hold** (`UI/Hotbar.attempt`): tapped, a weapon goes as fast as its `Cooldown`
+(`Config.useGap`: pistol 0.1 from 0.15, bat `BatCooldown` 0.2 from 0.22, axe 0.3 from 0.55), and a
+tap up to 0.35 s early waits its turn instead of being lost. Held down (the mouse, R2, the Use
+button or E) every weapon keeps going at `Config.holdGap`: its `Hold` (pistol 0.24, bat `BatHold`
+0.36, axe 0.5, fire staff 0.2), else its `Cooldown` if `Auto` (AK 0.11, minigun 0.07, the flame
+weapons), else twice its `Cooldown` (0.25 at least): so a gun added to `Config.Guns` later repeats
+with no more code. The server holds each use to `Config.serverGap` (the tap gap less `UseSlack`
+0.12, never under 0.6 of it): `Gun.use`, `Items.use` for the bat and registered uses, and
+`Career/Tools`' `AXE_COOLDOWN` 0.18. Ammo rules are as they were.
+
+**Bullet holes** (`client/Gun`): "GunFx" and each "GunBurst" hit carry the part a "World" round
+struck; each client lays a small dark mark there (pale on a dark surface), flat on the surface,
+turned at random, welded to the part so it rides a door or a car. Client-only and pooled
+(`workspace.BulletHoles`, attribute `Showing`): 60 at once (the oldest makes way), 40 s then a 5 s
+fade, none past 250 studs from the camera, none on terrain, on anything thinner than 0.4, or on an
+unseen part (but a car's hull, on its sides). Never on people or creatures (not "World"); a
+heist's panes keep their own holes (`Handling`), and the flame weapons and the fire staff leave none.
+
+**The gun light's low**: with a gun that has the gun light in hand, F steps full → low → off →
+full (`Hotbar.lightKey` → `stepGunLight`), and the hint under the hotbar says what F does next.
+Low (`Config.GunLightLow`: brightness ×0.5, range ×0.75, the plain bulb even with the super
+flashlight, `Config.lightReach` 1) is the player attribute `GunLightLow` ("GunLight" request →
+`Gun.setLight`; needs the perk), drawn by `client/Avatar` for you and for everyone else. Off and
+on are the flashlight's own switch (the "Flashlight" request: `FlashlightOn`, and with it
+`CareerHeadlampOff`), so one off covers the gun light and the headlamp alike and nothing relights
+by itself when you change what's in hand; low is the gun's alone and comes back to full only when
+F brings the light up from off. With anything else in hand F is the flashlight / the headlamp,
+on and off, as before. A lit gun now answers F with no flashlight on you and no headlamp.
+
+Studio: `career rates [seconds]` (each weapon's tap / hold / server gap, and what the server took
+from you in the last seconds: `Accepted`, `PerSecond`, `MinGap`), `career gunlight [full|low|off]`
+(grants the gun light if you lack it, sets the mode, returns the state).
 
 ## The store (agent; verified live: tools into the bag, the 5th order and a pistol on the floor by the stool, "You've already got one.", PRANKS tab, hotbar shows only what you have)
 In a Career round nothing is bought anywhere but the truck's computer, at base or on a job (`Shared.Nights.Career`
@@ -2293,14 +2417,25 @@ hung off the root by the Motor6D `ScooterMount`; player attr `CareerScooter`. Cl
 items or grab something to fold it (a stumble above 38 studs/s); seats, hiding, grabbed, down,
 cuffed, ragdoll, cutscenes, crawling, the computer, oxygen, death and leaving the Heist phase take
 you off it; no heavy loot, no trunk. Client `Career/Scooter` drives you to 67 studs/s (50 mph; the
-car 62 = 46) with ramp, momentum and gentle surface penalties (grass ~56, sand ~54, mud ~51); A/D steer
-and the view follows; Space jumps 7.4; in the air Q/Y spin, Z/X tailwhip, R/B backflip (big air
+car 62 = 46) with ramp, momentum and gentle surface penalties (grass ~56, sand ~54, mud ~51).
+2026-12-13 ("the scooter should be able to go up to 50mph"; verified live: 50 mph on the road,
+0 to 50 in 2.2 s; 42 on grass): 50 on every
+hard surface, not asphalt alone (a sidewalk read 49, the gravel shoulder and floors 48); soft
+ground costs pace only after 0.35 s on it (a worn road's patches don't dip the speedo); 0 to 50
+in about 2.3 s (was 3.1: the last few mph crawled); a stick 60% forward is flat out (pushed up
+and across to steer it was 0.7 of the throttle, 35 mph); the "no phantom pace" cap goes by how
+fast the body moves, not by the heading alone (it read a bend as slowing); and rolling freely,
+the body is topped up to the speedo's pace, whatever the humanoid makes of a WalkSpeed of 67.
+A/D steer and the view follows; Space jumps 7.4; in the air Q/Y spin, Z/X tailwhip, R/B backflip (big air
 only); landing a trick under 82% or falling over 80 studs/s is a bail. Crashes (client-reported,
 the server caps the claimed speed at what it saw plus 12): a wall or car head-on at 45, a creature
 at 30, a person at 22 (they're knocked down too) throw you (4–15 health, never fatal); a whole
 window at 28 breaks and you go through. Headlight L / F / d-pad right (attr
 `CareerScooterLightOff`), drawing creatures like a torch; an electric whine of radius 14–42 by
-speed. Studio: `career scooter [take|info|bail]`, `career ride [off]`.
+speed. Studio: `career scooter [take|info|bail]`, `career ride [off]`, `career scooter speed
+[reset|off]` (2026-12-13: mph now, the best of the last second and of the ride, 0 to 50 from a
+standstill, and the rider's own speedo: the pace asked and done, the ground and what it costs,
+the throttle).
 
 ## Hacking (agent; verified live: the ATM on the gas station's wall by its door, a gold card run on the skimmer for $260)
 A three-level upgrade (`Hacker`, "Hacking", $300 / $700 / $1,300; rules in `Shared.Nights.Career.Hacking`;
@@ -2376,7 +2511,10 @@ Verified live unless marked.
   `Base.settle`): the chop spot's drum and crate, the store props and the parked cars.
 - **People**:
   - Long sleeves on everyone (`look.sleeves` colours both arm segments; the hands keep the skin).
-    Skin runs from pink to brown.
+    Skin runs from pink to brown, and no paler than `Bystanders.humanSkin` lets it be
+    (2026-12-13: "Human skin, no Pal Hair" below). The police too (2026-12-13, `Police.looks`: they'd been missed
+    and had bare arms): patrol and the station in navy sleeves the colour of the shirt, the
+    tactical unit in a darker navy shirt and sleeves under its black vest (it was charcoal).
   - Guards: a light-blue uniform shirt with SECURITY lettering, a badge, epaulettes, a duty belt
     and a navy cap. A pistol rides holstered at the hip and is drawn into the right hand to shoot
     (shots start at `DrawnGunMuzzle`).
@@ -2579,3 +2717,293 @@ the teacher's `walk` and Creatures' own `steer` all use it. Details are in docs/
   and `steer ring` lights a ring round you (they circle, then come through after ~3.5 s).
 - Not verified: whether the navmesh honours a `CanQuery = false` `FireZone`. The steering doesn't
   need it. Check with Studio's "Show Navigation Mesh" and its labels.
+
+## Hotbar pages and the store's keys and text (agent, 2026-12-13; verified live: 23 items on three pages, Q, Enter buys)
+
+The user: "after enough items, i run out of the hotkeys 1-0"; "you should be able to press enter
+on your keyboard to automatically buy if you have the funds"; the store's names and prices are
+"way too small, like the level is literally bigger"; "the text description for the items is hard
+to read".
+
+**Hotbar pages** (`client/UI/Hotbar`). With all the gear there are over ten squares and only ten
+number keys.
+- The bar shows a page of ten squares (`PAGE_SIZE`). Keys 1 to 9 and 0 pick from the page
+  shown, so the first ten work as before.
+- Past ten, a chip stands at the bar's end: the page key in a key cap, "PAGE", and "1/2". **Q**
+  (`PAGE_KEY`) turns the page, round to the first again. So does a click or tap on the chip.
+- The page follows what's in your hands whenever that changes: the bumpers (which still step
+  through every square), F, a buy, a server re-equip. Otherwise it stays where Q left it.
+- The bar is never wider than ten squares and the chip (about 790 px), so it only shrinks on
+  screens narrower than that.
+- The divider before the trolls shows only on a page with squares on both sides of it.
+- Not the mouse wheel: it's the camera's zoom (first person out to third, `client/Avatar`), and
+  a trackpad scroll would spin through the squares.
+- Q is free on foot. The scooter's spin takes it in the air at its own higher priority;
+  spectating rebinds it while you're down.
+- `Bar` (PlayerGui.Hotbar) carries the attribute `Paged` = "<squares> <page>/<pages>" for tests.
+
+**Enter orders** (`client/Nights/Career/Session`, "The store's keys").
+- While you're on the computer the action `CareerStoreKeys` is bound at High priority: up / down
+  move the picked row (the list scrolls to keep it in view), left / right change the section,
+  Enter and keypad Enter order the picked item. A gamepad: the d-pad, A orders, B logs off.
+- Enter runs the row's own `press`, the same code as the ORDER button, so it sends the same
+  "Drive" request. At most one order every 0.45 s (the server takes one every 0.4 s).
+- With nothing to order, or not enough cash, nothing is sent. The line where "Order placed"
+  goes says why: "Crowbar · Owned", "Minigun · $1,300 short".
+- Keys don't count for the first 0.7 s (the window is still coming up). The keys are sunk while
+  the store is open, so the arrows don't walk you off the stool.
+- ORDER shows its key small beside it ("ORDER  Enter"); the footer reads "Arrow keys: pick ·
+  Enter: order".
+
+**Bigger text in the lists** (same file; the sizes are constants above `card`).
+- Why it looked wrong: Oswald has a tall line and narrow letters, so at TextSize 22 its letters
+  came out smaller than the typewriter status line's at 15.
+- A row is now 80 high in a 420-wide list: the name at 30 (`NAME_SIZE`), the price or `Owned` /
+  `Maxed` / `Full` at 26 (`TAG_SIZE`) at its right, the status under the name at 16 in the reading
+  face. A name too long for its 200 px ends in "...".
+- The page: the name at 34, the till's price at 32, ORDER 170 × 44, the balance in the header
+  at 28.
+- The window grows on a big screen (up to 1.3×, `STORE_SCALE_MAX`, leaving 48 px round it) and
+  still shrinks to fit a small one (0.45× at the least). It re-fits while open.
+
+**Readable descriptions.**
+- `Theme.Read` (Gotham, regular), `Theme.ReadSize` 17, `Theme.ReadLine` 1.3 and the helper
+  `Theme.reading(props)` are the game's reading text. It was the typewriter face at 15, 18%
+  transparent, at the default line spacing.
+- The store page's line about the item uses it at full strength, in a 522 px column (60 to 70
+  characters a line). A line too long for its five lines steps down a size (`DESC_SIZES`).
+- The store's status lines, tagline and footer use the same face, smaller.
+- The store window is a plain Frame now, not a CanvasGroup: a group draws its words into a
+  texture, which softens them (more at low graphics quality). It comes up and goes behind a veil
+  of the page's colour instead (`veilStore`).
+- `UI/Confirm` (other nights' buy card): its line about the thing is reading text at 14, and the
+  card grows to fit it (it used to run over the balance line at three lines).
+- `Career/Inventory`: the pouch's line and the footer use the reading face at 13.
+
+**Debug** (all under `night career`):
+- `shop [upgrades|gear|weapons|pranks]` puts you on the stool with the store open at that
+  section.
+- `shopkey up|down|left|right|enter` presses that key at the store.
+- `hotbar [n]` gives things until the hotbar has `n` squares (default: everything: guns, held
+  gear, three of each troll, a candy bar, cutters, a fuse).
+- `hotbarkey page|1..0` presses the page key or a square's number key.
+
+## Fire weapons: bigger fireballs, long range, the flamethrower back (agent, 2026-12-13; verified live: the stream, the launcher, fireballs and bolts across the town)
+
+The user: the oxygen's fireballs "should be like an explosion and a much bigger area, and you
+should be able to spam it more"; "the napalm, we can have that be its own item, and the flame
+thrower is separate"; "the range for the flame staff and the pure oxygen fire balls should be as
+far as possible, so in case im flying in the air i can make it rain hell".
+
+**The oxygen's fireball** (`Shared.Oxygen`; server and client `Career/Oxygen`, `client/Flame`).
+- Pace: tapped, 0.1 s apart (`ClickGap`, from 0.12); held, 0.16 s (`Cooldown`, from 0.45). E
+  throws it too, tapped or held, when no prompt is in reach. The server lets through ten a second
+  with three bunched up (`FIRE_BURST`), and 64 of one player's in the air at once.
+- Flight: straight, 320 studs/s (from 230), 3,000 studs (from 650) and never past the town's edge
+  (`Shared.fireReach`). From the 500-stud ceiling that reaches the ground at any slant.
+- Where it lands, in this order: `Grenades.explode` at ×2.5 (from ×1.1; a car going up is ×2.2):
+  creatures hurt out to 35 studs, people dead inside 17 and flat to 35, glass out to 40. The
+  thrower is never caught; another player only within 14 studs (`FRIEND_REACH`: about the old
+  reach, so the bigger blast is for the town, not the crew). Then `Demolish.blast` within 20
+  studs (from 13), up to 90 parts a fireball and 240 a second between everyone's
+  (`DEMOLISH_RATE`). Then a **pool of fire** 12 studs round (`FireRadius`) and every creature in
+  that radius alight.
+- A pool (`Flame.spill`'s `opts.radius`, `server/Flame`) is one big patch: flames on its middle
+  and on six spots round it, each on the floor there and this side of any wall. One landing on
+  another feeds it, it swallows the ordinary patches under it, and at most 16 burn at once
+  (`Config.Flame.PoolCap`, of the 36 patches). The patch longest left alone now goes out first.
+- On screen: its own ball in the air (`"FireballFx"`, 24 drawn at most), and `"FireBlast"` on
+  top of the grenade's `"CareerBlast"`: a white core, a fireball 24 studs across, a ring over the
+  ground, a column into smoke, a deeper boom. Spammed, one explosion every 0.2 s is drawn in
+  full and the rest lighter (`client/Flame` `FULL_GAP`, `Career/Throw` `BLAST_CROWD`).
+
+**The fire staff** (`Config.Guns.FireStaff`): `Range` 3,000 (from 120), `BoltSpeed` 240 (from
+150), held down five bolts a second (`Hold` 0.2). Same clip to the town's edge. `Gun.cast` takes
+`opts.passes` (48 for the staff and the fireball, 12 as before for everything else), so a long
+shot isn't lost in leaves.
+
+**Two items** (`Config.Guns`, `Config.Gear`, `Shared.Guns`).
+- `Flamethrower` ($350, "FLAMER") is a stream again: held, a tick every 0.1 s, 30 studs, a cone
+  14° either side. Creatures in it take 0.4 a tick and catch fire, the teacher is licked, people
+  go down as if shot, a car takes 2 a tick, and the floor under where it ends burns (down a wall
+  to its foot, or up to 14 studs below thin air). `Flame.fire`.
+- `NapalmLauncher` ($500, "NAPALM") is the launcher as it was (`Flame.lob`), with its own held
+  model (a fat olive tube and a red drum, `server/Gun` `primitiveNapalmLauncher`). No picture
+  yet: the hotbar shows its emoji until `Config.IconImages.NapalmLauncher` exists.
+- Saves (`server/Data`): a save from before the split has no `NapalmLauncher` entry, and whoever
+  owned `Flamethrower` then keeps both. From then on the entry is written (`false` when not
+  owned), so buying the flamethrower later doesn't bring the launcher with it.
+- `docs/NIGHTS.md` still describes the launcher under the id `Flamethrower`.
+
+**Debug.**
+- `:Invoke("gun", "Flamethrower" | "NapalmLauncher" | "FireStaff" | "all")` grants them.
+- `:Invoke("flame", degrees, seconds)`: the stream from player 1 (default -12°, 1 s). Returns
+  `Reach`, `Ended`, `Floor`, `Caught`, `Lit`, `Patches`.
+- `:Invoke("napalm", degrees)`: one glob. Now also `Radius`, `Caught`, `Alight`.
+- `night career fireball [degrees]` (default -30): one fireball, no dose needed. Returns `On`,
+  `Landed`, `Flew`, `BlastRadius`, `FireRadius`, `Fire`, `Caught`, `Loosened`, `Patches`, `Pools`.
+- `night career bolt [degrees]` (default -20): one staff bolt. Returns `On`, `Landed`, `Flew`,
+  `Radius`, `Lit`, `Alight`.
+- `night career fires [out]` counts the patches or puts them out, as before.
+
+## The king, the shades, the walker; quick grinners (agent, 2026-12-13; verified live on stand-in bodies for the king and the walker)
+
+The user: "you can make the new monster king a new enemy that can summon many other enemies, up to
+8 in a group and they also move fast, seeing this monster is a death sentence if you dont run
+away, only one of these guys per map, the new shadow enemy will start as one initially, but when
+you attack the first initial one then 4 more will come from the shadows, attacking these spawned
+ones does not yield anymore, attacking the main one that spawned them initially after their
+initial spawn wont spawn subsequent ones, there are a few of these guys on the map in the dark,
+the new skinwalker monster will walk around the park, sometimes on the sidewalk, when they see
+you, they just stop and stare, if you get close, they sprint at you quickly to attack, and
+remember, forest creep enemies or grinners as we called them, should be quick movers".
+
+The three bodies from 2026-12-12 (FleshKing, Shade, Skinwalker) were in the encounter table as
+plain creatures for a day. They're out of it. They're the night's **fixtures** now: `Monsters`
+puts them out once, 1.5 s after the heist starts, like the cultists. Fixtures aren't in the cap and
+are never culled. All of it is in `Career/Creatures.luau` ("The king, the shades, the walker");
+each one's numbers are one table there (`KING`, `SHADE`, `SKIN`, and `QUICK` for the grinners).
+
+**The king** (key `Brute`, body FleshKing):
+- One a night (`Creatures.king`), in the trees with nobody within 220 studs where the map has the
+  room. Dead, there's no second.
+- Slow: speed 11.5, under your walk (12). 45 health, and a car does nothing to it (`carProof`).
+- It notices anyone in plain view within 70 studs whatever they do (crouched, dark, behind it).
+- The moment it's after someone it stands 2.2 s and calls: 1.1 s in, **5–8 grinners** (key
+  `Summoned`: speed 25, 4 health) come out of the dark 26 studs behind it and go straight for
+  them. Again every 20–28 s while it's after anyone.
+- Never more than **8 of its own up at once**. Its packs count in the director's cap, so
+  encounters wait while a pack's up, and nothing of its comes out past 28 creatures up
+  (`HARD_CAP`) or from 06:00.
+- Kill it and what it called runs off. A life lost beside it: it stands 12 s where it is (it
+  doesn't leave: Minions' new `stays`).
+- With nobody to go for, every 80–140 s it moves on along the woods' edge.
+
+**The shades** (keys `Shade`, `ShadeKin`):
+- 3–4 originals, each alone in a dark spot (a yard's edge, an unlit stretch of road, the woods):
+  no lamp within 34 studs, 90 from each other, 100 from the truck. One that's gone is put back
+  every 300 s, not from 06:00.
+- An original trails whoever comes within 75 studs of its spot, no further than 130 from it, and
+  a beam drives it back.
+- The first time one of the crew hurts an original, or kills it outright, **4 more** come out of
+  the shadows 12–20 studs round it, 0.25 s apart, and go for whoever did it. Once: a hit on one
+  that has called brings nothing, and a hit on one of the four brings nothing.
+- The four count in the cap. An original that gets its kill leaves like any creature.
+
+**The walker** (key `Skinwalker`):
+- 1–2 (2 for a crew of 3+), on the park's ring path (12 waypoints at radius 52). At a gate it has a
+  35% chance to go out and walk the roadside along that side of the park, 4 studs outside the
+  park's edge, to one corner, back past the gate to the other, and in again. Without a park it
+  walks the sidewalks as the cultists do.
+- It walks at 7. Anyone in plain view within 75 studs: it stops, turns to them and stares, for as
+  long as they're in view (3 s after it loses them it walks on).
+- Anyone on foot within **26 studs**, in plain view: it sprints at them at 26 (your run is 20).
+  It follows up to 150 studs from where it started to run, looks 6 s where it lost them, then
+  goes back to its walk. Hit, it comes for whoever hit it.
+- It doesn't leave after a kill (`stays`): it takes up its walk for 20 s and ignores everyone
+  meanwhile. Someone just back on their feet isn't run at for 8 s.
+- Walking is `Minions.walk`, new: a `hold` that walks its own route with Minions' pathing.
+
+**Grinners are quick** (`QUICK`): wander 10, trailing 19, chase 24, the teacher's 26, the king's
+25. The abandoned house's grinners are the same def, so they are too. Night 1's is untouched.
+
+### No monsters at the base camp (2026-12-13)
+
+The user: "remember no monsters on base spawn during the actual game, though it's fine to test
+there i guess, probably makes more sense too since that's in day mode".
+
+- **The rule:** nothing is put into the world in the base's corner of the map
+  (`Career/Base.corner()`, x 4600..4952, z 600..952: the fenced yard and the grass round it) or
+  within 30 studs of it. That goes for encounters, fixtures, the cultists, the big one, the
+  teacher's way out and his walk, and what creatures bring out (the king's packs, a shade's four,
+  the big one's creeps, the teacher's grinners).
+- **One check:** `Creatures.inBase(pos)`. `Creatures.spawnOne` is the only way a creature gets
+  into the world, and it refuses a spot in the base. The spot pickers (`wildSpot`, `streetSpot`,
+  `yardSpot`, `spotNear`, `group`) and the walks (`edgePoint`, `sidewalk`, the walker's
+  waypoints) skip the same ground, so what would have stood there stands elsewhere. A new kind
+  gets the rule without doing anything.
+- **Debug spawns are the exception** (`opts.debug`): `career spawn <Kind>`, `king here`,
+  `shade here`, `walker here` still put one next to you in the yard. One put there that way
+  behaves as anywhere, and what it brings out is debug too: a debug king calls its packs whatever
+  the hour, a debug shade's four come. A debug walker too far from the park walks a small round
+  (16 studs) where it was put.
+- It's about where they're put, not where they go: one that's after someone follows them as far
+  as its leash. In play the yard is fenced and the crew is only there by day, between heists,
+  when nothing is out.
+
+### Debug (`night career …`, or `night …`)
+
+- `king`: its state, health, how many of its own are up, when it calls next. `king here`: put it
+  40 studs in front of you (a debug spawn). `king go`: put you 60 studs from where the night put
+  it. `king call`: it calls a pack onto you now. `king kill`.
+- `shade`: the originals, which have called, how many of the four are up. `shade here`: an
+  original 25 studs in front of you. `shade go`: put you 45 studs from the nearest of the
+  night's. `shade hit`: 1 damage from you to the nearest original.
+- `walker`: each one's mode (Walk, Stare, Charge, Search) and what it's walking. `walker here`:
+  one 45 studs in front of you. `walker park`: one more on the park's walk. `walker go`: put you
+  on the park's plaza.
+- `pace [radius]`: every creature near you with the speed it's set to and the speed it's making,
+  against your walk and run.
+- `basecamp [n]`: proves the base rule. It runs every spot picker `n` times (default 300) with
+  nothing put out, as if someone stood in the base and at its edges, and prints how many spots
+  landed in the base (0 for every row, "RULE HOLDS"). Then how many spots `spawnOne` turned down
+  tonight, and every creature standing in the base now with how it got there: a debug spawn,
+  brought out by a debug one, walked in, or "PUT THERE" (the rule broken).
+- `spawn king|pack|shade|shadekin|walker` also work.
+
+### The 200-local limit (2026-12-13)
+
+Luau gives one function 200 locals. `Creatures.luau`'s top level was at 197 before this work and
+went over with it; Studio refused the module ("Out of local registers"), which selene can't see.
+Each kind's own code now sits in a `do` block (the dog, the hall creep, the gnomes, the big one,
+the three fixtures), and the rest of the file reaches a block through `defs.<Key>()`, `Big.*` and
+`Fixed.*`. The top level is at about 137 now, 140 at its highest inside the fixtures' block.
+`lune run tools/check/compile.luau` catches it. A new kind goes in its own `do` block.
+
+## Live test pass (lead, 2026-12-13)
+
+Everything from the 2026-12-13 playtest list was run in Studio (Career, a heist, all gear): the
+sections above say what was seen. What changed on the way, and what was added after it:
+
+- **Item pictures from the model.** An item with no uploaded icon (`Config.IconImages`) shows its
+  own model: `client/UI/ItemView` (`ItemView.has(id)`, `ItemView.set(holder, id?, dim?)`) puts
+  `ReplicatedStorage.ItemModels.<Id>` in a ViewportFrame; `Gun.publishModels` (server, at init)
+  fills that folder from `CreatorStore.Gear.<Id>` for every gun without an icon. Used by the
+  hotbar, the store's rows and page, the buy card, the lobby shop, the inventory and the bag. The
+  napalm launcher is the first: no upload, so nothing for moderation to look at.
+- **The napalm launcher's model**: `CreatorStore.Gear.NapalmLauncher` (a Roblox-generated mesh,
+  3.4 long, the pivot at the grip, a `Muzzle` attachment); `GUN_HOLD.NapalmLauncher` in
+  `client/Avatar` holds it low on the right, clear of the crosshair.
+- **Nothing is placed outside the town's walls.** `Creatures.inBase` also says yes within 8 studs
+  of `map.Bounds` or past it: the wild circles reach beyond the walls, and a king put there stood
+  idle behind the boundary. (The base-camp rule itself: "No monsters at the base camp" above.)
+- **The held axe is a fire axe**: `CreatorStore.Career.Axe` (a Creator Store mesh that was in the
+  store unused) on the hand, 3.3 long, turned in the fist so your own view shows the head's face
+  and edge (`AXE_MESH_SCALE`, `AXE_MESH_HOLD` in Tools; the part-built axe is the fallback).
+- **A smashed door comes apart** (`shatter` in Tools, "Doors" above). Seen: a locked wooden door
+  by click, an unlocked one with E on its prompt, a locked steel one by click; 9 to 14 loose
+  pieces each. A vault's still rings.
+- **Human skin, no Pal Hair.** Under a torch, the sun and the bloom the paler skin tones washed
+  out to a blank white (a helmeted tactical officer looked like a mannequin). `Bystanders.humanSkin`
+  now holds every body built there to a warm hue (8 to 28 degrees), at least 0.46 saturated and
+  no brighter than 0.81, and the residents', guards' and officers' lists were redrawn inside
+  that (pink `206,128,108` through to dark brown `92,58,38`). The free "Pal Hair" is off every
+  list and swapped out in `Bystanders` if a look ever asks for it; officers wear the short or
+  the swept hair in four colours. Checked on all 81 people of a heist. (Night 1's classmates are
+  grey on purpose, and the boutique's mannequins are mannequins.)
+- **Down, you stay with your body** (`client/Spectate`). The camera no longer goes to a friend
+  4.5 s after you fall: it holds on your own body; Q / E (or the arrows) are your choice to watch
+  a friend, and step back to your body. With a life to spare, getting up is your choice too:
+  Space, pad A or the GET BACK UP button sends `"GetUp"` (`Round.onRequest`), allowed from
+  `RespawnFrom` (`Config.RespawnMin` = 3 s after the fall); left alone you're up at `RespawnAt`
+  (`Config.RespawnDelay`, now 30 s, was 7 with no choice) so nobody can hold a night open lying
+  there. The HUD line reads "SPACE: get back up · 2 lives left · on your own in 25". Seen:
+  down 30 s untouched; up within 1.5 s of Space; the view on the body throughout.
+- **The hint line clears the pouch line.** The item hint and the battery hint lift over the hotbar
+  when it would cover them (`UI/HUD`), and over Career's "Grenades 9 · ..." line too.
+- **Checks**: `lune run tools/check/compile.luau` compiles every script (selene can't see Luau's
+  200-local limit, which stopped Creatures and Monsters loading once). Test hook:
+  `career hotbarkey use|e|light|hold<N>` beside `page|1..0`.
+- **Still owed**: the king's and the walker's own bodies (stand-ins: Roblox's generator refused
+  both, and the meshes made on the GPU pods on 2026-12-12 are still on the stopped pods).
+

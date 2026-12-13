@@ -9,7 +9,9 @@
 --     of hitting the far wall hardest. Other players see your held light.
 --   • The gun light (Config.Perks "GunLight"): with a gun in hand the light is the lamp under
 --     its barrel (server/Gun builds it): others see that lamp's lights instead of the
---     flashlight's; your own view light is the same local rig whatever you hold.
+--     flashlight's; your own view light is the same local rig whatever you hold. Turned down
+--     low (F: UI/Hotbar; the owner's GunLightLow, Config.GunLightLow) it's the plain bulb, never
+--     the super one, at a share of its brightness and reach, for you and for everyone watching.
 --   • The super flashlight (Config.Perks "SuperLight"): every layer reaches further and a little
 --     wider and brighter (Config.SuperLight), the gun light too. Roblox lights stop at 60
 --     studs, so your own view adds a "far" cone further down the beam for the extra reach.
@@ -40,6 +42,8 @@ local Avatar = {}
 
 local player = Players.LocalPlayer
 local predictedLight: boolean? = nil
+local predictedLow: boolean? = nil -- (your gun light's low setting, till the server's caught up)
+local predictedLowAt = 0
 local predictedEquip: string? = nil
 local predictedEquipAt = 0
 local SWING_TIME = 0.32 -- (shorter than the bat's cooldown allows: a spammed swing still reads)
@@ -121,6 +125,7 @@ type ViewLight = {
 	aim: CFrame?,
 	scatterPos: Vector3?,
 	super: boolean?, -- which layer set the cones were last given (nil: not yet)
+	reach: number?, -- and at what share of their range (the gun light turned down low)
 }
 local view: ViewLight? = nil
 local aimParams = RaycastParams.new()
@@ -229,22 +234,26 @@ local function setViewLight(v: ViewLight, on: boolean)
 end
 
 -- The layers' cones, plain or super: each reaches Config.SuperLight.Range as far (up to Roblox's
--- 60) and the wider two wider. (The near layer's already as wide as it gets.)
-local function shapeViewLight(v: ViewLight, super: boolean)
-	if v.super == super then
+-- 60) and the wider two wider. (The near layer's already as wide as it gets.) `reach`: a share of
+-- that range (the gun light turned down low).
+local function shapeViewLight(v: ViewLight, super: boolean, reach: number)
+	if v.super == super and v.reach == reach then
 		return
 	end
 	v.super = super
+	v.reach = reach
 	local S = Config.SuperLight
 	for name, layer in LAYERS do
 		local l = (v :: any)[name] :: SpotLight
-		l.Range = math.min(MAX_RANGE, layer[2] * (if super then S.Range else 1))
+		l.Range = math.min(MAX_RANGE, layer[2] * (if super then S.Range else 1) * reach)
 		l.Angle = if super and name ~= "near" then math.min(160, layer[1] * S.Angle) else layer[1]
 	end
 end
 
--- (`fromHead`: Career's headlamp is the light, not the hand: it shines from your brow.)
-local function viewLight(rig: Rig, on: boolean, strength: number, dt: number, fromHead: boolean?)
+-- (`fromHead`: Career's headlamp is the light, not the hand: it shines from your brow. `low`: the
+-- gun light turned down: the plain layers whatever bulb you own, their range cut; `strength`
+-- comes in already dimmed.)
+local function viewLight(rig: Rig, on: boolean, strength: number, dt: number, fromHead: boolean?, low: boolean?)
 	local cam = workspace.CurrentCamera
 	if
 		not view
@@ -268,8 +277,8 @@ local function viewLight(rig: Rig, on: boolean, strength: number, dt: number, fr
 	if not on then
 		return
 	end
-	local super = Config.ownsPerk(player, "SuperLight")
-	shapeViewLight(v, super)
+	local super = Config.ownsPerk(player, "SuperLight") and not low
+	shapeViewLight(v, super, if low then Config.GunLightLow.Range else 1)
 	local camCF = (cam :: Camera).CFrame
 	local look = camCF.LookVector
 	aimParams.FilterDescendantsInstances = { rig.character }
@@ -637,6 +646,9 @@ local GUN_HOLD = {
 	Pistol = CFrame.new(0.14, -0.4, -1.45), -- arms out, both hands on the grip
 	Rifle = CFrame.new(0.3, -0.55, -0.85), -- shouldered, low on the right
 	Flamethrower = CFrame.new(0.32, -0.62, -0.9), -- like the rifle, a touch lower (the tank)
+	-- (low on the right: its tube rides well over the grip, and at the rifle's height it filled
+	-- the view)
+	NapalmLauncher = CFrame.new(0.5, -1.15, -0.95),
 	Minigun = CFrame.new(0.34, -0.8, -0.6), -- at the hip, low: it's heavy
 	FireStaff = CFrame.new(0.36, -0.62, -0.7), -- held out down the look, the coal ahead
 }
@@ -645,6 +657,7 @@ local GUN_RECOIL = {
 	Pistol = { 0.2, 0.06 },
 	Rifle = { 0.12, 0.16 },
 	Flamethrower = { 0.02, 0.03 },
+	NapalmLauncher = { 0.05, 0.07 }, -- (a thump a glob)
 	Minigun = { 0.025, 0.04 }, -- (a shudder each tick, not a kick)
 	FireStaff = { 0.06, 0.08 },
 }
@@ -951,8 +964,9 @@ end
 local baseOf: { [Light]: { number } } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Switches one of a held model's lights, at the battery's strength and, with the super
--- flashlight, reaching further (up to Roblox's 60), a little wider and brighter.
-local function drive(light: Light?, on: boolean, super: boolean, strength: number)
+-- flashlight, reaching further (up to Roblox's 60), a little wider and brighter. `share`: that
+-- much of its range (the gun light turned down low).
+local function drive(light: Light?, on: boolean, super: boolean, strength: number, share: number?)
 	if not light then
 		return
 	end
@@ -969,7 +983,7 @@ local function drive(light: Light?, on: boolean, super: boolean, strength: numbe
 		baseOf[light] = base
 	end
 	local S = Config.SuperLight
-	local range = math.min(MAX_RANGE, base[1] * (if super then S.Range else 1))
+	local range = math.min(MAX_RANGE, base[1] * (if super then S.Range else 1) * (share or 1))
 	local brightness = base[3] * strength * (if super then S.Brightness else 1)
 	if (light :: any).Range ~= range then
 		(light :: any).Range = range
@@ -1012,12 +1026,18 @@ local function lights(rig: Rig, dt: number)
 	-- the flashlight's, the lamp under the gun in their hands (the gun light), or with anything
 	-- else in hand Career's headlamp (Config.headlamp).
 	local item = equippedOf(rig)
-	local lamp = if Config.gunLight(p, item) then rig.gunLamps[item] else nil
+	local gunLit = Config.gunLight(p, item)
+	local lamp = if gunLit then rig.gunLamps[item] else nil
 	local onHead = lamp == nil and Config.headlamp(p, item)
 	local held = on and not isLocal and lamp == nil and not onHead
 	local lampOn = on and not isLocal and lamp ~= nil
+	-- (The gun light turned down low, Config.GunLightLow: dimmer, shorter, and never the super bulb.
+	-- Yours as you set it, before the server's said so.)
+	local low = gunLit and (if isLocal then Avatar.isGunLightLow() else p:GetAttribute("GunLightLow") == true)
+	local lowDim = if low then Config.GunLightLow.Brightness else 1
+	local lowReach = if low then Config.GunLightLow.Range else 1
 	if isLocal then
-		viewLight(rig, on, strength, dt, onHead)
+		viewLight(rig, on, strength * lowDim, dt, onHead, low)
 	end
 	local super = Config.ownsPerk(p, "SuperLight")
 	drive(rig.beam, held, super, strength)
@@ -1034,8 +1054,8 @@ local function lights(rig: Rig, dt: number)
 		end
 	end
 	if lamp then
-		drive(lamp.beam, lampOn, super, strength)
-		drive(lamp.spill, lampOn, super, strength)
+		drive(lamp.beam, lampOn, super and not low, strength * lowDim, lowReach)
+		drive(lamp.spill, lampOn, super and not low, strength * lowDim, lowReach)
 	end
 	for _, other in rig.gunLamps do
 		if other ~= lamp then
@@ -1107,6 +1127,22 @@ end
 
 function Avatar.setPredictedLight(on: boolean?)
 	predictedLight = on
+end
+
+-- Your gun light's low setting as you've just set it (UI/Hotbar's F), before the server has:
+-- dropped once its attribute moves (Avatar.init), or after a moment if it never does.
+function Avatar.setPredictedGunLow(low: boolean)
+	predictedLow = low
+	predictedLowAt = os.clock()
+end
+
+-- Is your gun light turned down low (Config.GunLightLow)? Kept while it's off or put away.
+function Avatar.isGunLightLow(): boolean
+	if predictedLow ~= nil and os.clock() - predictedLowAt < 1.5 then
+		return predictedLow
+	end
+	predictedLow = nil
+	return player:GetAttribute("GunLightLow") == true
 end
 
 function Avatar.setPredictedEquip(item: string)
@@ -1343,6 +1379,9 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 	Players.PlayerAdded:Connect(watchPlayer)
 	player:GetAttributeChangedSignal("FlashlightOn"):Connect(function()
 		predictedLight = nil
+	end)
+	player:GetAttributeChangedSignal("GunLightLow"):Connect(function()
+		predictedLow = nil
 	end)
 
 	RunService.Stepped:Connect(function(_, dt)

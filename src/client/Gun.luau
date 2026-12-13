@@ -7,10 +7,16 @@
 --   "GunFx" (one event to everyone, from server/Gun): a puff where it hit, for the shooter too.
 --   Everyone else also sees the flash at the shooter's muzzle and a faint tracer, and hears the
 --   shot from where it was fired.
+--   A round that struck the world (a wall, a floor, a door, a prop, a car: "World", with the
+--   part it struck) leaves a bullet hole there, on every client: see "Bullet holes" below.
+--   How often Gun.fire is called is UI/Hotbar's business: each tap (down to the gun's Cooldown),
+--   and by itself while the button or E is held (Config.holdGap).
 --   The first time you take each one out, a hint.
 --   The napalm launcher (Config.Guns .Flame, .Lob) sends the same "Use" each click (held: each
 --   Cooldown), with a small kick and no bang; client/Flame draws its glob (yours at once from the
 --   nozzle, everyone else's from server/Flame's "NapalmFx") and the burst where it comes down.
+--   The flamethrower (.Flame, no .Lob; its own item again, 2026-12-13): "Use" every Cooldown while
+--   it's held, no bang and no kick; client/Flame draws its stream (Flame.fired, others' "FlameFx").
 --   The minigun (.SpinUp, .Pellets): "Use" every tick it's held, from the first; its motor winds
 --   up (MinigunSpin, rising) and only after SpinUp seconds does it fire, a burst a tick. The
 --   server answers each with one "GunBurst" (shooter, id, from, hits: { to, what, normal,
@@ -21,6 +27,7 @@
 --   The fire staff (.Bolt): "Use", the kick, and Gun.onBolt (client Career/Arms: the bolt you
 --   see at once; everyone else's from the server's "CareerBolt").
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -200,6 +207,164 @@ local function tracer(from: Vector3, to: Vector3)
 	end)
 end
 
+-- Bullet holes -------------------------------------------------------------------------------------
+-- Where a round struck the world (server/Gun sends the part with a "World" hit: a wall, a floor,
+-- a door, a prop, a car; never a body or a creature, and not the terrain), a small dark mark flat
+-- on the surface: Career/Handling's hole picture on a thin unseen plate, tinted dark (pale on a
+-- dark surface). This client's own and only for show: HOLE_CAP at once (the oldest makes way),
+-- each fading out after HOLE_LIFE. The plate's welded to what it's on, so it rides a door that
+-- swings or a car that drives off, and it's put away the moment that's gone. Plates are made once
+-- and used again. (workspace.BulletHoles; its attribute Showing counts the ones on show.)
+local HOLE_IMAGE = "rbxassetid://109253863923026" -- (Career/Handling's: white on transparent)
+local HOLE_CAP = 60
+local HOLE_LIFE = 40 -- seconds whole
+local HOLE_FADE = 5 -- then this long going
+local HOLE_SIZE = 0.5 -- studs across, give or take a fifth
+local HOLE_SEEN = 250 -- studs from the camera: further off, none is made
+local HOLE_THIN = 0.4 -- nothing narrower than this the second way takes one (a pipe, a rail)
+local HOLE_DARK = Color3.fromRGB(24, 21, 19)
+local HOLE_PALE = Color3.fromRGB(178, 172, 160)
+type Hole = { part: Part, decal: Decal, weld: Weld, on: BasePart?, born: number }
+local holes: { Hole } = {} -- the ones on show, oldest first
+local spareHoles: { Hole } = {}
+local holeFolder: Folder? = nil
+
+local function newHole(): Hole
+	local folder = holeFolder
+	if not folder or not folder.Parent then
+		folder = Instance.new("Folder")
+		folder.Name = "BulletHoles"
+		folder.Parent = workspace
+		holeFolder = folder
+	end
+	local p = Instance.new("Part")
+	p.Name = "BulletHole"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Massless = true
+	p.Transparency = 1
+	p.Size = Vector3.new(HOLE_SIZE, HOLE_SIZE, 0.05)
+	local d = Instance.new("Decal")
+	d.Texture = HOLE_IMAGE
+	d.Face = Enum.NormalId.Front
+	d.Transparency = 1
+	d.Parent = p
+	local w = Instance.new("Weld")
+	w.Name = "HoleMount"
+	w.Part1 = p
+	w.Parent = p
+	p.Parent = folder
+	return { part = p, decal = d, weld = w, on = nil, born = 0 }
+end
+
+-- Out of sight, held still and ready to use again (one something broke is dropped for good).
+local function freeHole(h: Hole)
+	h.on = nil
+	if not h.part.Parent or h.weld.Parent ~= h.part then
+		h.part:Destroy()
+		return
+	end
+	h.part.Anchored = true
+	h.weld.Part0 = nil
+	h.decal.Transparency = 1
+	table.insert(spareHoles, h)
+end
+
+local function countHoles()
+	if holeFolder then
+		holeFolder:SetAttribute("Showing", #holes)
+	end
+end
+
+-- A hole in `on` at `at`, flat on the face the round came in by.
+local function hole(on: any, at: Vector3, normal: any)
+	if
+		typeof(on) ~= "Instance"
+		or not on:IsA("BasePart")
+		or on:IsA("Terrain")
+		or not on:IsDescendantOf(workspace)
+		or typeof(normal) ~= "Vector3"
+		or normal.Magnitude < 0.5
+	then
+		return
+	end
+	local n = normal.Unit
+	local cam = workspace.CurrentCamera
+	if cam and (at - cam.CFrame.Position).Magnitude > HOLE_SEEN then
+		return
+	end
+	if on.Transparency >= 0.9 then
+		-- (Unseen: to a round, only a car's hull is. Its sides sit near enough on the bodywork; its
+		-- top doesn't, and a mark there would hang in the air over the bonnet.)
+		local car = on:FindFirstAncestorOfClass("Model")
+		while car and not CollectionService:HasTag(car, "FreeCar") do
+			car = car:FindFirstAncestorOfClass("Model")
+		end
+		if not car or math.abs(n.Y) > 0.5 then
+			return
+		end
+	end
+	local s = on.Size
+	if s.X + s.Y + s.Z - math.max(s.X, s.Y, s.Z) - math.min(s.X, s.Y, s.Z) < HOLE_THIN then
+		return
+	end
+	local h = table.remove(spareHoles)
+	if not h and #holes >= HOLE_CAP then
+		local oldest = table.remove(holes, 1) :: Hole
+		freeHole(oldest)
+		h = table.remove(spareHoles)
+	end
+	local use: Hole = if h and h.part.Parent then h else newHole()
+	local size = HOLE_SIZE * (0.8 + math.random() * 0.4)
+	local up = if math.abs(n.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis
+	local cf = CFrame.lookAt(at + n * 0.03, at + n * 1.03, up) * CFrame.Angles(0, 0, math.random() * math.pi * 2)
+	local c = on.Color
+	local dark = c.R * 0.299 + c.G * 0.587 + c.B * 0.114 < 0.2
+	use.part.Size = Vector3.new(size, size, 0.05)
+	use.part.CFrame = cf
+	use.weld.C0 = on.CFrame:ToObjectSpace(cf)
+	use.weld.Part0 = on
+	use.part.Anchored = false
+	use.decal.Color3 = if dark then HOLE_PALE else HOLE_DARK
+	use.decal.Transparency = 0.05
+	use.on = on
+	use.born = os.clock()
+	table.insert(holes, use)
+	countHoles()
+end
+
+-- Every frame: a hole whose time's up fades and is put away; one whose surface has gone, at once.
+local function tickHoles()
+	if #holes == 0 then
+		return
+	end
+	local t = os.clock()
+	local before = #holes
+	for i = before, 1, -1 do
+		local h = holes[i]
+		local on = h.on
+		local age = t - h.born
+		if
+			age >= HOLE_LIFE + HOLE_FADE
+			or not on
+			or h.weld.Part0 ~= on
+			or h.weld.Parent ~= h.part
+			or not on:IsDescendantOf(workspace)
+		then
+			table.remove(holes, i)
+			freeHole(h)
+		elseif age > HOLE_LIFE then
+			h.decal.Transparency = 0.05 + 0.95 * (age - HOLE_LIFE) / HOLE_FADE
+		end
+	end
+	if #holes ~= before then
+		countHoles()
+	end
+end
+
 -- Your view and arms kicked up by a shot (gun.Kick degrees).
 local function kick(gun)
 	deps.Avatar.kick(player)
@@ -210,8 +375,9 @@ local function kick(gun)
 end
 
 -- Out of rounds: a dry click (not every tick of a held trigger), and the offer of a box; a belt
--- gun's is full again next job, so there's nothing to buy.
-local function dry(gun)
+-- gun's is full again next job, so there's nothing to buy. `quiet`: no offer (anything but a
+-- fresh click: E is the buy confirm's "yes", and a held trigger shouldn't open a panel).
+local function dry(gun, quiet: boolean?)
 	local t = os.clock()
 	if t - dryAt < 0.35 then
 		return
@@ -228,8 +394,10 @@ local function dry(gun)
 		if fresh then
 			deps.HUD.notify("Out of rounds. The computer at base sells them.", BRASS)
 		end
-	elseif deps.Confirm then
+	elseif deps.Confirm and not quiet then
 		deps.Confirm.offer("Ammo", "use") -- "Out of rounds. Buy 12 for $30?"
+	elseif fresh then
+		deps.HUD.notify("Out of rounds. Click to buy a box.", BRASS)
 	end
 end
 
@@ -313,9 +481,9 @@ local function weight(): number
 	return gun.Slow
 end
 
--- Your click with gun `id` out (UI/Hotbar has already held it to the gun's cooldown and checked
--- you can act).
-function Gun.fire(id: string)
+-- Your click with gun `id` out (UI/Hotbar has already held it to the gun's pace and checked you
+-- can act). `quiet`: not a fresh click (E, a held-down repeat): an empty gun only clicks.
+function Gun.fire(id: string, quiet: boolean?)
 	local gun = Config.Guns[id]
 	local c = player.Character
 	local h = c and c:FindFirstChildOfClass("Humanoid")
@@ -346,7 +514,7 @@ function Gun.fire(id: string)
 			Flame.lob(gun, muzzleOf(player, id), origin, look)
 			kick(gun)
 		else
-			Flame.fired(look) -- (the old stream, retired: no bang, no kick, while it's held)
+			Flame.fired(look) -- (the flamethrower's stream: no bang, no kick, while it's held)
 		end
 		return
 	end
@@ -375,7 +543,7 @@ function Gun.fire(id: string)
 		end
 	end
 	if not gun.Unlimited and rounds(gun) <= 0 then
-		dry(gun)
+		dry(gun, quiet)
 		return
 	end
 	shot(gun, nil, { Volume = 0.55, PlaybackSpeed = (0.97 + math.random() * 0.06) * (gun.Pitch or 1) })
@@ -383,9 +551,10 @@ function Gun.fire(id: string)
 	kick(gun)
 end
 
--- (shooter, gun id, from, to?, what, normal?, victimName?) from server/Gun. `what`: "Dry",
--- "Miss", "World", "Minion", "Friend", "Body", "Monster", "Bystander".
-local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal: any, victim: any)
+-- (shooter, gun id, from, to?, what, normal?, victimName?, part?) from server/Gun. `what`: "Dry",
+-- "Miss", "World", "Minion", "Friend", "Body", "Monster", "Bystander". `part`: what a "World"
+-- round struck (a hole in it).
+local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal: any, victim: any, part: any)
 	local gun = Config.Guns[id]
 	if typeof(shooter) ~= "Instance" or not shooter:IsA("Player") or not gun or typeof(from) ~= "Vector3" then
 		return
@@ -421,6 +590,9 @@ local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal
 	end
 	if typeof(to) == "Vector3" and what ~= "Miss" then
 		puff(to, normal, if what == "Minion" then GORE else DUST)
+		if what == "World" then
+			hole(part, to, normal)
+		end
 	end
 	if what == "Friend" and typeof(victim) == "string" then
 		local cam = workspace.CurrentCamera
@@ -431,8 +603,9 @@ local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal
 end
 
 -- A burst gun's tick from server/Gun ("GunBurst": shooter, gun id, from, { { to, what, normal?,
--- victim? } }): for everyone else the flash, the shot, a streak per round and the motor; for you
--- the streaks over the shoulder only. One puff a tick, where the first round struck something.
+-- victim?, part? } }): for everyone else the flash, the shot, a streak per round and the motor;
+-- for you the streaks over the shoulder only. One puff a tick, where the first round struck
+-- something; a hole for every round that struck the world.
 local function onBurst(shooter: any, id: any, from: any, hits: any)
 	local gun = Config.Guns[id]
 	if
@@ -480,6 +653,9 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 		if not puffed and h.what ~= "Miss" then
 			puffed = true
 			puff(h.to, h.normal, if h.what == "Minion" then GORE else DUST)
+		end
+		if h.what == "World" then
+			hole(h.part, h.to, h.normal)
 		end
 		if h.what == "Friend" and typeof(h.victim) == "string" and t - (fed[h.victim] or -10) > 3 then
 			local cam = workspace.CurrentCamera
@@ -549,6 +725,7 @@ function Gun.init(dependencies)
 	end)
 	Controls.weight = weight
 	RunService.Heartbeat:Connect(tickWhirs)
+	RunService.Heartbeat:Connect(tickHoles)
 	Players.PlayerRemoving:Connect(function(p)
 		dryHeard[p] = nil
 		local w = whirs[p]

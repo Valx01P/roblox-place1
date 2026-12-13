@@ -39,6 +39,14 @@
 --   Handcuffs: within CUFF_REACH an officer starts cuffing you (CUFF_TIME seconds while you stay
 --   close; never in a car). Get more than CUFF_BREAK away and it's broken off. Cuffed, you're
 --   caught: Round's lives, as with any death, and your bag drops (Storage.dropBag).
+--   A life lost (the cuffs, a round, anything) is a clean slate: not wanted, off the HUD, no
+--   last-known spot; every officer after them lets go and forgets where he last saw them; a car
+--   at a scene only for them packs up, and one still on its way for them alone is called off
+--   (letGo, forget, slate.standDown). Back at the truck they're unseen for RESPAWN_GRACE and left
+--   be till they're at it again (`cleared`, crime). What they left behind is no fresh crime: an
+--   old fire of theirs that burns an officer or cooks a police car, a car going up across town
+--   and a call still on the line name nobody and tell nobody where they are (slate.culprit,
+--   slate.fired, slate.named).
 --   Wanted: whoever hurts an officer (a gun, the flamethrower, the bat, the axe, a car, a grenade)
 --   or sets off a blast within earshot of one, for the rest of the heist. They shoot only at the
 --   wanted (hitscan; Career/Wounds says whether a round lands and what it does: a plate, a wound,
@@ -80,8 +88,9 @@
 --   Cops.active() -> number (units out) · Cops.pool() -> { row } (a vehicle each)
 --   Cops.clear()                             heist over: every unit, car and body gone
 --   Cops.onPlayerDied(player) · Cops.onPlayerRespawned(player)   (cuffs off; Wounds' when ownWounds)
---   Cops.debug(d)                            career call | cops | pool | wanted | swat | aim | copcar (and Wounds'
---                                            wound | down | armor when init.luau doesn't load it)
+--   Cops.debug(d)                            career call | cops | pool | wanted | swat | aim | copcar | police |
+--                                            arrest [hot] | burn | cleared (and Wounds' wound | down | armor
+--                                            when init.luau doesn't load it)
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -290,6 +299,7 @@ type Unit = {
 	why: string,
 	target: Vector3?, -- a hunt: where the wanted were last seen
 	hunting: Player?,
+	suspects: { [Player]: boolean }, -- who its call named (slate.named): with them all arrested, it's called off
 	center: Vector3?,
 	state: string, -- Wait | Drive | Scene | Leave | Abandoned | Done | Station
 	readyAt: number,
@@ -345,9 +355,10 @@ local lastBlast: { pos: Vector3, by: Player?, t: number }? = nil
 local heat: { [Player]: number } = {} -- the HUD's wanted: serverNow() when it runs out
 local seenAt: { [Player]: number } = {} -- (serverNow() a cop last saw them)
 -- Served their time (arrested, or any life lost): the police leave them be, seen or not, till
--- they're at it again (crime below): caught in a house or with something heavy in their hands, or
--- named by a resident's call, a guard's radio or a camera, a shot or a blast, an officer hurt, a
--- police car taken.
+-- they're at it again (crime below): caught in a house or with something heavy in their hands,
+-- named by a resident's call, a guard's radio or a camera while they're there, a shot or a blast
+-- of theirs in an officer's earshot, an officer or a police car hurt by their own hand, a police
+-- car taken. Not by what they left behind before the arrest (the slate, below).
 local cleared: { [Player]: boolean } = {}
 local etaShown: number? = nil -- (GameState CareerPoliceETA as last set)
 local stolenCars: { any } = {} -- (FreeCar apis: police cars driven off tonight)
@@ -1205,14 +1216,27 @@ end
 -- A life lost, back on their feet: unseen by the police for RESPAWN_GRACE (no cuffing them again
 -- by the truck before they can move; twice live, two lives went that way).
 local RESPAWN_GRACE = 20
-local graceUntil: { [Player]: number } = {}
+-- The clean slate (an arrest, any life lost: `cleared` above), and what's theirs to answer for
+-- after it. One table, not a local each: this file's top-level chunk sits at Luau's limit of 200
+-- locals (tools/check/compile.luau), so new state and helpers go in here.
+--   grace  now() till when the police don't see them (RESPAWN_GRACE from the death, and again
+--          from the respawn); a fresh crime ends it
+--   loud   now() they last fired something (a Gunshot, Flame or Explosion noise of their own)
+--   at     now() their slate was last wiped · why: what last put the police on them again (debug)
+local HANDS = 16 -- studs from them a hit starts, to be from their own hands (a muzzle, a swing, a bumper)
+local LOUD_FRESH = 3 -- seconds after their last shot a hit somewhere else is still that shot's...
+local LOUD_REACH = 200 -- ...within this of them (a bolt, a glob, a grenade: nothing of theirs flies farther)
+local LOUD_LAG = 0.2 -- (a weapon's noise can come a beat after its hit: server/Gun, Career/Arms)
+local OWN_NOISE = 90 -- studs from them a shot or a blast can be their own doing just now (a throw)
+local REPORT_NEAR = 80 -- studs from a call's house or spot they must be for it to name them again
+local slate: any = { grace = {}, loud = {}, at = {}, why = {} }
 
 local function sees(o: Officer, p: Player): (boolean, Vector3?)
 	local r = rootOf(p)
 	if not r or p:GetAttribute("Hidden") or p:GetAttribute("InCutscene") or p:GetAttribute("Status") ~= "Alive" then
 		return false, nil
 	end
-	if (graceUntil[p] or 0) > now() then
+	if (slate.grace[p] or 0) > now() then
 		return false, nil
 	end
 	local eye = (o.head or o.root).Position
@@ -1244,13 +1268,113 @@ end
 -- Whether he'd go after `p` seen at `at`: anyone, on a call; the station's, only the wanted,
 -- someone inside the station, or (its alarm up) anyone on its grounds.
 -- At it again: the police are after them as before.
-local function crime(p: Player?)
+local function crime(p: Player?, why: string?)
 	if typeof(p) == "Instance" and p:IsA("Player") then
-		if cleared[p] and RunService:IsStudio() then
-			print("[Cops] at it again (" .. tostring(debug.info(2, "n")) .. "): the police are after them again")
+		if cleared[p] then
+			local what = why or tostring(debug.info(2, "n"))
+			slate.why[p] = what -- (career police says it)
+			if RunService:IsStudio() then
+				print("[Cops] at it again (" .. what .. "): the police are after them again")
+			end
 		end
 		cleared[p] = nil
+		slate.grace[p] = nil -- (the grace is for walking away)
 	end
+end
+
+-- Whose a hit on the police (an officer, a police car) is to answer for, if anyone's. Never
+-- someone arrested or dead since: what they left burning is no fresh crime. And once they've
+-- served their time (`cleared`), only what came from their own hands (HANDS) or from a shot of
+-- theirs just now (LOUD_FRESH, LOUD_REACH): an old fire of theirs an officer walks into, or a car
+-- it cooks, isn't theirs to answer for twice, and tells the police nothing of where they are
+-- now. The second result: who it may yet prove to be (the shot's noise a beat behind its hit).
+function slate.culprit(by: Player?, from: Vector3?): (Player?, Player?)
+	if typeof(by) ~= "Instance" or not by:IsA("Player") or not by.Parent or not isAlive(by) then
+		return nil, nil
+	end
+	if not cleared[by] then
+		return by, nil
+	end
+	local r = rootOf(by)
+	local d = if r and from then (r.Position - from).Magnitude else math.huge
+	if d <= HANDS or (d <= LOUD_REACH and now() - (slate.loud[by] or -math.huge) <= LOUD_FRESH) then
+		return by, nil
+	end
+	return nil, by
+end
+
+-- `fn(who)` when a hit is theirs to answer for (slate.culprit): now, or LOUD_LAG on if the noise
+-- of the shot that did it has come by then.
+function slate.answer(by: Player?, from: Vector3?, fn: (Player) -> ())
+	local who, maybe = slate.culprit(by, from)
+	if who then
+		fn(who)
+	elseif maybe then
+		local t0, night = now(), token
+		task.delay(LOUD_LAG, function()
+			if token == night and isAlive(maybe) and (slate.loud[maybe] or -math.huge) >= t0 - 0.05 then
+				fn(maybe)
+			end
+		end)
+	end
+end
+
+-- A shot, a flame or a blast of `source`'s at `pos` (the Noise bus, Cops.alert): theirs if they're
+-- on their feet and, once they've served their time, near enough to have just made it (OWN_NOISE:
+-- a car their old fire cooked going up across town is not). Noted (slate.loud) when it is.
+function slate.fired(pos: Vector3, source: Player?): Player?
+	if typeof(source) ~= "Instance" or not source:IsA("Player") or not source.Parent or not isAlive(source) then
+		return nil
+	end
+	if cleared[source] then
+		local r = rootOf(source)
+		if not r or (r.Position - pos).Magnitude > OWN_NOISE then
+			return nil
+		end
+	end
+	slate.loud[source] = now()
+	return source
+end
+
+-- Whether a report that names `who` at `at` (a resident's call, a guard's radio, a camera) is
+-- theirs to answer for: on their feet and, once they've served their time, past the grace and
+-- really there (within REPORT_NEAR of it, or in that `house`). A call still on the line from
+-- before the arrest names nobody.
+function slate.named(who: Player?, at: Vector3?, house: any?): boolean
+	if typeof(who) ~= "Instance" or not who:IsA("Player") or not who.Parent or not isAlive(who) then
+		return false
+	end
+	if not cleared[who] then
+		return true
+	end
+	local r = rootOf(who)
+	if not r or (slate.grace[who] or 0) > now() then
+		return false
+	end
+	return (at ~= nil and flat(r.Position - at).Magnitude <= REPORT_NEAR)
+		or (house ~= nil and houseAt(r.Position) == house)
+end
+
+-- The police have `who` already (arrested or dead, or just let go at the truck): a call about
+-- them is old news.
+function slate.gone(who: Player?): boolean
+	return typeof(who) == "Instance"
+		and who:IsA("Player")
+		and (not who.Parent or not isAlive(who) or (slate.grace[who] or 0) > now())
+end
+
+-- Another survivor on their feet within `r` of `pos` (not `but`).
+function slate.others(pos: Vector3?, but: Player?, r: number): boolean
+	if not pos then
+		return false
+	end
+	for _, p in survivors() do
+		local root = if p ~= but then rootOf(p) else nil
+		if root and flat(root.Position - pos).Magnitude <= r then
+			return true
+		end
+	end
+	return false
 end
 
 -- Seen at it: in a house (not one's own: there are none) or carrying something heavy.
@@ -1263,7 +1387,7 @@ local function interested(o: Officer, p: Player, at: Vector3): boolean
 		if not caughtAtIt(p, at) then
 			return false -- (they've done their time: nothing on them now)
 		end
-		crime(p)
+		crime(p, "caught at it: seen in a house, or carrying something heavy")
 	end
 	if not o.post or wanted[p] then
 		return true
@@ -1475,11 +1599,12 @@ local function coolOff()
 end
 
 -- The station's alarm: every posted officer to `pos` (within the grounds), and a car called out.
-local function alarm(pos: Vector3, by: Player?)
+local function alarm(pos: Vector3, who: Player?)
 	local st = station
 	if not st then
 		return
 	end
+	local by = if who and isAlive(who) then who else nil -- (nobody arrested or dead since)
 	local first = not st.alarmed
 	st.alarmed = true
 	for _, o in st.unit.officers do
@@ -1524,18 +1649,20 @@ local function died(o: Officer, by: Player?, from: Vector3?, impulse: Vector3?)
 		Bystanders.kill(o.model, from or o.root.Position, by, impulse)
 	end
 	killed += 1
-	if by then
-		wanted[by] = true
-		crime(by)
-		Net.Event:FireAllClients("Feed", by.DisplayName .. " killed a police officer.")
-	end
-	-- (An officer down: backup's on its way.)
-	local night = token
 	local where = o.root.Position
+	-- (Whoever's to answer for it, slate.culprit: not someone arrested since, for a fire they left.)
+	slate.answer(by, from or where, function(who: Player)
+		wanted[who] = true
+		crime(who, "killed an officer")
+		Net.Event:FireAllClients("Feed", who.DisplayName .. " killed a police officer.")
+	end)
+	-- (An officer down: backup's on its way, for whoever did it.)
+	local night = token
 	local house = o.unit.house
+	local suspect = (slate.culprit(by, from or where))
 	task.delay(4, function()
 		if token == night then
-			Cops.dispatch(house or where, "backup")
+			Cops.dispatch(house or where, "backup", suspect)
 		end
 	end)
 end
@@ -1553,20 +1680,26 @@ local function hurt(o: Officer, dmg: number, by: Player?, from: Vector3, impulse
 	end
 	local u = o.unit
 	u.searchUntil = math.max(u.searchUntil, t + 30)
-	if by then
-		wanted[by] = true
-		crime(by)
-		spotted(by) -- (he knows who did it)
-		local r = rootOf(by)
+	-- (Whoever's to answer for it, slate.culprit: an old fire of someone arrested since hurts him
+	-- all the same, but puts nobody on the wanted list and tells him nothing of where they are.)
+	slate.answer(by, from, function(who: Player)
+		wanted[who] = true
+		crime(who, "hurt an officer")
+		spotted(who) -- (he knows who did it)
+		if o.state == "Dead" or not o.model.Parent then
+			return -- (the word came a beat late: died has the rest)
+		end
+		local tb = now()
+		local r = rootOf(who)
 		local at = if r then r.Position else from
 		if o.state ~= "In" then
-			pursue(o, by, at, t)
+			pursue(o, who, at, tb)
 		end
-		radio(o, by, at, t)
+		radio(o, who, at, tb)
 		if o.post then
-			alarm(at, by)
+			alarm(at, who)
 		end
-	end
+	end)
 	if o.hp <= 0 then
 		died(o, by, from, impulse)
 	elseif cause == "Gun" or cause == "Flame" then
@@ -1867,7 +2000,7 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 			then runOver(by)
 			elseif cause == "Bat" and by and tonicOn(by) then TONIC_BAT
 			else HURT[cause] or 1
-		me.bonkedBy = by
+		me.bonkedBy = (slate.culprit(by, me.root.Position)) -- (not an old blast's of someone arrested since)
 		hurt(me, dmg, by, me.root.Position, nil, cause)
 	end
 	local looks = Police.looks(kind)
@@ -2164,7 +2297,7 @@ local function steal(u: Unit, player: Player)
 	if not car or not root or not car.Parent or not v or v.stolen or not r or not onFoot(player) then
 		return
 	end
-	crime(player)
+	crime(player, "at a police car's door")
 	if gs:GetAttribute("CareerPhase") ~= "Heist" or (u.state ~= "Scene" and u.state ~= "Abandoned") then
 		return
 	end
@@ -2226,7 +2359,7 @@ local function steal(u: Unit, player: Player)
 			local night, where = token, pivot.Position
 			task.delay(4, function()
 				if token == night then
-					Cops.dispatch(where, "backup")
+					Cops.dispatch(where, "backup", player)
 				end
 			end)
 			break
@@ -2311,13 +2444,17 @@ local function carHurt(v: Vehicle, amount: number, by: Player?)
 	if v.stolen or not car or not car.Parent or amount <= 0 then
 		return
 	end
-	if by then
-		crime(by) -- (a police car: they're not leaving that be)
-	end
+	-- (A police car: they're not leaving that be. Whoever's to answer for it, as for a hit on an
+	-- officer, slate.culprit: a car cooked by the old fire of someone arrested since is nobody's.)
+	local at = car:GetPivot().Position
+	local who = (slate.culprit(by, at))
+	slate.answer(by, at, function(w: Player)
+		crime(w, "hit a police car")
+	end)
 	local full = fullHp(v)
 	v.hp = (v.hp or full) - amount
 	if v.hp <= 0 then
-		blowUp(v, by)
+		blowUp(v, who)
 	elseif v.hp < full * WR.SmokeBelow then
 		carSmoke(car)
 	end
@@ -2383,7 +2520,7 @@ blowUp = function(v: Vehicle, by: Player?)
 		local night = token
 		task.delay(4, function()
 			if token == night then
-				Cops.dispatch(pivot.Position, "backup")
+				Cops.dispatch(pivot.Position, "backup", by)
 			end
 		end)
 	end
@@ -3240,7 +3377,6 @@ end
 -- Something heard: a shot or a blast within HEAR of officers on foot (they go to look; the
 -- station's keep to their grounds), and a call to the spot when nobody went.
 local function heard(pos: Vector3, source: Player?, _kind: string)
-	crime(source)
 	local t = now()
 	local any, went = false, false
 	for _, o in officers do
@@ -3264,15 +3400,16 @@ local function heard(pos: Vector3, source: Player?, _kind: string)
 		end
 	end
 	if not any then
-		return
+		return -- (out of every officer's earshot: nobody heard it, and it's held against nobody)
 	end
+	crime(source, "firing in earshot of the police")
 	if source then
 		-- (A blast near them is a call to the spot, not a fight: they fire back only once one of
 		-- them is hit, and blastFallback/hurt say who was.)
 		intel(source, pos, t)
 	end
 	if not went then
-		Cops.dispatch(pos, "shots")
+		Cops.dispatch(pos, "shots", source)
 	end
 end
 
@@ -3382,6 +3519,7 @@ local function stationOf(): Station?
 		why = "station",
 		target = nil,
 		hunting = nil,
+		suspects = {},
 		center = leash.center,
 		state = "Station",
 		readyAt = 0,
@@ -3433,7 +3571,6 @@ end
 -- Public -------------------------------------------------------------------------------------------------
 
 function Cops.dispatch(house: any, why: string?, who: Player?): boolean
-	crime(who) -- (the caller saw who: a resident's intruder, a guard's target)
 	if gs:GetAttribute("CareerTownBuilding") then
 		return false -- (a new town going up: its roads aren't all there yet)
 	end
@@ -3450,6 +3587,18 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	if house == nil and spot == nil then
 		return false
 	end
+	-- Who the caller saw (a resident's intruder, a guard's target, whoever fired): theirs to answer
+	-- for when slate.named says so. A call about someone the police have had since (arrested or
+	-- dead, or just let go at the truck) is old news, and no car comes for it unless somebody
+	-- else is there.
+	local front = house and house.front
+	local at = spot or (if typeof(front) == "CFrame" then front.Position else nil)
+	local theirs = slate.named(who, at, house)
+	if theirs then
+		crime(who, "named by a call (" .. reason .. ")")
+	elseif slate.gone(who) and not slate.others(at, who, REPORT_NEAR) then
+		return false
+	end
 	local t = now()
 	-- (A unit's already coming or there: it stays longer.)
 	if reason ~= "backup" and reason ~= "swat" then
@@ -3459,6 +3608,9 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 					or (spot ~= nil and u.center ~= nil and flat(u.center - spot).Magnitude < HEAR)
 				if same then
 					u.searchUntil = math.max(u.searchUntil, t + 30)
+					if theirs and who then
+						u.suspects[who] = true
+					end
 					return true
 				end
 			end
@@ -3478,7 +3630,6 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	nextId += 1
 	local fromBay = station ~= nil and v.bay ~= nil
 	local r = if fromBay then RESPONSE_STATION else RESPONSE
-	local front = house and house.front
 	local u: Unit = {
 		id = nextId,
 		vehicle = v,
@@ -3489,7 +3640,8 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 		why = reason,
 		target = nil,
 		hunting = nil,
-		center = spot or (if typeof(front) == "CFrame" then front.Position else nil),
+		suspects = if theirs and who then { [who] = true } else {},
+		center = at,
 		state = "Wait",
 		readyAt = t + (if reason == "debug" or reason == "swat" then 2 else rng:NextNumber(r[1], r[2])),
 		car = nil,
@@ -3531,22 +3683,30 @@ function Cops.alert(pos: Vector3, player: Player?)
 	if typeof(pos) ~= "Vector3" then
 		return
 	end
-	crime(player)
+	-- (Theirs only if they could have made it just now, slate.fired: Grenades calls this for every
+	-- blast, a car their old fire cooked included. Held against them once an officer hears it.)
+	local who = slate.fired(pos, player)
 	if nearStation(pos) then
-		alarm(pos, player)
+		alarm(pos, who)
 	end
-	heard(pos, player, "Alert")
+	heard(pos, who, "Alert")
 end
 
 -- A camera or a guard saw someone at `pos` in `house` (P's Cameras / Guards).
-function Cops.alarm(house: any, pos: Vector3, player: Player?)
-	crime(player)
+function Cops.alarm(house: any, pos: Vector3, who: Player?)
 	if type(house) == "string" then
 		house = houseById(house)
 	end
 	if typeof(pos) ~= "Vector3" then
 		return
 	end
+	-- (Who they saw: theirs to answer for when slate.named says so; old news, and nothing to go and
+	-- look at, if the police have had them since.)
+	if slate.gone(who) then
+		return
+	end
+	local player = if slate.named(who, pos, house) then who else nil
+	crime(player, "seen by a camera or a guard")
 	local st = station
 	if st and (house == st.house or (type(house) == "table" and house.kind == "Police")) then
 		alarm(pos, player)
@@ -3646,6 +3806,11 @@ function Cops.clear()
 	end
 	table.clear(wanted)
 	table.clear(cleared) -- (a new night: nobody's done time yet)
+	for _, list in slate do
+		if type(list) == "table" then
+			table.clear(list)
+		end
+	end
 	table.clear(known)
 	table.clear(heat)
 	table.clear(seenAt)
@@ -3727,8 +3892,32 @@ function Cops.start(out: any?)
 	end
 end
 
--- A survivor died (a catch, a round, anything) or came back: nobody's still cuffing them, and a
--- car that was only after them packs up and goes.
+-- Called off: the one its call was about is in cuffs (or dead) and nobody else is there. A car
+-- that hasn't pulled out stays home; one on the road turns for home, lights and siren off.
+function slate.standDown(u: Unit)
+	u.eta = nil
+	u.hunting, u.target, u.redeployTo = nil, nil, nil
+	if u.state == "Wait" then
+		u.state = "Done"
+		if u.vehicle then
+			u.vehicle.state = homeState(u.vehicle)
+		end
+		return
+	end
+	local car = u.car
+	if u.state ~= "Drive" or not car or not car.Parent then
+		return
+	end
+	u.state = "Leave"
+	car:SetAttribute("Lights", false)
+	Police.siren(car, false)
+	u.sirenUntil = nil
+	startDrive(u, homeLegs(u)) -- (from where it is on the road: the same drive home as from a scene)
+end
+
+-- A survivor died (a catch, a round, anything) or came back: nobody's still cuffing them, nobody's
+-- going to where they were last seen, a car that was only after them packs up and goes, and one
+-- still on its way for them alone is called off (slate.standDown).
 local function letGo(player: Player)
 	local involved: { [Unit]: boolean } = {}
 	for _, o in officers do
@@ -3737,8 +3926,12 @@ local function letGo(player: Player)
 			dropCuff(o)
 		end
 		if o.target == player then
-			o.target = nil -- (in any state: a hunt or a search for them is over too)
-			if o.state == "Pursue" then
+			-- (In any state: a hunt or a sweep for them is over too, and where they were last seen is
+			-- nothing to go on now.)
+			o.target = nil
+			o.sweep = nil
+			o.lastSeenPos = nil
+			if o.state == "Pursue" or o.state == "Hunt" then
 				setState(o, if o.post then "Return" else "Walk")
 			end
 		end
@@ -3747,27 +3940,50 @@ local function letGo(player: Player)
 		end
 	end
 	for _, u in units do
+		if u.suspects[player] then
+			u.suspects[player] = nil
+			involved[u] = true
+		end
 		if u.hunting == player then
 			u.hunting = nil
+			u.target = nil -- (pulling up, it's a look round, not a hunt)
 			u.redeployTo = nil
 			involved[u] = true
 		end
 	end
+	local othersWanted = false
+	for p in wanted do
+		if p ~= player and p.Parent and isAlive(p) then
+			othersWanted = true
+		end
+	end
 	for u in involved do
-		if not u.station and u.state == "Scene" and not busyWithOther(u, player) then
+		if u.station or next(u.suspects) ~= nil or busyWithOther(u, player) then
+			continue -- (somebody else it's there for)
+		end
+		if u.state == "Scene" then
 			wrapUp(u)
+		elseif
+			(u.state == "Wait" or u.state == "Drive")
+			and not othersWanted
+			and not slate.others(u.center, player, REPORT_NEAR)
+		then
+			slate.standDown(u)
 		end
 	end
 end
 
 -- A life gone (shot down, arrested): the heat's off them. Back on their feet they're a new face
 -- to the police until they do something again (no shooting them down at the truck, and no
--- cuffing them on sight: `cleared`).
+-- cuffing them on sight: `cleared`), and unseen for RESPAWN_GRACE from now (slate.grace).
 local function forget(player: Player)
 	wanted[player] = nil
 	known[player] = nil
 	cleared[player] = true
 	clearHeat(player)
+	slate.grace[player] = now() + RESPAWN_GRACE
+	slate.at[player] = now()
+	slate.loud[player], slate.why[player] = nil, nil -- (what they fired before doesn't count now)
 	for _, o in officers do
 		if o.bonkedBy == player then
 			o.bonkedBy = nil -- (he gets up to his rounds, not after the new face)
@@ -3785,8 +4001,7 @@ end
 
 function Cops.onPlayerRespawned(player: Player)
 	letGo(player)
-	forget(player)
-	graceUntil[player] = now() + RESPAWN_GRACE
+	forget(player) -- (the grace starts again from here: on their feet at the truck)
 	if ownWounds then
 		pcall(Wounds.onPlayerRespawned, player)
 	end
@@ -3858,7 +4073,9 @@ end
 
 -- Night debug (`career <sub>`): call [H1] (the nearest house without one) sends a car now-ish;
 -- cops lists the units; pool the night's vehicles; wanted [off] makes you wanted (or not);
--- swat sends a strong unit to hunt you; aim [off] has every officer hold his gun up (or not).
+-- swat sends a strong unit to hunt you; aim [off] has every officer hold his gun up (or not);
+-- police says what they have on you; arrest [hot] cuffs you now and says it before and after;
+-- burn has an old fire of yours hurt the nearest officer; cleared [on|off] sets the slate.
 function Cops.debug(d: { [string]: any })
 	d.call = function(player: Player, id: any): string
 		local house = if id then houseById(tostring(id)) else nil
@@ -3893,6 +4110,149 @@ function Cops.debug(d: { [string]: any })
 			tostring(cleared[player] == true),
 			tostring(r ~= nil and houseAt(r.Position) ~= nil),
 			tostring(player:GetAttribute("CarryingHeavy") == true)
+		)
+	end
+	-- career police: what the police have on you. The slate (cleared, how long ago it was wiped,
+	-- the grace left, what last put them on you again), wanted and the HUD's, where they think you
+	-- are, every officer after you (and how far the spot he's going to is from you) and every unit
+	-- hunting you or called out for you.
+	d.police = function(player: Player): string
+		local t = now()
+		local r = rootOf(player)
+		local k = known[player]
+		local after = {}
+		for _, o in officers do
+			local his = o.target == player or (o.cuff ~= nil and o.cuff.player == player)
+			if his and o.state ~= "Dead" and o.state ~= "In" then
+				local spot = o.lastSeenPos
+				table.insert(
+					after,
+					string.format(
+						"%s %.0fst off%s",
+						o.state,
+						if r then (o.root.Position - r.Position).Magnitude else -1,
+						if spot and r
+							then string.format(", going %.0fst from you", (spot - r.Position).Magnitude)
+							else ""
+					)
+				)
+			end
+		end
+		local mine, out, coming = {}, 0, 0
+		for _, u in units do
+			if u.station or u.state == "Done" or u.state == "Abandoned" then
+				continue
+			end
+			out += 1
+			if u.state == "Wait" or u.state == "Drive" then
+				coming += 1
+			end
+			if u.hunting == player or u.suspects[player] then
+				table.insert(
+					mine,
+					string.format("#%d %s%s", u.id, u.state, if u.hunting == player then " hunting" else " called")
+				)
+			end
+		end
+		local wiped = slate.at[player]
+		local heatLeft = (heat[player] or 0) - serverNow()
+		return string.format(
+			"%s · cleared %s%s · grace %.0fs · wanted %s · HUD wanted %s · last known %s · put on you by: %s"
+				.. " · fired %s · officers after you %d%s · units for you %d%s · units out %d (%d on the way)",
+			if isAlive(player) then "alive" else "not alive",
+			tostring(cleared[player] == true),
+			if wiped then string.format(" (slate wiped %.0fs ago)", t - wiped) else "",
+			math.max(0, (slate.grace[player] or 0) - t),
+			tostring(wanted[player] == true),
+			if heatLeft > 0 then string.format("%.0fs", heatLeft) else "no",
+			if k and r
+				then string.format("%.0fst from you, %.0fs old", (k.pos - r.Position).Magnitude, t - k.t)
+				elseif k then "yes"
+				else "none",
+			slate.why[player] or "nothing",
+			if slate.loud[player] then string.format("%.0fs ago", t - slate.loud[player]) else "never",
+			#after,
+			if #after > 0 then " [" .. table.concat(after, "; ") .. "]" else "",
+			#mine,
+			if #mine > 0 then " [" .. table.concat(mine, ", ") .. "]" else "",
+			out,
+			coming
+		)
+	end
+	-- career arrest [hot]: the cuffs, now, by the nearest officer on his feet (or nobody's, with none
+	-- out), and what the police had on you before and half a second after (career police). "hot":
+	-- first everything on you (wanted, the HUD's, a last-known spot, every officer out after you,
+	-- every car out hunting you), so there's a slate to wipe. Run career police again at the truck.
+	d.arrest = function(player: Player, arg: any): string
+		local r = rootOf(player)
+		if not r or not isAlive(player) then
+			return "not on your feet"
+		end
+		local t = now()
+		local best: Officer?, bestD = nil, math.huge
+		for _, o in officers do
+			if canTask(o) then
+				local dd = (o.root.Position - r.Position).Magnitude
+				if dd < bestD then
+					best, bestD = o, dd
+				end
+			end
+		end
+		if string.lower(tostring(arg or "")) == "hot" then
+			cleared[player] = nil
+			wanted[player] = true
+			spotted(player)
+			known[player] = { pos = r.Position, t = t }
+			for _, o in officers do
+				if canTask(o) and not o.post then
+					pursue(o, player, r.Position, t)
+				end
+			end
+			for _, u in units do
+				if not u.station then
+					u.hunting, u.target = player, r.Position
+					u.suspects[player] = true
+				end
+			end
+		end
+		local before = d.police(player)
+		arrest(best or ({ unit = {} } :: any), player)
+		task.wait(0.5)
+		return string.format(
+			"arrested by %s · BEFORE: %s · AFTER: %s",
+			if best then string.format("an officer %.0fst off", bestD) else "nobody (no officer out)",
+			before,
+			d.police(player)
+		)
+	end
+	-- career burn: the nearest officer on his feet takes a point of fire as from a patch of yours
+	-- under him (an old fire's hit: from his spot, not from your hands), and whether that was held
+	-- against you. Cleared and more than HANDS from him it shouldn't be; not cleared, or right by
+	-- him, it is.
+	d.burn = function(player: Player): string
+		local r = rootOf(player)
+		local best: Officer?, bestD = nil, math.huge
+		for _, o in officers do
+			if canTask(o) and r then
+				local dd = (o.root.Position - r.Position).Magnitude
+				if dd < bestD then
+					best, bestD = o, dd
+				end
+			end
+		end
+		if not best then
+			return "no officer out (career call)"
+		end
+		local was = cleared[player] == true
+		hurt(best, 1, player, best.root.Position, nil, "Flame")
+		task.wait(LOUD_LAG + 0.1)
+		return string.format(
+			"an officer %.0fst off burnt (hp %g) · you were %s · held against you: %s · %s",
+			bestD,
+			best.hp,
+			if was then "cleared" else "not cleared",
+			tostring(wanted[player] == true),
+			d.police(player)
 		)
 	end
 	d.pool = function(): string
@@ -3996,6 +4356,7 @@ function Cops.debug(d: { [string]: any })
 	if type(sub) == "table" then
 		sub.call, sub.cops, sub.pool, sub.wanted, sub.swat = d.call, d.cops, d.pool, d.wanted, d.swat
 		sub.aim, sub.copcar = d.aim, d.copcar
+		sub.police, sub.arrest, sub.burn, sub.cleared = d.police, d.arrest, d.burn, d.cleared
 		sub.wound, sub.down, sub.armor = d.wound, d.down, d.armor
 	end
 end
@@ -4070,18 +4431,25 @@ function Cops.init(a: any, b: any?)
 	if Game.Noise then
 		Game.Noise.listen(function(pos: Vector3, radius: number, kind: string, source: Player?)
 			local ok, err = pcall(function()
+				-- (Whose it is, slate.fired: nobody's who was arrested since, and not a blast
+				-- across town from someone who's served their time: a car their old fire cooked.)
+				local who = source
 				if kind == "Gunshot" then
-					if source and radius > 40 then
-						heard(pos, source, kind)
+					who = slate.fired(pos, source)
+					if who and radius > 40 then
+						heard(pos, who, kind)
 					end
+				elseif kind == "Flame" then
+					who = slate.fired(pos, source) -- (noted only: fire isn't heard down the street)
 				elseif kind == "Explosion" then
-					lastBlast = { pos = pos, by = source, t = now() }
-					heard(pos, source, kind)
-					task.delay(0.25, blastFallback, pos, source)
-					task.defer(carBlast, pos, source) -- (the police cars round it)
+					who = slate.fired(pos, source)
+					lastBlast = { pos = pos, by = who, t = now() }
+					heard(pos, who, kind)
+					task.delay(0.25, blastFallback, pos, who)
+					task.defer(carBlast, pos, who) -- (the police cars round it)
 				end
 				if source and STATION_NOISE[kind] and nearStation(pos) then
-					alarm(pos, source)
+					alarm(pos, who)
 				end
 			end)
 			if not ok then
@@ -4093,7 +4461,7 @@ function Cops.init(a: any, b: any?)
 		wanted[p] = nil
 		cleared[p] = nil
 		known[p] = nil
-		graceUntil[p] = nil
+		slate.grace[p], slate.loud[p], slate.at[p], slate.why[p] = nil, nil, nil, nil
 		heat[p] = nil
 		seenAt[p] = nil
 	end)
