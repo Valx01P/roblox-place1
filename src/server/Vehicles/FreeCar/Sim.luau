@@ -614,7 +614,10 @@ function Sim.step(s: { [string]: any }, input: { [string]: any }, world: World, 
 		local resist = if driving then drag * 0.15 else drag
 		if not driving then
 			resist += T.Coast
-			if engine and math.abs(throttle) < 0.05 then
+			-- (Not a runaway, its driver gone out of the door at speed: nobody lifted off. It keeps
+			-- what it had but for the road: the lead's "it keeps its momentum until it slows down
+			-- or crashes".)
+			if engine and math.abs(throttle) < 0.05 and not input.runaway then
 				resist += T.EngineBrake
 			end
 		end

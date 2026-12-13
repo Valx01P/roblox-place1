@@ -394,12 +394,60 @@ local function weld(a: BasePart, b: BasePart)
 	w.Parent = b
 end
 
+-- Seats ----------------------------------------------------------------------------------------
+-- Whoever sits in one sees from their head (client Avatar: SEATED_EYE under it), so where the
+-- driver's seat is is where first person looks out from. Studs, root space (the nose is -Z).
+local SEAT_HEAD = 2.7 -- a seated head over its seat (the eye: 2.2)
+local SEAT_BEHIND = 0.1 -- of the body's length: a driver's seat further behind its middle isn't one
+local SEAT_NEAR = 2.6 -- made-up front seats sit this far behind where the cabin's glass starts...
+local SEAT_FAR = 4.5 -- ...to this (the kits' own: 3.4 to 5.7 behind theirs)
+-- Made-up seats the glass alone can't place: by the model's PoliceKind (else its name), how far
+-- behind the front of the cabin's glass the front seats go.
+local SEAT_SETBACK: { [string]: number } = {
+	-- Career's armored truck (the store's SwatSUV, no seats in it): an upright windscreen and a
+	-- short cab right behind it (its door mirrors are half a stud behind the glass's front edge),
+	-- the box for the squad behind that.
+	SUV = 2.8,
+	SwatSUV = 2.8,
+}
+
+-- The cabin's windows (root space): the band of height they span, and how far forward and back
+-- they reach. A window is long along the car and a band of its height: not a lamp's lens, a light
+-- bar's cover or a see-through shell. nil: no glass to go by.
+local function windows(
+	model: Model,
+	rcf: CFrame,
+	height: number
+): { lo: number, hi: number, front: number, back: number }?
+	local lo, hi, front, back = math.huge, -math.huge, math.huge, -math.huge
+	for _, d in model:GetDescendants() do
+		if
+			d:IsA("BasePart")
+			and d.Material ~= Enum.Material.Neon
+			and (d.Material == Enum.Material.Glass or (d.Transparency >= 0.2 and d.Transparency < 0.95))
+		then
+			local c = rcf:ToObjectSpace(d.CFrame)
+			local s = d.Size
+			local ey = math.abs(c.XVector.Y) * s.X + math.abs(c.YVector.Y) * s.Y + math.abs(c.ZVector.Y) * s.Z
+			local ez = math.abs(c.XVector.Z) * s.X + math.abs(c.YVector.Z) * s.Y + math.abs(c.ZVector.Z) * s.Z
+			if ez >= 2 and ey >= 0.6 and ey <= height * 0.5 then
+				lo = math.min(lo, c.Y - ey / 2)
+				hi = math.max(hi, c.Y + ey / 2)
+				front = math.min(front, c.Z - ez / 2)
+				back = math.max(back, c.Z + ez / 2)
+			end
+		end
+	end
+	return if lo < hi then { lo = lo, hi = hi, front = front, back = back } else nil
+end
+
 export type Built = { [string]: any }
 
 -- Clone `template`, strip it, and rig it with its contact plane at `at` (the ground under the
--- body's middle, facing the car's front, -Z). `data` = Shared.Vehicles.
-function Rig.build(template: Model, at: CFrame, data: any): Built
-	local model = template:Clone()
+-- body's middle, facing the car's front, -Z). `data` = Shared.Vehicles. With `adopt` there's no
+-- clone: `template` itself is stripped and rigged, in the world as it stands (FreeCar's opts.adopt).
+function Rig.build(template: Model, at: CFrame, data: any, adopt: boolean?): Built
+	local model = if adopt then template else template:Clone()
 	-- Code, network and old physics out first.
 	for _, d in model:GetDescendants() do
 		if d.Parent and strippable(d) then
@@ -432,6 +480,33 @@ function Rig.build(template: Model, at: CFrame, data: any): Built
 	-- Seats: plain Seats (no VehicleSeat), never sat on by touch.
 	local seats: { Seat } = {}
 	local seatAt: { Vector3 } = {} -- root space
+	local len = info.max.Z - info.min.Z
+	local midZ = (info.max.Z + info.min.Z) / 2
+	-- Its own seats are used only if the driver's is where a driver sits: inside the body, and not
+	-- behind its middle (a prop's stray seat, a kit's on a body it wasn't made for: the view from
+	-- it is out of the boot, or the road beside the car). Otherwise they all go, and it gets four
+	-- made up as a car with none does.
+	local dropped = 0
+	local own = info.seats[1]
+	if own then
+		local a = own.at
+		local inside = a.X > info.min.X
+			and a.X < info.max.X
+			and a.Z > info.min.Z
+			and a.Z < info.max.Z
+			and a.Y > info.min.Y - 1
+			and a.Y < info.max.Y
+		if not inside or a.Z > midZ + len * SEAT_BEHIND then
+			dropped = #info.seats
+			for _, s in info.seats do
+				if s.part ~= rootPart then
+					s.part:Destroy()
+				end
+			end
+			table.clear(info.seats)
+			info.panel = nil -- (the gauges were looked for in front of that seat)
+		end
+	end
 	for _, s in info.seats do
 		local seat: Seat
 		local old = s.part
@@ -449,39 +524,36 @@ function Rig.build(template: Model, at: CFrame, data: any): Built
 		table.insert(seats, seat)
 		table.insert(seatAt, s.at)
 	end
-	if #seats == 0 then
-		-- (A prop car with no seats: four, roughly where a front and a back bench would be. The
-		-- height from its side windows: a seated head is SEAT_HEAD over the seat, and it goes at
-		-- the windows' middle (a third of the way up the box put the police cruiser's driver's head
-		-- in its roof, the light bar on top counting). No windows: a third of the way up, the head
-		-- kept a stud under the top either way.)
-		local SEAT_HEAD = 2.7
-		local hx, len = (info.max.X - info.min.X) / 2, info.max.Z - info.min.Z
-		local midZ = (info.max.Z + info.min.Z) / 2
+	local cabin = windows(model, rcf, info.max.Y - info.min.Y)
+	local made = #seats == 0
+	if made then
+		-- (A prop car with no seats: four, a front and a back bench. The height from its side
+		-- windows: a seated head is SEAT_HEAD over the seat, and it goes at the windows' middle (a
+		-- third of the way up the box put the police cruiser's driver's head in its roof, the light
+		-- bar on top counting). No windows: a third of the way up, the head kept a stud under the
+		-- top either way.)
+		local hx = (info.max.X - info.min.X) / 2
 		local height = info.max.Y - info.min.Y
-		local gLo, gHi = math.huge, -math.huge
-		for _, d in model:GetDescendants() do
-			if
-				d:IsA("BasePart")
-				and d.Material ~= Enum.Material.Neon
-				and (d.Material == Enum.Material.Glass or (d.Transparency >= 0.2 and d.Transparency < 0.95))
-			then
-				-- (Root-space extents: a window is long along the car and a band of its height,
-				-- not a lamp's lens, a light bar's cover or a see-through shell.)
-				local c = rcf:ToObjectSpace(d.CFrame)
-				local s = d.Size
-				local ey = math.abs(c.XVector.Y) * s.X + math.abs(c.YVector.Y) * s.Y + math.abs(c.ZVector.Y) * s.Z
-				local ez = math.abs(c.XVector.Z) * s.X + math.abs(c.YVector.Z) * s.Y + math.abs(c.ZVector.Z) * s.Z
-				if ez >= 2 and ey >= 0.6 and ey <= height * 0.5 then
-					gLo = math.min(gLo, c.Y - ey / 2)
-					gHi = math.max(gHi, c.Y + ey / 2)
-				end
-			end
-		end
-		local y = if gLo < gHi then (gLo + gHi) / 2 + (gHi - gLo) * 0.1 - SEAT_HEAD else info.min.Y + height * 0.3
+		local y = if cabin
+			then (cabin.lo + cabin.hi) / 2 + (cabin.hi - cabin.lo) * 0.1 - SEAT_HEAD
+			else info.min.Y + height * 0.3
 		y = math.max(math.min(y, info.max.Y - 1 - SEAT_HEAD), info.min.Y + 0.2)
-		for i, p in { { -1, -0.02 }, { 1, -0.02 }, { -1, 0.2 }, { 1, 0.2 } } do
-			local pos = Vector3.new(p[1] * hx * 0.42, y, midZ + p[2] * len)
+		-- Front to back: a hair ahead of the body's middle is a saloon's front seat (bonnet, cabin,
+		-- boot). A cabin that isn't in the middle is found by its glass (a van's or a truck's cab up
+		-- at the front, the load behind it): the front seats go SEAT_NEAR..SEAT_FAR behind where the
+		-- windscreen starts, whatever the middle says. (They were always at the middle: the armored
+		-- truck's driver sat in the back of it, looking at the cab from behind.) The back bench
+		-- keeps its distance behind them.
+		local z = midZ - 0.02 * len
+		-- (Glass from the nose on, or only by the tail, is no windscreen: the middle, then.)
+		local screen = if cabin then (cabin.front - info.min.Z) / len else 0
+		if cabin and screen > 0.1 and screen < 0.6 then
+			local kind = model:GetAttribute("PoliceKind")
+			local set = (if typeof(kind) == "string" then SEAT_SETBACK[kind] else nil) or SEAT_SETBACK[model.Name]
+			z = cabin.front + (set or math.clamp(z - cabin.front, SEAT_NEAR, SEAT_FAR))
+		end
+		for i, p in { { -1, 0 }, { 1, 0 }, { -1, 0.22 }, { 1, 0.22 } } do
+			local pos = Vector3.new(p[1] * hx * 0.42, y, z + p[2] * len)
 			local seat = Instance.new("Seat")
 			seat.Name = if i == 1 then "DriveSeat" else "Passenger" .. (i - 1)
 			seat.Size = Vector3.new(1.2, 0.06, 1.2)
@@ -498,6 +570,27 @@ function Rig.build(template: Model, at: CFrame, data: any): Built
 		seat.CanQuery = false
 		seat.Disabled = false
 		seat:SetAttribute("FreeCarSeat", i) -- (1 = the driver's)
+	end
+	-- The armored truck's body is a shell with no cab modelled in it, and from a seat inside it
+	-- the shell is drawn across the windscreen (the lead: "my camera is put like in the back
+	-- instead of in the front seat looking out the window"). Its opaque parts whose box holds a
+	-- rider's eye are marked HideFromInside: the client hides those from whoever sits in it, in
+	-- first person only (client FreeCar.shellStep). The template was to carry the mark; it
+	-- doesn't (2026-12-13: not one part in the place has it), so it's worked out here.
+	local shellKind = model:GetAttribute("PoliceKind")
+	if made and (SEAT_SETBACK[model.Name] or (typeof(shellKind) == "string" and SEAT_SETBACK[shellKind])) then
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d.Transparency < 0.5 then
+				local half = d.Size / 2
+				for _, pos in seatAt do
+					local l = d.CFrame:PointToObjectSpace(rcf:PointToWorldSpace(pos + Vector3.new(0, 2.2, 0)))
+					if math.abs(l.X) <= half.X and math.abs(l.Y) <= half.Y and math.abs(l.Z) <= half.Z then
+						d:SetAttribute("HideFromInside", true)
+						break
+					end
+				end
+			end
+		end
 	end
 
 	-- Wheels on motors (axles along the root's X); their other parts welded to the tyre.
@@ -555,6 +648,23 @@ function Rig.build(template: Model, at: CFrame, data: any): Built
 	end
 	rootPart.CanCollide = false
 	rootPart.CanQuery = false
+	-- A model with nothing in it that collides (a mesh body and no more: the store's SWAT SUV)
+	-- would be solid to nobody, parked: walked through, and no round's or blade's to find. It gets
+	-- a hull: its body's box, off the ground by what the wheels stand it up.
+	if #colliders == 0 then
+		local size = info.max - info.min
+		local clear = math.min(1, size.Y * 0.2)
+		local hull = invisible(
+			"FreeCarHull",
+			Vector3.new(size.X, size.Y - clear, size.Z),
+			rcf * CFrame.new((info.min + info.max) / 2 + Vector3.new(0, clear / 2, 0)),
+			model
+		)
+		hull.CanCollide = true
+		hull.CanQuery = true
+		weld(rootPart, hull)
+		table.insert(colliders, hull)
+	end
 
 	-- Door spots: just outside each seat, with the E prompt.
 	local hx = math.max(-info.min.X, info.max.X)
@@ -607,7 +717,7 @@ function Rig.build(template: Model, at: CFrame, data: any): Built
 	local headAt = sides("head", function(side)
 		return Vector3.new(side * (hx - 0.9), headY, info.min.Z + 0.1)
 	end)
-	for _, a in headAt do
+	local function headBeam(a: Vector3): BasePart
 		local beam = invisible(
 			"HeadBeam",
 			Vector3.new(0.3, 0.3, 0.3),
@@ -616,18 +726,36 @@ function Rig.build(template: Model, at: CFrame, data: any): Built
 			model
 		)
 		weld(rootPart, beam)
+		return beam
+	end
+	local function headLight(beam: BasePart, layer: { any })
+		local l = Instance.new("SpotLight")
+		l.Name = layer[1]
+		l.Face = Enum.NormalId.Front
+		l.Angle = layer[2]
+		l.Range = layer[3]
+		l.Brightness = layer[4]
+		l.Shadows = layer[5]
+		l.Color = data.HeadColor
+		l.Enabled = false
+		l.Parent = beam
+		table.insert(heads, l)
+	end
+	-- A layer a side, but for the ones marked `one` (layer[6]): a single light at the middle of the
+	-- nose (Vehicles.HeadLayers: the fewer lights that move, the less the engine has to relight).
+	local middle: BasePart? = nil
+	for _, a in headAt do
+		local beam = headBeam(a)
 		for _, layer in data.HeadLayers do
-			local l = Instance.new("SpotLight")
-			l.Name = layer[1]
-			l.Face = Enum.NormalId.Front
-			l.Angle = layer[2]
-			l.Range = layer[3]
-			l.Brightness = layer[4]
-			l.Shadows = layer[5]
-			l.Color = data.HeadColor
-			l.Enabled = false
-			l.Parent = beam
-			table.insert(heads, l)
+			if not layer[6] then
+				headLight(beam, layer)
+			end
+		end
+	end
+	for _, layer in data.HeadLayers do
+		if layer[6] then
+			middle = middle or headBeam((headAt[1] + headAt[2]) / 2)
+			headLight(middle :: BasePart, layer)
 		end
 	end
 	local tails, brakes, reverses = {}, {}, {}
@@ -760,6 +888,11 @@ function Rig.build(template: Model, at: CFrame, data: any): Built
 		Root = rootPart,
 		Seats = seats,
 		SeatAt = seatSim, -- relative to the contact plane (the sim's pivot)
+		-- (for FreeCar's debug: were the seats made up, how many of its own were dropped, and the
+		-- windows they went by, heights over the contact plane)
+		SeatsMade = made,
+		SeatsDropped = dropped,
+		Cabin = if cabin then { lo = cabin.lo - g, hi = cabin.hi - g, front = cabin.front, back = cabin.back } else nil,
 		Doors = doors,
 		Prompts = prompts,
 		Wheels = wheels,

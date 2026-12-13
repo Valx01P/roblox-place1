@@ -324,6 +324,7 @@ local function slapped(impulse: Vector3, byName: string, kind: string?, duration
 			elseif kind == "Gun" then "🔫 SHOT by " .. byName .. "! Not a scratch."
 			elseif kind == "Car" then "Knocked flat by " .. byName .. "."
 			elseif kind == "Thrown" then "Thrown from the car." -- (FreeCar's hurl: never who did it)
+			elseif kind == "Bail" then "You hit the road rolling." -- (FreeCar's bail: out of a moving car)
 			elseif kind == "Bite" then (if byName ~= ""
 				then "Knocked down by the " .. byName .. "."
 				else "Knocked down.")

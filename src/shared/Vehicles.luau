@@ -46,7 +46,26 @@ Vehicles.Car = {
 	Skin = 0.06,
 	PitchRate = 12, -- how fast the body settles onto the ground's slope (per second)
 	BoardSpeed = 7, -- get in only below this speed
-	ExitSpeed = 10, -- get out only below this speed (unless it's sinking)
+	-- Getting out is at any speed. Rolling, it's a jump: you land beside your door going the car's
+	-- way, and the car rolls on by itself (FreeCar's bail). Speeds in studs/s (the speedo's mph is
+	-- × SpeedScale: 20 is 15 mph, 45 is 34).
+	Bail = {
+		StepOut = 4, -- slower than this it's a door opened: you're stood beside it, as ever
+		Carry = 0.85, -- of the car's velocity you keep...
+		Out = 7, -- ...plus this much away from the door...
+		Hop = 12, -- ...and up
+		TumbleSpeed = 20, -- faster than you can run (Config.RunSpeed): you land rolling (Items.ragdoll)...
+		Tumble = 1, -- ...for this long (s), and TumblePerSpeed more a stud/s over, TumbleMax at most
+		TumblePerSpeed = 0.03,
+		TumbleMax = 2.2,
+		HurtSpeed = 45, -- past this the road takes skin: HurtPerSpeed of your max health a stud/s over,
+		HurtPerSpeed = 0.006, -- HurtMax at most, never your last health (flat out, 62: a tenth)
+		HurtMax = 0.12,
+		Clear = 1.5, -- s your own car can't knock you down, landing beside it
+		-- A car left at explode speed or more goes up on what it hits next at this much of that speed
+		-- (40 mph: 24), having slowed on the way there.
+		BlowShare = 0.6,
+	},
 	-- The springy body: heave / pitch / roll on top of the ground's slope.
 	Bob = {
 		HeaveK = 150,
@@ -128,13 +147,19 @@ Vehicles.Surfaces = {
 	Default = { speed = 0.9, grip = 8, drag = 0.6, sound = "Road", rough = 0.35 }, -- parts: plastic, metal...
 }
 
--- Headlight layers, like Night 1's wagon (lights don't fade with distance, so it's faked with a
--- wide shadowless pool near the bumper, a mid cone and a narrow shadowed throw down the road):
--- { name, angle, range, brightness, shadows }.
+-- Headlight layers (lights don't fade with distance, so it's faked with a wide shadowless pool
+-- near the bumper and one shadowed cone down the road):
+-- { name, angle, range, brightness, shadows, one? }. one = true: a single light at the middle of
+-- the nose, not one a side.
+-- Three lights a car, the far one 80 studs (2026-12-13). It was six (a Near, a 90-stud Mid and a
+-- shadowed 150-stud Throw a side), and driving, the road lit up a square at a time with hard
+-- straight edges (the lead: "its like applying tile by tile"): past its per-pixel reach the
+-- engine lights the world in blocks, and relights them a few a frame behind a light that moves.
+-- Fewer, shorter lights leave it far less to relight, and most of the beam inside what's drawn
+-- per pixel.
 Vehicles.HeadLayers = {
 	{ "Near", 120, 28, 1.8, false },
-	{ "Mid", 60, 90, 2.4, false },
-	{ "Throw", 34, 150, 3.6, true },
+	{ "Far", 50, 80, 6, true, true },
 }
 Vehicles.HeadColor = Color3.fromRGB(255, 232, 196)
 
@@ -159,6 +184,41 @@ Vehicles.Wreck = {
 	SmokeBelow = 0.35, -- a thin plume from the bonnet under this much hp left
 	WreckDrag = 0.7, -- /s: out of hp, how fast it rolls to a stop
 	HeadOn = 0.4, -- of explodeSpeed: a glancing hit at speed doesn't blow it
+	-- What gives when a car's driven into it (FreeCar.onKnock; the breaking is Career/Ram's). Speeds
+	-- in studs/s (the speedo's mph is × SpeedScale). What gives is no crash into something solid: it
+	-- can't blow the car, whatever the speed.
+	Knock = {
+		-- Street furniture: going Speed or more (6 mph, glass's) it's knocked down. `slow` of the
+		-- car's speed is gone, and hp + speed × perSpeed off it (a lamp post at 40 studs/s: 8).
+		Speed = 8,
+		Lamp = { slow = 0.4, hp = 4, perSpeed = 0.1 },
+		Mailbox = { slow = 0.1, hp = 1, perSpeed = 0.03 },
+		Sign = { slow = 0.1, hp = 1, perSpeed = 0.03 },
+		Bin = { slow = 0.06, hp = 0.5, perSpeed = 0.02 },
+		-- A building: Wall or more into it (what was a crash: Car.CrashSpeed, 10 mph) and the part
+		-- it met breaks (a bite out of it, Career/Demolish). WallSlow of the speed is gone, and a
+		-- crash's wear for how hard it went in. The bite, from Wall up to WallFast (37 mph): the
+		-- car's half width + Reach studs round where it met, Parts pieces at the most, flung Force
+		-- as hard as a fireball flings them, from Back studs behind the wall (so: inward).
+		Wall = 13,
+		WallFast = 50,
+		WallSlow = 0.55,
+		Reach = { 1.5, 4 },
+		Parts = { 6, 16 },
+		Force = { 0.45, 1.1 },
+		Back = 1.5,
+		Again = 0.25, -- s before the same car bites again (grinding along a wall, it chews steadily)
+		Bites = 3, -- of Demolish's a hit, at the most: the pieces are shared out between them
+		-- A fuel pump (Career/Pumps): Pump or more (8 mph) and it goes up, there and then.
+		Pump = 10.7,
+		-- Car against car (FreeCar's own, at Car.CrashSpeed closing or more): both take a crash's
+		-- wear for the closing speed, RamMin at the least, and the one that was run into (the other
+		-- brought RamShare of the closing speed or more) goes up if that's all it had left, or its
+		-- engine was dead already. A police car (not a FreeCar: its own hp) takes the same.
+		RamMin = 6,
+		RamShare = 0.25,
+	},
+	ChainDelay = { 0.15, 0.35 }, -- s from a blast to the car beside it going up (Career/Wrecks)
 	-- Players' weapons (FreeCar.weaponHit): past the hp it goes up; on a dead engine, at once.
 	GunMult = 4, -- a bullet: the gun's Damage × this
 	Bat = 12, -- a bat swing

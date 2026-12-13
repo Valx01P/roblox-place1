@@ -14,6 +14,8 @@
 -- The driver's client sends Net.Request:FireServer("Drive", { car = true, throttle, steer, brake,
 -- horn, lights, exit }) (a table, so it's never Night 1's plain number). Into deep water: it
 -- floats a moment and goes down; whoever's still inside drowns through the normal death flow.
+-- Getting out is at any speed: out of a moving car it's a jump (Vehicles.Car.Bail), and the car
+-- rolls on with nobody at the wheel until it stops or hits something, the jumper's doing all the way.
 -- Everything clients need (sound, wheels, camera, HUD) is in model attributes + "FreeCar" events
 -- (Net.Event:FireAllClients("FreeCar", sub, model, ...)); see Client.Vehicles.FreeCar.
 
@@ -53,6 +55,10 @@ local HURL_COOLDOWN = 2.5
 -- carModel)): a night's monsters react to being driven into (a roar, a swing).
 local smashHandlers: { (BasePart, Model, number, Player?) -> () } = {}
 local bigHitHandlers: { (Model, Model) -> () } = {}
+-- FreeCar.onKnock(fn): something solid in a moving car's way that a night says gives (Career/Ram:
+-- street furniture knocked down, a building's wall broken in). world.knock, further down, has what
+-- it costs the car.
+local knockHandlers: { (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?) } = {}
 -- Wear and wrecks (opt-in: FreeCar.setDamage(group, cfg), or the spawn opts hp / explodeSpeed).
 -- FreeCar.onExplode(fn(car, pos, speed, dead, driver?)): a night's own part of a car going up.
 type DamageCfg = { hp: number?, explodeSpeed: number? }
@@ -88,6 +94,10 @@ export type Opts = {
 	-- A player's weapon hit it (before the damage lands): `amount`, who. (Career/Parked: a bat
 	-- through a locked car's window.)
 	onWeaponHit: ((car: Car, amount: number, by: Player?) -> ())?,
+	-- `template` itself becomes the car (no copy of it: the model that's out there already, rigged
+	-- where it stands and moved to `parent`). It's the car's from then on: destroy() takes it.
+	-- (Career/Cops: a police car driven off.)
+	adopt: boolean?,
 }
 
 export type Car = {
@@ -174,6 +184,13 @@ local function fire(sub: string, c: any, a: any?, b: any?, d: any?)
 	Net.Event:FireAllClients("FreeCar", sub, c.model, a, b, d)
 end
 
+-- Whose doing it is, what the car does: whoever's at the wheel, else whoever jumped out from behind
+-- it while it's still rolling (c.jumper: bail sets it, stepCar drops it once it's stopped or
+-- somebody else has the wheel). The noise, the run-down, the broken glass, the blast: theirs.
+local function driverOf(c: any): Player?
+	return c.seatPlayers[1] or c.jumper
+end
+
 local function noise(c: any, radius: number, who: Player?)
 	if Game and Game.Noise then
 		Game.Noise.emit(c.rig.Root.Position, radius * c.noiseScale, "Engine", who)
@@ -191,7 +208,7 @@ local function impact(c: any, pos: Vector3, speed: number)
 	end
 	c.impactT = now
 	fire("Crash", c, pos, math.max(speed, 24))
-	noise(c, N.Crash, c.seatPlayers[1])
+	noise(c, N.Crash, driverOf(c))
 end
 
 local function callback(fn: any, ...: any)
@@ -375,8 +392,10 @@ function world.sweep(cf: CFrame, size: Vector3, disp: Vector3, terrain: boolean)
 			return nil, nil
 		end
 		local inst = r.Instance
-		if terrain or not inst:IsA("BasePart") or not isIgnorable(inst) then
+		if terrain or not inst:IsA("BasePart") then
 			return r.Distance, r.Normal
+		elseif not isIgnorable(inst) and not world.knock(inst, r.Position, r.Normal) then
+			return r.Distance, r.Normal -- (solid, and it doesn't give: world.knock, with the wear)
 		end
 		addIgnored(inst)
 	end
@@ -570,8 +589,9 @@ local function exitFor(c: any, i: number): CFrame
 	return Sim.poseOf(top, s.yaw, 0, 0)
 end
 
--- how: "exit" / "eject" (put beside the car), "died" (the body too), "gone" (leave it be)
-local function release(c: any, player: Player, how: string, at: CFrame?)
+-- how: "exit" / "eject" (put beside the car), "died" (the body too), "gone" (leave it be).
+-- `vel`: what they leave it going at (a jump out of a rolling car: bail), else stood still.
+local function release(c: any, player: Player, how: string, at: CFrame?, vel: Vector3?)
 	local r = riders[player]
 	if not r or r.car ~= c then
 		return
@@ -608,7 +628,7 @@ local function release(c: any, player: Player, how: string, at: CFrame?)
 		end
 		if root and h and h.Health > 0 then
 			root.Anchored = false
-			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyLinearVelocity = vel or Vector3.zero -- (set before the body's handed back to them)
 			pcall(root.SetNetworkOwner, root, player)
 			if player:GetAttribute("InCutscene") and Game and Game.Survivors then
 				Game.Survivors.freeze(player, true) -- (a cutscene still holds everyone else)
@@ -726,6 +746,48 @@ local function onDoor(c: any, player: Player, i: number)
 	board(c, player, i, true)
 end
 
+-- Out of a car that's rolling (T.Bail): beside their own door as ever (exitFor: never in a wall or
+-- under the ground), but going the car's way. Faster than a run and they land rolling
+-- (Items.ragdoll, as someone thrown out of one is); only near the top of the speedo does the road
+-- take a little health, never the last of it. Whoever's left in it stays in it, and the car rolls
+-- on: nothing here slows it.
+local function bail(c: any, player: Player, seat: number)
+	local J = T.Bail
+	local s = c.sim
+	local vel = Vector3.new(s.vel.X, 0, s.vel.Z)
+	local speed = vel.Magnitude
+	local spot = exitFor(c, seat)
+	local out = spot.Position - s.pos
+	out = Vector3.new(out.X, 0, out.Z)
+	out = if out.Magnitude > 0.5 then out.Unit else Vector3.zero -- (the roof: straight up)
+	local carry = vel * J.Carry + out * J.Out + Vector3.new(0, J.Hop, 0)
+	c.pedT[player] = os.clock() + J.Clear -- (landing beside it: not run down by their own car)
+	release(c, player, "exit", spot, carry)
+	local _, h = bodyOf(player)
+	if not h or h.Health <= 0 then
+		return
+	end
+	if speed > J.HurtSpeed then
+		local share = math.min(J.HurtMax, (speed - J.HurtSpeed) * J.HurtPerSpeed)
+		local amount = math.min(share * h.MaxHealth, h.Health - 1)
+		if amount >= 1 then
+			h:TakeDamage(amount)
+		end
+	end
+	if speed > J.TumbleSpeed and Game and Game.Items then
+		local secs = math.min(J.TumbleMax, J.Tumble + (speed - J.TumbleSpeed) * J.TumblePerSpeed)
+		-- (A beat later, as throwRider: nobody's knocked flat while the seat still has them.)
+		task.delay(0.05, function()
+			if player.Parent then
+				pcall(Game.Items.ragdoll, player, carry, secs, "the road", "Bail")
+			end
+		end)
+	end
+end
+
+-- E / Space / X in a car: out, at any speed (the sinking car's rule is its own). The driver out
+-- of one that's moving leaves a runaway: it rolls on with nothing pressed (stepCar) and what it
+-- does is theirs (driverOf) until it has stopped.
 local function requestExit(c: any, player: Player)
 	local r = riders[player]
 	if not r or r.car ~= c then
@@ -737,8 +799,13 @@ local function requestExit(c: any, player: Player)
 		end
 		return
 	end
-	if Sim.speed(c.sim) > T.ExitSpeed then
-		notify(player, "Too fast to get out. Slow down.")
+	local speed = if c.alive and c.enabled and c.awake then Sim.speed(c.sim) else 0
+	if r.seat == 1 and speed > 0.5 then
+		c.jumper = player -- (left rolling: a runaway, and theirs)
+		c.jumpSpeed = speed -- (blows)
+	end
+	if speed > T.Bail.StepOut then
+		bail(c, player, r.seat)
 		return
 	end
 	release(c, player, "exit")
@@ -800,7 +867,7 @@ local function beginSink(c: any)
 	setAttr(c, "Sinking", true)
 	setAttr(c, "Horn", false)
 	fire("Splash", c, c.rig.Root.Position, Sim.speed(s), true)
-	noise(c, N.Splash, c.seatPlayers[1])
+	noise(c, N.Splash, driverOf(c))
 	setEngine(c, false, true)
 	task.delay(W.DrownAt, drown, c, c.sinkToken)
 	refreshPrompts(c)
@@ -912,7 +979,7 @@ local function hurl(c: any, by: Model, now: number)
 	local away = s.pos - by:GetPivot().Position
 	away = Vector3.new(away.X, 0, away.Z)
 	away = if away.Magnitude > 0.1 then away.Unit else -Vector3.new(-math.sin(s.yaw), 0, -math.cos(s.yaw))
-	local driver = c.seatPlayers[1]
+	local driver = driverOf(c)
 	s.vel = away * 26
 	s.vy = 34
 	s.pos += Vector3.new(0, 1.5, 0)
@@ -1173,7 +1240,7 @@ local function explode(c: any, at: Vector3, speed: number, n: Vector3?, by: Play
 	end
 	local s = c.sim
 	local vel = s.vel
-	local driver = c.seatPlayers[1]
+	local driver = driverOf(c)
 	setEngine(c, false)
 	c.lights = false
 	c.enabled = false
@@ -1226,11 +1293,101 @@ end
 -- Did hitting something solid at `speed` (head on at `impact`) blow it?
 local function blows(c: any, speed: number, headOn: number): boolean
 	local ex = c.explodeSpeed
-	return ex ~= nil and not c.burnt and speed >= ex and headOn >= ex * WR.HeadOn
+	if ex == nil or c.burnt then
+		return false
+	end
+	-- A runaway its driver left at that speed or more (the lead: "if you jump out going 40 plus
+	-- and the car explodes") still goes up on the next thing it meets, slower by then: at
+	-- Bail.BlowShare of what a driven car needs.
+	if c.jumper and (c.jumpSpeed or 0) >= ex then
+		ex *= T.Bail.BlowShare
+	end
+	return speed >= ex and headOn >= ex * WR.HeadOn
+end
+
+-- Something solid in the way of the car being stepped (world.by: stepCar), found by its body's
+-- sweep: `inst`, met `at`, on the face `n`. A night may say it gives (FreeCar.onKnock: Career's
+-- street furniture, a building's wall). Then the car's through it from here on, with `slow` of its
+-- speed gone and `hp` off it, and Sim never hears of it: it's no crash, so nothing that gives can
+-- blow the car. `felt`: the speed it's heard and felt as a crash at (nil: a knock; and nothing at
+-- all for what cost nothing). c.knockV: what it came out of it going (stepCar: a real wall right
+-- behind it was hit at that, not at what it went in at).
+function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
+	local c = world.by
+	if not c or not c.alive or #knockHandlers == 0 then
+		return false
+	end
+	local s = c.sim
+	local v = Vector3.new(s.vel.X, 0, s.vel.Z)
+	local speed = v.Magnitude
+	if speed < SMASH_SPEED then
+		return false
+	end
+	-- (How hard it went in: against the face. A face that looks up is ground, to Sim: 0.)
+	local flatN = Vector3.new(n.X, 0, n.Z)
+	local into = if n.Y < 0.72 and flatN.Magnitude > 1e-3 then math.max(0, -v:Dot(flatN.Unit)) else 0
+	local driver = driverOf(c)
+	for _, fn in knockHandlers do
+		local ok, slow, hp, felt, wall = pcall(fn, inst, c.model, v, at, into, driver)
+		if not ok then
+			if not c.knockWarned then
+				c.knockWarned = true
+				warn("[FreeCar] a knock failed:", slow)
+			end
+		elseif typeof(slow) == "number" then
+			ignorable[inst] = true
+			-- A building's wall that gave (`wall`) is still what blows a car going fast enough for
+			-- that: the wall's broken and the car goes up against it, both (the lead's two asks:
+			-- "it should break the part of the building it smashed in", and a crash at 40 mph or
+			-- more explodes). Sim hears of this one as the solid crash it is.
+			if wall == true and blows(c, speed, into) then
+				return false
+			end
+			local k = math.clamp(slow, 0, 0.95)
+			s.vel *= 1 - k
+			c.knockV = speed * (1 - k)
+			if typeof(hp) == "number" then
+				hurt(c, hp)
+			end
+			local now = os.clock()
+			if typeof(felt) == "number" and felt > 0 then
+				if now - (c.impactT or 0) >= IMPACT_GAP then
+					c.impactT = now
+					fire("Crash", c, at, felt)
+					noise(c, N.Crash, driver)
+					callback(c.opts.onCrash, c.api, felt)
+				end
+			elseif (k > 0 or (typeof(hp) == "number" and hp > 0)) and now - c.scrapeT > 0.4 then
+				c.scrapeT = now
+				fire("Scrape", c, speed)
+				noise(c, N.Scrape, driver)
+			end
+			return true
+		end
+	end
+	return false
+end
+
+-- The way out of the car's box for something stood in it: `rel`, in the car's own space, `pad`
+-- its own half width. Where it should be instead (the same height), or nil: it's not in it.
+-- `aside`: only ever to the left or right (out of a rolling car's way), else by the nearest face.
+local function wayOut(box: any, rel: Vector3, pad: number, aside: boolean): Vector3?
+	local x0, x1 = box.min.X - pad, box.max.X + pad
+	local z0, z1 = box.min.Z - pad, box.max.Z + pad
+	if rel.X <= x0 or rel.X >= x1 or rel.Z <= z0 or rel.Z >= z1 then
+		return nil
+	end
+	local x = if rel.X - x0 < x1 - rel.X then x0 else x1
+	local z = if rel.Z - z0 < z1 - rel.Z then z0 else z1
+	if aside or math.abs(x - rel.X) <= math.abs(z - rel.Z) then
+		return Vector3.new(x, rel.Y, rel.Z)
+	end
+	return Vector3.new(rel.X, rel.Y, z)
 end
 
 -- Creatures in the car's path: knocked dead at speed (`BIG` kinds and the teacher throw it
--- instead). They're driven through (isIgnorable), so this is what stops them.
+-- instead). They're driven through (isIgnorable), so this is what stops them; slower than that
+-- they're kept out of its body (wayOut).
 local function creatures(c: any, now: number, speed: number)
 	local s = c.sim
 	local box = s.spec.box
@@ -1240,7 +1397,7 @@ local function creatures(c: any, now: number, speed: number)
 		local rel = flat:PointToObjectSpace(pos)
 		return rel.X > x0 and rel.X < x1 and rel.Z > z0 and rel.Z < z1 and rel.Y > -2 and rel.Y < box.max.Y + 6
 	end
-	local driver = c.seatPlayers[1]
+	local driver = driverOf(c)
 	local folder = workspace:FindFirstChild("Minions")
 	if folder and Game and Game.Minions then
 		for _, model in folder:GetChildren() do
@@ -1264,6 +1421,18 @@ local function creatures(c: any, now: number, speed: number)
 				end
 			end
 			if ours then
+				continue
+			end
+			-- Too slow to run it down, and it's no wall to them: awake, the car's colliders are off,
+			-- and they walk into it (after the engine's noise, or whoever's in it). So it's kept out
+			-- of the body, every step, by the nearest way out: it stands at the door, not in the
+			-- seat. (What it can do to who's inside is its own rule, whatever side of the glass.)
+			if speed <= 9 and not BIG[kind] then
+				local rel = flat:PointToObjectSpace(root.Position)
+				local out = wayOut(box, rel, math.clamp(math.max(root.Size.X, root.Size.Z) / 2, 0.5, 1.4), false)
+				if out and rel.Y < box.max.Y + 1 then -- (not one on a porch roof over it)
+					model:PivotTo(model:GetPivot() + (flat:PointToWorldSpace(out) - root.Position))
+				end
 				continue
 			end
 			if (c.pedT[model] or 0) > now then
@@ -1338,7 +1507,7 @@ local function smashAhead(c: any, dt: number)
 				ignorable[part] = true
 				addIgnored(part)
 				for _, fn in smashHandlers do
-					task.spawn(fn, part, c.model, speed, c.seatPlayers[1])
+					task.spawn(fn, part, c.model, speed, driverOf(c))
 				end
 				if blows(c, speed, speed) then
 					explode(c, r.Position, speed, r.Normal)
@@ -1355,14 +1524,20 @@ end
 local function pedestrians(c: any, now: number)
 	local s = c.sim
 	local speed = s.vel.Magnitude
-	if speed < 1 then
-		return
+	-- (Standing, nobody's in its way. But awake it has no colliders, and a bystander walks into its
+	-- body as a creature does: those are put back at its side, below, ten times a second.)
+	local rolling = speed >= 1
+	if not rolling then
+		if now < (c.standT or 0) then
+			return
+		end
+		c.standT = now + 0.1
 	end
 	local box = s.spec.box
 	local x0, x1, z0, z1 = box.min.X - 0.9, box.max.X + 0.9, box.min.Z - 0.9, box.max.Z + 0.9
 	local flat: CFrame? = nil
 	for _, p in playerList do
-		if riders[p] or p:GetAttribute("Status") == "Dead" then
+		if not rolling or riders[p] or p:GetAttribute("Status") == "Dead" then
 			continue -- (riders; a body on the road isn't shoved about)
 		end
 		local ch = p.Character
@@ -1378,7 +1553,7 @@ local function pedestrians(c: any, now: number)
 		if (c.pedT[p] or 0) > now then
 			continue
 		end
-		local driver = c.seatPlayers[1]
+		local driver = driverOf(c)
 		local knocked = false
 		if speed > 9 and Game and Game.Items then
 			local away = hrp.Position - s.pos
@@ -1417,6 +1592,13 @@ local function pedestrians(c: any, now: number)
 		if rel.X <= x0 or rel.X >= x1 or rel.Z <= z0 or rel.Z >= z1 or rel.Y < -1 or rel.Y > box.max.Y + 3.5 then
 			continue
 		end
+		if not rolling then
+			local out = if rel.Y < box.max.Y + 1 then wayOut(box, rel, 0.5, false) else nil
+			if out then
+				model:PivotTo(model:GetPivot() + ((flat :: CFrame):PointToWorldSpace(out) - hrp.Position))
+			end
+			continue
+		end
 		if (c.pedT[model] or 0) > now then
 			continue
 		end
@@ -1427,8 +1609,8 @@ local function pedestrians(c: any, now: number)
 			local impulse = s.vel * 1.15 + away * 14 + Vector3.new(0, 22 + speed * 0.3, 0)
 			-- (Fast enough, it's a kill, not a knock: run over.)
 			local hit = if speed >= KILL_SPEED and by.kill
-				then by.kill(model, s.pos, c.seatPlayers[1], impulse)
-				else by.bonk(model, s.pos, c.seatPlayers[1], impulse)
+				then by.kill(model, s.pos, driverOf(c), impulse)
+				else by.bonk(model, s.pos, driverOf(c), impulse)
 			if hit then
 				c.pedT[model] = now + 1.5
 				fire("Thud", c, hrp.Position, speed)
@@ -1460,13 +1642,22 @@ local function stepCar(c: any, dt: number)
 	end
 	local s = c.sim
 	local now = os.clock()
-	local driver = c.seatPlayers[1]
+	local atWheel = c.seatPlayers[1]
+	-- A runaway (its driver jumped out: bail) is theirs until it has stopped or somebody else has
+	-- the wheel. Nothing's pressed meanwhile, so it rolls on as any car let go of does: the wheel
+	-- comes back straight, it slows by its own drag, and it crashes, runs things down and goes up
+	-- by the same rules (`driver` below is who that's put down to).
+	if c.jumper and (atWheel or not c.awake or not c.jumper.Parent) then
+		c.jumper = nil
+		c.jumpSpeed = nil
+	end
+	local driver = atWheel or c.jumper
 	local inp = c.input
 	local live = c.enabled
 		and not c.sinking
-		and driver ~= nil
+		and atWheel ~= nil
 		and now - inp.at < INPUT_TIMEOUT
-		and not driver:GetAttribute("InCutscene")
+		and not atWheel:GetAttribute("InCutscene")
 	local throttle = if live then inp.throttle else 0
 	local steer = if live then inp.steer else 0
 	local handbrake = live and inp.handbrake
@@ -1495,8 +1686,8 @@ local function stepCar(c: any, dt: number)
 			c.fuel = math.max(0, c.fuel - dt * (F.Idle + (F.Full - F.Idle) * load))
 			if c.fuel <= 0 then
 				setEngine(c, false, true)
-				if driver then
-					notify(driver, "The engine coughs and dies. Out of fuel.")
+				if atWheel then
+					notify(atWheel, "The engine coughs and dies. Out of fuel.")
 				end
 			end
 			setAttr(c, "Fuel", round(c.fuel, 0.005))
@@ -1526,6 +1717,7 @@ local function stepCar(c: any, dt: number)
 
 	local si = c.simInput
 	si.throttle, si.steer, si.handbrake, si.engine = throttle, steer, handbrake, c.engine
+	si.runaway = atWheel == nil and c.jumper ~= nil -- (no engine braking: Sim)
 	smashAhead(c, dt)
 	if c.burnt then
 		return -- (it went up going through the glass)
@@ -1534,7 +1726,14 @@ local function stepCar(c: any, dt: number)
 		s.vel *= math.max(0, 1 - dt * WR.WreckDrag) -- (dead engine: it rolls to a stop)
 	end
 	local preSpeed = Vector3.new(s.vel.X, 0, s.vel.Z).Magnitude -- (before a crash takes it away)
+	-- (What gives to it this step is its doing: world.knock. And what it came out of that going is
+	-- what anything solid behind it was hit at.)
+	world.by, c.knockV = c, nil
 	Sim.step(s, si, world, dt)
+	world.by = nil
+	if c.knockV then
+		preSpeed = math.min(preSpeed, c.knockV)
+	end
 
 	if s.lost then
 		recoverLost(c)
@@ -1604,6 +1803,7 @@ local function resolvePairs()
 				continue
 			end
 			local closing = (a.sim.vel - b.sim.vel):Dot(-n)
+			local aInto = a.sim.vel:Dot(-n) -- (how much of that a brought: the rest is b's)
 			local push = depth + 0.02
 			if a.awake and b.awake then
 				a.sim.pos += n * (push / 2)
@@ -1629,9 +1829,30 @@ local function resolvePairs()
 						continue
 					end
 					fire("Crash", c, at, closing)
-					noise(c, N.Crash, c.seatPlayers[1])
+					noise(c, N.Crash, driverOf(c))
 					callback(c.opts.onCrash, c.api, closing)
-					hurt(c, crashDamage(closing))
+					-- A car's no wall: the one that was run into (the other brought its share of the
+					-- closing speed) goes up there and then if this is all it had left, or its engine
+					-- was dead already. The other's doing; and the blast is at the end of it that was
+					-- hit, for the other to take as it takes any blast (the night's: Career/Wrecks).
+					local other = if c == a then b else a
+					local theirs = if c == a then closing - aInto else aInto
+					local wear = math.max(crashDamage(closing), WR.Knock.RamMin)
+					if c.hpMax and theirs >= closing * WR.Knock.RamShare and (c.wrecked or c.hp - wear <= 0) then
+						local box = c.sim.spec.box
+						local pose = Sim.pose(c.sim)
+						local z = pose:PointToObjectSpace(other.sim.pos).Z
+						z = math.clamp(z, box.min.Z * 0.6, box.max.Z * 0.6)
+						explode(
+							c,
+							pose:PointToWorldSpace(Vector3.new(0, box.max.Y * 0.45, z)),
+							closing,
+							nil,
+							driverOf(other)
+						)
+					else
+						hurt(c, wear)
+					end
 				end
 			elseif closing > 2 then
 				fire("Scrape", a, closing)
@@ -1678,6 +1899,9 @@ local function finishCar(c: any, dt: number)
 	setAttr(c, "Rough", round(s.rough, 0.05))
 	setAttr(c, "Water", if s.shallow then "Shallow" else "")
 	setAttr(c, "Air", s.air)
+	-- (Awake, so not solid, and too slow to run anything down: walkers go round it all the same,
+	-- as they do one that's parked. server/Steer.)
+	setAttr(c, "Standing", not c.sinking and s.vel.Magnitude <= 9)
 end
 
 local function heartbeat(dt: number)
@@ -1945,6 +2169,19 @@ local function makeApi(c: any): Car
 		local front = Sim.pose(s):PointToWorldSpace(Vector3.new(0, box.max.Y * 0.5, box.min.Z))
 		explode(c, front, if typeof(speed) == "number" then speed else 60, nil)
 	end
+	-- (Debug: what's left of its hp set outright, `frac` of full, 0.01 at the least: a car one
+	-- knock from done, for trying what finishes it. Not one that's dead or burnt already.)
+	function api.setHp(frac: number)
+		if not c.hpMax or c.wrecked or c.burnt or typeof(frac) ~= "number" then
+			return
+		end
+		c.hp = math.clamp(frac, 0.01, 1) * c.hpMax
+		setAttr(c, "CarHP", round(c.hp / c.hpMax, 0.01))
+		if c.hp / c.hpMax < WR.SmokeBelow and not c.smoking then
+			c.smoking = true
+			hoodSmoke(c, false)
+		end
+	end
 	-- (Debug: send it along its nose at `speed` studs/s, as if it had got there itself.)
 	function api.push(speed: number)
 		if not c.alive or c.burnt or not c.enabled then
@@ -1954,6 +2191,56 @@ local function makeApi(c: any): Car
 		local s = c.sim
 		local fwd = Sim.pose(s).LookVector
 		s.vel = Vector3.new(fwd.X, 0, fwd.Z).Unit * speed
+	end
+	-- (Debug: `player` gets out as their E would have it, whatever the car's doing: rolling, a jump.)
+	function api.bail(player: Player)
+		requestExit(c, player)
+	end
+	-- (Debug: where the seats are, a line each, in the car's own space: x to its right, y up from
+	-- where the wheels stand, z back from its middle. How far along the body from the nose, how far
+	-- behind the front of the cabin's glass, the rider's eye height against the windows'.)
+	function api.seats(): { string }
+		local b = c.rig
+		local lo, hi = b.BoxMin, b.BoxMax
+		local w = b.Cabin
+		local out = {
+			string.format(
+				"%s%s: body z %.1f (nose) .. %.1f, x %.1f .. %.1f, top %.1f · seats %s",
+				c.model.Name,
+				if c.model:GetAttribute("PoliceKind")
+					then " (" .. tostring(c.model:GetAttribute("PoliceKind")) .. ")"
+					else "",
+				lo.Z,
+				hi.Z,
+				lo.X,
+				hi.X,
+				hi.Y,
+				if b.SeatsMade
+					then "made up" .. (if b.SeatsDropped > 0 then ", its own " .. b.SeatsDropped .. " dropped" else "")
+					else "its own"
+			),
+			if w
+				then string.format("windows: y %.1f .. %.1f, z %.1f (front) .. %.1f", w.lo, w.hi, w.front, w.back)
+				else "windows: none found",
+		}
+		for i, at in b.SeatAt do
+			local p = c.seatPlayers[i]
+			table.insert(
+				out,
+				string.format(
+					"seat %d: x %.1f y %.1f z %.1f · %.0f%% of the way back%s · eye y %.1f%s",
+					i,
+					at.X,
+					at.Y,
+					at.Z,
+					(at.Z - lo.Z) / (hi.Z - lo.Z) * 100,
+					if w then string.format(" · %.1f behind the glass's front", at.Z - w.front) else "",
+					at.Y + 2.2,
+					if p then " · " .. p.Name else ""
+				)
+			)
+		end
+		return out
 	end
 	function api.isWrecked(): boolean
 		return c.wrecked
@@ -1972,7 +2259,7 @@ function FreeCar.spawn(template: Model, at: CFrame, opts: Opts?): Car
 	nextId += 1
 	local id = nextId
 	local start = flatten(at)
-	local rig = Rig.build(template, start, Vehicles)
+	local rig = Rig.build(template, start, Vehicles, o.adopt == true)
 	local model = rig.Model
 	model.Name = "FreeCar_" .. template.Name
 	local offroad = {}
@@ -2043,6 +2330,7 @@ function FreeCar.spawn(template: Model, at: CFrame, opts: Opts?): Car
 		burnt = false,
 		smoking = false,
 		hoodAt = nil :: Attachment?,
+		jumper = nil :: Player?, -- (who jumped out from behind the wheel, while it's still rolling: driverOf)
 	}
 	do
 		local dc = damageCfg[c.group] or {}
@@ -2179,6 +2467,39 @@ function FreeCar.onBigHit(fn: (Model, Model) -> ())
 	table.insert(bigHitHandlers, fn)
 end
 
+-- Something solid in a moving car's way (SMASH_SPEED or more: its body's sweep met `part`, `at`):
+-- a night may say it gives. fn(part, carModel, vel, at, into, driver?) -> slow?, hp?, felt?, wall?
+-- (`vel` flat, `into` how hard against the face it met, studs/s; `driver`: at the wheel, or who
+-- jumped out of it). nil: a wall, as ever (the crash rules). `slow` (0..0.95 of its speed gone):
+-- it gave, the car's through that part from here on, `hp` off it, heard as a crash at `felt`
+-- studs/s (nil: a knock). `wall` true: a building's, which a car going fast enough to blow still
+-- blows against, broken or not. The first to answer has it. The night does the breaking, and
+-- tells FreeCar.through what else of it is no wall any more.
+type Knock = (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?, boolean?)
+function FreeCar.onKnock(fn: Knock)
+	table.insert(knockHandlers, fn)
+end
+
+-- Every part of `inst` (itself too) driven through by every car from now on (`on`), or back to
+-- the usual rules (not `on`: it's put back where it stood).
+function FreeCar.through(inst: Instance, on: boolean)
+	local function set(p: Instance)
+		if p:IsA("BasePart") then
+			if on then
+				ignorable[p] = true
+				addIgnored(p)
+			else
+				ignorable[p] = nil
+				filterDirty = true
+			end
+		end
+	end
+	set(inst)
+	for _, d in inst:GetDescendants() do
+		set(d)
+	end
+end
+
 -- Wear for every car of `group` spawned from now on (spawn opts override): { hp, explodeSpeed }.
 function FreeCar.setDamage(group: string, cfg: DamageCfg?)
 	damageCfg[group] = cfg
@@ -2271,6 +2592,7 @@ function FreeCar.debug(): { { [string]: any } }
 			wrecked = c.wrecked,
 			burnt = c.burnt,
 			seats = names,
+			jumper = if c.jumper then c.jumper.Name else nil, -- (a runaway: who jumped out of it)
 			still = c.still,
 			idle = c.idle,
 			hits = s.hits,

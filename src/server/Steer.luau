@@ -6,8 +6,10 @@
 -- the root slips over a bonnet, past a corner or through glass nothing queries.
 --   Cars: every model tagged FreeCar, CareerPoliceCar or SteerAround (Career's old cars), while any
 --     of its parts collides (one that's driving has its colliders off: it runs you down, there's
---     nothing to walk round). Its footprint: the box of its visible and colliding parts, flat in its
---     own frame, kept up as it moves (every SYNC seconds).
+--     nothing to walk round), or while its attr Standing is set (FreeCar's: awake, so its colliders
+--     are off, but stopped or crawling, too slow to run anyone down: walked round like a parked
+--     one, not into). Its footprint: the box of its visible and colliding parts, flat in its own
+--     frame, kept up as it moves (every SYNC seconds).
 --   Fire: every BasePart tagged FIRE_TAG (server/Flame's patches, a yard's fire pit), a circle of
 --     its Radius attribute (else half its width). Flame also gives a patch a FIRE_LABEL
 --     PathfindingModifier: a path agent with Costs = Steer.costs() pays FIRE_COST a stud through it.
@@ -249,11 +251,13 @@ local function refresh(c: Car)
 	if c.dirty then
 		rebuild(c)
 	end
-	local solid = false
-	for _, p in c.parts do
-		if p.CanCollide then
-			solid = true
-			break
+	local solid = c.model:GetAttribute("Standing") == true -- (awake and no faster than a crawl: FreeCar)
+	if not solid then
+		for _, p in c.parts do
+			if p.CanCollide then
+				solid = true
+				break
+			end
 		end
 	end
 	-- (Out in the world: not a template in storage.)
