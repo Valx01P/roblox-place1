@@ -3285,3 +3285,17 @@ sections above say what was seen. What changed on the way, and what was added af
   and a party's guests at half a noise's reach over the music. Only a zip-tied captive and
   someone knocked out say nothing. Crouch-walking is still silent and still seen from much
   closer, so sneaking past works as it did. Not yet seen live.
+- **The scooter reaches its 50 mph (a second go at "its only going 15mph").** Two things held it
+  at a walk. `client/Controls` writes the humanoid's `WalkSpeed` every rendered frame, and the
+  ride wrote its own only on `Stepped`; the body rolled at the walk's 12 studs/s all the same.
+  And the pace the ride asks for may run only `STALL` (8) ahead of what the body is really
+  doing, while the top-up that carries the body to that pace started at 80% of it, which under
+  32 studs/s can never be met: 12 + 8 = 20 studs/s, the speedo's 15 mph, for good. Now
+  `Controls.pace` (a hook the scooter sets) hands the walk loop the ride's own speed while
+  riding; the ride also writes its speed and heading in a render step right after the player
+  module's controls (`CareerScooterMove`, Input priority + 1) as well as before physics; and
+  the top-up starts at 30% of the pace asked and 6 studs/s at the least (`PUSH_FROM`,
+  `PUSH_MIN`), so a body moving at all is carried up at the ride's own acceleration and one
+  stopped against something is still left alone. Which of the two it was in the lead's game
+  was not measured (nobody rode while the recorder was in); both are closed. Not yet seen live:
+  `night career scooter speed` reports the asked and the real speed while riding.

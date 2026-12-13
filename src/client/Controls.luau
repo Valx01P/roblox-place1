@@ -24,6 +24,10 @@ local Controls = {}
 Controls.stamina = 1
 Controls.onNeedLight = nil :: (() -> ())? -- put the flashlight back in your hand (Hotbar)
 Controls.weight = nil :: (() -> number)? -- × your pace: a heavy gun in hand (client/Gun)
+-- Your pace is something else's to say (Career's scooter: its own speed, while you ride). This
+-- loop writes WalkSpeed every rendered frame, and a ride that wrote its own before physics still
+-- rolled at this one's 12: 15 mph on the speedo, whatever it asked for (lead, 2026-12-13).
+Controls.pace = nil :: (() -> number?)?
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
@@ -397,6 +401,9 @@ function Controls.init()
 		end
 		if status() == "Lobby" and not winding and not crouching then
 			speed = if sprinting then Config.RunSpeed else Config.WalkSpeed + 2
+		end
+		if Controls.pace and speed > 0 then
+			speed = Controls.pace() or speed -- (held fast or hidden, speed 0: that stands)
 		end
 		h.WalkSpeed = speed
 		-- (Career's Spring heels: CareerJumpHeight, set by server Career/Upgrades on a job night.)

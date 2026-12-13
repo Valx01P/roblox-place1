@@ -76,8 +76,11 @@ local PRIORITY = 3500 -- (above Controls and the hotbar; under the cars' 3600)
 local FULL_STICK = 0.6 -- of a stick's travel forward (or back) is all of the throttle (or the brake)
 local HARD = 0.7 -- Vehicles.Surfaces' speed from which ground is hard: all of TOP on it
 local SOFT_HOLD = 0.35 -- s on soft ground before it costs any pace (not a worn road's patches, a kerb's strip of lawn)
-local PUSH_FROM = 0.8 -- rolling at this much of the pace asked, or more, the body's topped up to it...
+local PUSH_FROM = 0.3 -- rolling at this much of the pace asked, or more, the body's topped up to it...
+local PUSH_MIN = 6 -- ...and at this, studs/s, at the least (not from a standstill, not against a wall)...
 local PUSH_GAP = 1 -- ...less this, studs/s
+-- (PUSH_FROM was 0.8, and with the pace asked held to STALL over the body's own that was never
+-- met under 32 studs/s: a body stuck at a walk for any reason stayed there, 15 mph for good.)
 local STALL = 8 -- studs/s the pace asked may run ahead of what the body's really doing
 local DEBUG = "CareerScooterDebug" -- player attr (server `career scooter speed`): report the pace
 local REPORT_EVERY = 0.5
@@ -1355,7 +1358,7 @@ local function drive(dt: number)
 	-- stop is still a crash (afterPhysics).
 	local v = body.AssemblyLinearVelocity
 	local real = Vector3.new(v.X, 0, v.Z).Magnitude
-	if grounded and throttle > 0.1 and real >= speed * PUSH_FROM and real < speed - PUSH_GAP then
+	if grounded and throttle > 0.1 and real >= math.max(PUSH_MIN, speed * PUSH_FROM) and real < speed - PUSH_GAP then
 		local up = (speed - PUSH_GAP) / real
 		body.AssemblyLinearVelocity = Vector3.new(v.X * up, v.Y, v.Z * up)
 	end
@@ -1576,6 +1579,22 @@ function Scooter.init(ctx: any)
 		-- (Again after physics, over whatever else posed these joints this frame.)
 		rewrite()
 		updateHud()
+	end)
+	-- The pace and the heading are the ride's at every point of the frame, not only before physics:
+	-- client/Controls writes WalkSpeed each rendered frame (its `pace` hook hands it ours) and the
+	-- player module's controls call Move with the keys, camera-relative, at Input priority. Ours
+	-- goes in right after that, and again on Stepped (drive).
+	if deps.Controls then
+		deps.Controls.pace = function(): number?
+			return if me.active then me.speed else nil
+		end
+	end
+	RunService:BindToRenderStep("CareerScooterMove", Enum.RenderPriority.Input.Value + 1, function()
+		local hum = me.hum
+		if me.active and hum and hum.Parent then
+			hum.WalkSpeed = me.speed
+			hum:Move(if me.speed > 0.05 then headingOf(me.yaw) else Vector3.zero, false)
+		end
 	end)
 	RunService:BindToRenderStep("CareerScooterCamUndo", Enum.RenderPriority.Camera.Value - 1, cameraBefore)
 	RunService:BindToRenderStep("CareerScooterCam", Enum.RenderPriority.Camera.Value + 1, cameraFollow)
