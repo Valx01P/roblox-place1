@@ -21,7 +21,8 @@
 --   A car at a scene (never one in the station's bays): "Search the car" at its trunk, once a night
 --   (2-4 of CAR_LOOT: into your bag, or by the trunk), and its doors aren't locked, the keys in it:
 --   "Drive" turns it into a Career FreeCar (no hotwiring; its trunk, what's still in it) with you at
---   the wheel, unless one of its crew is on his feet right by it (they radio it in).
+--   the wheel, unless one of its crew is on his feet right by it (they radio it in). That very car,
+--   not a copy put down in its place (FreeCar's adopt), as hurt as it was.
 -- The station (out.PoliceStation): officers at its house's `posts` from the heist's start, outside
 -- the pool. The station's alarm turns them hostile: someone seen inside, the evidence door unlocked
 -- or opened, glass, an axe, a torch, a shot or a blast on the grounds, or a camera (Cops.alarm /
@@ -65,10 +66,22 @@
 -- Bodies stay where they fell all night.
 -- The cars are a scripted drive: the server keeps the root on the route at 10 Hz and the client
 -- (client/Nights/Career/Cops) moves it smoothly between, from the same route and clock.
+--   They keep clear of each other and of every other car (`fleet`, 2026-12-13: "police cars stuck
+--   in each other", three SUVs parked on one spot): right of the road's middle on their way; a spot
+--   of its own for each at a call (the curb, else a car's length and a gap along the road, else
+--   across it; never the spot a car stands on or is bound for, a stolen one's and a wreck's too);
+--   round a car that stands in their lane, or a stop short of it; a wait for one that's moving
+--   across their line; and home one at a time through the station's lot (a U-turn, then straight
+--   back into the bay, the others waiting on the road). One that can't get on gives up where it
+--   is rather than push through.
+--   A survivor on foot in a moving car's way is knocked aside (fleet.bump: thrown, limp a moment,
+--   BUMP_HURT off them) and the car keeps its line; it stops only for a resident, an officer or
+--   someone being cuffed (blocked).
 -- They wear like any car (Vehicles.Wreck's numbers; CAR_HP a cruiser, ARMOR_MULT × that the SUV):
 -- rounds, globs, bolts and the bat through Gun.carTarget, a blast through its Explosion noise, fire
 -- through Flame.heatAt. Past it one goes up, whoever's in it with it, and stays a Career FreeCar
--- wreck (FreeCar's explode: its fire and blast, Career/Wrecks).
+-- wreck (FreeCar's explode: its fire and blast, Career/Wrecks). What's left of it, 0..1, is the
+-- model's CarHP (carHurt, on every blow: the bar over it, client CarHealth).
 --
 --   Cops.init(Game, out) | Cops.init(out)    once, at build (out: Neighborhood.build's)
 --   Cops.start(out?)                         a heist starts: the pool, the bays, the station's posts
@@ -89,8 +102,8 @@
 --   Cops.clear()                             heist over: every unit, car and body gone
 --   Cops.onPlayerDied(player) · Cops.onPlayerRespawned(player)   (cuffs off; Wounds' when ownWounds)
 --   Cops.debug(d)                            career call | cops | pool | wanted | swat | aim | copcar | police |
---                                            arrest [hot] | burn | cleared (and Wounds' wound | down | armor
---                                            when init.luau doesn't load it)
+--                                            arrest [hot] | burn | cleared | backup (and Wounds' wound |
+--                                            down | armor when init.luau doesn't load it)
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -249,7 +262,7 @@ type Vehicle = {
 	hp: number?, -- (what it's taken: carHurt; nil = not a scratch)
 }
 
-type Leg = { pts: { Vector3 }, reverse: boolean, speed: number, accel: number }
+type Leg = { pts: { Vector3 }, reverse: boolean, speed: number, accel: number, lot: boolean? } -- (lot: fleet.taken)
 
 type Officer = {
 	unit: any,
@@ -323,6 +336,11 @@ type Unit = {
 	eta: number?, -- (a call's: the server time it pulls up, till it does)
 	sirenUntil: number?,
 	prompts: { [string]: Instance }, -- (its car's at the scene: "search", "drive")
+	park: CFrame?, -- (where its car's bound to pull up: kept for it, fleet.spot)
+	cross: CFrame?, -- (...and the stretch short of that where it crosses the road to it, if it does)
+	held: number?, -- (now() its car was first stood at a leg's start for a car in its way; nil: under way)
+	tried: number?, -- (now() it last looked for a way round one)
+	lot: string?, -- ("in": it has the station's lot, turning round to back into its bay; "out": it pulled out of its bay. fleet.taken)
 }
 
 type Station = {
@@ -720,8 +738,125 @@ local function chaikin(pts: { Vector3 }): { Vector3 }
 	return cur
 end
 
--- From `from` to `to` by the road (corners not yet rounded).
-local function roadRoute(from: Vector3, to: Vector3, ahead: Vector3?): { Vector3 }
+-- The cars keep clear of each other, and of every other car (a FreeCar, a wreck, a yard's old car):
+--   On the road they keep right (fleet.lane: LANE off the road's middle, so two that meet pass).
+--   Pulling up, each has a spot of its own (fleet.spot): the curb if nothing stands there and no
+--   car's bound for it, else a car's length and a gap on along the road, or across it.
+--   On its way, a car standing in its path is gone round where the road's wide enough
+--   (fleet.round: a whole row of them, parked along a curb), else it brakes to a stop short of it
+--   and waits (fleet.watch, fleet.cut); for one that's moving it waits. Stood there too long it
+--   gives up where it is: a call's car pulls up there (at once behind one that's parked for good,
+--   near where it's going: its place in the line), one going home is put in its bay (finish).
+--   Home, the station's lot is one car's at a time (fleet.taken): the rest wait on the road.
+local fleet: any = {
+	LANE = 5.5, -- studs right of the road's middle (Neighborhood: two 11-stud lanes)
+	ROAD = 11, -- half the road's width
+	TURN = 10, -- a corner starts and ends this far from its node, each end in its lane
+	APPROACH = 14, -- the last stretch to where it pulls up runs along the road, at most this long
+	STEP = 25, -- from one car's spot to the next along a curb (a car's length and a gap)
+	CORNER = 14, -- nobody parks this close to a junction
+	SCAN = 72, -- studs ahead it looks for a standing car (from full speed it brakes in 57)
+	NEAR = 12, -- ...and for one that's moving
+	SAMPLE = 3, -- studs between the looks
+	STOP_GAP = 6, -- studs short of it that it stops
+	LEAD = 16, -- studs of road it takes to pull out round a car, and to pull back in
+	RUN = 10, -- ...the least, from a standstill right behind it
+	CLEAR = 1, -- studs between the two as it passes
+	RETRY = 1, -- seconds between looks for a way round
+	GIVE_UP = 10, -- seconds stood behind a car before it gives up (near where it's going, or going home)
+	GIVE_UP_PARKED = 1.5, -- ...behind one that's parked for good, within twice NEAR_ENOUGH: its place in the line
+	GIVE_UP_FAR = 25, -- ...on its way to a call and still far off
+	NEAR_ENOUGH = 70, -- studs of road left that count as near
+	SPAWN_WAIT = 12, -- seconds a car waits to come in on the road while another's still at its end
+	U_SPEED = 14, -- the U-turn in the station's lot, before it backs into its bay
+	U_ACCEL = 8,
+	LOT_STOP = 45, -- studs of road short of the lot's mouth that a car going home stops (and waits its turn: clear of the way out)
+	LOT_WAIT = 150, -- seconds it'll wait there, or in the line behind, before it gives up
+	LOT_HOLD = 25, -- seconds a car called out of its bay waits for one that's backing into the lot
+	LOT_NEAR = 50, -- studs from the lot's mouth within which a car that's pulled out still has the lot
+	BUMP_SPEED = 8, -- studs/s: a car going this fast knocks a survivor in its way flat (slower: moved aside)
+	BUMP_AHEAD = 0.22, -- seconds of its way ahead of its nose that count as in its way (a tick, and the wire)
+	BUMP_SIDE = 22, -- the throw: this to the side they're nearer, BUMP_UP up, BUMP_ON of the car's speed on
+	BUMP_UP = 20,
+	BUMP_ON = 0.6,
+	BUMP_DOWN = 1.4, -- seconds limp (a FreeCar's knock)
+	BUMP_HURT = 5, -- health it costs (never the last of it)
+	BUMP_AGAIN = 2.5, -- seconds before the same one's knocked again: once a pass
+	-- The spots tried for a call, in order: { cars' lengths along the road (less than 0: short of
+	-- the place, on the way it comes), 1 that side of the road | -1 across it }. A line along the
+	-- curb first, which leaves the other lane open. (None one length on past the place: with a car
+	-- at the place there's no pulling in that close beyond it.)
+	SPOTS = {
+		{ 0, 1 },
+		{ -1, 1 },
+		{ -2, 1 },
+		{ -3, 1 },
+		{ 0, -1 },
+		{ -1, -1 },
+		{ 2, 1 },
+		{ -2, -1 },
+		{ 2, -1 },
+		{ -3, -1 },
+		{ 3, 1 },
+	},
+	sizes = setmetatable({}, { __mode = "k" }), -- [Model] = its footprint's size (fleet.size)
+	list = {}, -- every car's footprint, as last taken (fleet.feet)
+	stamp = -1,
+	knocked = setmetatable({}, { __mode = "k" }), -- [Player] = no knock from a car before this (fleet.bump)
+	shoved = setmetatable({}, { __mode = "k" }), -- [Player] = nor a move aside
+}
+
+-- Keep right: every point of a route between its ends LANE to the right of the way it's going; a
+-- corner as the two lanes that meet at it (TURN before its node, TURN after). With `into` (the way
+-- the road runs at the far end): the last stretch along the road, not slewed across it from the
+-- last node.
+function fleet.lane(pts: { Vector3 }, into: Vector3?): { Vector3 }
+	local n = #pts
+	local out = { pts[1] }
+	for i = 2, n - 1 do
+		local p = pts[i]
+		local d1, d2 = flat(p - pts[i - 1]), flat(pts[i + 1] - p)
+		local l1, l2 = d1.Magnitude, d2.Magnitude
+		if l1 < 0.5 or l2 < 0.5 then
+			table.insert(out, p)
+			continue
+		end
+		d1, d2 = d1.Unit, d2.Unit
+		-- (A route's end isn't on the road's middle but in a lane or at a curb: the way to it from
+		-- the node next to it is off the road's line a little, and no bend in the road.)
+		if d1:Dot(d2) > 0.76 and n > 3 then
+			if i == 2 then
+				d1 = d2
+			elseif i == n - 1 then
+				d2 = d1
+			end
+		end
+		local r1, r2 = Vector3.new(-d1.Z, 0, d1.X), Vector3.new(-d2.Z, 0, d2.X)
+		if d1:Dot(d2) > 0.9 then
+			table.insert(out, p + (r1 + r2).Unit * fleet.LANE)
+		else
+			local a = math.min(fleet.TURN, l1 * 0.45, l2 * 0.45)
+			table.insert(out, p + r1 * fleet.LANE - d1 * a)
+			table.insert(out, p + r2 * fleet.LANE + d2 * a)
+		end
+	end
+	local to = pts[n]
+	if into and n >= 2 then
+		local way = if flat(to - pts[n - 1]):Dot(into) >= 0 then into else -into
+		while #out > 1 and flat(to - out[#out]).Magnitude < fleet.APPROACH + 6 do
+			table.remove(out)
+		end
+		local run = flat(to - out[#out]):Dot(way)
+		if run > 8 then
+			table.insert(out, to - way * math.clamp(run * 0.4, 5, fleet.APPROACH))
+		end
+	end
+	table.insert(out, to)
+	return out
+end
+
+-- From `from` to `to` by the road, keeping right (corners not yet rounded). `into`: fleet.lane's.
+local function roadRoute(from: Vector3, to: Vector3, ahead: Vector3?, into: Vector3?): { Vector3 }
 	local pts = { from }
 	local nodes = map and map.Road and map.Road.nodes or {}
 	if #nodes > 0 then
@@ -735,8 +870,19 @@ local function roadRoute(from: Vector3, to: Vector3, ahead: Vector3?): { Vector3
 			end
 		end
 	end
+	-- (Not on past where it's going, to the node beyond it, and back: `to` on the stretch of road
+	-- before the last node drops that node.)
+	local k = #pts
+	if k >= 2 then
+		local seg = flat(pts[k] - pts[k - 1])
+		local rel = flat(to - pts[k - 1])
+		local on = if seg.Magnitude > 0.5 then rel:Dot(seg.Unit) else -1
+		if on > 0 and on < seg.Magnitude and (rel - seg.Unit * on).Magnitude <= fleet.ROAD then
+			table.remove(pts)
+		end
+	end
 	table.insert(pts, to)
-	return pts
+	return fleet.lane(pts, into)
 end
 
 local function smooth(pts: { Vector3 }): { Vector3 }
@@ -866,6 +1012,621 @@ local function poseAt(pts: { Vector3 }, cum: { number }, s: number, length: numb
 	return CFrame.lookAt(p, p + (if reverse then -d.Unit else d.Unit))
 end
 
+-- Clear of every other car (`fleet`, above) -----------------------------------------------------------
+
+-- A car's footprint: its box laid flat, the long side fore and aft, and where that sits from the
+-- model's pivot (measured once: a car's parts don't move in it).
+function fleet.size(m: Model): any
+	local s = fleet.sizes[m]
+	if not s then
+		local box, size = m:GetBoundingBox()
+		local rel = m:GetPivot():ToObjectSpace(box)
+		local hw, hl = size.X / 2, size.Z / 2
+		if hw > hl then -- (saved sideways)
+			rel *= CFrame.Angles(0, math.pi / 2, 0)
+			hw, hl = hl, hw
+		end
+		s = { rel = rel, hw = math.clamp(hw, 0.5, 4.5), hl = math.clamp(hl, 0.5, 11) }
+		fleet.sizes[m] = s
+	end
+	return s
+end
+
+-- A car of that size with its pivot at `cf`: its middle and the way it points, flat.
+function fleet.at(s: any, cf: CFrame): (Vector3, Vector3)
+	local b = cf * s.rel
+	return flat(b.Position), flatUnit(b.LookVector)
+end
+
+-- Whether two footprints overlap: one with its middle at `p`, pointing `f`, half `hw` wide and
+-- `hl` long, and `o` (by the two boxes' own axes).
+function fleet.hit(p: Vector3, f: Vector3, hw: number, hl: number, o: any): boolean
+	local dx, dz = o.p.X - p.X, o.p.Z - p.Z
+	local reach = hw + hl + o.hw + o.hl
+	if dx * dx + dz * dz > reach * reach then
+		return false
+	end
+	local g = o.f
+	local c = math.abs(f.X * g.X + f.Z * g.Z)
+	local s = math.abs(f.X * g.Z - f.Z * g.X)
+	return math.abs(dx * f.X + dz * f.Z) <= hl + o.hl * c + o.hw * s
+		and math.abs(dz * f.X - dx * f.Z) <= hw + o.hl * s + o.hw * c
+		and math.abs(dx * g.X + dz * g.Z) <= o.hl + hl * c + hw * s
+		and math.abs(dz * g.X - dx * g.Z) <= o.hw + hl * s + hw * c
+end
+
+-- Every car out there now, as footprints { m, p, f, hw, hl, still, u, bay, ghost, kept } (taken
+-- afresh each tick): the pool's, every FreeCar (a stolen one, the job's, the residents', a wreck)
+-- and the yards' old cars. `still`: not moving just now. `bay`: a police car in its own bay (the
+-- lot's lines keep clear of the bays: it's in nobody's way). A police car on the road is there
+-- again as `ghost`s: where the leg it's on ends (it'll stand there; not while it's held behind a
+-- car; `left`: the road it has to there), and, `kept`, the spot it's bound for (nobody else's to
+-- take) and the stretch it crosses the road in to get to it (`cross`, with its `left`: fleet.free).
+function fleet.feet(): { any }
+	local t = now()
+	if t - fleet.stamp < 0.05 then
+		return fleet.list
+	end
+	local list, seen = {}, {}
+	local function add(m: Model, cf: CFrame): any
+		local s = fleet.size(m)
+		local p, f = fleet.at(s, cf)
+		local o = { m = m, p = p, f = f, hw = s.hw, hl = s.hl, still = true }
+		table.insert(list, o)
+		return o
+	end
+	for _, v in pool do
+		local m = v.model
+		if m and m.Parent and not v.stolen then
+			seen[m] = true
+			local u: Unit? = nil
+			for _, x in units do
+				if x.vehicle == v and x.state ~= "Done" then
+					u = x
+				end
+			end
+			local bay = v.bay
+			local o = add(m, m:GetPivot())
+			o.u = u
+			if u and (u.state == "Drive" or u.state == "Leave") and u.route and u.cum then
+				o.still = u.held ~= nil -- (stood behind a car; else it's moving, or about to)
+				local e = poseAt(u.route, u.cum, u.length, u.length, u.reverse)
+				if not u.held and flat(e.Position - m:GetPivot().Position).Magnitude > 6 then
+					local g = add(m, e)
+					g.u, g.ghost = u, true
+					g.bay = bay ~= nil and flat(g.p - bay.Position).Magnitude < 2
+					g.left = u.length - along(u.length, serverNow() - u.t0, u.speed, u.accel) -- (road to there)
+				end
+				if u.park and u.state == "Drive" then
+					local k = add(m, u.park)
+					k.u, k.ghost, k.kept = u, true, true
+					if u.cross then
+						k = add(m, u.cross)
+						k.u, k.ghost, k.kept, k.cross = u, true, true, true
+						k.left = fleet.left(u, along(u.length, serverNow() - u.t0, u.speed, u.accel)) - 19
+					end
+				end
+			end
+			o.bay = bay ~= nil and o.still and flat(o.p - bay.Position).Magnitude < 2
+		end
+	end
+	for _, tag in { "FreeCar", "SteerAround" } do
+		for _, m in CollectionService:GetTagged(tag) do
+			if not seen[m] and m:IsA("Model") and m:IsDescendantOf(workspace) then
+				seen[m] = true
+				local o = add(m, m:GetPivot())
+				local root = m.PrimaryPart
+				o.still = not (root and not root.Anchored and root.AssemblyLinearVelocity.Magnitude > 2)
+			end
+		end
+	end
+	fleet.list, fleet.stamp = list, t
+	return list
+end
+
+-- Whether `car` could stand with its pivot at `cf` and `gap` studs to spare fore and aft (a third
+-- of that to its sides): no car there, and none bound there. `later`: for when it gets there, so
+-- one that's only driving through now doesn't count (where it'll stand does). `lead`: the road it
+-- has to there, so the stretch another car crosses the road in doesn't count either once that
+-- car's nearer it than this one is (it'll be over before this one comes).
+function fleet.free(car: Model, cf: CFrame, gap: number, later: boolean?, lead: number?): boolean
+	local s = fleet.size(car)
+	local p, f = fleet.at(s, cf)
+	for _, o in fleet.feet() do
+		if
+			o.m ~= car
+			and (o.still or not later)
+			and not (o.cross and lead and o.left <= lead + 10)
+			and fleet.hit(p, f, s.hw + gap * 0.3, s.hl + gap, o)
+		then
+			return false
+		end
+	end
+	return true
+end
+
+-- The stretch of road nearest `pos`: its two nodes, and the point on it.
+function fleet.edge(pos: Vector3): (number?, number?, Vector3?)
+	local nodes = map and map.Road and map.Road.nodes
+	local ba, bb, bq, bd = nil, nil, nil, math.huge
+	for a, ns in if nodes then graph else {} do
+		for _, b in ns do
+			if b > a then
+				local A, B = nodes[a], nodes[b]
+				local ab = flat(B - A)
+				local k = if ab.Magnitude > 0.01 then math.clamp(flat(pos - A):Dot(ab) / ab:Dot(ab), 0, 1) else 0
+				local q = A:Lerp(B, k)
+				local d = flat(q - pos).Magnitude
+				if d < bd then
+					ba, bb, bq, bd = a, b, q, d
+				end
+			end
+		end
+	end
+	return ba, bb, bq
+end
+
+-- `dist` studs along the road from `q` (on the stretch from node a to node b; less than 0: back
+-- toward a), round its bends: the point there, and the way the road runs at it (in a to b's
+-- sense). Nothing through a junction or past the road's end, nor within CORNER of a junction.
+function fleet.walk(a: number, b: number, q: Vector3, dist: number): (Vector3?, Vector3?)
+	local nodes = map.Road.nodes
+	local sign = 1
+	if dist < 0 then
+		a, b, dist, sign = b, a, -dist, -1
+	end
+	local p = q
+	for _ = 1, 8 do
+		local A, B = nodes[a], nodes[b]
+		local left = flat(B - p).Magnitude
+		if dist <= left then
+			local d = flatUnit(B - A)
+			local at = p + d * dist
+			if
+				(#graph[a] > 2 and flat(at - A).Magnitude < fleet.CORNER)
+				or (#graph[b] > 2 and left - dist < fleet.CORNER)
+			then
+				return nil, nil
+			end
+			return at, d * sign
+		end
+		local ns = graph[b]
+		if #ns ~= 2 then
+			return nil, nil
+		end
+		dist -= left
+		a, b, p = b, if ns[1] == a then ns[2] else ns[1], B
+	end
+	return nil, nil
+end
+
+-- Where a unit's car really pulls up, for `base` (a house's curb, with `facing` the way its lane
+-- runs; or the road by a spot): there, if no car stands there and none's bound for it. Else a
+-- car's length and a gap away along the road (behind first: reached without passing the one
+-- that's there; then ahead), across the road, then farther along. On the road, facing the way its
+-- lane runs. (Nothing free: there all the same, and it stops short of whatever's in the way.)
+-- `from`: where it sets out from ("behind" is on the way it comes along the road). Second: the
+-- stretch where it crosses the road to a spot on the far side (u.cross: nobody's spot either).
+function fleet.spot(car: Model, base: Vector3, facing: Vector3?, from: Vector3?): (CFrame, CFrame?)
+	local a, b, q = fleet.edge(base)
+	if not a or not b or not q then
+		return CFrame.lookAt(base, base + (facing or Vector3.new(0, 0, -1))), nil
+	end
+	local nodes = map.Road.nodes
+	local e = flatUnit(nodes[b] - nodes[a])
+	local side = if flat(base - q):Dot(Vector3.new(-e.Z, 0, e.X)) >= 0 then 1 else -1
+	local toward = side -- (in a to b's sense: the way its lane runs, unless it comes the other way)
+	local road: number? = nil -- (the road it has to `base`)
+	if from then
+		local r = roadRoute(from, base)
+		toward = if flat(r[#r] - r[#r - 1]):Dot(e) >= 0 then 1 else -1
+		road = select(2, cumulative(r))
+	end
+	local first: CFrame? = nil
+	for _, c in fleet.SPOTS do
+		local at: Vector3?, way: Vector3? = q, e
+		if c[1] ~= 0 then
+			at, way = fleet.walk(a, b, q, c[1] * fleet.STEP * toward)
+		end
+		if at and way then
+			local flow = way * (side * c[2])
+			local pos = at + Vector3.new(-flow.Z, 0, flow.X) * fleet.LANE
+			if facing and c[1] == 0 and c[2] == 1 then
+				pos, flow = base, facing -- (a house's curb: as the map has it)
+			end
+			pos = ground(pos)
+			local cf = CFrame.lookAt(pos, pos + flow)
+			first = first or cf
+			-- (Across the road from the lane it comes in: the stretch it crosses over in, short of
+			-- the spot, has to be clear too, and is kept clear for it.)
+			local over = if flow:Dot(way * toward) < 0 then cf + flow * 19 else nil
+			local lead = if road then road + c[1] * fleet.STEP else nil
+			if fleet.free(car, cf, 2.5, true, lead) and (not over or fleet.free(car, over, 1.5, true, lead)) then
+				return cf, over
+			end
+		end
+	end
+	return first :: CFrame, nil
+end
+
+-- How far it'd roll on if it braked now, `tau` seconds into its leg: as far again as it's come
+-- while it's still speeding up; no saying once it's braking for the leg's end.
+function fleet.brake(u: Unit, tau: number): number
+	local v, a = u.speed, u.accel
+	local ta = math.min(v / a, math.sqrt(u.length / a))
+	if tau <= ta then
+		return 0.5 * a * tau * tau
+	end
+	local da = 0.5 * a * ta * ta
+	if tau <= ta + math.max(0, u.length - 2 * da) / v then
+		return da
+	end
+	return math.huge
+end
+
+-- The road it has left: the leg it's on from `s` studs along it, and those after.
+function fleet.left(u: Unit, s: number): number
+	local n = u.length - s
+	for _, leg in u.legs do
+		local _, length = cumulative(leg.pts)
+		n += length
+	end
+	return n
+end
+
+-- A leg's route, for the client (as startLeg's).
+function fleet.publish(car: Model, pts: { Vector3 })
+	local flatPts = table.create(#pts * 3)
+	for _, p in pts do
+		table.insert(flatPts, math.floor(p.X * 100 + 0.5) / 100)
+		table.insert(flatPts, math.floor(p.Y * 100 + 0.5) / 100)
+		table.insert(flatPts, math.floor(p.Z * 100 + 0.5) / 100)
+	end
+	car:SetAttribute("Route", HttpService:JSONEncode(flatPts))
+end
+
+-- The leg it's on ends `at` studs along it instead: it brakes to a stop there as at any leg's end
+-- (the caller's seen there's room to: fleet.brake), or with `at` where it is it stops dead. The
+-- rest of the way is a leg of its own, next.
+function fleet.cut(u: Unit, s: number, at: number, t: number)
+	local car, pts, cum = u.car :: Model, u.route :: { Vector3 }, u.cum :: { number }
+	local stop = pointAt(pts, cum, at)
+	local head, tail = {}, { stop }
+	for i, p in pts do
+		if cum[i] < at - 0.05 then
+			table.insert(head, p)
+		elseif cum[i] > at + 0.05 then
+			table.insert(tail, p)
+		end
+	end
+	table.insert(head, stop)
+	if #tail > 1 then
+		table.insert(u.legs, 1, { pts = tail, reverse = u.reverse, speed = u.speed, accel = u.accel })
+	end
+	local c2, length = cumulative(head)
+	u.route, u.cum, u.length = head, c2, length
+	if at <= s then
+		u.t0 = t - legTime(length, u.speed, u.accel) -- (the leg's over, here)
+		car:SetAttribute("RouteT0", u.t0)
+	end
+	fleet.publish(car, head)
+	if u.eta then
+		u.eta = etaOf(u)
+	end
+end
+
+-- Stopped for a car in its way. At a leg's start it's held there ("hold"; "stop" once that's been
+-- too long: it gives up where it is). Under way it stops dead, and the rest of the leg waits at
+-- its start (nothing). `line`: behind a car that's waiting for the station's lot, as it is: no
+-- giving up short of LOT_WAIT. `parked`: behind a car that isn't going anywhere (a unit's at its
+-- scene, a FreeCar, a wreck): near where it's going, that's where it pulls up, at once.
+function fleet.halt(u: Unit, s: number, t: number, dt: number, line: boolean?, parked: boolean?): string?
+	if s >= 0.5 then
+		fleet.cut(u, s, s, t)
+		return nil
+	end
+	local car = u.car :: Model
+	u.t0 = t
+	car:SetAttribute("RouteT0", t)
+	if u.eta then
+		u.eta += dt -- (held up: it pulls up later)
+	end
+	local n = now()
+	u.held = u.held or n
+	local long = n - (u.held :: number)
+	if line then
+		return if long > fleet.LOT_WAIT then "stop" else "hold" -- (in the line for the station's lot)
+	end
+	local near = u.state == "Drive" and fleet.left(u, s) < fleet.NEAR_ENOUGH * (if parked then 2 else 1)
+	if
+		long > (if parked and near then fleet.GIVE_UP_PARKED else fleet.GIVE_UP)
+		and (u.state ~= "Drive" or long > fleet.GIVE_UP_FAR or near)
+	then
+		return "stop"
+	end
+	return "hold"
+end
+
+-- Whether a car half `hw` wide is on the road with its middle at `p` (or on the station's lot).
+function fleet.onRoad(p: Vector3, hw: number): boolean
+	local _, _, q = fleet.edge(p)
+	if q and flat(q - p).Magnitude <= fleet.ROAD + 1.5 - hw then
+		return true
+	end
+	local st = station
+	for _, bay in if st then st.bays else {} do
+		if flat(bay.Position - p).Magnitude < 70 then
+			return true
+		end
+	end
+	return false
+end
+
+-- A way round `o`, a car standing in the leg's path from `hitAt` studs along it: out to one side
+-- of it (the nearer first, if that's on the road and nothing else stands there), past it, and back
+-- onto the line. True with the leg's route from here laid round it; false and it's as it was (no
+-- room, or the leg ends right by it).
+function fleet.round(u: Unit, s: number, hitAt: number, o: any): boolean
+	local car, pts, cum, length = u.car :: Model, u.route :: { Vector3 }, u.cum :: { number }, u.length
+	local size = fleet.size(car)
+	-- Past it, and past the next one standing on its line before it could be back on it, and the
+	-- next (a row parked along a curb): `row`, and where the line's clear again.
+	local row, past = { o }, hitAt
+	for _, cur in row do
+		repeat
+			past += fleet.SAMPLE
+			local pp, pf = fleet.at(size, poseAt(pts, cum, math.min(past, length), length, false))
+		until past >= length or past > hitAt + 200 or not fleet.hit(pp, pf, size.hw + 0.4, size.hl + 0.8, cur)
+		local d, more = past, #row < 8
+		while more and d <= math.min(past + fleet.LEAD + 8, length) do
+			local pp, pf = fleet.at(size, poseAt(pts, cum, d, length, false))
+			for _, other in fleet.feet() do
+				if
+					other.m ~= car
+					and other.still
+					and not other.kept
+					and not other.bay
+					and not table.find(row, other)
+					and fleet.hit(pp, pf, size.hw + 0.4, size.hl + 0.8, other)
+				then
+					table.insert(row, other)
+					past, more = d, false
+					break
+				end
+			end
+			d += fleet.SAMPLE
+		end
+	end
+	-- Off the line at `out`, all the way over by `full`, there till `hold`, on the line again at
+	-- `back` (the leg's end, if that's where it's going: at least RUN of road to pull in over).
+	local out = math.max(s + 0.5, hitAt - fleet.SAMPLE - fleet.LEAD)
+	local full = math.max(hitAt - fleet.SAMPLE, out + fleet.RUN)
+	local hold = math.max(past, full + 4)
+	local back = math.min(hold + fleet.LEAD, length)
+	if back - hold < fleet.RUN then
+		return false
+	end
+	-- How far to either side of the line the cars reach, where they're passed.
+	local mid = poseAt(pts, cum, (hitAt + past) / 2, length, false)
+	local lo, hi = math.huge, -math.huge
+	for _, cur in row do
+		local right = Vector3.new(-cur.f.Z, 0, cur.f.X)
+		for _, k in { Vector3.new(1, 0, 1), Vector3.new(1, 0, -1), Vector3.new(-1, 0, 1), Vector3.new(-1, 0, -1) } do
+			local corner = cur.p + cur.f * (cur.hl * k.Z) + right * (cur.hw * k.X)
+			local x = mid:PointToObjectSpace(Vector3.new(corner.X, mid.Position.Y, corner.Z)).X
+			lo, hi = math.min(lo, x), math.max(hi, x)
+		end
+	end
+	local reach = size.hw + fleet.CLEAR
+	for _, x in if reach - lo <= hi + reach then { lo - reach, hi + reach } else { hi + reach, lo - reach } do
+		if math.abs(x) > 15 then
+			continue
+		end
+		local raw = { pointAt(pts, cum, out) }
+		if full - out > 5 then
+			table.insert(raw, pointAt(pts, cum, out + 2))
+		end
+		local ok = true
+		local d = full
+		while ok do
+			local at = poseAt(pts, cum, d, length, false) * Vector3.new(x, 0, 0)
+			ok = fleet.onRoad(at, size.hw)
+			table.insert(raw, ground(at))
+			if d >= hold then
+				break
+			end
+			d = math.min(d + 6, hold)
+		end
+		table.insert(raw, pointAt(pts, cum, back - 2))
+		table.insert(raw, pointAt(pts, cum, back))
+		-- Nothing standing along it (the ones it's going round least of all)? Nor, over its first
+		-- stretch, a car that's moving there now: one passing alongside, one coming the other way.
+		local way = chaikin(raw)
+		local wcum, wlen = cumulative(way)
+		local w = 0
+		while ok and w <= wlen do
+			local wp, wf = fleet.at(size, poseAt(way, wcum, w, wlen, false))
+			for _, other in fleet.feet() do
+				local pad = if other.still then 0.3 elseif w < 45 and not other.ghost then 4 else nil
+				if other.m ~= car and pad and fleet.hit(wp, wf, size.hw + 0.3, size.hl + pad, other) then
+					ok = false
+					break
+				end
+			end
+			w += 2.5
+		end
+		if ok then
+			-- (What's behind it stays as it was: where it is on the leg doesn't change.)
+			local route = {}
+			for i, p in pts do
+				if cum[i] < out - 0.05 then
+					table.insert(route, p)
+				end
+			end
+			for _, p in way do
+				table.insert(route, p)
+			end
+			for i, p in pts do
+				if cum[i] > back + 0.05 then
+					table.insert(route, p)
+				end
+			end
+			local c2, len2 = cumulative(route)
+			u.route, u.cum, u.length = route, c2, len2
+			fleet.publish(car, route)
+			if u.eta then
+				u.eta = etaOf(u)
+			end
+			return true
+		end
+	end
+	return false
+end
+
+-- (Debug: career copcar.) How clear `m` stands of every other car: 0 inside one, else the least of
+-- 1, 2, 4, 8 studs more each way at which it'd touch one (9: none of them), and that car's name.
+function fleet.gap(m: Model): (number, string?)
+	local s = fleet.size(m)
+	local p, f = fleet.at(s, m:GetPivot())
+	local gap: number, by: string? = 9, nil
+	for _, o in fleet.feet() do
+		if o.m ~= m and not o.ghost then
+			for _, pad in { 0, 1, 2, 4, 8 } do
+				if pad < gap and fleet.hit(p, f, s.hw + pad, s.hl + pad, o) then
+					gap, by = pad, o.m.Name
+					break
+				end
+			end
+		end
+	end
+	return gap, by
+end
+
+-- A car in the way of `u`'s, `s` studs along its leg. Nothing: the way's clear, or it's been seen
+-- to (the leg laid round it, or cut short of it). "hold": it stands at its leg's start for now.
+-- "stop": it's stood there too long, and gives up where it is (fleet.halt).
+--   A standing car, or where one's rolling to a stop, within SCAN of road: round it (fleet.round),
+--   else a stop STOP_GAP short of it, braking as at any leg's end where there's the room, dead
+--   where there isn't. A moving one within NEAR: it waits. One it's in already (a car put down on
+--   it, a wreck thrown at it): on out of it, not stuck in it; of two police cars under way, the
+--   later one out waits for the earlier to pull clear.
+function fleet.watch(u: Unit, s: number, t: number, dt: number): string?
+	local car, pts, cum, length = u.car :: Model, u.route :: { Vector3 }, u.cum :: { number }, u.length
+	if #pts < 2 then
+		return nil
+	end
+	local size = fleet.size(car)
+	local p0, f0 = fleet.at(size, poseAt(pts, cum, s, length, u.reverse))
+	local reach = (fleet.SCAN + 30) ^ 2
+	local near: { any }? = nil
+	for _, o in fleet.feet() do
+		local dx, dz = o.p.X - p0.X, o.p.Z - p0.Z
+		if o.m ~= car and not o.bay and not o.kept and dx * dx + dz * dz < reach then
+			if o.ghost or not fleet.hit(p0, f0, size.hw, size.hl, o) then
+				near = near or {}
+				table.insert(near :: { any }, o)
+			elseif o.u and not o.still and o.u.id < u.id then
+				return fleet.halt(u, s, t, dt)
+			end
+		end
+	end
+	if not near then
+		u.held = nil
+		return nil
+	end
+	local last = math.min(length, s + fleet.SCAN)
+	local hit, hitAt = nil, 0
+	local i, d = 2, fleet.SAMPLE
+	while not hit do
+		local sd = math.min(s + d, last)
+		while i < #pts and cum[i] < sd do
+			i += 1
+		end
+		local a, b = pts[i - 1], pts[i]
+		local seg = cum[i] - cum[i - 1]
+		local pos = if seg > 0 then a:Lerp(b, math.clamp((sd - cum[i - 1]) / seg, 0, 1)) else b
+		local dir = flat(b - a)
+		local look = if dir.Magnitude < 0.05 then f0 elseif u.reverse then -dir.Unit else dir.Unit
+		local p, f = fleet.at(size, CFrame.lookAt(pos, pos + look))
+		for _, o in near do
+			-- (Where a car's about to stand: not if this one's by there well before it is.)
+			if
+				(o.still or d <= fleet.NEAR)
+				and not (o.left and d + 10 < o.left)
+				and fleet.hit(p, f, size.hw + 0.4, size.hl + 0.8, o)
+			then
+				hit, hitAt = o, sd
+				break
+			end
+		end
+		if sd >= last then
+			break
+		end
+		d += fleet.SAMPLE
+	end
+	if not hit then
+		-- Two police cars under way whose lines meet (out of two bays for the one exit, at a
+		-- crossing): where each will be over the next moments; the later one out gives way.
+		for _, o in near do
+			local ou = o.u
+			if ou and not o.still and not o.ghost and ou.id < u.id and ou.route and ou.cum then
+				for k = 1, 4 do
+					local mine =
+						poseAt(pts, cum, along(length, t + k * 0.15 - u.t0, u.speed, u.accel), length, u.reverse)
+					local its = poseAt(
+						ou.route,
+						ou.cum,
+						along(ou.length, t + k * 0.15 - ou.t0, ou.speed, ou.accel),
+						ou.length,
+						ou.reverse
+					)
+					local p, f = fleet.at(size, mine)
+					local ip, jf = fleet.at(fleet.size(o.m), its)
+					if fleet.hit(p, f, size.hw + 0.4, size.hl + 0.8, { p = ip, f = jf, hw = o.hw, hl = o.hl }) then
+						return fleet.halt(u, s, t, dt)
+					end
+				end
+			end
+		end
+		u.held = nil
+		return nil
+	end
+	-- (Bound for the station's lot, behind another that is: in line behind it, not round it, and
+	-- no giving up while the line's moving.)
+	local line = u.state == "Leave"
+		and hit.u ~= nil
+		and hit.u.state == "Leave"
+		and #u.legs > 0
+		and u.legs[#u.legs].lot == true
+	if not hit.still then
+		return fleet.halt(u, s, t, dt, line)
+	end
+	local brake = fleet.brake(u, t - u.t0)
+	local n = now()
+	if not line and not u.reverse and brake < math.huge and n - (u.tried or 0) >= fleet.RETRY then
+		u.tried = n
+		if fleet.round(u, s, hitAt, hit) then
+			u.held = nil
+			return nil
+		end
+	end
+	local stop = hitAt - fleet.SAMPLE - fleet.STOP_GAP
+	if stop >= s + brake + 0.5 then
+		fleet.cut(u, s, stop, t)
+		u.held = nil
+		return nil
+	end
+	local its = hit.u
+	return fleet.halt(
+		u,
+		s,
+		t,
+		dt,
+		line,
+		not hit.ghost and (its == nil or (its.state ~= "Drive" and its.state ~= "Leave"))
+	)
+end
+
 -- The cars -----------------------------------------------------------------------------------------
 
 -- A bay's parking spot: on the ground, nose toward the lot's exit.
@@ -902,6 +1663,7 @@ local function startDrive(u: Unit, legs: { Leg })
 	Police.setCollide(car, false)
 	Police.headlights(car, true)
 	u.legs = legs
+	u.held, u.tried, u.lot = nil, nil, nil
 	local first = table.remove(legs, 1)
 	if first then
 		startLeg(u, first)
@@ -922,7 +1684,82 @@ local function stopDrive(u: Unit)
 	table.clear(u.legs)
 end
 
--- Something on the road just ahead (a survivor, a resident): it waits for them.
+-- A survivor on foot in the way of a car that's moving. It used to wait for them (drive's hold),
+-- and shuddered there: the client, a tick ahead of each nudge to its clock, snapped back ten times
+-- a second, and the anchored body shoved them about. Now it keeps its line and its speed and they're
+-- knocked out of its way: thrown to the side they're nearer, limp for a moment (Items.ragdoll, as a
+-- FreeCar's run-down), BUMP_HURT of their health gone and never the last of it; once a pass
+-- (BUMP_AGAIN). Too slow for that (under BUMP_SPEED: pulling out, parking), or they can't go down
+-- (down already, only just up): moved aside, out from under it, so nobody's ever in the car or
+-- under it. A car that's standing does neither. Not riders (a FreeCar's fleet.watch's), nor the
+-- hidden, the dead, or one being cuffed (blocked: it waits for those).
+function fleet.bump(u: Unit, pose: CFrame, v: number)
+	local car = u.car
+	if v < 0.5 or not car then
+		return
+	end
+	local size = fleet.size(car)
+	local p, f = fleet.at(size, pose)
+	local dir = if u.reverse then -f else f
+	local right = Vector3.new(-dir.Z, 0, dir.X)
+	local hw, hl = size.hw + 1, size.hl + 1
+	local t = now()
+	for _, plr in Players:GetPlayers() do
+		local c = plr.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		if
+			not c
+			or not r
+			or not h
+			or h.Health <= 0
+			or h.SeatPart
+			or plr:GetAttribute("Status") ~= "Alive"
+			or plr:GetAttribute("Hidden")
+			or plr:GetAttribute("InCutscene")
+			or plr:GetAttribute("CareerCuffing")
+		then
+			continue
+		end
+		local rel = flat(r.Position) - p
+		local on, side, y = rel:Dot(dir), rel:Dot(right), r.Position.Y - pose.Position.Y
+		if math.abs(side) >= hw or on <= -hl or on >= hl + v * fleet.BUMP_AHEAD or y < -1 or y > 10 then
+			continue
+		end
+		local out = if side >= 0 then 1 else -1
+		local thrown = false
+		local items = Game and Game.Items
+		if
+			v >= fleet.BUMP_SPEED
+			and (fleet.knocked[plr] or 0) <= t
+			and items
+			and typeof(items.ragdoll) == "function"
+		then
+			local impulse = dir * (v * fleet.BUMP_ON)
+				+ right * (out * fleet.BUMP_SIDE)
+				+ Vector3.new(0, fleet.BUMP_UP, 0)
+			local ok, did = pcall(items.ragdoll, plr, impulse, fleet.BUMP_DOWN, "a police car", "Car")
+			thrown = ok and did == true
+			if thrown then
+				fleet.knocked[plr] = t + fleet.BUMP_AGAIN
+				local amount = math.floor(math.min(fleet.BUMP_HURT, h.Health - 1))
+				if amount >= 1 then
+					h:TakeDamage(amount)
+				end
+				Net.Event:FireAllClients("Sfx", "CareerThud", r.Position, { Volume = 0.6, RollOffMaxDistance = 70 })
+			end
+		end
+		-- (Under it, or all but: out to its side, there and then. Thrown from just ahead of it, the
+		-- throw's enough; if it isn't, this is, a tick on.)
+		if on < hl and (thrown or (fleet.shoved[plr] or 0) <= t) then
+			fleet.shoved[plr] = t + 0.12
+			c:PivotTo(CFrame.new(r.Position + right * (out * (hw + 0.7) - side)) * r.CFrame.Rotation)
+		end
+	end
+end
+
+-- Someone on the road just ahead that it won't run down (a resident, an officer, a survivor being
+-- cuffed): it waits for them. (A survivor on foot: fleet.bump.)
 local function blocked(pose: CFrame): boolean
 	local function check(r: BasePart?): boolean
 		if not r then
@@ -934,7 +1771,7 @@ local function blocked(pose: CFrame): boolean
 	for _, p in Players:GetPlayers() do
 		local c = p.Character
 		local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if check(r) then
+		if p:GetAttribute("CareerCuffing") and check(r) then
 			return true
 		end
 	end
@@ -955,14 +1792,29 @@ local function drive(u: Unit, dt: number): boolean
 	local t = serverNow()
 	local s = along(u.length, t - u.t0, u.speed, u.accel)
 	local pose = poseAt(pts, cum, s, u.length, u.reverse)
-	if s < u.length - 0.5 and not u.reverse and blocked(pose) then
-		u.t0 += dt
-		if u.eta then
-			u.eta += dt -- (held up: it pulls up later)
+	if s < u.length - 0.5 then
+		-- Someone it won't run down just ahead (blocked): it stops dead and is held at the start of
+		-- what's left (fleet.halt; its clock nudged back each tick, as this was, had the client
+		-- shudder on the spot). A car in its way (fleet.watch): round it, a stop short of it, or
+		-- held at the leg's start. Held too long, and where it stands is the end of its drive.
+		local held: string? = nil
+		if not u.reverse and blocked(pose) then
+			held = fleet.halt(u, s, t, dt)
+		else
+			held = fleet.watch(u, s, t, dt)
 		end
-		car:SetAttribute("RouteT0", u.t0)
-		return false
+		if held == "stop" then
+			car:SetAttribute("Route", nil)
+			car:SetAttribute("RouteReverse", nil)
+			u.route, u.held = nil, nil
+			table.clear(u.legs)
+			return true
+		elseif held then
+			return false
+		end
 	end
+	-- (Under way this tick: a survivor on foot in its way is knocked out of it, at the speed it has.)
+	fleet.bump(u, pose, (along(u.length, t - u.t0 + 0.1, u.speed, u.accel) - s) * 10)
 	if t - u.lastSync >= 0.1 then
 		u.lastSync = t
 		u.root.CFrame = pose
@@ -970,8 +1822,24 @@ local function drive(u: Unit, dt: number): boolean
 	if s < u.length - 0.05 then
 		return false
 	end
-	local nextLeg = table.remove(u.legs, 1)
+	local nextLeg = u.legs[1]
 	if nextLeg then
+		-- (The station's lot, one at a time: it stands at the lot's mouth till the lot's its own.)
+		if nextLeg.lot and u.lot ~= "in" then
+			if fleet.taken(u) then
+				u.held = u.held or now()
+				if now() - u.held > fleet.LOT_WAIT then
+					car:SetAttribute("Route", nil)
+					car:SetAttribute("RouteReverse", nil)
+					u.route, u.held = nil, nil
+					table.clear(u.legs)
+					return true
+				end
+				return false
+			end
+			u.lot, u.held = "in", nil
+		end
+		table.remove(u.legs, 1)
 		u.root.CFrame = pose
 		startLeg(u, nextLeg)
 		return false
@@ -992,13 +1860,43 @@ local function exitOf(v: Vehicle): CFrame?
 	return cf + cf.LookVector * 16
 end
 
--- Out on a call: from the bay (nose out) through the lot's exit, or in on the road in.
-local function outLegs(v: Vehicle, park: Vector3): { Leg }
+-- The station's lot is one car's at a time to turn round in (homeLegs: the U-turn and the way back
+-- into its bay cross the lines of the bays beside its own), and not while one's pulling out of
+-- its bay through it: whether another has it now. A car that comes home meanwhile waits on the
+-- road, LOT_STOP short of the lot's mouth, the next behind it (drive, fleet.watch). `out`: for a
+-- car about to pull out of its bay, which waits there for one turning round (unitTick), not for
+-- the others pulling out.
+function fleet.taken(u: Unit, out: boolean?): boolean
+	for _, x in units do
+		if x == u or not x.lot or not x.route then
+			continue
+		elseif x.lot == "in" and x.state == "Leave" then
+			return true
+		elseif not out and x.lot == "out" and x.state == "Drive" and x.root and x.vehicle then
+			local bay, e = x.vehicle.bay, exitOf(x.vehicle)
+			if bay and e then
+				local at = x.root.CFrame.Position
+				local toMouth = flat(at - e.Position).Magnitude
+				if
+					toMouth < fleet.LOT_NEAR
+					or flat(at - bay.Position).Magnitude < flat(e.Position - bay.Position).Magnitude
+				then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+-- Out on a call: from the bay (nose out) through the lot's exit, or in on the road in (on its
+-- right: the one going out keeps to its own side). `into`: the way the road runs where it pulls up.
+local function outLegs(v: Vehicle, park: Vector3, into: Vector3?): { Leg }
 	local exit = exitOf(v)
 	if exit and v.bay then
 		local cf = parkCF(v.bay)
 		local pts = { cf.Position, cf.Position + cf.LookVector * 7 }
-		for _, p in roadRoute(exit.Position, park, flatUnit(exit.LookVector)) do
+		for _, p in roadRoute(exit.Position, park, flatUnit(exit.LookVector), into) do
 			table.insert(pts, p)
 		end
 		return { forwardLeg(pts) }
@@ -1007,10 +1905,14 @@ local function outLegs(v: Vehicle, park: Vector3): { Leg }
 	if typeof(start) ~= "CFrame" then
 		return {}
 	end
-	return { forwardLeg(roadRoute(start.Position, park, flatUnit(start.LookVector))) }
+	local look = flatUnit(start.LookVector)
+	local from = start.Position + Vector3.new(-look.Z, 0, look.X) * fleet.LANE
+	return { forwardLeg(roadRoute(from, park, look, into)) }
 end
 
--- Home: in at the lot's exit, past the bay, and backed in (nose out again); or off on the road out.
+-- Home: to the lot's mouth (where it waits its turn: fleet.taken), in and down beside the bays, a
+-- U-turn in the open lot (its body never nearer the bays than D - R - 7: clear of the noses of the
+-- cars in them), then straight back into its own bay, nose out again; or off on the road out.
 local function homeLegs(u: Unit): { Leg }
 	local car = u.car :: Model
 	local pivot = car:GetPivot()
@@ -1019,20 +1921,56 @@ local function homeLegs(u: Unit): { Leg }
 	if v and v.bay and exitCF then
 		local cf = parkCF(v.bay)
 		local L, S, p = cf.LookVector, cf.RightVector, cf.Position
-		local exit = exitCF.Position
-		local side = if (exit - p):Dot(S) >= 0 then 1 else -1
-		local turn = p + L * 10 - S * side * 6
-		local pts = roadRoute(pivot.Position, exit, flatUnit(pivot.LookVector))
-		table.insert(pts, p + L * 12 + S * side * 8)
-		table.insert(pts, turn)
-		local back = { turn, p + L * 8 - S * side * 2, p + L * 4.5, p + L * 1.5, p }
+		local side = if (exitCF.Position - p):Dot(S) >= 0 then 1 else -1
+		local R, D = 10, 30 -- the turn's radius, and how far out from the bay it ends (on the bay's line)
+		local c = p + L * D + S * (side * R)
+		-- (By the road to LOT_STOP short of the lot's mouth and no farther: fleet.taken. The rest of
+		-- the road is the way in's.)
+		local road = roadRoute(pivot.Position, exitCF.Position, flatUnit(pivot.LookVector))
+		local cum, length = cumulative(road)
+		local stop = math.max(0, length - fleet.LOT_STOP)
+		local pts, way = {}, { pointAt(road, cum, stop) }
+		for i, q in road do
+			if cum[i] < stop - 1 then
+				table.insert(pts, q)
+			elseif cum[i] > stop + 1 then
+				table.insert(way, q)
+			end
+		end
+		table.insert(pts, way[1])
+		if #pts < 2 then -- (at the lot's mouth as it is: a leg all the same, for its end's wait)
+			pts = { pivot.Position, pivot.Position + flatUnit(pivot.LookVector) * 0.5 }
+			way[1] = pts[2]
+		end
+		local from = p + L * (D + 6) + S * (side * 2 * R)
+		local turn = { from }
+		for a = 0, 180, 30 do
+			table.insert(turn, c + S * (side * R * math.cos(math.rad(a))) - L * (R * math.sin(math.rad(a))))
+		end
+		table.insert(turn, p + L * (D + 5))
+		table.insert(way, from + L * 10)
+		table.insert(way, from)
+		local inLeg = forwardLeg(way)
+		inLeg.lot = true
 		return {
 			forwardLeg(pts),
-			{ pts = smooth(back), reverse = true, speed = PARK_SPEED, accel = PARK_ACCEL },
+			inLeg,
+			{ pts = smooth(turn), reverse = false, speed = fleet.U_SPEED, accel = fleet.U_ACCEL, lot = true },
+			{
+				pts = smooth({ p + L * (D + 5), p + L * 14, p }),
+				reverse = true,
+				speed = PARK_SPEED,
+				accel = PARK_ACCEL,
+				lot = true,
+			},
 		}
 	end
 	local out = map and map.PoliceIn
-	local to = if typeof(out) == "CFrame" then out.Position else pivot.Position + pivot.LookVector * 400
+	local to = pivot.Position + pivot.LookVector * 400
+	if typeof(out) == "CFrame" then
+		local look = flatUnit(out.LookVector)
+		to = out.Position - Vector3.new(-look.Z, 0, look.X) * fleet.LANE -- (out on its own side of the road)
+	end
 	return { forwardLeg(roadRoute(pivot.Position, to, flatUnit(pivot.LookVector))) }
 end
 
@@ -1053,6 +1991,7 @@ local function swapModel(v: Vehicle)
 	local cf = if old then old:GetPivot() elseif v.bay then parkCF(v.bay) else CFrame.new()
 	local m = Police.vehicle(v.kind or "Cruiser")
 	m:SetAttribute("PoliceVehicle", v.id)
+	m:SetAttribute("CarHP", nil) -- (whole: client CarHealth has no bar over it till carHurt says)
 	m:PivotTo(cf)
 	Police.setCollide(m, true)
 	m.Parent = if old and old.Parent then old.Parent else peopleFolder()
@@ -1627,7 +2566,9 @@ local function alarm(pos: Vector3, who: Player?)
 			local night = token
 			task.delay(6, function()
 				if token == night and station == st then
-					Cops.dispatch(st.house, "alarm")
+					-- (For whoever set it off: caught or dead by then and nobody else about, no car;
+					-- caught while it's on its way, it's called off: letGo.)
+					Cops.dispatch(st.house, "alarm", by)
 				end
 			end)
 		end
@@ -1657,13 +2598,15 @@ local function died(o: Officer, by: Player?, from: Vector3?, impulse: Vector3?)
 		crime(who, "killed an officer")
 		Net.Event:FireAllClients("Feed", who.DisplayName .. " killed a police officer.")
 	end)
-	-- (An officer down: backup's on its way, for whoever did it.)
+	-- (An officer down: backup's on its way, for whoever did it. Whoever it proved to be, too: the
+	-- shot's noise a beat behind its hit, slate.answer above. A call that names them is called off
+	-- when they're caught, letGo; one that names nobody would come on for a dead man.)
 	local night = token
 	local house = o.unit.house
-	local suspect = (slate.culprit(by, from or where))
+	local suspect, maybe = slate.culprit(by, from or where)
 	task.delay(4, function()
 		if token == night then
-			Cops.dispatch(house or where, "backup", suspect)
+			Cops.dispatch(house or where, "backup", suspect or (if maybe and wanted[maybe] then maybe else nil))
 		end
 	end)
 end
@@ -2284,10 +3227,15 @@ local function stowLoot(m: Model)
 end
 
 local addCarPrompts: (u: Unit) -> ()
+local fullHp: (v: Vehicle) -> number
 
 -- "Drive": the doors aren't locked and the keys are in it. The car becomes a Career FreeCar where it
 -- stands (no hotwiring; a trunk, with what's still in it) and you're at the wheel. Not with one of
 -- its crew on his feet right by it; any of them still standing radio it in.
+-- The car itself, never a copy of it (FreeCar's adopt: the one model, rigged where it is, nothing
+-- put down in its place), with the hp it had (its own full hp, less what it's taken: the armored
+-- SUV stays armored), and none of the police's from there: not its unit's, not the pool's
+-- (`stolen`).
 local function steal(u: Unit, player: Player)
 	local car, v = u.car, u.vehicle
 	local root = car and car.PrimaryPart
@@ -2315,10 +3263,13 @@ local function steal(u: Unit, player: Player)
 		return
 	end
 	local pivot = root.CFrame -- (on the ground under its middle)
+	local full = fullHp(v)
 	dropCarPrompts(u)
-	CollectionService:RemoveTag(car, Police.TAG) -- (the copy's no scripted car: client Career/Cops leaves it be)
-	local ok, fc = pcall(F.spawn, car, pivot + Vector3.new(0, 1, 0), {
+	CollectionService:RemoveTag(car, Police.TAG) -- (no scripted car now: client Career/Cops lets go of it)
+	local ok, fc = pcall(F.spawn, car, pivot, {
 		group = CAR_GROUP,
+		adopt = true, -- (this car, where it stands: no copy of it)
+		hp = full, -- (its own; what it's taken comes off below)
 		offroadMult = 0.6,
 		engineOn = true, -- (the keys are in it)
 		lights = true,
@@ -2327,20 +3278,25 @@ local function steal(u: Unit, player: Player)
 		noiseScale = 1,
 	})
 	if not ok or not fc then
+		-- (Stripped for the rig part way: no scripted car any more, and no FreeCar. Gone, as one
+		-- driven off: nothing half-made left standing, and the police don't count on it again.)
 		warn("[Cops] the police car wouldn't take as a FreeCar: " .. tostring(fc))
-		CollectionService:AddTag(car, Police.TAG)
-		addCarPrompts(u)
+		u.car, u.root, u.sirenUntil = nil, nil, nil
+		v.model, v.stolen = nil, true
+		car:Destroy()
 		return
 	end
-	local m = fc.Model
+	local m = fc.Model -- (the car itself)
 	m.Name = "StolenPoliceCar"
 	for _, k in { "PoliceVehicle", "Unit", "Siren", "Route", "RouteT0", "RouteSpeed", "RouteAccel", "RouteReverse" } do
 		m:SetAttribute(k, nil)
 	end
+	if v.hp and v.hp < full then
+		fc.damage(full - v.hp) -- (as hurt as it was: carHurt's, and FreeCar's plume in place of carSmoke's)
+	end
 	table.insert(stolenCars, fc)
 	u.car, u.root, u.sirenUntil = nil, nil, nil
 	v.model, v.stolen = nil, true
-	car:Destroy()
 	local Storage = sibling("Storage")
 	if Storage and typeof(Storage.attachCar) == "function" then
 		pcall(Storage.attachCar, m)
@@ -2380,7 +3336,7 @@ local ARMOR_MULT = 2.5
 local FIRE_REACH = 8 -- studs from the car's middle: fire this close is on it or under it
 local blowUp: (v: Vehicle, by: Player?) -> ()
 
-local function fullHp(v: Vehicle): number
+fullHp = function(v: Vehicle): number
 	return CAR_HP * (if v.kind == "SUV" then ARMOR_MULT else 1)
 end
 
@@ -2451,6 +3407,10 @@ local function carHurt(v: Vehicle, amount: number, by: Player?)
 	end)
 	local full = fullHp(v)
 	v.hp = (v.hp or full) - amount
+	-- (Client CarHealth's bar over it: what's left, 0..1 by hundredths, rounded down so the first
+	-- scratch on an SUV's 250 shows; 0 only as it goes up. A model that's stolen or blown is a
+	-- FreeCar from there, and the attribute FreeCar's own.)
+	car:SetAttribute("CarHP", if v.hp > 0 then math.clamp(math.floor(v.hp * 100 / full) / 100, 0.01, 1) else 0)
 	if v.hp <= 0 then
 		blowUp(v, who)
 	elseif v.hp < full * WR.SmokeBelow then
@@ -2682,6 +3642,9 @@ local function finish(u: Unit)
 		car:SetAttribute("Unit", nil)
 		Police.headlights(car, false)
 	end
+	if station and v.bay and car and car.Parent and not fleet.free(car, parkCF(v.bay), 0) then
+		v.bay = nil -- (another car's standing in its bay: off the map with it, and in on the road next time)
+	end
 	if station and v.bay and car and car.Parent and car.PrimaryPart then
 		car.PrimaryPart.CFrame = parkCF(v.bay)
 		Police.setCollide(car, true)
@@ -2731,9 +3694,12 @@ local function redeploy(u: Unit)
 	dropCarPrompts(u)
 	Net.Event:FireAllClients("Sfx", "CareerCarDoor", car:GetPivot().Position, { Volume = 0.8 })
 	local pivot = car:GetPivot()
-	startDrive(u, { forwardLeg(roadRoute(pivot.Position, roadPoint(pos) or pos, flatUnit(pivot.LookVector))) })
+	local at, cross = fleet.spot(car, roadPoint(pos) or pos, nil, pivot.Position) -- (a spot no other car's on, or bound for)
+	u.park, u.cross = at, cross
+	startDrive(u, { forwardLeg(roadRoute(pivot.Position, at.Position, flatUnit(pivot.LookVector), at.LookVector)) })
 	Police.siren(car, true) -- (on to the news, as fast as it goes)
 	u.state = "Drive"
+	fleet.stamp = -1 -- (its spot's taken from now)
 end
 
 local function abandon(u: Unit)
@@ -3175,8 +4141,9 @@ end
 -- The units ------------------------------------------------------------------------------------------
 
 -- Where a unit's car pulls up, and the middle of the scene: a strong unit to where the wanted were
--- last seen (when it's fresh enough), a spot call to the road by it, else the house's curb.
-local function destination(u: Unit): (Vector3?, Vector3?)
+-- last seen (when it's fresh enough), a spot call to the road by it, else the house's curb (and
+-- the way its lane runs). Its car's own spot there is fleet.spot's, as it pulls out: no two on one.
+local function destination(u: Unit): (Vector3?, Vector3?, Vector3?)
 	if u.strong then
 		local best, bestT = nil, -math.huge
 		for p, k in known do
@@ -3200,7 +4167,9 @@ local function destination(u: Unit): (Vector3?, Vector3?)
 		return nil, nil
 	end
 	local front = house.front
-	return curb.Position, if typeof(front) == "CFrame" then front.Position else curb.Position
+	return curb.Position,
+		if typeof(front) == "CFrame" then front.Position else curb.Position,
+		if house.curb then flatUnit(curb.LookVector) else nil
 end
 
 -- A call's car, just dispatched: the server time it'd pull up (the response, then the drive by the
@@ -3271,7 +4240,7 @@ local function unitTick(u: Unit, t: number, dt: number)
 		if t < u.readyAt then
 			return
 		end
-		local park, center = destination(u)
+		local park, center, facing = destination(u)
 		if not park then
 			warn("[Cops] nowhere to send a car")
 			u.state = "Done"
@@ -3282,11 +4251,35 @@ local function unitTick(u: Unit, t: number, dt: number)
 			swapModel(v)
 		end
 		local car = v.model :: Model
+		-- Its own spot there (fleet.spot: no car on it, none bound for it), kept for it from here.
+		local exit, inRoad = exitOf(v), map and map.PoliceIn
+		local from = if exit and v.bay then exit.Position elseif typeof(inRoad) == "CFrame" then inRoad.Position else nil
+		if station and v.bay and t < u.readyAt + fleet.LOT_HOLD and fleet.taken(u, true) then
+			if u.eta then
+				u.eta += dt -- (one's turning round in the lot to back into its bay: out once it's in)
+			end
+			return
+		end
+		local at, cross = fleet.spot(car, park, facing, from)
+		local legs = outLegs(v, at.Position, at.LookVector)
+		local first = legs[1]
+		if
+			first
+			and #first.pts > 1
+			and not (station and v.bay)
+			and t < u.readyAt + fleet.SPAWN_WAIT
+			and not fleet.free(car, CFrame.lookAt(first.pts[1], first.pts[2]), 1)
+		then
+			car.Parent = nil -- (in on the road, and another car's still at its end: in behind it)
+			if u.eta then
+				u.eta += dt
+			end
+			return
+		end
 		if car.Parent == nil then
 			car.Parent = peopleFolder()
 		end
-		u.car, u.root, u.center = car, car.PrimaryPart, center
-		local legs = outLegs(v, park)
+		u.car, u.root, u.center, u.park, u.cross = car, car.PrimaryPart, center, at, cross
 		if #legs == 0 then
 			warn("[Cops] no PoliceIn and no station: can't send a car")
 			u.car = nil
@@ -3298,11 +4291,15 @@ local function unitTick(u: Unit, t: number, dt: number)
 		Police.siren(car, true)
 		car:SetAttribute("Unit", u.id)
 		startDrive(u, legs)
+		if station and v.bay then
+			u.lot = "out" -- (through the lot: nobody turns round in it till it's out, fleet.taken)
+		end
 		if u.eta then
 			u.eta = etaOf(u) -- (the real drive, now it's begun)
 		end
 		v.trips += 1
 		u.state = "Drive"
+		fleet.stamp = -1 -- (its spot's taken from now: the next one out this tick sees it)
 		return
 	end
 	if u.state == "Drive" then
@@ -4285,8 +5282,25 @@ function Cops.debug(d: { [string]: any })
 			then "a strong unit's on its way · " .. poolText()
 			else "nothing left to send · " .. poolText()
 	end
-	-- copcar [hit n | boom]: every police car's hp and how far it is (nearest first); hit: n (25)
-	-- off the nearest, as your weapon would; boom: the nearest goes up.
+	-- backup [H1]: one more car to that house (the nearest) in a couple of seconds, whatever's
+	-- there or coming already: each pulls up on a spot of its own (copcar says how clear).
+	d.backup = function(player: Player, id: any): string
+		local house = if id then houseById(tostring(id)) else nil
+		if not house then
+			local r = rootOf(player) or (player.Character and player.Character.PrimaryPart)
+			house = if r then nearestHouse(r.Position, math.huge) else nil
+		end
+		if not house then
+			return "no house"
+		end
+		return if Cops.dispatch(house, "swat") -- (not folded into a call that's there, out in 2 s)
+			then "one more car to " .. tostring(house.id) .. " · " .. poolText()
+			else "nothing left to send · " .. poolText()
+	end
+	-- copcar [hit n | boom]: every police car's hp, its CarHP (the bar over it: client CarHealth),
+	-- how far it is (nearest first), whether it's held behind a car ("held 4s") or has the
+	-- station's lot ("lot in" | "lot out"), and how clear it stands of every other car ("IN x":
+	-- inside it); hit: n (25) off the nearest, as your weapon would; boom: the nearest goes up.
 	d.copcar = function(player: Player, arg: any): string
 		local r = rootOf(player) or (player.Character and player.Character.PrimaryPart)
 		if not r then
@@ -4314,23 +5328,35 @@ function Cops.debug(d: { [string]: any })
 			carHurt(near.v, math.huge, player)
 		end
 		local rows = {}
+		local inside = 0
+		fleet.stamp = -1 -- (as they stand now)
 		for _, e in list do
 			if e.v.model and not e.v.stolen then
 				local u = unitOf(e.v)
+				local gap, by = fleet.gap(e.v.model)
+				inside += if gap == 0 then 1 else 0
 				table.insert(
 					rows,
 					string.format(
-						"%s %.0fst %.0f/%.0f %s",
+						"%s %.0fst %.0f/%.0f bar %s %s%s %s",
 						e.v.kind or "Cruiser",
 						e.d,
 						e.v.hp or fullHp(e.v),
 						fullHp(e.v),
-						if u then u.state else e.v.state
+						tostring(e.v.model:GetAttribute("CarHP") or "-"),
+						if u then u.state else e.v.state,
+						(if u and u.held then string.format(" held %.0fs", now() - u.held) else "")
+							.. (if u and u.lot then " lot " .. u.lot else ""),
+						if gap == 0
+							then "IN " .. tostring(by)
+							elseif gap > 8 then "clear"
+							else string.format("gap <%d (%s)", gap, tostring(by))
 					)
 				)
 			end
 		end
 		return (if what ~= "" and near and near.v.model ~= nearCar then "it went up · " else "")
+			.. (if inside > 0 then inside .. " INSIDE ANOTHER CAR · " else "")
 			.. (if #rows > 0 then table.concat(rows, " | ") else "no police cars")
 	end
 	-- Every officer on his feet holds his gun up (a look at it, nobody shot), or not ("off").
@@ -4353,7 +5379,7 @@ function Cops.debug(d: { [string]: any })
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.call, sub.cops, sub.pool, sub.wanted, sub.swat = d.call, d.cops, d.pool, d.wanted, d.swat
-		sub.aim, sub.copcar = d.aim, d.copcar
+		sub.aim, sub.copcar, sub.backup = d.aim, d.copcar, d.backup
 		sub.police, sub.arrest, sub.burn, sub.cleared = d.police, d.arrest, d.burn, d.cleared
 		sub.wound, sub.down, sub.armor = d.wound, d.down, d.armor
 	end

@@ -3,7 +3,8 @@
 --   Cars (tag CareerPoliceCar: cruisers and the strong units' SUVs): driven smoothly along the
 --   route the server gives them (Route, RouteT0, RouteSpeed, RouteAccel: the same sums as Cops'
 --   `along`; RouteReverse: backing up, nose the other way), the red and blue lamps (BarRed /
---   BarBlue) flashing while Lights is on, the siren (Siren) and the engine while it drives.
+--   BarBlue) flashing while Lights is on, the siren (Siren) and the engine while it drives. One
+--   that loses the tag (stolen: the same model, a FreeCar now) is let go of, its lamps dark.
 --   Shots ("CareerCops" "shot", from, to, hit, gun): the pistol's or the rifle's crack, a muzzle
 --   flash (a light and a brief spark) and a faint tracer, out of the officer's barrel (`from` is
 --   his gun's muzzle: server Career/Armed).
@@ -202,6 +203,21 @@ local function stopSound(s: Sound?)
 	if s then
 		s:Destroy()
 	end
+end
+
+-- No police car any more: the tag's off it (driven off by a survivor, server Cops' steal: the same
+-- model is a FreeCar from there, and its Lights are its headlights). Its lamps go dark and it's
+-- let be.
+local function untrack(inst: Instance)
+	local c = cars[inst :: Model]
+	if not c then
+		return
+	end
+	cars[inst :: Model] = nil
+	stopSound(c.siren)
+	stopSound(c.engine)
+	flash(c.red, false, RED_ON, RED_OFF)
+	flash(c.blue, false, BLUE_ON, BLUE_OFF)
 end
 
 local function updateCars()
@@ -464,6 +480,7 @@ function CopsFx.init(ctx)
 	CollectionService:GetInstanceAddedSignal(TAG):Connect(function(m)
 		task.defer(track, m) -- (its parts arrive with it; a beat for the attributes)
 	end)
+	CollectionService:GetInstanceRemovedSignal(TAG):Connect(untrack)
 	RunService.RenderStepped:Connect(updateCars)
 end
 
