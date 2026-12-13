@@ -2,7 +2,15 @@
   "mcpServers": {
     "Roblox_Studio": {
       "command": "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP",
-      "args": ["--stdio"]
+      "args": [
+        "--stdio"
+      ]
+    },
+    "blender": {
+      "command": "/opt/homebrew/bin/uvx",
+      "args": [
+        "blender-mcp"
+      ]
     }
   }
 }
