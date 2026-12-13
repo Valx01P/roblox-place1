@@ -1,0 +1,819 @@
+-- ModuleScript → Client.Nights.Career.Carry
+-- Holding and throwing things on a heist (server Career/Handling; docs/CAREER.md, part C).
+--
+--   • Aim at anything tagged "CareerHoldable" within reach (loot, a rock, a loose prop) and click
+--     (gamepad R2 / the touch Use button): it's in your hands. It takes the click before your
+--     item only while you're aiming at something holdable or holding (UI/Hotbar.addIntercept).
+--   • Held, it floats in front of you: this client owns its physics and steers the server's
+--     AlignPosition / AlignOrientation ("CareerHoldPos" / "CareerHoldRot"), kept upright, turning
+--     with you, pulled in short of walls. Click again to throw it (out of a window, into the
+--     crate); right-click / R / L2 sets it down gently.
+--   • "climb" from the server: a short lift over a broken window's sill to the other side.
+--   • The bag prompts ("CareerBagPrompt": the trunk's "Load bag", the truck's "Unload bag") read
+--     "(n)" with what's in your bag, and hide while it's empty.
+--   • A quiet hint under the aim dot: "Click · pick up", "Click · throw   R · put down".
+--   • Phase 2: a press that isn't Carry's goes on to Career/Throw (the grenade's aim). The tool
+--     prompts ("CareerToolPrompt", server Career/Tools and Handling) follow what you brought:
+--     shown while On and you have the Tool; without it, shown only if it has a Need (no hold: E
+--     says what it takes); hidden if you have its Unless tool. One with Over, while it's yours,
+--     takes its part's other prompts out of reach (the pick over the door's "Open"), unless one of
+--     them Needs an item you have (your key's quicker).
+--   • Heavy (Size L): held low in both hands. On a job it takes Shared.heavyLevel >= 1 to lift (the
+--     Heavy lifting upgrade, or the nitrogen): the hint says so ("Too heavy to lift"). While the
+--     server's CarryingHeavy is on: the bag, trunk, truck, tool and loot "Take" prompts are out of
+--     reach, and a hotbar key gets a quiet "Hands full" (UI/Hotbar.onHandsFull).
+--   • The nitrogen: running into a whole pane at Tonic.Smash, it lets the glass go on this screen
+--     at once (no stopping dead against it mid-jump) and asks the server to break it ("smash"); the
+--     server then puts you through the hole ("dive", a short move from where you are on this screen).
+-- Inert unless GameState.Mode == "Career".
+
+local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Seated = require(ReplicatedStorage.Shared.Seated)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+
+local Carry = {}
+
+local HOLD_TAG = "CareerHoldable"
+local ROCK_TAG = "CareerRock"
+local LOOT_TAG = "CareerLoot"
+local WINDOW_TAG = "CareerWindow"
+local PROMPT_TAG = "CareerBagPrompt"
+local TOOL_TAG = "CareerToolPrompt"
+local REACH = 9 -- studs, head to where the aim ray meets it
+local THROW_ACTION = "CareerThrow"
+-- How far in front of the camera, and how low, by what it is.
+local HOLD = {
+	Rock = { 2.8, -0.75 },
+	S = { 3.0, -0.8 },
+	M = { 3.6, -0.9 },
+	L = { 3.8, -1.8 }, -- (heavy: low, in both arms)
+	Prop = { 4.0, -1.0 },
+}
+local HINT_COLOR = Color3.fromRGB(226, 218, 204)
+local FULL_HINT = 1.4 -- seconds "Hands full" stays under the aim dot
+local SMASH_RAYS = { 0, 1.8, -1.6 } -- (the tonic: root, head and knee height, along your way)
+
+local player = Players.LocalPlayer
+local gs = Net.gameState()
+local remote: RemoteEvent? = nil
+
+local held: Instance? = nil
+local heldKind = "Prop"
+local heldRadius = 0.5
+local relYaw = 0
+local pending: Instance? = nil
+local pendingT = 0
+local aimed: Instance? = nil
+local actedPress = false
+local climbing = false
+local hint: TextLabel? = nil
+local fullUntil = 0
+local smashed: { [BasePart]: boolean } = {}
+local smashParams = RaycastParams.new()
+smashParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function here(): boolean
+	return gs:GetAttribute("Mode") == "Career"
+end
+
+local function humanoid(): Humanoid?
+	local c = player.Character
+	return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function alive(): boolean
+	local s = player:GetAttribute("Status")
+	local h = humanoid()
+	return (s == "Alive" or s == "Lobby")
+		and h ~= nil
+		and h.Health > 0
+		and not player:GetAttribute("Hidden")
+		and not player:GetAttribute("Ragdoll")
+		and Seated.vehicle(player.Character) == nil
+end
+
+local function holdableOf(inst: Instance?): Instance?
+	local x = inst
+	while x and x ~= workspace and x ~= game do
+		if CollectionService:HasTag(x, HOLD_TAG) then
+			return x
+		end
+		x = x.Parent
+	end
+	return nil
+end
+
+local function handleOf(obj: Instance): BasePart?
+	if obj:IsA("BasePart") then
+		return obj
+	end
+	if obj:IsA("Model") and obj.PrimaryPart then
+		return obj.PrimaryPart
+	end
+	local h = obj:FindFirstChild("Handle")
+	return if h and h:IsA("BasePart") then h else nil
+end
+
+local function kindOf(obj: Instance): string
+	if CollectionService:HasTag(obj, ROCK_TAG) then
+		return "Rock"
+	end
+	local s = obj:GetAttribute("Size")
+	return if s == "S" or s == "M" or s == "L" then s else "Prop"
+end
+
+-- On a job a heavy thing (Size L) takes heavy level 1 (Shared.heavyLevel: Heavy lifting, the
+-- tonic); at base anyone lifts it. (The server's Handling.canLift decides; this is the hint.)
+local function canLift(obj: Instance): boolean
+	return kindOf(obj) ~= "L" or gs:GetAttribute("CareerPhase") ~= "Heist" or Shared.heavyLevel(player) >= 1
+end
+
+local function handsFull(): boolean
+	return player:GetAttribute("CarryingHeavy") == true
+end
+
+-- No hands for a prompt: full (the heavy carry), or down (knocked over: Ragdoll; bleeding out:
+-- CareerDowned). The loot's, the bag's and the tools' prompts go out of reach meanwhile.
+local function handsOff(): boolean
+	return handsFull() or player:GetAttribute("Ragdoll") == true or player:GetAttribute("CareerDowned") ~= nil
+end
+
+local function yawOf(cf: CFrame): number
+	local l = cf.LookVector
+	return math.atan2(-l.X, -l.Z)
+end
+
+local function head(): BasePart?
+	local c = player.Character
+	return c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")) :: BasePart?
+end
+
+local function touch(): boolean
+	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+end
+
+-- What you're aiming at, if it's holdable and in reach.
+local function aim(): Instance?
+	local cam = workspace.CurrentCamera
+	local hd = head()
+	if not cam or not hd then
+		return nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Instance }
+	local origin = cam.CFrame.Position
+	local back = (origin - hd.Position).Magnitude -- (third person: the camera's behind you)
+	local hit = workspace:Raycast(origin, cam.CFrame.LookVector * (back + REACH + 3), params)
+	if not hit then
+		return nil
+	end
+	local obj = holdableOf(hit.Instance)
+	if not obj or obj:GetAttribute("HeldBy") or (hit.Position - hd.Position).Magnitude > REACH then
+		return nil
+	end
+	return obj
+end
+
+-- Holding ------------------------------------------------------------------------------------------
+
+local function throwInput(_, state: Enum.UserInputState)
+	if state == Enum.UserInputState.Begin then
+		Carry.drop() -- (the gentle one: the click throws)
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function startHolding(obj: Instance)
+	if held == obj then
+		return
+	end
+	held = obj
+	pending = nil
+	heldKind = kindOf(obj)
+	local size = if obj:IsA("Model") then obj:GetExtentsSize() elseif obj:IsA("BasePart") then obj.Size else Vector3.one
+	heldRadius = math.clamp(math.max(size.X, size.Y, size.Z) / 2, 0.3, 2.5)
+	local cam = workspace.CurrentCamera
+	local pivot = if obj:IsA("Model") then obj:GetPivot() else (obj :: BasePart).CFrame
+	relYaw = yawOf(pivot) - (if cam then yawOf(cam.CFrame) else 0)
+	ContextActionService:BindActionAtPriority(
+		THROW_ACTION,
+		throwInput,
+		true,
+		Enum.ContextActionPriority.High.Value + 20,
+		Enum.KeyCode.R,
+		Enum.UserInputType.MouseButton2,
+		Enum.KeyCode.ButtonL2
+	)
+	ContextActionService:SetTitle(THROW_ACTION, "Put down")
+	ContextActionService:SetPosition(THROW_ACTION, UDim2.new(1, -310, 1, -170))
+end
+
+local function stopHolding()
+	held = nil
+	ContextActionService:UnbindAction(THROW_ACTION)
+end
+
+function Carry.drop()
+	local obj = held
+	if not obj then
+		return
+	end
+	local h = handleOf(obj)
+	stopHolding()
+	if remote then
+		remote:FireServer("drop", h and h.CFrame)
+	end
+end
+
+function Carry.throw()
+	local obj = held
+	local cam = workspace.CurrentCamera
+	if not obj or not cam then
+		return
+	end
+	local h = handleOf(obj)
+	stopHolding()
+	if remote then
+		remote:FireServer("throw", h and h.CFrame, cam.CFrame.LookVector)
+	end
+end
+
+local function requestHold(obj: Instance)
+	if not remote then
+		return
+	end
+	pending = obj
+	pendingT = os.clock()
+	remote:FireServer("hold", obj)
+end
+
+function Carry.isHolding(): boolean
+	return held ~= nil
+end
+
+-- The grenade's aim (Career/Throw): the press is its own when it isn't Carry's.
+local throwMod: any = nil
+local function throwIntercept(repeated: boolean): boolean
+	if throwMod == nil then
+		local mod = script.Parent:FindFirstChild("Throw")
+		local ok, m = pcall(function()
+			return if mod then require(mod) :: any else false
+		end)
+		throwMod = if ok and typeof(m) == "table" then m else false
+	end
+	if throwMod and typeof(throwMod.intercept) == "function" then
+		local ok, res = pcall(throwMod.intercept, repeated)
+		return ok and res == true
+	end
+	return false
+end
+
+-- Hotbar.addIntercept: the click is ours while holding or aiming at something holdable.
+local function ownIntercept(repeated: boolean): boolean
+	if not here() then
+		return false
+	end
+	if climbing then
+		return true
+	end
+	if repeated then
+		return actedPress or held ~= nil -- (a held-down trigger never toggles it back and forth)
+	end
+	if held then
+		Carry.throw()
+		actedPress = true
+		return true
+	end
+	if pending and os.clock() - pendingT < 0.6 then
+		return true
+	end
+	if not alive() then
+		return false
+	end
+	local target = aim()
+	if target then
+		requestHold(target)
+		actedPress = true
+		return true
+	end
+	return false
+end
+
+local function intercept(repeated: boolean): boolean
+	if ownIntercept(repeated) then
+		return true
+	end
+	return here() and throwIntercept(repeated)
+end
+
+-- Each frame: steer what you hold; what you're aiming at; the hint.
+local function steer()
+	local obj = held
+	if not obj then
+		return
+	end
+	if not obj.Parent or not alive() or climbing then
+		if obj.Parent and not climbing then
+			Carry.drop()
+		else
+			stopHolding()
+		end
+		return
+	end
+	local h = handleOf(obj)
+	local ap = h and h:FindFirstChild("CareerHoldPos") :: AlignPosition?
+	local ao = h and h:FindFirstChild("CareerHoldRot") :: AlignOrientation?
+	local cam = workspace.CurrentCamera
+	local hd = head()
+	if not ap or not ao or not cam or not hd then
+		return
+	end
+	local spec = HOLD[heldKind] or HOLD.Prop
+	local camCF = cam.CFrame
+	local origin = camCF.Position
+	local look = camCF.LookVector
+	if (origin - hd.Position).Magnitude > 2.5 then
+		origin = hd.Position -- (third person: out in front of you, not the camera)
+	end
+	local want = origin + look * spec[1] + camCF.UpVector * spec[2]
+	-- Short of walls (the thing itself doesn't collide while held).
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Instance, obj }
+	params.RespectCanCollide = true
+	local d = want - origin
+	local hit = workspace:Raycast(origin, d.Unit * (d.Magnitude + heldRadius), params)
+	if hit then
+		local room = (hit.Position - origin).Magnitude - heldRadius
+		want = origin + d.Unit * math.max(0.8, math.min(d.Magnitude, room))
+	end
+	ap.Position = want
+	ao.CFrame = CFrame.Angles(0, yawOf(camCF) + relYaw, 0)
+end
+
+local function refreshHint()
+	local label = hint
+	if not label then
+		return
+	end
+	local click = if touch() then "Use" else "Click"
+	if held and os.clock() < fullUntil then
+		label.Text = "Hands full"
+	elseif held then
+		label.Text = string.format("%s · throw     %s · put down", click, if touch() then "Put down" else "R")
+	elseif aimed and not canLift(aimed) then
+		label.Text = "Too heavy to lift · Heavy lifting, at the base computer"
+	elseif aimed then
+		label.Text = click .. " · pick up"
+	else
+		label.Text = ""
+	end
+end
+
+-- The nitrogen: flying into a whole pane fast enough, the glass is out of the way here at once
+-- and the server's asked to break it (it checks what it saw of you; nothing comes of it otherwise
+-- and the glass is back).
+local function tonicSmash(dt: number)
+	if not remote or climbing or not Shared.tonicActive(player) or not alive() then
+		return
+	end
+	local c = player.Character
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not c or not root then
+		return
+	end
+	local v = root.AssemblyLinearVelocity
+	local speed = v.Magnitude
+	local need = Shared.Tonic.Smash
+	if speed < need then
+		return
+	end
+	local reach = speed * math.max(dt, 1 / 60) * 2 + 2.2
+	smashParams.FilterDescendantsInstances = { c }
+	for _, dy in SMASH_RAYS do
+		local hit = workspace:Raycast(root.Position + Vector3.new(0, dy, 0), v.Unit * reach, smashParams)
+		local pane = hit and hit.Instance
+		if
+			hit
+			and pane
+			and pane:IsA("BasePart")
+			and not smashed[pane]
+			and CollectionService:HasTag(pane, WINDOW_TAG)
+			and not pane:GetAttribute("Broken")
+			and -v:Dot(hit.Normal) >= need
+		then
+			smashed[pane] = true
+			local was = pane.CanCollide
+			pane.CanCollide = false
+			remote:FireServer("smash", pane, v)
+			task.delay(0.8, function()
+				smashed[pane] = nil
+				if pane.Parent and not pane:GetAttribute("Broken") then
+					pane.CanCollide = was -- (the server didn't have it)
+				end
+			end)
+			return
+		end
+	end
+end
+
+local function frame(dt: number)
+	if not here() then
+		if held then
+			stopHolding()
+		end
+		aimed = nil
+		refreshHint()
+		return
+	end
+	steer()
+	tonicSmash(dt)
+	aimed = if not held and not climbing and alive() then aim() else nil
+	if pending and os.clock() - pendingT > 1 then
+		pending = nil
+	end
+	refreshHint()
+end
+
+-- The server says who holds what (HeldBy); it can also put a thing in your hands itself (E on
+-- something big, "Take out" of a full bag).
+local function track(inst: Instance)
+	inst:GetAttributeChangedSignal("HeldBy"):Connect(function()
+		local by = inst:GetAttribute("HeldBy")
+		if by == player.UserId then
+			startHolding(inst)
+		elseif held == inst then
+			stopHolding()
+		elseif pending == inst then
+			pending = nil
+		end
+	end)
+	if inst:GetAttribute("HeldBy") == player.UserId then
+		startHolding(inst)
+	end
+end
+
+-- Climbing -----------------------------------------------------------------------------------------
+
+local function climb(from: CFrame, to: CFrame, dur: number)
+	local c = player.Character
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	climbing = true
+	if held then
+		stopHolding()
+	end
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local a = math.clamp((os.clock() - t0) / dur, 0, 1)
+		local e = a * a * (3 - 2 * a)
+		if not root.Parent then
+			conn:Disconnect()
+			climbing = false
+			return
+		end
+		root.CFrame = from:Lerp(to, e) + Vector3.new(0, math.sin(a * math.pi) * 1.2, 0)
+		root.AssemblyLinearVelocity = Vector3.zero
+		if a >= 1 then
+			conn:Disconnect()
+			climbing = false
+		end
+	end)
+end
+
+-- Bag prompts --------------------------------------------------------------------------------------
+
+local function bagCount(): number
+	local raw = player:GetAttribute("Bag")
+	if typeof(raw) ~= "string" or raw == "" then
+		return 0
+	end
+	local ok, list = pcall(HttpService.JSONDecode, HttpService, raw)
+	return if ok and typeof(list) == "table" then #list else 0
+end
+
+local function fixPrompt(p: Instance)
+	if not p:IsA("ProximityPrompt") then
+		return
+	end
+	local n = bagCount()
+	local base = p:GetAttribute("Base")
+	if typeof(base) == "string" then
+		p.ActionText = if n > 0 then string.format("%s (%d)", base, n) else base
+	end
+	p.Enabled = p:GetAttribute("On") == true and n > 0 and not handsOff()
+end
+
+local function fixPrompts()
+	for _, p in CollectionService:GetTagged(PROMPT_TAG) do
+		fixPrompt(p)
+	end
+end
+
+-- Tool prompts -------------------------------------------------------------------------------------
+
+local toolPrompts: { [ProximityPrompt]: boolean } = {}
+local away: { [ProximityPrompt]: number } = {} -- a prompt an Over one stepped over → its own reach
+local overBy: { [ProximityPrompt]: ProximityPrompt } = {}
+
+-- You brought it tonight (A's gear: a tool or ability that's yours and not left at base, or a
+-- consumable you've some of).
+local function hasTool(id: any): boolean
+	if typeof(id) ~= "string" or id == "" then
+		return false
+	end
+	local f = Shared.has
+	if typeof(f) == "function" then
+		local ok, r = pcall(f, player, id)
+		if ok then
+			return r == true
+		end
+	end
+	if player:GetAttribute("CareerKit_" .. id) == false then
+		return false
+	end
+	if player:GetAttribute("CareerTool_" .. id) == true then
+		return true
+	end
+	local n = player:GetAttribute("CareerCount_" .. id)
+	return typeof(n) == "number" and n > 0
+end
+
+local function stepBack(p: ProximityPrompt)
+	local reach = away[p]
+	if reach ~= nil then
+		away[p] = nil
+		overBy[p] = nil
+		if p.Parent then
+			p.MaxActivationDistance = reach
+		end
+	end
+end
+
+local function fixTool(p: Instance)
+	if not p:IsA("ProximityPrompt") then
+		return
+	end
+	if not p.Parent then
+		toolPrompts[p] = nil
+		return
+	end
+	local on = here() and p:GetAttribute("On") == true
+	local have = hasTool(p:GetAttribute("Tool"))
+	local need = p:GetAttribute("Need")
+	local unless = p:GetAttribute("Unless")
+	local show = on and (have or typeof(need) == "string") and not handsOff()
+	if show and typeof(unless) == "string" and hasTool(unless) then
+		show = false
+	end
+	local hold = tonumber(p:GetAttribute("Hold")) or p.HoldDuration
+	p.HoldDuration = if have then hold else 0
+	-- Over: the part's other prompts step aside while this one's yours (and you're on your feet,
+	-- not holding one of theirs' keys).
+	local over = show and have and p:GetAttribute("Over") == true and Seated.vehicle(player.Character) == nil
+	local siblings = {}
+	if p.Parent then
+		for _, q in p.Parent:GetChildren() do
+			if q ~= p and q:IsA("ProximityPrompt") then
+				table.insert(siblings, q)
+				local needs = q:GetAttribute("Needs")
+				if over and typeof(needs) == "string" and Config.has(player, needs) then
+					over = false
+					show = false -- (the key: the door's own prompt, at once)
+				end
+			end
+		end
+	end
+	p.Enabled = show
+	for _, q in siblings do
+		-- (another Over prompt steps aside too, unless it's yours as well: then either will do)
+		local mine = toolPrompts[q] and q:GetAttribute("Over") == true and hasTool(q:GetAttribute("Tool"))
+		if over and not mine then
+			if away[q] == nil then
+				away[q] = q.MaxActivationDistance
+				q.MaxActivationDistance = 0
+			end
+			overBy[q] = p
+		elseif overBy[q] == p then
+			stepBack(q)
+		end
+	end
+end
+
+local function fixTools()
+	for p in toolPrompts do
+		fixTool(p)
+	end
+	for q, by in overBy do
+		if not by.Parent or not toolPrompts[by] then
+			stepBack(q)
+		end
+	end
+end
+
+local function trackTool(p: Instance)
+	if not p:IsA("ProximityPrompt") or toolPrompts[p] then
+		return
+	end
+	toolPrompts[p] = true
+	p.AttributeChanged:Connect(function()
+		fixTool(p)
+	end)
+	p.AncestryChanged:Connect(function()
+		if not p:IsDescendantOf(game) then
+			toolPrompts[p] = nil
+			fixTools()
+		end
+	end)
+	fixTool(p)
+end
+
+-- Hands full -------------------------------------------------------------------------------------
+-- (Both hands on something heavy: the loot's "Take" and the trunk's / truck's other prompts out of
+-- reach here, their own reach back after. The bag and tool prompts: fixPrompt / fixTool.)
+
+local stashed: { [ProximityPrompt]: number } = {}
+
+local function stash(p: Instance?)
+	if p and p:IsA("ProximityPrompt") and stashed[p] == nil and away[p] == nil then
+		stashed[p] = p.MaxActivationDistance
+		p.MaxActivationDistance = 0
+	end
+end
+
+local function stashLoot(m: Instance)
+	local h = m:IsA("Model") and m.PrimaryPart
+	stash(h and h:FindFirstChild("TakePrompt"))
+end
+
+local function setStash(on: boolean)
+	if not on then
+		for p, reach in stashed do
+			if p.Parent then
+				p.MaxActivationDistance = reach
+			end
+		end
+		table.clear(stashed)
+		return
+	end
+	for _, m in CollectionService:GetTagged(LOOT_TAG) do
+		stashLoot(m)
+	end
+	for _, p in CollectionService:GetTagged(PROMPT_TAG) do
+		for _, q in (p.Parent and p.Parent:GetChildren()) or {} do
+			if q ~= p and q:GetAttribute("Base") ~= nil then
+				stash(q) -- ("Take out", "Unload car")
+			end
+		end
+	end
+end
+
+local function onHandsChanged()
+	setStash(handsOff() and here())
+	fixPrompts()
+	fixTools()
+end
+
+-- Init ---------------------------------------------------------------------------------------------
+
+local function makeHint()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "CareerCarry"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 3
+	local label = Instance.new("TextLabel")
+	label.Name = "Hint"
+	label.AnchorPoint = Vector2.new(0.5, 0)
+	label.Position = UDim2.new(0.5, 0, 0.5, 42) -- (under the aim dot and the stamina line)
+	label.Size = UDim2.fromOffset(360, 18)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.Gotham
+	label.TextSize = 13
+	label.TextColor3 = HINT_COLOR
+	label.TextTransparency = 0.3
+	label.TextStrokeTransparency = 0.85
+	label.Text = ""
+	label.Parent = gui
+	gui.Parent = player:WaitForChild("PlayerGui")
+	hint = label
+end
+
+function Carry.init(ctx: any)
+	if ctx and ctx.Hotbar then
+		ctx.Hotbar.addIntercept(intercept, 1) -- (first: holding, aiming at something, a throw)
+		ctx.Hotbar.onHandsFull = function()
+			fullUntil = os.clock() + FULL_HINT
+		end
+	end
+	makeHint()
+	for _, inst in CollectionService:GetTagged(HOLD_TAG) do
+		track(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(HOLD_TAG):Connect(track)
+	CollectionService:GetInstanceRemovedSignal(HOLD_TAG):Connect(function(inst)
+		if held == inst then
+			stopHolding()
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		local t = input.UserInputType
+		if
+			t == Enum.UserInputType.MouseButton1
+			or t == Enum.UserInputType.Touch
+			or input.KeyCode == Enum.KeyCode.ButtonR2
+		then
+			actedPress = false
+		end
+	end)
+	-- Bag prompts.
+	for _, p in CollectionService:GetTagged(PROMPT_TAG) do
+		fixPrompt(p)
+		p:GetAttributeChangedSignal("On"):Connect(function()
+			fixPrompt(p)
+		end)
+	end
+	CollectionService:GetInstanceAddedSignal(PROMPT_TAG):Connect(function(p)
+		fixPrompt(p)
+		p:GetAttributeChangedSignal("On"):Connect(function()
+			fixPrompt(p)
+		end)
+	end)
+	player:GetAttributeChangedSignal("Bag"):Connect(fixPrompts)
+	-- Hands full (server Career/Handling's CarryingHeavy): prompts out of reach till they're free.
+	player:GetAttributeChangedSignal("CarryingHeavy"):Connect(onHandsChanged)
+	player:GetAttributeChangedSignal("Ragdoll"):Connect(onHandsChanged)
+	player:GetAttributeChangedSignal("CareerDowned"):Connect(onHandsChanged)
+	CollectionService:GetInstanceAddedSignal(LOOT_TAG):Connect(function(m)
+		if handsOff() and here() then
+			stashLoot(m)
+		end
+	end)
+	CollectionService:GetInstanceRemovedSignal(LOOT_TAG):Connect(function(m)
+		local h = m:IsA("Model") and m.PrimaryPart
+		local take = h and h:FindFirstChild("TakePrompt")
+		if take and take:IsA("ProximityPrompt") then
+			stashed[take] = nil
+		end
+	end)
+	-- Tool prompts: what you brought, and where you sit.
+	for _, p in CollectionService:GetTagged(TOOL_TAG) do
+		trackTool(p)
+	end
+	CollectionService:GetInstanceAddedSignal(TOOL_TAG):Connect(trackTool)
+	player.AttributeChanged:Connect(function(attr: string)
+		if
+			attr:sub(1, 11) == "CareerTool_"
+			or attr:sub(1, 12) == "CareerCount_"
+			or attr:sub(1, 10) == "CareerKit_"
+			or Config.Items[attr] ~= nil
+		then
+			fixTools()
+		end
+	end)
+	gs:GetAttributeChangedSignal("Mode"):Connect(fixTools)
+	task.spawn(function()
+		-- (seated or not: an Over prompt only steps over the others on foot)
+		while true do
+			task.wait(0.5)
+			if here() then
+				fixTools()
+			end
+		end
+	end)
+	player.CharacterAdded:Connect(function()
+		stopHolding()
+		climbing = false
+	end)
+	RunService:BindToRenderStep("CareerCarry", Enum.RenderPriority.Camera.Value + 1, frame)
+	task.spawn(function()
+		local r = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CareerCarry", math.huge) :: RemoteEvent
+		remote = r
+		r.OnClientEvent:Connect(function(what: any, a: any, b: any, c: any)
+			if what == "climb" and typeof(a) == "CFrame" and typeof(b) == "CFrame" then
+				climb(a, b, if typeof(c) == "number" then c else 0.7)
+			elseif what == "dive" and typeof(a) == "CFrame" then
+				-- (the tonic, through glass you broke: from where you are now on this screen)
+				local me = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if me then
+					climb(me.CFrame, a, if typeof(b) == "number" then b else 0.32)
+				end
+			end
+		end)
+	end)
+end
+
+return Carry

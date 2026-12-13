@@ -1,0 +1,137 @@
+-- Subtle "where to go" markers for the current objective (server: Nights.setMarkers, replicated
+-- as GameState.Markers). Each is a small, faint warm dot over the place; off-screen it sits at
+-- the edge of the screen, fainter still, on the side you'd turn to. It stays up however close
+-- you get (it used to vanish within 9 studs, just when you wanted the exact spot); it only
+-- shrinks and dims a little over the last few studs. It breathes very slowly so it reads as a
+-- hint, not a waypoint. Hidden outside the Playing phase, while dead or spectating, and during
+-- cutscenes.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Theme = require(script.Parent.Theme)
+local Cutscene = require(script.Parent.Parent.Cutscene)
+
+local Markers = {}
+
+local COLOR = Color3.fromRGB(232, 214, 184)
+local SIZE = 7 -- px
+local EDGE = 34 -- px from the screen edge for off-screen markers
+local NEAR = 4 -- studs: at its smallest and faintest from here in (never hidden)
+local FADE_IN = 22 -- studs: full size and strength from here out
+local NEAR_SIZE = 5 -- px, right up close
+local NEAR_DIM = 0.12 -- extra transparency right up close
+local SHOWN = 0.5 -- transparency when fully shown (on screen)
+local OFFSCREEN = 0.72 -- transparency at the screen edge
+
+type Dot = { frame: Frame, value: ValueBase? }
+
+function Markers.init()
+	local player = Players.LocalPlayer
+	local gs = Net.gameState()
+	local gui = Theme.screen("Markers", 2)
+	local dots: { Dot } = {}
+
+	local function dot(): Dot
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Size = UDim2.fromOffset(SIZE, SIZE)
+		f.BackgroundColor3 = COLOR
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		f.Visible = false
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = f
+		-- A soft halo, so it reads as a glimmer rather than a UI pip.
+		local halo = Instance.new("UIStroke")
+		halo.Color = COLOR
+		halo.Thickness = 2
+		halo.Transparency = 1
+		halo.Parent = f
+		f.Parent = gui
+		return { frame = f, value = nil }
+	end
+
+	local function where(v: ValueBase?): Vector3?
+		if not v or not v.Parent then
+			return nil
+		end
+		if v:IsA("Vector3Value") then
+			return v.Value
+		elseif v:IsA("ObjectValue") then
+			local part = v.Value
+			if part and part:IsA("BasePart") and part:IsDescendantOf(workspace) then
+				return part.Position
+			end
+		end
+		return nil
+	end
+
+	RunService.RenderStepped:Connect(function()
+		local folder = gs:FindFirstChild("Markers")
+		local list = if folder then folder:GetChildren() else {}
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local active = gs:GetAttribute("Phase") == "Playing"
+			and player:GetAttribute("Status") == "Alive"
+			and root ~= nil
+			and not Cutscene.active()
+		local cam = workspace.CurrentCamera
+		local view = cam.ViewportSize
+		local breathe = 0.06 * math.sin(os.clock() * 1.6)
+		for i = 1, math.max(#list, #dots) do
+			local d = dots[i]
+			local v = list[i] :: ValueBase?
+			if v and not d then
+				d = dot()
+				dots[i] = d
+			end
+			if not d then
+				continue
+			end
+			local at = if active then where(v) else nil
+			if not at or not root then
+				d.frame.Visible = false
+				continue
+			end
+			local dist = (at - root.Position).Magnitude
+			local close = 1 - math.clamp((dist - NEAR) / (FADE_IN - NEAR), 0, 1) -- 0 far .. 1 right there
+			local p, onScreen = cam:WorldToViewportPoint(at)
+			local base = SHOWN
+			local pos: Vector2
+			if onScreen and p.Z > 0 then
+				pos = Vector2.new(p.X, p.Y)
+			else
+				-- Off screen: pin to the edge in the direction of the target (flipped when it's
+				-- behind the camera, where the projection mirrors).
+				local centre = view / 2
+				local dir = Vector2.new(p.X, p.Y) - centre
+				if p.Z < 0 then
+					dir = -dir
+				end
+				if dir.Magnitude < 1e-3 then
+					dir = Vector2.new(0, 1)
+				end
+				local half = centre - Vector2.new(EDGE, EDGE)
+				local k = math.min(half.X / math.max(math.abs(dir.X), 1e-3), half.Y / math.max(math.abs(dir.Y), 1e-3))
+				pos = centre + dir * k
+				base = OFFSCREEN
+			end
+			local t = base + NEAR_DIM * close
+			local size = SIZE + (NEAR_SIZE - SIZE) * close
+			d.frame.Size = UDim2.fromOffset(size, size)
+			d.frame.Position = UDim2.fromOffset(pos.X, pos.Y)
+			d.frame.BackgroundTransparency = math.clamp(t + breathe, 0, 1)
+			local halo = d.frame:FindFirstChildOfClass("UIStroke")
+			if halo then
+				halo.Transparency = math.clamp(0.55 + 0.45 * t + breathe, 0, 1)
+			end
+			d.frame.Visible = true
+		end
+	end)
+end
+
+return Markers

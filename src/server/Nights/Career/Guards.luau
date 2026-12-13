@@ -1,0 +1,1505 @@
+-- ModuleScript → Server.Nights.Career.Guards
+-- Security guards (docs/CAREER.md "P"): the tech shop's 2, a rich home's 1–2, the mansion's 5–6,
+-- one for each of the building's house.guardRoutes loops (a loop round the grounds when the map
+-- gives none). server/Bystanders bodies (scripted: this file moves them) dressed as armed private
+-- security: a light grey-blue long-sleeved uniform shirt with SECURITY printed on the chest, back
+-- and shoulders, a badge, dark trousers, a navy cap, a duty belt, a radio, a torch, and a pistol
+-- (Career/Armed: the players' model, a size up): holstered on the right hip, up in both hands and
+-- aimed while he fights (or shoots at a creep); his rounds start at its muzzle.
+-- They never go past the building's house.leash, and stand nowhere half in a wall (kit.roomy).
+--   Patrol: they walk their loop, stopping to look about at each point.
+--   Something odd (a camera saw you, glass, a door being axed, a torch on a safe): they go and
+--   look, then search there a while, then back to the loop.
+--   Seeing you on the grounds (not fighting you): "Hey!", they come over and keep you in sight,
+--   and after RADIO_AFTER seconds of it they radio it in (Cops.dispatch(house, "guard")) unless
+--   you take them down first.
+--   They fight whoever is on the grounds with a weapon out close to them (a gun within
+--   ARMED_GUN, a bat or an axe within ARMED_MELEE), and whoever attacks anyone there (a guard, a
+--   resident; any shot or blast set off on the grounds): the pistol comes out and they shoot,
+--   hitscan like the police (K's Wounds: about a 30% hit, you survive one), at players in cars
+--   too. They chase only as far as the leash, then shoot from its edge.
+--   Four hits of any gun kill one (the body stays all night). The bat takes two blows: the first
+--   knocks him over (STAGGER_TIME), a second within 25 s knocks him out cold for KO_TIME, limp
+--   where he fell (the axe, a car or a hard throw does it at once; zip ties hold him for good).
+--   Up again he's after whoever did it. He sees you within SIGHT (kit.sightRange), whoever he's
+--   fighting within FIGHT_SIGHT.
+-- No text over anyone's head: voices only (the clients' text-to-speech), and the radio's static.
+--
+--   Guards.init(Game, out) · Guards.start(out?) (heist start) · Guards.clear() / stop()
+--   Guards.alert(house, pos, player?, why?) -> number   send a building's guards to look (Cameras)
+--   Guards.attacked(house, by?, pos?)                   someone attacked the place: hostile to them
+--   Guards.has(house) -> boolean                        any guard there still on his feet
+--   Guards.debug(d)                                     night debug: guards [spawn|hostile|calm|aim|holster]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+
+local Server = script.Parent.Parent.Parent
+local Bystanders = require(Server.Bystanders)
+local Residents = require(script.Parent.Residents)
+local Armed = require(script.Parent.Armed)
+local kit = Residents.kit
+
+local Guards = {}
+
+-- Tunables ---------------------------------------------------------------------------------------------
+
+local HP = 4 -- gun hits
+local KO_TIME = 15 -- (knocked out: as a resident's)
+local STAGGER_TIME = 2 -- a first bat blow knocks him over this long (a second within 25 s: out)
+local WALK = 7
+local HURRY = 12
+local CHASE = 14.5 -- (a sprint is 20)
+local SIGHT = 24 -- (about four bodies end to end: kit.sightRange's light, crouch and dark on top)
+local FIGHT_SIGHT = 34 -- whoever he's fighting, he keeps in sight this far
+local WITNESS = 30 -- a partner knocked down or shot within this, in sight, is seen
+local FOV = 0.1 -- (dot with his facing: about 84 degrees either side)
+local FOV_ALERT = -0.35 -- (on edge: most of the way round)
+local CLOSE = 9 -- this close he notices you whichever way he faces
+local RADIO_AFTER = 4
+local RADIO_GAP = 60
+local ARMED_GUN = 30
+local ARMED_MELEE = 10
+local FIRE_RANGE = 90
+local FIRE_GAP = { 1.0, 1.45 }
+local DAMAGE = 10 -- (only without K's Wounds)
+local LOSE = 6
+local SEARCH_TIME = 10
+local PAUSE = { 2, 5 }
+local THROWN_KO = 40 -- studs/s: a rock this fast to the head puts him down
+local GROUP = "CareerGuards"
+-- The holstered pistol's turn (Career/Armed's grip frame: barrel -Z, top +Y): barrel down, the top of
+-- the slide to the front, the grip out the back of the holster.
+local HOLSTER_TURN = CFrame.Angles(-math.pi / 2, 0, 0)
+local COUNTS: { [string]: { number } } = {
+	TechShop = { 2, 2 },
+	JewelryStore = { 2, 2 },
+	Boutique = { 2, 2 },
+	Rich = { 1, 2 },
+	Mansion = { 5, 6 },
+}
+
+-- Everyone in a building (not the police, not a monster) has two lines and only these: seen
+-- you, "Help!"; heard you, "What was that?". The radio call is its static, the fight and the
+-- search are silent.
+local HEY = { "Help!" }
+local WHAT = { "What was that?" }
+
+-- Private security, not a shadow: a light grey-blue uniform shirt with long sleeves, navy patches
+-- and cap, dark trousers, a black duty belt.
+local SHIRT = Color3.fromRGB(178, 194, 212)
+local SHIRT_SEAM = Color3.fromRGB(150, 166, 188) -- (the placket, the pocket flaps)
+local NAVY = Color3.fromRGB(28, 34, 54)
+local TROUSERS = Color3.fromRGB(36, 40, 50)
+local BLACK = Color3.fromRGB(16, 16, 18)
+local SILVER = Color3.fromRGB(178, 180, 186)
+local LETTERS = Color3.fromRGB(236, 238, 242)
+
+-- Natural skin: peach through light to dark brown.
+local SKINS = {
+	Color3.fromRGB(232, 182, 150),
+	Color3.fromRGB(198, 140, 104),
+	Color3.fromRGB(156, 102, 68),
+	Color3.fromRGB(108, 68, 44),
+}
+local FACES = { 144075659, 7074764 }
+local HAIR: { number | false } = { 4637254498, false } -- (short hair under the cap, or none)
+
+local function looks(): { any }
+	local out = {}
+	for i, skin in SKINS do
+		local hair = HAIR[(i - 1) % #HAIR + 1]
+		table.insert(out, {
+			face = FACES[(i - 1) % #FACES + 1],
+			hair = if hair then hair else nil,
+			skin = skin,
+			torso = SHIRT,
+			sleeves = SHIRT,
+			legs = TROUSERS,
+		})
+	end
+	return out
+end
+local LOOKS = looks()
+
+-- State ----------------------------------------------------------------------------------------------
+
+type Site = {
+	house: any,
+	leash: { center: Vector3, radius: number }?,
+	guards: { any },
+	hostile: { [Player]: boolean },
+	radioedAt: number,
+}
+
+type Guard = {
+	site: Site,
+	model: Model,
+	humanoid: Humanoid,
+	root: BasePart,
+	head: BasePart?,
+	walker: any,
+	route: { Vector3 },
+	ri: number,
+	state: string, -- Patrol | Pause | Investigate | Search | Return | Watch | Fight | Down | Out | Tied | Dead
+	hp: number,
+	target: Player?,
+	lastSeenAt: number,
+	lastSeenPos: Vector3?,
+	watch: number,
+	goal: Vector3?,
+	pauseUntil: number,
+	searchUntil: number,
+	nextTurn: number,
+	nextShot: number,
+	nextLine: number,
+	holdUntil: number,
+	radioUntil: number,
+	bonkedBy: Player?,
+	drawn: boolean, -- (the pistol out: Career/Armed holds it up)
+	seen: Player?,
+	seenPos: Vector3?,
+	seenD: number,
+	voice: { [string]: any },
+}
+
+local Game: any = nil
+local started = false
+local map: any = nil
+local sites: { Site } = {}
+local byModel: { [Model]: Guard } = {}
+local token = 0
+local spawnedAt = -100
+local rng = Random.new()
+
+local flat = kit.flat
+
+local function siteOf(house: any): Site?
+	if house == nil then
+		return nil
+	end
+	for _, s in sites do
+		if s.house == house or (type(house) == "string" and s.house.id == house) then
+			return s
+		end
+	end
+	return nil
+end
+
+local function onSite(site: Site, p: Vector3, margin: number?): boolean
+	if kit.onGrounds(site.house, p) then
+		return true
+	end
+	local l = site.leash
+	return l ~= nil and flat(p - l.center).Magnitude <= l.radius + (margin or 0)
+end
+
+-- Dressing up -----------------------------------------------------------------------------------------
+
+local function bit(
+	model: Model,
+	onto: string,
+	size: Vector3,
+	offset: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	shape: Enum.PartType?
+): Part?
+	local base = model:FindFirstChild(onto) :: BasePart?
+	if not base then
+		return nil
+	end
+	local p = Instance.new("Part")
+	p.Name = "Dress"
+	p.Size = size
+	p.Shape = shape or Enum.PartType.Block
+	p.Color = color
+	p.Material = material or Enum.Material.Fabric
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.CastShadow = false
+	p.CFrame = base.CFrame * offset
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = base
+	w.Part1 = p
+	w.Parent = p
+	p.Parent = base
+	return p
+end
+
+-- Printed on a patch's face (lit like the cloth: no glow, nothing floating).
+local function letters(part: Part?, face: Enum.NormalId, text: string)
+	if not part then
+		return
+	end
+	local g = Instance.new("SurfaceGui")
+	g.Name = "Print"
+	g.Face = face
+	g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	g.PixelsPerStud = 220
+	g.LightInfluence = 1
+	g.MaxDistance = 90
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.fromScale(0.92, 0.8)
+	l.Position = UDim2.fromScale(0.04, 0.1)
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBlack
+	l.Text = text
+	l.TextScaled = true
+	l.TextColor3 = LETTERS
+	l.Parent = g
+	g.Parent = part
+end
+
+local function uniform(m: Model)
+	-- A navy cap, a silver badge, SECURITY on the chest, the back and both shoulders, navy
+	-- epaulettes, black shoes, a duty belt (buckle, pouches, radio) with the pistol holstered on the
+	-- right hip, a radio mic on the left shoulder, and a torch shining where he looks.
+	local head = m:FindFirstChild("Head") :: BasePart?
+	local ut = m:FindFirstChild("UpperTorso") :: BasePart?
+	local lt = m:FindFirstChild("LowerTorso") :: BasePart?
+	if head then
+		local hs = head.Size
+		local d = math.max(hs.X, hs.Z) + 0.06
+		local ninety = CFrame.Angles(0, 0, math.rad(90))
+		bit(
+			m,
+			"Head",
+			Vector3.new(0.34, d, d),
+			CFrame.new(0, hs.Y / 2 - 0.08, 0.02) * ninety,
+			NAVY,
+			Enum.Material.Fabric,
+			Enum.PartType.Cylinder
+		)
+		bit(
+			m,
+			"Head",
+			Vector3.new(0.08, d * 0.8, d * 0.8),
+			CFrame.new(0, hs.Y / 2 + 0.12, 0.02) * ninety,
+			NAVY,
+			Enum.Material.Fabric,
+			Enum.PartType.Cylinder
+		)
+		bit(
+			m,
+			"Head",
+			Vector3.new(hs.X * 0.85, 0.06, 0.52),
+			CFrame.new(0, hs.Y / 2 - 0.22, -(hs.Z / 2 + 0.2)) * CFrame.Angles(math.rad(-8), 0, 0),
+			NAVY
+		)
+	end
+	if ut then
+		local s = ut.Size
+		local front, back = -(s.Z / 2 + 0.02), s.Z / 2 + 0.02
+		bit(m, "UpperTorso", Vector3.new(0.06, s.Y * 0.9, 0.03), CFrame.new(0, -0.02, -(s.Z / 2 + 0.005)), SHIRT_SEAM)
+		for _, side in { -1, 1 } do
+			bit(m, "UpperTorso", Vector3.new(0.5, 0.07, 0.04), CFrame.new(side * 0.45, 0.2, front), SHIRT_SEAM) -- pocket flap
+			bit(
+				m,
+				"UpperTorso",
+				Vector3.new(0.5, 0.05, s.Z * 0.92),
+				CFrame.new(side * (s.X / 2 - 0.28), s.Y / 2 + 0.02, 0),
+				NAVY
+			) -- epaulette
+		end
+		bit(m, "UpperTorso", Vector3.new(0.24, 0.3, 0.05), CFrame.new(-0.45, 0.42, front), SILVER, Enum.Material.Metal)
+		letters(
+			bit(m, "UpperTorso", Vector3.new(0.66, 0.2, 0.05), CFrame.new(0.45, 0.46, front), NAVY),
+			Enum.NormalId.Front,
+			"SECURITY"
+		)
+		letters(
+			bit(m, "UpperTorso", Vector3.new(1.5, 0.36, 0.05), CFrame.new(0, 0.42, back), NAVY),
+			Enum.NormalId.Back,
+			"SECURITY"
+		)
+		-- The radio's mic on the left shoulder (his left hand goes to it: the "radio" pose).
+		bit(
+			m,
+			"UpperTorso",
+			Vector3.new(0.2, 0.3, 0.12),
+			CFrame.new(-0.6, 0.48, -(s.Z / 2 + 0.07)),
+			BLACK,
+			Enum.Material.SmoothPlastic
+		)
+	end
+	for _, arm in { "LeftUpperArm", "RightUpperArm" } do
+		local a = m:FindFirstChild(arm) :: BasePart?
+		if a then
+			local side = if arm == "LeftUpperArm" then -1 else 1
+			letters(
+				bit(m, arm, Vector3.new(0.05, 0.36, 0.44), CFrame.new(side * (a.Size.X / 2 + 0.02), 0.18, 0), NAVY),
+				if side < 0 then Enum.NormalId.Left else Enum.NormalId.Right,
+				"SECURITY"
+			)
+		end
+	end
+	for _, foot in { "LeftFoot", "RightFoot" } do
+		local f = m:FindFirstChild(foot)
+		if f and f:IsA("BasePart") then
+			f.Color = BLACK -- (shoes)
+		end
+	end
+	if lt then
+		local s = lt.Size
+		local plastic = Enum.Material.SmoothPlastic
+		bit(m, "LowerTorso", Vector3.new(s.X + 0.1, 0.3, s.Z + 0.1), CFrame.new(0, 0.06, 0), BLACK, plastic)
+		bit(
+			m,
+			"LowerTorso",
+			Vector3.new(0.3, 0.2, 0.04),
+			CFrame.new(0, 0.06, -(s.Z / 2 + 0.07)),
+			SILVER,
+			Enum.Material.Metal
+		)
+		bit(m, "LowerTorso", Vector3.new(0.3, 0.3, 0.14), CFrame.new(-0.45, -0.06, -(s.Z / 2 + 0.1)), BLACK, plastic) -- magazines
+		bit(m, "LowerTorso", Vector3.new(0.3, 0.24, 0.16), CFrame.new(-0.5, -0.02, s.Z / 2 + 0.1), BLACK, plastic) -- cuffs
+		bit(
+			m,
+			"LowerTorso",
+			Vector3.new(0.24, 0.38, 0.14),
+			CFrame.new(-(s.X / 2 - 0.12), -0.12, s.Z / 2 + 0.1),
+			BLACK,
+			plastic
+		) -- radio
+		-- The holster at the right hip (the pistol goes in it barrel down: spawnGuard, HOLSTER_TURN).
+		local holster =
+			bit(m, "LowerTorso", Vector3.new(0.3, 0.72, 0.5), CFrame.new(s.X / 2 + 0.06, -0.2, 0), BLACK, plastic)
+		if holster then
+			holster.Name = "Holster"
+		end
+	end
+	if head then
+		local torch = Instance.new("SpotLight")
+		torch.Name = "Torch"
+		torch.Face = Enum.NormalId.Front
+		torch.Range = 40
+		torch.Angle = 32
+		torch.Brightness = 1.6
+		torch.Color = Color3.fromRGB(255, 244, 222)
+		torch.Shadows = false
+		torch.Parent = head
+	end
+end
+
+-- The pistol out (up in both hands, Career/Armed) or away (in the holster). Down, it stays as he
+-- fell; pose puts it right once he's up.
+local function draw(g: Guard, on: boolean)
+	g.drawn = on
+	Armed.aim(g.model, on)
+end
+
+local function pose(g: Guard, t: number)
+	if g.state == "Out" or g.state == "Down" or g.state == "Dead" or g.state == "Tied" then
+		return
+	end
+	kit.pose(g.model, { radio = t < g.radioUntil and not g.drawn })
+	Armed.aim(g.model, g.drawn) -- (up again after a fall: as it should be)
+end
+
+-- His pistol up and aimed at `at`, and where the round starts: its muzzle, or in front of his
+-- face when the muzzle's through a wall from his eyes (he's up against one).
+local function muzzle(g: Guard, at: Vector3): Vector3
+	if not g.drawn then
+		draw(g, true)
+	end
+	Armed.aim(g.model, true, at)
+	local eye = (g.head or g.root).Position
+	local tip = Armed.muzzle(g.model)
+	if tip and kit.clearLine(eye, tip, { g.model }) then
+		return tip
+	end
+	return eye + g.root.CFrame.LookVector * 0.8
+end
+
+-- Voice ------------------------------------------------------------------------------------------------
+
+local function line(g: Guard, list: { string }, t: number, gap: number?)
+	if t < g.nextLine then
+		return
+	end
+	g.nextLine = t + (gap or 6)
+	kit.say(g.head or g.root, list[rng:NextInteger(1, #list)], g.voice)
+end
+
+-- Shooting ----------------------------------------------------------------------------------------
+
+-- (Only without K's Wounds: plain damage, as the police did before.)
+local function hurt(player: Player, from: Vector3)
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if not h or h.Health <= 0 or player:GetAttribute("Hidden") or player:GetAttribute("InCutscene") then
+		return
+	end
+	if h.Health <= DAMAGE then
+		Net.Event:FireClient(player, "Card", "SHOT", "Security got you.", 3)
+		Net.Event:FireAllClients("Feed", player.DisplayName .. " was shot by a security guard.")
+		player:SetAttribute("DeathCause", "Shot by a guard")
+	end
+	Net.Event:FireClient(player, "Bitten", from, DAMAGE)
+	h:TakeDamage(DAMAGE)
+end
+
+-- The chance a shot from `from` lands (K's Wounds.hitChance, else the same sums).
+local function hitChance(from: Vector3, player: Player, aim: Vector3): number
+	local wounds = kit.part("Wounds")
+	if wounds and type(wounds.hitChance) == "function" then
+		local ok, p = pcall(wounds.hitChance, from, player, "Guard")
+		if ok and type(p) == "number" then
+			return p
+		end
+	end
+	local d = (aim - from).Magnitude
+	local p = 0.3
+	if d < 15 then
+		p = math.min(p * 1.3, 0.45)
+	elseif d > 70 then
+		p *= 0.6
+	end
+	if player:GetAttribute("Sprinting") then
+		p *= 0.7
+	end
+	return p
+end
+
+local fireParams = RaycastParams.new()
+fireParams.FilterType = Enum.RaycastFilterType.Exclude
+fireParams.IgnoreWater = true
+
+local function fire(g: Guard, target: Player)
+	local r = kit.rootOf(target)
+	if not r or g.state == "Dead" or not g.model.Parent or target:GetAttribute("CareerDowned") then
+		return -- (never at the downed: like the police, he leaves them be)
+	end
+	local aim = r.Position + Vector3.new(0, 0.8, 0)
+	local from = muzzle(g, aim)
+	local car = kit.vehicleOf(target)
+	local extra: { Instance } = { g.model }
+	if car then
+		table.insert(extra, car) -- (in a car you're not safe: they aim at the seated body)
+	end
+	local seen = kit.clearLine(from, aim, extra)
+	local hit = seen and rng:NextNumber() < hitChance(from, target, aim)
+	local to = aim
+	if not hit then
+		-- (A miss goes past: somewhere near them, into whatever's behind.)
+		local dist = (aim - from).Magnitude
+		local spread = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.4, 1), rng:NextNumber(-1, 1))
+			* (2 + dist * 0.06)
+		local dir = (aim + spread - from).Unit
+		fireParams.FilterDescendantsInstances = kit.blockers({ g.model })
+		local ray = workspace:Raycast(from, dir * FIRE_RANGE * 1.3, fireParams)
+		to = if ray then ray.Position else from + dir * FIRE_RANGE * 1.3
+	end
+	Net.Event:FireAllClients("CareerPeople", "shot", from, to, hit)
+	if Game and Game.Noise then
+		Game.Noise.emit(from, 220, "Gunshot", nil)
+	end
+	if hit then
+		local wounds = kit.part("Wounds")
+		if wounds and type(wounds.shot) == "function" then
+			local ok, err = pcall(wounds.shot, target, from, "Shot by a guard")
+			if not ok then
+				warn("[Guards] Wounds.shot:", err)
+				hurt(target, from)
+			end
+		else
+			hurt(target, from)
+		end
+	end
+end
+
+-- States ------------------------------------------------------------------------------------------
+
+local function setState(g: Guard, s: string)
+	g.state = s
+	g.model:SetAttribute("GuardState", s)
+end
+
+local function nearestPoint(g: Guard): number
+	local best, bestD = 1, math.huge
+	for i, p in g.route do
+		local d = (p - g.root.Position).Magnitude
+		if d < bestD then
+			best, bestD = i, d
+		end
+	end
+	return best
+end
+
+local function backToRoute(g: Guard)
+	draw(g, false)
+	g.target = nil
+	g.watch = 0
+	g.ri = nearestPoint(g)
+	setState(g, "Return")
+end
+
+-- A spot to walk to and stand on: the floor under `p`, eased off any wall (kit.roomy), else `p`.
+local function standAt(p: Vector3): Vector3
+	local floor = kit.floorAt(p + Vector3.new(0, 0.5, 0), 7)
+	return if floor then kit.roomy(floor) or floor else p
+end
+
+local function investigate(g: Guard, pos: Vector3, t: number)
+	local s = g.state
+	if s == "Fight" or s == "Watch" or s == "Out" or s == "Down" or s == "Tied" or s == "Dead" then
+		return
+	end
+	if s ~= "Investigate" then
+		line(g, WHAT, t, 8)
+	end
+	g.goal = standAt(kit.clampLeash(g.site.leash, pos, 2))
+	g.searchUntil = t + SEARCH_TIME + 12 -- (the walk there, then a look round)
+	setState(g, "Investigate")
+end
+
+local function fight(g: Guard, p: Player, t: number)
+	if g.state ~= "Fight" then
+		setState(g, "Fight")
+		draw(g, true)
+		g.nextShot = math.max(g.nextShot, t + rng:NextNumber(0.5, 0.9)) -- (the draw)
+	end
+	g.target = p
+end
+
+local function makeHostile(site: Site, p: Player?, at: Vector3?)
+	if not p then
+		return
+	end
+	site.hostile[p] = true
+	local t = os.clock()
+	for _, other in site.guards do
+		if other.state ~= "Fight" and at then
+			investigate(other, at, t)
+		end
+	end
+end
+
+local function radio(g: Guard, t: number)
+	local site = g.site
+	site.radioedAt = t
+	g.radioUntil = t + 2.6
+	kit.sfx("CareerDispatch", g.head or g.root, {
+		Volume = 0.5,
+		PlaybackSpeed = 1.05,
+		RollOffMinDistance = 4,
+		RollOffMaxDistance = 45,
+	})
+	kit.dispatch(site.house, "guard", g.target)
+end
+
+-- Out cold (a second bat blow, the axe, a car, a hard throw): limp where he fell, KO_TIME.
+local function knockedOut(g: Guard)
+	setState(g, "Out")
+	draw(g, false)
+	g.radioUntil = 0
+	g.watch = 0
+	kit.halt(g.walker)
+	kit.pose(g.model, {})
+end
+
+-- A first bat blow: knocked over a moment (STAGGER_TIME); up again he's after whoever did it, and
+-- one more blow soon puts him out (Bystanders' `stagger`).
+local function staggered(g: Guard)
+	setState(g, "Down")
+	draw(g, false)
+	g.radioUntil = 0
+	g.watch = 0
+	kit.halt(g.walker)
+	kit.pose(g.model, {})
+end
+
+local function die(g: Guard)
+	if g.state == "Dead" then
+		return
+	end
+	setState(g, "Dead")
+	draw(g, false)
+	kit.pose(g.model, {})
+	byModel[g.model] = nil
+end
+
+-- His partners saw that: they're after whoever did it.
+local function witness(g: Guard, by: Player?)
+	local at = g.root.Position
+	local site = g.site
+	if by then
+		site.hostile[by] = true
+	end
+	local t = os.clock()
+	for _, o in site.guards do
+		if o ~= g and o.state ~= "Dead" and o.state ~= "Out" and o.state ~= "Down" and o.state ~= "Tied" then
+			local eye = (o.head or o.root).Position
+			if (eye - at).Magnitude < WITNESS and kit.clearLine(eye, at + Vector3.new(0, 1, 0), { o.model }) then
+				if by then
+					local pr = kit.rootOf(by)
+					if pr and kit.clearLine(eye, pr.Position, { o.model }) then
+						fight(o, by, t)
+						o.lastSeenAt = t
+						o.lastSeenPos = pr.Position
+						continue
+					end
+				end
+				investigate(o, at, t)
+			end
+		end
+	end
+end
+
+-- Seeing you ----------------------------------------------------------------------------------------
+
+local function sees(g: Guard, p: Player, pr: BasePart): boolean
+	local eye = (g.head or g.root).Position
+	local off = pr.Position - eye
+	local d = off.Magnitude
+	local base = if g.state == "Fight" and g.target == p then FIGHT_SIGHT else SIGHT
+	if d > kit.sightRange(p, pr.Position, base) then
+		return false
+	end
+	if d > CLOSE then
+		local s = g.state
+		local fov = if s == "Fight" or s == "Watch" or s == "Search" or s == "Investigate" then FOV_ALERT else FOV
+		local look = flat(g.root.CFrame.LookVector)
+		local to = flat(off)
+		if look.Magnitude > 0.01 and to.Magnitude > 0.01 and look.Unit:Dot(to.Unit) < fov then
+			return false
+		end
+	end
+	local head = p.Character and p.Character:FindFirstChild("Head") :: BasePart?
+	local car = kit.vehicleOf(p)
+	local extra: { Instance } = { g.model }
+	if car then
+		table.insert(extra, car)
+	end
+	return kit.clearLine(eye, if head then head.Position else pr.Position, extra)
+end
+
+-- Who he can see that matters: anyone he's after first, else the nearest one on the grounds.
+local function perceive(g: Guard)
+	local site = g.site
+	local best, bestD, bestPos, bestHostile = nil, math.huge, nil, false
+	for _, p in kit.survivors() do
+		local pr = kit.rootOf(p)
+		if
+			not pr
+			or p:GetAttribute("Hidden")
+			or p:GetAttribute("InCutscene")
+			or p:GetAttribute("Status") ~= "Alive"
+			or p:GetAttribute("CareerDowned")
+		then
+			continue
+		end
+		local hostile = site.hostile[p] == true
+		if not hostile and not onSite(site, pr.Position) then
+			continue -- (out on the street: not his business)
+		end
+		if sees(g, p, pr) then
+			local d = (pr.Position - g.root.Position).Magnitude
+			if (hostile and not bestHostile) or (hostile == bestHostile and d < bestD) then
+				best, bestD, bestPos, bestHostile = p, d, pr.Position, hostile
+			end
+		end
+	end
+	g.seen, g.seenPos, g.seenD = best, bestPos, bestD
+end
+
+-- Summoned creeps (server Career/SpellBook: Minions.summoned) ------------------------------------
+-- A guard who sees one of the spell book's creeps (in front of him within CREEP_SIGHT, or any way
+-- he faces within CREEP_NEAR) draws and shoots at it: ahead of anything but someone he's already
+-- fighting, unless it's close. A round that lands is CREEP_DAMAGE off it from nobody
+-- (Minions.damage: killed, it leaves a body). It never makes anyone hostile. CREEP_HOLSTER seconds
+-- with none in sight and nobody to fight, he puts the gun away.
+local CREEP_SIGHT = 60
+local CREEP_NEAR = 12
+local CREEP_DAMAGE = 1 -- (three rounds, as a bat's three blows)
+local CREEP_HIT = 0.45
+local CREEP_HOLSTER = 3
+type CreepWatch = { model: Model?, scan: number, seenAt: number, drew: boolean }
+local creepWatch: { [any]: CreepWatch } = setmetatable({}, { __mode = "k" }) :: any
+
+local function creepInSight(g: Guard): Model?
+	local minions = Game and Game.Minions
+	if not minions or typeof(minions.summoned) ~= "function" then
+		return nil
+	end
+	local eye = (g.head or g.root).Position
+	local look = flat(g.root.CFrame.LookVector)
+	local s = g.state
+	local fov = if s == "Fight" or s == "Watch" or s == "Search" or s == "Investigate" then FOV_ALERT else FOV
+	local best, bestD = nil, CREEP_SIGHT
+	for model, r in minions.summoned() do
+		local off = r.Position - g.root.Position
+		local d = off.Magnitude
+		if d >= bestD then
+			continue
+		end
+		local f = flat(off)
+		if d > CREEP_NEAR and f.Magnitude > 0.5 and look.Magnitude > 0.1 and look.Unit:Dot(f.Unit) < fov then
+			continue
+		end
+		if kit.clearLine(eye, r.Position, { g.model }) then
+			best, bestD = model, d
+		end
+	end
+	return best
+end
+
+local function fireAtCreep(g: Guard, model: Model)
+	local r = model.PrimaryPart
+	if not r or g.state == "Dead" or not g.model.Parent or not model.Parent then
+		return
+	end
+	local aim = r.Position + Vector3.new(0, 0.5, 0)
+	local from = muzzle(g, aim)
+	local hit = kit.clearLine(from, aim, { g.model }) and rng:NextNumber() < CREEP_HIT
+	local to = aim
+	if not hit then
+		local dist = (aim - from).Magnitude
+		local spread = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.6, 0.6), rng:NextNumber(-1, 1))
+			* (1.5 + dist * 0.05)
+		local dir = (aim + spread - from).Unit
+		fireParams.FilterDescendantsInstances = kit.blockers({ g.model })
+		local ray = workspace:Raycast(from, dir * FIRE_RANGE * 1.3, fireParams)
+		to = if ray then ray.Position else from + dir * FIRE_RANGE * 1.3
+	end
+	Net.Event:FireAllClients("CareerPeople", "shot", from, to, hit)
+	if Game and Game.Noise then
+		Game.Noise.emit(from, 220, "Gunshot", nil)
+	end
+	if hit then
+		pcall(Game.Minions.damage, model, from, CREEP_DAMAGE, nil, { source = "Guard", attacker = g.model })
+	end
+end
+
+-- True if he spent this tick on a creep.
+local function creepFight(g: Guard, t: number): boolean
+	local w = creepWatch[g]
+	if not w then
+		w = { model = nil, scan = 0, seenAt = -99, drew = false }
+		creepWatch[g] = w
+	end
+	if t >= w.scan then
+		w.scan = t + 0.3
+		w.model = creepInSight(g)
+	end
+	local model = w.model
+	local r = model and model.Parent and model.PrimaryPart
+	if not model or not r then
+		if w.drew and g.state ~= "Fight" and t - w.seenAt > CREEP_HOLSTER then
+			w.drew = false
+			draw(g, false)
+		end
+		return false
+	end
+	local d = (r.Position - g.root.Position).Magnitude
+	if d > CREEP_NEAR and g.state == "Fight" and g.seen ~= nil and g.seen == g.target then
+		return false
+	end
+	w.seenAt = t
+	if not g.drawn then
+		draw(g, true)
+		g.nextShot = math.max(g.nextShot, t + rng:NextNumber(0.5, 0.9)) -- (the draw)
+	end
+	w.drew = true
+	kit.halt(g.walker)
+	kit.face(g.root, r.Position)
+	if t >= g.nextShot and d <= FIRE_RANGE then
+		g.nextShot = t + rng:NextNumber(FIRE_GAP[1], FIRE_GAP[2])
+		fireAtCreep(g, model)
+	end
+	return true
+end
+
+-- The tick ----------------------------------------------------------------------------------------
+
+local function guardTick(g: Guard, t: number, dt: number, look: boolean)
+	local st = g.state
+	if st == "Dead" then
+		return
+	end
+	if not g.model.Parent or Bystanders.isDead(g.model) then
+		die(g)
+		return
+	end
+	if st == "Tied" then
+		Armed.aim(g.model, false) -- (up and sat down tied: the pistol back in its holster)
+		return
+	end
+	if Bystanders.isDown(g.model) then
+		if Bystanders.isStaggered(g.model) then
+			if st ~= "Down" then
+				staggered(g)
+			end
+		elseif st ~= "Out" then
+			knockedOut(g)
+		end
+		return
+	end
+	local site = g.site
+	if st == "Out" or st == "Down" then
+		-- Up again: after whoever put him down.
+		local by = g.bonkedBy
+		g.bonkedBy = nil
+		local pr = by and kit.rootOf(by)
+		if by and pr then
+			site.hostile[by] = true
+			g.lastSeenAt = t
+			g.lastSeenPos = pr.Position
+			fight(g, by, t)
+		else
+			g.searchUntil = t + SEARCH_TIME
+			setState(g, "Search")
+		end
+		st = g.state
+	end
+	if t < g.holdUntil then
+		kit.halt(g.walker) -- (a round in him: it stops him a moment)
+		return
+	end
+	if look then
+		perceive(g)
+	end
+	local seen = g.seen
+	if seen and g.seenPos then
+		g.lastSeenAt = t
+		g.lastSeenPos = g.seenPos
+		if site.hostile[seen] then
+			fight(g, seen, t)
+		elseif st ~= "Fight" then
+			local a = kit.armed(seen)
+			local d = g.seenD
+			if (a == "gun" and d <= ARMED_GUN) or ((a == "axe" or a == "bat") and d <= ARMED_MELEE) then
+				makeHostile(site, seen, g.seenPos)
+				fight(g, seen, t)
+			elseif st ~= "Watch" then
+				setState(g, "Watch")
+				g.target = seen
+				line(g, HEY, t, 8)
+			else
+				g.target = seen
+			end
+		end
+		st = g.state
+	end
+	-- Out past the grounds somehow (knocked flying, pushed): straight back.
+	local l = site.leash
+	if l and flat(g.root.Position - l.center).Magnitude > l.radius + 4 and st ~= "Return" and st ~= "Fight" then
+		backToRoute(g)
+		st = g.state
+	end
+	if creepFight(g, t) then
+		return -- (the spell book's creeps: see Summoned creeps)
+	end
+	if st == "Fight" then
+		local target = g.target
+		local tr = target and kit.rootOf(target)
+		if not target or not tr or target:GetAttribute("Status") ~= "Alive" then
+			backToRoute(g)
+			return
+		end
+		if seen == target then
+			kit.face(g.root, tr.Position)
+			local d = (tr.Position - g.root.Position).Magnitude
+			if d > 16 then
+				kit.walk(g.walker, kit.clampLeash(l, tr.Position, 2), CHASE, t)
+			elseif d < 7 then
+				kit.halt(g.walker)
+			end
+			if t >= g.nextShot and d <= FIRE_RANGE then
+				g.nextShot = t + rng:NextNumber(FIRE_GAP[1], FIRE_GAP[2])
+				fire(g, target)
+			end
+		elseif t - g.lastSeenAt > LOSE then
+			-- Lost: a look round where you were, gun still out.
+			g.goal = if g.lastSeenPos then standAt(kit.clampLeash(l, g.lastSeenPos, 2)) else nil
+			g.searchUntil = t + SEARCH_TIME
+			setState(g, "Search")
+		elseif g.lastSeenPos then
+			kit.walk(g.walker, kit.clampLeash(l, g.lastSeenPos, 2), CHASE, t)
+		end
+	elseif st == "Watch" then
+		local target = g.target
+		local tr = target and kit.rootOf(target)
+		if seen == target and tr then
+			kit.face(g.root, tr.Position)
+			local d = (tr.Position - g.root.Position).Magnitude
+			if d > 8 then
+				kit.walk(g.walker, kit.clampLeash(l, tr.Position, 2), WALK + 2, t)
+			else
+				kit.halt(g.walker)
+			end
+			g.watch += dt
+			if g.watch >= RADIO_AFTER and t - site.radioedAt > RADIO_GAP then
+				radio(g, t)
+			end
+		else
+			g.watch = math.max(0, g.watch - dt * 0.5)
+			if t - g.lastSeenAt > LOSE then
+				g.goal = if g.lastSeenPos then standAt(kit.clampLeash(l, g.lastSeenPos, 2)) else nil
+				g.searchUntil = t + SEARCH_TIME
+				setState(g, "Search")
+			elseif g.lastSeenPos then
+				kit.walk(g.walker, kit.clampLeash(l, g.lastSeenPos, 2), WALK + 3, t)
+			end
+		end
+	elseif st == "Investigate" or st == "Search" then
+		local goal = g.goal
+		if st == "Investigate" and goal then
+			if kit.walk(g.walker, goal, HURRY, t) or g.walker.stuck >= 3 then
+				g.goal = nil
+				g.searchUntil = math.min(g.searchUntil, t + SEARCH_TIME)
+				setState(g, "Search")
+			end
+		elseif st == "Search" and goal and (goal - g.root.Position).Magnitude > 4 and g.walker.stuck < 3 then
+			kit.walk(g.walker, goal, HURRY, t)
+		else
+			g.goal = nil
+			kit.halt(g.walker)
+			if t >= g.nextTurn then
+				g.nextTurn = t + rng:NextNumber(1.2, 2.2)
+				local a = rng:NextNumber(-2.2, 2.2)
+				g.root.CFrame = g.root.CFrame * CFrame.Angles(0, a, 0)
+			end
+		end
+		if t >= g.searchUntil then
+			backToRoute(g)
+		end
+	elseif st == "Patrol" or st == "Return" then
+		local goal = g.route[g.ri]
+		if not goal then
+			setState(g, "Pause")
+			g.pauseUntil = t + 5
+		elseif kit.walk(g.walker, goal, WALK, t) or g.walker.stuck >= 3 then
+			g.ri = g.ri % #g.route + 1
+			g.pauseUntil = t + rng:NextNumber(PAUSE[1], PAUSE[2])
+			g.nextTurn = t + 1
+			setState(g, "Pause")
+		end
+	elseif st == "Pause" then
+		if t >= g.nextTurn then
+			g.nextTurn = t + rng:NextNumber(1.5, 3)
+			g.root.CFrame = g.root.CFrame * CFrame.Angles(0, rng:NextNumber(-1.4, 1.4), 0)
+		end
+		if t >= g.pauseUntil then
+			setState(g, "Patrol")
+		end
+	end
+	pose(g, t)
+end
+
+-- Spawning ---------------------------------------------------------------------------------------------
+
+local function toVec(v: any): Vector3?
+	if typeof(v) == "Vector3" then
+		return v
+	elseif typeof(v) == "CFrame" then
+		return v.Position
+	end
+	return nil
+end
+
+-- (No loop from the map: one round the grounds, on the ground, starting at `phase`.)
+local function ringRoute(site: Site, k: number, phase: number): { Vector3 }
+	local out: { Vector3 } = {}
+	local l = site.leash
+	if not l then
+		return out
+	end
+	local radius = l.radius * (0.5 + 0.12 * (k % 3))
+	for i = 0, 5 do
+		local a = phase + i / 6 * math.pi * 2
+		local p = l.center + Vector3.new(math.cos(a) * radius, 0, math.sin(a) * radius)
+		local floor = kit.floorAt(Vector3.new(p.X, l.center.Y + 4, p.Z), 14)
+		if floor then
+			table.insert(out, kit.roomy(floor) or floor)
+		end
+	end
+	return out
+end
+
+local function routesOf(site: Site): { { Vector3 } }
+	local house = site.house
+	local out: { { Vector3 } } = {}
+	for _, loop in (if type(house.guardRoutes) == "table" then house.guardRoutes else {}) :: { any } do
+		if type(loop) == "table" then
+			local pts: { Vector3 } = {}
+			for _, v in loop do
+				local p = toVec(v)
+				if p then
+					table.insert(pts, standAt(p)) -- (off the walls: no patrolling half in one)
+				end
+			end
+			if #pts > 0 then
+				table.insert(out, pts)
+			end
+		end
+	end
+	if #out > 0 then
+		return out
+	end
+	local range = COUNTS[house.kind or ""]
+	if not range then
+		return out
+	end
+	local n = rng:NextInteger(range[1], range[2])
+	for k = 1, n do
+		local loop = ringRoute(site, k, k * 1.7)
+		if #loop > 0 then
+			table.insert(out, loop)
+		end
+	end
+	return out
+end
+
+local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: number)
+	local at = route[ri]
+	local nextAt = route[ri % #route + 1]
+	local cf = if (nextAt - at).Magnitude > 0.5
+		then CFrame.lookAt(at, Vector3.new(nextAt.X, at.Y, nextAt.Z))
+		else CFrame.new(at)
+	local g: Guard? = nil
+	local model = Bystanders.spawn(cf, {
+		group = GROUP,
+		name = "a security guard",
+		parent = kit.folder(),
+		look = LOOKS[rng:NextInteger(1, #LOOKS)],
+		pose = "stand",
+		scripted = true,
+		speed = WALK,
+		downTime = KO_TIME,
+		stagger = STAGGER_TIME,
+		dress = uniform,
+		lines = {},
+		-- A round in him (server/Gun through Bystanders' onShot): HP of them and he's dead. One
+		-- on the floor (out cold or tied) dies to the first.
+		onShot = function(by: Player?, from: Vector3, impulse: Vector3?, head: boolean?): boolean
+			local me = g
+			if not me or me.state == "Dead" then
+				return true
+			end
+			local t = os.clock()
+			me.hp -= if head then 2 else 1 -- (a round in the head: two of a body shot)
+			if me.state == "Out" or me.state == "Tied" then
+				me.hp = 0
+			end
+			if by then
+				makeHostile(me.site, by, from)
+				local pr = kit.rootOf(by)
+				if me.state ~= "Out" and me.state ~= "Down" and me.state ~= "Tied" and pr then
+					me.lastSeenAt = t
+					me.lastSeenPos = pr.Position
+					fight(me, by, t)
+				end
+			end
+			if me.hp <= 0 then
+				die(me)
+				Bystanders.kill(me.model, from, by, impulse)
+				if by then
+					Net.Event:FireAllClients("Feed", by.DisplayName .. " shot a security guard.")
+				end
+				witness(me, by)
+			else
+				me.holdUntil = t + 0.35
+				kit.sfx("PropBump", me.root.Position, { Volume = 0.5, PlaybackSpeed = 0.7 })
+			end
+			return true
+		end,
+		-- The bat: a first blow knocks him over (STAGGER_TIME), a second within 25 s knocks him out
+		-- cold for KO_TIME; the axe, a car, a hard throw: out at once. Up again, he's after whoever
+		-- did it.
+		onBonk = function(by: Player?, _count: number, out: boolean)
+			local me = g
+			if not me or me.state == "Dead" then
+				return
+			end
+			if me.state ~= "Tied" then
+				me.bonkedBy = by
+				if out then
+					knockedOut(me)
+				else
+					staggered(me)
+				end
+			end
+			witness(me, by)
+		end,
+	})
+	if not model then
+		return
+	end
+	if mine ~= token then
+		model:Destroy() -- (cleared while his clothes loaded)
+		return
+	end
+	local me: Guard = {
+		site = site,
+		model = model,
+		humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid,
+		root = model:FindFirstChild("HumanoidRootPart") :: BasePart,
+		head = model:FindFirstChild("Head") :: BasePart?,
+		walker = kit.walker(model),
+		route = route,
+		ri = ri % #route + 1,
+		state = "Patrol",
+		hp = HP,
+		target = nil,
+		lastSeenAt = -100,
+		lastSeenPos = nil,
+		watch = 0,
+		goal = nil,
+		pauseUntil = 0,
+		searchUntil = 0,
+		nextTurn = 0,
+		nextShot = 0,
+		nextLine = 0,
+		holdUntil = 0,
+		radioUntil = 0,
+		bonkedBy = nil,
+		drawn = false,
+		seen = nil,
+		seenPos = nil,
+		seenD = math.huge,
+		-- (A low voice each, a little different.)
+		voice = { Voice = "1", Pitch = rng:NextNumber(0.78, 0.9), Speed = rng:NextNumber(1.0, 1.1), Volume = 1.8 },
+	}
+	-- His pistol, in the holster (Career/Armed).
+	local lt = model:FindFirstChild("LowerTorso")
+	local half = if lt and lt:IsA("BasePart") then lt.Size.X / 2 else 1
+	Armed.equip(model, "Pistol", { part = "LowerTorso", at = CFrame.new(half, 0.3, 0.42) * HOLSTER_TURN })
+	g = me
+	byModel[model] = me
+	model:SetAttribute("Role", "guard")
+	model:SetAttribute("Guard", site.house.id)
+	model:SetAttribute("GuardState", "Patrol")
+	table.insert(site.guards, me)
+	kit.onThrownHit(model, function(speed: number, by: Player?, part: BasePart)
+		if me.state == "Dead" or me.state == "Out" or me.state == "Down" or me.state == "Tied" then
+			return
+		end
+		if by then
+			makeHostile(site, by, part.Position)
+		end
+		if speed >= THROWN_KO then
+			Bystanders.bonk(model, part.Position, by, part.AssemblyLinearVelocity * 0.4)
+		else
+			investigate(me, part.Position, os.clock())
+		end
+	end)
+	kit.tieable(model, {
+		canTie = function(): boolean
+			return me.state == "Out"
+		end,
+		onTied = function()
+			setState(me, "Tied")
+			draw(me, false)
+			kit.halt(me.walker)
+		end,
+	})
+end
+
+function Guards.start(out: any?)
+	if out then
+		map = out
+	end
+	if os.clock() - spawnedAt < 2 and #sites > 0 then
+		return -- (called twice for one heist start)
+	end
+	Guards.clear()
+	spawnedAt = os.clock()
+	token += 1
+	local mine = token
+	for _, house in (map and map.Houses) or {} do
+		if house.kind == "Police" then
+			continue -- (the station's officers are the police's: K)
+		end
+		local site: Site = {
+			house = house,
+			leash = kit.leashOf(house),
+			guards = {},
+			hostile = {},
+			radioedAt = -math.huge,
+		}
+		local routes = routesOf(site)
+		if #routes == 0 then
+			continue
+		end
+		table.insert(sites, site)
+		for _, route in routes do
+			task.spawn(spawnGuard, site, route, rng:NextInteger(1, #route), mine)
+		end
+	end
+end
+
+function Guards.clear()
+	token += 1
+	table.clear(sites)
+	table.clear(byModel)
+	Bystanders.clear(GROUP)
+end
+
+function Guards.stop()
+	Guards.clear()
+end
+
+-- A life gone (shot down, arrested, taken): no site holds a grudge against the new face, and
+-- whoever was on them goes back to their rounds (no guards waiting at the truck).
+function Guards.onPlayerDied(player: Player)
+	for _, site in sites do
+		site.hostile[player] = nil
+		for _, g in site.guards do
+			if g.bonkedBy == player then
+				g.bonkedBy = nil -- (he wakes to search, not to hunt the new face)
+			end
+			if g.target == player then
+				local st = g.state
+				if st == "Out" or st == "Down" or st == "Tied" or st == "Dead" then
+					g.target = nil -- (down stays down: no rounds for a guard on the floor)
+				else
+					backToRoute(g)
+				end
+			end
+		end
+	end
+end
+Guards.onPlayerRespawned = Guards.onPlayerDied
+
+-- Public -------------------------------------------------------------------------------------------------
+
+-- Sends a building's guards (the ones not already on someone) to look at `pos`. Cameras call it;
+-- `player` is who was seen, if anyone. Returns how many went.
+function Guards.alert(house: any, pos: Vector3, player: Player?, _why: string?): number
+	local site = siteOf(house)
+	if not site then
+		return 0
+	end
+	local t = os.clock()
+	local n = 0
+	for _, g in site.guards do
+		local s = g.state
+		if s == "Patrol" or s == "Pause" or s == "Return" or s == "Search" or s == "Investigate" then
+			investigate(g, pos, t)
+			if player then
+				g.lastSeenPos = pos
+			end
+			n += 1
+		elseif s == "Watch" or s == "Fight" then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Someone attacked the place (broke a camera, hurt someone): hostile to them from now on.
+function Guards.attacked(house: any, by: Player?, pos: Vector3?)
+	local site = siteOf(house)
+	if site then
+		makeHostile(site, by, pos)
+		if not by and pos then
+			Guards.alert(site.house, pos, nil, "attack")
+		end
+	end
+end
+
+-- Any guard there still on his feet.
+function Guards.has(house: any): boolean
+	local site = siteOf(house)
+	if not site then
+		return false
+	end
+	for _, g in site.guards do
+		if g.state ~= "Dead" and g.state ~= "Out" and g.state ~= "Tied" then
+			return true
+		end
+	end
+	return false
+end
+
+function Guards.describe(): string
+	local lines = {}
+	for _, site in sites do
+		local s = {}
+		for _, g in site.guards do
+			table.insert(
+				s,
+				string.format("%s hp%d%s", g.state, g.hp, if g.target then " → " .. g.target.Name else "")
+			)
+		end
+		local h = {}
+		for p in site.hostile do
+			table.insert(h, p.Name)
+		end
+		table.insert(
+			lines,
+			string.format(
+				"%s %s: %s%s",
+				tostring(site.house.id),
+				tostring(site.house.kind),
+				if #s > 0 then table.concat(s, ", ") else "(loading)",
+				if #h > 0 then " · hostile to " .. table.concat(h, ", ") else ""
+			)
+		)
+	end
+	return if #lines > 0 then table.concat(lines, " · ") else "no guards"
+end
+
+-- Night debug: `career guards` lists them; `spawn` brings them in now; `hostile` sets the nearest
+-- building's guards on you; `calm` calls them off; `aim` has every guard on his feet (not
+-- fighting) hold his pistol up (a look at it, nobody shot), `holster` puts it away again.
+function Guards.debug(d: { [string]: any })
+	d.guards = function(player: Player?, arg: any): string
+		local a = string.lower(tostring(arg or ""))
+		if a == "spawn" then
+			spawnedAt = -100
+			Guards.start()
+			return "guards spawning at " .. tostring(#sites) .. " buildings"
+		end
+		if (a == "hostile" or a == "calm") and player then
+			local r = kit.rootOf(player) or (player.Character and player.Character.PrimaryPart)
+			local best, bestD = nil, math.huge
+			for _, site in sites do
+				local c = if site.leash then site.leash.center else nil
+				local dd = if r and c then (c - r.Position).Magnitude else 0
+				if dd < bestD then
+					best, bestD = site, dd
+				end
+			end
+			if not best then
+				return "no guards"
+			end
+			if a == "hostile" then
+				makeHostile(best, player, r and r.Position)
+			else
+				table.clear(best.hostile)
+				for _, g in best.guards do
+					if g.state == "Fight" or g.state == "Watch" or g.state == "Search" then
+						backToRoute(g)
+					end
+				end
+			end
+			return a .. ": " .. tostring(best.house.id)
+		end
+		if a == "aim" or a == "holster" then
+			local n = 0
+			for _, site in sites do
+				for _, g in site.guards do
+					local st = g.state
+					if st ~= "Dead" and st ~= "Out" and st ~= "Down" and st ~= "Tied" and st ~= "Fight" then
+						draw(g, a == "aim")
+						n += 1
+					end
+				end
+			end
+			return string.format("%d guards' pistols %s", n, if a == "aim" then "up" else "away")
+		end
+		if a == "ko" and player then
+			-- (the nearest guard takes a bat blow from `player`: the first knocks him over, a second
+			-- within 25 s knocks him out; the reply is his state)
+			local r = kit.rootOf(player) or (player.Character and player.Character.PrimaryPart)
+			local best, bestD = nil, math.huge
+			for _, site in sites do
+				for _, g in site.guards do
+					local dd = if r and g.root then (g.root.Position - r.Position).Magnitude else math.huge
+					if g.state ~= "Dead" and dd < bestD then
+						best, bestD = g, dd
+					end
+				end
+			end
+			if not best then
+				return "no guards"
+			end
+			local hit = Bystanders.bonk(best.model, best.root.Position + best.root.CFrame.LookVector * 2, player)
+			return string.format(
+				"%s %.0f studs: %s · %s · after %s",
+				if hit then "knocked down" else "already down",
+				bestD,
+				best.state,
+				tostring(best.target and "a target" or "no target"),
+				tostring(best.bonkedBy and "the bonker" or "nobody")
+			)
+		end
+		return Guards.describe()
+	end
+end
+
+-- A noise on the grounds: a shot or a blast there makes whoever did it an enemy; anything loud
+-- (glass, an axe on a door, a torch on a safe) brings them to look.
+local function heard(pos: Vector3, radius: number, kind: string, source: Player?)
+	local t = os.clock()
+	for _, site in sites do
+		local near = onSite(site, pos, if kind == "Explosion" then 20 else 6)
+		if not near then
+			continue
+		end
+		if (kind == "Gunshot" or kind == "Explosion") and source then
+			makeHostile(site, source, pos)
+		elseif radius >= 25 then
+			for _, g in site.guards do
+				investigate(g, pos, t)
+			end
+		end
+	end
+end
+
+function Guards.init(a: any, b: any?)
+	if b ~= nil then
+		Game, map = a, b
+	elseif type(a) == "table" and a.Houses ~= nil then
+		map = a
+	else
+		Game = a
+	end
+	Bystanders.preload(LOOKS)
+	if started then
+		return
+	end
+	started = true
+	if Game and Game.Noise then
+		Game.Noise.listen(function(pos: Vector3, radius: number, kind: string, source: Player?)
+			if #sites > 0 then
+				heard(pos, radius, kind, source)
+			end
+		end)
+	end
+	-- Someone hurt a resident there (or on the grounds): the guards are after them.
+	Residents.onAttacked(function(house: any, by: Player?, model: Model)
+		local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local at = if root then root.Position else nil
+		for _, site in sites do
+			if site.house == house or (at and onSite(site, at)) then
+				makeHostile(site, by, at)
+			end
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(p)
+		for _, site in sites do
+			site.hostile[p] = nil
+		end
+	end)
+	local acc = 0
+	local look = false
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.1 or #sites == 0 then
+			return
+		end
+		local step = acc
+		acc = 0
+		look = not look
+		local t = os.clock()
+		for _, site in sites do
+			for _, g in site.guards do
+				local ok, err = pcall(guardTick, g, t, step, look)
+				if not ok then
+					warn("[Guards]", err)
+				end
+			end
+		end
+	end)
+end
+
+return Guards

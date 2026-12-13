@@ -1,0 +1,1684 @@
+-- ModuleScript → ServerScriptService.Server.Gun
+-- The guns (Config.Guns: a pistol and a rifle): each bought once (the buy confirm, client
+-- UI/Confirm, from its hotbar square) and yours for good, both fed from one pocket of rounds found
+-- in the nights' containers (Search's `{ ammo = n }` loot, dealt by Gun.scatter), lying out at
+-- Night 1's woods camps (Gun.campRounds), dropped by creatures you kill (Minions' `drops`, in a
+-- Gun.ammoBox), or bought when the pistol clicks empty.
+--   Clicking with one out: client/Gun sends the camera's look and origin through "Use"
+--   (Items.use → Gun.use). Everything is checked here: owned, a round left, the cooldown, able
+--   to act. Then one round is spent and the shot is cast from the head along the look.
+--   A minion takes Damage (HeadDamage on its Head) through Minions.damage (with { source = "Gun" },
+--   so a kind can take a bullet differently: Night 1's grinner may bolt). Seized by one (Minions'
+--   finisher) you can still shoot, from the kill cam, and a hit breaks it off. A friend (same place
+--   as you, as with the bat) is knocked flat from afar, no harm done. A bystander goes down as if
+--   bonked (unless its night says otherwise: Bystanders' onShot). The teacher can't be hurt or
+--   killed, but a hit makes him flinch and come for you, and hits close together (each gun's
+--   StunHit; two pistol rounds within a few seconds) stun him: he reels back, dazed, long enough
+--   to get away, then goes to look where the shots came from.
+--   He can't be stunned again for a while after (Config.Monster.Stun, Monster's shot). Keep
+--   putting rounds in him (six pistol hits in half a minute, Config.Monster.Down) and he goes
+--   DOWN: he falls and lies there for 30 s, then gets up and goes looking. Shoot him
+--   while he has a friend in his grip and they tear free. The shooter hears about it in one
+--   quiet line ("He's reeling. Run.").
+--   Every shot in a night is heard a long way off (Noise): that's the price.
+-- One "GunFx" event tells every client what happened; client/Gun draws and plays it.
+-- The napalm launcher (Config.Guns .Flame, .Lob; still "Flamethrower" inside) goes through the same
+-- checks, then server/Flame lobs a glob of napalm instead of a bullet (Flame.lob: it flies it and
+-- resolves where it bursts).
+-- The minigun (.SpinUp, Career only): held down it winds up first, SpinUp seconds with no rounds
+-- ("GunSpin" lets everyone else hear it), then each tick fires .Pellets rounds, each up to .Spread
+-- degrees off the look, from its own belt (.AmmoAttr, at most .Belt: Gun.fillBelts fills it, and
+-- Career/Arms does at every job's start). One "GunBurst" a tick carries where every round went.
+-- Heard every .NoiseGap seconds while it fires, not every tick. Same hits as the pistol's.
+-- The fire staff (.Bolt, Career only): the same checks, then Gun.bolt (Career/Arms) flies its bolt.
+-- Cars (a "FreeCar" model's Hull) take rounds too: FreeCar.weaponHit, the gun's Damage ×
+-- Vehicles.Wreck.GunMult (FreeCar blows one past its hp; a dead engine at the first hit).
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
+
+local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Flame = require(script.Parent.Flame)
+
+local Gun = {}
+
+local Game
+local BRASS = Color3.fromRGB(230, 200, 140)
+local WARN = Color3.fromRGB(255, 160, 160)
+local QUIET = Color3.fromRGB(232, 224, 210) -- (the HUD's own off-white: what a shot did to him)
+-- The client holds clicks to the gun's Cooldown; network jitter can bunch two of them up a little.
+local SLACK = 0.12
+local nextShot: { [Player]: number } = {}
+local nextBuy: { [Player]: number } = {}
+local nextNoise: { [Player]: number } = {} -- (a burst gun: heard every NoiseGap, not every tick)
+local placed: { any } = {} -- this round's boxes of rounds (debug: Gun.where)
+
+local function notify(player: Player, text: string, color: Color3?)
+	Net.Event:FireClient(player, "Notify", text, color or BRASS)
+end
+
+-- FreeCar (server/Vehicles/FreeCar), looked up the first time a round hits a car.
+local freeCarMod: any = nil
+local function freeCar(): any
+	if freeCarMod == nil then
+		local ok, fc = pcall(function()
+			return require(script.Parent.Vehicles.FreeCar) :: any
+		end)
+		freeCarMod = if ok and typeof(fc) == "table" then fc else false
+	end
+	return if freeCarMod then freeCarMod else nil
+end
+
+-- Rounds ------------------------------------------------------------------------------------------
+-- The pistol feeds from the pocket (Data.ammo); a belt-fed gun (Config.Guns .AmmoAttr: the
+-- minigun) from its own belt, a player attribute of at most .Belt rounds. Not saved: full again
+-- at every Career job's start (Career/Arms), when it's bought, and the first time it's wanted.
+
+-- Every belt-fed gun of `player`'s (just `id`, if given) full again.
+function Gun.fillBelts(player: Player, id: string?)
+	for _, gun in Config.Gear do
+		if gun.AmmoAttr and (id == nil or gun.Id == id) and Game.Data.ownsGear(player, gun.Id) then
+			player:SetAttribute(gun.AmmoAttr, gun.Belt or gun.Rounds or 0)
+		end
+	end
+end
+
+local function roundsOf(player: Player, gun): number
+	if not gun.AmmoAttr then
+		return Game.Data.ammo(player)
+	end
+	local v = player:GetAttribute(gun.AmmoAttr)
+	if v == nil and Game.Data.ownsGear(player, gun.Id) then
+		Gun.fillBelts(player, gun.Id) -- (never handed one yet: a full belt)
+		v = player:GetAttribute(gun.AmmoAttr)
+	end
+	return if typeof(v) == "number" then v else 0
+end
+
+local function setRounds(player: Player, gun, n: number)
+	if gun.AmmoAttr then
+		player:SetAttribute(gun.AmmoAttr, math.clamp(math.floor(n), 0, gun.Belt or math.huge))
+	else
+		Game.Data.setAmmo(player, n)
+	end
+end
+
+-- The held guns --------------------------------------------------------------------------------
+-- ServerStorage.CreatorStore.Gear.<Id> when it's there (a Model with PrimaryPart "Handle" at the
+-- grip, the rest welded to it, barrel along -Z, up +Y, a transparent "Muzzle" part at the barrel's
+-- tip), scaled so its longest side is the gun's Length. Else a part-built one in the same frame.
+-- Gun space → hand space: the barrel runs out past the fingers (the hand's -Y) with the sights
+-- toward the back of the hand (-Z), so it points wherever the arm points.
+local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0)
+
+local function grip(isR6: boolean): CFrame
+	return (if isR6 then CFrame.new(0, -0.95, 0) else CFrame.new(0, -0.2, 0)) * GUN_FRAME
+end
+
+-- client/Avatar's two-handed hold reads two attachments: "AimGrip", the gun's own frame at the
+-- grip (where the right hand goes), and "AimSupport", where the left hand goes: under the rifle's
+-- handguard (about half way to the muzzle, below the bore), cupping the pistol's grip.
+local function mark(part: BasePart, name: string, at: CFrame)
+	local a = Instance.new("Attachment")
+	a.Name = name
+	a.CFrame = part.CFrame:ToObjectSpace(at)
+	a.Parent = part
+end
+
+local function marks(part: BasePart, pivot: CFrame, gun, muzzle: Vector3)
+	local tip = pivot:PointToObjectSpace(muzzle)
+	local support = if gun.Id == "FireStaff"
+		then Vector3.new(0, -0.03, tip.Z * 0.34) -- (further up the shaft)
+		elseif gun.Id == "Rifle" or gun.Id == "Flamethrower" or gun.Id == "Minigun" then Vector3.new(
+			0,
+			tip.Y - 0.28,
+			tip.Z * 0.48
+		)
+		else Vector3.new(-0.2, -0.2, 0.15)
+	mark(part, "AimGrip", pivot)
+	mark(part, "AimSupport", pivot * CFrame.new(support))
+end
+
+-- Nothing in a store model may run or talk.
+local function strip(m: Instance)
+	for _, d in m:GetDescendants() do
+		if
+			d:IsA("LuaSourceContainer")
+			or d:IsA("RemoteEvent")
+			or d:IsA("RemoteFunction")
+			or d:IsA("UnreliableRemoteEvent")
+			or d:IsA("BindableEvent")
+			or d:IsA("BindableFunction")
+			or d:IsA("Sound")
+			or d:IsA("LayerCollector")
+		then
+			d:Destroy()
+		end
+	end
+end
+
+local function template(id: string): Model?
+	local store = ServerStorage:FindFirstChild("CreatorStore")
+	local gear = store and store:FindFirstChild("Gear")
+	local tpl = gear and gear:FindFirstChild(id)
+	return if tpl and tpl:IsA("Model") then tpl else nil
+end
+
+local function muzzleOf(m: Model): Vector3?
+	local muzzle = m:FindFirstChild("Muzzle", true)
+	if muzzle and muzzle:IsA("BasePart") then
+		return muzzle.Position
+	elseif muzzle and muzzle:IsA("Attachment") then
+		return muzzle.WorldPosition
+	end
+	return nil
+end
+
+local function fromTemplate(character: Model, hand: BasePart, isR6: boolean, gun): boolean
+	local tpl = template(gun.Id)
+	if not tpl then
+		return false
+	end
+	local m = tpl:Clone()
+	strip(m)
+	local handle = m.PrimaryPart or m:FindFirstChild("Handle")
+	if not handle or not handle:IsA("BasePart") then
+		m:Destroy()
+		return false
+	end
+	local _, size = m:GetBoundingBox()
+	local long = math.max(size.X, size.Y, size.Z)
+	if long > 0.1 then
+		pcall(function()
+			m:ScaleTo(m:GetScale() * gun.Length / long)
+		end)
+	end
+	m.Name = "Held" .. gun.Id
+	m:SetAttribute("Item", gun.Id)
+	local frame = grip(isR6)
+	local pivot = hand.CFrame * frame
+	m:PivotTo(pivot)
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Massless = true
+			d.CastShadow = false
+		elseif d:IsA("Model") then
+			d:SetAttribute("Item", gun.Id) -- (client/Avatar goes by each part's nearest model)
+		end
+	end
+	-- The hand holds the grip; the template's own welds keep the rest on it.
+	local w = Instance.new("Weld")
+	w.Name = "HeldGrip"
+	w.Part0 = hand
+	w.Part1 = handle
+	w.C0 = frame
+	w.C1 = handle.CFrame:ToObjectSpace(m:GetPivot())
+	w.Parent = handle
+	local tip = muzzleOf(m)
+	if not tip then
+		-- (None marked: the front of the bounding box, at the bore's height.)
+		local box, extent = m:GetBoundingBox()
+		tip = (box * CFrame.new(0, extent.Y / 4, -extent.Z / 2)).Position
+		local a = Instance.new("Attachment")
+		a.Name = "Muzzle"
+		a.Position = handle.CFrame:PointToObjectSpace(tip)
+		a.Parent = handle
+	end
+	marks(handle, pivot, gun, tip)
+	m.Parent = character
+	return true
+end
+
+local BLACK = Color3.fromRGB(30, 30, 33)
+local STEEL = Color3.fromRGB(52, 54, 58)
+local DARK = Color3.fromRGB(40, 41, 45)
+local METAL = Enum.Material.Metal
+local POLYMER = Enum.Material.SmoothPlastic
+local ALONG = CFrame.Angles(0, math.rad(90), 0) -- a cylinder's axis (local X) down the barrel
+
+-- A plain black 9mm, slide and all, about a stud long.
+local function primitivePistol(character: Model, hand: BasePart, isR6: boolean, gun)
+	local frame = grip(isR6)
+	local _, part = Game.Items.prop(character, gun.Id, hand, frame)
+	local handle = part(
+		"Grip",
+		Vector3.new(0.13, 0.46, 0.2),
+		CFrame.new(0, -0.06, 0.07) * CFrame.Angles(math.rad(-14), 0, 0),
+		BLACK,
+		POLYMER
+	)
+	part("Frame", Vector3.new(0.12, 0.1, 0.62), CFrame.new(0, 0.21, -0.22), BLACK, POLYMER)
+	part("Slide", Vector3.new(0.135, 0.15, 0.86), CFrame.new(0, 0.33, -0.3), STEEL, METAL)
+	part("Bore", Vector3.new(0.06, 0.07, 0.07), CFrame.new(0, 0.34, -0.75) * ALONG, DARK, METAL, Enum.PartType.Cylinder)
+	part("Guard", Vector3.new(0.035, 0.03, 0.22), CFrame.new(0, 0.07, -0.16), BLACK, POLYMER)
+	part("GuardFront", Vector3.new(0.035, 0.12, 0.03), CFrame.new(0, 0.12, -0.27), BLACK, POLYMER)
+	part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.13, -0.1), DARK, METAL)
+	part("RearSight", Vector3.new(0.1, 0.05, 0.05), CFrame.new(0, 0.425, 0.09), DARK, METAL)
+	part("FrontSight", Vector3.new(0.03, 0.05, 0.04), CFrame.new(0, 0.425, -0.68), DARK, METAL)
+	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0.34, -0.79), DARK, METAL)
+	muzzle.Transparency = 1
+	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
+end
+
+-- A plain semi-auto rifle: stock, receiver, curved magazine, handguard and barrel, about 3.2 long.
+local function primitiveRifle(character: Model, hand: BasePart, isR6: boolean, gun)
+	local frame = grip(isR6)
+	local _, part = Game.Items.prop(character, gun.Id, hand, frame)
+	local handle = part(
+		"Grip",
+		Vector3.new(0.13, 0.44, 0.2),
+		CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+		BLACK,
+		POLYMER
+	)
+	part("Receiver", Vector3.new(0.17, 0.28, 0.9), CFrame.new(0, 0.2, -0.23), STEEL, METAL)
+	part("Rail", Vector3.new(0.1, 0.05, 0.8), CFrame.new(0, 0.365, -0.25), DARK, METAL)
+	part("Handguard", Vector3.new(0.19, 0.2, 0.77), CFrame.new(0, 0.2, -1.065), BLACK, POLYMER)
+	part(
+		"Barrel",
+		Vector3.new(0.72, 0.075, 0.075),
+		CFrame.new(0, 0.22, -1.81) * ALONG,
+		DARK,
+		METAL,
+		Enum.PartType.Cylinder
+	)
+	part("FrontSight", Vector3.new(0.04, 0.17, 0.05), CFrame.new(0, 0.36, -1.5), DARK, METAL)
+	part("RearSight", Vector3.new(0.07, 0.08, 0.1), CFrame.new(0, 0.43, 0.1), DARK, METAL)
+	part(
+		"Magazine",
+		Vector3.new(0.11, 0.48, 0.2),
+		CFrame.new(0, -0.14, -0.42) * CFrame.Angles(math.rad(14), 0, 0),
+		DARK,
+		METAL
+	)
+	part("Guard", Vector3.new(0.035, 0.03, 0.2), CFrame.new(0, 0.02, -0.14), BLACK, POLYMER)
+	part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.08, -0.1), DARK, METAL)
+	part("Stock", Vector3.new(0.13, 0.3, 0.78), CFrame.new(0, 0.14, 0.61), BLACK, POLYMER)
+	part("ButtPad", Vector3.new(0.14, 0.38, 0.06), CFrame.new(0, 0.12, 1.03), DARK, Enum.Material.Rubber)
+	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0.22, -2.19), DARK, METAL)
+	muzzle.Transparency = 1
+	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
+end
+
+-- A flamethrower, about 3.4 long: a pistol grip and a shoulder brace, a scuffed red fuel tank
+-- slung under the body with a hose up into it, a front handle, a long shielded tube and a brass
+-- nozzle with its pilot flame (addPilot).
+local TANK_RED = Color3.fromRGB(128, 34, 26)
+local NOZZLE_BRASS = Color3.fromRGB(170, 132, 70)
+local function primitiveFlamethrower(character: Model, hand: BasePart, isR6: boolean, gun)
+	local frame = grip(isR6)
+	local _, part = Game.Items.prop(character, gun.Id, hand, frame)
+	local cyl = Enum.PartType.Cylinder
+	local handle = part(
+		"Grip",
+		Vector3.new(0.13, 0.44, 0.2),
+		CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+		BLACK,
+		POLYMER
+	)
+	part("Body", Vector3.new(0.22, 0.3, 1.1), CFrame.new(0, 0.2, -0.32), STEEL, METAL)
+	part("Brace", Vector3.new(0.12, 0.26, 0.62), CFrame.new(0, 0.14, 0.5), BLACK, POLYMER)
+	part("BracePad", Vector3.new(0.14, 0.34, 0.06), CFrame.new(0, 0.12, 0.82), DARK, Enum.Material.Rubber)
+	part("Guard", Vector3.new(0.035, 0.03, 0.2), CFrame.new(0, 0.02, -0.14), BLACK, POLYMER)
+	part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.08, -0.1), DARK, METAL)
+	part("Tank", Vector3.new(1.05, 0.42, 0.42), CFrame.new(0, -0.24, -0.62) * ALONG, TANK_RED, METAL, cyl)
+	part("TankCapFront", Vector3.new(0.05, 0.36, 0.36), CFrame.new(0, -0.24, -1.16) * ALONG, DARK, METAL, cyl)
+	part("TankCapBack", Vector3.new(0.05, 0.36, 0.36), CFrame.new(0, -0.24, -0.08) * ALONG, DARK, METAL, cyl)
+	part(
+		"TankStrap",
+		Vector3.new(0.08, 0.46, 0.46),
+		CFrame.new(0, -0.24, -0.62) * ALONG,
+		BLACK,
+		Enum.Material.Fabric,
+		cyl
+	)
+	part("Valve", Vector3.new(0.1, 0.12, 0.1), CFrame.new(0, -0.24, -0.02), NOZZLE_BRASS, METAL)
+	-- The hose: out of the tank's back, up and into the body.
+	part(
+		"Hose",
+		Vector3.new(0.42, 0.07, 0.07),
+		CFrame.new(0, -0.02, 0.06) * CFrame.Angles(math.rad(90), 0, 0) * ALONG,
+		BLACK,
+		Enum.Material.Rubber,
+		cyl
+	)
+	part("FrontHandle", Vector3.new(0.12, 0.36, 0.16), CFrame.new(0, -0.08, -1.42), BLACK, POLYMER)
+	part("Tube", Vector3.new(1.7, 0.13, 0.13), CFrame.new(0, 0.22, -1.7) * ALONG, DARK, METAL, cyl)
+	part(
+		"Shield",
+		Vector3.new(0.95, 0.24, 0.24),
+		CFrame.new(0, 0.22, -1.42) * ALONG,
+		STEEL,
+		Enum.Material.DiamondPlate,
+		cyl
+	)
+	part("Nozzle", Vector3.new(0.16, 0.2, 0.2), CFrame.new(0, 0.22, -2.6) * ALONG, NOZZLE_BRASS, METAL, cyl)
+	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0.22, -2.72), DARK, METAL)
+	muzzle.Transparency = 1
+	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
+end
+
+-- A minigun, about 3.4 long: a pistol grip and a spade handle at the back, a blocky receiver with
+-- the motor on its right, six barrels round a spindle held by three clamps, a front grip under
+-- them, a carry handle on top, and the ammo can on the left with its feed chute.
+local OLIVE_CAN = Color3.fromRGB(70, 74, 52)
+local function primitiveMinigun(character: Model, hand: BasePart, isR6: boolean, gun)
+	local frame = grip(isR6)
+	local _, part = Game.Items.prop(character, gun.Id, hand, frame)
+	local cyl = Enum.PartType.Cylinder
+	local handle = part(
+		"Grip",
+		Vector3.new(0.13, 0.44, 0.2),
+		CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+		BLACK,
+		POLYMER
+	)
+	part("Spade", Vector3.new(0.14, 0.34, 0.42), CFrame.new(0, 0.14, 0.42), BLACK, POLYMER)
+	part("SpadePad", Vector3.new(0.16, 0.4, 0.06), CFrame.new(0, 0.14, 0.65), DARK, Enum.Material.Rubber)
+	part("Guard", Vector3.new(0.035, 0.03, 0.2), CFrame.new(0, 0.02, -0.14), BLACK, POLYMER)
+	part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.08, -0.1), DARK, METAL)
+	part("Receiver", Vector3.new(0.36, 0.38, 0.9), CFrame.new(0, 0.24, -0.3), STEEL, METAL)
+	part("Motor", Vector3.new(0.46, 0.24, 0.24), CFrame.new(0.27, 0.2, -0.2) * ALONG, DARK, METAL, cyl)
+	part("MotorCap", Vector3.new(0.05, 0.27, 0.27), CFrame.new(0.27, 0.2, 0.04) * ALONG, STEEL, METAL, cyl)
+	part("Spindle", Vector3.new(1.95, 0.09, 0.09), CFrame.new(0, 0.24, -1.72) * ALONG, DARK, METAL, cyl)
+	for i = 0, 5 do
+		local a = i * math.pi / 3
+		part(
+			"Barrel",
+			Vector3.new(1.95, 0.07, 0.07),
+			CFrame.new(math.cos(a) * 0.115, 0.24 + math.sin(a) * 0.115, -1.72) * ALONG,
+			DARK,
+			METAL,
+			cyl
+		)
+	end
+	for _, z in { -0.8, -1.55, -2.58 } do
+		part("Clamp", Vector3.new(0.07, 0.36, 0.36), CFrame.new(0, 0.24, z) * ALONG, STEEL, METAL, cyl)
+	end
+	part("CarryHandle", Vector3.new(0.06, 0.06, 0.5), CFrame.new(0, 0.56, -0.42), BLACK, METAL)
+	part("CarryPostBack", Vector3.new(0.06, 0.14, 0.06), CFrame.new(0, 0.47, -0.2), BLACK, METAL)
+	part("CarryPostFront", Vector3.new(0.06, 0.14, 0.06), CFrame.new(0, 0.47, -0.64), BLACK, METAL)
+	part("FrontGrip", Vector3.new(0.12, 0.32, 0.15), CFrame.new(0, -0.08, -1.3), BLACK, POLYMER)
+	part("FrontGripMount", Vector3.new(0.14, 0.08, 0.2), CFrame.new(0, 0.08, -1.3), DARK, METAL)
+	part("AmmoCan", Vector3.new(0.3, 0.42, 0.56), CFrame.new(-0.35, 0.02, -0.28), OLIVE_CAN, METAL)
+	part("AmmoLid", Vector3.new(0.32, 0.04, 0.58), CFrame.new(-0.35, 0.25, -0.28), DARK, METAL)
+	part(
+		"Chute",
+		Vector3.new(0.08, 0.12, 0.44),
+		CFrame.new(-0.2, 0.3, -0.34) * CFrame.Angles(0, 0, math.rad(-35)),
+		BLACK,
+		Enum.Material.Fabric
+	)
+	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0.24, -2.72), DARK, METAL)
+	muzzle.Transparency = 1
+	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
+end
+
+-- A fire staff, about 4.3 long: old dark wood, iron bands, a leather wrap where the hand goes, and
+-- at its head an iron socket with four claws round a coal (addEmber lights it).
+local STAFF_WOOD = Color3.fromRGB(46, 34, 26)
+local STAFF_IRON = Color3.fromRGB(44, 42, 40)
+local STAFF_WRAP = Color3.fromRGB(64, 46, 32)
+local COAL = Color3.fromRGB(38, 24, 18)
+local function primitiveFireStaff(character: Model, hand: BasePart, isR6: boolean, gun)
+	local frame = grip(isR6)
+	local _, part = Game.Items.prop(character, gun.Id, hand, frame)
+	local cyl = Enum.PartType.Cylinder
+	local wood = Enum.Material.Wood
+	local handle =
+		part("Wrap", Vector3.new(0.5, 0.19, 0.19), CFrame.new(0, 0, 0) * ALONG, STAFF_WRAP, Enum.Material.Fabric, cyl)
+	part("Shaft", Vector3.new(3.8, 0.15, 0.15), CFrame.new(0, 0, -1.0) * ALONG, STAFF_WOOD, wood, cyl)
+	part("Butt", Vector3.new(0.12, 0.18, 0.18), CFrame.new(0, 0, 0.92) * ALONG, STAFF_IRON, METAL, cyl)
+	for _, z in { 0.55, -0.95, -2.45 } do
+		part("Band", Vector3.new(0.07, 0.19, 0.19), CFrame.new(0, 0, z) * ALONG, STAFF_IRON, METAL, cyl)
+	end
+	-- (a knot or two in the wood)
+	part("Knot", Vector3.new(0.12, 0.12, 0.12), CFrame.new(0.06, 0.03, -1.7), STAFF_WOOD, wood, Enum.PartType.Ball)
+	part("Knot", Vector3.new(0.1, 0.1, 0.1), CFrame.new(-0.05, -0.04, -0.3), STAFF_WOOD, wood, Enum.PartType.Ball)
+	part("Socket", Vector3.new(0.24, 0.24, 0.24), CFrame.new(0, 0, -2.98) * ALONG, STAFF_IRON, METAL, cyl)
+	for i = 0, 3 do
+		local a = i * math.pi / 2 + math.pi / 4
+		local out = Vector3.new(math.cos(a), math.sin(a), 0)
+		part(
+			"Claw",
+			Vector3.new(0.05, 0.05, 0.5),
+			CFrame.new(out * 0.13 + Vector3.new(0, 0, -3.25))
+				* CFrame.Angles(math.sin(a) * math.rad(14), -math.cos(a) * math.rad(14), 0), -- (tips out)
+			STAFF_IRON,
+			METAL
+		)
+	end
+	part("Coal", Vector3.new(0.24, 0.24, 0.24), CFrame.new(0, 0, -3.28), COAL, Enum.Material.Slate, Enum.PartType.Ball)
+	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0, -3.36), DARK, METAL)
+	muzzle.Transparency = 1
+	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
+end
+
+-- The pilot flame: a small blue-hearted flame under the nozzle, always lit while it's held (it's
+-- what lights you up between globs; client/Flame flickers its glow).
+local function addPilot(character: Model, gun)
+	local m = character:FindFirstChild("Held" .. gun.Id)
+	local aim = m and m:FindFirstChild("AimGrip", true)
+	local handle = aim and aim.Parent
+	if not m or not aim or not aim:IsA("Attachment") or not handle or not handle:IsA("BasePart") then
+		return
+	end
+	local pivot = aim.WorldCFrame
+	local muzzle = muzzleOf(m)
+	local tip = if muzzle then pivot:PointToObjectSpace(muzzle) else Vector3.new(0, 0.22, -gun.Length * 0.8)
+	local p = Instance.new("Part")
+	p.Name = "Pilot"
+	p.Size = Vector3.new(0.08, 0.08, 0.08)
+	p.Shape = Enum.PartType.Ball
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(120, 170, 255)
+	p.CFrame = pivot * CFrame.new(tip + Vector3.new(0, -0.12, 0.06))
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.CastShadow = false
+	local w = Instance.new("Weld")
+	w.Name = "PilotMount"
+	w.Part0 = handle
+	w.Part1 = p
+	w.C0 = handle.CFrame:ToObjectSpace(p.CFrame)
+	w.Parent = p
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "PilotFlame"
+	e.Texture = "rbxasset://textures/particles/fire_main.dds"
+	e.Color = ColorSequence.new(Color3.fromRGB(140, 180, 255), Color3.fromRGB(255, 160, 70))
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new(0.16, 0.04)
+	e.Lifetime = NumberRange.new(0.15, 0.3)
+	e.Speed = NumberRange.new(0.6, 1.2)
+	e.EmissionDirection = Enum.NormalId.Top
+	e.SpreadAngle = Vector2.new(10, 10)
+	e.Rate = 30
+	e.Parent = p
+	local l = Instance.new("PointLight")
+	l.Name = "PilotLight"
+	l.Color = Color3.fromRGB(255, 160, 90)
+	l.Range = 9
+	l.Brightness = 0.8
+	l.Shadows = false
+	l:SetAttribute("Base", 0.8)
+	l:SetAttribute("Manual", true) -- (client/Avatar's prop lights leave it be)
+	CollectionService:AddTag(l, "FlameLight")
+	l.Parent = p
+	p.Parent = m
+end
+
+-- The fire staff's coal: a glowing ember at its head, smouldering while it's held (client/Flame
+-- flickers its glow). On a Creator Store model too: at its Muzzle.
+local function addEmber(character: Model, gun)
+	local m = character:FindFirstChild("Held" .. gun.Id)
+	local aim = m and m:FindFirstChild("AimGrip", true)
+	local handle = aim and aim.Parent
+	if not m or not aim or not aim:IsA("Attachment") or not handle or not handle:IsA("BasePart") then
+		return
+	end
+	local pivot = aim.WorldCFrame
+	local muzzle = muzzleOf(m)
+	local tip = if muzzle then pivot:PointToObjectSpace(muzzle) else Vector3.new(0, 0, -gun.Length * 0.78)
+	local p = Instance.new("Part")
+	p.Name = "Ember"
+	p.Size = Vector3.new(0.17, 0.17, 0.17)
+	p.Shape = Enum.PartType.Ball
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(255, 112, 36)
+	p.CFrame = pivot * CFrame.new(tip + Vector3.new(0, 0, 0.1))
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.CastShadow = false
+	local w = Instance.new("Weld")
+	w.Name = "EmberMount"
+	w.Part0 = handle
+	w.Part1 = p
+	w.C0 = handle.CFrame:ToObjectSpace(p.CFrame)
+	w.Parent = p
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "EmberFlame"
+	e.Texture = "rbxasset://textures/particles/fire_main.dds"
+	e.Color = ColorSequence.new(Color3.fromRGB(255, 196, 110), Color3.fromRGB(200, 60, 20))
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new(0.22, 0.05)
+	e.Transparency = NumberSequence.new(0.2, 1)
+	e.Lifetime = NumberRange.new(0.25, 0.45)
+	e.Speed = NumberRange.new(0.4, 1)
+	e.Acceleration = Vector3.new(0, 2.5, 0)
+	e.SpreadAngle = Vector2.new(25, 25)
+	e.Rate = 22
+	e.Parent = p
+	local l = Instance.new("PointLight")
+	l.Name = "EmberLight"
+	l.Color = Color3.fromRGB(255, 130, 60)
+	l.Range = 8
+	l.Brightness = 0.7
+	l.Shadows = false
+	l:SetAttribute("Base", 0.7)
+	l:SetAttribute("Manual", true) -- (client/Avatar's prop lights leave it be)
+	CollectionService:AddTag(l, "FlameLight")
+	l.Parent = p
+	p.Parent = m
+end
+
+-- The gun light (Config.Perks "GunLight"): a short black lamp clamped under the barrel, lens
+-- forward, on every held gun. Built on all of them and shown only while its owner has the perk.
+-- Its lights ("GunLightEmitter": Beam + Spill, Manual so client/Avatar's prop lights leave them
+-- be) start off; every client switches them from the owner's FlashlightOn, as with the flashlight.
+-- (Your own view light is client/Avatar's local rig, whatever's in your hands.)
+local LAMP = Color3.fromRGB(26, 26, 28)
+local function addLamp(character: Model, gun)
+	local m = character:FindFirstChild("Held" .. gun.Id)
+	local aim = m and m:FindFirstChild("AimGrip", true)
+	local handle = aim and aim.Parent
+	if not m or not aim or not aim:IsA("Attachment") or not handle or not handle:IsA("BasePart") then
+		return
+	end
+	local pivot = aim.WorldCFrame -- the gun's own frame: barrel down -Z, up +Y
+	local muzzle = muzzleOf(m)
+	local tip = if muzzle then pivot:PointToObjectSpace(muzzle) else Vector3.new(0, 0.3, -gun.Length * 0.75)
+	local rifle = gun.Id == "Rifle" or gun.Id == "Minigun"
+	local long, wide = if rifle then 0.36 else 0.26, if rifle then 0.13 else 0.1
+	local at = Vector3.new(0, tip.Y - (if rifle then 0.17 else 0.15), if rifle then tip.Z * 0.66 else tip.Z + 0.2)
+	local parts: { BasePart } = {}
+	local function piece(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, cyl: boolean)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		if cyl then
+			p.Shape = Enum.PartType.Cylinder
+		end
+		p.Color = color
+		p.Material = material
+		p.CFrame = pivot * cf
+		p.Anchored = false
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = false
+		local w = Instance.new("Weld")
+		w.Name = "GunLightMount"
+		w.Part0 = handle
+		w.Part1 = p
+		w.C0 = handle.CFrame:ToObjectSpace(p.CFrame)
+		w.Parent = p
+		p.Parent = m
+		table.insert(parts, p)
+		return p
+	end
+	piece("GunLightBody", Vector3.new(long, wide, wide), CFrame.new(at) * ALONG, LAMP, METAL, true)
+	piece(
+		"GunLightClamp",
+		Vector3.new(wide * 0.7, 0.1, long * 0.5),
+		CFrame.new(at + Vector3.new(0, wide * 0.5 + 0.03, 0.02)),
+		DARK,
+		METAL,
+		false
+	)
+	piece(
+		"GunLightBezel",
+		Vector3.new(0.05, wide * 1.18, wide * 1.18),
+		CFrame.new(at + Vector3.new(0, 0, -long / 2)) * ALONG,
+		STEEL,
+		METAL,
+		true
+	)
+	local lens = piece(
+		"GunLens",
+		Vector3.new(0.02, wide * 0.95, wide * 0.95),
+		CFrame.new(at + Vector3.new(0, 0, -long / 2 - 0.03)) * ALONG,
+		Color3.fromRGB(255, 214, 160),
+		Enum.Material.Glass,
+		true
+	)
+	local emitter = piece(
+		"GunLightEmitter",
+		Vector3.new(0.05, 0.05, 0.05),
+		CFrame.new(at + Vector3.new(0, 0, -long / 2 - 0.08)),
+		Color3.new(1, 1, 1),
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	emitter.Transparency = 1
+	local beam = Instance.new("SpotLight")
+	beam.Name = "Beam"
+	beam.Face = Enum.NormalId.Front
+	beam.Range = Config.FlashlightRange
+	beam.Angle = 55
+	beam.Brightness = Config.FlashlightBrightness
+	beam.Color = Color3.fromRGB(255, 206, 150)
+	beam.Shadows = true
+	beam.Enabled = false
+	beam:SetAttribute("Manual", true)
+	beam.Parent = emitter
+	local spill = Instance.new("SpotLight")
+	spill.Name = "Spill"
+	spill.Face = Enum.NormalId.Front
+	spill.Range = 10
+	spill.Angle = 120
+	spill.Brightness = 0.9
+	spill.Color = Color3.fromRGB(255, 202, 146)
+	spill.Shadows = false
+	spill.Enabled = false
+	spill:SetAttribute("Manual", true)
+	spill.Parent = emitter
+	-- Shown while its owner has the gun light (they may buy it with this gun in hand).
+	local player = Players:GetPlayerFromCharacter(character)
+	local function show()
+		local owned = player ~= nil and Config.ownsPerk(player, "GunLight")
+		for _, p in parts do
+			if p ~= emitter then
+				p.Transparency = if owned then 0 else 1
+			end
+		end
+		lens.Transparency = if owned then 0.15 else 1
+	end
+	show()
+	if player then
+		local conn: RBXScriptConnection
+		conn = player:GetAttributeChangedSignal(Config.gearAttr("GunLight")):Connect(function()
+			if m:IsDescendantOf(game) then
+				show()
+			else
+				conn:Disconnect() -- (an old character, gone)
+			end
+		end)
+		m.Destroying:Connect(function()
+			conn:Disconnect()
+		end)
+	end
+end
+
+local PRIMITIVES = {
+	Rifle = primitiveRifle,
+	Flamethrower = primitiveFlamethrower,
+	Minigun = primitiveMinigun,
+	FireStaff = primitiveFireStaff,
+}
+
+local function builder(gun)
+	local primitive = PRIMITIVES[gun.Id] or primitivePistol
+	return function(character: Model, hand: BasePart, isR6: boolean)
+		local ok, built = pcall(fromTemplate, character, hand, isR6, gun)
+		if not ok then
+			warn("[Gun] the " .. gun.Id .. " template failed, building one:", built)
+			local half = character:FindFirstChild("Held" .. gun.Id)
+			if half then
+				half:Destroy()
+			end
+		end
+		if not (ok and built) then
+			primitive(character, hand, isR6, gun)
+		end
+		if gun.Flame then
+			local pilotOk, err = pcall(addPilot, character, gun)
+			if not pilotOk then
+				warn("[Gun] the " .. gun.Id .. "'s pilot flame failed:", err)
+			end
+		end
+		if gun.Bolt then
+			local emberOk, err = pcall(addEmber, character, gun)
+			if not emberOk then
+				warn("[Gun] the " .. gun.Id .. "'s ember failed:", err)
+			end
+		end
+		if not gun.OwnLight then
+			local lampOk, err = pcall(addLamp, character, gun)
+			if not lampOk then
+				warn("[Gun] the " .. gun.Id .. "'s gun light failed:", err)
+			end
+		end
+	end
+end
+
+-- The shot ------------------------------------------------------------------------------------
+
+local castParams = RaycastParams.new()
+castParams.FilterType = Enum.RaycastFilterType.Exclude
+castParams.IgnoreWater = true
+-- (Limbs don't collide but must still take the bullet. Anything you'd walk straight through,
+-- such as leaves, cobwebs and trigger volumes, is skipped in `cast` instead.)
+castParams.RespectCanCollide = false
+
+-- Glass a night lets rounds through (Career/Handling's panes: a hole each, cracks, then it
+-- breaks): glassHit(part, at, normal, shooter, dir) returns true when `part` was such a pane, and
+-- the round goes on through it.
+Gun.glassHit = nil :: ((BasePart, Vector3, Vector3, Player, Vector3) -> boolean)?
+
+-- The fire staff's bolt (Config.Guns .Bolt), set by Career/Arms: (player, gun, from, look,
+-- inRound) once Gun.use has checked the click.
+Gun.bolt = nil :: ((Player, any, Vector3, Vector3, boolean) -> ())?
+
+-- Cars that aren't FreeCars but take a beating all the same (Career/Cops' police cars): a tag, and
+-- what a weapon's `amount` does to the model under it (Gun.carTarget). Gun.carHit reaches them.
+local carTargets: { [string]: (Model, number, Player?) -> () } = {}
+function Gun.carTarget(tag: string, fn: (Model, number, Player?) -> ())
+	carTargets[tag] = fn
+end
+
+local function targetTag(model: Instance): string?
+	for tag in carTargets do
+		if CollectionService:HasTag(model, tag) then
+			return tag
+		end
+	end
+	return nil
+end
+
+-- The car `part` belongs to (an ancestor model tagged "FreeCar": its Hull is the one part a ray
+-- can find; or a Gun.carTarget's), if any.
+local function carOf(part: Instance): Model?
+	local model = part:FindFirstAncestorOfClass("Model")
+	while model do
+		if CollectionService:HasTag(model, "FreeCar") or targetTag(model) then
+			return model
+		end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return nil
+end
+Gun.carAt = carOf -- (Items' bat: a police car's as well as a FreeCar)
+
+-- Whose a part is: "Minion" (its model), "Monster" (its model), "Player" (the Player),
+-- "Bystander" (its model), or nil for the world.
+local function owner(part: BasePart, npcs: { [Model]: BasePart }): (string?, any)
+	local minions = workspace:FindFirstChild("Minions")
+	if minions and part:IsDescendantOf(minions) then
+		local node: Instance = part
+		while node.Parent and node.Parent ~= minions do
+			node = node.Parent
+		end
+		return (if node:GetAttribute("Minion") then "Minion" else nil), node
+	end
+	for _, m in Game.Monster.models() do
+		if part:IsDescendantOf(m) then
+			return "Monster", m
+		end
+	end
+	local model = part:FindFirstAncestorOfClass("Model")
+	while model do
+		local p = Players:GetPlayerFromCharacter(model)
+		if p then
+			return "Player", p
+		elseif npcs[model] then
+			return "Bystander", model
+		end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return nil, nil
+end
+
+type Hit = { kind: string, part: BasePart, position: Vector3, normal: Vector3, who: any }
+-- opts.ignore: more to pass straight through (the fire staff's bolt: every player). opts.glass:
+-- in place of Gun.glassHit (same arguments; true = through the pane, and on).
+type CastOpts = {
+	ignore: { Instance }?,
+	glass: ((BasePart, Vector3, Vector3, Player, Vector3) -> boolean)?,
+}
+
+-- The round's path from `from` along `reach`: what it hit first ("Minion", "Monster", "Player",
+-- "Bystander", "Car" with `who` the car's model, or "World"), nil for nothing.
+local function cast(shooter: Player, from: Vector3, reach: Vector3, opts: CastOpts?): Hit?
+	local ignore: { Instance } = { shooter.Character :: Model }
+	for _, x in (opts and opts.ignore) or {} do
+		table.insert(ignore, x)
+	end
+	local npcs = if Game.Bystanders then Game.Bystanders.shootable() else {} -- (down ones too)
+	for _ = 1, 12 do
+		castParams.FilterDescendantsInstances = ignore
+		local r = workspace:Raycast(from, reach, castParams)
+		if not r then
+			return nil
+		end
+		local part = r.Instance
+		local kind, who = owner(part, npcs)
+		if kind == "Minion" and who:GetAttribute("MinionState") == "Dead" then
+			table.insert(ignore, who) -- (a body still settling: past it)
+			continue
+		end
+		if kind then
+			return { kind = kind, part = part, position = r.Position, normal = r.Normal, who = who }
+		end
+		-- (A car: its Hull is invisible, and doesn't collide while it's driven.)
+		local car = carOf(part)
+		if car then
+			return { kind = "Car", part = part, position = r.Position, normal = r.Normal, who = car }
+		end
+		local glass = if opts and opts.glass then opts.glass else Gun.glassHit
+		if glass and part.CanCollide then
+			local ok, through = pcall(glass, part, r.Position, r.Normal, shooter, reach.Unit)
+			if ok and through then
+				table.insert(ignore, part) -- (a hole in it, and on)
+				continue
+			end
+		end
+		if part.CanCollide and part.Transparency < 0.9 then
+			return { kind = "World", part = part, position = r.Position, normal = r.Normal, who = nil }
+		end
+		table.insert(ignore, part)
+	end
+	return nil
+end
+
+Gun.cast = cast -- (Career/Arms: the fire staff's bolt takes the same path)
+
+-- A car took `amount` of a player's weapons (a round, a fire bolt, a bat): FreeCar.weaponHit on
+-- the part that was hit. FreeCar blows it once that passes its hp (a dead engine at the first hit).
+-- Not a FreeCar's: a Gun.carTarget's, if it's one of theirs.
+function Gun.carHit(part: Instance, amount: number, by: Player?)
+	if amount <= 0 then
+		return
+	end
+	local fc = freeCar()
+	if fc and typeof(fc.weaponHit) == "function" then
+		local ok, res = pcall(fc.weaponHit, part, amount, by)
+		if not ok then
+			warn("[Gun] a car hit failed:", res)
+		elseif res then
+			return
+		end
+	end
+	local model = part:FindFirstAncestorOfClass("Model")
+	while model do
+		local tag = targetTag(model)
+		if tag then
+			local ok, err = pcall(carTargets[tag], model, amount, by)
+			if not ok then
+				warn("[Gun] a car hit failed:", err)
+			end
+			return
+		end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+end
+
+-- What a hit on the teacher did (Monster's shot), told to the shooter in one quiet line. The
+-- rest ("Reeling" / "Down": he's reeling or on the ground already, "None") go unsaid.
+local MONSTER_LINES = {
+	Downed = "He's down. He won't stay down. Go.",
+	Stunned = "He's reeling. Run.",
+	Freed = "He let go. Run.",
+	Flinch = "He flinched.",
+	Shrug = "He shrugs it off.",
+	Held = "He won't let go.",
+}
+local lastLine: { [Player]: { text: string, t: number } } = {}
+local thudAt: { [Player]: number } = {}
+local BURST_THUD = 0.12
+
+local function monsterLine(shooter: Player, outcome: string)
+	local text = MONSTER_LINES[outcome]
+	if not text then
+		return
+	end
+	-- (A burst is one line, not nine: a repeat waits 3 s, anything else 0.8 s, except the news
+	-- that he's down or let go.)
+	local t = os.clock()
+	local last = lastLine[shooter]
+	local urgent = outcome == "Downed" or outcome == "Stunned" or outcome == "Freed"
+	if last and not urgent and (t - last.t < 0.8 or (last.text == text and t - last.t < 3)) then
+		return
+	end
+	lastLine[shooter] = { text = text, t = t }
+	notify(shooter, text, QUIET)
+end
+
+-- The teacher (any of the night's monsters) took a round: he can't be hurt, but it tells
+-- (Monster's shot: a flinch, a stun, a friend torn free). Returns what it did.
+local function hitMonster(
+	shooter: Player,
+	model: Model,
+	part: BasePart?,
+	at: Vector3,
+	gun,
+	from: Vector3,
+	opts: any?,
+	burst: boolean?
+): string
+	-- (A burst's rounds thud at most every BURST_THUD, not each.)
+	local t = os.clock()
+	if not burst or t - (thudAt[shooter] or -1) >= BURST_THUD then
+		thudAt[shooter] = t
+		Net.Event:FireAllClients("Sfx", "Slap", at, { PlaybackSpeed = 0.32, Volume = 0.9 })
+	end
+	local outcome = "None"
+	for _, inst in Game.Monster.all() do
+		if inst.model() == model then
+			outcome = inst.shot(shooter, gun, part, from, opts)
+			break
+		end
+	end
+	monsterLine(shooter, outcome)
+	return outcome
+end
+
+local function knock(gun, look: Vector3): Vector3
+	local push = Vector3.new(look.X, 0, look.Z)
+	push = if push.Magnitude > 0.1 then push.Unit else Vector3.zero
+	return push * gun.Force + Vector3.new(0, gun.Lift, 0)
+end
+
+-- A friend in the same place as you (lobby with lobby, survivors with survivors): flat on their
+-- back from across the room, and not a scratch. True if they went down. (Not out of something's
+-- grip: that's the struggle's business, server/Struggle.)
+local function hitFriend(shooter: Player, victim: Player, gun, look: Vector3): boolean
+	if
+		not Game.Items.canAct(victim)
+		or victim:GetAttribute("Status") ~= shooter:GetAttribute("Status")
+		or victim:GetAttribute("Grabbed")
+	then
+		return false
+	end
+	return Game.Items.ragdoll(victim, knock(gun, look), Config.BatRagdollTime, shooter.DisplayName, "Gun")
+end
+
+-- What one round did to whatever it hit: ("Miss" | "World" | "Minion" | "Friend" | "Body" |
+-- "Monster" | "Bystander", the friend's name). A car reads "World" to the clients.
+-- `burst`: one of a burst gun's rounds (the minigun): a creature is knocked back at most every
+-- BURST_KNOCK by them, and only nudged along the ground (the rest of its rounds just hurt), and the
+-- thud on the teacher is shared.
+local knockAt: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+local BURST_KNOCK = 0.15
+
+-- A round in the head: the head itself, or a hat or hair on it (an officer's cap took every one
+-- of them as a body shot).
+local function headshot(model: Model, part: BasePart, at: Vector3): boolean
+	if part.Name == "Head" then
+		return true
+	end
+	local head = model:FindFirstChild("Head") :: BasePart?
+	if not head or not head:IsA("BasePart") then
+		return false
+	end
+	if part:FindFirstAncestorOfClass("Accessory") ~= nil and (at - head.Position).Magnitude < head.Size.Magnitude then
+		return true
+	end
+	-- (Something wrapped round the head, a hood, or a robe split over the whole body as the
+	-- cultist's LeftUpperLeg is: a hit at the head's height and no wider than it counts.)
+	local l = head.CFrame:PointToObjectSpace(at)
+	local reach = math.max(head.Size.X, head.Size.Z) * 0.75 + 0.2
+	return l.Y >= -head.Size.Y * 0.5 and l.Y <= head.Size.Y * 0.5 + 1 and Vector2.new(l.X, l.Z).Magnitude <= reach
+end
+
+local function resolve(
+	player: Player,
+	gun,
+	hit: Hit?,
+	look: Vector3,
+	from: Vector3,
+	inRound: boolean,
+	burst: boolean
+): (string, string?)
+	if not hit then
+		return "Miss", nil
+	end
+	local what = hit.kind
+	if hit.kind == "Minion" then
+		if inRound and Game.Minions then
+			local damage = if headshot(hit.who, hit.part, hit.position) then gun.HeadDamage else gun.Damage
+			-- (Said it was a bullet: a kind's onHurt can take it differently from a bat.)
+			local opts: { [string]: any } = { source = "Gun", gun = gun.Id }
+			if burst then
+				local t = os.clock()
+				if t - (knockAt[hit.who] or -1) < BURST_KNOCK then
+					opts.burn = true -- (Minions: the damage with no knock, stagger or thud of its own)
+				else
+					knockAt[hit.who] = t
+					opts.rapid = true -- (Minions: a small knock, no lift: a full one each time juggles it)
+				end
+			end
+			Game.Minions.damage(hit.who, from, damage, player, opts)
+		end
+	elseif hit.kind == "Player" then
+		if hitFriend(player, hit.who, gun, look) then
+			return "Friend", hit.who.DisplayName
+		end
+		return "Body", nil -- (hiding, down already, or somewhere else entirely)
+	elseif hit.kind == "Monster" then
+		hitMonster(player, hit.who, hit.part, hit.position, gun, from, nil, burst)
+	elseif hit.kind == "Bystander" then
+		-- (Knocked flat, unless the night says otherwise: Bystanders' onShot.)
+		-- (A headshot tells its onShot: Career's people take more of it.)
+		Game.Bystanders.shot(hit.who, from, player, knock(gun, look), headshot(hit.who, hit.part, hit.position))
+	elseif hit.kind == "Car" then
+		if inRound then
+			local mult = if Vehicles.Wreck and Vehicles.Wreck.GunMult then Vehicles.Wreck.GunMult else 4
+			Gun.carHit(hit.part, gun.Damage * mult, player)
+		end
+		what = "World"
+	end
+	return what, nil
+end
+
+-- A round's line: up to `degrees` off `look`, evenly over the cone.
+local spreadRng = Random.new()
+local function spread(look: Vector3, degrees: number): Vector3
+	if degrees <= 0 then
+		return look
+	end
+	local up = if math.abs(look.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis
+	local cf = CFrame.lookAt(Vector3.zero, look, up)
+	local a = spreadRng:NextNumber(0, math.pi * 2)
+	local r = math.rad(degrees) * math.sqrt(spreadRng:NextNumber())
+	return (cf * CFrame.Angles(math.sin(a) * r, math.cos(a) * r, 0)).LookVector
+end
+
+-- The minigun's wind-up (Config.Guns .SpinUp). Each "Use" while it's held keeps it turning; a gap
+-- of SPIN_GAP and it has to wind up again. True once it's up to speed; till then everyone else
+-- hears it turn ("GunSpin", every quarter second).
+type Spin = { id: string, since: number, last: number, told: number }
+local spins: { [Player]: Spin } = {}
+local SPIN_GAP = 0.3
+local SPIN_SLACK = 0.15 -- (the client's clock leads by a ping: it may shoot a touch early)
+
+local function spunUp(player: Player, gun, t: number): boolean
+	local s = spins[player]
+	if not s or s.id ~= gun.Id or t - s.last > SPIN_GAP then
+		s = { id = gun.Id, since = t, last = t, told = -1 }
+		spins[player] = s
+	end
+	s.last = t
+	if t - s.since >= gun.SpinUp - SPIN_SLACK then
+		return true
+	end
+	if t - s.told >= 0.25 then
+		s.told = t
+		Net.Event:FireAllClients("GunSpin", player, gun.Id)
+	end
+	return false
+end
+
+-- From Items.use while gun `id` is equipped.
+function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
+	local gun = Config.Guns[id]
+	local Items = Game.Items
+	if
+		not gun
+		or not Items.canAct(player)
+		or player:GetAttribute("Ragdoll")
+		or player:GetAttribute("InCutscene")
+		-- (In his grip it's the struggle or nothing: server/Struggle. Seized by a creature, Minions'
+		-- finisher, you can still shoot your way free.)
+		or (player:GetAttribute("Grabbed") and not player:GetAttribute("Finisher"))
+	then
+		return
+	end
+	if Items.equipped(player) ~= id or not Game.Data.ownsGear(player, id) then
+		return
+	end
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not head or not humanoid or humanoid.SeatPart then
+		return -- (not from a seat: a car, the lobby's logs)
+	end
+	local t = os.clock()
+	if (nextShot[player] or 0) > t then
+		return
+	end
+	-- (One gun in hand at a time, so one clock; a fast gun's slack is held to a share of its own.)
+	nextShot[player] = t + math.max(gun.Cooldown - SLACK, gun.Cooldown * 0.6)
+	-- Only trust a sane unit vector.
+	local look = head.CFrame.LookVector
+	if typeof(lookValue) == "Vector3" and lookValue.Magnitude > 0.5 and lookValue.Magnitude < 1.5 then
+		look = lookValue.Unit
+	end
+	-- The camera's ray runs through the head in first and third person alike: start where it
+	-- passes the head, so the shot lands right on the crosshair.
+	local from = head.Position
+	if typeof(originValue) == "Vector3" and (originValue - from).Magnitude < 24 then
+		local onRay = originValue + look * math.max(0, (from - originValue):Dot(look))
+		if (onRay - from).Magnitude < 1.5 then
+			from = onRay
+		elseif player:GetAttribute("Finisher") and (originValue - from).Magnitude < 12 then
+			-- Seized: the kill cam is on its face (client/EnemyFX), off your head's line. The shot
+			-- goes from the camera, point-blank into what you're looking at.
+			from = originValue
+		end
+	end
+	local inRound = player:GetAttribute("Status") == "Alive"
+	if gun.Flame then
+		if gun.Lob then
+			Flame.lob(player, gun, from, look, inRound, originValue) -- (the napalm: one glob)
+		else
+			Flame.fire(player, gun, from, look, inRound) -- (the old stream, retired)
+		end
+		return
+	end
+	if gun.Bolt then
+		local fly = Gun.bolt
+		if fly then
+			local ok, err = pcall(fly, player, gun, from, look, inRound)
+			if not ok then
+				warn("[Gun] the " .. id .. "'s bolt failed:", err)
+			end
+		end
+		return
+	end
+	if gun.SpinUp and not spunUp(player, gun, t) then
+		return -- (still winding up: no rounds yet)
+	end
+	local n = math.max(1, gun.Pellets or 1)
+	if not gun.Unlimited then
+		local have = roundsOf(player, gun)
+		if have <= 0 then
+			Net.Event:FireAllClients("GunFx", player, id, from, nil, "Dry")
+			return
+		end
+		n = math.min(n, have)
+		setRounds(player, gun, have - n)
+	end
+	if gun.Pellets or gun.SpinUp then
+		-- A burst gun: every round of the tick on its own line, one event for all of them.
+		local hits = {}
+		for _ = 1, n do
+			local dir = spread(look, gun.Spread or 0)
+			local hit = cast(player, from, dir * gun.Range)
+			local what, victimName = resolve(player, gun, hit, dir, from, inRound, true)
+			table.insert(hits, {
+				to = if hit then hit.position else from + dir * gun.Range,
+				what = what,
+				normal = hit and hit.normal,
+				victim = victimName,
+			})
+		end
+		Net.Event:FireAllClients("GunBurst", player, id, from, hits)
+		if inRound and t >= (nextNoise[player] or 0) then
+			nextNoise[player] = t + (gun.NoiseGap or 0)
+			Game.Noise.emit(from, gun.Noise, "Gunshot", player)
+		end
+		return
+	end
+	local hit = cast(player, from, look * gun.Range)
+	local to = if hit then hit.position else from + look * gun.Range
+	local what, victimName = resolve(player, gun, hit, look, from, inRound, false)
+	Net.Event:FireAllClients("GunFx", player, id, from, to, what, hit and hit.normal, victimName)
+	if inRound then
+		Game.Noise.emit(from, gun.Noise, "Gunshot", player) -- the teacher, the minions, night hooks
+	end
+end
+
+-- Buying, finding rounds ------------------------------------------------------------------------
+
+-- Which hotbar slot gun `id` sits in (the flashlight and the bat, then each gun owned).
+local function slotOf(player: Player, id: string): number
+	local slot = 2
+	for _, gun in Config.Gear do
+		if Game.Data.ownsGear(player, gun.Id) then
+			slot += 1
+		end
+		if gun.Id == id then
+			break
+		end
+	end
+	return slot
+end
+
+-- In a Career round nothing's bought but at the base computer: a buy here is the store's
+-- (Career/Upgrades' Game.CareerShop.order, which takes it only on the computer). True if it was.
+local function careerOrder(player: Player, kind: string, id: any): boolean
+	if not CareerShared.inRound(player) then
+		return false
+	end
+	local shop = Game.CareerShop
+	if shop and typeof(shop.order) == "function" then
+		shop.order(player, kind, id)
+	end
+	return true
+end
+
+-- A gun from the buy confirm ("BuyGear"): once, for good, with its own Rounds into the pocket.
+function Gun.buy(player: Player, id: any)
+	if careerOrder(player, "Gun", id) then
+		return
+	end
+	local gun = typeof(id) == "string" and Config.Guns[id]
+	if not gun then
+		return
+	end
+	local t = os.clock()
+	if (nextBuy[player] or 0) > t then
+		return
+	end
+	nextBuy[player] = t + 1
+	if Game.Data.ownsGear(player, gun.Id) then
+		notify(player, "It's already yours.", WARN)
+		return
+	end
+	-- (A night's own gun, Career's minigun and fire staff: on sale only on that night.)
+	if not Config.gearOnSale(player, gun.Id, Net.gameState():GetAttribute("Mode")) then
+		notify(player, "That's only sold for the night shift.", WARN)
+		return
+	end
+	if not Game.Data.spend(player, gun.Price) then
+		notify(player, "Not enough cash.", WARN)
+		return
+	end
+	Game.Data.giveGear(player, gun.Id)
+	if gun.Unlimited then
+		notify(player, string.format("Bought the %s.", gun.Name))
+	elseif gun.AmmoAttr then
+		Gun.fillBelts(player, gun.Id)
+		notify(player, string.format("Bought the %s. A full belt every job (%d rounds).", gun.Name, gun.Belt or 0))
+	else
+		Game.Data.addAmmo(player, gun.Rounds)
+		notify(player, string.format("Bought the %s (%d rounds).", gun.Name, Game.Data.ammo(player)))
+	end
+	-- (The most a player spends at once: on the record now, not at the next autosave.)
+	task.spawn(pcall, Game.Data.save, player)
+end
+
+-- A perk from the buy confirm ("BuyPerk": Config.Perks): once, for good.
+function Gun.buyPerk(player: Player, id: any)
+	if careerOrder(player, "Perk", id) then
+		return
+	end
+	local perk = typeof(id) == "string" and Config.PerkById[id]
+	if not perk then
+		return
+	end
+	local t = os.clock()
+	if (nextBuy[player] or 0) > t then
+		return
+	end
+	nextBuy[player] = t + 1
+	if Game.Data.ownsGear(player, perk.Id) then
+		notify(player, "It's already yours.", WARN)
+		return
+	end
+	if not Game.Data.spend(player, perk.Price) then
+		notify(player, "Not enough cash.", WARN)
+		return
+	end
+	Game.Data.giveGear(player, perk.Id)
+	notify(
+		player,
+		if perk.Id == "GunLight"
+			then "Bought the gun light. F turns it on with a gun in your hands."
+			else string.format("Bought the %s.", perk.Title)
+	)
+	task.spawn(pcall, Game.Data.save, player)
+end
+
+-- A box of rounds, offered when the pistol clicks empty ("BuyAmmo"): Config.AmmoPack, up to the
+-- pocket's Config.MaxAmmo.
+function Gun.buyAmmo(player: Player)
+	if careerOrder(player, "Ammo", nil) then
+		return
+	end
+	local pack = Config.AmmoPack
+	local t = os.clock()
+	if (nextBuy[player] or 0) > t then
+		return
+	end
+	nextBuy[player] = t + 0.5
+	if Game.Data.ammo(player) + pack.Count > Config.MaxAmmo then
+		notify(player, string.format("Pockets full (%d max).", Config.MaxAmmo), WARN)
+		return
+	end
+	if not Game.Data.spend(player, pack.Price) then
+		notify(player, "Not enough cash.", WARN)
+		return
+	end
+	Game.Data.addAmmo(player, pack.Count)
+	notify(player, string.format("Bought %d rounds.", pack.Count))
+	task.spawn(pcall, Game.Data.save, player)
+end
+
+-- A gun found out there (N1's glovebox): yours until the night ends (Data.lendGear), with
+-- `rounds` in it. Own one already? Then it's just the rounds. `found` opens the line.
+function Gun.lend(player: Player, id: string, rounds: number, found: string)
+	local gun = Config.Guns[id]
+	if not gun then
+		return
+	end
+	local owned = Game.Data.ownsGear(player, gun.Id)
+	local added = Game.Data.addAmmo(player, rounds)
+	if owned then
+		notify(player, string.format("%s rounds for your %s (+%d).", found, gun.Name, added))
+		return
+	end
+	Game.Data.lendGear(player, gun.Id)
+	notify(
+		player,
+		string.format(
+			"%s a %s (%d rounds). Yours tonight: slot %d.",
+			found,
+			gun.Name,
+			Game.Data.ammo(player),
+			slotOf(player, gun.Id)
+		)
+	)
+end
+
+-- Debug: gun `id` (nil = every one) for free. `rounds` sets the pocket (a belt-fed gun named by
+-- `id`: its belt); nil adds that gun's own load (a belt-fed one: a full belt).
+function Gun.grant(player: Player, id: string?, rounds: number?)
+	local named = if id then Config.Guns[id] else nil
+	for _, gun in Config.Gear do
+		if not id or gun.Id == id then
+			Game.Data.giveGear(player, gun.Id)
+			if gun.AmmoAttr then
+				setRounds(player, gun, if rounds and named then rounds else (gun.Belt or gun.Rounds or 0))
+			elseif not rounds then
+				Game.Data.addAmmo(player, gun.Rounds)
+			end
+		end
+	end
+	if rounds and not (named and named.AmmoAttr) then
+		Game.Data.setAmmo(player, rounds)
+	end
+end
+
+-- Debug (GigglesDebug "monster shoot"): one round from `id` (default the pistol) into the night's
+-- main monster, from wherever `player` stands, as if it had hit him (`onHead`: in the head). It
+-- costs no rounds and needs no line of sight, but is heard like a real shot, and it may hit him
+-- while he has `player` in his grip (a friend's shot, for a solo test). Returns what it did.
+function Gun.debugHit(player: Player, id: string?, onHead: boolean?): string
+	local gun = Config.Guns[id or "Pistol"] or Config.Guns.Pistol
+	local model = Game.Monster.model()
+	local character = player.Character
+	local from = character and character:GetPivot().Position
+	if not model or not from then
+		return "no monster (or no character)"
+	end
+	local part = (if onHead then model:FindFirstChild("Head") else nil) or model.PrimaryPart
+	local at = if part and part:IsA("BasePart") then part.Position else model:GetPivot().Position
+	local outcome = hitMonster(player, model, part :: BasePart?, at, gun, from, { debug = true })
+	if player:GetAttribute("Status") == "Alive" then
+		Game.Noise.emit(from, gun.Noise, "Gunshot", player)
+	end
+	return outcome
+end
+
+-- Debug: lose gun `id` (nil = both, and the rounds with them), to try buying it again.
+function Gun.take(player: Player, id: string?)
+	for _, gun in Config.Gear do
+		if not id or gun.Id == id then
+			Game.Data.giveGear(player, gun.Id, false)
+			if gun.AmmoAttr then
+				player:SetAttribute(gun.AmmoAttr, nil)
+			end
+		end
+	end
+	if not id then
+		Game.Data.setAmmo(player, 0)
+	end
+end
+
+-- Search's `{ ammo = n }`: the rounds are kept even without a gun, for when you buy one.
+function Gun.foundAmmo(player: Player, n: number, text: string?, at: Vector3?)
+	local armed = false
+	for _, gun in Config.Gear do
+		-- (A belt-fed gun has its own: pistol rounds are no use to it.)
+		armed = armed or (Game.Data.ownsGear(player, gun.Id) and not gun.Unlimited and not gun.AmmoAttr)
+	end
+	local added = Game.Data.addAmmo(player, n)
+	local line = text
+	if not line then
+		line = if not armed
+			then "A box of rounds. Useless without a gun."
+			elseif added > 0 then string.format("Found a box of rounds (+%d)", added)
+			else string.format("Rounds, but your pockets are full (%d).", Config.MaxAmmo)
+	end
+	notify(player, line)
+	if at then
+		Net.Event:FireAllClients("Sfx", "AmmoBox", at, { Volume = 0.6 })
+	end
+end
+
+-- A box of rounds lying out ---------------------------------------------------------------------
+-- A small carton of pistol rounds, lid open and the brass showing, standing with its base centre
+-- on `cf` (+Y up off whatever it rests on). E "Take" pockets its `rounds` (Gun.foundAmmo); with
+-- full pockets it stays put for someone else. Night 1's camps (Gun.campRounds) and what a dead
+-- creature drops (Minions' `drops`) both use it. Never collides, never blocks a ray.
+local CARTON = Color3.fromRGB(118, 104, 76)
+local CARTON_BAND = Color3.fromRGB(140, 52, 42)
+local CASING = Color3.fromRGB(198, 162, 86)
+
+function Gun.ammoBox(cf: CFrame, rounds: number, parent: Instance, onTaken: ((Player) -> ())?): Model
+	local m = Instance.new("Model")
+	m.Name = "BoxOfRounds"
+	m:SetAttribute("Rounds", rounds)
+	local function piece(name: string, size: Vector3, at: CFrame, color: Color3, material: Enum.Material): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.CFrame = at
+		p.Color = color
+		p.Material = material
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = m
+		return p
+	end
+	local body = piece("Box", Vector3.new(0.92, 0.4, 0.6), cf * CFrame.new(0, 0.2, 0), CARTON, Enum.Material.Cardboard)
+	piece("Band", Vector3.new(0.94, 0.13, 0.62), cf * CFrame.new(0, 0.2, 0), CARTON_BAND, Enum.Material.SmoothPlastic)
+	-- The lid, hinged along the back edge and folded open behind it.
+	piece(
+		"Lid",
+		Vector3.new(0.92, 0.03, 0.6),
+		cf * CFrame.new(0, 0.4, 0.3) * CFrame.Angles(math.rad(115), 0, 0) * CFrame.new(0, 0.015, -0.3),
+		CARTON,
+		Enum.Material.Cardboard
+	)
+	for _, x in { -0.27, 0, 0.27 } do
+		for _, z in { -0.12, 0.1 } do
+			local round = piece(
+				"Round",
+				Vector3.new(0.2, 0.1, 0.1),
+				cf * CFrame.new(x, 0.42, z) * CFrame.Angles(0, 0, math.rad(90)),
+				CASING,
+				Enum.Material.Metal
+			)
+			round.Shape = Enum.PartType.Cylinder
+			round.CastShadow = false
+		end
+	end
+	m.PrimaryPart = body
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Take"
+	prompt.ObjectText = "Box of rounds"
+	prompt.HoldDuration = 0.25
+	prompt.MaxActivationDistance = 8
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = body
+	local taken = false
+	prompt.Triggered:Connect(function(player: Player)
+		if taken or not m.Parent or player:GetAttribute("Status") ~= "Alive" or not Game.Survivors.isAlive(player) then
+			return
+		end
+		if Game.Data.ammo(player) >= Config.MaxAmmo then
+			notify(player, string.format("Your pockets are full (%d rounds).", Config.MaxAmmo), WARN)
+			return
+		end
+		taken = true
+		local at = body.Position
+		m:Destroy()
+		Gun.foundAmmo(player, rounds, nil, at)
+		if onTaken then
+			task.spawn(onTaken, player)
+		end
+	end)
+	m.Parent = parent
+	return m
+end
+
+-- Night 1: this round's boxes lying out at the woods camps (Game.Map.Camps, from Map/Camps).
+type CampBox = { model: Model, label: string, at: Vector3 }
+local campBoxes: { CampBox } = {}
+
+-- Each round (Night 1's reset, after Gun.scatter): Config.CampRounds of the camps, picked at
+-- random, get a box of Config.AmmoBox rounds on one of their rests (a cooler's lid, a log). The
+-- rest stay bare. Its own dice. They're gone when the round ends, or when the next one deals its
+-- own. Returns how many went out.
+function Gun.campRounds(): number
+	for _, b in campBoxes do
+		b.model:Destroy()
+	end
+	local batch: { CampBox } = {}
+	campBoxes = batch
+	local camps = Game.Map and Game.Map.Camps
+	if type(camps) ~= "table" or #camps == 0 then
+		return 0
+	end
+	local roll = Random.new()
+	local cfg = Config.CampRounds or { Min = 2, Max = 3 }
+	local want = math.min(#camps, roll:NextInteger(cfg.Min, cfg.Max))
+	local order = {}
+	for i = 1, #camps do
+		table.insert(order, roll:NextInteger(1, #order + 1), i)
+	end
+	for _, i in order do
+		if #batch >= want then
+			break
+		end
+		local camp = camps[i]
+		local rests = camp.rests
+		if type(rests) == "table" and #rests > 0 and camp.folder and camp.folder.Parent then
+			local cf = rests[roll:NextInteger(1, #rests)] * CFrame.Angles(0, (roll:NextNumber() - 0.5) * 0.5, 0)
+			local model = Gun.ammoBox(cf, Config.AmmoBox, camp.folder)
+			table.insert(batch, { model = model, label = "Camp " .. tostring(camp.name), at = cf.Position })
+		end
+	end
+	-- (Off the map once this round is over.)
+	local mine = Game.Round.token()
+	task.spawn(function()
+		while Game.Round.token() == mine do
+			task.wait(1)
+		end
+		for _, b in batch do
+			b.model:Destroy()
+		end
+	end)
+	if RunService:IsStudio() then
+		local where = {}
+		for _, b in batch do
+			table.insert(where, string.format("%s at %s", b.label, tostring(b.at)))
+		end
+		print(string.format("[Gun] rounds lying out at %d camp(s): %s", #batch, table.concat(where, "; ")))
+	end
+	return #batch
+end
+
+-- Deal this round's boxes of rounds among `list` (Search containers; only the empty ones take
+-- one). Call it after the night has dealt the rest of its loot, so nothing it placed moves: one
+-- or two boxes, and one more with 3+ players. Its own dice, so a night's seeded Random never
+-- shifts. Returns how many went in.
+function Gun.scatter(list: { any }): number
+	local roll = Random.new()
+	local n = roll:NextInteger(1, 2) + (if #Game.Nights.participants() >= 3 then 1 else 0)
+	local entries = {}
+	for _ = 1, n do
+		table.insert(entries, { ammo = Config.AmmoBox })
+	end
+	Game.Search.fillAmong(list, entries, roll)
+	table.clear(placed)
+	for _, c in list do
+		if c.contents and c.contents.ammo then
+			table.insert(placed, c)
+		end
+	end
+	if RunService:IsStudio() then
+		local where = {}
+		for _, c in placed do
+			table.insert(where, string.format("%s at %s", c.label, tostring(c.part.Position)))
+		end
+		print(string.format("[Gun] %d box(es) of rounds: %s", #placed, table.concat(where, "; ")))
+	end
+	return #placed
+end
+
+-- This round's boxes (debug `gun where`): { label, position, taken }, the containers' and then the
+-- ones lying out at Night 1's camps.
+-- A night's own boxes of rounds (its Caches) for `gun where`: `list()` returns
+-- { label, position, taken } entries, listed while that night is the round's.
+local nightWhere: { [string]: () -> { any } } = {}
+function Gun.addWhere(night: string, list: () -> { any })
+	nightWhere[night] = list
+end
+
+function Gun.where(): { any }
+	local out = {}
+	for _, c in placed do
+		table.insert(out, { label = c.label, position = c.part.Position, taken = c.searched })
+	end
+	for _, b in campBoxes do
+		table.insert(out, { label = b.label, position = b.at, taken = b.model.Parent == nil })
+	end
+	local list = Game and Game.Round and nightWhere[Game.Round.mode]
+	if list then
+		local ok, more = pcall(list)
+		for _, e in if ok and typeof(more) == "table" then more else {} do
+			table.insert(out, e)
+		end
+	end
+	return out
+end
+
+function Gun.init(game_)
+	Game = game_
+	Flame.init(Game)
+	Game.Flame = Flame -- (debug: Flame.count / clear / debugLob)
+	for _, gun in Config.Gear do
+		Game.Items.registerProp(gun.Id, builder(gun))
+	end
+	-- A belt-fed gun (the minigun) comes with a full belt the moment it's yours (bought, loaded
+	-- with the save, given), so the hotbar never reads 0 before the first job; taken away, so is
+	-- its belt.
+	local function watchBelts(p: Player)
+		for _, gun in Config.Gear do
+			if not gun.AmmoAttr then
+				continue
+			end
+			local function sync()
+				if Game.Data.ownsGear(p, gun.Id) then
+					if p:GetAttribute(gun.AmmoAttr) == nil then
+						Gun.fillBelts(p, gun.Id)
+					end
+				elseif p:GetAttribute(gun.AmmoAttr) ~= nil then
+					p:SetAttribute(gun.AmmoAttr, nil)
+				end
+			end
+			p:GetAttributeChangedSignal(Config.gearAttr(gun.Id)):Connect(sync)
+			sync()
+		end
+	end
+	Players.PlayerAdded:Connect(watchBelts)
+	for _, p in Players:GetPlayers() do
+		watchBelts(p)
+	end
+	Players.PlayerRemoving:Connect(function(p)
+		nextShot[p] = nil
+		nextBuy[p] = nil
+		lastLine[p] = nil
+		nextNoise[p] = nil
+		thudAt[p] = nil
+		spins[p] = nil
+	end)
+end
+
+return Gun

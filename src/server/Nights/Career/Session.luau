@@ -1,0 +1,1005 @@
+-- ModuleScript → Server.Nights.Career.Session
+-- A career session (docs/CAREER.md, part A): base → a job → back at 7 AM → base, for as long as
+-- the crew likes. GameState attributes (the client's clock, job picker and fades read them):
+--   CareerPhase    "Base" (the yard, the truck parked), "Heist" (out on a job, the clock running)
+--                  or "Return" (the fade home at 7 AM)
+--   CareerClock    game minutes since midnight (a job runs 11 PM → 7 AM over
+--                  Config.Career.HeistMinutes real minutes)
+--   CareerDawnAt   server time the truck leaves (0 at base)
+--   CareerHeist    the job's id ("Rural") while one runs
+--   CareerDeparts  server time the truck pulls out after someone picked a job (0 = not leaving)
+--   CareerNights   jobs done this session
+-- Client events: "CareerFade" (a black fade with a line or two), "CareerJobs" (open the job
+-- picker), "CareerShop" (open the shop computer: player attribute AtComputer while you're on it).
+--
+-- Out and back. Picking a job (anyone, from the board in the truck) gives everyone a few seconds,
+-- then the screens go black with the truck's engine: the truck parks at the job's TruckSpot, a car
+-- waits at its CarSpot (Server.Vehicles.FreeCar), the houses fill with loot and people, and the
+-- crew stands at Arrive. At 7 AM (or once nobody's left out there) it's black again: whatever is in
+-- the truck comes back and is unloaded behind it at base (loot models, Loot.spawnAt), everyone is
+-- back on their feet in the truck with their lives back, and everything out there is cleared.
+-- Selling: carry things into the crate and pull the lever. The sum is split evenly between
+-- everyone in the session (the one who pulled gets the odd coins).
+-- A different town every heist (docs/CAREER.md, phase 2d): on the way home, once everyone's back
+-- in the truck at base and the haul's off it, the town is torn down and built again with a new
+-- seed (init.luau's rebuildTown, through ctx) while the screens stay black, so the job board
+-- reopens on the next one.
+
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+
+local Session = {}
+
+local GROUP = "Career"
+local START = Config.Career.StartClock
+local LENGTH = ((Config.Career.EndClock - START) % 1440) -- game minutes in a job (480)
+local DAWN_NOTICE = ((Config.Career.DawnNotice - START) % 1440) -- minutes into it (465)
+local WARM = Color3.fromRGB(255, 214, 160)
+local PALE = Color3.fromRGB(220, 214, 200)
+local FADE_IN = 0.8 -- (client: black in this long, then `hold`, then out over FADE_OUT)
+
+local gs = Net.gameState()
+local Game: any = nil
+local ctx: any = nil -- (init.luau: root, out, profile)
+local mods: { [string]: any } = {}
+local order: { string } = {} -- (the parts, in init.luau's PARTS order)
+local Base: any = nil
+local B: any = nil -- Base.build's output
+local FreeCar: any = nil
+
+local logOffAll: () -> () -- (below: everyone off the truck's computer, before the truck moves)
+local S = {
+	phase = "Base",
+	token = 0,
+	departing = false,
+	heist = nil :: string?,
+	t0 = 0, -- os.clock() at 11 PM
+	dawnNoted = false,
+	car = nil :: any,
+	folder = nil :: Folder?,
+	baseLoot = {} :: { Model },
+	nights = 0,
+	diff = nil :: { [string]: any }?,
+	selling = false,
+}
+
+-- Helpers --------------------------------------------------------------------------------------------
+
+-- `mods[name][fn](...)`, if teammates' module has it (pcall'd: a broken part never stops the session).
+local function call(name: string, fn: string, ...): any
+	local m = mods[name]
+	local f = m and m[fn]
+	if typeof(f) ~= "function" then
+		return nil
+	end
+	local ok, res = pcall(f, ...)
+	if not ok then
+		warn(string.format("[Career] %s.%s failed: %s", name, fn, tostring(res)))
+		return nil
+	end
+	return res
+end
+
+local function has(name: string, fn: string): boolean
+	local m = mods[name]
+	return m ~= nil and typeof(m[fn]) == "function"
+end
+
+-- The phase-1 names some parts still use for a heist's start and its end (docs/CAREER.md).
+local LEGACY_START = { Loot = "spawnHeist", Residents = "spawn" }
+local LEGACY_CLEAR = { Loot = "clearHeist" }
+
+-- Each part's `fns` that it has, in PARTS order: one call per distinct function (a part whose
+-- `start` is its `spawn` gets it once).
+local function eachPart(fns: (name: string) -> { string }, ...)
+	for _, name in order do
+		local m = mods[name]
+		if not m then
+			continue
+		end
+		local done = {}
+		for _, fn in fns(name) do
+			local f = m[fn]
+			if typeof(f) == "function" and not done[f] then
+				done[f] = true
+				call(name, fn, ...)
+			end
+		end
+	end
+end
+
+-- A heist's start: every part's start(out) (after Loot.spawnHeist / Residents.spawn).
+local function startParts(out: any)
+	eachPart(function(name)
+		local legacy = LEGACY_START[name]
+		return if legacy then { legacy, "start" } else { "start" }
+	end, out)
+end
+
+-- 7 AM (and a session's end): every part's clear() and stop() (after Loot.clearHeist). The
+-- session's end leaves `stop` to init.luau's own round of Night.stop.
+local function clearParts(withStop: boolean)
+	eachPart(function(name)
+		local list = {}
+		if LEGACY_CLEAR[name] then
+			table.insert(list, LEGACY_CLEAR[name])
+		end
+		table.insert(list, "clear")
+		if withStop then
+			table.insert(list, "stop")
+		end
+		return list
+	end)
+end
+
+local function setPhase(p: string?)
+	S.phase = p or "Base"
+	gs:SetAttribute("CareerPhase", p)
+end
+
+local function participants(): { Player }
+	return Game.Nights.participants()
+end
+
+local function notify(player: Player?, text: string, color: Color3?)
+	Game.Nights.notify(player, text, color or PALE)
+end
+
+local function heistInfo(id: string?): { [string]: any }?
+	for _, h in Shared.Heists do
+		if h.id == id then
+			return h
+		end
+	end
+	return nil
+end
+
+local function fade(hold: number, title: string?, sub: string?, sound: string?)
+	for _, p in participants() do
+		Net.Event:FireClient(p, "CareerFade", { t = FADE_IN, hold = hold, title = title, sub = sub, sound = sound })
+	end
+end
+
+local function sfx(name: string, at: any, props: { [string]: any }?)
+	Net.Event:FireAllClients("Sfx", name, at, props)
+end
+
+-- The truck's back rolling up: two seconds of a boxcar door (the roll, then the clunk as it
+-- stops), faded off at the end (client Audio's FadeAfter).
+local DOOR_SFX = {
+	Volume = 0.55,
+	PlaybackRegionsEnabled = true,
+	PlaybackRegion = NumberRange.new(1.7, 3.8),
+	FadeAfter = 2.1,
+}
+
+local function clockText(minutes: number): string
+	local m = math.floor(minutes) % 1440
+	local h = m // 60
+	local ampm = if h < 12 then "AM" else "PM"
+	local h12 = h % 12
+	if h12 == 0 then
+		h12 = 12
+	end
+	return string.format("%d:%02d %s", h12, m % 60, ampm)
+end
+
+local function setClock(minutes: number)
+	gs:SetAttribute("CareerClock", math.floor(minutes) % 1440)
+end
+
+local function rate(): number
+	return LENGTH / (math.max(1, Config.Career.HeistMinutes) * 60) -- game minutes a real second
+end
+
+local function freezeAll(on: boolean)
+	for _, p in participants() do
+		if Game.Survivors.isAlive(p) then
+			Game.Survivors.freeze(p, on)
+		end
+	end
+end
+
+local function clearBaseLoot()
+	for _, m in S.baseLoot do
+		if m.Parent then
+			m:Destroy()
+		end
+	end
+	table.clear(S.baseLoot)
+end
+
+local function baseLootLeft(): number
+	local n = 0
+	for i = #S.baseLoot, 1, -1 do
+		local m = S.baseLoot[i]
+		if m.Parent then
+			n += 1
+		else
+			table.remove(S.baseLoot, i)
+		end
+	end
+	return n
+end
+
+local function baseGoal()
+	if baseLootLeft() > 0 then
+		Game.Nights.setMarkers({ B.crateModel })
+		Game.Nights.setGoal(
+			"Sell the haul: into the crate, then the lever",
+			"Everything into the crate, then pull the lever."
+		)
+	else
+		Game.Nights.setMarkers(nil)
+		Game.Nights.setGoal("Pick a job on the board in the truck", "The board up front. Pick a job.")
+	end
+end
+
+-- The heist's car (Cars/FamilyCar from the Creator Store), parked at the job's CarSpot.
+local function spawnCar(at: CFrame)
+	if not FreeCar then
+		return
+	end
+	local lib = ServerStorage:FindFirstChild("CreatorStore")
+	local cars = lib and lib:FindFirstChild("Cars")
+	local tpl = cars and cars:FindFirstChild("FamilyCar")
+	if not tpl or not tpl:IsA("Model") then
+		warn("[Career] no CreatorStore.Cars.FamilyCar: no car on this job")
+		return
+	end
+	local ok, car = pcall(FreeCar.spawn, tpl, at, {
+		group = GROUP,
+		parent = S.folder,
+		offroadMult = 0.6,
+		engineOn = true,
+		respawnPoints = { at },
+		noiseScale = 1,
+	})
+	if not ok or not car then
+		warn("[Career] FreeCar.spawn failed:", car)
+		return
+	end
+	S.car = car
+	local m = car.Model
+	m.Name = "CareerCar"
+	CollectionService:AddTag(m, "CareerCar")
+	call("Storage", "attachCar", m)
+	if Base and Base.bareUnder then
+		pcall(Base.bareUnder, m, 4) -- (no grass up through it where it's parked)
+	end
+end
+
+local function dropCar()
+	if not FreeCar then
+		return
+	end
+	for _, p in participants() do
+		local c = FreeCar.carOf(p)
+		if c then
+			pcall(c.unboard, p)
+		end
+	end
+	pcall(FreeCar.stopAll, GROUP)
+	S.car = nil
+end
+
+-- The town torn down and built again (a new seed) behind the return fade: the black is sent again
+-- (the same lines, the engine) before it would lift, until the build's done. `fadeUntil` is when
+-- the screens clear (os.clock); returns the new one.
+local function rebuildBehind(tok: number, fadeUntil: number, title: string, sub: string): number
+	if not ctx.rebuildTown then
+		return fadeUntil
+	end
+	local building = true
+	task.spawn(function()
+		while building and S.token == tok do
+			if fadeUntil - os.clock() < 1.4 then
+				for _, p in participants() do
+					Net.Event:FireClient(
+						p,
+						"CareerFade",
+						{ t = 0.1, hold = 4, title = title, sub = sub, sound = "CareerTruckIdle" }
+					)
+				end
+				fadeUntil = os.clock() + 4.1
+			end
+			task.wait(0.2)
+		end
+	end)
+	local ok, res, why = pcall(ctx.rebuildTown)
+	building = false
+	if not ok then
+		warn("[Career] the town's rebuild failed:", res)
+	elseif not res then
+		warn("[Career] no new town tonight:", why)
+	end
+	return fadeUntil
+end
+
+local function respawnMonster()
+	-- Back to standing still somewhere out there (Inactive) until the next job.
+	local ok, profile = pcall(ctx.profile)
+	local p = if ok and typeof(profile) == "table" then profile else nil
+	local ok2, err = pcall(Game.Monster.spawn, Game.Round.difficulty(), p)
+	if not ok2 then
+		warn("[Career] monster respawn failed:", err)
+	end
+end
+
+-- A job ---------------------------------------------------------------------------------------------
+
+local returnToBase: (why: string) -> ()
+
+local function clockLoop(tok: number)
+	while S.token == tok and S.phase == "Heist" do
+		local e = (os.clock() - S.t0) * rate()
+		setClock(START + math.min(e, LENGTH))
+		if e >= DAWN_NOTICE and not S.dawnNoted then
+			S.dawnNoted = true
+			for _, p in participants() do
+				notify(p, "Quarter to seven. Get what you can into the truck.", WARM)
+			end
+		end
+		if e >= LENGTH then
+			returnToBase("dawn")
+			return
+		end
+		task.wait(0.5)
+	end
+end
+
+local function startHeist(id: string)
+	local out = ctx.out
+	local info = heistInfo(id)
+	if not info or not out or typeof(out.TruckSpot) ~= "CFrame" then
+		S.departing = false
+		gs:SetAttribute("CareerDeparts", 0)
+		Base.setJobsOpen(true)
+		notify(nil, "That job's off tonight. (The town isn't built.)", WARM)
+		return
+	end
+	S.token += 1
+	local tok = S.token
+	local hold = 3.4
+	fade(hold, string.upper(info.name), clockText(START), "CareerTruckIdle")
+	sfx("CareerTruckStart", B.truck.PrimaryPart, { Volume = 0.8 })
+	Base.setDoor(false, true)
+	task.wait(FADE_IN + 0.1)
+	if S.token ~= tok then
+		return
+	end
+	local t0 = os.clock()
+	freezeAll(true)
+	logOffAll() -- (off the computer before the truck goes anywhere)
+	-- Out there: the truck, the car, the houses' loot and people, the creatures.
+	local folder = Instance.new("Folder")
+	folder.Name = "Heist"
+	folder.Parent = ctx.root
+	S.folder = folder
+	Base.moveTruck(out.TruckSpot)
+	Base.setDoor(false, false)
+	Base.setLamp(true)
+	if typeof(out.CarSpot) == "CFrame" then
+		spawnCar(out.CarSpot)
+	end
+	call("Neighborhood", "resetDoors") -- (every house shut again, locks and all, each heist)
+	startParts(out) -- (loot, people, security, cops, creatures: PARTS order)
+	-- The crew, at the truck.
+	local arrive = if typeof(out.Arrive) == "table" and #out.Arrive > 0 then out.Arrive else Base.truckSpawns()
+	for i, p in participants() do
+		if Game.Survivors.isAlive(p) then
+			Game.Survivors.unhide(p, true)
+			local c = p.Character
+			if c then
+				c:PivotTo(arrive[(i - 1) % #arrive + 1])
+			end
+			p:SetAttribute("Battery", Config.BatteryMax)
+		end
+	end
+	S.heist = id
+	S.departing = false
+	S.dawnNoted = false
+	S.t0 = os.clock()
+	gs:SetAttribute("CareerHeist", id)
+	gs:SetAttribute("CareerDeparts", 0)
+	gs:SetAttribute("CareerDawnAt", workspace:GetServerTimeNow() + LENGTH / rate())
+	setClock(START)
+	setPhase("Heist")
+	task.spawn(clockLoop, tok)
+	-- The teacher wakes a while in.
+	local delay = (S.diff and S.diff.MonsterActivateDelay) or 60
+	task.delay(delay, function()
+		if S.token == tok and S.phase == "Heist" then
+			Game.Monster.activate()
+		end
+	end)
+	task.wait(math.max(0, hold - (os.clock() - t0)))
+	if S.token ~= tok then
+		return
+	end
+	freezeAll(false)
+	Base.setDoor(true, true)
+	Game.Nights.setMarkers({ B.truck.PrimaryPart })
+	Game.Nights.setGoal("Load the truck before 7 AM", "The truck leaves at seven. Whatever's in it comes with us.")
+end
+
+-- Everything the truck brought home, heaped behind it (or, without the loot code, sold off it).
+local function unload(items: { any })
+	if #items == 0 then
+		return
+	end
+	if not has("Loot", "spawnAt") then
+		local total = 0
+		for _, it in items do
+			total += tonumber(typeof(it) == "table" and it.value) or 0
+		end
+		Session.payOut(nil, total, #items)
+		return
+	end
+	local spots = Base.heapSpots(#items)
+	for i, it in items do
+		if typeof(it) == "table" and it.gear ~= nil then
+			continue -- (gear is never loot to sell: Storage.settleGear handed it back)
+		end
+		local m = call("Loot", "spawnAt", it, spots[i])
+		if typeof(m) ~= "Instance" and typeof(it) == "table" and it.id then
+			m = call("Loot", "spawnAt", it.id, spots[i]) -- (in case it wants the id)
+		end
+		if typeof(m) == "Instance" and m:IsA("Model") then
+			table.insert(S.baseLoot, m)
+		end
+	end
+end
+
+-- How much didn't make it into the truck (bags, the car), for the line at base.
+local function leftBehind(): number
+	local n = 0
+	local HttpService = game:GetService("HttpService")
+	for _, p in participants() do
+		local raw = p:GetAttribute("Bag")
+		if typeof(raw) == "string" and raw ~= "" then
+			local ok, list = pcall(HttpService.JSONDecode, HttpService, raw)
+			if ok and typeof(list) == "table" then
+				n += #list
+			end
+		end
+	end
+	if S.car and S.car.Model then
+		n += tonumber(S.car.Model:GetAttribute("StoredCount")) or 0
+	end
+	return n
+end
+
+returnToBase = function(why: string)
+	if S.phase ~= "Heist" then
+		return
+	end
+	S.token += 1
+	local tok = S.token
+	setPhase("Return")
+	gs:SetAttribute("CareerDawnAt", 0)
+	local hold = 3.2
+	local title, sub = "7:00 AM", "The truck pulls out."
+	if why ~= "dawn" then
+		title, sub = "THE TRUCK PULLS OUT", "Nobody's left out there."
+	end
+	fade(hold, title, sub, "CareerTruckIdle")
+	local fadeUntil = os.clock() + FADE_IN + hold
+	task.wait(FADE_IN + 0.1)
+	if S.token ~= tok then
+		return
+	end
+	freezeAll(true)
+	-- What came home, and what didn't.
+	local lost = leftBehind()
+	dropCar()
+	local items = call("Storage", "truckItems")
+	items = if typeof(items) == "table" then items else {}
+	-- Dropped gear in the truck goes back to whoever it's whose; the rest of what was dropped is
+	-- gone for good (Storage.settleGear). What's left is the haul.
+	local haul = call("Storage", "settleGear", items)
+	if typeof(haul) == "table" then
+		items = haul
+	end
+	call("Storage", "endHeist")
+	call("Storage", "clearTruck")
+	-- Clear the street. (The teacher's gone till the new town's up: his walk is the new one's.)
+	clearParts(true)
+	Game.Minions.clear()
+	pcall(Game.Monster.despawn)
+	if S.folder then
+		S.folder:Destroy()
+		S.folder = nil
+	end
+	gs:SetAttribute("CareerHeist", nil)
+	-- Home: the truck in the yard, everyone in the back of it with their lives back.
+	logOffAll()
+	Base.setDoor(false, false)
+	Base.moveTruck(B.home)
+	local spawns = Base.truckSpawns()
+	local base = (S.diff and S.diff.Lives) or 1
+	for i, p in participants() do
+		if Game.Round.revive(p, spawns[(i - 1) % #spawns + 1], mods.Upgrades.lives(p, base)) then
+			p:SetAttribute("Battery", Config.BatteryMax)
+			mods.Upgrades.apply(p)
+			Game.Survivors.freeze(p, true)
+		end
+	end
+	-- The next town, with nobody out there (docs/CAREER.md, phase 2d).
+	fadeUntil = rebuildBehind(tok, fadeUntil, title, sub)
+	if S.token ~= tok then
+		return
+	end
+	respawnMonster()
+	unload(items)
+	S.nights += 1
+	gs:SetAttribute("CareerNights", S.nights)
+	setClock(Config.Career.EndClock)
+	setPhase("Base")
+	Base.setJobsOpen(true)
+	task.wait(math.max(0, fadeUntil - os.clock()))
+	if S.token ~= tok then
+		return
+	end
+	freezeAll(false)
+	Base.setDoor(true, true)
+	sfx("CareerRollDoor", B.truck.PrimaryPart, DOOR_SFX)
+	local worth = 0
+	for _, it in items do
+		worth += tonumber(typeof(it) == "table" and it.value) or 0
+	end
+	local line = if #items == 0
+		then "The truck came back empty."
+		else string.format(
+			"The truck made it back: %d %s, about %s worth.",
+			#items,
+			if #items == 1 then "thing" else "things",
+			Config.money(worth)
+		)
+	if lost > 0 then
+		line ..= string.format(" %d left out there.", lost)
+	end
+	notify(nil, line, WARM)
+	-- (and to each, what became of the gear they dropped: Storage.settleGear)
+	local notes = call("Storage", "takeGearNotes")
+	if typeof(notes) == "table" then
+		for p, lines in notes do
+			if typeof(p) == "Instance" and p.Parent and typeof(lines) == "table" then
+				notify(p, table.concat(lines, " "))
+			end
+		end
+	end
+	baseGoal()
+end
+
+-- Selling -------------------------------------------------------------------------------------------
+
+-- `total` coins split evenly between everyone in the session; `puller` gets the odd ones. `what`:
+-- the feed's name for it ("the sedan": Career/Parked's chop spot), else "<count> things".
+function Session.payOut(puller: Player?, total: number, count: number, what: string?)
+	local list = participants()
+	if #list == 0 or total <= 0 then
+		return
+	end
+	local share = math.floor(total / #list)
+	local odd = total - share * #list
+	for _, p in list do
+		local n = share + (if p == puller or (puller == nil and p == list[1]) then odd else 0)
+		if n > 0 then
+			Game.Round.reward(p, n, "The haul")
+		end
+	end
+	Game.Nights.feed(
+		string.format(
+			"Sold %s for %s%s.",
+			if what then what else string.format("%d %s", count, if count == 1 then "thing" else "things"),
+			Config.money(total),
+			if #list > 1 then " · " .. Config.money(share) .. " each" else ""
+		)
+	)
+end
+
+local function sell(player: Player)
+	if S.selling then
+		return
+	end
+	if not Base.pullLever() then
+		return
+	end
+	S.selling = true
+	sfx("CareerLever", B.leverPrompt.Parent, { Volume = 0.8 })
+	task.delay(0.35, function()
+		S.selling = false
+		local list = {}
+		for _, m in Base.crateContents(B.crateCF, B.crateSize) do
+			if m:GetAttribute("GearId") == nil then -- (your own gear isn't for sale: it stays in the crate)
+				table.insert(list, m)
+			end
+		end
+		local total = 0
+		for _, m in list do
+			total += math.max(0, tonumber(m:GetAttribute("Value")) or 0)
+		end
+		if #list == 0 then
+			notify(player, "The crate's empty.")
+			return
+		end
+		for _, m in list do
+			m:Destroy()
+		end
+		sfx("CareerCash", B.crateModel:FindFirstChild("Sign") or B.leverPrompt.Parent, { Volume = 0.7 })
+		Session.payOut(player, math.floor(total + 0.5), #list)
+		Base.setCrateSign(0, 0)
+		if S.phase == "Base" then
+			baseGoal()
+		end
+	end)
+end
+
+-- Requests + prompts ----------------------------------------------------------------------------------
+
+local function townBusy(): boolean
+	return ctx ~= nil and typeof(ctx.townBusy) == "function" and ctx.townBusy() == true
+end
+
+local function pick(player: Player, id: any)
+	if S.phase ~= "Base" or S.departing or townBusy() or not Game.Survivors.isAlive(player) then
+		return
+	end
+	local info = heistInfo(id)
+	if not info then
+		return
+	end
+	S.departing = true
+	S.heist = info.id
+	Base.setJobsOpen(false)
+	local secs = Config.Career.DepartDelay
+	gs:SetAttribute("CareerDeparts", workspace:GetServerTimeNow() + secs)
+	Game.Nights.feed(string.format("%s picked the %s.", player.DisplayName, info.name))
+	notify(nil, string.format("The truck leaves in %d seconds.", secs), WARM)
+	Game.Nights.setGoal("Get in the truck", "We're going. Get in.")
+	local tok = S.token
+	task.delay(secs, function()
+		if S.token == tok and S.phase == "Base" and S.departing then
+			startHeist(info.id)
+		end
+	end)
+end
+
+-- The truck's computer takes orders at base and on a job, wherever the truck is.
+local function storeOpen(): boolean
+	return S.phase == "Base" or S.phase == "Heist"
+end
+
+-- Off the workbench's stool (Base.stool), if that's where they're sitting.
+local function standUp(player: Player)
+	local seat = Base and Base.stool and Base.stool()
+	local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if seat and h and seat.Occupant == h then
+		local w = seat:FindFirstChild("SeatWeld")
+		if w then
+			w:Destroy()
+		end
+		h.Sit = false
+		-- (off it into the aisle: standing up where you sat would leave you on the stool)
+		local c = player.Character
+		if c then
+			task.delay(0.2, function()
+				-- (where the stool is now: the truck may have moved meanwhile)
+				local to = Base.offStool and Base.offStool()
+				local now = h.SeatPart
+				if to and c.Parent and h.Health > 0 and (not now or now.Name == "ShopStool") and not h.Sit then
+					c:PivotTo(to)
+				end
+			end)
+		end
+	end
+end
+
+-- Onto it (nobody else on it, not already seated somewhere).
+local function sitDown(player: Player)
+	local seat = Base and Base.stool and Base.stool()
+	local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if seat and h and not seat.Occupant and not h.SeatPart and h.Health > 0 then
+		seat:Sit(h)
+	end
+end
+
+logOffAll = function()
+	for _, p in game:GetService("Players"):GetPlayers() do
+		if p:GetAttribute("AtComputer") then
+			p:SetAttribute("AtComputer", nil)
+		end
+		standUp(p)
+	end
+end
+
+-- "Drive" tables with `career` (client Session): Pick { id }, LogOff (off the shop computer). True
+-- if it was one of these.
+function Session.onRequest(player: Player, value: { [string]: any }): boolean
+	if value.career == "Pick" then
+		pick(player, value.id)
+		return true
+	elseif value.career == "LogOff" then
+		player:SetAttribute("AtComputer", nil)
+		standUp(player)
+		return true
+	end
+	return false
+end
+
+-- Contract ----------------------------------------------------------------------------------------
+
+function Session.init(game_, context, modules: { [string]: any }, base, baseOut, parts: { string }?)
+	Game, ctx, mods, Base, B = game_, context, modules, base, baseOut
+	order = parts or {}
+	local ok, fc = pcall(require, game:GetService("ServerScriptService").Server.Vehicles.FreeCar)
+	if ok then
+		FreeCar = fc
+		pcall(fc.init, game_)
+	else
+		warn("[Career] FreeCar missing:", fc)
+	end
+	B.jobPrompt.Triggered:Connect(function(p)
+		if S.phase == "Base" and not S.departing and not townBusy() and Game.Survivors.isAlive(p) then
+			Net.Event:FireClient(p, "CareerJobs")
+		end
+	end)
+	-- The shop computer: AtComputer while you're on it (client Controls: clicks don't leak), off
+	-- when you log off ("LogOff"), walk away, go down, or the base isn't where you are any more.
+	B.shopPrompt.Triggered:Connect(function(p)
+		if storeOpen() and Game.Survivors.isAlive(p) and not p:GetAttribute("AtComputer") then
+			p:SetAttribute("AtComputer", true)
+			sitDown(p)
+			Net.Event:FireClient(p, "CareerShop")
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			local screen = Base.screen and Base.screen()
+			-- (the truck's computer works at base only: on a job it's along for the ride)
+			B.shopPrompt.Enabled = storeOpen() and gs:GetAttribute("Mode") == "Career"
+			for _, p in game:GetService("Players"):GetPlayers() do
+				if not p:GetAttribute("AtComputer") then
+					continue
+				end
+				local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if
+					gs:GetAttribute("Mode") ~= "Career"
+					or not storeOpen()
+					or not Game.Survivors.isAlive(p)
+					or not r
+					or (screen and (r.Position - screen.Position).Magnitude > 14)
+				then
+					p:SetAttribute("AtComputer", nil)
+					standUp(p)
+				end
+			end
+		end
+	end)
+	B.leverPrompt.Triggered:Connect(function(p)
+		if Game.Survivors.isAlive(p) then
+			sell(p)
+		end
+	end)
+	B.leavePrompt.Triggered:Connect(function(p)
+		if S.phase == "Base" and not S.departing and Game.Survivors.isAlive(p) then
+			Game.Round.leave(p)
+		end
+	end)
+	-- (No "empty your bag in" on the crate: bags are emptied into the truck at 7 AM, and at base
+	-- loot is carried by hand, so there's never anything in one here.)
+	-- What's in the crate, on its sign.
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			if gs:GetAttribute("Mode") ~= "Career" or S.phase ~= "Base" then
+				continue
+			end
+			local list = Base.crateContents(B.crateCF, B.crateSize)
+			local total = 0
+			for _, m in list do
+				total += math.max(0, tonumber(m:GetAttribute("Value")) or 0)
+			end
+			Base.setCrateSign(#list, math.floor(total + 0.5))
+		end
+	end)
+end
+
+function Session.reset(difficulty)
+	S.token += 1
+	S.diff = difficulty
+	S.departing = false
+	S.heist = nil
+	S.nights = 0
+	S.selling = false
+	dropCar()
+	clearBaseLoot()
+	if S.folder then
+		S.folder:Destroy()
+		S.folder = nil
+	end
+	Base.moveTruck(B.home)
+	Base.setDoor(false, false)
+	Base.setLamp(true)
+	Base.setJobsOpen(true)
+	Base.setCrateSign(0, 0)
+	setPhase("Base")
+	setClock(9 * 60) -- (base camp is by day: the jobs are at night, the crew sleeps it off here)
+	gs:SetAttribute("CareerHeist", nil)
+	gs:SetAttribute("CareerDeparts", 0)
+	gs:SetAttribute("CareerDawnAt", 0)
+	gs:SetAttribute("CareerNights", 0)
+	local base = (difficulty and difficulty.Lives) or 1
+	for _, p in participants() do
+		local lives = mods.Upgrades.lives(p, base)
+		p:SetAttribute("Lives", lives)
+		p:SetAttribute("LivesMax", lives)
+		mods.Upgrades.apply(p)
+	end
+end
+
+function Session.start()
+	Base.setDoor(true, true)
+	sfx("CareerRollDoor", B.truck.PrimaryPart, DOOR_SFX)
+	baseGoal()
+end
+
+function Session.stop()
+	S.token += 1
+	dropCar()
+	call("Storage", "endHeist")
+	call("Storage", "clearTruck")
+	clearParts(false) -- (then Night.stop runs every part's stop)
+	clearBaseLoot()
+	if S.folder then
+		S.folder:Destroy()
+		S.folder = nil
+	end
+	Base.moveTruck(B.home)
+	Base.setDoor(false, false)
+	for _, p in game:GetService("Players"):GetPlayers() do
+		mods.Upgrades.clear(p)
+		p:SetAttribute("AtComputer", nil)
+		standUp(p)
+	end
+	S.departing = false
+	S.heist = nil
+	setPhase(nil)
+	gs:SetAttribute("CareerClock", nil)
+	gs:SetAttribute("CareerHeist", nil)
+	gs:SetAttribute("CareerDeparts", nil)
+	gs:SetAttribute("CareerDawnAt", nil)
+	gs:SetAttribute("CareerNights", nil)
+end
+
+-- Everyone's been caught (no lives left): the truck goes home early.
+function Session.allOut()
+	if S.phase ~= "Heist" then
+		return
+	end
+	task.spawn(returnToBase, "caught")
+end
+
+function Session.phase(): string
+	return S.phase
+end
+
+function Session.car(): any
+	return S.car
+end
+
+function Session.spawns(): { CFrame }
+	return Base.truckSpawns()
+end
+
+-- Caught with a life to spare: back up inside the truck, wherever it is (on a job or at base).
+function Session.respawns(): { CFrame }
+	return Base.truckSpawns()
+end
+
+-- Round.leave (Night.onPlayerLeft): off the computer and the stool before the lobby.
+function Session.playerLeft(player: Player)
+	if player:GetAttribute("AtComputer") then
+		player:SetAttribute("AtComputer", nil)
+	end
+	standUp(player)
+end
+
+function Session.onPlayerRespawned(player: Player)
+	mods.Upgrades.apply(player)
+end
+
+-- `career town [seed]`: a new town now (at base, or with no round on). Yields for the build.
+local function debugTown(arg: any): string
+	local round = gs:GetAttribute("Phase")
+	local inCareer = gs:GetAttribute("Mode") == "Career" and (round == "Intro" or round == "Playing")
+	if inCareer and (S.phase ~= "Base" or S.departing) then
+		return "town: at base only, with no job picked (phase " .. S.phase .. ")"
+	elseif not inCareer and (round == "Intro" or round == "Playing") then
+		return "town: another night's on"
+	elseif not ctx.rebuildTown then
+		return "town: no rebuild"
+	end
+	if inCareer then
+		Base.setJobsOpen(false)
+	end
+	local ok, res, why = pcall(ctx.rebuildTown, tonumber(arg))
+	if inCareer and S.phase == "Base" and not S.departing then
+		pcall(Game.Monster.despawn)
+		respawnMonster() -- (his walk and his waiting spot: the new town's)
+		Base.setJobsOpen(true)
+	end
+	if not ok then
+		return "town: failed: " .. tostring(res)
+	elseif not res then
+		return "town: " .. tostring(why)
+	end
+	return string.format(
+		"town seed %s%s · %d parts · %d lights · %.2fs",
+		tostring(res.seed),
+		if res.built then "" else " (the build failed: see the output)",
+		res.parts,
+		res.lights,
+		res.secs
+	)
+end
+
+-- Studio: `night career phase Base|Heist`, `clock 6:40`, `sell`, `coins 500`, `town [seed]`.
+function Session.debug(player: Player, sub: string, arg: any): any
+	if sub == "town" then
+		return debugTown(arg)
+	elseif sub == "phase" then
+		local want = string.lower(tostring(arg or ""))
+		if want == "heist" and S.phase == "Base" then
+			S.departing = true
+			task.spawn(startHeist, S.heist or Shared.Heists[1].id)
+			return "heist starting"
+		elseif want == "base" and S.phase == "Heist" then
+			task.spawn(returnToBase, "dawn")
+			return "back to base"
+		end
+		return "phase " .. S.phase
+	elseif sub == "clock" then
+		local h, m = string.match(tostring(arg or ""), "^(%d+):(%d+)")
+		if not h or S.phase ~= "Heist" then
+			return "clock " .. clockText(gs:GetAttribute("CareerClock") or 0) .. " (needs a job running, and h:mm)"
+		end
+		local target = tonumber(h) * 60 + tonumber(m)
+		local e = (target - START) % 1440
+		S.t0 = os.clock() - e / rate()
+		S.dawnNoted = e >= DAWN_NOTICE
+		return "clock " .. clockText(target)
+	elseif sub == "sell" then
+		S.selling = false
+		sell(player)
+		return "sold"
+	elseif sub == "coins" then
+		local n = tonumber(arg) or 500
+		Game.Data.addCoins(player, n)
+		return "coins " .. Game.Data.coins(player)
+	elseif sub == "car" then
+		-- `car x,z,tx,tz`: the heist car at (x, z) facing (tx, tz), the player at the wheel
+		local car = S.car
+		local n = {}
+		for v in string.gmatch(tostring(arg or ""), "%-?[%d%.]+") do
+			table.insert(n, tonumber(v))
+		end
+		if not car or #n < 4 then
+			return "car: " .. (if car then "needs x,z,tx,tz" else "no car on this job")
+		end
+		local from, to = Vector3.new(n[1], 3, n[2]), Vector3.new(n[3], 3, n[4])
+		car.teleport(CFrame.lookAt(from, to))
+		car.board(player, 1)
+		return "car at " .. tostring(car.position())
+	end
+	return nil
+end
+
+return Session

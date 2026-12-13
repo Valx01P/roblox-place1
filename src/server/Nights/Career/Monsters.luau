@@ -1,0 +1,1366 @@
+-- ModuleScript → Server.Nights.Career.Monsters
+-- What's out there tonight (docs/CAREER.md, parts D and M): the teacher (the night's one monster,
+-- never named) and the things in the dark round the neighborhood (Career/Creatures' kinds).
+--   The encounters. Every so often something comes out at the dark edges near one of the crew: a
+--   group of cave creeps, a grinner, the tall thing, lawn gnomes in a yard, a pair of dogs (the
+--   table below, most common first). How often goes by the night's body
+--   count, the people the crew has killed (residents, guests, guards, cops): with nobody dead
+--   one every 4–5 minutes, out at the edges; about five dead, every 2 minutes; fifteen or more,
+--   every 45–60 s, closer in and along the streets too, and more of them come looking. At most
+--   about 16 are up at once (a few more late on and with a bigger crew). From 06:00 nothing new
+--   comes out at all; what's out keeps going. Bodies stay all night (7 AM clears them).
+--   The big one: after the crew kills a grinner, once a night, it comes out of the trees near
+--   whoever did it. It calls cave creeps until it's dead.
+--   The teacher: away (parked far under the woods) until a roll brings him out, rare with nobody
+--   dead and likelier the more are, never before midnight, never after 06:00, and once a night.
+--   He walks the woods' edge and the dark road a few minutes, calling grinners out of the trees
+--   (tougher and quicker than the rest), then goes. Out here he can be killed (40 health: guns
+--   their damage, the bat 1, the axe 2, fire 0.8 a second, grenades; never the car): he drops
+--   with a deep groan and lies there the rest of the heist. Next heist he's back. Let be 8 s, he
+--   heals a tenth of his health a second back up to full (server/Regen; not while he's stunned
+--   or down), and so do the creatures (Creatures); people never do. He never goes into a lit
+--   house: a chase that ends with you inside one ends at its front door, a sound from in there
+--   brings him only to the door, and he can't see in.
+--   The cultists: 2–3 groups of 3–5 from the heist's start, on the sidewalks and the dark edges,
+--   not part of the encounters (and not in the cap). They only stare, unless you hit one: then
+--   the group cuts you, and takes you to the abandoned house's cell instead of killing you.
+--   The abandoned house (kind "Abandoned", if the map has it): stocked at the heist's start,
+--   dormant until someone's inside or its boards come off (Creatures.stockHouse); its cell.
+--   A torch held on outdoors in the dark draws them (a "CareerLight" noise where you stand).
+--
+--   Monsters.init(Game, out, ctx) | Monsters.init(out)   once, at build (defines the kinds)
+--   Monsters.profile() -> Monster profile          Night.monster(), every round start
+--   Monsters.start(out?)                           heist start
+--   Monsters.stop()                                heist over: every creature (and body) gone
+--   Monsters.rebuild(out)                          a new town (Career/init, at base): the old
+--                                                  one's house, cell and road forgotten, his walk
+--                                                  and his waiting spot taken from the new one
+--   Monsters.bodyCount() -> number                 people killed this heist
+--   Monsters.describe() -> string
+--   Monsters.debug(d)   career creatures | spawn <Kind> | kills <n> | teacher hp|hit|kill|call |
+--                       hp [radius] | cultists [provoke] | cell open|take|wake | monsters
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+
+local Server = script.Parent.Parent.Parent
+local TeacherRig = require(Server.TeacherRig)
+local Creatures = require(script.Parent.Creatures)
+
+local Monsters = {}
+
+Monsters.GRINNER = Creatures.K.Grinner
+Monsters.DOG = Creatures.K.Dog
+
+local V3 = Vector3.new
+
+-- Tunables ---------------------------------------------------------------------------------------------
+
+local NIGHT_START = 23 * 60 -- CareerClock: minutes since midnight
+local MIDNIGHT = 60 -- (minutes after 23:00)
+local DAWN = 420 -- 06:00: nothing new comes out from here on
+
+-- Seconds between encounters by the body count, straight lines between these, ± RATE_JITTER.
+local RATE = { { 0, 270 }, { 5, 120 }, { 15, 52 } }
+local RATE_JITTER = 0.11
+local FIRST = { 70, 130 } -- (the first of the night: the woods aren't empty for four minutes)
+local CAP = 14 -- up at once outdoors, + 1 every two hours, + 1 a survivor past the first (≤ 3)
+local CAP_MAX = 20
+local LINGER = 240 -- seconds: one out this long that's after nobody, far from everyone, goes
+local LINGER_CLEAR = 160
+
+-- Most common first. (The big one and the teacher aren't in it: see above.)
+local WEIGHTS = {
+	{ "Creep", 42 },
+	{ "Grinner", 24 },
+	{ "Hall", 12 },
+	{ "Gnome", 12 },
+	{ "Shade", 9 },
+	{ "Skinwalker", 8 },
+	{ "Brute", 5 }, -- (2026-12-12: the three new bodies)
+	-- (no dogs: the user's call, 2026-12-11. Their def stays in Creatures, never spawned.)
+}
+local SIZES = {
+	Creep = { 2, 3 },
+	Grinner = { 1, 1 },
+	Hall = { 1, 1 },
+	Gnome = { 2, 4 },
+	Dog = { 2, 2 },
+	Shade = { 1, 1 },
+	Skinwalker = { 1, 1 },
+	Brute = { 1, 1 },
+}
+local SPREAD = { Creep = 6, Gnome = 9, Dog = 4 }
+local CULT_GROUPS = { 2, 3 } -- (from the heist's start; a crew of three or more always gets 3)
+local STALKS = { Grinner = true, Dog = true, Shade = true, Skinwalker = true } -- (they find you themselves: Minions' stalk)
+
+local BIGFOOT_AFTER = { 20, 40 } -- seconds after the grinner's down
+local BIGFOOT_GIVE_UP = 180 -- (nobody out on foot all that while: the next grinner may bring it)
+
+-- The teacher.
+local ROLL_EVERY = 20
+local ROLL_BASE = 0.006 -- (a chance each roll: about one night in five with nobody dead)
+local ROLL_PER_KILL = 0.004
+local ROLL_MAX = 0.07
+local ROLL_LAST = 400 -- (05:40: none so late he'd only just be out at six)
+local OUT_TIME = { 180, 270 } -- seconds he's out, then he goes
+local LEAVE_FORCE = 45 -- (still seen this long after: he goes anyway, if nobody's close)
+local KILLABLE = { health = 40, burn = 0.8, regen = true } -- (regen: server/Regen's 8 s, 10% a second)
+local CALL_FIRST = { 25, 40 }
+local CALL_GAP = { 45, 70 }
+local CALL_TIME = 1.8
+local CALL_CAP = 3 -- his grinners up at once, + 1 a survivor past the first
+local CALL_CAP_MAX = 7
+local SHOVE_TIME = 0.9
+
+local LIGHT_GAP = 8 -- a torch on outdoors draws them this often (per survivor)
+local LIGHT_NOISE = 85
+
+local THOUGHT_CALL = "He's calling something out of the trees."
+local THOUGHT_DOWN = "He isn't getting up. Not this time."
+
+-- State ----------------------------------------------------------------------------------------------
+
+local Game: any = nil
+local started = false -- (init's loops: once, whatever calls it again)
+local map: any = nil
+local active = false
+local rng = Random.new()
+local lastLight: { [Player]: number } = {}
+local Base: any = nil
+
+local kills = 0
+local counted: { [Model]: boolean } = {}
+local lastAt = 0 -- (the last encounter)
+local jitter = 1
+local firstAt = 0
+local nextTry = 0
+
+local bigfoot = { done = false, pending = false, who = nil :: Player?, at = 0, giveUpAt = 0 }
+
+local teacher = {
+	shown = false, -- (once a night)
+	out = false,
+	dead = false,
+	outUntil = 0,
+	leaving = false,
+	leaveBy = 0,
+	nextRoll = 0,
+	nextCall = 0,
+	calledOnce = false,
+	beatUntil = nil :: number?,
+	beatFace = nil :: Vector3?,
+	near = nil :: Player?, -- (who he comes out near)
+}
+
+local patrol: { Vector3 } = {} -- (handed to Monster once; refilled in place)
+local parked = true
+local parkAt: Vector3 = V3(4000, -300, 0)
+local api: any = nil
+local nextWakeTry = 0
+local hooked = { car = false }
+
+local function flat(v: Vector3): Vector3
+	return V3(v.X, 0, v.Z)
+end
+
+local function rand(r: { number }): number
+	return r[1] + rng:NextNumber() * (r[2] - r[1])
+end
+
+local function gs(): Instance
+	return Net.gameState()
+end
+
+-- Minutes since 23:00, or nil out of the heist.
+local function nightMinutes(): number?
+	local g = gs()
+	if g:GetAttribute("CareerPhase") ~= "Heist" then
+		return nil
+	end
+	local clock = g:GetAttribute("CareerClock")
+	if typeof(clock) ~= "number" then
+		return 0
+	end
+	return (clock - NIGHT_START) % 1440
+end
+
+-- Nothing new comes out: it's six (CareerClock 360 on), or not the heist.
+local function dawn(): boolean
+	local m = nightMinutes()
+	return m == nil or m >= DAWN
+end
+
+local function survivors(): { Player }
+	return if Game and Game.Survivors then Game.Survivors.alivePlayers() else {}
+end
+
+local function rootOf(p: Player): BasePart?
+	return if Game and Game.Survivors then Game.Survivors.root(p) else nil
+end
+
+local function participants(): number
+	local ok, list = pcall(function()
+		return Game.Nights.participants()
+	end)
+	return math.max(1, if ok and type(list) == "table" then #list else #survivors())
+end
+
+local function riding(p: Player): boolean
+	if p:GetAttribute("Riding") then
+		return true
+	end
+	local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+	return h ~= nil and h.SeatPart ~= nil
+end
+
+-- Out on foot in the dark: not hidden, not in a car, not in a lit house or the truck.
+local function outside(p: Player): BasePart?
+	local r = rootOf(p)
+	if
+		not r
+		or p:GetAttribute("Hidden")
+		or p:GetAttribute("CareerCuffing")
+		or riding(p)
+		or Creatures.refuge(r.Position)
+	then
+		return nil
+	end
+	return r
+end
+
+local function nearestSurvivor(pos: Vector3, range: number): (Player?, BasePart?)
+	local best, bestR, bestD = nil, nil, range
+	for _, p in survivors() do
+		local r = outside(p)
+		if r then
+			local d = (r.Position - pos).Magnitude
+			if d < bestD then
+				best, bestR, bestD = p, r, d
+			end
+		end
+	end
+	return best, bestR
+end
+
+local function thinkNear(pos: Vector3, range: number, text: string)
+	for _, p in survivors() do
+		local r = rootOf(p)
+		if r and (r.Position - pos).Magnitude < range then
+			Net.Event:FireClient(p, "Thought", text)
+		end
+	end
+end
+
+local function inTruck(pos: Vector3): boolean
+	if Base == nil then
+		local ok, b = pcall(require, script.Parent:FindFirstChild("Base") :: any)
+		Base = if ok and type(b) == "table" then b else false
+	end
+	return Base ~= false and type(Base.inTruck) == "function" and Base.inTruck(pos) == true
+end
+
+-- The body count ---------------------------------------------------------------------------------------
+-- People killed this heist (Bystanders.onKilled: residents, guests, guards, cops, by gun, grenade, car
+-- or anything). Not creatures, not the teacher.
+
+function Monsters.bodyCount(): number
+	return kills
+end
+
+local function counts(model: Model)
+	if not active or counted[model] or gs():GetAttribute("CareerPhase") ~= "Heist" then
+		return
+	end
+	counted[model] = true
+	kills += 1
+end
+
+-- (Without Bystanders.onKilled: the bodies in the people's folders, every couple of seconds.)
+local function pollBodies()
+	for _, name in { "CareerResidents", "CareerPolice" } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			for _, m in f:GetDescendants() do
+				if m:IsA("Model") and m:GetAttribute("BystanderDead") then
+					counts(m)
+				end
+			end
+		end
+	end
+end
+
+-- The encounters ----------------------------------------------------------------------------------------
+
+local function interval(k: number): number
+	if k <= RATE[1][1] then
+		return RATE[1][2]
+	end
+	for i = 2, #RATE do
+		local a, b = RATE[i - 1], RATE[i]
+		if k <= b[1] then
+			return a[2] + (b[2] - a[2]) * (k - a[1]) / (b[1] - a[1])
+		end
+	end
+	return RATE[#RATE][2]
+end
+
+local function cap(): number
+	local m = nightMinutes() or 0
+	return math.min(CAP_MAX, CAP + math.floor(m / 120) + math.min(3, participants() - 1))
+end
+
+-- (Not the house's, not the cultists: they're there from the start, apart from all this.)
+local function outdoorAlive(): number
+	return Creatures.alive(function(info)
+		return not info.house and info.key ~= "Cultist"
+	end)
+end
+
+local function nextEncounter(): number
+	if lastAt == 0 then
+		return firstAt
+	end
+	return lastAt + interval(kills) * jitter
+end
+
+local function pickKind(): string
+	local total = 0
+	for _, w in WEIGHTS do
+		total += w[2]
+	end
+	local r = rng:NextNumber() * total
+	for _, w in WEIGHTS do
+		r -= w[2]
+		if r <= 0 then
+			return w[1]
+		end
+	end
+	return WEIGHTS[1][1]
+end
+
+-- How far out, by the body count: the dark edges at first, closer in later.
+local function ranges(k: number): (number, number, number)
+	local f = math.clamp(k / 15, 0, 1)
+	return 105 - 50 * f, 200 - 80 * f, 85 - 40 * f
+end
+
+-- Who it comes out near: one of the crew out on foot (else anyone: it waits in the dark outside).
+local function pickWho(): (Player?, BasePart?)
+	local outs, any = {}, {}
+	for _, p in survivors() do
+		local r = rootOf(p)
+		if r then
+			table.insert(any, p)
+			if outside(p) then
+				table.insert(outs, p)
+			end
+		end
+	end
+	local list = if #outs > 0 then outs else any
+	if #list == 0 then
+		return nil, nil
+	end
+	local p = list[rng:NextInteger(1, #list)]
+	return p, rootOf(p)
+end
+
+local function placeFor(key: string, pos: Vector3, k: number): Vector3?
+	local lo, hi, clear = ranges(k)
+	local at: Vector3? = nil
+	if key == "Gnome" then
+		at = Creatures.yardSpot(pos, lo * 0.5, hi, clear * 0.6)
+	else
+		local street = if k >= 15 then 0.4 elseif k >= 5 then 0.15 else 0
+		if rng:NextNumber() < street then
+			at = Creatures.streetSpot(pos, lo, hi, clear)
+		end
+	end
+	return at
+		or Creatures.wildSpot(pos, lo, hi, clear)
+		or Creatures.wildSpot(pos, lo * 0.7, hi * 1.5, clear * 0.8)
+		or Creatures.wildSpot(nil, 0, math.huge, clear)
+end
+
+-- Something comes out (`key`, else a roll on the table). `force`: the cap and the hour don't matter
+-- (debug). Returns how many came.
+local function encounter(t: number, key: string?, force: boolean?): number
+	if not force and dawn() then
+		return 0
+	end
+	local room = cap() - outdoorAlive()
+	if room <= 0 and not force then
+		return 0
+	end
+	local who, r = pickWho()
+	if not who or not r then
+		return 0
+	end
+	local k = kills
+	local kind = key or pickKind()
+	local at = placeFor(kind, r.Position, k)
+	if not at then
+		return 0
+	end
+	local size = SIZES[kind] or { 1, 1 }
+	local n = rng:NextInteger(size[1], size[2])
+	if kind == "Creep" and k >= 10 and rng:NextNumber() < 0.5 then
+		n += 1
+	end
+	if kind == "Grinner" and k >= 15 and rng:NextNumber() < 0.3 then
+		n += 1
+	end
+	if not force then
+		n = math.min(n, math.max(1, room))
+	end
+	local group = Creatures.group(kind, at, n, SPREAD[kind], r.Position)
+	if #group == 0 then
+		return 0
+	end
+	lastAt = t
+	jitter = 1 + (rng:NextNumber() * 2 - 1) * RATE_JITTER
+	-- With more dead, more of them come looking (the stalkers find you on their own).
+	local lure = math.clamp(0.15 + k * 0.05, 0.15, 0.9)
+	local target = r.Position
+	for _, m in group do
+		if STALKS[kind] then
+			Game.Minions.rehome(m, at:Lerp(target, 0.4))
+		elseif rng:NextNumber() < lure then
+			Game.Minions.rehome(m, at:Lerp(target, 0.55))
+			local off = V3(rng:NextNumber(-8, 8), 0, rng:NextNumber(-8, 8))
+			Game.Minions.investigate(m, target + off)
+		end
+	end
+	return #group
+end
+
+-- What's been out a long while after nobody, far from everyone and out of sight, goes back into the
+-- dark (room for what comes next). Never the big one, the dead, or the house's.
+local function cull(t: number)
+	for m, info in Creatures.tracked() do
+		local st = m:GetAttribute("MinionState")
+		local tid = m:GetAttribute("TargetId")
+		if
+			m.Parent
+			and not info.house
+			and info.key ~= "Bigfoot"
+			and info.key ~= "Cultist"
+			and t - info.at > LINGER
+			and st ~= "Dead"
+			and st ~= "Chase"
+			and st ~= "Stalk"
+			and (typeof(tid) ~= "number" or tid == 0)
+		then
+			local root = m.PrimaryPart
+			if root and Creatures.hidden(root.Position, LINGER_CLEAR) then
+				m:Destroy()
+			end
+		end
+	end
+end
+
+-- The big one: once a night, a while after the crew kills a grinner, near whoever did it.
+local function onGrinnerDeath(_model: Model, killer: Player?)
+	if not active or bigfoot.done or bigfoot.pending or not killer or dawn() then
+		return
+	end
+	bigfoot.pending = true
+	bigfoot.who = killer
+	bigfoot.at = os.clock() + rand(BIGFOOT_AFTER)
+	bigfoot.giveUpAt = bigfoot.at + BIGFOOT_GIVE_UP
+end
+
+local function bigfootStep(t: number)
+	if not bigfoot.pending or t < bigfoot.at then
+		return
+	end
+	if dawn() or t > bigfoot.giveUpAt then
+		bigfoot.pending = false
+		return
+	end
+	local who = bigfoot.who
+	if not (who and who.Parent and Game.Survivors.isAlive(who) and outside(who)) then
+		who = nil
+		for _, p in survivors() do
+			if outside(p) then
+				who = p
+				break
+			end
+		end
+	end
+	if who and Creatures.bigfoot(who) then
+		bigfoot.done = true
+		bigfoot.pending = false
+	else
+		bigfoot.at = t + 5
+	end
+end
+
+local function direct(t: number)
+	if not nightMinutes() then
+		return
+	end
+	bigfootStep(t)
+	if t >= nextEncounter() and t >= nextTry then
+		if encounter(t) == 0 then
+			nextTry = t + 8 -- (nowhere to put it, or no room: try again in a bit)
+		end
+	end
+end
+
+-- A torch on, outdoors in the dark: something out there notices.
+local function lights(t: number)
+	if not nightMinutes() then
+		return
+	end
+	for _, p in survivors() do
+		if p:GetAttribute("FlashlightOn") and t - (lastLight[p] or -math.huge) > LIGHT_GAP then
+			local r = rootOf(p)
+			if r and not Creatures.refuge(r.Position) then
+				lastLight[p] = t
+				Game.Noise.emit(r.Position, LIGHT_NOISE, "CareerLight", p)
+			end
+		end
+	end
+end
+
+-- The teacher ------------------------------------------------------------------------------------------
+
+-- The woods' edge (each wild's rim, toward the houses) and the dark stretches of road.
+local function fillPatrol()
+	table.clear(patrol)
+	local centre = V3(4000, 0, 0)
+	local houses = (map and map.Houses) or {}
+	if #houses > 0 then
+		local sum = Vector3.zero
+		for _, h in houses do
+			sum += if typeof(h.front) == "CFrame" then h.front.Position else Vector3.zero
+		end
+		centre = sum / #houses
+	end
+	for _, w in (map and map.Wilds) or {} do
+		local c = w.center
+		local toward = flat(centre - c)
+		local dir = if toward.Magnitude > 1 then toward.Unit else V3(1, 0, 0)
+		for _, turn in { -0.6, 0, 0.6 } do
+			local d = CFrame.Angles(0, turn, 0):VectorToWorldSpace(dir)
+			local g = Creatures.ground(c + d * (w.radius or 40) * 0.8)
+			if g and not Creatures.refuge(g) then
+				table.insert(patrol, g + V3(0, 2, 0))
+			end
+		end
+	end
+	local nodes = (map and map.Road and map.Road.nodes) or {}
+	for i, n in nodes do
+		if i % 2 == 0 and typeof(n) == "Vector3" and not Creatures.lampNear(n, 32) then
+			local g = Creatures.ground(n)
+			if g and not Creatures.refuge(g) then
+				table.insert(patrol, g + V3(0, 2, 0))
+			end
+		end
+	end
+	if #patrol == 0 then
+		for _, n in nodes do
+			if typeof(n) == "Vector3" then
+				table.insert(patrol, n + V3(0, 2, 0))
+			end
+		end
+	end
+	if #patrol == 0 then
+		table.insert(patrol, centre + V3(0, 4, 0))
+	end
+end
+
+-- Where he waits while he's away: far under the woods' farthest corner, anchored.
+local function pickPark(): Vector3
+	local base = if map and typeof(map.TruckSpot) == "CFrame" then map.TruckSpot.Position else V3(4700, 0, 700)
+	local best, bestD = V3(3050, 0, -950), -1
+	for _, w in (map and map.Wilds) or {} do
+		local d = flat(w.center - base).Magnitude
+		if d > bestD then
+			best, bestD = w.center, d
+		end
+	end
+	local g = Creatures.ground(best) or best
+	return g - V3(0, 220, 0)
+end
+
+local function teleport(cf: CFrame)
+	local model, humanoid, root = api.parts()
+	if not model or not root then
+		return
+	end
+	model:PivotTo(cf)
+	root.AssemblyLinearVelocity = Vector3.zero
+	if humanoid then
+		humanoid:MoveTo(cf.Position)
+	end
+end
+
+local function park()
+	local _, humanoid, root = api.parts()
+	if not root or api.state() == "Dead" then
+		return
+	end
+	parked = true
+	teacher.beatUntil = nil
+	api.setState("Away")
+	api.setGoal(nil)
+	teleport(CFrame.new(parkAt))
+	root.Anchored = true
+	if humanoid then
+		humanoid.WalkSpeed = 0
+	end
+end
+
+-- Out of the trees somewhere near one of the crew (out of their sight), and off toward them.
+local function wake(): boolean
+	local _, _, root = api.parts()
+	if not root then
+		return false
+	end
+	local who = teacher.near
+	local r = if who and who.Parent then outside(who) else nil
+	if not r then
+		who, r = pickWho()
+	end
+	local near = r and r.Position
+	local at = (near and Creatures.wildSpot(near, 110, 220, 100, V3(3, 8, 3)))
+		or (near and Creatures.wildSpot(near, 80, 320, 80, V3(3, 8, 3)))
+		or Creatures.wildSpot(nil, 0, math.huge, 130, V3(3, 8, 3))
+	if not at then
+		return false
+	end
+	local look = if near then near else at + V3(0, 0, -1)
+	teleport(CFrame.lookAt(at + V3(0, 3, 0), V3(look.X, at.Y + 3, look.Z)))
+	root.Anchored = false
+	pcall(function()
+		root:SetNetworkOwner(nil)
+	end)
+	parked = false
+	api.startPatrol()
+	if near then
+		api.investigate(at:Lerp(near, 0.7))
+	end
+	return true
+end
+
+-- Out he comes (the roll, or debug): once a night.
+local function summon(t: number, dur: number?, near: Player?)
+	teacher.shown = true
+	teacher.out = true
+	teacher.leaving = false
+	teacher.outUntil = t + (dur or rand(OUT_TIME))
+	teacher.nextCall = t + rand(CALL_FIRST)
+	teacher.near = near
+	nextWakeTry = 0
+end
+
+local function teacherRoll(t: number)
+	if teacher.shown or teacher.dead or t < teacher.nextRoll then
+		return
+	end
+	local m = nightMinutes()
+	if not m or m < MIDNIGHT or m >= ROLL_LAST then
+		return
+	end
+	teacher.nextRoll = t + ROLL_EVERY
+	if rng:NextNumber() < math.min(ROLL_MAX, ROLL_BASE + ROLL_PER_KILL * kills) then
+		summon(t)
+	end
+end
+
+local function calledUp(): number
+	return Creatures.alive(function(info)
+		return info.called == true
+	end)
+end
+
+local function callCap(): number
+	return math.min(CALL_CAP_MAX, CALL_CAP + participants() - 1)
+end
+
+local function growl(head: BasePart?, speed: number, volume: number, far: number)
+	if head then
+		Net.Event:FireAllClients(
+			"Sfx",
+			"MonsterGrowl",
+			head,
+			{ PlaybackSpeed = speed, Volume = volume, RollOffMaxDistance = far }
+		)
+	end
+end
+
+-- He stands, throws his head back and calls, low; a moment later grinners come out of the trees
+-- behind him, and go to where whoever's nearest was standing.
+local function startCall(a: any, t: number, root: BasePart): boolean
+	teacher.nextCall = t + rand(CALL_GAP)
+	if teacher.dead or dawn() then
+		return false
+	end
+	local room = math.min(callCap() - calledUp(), cap() - outdoorAlive())
+	if room <= 0 then
+		return false
+	end
+	local who, r = nearestSurvivor(root.Position, 170)
+	if not who or not r then
+		return false
+	end
+	local away = flat(root.Position - r.Position)
+	local at = Creatures.spotNear(root.Position, away, 30, 24) or Creatures.spotNear(root.Position, -away, 34, 24)
+	if not at then
+		teacher.nextCall = t + 8
+		return false
+	end
+	local n = math.min(room, rng:NextInteger(1, 2) + (if participants() >= 3 then 1 else 0))
+	a.setState("Calling")
+	teacher.beatUntil = t + CALL_TIME
+	teacher.beatFace = r.Position
+	local model = a.parts()
+	growl(model and model:FindFirstChild("Head") :: BasePart?, 0.5, 1.7, 260)
+	task.delay(1, function()
+		if teacher.dead or not teacher.out or not active then
+			return
+		end
+		local wr = rootOf(who)
+		Creatures.called(at, n, if wr then wr.Position else r.Position)
+	end)
+	if not teacher.calledOnce then
+		teacher.calledOnce = true
+		local pos = root.Position
+		task.delay(2.6, function()
+			thinkNear(pos, 180, THOUGHT_CALL)
+		end)
+	end
+	return true
+end
+
+local function afterBeat(a: any, root: BasePart)
+	local _, r = nearestSurvivor(root.Position, 150)
+	if r then
+		a.investigate(r.Position)
+	else
+		a.startPatrol()
+	end
+end
+
+local function face(root: BasePart, at: Vector3)
+	local look = V3(at.X, root.Position.Y, at.Z)
+	if (look - root.Position).Magnitude > 0.2 then
+		root.CFrame = CFrame.lookAt(root.Position, look)
+	end
+end
+
+local function tick(a: any, t: number): boolean
+	api = a
+	local _, humanoid, root = a.parts()
+	if not humanoid or not root then
+		return false
+	end
+	local st = a.state()
+	if st == "Dead" then
+		return true
+	end
+	if not teacher.out then
+		if not parked or st ~= "Away" then
+			park()
+		end
+		humanoid.WalkSpeed = 0
+		return true
+	end
+	if parked then
+		if t >= nextWakeTry and not dawn() then -- (no first sight of him after six)
+			nextWakeTry = t + 3
+			wake()
+		end
+		if parked then
+			humanoid.WalkSpeed = 0
+			return true
+		end
+	end
+	-- His beats: the call, the swing at a car that hit him.
+	if teacher.beatUntil then
+		if (st == "Calling" or st == "Slash") and t < teacher.beatUntil then
+			humanoid.WalkSpeed = 0
+			humanoid:MoveTo(root.Position)
+			if teacher.beatFace then
+				face(root, teacher.beatFace)
+			end
+			return true
+		end
+		teacher.beatUntil = nil
+		if st == "Calling" or st == "Slash" then
+			afterBeat(a, root)
+			return true
+		end
+	end
+	-- His while is up, or it's six: he goes back into the trees once nobody can see him.
+	local minutes = nightMinutes()
+	if (t >= teacher.outUntil or minutes == nil or minutes >= DAWN) and st ~= "Chase" and st ~= "Kill" then
+		if not teacher.leaving then
+			teacher.leaving = true
+			teacher.leaveBy = t + LEAVE_FORCE
+			local far = Creatures.wildSpot(root.Position, 90, 400, 60)
+			if far and st == "Patrol" then
+				a.setGoal(far, true)
+			end
+		end
+		local seen = not Creatures.hidden(root.Position, 60)
+		local close = nearestSurvivor(root.Position, 45) ~= nil
+		if not seen or (t >= teacher.leaveBy and not close) then
+			teacher.out = false
+			park()
+			return true
+		end
+	end
+	if
+		not teacher.leaving
+		and t >= teacher.nextCall
+		and (st == "Patrol" or st == "Search" or st == "Investigate")
+		and startCall(a, t, root)
+	then
+		return true
+	end
+	-- Never into a lit house: whoever he's after got in, so he goes to its door instead.
+	if st == "Chase" then
+		local target = a.target()
+		local tr = target and rootOf(target)
+		local house = tr and Creatures.houseAt(tr.Position)
+		if house and typeof(house.front) == "CFrame" then
+			a.investigate(house.front.Position)
+			return true
+		end
+	end
+	local mine = Creatures.houseAt(root.Position)
+	if mine and typeof(mine.front) == "CFrame" then
+		a.setGoal(mine.front.Position, true)
+	end
+	return false
+end
+
+local function onHear(pos: Vector3, _radius: number, _kind: string): boolean
+	if parked or not api then
+		return true
+	end
+	local house = Creatures.houseAt(pos)
+	if house then
+		-- (A sound from inside: he comes to the door, no further.)
+		local st = api.state()
+		if typeof(house.front) == "CFrame" and (st == "Patrol" or st == "Search" or st == "Investigate") then
+			api.investigate(house.front.Position)
+		end
+		return true
+	end
+	return false
+end
+
+-- Killed (Monster's killable): he lies where he fell the rest of the heist, out of the monsters'
+-- list (his body goes in with the creatures', so nothing reads it as him any more).
+local function onTeacherDeath(model: Model, _by: Player?)
+	teacher.dead = true
+	teacher.out = false
+	teacher.leaving = false
+	teacher.beatUntil = nil
+	local root = model.PrimaryPart
+	local pos = if root then root.Position else nil
+	task.delay(1.2, function()
+		if model.Parent == workspace then
+			local folder = workspace:FindFirstChild("Minions")
+			if not folder then
+				folder = Instance.new("Folder")
+				folder.Name = "Minions"
+				folder.Parent = workspace
+			end
+			model.Parent = folder
+		end
+	end)
+	if pos then
+		task.delay(4, function()
+			thinkNear(pos, 90, THOUGHT_DOWN)
+		end)
+	end
+end
+
+-- Driven into (FreeCar.onBigHit, the car already thrown): the big one rears up roaring, he swings.
+local function onBigHit(model: Model, car: Model)
+	if Creatures.carHit(model, car) then
+		return
+	end
+	if not api or teacher.dead then
+		return
+	end
+	local m = api.parts()
+	local st = api.state()
+	if model ~= m or st == "Dead" or st == "Stunned" or st == "Kill" or st == "Inactive" or st == "Away" then
+		return
+	end
+	api.setState("Slash")
+	teacher.beatUntil = os.clock() + SHOVE_TIME
+	teacher.beatFace = if car and car.Parent then car:GetPivot().Position else nil
+	growl(model:FindFirstChild("Head") :: BasePart?, 0.55, 1.5, 200)
+end
+
+local function hookCar()
+	if hooked.car or not Game then
+		return
+	end
+	local fc = Game.FreeCar
+	if type(fc) == "table" and type(fc.onBigHit) == "function" then
+		hooked.car = true
+		fc.onBigHit(function(model: Model, car: Model)
+			local ok, err = pcall(onBigHit, model, car)
+			if not ok then
+				warn("[Career/Monsters] car hit:", err)
+			end
+		end)
+	end
+end
+
+-- Public -------------------------------------------------------------------------------------------------
+
+function Monsters.profile(): { [string]: any }
+	fillPatrol()
+	parkAt = pickPark()
+	parked = true
+	nextWakeTry = 0
+	-- (A new body: whatever happened to the last one, he's back.)
+	teacher.dead = false
+	teacher.out = false
+	teacher.leaving = false
+	teacher.beatUntil = nil
+	return {
+		id = "Career",
+		build = TeacherRig.build,
+		onSpawn = function(model: Model)
+			-- (Away until he's out: anchored where nobody goes.)
+			local root = model.PrimaryPart
+			if root then
+				root.Anchored = true
+			end
+			TeacherRig.animate(model)
+		end,
+		spawn = parkAt + V3(0, 4, 0),
+		patrol = patrol,
+		chaseByEar = true,
+		grabEscape = true,
+		pacing = true,
+		lines = TeacherRig.lines({
+			Patrol = { "Everyone's asleep.", "Lights on. Nobody home.", "Out past your bedtime." },
+			Investigate = { "Was that you, by the fence?" },
+			Lost = { "I know which house you'll go to." },
+		}),
+		attributes = TeacherRig.attributes(),
+		sightRange = function(player: Player, r: number): number
+			local pr = rootOf(player)
+			if pr and Creatures.houseAt(pr.Position) then
+				return 0 -- (he doesn't look in)
+			end
+			return r
+		end,
+		tick = tick,
+		onHear = onHear,
+		killable = KILLABLE,
+		onDeath = onTeacherDeath,
+		stunStates = { Calling = true, Slash = true },
+	}
+end
+
+local function stockHouse()
+	for _, house in (map and map.Houses) or {} do
+		if type(house) == "table" and house.kind == "Abandoned" then
+			local ok, n = pcall(Creatures.stockHouse, house)
+			if not ok then
+				warn("[Career/Monsters] abandoned house:", n)
+			end
+			return
+		end
+	end
+end
+
+function Monsters.start(out: any?)
+	if out then
+		map = out
+	end
+	Creatures.setup(Game, map)
+	Creatures.newNight()
+	hookCar()
+	active = true
+	local t = os.clock()
+	kills = 0
+	table.clear(counted)
+	lastAt = 0
+	jitter = 1
+	firstAt = t + rand(FIRST)
+	nextTry = 0
+	bigfoot.done, bigfoot.pending, bigfoot.who = false, false, nil
+	teacher.shown = false
+	teacher.out = false
+	teacher.leaving = false
+	teacher.calledOnce = false
+	teacher.beatUntil = nil
+	teacher.near = nil
+	teacher.nextRoll = t + ROLL_EVERY
+	table.clear(lastLight)
+	task.delay(1.5, function() -- (after every part's start: the house's boards are up)
+		if not active then
+			return
+		end
+		stockHouse()
+		local n = if participants() >= 3 then CULT_GROUPS[2] else rng:NextInteger(CULT_GROUPS[1], CULT_GROUPS[2])
+		local ok, err = pcall(Creatures.cultists, n)
+		if not ok then
+			warn("[Career/Monsters] cultists:", err)
+		end
+	end)
+end
+
+function Monsters.stop()
+	active = false
+	if Game and Game.Minions then
+		Game.Minions.clear() -- (bodies too: nothing from tonight is left for the next heist)
+	end
+	Creatures.newNight()
+	bigfoot.pending = false
+	teacher.out = false
+	teacher.beatUntil = nil
+	if api then
+		pcall(park)
+	end
+end
+
+-- A new town in the same `out` (after every part's clear; the heist's over or not begun). Nothing
+-- of the old one stays: Creatures drops its house, the cell, the boards and the road's links (the
+-- next start reads the new ones), and the teacher's walk and parking spot come from the new
+-- woods and roads, him moved there if he's away (on the 7 AM path Session's respawn follows,
+-- through profile, and does the same; one still Inactive goes there when he's activated: tick).
+function Monsters.rebuild(out: any?)
+	if out then
+		map = out
+	end
+	if not Game then
+		return
+	end
+	if active then
+		Monsters.stop() -- (Monsters has no clear: in case a town's rebuilt under a live one)
+	end
+	Creatures.setup(Game, map)
+	Creatures.newNight()
+	table.clear(counted)
+	table.clear(lastLight)
+	fillPatrol()
+	parkAt = pickPark()
+	if api and parked and api.state() == "Away" then
+		pcall(park)
+	end
+end
+
+function Monsters.describe(): string
+	local up: { [string]: number } = {}
+	local dead, house = 0, 0
+	for m, info in Creatures.tracked() do
+		if m.Parent then
+			if m:GetAttribute("MinionState") == "Dead" then
+				dead += 1
+			elseif info.house then
+				house += 1
+			else
+				up[info.key] = (up[info.key] or 0) + 1
+			end
+		end
+	end
+	local parts = {}
+	for _, key in
+		{ "Creep", "Grinner", "Hall", "Shade", "Skinwalker", "Brute", "Gnome", "Dog", "Called", "Bigfoot", "Cultist" }
+	do
+		if up[key] then
+			table.insert(parts, string.format("%s %d", key, up[key]))
+		end
+	end
+	local minutes = nightMinutes()
+	local t = os.clock()
+	local st = if api then api.state() else "?"
+	local hp = Game and Game.Monster and Game.Monster.health and Game.Monster.health()
+	return string.format(
+		"%s · %s · outdoors %d/%d (%s), %d bodies · %d killed → every %ds, next in %ds%s · big one %s · teacher %s%s%s%s · %s · %s",
+		if active then "on" else "off",
+		if minutes then string.format("%02d:%02d", (23 + math.floor(minutes / 60)) % 24, minutes % 60) else "--:--",
+		outdoorAlive(),
+		cap(),
+		if #parts > 0 then table.concat(parts, ", ") else "none",
+		dead,
+		kills,
+		math.floor(interval(kills)),
+		math.max(0, math.floor(nextEncounter() - t)),
+		if dawn() then " (6 AM: none new)" else "",
+		if bigfoot.done then "out" elseif bigfoot.pending then "coming" else "not yet",
+		st,
+		if hp then string.format(" %.1f/%d", hp, KILLABLE.health) else "",
+		if teacher.dead then " (dead)" elseif teacher.out then " (out)" elseif teacher.shown then " (been)" else "",
+		if teacher.out then string.format(", %d of his up", calledUp()) else "",
+		Creatures.cultReport(),
+		Creatures.houseReport()
+	)
+end
+
+local KEYS = {
+	creep = "Creep",
+	creeps = "Creep",
+	cavecreep = "Creep",
+	pale = "Creep",
+	grinner = "Grinner",
+	forestcreep = "Grinner",
+	called = "Called",
+	hall = "Hall",
+	hallcreep = "Hall",
+	cultist = "Cultist",
+	cultists = "Cultist",
+	gnome = "Gnome",
+	gnomes = "Gnome",
+	bigfoot = "Bigfoot",
+	shade = "Shade",
+	mask = "Shade",
+	skinwalker = "Skinwalker",
+	walker = "Skinwalker",
+	brute = "Brute",
+	fleshking = "Brute",
+	faces = "Brute",
+}
+
+function Monsters.debug(dbg: { [string]: any })
+	dbg.monsters = function(): string
+		return Monsters.describe()
+	end
+	dbg.creatures = dbg.monsters
+	-- career spawn <Kind>: one (or its usual group) about 30 studs in front of you; the cap and the
+	-- hour don't matter. "encounter": a roll on the table, placed as the night would.
+	dbg.spawn = function(player: Player, arg: any): string
+		local raw = string.lower(tostring(arg or ""))
+		if raw == "encounter" or raw == "" then
+			local n = encounter(os.clock(), nil, true)
+			return string.format("encounter: %d out", n)
+		end
+		if raw == "teacher" then
+			return dbg.teacher(player, "call")
+		end
+		local key = KEYS[raw]
+		local r = Game.Survivors.root(player)
+		if not key or not r then
+			return "career spawn creep|grinner|called|hall|shade|skinwalker|brute|cultist|gnome|bigfoot|encounter"
+		end
+		local ahead = Creatures.spotNear(r.Position, r.CFrame.LookVector, 30, 14)
+			or (r.Position + r.CFrame.LookVector * 30)
+		if key == "Cultist" then
+			local n = Creatures.cultists(1, ahead)
+			return string.format("%d cultists out (passive: hit one to set them off)", n)
+		end
+		if key == "Bigfoot" then
+			local m = Creatures.bigfoot(player, 45)
+			bigfoot.done = bigfoot.done or m ~= nil
+			return if m then "the big one's in the trees" else "nowhere to put it"
+		end
+		local size = SIZES[key] or { 1, 2 }
+		local group = if key == "Called"
+			then Creatures.called(ahead, 2, r.Position)
+			else Creatures.group(key, ahead, rng:NextInteger(size[1], size[2]), SPREAD[key], r.Position)
+		return string.format("%d %s out", #group, key)
+	end
+	dbg.kills = function(_player: Player, arg: any): string
+		local n = tonumber(arg)
+		if n then
+			kills = math.max(0, math.floor(n))
+		end
+		return string.format("%d killed: an encounter every ~%ds", kills, math.floor(interval(kills)))
+	end
+	-- career teacher hp | hit | kill | call. hit: 10 off him (watch him heal it back with hp). call:
+	-- out he comes, near you (else, already out, he calls now).
+	dbg.teacher = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or "hp"))
+		local model = api and (api.parts())
+		if what == "kill" or what == "hit" then
+			if not model or parked or teacher.dead then
+				return "he isn't out (career teacher call)"
+			end
+			local took, died = Game.Monster.damage(model, if what == "hit" then 10 else 999, player, "Debug")
+			if died then
+				return "dead"
+			end
+			return if took
+				then string.format("hp %.1f/%d", Game.Monster.health(model) or 0, KILLABLE.health)
+				else "didn't take it (stunned? paused?)"
+		elseif what == "call" then
+			if teacher.dead then
+				return "he's dead tonight"
+			end
+			local t = os.clock()
+			if teacher.out and not parked then
+				teacher.nextCall = 0
+				return "he calls them"
+			end
+			summon(t, 240, player)
+			return "he's coming out, near you"
+		end
+		local hp = Game.Monster.health and Game.Monster.health(model)
+		return string.format(
+			"teacher %s · hp %s/%d · %s",
+			if api then api.state() else "?",
+			if hp then string.format("%.1f", hp) else "-",
+			KILLABLE.health,
+			if teacher.dead
+				then "dead"
+				elseif teacher.out then string.format(
+					"out %ds more",
+					math.max(0, math.floor(teacher.outUntil - os.clock()))
+				)
+				elseif teacher.shown then "been out tonight"
+				else "not out yet"
+		)
+	end
+	-- career hp [radius]: every creature within `radius` studs of you (default 80), nearest first,
+	-- with its health left of its full (bat hits): hurt some (GigglesDebug hitminions), then watch
+	-- them heal it back 8 s on.
+	dbg.hp = function(player: Player, arg: any): string
+		local r = Game.Survivors.root(player)
+		if not r then
+			return "no body"
+		end
+		local radius = tonumber(arg) or 80
+		local near: { { d: number, line: string } } = {}
+		for model, info in Creatures.tracked() do
+			local root = model.PrimaryPart
+			local dist = if root and model.Parent then (root.Position - r.Position).Magnitude else math.huge
+			if dist <= radius then
+				local hp, full = Game.Minions.healthOf(model)
+				table.insert(near, {
+					d = dist,
+					line = string.format(
+						"%s %.0fst %s",
+						info.key,
+						dist,
+						if hp and full then string.format("%.1f/%d", hp, full) else "dead"
+					),
+				})
+			end
+		end
+		table.sort(near, function(a, b)
+			return a.d < b.d
+		end)
+		local lines = {}
+		for i = 1, math.min(#near, 12) do
+			table.insert(lines, near[i].line)
+		end
+		return if #lines > 0 then table.concat(lines, " · ") else string.format("nothing within %d", radius)
+	end
+	-- career cultists [provoke]: where the groups are and what they're doing; provoke: the nearest
+	-- group comes for you.
+	dbg.cultists = function(player: Player, arg: any): string
+		if string.lower(tostring(arg or "")) == "provoke" then
+			return if Creatures.provokeNearest(player) then "they're coming" else "no cultists out"
+		end
+		return Creatures.cultReport()
+	end
+	-- career cell open | take | wake: open its door (as the key would), be taken (the fade, the
+	-- cell), or wake the whole house.
+	dbg.cell = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		if what == "open" then
+			return if Creatures.openCell() then "open" else "no cell tonight"
+		elseif what == "take" then
+			Creatures.take(player)
+			return "taken"
+		elseif what == "wake" then
+			return string.format("%d woke", Creatures.wakeHouse(nil))
+		end
+		return Creatures.houseReport()
+	end
+	local sub = dbg._career
+	if type(sub) == "table" then
+		sub.monsters = dbg.monsters
+	end
+end
+
+function Monsters.init(a: any, b: any?, _ctx: any?)
+	-- (Monsters.init(Game, out[, ctx]) or Monsters.init(out).)
+	if b ~= nil then
+		Game, map = a, b
+	elseif type(a) == "table" and a.Houses ~= nil then
+		map = a
+	else
+		Game = a
+	end
+	if not Game then
+		Game = {
+			Survivors = require(Server.Survivors),
+			Noise = require(Server.Noise),
+			Minions = require(Server.Minions),
+			Monster = require(Server.Monster),
+		}
+	end
+	Creatures.setup(Game, map, {
+		onGrinnerDeath = onGrinnerDeath,
+		mayCall = function(): boolean
+			return active and not dawn() and outdoorAlive() < cap()
+		end,
+		inTruck = inTruck,
+	})
+	hookCar()
+	if started then
+		return
+	end
+	started = true
+	local B = Game.Bystanders
+	local polled = not (type(B) == "table" and type(B.onKilled) == "function")
+	if not polled then
+		B.onKilled(function(model: Model, _by: Player?)
+			counts(model)
+		end)
+	end
+	if Game.Noise and Game.Noise.listen then
+		-- (Something loud in the abandoned house wakes what's near it.)
+		Game.Noise.listen(function(pos: Vector3, radius: number, kind: string)
+			if active and radius >= 50 and kind ~= "CareerLight" then
+				Creatures.houseNoise(pos, radius)
+			end
+		end)
+	end
+	local acc, lightAcc, houseAcc, pollAcc = 0, 0, 0, 0
+	RunService.Heartbeat:Connect(function(dt)
+		if not active then
+			return
+		end
+		acc += dt
+		lightAcc += dt
+		houseAcc += dt
+		pollAcc += dt
+		local t = os.clock()
+		if houseAcc >= 0.5 then
+			houseAcc = 0
+			local ok, err = pcall(Creatures.houseTick)
+			if not ok then
+				warn("[Career/Monsters] house:", err)
+			end
+		end
+		if acc >= 2 then
+			acc = 0
+			local ok, err = pcall(function()
+				direct(t)
+				teacherRoll(t)
+				cull(t)
+			end)
+			if not ok then
+				warn("[Career/Monsters]", err)
+			end
+		end
+		if lightAcc >= 1 then
+			lightAcc = 0
+			pcall(lights, t)
+		end
+		if polled and pollAcc >= 2 then
+			pollAcc = 0
+			pcall(pollBodies)
+		end
+	end)
+end
+
+return Monsters

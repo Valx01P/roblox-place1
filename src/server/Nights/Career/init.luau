@@ -1,0 +1,482 @@
+-- ModuleScript → Server.Nights.Career (folder-module)
+-- The second level (shown as Night 2): career mode. A crew of 1–4 starts in the back of a box
+-- truck at base camp, picks a job, robs a neighborhood at night, and is driven home at 7 AM with
+-- whatever made it into the truck; at base they sell the haul and spend it on upgrades. The
+-- contract between its parts is docs/CAREER.md; the night contract is docs/NIGHTS.md.
+--
+--   Session      phases, the clock, a job out and back, selling (part A)
+--   Base         the base camp yard and the truck (A)
+--   Upgrades     the shop: upgrades, gear (Game.CareerGear), saves through Data (A)
+--   Neighborhood the rural town: roads, street lights, houses, the landmarks (T, L)
+--   Loot, Storage, Handling, Tools, Grenades   loot, bag / car / truck, holding and throwing,
+--                windows, the lockpick / torch / cutter / axe, grenades (C)
+--   Residents, Party, Guards, Cameras, ZipTies   people, the party, security, zip ties (P)
+--   Wounds, Cops, Police   hits, armor, downed and medkits; the police and the five-car pool (K)
+--   Monsters, Creatures   what's out in the dark (M)
+--   SpellBook    the spell book: cave creeps called up on the crew's side (server/Minions summon)
+--   Wrecks       Career cars' wear, and a 40 mph crash going up (fire, the blast, the trunk spilt)
+--   Parked       cars on driveways to steal (lockpick or a bat through the glass, Hotwiring), the chop spot
+--   Hacker       the Hacking perk: stolen cards run for cash, the card skimmer, the town's ATM (client Career/Hacker)
+--   Demolish     a fireball's blast tearing a house apart (loose debris, settled, put back at 7 AM)
+--   Oxygen       100% oxygen: the mask, 45 s of flight, fire from the fingertips (client Career/Oxygen)
+--   Scooter      the electric scooter: built under your feet, crashes, bails, its headlight (client Career/Scooter)
+--   Body         fall damage, the body upgrades' effects (Recovery, Conditioning), the headlamp
+--
+-- The parts are loaded defensively, in that order (PARTS): a missing or broken one is skipped
+-- with a warning, and the rest still runs. Each may export any of these (all optional, all
+-- pcall'd, called in PARTS order):
+--   init(Game, out, ctx)            once, after the map's built (ctx: see `ctx` below)
+--   reset(difficulty) · stop()      a session's start / end (Night.reset, Night.stop)
+--   start(out)                      a heist's start (after Loot.spawnHeist / Residents.spawn, the
+--                                   phase-1 names, for a part that has them)
+--   clear() · stop()                7 AM (after Loot.clearHeist): both if a part has both
+--   onPlayerDied(player, pos?) · onPlayerRespawned(player)
+--   onRequest(player, value): boolean?   client "Drive" requests whose table has a `career` field
+--   debug(d)                        add Studio helpers to Night.debug (or `career <sub>` handlers)
+--   rebuild(out)                    a new town was just built into the same `out` (below): drop
+--                                   whatever was tied to the old one and take the new one's
+-- Session runs the job-time ones (its startParts / clearParts), with Storage's
+-- truckItems / endHeist? / clearTruck first at 7 AM.
+--
+-- A different town every heist (docs/CAREER.md, phase 2d): the first is built at Night.build, then
+-- Session calls Night.rebuildTown after every heist, behind the return fade and before the job
+-- board reopens: every part's clear(), Neighborhood.destroy(root), Search.prune("Career"),
+-- Neighborhood.build(root, out, { seed }) (refilling the same `out` table in place: every part
+-- holds it), base camp's ground again, then every part's rebuild(out). gs CareerTownSeed is the
+-- seed (clients rescan on it); CareerTownBuilding is true while it runs.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Session = require(script.Session)
+local Base = require(script.Base)
+local Upgrades = require(script.Upgrades)
+local TeacherRig = require(script.Parent.Parent.TeacherRig)
+local Search = require(script.Parent.Parent.Search)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+
+local Night = {}
+
+-- Teammates' modules, in the order their hooks run (docs/CAREER.md, phase 2's wiring).
+local PARTS = {
+	"Neighborhood",
+	"Loot",
+	"Storage",
+	"Handling",
+	"Tools",
+	"Grenades",
+	"Arms", -- (the fire staff's bolt, the molotov's fire, the minigun's belt)
+	"Demolish", -- (a fireball tearing a house apart: debris, settled, put back at 7 AM)
+	"Oxygen", -- (100% oxygen: the mask, flight, fire from the fingertips; after Demolish and Grenades)
+	"Residents",
+	"Party",
+	"Wounds", -- (before Guards and Cops: they shoot through it)
+	"Guards",
+	"Cameras",
+	"ZipTies",
+	"Cops",
+	"Police",
+	"Wrecks", -- (cars going up: after Grenades, whose blast it sets off)
+	"Parked", -- (cars on driveways to steal, the chop spot: after Wrecks and Storage)
+	"Hacker", -- (cards run for cash, the skimmer, the ATM: after Loot, whose cards it counts, and Cops)
+	"Monsters",
+	"Creatures",
+	"SpellBook", -- (the spell book's creeps, on the crew's side: after Monsters and Creatures)
+	"Scooter", -- (the electric scooter: ridden, crashed, folded away; before Body, which still hurts falls)
+	"Body", -- (falls, Recovery, Conditioning, the headlamp: after everything that hurts or moves you)
+}
+local mods: { [string]: any } = { Upgrades = Upgrades }
+local loadedNames: { string } = {}
+
+for _, name in PARTS do
+	local mod = script:FindFirstChild(name)
+	if not mod then
+		continue
+	end
+	local ok, m = pcall(require, mod)
+	if ok and typeof(m) == "table" then
+		mods[name] = m
+		table.insert(loadedNames, name)
+	else
+		warn("[Career] " .. name .. " failed to load: " .. tostring(m))
+	end
+end
+
+local FreeCar: any = nil
+do
+	local ok, fc = pcall(require, ServerScriptService.Server.Vehicles.FreeCar)
+	if ok then
+		FreeCar = fc
+	end
+end
+
+local out: { [string]: any } = {}
+local gs = Net.gameState()
+local SEARCH_GROUP = "Career" -- (the town's doors: Neighborhood's Search group)
+
+-- What every part gets at init: the map, the base, and the session's state.
+local ctx = {
+	root = nil :: Folder?,
+	out = out,
+	base = nil :: any, -- Base.build's output (truck, crate, prompts...)
+	truck = Base.truck,
+	inTruck = Base.inTruck,
+	phase = Session.phase, -- "Base" | "Heist" | "Return"
+	car = Session.car, -- the job's FreeCar (or nil)
+	payOut = Session.payOut, -- (puller, total, count, what?): split between the crew (Career/Parked)
+	benchDrop = Base.benchDrop, -- (): CFrame? on the truck's floor by the workbench (a buy with no room)
+	profile = nil :: any, -- (set below: Night.monster)
+	rebuildTown = nil :: any, -- (set below: Night.rebuildTown; Session runs it after every heist)
+	townBusy = nil :: any,
+}
+
+local function each(fn: string, ...)
+	for _, name in PARTS do
+		local m = mods[name]
+		local f = m and m[fn]
+		if typeof(f) == "function" then
+			local ok, err = pcall(f, ...)
+			if not ok then
+				warn(string.format("[Career] %s.%s failed: %s", name, fn, tostring(err)))
+			end
+		end
+	end
+end
+
+-- The town -----------------------------------------------------------------------------------------
+
+local seedRng = Random.new()
+local building = false
+
+local function newSeed(): number
+	return seedRng:NextInteger(1, 999999)
+end
+
+-- Neighborhood.build into `root` with `seed`, refilling `out` in place. False if it failed.
+local function buildTown(root: Folder, seed: number): boolean
+	local hood = mods.Neighborhood
+	if not hood or typeof(hood.build) ~= "function" then
+		warn("[Career] no Neighborhood: base camp only")
+		return false
+	end
+	local ok, err = pcall(hood.build, root, out, { seed = seed })
+	if not ok then
+		warn("[Career] Neighborhood.build failed: " .. tostring(err))
+	end
+	gs:SetAttribute("CareerTownSeed", if typeof(out.Seed) == "number" then out.Seed else seed)
+	return ok
+end
+
+-- The town's share of the map (everything under the root but base camp, the loot and a heist's
+-- own folder).
+local SKIP_COUNT = { BaseCamp = true, Heist = true, CareerLoot = true }
+local function townCounts(root: Instance): (number, number)
+	local parts, lights = 0, 0
+	for _, child in root:GetChildren() do
+		if SKIP_COUNT[child.Name] then
+			continue
+		end
+		for _, x in child:GetDescendants() do
+			if x:IsA("BasePart") then
+				parts += 1
+			elseif x:IsA("Light") then
+				lights += 1
+			end
+		end
+	end
+	return parts, lights
+end
+
+-- `fn` on every part but the town itself (its own lifecycle is destroy / build).
+local function eachPart(fn: string, ...)
+	for _, name in PARTS do
+		if name == "Neighborhood" then
+			continue
+		end
+		local m = mods[name]
+		local f = m and m[fn]
+		if typeof(f) == "function" then
+			local ok, err = pcall(f, ...)
+			if not ok then
+				warn(string.format("[Career] %s.%s failed: %s", name, fn, tostring(err)))
+			end
+		end
+	end
+end
+
+-- Tear the town down and build another (`seed`, or a fresh one), into the same `out`. Yields for
+-- the build (a few seconds). Nobody should be out there: Session runs it with the crew at base,
+-- behind the return fade. Returns { seed, parts, lights, secs } or nil and why not.
+function Night.rebuildTown(seed: number?): ({ [string]: any }?, string?)
+	local root = ctx.root
+	local hood = mods.Neighborhood
+	if not root or not root.Parent then
+		return nil, "the map isn't built"
+	end
+	if building then
+		return nil, "already rebuilding"
+	end
+	if not hood or typeof(hood.destroy) ~= "function" or typeof(hood.build) ~= "function" then
+		-- (Without its own teardown there's no telling what of the terrain was the town's: leave it.)
+		warn("[Career] Neighborhood.destroy missing: the town stays as it is")
+		return nil, "Neighborhood.destroy missing"
+	end
+	building = true
+	gs:SetAttribute("CareerTownBuilding", true)
+	local t0 = os.clock()
+	local s = if typeof(seed) == "number" then math.floor(seed) else newSeed()
+	eachPart("clear")
+	local ok, err = pcall(hood.destroy, root)
+	if not ok then
+		warn("[Career] Neighborhood.destroy failed: " .. tostring(err))
+		-- (Its folders at least: the next town must not land on top of what's left of this one.)
+		for _, name in { "Neighborhood", "Landmarks" } do
+			local f = root:FindFirstChild(name)
+			if f then
+				f:Destroy()
+			end
+		end
+	end
+	local okP, pruned = pcall(Search.prune, SEARCH_GROUP)
+	local built = buildTown(root, s)
+	s = if typeof(out.Seed) == "number" then out.Seed else s
+	pcall(Base.reground)
+	eachPart("rebuild", out)
+	root:SetAttribute("Parts", #root:GetDescendants()) -- (client/NightReady: a late joiner's target)
+	gs:SetAttribute("CareerTownBuilding", nil)
+	building = false
+	local parts, lights = townCounts(root)
+	local secs = os.clock() - t0
+	print(
+		string.format(
+			"[Career] new town: seed %s%s, %d parts, %d lights, %d old doors dropped, %.2fs",
+			tostring(s),
+			if built then "" else " (build failed)",
+			parts,
+			lights,
+			if okP then pruned else -1,
+			secs
+		)
+	)
+	return { seed = s, built = built, parts = parts, lights = lights, secs = secs }
+end
+
+function Night.townBusy(): boolean
+	return building
+end
+
+function Night.build(game_, root: Folder)
+	ctx.root = root
+	local t0 = os.clock()
+	buildTown(root, newSeed())
+	local t1 = os.clock()
+	local B = Base.build(root)
+	ctx.base = B
+	Upgrades.init(game_, ctx) -- (Game.CareerGear: there before the parts' init)
+	each("init", game_, out, ctx)
+	Session.init(game_, ctx, mods, Base, B, PARTS)
+	-- Inside the truck or a house nothing outside sees you (Creatures.sheltered): the creatures,
+	-- the teacher. Only in a career round.
+	local C = mods.Creatures
+	if C and typeof(C.sheltered) == "function" then
+		local function shelter(at: Vector3, from: Vector3): boolean
+			return gs:GetAttribute("Mode") == "Career" and C.sheltered(at, from)
+		end
+		if game_.Minions then
+			game_.Minions.shelter = shelter
+		end
+		if game_.Monster then
+			game_.Monster.shelter = shelter
+		end
+	end
+	print(
+		string.format(
+			"[Career] neighborhood %.2fs, base %.2fs · parts: %s",
+			t1 - t0,
+			os.clock() - t1,
+			if #loadedNames > 0 then table.concat(loadedNames, ", ") else "none"
+		)
+	)
+end
+
+function Night.spawns(): { CFrame }
+	return Session.spawns()
+end
+
+function Night.respawns(): { CFrame }
+	return Session.respawns()
+end
+
+-- The teacher's profile out there (part D's Monsters.profile), or a plain one walking the woods.
+function Night.monster()
+	local m = mods.Monsters
+	if m and typeof(m.profile) == "function" then
+		local ok, p = pcall(m.profile)
+		if ok and typeof(p) == "table" then
+			return p
+		end
+		warn("[Career] Monsters.profile failed: " .. tostring(p))
+	end
+	local patrol = {}
+	for _, w in (out.Wilds or {}) :: { any } do
+		if typeof(w) == "table" and typeof(w.center) == "Vector3" then
+			table.insert(patrol, w.center + Vector3.new(0, 5, 0))
+		end
+	end
+	if #patrol == 0 then
+		local o = Shared.Origin
+		for _, off in { Vector3.new(-800, 7, -800), Vector3.new(800, 7, -800), Vector3.new(-800, 7, 600) } do
+			table.insert(patrol, o + off)
+		end
+	end
+	return {
+		id = "Career",
+		build = TeacherRig.build,
+		spawn = patrol[1],
+		patrol = patrol,
+		attributes = TeacherRig.attributes(),
+		lines = TeacherRig.lines(),
+		chaseByEar = true,
+		grabEscape = true,
+		pacing = true,
+	}
+end
+ctx.profile = Night.monster
+ctx.rebuildTown = Night.rebuildTown
+ctx.townBusy = Night.townBusy
+
+function Night.reset(difficulty)
+	Session.reset(difficulty)
+	each("reset", difficulty)
+end
+
+function Night.start()
+	Session.start()
+end
+
+function Night.stop()
+	Session.stop()
+	each("stop")
+end
+
+function Night.onPlayerDied(player: Player, position: Vector3?)
+	if FreeCar then
+		pcall(FreeCar.onPlayerDied, player)
+	end
+	each("onPlayerDied", player, position)
+end
+
+-- Round.leave: `player` heads back to camp mid-session ("Back to the lobby") while the crew carries
+-- on. The career comes off them here (the last one out gets Night.stop's): the upgrades' stats
+-- and MaxHealth, the computer, and their gear left lying about (theirs again: Storage.forgiveGear).
+function Night.onPlayerLeft(player: Player)
+	pcall(Session.playerLeft, player)
+	pcall(Upgrades.clear, player)
+	local St = mods.Storage
+	if St and typeof(St.forgiveGear) == "function" then
+		pcall(St.forgiveGear, player)
+	end
+	each("onPlayerLeft", player)
+end
+
+-- Round: attacked with a life to spare, you'd come to where you fell; in a career you wake in the
+-- truck instead, as any catch (Session.respawns).
+function Night.comeToAt(_player: Player, _at: Vector3): Vector3?
+	return nil
+end
+
+function Night.onPlayerRespawned(player: Player)
+	Session.onPlayerRespawned(player)
+	each("onPlayerRespawned", player)
+end
+
+-- Everyone's caught with no lives left (server/Round, career only): the truck goes home early.
+function Night.allOut()
+	Session.allOut()
+end
+
+-- "Drive" requests: tables with a `career` field are the career mode's own (the job picker, the
+-- shop computer, the parts' input); everything else is the car (FreeCar).
+function Night.onRequest(player: Player, action: string, value: any)
+	if typeof(value) == "table" and value.career ~= nil then
+		if Session.onRequest(player, value) or Upgrades.onRequest(player, value) then
+			return
+		end
+		for _, name in PARTS do
+			local m = mods[name]
+			if m and typeof(m.onRequest) == "function" then
+				local ok, res = pcall(m.onRequest, player, value)
+				if not ok then
+					warn(string.format("[Career] %s.onRequest failed: %s", name, tostring(res)))
+				elseif res == true then
+					return
+				end
+			end
+		end
+		return
+	end
+	if FreeCar then
+		FreeCar.onRequest(player, action, value)
+	end
+end
+
+-- Studio helpers: `night career <sub> <arg>` (phase Base|Heist, clock 6:40, sell, coins 500, and
+-- the parts' own subcommands), plus whatever the parts add to this table.
+Night.debug = {}
+local d = Night.debug
+Upgrades.debug(d) -- (career gear all|reset)
+each("debug", d)
+for _, name in PARTS do -- (a part's `debug` may be a table of helpers instead)
+	local m = mods[name]
+	if m and typeof(m.debug) == "table" then
+		for k, f in m.debug do
+			if d[k] == nil then
+				d[k] = f
+			end
+		end
+	end
+end
+local partsCareer = d.career -- (a part may have its own `career` dispatcher: it gets the rest)
+d.career = function(player: Player, sub: any, arg: any): any
+	local s = string.lower(tostring(sub or ""))
+	local r = Session.debug(player, s, arg)
+	if r ~= nil then
+		return r
+	end
+	local f = d[s] or d["career_" .. s]
+	if typeof(f) == "function" and f ~= d.career then
+		return f(player, arg)
+	end
+	if typeof(partsCareer) == "function" then
+		return partsCareer(player, sub, arg)
+	end
+	local names = {}
+	for k in d do
+		if k ~= "career" then
+			table.insert(names, k)
+		end
+	end
+	table.sort(names)
+	return "career phase|clock|sell|coins|town · also: " .. table.concat(names, ", ")
+end
+d.state = function(): any
+	return {
+		Phase = gs:GetAttribute("CareerPhase"),
+		Clock = gs:GetAttribute("CareerClock"),
+		Heist = gs:GetAttribute("CareerHeist"),
+		Nights = gs:GetAttribute("CareerNights"),
+		TownSeed = gs:GetAttribute("CareerTownSeed"),
+		Parts = table.concat(loadedNames, ", "),
+		Map = (function()
+			local keys = {}
+			for k in out do
+				table.insert(keys, tostring(k))
+			end
+			table.sort(keys)
+			return table.concat(keys, ", ")
+		end)(),
+	}
+end
+
+return Night

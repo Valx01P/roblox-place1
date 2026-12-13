@@ -1,0 +1,587 @@
+-- ModuleScript → Server.Nights.Career.Upgrades
+-- The base camp's store (docs/CAREER.md, part A and "The store"): upgrade levels, gear, guns, the
+-- gun lights, rounds and pranks, paid in dollars (Data's coins; the levels and the gear saved in
+-- its Career record). The lists and prices are Shared.Nights.Career.Upgrades and .Gear and the
+-- game's own Config.Gear / Perks / AmmoPack / Shop; the store (a website on the base's computer)
+-- is client Nights/Career/Session.
+-- In a Career round nothing is bought anywhere else: every order (Upgrades.order) needs the
+-- truck's computer (Shared.atStore: CareerPhase "Base" or "Heist", and AtComputer), and server Gun's and Trolls' own
+-- buys hand theirs over to it (Game.CareerShop.order). An order is one of the thing:
+--   a tool, a gun, the flashlight or the bat again (after it was lost): into your kit (the
+--     hotbar's: it takes no room in the loot bag, 2026-12-12). Never a second one: "You've
+--     already got one."
+--   a consumable: its pack, up to its cap (the pouch); the lockpick, the gun lights, the pranks.
+-- Lost on a job (Storage.settleGear at 7 AM), it's ordered again.
+--
+-- What each upgrade does while a career session runs (player attributes the client reads):
+--   Speed    WalkBonus / RunBonus (studs/s, client Controls), a little walking, more at a run
+--   Bag      CareerBag itself: the loot bag (part C, Shared.bagSize) gives 8 + 2 a level slots
+--   Stamina  StaminaMult (client Controls: × the night's StaminaSeconds)
+--   Lives    + a life a night (Upgrades.lives, at the start and back at base each morning)
+--   Armor    CareerArmorLevel itself (0-5, always a number while a session runs): server
+--            Career/Wounds gives that many plates (CareerArmor) at each heist's start
+--   Quiet    CareerNoiseMult (0.8 / 0.6 / 0.4): × footstep noise (server Survivors, Monster)
+--   Health   the body's MaxHealth: 100 + 25 a level (Upgrades.applyHealth; Career/Body keeps it
+--            on every fresh body)
+--   Regen    Career/Body heals you faster after a few seconds unhurt (no attribute)
+--   Headlamp CareerHeadlamp = true: a lamp on your head whatever you hold (Config.headlamp), lit
+--            when bought and on by itself on every job (Career/Body) till F switches it off
+--   Heavy    CareerHeavy = the level (1-2): the heavy carry reads it
+-- (Levels of 0 leave those attributes nil; Upgrades.clear takes every one off.)
+-- The gear (phase 2): abilities and tools are yours once bought ("CareerTool_<Id>") till they're
+-- lost, consumables are counts up to a cap ("CareerCount_<Id>"), and each tool has a "Bring tonight" toggle
+-- ("CareerKit_<Id>", false = left at base). The other parts use it through
+-- Game.CareerGear (set at init):
+--   has(player, id): boolean          yours and on you tonight (a tool not left at base, the
+--                                     ability, a consumable with any left)
+--   count(player, id): number         a consumable's count (a tool: 1 once yours)
+--   spend(player, id, n?): boolean    use up n (default 1) of a consumable; false if short
+--   give(player, id, n?): number      add n (default a pack, up to the cap) / own a tool
+--   owns(player, id), kitSlots(player), def(id)
+-- Guns, the gun lights, rounds and the trolls are the game's own (Config; Data's Gear_ / Ammo /
+-- Troll_ attributes): sold here with the game's prices, packs and caps.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+
+local Upgrades = {}
+
+local Game: any = nil
+local ctx: any = nil
+local WARN = Color3.fromRGB(255, 200, 120)
+local nextBuy: { [Player]: number } = {}
+
+local byId: { [string]: any } = {}
+for _, u in Shared.Upgrades do
+	byId[u.id] = u
+end
+local gearById: { [string]: any } = Shared.GearById
+local trollById: { [string]: any } = {}
+for _, troll in Config.Shop do
+	trollById[troll.Id] = troll
+end
+
+local function notify(player: Player, text: string, color: Color3?)
+	Game.Nights.notify(player, text, color)
+end
+
+-- One of `gid` (a tool, a gun, the flashlight or the bat) was just made theirs: it's in the kit
+-- (no room to find: the kit takes none of the loot bag's). The line to say.
+local function deliver(_player: Player, gid: string): string
+	return string.format("%s: in your kit.", Shared.kitName(gid))
+end
+
+-- A light just bought shines at once (the headlamp, the gun light with a gun in hand): you see
+-- it works. Not while driving, nor on a flat battery.
+local function lightUp(player: Player)
+	if
+		(player:GetAttribute("Battery") or 0) > 0
+		and player:GetAttribute("FreeCarSeat") ~= 1
+		and not player:GetAttribute("Ragdoll")
+		and Config.lightSource(player, player:GetAttribute("Equipped"))
+	then
+		player:SetAttribute("FlashlightOn", true)
+	end
+end
+
+local function saveSoon(player: Player)
+	task.spawn(pcall, Game.Data.save, player) -- (on the record now, not at the next autosave)
+end
+
+-- One purchase at a time (a double click buys once).
+local function ready(player: Player): boolean
+	local t = os.clock()
+	if (nextBuy[player] or 0) > t then
+		return false
+	end
+	nextBuy[player] = t + 0.4
+	return true
+end
+
+function Upgrades.level(player: Player, id: string): number
+	return Game.Data.careerLevel(player, id)
+end
+
+-- Lives a night: the mode's, plus the Lives upgrade.
+function Upgrades.lives(player: Player, base: number): number
+	return math.max(1, math.floor(base)) + Upgrades.level(player, "Lives")
+end
+
+local BASE_HEALTH = 100 -- (a body's own MaxHealth: nothing else in the game changes it)
+
+local function humanoidOf(player: Player): Humanoid?
+	local c = player.Character
+	return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+-- Conditioning on this body: MaxHealth 100 + 25 a level. Raised, the health comes with it (a
+-- fresh body starts full), unless they're wounded or down (Career/Wounds holds those down).
+function Upgrades.applyHealth(player: Player)
+	local h = humanoidOf(player)
+	if not h or h.Health <= 0 then
+		return
+	end
+	local max = BASE_HEALTH + Upgrades.level(player, "Health") * (byId.Health.health or 0)
+	local old = h.MaxHealth
+	if math.abs(old - max) < 0.01 then
+		return
+	end
+	h.MaxHealth = max
+	if max > old and not player:GetAttribute("CareerWounded") and not player:GetAttribute("CareerDowned") then
+		h.Health = math.min(max, h.Health + (max - old))
+	end
+end
+
+-- Put this player's upgrades to work (a session's start, a fresh body, a purchase).
+function Upgrades.apply(player: Player)
+	local speed = byId.Speed
+	local lv = Upgrades.level(player, "Speed")
+	player:SetAttribute("WalkBonus", if lv > 0 then lv * (speed.walk or 0) else nil)
+	player:SetAttribute("RunBonus", if lv > 0 then lv * (speed.run or 0) else nil)
+	local st = Upgrades.level(player, "Stamina")
+	player:SetAttribute("StaminaMult", if st > 0 then 1 + st * (byId.Stamina.stamina or 0) else nil)
+	-- (Data keeps a level of 0 as nil; Wounds reads a number.)
+	player:SetAttribute(Shared.upgradeAttr("Armor"), Upgrades.level(player, "Armor"))
+	local quiet = Upgrades.level(player, "Quiet")
+	local mult = math.max(0.1, 1 - quiet * (byId.Quiet.noise or 0))
+	player:SetAttribute("CareerNoiseMult", if quiet > 0 then math.floor(mult * 100 + 0.5) / 100 else nil)
+	player:SetAttribute("CareerHeadlamp", if Upgrades.level(player, "Headlamp") > 0 then true else nil)
+	local heavy = Upgrades.level(player, "Heavy")
+	player:SetAttribute("CareerHeavy", if heavy > 0 then heavy else nil)
+	Upgrades.applyHealth(player)
+end
+
+-- Out of the career mode: nothing carries over to another night. (The gear's attributes are
+-- saved data, like the coins: they stay, and only Career reads them. Recovery stops on its own:
+-- Career/Body heals only in a running session.)
+function Upgrades.clear(player: Player)
+	player:SetAttribute("WalkBonus", nil)
+	player:SetAttribute("RunBonus", nil)
+	player:SetAttribute("StaminaMult", nil)
+	player:SetAttribute("CareerNoiseMult", nil)
+	player:SetAttribute("CareerHeadlamp", nil)
+	player:SetAttribute("CareerHeadlampOff", nil)
+	player:SetAttribute("CareerHeavy", nil)
+	local h = humanoidOf(player)
+	if h and h.MaxHealth ~= BASE_HEALTH then
+		h.MaxHealth = BASE_HEALTH
+	end
+end
+
+-- The next level of `id`: its price, or nil when it's maxed.
+function Upgrades.price(player: Player, id: string): number?
+	local u = byId[id]
+	if not u then
+		return nil
+	end
+	return u.prices[Upgrades.level(player, id) + 1]
+end
+
+-- Buy the next level of `id`. Returns what happened.
+function Upgrades.buy(player: Player, id: any): string
+	local u = typeof(id) == "string" and byId[id]
+	if not u then
+		return "?"
+	end
+	if not ready(player) then
+		return "busy"
+	end
+	local price = Upgrades.price(player, u.id)
+	if not price then
+		notify(player, u.name .. ": that's as good as it gets.", WARN)
+		return "max"
+	end
+	if not Game.Data.spend(player, price) then
+		notify(player, "Not enough cash.", WARN)
+		return "broke"
+	end
+	local lv = Upgrades.level(player, u.id) + 1
+	Game.Data.setCareerLevel(player, u.id, lv)
+	Upgrades.apply(player)
+	if u.id == "Lives" then
+		-- (Tonight too: one more to spare from here.)
+		player:SetAttribute("Lives", (player:GetAttribute("Lives") or 1) + 1)
+		player:SetAttribute("LivesMax", (player:GetAttribute("LivesMax") or 1) + 1)
+	end
+	if u.id == "Headlamp" then
+		player:SetAttribute("CareerHeadlampOff", nil)
+		lightUp(player)
+		notify(player, "Headlamp: on your head and lit. F switches it off and on.")
+	else
+		notify(player, string.format("%s · level %d.", u.name, lv))
+	end
+	saveSoon(player)
+	return "ok"
+end
+
+-- Gear ---------------------------------------------------------------------------------------------
+
+function Upgrades.has(player: Player, id: string): boolean
+	return Shared.brings(player, id)
+end
+
+function Upgrades.owns(player: Player, id: string): boolean
+	return Shared.owns(player, id)
+end
+
+function Upgrades.count(player: Player, id: string): number
+	return Shared.count(player, id)
+end
+
+function Upgrades.spend(player: Player, id: string, n: number?): boolean
+	return Shared.spend(player, id, n)
+end
+
+function Upgrades.give(player: Player, id: string, n: number?): number
+	return Shared.give(player, id, n)
+end
+
+-- What the next buy of a consumable gets you: how many, for how much (a pack, or what's left
+-- under the cap for its share of the price). Nil when it's full. (The board works it out the same.)
+function Upgrades.offer(player: Player, id: string): (number?, number?)
+	local g = gearById[id]
+	if not g or g.kind ~= "consumable" then
+		return nil, nil
+	end
+	local n = math.min(g.pack or 1, (g.cap or math.huge) - Shared.count(player, id))
+	if n <= 0 then
+		return nil, nil
+	end
+	return n, math.ceil(g.price * n / (g.pack or 1))
+end
+
+-- Buy a piece of gear: one tool or the ability (into the kit); a consumable's pack (up to its
+-- cap); the flashlight or the bat again once one's been lost on a job ("basic": owned till then).
+function Upgrades.buyGear(player: Player, id: any): string
+	local g = typeof(id) == "string" and gearById[id]
+	if not g then
+		return "?"
+	end
+	if not ready(player) then
+		return "busy"
+	end
+	-- (gear sold only to the skilled: its `needs`, an upgrade's level; the Skimmer needs Hacking)
+	local need = if typeof(Shared.gearNeeds) == "function" and not Shared.owns(player, g.id)
+		then Shared.gearNeeds(player, g.id)
+		else nil
+	if need then
+		notify(player, string.format("%s: you'd need %s first.", g.name, need), WARN)
+		return "locked"
+	end
+	if g.kind == "consumable" then
+		local n, price = Upgrades.offer(player, g.id)
+		if not n or not price then
+			notify(player, string.format("%s: you can't carry more than %d.", g.name, g.cap or 0), WARN)
+			return "max"
+		end
+		if not Game.Data.spend(player, price) then
+			notify(player, "Not enough cash.", WARN)
+			return "broke"
+		end
+		Shared.give(player, g.id, n)
+		notify(player, string.format("%s: %d now.", g.name, Shared.count(player, g.id)))
+	else
+		if Shared.owns(player, g.id) then
+			notify(player, "You've already got one.", WARN)
+			return "max"
+		end
+		if not Game.Data.spend(player, g.price) then
+			notify(player, "Not enough cash.", WARN)
+			return "broke"
+		end
+		Shared.give(player, g.id)
+		notify(
+			player,
+			if g.kind == "ability" then string.format("%s: in your pocket.", g.name) else deliver(player, g.id)
+		)
+	end
+	saveSoon(player)
+	return "ok"
+end
+
+-- A gun (Config.Gear): one, into the kit, with its own rounds: the
+-- pistol's into the pocket, the minigun's belt full. Its price is the game's (Config.Guns).
+function Upgrades.buyGun(player: Player, id: any): string
+	local gun = typeof(id) == "string" and Config.Guns[id]
+	if not gun then
+		return "?"
+	end
+	if not ready(player) then
+		return "busy"
+	end
+	if Game.Data.ownsGear(player, gun.Id) then
+		notify(player, "You've already got one.", WARN)
+		return "max"
+	end
+	if not Config.gearOnSale(player, gun.Id, "Career") then
+		return "?"
+	end
+	if not Game.Data.spend(player, gun.Price) then
+		notify(player, "Not enough cash.", WARN)
+		return "broke"
+	end
+	Game.Data.giveGear(player, gun.Id)
+	player:SetAttribute(Shared.kitAttr(gun.Id), true)
+	local rounds = ""
+	if gun.AmmoAttr then
+		if Game.Gun and typeof(Game.Gun.fillBelts) == "function" then
+			Game.Gun.fillBelts(player, gun.Id)
+		end
+	elseif not gun.Unlimited and (gun.Rounds or 0) > 0 then
+		local added = Game.Data.addAmmo(player, gun.Rounds)
+		if added > 0 then
+			rounds = string.format(" %d rounds in your pocket.", added)
+		end
+	end
+	notify(player, deliver(player, gun.Id) .. rounds)
+	saveSoon(player)
+	return "ok"
+end
+
+-- A gun light (Config.Perks: the gun light, the super flashlight): fitted.
+function Upgrades.buyPerk(player: Player, id: any): string
+	local perk = typeof(id) == "string" and Config.PerkById[id]
+	if not perk then
+		return "?"
+	end
+	if not ready(player) then
+		return "busy"
+	end
+	if Game.Data.ownsGear(player, perk.Id) then
+		notify(player, "You've already got one.", WARN)
+		return "max"
+	end
+	if not Game.Data.spend(player, perk.Price) then
+		notify(player, "Not enough cash.", WARN)
+		return "broke"
+	end
+	Game.Data.giveGear(player, perk.Id)
+	if perk.Id == "GunLight" and Config.gunLight(player, player:GetAttribute("Equipped")) then
+		lightUp(player)
+	end
+	local title = tostring(perk.Title or perk.Id)
+	title = string.upper(string.sub(title, 1, 1)) .. string.sub(title, 2)
+	notify(
+		player,
+		if perk.Id == "GunLight"
+			then "Gun light: fitted. F with a gun in your hands."
+			else string.format("%s: fitted.", title)
+	)
+	saveSoon(player)
+	return "ok"
+end
+
+-- A box of rounds for the pistol (Config.AmmoPack), up to the pocket's Config.MaxAmmo.
+function Upgrades.buyAmmo(player: Player): string
+	local pack = Config.AmmoPack
+	if not ready(player) then
+		return "busy"
+	end
+	if Game.Data.ammo(player) + pack.Count > Config.MaxAmmo then
+		notify(player, string.format("Your pockets hold %d rounds.", Config.MaxAmmo), WARN)
+		return "max"
+	end
+	if not Game.Data.spend(player, pack.Price) then
+		notify(player, "Not enough cash.", WARN)
+		return "broke"
+	end
+	Game.Data.addAmmo(player, pack.Count)
+	notify(player, string.format("Rounds: %d now.", Game.Data.ammo(player)))
+	saveSoon(player)
+	return "ok"
+end
+
+-- Is `troll` (Config.Shop) sold here: not another night's own (Config.trollAvailable for a Career
+-- round: the Bigfoot is Night 1's), and with enough of the crew about for one that needs them.
+function Upgrades.prankOnSale(troll: any): boolean
+	local alive = 0
+	for _, p in game:GetService("Players"):GetPlayers() do
+		if p:GetAttribute("Status") == "Alive" then
+			alive += 1
+		end
+	end
+	return typeof(troll) == "table" and Config.trollAvailable(troll, "Career", true, alive)
+end
+
+-- A prank (a troll's pack: Config.Shop's Packs, the same charges for the same price).
+function Upgrades.buyPrank(player: Player, id: any, count: any): string
+	local troll = typeof(id) == "string" and trollById[id]
+	if not troll or not Upgrades.prankOnSale(troll) then
+		return "?"
+	end
+	local pack = nil
+	for _, p in troll.Packs or {} do
+		if p.Count == count then
+			pack = p
+		end
+	end
+	if not pack then
+		return "?"
+	end
+	if not ready(player) then
+		return "busy"
+	end
+	if Game.Data.trollCharges(player, troll.Id) + pack.Count > Config.trollMax(troll) then
+		notify(player, "You can't carry more.", WARN)
+		return "max"
+	end
+	if not Game.Data.spend(player, pack.Price) then
+		notify(player, "Not enough cash.", WARN)
+		return "broke"
+	end
+	Game.Data.addTrollCharges(player, troll.Id, pack.Count)
+	notify(player, string.format("%s: %d now.", troll.Title or troll.Name, Game.Data.trollCharges(player, troll.Id)))
+	saveSoon(player)
+	return "ok"
+end
+
+-- A "Bring tonight" toggle: a tool's, the flashlight's (not with the headlamp on: that's your
+-- light), the bat's, a gun's (Shared.Guns). Only at base: what you took is what you've got till
+-- 7 AM. Left at base it's off the hotbar and out of the kit (Config.itemInReach, Shared.kitList).
+function Upgrades.setKit(player: Player, id: any, on: any): string
+	local g = typeof(id) == "string" and (gearById[id] or Shared.GunById[id])
+	local kind = if g then Shared.kitKind(g.id) else nil
+	if not g or not kind or not Shared.owns(player, g.id) or (kind == "flashlight" and Shared.headlamp(player)) then
+		return "?"
+	end
+	if ctx and ctx.phase and ctx.phase() ~= "Base" then
+		notify(player, "Not now: on the job, you've got what you brought.", WARN)
+		return "busy"
+	end
+	local want = on ~= false
+	if (player:GetAttribute(Shared.kitAttr(g.id)) ~= false) == want then
+		return "ok"
+	end
+	if not ready(player) then
+		return "busy"
+	end
+	player:SetAttribute(Shared.kitAttr(g.id), want)
+	notify(
+		player,
+		if want then string.format("%s comes along tonight.", g.name) else string.format("%s stays at base.", g.name)
+	)
+	return "ok"
+end
+
+-- An order at the store, by kind: "Upgrade" (a level), "Gear" (Shared.Gear), "Gun", "Perk" (a
+-- gun light), "Ammo", "Prank" (`count`: one of its packs). Only on the truck's computer, at base
+-- or on a job (Shared.atStore): anything else is refused, quietly ("closed").
+local ORDERS: { [string]: (Player, any, any) -> string } = {
+	Upgrade = function(p, id)
+		return Upgrades.buy(p, id)
+	end,
+	Gear = function(p, id)
+		return Upgrades.buyGear(p, id)
+	end,
+	Gun = function(p, id)
+		return Upgrades.buyGun(p, id)
+	end,
+	Perk = function(p, id)
+		return Upgrades.buyPerk(p, id)
+	end,
+	Ammo = function(p)
+		return Upgrades.buyAmmo(p)
+	end,
+	Prank = function(p, id, count)
+		return Upgrades.buyPrank(p, id, count)
+	end,
+}
+
+function Upgrades.order(player: Player, kind: any, id: any, count: any): string
+	local fn = typeof(kind) == "string" and ORDERS[kind]
+	if not fn then
+		return "?"
+	elseif not Shared.atStore(player) then
+		return "closed"
+	end
+	return fn(player, id, count)
+end
+
+-- Store requests (client Session): { career = "Upgrade", id = "Speed" }, { career = "Gear", id =
+-- "Axe" } (buy it, or its next pack), { career = "Gun", id = "Pistol" }, { career = "Perk", id =
+-- "GunLight" }, { career = "Ammo" }, { career = "Prank", id = "Slap", count = 3 }, and the
+-- "Bring tonight" box: { career = "Kit", id = "Axe", on = false }.
+function Upgrades.onRequest(player: Player, value: { [string]: any }): boolean
+	-- (orders only from the truck's computer: Upgrades.order checks)
+	if typeof(value.career) == "string" and ORDERS[value.career] then
+		Upgrades.order(player, value.career, value.id, value.count)
+		return true
+	elseif value.career == "Kit" then
+		Upgrades.setKit(player, value.id, value.on)
+		return true
+	end
+	return false
+end
+
+-- Contract -------------------------------------------------------------------------------------------
+
+-- (init.luau, after the map and the base are built, before the parts' init: Game.CareerGear is
+-- there for them.)
+function Upgrades.init(game_, context: any?)
+	Game = game_
+	ctx = context
+	Game.CareerGear = {
+		has = Upgrades.has,
+		owns = Upgrades.owns,
+		count = Upgrades.count,
+		spend = Upgrades.spend,
+		give = Upgrades.give,
+		kitSlots = Shared.kitSlots,
+		def = function(id: string): any
+			return gearById[id]
+		end,
+	}
+	-- (server Gun's and Trolls' own buys, in a Career round: the store's, at the computer only)
+	Game.CareerShop = {
+		order = Upgrades.order,
+	}
+	game:GetService("Players").PlayerRemoving:Connect(function(p)
+		nextBuy[p] = nil
+	end)
+end
+
+-- Studio: `night career gear all` (every tool, full packs) · `gear reset` (none of it) · `gear`
+-- (what you've got).
+function Upgrades.debug(d: { [string]: any })
+	d.gear = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		if what == "all" then
+			for _, g in Shared.Gear do
+				if g.kind == "consumable" then
+					player:SetAttribute(Shared.countAttr(g.id), g.cap or g.pack or 1)
+				else
+					Shared.give(player, g.id)
+					if g.kind == "tool" then
+						player:SetAttribute(Shared.kitAttr(g.id), true)
+					end
+				end
+			end
+		elseif what == "reset" then
+			for _, g in Shared.Gear do
+				player:SetAttribute(Shared.toolAttr(g.id), nil)
+				player:SetAttribute(Shared.countAttr(g.id), nil)
+				player:SetAttribute(Shared.kitAttr(g.id), nil)
+			end
+		end
+		local have = {}
+		for _, g in Shared.Gear do
+			if Shared.owns(player, g.id) then
+				local n = Shared.count(player, g.id)
+				local note = if g.kind == "consumable"
+					then " ×" .. n
+					elseif not Shared.brings(player, g.id) then " (at base)"
+					else ""
+				table.insert(have, g.id .. note)
+			end
+		end
+		return string.format(
+			"gear: %s · in the kit %d",
+			if #have > 0 then table.concat(have, ", ") else "none",
+			Shared.kitSlots(player)
+		)
+	end
+end
+
+return Upgrades

@@ -1,0 +1,1103 @@
+-- ModuleScript → ReplicatedStorage.Shared.Config
+-- Every tunable number in the game lives here so balancing never means hunting through logic.
+
+local Config = {}
+
+Config.GameName = "Lights Out" -- working title (the Roblox listing carries the real name)
+-- Everyone plays as this body (ServerStorage.CreatorStore.Characters.<name>, server/PlayerBody);
+-- nil = players keep their own avatars.
+Config.PlayerBody = "Player"
+-- (The monster, the teacher on every night, has no name: nothing before it shows up says there's anything out there.)
+
+-- Lobby / round flow -------------------------------------------------------
+Config.MinPlayersToStart = 1
+Config.LobbyCountdown = 10 -- seconds once everyone in the lobby is ready
+Config.AutoStartAfter = 45 -- seconds after the first player readies, start even if others aren't ready
+Config.IntroTime = 6 -- (fallback only: a night's intro runs Config.introTime(night), below)
+-- The black-screen story intro before players gain control (client UI/Scares shows it, server
+-- Round waits it out): the night's Story lines one by one, each up long enough to read (it grows
+-- with the line's length), then its name, blurb and controls: the card that teaches the game,
+-- so it stays up longer than any story line.
+Config.IntroLine = { base = 0.63, perChar = 0.027, min = 1.55, max = 2.8 } -- (30% quicker than it was)
+Config.IntroNameTime = 7.5
+Config.IntroLastHold = 2.5 -- extra seconds the last story line stays up before the night's card
+-- The results card + its "next night / back to camp" vote (which ends sooner once it's decided).
+Config.ResultsTime = 20
+Config.MaxRoundTime = 20 * 60
+
+-- Nights replace difficulty modes; each night is its own map (see docs/NIGHTS.md).
+-- Night 1 is Willow Creek Elementary; "Career" (shown as Night 2) is the career mode: night heists
+-- from a base camp (docs/CAREER.md). Each extends its entry from Shared.Nights.<id>. (Camp Sundown,
+-- "Night4", is out of the list: its code stays until it's backed up.)
+-- Optional per-night fields: Place, Story = {lines}, StartBattery, WindEnabled, Controls,
+-- OpensWithCutscene (the intro card stays black until the night's opening cutscene takes over,
+-- so nobody glimpses the start first; that cutscene's first shot must be black or fadeIn).
+Config.Nights = { "Night1", "Career" } -- (the old Nights 2 and 3 were cut 2026-12-11; Camp Sundown gave way to Career)
+Config.DefaultNight = "Night1"
+
+-- Career mode (docs/CAREER.md): heists from a base camp, the haul sold for coins.
+Config.Career = {
+	HeistMinutes = 16, -- real minutes from 11 PM to 7 AM on a heist
+	StartClock = 23 * 60, -- a heist starts at 11 PM (game minutes since midnight)
+	EndClock = 7 * 60, -- and the truck leaves at 7 AM
+	DawnNotice = 6 * 60 + 45, -- "quarter to seven"
+	DepartDelay = 8, -- seconds from picking a job to the truck pulling out
+	-- (The loot bag's slots: Shared.Nights.Career.bagSize, one formula everywhere; the kit takes none.)
+}
+
+-- Parties + modes (lobby tents, server/Tents) -------------------------------------------------
+-- Friends get into a tent (up to MaxPartySize); the first one in is its host and picks the night
+-- and the mode. A mode's fields are merged over the night's Difficulty for that round
+-- (Config.roundDifficulty): Lives = times each survivor can be caught before they're out and
+-- spectating; CarDamages = how many things Night 1's crash broke.
+Config.MaxPartySize = 5 -- the most any night takes: a tent's ceiling, the party server's
+Config.NightPartySize = { Career = 5 } -- a heist crew: you and up to 4 friends; any other night 4
+function Config.partySize(night: string?): number
+	return (night and Config.NightPartySize[night]) or 4
+end
+Config.TentCountdown = 5 -- seconds from the host's START to leaving
+Config.RespawnDelay = 7 -- caught with a life left: back on your feet this long after
+-- MonsterStunMult scales how long a gun stun holds the teacher (Config.Monster.Stun.Time).
+Config.Modes = {
+	Easy = { Lives = 3, CarDamages = 1, MonsterStunMult = 1.25 },
+	Medium = { Lives = 2, CarDamages = 2, MonsterStunMult = 1 },
+	Hard = { Lives = 1, CarDamages = 3, MonsterStunMult = 0.75 },
+}
+Config.ModeOrder = { "Easy", "Medium", "Hard" }
+Config.DefaultMode = "Easy" -- (a tent's mode until its host picks another)
+
+Config.Difficulty = {
+
+	Night1 = {
+		Name = "Night 1",
+		Title = "Willow Creek Elementary",
+		Color = Color3.fromRGB(226, 196, 120),
+		Blurb = "Just a shortcut through the woods.",
+		FusesNeeded = 3,
+		GeneratorPulls = 2,
+		RescueTime = 90,
+		EscapeTime = 60,
+		MonsterActivateDelay = 15,
+		MonsterPatrolSpeed = 10,
+		MonsterChaseSpeed = 18.5,
+		MonsterEnragedBonus = 2,
+		MonsterSightRange = 75,
+		MonsterHearingMult = 1,
+		MonsterLoseTime = 6,
+		MonsterRoamsOutside = false,
+		BatteryDrainPerSec = 1.7,
+		StaminaSeconds = 6,
+		CoinMult = 1.5,
+		Place = "WILLOW CREEK",
+		OpensWithCutscene = true, -- the crash (server Night1.start)
+		Story = {
+			"Your car died on the road through the woods.",
+			"No signal, and nobody knows you came this way.",
+			"The old school has a phone. Get inside. Call for help.",
+		},
+	},
+	Career = {
+		Name = "Night 2", -- (the career mode: Shared.Nights.Career fills in the rest)
+		Title = "Coming soon",
+		Locked = true,
+		Color = Color3.fromRGB(214, 190, 140),
+		Blurb = "Night work.",
+		MonsterActivateDelay = 60,
+		MonsterPatrolSpeed = 9,
+		MonsterChaseSpeed = 18,
+		MonsterEnragedBonus = 2,
+		MonsterSightRange = 80,
+		MonsterHearingMult = 1,
+		MonsterLoseTime = 6,
+		MonsterRoamsOutside = true,
+		BatteryDrainPerSec = 1.2,
+		StaminaSeconds = 6,
+		CoinMult = 1,
+	},
+	Night4 = {
+		Name = "Camp Sundown", -- (retired 2026-12-11, code in backup/; kept so old saves and ids resolve)
+		Title = "Coming soon",
+		Locked = true,
+		Color = Color3.fromRGB(236, 170, 60),
+		Blurb = "Lights out, campers.",
+		FusesNeeded = 3,
+		GeneratorPulls = 3,
+		RescueTime = 120,
+		EscapeTime = 60,
+		MonsterActivateDelay = 40,
+		MonsterPatrolSpeed = 9,
+		MonsterChaseSpeed = 18,
+		MonsterEnragedBonus = 3,
+		MonsterSightRange = 85,
+		MonsterHearingMult = 1.1,
+		MonsterLoseTime = 7,
+		MonsterRoamsOutside = true,
+		BatteryDrainPerSec = 1.5,
+		StaminaSeconds = 6.5,
+		CoinMult = 3,
+	},
+}
+
+-- Player movement ------------------------------------------------------------
+Config.WalkSpeed = 12
+Config.RunSpeed = 20
+Config.CrouchSpeed = 6.5
+Config.WindingSpeed = 5
+Config.StaminaRegenDelay = 1.2 -- seconds after sprinting stops before stamina refills
+Config.StaminaRegenRate = 0.6 -- fraction of drain speed
+
+-- Flashlight -----------------------------------------------------------------
+Config.BatteryMax = 100
+Config.WindRatePerSec = 10 -- battery % gained per second while holding B (loud: batteries beat it)
+Config.LowBatteryFlicker = 15
+Config.FlashlightRange = 60 -- also gameplay reach (Night 1 classmates freeze within ~55% of it)
+-- Another player's torch as you see it: one shadowed cone plus a short shadowless spill (your
+-- own uses a layered rig, see Avatar). Roblox lights don't dim with distance, so a bright
+-- narrow cone hits far walls as hard as near ones and blows out pale paint.
+Config.FlashlightAngle = 70
+Config.FlashlightBrightness = 1.9
+
+-- Noise radii (studs) the monster can hear, before the difficulty multiplier --
+Config.Noise = {
+	Walk = 14,
+	Sprint = 45,
+	Wind = 28,
+	Slap = 55,
+	GeneratorPull = 160,
+	FuseInsert = 40,
+	Phone = 9999,
+	Locker = 22,
+}
+
+-- Monster -----------------------------------------------------------------------
+Config.Monster = {
+	KillDistance = 4.5,
+	CatchSeenHideDistance = 30, -- if it watched you hide within this range it will drag you out
+	FieldOfView = 140, -- degrees
+	CloseSenseDistance = 7, -- always notices un-hidden players this close
+	-- Mid-chase, out of sight, it follows the sound of you running (chaseByEar) only this close
+	-- (x MonsterHearingMult): a sprint carries farther than this to anything idle (Noise.Sprint),
+	-- but fleeing isn't a beacon. Get this far ahead and round a corner, and you can lose it.
+	EarChaseReach = 32,
+	FlashlightSightMult = 1.6, -- your flashlight makes you visible from farther away
+	CrouchSightMult = 0.6,
+	BushRevealDistance = 9,
+	VoiceRange = 90,
+	VoiceCooldown = { 5, 10 },
+	InvestigateLookTime = 4,
+	RepathInterval = 0.35,
+	-- Shot (server/Gun → Monster's shot): he can't be hurt or killed, but rounds in him add up.
+	-- Each hit adds its gun's StunHit (Config.Guns; ×HeadMult on the head); Threshold of it within
+	-- Window seconds and he's Stunned (reels back, dazed) for Time × the night's MonsterStunTime
+	-- override × the mode's MonsterStunMult. Once he's back up he's immune for Immunity seconds:
+	-- hits then only flinch him. A hit that doesn't stun flinches him: his pace drops to FlinchSlow
+	-- for FlinchTime (at most once per FlinchGap, FlinchGapImmune while immune), and he comes for
+	-- the shooter. A friend in his grip tears free on a hit (once per GripCooldown).
+	Stun = {
+		Time = 4, -- seconds on a Medium night (Easy 5, Hard 3)
+		Threshold = 2, -- two pistol hits...
+		Window = 5, -- ...within 5 s
+		HeadMult = 1.5,
+		Immunity = 16, -- seconds after he's back up
+		GripCooldown = 18, -- seconds between grip breaks by a shot
+		StaggerDistance = 3.5, -- the blow knocks him back this far...
+		StaggerTime = 0.7, -- ...over this long, stumbling backwards
+		DazedAwareness = 0.4, -- everyone's awareness meter drops to at most this: he lost track
+		FlinchTime = 0.35,
+		FlinchSlow = 0.3,
+		FlinchGap = 1.2,
+		FlinchGapImmune = 2.5,
+	},
+	-- Shot DOWN (Monster's shot): every round that lands adds its gun's StunHit (×Stun.HeadMult on
+	-- the head), stunned or not; Threshold of it within Window seconds and he falls (TeacherRig's
+	-- collapse) and lies there Time seconds. He's never killed: he gets up (RiseTime) and goes to
+	-- look where the shots came from, and can't be put down again for Immunity seconds after.
+	Down = {
+		Threshold = 6, -- six pistol hits (four or five in the head; about twenty from the rifle)...
+		Window = 30, -- ...within 30 s
+		Time = 30,
+		RiseTime = 1.6,
+		Immunity = 30,
+	},
+	-- On fire (napalm, any fire: Monster's burn): he can't burn, but he's alight Time seconds after
+	-- the last of the flames, at Slow × his pace, and screams with the pain (ScreamLength seconds of
+	-- the clip) as he catches light, at most once per ScreamGap. Kept in the flames DownAfter
+	-- seconds (within DownWindow; a lick is Config.Flame.TeacherGap of it: three napalm globs on
+	-- him) he goes down for DownTime: half a gun's Down. Down.Immunity after.
+	Burn = {
+		Time = 4,
+		Slow = 0.72,
+		ScreamLength = 1.4,
+		ScreamGap = 6,
+		DownAfter = 0.75, -- (three licks: three globs on him within DownWindow)
+		DownWindow = 4,
+		DownTime = 15,
+	},
+	-- Pacing (Monster profile `pacing`; Night 1 uses it): a tension/breather rhythm so a search
+	-- isn't harassment. When an encounter ends (he lost you, you got off his ground, he was
+	-- stunned, you tore free, someone was caught) everyone involved, plus anyone within Group
+	-- studs, gets a Breather (seconds, random in the range): his rounds keep to the far side of his
+	-- ground, away from them (the FarShare of his points farthest from them, none whose straight
+	-- line passes within PassBy of them) and never drift toward them. After it, the chance that a
+	-- round drifts toward a survivor ramps from DriftMin to DriftMax over Ramp seconds (from when
+	-- he wakes, too, with StartCalm). A drift heads for a point DriftNear studs from them, not onto
+	-- them. A quiet noise (radius × hearing < QuietNoise) within RecheckRadius of a spot he finished
+	-- checking less than RecheckTime ago is ignored, and a hidden survivor isn't drifted toward.
+	-- Hunts, louder noises and sightings work as always: a breather is a lull, not blindness.
+	Pacing = {
+		Breather = { 40, 70 },
+		DriftMin = 0.1,
+		DriftMax = 0.45, -- (every profile without pacing always uses this)
+		Ramp = 100,
+		Group = 45,
+		FarShare = 0.4,
+		PassBy = 24,
+		DriftNear = { 14, 55 },
+		RecheckRadius = 26,
+		RecheckTime = 30,
+		QuietNoise = 30,
+		StartCalm = true,
+	},
+}
+
+-- Last-chance escapes when a monster catches you (night profiles with grabEscape; server/Struggle).
+Config.Struggle = {
+	MashPresses = 10, -- grabbed in the open: mash Space (tap / gamepad A) this many times...
+	MashTime = 2.8, -- ...within this many seconds and you tear free (a full bar always does)
+	LockerButtons = 4, -- dragged out of a hiding place: click each button as it pops up
+	LockerWindow = 0.9, -- seconds to hit each one (the first gets LockerFirst: you're still reeling)
+	LockerFirst = 1.4,
+	StunTime = 3.6, -- how long the monster reels after you break free (a real head start)
+	Grace = 6, -- seconds before anything can grab you again
+	Cooldown = 30, -- caught again this soon after getting away: no struggle, it just kills
+}
+
+-- The teacher, on every night (each night adds its own: server TeacherRig.lines). Low, slow and
+-- menacing (the voice is pitched down: TeacherRig.attributes VoicePitch / VoiceDeep / VoiceGrit).
+-- Never a giggle.
+Config.MonsterLines = {
+	Patrol = {
+		"You can't hide forever.",
+		"I can hear you.",
+		"You think you're safe?",
+		"I'm so happy you came.",
+		"I can smell your fear.",
+		"I know every hiding place.",
+		"It's so quiet without you screaming.",
+		"I can hear your heart.",
+		"Come out, come out.",
+		"Don't make me look for you.",
+	},
+	Investigate = {
+		"I can hear you.",
+		"Was that you?",
+		"I know you're in here.",
+		"Breathe louder. I dare you.",
+		"Closer... closer...",
+	},
+	Chase = {
+		"THERE YOU ARE.",
+		"RUN. IT'S BETTER WHEN YOU RUN.",
+		"YOU CAN'T OUTRUN ME.",
+		"I SEE YOU.",
+		"NOWHERE TO GO.",
+		"YOU'RE MINE.",
+	},
+	Lost = {
+		"You can't hide forever.",
+		"You think you're safe?",
+		"I'll wait. I have all night.",
+		"Hide. It won't save you.",
+		"I'll find you. I always do.",
+	},
+	Kill = {
+		"YOUR ORGANS ARE MINE.",
+		"NOW YOU WON'T EVER ESCAPE.",
+		"NO ONE CAN HEAR YOU SCREAM.",
+		"SHHH. IT'S OVER.",
+		"YOU'RE NEVER LEAVING.",
+	},
+	Called = { -- it heard something loud: the phone, an engine, a job done
+		"NOBODY IS COMING FOR YOU.",
+		"I HEARD THAT.",
+		"THERE YOU ARE.",
+	},
+	Escaped = { -- someone tore free of its grip (server/Struggle)
+		"Run. I'll catch you again.",
+		"You can't run forever.",
+		"That only makes me hungrier.",
+	},
+}
+
+-- Economy ------------------------------------------------------------------------
+-- The currency is dollars: every amount a player reads goes through Config.money ("$1,250").
+-- (Internally it's still "Coins": the leaderstat, Data's save, the attributes.)
+function Config.money(n: number): string
+	local s = tostring(math.floor(math.abs(n) + 0.5))
+	s = (s:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+	return (if n < 0 then "-$" else "$") .. s
+end
+
+Config.StartingCoins = 60
+Config.TestCoins = 10000 -- (Studio and the owner's account start a session with at least this: testing; 0 = off)
+Config.Rewards = {
+	Participate = 5,
+	Fuse = 6,
+	BoltCutters = 6,
+	Generator = 10,
+	Phone = 10,
+	Escape = 25,
+	Coin = 2, -- loose cash dropped around the school (Objectives: folds of bills on the floor)
+}
+
+-- Trolls ------------------------------------------------------------------------------------------
+-- Three consumable trolls bought with coins. They sit on the hotbar past the divider, owned or
+-- not (keys 1-9): pick one, click to use it, and each use spends a charge (a miss doesn't).
+-- Picking or using one with no charges left asks to buy a pack (UI/Confirm: no shop window).
+-- Charges are saved with your coins (server/Data) in the "Troll_<Id>" player attribute;
+-- server/Trolls checks every price, range, cooldown and spam limit. They work in the lobby too,
+-- on friends in the same place as you (lobby with lobby, survivors with survivors).
+--   Name      the hotbar label (Plural: when it isn't Name .. "S")    Title  its full name
+--   Description  the buy confirm's line about it
+--   Packs     { Count = charges, Price = coins }: the confirm offers the biggest you can afford
+--   Cooldown  seconds between uses    Range     studs to the friend (Slap, Jumpscare)
+Config.Shop = {
+	{
+		Id = "Slap",
+		Name = "SLAP",
+		Title = "Slap",
+		Icon = "🖐️",
+		Description = "Slap a friend clean off their feet. It's loud.",
+		Hint = "Click: slap the friend ahead",
+		Packs = { { Count = 1, Price = 8 }, { Count = 3, Price = 20 } },
+		Cooldown = 1.2,
+		Range = 9,
+		Force = 90, -- horizontal knock
+		Lift = 40,
+		Ragdoll = 1.8, -- seconds limp
+	},
+	{
+		Id = "Jumpscare",
+		Name = "SCARE",
+		Title = "Jumpscare",
+		Icon = "😱",
+		Description = "Flash a screaming face on a friend's screen. Only they see it.",
+		Hint = "Click: scare the friend you're facing",
+		Packs = { { Count = 1, Price = 12 }, { Count = 3, Price = 30 } },
+		Cooldown = 6,
+		Range = 22, -- and you need a clear line of sight
+		Duration = 1.6,
+		VictimGrace = 15, -- the same friend can't be scared again this soon, by anyone
+	},
+	{
+		Id = "Fart",
+		Name = "FART",
+		Title = "Fart",
+		Icon = "💨",
+		Description = "A long, loud fart. In the dark, it carries.",
+		Hint = "Click: fart. It carries",
+		Packs = { { Count = 1, Price = 6 }, { Count = 3, Price = 15 } },
+		Cooldown = 5,
+		Noise = 400, -- studs heard (minions too); in a round the monster also rushes to the spot
+	},
+	{
+		-- (Night 1's big one in the woods, sent after a friend: server/Nights/Night1/Bigfoot.troll.
+		-- Its square only shows in a Night 1 round with two or more of you alive: Night, MinPlayers.)
+		Id = "Bigfoot",
+		Name = "BIGFOOT",
+		Title = "Bigfoot",
+		Icon = "🦶",
+		Description = "Send the big one in the woods after a friend. They have to be out in the trees.",
+		Hint = "Click: send it after the friend you're looking toward",
+		Packs = { { Count = 1, Price = 60 } },
+		MaxCharges = 1,
+		Cooldown = 60,
+		Night = "Night1", -- only in a round of this night...
+		MinPlayers = 2, -- ...with at least this many of you alive
+		Cone = 35, -- degrees: the friend nearest your crosshair within this, else the nearest one
+	},
+}
+Config.TrollMaxCharges = 99 -- per troll (a troll's own MaxCharges, if lower, caps it)
+
+-- A troll's charge cap (its MaxCharges, else Config.TrollMaxCharges).
+function Config.trollMax(troll: any): number
+	return math.min(Config.TrollMaxCharges, troll.MaxCharges or Config.TrollMaxCharges)
+end
+
+-- Can `troll` be used (and does its square show) right now? One with a `Night` only alive in a
+-- round of that night; one with `MinPlayers` only with that many alive. `night`: the round's
+-- night id (gameState "Mode"), `inRound`: you're alive in it, `alive`: how many are.
+function Config.trollAvailable(troll: any, night: string?, inRound: boolean, alive: number): boolean
+	if troll.Night and (night ~= troll.Night or not inRound) then
+		return false
+	end
+	return alive >= (troll.MinPlayers or 0)
+end
+
+function Config.trollAttr(id: string): string
+	return "Troll_" .. id
+end
+
+-- "SLAPS" (a troll's Plural, else its Name + "S").
+function Config.trollPlural(troll: any): string
+	return troll.Plural or (troll.Name .. "S")
+end
+
+-- "1 SLAP", "3 SLAPS".
+function Config.trollCount(troll: any, n: number): string
+	return string.format("%d %s", n, if n == 1 then troll.Name else Config.trollPlural(troll))
+end
+
+-- Gear --------------------------------------------------------------------------------------------
+-- Bought once with coins and yours for good: "Gear_<Id>" = true, saved with your coins
+-- (server/Data). Not yet yours, a gun waits dim past the hotbar's divider with its price, and
+-- picking it asks to buy it (UI/Confirm). Owned, it's a regular hotbar item (Config.ItemOrder,
+-- right after the bat). The pistol feeds from a pocket of rounds (Config.AmmoAttr, saved too):
+-- boxes of them turn up in the nights' containers (server/Search `{ ammo = n }`), and clicking
+-- it empty offers to buy more (Config.AmmoPack). server/Gun checks every shot.
+--   Damage     minion health per hit (a bat hit is 1); HeadDamage when the ray hits a "Head"
+--   StunHit    how much one hit on the teacher counts toward stunning him (Config.Monster.Stun)
+--   Noise      studs heard (the teacher and minions): every shot gives you away
+--   Force/Lift the knock a friend takes (no harm done, like the bat: they ragdoll)
+--   Length     the held model's longest side, studs (server/Gun scales the Creator Store one)
+--   Sound      Sounds key of the shot; SoundEnd cuts the clip after its first shot (seconds)
+--   Kick       camera kick per shot, degrees (client/Gun)
+--   Volume     the shot's loudness (its clip's own level differs)
+--   Unlimited  never uses rounds · Auto: fires while the button's held
+--   Description  the buy confirm's line about it
+Config.AmmoAttr = "Ammo" -- the pistol's rounds: nil when you have none
+Config.MaxAmmo = 40
+Config.AmmoBox = 6 -- rounds in each box found
+Config.AmmoPack = { Count = 12, Price = 30 } -- the box of rounds an empty pistol offers
+-- Night 1's abandoned camps in the woods (Map/Camps): each round this many of them have a box of
+-- Config.AmmoBox rounds lying out on a cooler or a log (Gun.campRounds).
+Config.CampRounds = { Min = 2, Max = 3 }
+-- What a creature leaves when a survivor kills it (Minions' per-kind `drops`): it falls out this
+-- many seconds after the body does, at the killer's side of it.
+Config.DropDelay = 0.6
+Config.Guns = {
+	Pistol = {
+		Id = "Pistol",
+		Name = "PISTOL",
+		Title = "9mm Pistol",
+		Icon = "🔫",
+		Description = "A 9mm sidearm, yours to keep. Comes with 12 rounds. Loud.",
+		Hint = "Click: shoot · loud: it carries",
+		Price = 120,
+		Rounds = 12, -- comes loaded with these
+		Cooldown = 0.15, -- (as fast as you can click)
+		Range = 150,
+		Damage = 2,
+		HeadDamage = 4, -- (twice a body shot: a cap or hair on the head counts, server/Gun)
+		StunHit = 1, -- two hits stun the teacher
+		Noise = 260,
+		Force = 42,
+		Lift = 22,
+		Length = 1.0,
+		Sound = "PistolShot",
+		SoundEnd = 1.6,
+		Volume = 1,
+		Kick = 2.4,
+	},
+	-- (Still "Rifle" inside: saves, the Creator Store model and its icon all go by that.)
+	Rifle = {
+		Id = "Rifle",
+		Name = "AK-47",
+		Title = "AK-47",
+		Icon = "🎯",
+		Description = "Full auto, never runs dry, yours to keep. Everything hears it.",
+		Hint = "Hold click: full auto · never runs out · LOUD",
+		Price = 400,
+		Rounds = 0,
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.11,
+		Range = 200,
+		Damage = 1,
+		HeadDamage = 2,
+		StunHit = 0.3, -- seven hits (under a second of fire on target)
+		Noise = 420,
+		Force = 40,
+		Lift = 20,
+		Length = 3.2,
+		Sound = "RifleShot",
+		SoundEnd = 0.9,
+		Volume = 0.5, -- (nine a second: each one quieter; a third down from 0.75 on request)
+		Kick = 1.5,
+	},
+	-- The napalm launcher (still "Flamethrower" inside: saves, the shop, the Career board, its model
+	-- and icon go by that; server/Flame, client/Flame). Each click (held: every Cooldown) lobs a
+	-- glob of burning napalm from the nozzle down the aim at GlobSpeed, falling at GlobGravity: aimed
+	-- level it carries ~45 studs and drops, aimed high it comes down far off (~220 studs at 45°),
+	-- like a mortar; from the air it falls on what's below. Where it bursts: a fire patch on the
+	-- floor under it (Config.Flame), and whatever's within GlobRadius alight (creatures take
+	-- GlobDamage first; a car struck GlobCarDamage). Never runs dry; never hurts a player.
+	-- Flame: true routes "Use" to server/Flame; Lob: the napalm (without it, the old stream:
+	-- Flame.fire, retired). OwnLight: its pilot flame lights it (no gun light).
+	Flamethrower = {
+		Id = "Flamethrower",
+		Name = "NAPALM",
+		Title = "Napalm launcher",
+		Icon = "🔥",
+		Description = "Lobs burning napalm. Aim high and it comes down far off. Whatever it lands on "
+			.. "burns, and the ground with it, a minute. Never runs dry.",
+		Hint = "Click: lob napalm · aim high to reach far · sets things alight",
+		Price = 350,
+		Rounds = 0,
+		Unlimited = true,
+		Auto = true,
+		Flame = true,
+		Lob = true,
+		OwnLight = true,
+		Cooldown = 0.28, -- (about three and a half a second, held)
+		Range = 200, -- (over the shoulder, how far the aim looks for what's under the crosshair)
+		GlobSpeed = 110, -- studs/s out of the nozzle (plus yours, flying on 100% oxygen)
+		GlobGravity = 55, -- studs/s² (the world's is 196: lobbed, it carries)
+		GlobLife = 10, -- s in the air at the most
+		GlobRadius = 5, -- studs round the burst that catch (Flame.igniteNear)
+		GlobDamage = 1, -- to a creature (and Career's teacher) caught in it, before the burn
+		GlobCarDamage = 8, -- (Gun.carHit: a dead engine at once, a few and it goes up)
+		Damage = 0, -- (GlobDamage instead)
+		HeadDamage = 0,
+		StunHit = 0, -- (fire doesn't stun him: it burns him down, Config.Monster.Burn)
+		Noise = 120, -- where it bursts (a third of it where it's fired)
+		Force = 0,
+		Lift = 0,
+		Length = 3.4,
+		Sound = "FlameLoop", -- (the glob's hiss in the air)
+		SoundEnd = 0,
+		Volume = 0.6,
+		Kick = 1.4,
+	},
+	-- The minigun (Career only: Only = "Career", Config.gearOnSale / itemInReach). Held down it
+	-- winds up for SpinUp seconds (a rising whir, no rounds), then each tick (Cooldown) fires
+	-- Pellets rounds, each up to Spread° off the look, at low Damage: the pistol's hits (creatures,
+	-- the teacher, people, cars, glass). Its own belt (AmmoAttr, at most Belt rounds; server Gun:
+	-- full again at every job's start, Career/Arms). Heavy: Slow × your pace with it in your hands,
+	-- FireSlow while it turns (client/Gun → Controls.weight). Heard (Noise) every NoiseGap seconds.
+	Minigun = {
+		Id = "Minigun",
+		Name = "MINIGUN",
+		Title = "Minigun",
+		Icon = "🔫",
+		Description = "Six barrels on a motor. Hold to spin it up, then nothing stands in front of it. "
+			.. "Heavy: you walk slow with it. A full belt every job. Heard across town.",
+		Hint = "Hold click: spin up, then fire · heavy · LOUD",
+		Price = 1800,
+		Only = "Career",
+		Rounds = 1200,
+		Belt = 1200,
+		AmmoAttr = "MinigunBelt",
+		Auto = true,
+		SpinUp = 0.6,
+		Pellets = 2,
+		Spread = 4.5,
+		Cooldown = 0.07,
+		Range = 180,
+		Damage = 0.4,
+		HeadDamage = 0.8,
+		StunHit = 0.12,
+		Noise = 560,
+		NoiseGap = 0.25,
+		Force = 16,
+		Lift = 8,
+		Length = 3.4,
+		Slow = 0.72,
+		FireSlow = 0.45,
+		Sound = "RifleShot",
+		SoundEnd = 0.3,
+		Volume = 0.32,
+		Pitch = 1.2,
+		Kick = 0.45,
+	},
+	-- The fire staff (Career only). A click throws a bolt of fire from its head to the crosshair
+	-- (Range, BoltSpeed studs/s; server Career/Arms through Gun.bolt, every client draws it): where
+	-- it lands 1-3 fire patches (Config.Flame), creatures and the teacher within BoltRadius take
+	-- BoltDamage and catch fire, people there are hit as by a round, a car takes BoltCarDamage.
+	-- Every pane on its way breaks. Never hurts a player. OwnLight: its coal glows (no gun light).
+	FireStaff = {
+		Id = "FireStaff",
+		Name = "FIRE STAFF",
+		Title = "Fire staff",
+		Icon = "🔥",
+		Description = "Old wood, black with soot, a coal in its claws. Each strike throws a bolt of fire: "
+			.. "the ground burns a minute where it lands, and glass in its way breaks.",
+		Hint = "Click: a bolt of fire · sets things alight",
+		Price = 1200,
+		Only = "Career",
+		Rounds = 0,
+		Unlimited = true,
+		Bolt = true,
+		OwnLight = true,
+		Cooldown = 0.15, -- (a click, a bolt: spam it)
+		Range = 120,
+		BoltSpeed = 150,
+		BoltRadius = 4,
+		BoltDamage = 2,
+		BoltCarDamage = 10,
+		Damage = 0, -- (BoltDamage instead)
+		HeadDamage = 0,
+		StunHit = 0,
+		Noise = 110, -- (where it lands; a third of it where it's thrown)
+		Force = 26,
+		Lift = 12,
+		Length = 4.3,
+		Sound = "FlameLoop",
+		SoundEnd = 0,
+		Volume = 0.6,
+		Kick = 1.2,
+	},
+}
+-- The hotbar's order (and the Career board's WEAPONS, and what Data saves).
+Config.Gear = {
+	Config.Guns.Pistol,
+	Config.Guns.Rifle,
+	Config.Guns.Flamethrower,
+	Config.Guns.Minigun,
+	Config.Guns.FireStaff,
+}
+
+-- The fire (server/Flame): the napalm launcher's, and every other fire's. A minion caught takes
+-- StreamDamage the first time and catches fire: it burns BurnTime seconds at BurnDps (refreshed
+-- while it's in the flames). The teacher catches fire instead, a lick at most every TeacherGap
+-- seconds a burner (Config.Monster.Burn: slowed, then down a while; never killed). Where a glob
+-- bursts, a fire PATCH burns PatchLife seconds (dying out over PatchFade), lit like the super flashlight
+-- (PatchRange, PatchBrightness); a new one within PatchMerge studs of another just keeps that one
+-- going; at most PatchCap at once (the oldest goes out). A patch sets any minion within
+-- PatchRadius alight. Nothing here hurts a player. (The fire staff's bolts and the molotovs light
+-- patches too, through Flame.patch: PatchCap went 24 → 36 for them.)
+Config.Flame = {
+	ConeAngle = 14, -- (the old stream's, retired: Flame.fire)
+	StreamDamage = 0.4,
+	BurnTime = 6,
+	BurnDps = 0.6,
+	TeacherGap = 0.25,
+	PatchLife = 60,
+	PatchFade = 4,
+	PatchRange = 50,
+	PatchBrightness = 2,
+	PatchMerge = 5,
+	PatchCap = 36,
+	PatchRadius = 3.5,
+	NoiseGap = 0.5, -- (a Noise every this many seconds while it's going, not every tick)
+}
+
+function Config.gearAttr(id: string): string
+	return "Gear_" .. id
+end
+
+-- Perks -------------------------------------------------------------------------------------------
+-- Upgrades bought once with coins and yours for good, like the guns: "Gear_<Id>" = true, saved
+-- with them (server/Data, the same Gear record). Nothing to hold, so no hotbar square once
+-- yours; till then a dim one past the divider with its price, and picking it asks (UI/Confirm,
+-- "BuyPerk"; server/Gun.buyPerk checks it).
+--   GunLight    a light under the barrel of any gun you hold: F turns it on and off. It's your
+--               flashlight as far as anything out there can tell (FlashlightOn, the same battery).
+--   SuperLight  a far brighter bulb: the flashlight (and the gun light) reaches over twice as far,
+--               wider, and what freezes in a beam freezes from further off.
+Config.Perks = {
+	{
+		Id = "GunLight",
+		Name = "GUN LIGHT",
+		Title = "gun light",
+		Icon = "🔦",
+		Description = "A light under the barrel of any gun you hold. Same battery. F: on / off.",
+		Price = 90,
+	},
+	{
+		Id = "SuperLight",
+		Name = "SUPER LIGHT",
+		Title = "super flashlight",
+		Icon = "💡",
+		Description = "A far brighter bulb: lights over twice as far, and wider. The gun light too.",
+		Price = 150,
+	},
+}
+Config.PerkById = {} :: { [string]: any }
+for _, perk in Config.Perks do
+	Config.PerkById[perk.Id] = perk
+end
+-- The super flashlight, against the plain one: range, cone angle, brightness.
+-- (`Near`: the wide close-in layer's own boost, kept small so pale walls don't blow out.)
+Config.SuperLight = { Range = 2, Angle = 1.3, Brightness = 1.9, Near = 1.25 }
+
+function Config.ownsPerk(player: Instance, id: string): boolean
+	return player:GetAttribute(Config.gearAttr(id)) == true
+end
+
+-- Is `item` a gun with the gun light under its barrel?
+function Config.gunLight(player: Instance, item: string?): boolean
+	local gun = item and Config.Guns[item]
+	return gun ~= nil and not gun.OwnLight and Config.ownsPerk(player, "GunLight")
+end
+
+-- Does their light shine from Career's headlamp (the Headlamp upgrade: "CareerHeadlamp", set only
+-- while a career session runs) with `item` in hand? Anything but the flashlight, or a gun with
+-- its gun light: those shine themselves.
+function Config.headlamp(player: Instance, item: string?): boolean
+	local held = item or player:GetAttribute("Equipped") or "Flashlight"
+	return player:GetAttribute("CareerHeadlamp") == true and held ~= "Flashlight" and not Config.gunLight(player, held)
+end
+
+-- Can `item` (default: whatever's in their hands) shine? The flashlight, a gun with the gun light,
+-- or anything at all under the headlamp. (The flashlight only while it's on you: on a Career job
+-- one left at base, dropped or lost leaves "Flashlight" in hand as empty hands, Config.itemInReach.)
+function Config.lightSource(player: Instance, item: string?): boolean
+	local held = item or player:GetAttribute("Equipped") or "Flashlight"
+	if held == "Flashlight" then
+		local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
+		if Config.itemInReach(player, "Flashlight", state and state:GetAttribute("Mode")) then
+			return true
+		end
+	end
+	return Config.gunLight(player, held) or player:GetAttribute("CareerHeadlamp") == true
+end
+
+-- How far their light reaches, against the plain flashlight (the super flashlight's Range).
+function Config.lightReach(player: Instance): number
+	return if Config.ownsPerk(player, "SuperLight") then Config.SuperLight.Range else 1
+end
+
+-- Robux → coins, for later. Nothing is on sale until a pack gets a real Developer Product id
+-- (Creator Dashboard → your experience → Monetization → Developer Products). Then
+-- server/Trolls hooks MarketplaceService.ProcessReceipt. (Nothing shows them yet: a "get coins"
+-- button would go on UI/Confirm's not-enough-coins card.)
+Config.CoinPacks = {
+	{ ProductId = 0, Coins = 100 },
+	{ ProductId = 0, Coins = 300 },
+}
+
+-- Item pictures: assets/icons/<Id>.png uploaded as Images (ids also in assets/icons/asset_ids.json), keyed by item id
+-- ("Ammo" = the box of rounds). The hotbar shows these in place of an item's emoji Icon (one with
+-- no picture yet keeps its emoji), and the buy confirm shows them too (no emoji there: an item
+-- with no picture just has none). (Text lines keep the emoji.)
+Config.IconImages = {
+	Ammo = "rbxassetid://94474771060345",
+	Bat = "rbxassetid://91923598897844",
+	Bigfoot = "rbxassetid://80458328229607", -- (the troll: send it after a friend)
+	Flamethrower = "rbxassetid://93947027829977",
+	GunLight = "rbxassetid://140587860460900",
+	SuperLight = "rbxassetid://119918885908014",
+	BoathouseKey = "rbxassetid://76214635731645",
+	Candle = "rbxassetid://131680603438692",
+	Caps = "rbxassetid://91197054675039",
+	CarBattery = "rbxassetid://110856097988733",
+	-- Career's gear (Shared.Nights.Career.Gear: "Career" .. its id; the axe and grenades are also
+	-- their hotbar items' ids).
+	CareerAxe = "rbxassetid://130845956818164",
+	CareerBlowtorch = "rbxassetid://97831559198267",
+	CareerGrenade = "rbxassetid://93544531574570",
+	CareerLockpick = "rbxassetid://118669729870482",
+	CareerWindowCutter = "rbxassetid://133026273177145",
+	CareerZipTie = "rbxassetid://84698724710318",
+	CareerMedkit = "rbxassetid://125384672495089",
+	CareerArmor = "rbxassetid://136226458489383",
+	CareerCrowbar = "rbxassetid://117663159699026", -- (the same crowbar as Night 1's)
+	CareerSmokeBomb = "rbxassetid://72215701325299",
+	-- (the base computer's upgrades: "Career" .. the upgrade's id)
+	CareerSpeed = "rbxassetid://137793263059399",
+	CareerBag = "rbxassetid://122274500850849",
+	CareerStamina = "rbxassetid://98439423160299",
+	CareerLives = "rbxassetid://108403917768798",
+	CareerQuiet = "rbxassetid://82532582212577",
+	CareerHealth = "rbxassetid://90250574033776",
+	CareerRegen = "rbxassetid://88571243358266",
+	CareerHeadlamp = "rbxassetid://93221583661832",
+	CareerHeavy = "rbxassetid://113446491948437",
+	CareerHotwire = "rbxassetid://102069940833689",
+	-- (Career's heavy weapons and the rest of its gear)
+	Minigun = "rbxassetid://93263502954275",
+	FireStaff = "rbxassetid://80156111687758",
+	CareerMolotov = "rbxassetid://137561558150294",
+	CareerSpellBook = "rbxassetid://84317626481182",
+	CareerNebulaTonic = "rbxassetid://81654785273219",
+	-- (keep keys with no picture yet out rather than "": an empty string would blank the square)
+	CareerOxygen = "rbxassetid://76568794870845",
+	CareerScooter = "rbxassetid://118842395609847",
+	CareerHacker = "rbxassetid://79828992690605",
+	CareerSkimmer = "rbxassetid://75659505542061",
+	ClawHammer = "rbxassetid://88539172089830",
+	Crowbar = "rbxassetid://117663159699026",
+	Cutters = "rbxassetid://72768278545072",
+	Dynamite = "rbxassetid://90206177959506",
+	FanBelt = "rbxassetid://71121366370294",
+	Fart = "rbxassetid://114456054740126",
+	Flashlight = "rbxassetid://133619987559119",
+	FuelCan = "rbxassetid://128426987718613",
+	Fuse = "rbxassetid://83584019594011",
+	FuseWire = "rbxassetid://104846286152326",
+	GasCan = "rbxassetid://110098651497329",
+	InfirmaryKey = "rbxassetid://88322677693908",
+	Jack = "rbxassetid://135212780421982",
+	JerryCan = "rbxassetid://94979984113775",
+	Jumpscare = "rbxassetid://129819007962897",
+	Key_Boiler = "rbxassetid://99909703544161",
+	Key_Chapel = "rbxassetid://104442984030754",
+	Key_Janitor = "rbxassetid://99149959149442",
+	Key_Lift = "rbxassetid://138405640674873",
+	Key_Locker = "rbxassetid://128086157787129",
+	Key_Magazine = "rbxassetid://128168456301862",
+	Key_Principal = "rbxassetid://138938293977096",
+	Key_Reliquary = "rbxassetid://111506738193351",
+	Key_Tomb = "rbxassetid://132786369196622",
+	Key_Vestry = "rbxassetid://87224466068301",
+	Ladder = "rbxassetid://97375730726624",
+	OfficeKey = "rbxassetid://121229908812714",
+	Pistol = "rbxassetid://95874534701863",
+	Rifle = "rbxassetid://84009510095734",
+	SaltPouch = "rbxassetid://92425257374882",
+	SigilStone = "rbxassetid://111296386381448",
+	Slap = "rbxassetid://107874461882024",
+	SparkPlug = "rbxassetid://134150386601945",
+	Tinderbox = "rbxassetid://76564808299847",
+	TruckKeys = "rbxassetid://106532725574769",
+} :: { [string]: string }
+
+-- Hotbar --------------------------------------------------------------------------
+-- Slots 1-2 are always the flashlight and the bat, then the pistol and the rifle while you own
+-- them (Gear); carried items fill the slots after them in this order, as many as you carry (no
+-- empty squares, no limit). Past a divider: the trolls, any gun not yet yours and any perk not
+-- yet yours, the ones to buy dim with a price (UI/Hotbar). `Equipped` (player attribute) names
+-- the item in your hands.
+Config.Items = {
+	Flashlight = { Icon = "🔦", Name = "LIGHT", Hint = "Click / F: light on/off · Hold B: wind it up" },
+	Bat = { Icon = "🏏", Name = "BAT", Hint = "Click: swing" },
+	Cutters = { Icon = "✂️", Name = "CUTTERS", Hint = "Bring them to the chained gate" },
+	Fuse = { Icon = "⚡", Name = "FUSE", Hint = "Slot them into the boiler room fuse box" },
+	-- Found in bags and boxes on every night: eaten, it patches you up (server/Items, SnackHeal).
+	Snack = {
+		Icon = "🍫",
+		Name = "CANDY BAR",
+		Hint = "Click: eat it (heals, and your wind back)",
+		Use = true,
+		Cooldown = 1.2,
+	},
+}
+Config.SnackHeal = 40 -- health a candy bar gives back (of 100)
+Config.ItemOrder = {
+	"Flashlight",
+	"Bat",
+	"Pistol",
+	"Rifle",
+	"Flamethrower",
+	"Minigun",
+	"FireStaff",
+	"Snack",
+	"Cutters",
+	"Fuse",
+}
+-- The guns are hotbar items while owned (Gear = the attribute is "Gear_<Id>", not "Inv_"). Only:
+-- a night's own gun (Career's minigun and fire staff), in reach only in a round of that night.
+for _, gun in Config.Gear do
+	Config.Items[gun.Id] = {
+		Icon = gun.Icon,
+		Name = gun.Name,
+		Hint = gun.Hint,
+		Attr = Config.gearAttr(gun.Id),
+		Use = true,
+		Cooldown = gun.Cooldown,
+		Gear = true,
+		Only = gun.Only,
+	}
+end
+-- The perks too (owned: `has` works), but never in ItemOrder: nothing to hold, so never equipped.
+for _, perk in Config.Perks do
+	Config.Items[perk.Id] = {
+		Icon = perk.Icon,
+		Name = perk.Name,
+		Hint = perk.Description,
+		Attr = Config.gearAttr(perk.Id),
+		Perk = true,
+	}
+end
+-- The trolls (Config.Shop) are hotbar items too; UI/Hotbar puts them past the divider.
+for _, troll in Config.Shop do
+	Config.Items[troll.Id] = {
+		Icon = troll.Icon,
+		Name = troll.Name,
+		Hint = troll.Hint,
+		Attr = Config.trollAttr(troll.Id),
+		Use = true,
+		Swing = troll.Id == "Slap",
+		Cooldown = 0.4, -- a click debounce: each troll's own cooldown is server/Trolls' business
+		Troll = true,
+	}
+	table.insert(Config.ItemOrder, troll.Id)
+end
+Config.BatCooldown = 0.22 -- (spam it: every click swings)
+Config.BatRange = 7.5
+Config.BatForce = 48
+Config.BatRagdollTime = 1.6
+
+-- Tags used to share map pieces with clients -----------------------------------
+Config.Tags = {
+	Locker = "HideLocker",
+	Bush = "HideBush",
+	FlickerLight = "FlickerLight",
+	SchoolLight = "SchoolLight",
+}
+
+-- Inventory ------------------------------------------------------------------------------
+-- How many of `item` a player carries. Night 1's items keep their original attributes; every
+-- other carried item lives in a generic "Inv_<Item>" attribute (a number, or true for 1).
+local LEGACY_ATTR = { Cutters = "HasCutters", Fuse = "Fuses" }
+
+function Config.itemAttr(item: string): string
+	local info = Config.Items[item]
+	return LEGACY_ATTR[item] or (info and info.Attr) or ("Inv_" .. item)
+end
+
+function Config.itemCount(player: Instance, item: string): number
+	if item == "Flashlight" or item == "Bat" then
+		return 1
+	end
+	local v = player:GetAttribute(Config.itemAttr(item))
+	if v == true then
+		return 1
+	elseif typeof(v) == "number" then
+		return v
+	end
+	return 0
+end
+
+function Config.has(player: Instance, item: string): boolean
+	return Config.itemCount(player, item) > 0
+end
+
+-- A night's own item (Items[id].Only = that night's id: Career's axe and grenades) is in reach
+-- only in a round of that night, never in the lobby; one with a bring toggle (Items[id].Kit = a
+-- player attribute, false = left at base) only while it's brought. Everything else always is.
+-- In a round of a night with its own rule (Config.ReachRules[night]: Shared.Nights.<id>.inReach,
+-- Career's loadout) that rule decides first: Career's flashlight, bat and guns carry a Kit too,
+-- but only Career's rule reads it (left at base, dropped or lost on a job), so Night 1 is as ever.
+-- `mode` = GameState's Mode. (UI/Hotbar and server/Items check it beside Config.has.)
+Config.ReachRules = {} :: { [string]: (Instance, string) -> boolean? }
+function Config.itemInReach(player: Instance, item: string, mode: string?): boolean
+	local info = Config.Items[item]
+	if not info then
+		return false
+	end
+	local status = player:GetAttribute("Status")
+	local inRound = status ~= nil and status ~= "Lobby"
+	if info.Only and (mode ~= info.Only or not inRound) then
+		return false
+	end
+	local rule = if mode and inRound then Config.ReachRules[mode] else nil
+	if rule then
+		local ok, r = pcall(rule, player, item)
+		if ok and typeof(r) == "boolean" then
+			return r
+		end
+	end
+	return not (info.Kit and info.Only) or player:GetAttribute(info.Kit) ~= false
+end
+
+-- Can `item` (a gun or a perk) be bought where `player` is? A night's own (Items[id].Only: Career's
+-- minigun and fire staff) only in a round of that night; anything else anywhere. (UI/Hotbar's
+-- squares to buy and server/Gun.buy ask it.)
+function Config.gearOnSale(player: Instance, item: string, mode: string?): boolean
+	local info = Config.Items[item]
+	if not info or not info.Only then
+		return true
+	end
+	local status = player:GetAttribute("Status")
+	return mode == info.Only and status ~= nil and status ~= "Lobby"
+end
+
+-- Per-night config ------------------------------------------------------------------------
+-- ReplicatedStorage.Shared.Nights.<NightId> (optional) returns
+--   { Difficulty = {...}, Items = { [id] = {Icon, Name, Hint, Use?, Swing?, Attr?} }, ItemOrder = {...} }
+-- Difficulty fields override the placeholder above; Items join the hotbar (after Night 1's).
+-- These modules must NOT require Config (it requires them).
+local nightsFolder = script.Parent:FindFirstChild("Nights")
+for _, night in Config.Nights do
+	local mod = nightsFolder and nightsFolder:FindFirstChild(night)
+	if not mod or not mod:IsA("ModuleScript") then
+		continue
+	end
+	local ok, data = pcall(require, mod)
+	if not ok or typeof(data) ~= "table" then
+		warn("[Config] night config failed:", night, data)
+		continue
+	end
+	local d = Config.Difficulty[night] or {}
+	for k, v in data.Difficulty or {} do
+		d[k] = v
+	end
+	Config.Difficulty[night] = d
+	for id, info in data.Items or {} do
+		Config.Items[id] = info
+	end
+	-- (a night's bring toggles on the game's own items, and its rule for what's in reach)
+	for id, attr in data.KitItems or {} do
+		local info = Config.Items[id]
+		if info and info.Kit == nil then
+			info.Kit = attr
+		end
+	end
+	if typeof(data.inReach) == "function" then
+		Config.ReachRules[night] = data.inReach
+	end
+	for _, id in data.ItemOrder or {} do
+		if not table.find(Config.ItemOrder, id) then
+			table.insert(Config.ItemOrder, id)
+		end
+	end
+end
+
+function Config.getDifficulty(mode: string?)
+	return Config.Difficulty[mode or Config.DefaultNight] or Config.Difficulty[Config.DefaultNight]
+end
+
+-- How long each of `night`'s story lines stays up before the next joins it (seconds).
+function Config.introLineTimes(night: string?): { number }
+	local d = Config.getDifficulty(night)
+	local lines = d.Story or { d.Blurb or "" }
+	local k = Config.IntroLine
+	local out = {}
+	for i, line in lines do
+		out[i] = math.clamp(k.base + #tostring(line) * k.perChar, k.min, k.max)
+	end
+	if #out > 0 then
+		out[#out] += d.IntroLastHold or Config.IntroLastHold -- (a beat on the last line before the card)
+	end
+	return out
+end
+
+-- How long `night`'s card (name, blurb, controls) stays up: its own IntroNameTime, else the default.
+function Config.introNameTime(night: string?): number
+	return Config.getDifficulty(night).IntroNameTime or Config.IntroNameTime
+end
+
+-- The whole intro: every story line, then the night card.
+function Config.introTime(night: string?): number
+	local t = Config.introNameTime(night)
+	for _, secs in Config.introLineTimes(night) do
+		t += secs
+	end
+	return t
+end
+
+function Config.isPlayable(night: any): boolean
+	local d = Config.Difficulty[night]
+	return d ~= nil and not d.Locked
+end
+
+function Config.getMode(mode: string?)
+	return Config.Modes[mode or Config.DefaultMode] or Config.Modes[Config.DefaultMode]
+end
+
+-- The difficulty table a round runs with: a fresh copy of the night's, with the mode's fields
+-- merged over it (Mode = its id). A copy, so a night tweaking its table mid-round never leaks
+-- into the next one.
+function Config.roundDifficulty(night: string?, mode: string?)
+	local d = table.clone(Config.getDifficulty(night))
+	local id = if mode and Config.Modes[mode] then mode else Config.DefaultMode
+	for k, v in Config.Modes[id] do
+		d[k] = v
+	end
+	d.Mode = id
+	return d
+end
+
+return Config

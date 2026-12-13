@@ -1,0 +1,1540 @@
+-- ModuleScript → Client.Nights.Career.Scooter
+-- The electric scooter, client side (server Career/Scooter builds it and decides what hurts;
+-- docs/CAREER.md).
+--   • Your own ride, while player attr CareerScooter is set and the model CareerScooterRide is in
+--     your character: the humanoid driven at the scooter's own pace (up to TOP studs/s on good
+--     ground, less on grass, sand, mud; a short ramp up, momentum, S brakes), A / D or the stick
+--     steers (the view turns with it) and with W held it also eases round to where you look (not
+--     while free look's on, Left Alt held: client/FreeLook).
+--     Space jumps higher than on foot. In the air: Q / Y spins it round, Z / X whips the deck
+--     round under your feet, R / B flips it backward (big air only). Land before a trick's round
+--     and you're thrown ("bail"); land far too hard, too.
+--     The road ahead is watched: a wall, a creature, a car head on at CRASH studs/s or more, a
+--     whole window at GLASS, a person at HIT: the server's told ("crash" / "hit") and you're
+--     thrown. A sudden dead stop against something the look-ahead missed counts as a crash too.
+--     L / F / d-pad right: the headlight (F stays the headlamp's if you wear one). The speed
+--     (MPH) and the light, bottom right; a quiet hint line.
+--   • Everyone's, on every client: the motor's whine and the wheels by speed and ground, a clack
+--     on landing, the wheels turning, the bar steering, the lean into a turn, the tricks (player
+--     attr CareerScooterTrick, from the rider's word: the spin, the tailwhip, the flip), the rider
+--     posed on it (hands on the grips, the left foot forward, knees soft; tucked in the air); and
+--     with it folded in hand, the arm hangs with its weight.
+-- The tricks and the lean turn the body's Root joint and the scooter's Motor6D ScooterMount
+-- together (the physics root itself stays upright); in first person your view turns with you.
+
+local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Sounds = require(ReplicatedStorage.Shared.Sounds)
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Theme = require(script.Parent.Parent.Parent.UI.Theme)
+local FreeLook = require(script.Parent.Parent.Parent.FreeLook)
+
+local Scooter = {}
+
+local ITEM = "CareerScooter"
+local RIDE = "CareerScooterRide"
+local RIDING = "CareerScooter"
+local TRICK = "CareerScooterTrick"
+local LIGHT_OFF = "CareerScooterLightOff"
+
+-- Riding (studs, seconds) ---------------------------------------------------------------------
+local TOP = 67 -- flat out on good ground: 50 mph on the HUD's scale (the car's 62; server Career/Scooter's TOP)
+local ACCEL = 34 -- studs/s² from a standstill, tapering off toward the top...
+local ACCEL_MIN = 4 -- ...to this
+local COAST = 4 -- studs/s² slowing with nothing on the throttle, plus...
+local DRAG = 0.025 -- ...this × the speed
+local BRAKE = 70 -- studs/s² on the brake
+local TURN_SLOW, TURN_FAST = 4.6, 1.5 -- rad/s the bar turns it, walking pace / flat out
+local PIVOT_TURN = 3 -- rad/s turning it round at a standstill
+local CHASE = 3 -- /s the heading eases round to the look (W held)...
+local CHASE_MAX = math.rad(100) -- ...unless you're looking back
+local AIR_TURN = 0.5 -- × the steering in the air
+local AIR_DRAG = 0.5 -- studs/s² lost in the air
+local JUMP = 7.4 -- studs (4.5 on foot; the tonic's own on top)
+local CRASH = 45 -- studs/s head on into something solid: thrown (server's CRASH)
+local HIT = 22 -- ...into a person
+local CREATURE = 30 -- ...into a creature
+local GLASS = 28 -- ...into a whole window: through it
+local LAND_HARD = 80 -- studs/s falling: too hard to ride it out
+local LAND_OK = 0.82 -- how far round a trick must be when the wheels touch
+local MOUNT_GRACE = 0.3 -- s after getting on before a dead stop counts as a crash
+local LAND_GRACE = 0.15 -- ...and after a landing
+local CLEAR_WAIT = 2 -- s to wait for the server after a throw before driving again
+local PRIORITY = 3500 -- (above Controls and the hotbar; under the cars' 3600)
+
+-- Looks -----------------------------------------------------------------------------------------
+local LEAN_MAX = math.rad(16)
+local WHEELBASE = 2.11 -- studs, axle to axle (server's FRONT_Z..REAR_Z)
+local WHEEL_R = 0.24
+local STEER_MAX = 0.55 -- rad the bar turns
+local TUCK = 0.25 -- studs the scooter's pulled up under you in the air
+local WHIP_LIFT = 0.95 -- studs the feet come up off it while the deck goes round
+local TRICK_TIME = { Spin = 0.52, Whip = 0.42, Flip = 0.8 }
+local FLIP_AIR = 0.55 -- s of air left, at least, to start a flip
+local FLIP_PIVOT = Vector3.new(0, -0.6, 0) -- (root space: about the hips)
+local RAY_EVERY = 0.15 -- s between each rider's ground checks
+local EARSHOT = 160 -- studs: further than this, no sounds, no posing
+local LEG_REACH = 0.93 -- × the leg's length, hip to ankle, standing on it
+local BLOCKERS =
+	{ "Hidden", "Ragdoll", "CareerDowned", "CareerCuffing", "Grabbed", "Crawling", "InCutscene", "AtComputer" }
+local SOFT = { Gravel = true, Grass = true, Mud = true, Water = true }
+
+local player = Players.LocalPlayer
+local deps: any = {}
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.IgnoreWater = false
+local probeParams = RaycastParams.new()
+probeParams.FilterType = Enum.RaycastFilterType.Exclude
+probeParams.IgnoreWater = true
+probeParams.RespectCanCollide = false
+
+-- Little helpers --------------------------------------------------------------------------------
+
+local function wrap(a: number): number
+	return (a + math.pi) % (2 * math.pi) - math.pi
+end
+
+local function ease(u: number): number
+	return (1 - math.cos(math.pi * math.clamp(u, 0, 1))) / 2
+end
+
+local function yawOf(v: Vector3): number
+	return math.atan2(-v.X, -v.Z)
+end
+
+local function headingOf(yaw: number): Vector3
+	return Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+end
+
+local function flat(v: Vector3): Vector3?
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 1e-3 then f.Unit else nil
+end
+
+local function standHeight(h: Humanoid, root: BasePart): number
+	if h.RigType == Enum.HumanoidRigType.R6 then
+		return root.Size.Y / 2 + 2
+	end
+	return h.HipHeight + root.Size.Y / 2
+end
+
+local function surfaceOf(mat: Enum.Material): any
+	return Vehicles.Surfaces[mat.Name] or Vehicles.Surfaces.Default
+end
+
+-- × the top speed on this ground: soft ground costs it a little (grass about 42 mph). (It cost the
+-- wheels more than a car once, m ^ 1.5: 28 mph on the lawns, most of the town off the street.)
+local function surfaceMult(mat: Enum.Material): number
+	local m = (surfaceOf(mat).speed :: number) or 1
+	return 0.6 + 0.4 * math.min(m, 1)
+end
+
+local function send(value: { [string]: any })
+	value.career = "Scooter"
+	Net.Request:FireServer("Drive", value)
+end
+
+local controls: any = nil
+local function moveVector(): Vector3
+	if controls == nil then
+		controls = false
+		local ok, module = pcall(function()
+			local pm = player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 5)
+			return pm and (require(pm :: ModuleScript) :: any):GetControls()
+		end)
+		if ok and module then
+			controls = module
+		end
+	end
+	if controls then
+		local ok, v = pcall(function()
+			return controls:GetMoveVector()
+		end)
+		if ok and typeof(v) == "Vector3" then
+			return v
+		end
+	end
+	return Vector3.zero
+end
+
+local function loopSound(id: string?, parent: Instance): Sound?
+	if not id or id == "" then
+		return nil
+	end
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Looped = true
+	s.Volume = 0
+	s.RollOffMinDistance = 6
+	s.RollOffMaxDistance = 70
+	s.Parent = parent
+	s:Play()
+	return s
+end
+
+-- Joints (either kind) ------------------------------------------------------------------------------
+
+local function frames(j: any): (CFrame?, CFrame?)
+	if j:IsA("Motor6D") then
+		return j.C0, j.C1
+	end
+	local a0, a1 = j.Attachment0, j.Attachment1
+	if a0 and a1 then
+		return a0.CFrame, a1.CFrame
+	end
+	return nil, nil
+end
+
+-- The smallest turn taking unit direction `u` onto unit direction `w`.
+local function turn(u: Vector3, w: Vector3): CFrame
+	local axis = u:Cross(w)
+	local s = axis.Magnitude
+	if s < 1e-6 then
+		return CFrame.identity
+	end
+	return CFrame.fromAxisAngle(axis / s, math.atan2(s, u:Dot(w)))
+end
+
+-- The turn about unit `axis` that brings `from` onto `to`, both seen square to the axis.
+local function twist(axis: Vector3, from: Vector3, to: Vector3): CFrame
+	local f = from - axis * from:Dot(axis)
+	local t = to - axis * to:Dot(axis)
+	if f.Magnitude < 1e-4 or t.Magnitude < 1e-4 then
+		return CFrame.identity
+	end
+	f, t = f.Unit, t.Unit
+	return CFrame.fromAxisAngle(axis, math.atan2(f:Cross(t):Dot(axis), f:Dot(t)))
+end
+
+type Writes = { [any]: CFrame }
+
+-- A two-bone limb (shoulder-elbow-wrist, hip-knee-ankle) from `parent` (the frame of the part the
+-- first joint hangs off, in the root's space) to `target`: a CFrame puts the end part exactly
+-- there, a Vector3 puts its pivot's far side on that point (the end joint straight). The middle
+-- joint bends toward `pole`; `fold` +1 folds it like an elbow (forward), -1 like a knee (back).
+-- Adapted from client Avatar's two-bone reach.
+local function limb(
+	out: Writes,
+	j1: any,
+	j2: any,
+	j3: any,
+	parent: CFrame,
+	target: CFrame | Vector3,
+	pole: Vector3,
+	fold: number
+): boolean
+	local s0, s1 = frames(j1)
+	local e0, e1 = frames(j2)
+	local w0, w1 = frames(j3)
+	if not (s0 and s1 and e0 and e1 and w0 and w1) then
+		return false
+	end
+	local base = parent * s0
+	local S = base.Position
+	local upper = e0.Position - s1.Position
+	local fore = w0.Position - e1.Position
+	local a, b = upper.Magnitude, fore.Magnitude
+	if a < 0.05 or b < 0.05 then
+		return false
+	end
+	local wrist: Vector3
+	if typeof(target) == "CFrame" then
+		wrist = (target * w1).Position
+	else
+		local away = target - S
+		wrist = target - (if away.Magnitude > 1e-3 then away.Unit else Vector3.zero) * w1.Position.Magnitude
+	end
+	local to = wrist - S
+	local d = math.clamp(to.Magnitude, math.abs(a - b) + 0.02, a + b - 0.002)
+	local dir = if to.Magnitude > 1e-3 then to.Unit else -parent.UpVector
+	local cosA = math.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)
+	local out_ = pole - dir * pole:Dot(dir)
+	out_ = if out_.Magnitude > 1e-3 then out_.Unit else -parent.UpVector
+	local E = S + dir * (a * cosA) + out_ * (a * math.sqrt(1 - cosA * cosA))
+	local W = S + dir * d
+	local along = base:VectorToObjectSpace(E - S).Unit
+	local tS = turn(s1:VectorToObjectSpace(upper).Unit, along)
+	local hinge = along:Cross(base:VectorToObjectSpace(W - E)) * fold
+	if hinge.Magnitude > 1e-3 then
+		local x = tS:VectorToWorldSpace(s1:VectorToObjectSpace(Vector3.xAxis))
+		tS = twist(along, x, hinge.Unit) * tS
+	end
+	local mid = base * tS * s1:Inverse() * e0
+	local tE = turn(e1:VectorToObjectSpace(fore).Unit, mid:VectorToObjectSpace(W - E).Unit)
+	local tW = CFrame.identity
+	if typeof(target) == "CFrame" then
+		local endBase = mid * tE * e1:Inverse() * w0
+		tW = endBase:ToObjectSpace(target * w1).Rotation
+	end
+	out[j1] = tS
+	out[j2] = tE
+	out[j3] = tW
+	return true
+end
+
+-- A rigid limb (R6) swung so its -Y runs from its pivot toward `target`.
+local function point(out: Writes, j: any, parent: CFrame, target: Vector3)
+	local f0, f1 = frames(j)
+	if not (f0 and f1) then
+		return
+	end
+	local base = parent * f0
+	local want = base:VectorToObjectSpace(target - base.Position)
+	if want.Magnitude < 1e-3 then
+		return
+	end
+	out[j] = turn(f1:VectorToObjectSpace(-Vector3.yAxis).Unit, want.Unit)
+end
+
+type Joints = { [string]: any }
+type Cache = { joints: Joints, dirty: boolean, conns: { RBXScriptConnection } }
+local jointCache: { [Model]: Cache } = {}
+
+local function jointsOf(char: Model): Joints
+	local c = jointCache[char]
+	if not c then
+		local made: Cache = { joints = {}, dirty = true, conns = {} }
+		local function mark(d: Instance)
+			if d:IsA("Motor6D") or d:IsA("AnimationConstraint") then
+				made.dirty = true
+			end
+		end
+		table.insert(made.conns, char.DescendantAdded:Connect(mark))
+		table.insert(made.conns, char.DescendantRemoving:Connect(mark))
+		jointCache[char] = made
+		c = made
+	end
+	local cache = c :: Cache
+	if cache.dirty then
+		cache.dirty = false
+		table.clear(cache.joints)
+		local ride = char:FindFirstChild(RIDE)
+		for _, d in char:GetDescendants() do
+			if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and not (ride and d:IsDescendantOf(ride)) then
+				cache.joints[d.Name] = d
+			end
+		end
+	end
+	return cache.joints
+end
+
+local function dropCache(char: Model)
+	local c = jointCache[char]
+	if c then
+		for _, conn in c.conns do
+			conn:Disconnect()
+		end
+		jointCache[char] = nil
+	end
+end
+
+-- Views: every rider (and carrier), every client --------------------------------------------------
+
+type Trick = { kind: string, dir: number, t0: number, time: number, n: number?, landing: number? }
+
+type View = {
+	p: Player,
+	char: Model,
+	model: Model,
+	hum: Humanoid,
+	root: BasePart,
+	base: BasePart,
+	mount: Motor6D,
+	steerM: Motor6D?,
+	whipM: Motor6D?,
+	frontSpin: Motor6D?,
+	rearSpin: Motor6D?,
+	handL: Attachment?,
+	handR: Attachment?,
+	footF: Attachment?,
+	footB: Attachment?,
+	stand: number,
+	spin: number,
+	steer: number,
+	lean: number,
+	tuck: number,
+	yaw: number?,
+	yawRate: number,
+	speed: number,
+	lastPos: Vector3?,
+	air: boolean,
+	airSince: number,
+	fallMax: number,
+	landPulse: number,
+	rayAt: number,
+	sound: string,
+	trick: Trick?,
+	trickSeen: string?,
+	whine: Sound?,
+	road: Sound?,
+	gravel: Sound?,
+	running: Sound?,
+	runningVol: number?,
+	writes: Writes,
+	touched: { [any]: boolean },
+}
+
+local views: { [Player]: View } = {}
+local carriers: { [Player]: { char: Model, writes: Writes, touched: { [any]: boolean } } } = {}
+
+-- The local rider's state (the views read its trick and turn for your own scooter).
+local me = {
+	active = false,
+	char = nil :: Model?,
+	hum = nil :: Humanoid?,
+	root = nil :: BasePart?,
+	yaw = 0,
+	speed = 0,
+	steer = 0,
+	yawRate = 0,
+	camTurn = 0,
+	since = 0,
+	airborne = false,
+	takeoffAt = 0,
+	landedAt = 0,
+	fallMax = 0,
+	slow = 0,
+	trick = nil :: Trick?,
+	sent = nil :: number?,
+	camSaved = nil :: CFrame?,
+}
+
+local function trickU(tr: Trick, t: number): number
+	if tr.landing then
+		-- (Landed past LAND_OK: the rest of the way round in a blink.)
+		return math.clamp(tr.landing + (t - tr.t0) / 0.06, 0, 1)
+	end
+	return (t - tr.t0) / tr.time
+end
+
+-- The turn the whole rider and scooter take (the root's space): the lean, then the trick.
+local function bodyTurn(v: View, t: number): CFrame
+	local ground = Vector3.new(0, -v.stand, 0)
+	local q = CFrame.new(ground) * CFrame.Angles(0, 0, v.lean) * CFrame.new(-ground)
+	local tr = v.trick
+	if tr then
+		local e = ease(trickU(tr, t))
+		if tr.kind == "Spin" then
+			q = CFrame.Angles(0, tr.dir * 2 * math.pi * e, 0) * q
+		elseif tr.kind == "Flip" then
+			q = CFrame.new(FLIP_PIVOT) * CFrame.Angles(2 * math.pi * e, 0, 0) * CFrame.new(-FLIP_PIVOT) * q
+		end
+	end
+	return q
+end
+
+local function bind(model: Model, p: Player, char: Model): View?
+	local base = model:FindFirstChild("Base") :: BasePart?
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local mount = base and base:FindFirstChild("ScooterMount")
+	if not (base and root and hum and mount and mount:IsA("Motor6D")) then
+		return nil
+	end
+	local barRoot = model:FindFirstChild("BarRoot")
+	local deckRoot = model:FindFirstChild("DeckRoot")
+	local function m(holder: Instance?, name: string): Motor6D?
+		local found = holder and holder:FindFirstChild(name)
+		return if found and found:IsA("Motor6D") then found else nil
+	end
+	local function a(holder: Instance?, name: string): Attachment?
+		local found = holder and holder:FindFirstChild(name)
+		return if found and found:IsA("Attachment") then found else nil
+	end
+	local frontHub = model:FindFirstChild("FrontHub")
+	local rearHub = model:FindFirstChild("RearHub")
+	local v: View = {
+		p = p,
+		char = char,
+		model = model,
+		hum = hum,
+		root = root,
+		base = base,
+		mount = mount,
+		steerM = m(barRoot, "ScooterSteer"),
+		whipM = m(deckRoot, "ScooterWhip"),
+		frontSpin = m(frontHub, "ScooterFrontSpin"),
+		rearSpin = m(rearHub, "ScooterRearSpin"),
+		handL = a(barRoot, "HandL"),
+		handR = a(barRoot, "HandR"),
+		footF = a(deckRoot, "FootF"),
+		footB = a(deckRoot, "FootB"),
+		stand = -mount.C0.Position.Y,
+		spin = 0,
+		steer = 0,
+		lean = 0,
+		tuck = 0,
+		yaw = nil,
+		yawRate = 0,
+		speed = 0,
+		lastPos = nil,
+		air = false,
+		airSince = 0,
+		fallMax = 0,
+		landPulse = 0,
+		rayAt = 0,
+		sound = "Road",
+		trick = nil,
+		trickSeen = p:GetAttribute(TRICK),
+		whine = loopSound(Sounds.LightHum, base),
+		road = loopSound(Vehicles.Sounds.Road, base),
+		gravel = loopSound(Vehicles.Sounds.Gravel, base),
+		running = nil,
+		runningVol = nil,
+		writes = {},
+		touched = {},
+	}
+	-- (The footsteps' loop, silent while the wheels are doing the work.)
+	local running = root:FindFirstChild("Running")
+	if running and running:IsA("Sound") then
+		v.running = running
+		v.runningVol = running.Volume
+	end
+	return v
+end
+
+local function unpose(touched: { [any]: boolean })
+	for j in touched do
+		if j.Parent then
+			j.Transform = CFrame.identity
+		end
+	end
+	table.clear(touched)
+end
+
+local function drop(p: Player)
+	local v = views[p]
+	if not v then
+		return
+	end
+	views[p] = nil
+	for _, s in { v.whine, v.road, v.gravel } do
+		if s then
+			s:Destroy()
+		end
+	end
+	local running = v.running
+	if running and running.Parent and v.runningVol then
+		running.Volume = v.runningVol
+	end
+	unpose(v.touched)
+end
+
+local function write(writes: Writes, touched: { [any]: boolean })
+	for j, cf in writes do
+		if j.Parent then
+			j.Transform = cf
+			touched[j] = true
+		end
+	end
+end
+
+-- The rider on it, R15: the hips raised onto the deck (knees soft) and turned a little to the
+-- back foot's side, the shoulders squared back to the bar, both hands on the grips, the left
+-- foot forward and the right one behind it, turned out; everything in the root's space, before
+-- the lean and the trick (which turn the Root joint and the mount together).
+local function poseR15(v: View, J: Joints, q: CFrame, out: Writes, feetUp: number): boolean
+	local rootJ, waist = J.Root, J.Waist
+	local lh, lk, la = J.LeftHip, J.LeftKnee, J.LeftAnkle
+	local rh, rk, ra = J.RightHip, J.RightKnee, J.RightAnkle
+	local ls, le, lw = J.LeftShoulder, J.LeftElbow, J.LeftWrist
+	local rs, re, rw = J.RightShoulder, J.RightElbow, J.RightWrist
+	if not (rootJ and waist and lh and lk and la and rh and rk and ra) then
+		return false
+	end
+	local r0, r1 = frames(rootJ)
+	local w0, w1 = frames(waist)
+	local lh0, lh1 = frames(lh)
+	local rh0, rh1 = frames(rh)
+	local lk0, lk1 = frames(lk)
+	local rk0, rk1 = frames(rk)
+	local la0, la1 = frames(la)
+	local ra0, ra1 = frames(ra)
+	if
+		not (
+			r0
+			and r1
+			and w0
+			and w1
+			and la1
+			and ra1
+			and lh0
+			and lh1
+			and rh0
+			and rh1
+			and lk0
+			and lk1
+			and rk0
+			and rk1
+			and la0
+			and ra0
+		)
+	then
+		return false
+	end
+	local footF, footB, whipM = v.footF, v.footB, v.whipM
+	if not (footF and footB and whipM) then
+		return false
+	end
+	local char = v.char
+	local lFoot = char:FindFirstChild("LeftFoot") :: BasePart?
+	local rFoot = char:FindFirstChild("RightFoot") :: BasePart?
+	local lHalf = if lFoot then lFoot.Size.Y / 2 else 0.15
+	local rHalf = if rFoot then rFoot.Size.Y / 2 else 0.15
+	local mountC0 = v.mount.C0
+	local deckGround = mountC0 * whipM.C0
+	local deck = CFrame.new(0, TUCK * v.tuck, 0) * deckGround
+	-- The hips: as high as both legs allow at LEG_REACH, standing on the deck as it sits on the
+	-- ground (then bent more for a tuck, a whip, a landing).
+	local hips = CFrame.Angles(-0.1 - 0.12 * v.tuck, -0.18, 0)
+	local lt0 = hips * r0 * r1:Inverse()
+	local function liftFor(hip0: CFrame, ankle: Vector3, legLen: number): number
+		local H = (lt0 * hip0).Position
+		local dh = Vector3.new(ankle.X - H.X, 0, ankle.Z - H.Z).Magnitude
+		local reach = legLen * LEG_REACH
+		return ankle.Y + math.sqrt(math.max(reach * reach - dh * dh, 0.01)) - H.Y
+	end
+	local legL = (lh1.Position - lk0.Position).Magnitude + (lk1.Position - la0.Position).Magnitude
+	local legR = (rh1.Position - rk0.Position).Magnitude + (rk1.Position - ra0.Position).Magnitude
+	local groundL = deckGround * footF.CFrame * CFrame.new(0, lHalf, 0)
+	local groundR = deckGround * footB.CFrame * CFrame.new(0, rHalf, 0)
+	local lift = math.min(liftFor(lh0, (groundL * la1).Position, legL), liftFor(rh0, (groundR * ra1).Position, legR))
+	lift = math.clamp(lift - 0.35 * v.landPulse, -0.9, 0.6)
+	local lt = CFrame.new(0, lift, 0) * lt0
+	out[rootJ] = r0:Inverse() * q * lt * r1
+	local waistT = CFrame.Angles(-0.1, 0.16, 0)
+	out[waist] = waistT
+	local ut = lt * w0 * waistT * w1:Inverse()
+	-- The legs: feet on the deck (lifted off it for a whip), knees forward.
+	local up = CFrame.new(0, feetUp, 0)
+	local targetL = up * deck * footF.CFrame * CFrame.new(0, lHalf, 0)
+	local targetR = up * deck * footB.CFrame * CFrame.new(0, rHalf, 0)
+	limb(out, lh, lk, la, lt, targetL, Vector3.new(-0.15, 0, -1), -1)
+	limb(out, rh, rk, ra, lt, targetR, Vector3.new(0.45, 0, -0.9), -1)
+	-- The arms: hands on the grips, elbows out and down.
+	local handL, handR, steerM = v.handL, v.handR, v.steerM
+	if handL and handR and steerM and ls and le and lw and rs and re and rw then
+		local bar = CFrame.new(0, TUCK * v.tuck, 0) * mountC0 * steerM.C0 * CFrame.Angles(0, v.steer, 0)
+		limb(out, ls, le, lw, ut, (bar * handL.CFrame).Position, Vector3.new(-0.6, -0.8, 0.3), 1)
+		limb(out, rs, re, rw, ut, (bar * handR.CFrame).Position, Vector3.new(0.6, -0.8, 0.3), 1)
+	end
+	return true
+end
+
+-- R6: the torso raised so the rigid legs stand on the deck, the arms swung to the grips, the
+-- legs to the feet's marks.
+local function poseR6(v: View, J: Joints, q: CFrame, out: Writes): boolean
+	local rj = J.RootJoint
+	if not rj then
+		return false
+	end
+	local f0, f1 = frames(rj)
+	local footF, footB, whipM, steerM = v.footF, v.footB, v.whipM, v.steerM
+	if not (f0 and f1 and footF and footB and whipM and steerM) then
+		return false
+	end
+	local mountC0 = v.mount.C0
+	local lifted = CFrame.new(0, TUCK * v.tuck, 0)
+	local deck = lifted * mountC0 * whipM.C0
+	local fF = (deck * footF.CFrame).Position
+	local fB = (deck * footB.CFrame).Position
+	local dz = math.max(math.abs(fF.Z), math.abs(fB.Z))
+	local lift = math.clamp((-v.stand + 0.33) + math.sqrt(math.max(4 - dz * dz, 0.01)) + 1, -0.2, 0.6)
+	lift -= 0.25 * v.landPulse
+	local torso = CFrame.new(0, lift, 0) * CFrame.Angles(-0.08, 0, 0) * f0 * f1:Inverse()
+	out[rj] = f0:Inverse() * q * torso * f1
+	local bar = lifted * mountC0 * steerM.C0 * CFrame.Angles(0, v.steer, 0)
+	local ls, rs, lh, rh = J["Left Shoulder"], J["Right Shoulder"], J["Left Hip"], J["Right Hip"]
+	if ls and v.handL then
+		point(out, ls, torso, (bar * v.handL.CFrame).Position)
+	end
+	if rs and v.handR then
+		point(out, rs, torso, (bar * v.handR.CFrame).Position)
+	end
+	if lh then
+		point(out, lh, torso, fF)
+	end
+	if rh then
+		point(out, rh, torso, fB)
+	end
+	return true
+end
+
+-- Ground under a rider (every RAY_EVERY): in the air or not, and what the wheels are on.
+local function groundCheck(v: View, t: number)
+	if t < v.rayAt then
+		return
+	end
+	v.rayAt = t + RAY_EVERY
+	rayParams.FilterDescendantsInstances = { v.char }
+	local hit = workspace:Raycast(v.root.Position, Vector3.new(0, -(v.stand + 0.9), 0), rayParams)
+	local air = hit == nil
+	if hit then
+		v.sound = (surfaceOf(hit.Material).sound :: string) or "Road"
+	end
+	if v.air and not air then
+		v.landPulse = 1
+		if v.fallMax > 30 then
+			deps.Audio.playAt("CareerClank", v.base, {
+				Volume = math.clamp(v.fallMax / 140, 0.12, 0.45),
+				PlaybackSpeed = 1.35,
+				RollOffMaxDistance = 60,
+			})
+		end
+		v.fallMax = 0
+	end
+	v.air = air
+end
+
+local function updateSounds(v: View, k: number, dist: number)
+	local far = dist > EARSHOT
+	local whine, road, gravel = v.whine, v.road, v.gravel
+	if whine then
+		whine.Volume = if far then 0 else 0.05 + 0.2 * k
+		whine.PlaybackSpeed = 1.6 + 1.2 * k
+	end
+	local rolling = if v.air or far then 0 else math.clamp(k * 1.6, 0, 1)
+	local soft = SOFT[v.sound] == true
+	if road then
+		road.Volume = if soft then 0 else 0.22 * rolling
+		road.PlaybackSpeed = 1.15 + 0.45 * k
+	end
+	if gravel then
+		gravel.Volume = if soft then 0.3 * rolling else 0
+		gravel.PlaybackSpeed = 1.1 + 0.35 * k
+	end
+	local running = v.running
+	if running and running.Parent and running.Volume ~= 0 then
+		v.runningVol = running.Volume
+		running.Volume = 0
+	end
+end
+
+-- A trick someone else started (their attr): play it from when it reached us.
+local function readTrick(v: View, t: number)
+	local raw = v.p:GetAttribute(TRICK)
+	if raw == v.trickSeen then
+		return
+	end
+	v.trickSeen = raw
+	if typeof(raw) ~= "string" then
+		return
+	end
+	local kind, dir = string.match(raw, "^(%a+):(%-?%d+):")
+	local time = kind and TRICK_TIME[kind]
+	if not time then
+		return
+	end
+	v.trick = { kind = kind :: string, dir = if tonumber(dir) == -1 then -1 else 1, t0 = t, time = time }
+	deps.Audio.playAt("Swing", v.base, { Volume = 0.2, PlaybackSpeed = 0.85, RollOffMaxDistance = 40 })
+end
+
+local function viewStep(v: View, dt: number, t: number, camPos: Vector3)
+	local root = v.root
+	local mine = v.p == player and me.active
+	local pos = root.Position
+	local look = root.CFrame.LookVector
+	local yaw = yawOf(look)
+	-- Speed and turn: yours from the controller, anyone else's measured.
+	if mine then
+		v.speed = me.speed
+		v.yawRate = me.yawRate
+		v.air = me.airborne
+		if me.hum then
+			v.sound = (surfaceOf(me.hum.FloorMaterial).sound :: string) or "Road"
+		end
+	else
+		local moved = if v.lastPos and dt > 0 then (pos - v.lastPos) / dt else Vector3.zero
+		local fwd = Vector3.new(moved.X, 0, moved.Z):Dot(look)
+		v.speed += (fwd - v.speed) * math.min(1, dt * 8)
+		local rate = if v.yaw and dt > 0 then wrap(yaw - v.yaw) / dt else 0
+		v.yawRate += (rate - v.yawRate) * math.min(1, dt * 8)
+		if v.air then
+			v.fallMax = math.max(v.fallMax, -moved.Y)
+		end
+		groundCheck(v, t)
+		readTrick(v, t)
+	end
+	if mine then
+		v.trick = me.trick -- (yours: the ground and the landings from the humanoid, below)
+	end
+	v.lastPos = pos
+	v.yaw = yaw
+	local dist = (pos - camPos).Magnitude
+	local k = math.clamp(math.abs(v.speed) / TOP, 0, 1)
+	updateSounds(v, k, dist)
+	v.landPulse = math.max(0, v.landPulse - dt / 0.3)
+	v.tuck += ((if v.air then 1 else 0) - v.tuck) * math.min(1, dt * 9)
+	-- The wheels, the bar, the lean.
+	v.spin = (v.spin + v.speed * dt / WHEEL_R) % (2 * math.pi)
+	local tr = v.trick
+	if tr and trickU(tr, t) >= 1 then
+		v.trick = nil
+		tr = nil
+		if mine then
+			me.trick = nil
+		end
+	end
+	local wantSteer = 0
+	if not v.air and not (tr and tr.kind == "Spin") then
+		local sp = math.abs(v.speed)
+		wantSteer = if sp > 1 then math.atan(WHEELBASE * v.yawRate / sp) else math.clamp(v.yawRate * 0.15, -0.4, 0.4)
+	end
+	v.steer += (math.clamp(wantSteer, -STEER_MAX, STEER_MAX) - v.steer) * math.min(1, dt * 10)
+	local wantLean = if v.air then 0 else math.atan(v.speed * v.yawRate / workspace.Gravity) * 0.7
+	v.lean += (math.clamp(wantLean, -LEAN_MAX, LEAN_MAX) - v.lean) * math.min(1, dt * 6)
+	if dist > EARSHOT then
+		table.clear(v.writes)
+		unpose(v.touched)
+		return
+	end
+	local writes = v.writes
+	table.clear(writes)
+	local q = bodyTurn(v, t)
+	local mountC0 = v.mount.C0
+	writes[v.mount] = mountC0:Inverse() * q * CFrame.new(0, TUCK * v.tuck, 0) * mountC0
+	if v.steerM then
+		writes[v.steerM] = CFrame.Angles(0, v.steer, 0)
+	end
+	local feetUp = 0
+	if v.whipM then
+		local whip = 0
+		if tr and tr.kind == "Whip" then
+			local u = trickU(tr, t)
+			whip = tr.dir * 2 * math.pi * ease(u)
+			feetUp = math.sin(math.pi * math.clamp(u, 0, 1)) * WHIP_LIFT
+		end
+		writes[v.whipM] = CFrame.Angles(0, whip, 0)
+	end
+	if v.frontSpin then
+		writes[v.frontSpin] = CFrame.Angles(-v.spin, 0, 0)
+	end
+	if v.rearSpin then
+		writes[v.rearSpin] = CFrame.Angles(-v.spin, 0, 0)
+	end
+	local J = jointsOf(v.char)
+	if v.hum.RigType == Enum.HumanoidRigType.R6 then
+		poseR6(v, J, q, writes)
+	else
+		poseR15(v, J, q, writes, feetUp)
+	end
+	write(writes, v.touched)
+end
+
+-- With it folded in hand (not riding): the arm hangs straight with the weight, a little out.
+local function carryStep(p: Player, char: Model)
+	local c = carriers[p]
+	if not c or c.char ~= char then
+		if c then
+			unpose(c.touched)
+		end
+		c = { char = char, writes = {}, touched = {} }
+		carriers[p] = c
+	end
+	local carrier = c :: { char: Model, writes: Writes, touched: { [any]: boolean } }
+	table.clear(carrier.writes)
+	local J = jointsOf(char)
+	local shoulder, elbow = J.RightShoulder, J.RightElbow
+	if shoulder and elbow then
+		carrier.writes[shoulder] = CFrame.Angles(0.05, 0, 0.12)
+		carrier.writes[elbow] = CFrame.Angles(0.12, 0, 0)
+		local wrist = J.RightWrist
+		if wrist then
+			carrier.writes[wrist] = CFrame.identity
+		end
+	elseif J["Right Shoulder"] then
+		carrier.writes[J["Right Shoulder"]] = CFrame.identity
+	end
+	write(carrier.writes, carrier.touched)
+end
+
+local function dropCarrier(p: Player)
+	local c = carriers[p]
+	if c then
+		unpose(c.touched)
+		carriers[p] = nil
+	end
+end
+
+-- Your ride ---------------------------------------------------------------------------------------
+
+local hud: { [string]: any } = {}
+local bound = false
+
+local function canRide(h: Humanoid, root: BasePart): boolean
+	if h.Health <= 0 or h.SeatPart or h.Sit or root.Anchored then
+		return false
+	end
+	if player:GetAttribute("Status") ~= "Alive" then
+		return false
+	end
+	for _, a in BLOCKERS do
+		if player:GetAttribute(a) then
+			return false
+		end
+	end
+	local st = h:GetState()
+	return st ~= Enum.HumanoidStateType.Physics
+		and st ~= Enum.HumanoidStateType.Dead
+		and st ~= Enum.HumanoidStateType.Seated
+		and st ~= Enum.HumanoidStateType.PlatformStanding
+end
+
+local function hintText(): string
+	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
+		return "A jump · in the air Y spin, X whip, B flip · d-pad right light · RT fold it"
+	elseif Theme.isTouch() then
+		return "Jump, then a trick button in the air · Use folds it"
+	end
+	return "Space jump · in the air Q spin, Z whip, R flip · L light · click to fold it"
+end
+
+local function buildHud()
+	local gui = Theme.screen("CareerScooterHUD", 6)
+	local touch = Theme.isTouch()
+	local panel = Theme.panel({
+		Name = "Speedo",
+		AnchorPoint = if touch then Vector2.new(1, 0) else Vector2.new(1, 1),
+		Position = if touch then UDim2.new(1, -16, 0, 70) else UDim2.new(1, -24, 1, -24),
+		Size = UDim2.fromOffset(if touch then 236 else 300, 88),
+		Visible = false,
+		Parent = gui,
+	})
+	hud.panel = panel
+	hud.speed = Theme.label({
+		Name = "Speed",
+		Position = UDim2.fromOffset(14, 6),
+		Size = UDim2.fromOffset(110, 48),
+		Font = Theme.Bold,
+		TextSize = 44,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "0",
+		Parent = panel,
+	})
+	Theme.label({
+		Name = "Unit",
+		Position = UDim2.fromOffset(130, 24),
+		Size = UDim2.fromOffset(60, 24),
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Theme.Colors.Muted,
+		Text = Vehicles.SpeedUnit,
+		Parent = panel,
+	})
+	hud.light = Theme.label({
+		Name = "Light",
+		Position = UDim2.fromOffset(170, 24),
+		Size = UDim2.new(1, -184, 0, 24),
+		TextSize = 14,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextColor3 = Theme.Colors.Muted,
+		Text = "",
+		Parent = panel,
+	})
+	hud.hint = Theme.label({
+		Name = "Hint",
+		Position = UDim2.fromOffset(14, 58),
+		Size = UDim2.new(1, -28, 0, 24),
+		TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Theme.Colors.Muted,
+		Text = "",
+		Parent = panel,
+	})
+end
+
+local function updateHud()
+	local panel = hud.panel
+	if not panel then
+		return
+	end
+	panel.Visible = me.active
+	if not me.active then
+		return
+	end
+	hud.speed.Text = tostring(math.floor(math.abs(me.speed) * Vehicles.SpeedScale + 0.5))
+	hud.light.Text = if player:GetAttribute(LIGHT_OFF) == true then "Light off" else "Light on"
+	local hint = hintText()
+	if hud.hint.Text ~= hint then
+		hud.hint.Text = hint
+	end
+end
+
+-- Seconds until the wheels are down again (from the ground under you and how you're moving).
+local function airLeft(root: BasePart, stand: number): number
+	rayParams.FilterDescendantsInstances = { player.Character :: any }
+	local hit = workspace:Raycast(root.Position, Vector3.new(0, -250, 0), rayParams)
+	if not hit then
+		return math.huge
+	end
+	local h = math.max(0, root.Position.Y - stand - hit.Position.Y)
+	local vy = root.AssemblyLinearVelocity.Y
+	local g = workspace.Gravity
+	return (vy + math.sqrt(vy * vy + 2 * g * h)) / g
+end
+
+local function tryTrick(kind: string): boolean
+	local root, h = me.root, me.hum
+	if not me.active or me.sent or me.trick or not root or not h then
+		return false
+	end
+	if not me.airborne or os.clock() - me.takeoffAt < 0.04 then
+		return false
+	end
+	if kind == "Flip" and airLeft(root, standHeight(h, root)) < FLIP_AIR then
+		return false -- (not enough air for it: nothing happens)
+	end
+	local dir = if me.steer < -0.2 then -1 else 1
+	me.trick = { kind = kind, dir = dir, t0 = os.clock(), time = TRICK_TIME[kind] }
+	send({ act = "trick", kind = kind, dir = dir })
+	deps.Audio.playAt("Swing", root, { Volume = 0.22, PlaybackSpeed = 0.85, RollOffMaxDistance = 40 })
+	return true
+end
+
+local function sink(): Enum.ContextActionResult
+	return Enum.ContextActionResult.Sink
+end
+
+local TRICK_KEYS = {
+	ScooterSpin = { "Spin", "Spin", { Enum.KeyCode.Q, Enum.KeyCode.ButtonY }, UDim2.new(1, -110, 1, -310) },
+	ScooterWhip = { "Whip", "Whip", { Enum.KeyCode.Z, Enum.KeyCode.ButtonX }, UDim2.new(1, -190, 1, -310) },
+	ScooterFlip = { "Flip", "Flip", { Enum.KeyCode.R, Enum.KeyCode.ButtonB }, UDim2.new(1, -270, 1, -310) },
+}
+local HOLD_KEYS = {
+	Enum.KeyCode.C,
+	Enum.KeyCode.LeftControl,
+	Enum.KeyCode.B,
+	Enum.KeyCode.LeftShift,
+	Enum.KeyCode.RightShift,
+	Enum.KeyCode.ButtonL3,
+}
+
+local function bindControls()
+	if bound then
+		return
+	end
+	bound = true
+	for action, spec in TRICK_KEYS do
+		ContextActionService:BindActionAtPriority(action, function(_, state, input)
+			if state ~= Enum.UserInputState.Begin then
+				return Enum.ContextActionResult.Pass
+			end
+			if tryTrick(spec[1]) then
+				return sink()
+			end
+			-- (On the ground the keys are free; the pad's X / B would wind the light and crouch.)
+			local key = input.KeyCode
+			if key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonB then
+				return sink()
+			end
+			return Enum.ContextActionResult.Pass
+		end, true, PRIORITY, table.unpack(spec[3]))
+		ContextActionService:SetTitle(action, spec[2])
+		ContextActionService:SetPosition(action, spec[4])
+	end
+	ContextActionService:BindActionAtPriority("ScooterLight", function(_, state, input)
+		if state ~= Enum.UserInputState.Begin then
+			return Enum.ContextActionResult.Pass
+		end
+		if input.KeyCode == Enum.KeyCode.F and player:GetAttribute("CareerHeadlamp") == true then
+			return Enum.ContextActionResult.Pass -- (the headlamp's)
+		end
+		send({ act = "light" })
+		return sink()
+	end, true, PRIORITY, Enum.KeyCode.L, Enum.KeyCode.F, Enum.KeyCode.DPadRight)
+	ContextActionService:SetTitle("ScooterLight", "Light")
+	ContextActionService:SetPosition("ScooterLight", UDim2.new(1, -350, 1, -310))
+	-- No crouching, running or winding on it (they'd fight the ride, or put it away).
+	ContextActionService:BindActionAtPriority("ScooterHold", function()
+		return sink()
+	end, false, PRIORITY, table.unpack(HOLD_KEYS))
+end
+
+local function unbindControls()
+	if not bound then
+		return
+	end
+	bound = false
+	for action in TRICK_KEYS do
+		ContextActionService:UnbindAction(action)
+	end
+	ContextActionService:UnbindAction("ScooterLight")
+	ContextActionService:UnbindAction("ScooterHold")
+end
+
+local function restoreCamera()
+	local cam = workspace.CurrentCamera
+	if me.camSaved and cam then
+		cam.CFrame = me.camSaved
+	end
+	me.camSaved = nil
+end
+
+local function startRide(c: Model, h: Humanoid, root: BasePart)
+	me.active = true
+	me.char, me.hum, me.root = c, h, root
+	me.yaw = yawOf(root.CFrame.LookVector)
+	local v = root.AssemblyLinearVelocity
+	me.speed = math.clamp(Vector3.new(v.X, 0, v.Z):Dot(headingOf(me.yaw)), 0, TOP)
+	me.steer, me.yawRate, me.camTurn, me.slow = 0, 0, 0, 0
+	me.since = os.clock()
+	me.airborne = h.FloorMaterial == Enum.Material.Air
+	me.takeoffAt, me.landedAt, me.fallMax = os.clock(), os.clock(), 0
+	me.trick = nil
+	h.AutoRotate = false
+	h:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	if deps.Controls and deps.Controls.isCrouching() then
+		deps.Controls.setCrouch(false)
+	end
+	bindControls()
+	updateHud()
+end
+
+local function stopRide()
+	if not me.active then
+		return
+	end
+	me.active = false
+	me.trick = nil
+	unbindControls()
+	restoreCamera()
+	local h = me.hum
+	if h and h.Parent then
+		h.AutoRotate = true
+		h:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		cam.FieldOfView = 70
+	end
+	me.char, me.hum, me.root = nil, nil, nil
+	updateHud()
+end
+
+-- Thrown: tell the server (it throws you, or at least takes it off you) and let go of the ride.
+local function thrown(act: string, extra: { [string]: any })
+	extra.act = act
+	extra.speed = me.speed
+	extra.dir = headingOf(me.yaw)
+	send(extra)
+	me.sent = os.clock()
+	stopRide()
+end
+
+-- What's in front: a person, a creature, a window, a wall (a whole step at speed counts).
+local function classify(part: BasePart): (string, Model?)
+	local node: Instance? = part
+	while node and node ~= workspace do
+		if node:IsA("Model") then
+			if node:GetAttribute("Bystander") ~= nil then
+				return if node:GetAttribute("BystanderDead") then "none" else "person", node
+			end
+			local other = Players:GetPlayerFromCharacter(node)
+			if other then
+				local hum = node:FindFirstChildOfClass("Humanoid")
+				return if other ~= player and hum and hum.Health > 0 then "person" else "none", node
+			end
+			if node:GetAttribute("Minion") ~= nil then
+				return if node:GetAttribute("MinionState") == "Dead" then "none" else "creature", node
+			end
+			local hum = node:FindFirstChildOfClass("Humanoid")
+			if hum then
+				return if hum.Health > 0 then "creature" else "none", node
+			end
+		end
+		node = node.Parent
+	end
+	return "thing", nil
+end
+
+local function isPane(part: BasePart): boolean
+	return CollectionService:HasTag(part, "CareerWindow") or CollectionService:HasTag(part, "CarSmash")
+end
+
+local function probe(root: BasePart, heading: Vector3, dt: number): boolean
+	local speed = me.speed
+	if speed < HIT then
+		return false
+	end
+	local ignore: { Instance } = { player.Character :: any }
+	local at = root.Position + heading * 0.2 + Vector3.new(0, 0.2, 0)
+	local box = CFrame.lookAt(at, at + heading)
+	local reach = heading * (speed * dt * 2 + 1.4)
+	for _ = 1, 4 do
+		probeParams.FilterDescendantsInstances = ignore
+		local res = workspace:Blockcast(box, Vector3.new(1.6, 2.6, 0.4), reach, probeParams)
+		if not res then
+			return false
+		end
+		local part = res.Instance :: BasePart
+		local kind, who = classify(part)
+		local headOn = -res.Normal:Dot(heading)
+		if kind == "person" then
+			thrown("hit", { who = who }) -- (at HIT or more: below that, never looked)
+			return true
+		elseif kind == "creature" then
+			if speed >= CREATURE then
+				thrown("crash", { part = part, what = "creature" })
+				return true
+			end
+			return false
+		elseif kind == "none" or not part.CanCollide then
+			table.insert(ignore, if who then who else part)
+		elseif isPane(part) then
+			if speed >= GLASS and headOn > 0.4 then
+				thrown("crash", { part = part })
+				return true
+			end
+			return false
+		else
+			if res.Normal.Y < 0.45 and headOn > 0.55 and speed * headOn >= CRASH then
+				thrown("crash", { part = part })
+				return true
+			end
+			return false
+		end
+	end
+	return false
+end
+
+-- Stepped: before physics. Your ride's controls.
+local function drive(dt: number)
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local model = c and c:FindFirstChild(RIDE)
+	local want = player:GetAttribute(RIDING) == true and model ~= nil and h ~= nil and root ~= nil
+	if me.sent then
+		if not want or os.clock() - me.sent > CLEAR_WAIT then
+			me.sent = nil
+		else
+			want = false
+		end
+	end
+	if want and (me.char ~= c or me.root ~= root) then
+		stopRide()
+	end
+	if not want or not h or not root or not canRide(h, root) then
+		stopRide()
+		return
+	end
+	local hum = h :: Humanoid
+	local body = root :: BasePart
+	if not me.active then
+		startRide(c :: Model, hum, body)
+	end
+	local st = hum:GetState()
+	if st == Enum.HumanoidStateType.Swimming then
+		send({ act = "off" })
+		me.sent = os.clock()
+		stopRide()
+		return
+	elseif
+		(st == Enum.HumanoidStateType.FallingDown or st == Enum.HumanoidStateType.Ragdoll)
+		and not player:GetAttribute("Ragdoll")
+	then
+		thrown("bail", { fall = me.fallMax })
+		return
+	end
+	if deps.Controls and deps.Controls.isCrouching() then
+		deps.Controls.setCrouch(false)
+	end
+	local tr = me.trick
+	if tr and trickU(tr, os.clock()) >= 1 then
+		me.trick = nil -- (round: another can start)
+	end
+	-- Throttle, brake, bar.
+	local mv = moveVector()
+	local throttle = math.clamp(-mv.Z, -1, 1)
+	local steerIn = math.clamp(-mv.X, -1, 1)
+	local grounded = hum.FloorMaterial ~= Enum.Material.Air
+	local speed = me.speed
+	local k = math.clamp(speed / TOP, 0, 1)
+	if grounded then
+		local surf = surfaceMult(hum.FloorMaterial)
+		if throttle > 0.1 then
+			local target = TOP * surf * throttle
+			if speed < target then
+				speed = math.min(target, speed + (ACCEL * (1 - k * k) + ACCEL_MIN) * throttle * dt)
+			else
+				speed = math.max(target, speed - (COAST + DRAG * speed) * 2 * dt)
+			end
+		elseif throttle < -0.1 then
+			speed = math.max(0, speed + BRAKE * throttle * dt)
+		else
+			local top = TOP * surf
+			local slow = (COAST + DRAG * speed) * (if speed > top then 2 else 1)
+			speed = math.max(0, speed - slow * dt)
+		end
+	else
+		speed = math.max(0, speed - AIR_DRAG * dt)
+	end
+	me.speed = speed
+	k = math.clamp(speed / TOP, 0, 1)
+	local rate = if speed < 3 then PIVOT_TURN else TURN_SLOW + (TURN_FAST - TURN_SLOW) * k
+	if not grounded then
+		rate *= AIR_TURN
+	end
+	me.steer += (steerIn * rate - me.steer) * math.min(1, dt * 10)
+	local turnBy = me.steer * dt
+	local chase = 0
+	local cam = workspace.CurrentCamera
+	local look = cam and flat(cam.CFrame.LookVector)
+	if look and throttle > 0.1 and grounded and not FreeLook.active() then -- (free look: hold the heading)
+		local diff = wrap(yawOf(look) - (me.yaw + turnBy))
+		if math.abs(diff) < CHASE_MAX then
+			local room = math.max(0, rate - math.abs(me.steer))
+			chase = math.clamp(diff * CHASE, -room, room) * dt
+		end
+	end
+	me.yaw = wrap(me.yaw + turnBy + chase)
+	me.camTurn += turnBy
+	me.yawRate = if dt > 0 then (turnBy + chase) / dt else 0
+	local heading = headingOf(me.yaw)
+	-- What's ahead (it may end the ride here).
+	if probe(body, heading, dt) then
+		return
+	end
+	-- The body: facing the heading, the humanoid at the scooter's pace.
+	body.CFrame = CFrame.new(body.Position) * CFrame.Angles(0, me.yaw, 0)
+	body.AssemblyAngularVelocity = Vector3.zero
+	hum.WalkSpeed = speed
+	hum:Move(if speed > 0.05 then heading else Vector3.zero, false)
+	hum.JumpHeight = if Shared.tonicActive(player) then Shared.Tonic.Jump else JUMP
+end
+
+-- Heartbeat: after physics. What actually happened: the take-offs, the landings, a dead stop.
+local function afterPhysics()
+	if not me.active then
+		return
+	end
+	local h, root = me.hum, me.root
+	if not h or not root or not h.Parent or not root.Parent then
+		return
+	end
+	local t = os.clock()
+	local v = root.AssemblyLinearVelocity
+	local grounded = h.FloorMaterial ~= Enum.Material.Air
+	if not grounded then
+		if not me.airborne then
+			me.airborne = true
+			me.takeoffAt = t
+			me.fallMax = 0
+		end
+		me.fallMax = math.max(me.fallMax, -v.Y)
+	elseif me.airborne then
+		me.airborne = false
+		me.landedAt = t
+		local air = t - me.takeoffAt
+		local tr = me.trick
+		-- (Mid-trick, not round far enough yet; or far too hard a drop to ride out.)
+		if (tr and air > 0.08 and trickU(tr, t) < LAND_OK) or me.fallMax > LAND_HARD then
+			thrown("bail", { fall = me.fallMax })
+			return
+		end
+		if tr and not tr.landing then
+			tr.landing = trickU(tr, t)
+			tr.t0 = t
+		end
+		if me.fallMax > 30 then
+			deps.Audio.playAt("CareerClank", root, {
+				Volume = math.clamp(me.fallMax / 140, 0.12, 0.45),
+				PlaybackSpeed = 1.35,
+				RollOffMaxDistance = 60,
+			})
+		end
+		local view = views[player]
+		if view then
+			view.landPulse = 1
+		end
+	end
+	-- Against something the look-ahead missed: the body stops dead under you.
+	local heading = headingOf(me.yaw)
+	local fwd = Vector3.new(v.X, 0, v.Z):Dot(heading)
+	if grounded and t - me.since > MOUNT_GRACE and t - me.landedAt > LAND_GRACE then
+		if me.speed >= CRASH and fwd < me.speed * 0.45 then
+			me.slow += 1
+			if me.slow >= 2 then
+				thrown("crash", {})
+				return
+			end
+		else
+			me.slow = 0
+		end
+	end
+	if t - me.since > MOUNT_GRACE then
+		me.speed = math.min(me.speed, math.max(fwd, 0) + 8) -- (pushing against something: no phantom pace)
+	end
+end
+
+-- The view: it turns with the bar (look around on top of that), a little wider with speed; in
+-- first person it goes round with you through a spin or a flip (for the frame only: the camera's
+-- own turn is put back before the camera moves next).
+local function cameraBefore()
+	restoreCamera()
+end
+
+local function cameraFollow()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	if not me.active then
+		me.camTurn = 0
+		return
+	end
+	if me.camTurn ~= 0 then
+		local c = cam.CFrame
+		cam.CFrame = CFrame.new(c.Position) * CFrame.Angles(0, me.camTurn, 0) * c.Rotation
+		me.camTurn = 0
+	end
+	local k = math.clamp(me.speed / TOP, 0, 1)
+	cam.FieldOfView = 70 + 10 * k ^ 1.5
+end
+
+local function cameraTrick()
+	local cam = workspace.CurrentCamera
+	local view = views[player]
+	local root = me.root
+	if not cam or not me.active or not view or not root or not view.trick then
+		return
+	end
+	if not (deps.Avatar and deps.Avatar.isFirstPerson and deps.Avatar.isFirstPerson()) then
+		return
+	end
+	if view.trick.kind == "Whip" then
+		return
+	end
+	local q = bodyTurn(view, os.clock())
+	me.camSaved = cam.CFrame
+	local rcf = root.CFrame
+	cam.CFrame = rcf * q * rcf:ToObjectSpace(cam.CFrame)
+end
+
+-- Contract -----------------------------------------------------------------------------------------
+
+local function inCareer(): boolean
+	return Net.gameState():GetAttribute("Mode") == "Career"
+end
+
+local function stepViews(dt: number)
+	local t = os.clock()
+	local cam = workspace.CurrentCamera
+	local camPos = if cam then cam.CFrame.Position else Vector3.zero
+	for _, p in Players:GetPlayers() do
+		local char = p.Character
+		local model = char and char:FindFirstChild(RIDE)
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local alive = hum ~= nil and hum.Health > 0
+		local v = views[p]
+		if v and (v.model ~= model or v.char ~= char or not alive or not v.model.Parent) then
+			drop(p)
+			v = nil
+		end
+		if model and alive and p:GetAttribute(RIDING) == true then
+			dropCarrier(p)
+			if not v then
+				v = bind(model :: Model, p, char :: Model)
+				views[p] = v
+			end
+			if v then
+				local ok, err = pcall(viewStep, v, dt, t, camPos)
+				if not ok then
+					warn("[Career/Scooter] view:", err)
+					drop(p)
+				end
+			end
+		else
+			if v then
+				drop(p)
+			end
+			local inHand = alive
+				and char ~= nil
+				and p:GetAttribute("Equipped") == ITEM
+				and char:FindFirstChild("Held" .. ITEM) ~= nil
+			if inHand then
+				local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if root and (root.Position - camPos).Magnitude < EARSHOT then
+					carryStep(p, char :: Model)
+				else
+					dropCarrier(p)
+				end
+			else
+				dropCarrier(p)
+			end
+		end
+	end
+end
+
+local function rewrite()
+	for _, v in views do
+		write(v.writes, v.touched)
+	end
+	for _, c in carriers do
+		write(c.writes, c.touched)
+	end
+end
+
+function Scooter.init(ctx: any)
+	deps = ctx or {}
+	buildHud()
+	RunService.Stepped:Connect(function(_, dt)
+		if not inCareer() and not me.active and next(views) == nil and next(carriers) == nil then
+			return
+		end
+		local ok, err = pcall(drive, dt)
+		if not ok then
+			warn("[Career/Scooter] ride:", err)
+			stopRide()
+		end
+		local okViews, errViews = pcall(stepViews, dt)
+		if not okViews then
+			warn("[Career/Scooter] views:", errViews)
+		end
+	end)
+	RunService.Heartbeat:Connect(function()
+		if not me.active and next(views) == nil and next(carriers) == nil then
+			return
+		end
+		local ok, err = pcall(afterPhysics)
+		if not ok then
+			warn("[Career/Scooter] landing:", err)
+		end
+		-- (Again after physics, over whatever else posed these joints this frame.)
+		rewrite()
+		updateHud()
+	end)
+	RunService:BindToRenderStep("CareerScooterCamUndo", Enum.RenderPriority.Camera.Value - 1, cameraBefore)
+	RunService:BindToRenderStep("CareerScooterCam", Enum.RenderPriority.Camera.Value + 1, cameraFollow)
+	RunService:BindToRenderStep("CareerScooterCamTrick", Enum.RenderPriority.Camera.Value + 11, cameraTrick)
+	Players.PlayerRemoving:Connect(function(p)
+		drop(p)
+		dropCarrier(p)
+	end)
+	player.CharacterRemoving:Connect(function(char)
+		if me.char == char then
+			stopRide()
+		end
+	end)
+	local function watch(p: Player)
+		p.CharacterRemoving:Connect(function(char)
+			drop(p)
+			dropCarrier(p)
+			dropCache(char)
+		end)
+	end
+	for _, p in Players:GetPlayers() do
+		watch(p)
+	end
+	Players.PlayerAdded:Connect(watch)
+end
+
+return Scooter

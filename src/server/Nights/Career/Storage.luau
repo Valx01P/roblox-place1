@@ -1,0 +1,1730 @@
+-- ModuleScript → Server.Nights.Career.Storage
+-- Where stolen things go (docs/CAREER.md, part C): your bag, the car's trunk, the truck.
+--
+--   • Two inventories (2026-12-12). The loot bag: 8 slots + 2 a level of the "Bag" upgrade (player
+--     attribute CareerBag), one stolen thing a slot (Shared.Nights.Career.bagSize, the one
+--     formula). The kit (what you bought and brought: the flashlight, the bat, the guns, the tools,
+--     the pouch of consumables; Shared.kitList) is the hotbar's and takes none of it.
+--     Mirrored for the HUD as player attributes Bag (JSON { id, name, value }), BagSize (the loot
+--     bag's slots) and BagKit (JSON { id, name, kind, count? }: the kit on you).
+--   • Inventory (client Career/Inventory, "Drop" requests): on a heist a loot entry or a piece of
+--     kit (flashlight, bat, gun, tool; never the pouch) can be dropped in front of you. Loot comes
+--     back as its model. Gear goes out of your inventory at once (CareerOut_<Id>: off the kit, out
+--     of your hands, the flashlight's light with it) and lies there as a model tagged "CareerGear"
+--     (+ CareerLoot / CareerHoldable: carried, thrown and stowed like loot; attributes GearId,
+--     GearKind, OwnerUserId; Value 0, never sold). E "Pick up" (or the trunk's "Take out") puts it
+--     back in a kit (never short of room): the owner's, or someone else's without one, who then
+--     owns it for good (the owner loses it). "Pick up" works on a heist and at the base camp
+--     (CareerPhase "Base": Storage.layOut's gear by the truck's workbench). At 7 AM
+--     (settleGear) gear in the truck (stowed in it, or lying in its back) or lying anywhere in
+--     the base yard (Shared.BaseYard) goes back to its owner (the owner gone: to the first of the
+--     crew without one) and everything else dropped is lost for good: a tool's CareerTool_, a
+--     gun's Gear_, the flashlight's / bat's CareerLost_ (ordered again at the base computer).
+--     Nothing's lost before then: CareerOut_ is never saved, and the end of a session mid-job
+--     (or leaving) forgives it (forgiveGear: the models lying about go). Dropping: not while
+--     carrying something heavy (CarryingHeavy), seated, hidden or down; only on a heist.
+--     At a heist's start, gear left lying in the truck's back at base rides along in it (start).
+--   • Gear (A's attributes CareerTool_<Id> / CareerCount_<Id> / CareerKit_<Id>): Storage.hasGear,
+--     gearCount, spendGear, giveGear go through Game.CareerGear when it's there, else the shared
+--     helpers, else the attributes themselves (Tools, Grenades and the client read the same).
+--   • Car (tagged "CareerCar" or Storage.attachCar; any number): 20 slots. At the trunk: E "Load bag" (your whole bag,
+--     as much as fits) and G "Take out" (the last thing in; into your bag, or into your hands if
+--     it's big or your bag's full).
+--   • Truck (tagged "CareerTruck" or Storage.attachTruck): no limit. At its back: E "Unload bag", G "Unload car" (a car
+--     parked within 12 studs).
+--   • Dropping a held thing (or throwing it) into the trunk or the truck's back stows it (Handling
+--     asks Storage.tryStore).
+--   Car and truck mirror Stored (JSON) / StoredValue / StoredCount on their models. Storage only
+--   works on a heist (CareerPhase "Heist"): at the base camp the prompts are off. Both hands on
+--   something heavy (Handling's CarryingHeavy) none of them work (client Carry hides them); "Take
+--   out" of a heavy thing asks Handling.canLift first.
+--
+-- A model may carry a BasePart named "CareerTrunk" (car) / "CareerBack" or "LoadZone" (truck: Base's
+-- cargo box) as the volume, and the truck a "BackPrompt" part where its prompts sit. Otherwise it's
+-- worked out from the model: the car's rear third (front = its root's -Z), the truck's rear 60%
+-- (front = its pivot's -Z). Session calls truckItems / endHeist / clearTruck at 7 am.
+
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+
+local Storage = {}
+
+local CAR_SLOTS = 20
+local CAR_NEAR = 12 -- studs from the truck's back: "Unload car"
+local PROMPT_TAG = "CareerBagPrompt" -- client/Nights/Career/Carry adds "(n)" and hides it on an empty bag
+-- An amount as players read it: $1,000.
+local function money(n: number): string
+	local s = tostring(math.floor(math.abs(n) + 0.5))
+	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	if out:sub(1, 1) == "," then
+		out = out:sub(2)
+	end
+	return (if n < 0 then "-$" else "$") .. out
+end
+local WHITE = Color3.fromRGB(220, 212, 196)
+
+-- (Dropped gear as an entry: `gear` its id, `gearKind` Shared.kitKind's, `owner` a UserId,
+-- `lent` a gun only lent for the night.)
+export type Entry = {
+	id: string,
+	name: string,
+	value: number,
+	size: string,
+	gear: string?,
+	gearKind: string?,
+	owner: number?,
+	lent: boolean?,
+}
+type Box = {
+	kind: string, -- "car" | "truck"
+	model: Model,
+	items: { Entry },
+	cap: number?,
+	part: BasePart?, -- the override volume ("CareerTrunk" / "CareerBack" / the truck's "LoadZone")
+	spot: BasePart?, -- where the prompts hang, when the model has a part for it (the truck's "BackPrompt")
+	lo: Vector3, -- the volume in frame space, when there's no override
+	hi: Vector3,
+	rear: Vector3, -- the prompt point in frame space
+	prompts: { ProximityPrompt },
+	anchor: BasePart?, -- (made here, the truck's)
+	conns: { RBXScriptConnection },
+}
+
+local K: any = nil
+local gs = Net.gameState()
+local bags: { [Player]: { Entry } } = {}
+local cars: { [Model]: Box } = {}
+local truck: Box? = nil
+local fullNote: { [Player]: number } = {}
+local nextDrop: { [Player]: number } = {}
+local gearNotes: { [Player]: { string } } = {} -- (7 AM's word on dropped gear: after the fade)
+local rng = Random.new()
+
+local function heist(): boolean
+	return gs:GetAttribute("CareerPhase") == "Heist"
+end
+
+local ctxRef: any = nil -- (Career's ctx, from init: where the truck parks at base, ctx.base.home)
+
+local function notify(player: Player, text: string)
+	Net.Event:FireClient(player, "Notify", text, WHITE)
+end
+
+local function sfx(name: string, at: Vector3, props: { [string]: any }?)
+	Net.Event:FireAllClients("Sfx", name, at, props)
+end
+
+local function total(list: { Entry }): number
+	local n = 0
+	for _, e in list do
+		n += e.value
+	end
+	return n
+end
+
+local function plain(list: { Entry }): string
+	local rows = table.create(#list)
+	for i, e in list do
+		rows[i] = { id = e.id, name = e.name, value = e.value, gear = e.gear }
+	end
+	return HttpService:JSONEncode(rows)
+end
+
+local function canUse(player: Player): boolean
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	return player:GetAttribute("Status") == "Alive"
+		and h ~= nil
+		and h.Health > 0
+		and h.SeatPart == nil -- (not from a seat: what you take out has to go in your hands)
+		and not player:GetAttribute("Hidden")
+		and not player:GetAttribute("Ragdoll") -- (knocked flat, or down: Career/Wounds)
+		and not player:GetAttribute("CareerDowned")
+end
+
+-- Gear ---------------------------------------------------------------------------------------------
+-- A's: Game.CareerGear = { has, count, spend, give } (server), Shared.Nights.Career's pure helpers
+-- (has / count / spend / give / kitSlots / kitList), or failing both the attributes.
+
+local function gearApi(name: string): ((...any) -> any)?
+	local g = K and K.Game and K.Game.CareerGear
+	local f = g and g[name]
+	if typeof(f) == "function" then
+		return f
+	end
+	local s = (Shared :: any)[name]
+	return if typeof(s) == "function" then s else nil
+end
+
+-- How many of gear `id` you have (a consumable's count; a tool or ability: 1 once owned).
+function Storage.gearCount(player: Player, id: string): number
+	local f = gearApi("count")
+	if f then
+		local ok, n = pcall(f, player, id)
+		if ok and typeof(n) == "number" then
+			return n
+		end
+	end
+	local c = player:GetAttribute("CareerCount_" .. id)
+	if typeof(c) == "number" then
+		return math.max(0, math.floor(c))
+	end
+	return if player:GetAttribute("CareerTool_" .. id) == true then 1 else 0
+end
+
+-- Yours and brought tonight (a tool not left at base; a consumable with any left).
+function Storage.hasGear(player: Player, id: string): boolean
+	local f = gearApi("has")
+	if f then
+		local ok, r = pcall(f, player, id)
+		if ok and typeof(r) == "boolean" then
+			return r
+		end
+	end
+	return player:GetAttribute("CareerKit_" .. id) ~= false and Storage.gearCount(player, id) > 0
+end
+
+-- Use up `n` (default 1) of a consumable. False (nothing spent) if you haven't that many.
+function Storage.spendGear(player: Player, id: string, n: number?): boolean
+	local k = math.max(1, math.floor(n or 1))
+	local before = Storage.gearCount(player, id)
+	if before < k then
+		return false
+	end
+	local f = gearApi("spend")
+	if f then
+		local ok, r = pcall(f, player, id, k)
+		if ok and (r == true or Storage.gearCount(player, id) < before) then
+			return true
+		elseif ok and r == false then
+			return false
+		end
+	end
+	local left = before - k
+	player:SetAttribute("CareerCount_" .. id, if left > 0 then left else nil)
+	return true
+end
+
+-- Add `n` of a consumable (Studio helpers). Returns the count after.
+function Storage.giveGear(player: Player, id: string, n: number?): number
+	local f = gearApi("give")
+	if f then
+		pcall(f, player, id, n)
+	else
+		player:SetAttribute("CareerCount_" .. id, Storage.gearCount(player, id) + (n or 1))
+	end
+	return Storage.gearCount(player, id)
+end
+
+-- The kit you brought: { { id, name, kind, count? } } (the inventory's KIT list; no bag room).
+function Storage.kitList(player: Player): { { [string]: any } }
+	local list = Shared.kitList
+	if typeof(list) == "function" then
+		local ok, r = pcall(list, player)
+		if ok and typeof(r) == "table" then
+			return r
+		end
+	end
+	return {}
+end
+
+function Storage.kitSlots(player: Player): number
+	local f = Shared.kitSlots
+	if typeof(f) == "function" then
+		local ok, n = pcall(f, player)
+		if ok and typeof(n) == "number" then
+			return math.max(0, math.floor(n))
+		end
+	end
+	return #Storage.kitList(player)
+end
+
+-- Bag ----------------------------------------------------------------------------------------------
+
+-- The loot bag's slots: 8 + 2 a Bag level, the kit not counted: Shared.bagSize.
+function Storage.bagSize(player: Player): number
+	return Shared.bagSize(player)
+end
+
+function Storage.bagOf(player: Player): { Entry }
+	local b = bags[player]
+	if not b then
+		b = {}
+		bags[player] = b
+	end
+	return b
+end
+
+local function mirrorBag(player: Player)
+	local b = Storage.bagOf(player)
+	player:SetAttribute("Bag", plain(b))
+	player:SetAttribute("BagSize", Storage.bagSize(player))
+	player:SetAttribute("BagValue", total(b))
+	local kit = {}
+	for i, k in Storage.kitList(player) do
+		kit[i] = { id = k.id, name = k.name, kind = k.kind, count = k.count }
+	end
+	player:SetAttribute("BagKit", HttpService:JSONEncode(kit))
+end
+
+-- False when it's full (or the thing's too big for a bag).
+function Storage.addToBag(player: Player, entry: Entry): boolean
+	local b = Storage.bagOf(player)
+	if entry.size == "L" or #b >= Storage.bagSize(player) then
+		return false
+	end
+	table.insert(b, entry)
+	mirrorBag(player)
+	return true
+end
+
+-- Take the bag's `index`th entry out (nil if there's none there), the HUD kept right (Career/Hacker:
+-- a card run, the card gone and its cash in its place).
+function Storage.removeFromBag(player: Player, index: number): Entry?
+	local b = Storage.bagOf(player)
+	if typeof(index) ~= "number" or not b[index] then
+		return nil
+	end
+	local e = table.remove(b, index)
+	mirrorBag(player)
+	return e
+end
+
+function Storage.clearBag(player: Player)
+	bags[player] = {}
+	mirrorBag(player)
+end
+
+function Storage.clearBags()
+	for _, p in Players:GetPlayers() do
+		Storage.clearBag(p)
+	end
+end
+
+-- Dead or cuffed: what was in your bag spills out where you fell (on a heist; otherwise it's
+-- just gone). Safe to call twice: the second finds it empty.
+function Storage.dropBag(player: Player, cf: CFrame?)
+	local b = bags[player]
+	if not b or #b == 0 then
+		return
+	end
+	bags[player] = {}
+	mirrorBag(player)
+	if not cf or not heist() then
+		return
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	for i, e in b do
+		local a = (i / #b) * math.pi * 2
+		local r = 1.2 + (i % 3) * 0.6
+		local p = cf.Position + Vector3.new(math.cos(a) * r, 2, math.sin(a) * r)
+		local hit = workspace:Raycast(p, Vector3.new(0, -12, 0), params)
+		local floor = if hit then hit.Position else p - Vector3.new(0, 3, 0)
+		K.Loot.spawnAt(e, CFrame.new(floor) * CFrame.Angles(0, a, 0), { heist = true })
+	end
+end
+
+-- Inventory: dropping, gear in the world ------------------------------------------------------------
+-- (See the header. Shared.Nights.Career has the kit's rules: kitList, droppable, brings, the
+-- attributes.)
+
+local HID = "CareerHidT" -- a hand torch part hidden for want of a flashlight: its own Transparency
+
+-- Every id that can be dropped (and so lost): the flashlight, the bat, the guns, the tools.
+local DROPPABLE: { string } = {}
+for _, g in Shared.Gear do
+	if g.kind == "basic" or g.kind == "tool" then
+		table.insert(DROPPABLE, g.id)
+	end
+end
+for _, g in Shared.Guns do
+	table.insert(DROPPABLE, g.id)
+end
+
+-- "fire axe", "pistol", "AK-47": a name as it sits in a line.
+local function lowerName(gid: string): string
+	local n = Shared.kitName(gid)
+	if string.upper(n) == n then
+		return n
+	end
+	return string.lower(string.sub(n, 1, 1)) .. string.sub(n, 2)
+end
+
+local function saveSoon(player: Player)
+	local data = K and K.Game and K.Game.Data
+	if data and typeof(data.save) == "function" then
+		task.spawn(pcall, data.save, player)
+	end
+end
+
+local function inCareerRound(player: Player): boolean
+	local s = player:GetAttribute("Status")
+	return gs:GetAttribute("Mode") == "Career" and s ~= nil and s ~= "Lobby"
+end
+
+-- The torch in your left hand shows only while you've a flashlight (or the headlamp): with none,
+-- the "Flashlight" in your hands is empty hands. (Server-side, so everyone sees the same.)
+local function hideTorch(player: Player, hide: boolean)
+	local fl = player.Character and player.Character:FindFirstChild("HeldFlashlight")
+	if not fl then
+		return
+	end
+	for _, d in fl:GetDescendants() do
+		if d:IsA("BasePart") then
+			local was = d:GetAttribute(HID)
+			if hide and was == nil then
+				d:SetAttribute(HID, d.Transparency)
+				d.Transparency = 1
+			elseif not hide and typeof(was) == "number" then
+				d.Transparency = was
+				d:SetAttribute(HID, nil)
+			end
+		end
+	end
+end
+
+-- Only what you have stays in your hands: an item out of reach now (dropped, left at base, given
+-- up) goes back to the flashlight's slot; no flashlight (and no headlamp) means no light.
+local function syncHeld(player: Player)
+	local career = inCareerRound(player)
+	local items = K and K.Game and K.Game.Items
+	if career and items then
+		local held = player:GetAttribute("Equipped") or "Flashlight"
+		if held ~= "Flashlight" and typeof(items.has) == "function" and not items.has(player, held) then
+			pcall(items.equip, player, "Flashlight")
+		end
+		if
+			(player:GetAttribute("Equipped") or "Flashlight") == "Flashlight"
+			and player:GetAttribute("FlashlightOn") == true
+			and not Shared.brings(player, "Flashlight")
+		then
+			player:SetAttribute("FlashlightOn", false)
+		end
+	end
+	hideTorch(player, career and not Shared.brings(player, "Flashlight"))
+end
+Storage.syncHeld = syncHeld
+
+-- Not while seated, hidden, down or carrying something heavy; only on a heist.
+local function canDrop(player: Player): (boolean, string?)
+	if not heist() then
+		return false, nil
+	end
+	local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if h and h.SeatPart then
+		return false, "Not from a seat."
+	elseif player:GetAttribute("CarryingHeavy") == true then
+		return false, "Not with your hands full."
+	elseif not canUse(player) or player:GetAttribute("Ragdoll") then
+		return false, nil
+	end
+	return true, nil
+end
+Storage.canDrop = canDrop
+
+-- On the floor just in front of you (short of a wall), facing about the way you do.
+local function dropSpot(player: Player): CFrame?
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	look = if look.Magnitude > 0.01 then look.Unit else Vector3.new(0, 0, -1)
+	local from = root.Position
+	local wall = workspace:Raycast(from, look * 3, params)
+	local dist = if wall then math.max(0.3, (wall.Position - from).Magnitude - 0.9) else 2.2
+	local p = from + look * dist
+	local hit = workspace:Raycast(p + Vector3.new(0, 1, 0), Vector3.new(0, -12, 0), params)
+	local floor = if hit then hit.Position else p - Vector3.new(0, 3, 0)
+	local yaw = math.atan2(-look.X, -look.Z) + rng:NextNumber(-0.6, 0.6)
+	return CFrame.new(floor) * CFrame.Angles(0, yaw, 0)
+end
+
+-- What's in someone's hand as a world model: a clone of the held prop ("Held<Item>", from the
+-- owner's character first), laid flat on its longest side. Lights, welds, sounds and scripts
+-- out; the biggest part is the handle.
+local function strip(d: Instance): boolean
+	return d:IsA("JointInstance")
+		or d:IsA("WeldConstraint")
+		or d:IsA("Constraint")
+		or d:IsA("NoCollisionConstraint")
+		or d:IsA("Light")
+		or d:IsA("Sound")
+		or d:IsA("ParticleEmitter")
+		or d:IsA("Beam")
+		or d:IsA("Trail")
+		or d:IsA("Fire")
+		or d:IsA("Smoke")
+		or d:IsA("Sparkles")
+		or d:IsA("LuaSourceContainer")
+		or d:IsA("ProximityPrompt")
+		or d:IsA("ClickDetector")
+		or d:IsA("LayerCollector")
+end
+
+local function heldTemplate(item: string, prefer: Player?): Model?
+	local name = "Held" .. item
+	local list: { Player } = {}
+	if prefer then
+		table.insert(list, prefer)
+	end
+	for _, p in Players:GetPlayers() do
+		if p ~= prefer then
+			table.insert(list, p)
+		end
+	end
+	for _, p in list do
+		local m = p.Character and p.Character:FindFirstChild(name)
+		if m and m:IsA("Model") then
+			return m
+		end
+	end
+	return nil
+end
+
+-- Laid flat: its longest side along the pivot's X, its thinnest up, the pivot at its base's middle.
+local function layFlat(m: Model, main: BasePart)
+	m.PrimaryPart = nil
+	m.WorldPivot = main.CFrame
+	local cf, size = m:GetBoundingBox()
+	local axes = {
+		{ v = cf.RightVector, n = size.X },
+		{ v = cf.UpVector, n = size.Y },
+		{ v = -cf.LookVector, n = size.Z },
+	}
+	table.sort(axes, function(a, b)
+		return a.n > b.n
+	end)
+	local rest = CFrame.fromMatrix(cf.Position, axes[1].v, axes[3].v)
+	m.WorldPivot = rest * CFrame.new(0, -axes[3].n / 2, 0)
+end
+
+local function fromHeld(tpl: Model): (Model?, BasePart?)
+	local m = tpl:Clone()
+	for _, d in m:GetDescendants() do
+		if strip(d) then
+			d:Destroy()
+		end
+	end
+	for k in m:GetAttributes() do
+		m:SetAttribute(k, nil)
+	end
+	local main: BasePart? = nil
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			local was = d:GetAttribute(HID)
+			if typeof(was) == "number" then
+				d.Transparency = was
+				d:SetAttribute(HID, nil)
+			end
+			if d.Transparency >= 0.98 then
+				d:Destroy() -- (the torch's emitter: nothing to see)
+				continue
+			end
+			if d.Name == "Handle" then
+				d.Name = "Grip" -- (Loot names its handle "Handle": only one of those)
+			end
+			d.Anchored = true
+			d.CastShadow = true
+			if not main or d.Size.Magnitude > main.Size.Magnitude then
+				main = d
+			end
+		end
+	end
+	if not main then
+		m:Destroy()
+		return nil, nil
+	end
+	layFlat(m, main)
+	return m, main
+end
+
+-- Plain builds for what's never in a hand (the crowbar, the cutter, the blowtorch) or a prop
+-- that isn't there: long along X, lying on y = 0.
+local STEEL = Color3.fromRGB(58, 60, 64)
+local BLACK = Color3.fromRGB(26, 26, 28)
+local function fromParts(gid: string): (Model, BasePart)
+	local m = Instance.new("Model")
+	local first: BasePart? = nil
+	local function piece(size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, cyl: boolean?): BasePart
+		local p = Instance.new("Part")
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = mat
+		if cyl then
+			p.Shape = Enum.PartType.Cylinder
+		end
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = true
+		p.Parent = m
+		first = first or p
+		return p
+	end
+	local V, C = Vector3.new, CFrame.new
+	local up = CFrame.Angles(0, 0, math.rad(90)) -- (a cylinder standing on end)
+	if gid == "Crowbar" then
+		piece(V(2.3, 0.13, 0.13), C(0, 0.07, 0), STEEL, Enum.Material.Metal)
+		piece(V(0.46, 0.13, 0.13), C(1.3, 0.2, 0) * CFrame.Angles(0, 0, math.rad(55)), STEEL, Enum.Material.Metal)
+		piece(V(0.22, 0.04, 0.2), C(1.46, 0.4, 0) * CFrame.Angles(0, 0, math.rad(100)), STEEL, Enum.Material.Metal)
+		piece(V(0.3, 0.05, 0.18), C(-1.25, 0.05, 0) * CFrame.Angles(0, 0, math.rad(-12)), STEEL, Enum.Material.Metal)
+	elseif gid == "WindowCutter" then
+		piece(V(0.8, 0.17, 0.17), C(0, 0.09, 0), BLACK, Enum.Material.Rubber, true)
+		piece(V(0.06, 0.62, 0.62), C(0.62, 0.04, 0) * up, Color3.fromRGB(150, 156, 160), Enum.Material.Plastic, true).Transparency =
+			0.25
+		piece(V(0.62, 0.05, 0.05), C(-0.68, 0.07, 0), Color3.fromRGB(150, 152, 156), Enum.Material.Metal)
+		piece(V(0.03, 0.13, 0.13), C(-1.0, 0.08, 0), Color3.fromRGB(190, 192, 196), Enum.Material.Metal, true)
+	elseif gid == "Blowtorch" then
+		piece(V(1.1, 0.46, 0.46), C(0, 0.23, 0), Color3.fromRGB(46, 72, 128), Enum.Material.Metal, true)
+		piece(V(0.24, 0.22, 0.22), C(0.66, 0.23, 0), Color3.fromRGB(176, 144, 82), Enum.Material.Metal, true)
+		piece(V(0.06, 0.2, 0.2), C(0.66, 0.38, 0) * up, BLACK, Enum.Material.Plastic, true)
+		piece(
+			V(0.62, 0.07, 0.07),
+			C(1.06, 0.27, 0) * CFrame.Angles(0, 0, math.rad(12)),
+			STEEL,
+			Enum.Material.Metal,
+			true
+		)
+		piece(V(0.14, 0.12, 0.12), C(1.4, 0.34, 0), Color3.fromRGB(40, 38, 36), Enum.Material.Metal, true)
+	elseif gid == "Flashlight" then
+		piece(V(0.85, 0.22, 0.22), C(0, 0.12, 0), BLACK, Enum.Material.Metal, true)
+		piece(V(0.24, 0.32, 0.32), C(0.52, 0.16, 0), BLACK, Enum.Material.Metal, true)
+		piece(V(0.03, 0.27, 0.27), C(0.65, 0.16, 0), Color3.fromRGB(214, 214, 200), Enum.Material.Glass, true)
+	elseif gid == "Bat" then
+		piece(V(1.3, 0.38, 0.38), C(0.75, 0.19, 0), Color3.fromRGB(176, 128, 82), Enum.Material.Wood, true)
+		piece(V(0.7, 0.26, 0.26), C(-0.2, 0.19, 0), Color3.fromRGB(176, 128, 82), Enum.Material.Wood, true)
+		piece(V(1.0, 0.2, 0.2), C(-1.05, 0.19, 0), Color3.fromRGB(32, 30, 30), Enum.Material.Fabric, true)
+	elseif gid == "Axe" then
+		piece(V(2.8, 0.14, 0.14), C(0, 0.07, 0), Color3.fromRGB(150, 110, 70), Enum.Material.Wood, true)
+		piece(V(0.16, 0.12, 0.7), C(1.3, 0.08, 0.15), Color3.fromRGB(140, 36, 30), Enum.Material.Metal)
+	elseif Shared.kitKind(gid) == "gun" then
+		piece(V(1.0, 0.24, 0.1), C(0, 0.05, 0) * CFrame.Angles(math.rad(90), 0, 0), BLACK, Enum.Material.Metal)
+		piece(V(0.3, 0.36, 0.1), C(-0.3, 0.05, 0.25) * CFrame.Angles(math.rad(90), 0, 0), BLACK, Enum.Material.Plastic)
+	else
+		piece(V(1, 0.4, 0.6), C(0, 0.2, 0), Color3.fromRGB(60, 56, 50), Enum.Material.Fabric)
+	end
+	m.WorldPivot = CFrame.identity
+	return m, first :: BasePart
+end
+
+-- Loot.spawnAt's model for a gear entry: the held prop's look, or a plain build. (Loot finishes
+-- it like any loot: welded, its prompt, its tags.)
+function Storage.gearModel(e: { [string]: any }): (Model, BasePart)
+	local gid = tostring(e.gear)
+	local item = Shared.itemOf(gid)
+	local owner = Players:GetPlayerByUserId(tonumber(e.owner) or 0)
+	local tpl = if item then heldTemplate(item, owner) else nil
+	if tpl then
+		local m, h = fromHeld(tpl)
+		if m and h then
+			return m, h
+		end
+	end
+	return fromParts(gid)
+end
+
+-- For good: it's not yours any more (a gun's Gear_, a tool's CareerTool_, the flashlight's or the
+-- bat's CareerLost_), and it's off the loadout.
+local function loseGear(p: Player, gid: string)
+	local kind = Shared.kitKind(gid)
+	p:SetAttribute(Shared.outAttr(gid), nil)
+	if kind == "gun" then
+		local data = K and K.Game and K.Game.Data
+		if data and typeof(data.giveGear) == "function" then
+			data.giveGear(p, gid, false)
+		else
+			p:SetAttribute("Gear_" .. gid, nil)
+		end
+		p:SetAttribute(Shared.kitAttr(gid), nil)
+	elseif kind == "tool" then
+		p:SetAttribute(Shared.toolAttr(gid), nil)
+		p:SetAttribute(Shared.kitAttr(gid), nil)
+	elseif kind == "flashlight" or kind == "bat" then
+		p:SetAttribute(Shared.lostAttr(gid), true)
+		p:SetAttribute(Shared.kitAttr(gid), nil)
+	end
+end
+
+-- Yours now (and brought): a gun through Data (lent if it was only lent), the rest Shared.give.
+local function grantGear(p: Player, gid: string, lent: boolean?)
+	if Shared.kitKind(gid) == "gun" then
+		local data = K and K.Game and K.Game.Data
+		if data and typeof(data.giveGear) == "function" then
+			if lent and typeof(data.lendGear) == "function" then
+				data.lendGear(p, gid)
+			else
+				data.giveGear(p, gid)
+			end
+		else
+			p:SetAttribute("Gear_" .. gid, true)
+		end
+	else
+		Shared.give(p, gid)
+	end
+	p:SetAttribute(Shared.kitAttr(gid), true)
+	p:SetAttribute(Shared.outAttr(gid), nil)
+end
+
+-- A gear entry (off the floor, out of a trunk) into `player`'s kit. False (and why, for the
+-- player) when it can't: one of their own already, or not now.
+local function takeGear(player: Player, e: Entry): (boolean, string?)
+	local gid = e.gear
+	if typeof(gid) ~= "string" or not Shared.kitKind(gid) then
+		return false, nil
+	elseif not (heist() or gs:GetAttribute("CareerPhase") == "Base") or not canUse(player) then
+		-- (on a heist, and at the base camp: gear lying there is picked up too)
+		return false, nil
+	elseif player:GetAttribute("CarryingHeavy") == true then
+		return false, "Not with your hands full."
+	end
+	local mine = tonumber(e.owner) == player.UserId and player:GetAttribute(Shared.outAttr(gid)) == true
+	if not mine and Shared.owns(player, gid) then
+		-- A found one (nobody's: the abandoned house's crowbar) and yours left at base or dropped:
+		-- you've got one in your hands now, as if you'd brought it.
+		if (tonumber(e.owner) or 0) == 0 and not Shared.brings(player, gid) then
+			player:SetAttribute(Shared.kitAttr(gid), true)
+			player:SetAttribute(Shared.outAttr(gid), nil)
+			return true, nil
+		end
+		return false, "You've already got one."
+	end
+	-- (no room to check: the kit takes none of the loot bag's, and has no cap of its own)
+	if mine then
+		player:SetAttribute(Shared.outAttr(gid), nil)
+		return true, nil
+	end
+	-- Someone else's: it's yours now, and theirs no more. (Gone from the game, they keep theirs.)
+	local owner = Players:GetPlayerByUserId(tonumber(e.owner) or 0)
+	if owner and owner ~= player then
+		loseGear(owner, gid)
+		notify(owner, string.format("Your %s is someone else's now.", lowerName(gid)))
+		saveSoon(owner)
+	end
+	grantGear(player, gid, e.lent)
+	notify(player, string.format("The %s is yours now.", lowerName(gid)))
+	saveSoon(player)
+	return true, nil
+end
+
+-- Loot's E on a gear model (its onTake): back into your inventory, or why not.
+function Storage.pickUpGear(player: Player, model: Model)
+	local held = model:GetAttribute("HeldBy")
+	if held ~= nil then
+		if held ~= player.UserId then
+			notify(player, "Someone's got it.")
+		end
+		return
+	end
+	local ok, why = takeGear(player, K.Loot.entryOf(model))
+	if not ok then
+		if why then
+			notify(player, why)
+		end
+		return
+	end
+	local at = model:GetPivot().Position
+	model:Destroy()
+	sfx("CareerGrab", at, { Volume = 0.4, PlaybackSpeed = rng:NextNumber(0.95, 1.1) })
+	syncHeld(player)
+end
+
+local function ready(player: Player): boolean
+	local t = os.clock()
+	if (nextDrop[player] or 0) > t then
+		return false
+	end
+	nextDrop[player] = t + 0.25
+	return true
+end
+
+-- Drop a piece of kit (the flashlight, the bat, a gun, a tool) in front of you. True if it went.
+function Storage.dropGear(player: Player, gid: any): boolean
+	if typeof(gid) ~= "string" then
+		return false
+	end
+	local ok, why = canDrop(player)
+	if not ok then
+		if why then
+			notify(player, why)
+		end
+		return false
+	elseif not Shared.droppable(player, gid) or not ready(player) then
+		return false
+	end
+	local at = dropSpot(player)
+	if not at then
+		return false
+	end
+	local kind = Shared.kitKind(gid)
+	player:SetAttribute(Shared.outAttr(gid), true)
+	K.Loot.spawnAt({
+		id = "Gear:" .. gid,
+		name = Shared.kitName(gid),
+		value = 0,
+		size = if gid == "Flashlight" then "S" else "M",
+		gear = gid,
+		gearKind = kind,
+		owner = player.UserId,
+		lent = if kind == "gun" and player:GetAttribute("Lent_" .. gid) == true then true else nil,
+	}, at, { heist = true })
+	syncHeld(player)
+	sfx("CareerThud", at.Position, { Volume = 0.4, PlaybackSpeed = 1.15 })
+	return true
+end
+
+-- A piece of kit (`gid`, a tool, a gun, the flashlight or the bat, theirs): laid on the floor as
+-- dropped gear, out of the inventory till it's picked up (CareerOut_), at `at` (the truck's
+-- workbench: Career's ctx.benchDrop) or else in front of them. One already lying there: this one
+-- a hand's width along. False when there's nowhere to put it (it stays in the inventory). (An
+-- order with no room on you came here; since the kit stopped taking bag room, 2026-12-12, orders
+-- go straight into the kit and nothing calls this.)
+function Storage.layOut(player: Player, gid: string, at: CFrame?): boolean
+	local kind = Shared.kitKind(gid)
+	if not kind or not K or not K.Loot then
+		return false
+	end
+	local spot = at or dropSpot(player)
+	if not spot then
+		return false
+	end
+	local near = 0
+	for _, m in CollectionService:GetTagged("CareerGear") do
+		if m:IsA("Model") and m.Parent and (m:GetPivot().Position - spot.Position).Magnitude < 2.6 then
+			near += 1
+		end
+	end
+	if near > 0 then
+		local along = { 0, 0.9, -0.9, 1.8, -1.8 }
+		spot = spot * CFrame.new(along[near % #along + 1], 0, ((near // #along) % 2) * 0.9)
+	end
+	spot = spot * CFrame.Angles(0, rng:NextNumber(-0.35, 0.35), 0)
+	player:SetAttribute(Shared.outAttr(gid), true)
+	local ok = pcall(K.Loot.spawnAt, {
+		id = "Gear:" .. gid,
+		name = Shared.kitName(gid),
+		value = 0,
+		size = if gid == "Flashlight" then "S" else "M",
+		gear = gid,
+		gearKind = kind,
+		owner = player.UserId,
+	}, spot, { heist = heist() })
+	if not ok then
+		player:SetAttribute(Shared.outAttr(gid), nil)
+		return false
+	end
+	syncHeld(player)
+	sfx("CareerThud", spot.Position, { Volume = 0.35, PlaybackSpeed = 1.15 })
+	return true
+end
+
+-- Drop the bag's entry `index` (its `name` too, in case the bag's moved on since): its model, in
+-- front of you, to be taken again.
+function Storage.dropLoot(player: Player, index: any, name: any): boolean
+	local ok, why = canDrop(player)
+	if not ok then
+		if why then
+			notify(player, why)
+		end
+		return false
+	elseif not ready(player) then
+		return false
+	end
+	local b = Storage.bagOf(player)
+	local i = tonumber(index)
+	if not i or not b[i] or (typeof(name) == "string" and b[i].name ~= name) then
+		i = nil
+		for j, e in b do
+			if typeof(name) == "string" and e.name == name then
+				i = j
+				break
+			end
+		end
+	end
+	if not i then
+		return false
+	end
+	local at = dropSpot(player)
+	if not at then
+		return false
+	end
+	local e = table.remove(b, i) :: Entry
+	mirrorBag(player)
+	K.Loot.spawnAt(e, at, { heist = true })
+	sfx("CareerThud", at.Position, { Volume = 0.45 })
+	return true
+end
+
+local function note(p: Player, text: string)
+	local list = gearNotes[p]
+	if not list then
+		list = {}
+		gearNotes[p] = list
+	end
+	table.insert(list, text)
+end
+
+-- settleGear's lines for each player, handed over once (Session shows them when the fade lifts).
+function Storage.takeGearNotes(): { [Player]: { string } }
+	local out = gearNotes
+	gearNotes = {}
+	return out
+end
+
+-- Is `pos` somewhere dropped gear is safe at 7 AM: the truck's back (Storage's box) or the base
+-- camp's yard (Shared.BaseYard)? Defined with the boxes below.
+local safeSpot: (pos: Vector3) -> (boolean, boolean)
+
+-- Dropped gear models lying where they're safe (safeSpot: in the truck's back but never stowed,
+-- or anywhere in the base yard, an order left by the bench): taken up as entries, the models
+-- gone. The second list says which lay at base.
+local function lyingSafe(): ({ Entry }, { [Entry]: boolean })
+	local list, atBase = {}, {}
+	if not K or not K.Loot then
+		return list, atBase
+	end
+	for _, m in CollectionService:GetTagged("CareerGear") do
+		if not m:IsA("Model") or not m.Parent then
+			continue
+		end
+		local safe, yard = safeSpot(m:GetPivot().Position)
+		if safe then
+			local e = K.Loot.entryOf(m)
+			table.insert(list, e)
+			atBase[e] = yard
+			m:Destroy()
+		end
+	end
+	return list, atBase
+end
+
+-- 7 AM (Session, before endHeist): gear dropped into the truck (stowed, or lying in its back) or
+-- lying in the base yard goes back to its owner (the owner gone: to the first of the crew without
+-- one); everything else dropped tonight (on the ground, in someone's hands, in a car) is lost for
+-- good. Returns `items` less the gear: the haul.
+function Storage.settleGear(items: { Entry }): { Entry }
+	local haul = {}
+	local touched: { [Player]: boolean } = {}
+	local nights = K and K.Game and K.Game.Nights
+	local crew = if nights and typeof(nights.participants) == "function"
+		then nights.participants()
+		else Players:GetPlayers()
+	local lying, atBase = lyingSafe()
+	local all = table.clone(items)
+	for _, e in lying do
+		table.insert(all, e)
+	end
+	for _, e in all do
+		local gid = e.gear
+		if typeof(gid) ~= "string" then
+			table.insert(haul, e)
+			continue
+		end
+		local owner = Players:GetPlayerByUserId(tonumber(e.owner) or 0)
+		local base = atBase[e] == true
+		if owner and owner:GetAttribute(Shared.outAttr(gid)) == true then
+			owner:SetAttribute(Shared.outAttr(gid), nil)
+			note(
+				owner,
+				if base
+					then string.format("Your %s was waiting at base.", lowerName(gid))
+					else string.format("Your %s came back in the truck.", lowerName(gid))
+			)
+		elseif not owner then
+			for _, p in crew do
+				if not Shared.owns(p, gid) then
+					grantGear(p, gid, e.lent)
+					touched[p] = true
+					note(
+						p,
+						if base
+							then string.format("A %s was left at base. It's yours now.", lowerName(gid))
+							else string.format("A %s came back in the truck. It's yours now.", lowerName(gid))
+					)
+					break
+				end
+			end
+		end
+	end
+	for _, p in Players:GetPlayers() do
+		local gone = {}
+		for _, gid in DROPPABLE do
+			if p:GetAttribute(Shared.outAttr(gid)) == true then
+				loseGear(p, gid)
+				table.insert(gone, lowerName(gid))
+			end
+		end
+		if #gone > 0 then
+			touched[p] = true
+			note(p, "Left out there, gone for good: " .. table.concat(gone, ", ") .. ".")
+		end
+	end
+	for p in touched do
+		saveSoon(p)
+	end
+	return haul
+end
+
+-- No verdict (a session over mid-job, or a new one; after 7 AM's): whatever was dropped is yours
+-- again, and the models still lying about go (an order left at base too: no second one).
+function Storage.forgiveGear(player: Player?)
+	for _, p in if player then { player } else Players:GetPlayers() do
+		for _, gid in DROPPABLE do
+			if p:GetAttribute(Shared.outAttr(gid)) ~= nil then
+				p:SetAttribute(Shared.outAttr(gid), nil)
+			end
+		end
+	end
+	for _, m in CollectionService:GetTagged("CareerGear") do
+		if m:IsA("Model") and (not player or tonumber(m:GetAttribute("OwnerUserId")) == player.UserId) then
+			m:Destroy()
+		end
+	end
+end
+
+-- Client Career/Inventory: { career = "Drop", gear = id } · { career = "Drop", loot = index,
+-- name = name } · { career = "Drop", held = true } (whatever's in your hands: the quick-drop key).
+function Storage.onRequest(player: Player, value: { [string]: any }): boolean
+	if value.career ~= "Drop" then
+		return false
+	end
+	if typeof(value.gear) == "string" then
+		Storage.dropGear(player, value.gear)
+	elseif value.loot ~= nil then
+		Storage.dropLoot(player, value.loot, value.name)
+	elseif value.held == true then
+		local gid = Shared.gearOf(player:GetAttribute("Equipped") or "Flashlight")
+		if gid and Shared.droppable(player, gid) then
+			Storage.dropGear(player, gid)
+		end
+	end
+	return true
+end
+
+-- A session's start: nothing's out from before.
+function Storage.reset(_difficulty: any)
+	Storage.forgiveGear()
+end
+
+-- (Career's init hook, after Loot's: its ctx, for the truck's home at base.)
+function Storage.init(_game: any, _out: any, context: any)
+	ctxRef = context
+end
+
+-- A heist's start (Session's startParts; the truck's already at the job): gear left lying in the
+-- truck's back at base (an order by the bench) rides along in it, where it lay.
+local ridesAlong: (home: CFrame) -> ()
+function Storage.start(_out: any)
+	local home = ctxRef and ctxRef.base and ctxRef.base.home
+	if typeof(home) == "CFrame" then
+		ridesAlong(home)
+	end
+end
+
+-- Boxes (car, truck) ------------------------------------------------------------------------------
+
+local function frameOf(box: Box): CFrame
+	if box.kind == "car" and box.model.PrimaryPart then
+		return box.model.PrimaryPart.CFrame
+	end
+	return box.model:GetPivot()
+end
+
+-- The model's visible extents in its own frame.
+local function extents(model: Model, frame: CFrame): (Vector3, Vector3)
+	local lo = Vector3.new(math.huge, math.huge, math.huge)
+	local hi = -lo
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency < 0.95 then
+			local half = d.Size / 2
+			for _, sx in { -1, 1 } do
+				for _, sy in { -1, 1 } do
+					for _, sz in { -1, 1 } do
+						local p =
+							frame:PointToObjectSpace(d.CFrame * Vector3.new(half.X * sx, half.Y * sy, half.Z * sz))
+						lo = lo:Min(p)
+						hi = hi:Max(p)
+					end
+				end
+			end
+		end
+	end
+	if lo.X == math.huge then
+		return Vector3.new(-3, 0, -6), Vector3.new(3, 5, 6)
+	end
+	return lo, hi
+end
+
+local function inside(box: Box, pos: Vector3): boolean
+	if box.part and box.part.Parent then
+		local p = box.part.CFrame:PointToObjectSpace(pos)
+		local h = box.part.Size / 2 + Vector3.new(0.5, 0.5, 0.5)
+		return math.abs(p.X) <= h.X and math.abs(p.Y) <= h.Y and math.abs(p.Z) <= h.Z
+	end
+	local p = frameOf(box):PointToObjectSpace(pos)
+	return p.X >= box.lo.X
+		and p.X <= box.hi.X
+		and p.Y >= box.lo.Y
+		and p.Y <= box.hi.Y
+		and p.Z >= box.lo.Z
+		and p.Z <= box.hi.Z
+end
+
+-- (settleGear's: in the truck's back, or in the base yard; the second says the yard)
+safeSpot = function(pos: Vector3): (boolean, boolean)
+	local y = Shared.BaseYard
+	if y and pos.X >= y.x0 and pos.X <= y.x1 and pos.Z >= y.z0 and pos.Z <= y.z1 then
+		return true, true
+	end
+	return truck ~= nil and truck.model.Parent ~= nil and inside(truck, pos), false
+end
+
+-- (Storage.start's: the truck was parked at `home` and is at the job now. A gear model nobody
+-- holds that lay in its back there is moved with it, the same spot on the floor.)
+ridesAlong = function(home: CFrame)
+	local box = truck
+	if not box or not box.model.Parent then
+		return
+	end
+	local now = box.model:GetPivot()
+	for _, m in CollectionService:GetTagged("CareerGear") do
+		if m:IsA("Model") and m.Parent and m:GetAttribute("HeldBy") == nil then
+			local there = now * home:ToObjectSpace(m:GetPivot())
+			if inside(box, there.Position) then
+				m:PivotTo(there)
+			end
+		end
+	end
+end
+
+local function rearPoint(box: Box): Vector3
+	if box.spot and box.spot.Parent then
+		return box.spot.Position
+	elseif box.part and box.part.Parent then
+		return box.part.Position
+	end
+	return frameOf(box) * box.rear
+end
+
+local function mirrorBox(box: Box)
+	local n, v = #box.items, total(box.items)
+	box.model:SetAttribute("Stored", plain(box.items))
+	box.model:SetAttribute("StoredValue", v)
+	box.model:SetAttribute("StoredCount", n)
+	local text = if box.kind == "car"
+		then string.format("Car trunk  %d/%d · %s", n, box.cap or CAR_SLOTS, money(v))
+		else string.format("Truck  %d · %s", n, money(v))
+	for _, p in box.prompts do
+		p.ObjectText = text
+	end
+	if box.kind == "car" and box.prompts[2] then
+		box.prompts[2].Enabled = heist() and n > 0
+	end
+end
+
+local function boxPrompt(
+	parent: Instance,
+	action: string,
+	key: Enum.KeyCode,
+	pad: Enum.KeyCode,
+	hold: number,
+	offset: number
+): ProximityPrompt
+	local p = Instance.new("ProximityPrompt")
+	p.ActionText = action
+	p.KeyboardKeyCode = key
+	p.GamepadKeyCode = pad
+	p.HoldDuration = hold
+	p.MaxActivationDistance = 7
+	p.RequiresLineOfSight = false
+	p.UIOffset = Vector2.new(0, offset)
+	p:SetAttribute("Base", action)
+	p.Parent = parent
+	return p
+end
+
+local function refreshPhase(box: Box)
+	local on = heist()
+	for i, p in box.prompts do
+		p:SetAttribute("On", on)
+		-- (the bag prompts' Enabled is each client's: On + something in your bag. "Unload car" is
+		-- the Heartbeat's.)
+		if not CollectionService:HasTag(p, PROMPT_TAG) then
+			p.Enabled = on and not (box.kind == "truck" and i == 2)
+		end
+	end
+	mirrorBox(box)
+end
+
+-- Move what fits from `from` into `box`; returns how many went.
+local function moveInto(box: Box, from: { Entry }): number
+	local moved = 0
+	while #from > 0 and (not box.cap or #box.items < box.cap) do
+		table.insert(box.items, table.remove(from, 1) :: Entry)
+		moved += 1
+	end
+	return moved
+end
+
+local function nearestCar(to: Vector3, within: number): Box?
+	local best, bestD = nil, within
+	for _, c in cars do
+		if c.model.Parent then
+			local d = math.min((frameOf(c).Position - to).Magnitude, (rearPoint(c) - to).Magnitude)
+			if d <= bestD then
+				best, bestD = c, d
+			end
+		end
+	end
+	return best
+end
+
+local function attach(model: Model, kind: string): Box
+	local frame = if kind == "car" and model.PrimaryPart then model.PrimaryPart.CFrame else model:GetPivot()
+	local lo, hi = extents(model, frame)
+	local len, h = hi.Z - lo.Z, hi.Y - lo.Y
+	local override = if kind == "car"
+		then model:FindFirstChild("CareerTrunk", true)
+		else model:FindFirstChild("CareerBack", true) or model:FindFirstChild("LoadZone", true)
+	local spot = if kind == "truck" then model:FindFirstChild("BackPrompt", true) else nil
+	local box: Box = {
+		kind = kind,
+		model = model,
+		items = {},
+		cap = if kind == "car" then CAR_SLOTS else nil,
+		part = if override and override:IsA("BasePart") then override else nil,
+		spot = if spot and spot:IsA("BasePart") then spot else nil,
+		lo = if kind == "car"
+			then Vector3.new(lo.X - 0.3, lo.Y + h * 0.25, hi.Z - len * 0.33)
+			else Vector3.new(lo.X - 0.5, lo.Y - 0.5, hi.Z - len * 0.6),
+		hi = if kind == "car"
+			then Vector3.new(hi.X + 0.3, hi.Y + 1, hi.Z + 1.5)
+			else Vector3.new(hi.X + 0.5, hi.Y + 1, hi.Z + 2),
+		rear = Vector3.new(0, lo.Y + h * (if kind == "car" then 0.5 else 0.3), hi.Z + 0.4),
+		prompts = {},
+		conns = {},
+	}
+	-- Where the prompts hang: the car's (invisible) root, or a little invisible anchor on the truck.
+	local holder: BasePart
+	if box.spot then
+		holder = box.spot
+	elseif box.part then
+		holder = box.part
+	elseif kind == "car" and model.PrimaryPart then
+		holder = model.PrimaryPart
+	else
+		local main: BasePart? = model.PrimaryPart
+		for _, d in model:GetDescendants() do
+			if not main and d:IsA("BasePart") then
+				main = d
+			end
+		end
+		local a = Instance.new("Part")
+		a.Name = "CareerBackAnchor"
+		a.Size = Vector3.new(0.4, 0.4, 0.4)
+		a.Transparency = 1
+		a.CanCollide = false
+		a.CanQuery = false
+		a.CanTouch = false
+		a.Massless = true
+		a.CFrame = frame * CFrame.new(box.rear)
+		if main and not main.Anchored then
+			a.Anchored = false
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = main
+			w.Part1 = a
+			w.Parent = a
+		else
+			a.Anchored = true
+		end
+		a.Parent = model
+		box.anchor = a
+		holder = a
+	end
+	local att = Instance.new("Attachment")
+	att.Name = "CareerStore"
+	att.CFrame = if box.spot or box.part
+		then CFrame.identity
+		else holder.CFrame:ToObjectSpace(CFrame.new(frame * box.rear))
+	att.Parent = holder
+	if kind == "car" then
+		local load = boxPrompt(att, "Load bag", Enum.KeyCode.E, Enum.KeyCode.ButtonX, 0.4, 0)
+		CollectionService:AddTag(load, PROMPT_TAG)
+		local take = boxPrompt(att, "Take out", Enum.KeyCode.G, Enum.KeyCode.ButtonY, 0, 72)
+		box.prompts = { load, take }
+		load.Triggered:Connect(function(player)
+			Storage.loadBag(player, box)
+		end)
+		take.Triggered:Connect(function(player)
+			Storage.takeOut(player, box)
+		end)
+	else
+		local unload = boxPrompt(att, "Unload bag", Enum.KeyCode.E, Enum.KeyCode.ButtonX, 0.5, 0)
+		CollectionService:AddTag(unload, PROMPT_TAG)
+		local fromCar = boxPrompt(att, "Unload car", Enum.KeyCode.G, Enum.KeyCode.ButtonY, 0.8, 72)
+		fromCar.Enabled = false
+		box.prompts = { unload, fromCar }
+		unload.Triggered:Connect(function(player)
+			Storage.unloadBag(player)
+		end)
+		fromCar.Triggered:Connect(function(player)
+			Storage.unloadCar(player)
+		end)
+	end
+	table.insert(
+		box.conns,
+		model.Destroying:Connect(function()
+			if cars[model] == box then
+				cars[model] = nil
+			end
+			if truck == box then
+				truck = nil
+			end
+		end)
+	)
+	refreshPhase(box)
+	return box
+end
+
+-- The heist car (FreeCar.spawn's model; also picked up by its "CareerCar" tag). Idempotent.
+function Storage.attachCar(model: Model)
+	if cars[model] then
+		return
+	end
+	model:SetAttribute("CareerCar", true)
+	cars[model] = attach(model, "car")
+end
+
+-- The getaway truck (also picked up by its "CareerTruck" tag). One at a time; idempotent.
+function Storage.attachTruck(model: Model)
+	if truck and truck.model == model then
+		return
+	end
+	local old = truck and truck.items
+	model:SetAttribute("CareerTruck", true)
+	truck = attach(model, "truck")
+	if old and truck then
+		truck.items = old
+		mirrorBox(truck)
+	end
+end
+
+-- (Both hands on something heavy, Handling's CarryingHeavy: no bag, trunk or truck prompts. The
+-- thing itself can still be thrown or set down into a trunk or the truck: tryStore.)
+local function handsFull(player: Player): boolean
+	local H = K and K.Handling
+	if H and typeof(H.handsFull) == "function" and H.handsFull(player) then
+		H.noteHandsFull(player)
+		return true
+	end
+	return false
+end
+
+function Storage.loadBag(player: Player, box: any)
+	if not heist() or not canUse(player) or handsFull(player) then
+		return
+	end
+	local b = Storage.bagOf(player)
+	if #b == 0 then
+		notify(player, "Your bag's empty.")
+		return
+	end
+	local moved = moveInto(box, b)
+	mirrorBag(player)
+	mirrorBox(box)
+	if moved > 0 then
+		sfx("CareerThud", rearPoint(box), { Volume = 0.55 })
+	end
+	if #b > 0 then
+		notify(player, string.format("The car's full (%d/%d).", #box.items, box.cap or CAR_SLOTS))
+	end
+end
+
+function Storage.takeOut(player: Player, box: any)
+	if not heist() or not canUse(player) or #box.items == 0 or handsFull(player) then
+		return
+	end
+	local e = box.items[#box.items]
+	local b = Storage.bagOf(player)
+	if e.size == "L" and K.Handling.canLift and not K.Handling.canLift(player) then
+		K.Handling.noteTooHeavy(player) -- (it stays in the trunk)
+		return
+	end
+	if e.gear and takeGear(player, e) then
+		-- (dropped gear: back into a kit; one of your own already, it comes out into your hands below)
+		table.remove(box.items)
+		mirrorBox(box)
+		sfx("CareerGrab", rearPoint(box), { Volume = 0.4 })
+		syncHeld(player)
+		return
+	elseif not e.gear and e.size ~= "L" and #b < Storage.bagSize(player) then
+		table.remove(box.items)
+		Storage.addToBag(player, e)
+		mirrorBox(box)
+		sfx("CareerBagZip", rearPoint(box), { Volume = 0.45 })
+		return
+	end
+	-- Big, no room in your bag, or gear you can't take: into your hands.
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	table.remove(box.items)
+	mirrorBox(box)
+	local at = root.CFrame * CFrame.new(0, -root.Size.Y / 2 - 1, -2.5)
+	local m = K.Loot.spawnAt(e, at, { heist = true })
+	K.Handling.grab(player, m, true)
+end
+
+function Storage.unloadBag(player: Player)
+	if not heist() or not canUse(player) or not truck or handsFull(player) then
+		return
+	end
+	local b = Storage.bagOf(player)
+	if #b == 0 then
+		notify(player, "Your bag's empty.")
+		return
+	end
+	moveInto(truck, b)
+	mirrorBag(player)
+	mirrorBox(truck)
+	sfx("CareerThud", rearPoint(truck), { Volume = 0.6, PlaybackSpeed = 0.9 })
+end
+
+function Storage.unloadCar(player: Player)
+	if not heist() or not canUse(player) or not truck or handsFull(player) then
+		return
+	end
+	local car = nearestCar(rearPoint(truck), CAR_NEAR)
+	if not car then
+		notify(player, "Bring the car up to the truck.")
+		return
+	end
+	if #car.items == 0 then
+		notify(player, "The car's empty.")
+		return
+	end
+	moveInto(truck, car.items)
+	mirrorBox(car)
+	mirrorBox(truck)
+	sfx("CareerThud", rearPoint(truck), { Volume = 0.7, PlaybackSpeed = 0.85 })
+end
+
+-- Handling: a loot model let go at `pos`. True if it went into a trunk or the truck (and is gone).
+function Storage.tryStore(model: Instance, pos: Vector3, by: Player?): boolean
+	if not heist() or not model:IsA("Model") or not CollectionService:HasTag(model, "CareerLoot") then
+		return false
+	end
+	local list = {}
+	if truck then
+		table.insert(list, truck)
+	end
+	for _, c in cars do
+		table.insert(list, c)
+	end
+	for _, box in list do
+		if box.model.Parent and inside(box, pos) then
+			if box.cap and #box.items >= box.cap then
+				if by and os.clock() - (fullNote[by] or 0) > 4 then
+					fullNote[by] = os.clock()
+					notify(by, string.format("The car's full (%d/%d).", #box.items, box.cap))
+				end
+				return false
+			end
+			table.insert(box.items, K.Loot.entryOf(model))
+			model:Destroy()
+			mirrorBox(box)
+			sfx("CareerThud", pos, { Volume = 0.6 })
+			return true
+		end
+	end
+	return false
+end
+
+-- For A, at 7 am: what's in the truck ({ id, name, value, size }), then clear it.
+function Storage.truckItems(): { Entry }
+	return if truck then table.clone(truck.items) else {}
+end
+
+function Storage.clearTruck()
+	if truck then
+		truck.items = {}
+		mirrorBox(truck)
+	end
+end
+
+function Storage.clearCars()
+	for model, c in cars do
+		c.items = {}
+		if model.Parent then
+			mirrorBox(c)
+		else
+			cars[model] = nil
+		end
+	end
+end
+
+-- A car gone up (Career/Wrecks): the trunk's blown open, everything in it thrown out round the
+-- wreck (`at`), and it's no trunk any more (its prompts go; nothing more is stowed in it).
+function Storage.spillCar(model: Model, at: Vector3)
+	local box = cars[model]
+	if not box then
+		return
+	end
+	cars[model] = nil
+	local items = box.items
+	box.items = {}
+	for _, c in box.conns do
+		c:Disconnect()
+	end
+	for _, p in box.prompts do
+		p:Destroy()
+	end
+	box.prompts = {}
+	if box.anchor then
+		box.anchor:Destroy()
+	end
+	model:SetAttribute("Stored", nil)
+	model:SetAttribute("StoredValue", 0)
+	model:SetAttribute("StoredCount", 0)
+	if #items == 0 or not heist() then
+		return
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { model }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	for i, e in items do
+		local a = (i / #items) * math.pi * 2 + math.random() * 0.6
+		local r = 5 + (i % 4) * 1.8 + math.random() * 1.5
+		local p = at + Vector3.new(math.cos(a) * r, 4, math.sin(a) * r)
+		local hit = workspace:Raycast(p, Vector3.new(0, -16, 0), params)
+		local floor = if hit then hit.Position else p - Vector3.new(0, 5, 0)
+		pcall(K.Loot.spawnAt, e, CFrame.new(floor) * CFrame.Angles(0, a, 0), { heist = true })
+	end
+end
+
+function Storage.truckModel(): Model?
+	return truck and truck.model
+end
+
+-- 7 am (Session): whatever's still in a bag or the car didn't make it. (The truck's separate:
+-- truckItems, settleGear, then clearTruck.) Anything dropped still pending (settleGear has had
+-- its say at 7 AM; a session ending mid-job never does) is forgiven.
+function Storage.endHeist()
+	Storage.clearBags()
+	Storage.clearCars()
+	Storage.forgiveGear()
+end
+
+-- Your bag's contents, handed over and emptied (the base camp's "Empty your bag in").
+function Storage.takeBag(player: Player): { Entry }
+	local b = Storage.bagOf(player)
+	Storage.clearBag(player)
+	return b
+end
+
+-- (Career's onPlayerDied hook: the bag spills where you went down.)
+function Storage.onPlayerDied(player: Player, position: Vector3?)
+	Storage.dropBag(player, if typeof(position) == "Vector3" then CFrame.new(position) else nil)
+end
+
+-- Loot.init calls this with { Game, root, Loot, Storage, Handling }.
+function Storage.setup(k: any)
+	K = k
+	-- The car and the truck, by their tags (Session / Base set them), as well as attach*().
+	local function tagged(tag: string, fn: (Model) -> ())
+		local function try(inst: Instance)
+			if inst:IsA("Model") then
+				fn(inst)
+			end
+		end
+		for _, inst in CollectionService:GetTagged(tag) do
+			try(inst)
+		end
+		CollectionService:GetInstanceAddedSignal(tag):Connect(try)
+	end
+	tagged("CareerCar", Storage.attachCar)
+	tagged("CareerTruck", Storage.attachTruck)
+	-- (What the kit's made of: bought, used up, left at base, dropped, lost, the headlamp, the Bag
+	-- level: Shared.isKitAttr. BagKit and BagSize follow it, and so does what's in your hands.)
+	local function watch(player: Player)
+		mirrorBag(player)
+		player.AttributeChanged:Connect(function(name)
+			if Shared.isKitAttr(name) then
+				mirrorBag(player)
+				syncHeld(player)
+			elseif name == "Equipped" or name == "FlashlightOn" or name == "Status" then
+				syncHeld(player)
+			end
+		end)
+		-- (the hand torch is built again with a new body, or the avatar's late load: hidden again)
+		local function torchWatch(char: Model)
+			char.ChildAdded:Connect(function(child)
+				if child.Name == "HeldFlashlight" then
+					task.defer(syncHeld, player)
+				end
+			end)
+			task.defer(syncHeld, player)
+		end
+		player.CharacterAdded:Connect(torchWatch)
+		if player.Character then
+			task.spawn(torchWatch, player.Character)
+		end
+		-- Died on a heist: the bag spills where you fell (A / D may also call dropBag; it's a no-op then).
+		local function hook(char: Model)
+			local h = char:WaitForChild("Humanoid", 10) :: Humanoid?
+			if h then
+				h.Died:Connect(function()
+					local r = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if gs:GetAttribute("Mode") == "Career" then
+						Storage.dropBag(player, r and r.CFrame)
+					end
+				end)
+			end
+		end
+		player.CharacterAdded:Connect(hook)
+		if player.Character then
+			task.spawn(hook, player.Character)
+		end
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, p in Players:GetPlayers() do
+		task.spawn(watch, p)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		Storage.dropBag(player, r and r.CFrame)
+		bags[player] = nil
+		fullNote[player] = nil
+		nextDrop[player] = nil
+		gearNotes[player] = nil
+	end)
+	-- (Out of career mode the torch is always in hand again: Night 1's never changes.)
+	gs:GetAttributeChangedSignal("Mode"):Connect(function()
+		for _, p in Players:GetPlayers() do
+			task.spawn(syncHeld, p)
+		end
+	end)
+	gs:GetAttributeChangedSignal("CareerPhase"):Connect(function()
+		for _, c in cars do
+			refreshPhase(c)
+		end
+		if truck then
+			refreshPhase(truck)
+		end
+	end)
+	-- "Unload car" only shows with a loaded car parked at the truck.
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.4 or not truck then
+			return
+		end
+		acc = 0
+		local p = truck.prompts[2]
+		if p then
+			local car = if heist() then nearestCar(rearPoint(truck), CAR_NEAR) else nil
+			local on = car ~= nil and #car.items > 0
+			if p.Enabled ~= on then
+				p.Enabled = on
+			end
+		end
+	end)
+end
+
+-- Studio: `night career kit` (your kit, the loot bag, what's out or lost) · `kit lose <id>` (lost for
+-- good, to try buying it again) · `kit find <id>` (yours again) · `drop <id>` / `drop loot [n]` /
+-- `drop held` (as the inventory does) · `drop settle` (7 AM's verdict on what's dropped, now).
+function Storage.debug(d: { [string]: any })
+	d.kit = function(player: Player, arg: any): string
+		local what, id = string.match(tostring(arg or ""), "^(%a+)%s*(%w*)")
+		if what == "lose" and id and Shared.kitKind(id) then
+			loseGear(player, id)
+			saveSoon(player)
+		elseif what == "find" and id and Shared.kitKind(id) then
+			grantGear(player, id)
+			saveSoon(player)
+		end
+		local names, out, lost = {}, {}, {}
+		for _, k in Shared.kitList(player) do
+			table.insert(names, k.id .. (if k.count then " ×" .. k.count else ""))
+		end
+		for _, gid in DROPPABLE do
+			if player:GetAttribute(Shared.outAttr(gid)) == true then
+				table.insert(out, gid)
+			end
+			if not Shared.owns(player, gid) then
+				table.insert(lost, gid)
+			elseif not Shared.kitOn(player, gid) then
+				table.insert(out, gid .. " (at base)")
+			end
+		end
+		return string.format(
+			"kit: %s · loot bag %d/%d · out: %s · not yours: %s",
+			if #names > 0 then table.concat(names, ", ") else "none",
+			#Storage.bagOf(player),
+			Shared.bagSize(player),
+			if #out > 0 then table.concat(out, ", ") else "none",
+			if #lost > 0 then table.concat(lost, ", ") else "none"
+		)
+	end
+	d.drop = function(player: Player, arg: any): string
+		local what, n = string.match(tostring(arg or ""), "^(%a+)%s*(%d*)")
+		if what == "settle" then
+			local left = Storage.settleGear(Storage.truckItems())
+			if truck then
+				truck.items = left
+				mirrorBox(truck)
+			end
+			for p, lines in Storage.takeGearNotes() do
+				notify(p, table.concat(lines, " "))
+			end
+			return "settled: " .. tostring(d.kit(player))
+		elseif what == "loot" then
+			local i = tonumber(n) or #Storage.bagOf(player)
+			return if Storage.dropLoot(player, i, nil) then "dropped loot " .. i else "no (bag empty, or not now)"
+		elseif what == "held" then
+			Storage.onRequest(player, { career = "Drop", held = true })
+			return tostring(d.kit(player))
+		elseif what then
+			return if Storage.dropGear(player, what)
+				then "dropped " .. what
+				else "no (" .. what .. " isn't on you, or not now: heist only)"
+		end
+		return "drop <id>|loot [n]|held|settle"
+	end
+end
+
+return Storage

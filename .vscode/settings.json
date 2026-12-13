@@ -1,0 +1,21 @@
+{
+  "luau-lsp.platform.type": "roblox",
+  "luau-lsp.sourcemap.enabled": true,
+  "luau-lsp.sourcemap.autogenerate": true,
+  "luau-lsp.sourcemap.rojoProjectFile": "default.project.json",
+  "luau-lsp.sourcemap.rojoPath": "/Users/pvaldes/.rokit/bin/rojo",
+  "luau-lsp.completion.imports.enabled": true,
+  "stylua.styluaPath": "/Users/pvaldes/.rokit/bin/stylua",
+  "selene.selenePath": "/Users/pvaldes/.rokit/bin/selene",
+  "[luau]": {
+    "editor.defaultFormatter": "JohnnyMorganz.stylua",
+    "editor.formatOnSave": true
+  },
+  "[lua]": {
+    "editor.defaultFormatter": "JohnnyMorganz.stylua",
+    "editor.formatOnSave": true
+  },
+  "files.exclude": {
+    "sourcemap.json": true
+  }
+}

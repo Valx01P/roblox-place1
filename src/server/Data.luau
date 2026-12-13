@@ -1,0 +1,513 @@
+-- Coins + stats + troll charges + gear, saved with DataStoreService when available (publish the place and enable
+-- "Studio Access to API Services" to persist in Studio; otherwise it just runs in memory).
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+
+local Data = {}
+
+local store: DataStore? = nil
+pcall(function()
+	store = DataStoreService:GetDataStore("GigglesLightsOut_v1")
+end)
+
+-- The career mode's upgrades (Shared.Nights.Career.Upgrades: Speed, Bag, Stamina, Lives, Armor):
+-- a level each, in player attributes "Career<Id>" (Armor's is "CareerArmorLevel": upgradeAttr;
+-- replicated: the base camp's board and the bag read them), saved with the coins. Its gear
+-- (Shared.Nights.Career.Gear) goes in the same record: see Data.loadCareer.
+local CAREER_UPGRADES: { string } = {}
+for _, u in CareerShared.Upgrades do
+	table.insert(CAREER_UPGRADES, u.id)
+end
+
+local function stat(player: Player, name: string): IntValue?
+	local ls = player:FindFirstChild("leaderstats")
+	return ls and ls:FindFirstChild(name) :: IntValue?
+end
+
+-- Only a player whose saved data was actually read gets saved: if the read failed (DataStore
+-- outage) or they left before it finished, saving the defaults would wipe their real coins.
+local loaded: { [Player]: boolean } = {}
+-- What each player's record last saved as, and saves in flight (leaving, teleporting and
+-- shutting down can all ask at once; the same unchanged record isn't written twice).
+local savedAs: { [Player]: string } = {}
+local saving: { [Player]: boolean } = {}
+
+function Data.load(player: Player)
+	local ls = Instance.new("Folder")
+	ls.Name = "leaderstats"
+	local coins = Instance.new("IntValue")
+	coins.Name = "Coins"
+	coins.Value = Config.StartingCoins
+	coins.Parent = ls
+	local escapes = Instance.new("IntValue")
+	escapes.Name = "Escapes"
+	escapes.Parent = ls
+	ls.Parent = player
+	if player:GetAttribute("NightsBeaten") == nil then
+		player:SetAttribute("NightsBeaten", 0) -- (Party may have merged a teleport's copy in already)
+	end
+	-- Playtesting: in Studio, and for the game's owner, never fewer than Config.TestCoins.
+	local tester = RunService:IsStudio()
+		or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
+	local function topUp()
+		if tester and (Config.TestCoins or 0) > coins.Value then
+			coins.Value = Config.TestCoins
+		end
+	end
+	topUp()
+	if not store then
+		return
+	end
+	local ok, saved = false, nil
+	-- (A live server retries a hiccup; Studio without API access just fails fast, so spawning
+	-- isn't held up.)
+	for attempt = 1, if RunService:IsStudio() then 1 else 3 do
+		ok, saved = pcall(function()
+			return (store :: DataStore):GetAsync("u" .. player.UserId)
+		end)
+		if ok or player.Parent ~= Players then
+			break
+		end
+		task.wait(attempt)
+	end
+	if player.Parent ~= Players then
+		return
+	end
+	if not ok then
+		warn("[Data] couldn't read", player.Name, saved, "(this session won't be saved over it)")
+		return
+	end
+	if type(saved) == "table" then
+		coins.Value = tonumber(saved.Coins) or Config.StartingCoins
+		escapes.Value = tonumber(saved.Escapes) or 0
+		Data.loadTrolls(player, saved.Trolls)
+		Data.loadGear(player, saved.Gear, saved.Ammo)
+		Data.mergeProgress(player, saved.NightsBeaten)
+		Data.loadCareer(player, saved.Career)
+		if player:GetAttribute("Brightness") == nil then -- (unless they changed it while this loaded)
+			Data.setBrightness(player, saved.Brightness)
+		end
+	end
+	topUp()
+	loaded[player] = true
+end
+
+function Data.save(player: Player)
+	if not store or not loaded[player] then
+		return
+	end
+	while saving[player] do
+		task.wait(0.1)
+	end
+	if not loaded[player] then
+		return -- (they left meanwhile, and that save already went)
+	end
+	local coins, escapes = stat(player, "Coins"), stat(player, "Escapes")
+	if not coins or not escapes then
+		return
+	end
+	local trolls = Data.trollsPayload(player)
+	local payload = { Coins = coins.Value, Escapes = escapes.Value, Trolls = trolls }
+	payload.NightsBeaten = Data.nightsBeaten(player)
+	payload.Gear = Data.gearPayload(player)
+	payload.Ammo = Data.ammo(player)
+	payload.Brightness = Data.brightness(player)
+	payload.Career = Data.careerPayload(player)
+	local key = string.format(
+		"%d|%d|%d|%d|%d",
+		payload.Coins,
+		payload.Escapes,
+		payload.NightsBeaten,
+		payload.Ammo,
+		payload.Brightness
+	)
+	for _, troll in Config.Shop do
+		key ..= "|" .. tostring(trolls[troll.Id] or 0)
+	end
+	for _, gear in Config.Gear do
+		key ..= "|" .. (if payload.Gear[gear.Id] then "1" else "0")
+	end
+	for _, perk in Config.Perks do
+		key ..= "|" .. (if payload.Gear[perk.Id] then "1" else "0")
+	end
+	for _, id in CAREER_UPGRADES do
+		key ..= "|" .. tostring(payload.Career[id] or 0)
+	end
+	for _, g in CareerShared.Gear do
+		local kit = payload.Career.Kit[g.id]
+		key ..= string.format(
+			"|%s%d%s%s",
+			if payload.Career.Tools[g.id] then "1" else "0",
+			payload.Career.Counts[g.id] or 0,
+			if kit == false then "0" else "1",
+			if payload.Career.Lost[g.id] then "L" else ""
+		)
+	end
+	for _, gun in CareerShared.Guns do
+		key ..= if payload.Career.Kit[gun.id] == false then "|0" else "|1"
+	end
+	if savedAs[player] == key then
+		return
+	end
+	saving[player] = true
+	-- (A live server retries a hiccup, a throttled queue; Studio without API access fails fast.)
+	local ok, err = false, nil
+	for attempt = 1, if RunService:IsStudio() then 1 else 3 do
+		ok, err = pcall(function()
+			(store :: DataStore):SetAsync("u" .. player.UserId, payload)
+		end)
+		if ok then
+			break
+		end
+		task.wait(attempt * 1.5)
+	end
+	saving[player] = nil
+	if ok then
+		savedAs[player] = key
+	else
+		warn("[Data] save failed for", player.Name, err)
+	end
+end
+
+function Data.coins(player: Player): number
+	local c = stat(player, "Coins")
+	return if c then c.Value else 0
+end
+
+function Data.addCoins(player: Player, amount: number)
+	local c = stat(player, "Coins")
+	if c then
+		c.Value += math.floor(amount + 0.5)
+	end
+end
+
+function Data.spend(player: Player, amount: number): boolean
+	local c = stat(player, "Coins")
+	if c and c.Value >= amount then
+		c.Value -= amount
+		return true
+	end
+	return false
+end
+
+function Data.addEscape(player: Player)
+	local e = stat(player, "Escapes")
+	if e then
+		e.Value += 1
+	end
+end
+
+-- Troll charges (the troll shop's consumables, see Config.Shop) ---------------------------------
+-- They live in "Troll_<Id>" player attributes (replicated, so the hotbar and shop can show them;
+-- nil when none) and are saved with the coins. Only the server writes them, through these.
+
+function Data.trollCharges(player: Player, id: string): number
+	local v = player:GetAttribute(Config.trollAttr(id))
+	return if typeof(v) == "number" then v else 0
+end
+
+function Data.setTrollCharges(player: Player, id: string, n: number)
+	n = math.clamp(math.floor(n), 0, Config.TrollMaxCharges)
+	player:SetAttribute(Config.trollAttr(id), if n > 0 then n else nil)
+end
+
+function Data.addTrollCharges(player: Player, id: string, n: number)
+	Data.setTrollCharges(player, id, Data.trollCharges(player, id) + n)
+end
+
+function Data.useTrollCharge(player: Player, id: string): boolean
+	local have = Data.trollCharges(player, id)
+	if have <= 0 then
+		return false
+	end
+	Data.setTrollCharges(player, id, have - 1)
+	return true
+end
+
+function Data.loadTrolls(player: Player, saved: any)
+	if type(saved) ~= "table" then
+		return
+	end
+	for _, troll in Config.Shop do
+		local n = tonumber(saved[troll.Id])
+		if n then
+			Data.setTrollCharges(player, troll.Id, n)
+		end
+	end
+end
+
+function Data.trollsPayload(player: Player): { [string]: number }
+	local out = {}
+	for _, troll in Config.Shop do
+		local n = Data.trollCharges(player, troll.Id)
+		if n > 0 then
+			out[troll.Id] = n
+		end
+	end
+	return out
+end
+
+-- Gear (bought once in the shop, kept for good: Config.Gear, and the Config.Perks) ---------------
+-- "Gear_<Id>" = true while owned, and the rounds both guns share in Config.AmmoAttr (nil when
+-- none). Replicated (the hotbar and the shop show them) and saved with the coins. Rounds are
+-- kept even without a gun: a box found before buying one still counts.
+
+function Data.ownsGear(player: Player, id: string): boolean
+	return player:GetAttribute(Config.gearAttr(id)) == true
+end
+
+function Data.giveGear(player: Player, id: string, owned: boolean?)
+	player:SetAttribute(Config.gearAttr(id), if owned == false then nil else true)
+	player:SetAttribute("Lent_" .. id, nil)
+end
+
+-- Gear found out there (N1's glovebox gun): in your hands like owned gear, but only for the night.
+-- "Lent_<Id>" keeps it out of the save, and Data.returnLent (Items.clearInventory) takes it back.
+function Data.lendGear(player: Player, id: string)
+	if not Data.ownsGear(player, id) then
+		player:SetAttribute(Config.gearAttr(id), true)
+		player:SetAttribute("Lent_" .. id, true)
+	end
+end
+
+function Data.returnLent(player: Player)
+	for _, gear in Config.Gear do
+		if player:GetAttribute("Lent_" .. gear.Id) then
+			player:SetAttribute("Lent_" .. gear.Id, nil)
+			player:SetAttribute(Config.gearAttr(gear.Id), nil)
+		end
+	end
+end
+
+function Data.ammo(player: Player): number
+	local v = player:GetAttribute(Config.AmmoAttr)
+	return if typeof(v) == "number" then v else 0
+end
+
+function Data.setAmmo(player: Player, n: number)
+	n = math.clamp(math.floor(n), 0, Config.MaxAmmo)
+	player:SetAttribute(Config.AmmoAttr, if n > 0 then n else nil)
+end
+
+-- Returns how many actually went in (the pockets hold Config.MaxAmmo).
+function Data.addAmmo(player: Player, n: number): number
+	local before = Data.ammo(player)
+	Data.setAmmo(player, before + n)
+	return Data.ammo(player) - before
+end
+
+-- The saved record is the truth: anything bought before it finished loading is undone with the
+-- coins it cost.
+function Data.loadGear(player: Player, saved: any, ammo: any)
+	local owned = if type(saved) == "table" then saved else {}
+	for _, gear in Config.Gear do
+		-- (A save from the old one-gun shop says "Gun": that was the pistol's slot.)
+		Data.giveGear(player, gear.Id, owned[gear.Id] == true or (gear.Id == "Pistol" and owned.Gun == true))
+	end
+	for _, perk in Config.Perks do -- (the perks keep to the same record: Config.Perks)
+		Data.giveGear(player, perk.Id, owned[perk.Id] == true)
+	end
+	Data.setAmmo(player, tonumber(ammo) or 0)
+end
+
+function Data.gearPayload(player: Player): { [string]: boolean }
+	local out = {}
+	for _, gear in Config.Gear do
+		if Data.ownsGear(player, gear.Id) and not player:GetAttribute("Lent_" .. gear.Id) then
+			out[gear.Id] = true
+		end
+	end
+	for _, perk in Config.Perks do
+		if Data.ownsGear(player, perk.Id) then
+			out[perk.Id] = true
+		end
+	end
+	return out
+end
+
+-- Brightness (a player setting: client/Brightness) ------------------------------------------------
+-- 0 = the intended look, up to BRIGHTNESS_MAX for anyone who finds the nights too dark. Player
+-- attribute "Brightness" (replicated: the client applies it once their data's read), saved with
+-- the coins; the client asks for a change with Request "Brightness".
+
+local BRIGHTNESS_MAX = 4 -- (client/Brightness has the same levels)
+
+function Data.brightness(player: Player): number
+	local v = player:GetAttribute("Brightness")
+	return if typeof(v) == "number" then v else 0
+end
+
+function Data.setBrightness(player: Player, level: any)
+	local n = math.floor(tonumber(level) or 0)
+	if n ~= n then
+		n = 0 -- (NaN)
+	end
+	player:SetAttribute("Brightness", math.clamp(n, 0, BRIGHTNESS_MAX))
+end
+
+-- Career upgrades ---------------------------------------------------------------------------------
+
+function Data.careerLevel(player: Player, id: string): number
+	local v = player:GetAttribute(CareerShared.upgradeAttr(id))
+	return if typeof(v) == "number" then v else 0
+end
+
+function Data.setCareerLevel(player: Player, id: string, n: number)
+	if not table.find(CAREER_UPGRADES, id) then
+		return
+	end
+	n = math.clamp(math.floor(n), 0, 20)
+	player:SetAttribute(CareerShared.upgradeAttr(id), if n > 0 then n else nil)
+end
+
+-- The record: { Speed = 2, Bag = 1, ... (levels), Tools = { Lockpick = true, Axe = true },
+-- Counts = { Grenade = 3, ZipTie = 10 }, Kit = { Axe = false, Bat = false, Pistol = false },
+-- Lost = { Flashlight = true } } (tools owned, consumables' counts, what's left at base, the
+-- flashlight / bat lost on a job). A record from before the gear has only the levels: no gear.
+-- (What's dropped tonight, CareerOut_<Id>, is never saved: a save mid-job still has it yours.)
+function Data.loadCareer(player: Player, saved: any)
+	if type(saved) ~= "table" then
+		return
+	end
+	for _, id in CAREER_UPGRADES do
+		local n = tonumber(saved[id])
+		if n then
+			Data.setCareerLevel(player, id, n)
+		end
+	end
+	local tools = if type(saved.Tools) == "table" then saved.Tools else {}
+	local counts = if type(saved.Counts) == "table" then saved.Counts else {}
+	local kit = if type(saved.Kit) == "table" then saved.Kit else {}
+	local lost = if type(saved.Lost) == "table" then saved.Lost else {}
+	for _, g in CareerShared.Gear do
+		if g.kind == "consumable" then
+			local n = math.clamp(math.floor(tonumber(counts[g.id]) or 0), 0, g.cap or 99)
+			player:SetAttribute(CareerShared.countAttr(g.id), if n > 0 then n else nil)
+		elseif g.kind == "basic" then
+			-- (the flashlight, the bat: yours unless lost on a job, brought unless left at base)
+			player:SetAttribute(CareerShared.lostAttr(g.id), if lost[g.id] == true then true else nil)
+			player:SetAttribute(CareerShared.kitAttr(g.id), if kit[g.id] == false then false else nil)
+		else
+			local owned = tools[g.id] == true
+			player:SetAttribute(CareerShared.toolAttr(g.id), if owned then true else nil)
+			if g.kind == "tool" then
+				player:SetAttribute(CareerShared.kitAttr(g.id), if owned then kit[g.id] ~= false else nil)
+			end
+		end
+	end
+	for _, gun in CareerShared.Guns do -- (a gun's own "Bring tonight": the gun itself is Data's Gear)
+		player:SetAttribute(CareerShared.kitAttr(gun.id), if kit[gun.id] == false then false else nil)
+	end
+end
+
+function Data.careerPayload(player: Player): { [string]: any }
+	local out: { [string]: any } = { Tools = {}, Counts = {}, Kit = {}, Lost = {} }
+	for _, id in CAREER_UPGRADES do
+		local n = Data.careerLevel(player, id)
+		if n > 0 then
+			out[id] = n
+		end
+	end
+	for _, g in CareerShared.Gear do
+		if g.kind == "consumable" then
+			local n = CareerShared.count(player, g.id)
+			if n > 0 then
+				out.Counts[g.id] = n
+			end
+		elseif g.kind == "basic" then
+			if player:GetAttribute(CareerShared.lostAttr(g.id)) == true then
+				out.Lost[g.id] = true
+			end
+			if player:GetAttribute(CareerShared.kitAttr(g.id)) == false then
+				out.Kit[g.id] = false
+			end
+		elseif CareerShared.owns(player, g.id) then
+			out.Tools[g.id] = true
+			if g.kind == "tool" and player:GetAttribute(CareerShared.kitAttr(g.id)) == false then
+				out.Kit[g.id] = false
+			end
+		end
+	end
+	for _, gun in CareerShared.Guns do
+		if player:GetAttribute(CareerShared.kitAttr(gun.id)) == false then
+			out.Kit[gun.id] = false
+		end
+	end
+	return out
+end
+
+-- Night progress (lobby tents) -------------------------------------------------------------------
+-- "NightsBeaten" (player attribute, replicated, saved) = how far down Config.Nights this player
+-- has escaped: Night N+1 opens once someone in the tent has beaten Night N. A count, not a set:
+-- beating a later night with friends opens everything before it too.
+
+function Data.nightsBeaten(player: Player): number
+	local v = player:GetAttribute("NightsBeaten")
+	return if typeof(v) == "number" then v else 0
+end
+
+-- Studio testing: every night is open in the tents and the end-of-night "Next" vote, whatever
+-- anyone has beaten. Set workspace attribute LockNights = true to try the real progression.
+-- Nothing is saved by it (live servers always go by real progress).
+function Data.allNightsOpen(): boolean
+	return RunService:IsStudio() and workspace:GetAttribute("LockNights") ~= true
+end
+
+-- Raise (never lower) a player's progress to `n` nights.
+function Data.mergeProgress(player: Player, n: any)
+	local v = math.clamp(math.floor(tonumber(n) or 0), 0, #Config.Nights)
+	if v > Data.nightsBeaten(player) then
+		player:SetAttribute("NightsBeaten", v)
+	end
+end
+
+-- They escaped `night`: it counts as beaten.
+function Data.markBeaten(player: Player, night: string)
+	local i = table.find(Config.Nights, night)
+	if i then
+		Data.mergeProgress(player, i)
+	end
+end
+
+function Data.init()
+	Players.PlayerRemoving:Connect(function(p)
+		Data.save(p)
+		loaded[p] = nil
+		savedAs[p] = nil
+	end)
+	-- Every few minutes, whatever changed (a server crash then loses minutes, not a whole night).
+	task.spawn(function()
+		while true do
+			task.wait(150)
+			for _, p in Players:GetPlayers() do
+				task.spawn(function()
+					pcall(Data.save, p)
+				end)
+			end
+		end
+	end)
+	-- Shutting down: everyone at once (each save can take a while), within the ~30 s Roblox
+	-- allows.
+	game:BindToClose(function()
+		local left = 0
+		for _, p in Players:GetPlayers() do
+			left += 1
+			task.spawn(function()
+				pcall(Data.save, p)
+				left -= 1
+			end)
+		end
+		local t0 = os.clock()
+		while left > 0 and os.clock() - t0 < 25 do
+			task.wait(0.1)
+		end
+	end)
+end
+
+return Data

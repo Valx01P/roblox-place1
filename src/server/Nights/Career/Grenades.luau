@@ -1,0 +1,983 @@
+-- ModuleScript → Server.Nights.Career.Grenades
+-- Grenades (docs/CAREER.md, phase 2, part C): the hotbar's CareerGrenade, a consumable bought on
+-- the board (A's gear "Grenade": player attr CareerCount_Grenade, spent one a throw).
+--   • Aim: hold click (R2) with it out; client Career/Throw draws the arc and the ring where it
+--     lands, from the same Shared Grenades numbers this uses. Release: "Drive" { career =
+--     "Grenade", start, look } (start: where it leaves, near your head; look: the camera's).
+--     A plain click with no aim (Items' use, the fallback) throws it along your look.
+--   • The throw: a server ball, olive drab, bouncing (CareerClank) and rolling; Fuse seconds
+--     after it leaves, it goes off. Fast enough to go through a window (Handling.sweepPanes).
+--   • The blast (Grenades.explode): no Explosion instance (nothing's joints break, nothing's
+--     pushed by the engine; its stock sound is arcade), a CareerBlast for the clients' fireball,
+--     smoke, shake and boom, and:
+--       creatures and the teacher (killable in Career): up to 8 at the middle, falling off to 0
+--         at Radius (14), less through a wall;
+--       people (residents, guests, guards, police): dead within 7 (a wall between counts the
+--         distance 1.6 times over), knocked flat within 14;
+--       players: up to 70% of their max health within 12 (less through a wall, a third in a car;
+--         it only kills someone already hurt), thrown flat
+--         ("Knocked flat by the blast."); "Caught in a blast" if it kills;
+--       windows within 16 break (outward from the blast); safes within 6 of a rich home or the
+--         mansion are blown open (Career/Tools.blowSafe). Boards don't care.
+--       Noise "Explosion" (320), and Cops.alert where it went off.
+--   Grenades.onExplode(fn(pos, by)) hears each one.
+--   • Phase 2d: the smoke bomb (CareerSmokeBomb, gear "SmokeBomb"), thrown the same way ("Drive"
+--     { career = "Grenade", kind = "SmokeBomb", start, look }): a grey can that goes off where it
+--     first lands, with a hiss, and a cloud of SmokeRadius (18) for SmokeTime (25 s): it swells
+--     over SMOKE_GROW s and thins out over the last SMOKE_FADE. Each cloud is an invisible
+--     anchored part tagged "CareerSmoke" (attrs Radius, Time, Start = server time) that client
+--     Throw builds the cloud on (late joiners too). Grenades.inSmoke(pos) and
+--     Grenades.smokeBetween(a, b) say where it is: Career/Wounds' aim (×0.2) and Cameras' sight
+--     use them. It hides you from eyes only, never from ears.
+--   • Phase 2e: the molotov (CareerMolotov, gear "Molotov"), thrown the same way (kind =
+--     "Molotov"): a bottle with a burning rag that breaks on the first thing it strikes, or on
+--     the glass in its way (the pane goes with it). Career/Arms.molotov lights the fire there.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Handling = require(script.Parent.Handling)
+local Storage = require(script.Parent.Storage)
+
+local Grenades = {}
+
+local ITEM = "CareerGrenade"
+local GEAR = "Grenade"
+local G = Shared.Grenades or { Speed = 85, Loft = 12, Forward = 1.6, Fuse = 2.5, Radius = 14 }
+-- What's thrown: the hotbar item, the gear it spends, the line when there's none.
+local KINDS = {
+	Grenade = { item = ITEM, gear = GEAR, none = "No grenades left." },
+	SmokeBomb = { item = "CareerSmokeBomb", gear = "SmokeBomb", none = "No smoke bombs left." },
+	-- (Phase 2e: the molotov. It breaks where it first strikes, or on the glass it meets, and
+	-- Career/Arms lights the fire: Arms.molotov.)
+	Molotov = { item = "CareerMolotov", gear = "Molotov", none = "No molotovs left." },
+}
+local MOLOTOV_ARM = 0.08 -- (not in your hand: it breaks on the first knock after this)
+local MOLOTOV_KNOCK = 8 -- studs/s of change in a frame: it struck something
+local BOTTLE_GLASS = Color3.fromRGB(96, 112, 74) -- (old green glass)
+local BOTTLE_RAG = Color3.fromRGB(150, 132, 104)
+local SMOKE_TAG = "CareerSmoke"
+local SMOKE_RADIUS = G.SmokeRadius or 18
+local SMOKE_TIME = G.SmokeTime or 25
+local SMOKE_GROW = 3 -- seconds to its full size
+local SMOKE_FADE = 5 -- the last seconds, thinning out
+local SMOKE_ARM = 0.3 -- (it can't go off in the hand: the first bounce after this)
+local SMOKE_FLIGHT = 4 -- seconds: in the air this long (off a roof...), it goes off anyway
+local GREY = Color3.fromRGB(92, 96, 98)
+local RADIUS = G.Radius or 14 -- creatures' falloff, people knocked flat
+local KILL_RADIUS = RADIUS / 2 -- people dead
+local PLAYER_RADIUS = 12
+local BLAST_GRACE = 1.5 -- s after a blast caught you (or a car threw you) that the next can't: one
+-- crash's chain of cars going up is one hit (player attr BlastAt, server time)
+local PLAYER_SHARE = 0.7 -- of a player's max health, at the middle: a blast flings you and takes most
+-- of it, but never kills anyone who wasn't already hurt (the rest only falls off with distance)
+local CREATURE_DAMAGE = 8
+local WINDOW_RADIUS = 16
+local SAFE_RADIUS = 6
+local NOISE = 320
+local COOLDOWN = 0.8
+local START_SLACK = 4 -- how far from your head the client's start may be (more as you go faster)
+local CARRY = 1 -- × your own velocity it leaves your hand with (client Career/Throw's arc: the same)
+local OLIVE = Color3.fromRGB(78, 84, 52)
+
+local Game: any = nil
+local root: Instance? = nil
+local gs = Net.gameState()
+local live: { [BasePart]: boolean } = {}
+type Cloud = { pos: Vector3, t0: number, radius: number, time: number, part: BasePart, can: BasePart? }
+local clouds: { Cloud } = {}
+local lastThrow: { [Player]: number } = {}
+local lastSaid: { [Player]: number } = {}
+local explodeFns: { (Vector3, Player?) -> () } = {}
+local inited = false
+
+local function heist(): boolean
+	return gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") == "Heist"
+end
+
+local function sfx(name: string, at: Vector3 | Instance, props: { [string]: any }?)
+	Net.Event:FireAllClients("Sfx", name, at, props)
+end
+
+local function sibling(name: string): any?
+	local mod = script.Parent:FindFirstChild(name)
+	if not mod then
+		return nil
+	end
+	local ok, m = pcall(require, mod)
+	return if ok and typeof(m) == "table" then m else nil
+end
+
+local function headOf(player: Player): BasePart?
+	local c = player.Character
+	return c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")) :: BasePart?
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- Out from the blast along the ground (right over or under it: any way at all).
+local function awayFlat(v: Vector3): Vector3
+	local f = flat(v)
+	if f.Magnitude > 0.1 then
+		return f.Unit
+	end
+	local a = math.random() * math.pi * 2
+	return Vector3.new(math.cos(a), 0, math.sin(a))
+end
+
+-- Anything solid between the blast and `pos` (a wall; not the people, the loot or a pane).
+local function occluded(from: Vector3, pos: Vector3, ignore: { Instance }): boolean
+	local d = pos - from
+	if d.Magnitude < 0.5 then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(from, d * 0.92, params)
+	if not hit then
+		return false
+	end
+	-- (a person or a creature in the way is no wall)
+	local model = hit.Instance:FindFirstAncestorWhichIsA("Model")
+	return not (model and model:FindFirstChildOfClass("Humanoid"))
+end
+
+local function ignoreList(extra: { Instance }?): { Instance }
+	local list: { Instance } = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(list, p.Character)
+		end
+	end
+	local m = workspace:FindFirstChild("Minions")
+	if m then
+		table.insert(list, m)
+	end
+	for _, x in extra or {} do
+		table.insert(list, x)
+	end
+	return list
+end
+
+-- The blast -----------------------------------------------------------------------------------------
+
+-- opts.scale: a bigger blast (a car going up: every radius × scale, creatures hit × scale too).
+-- opts.spare: players it leaves alone (a wreck's riders: the car's own blast already threw them).
+function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
+	local k = if opts and typeof(opts.scale) == "number" then math.max(0.2, opts.scale) else 1
+	local radius, killR, playerR = RADIUS * k, KILL_RADIUS * k, PLAYER_RADIUS * k
+	local windowR, safeR, creatureDmg = WINDOW_RADIUS * k, SAFE_RADIUS * k, CREATURE_DAMAGE * k
+	Net.Event:FireAllClients("CareerBlast", pos, radius)
+	if Game and Game.Noise then
+		Game.Noise.emit(pos, NOISE, "Explosion", by)
+	end
+	local Cops = (Game and Game.Cops) or sibling("Cops")
+	if Cops and typeof(Cops.alert) == "function" then
+		task.spawn(pcall, Cops.alert, pos, by)
+	end
+	local ignore = ignoreList()
+	-- Creatures (and whatever else takes a minion's blows).
+	local hurt: { [Model]: boolean } = {}
+	local folder = workspace:FindFirstChild("Minions")
+	if folder and Game and Game.Minions then
+		for _, m in folder:GetChildren() do
+			if m:IsA("Model") and m:GetAttribute("Minion") and m:GetAttribute("MinionState") ~= "Dead" then
+				local r = m.PrimaryPart or m:FindFirstChild("HumanoidRootPart")
+				if r and r:IsA("BasePart") then
+					local d = (r.Position - pos).Magnitude
+					if d <= radius then
+						local amount = creatureDmg * (1 - d / radius)
+						if occluded(pos, r.Position, ignore) then
+							amount *= 0.4
+						end
+						hurt[m] = true
+						pcall(
+							Game.Minions.damage,
+							m,
+							pos,
+							math.max(1, math.floor(amount + 0.5)),
+							by,
+							{ source = "Grenade" }
+						)
+					end
+				end
+			end
+		end
+	end
+	-- The teacher (Career: killable; elsewhere Monster.damage does nothing).
+	local M = Game and Game.Monster
+	if M and typeof(M.models) == "function" and typeof(M.damage) == "function" then
+		for _, m in M.models() do
+			local r = m.PrimaryPart or m:FindFirstChild("HumanoidRootPart")
+			if not hurt[m] and r and r:IsA("BasePart") then
+				local d = (r.Position - pos).Magnitude
+				if d <= radius then
+					local amount = creatureDmg * (1 - d / radius)
+					if occluded(pos, r.Position, ignore) then
+						amount *= 0.4
+					end
+					pcall(M.damage, m, math.max(1, math.floor(amount + 0.5)), by, "Grenade", pos)
+				end
+			end
+		end
+	end
+	-- People: dead close, flat further out.
+	local B = Game and Game.Bystanders
+	if B then
+		for model, r in B.shootable() do
+			local d = (r.Position - pos).Magnitude
+			if d <= radius then
+				local eff = if occluded(pos, r.Position, ignore) then d * 1.6 else d
+				local away = awayFlat(r.Position - pos)
+				local push = away * (44 * (1 - d / (radius + 2))) + Vector3.new(0, 30, 0)
+				if eff <= killR then
+					-- (through the night's own onShot first: police count their wounds there)
+					for _ = 1, 12 do
+						if B.isDead(model) or not B.shot(model, pos, by, push) then
+							break
+						end
+					end
+					if not B.isDead(model) then
+						B.kill(model, pos, by, push)
+					end
+				elseif eff <= radius and not B.isDown(model) then
+					B.bonk(model, pos, by, push)
+				end
+			end
+		end
+	end
+	-- Players.
+	local Items = Game and Game.Items
+	for _, p in Players:GetPlayers() do
+		local c = p.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local last = p:GetAttribute("BlastAt")
+		local spared = (opts and typeof(opts.spare) == "table" and table.find(opts.spare, p) ~= nil)
+			or (typeof(last) == "number" and workspace:GetServerTimeNow() - last < BLAST_GRACE)
+		if
+			h
+			and r
+			and h.Health > 0
+			and not spared
+			and p:GetAttribute("Status") == "Alive"
+			and not p:GetAttribute("Hidden")
+		then
+			local d = (r.Position - pos).Magnitude
+			if d <= playerR then
+				local amount = PLAYER_SHARE * h.MaxHealth * (1 - d / playerR)
+				if occluded(pos, r.Position, ignore) then
+					amount *= 0.4
+				end
+				if h.SeatPart then
+					amount *= 0.35
+				end
+				amount = math.floor(amount + 0.5)
+				if amount >= 1 then
+					if amount >= h.Health then
+						p:SetAttribute("DeathCause", "Caught in a blast")
+					end
+					-- (Thrown by the share of you it took, as if out of 100: Conditioning's extra
+					-- health doesn't throw you further, or longer.)
+					local share = math.min(amount / h.MaxHealth, PLAYER_SHARE) * 100
+					h:TakeDamage(amount)
+					p:SetAttribute("BlastAt", workspace:GetServerTimeNow())
+					if h.Health > 0 and not h.SeatPart and Items and share >= 8 then
+						local away = awayFlat(r.Position - pos)
+						local fling = math.min(math.sqrt(k), 1.5) -- (a car going up throws you further)
+						Items.ragdoll(
+							p,
+							(away * (40 + share * 0.6) + Vector3.new(0, 34, 0)) * fling,
+							1.4 + share / 40,
+							"the blast",
+							"Car"
+						)
+					end
+				end
+			end
+		end
+	end
+	-- Glass, outward (the first few with their own crash; the rest go with it).
+	local n = 0
+	for _, pane in Handling.panesNear(pos, windowR) do
+		local out = pane.Position - pos
+		out = if out.Magnitude > 0.1 then out.Unit else Vector3.yAxis
+		n += 1
+		Handling.breakWindow(pane, by, out * 40, { quiet = n > 3 })
+	end
+	-- Safes close by (only the rich homes' and the mansion's give).
+	local Tools = sibling("Tools")
+	if Tools and typeof(Tools.safesNear) == "function" then
+		for _, safe in Tools.safesNear(pos, safeR) do
+			pcall(Tools.blowSafe, safe, by, pos)
+		end
+	end
+	for _, fn in explodeFns do
+		task.spawn(fn, pos, by)
+	end
+end
+
+-- Smoke ------------------------------------------------------------------------------------------
+
+-- How big a cloud is now: swelling at first, thinning (smaller) at the end; 0 when it's gone.
+local function cloudRadius(c: Cloud, now: number): number
+	local age = now - c.t0
+	if age < 0 or age >= c.time then
+		return 0
+	end
+	local grow = math.clamp(age / SMOKE_GROW, 0.2, 1)
+	local fade = math.clamp((c.time - age) / SMOKE_FADE, 0, 1)
+	return c.radius * grow * math.sqrt(fade)
+end
+
+local function endCloud(c: Cloud)
+	local i = table.find(clouds, c)
+	if i then
+		table.remove(clouds, i)
+	end
+	if c.part.Parent then
+		c.part:Destroy()
+	end
+	if c.can then
+		live[c.can] = nil
+		if c.can.Parent then
+			c.can:Destroy()
+		end
+	end
+end
+
+-- The can goes off at `at`: a hiss, and the cloud.
+local function smokeAt(at: Vector3, by: Player?, can: BasePart?)
+	local now = os.clock()
+	local center = at + Vector3.new(0, 2, 0)
+	local part = Instance.new("Part")
+	part.Name = "SmokeCloud"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Size = Vector3.new(1, 1, 1)
+	part.CFrame = CFrame.new(center)
+	part:SetAttribute("Radius", SMOKE_RADIUS)
+	part:SetAttribute("Time", SMOKE_TIME)
+	part:SetAttribute("Start", workspace:GetServerTimeNow())
+	part.Parent = root or workspace
+	CollectionService:AddTag(part, SMOKE_TAG)
+	local c: Cloud = { pos = center, t0 = now, radius = SMOKE_RADIUS, time = SMOKE_TIME, part = part, can = can }
+	table.insert(clouds, c)
+	local key = "smoke" .. tostring(math.floor(now * 1000))
+	Net.Event:FireAllClients("SfxStart", key, "CareerSmokeHiss", can or at, {
+		Volume = 0.75,
+		PlaybackSpeed = 0.72,
+		Looped = true,
+		MaxTime = 9,
+		RollOffMaxDistance = 90,
+	})
+	if Game and Game.Noise then
+		Game.Noise.emit(at, 30, "Smoke", by) -- (a hiss: heard close by)
+	end
+	task.delay(SMOKE_TIME, function()
+		if table.find(clouds, c) then
+			endCloud(c)
+		end
+	end)
+end
+
+-- Inside a cloud now (any of them).
+function Grenades.inSmoke(pos: Vector3): boolean
+	if #clouds == 0 or typeof(pos) ~= "Vector3" then
+		return false
+	end
+	local now = os.clock()
+	for _, c in clouds do
+		local r = cloudRadius(c, now)
+		if r > 0 and (pos - c.pos).Magnitude <= r then
+			return true
+		end
+	end
+	return false
+end
+
+-- The line from `a` to `b` goes through a cloud (or either end's in one): nobody sees along it.
+function Grenades.smokeBetween(a: Vector3, b: Vector3): boolean
+	if #clouds == 0 or typeof(a) ~= "Vector3" or typeof(b) ~= "Vector3" then
+		return false
+	end
+	local now = os.clock()
+	local d = b - a
+	local len = d.Magnitude
+	for _, c in clouds do
+		local r = cloudRadius(c, now)
+		if r > 0 then
+			-- (the nearest point of the segment to the cloud's middle)
+			local t = if len > 0.01 then math.clamp((c.pos - a):Dot(d) / (len * len), 0, 1) else 0
+			if ((a + d * t) - c.pos).Magnitude <= r then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- The throw ------------------------------------------------------------------------------------------
+
+local function grenadeModel(): BasePart
+	local ball = Instance.new("Part")
+	ball.Name = "Grenade"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.new(0.65, 0.65, 0.65)
+	ball.Color = OLIVE
+	ball.Material = Enum.Material.Metal
+	ball.CanQuery = false
+	ball.CanTouch = false
+	ball.CastShadow = true
+	-- (dense and springy: it bounces off a wall and rolls, it doesn't skate)
+	ball.CustomPhysicalProperties = PhysicalProperties.new(3, 0.5, 0.38, 1, 40)
+	local function bit(name: string, size: Vector3, offset: CFrame, color: Color3, shape: Enum.PartType?)
+		local q = Instance.new("Part")
+		q.Name = name
+		q.Size = size
+		q.CFrame = ball.CFrame * offset
+		q.Color = color
+		q.Material = Enum.Material.Metal
+		q.CanCollide = false
+		q.CanQuery = false
+		q.CanTouch = false
+		q.Massless = true
+		q.CastShadow = false
+		if shape then
+			q.Shape = shape
+		end
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = ball
+		w.Part1 = q
+		w.Parent = q
+		q.Parent = ball
+	end
+	bit(
+		"Fuse",
+		Vector3.new(0.2, 0.22, 0.22),
+		CFrame.new(0, 0.36, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(110, 110, 104),
+		Enum.PartType.Cylinder
+	)
+	bit(
+		"Lever",
+		Vector3.new(0.08, 0.5, 0.12),
+		CFrame.new(0.2, 0.18, 0) * CFrame.Angles(0, 0, math.rad(-12)),
+		Color3.fromRGB(96, 98, 90)
+	)
+	return ball
+end
+
+-- A smoke bomb: a grey can with a cap and a pull ring, rolling where it lands.
+local function canModel(): BasePart
+	local can = Instance.new("Part")
+	can.Name = "SmokeBomb"
+	can.Shape = Enum.PartType.Cylinder
+	can.Size = Vector3.new(0.9, 0.5, 0.5)
+	can.Color = GREY
+	can.Material = Enum.Material.Metal
+	can.CanQuery = false
+	can.CanTouch = false
+	can.CastShadow = true
+	can.CustomPhysicalProperties = PhysicalProperties.new(2.4, 0.6, 0.25, 1, 30)
+	for i, x in { -0.47, 0.47 } do
+		local q = Instance.new("Part")
+		q.Name = if i == 1 then "Base" else "Cap"
+		q.Shape = Enum.PartType.Cylinder
+		q.Size = Vector3.new(0.06, 0.52, 0.52)
+		q.CFrame = can.CFrame * CFrame.new(x, 0, 0)
+		q.Color = if i == 1 then Color3.fromRGB(70, 72, 74) else Color3.fromRGB(150, 150, 146)
+		q.Material = Enum.Material.Metal
+		q.CanCollide = false
+		q.CanQuery = false
+		q.CanTouch = false
+		q.Massless = true
+		q.CastShadow = false
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = can
+		w.Part1 = q
+		w.Parent = q
+		q.Parent = can
+	end
+	return can
+end
+
+-- A molotov: a green glass bottle, its neck stuffed with a rag that burns while it flies.
+local function bottleModel(): BasePart
+	local body = Instance.new("Part")
+	body.Name = "Molotov"
+	body.Shape = Enum.PartType.Cylinder
+	body.Size = Vector3.new(0.75, 0.38, 0.38)
+	body.Color = BOTTLE_GLASS
+	body.Material = Enum.Material.Glass
+	body.Transparency = 0.25
+	body.CanQuery = false
+	body.CanTouch = false
+	body.CastShadow = true
+	body.CustomPhysicalProperties = PhysicalProperties.new(1.4, 0.4, 0.1, 1, 1)
+	local function bit(
+		name: string,
+		size: Vector3,
+		offset: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		local q = Instance.new("Part")
+		q.Name = name
+		q.Size = size
+		q.CFrame = body.CFrame * offset
+		q.Color = color
+		q.Material = material
+		q.CanCollide = false
+		q.CanQuery = false
+		q.CanTouch = false
+		q.Massless = true
+		q.CastShadow = false
+		if shape then
+			q.Shape = shape
+		end
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = body
+		w.Part1 = q
+		w.Parent = q
+		q.Parent = body
+		return q
+	end
+	local neck = bit(
+		"Neck",
+		Vector3.new(0.32, 0.17, 0.17),
+		CFrame.new(0.52, 0, 0),
+		BOTTLE_GLASS,
+		Enum.Material.Glass,
+		Enum.PartType.Cylinder
+	)
+	neck.Transparency = 0.25
+	local rag = bit(
+		"Rag",
+		Vector3.new(0.3, 0.13, 0.13),
+		CFrame.new(0.78, 0, 0) * CFrame.Angles(0, 0, math.rad(20)),
+		BOTTLE_RAG,
+		Enum.Material.Fabric
+	)
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "RagFlame"
+	e.Texture = "rbxasset://textures/particles/fire_main.dds"
+	e.Color = ColorSequence.new(Color3.fromRGB(255, 210, 130), Color3.fromRGB(200, 60, 20))
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new(0.45, 0.1)
+	e.Transparency = NumberSequence.new(0.15, 1)
+	e.Lifetime = NumberRange.new(0.18, 0.32)
+	e.Speed = NumberRange.new(0.5, 1.5)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Acceleration = Vector3.new(0, 6, 0)
+	e.Rate = 40
+	e.Parent = rag
+	local l = Instance.new("PointLight")
+	l.Name = "RagLight"
+	l.Color = Color3.fromRGB(255, 150, 70)
+	l.Range = 10
+	l.Brightness = 1.3
+	l.Shadows = false
+	l:SetAttribute("Base", 1.3)
+	CollectionService:AddTag(l, "FlameLight")
+	l.Parent = rag
+	return body
+end
+
+-- The bottle breaks at `at` (it was going `vel`; `pane`: the window it went through): Arms lights
+-- the fire, in the heist only.
+local function breakBottle(player: Player, ball: BasePart, at: Vector3, vel: Vector3, pane: BasePart?)
+	live[ball] = nil
+	ball:Destroy()
+	if not heist() then
+		return
+	end
+	local Arms = sibling("Arms")
+	if Arms and typeof(Arms.molotov) == "function" then
+		local ok, err = pcall(Arms.molotov, at, player, vel, pane)
+		if not ok then
+			warn("[Career] a molotov's burst failed:", err)
+		end
+	end
+end
+
+local function throwFrom(player: Player, start: Vector3, look: Vector3, kind: string?, carry: Vector3)
+	local smoke = kind == "SmokeBomb"
+	local molotov = kind == "Molotov"
+	local ball = if smoke then canModel() elseif molotov then bottleModel() else grenadeModel()
+	ball.CFrame = CFrame.new(start) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+	ball:SetAttribute("Thrower", player.UserId)
+	ball.Parent = root or workspace
+	pcall(function()
+		ball:SetNetworkOwner(nil)
+	end)
+	ball.AssemblyLinearVelocity = look * (G.Speed or 85) + Vector3.new(0, G.Loft or 12, 0) + carry
+	ball.AssemblyAngularVelocity = Vector3.new(math.random() * 10 - 5, math.random() * 10 - 5, math.random() * 10 - 5)
+	live[ball] = true
+	if molotov then
+		sfx("Click", start, { Volume = 0.35, PlaybackSpeed = 1.5, RollOffMaxDistance = 30 }) -- (the lighter)
+	else
+		sfx("CareerPin", start, { Volume = 0.45, PlaybackSpeed = 1.25, RollOffMaxDistance = 40 })
+	end
+	-- Bounces: a clank each, on the hard ones.
+	local lastClank = 0
+	local lastVel = ball.AssemblyLinearVelocity
+	local prev = start
+	local t0 = os.clock()
+	local fuse = G.Fuse or 2.5
+	local conn: RBXScriptConnection
+	conn = RunService.Heartbeat:Connect(function()
+		if not ball.Parent then
+			conn:Disconnect()
+			return
+		end
+		local now = ball.Position
+		local vel = ball.AssemblyLinearVelocity
+		if molotov then
+			-- (It breaks on the first thing it strikes: glass in its way at any speed, the pane going
+			-- with it; or anything else, a knock, or come to rest; or too long in the air.)
+			local t = os.clock()
+			local age = t - t0
+			local pane = if vel.Magnitude > 2 then Handling.sweepPanes(prev, now, vel, player) else nil
+			local knock = (vel - lastVel).Magnitude > MOLOTOV_KNOCK
+			if pane or (age >= MOLOTOV_ARM and (knock or vel.Magnitude < 2 or age >= SMOKE_FLIGHT)) then
+				conn:Disconnect()
+				if not pane and knock and lastVel.Magnitude > 2 then
+					-- (glanced off a pane the sweep didn't see coming: that one goes too)
+					pane = Handling.sweepPanes(prev, now + lastVel.Unit * 1.5, lastVel, player)
+				end
+				breakBottle(player, ball, now, if lastVel.Magnitude > 1 then lastVel else vel, pane)
+				return
+			end
+			lastVel = vel
+			prev = now
+			return
+		end
+		if vel.Magnitude > 20 then
+			Handling.sweepPanes(prev, now, vel, player)
+		end
+		local change = (vel - lastVel).Magnitude
+		local t = os.clock()
+		if change > 14 and t - lastClank > 0.15 then
+			lastClank = t
+			sfx("CareerClank", now, {
+				Volume = math.clamp(change / 70, 0.12, 0.6),
+				PlaybackSpeed = 1.5 + math.random() * 0.3,
+				RollOffMaxDistance = 70,
+			})
+			if Game and Game.Noise then
+				Game.Noise.emit(now, 20, "Clank", player)
+			end
+		end
+		lastVel = vel
+		prev = now
+		if smoke then
+			-- (goes off on its first landing: a hard bounce, or it's come to rest)
+			local age = t - t0
+			if age >= SMOKE_ARM and (change > 14 or vel.Magnitude < 2 or age >= SMOKE_FLIGHT) then
+				conn:Disconnect()
+				if heist() then
+					smokeAt(ball.Position, player, ball)
+				else
+					live[ball] = nil
+					ball:Destroy()
+				end
+			end
+			return
+		end
+		if t - t0 >= fuse then
+			conn:Disconnect()
+			local at = ball.Position
+			live[ball] = nil
+			ball:Destroy()
+			if heist() then
+				Grenades.explode(at, player)
+			end
+		end
+	end)
+end
+
+-- A throw, checked: on your feet in the heist, the grenade (or smoke bomb) out, one left, not in
+-- a seat.
+local function tryThrow(player: Player, start: any, look: any, kind: string?): boolean
+	local k = KINDS[kind or "Grenade"]
+	if not k or not inited then
+		return false
+	end
+	if not heist() then
+		-- (at the base camp: nothing to throw it at)
+		local t = os.clock()
+		if gs:GetAttribute("Mode") == "Career" and t - (lastSaid[player] or -99) >= 2.5 then
+			lastSaid[player] = t
+			Net.Event:FireClient(player, "Notify", "Save it for a job.", Color3.fromRGB(220, 212, 196))
+		end
+		return false
+	end
+	local Items = Game and Game.Items
+	if not Items or not Items.canAct(player) or Items.equipped(player) ~= k.item then
+		return false
+	end
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	local head = headOf(player)
+	if not h or not head or h.SeatPart or player:GetAttribute("Ragdoll") or player:GetAttribute("CareerDowned") then
+		return false
+	end
+	local t = os.clock()
+	if (lastThrow[player] or 0) + COOLDOWN > t then
+		return false
+	end
+	if typeof(look) ~= "Vector3" or look.Magnitude < 0.5 or look.Magnitude > 1.5 then
+		return false
+	end
+	look = look.Unit
+	if not Storage.hasGear(player, k.gear) or not Storage.spendGear(player, k.gear, 1) then
+		Net.Event:FireClient(player, "Notify", k.none, Color3.fromRGB(220, 212, 196))
+		return false
+	end
+	lastThrow[player] = t
+	-- (It leaves your hand at your own speed too: flying, it'd drop behind you. And you're further
+	-- along on your own screen than the server's copy of you, the faster you go: Oxygen's slack.)
+	local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local vel = if r then r.AssemblyLinearVelocity else Vector3.zero
+	local fallback = head.Position + look * (G.Forward or 1.6)
+	local from = fallback
+	if typeof(start) == "Vector3" and (start - head.Position).Magnitude <= START_SLACK + vel.Magnitude * 0.35 then
+		from = start
+	end
+	player:SetAttribute("Swings", (player:GetAttribute("Swings") or 0) + 1)
+	throwFrom(player, from, look, kind, vel * CARRY)
+	return true
+end
+
+-- API ------------------------------------------------------------------------------------------------
+
+function Grenades.onExplode(fn: (Vector3, Player?) -> ())
+	table.insert(explodeFns, fn)
+end
+
+-- "Drive" { career = "Grenade", kind = "Grenade" | "SmokeBomb" | "Molotov", start = Vector3, look =
+-- Vector3 } (client Career/Throw).
+function Grenades.onRequest(player: Player, value: any): boolean?
+	if typeof(value) ~= "table" or value.career ~= "Grenade" then
+		return nil
+	end
+	local kind = if value.kind == "SmokeBomb" or value.kind == "Molotov" then value.kind else "Grenade"
+	tryThrow(player, value.start, value.look, kind)
+	return true
+end
+
+function Grenades.clear()
+	for _, c in table.clone(clouds) do
+		endCloud(c)
+	end
+	table.clear(clouds)
+	for ball in live do
+		if ball.Parent then
+			ball:Destroy()
+		end
+	end
+	table.clear(live)
+	for _, p in CollectionService:GetTagged(SMOKE_TAG) do
+		p:Destroy() -- (none should be left: a stray from an error)
+	end
+end
+
+function Grenades.stop()
+	Grenades.clear()
+end
+
+function Grenades.start(_out: any?)
+	Grenades.clear()
+end
+
+function Grenades.init(game_: any, _out: any?, ctx: any?)
+	if inited then
+		return
+	end
+	inited = true
+	Game = game_
+	root = if typeof(ctx) == "table" then ctx.root else nil
+	if Game and Game.Items then
+		-- (a click with no aim: thrown along your look)
+		Game.Items.registerUse(ITEM, function(player: Player, look: Vector3)
+			local head = headOf(player)
+			if head then
+				tryThrow(player, head.Position + look * (G.Forward or 1.6), look)
+			end
+		end)
+		Game.Items.registerProp(ITEM, function(character: Model, hand: BasePart, isR6: boolean)
+			local grip = if isR6 then CFrame.new(0, -1.0, -0.1) else CFrame.new(0, -0.35, -0.1)
+			local _, piece = Game.Items.prop(character, ITEM, hand, grip)
+			piece("Body", Vector3.new(0.6, 0.6, 0.6), CFrame.new(), OLIVE, Enum.Material.Metal, Enum.PartType.Ball)
+			piece(
+				"Fuse",
+				Vector3.new(0.2, 0.22, 0.22),
+				CFrame.new(0, 0.34, 0) * CFrame.Angles(0, 0, math.rad(90)),
+				Color3.fromRGB(110, 110, 104),
+				Enum.Material.Metal,
+				Enum.PartType.Cylinder
+			)
+			piece(
+				"Lever",
+				Vector3.new(0.08, 0.5, 0.12),
+				CFrame.new(0.2, 0.16, 0) * CFrame.Angles(0, 0, math.rad(-12)),
+				Color3.fromRGB(96, 98, 90),
+				Enum.Material.Metal
+			)
+			piece(
+				"Ring",
+				Vector3.new(0.04, 0.22, 0.22),
+				CFrame.new(-0.05, 0.5, 0),
+				Color3.fromRGB(176, 176, 170),
+				Enum.Material.Metal,
+				Enum.PartType.Cylinder
+			)
+		end)
+	end
+	if Game and Game.Items then
+		local SMOKE_ITEM = KINDS.SmokeBomb.item
+		Game.Items.registerUse(SMOKE_ITEM, function(player: Player, look: Vector3)
+			local head = headOf(player)
+			if head then
+				tryThrow(player, head.Position + look * (G.Forward or 1.6), look, "SmokeBomb")
+			end
+		end)
+		Game.Items.registerProp(SMOKE_ITEM, function(character: Model, hand: BasePart, isR6: boolean)
+			local grip = if isR6 then CFrame.new(0, -1.0, -0.1) else CFrame.new(0, -0.35, -0.1)
+			local _, piece = Game.Items.prop(character, SMOKE_ITEM, hand, grip * Game.Items.UP)
+			piece("Can", Vector3.new(0.85, 0.48, 0.48), CFrame.new(), GREY, Enum.Material.Metal, Enum.PartType.Cylinder)
+			piece(
+				"Cap",
+				Vector3.new(0.06, 0.5, 0.5),
+				CFrame.new(0.45, 0, 0),
+				Color3.fromRGB(150, 150, 146),
+				Enum.Material.Metal,
+				Enum.PartType.Cylinder
+			)
+			piece(
+				"Ring",
+				Vector3.new(0.04, 0.2, 0.2),
+				CFrame.new(0.5, 0.12, 0),
+				Color3.fromRGB(176, 176, 170),
+				Enum.Material.Metal,
+				Enum.PartType.Cylinder
+			)
+		end)
+	end
+	if Game and Game.Items then
+		local MOLOTOV_ITEM = KINDS.Molotov.item
+		Game.Items.registerUse(MOLOTOV_ITEM, function(player: Player, look: Vector3)
+			local head = headOf(player)
+			if head then
+				tryThrow(player, head.Position + look * (G.Forward or 1.6), look, "Molotov")
+			end
+		end)
+		Game.Items.registerProp(MOLOTOV_ITEM, function(character: Model, hand: BasePart, isR6: boolean)
+			local grip = if isR6 then CFrame.new(0, -1.0, -0.1) else CFrame.new(0, -0.35, -0.1)
+			local _, piece = Game.Items.prop(character, MOLOTOV_ITEM, hand, grip * Game.Items.UP)
+			local glass = piece(
+				"Bottle",
+				Vector3.new(0.72, 0.36, 0.36),
+				CFrame.new(),
+				BOTTLE_GLASS,
+				Enum.Material.Glass,
+				Enum.PartType.Cylinder
+			)
+			local neck = piece(
+				"Neck",
+				Vector3.new(0.3, 0.16, 0.16),
+				CFrame.new(0.5, 0, 0),
+				BOTTLE_GLASS,
+				Enum.Material.Glass,
+				Enum.PartType.Cylinder
+			)
+			glass.Transparency = 0.25
+			neck.Transparency = 0.25
+			piece(
+				"Rag",
+				Vector3.new(0.28, 0.12, 0.12),
+				CFrame.new(0.74, 0, 0) * CFrame.Angles(0, 0, math.rad(20)),
+				BOTTLE_RAG,
+				Enum.Material.Fabric
+			)
+		end)
+	end
+	Players.PlayerRemoving:Connect(function(p)
+		lastThrow[p] = nil
+		lastSaid[p] = nil
+	end)
+end
+
+-- Studio helpers: `career grenade` (three more), `career grenade boom` (one goes off 10 studs in
+-- front of you, yours), `career grenade <n>`.
+function Grenades.debug(d: { [string]: any })
+	d.grenade = function(player: Player, what: any)
+		if what == "boom" then
+			local c = player.Character
+			local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not r then
+				return "no character"
+			end
+			local at = r.Position + flat(r.CFrame.LookVector).Unit * 10
+			Grenades.explode(at, player)
+			return "boom"
+		end
+		local n = tonumber(what) or 3
+		local got = Storage.giveGear(player, GEAR, n)
+		return string.format("%d grenades now", got or Storage.gearCount(player, GEAR))
+	end
+	-- `career smoke` (two more), `career smoke here` (a cloud 8 studs in front of you), `career
+	-- smoke <n>`.
+	d.smoke = function(player: Player, what: any)
+		local c = player.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if what == "here" then
+			if not r then
+				return "no character"
+			end
+			smokeAt(r.Position + flat(r.CFrame.LookVector).Unit * 8 - Vector3.new(0, 2.5, 0), player, nil)
+			return string.format("a cloud (%d live)", #clouds)
+		end
+		local n = tonumber(what) or 2
+		Storage.giveGear(player, "SmokeBomb", n)
+		return string.format("%d smoke bombs now", Storage.gearCount(player, "SmokeBomb"))
+	end
+	-- `career molotov` (three more), `career molotov boom` (one breaks 10 studs in front of you,
+	-- yours), `career molotov <n>`.
+	d.molotov = function(player: Player, what: any)
+		if what == "boom" then
+			local c = player.Character
+			local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not r then
+				return "no character"
+			end
+			local Arms = sibling("Arms")
+			if not Arms or typeof(Arms.molotov) ~= "function" then
+				return "no Career/Arms"
+			end
+			local ahead = flat(r.CFrame.LookVector).Unit
+			Arms.molotov(r.Position + ahead * 10, player, ahead * 40 - Vector3.new(0, 20, 0), nil)
+			return "a molotov breaks"
+		end
+		local n = tonumber(what) or 3
+		Storage.giveGear(player, KINDS.Molotov.gear, n)
+		return string.format("%d molotovs now", Storage.gearCount(player, KINDS.Molotov.gear))
+	end
+end
+
+return Grenades

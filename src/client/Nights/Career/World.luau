@@ -1,0 +1,627 @@
+-- ModuleScript → Client.Nights.Career.World
+-- The rural town, client side (server: Nights.Career.Neighborhood):
+--   • area grades (client/Areas → Atmosphere): night, but much less dark than Night 1. The open
+--     street under the sodium lamps reads across the road ("CareerStreet"; it also covers base
+--     camp, at a low priority: Career/Session's morning there overrides it), the woods round it
+--     are darker ("CareerWoods"), and inside a house the warm lamps carry it ("CareerIndoor"). From
+--     about 05:30 on the heist clock (gs.CareerClock) the outside lifts toward a grey pre-dawn,
+--     and from 06:00 the sky itself comes up: an early sun by 07:00 (skyStep).
+--   • sound beds, no music: Night 1's crickets and wind (each area's `woods` level), a low
+--     fridge-and-wiring hum indoors, the faint buzz of a sodium lamp when you stand under one;
+--     now and then a dog far off, an owl out in the trees. Base camp by day (you come back at
+--     dawn) is quiet countryside instead: birdsong and a light wind, no crickets (Career/Session's
+--     CareerBase area), no dog, no owl, no lamp buzz or flicker.
+--   • street lights: every so often one near you stutters for a second or two (client-local);
+--     the one marked "Unsteady" (the last lamp on the abandoned house's dead-end lane) never
+--     settles: it stutters every few seconds, then burns a little low.
+--   • the park's fountain (tag "CareerFountain" on its water): its splash looped from there,
+--     positional, fading out by about 60 studs. Each new town's fountain gets its own.
+-- Inert outside the Career box (x 3000..5000, z -1000..1000).
+
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local NightReady = require(script.Parent.Parent.Parent.NightReady)
+
+local World = {}
+
+local player = Players.LocalPlayer
+local gs = Net.gameState()
+local Audio: any
+local Areas: any
+
+local REGION = { x0 = 3000, x1 = 5000, z0 = -1000, z1 = 1000 }
+
+type Rect = { x0: number, z0: number, x1: number, z1: number }
+local core: { Rect } = {}
+local base: Rect? = nil
+
+local function rand(a: number, b: number): number
+	return a + math.random() * (b - a)
+end
+
+local function camPos(): Vector3
+	local cam = workspace.CurrentCamera
+	return if cam then cam.CFrame.Position else Vector3.zero
+end
+
+local function inRect(r: Rect, p: Vector3): boolean
+	return p.X > r.x0 and p.X < r.x1 and p.Z > r.z0 and p.Z < r.z1
+end
+
+local function here(): boolean
+	return gs:GetAttribute("Mode") == "Career"
+end
+
+-- Inside a house: the server's "CareerInside" boxes (one a storey, and garages).
+local insideBoxes: { BasePart } = {}
+local function inHouse(p: Vector3): boolean
+	for _, b in insideBoxes do
+		if b.Parent then
+			local lp = b.CFrame:PointToObjectSpace(p)
+			local s = b.Size
+			if math.abs(lp.X) <= s.X / 2 and math.abs(lp.Y) <= s.Y / 2 + 0.5 and math.abs(lp.Z) <= s.Z / 2 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- "Indoor" | "Street" | "Woods" | nil (outside the Career box).
+local cacheP: Vector3? = nil
+local cacheZ: string? = nil
+local function zoneOf(p: Vector3): string?
+	if p == cacheP then
+		return cacheZ
+	end
+	local z: string? = nil
+	if p.X > REGION.x0 and p.X < REGION.x1 and p.Z > REGION.z0 and p.Z < REGION.z1 and p.Y < 400 then
+		if inHouse(p) then
+			z = "Indoor"
+		else
+			z = "Woods"
+			if base and inRect(base :: Rect, p) then
+				z = "Street"
+			else
+				for _, r in core do
+					if inRect(r, p) then
+						z = "Street"
+						break
+					end
+				end
+			end
+		end
+	end
+	cacheP, cacheZ = p, z
+	return z
+end
+
+-- Grades ------------------------------------------------------------------------------------------------
+
+local function lerpGrade(a: { [string]: any }, b: { [string]: any }, k: number): { [string]: any }
+	local g = {}
+	for key, va in a do
+		local vb = b[key]
+		if vb == nil then
+			g[key] = va
+		elseif typeof(va) == "number" then
+			g[key] = va + (vb - va) * k
+		elseif typeof(va) == "Color3" or typeof(va) == "Vector3" then
+			g[key] = va:Lerp(vb, k)
+		else
+			g[key] = if k < 0.5 then va else vb
+		end
+	end
+	return g
+end
+
+-- Under the street lights: a cool moonlit night you can see across the road in, the lamps warm.
+local STREET = {
+	tint = Color3.new(0.94, 0.95, 1),
+	saturation = -0.1,
+	contrast = 0.06,
+	brightness = 0.01,
+	density = -0.2,
+	haze = -1.0,
+	fog = Color3.new(0.12, 0.13, 0.17),
+	decay = Color3.new(0.06, 0.065, 0.085),
+	-- (lifted twice on 2026-12-11 and a touch again on 12-12: the user wants the street and the
+	-- houses across it readable without a flashlight. Still night: the sky and the fog stay dark.)
+	ambient = 8.3,
+	outdoor = Vector3.new(4.8, 4.95, 5.4),
+	exposure = 0.36,
+	bloom = 1.1,
+	dof = 0.04,
+	fogRate = 6,
+	dustRate = 2,
+	eyes = 0.6,
+	baseContrast = 0.2,
+}
+-- The woods round the neighborhood: darker, but trunks and the ground still read nearby.
+local WOODS = {
+	tint = Color3.new(0.88, 0.93, 1),
+	saturation = -0.12,
+	contrast = 0.06,
+	brightness = 0,
+	density = -0.1,
+	haze = -0.4,
+	fog = Color3.new(0.1, 0.115, 0.15),
+	decay = Color3.new(0.05, 0.06, 0.08),
+	ambient = 4.1, -- (a touch lighter, 2026-12-12, as the street)
+	outdoor = Vector3.new(3.0, 3.1, 3.55),
+	exposure = 0.22,
+	bloom = 1,
+	dof = 0.08,
+	fogRate = 12,
+	dustRate = 3,
+	eyes = 0.85,
+	baseContrast = 0.25,
+}
+-- Somebody's house with the lights on: warm, clear air, a little bloom on the bulbs.
+local INDOOR = {
+	tint = Color3.new(1, 0.95, 0.88),
+	saturation = -0.04,
+	contrast = 0.06,
+	brightness = 0.005,
+	density = -0.3,
+	haze = -1.5,
+	fog = Color3.new(0.1, 0.09, 0.08),
+	decay = Color3.new(0.05, 0.045, 0.04),
+	ambient = 2.9,
+	outdoor = Vector3.new(0.9, 0.9, 0.95),
+	exposure = 0.06,
+	bloom = 0.9,
+	dof = 0,
+	fogRate = 2,
+	dustRate = 10,
+	eyes = 0.2,
+	baseContrast = 0.35,
+}
+-- Toward 07:00: the sky greys then pales, the fog lifts, the woods give their shapes back; by
+-- seven it's an early morning out there (the sky itself: skyStep below).
+local DAWN = {
+	tint = Color3.new(1, 0.97, 0.93),
+	saturation = -0.04,
+	density = -0.25,
+	haze = -0.6,
+	fog = Color3.new(0.5, 0.52, 0.58),
+	decay = Color3.new(0.3, 0.28, 0.3),
+	ambient = 11,
+	outdoor = Vector3.new(6.6, 6.5, 6.6),
+	exposure = 0.42,
+	bloom = 0.6,
+	fogRate = 2,
+	eyes = 0,
+	baseContrast = 0.12,
+}
+
+local dawnK = -1
+local function register()
+	local k = math.max(dawnK, 0)
+	Areas.register({
+		name = "CareerStreet",
+		contains = function(p: Vector3): boolean
+			return zoneOf(p) == "Street"
+		end,
+		woods = 0.55,
+		reverb = Enum.ReverbType.Plain,
+		priority = 2,
+		grade = lerpGrade(STREET, DAWN, k),
+	})
+	Areas.register({
+		name = "CareerWoods",
+		contains = function(p: Vector3): boolean
+			return zoneOf(p) == "Woods"
+		end,
+		woods = 1,
+		reverb = Enum.ReverbType.Forest,
+		priority = 2,
+		grade = lerpGrade(WOODS, DAWN, k * 0.8),
+	})
+	Areas.register({
+		name = "CareerIndoor",
+		contains = function(p: Vector3): boolean
+			return zoneOf(p) == "Indoor"
+		end,
+		woods = 0.12,
+		reverb = Enum.ReverbType.LivingRoom,
+		priority = 5,
+		grade = INDOOR,
+	})
+end
+
+-- Heist clock (game minutes since midnight; the heist runs 23:00 → 07:00): dawn from 05:30.
+local function updateDawn()
+	local clock = tonumber(gs:GetAttribute("CareerClock"))
+	local k = 0
+	if clock and clock < 720 and gs:GetAttribute("CareerPhase") ~= "Base" then
+		k = math.clamp((clock - 330) / 90, 0, 1)
+	end
+	k = math.floor(k * 20 + 0.5) / 20 -- (re-register only in steps)
+	if k ~= dawnK then
+		dawnK = k
+		register()
+	end
+end
+
+-- The sky from 06:00: the night's clock and sun walked over to the morning by 07:00, the heist's
+-- end: twilight by 06:12, the sun on the horizon by 06:25, a low morning sun (15 degrees) at
+-- seven. The night's put back the moment it's over (base camp's morning is Career/Session's: no
+-- tug of war over Lighting there).
+local SKY_FROM, SKY_TO = 360, 420 -- heist clock (game minutes)
+-- { share of the hour, the sun's elevation (degrees), Lighting.Brightness }
+local SKY_KEYS = { { 0.2, -8, 1.5 }, { 0.42, 0, 2.3 }, { 1, 15, 3 } }
+type Sky = { clock: number, bright: number, at: { number } }
+local skyFrom: Sky? = nil
+local skyK, skyGoal = 0, 0
+
+-- This latitude's morning clocks with the sun at each SKY_KEYS elevation (searched in one go, no
+-- yield: no odd sky ever renders mid-search).
+local function morningClocks(): { number }
+	local orig = Lighting.ClockTime
+	local out = {}
+	for i, key in SKY_KEYS do
+		local want = math.sin(math.rad(key[2]))
+		out[i] = 5 + i * 0.5
+		for step = 0, 200 do
+			local c = 2 + step * 0.05
+			Lighting.ClockTime = c
+			if Lighting:GetSunDirection().Y >= want then
+				out[i] = c
+				break
+			end
+		end
+	end
+	Lighting.ClockTime = orig
+	return out
+end
+
+local function skyStep(dt: number)
+	local clock = tonumber(gs:GetAttribute("CareerClock"))
+	local heist = gs:GetAttribute("CareerPhase") == "Heist" and gs:GetAttribute("Mode") == "Career"
+	skyGoal = if heist and clock and clock < 720 then math.clamp((clock - SKY_FROM) / (SKY_TO - SKY_FROM), 0, 1) else 0
+	local from = skyFrom
+	if not heist or (skyGoal <= 0 and skyK < 0.01) then
+		if from then
+			Lighting.ClockTime, Lighting.Brightness = from.clock, from.bright
+			skyFrom, skyK = nil, 0
+		end
+		return
+	end
+	if not from then
+		from = { clock = Lighting.ClockTime, bright = Lighting.Brightness, at = morningClocks() }
+		skyFrom = from
+	end
+	local f = from :: Sky
+	skyK += (skyGoal - skyK) * math.min(1, dt * 0.6) -- (the clock moves in steps: eased between)
+	-- Between the two keys either side of skyK (the night's own clock and brightness first).
+	local k0, c0, b0 = 0, f.clock, f.bright
+	for i, key in SKY_KEYS do
+		local k1, c1, b1 = key[1], f.at[i], key[3]
+		if skyK <= k1 or i == #SKY_KEYS then
+			local u = math.clamp((skyK - k0) / math.max(k1 - k0, 1e-3), 0, 1)
+			Lighting.ClockTime = (c0 + ((c1 - c0) % 24) * u) % 24 -- (forward, past midnight)
+			Lighting.Brightness = b0 + (b1 - b0) * u
+			return
+		end
+		k0, c0, b0 = k1, c1, b1
+	end
+end
+
+-- Street lights -----------------------------------------------------------------------------------------
+
+local lamps: { BasePart } = {}
+local flickering: { [BasePart]: boolean } = {}
+
+local function lampLights(head: BasePart): { Light }
+	local out = {}
+	for _, d in (head.Parent or head):GetDescendants() do
+		if d:IsA("Light") then
+			table.insert(out, d)
+		end
+	end
+	return out
+end
+
+-- One stutter: `len` seconds of it (default 1.1–2.3), then back to `rest` of full (default 1).
+local function flicker(head: BasePart, len: number?, rest: number?)
+	if flickering[head] or head:GetAttribute("Dead") then
+		return
+	end
+	local lens = head.Parent and head.Parent:FindFirstChild("Lens")
+	local lights = lampLights(head)
+	if #lights == 0 then
+		return
+	end
+	flickering[head] = true
+	-- (Full brightness is kept on the light: an unsteady lamp rests below it between stutters.)
+	local bright = {}
+	for i, l in lights do
+		local full = l:GetAttribute("FullBrightness")
+		if typeof(full) ~= "number" then
+			full = l.Brightness
+			l:SetAttribute("FullBrightness", full)
+		end
+		bright[i] = full
+	end
+	local color: Color3? = nil
+	if lens and lens:IsA("BasePart") then
+		local full = lens:GetAttribute("FullColor")
+		if typeof(full) ~= "Color3" then
+			full = lens.Color
+			lens:SetAttribute("FullColor", full)
+		end
+		color = full
+	end
+	local function set(on: number)
+		for i, l in lights do
+			l.Brightness = bright[i] * on
+		end
+		if lens and lens:IsA("BasePart") and color then
+			lens.Color = color:Lerp(Color3.fromRGB(70, 60, 50), 1 - on)
+		end
+	end
+	task.spawn(function()
+		local stop = os.clock() + (len or rand(1.1, 2.3))
+		while os.clock() < stop and head.Parent do
+			set(if math.random() < 0.55 then rand(0, 0.15) else rand(0.6, 1))
+			task.wait(rand(0.04, 0.18))
+		end
+		set(rest or 1)
+		flickering[head] = nil
+	end)
+end
+
+local function nearestLamp(p: Vector3): (BasePart?, number)
+	local best, bestD = nil, math.huge
+	for _, h in lamps do
+		if h.Parent and not h:GetAttribute("Dead") then
+			local d = (h.Position - p).Magnitude
+			if d < bestD then
+				best, bestD = h, d
+			end
+		end
+	end
+	return best, bestD
+end
+
+-- Beds + one-shots ------------------------------------------------------------------------------------------
+
+type Bed = { sound: Sound?, cur: number, want: (z: string?) -> number }
+local beds: { Bed } = {}
+local lampD = math.huge
+local dayCamp = false -- (at base camp by day: the camera's in the base rect, no heist on)
+
+local function bed(name: string, speed: number, want: (z: string?) -> number)
+	local s = Audio.loop(name, { Volume = 0, PlaybackSpeed = speed })
+	table.insert(beds, { sound = s, cur = 0, want = want })
+end
+
+local function startBeds()
+	-- A house with the power on: the fridge, the wiring.
+	bed("LightHum", 0.55, function(z)
+		return if z == "Indoor" then 0.05 else 0
+	end)
+	-- Right under a sodium lamp, its ballast buzzing.
+	bed("LightHum", 0.85, function(z)
+		if z ~= "Street" or lampD > 16 or dayCamp then
+			return 0
+		end
+		return 0.06 * (1 - lampD / 16)
+	end)
+	-- Base camp by day: birds in the trees round the lot, a light wind (muffled in the truck).
+	bed("CareerBirds", 1, function(z)
+		if not dayCamp then
+			return 0
+		end
+		return if z == "Indoor" then 0.09 else 0.25
+	end)
+end
+
+local nextDog, nextOwl, nextFlicker, nextLamp, nextUnsteady = 0, 0, 0, 0, 0
+
+-- The unsteady lamps within earshot-and-sight: a stutter every 2–6 s, a dim, wrong glow between.
+local function unsteady(t: number, p: Vector3)
+	if t < nextUnsteady then
+		return
+	end
+	nextUnsteady = t + rand(2, 6)
+	for _, h in lamps do
+		if h.Parent and h:GetAttribute("Unsteady") and (h.Position - p).Magnitude < 320 then
+			flicker(h, rand(0.4, 1.6), rand(0.35, 0.7))
+		end
+	end
+end
+
+local function oneShots(t: number, z: string?, p: Vector3)
+	if not z or z == "Indoor" or dayCamp or player:GetAttribute("Status") == "Dead" then
+		return -- (base camp by day: birdsong only)
+	end
+	local function around(r0: number, r1: number, up: number): Vector3
+		local a = math.random() * math.pi * 2
+		local r = rand(r0, r1)
+		return p + Vector3.new(math.cos(a) * r, up, math.sin(a) * r)
+	end
+	if nextDog == 0 then
+		nextDog = t + rand(25, 60)
+		nextOwl = t + rand(40, 90)
+		nextFlicker = t + rand(15, 30)
+	end
+	if t > nextDog then
+		-- Somebody's dog, a long way off, at something.
+		nextDog = t + rand(55, 130)
+		Audio.playAt(if math.random() < 0.5 then "CareerFarDog1" else "CareerFarDog2", around(260, 420, 10), {
+			Volume = rand(0.22, 0.36),
+			PlaybackSpeed = rand(1.05, 1.2),
+			RollOffMode = Enum.RollOffMode.InverseTapered,
+			RollOffMinDistance = 60,
+			RollOffMaxDistance = 800,
+		})
+	end
+	if t > nextOwl then
+		nextOwl = t + rand(60, 150)
+		if z == "Woods" or math.random() < 0.4 then
+			Audio.playAt("Owl", around(60, 140, 25), {
+				Volume = rand(0.25, 0.45),
+				PlaybackSpeed = rand(0.9, 1.05),
+				RollOffMinDistance = 20,
+				RollOffMaxDistance = 260,
+			})
+		end
+	end
+	if t > nextFlicker then
+		nextFlicker = t + rand(20, 45)
+		local pool = {}
+		for _, h in lamps do
+			local own = h:GetAttribute("Dead") or h:GetAttribute("Unsteady")
+			if h.Parent and not own and (h.Position - p).Magnitude < 140 then
+				table.insert(pool, h)
+			end
+		end
+		if #pool > 0 then
+			flicker(pool[math.random(1, #pool)])
+		end
+	end
+end
+
+local function updateBeds(dt: number, z: string?)
+	local on = here() and z ~= nil
+	local k = math.min(1, dt * 0.9)
+	for _, b in beds do
+		local target = if on then b.want(z) else 0
+		b.cur += (target - b.cur) * k
+		if b.sound then
+			b.sound.Volume = b.cur
+		end
+	end
+end
+
+-- Init --------------------------------------------------------------------------------------------------
+
+local function loadLayout(folder: Instance)
+	local ok, list = pcall(function()
+		return HttpService:JSONDecode(folder:GetAttribute("Core") or "[]")
+	end)
+	if ok and typeof(list) == "table" then
+		local out = {}
+		for _, r in list do
+			if typeof(r) == "table" and #r == 4 then
+				table.insert(out, { x0 = r[1], z0 = r[2], x1 = r[3], z1 = r[4] })
+			end
+		end
+		core = out
+	end
+	local okB, b = pcall(function()
+		return HttpService:JSONDecode(folder:GetAttribute("Base") or "[]")
+	end)
+	if okB and typeof(b) == "table" and #b == 4 then
+		base = { x0 = b[1], z0 = b[2], x1 = b[3], z1 = b[4] }
+	end
+	cacheP = nil
+end
+
+local function track(tag: string, list: { BasePart })
+	for _, x in CollectionService:GetTagged(tag) do
+		if x:IsA("BasePart") then
+			table.insert(list, x)
+		end
+	end
+	CollectionService:GetInstanceAddedSignal(tag):Connect(function(x)
+		if x:IsA("BasePart") then
+			table.insert(list, x)
+			cacheP = nil
+		end
+	end)
+	CollectionService:GetInstanceRemovedSignal(tag):Connect(function(x)
+		local i = table.find(list, x :: any)
+		if i then
+			table.remove(list, i)
+			cacheP = nil
+		end
+	end)
+end
+
+function World.init(ctx)
+	Audio = ctx.Audio
+	Areas = ctx.Areas
+	track("CareerInside", insideBoxes)
+	track("CareerStreetLight", lamps)
+	-- (The fountain's sound goes with its part: a new town's fountain is a new part, so a new loop.)
+	local function fountain(x: Instance)
+		if x:IsA("BasePart") and not x:FindFirstChild("CareerFountain") then
+			Audio.loopAt("CareerFountain", x, {
+				Volume = 0.6,
+				RollOffMode = Enum.RollOffMode.InverseTapered,
+				RollOffMinDistance = 8,
+				RollOffMaxDistance = 60,
+			})
+		end
+	end
+	for _, x in CollectionService:GetTagged("CareerFountain") do
+		fountain(x)
+	end
+	CollectionService:GetInstanceAddedSignal("CareerFountain"):Connect(fountain)
+	register()
+	startBeds()
+	task.spawn(function()
+		local night = NightReady.root("Career")
+		-- (A new town every heist, gs CareerTownSeed: its folder is a new one, with its own layout.)
+		local current: Instance? = nil
+		local function watchFolder(folder: Instance)
+			if folder.Name ~= "Neighborhood" or folder == current then
+				return
+			end
+			current = folder
+			loadLayout(folder)
+			for _, name in { "Core", "Base" } do
+				folder:GetAttributeChangedSignal(name):Connect(function()
+					loadLayout(folder)
+				end)
+			end
+		end
+		night.ChildAdded:Connect(watchFolder)
+		gs:GetAttributeChangedSignal("CareerTownSeed"):Connect(function()
+			local folder = night:FindFirstChild("Neighborhood")
+			if folder then
+				loadLayout(folder)
+			end
+		end)
+		local folder = night:FindFirstChild("Neighborhood") or night:WaitForChild("Neighborhood", 120)
+		if folder then
+			watchFolder(folder)
+		end
+	end)
+	RunService.RenderStepped:Connect(skyStep)
+	RunService.Heartbeat:Connect(function(dt)
+		local t = os.clock()
+		local p = camPos()
+		local z = zoneOf(p)
+		if t > nextLamp then
+			nextLamp = t + 0.3
+			dayCamp = gs:GetAttribute("Mode") == "Career"
+				and base ~= nil
+				and inRect(base :: Rect, p)
+				and gs:GetAttribute("CareerPhase") ~= "Heist"
+			if z == "Street" then
+				local _, d = nearestLamp(p)
+				lampD = d
+			else
+				lampD = math.huge
+			end
+			updateDawn()
+		end
+		updateBeds(dt, z)
+		if here() then
+			oneShots(t, z, p)
+			unsteady(t, p)
+		end
+	end)
+end
+
+return World

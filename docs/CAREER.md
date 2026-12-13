@@ -1,0 +1,2581 @@
+# Career mode (the second level): night heists
+
+The user's brief, 2026-12-11 (condensed; the full words are in the session):
+
+> Night 2 becomes a separate kind of game: you drive and rob places at night. You start in the back
+> of a truck, alone or with up to 4 friends; one of you picks a heist (for now only one: the rural
+> neighborhood). On a heist you have a big truck you drop loot in, and a car to ride around the
+> neighborhood and carry loot in. Every house is robbable and has people who say "help" when you're
+> in their home and start dialing 911 within 5 seconds; a bat knocks them out for 15 s, a gun kills
+> them for good. A real road with decent street lights; still night; houses well lit inside; less
+> dark overall. Monsters are still out there looking for people. Called cops pull up in police cars
+> at the scene, look around, then leave; if they see you they pursue (slower than your run, so with
+> stamina you get away); close enough, they handcuff you: out for the night unless you have extra
+> lives. Shoot a cop and they return fire; they tank a couple of bullets, not many. At 7 am you
+> leave automatically; whatever is in the truck comes back to base camp, where you move each item
+> into a giant crate and pull a lever to sell. Money buys upgrades (speed and more), bullets,
+> weapons. Lots of loot: E puts it in your inventory (6 slots, more with upgrades); the car holds
+> 20; the truck is unlimited. Each item has a value. Click any item to hold it and move it around.
+> Rocks to pick up and throw; windows break when hit by a rock, and you can jump in and out through
+> them. No homeowner defenses yet besides calling the cops.
+
+## Identity
+
+- Night id **`Career`**. `Config.Nights = { "Night1", "Career" }`. It's shown as **Night 2**
+  (`Difficulty.Name = "Night 2"`, `Title = "Night Shift"` placeholder, `Place = "BASE CAMP"`).
+- It replaces Camp Sundown (`Night4`). Don't edit, move or delete anything under
+  `src/*/Nights/Night4*`. If you need Night 4 code (Kit builders, `World` terrain helpers, `Pack`
+  and `Tactics` for dogs, `Attention`), **copy** it into `Career/` with a `-- (from Night4/X)`
+  note. Night 4 gets retired (backed up) after this lands.
+- The teacher is still the monster, plus multiple roaming enemies (Minions kinds: grinners, dogs).
+  It's a heist game, not a story night: no intro story text beyond one short line, and the opening
+  is plain (catch them off guard later, never prepare them).
+
+## World space
+
+**`Career` owns x ∈ [3000, 5000], z ∈ [-1000, 1000]** (the old Night 2 box). Origin
+`Vector3.new(4000, 0, 0)`; add `Career = Vector3.new(4000, 0, 0)` to `Nights.ORIGINS`.
+
+- **Base camp** is the south-east corner, x ∈ [4600, 4950], z ∈ [600, 950]. You come back at dawn,
+  so it's day there (client Career/Session's DAY sky and BASE_GRADE, the town's woods backdrop
+  hidden while it's day): a fenced freight depot's yard (COUNTY NINE FREIGHT, DEPOT 2) on asphalt
+  with painted bays, the office and the warehouse, lot lights, a generator (switched off, silent),
+  parked cars, conifers and bushes; the truck's open back, the giant sell crate with its lever, the
+  shop computer and an exit sign. It sounds like quiet countryside by day: birdsong and a light
+  wind (client Career/World's `CareerBirds` bed, ProSoundEffects "Birds Peaceful 2", 0.25, 0.09
+  inside the truck), no crickets (the CareerBase area's `woods` is 0), and no far dog, owl, lamp
+  buzz or flicker. All of it is back once the heist starts.
+- **The rural neighborhood** fills the rest. It has:
+  - a two-lane road loop with side streets and street lights (decent, warm sodium);
+  - 10–14 houses (one and two storeys, lit inside, with breakable windows, doors and furniture);
+  - yards, fences, mailboxes, a few parked cars as scenery, a field, and woods around the edge
+    (Night 1's trees: `Map/Nature`);
+  - one road out, where the police come in.
+- **Budget:** at most about 12k parts for the whole Career map, with a build time under 4 s. Use
+  Terrain for ground and grass. Prefer Creator Store models (`ServerStorage.CreatorStore`) over
+  primitives for furniture, vehicles and loot; strip scripts from them.
+- **Lighting:** night, but noticeably less dark than Night 1. You can read the street and see
+  houses across the road by street light; interiors are well lit. Do it through the client area
+  grade (`client/Areas`) and lights, not by making it day.
+
+## Files and owners (four agents work in parallel: stay in your own files)
+
+| Owner | Files |
+|---|---|
+| **A: core** | `server/Nights/Career/init.luau` (the night contract, wiring), `Career/Session.luau` (phases, clock, 7 am, return, selling), `Career/Base.luau` (base camp map + truck interior), `Career/Upgrades.luau` (shop, Data); `shared/Nights/Career.luau` (data); `client/Nights/Career/init.luau` (loads every child ModuleScript that has `init(ctx)`), `client/Nights/Career/Session.luau` (clock HUD, heist picker, shop UI); edits to `Config`, `Data`, `Round`, `Nights/init` (ORIGINS), `Tents` / lobby labels |
+| **B: map** | `server/Nights/Career/Neighborhood.luau` (+ children `Career/Houses.luau` etc.), `client/Nights/Career/World.luau` (areas, grade, ambient beds, street-light flicker) |
+| **C: loot** | `server/Nights/Career/Loot.luau` (catalogue + spawning), `Career/Storage.luau` (bag / car / truck), `Career/Handling.luau` (hold + throw, rocks, windows); `client/Nights/Career/Carry.luau` (click-hold, throw aim), `client/Nights/Career/Bag.luau` (bag HUD) |
+| **D: people** | `server/Nights/Career/Residents.luau`, `Career/Cops.luau`, `Career/Monsters.luau` (minions + the teacher's profile); `client/Nights/Career/People.luau` (phone glow, sirens, cuff FX) |
+
+**Shared files:** `shared/Nights/Career.luau` (`Sounds`, `Items`) and `docs/CAREER.md`.
+- A creates `shared/Nights/Career.luau` with empty, commented `Sounds` sections: `-- A`, `-- B`,
+  `-- C`, `-- D`. Each agent adds its own entries in its own section, with small Edit calls only.
+  If A hasn't created the file yet, create it with exactly that skeleton.
+- Shared engine modules (`Minions`, `Items`, `Gun`, `Survivors`, `Bystanders`, `Search`,
+  `Monologue`, `HUD`, `Props`) get only **small, additive** edits: a new optional hook or a new
+  exported function. Say so in your report. Never rewrite them, and never run stylua on a file
+  another agent may be editing.
+- FreeCar (`server/Vehicles/FreeCar`, `client/Vehicles/FreeCar`) belongs to the lead (headlights,
+  no flashlight while driving, crash sound). Use its public API only (`FreeCar.spawn`,
+  `FreeCar.carOf`, the car model's seats and attributes).
+
+## Contracts between the parts
+
+### B → everyone: `Neighborhood.build(root, out)` fills `out`
+
+```lua
+out.Houses = { {
+	id = "H1", name = "the blue farmhouse",
+	model = Model,
+	inside = { BasePart },          -- invisible, CanQuery=false boxes covering the interior (is-inside test)
+	doors = { Model | BasePart },   -- hinged (Search.door) or open doorways
+	windows = { BasePart },         -- glass panes, tagged "CareerWindow" (C breaks them)
+	rooms = { { name = "kitchen", loot = { CFrame }, people = { CFrame } } },
+	front = CFrame,                 -- outside the front door, facing it (cops walk here)
+	curb = CFrame,                  -- on the road in front (police cars park here)
+} }
+out.Road = { nodes = { Vector3 }, links = { { number } } }  -- road graph for police driving (node indices)
+out.PoliceIn = CFrame                 -- where police cars enter (the road out); they leave the same way
+out.TruckSpot = CFrame                -- the getaway truck's parking spot (back doors facing the street)
+out.CarSpot = CFrame                  -- the heist car's spot near the truck
+out.Arrive = { CFrame }               -- survivor spawns at the truck when a heist starts
+out.Rocks = { CFrame }                -- rock spots (C spawns throwable rocks; 30+, along yards and roadsides)
+out.Wilds = { { center = Vector3, radius = number } }  -- woods and field edges where monsters roam (D)
+out.StreetLights = { BasePart }       -- the lamp heads (for World flicker)
+```
+
+### A: Session, phases and the clock
+
+- `gs` (GameState) attribute **`CareerPhase`**: `"Base"` (in the truck or the yard), `"Heist"`
+  (the clock runs), or `"Return"` (the 7 am fade).
+- **`CareerClock`**: game minutes since midnight. A heist runs from 23:00 to 07:00 over
+  `Config.Career.HeistMinutes` real minutes (default 16).
+- **Start:** players spawn inside the truck's back at base. A map board in the truck offers the
+  heists (only "Rural Town"); anyone can pick, and everyone in the truck goes. It's a
+  black fade with the truck's engine, then the truck is parked at `out.TruckSpot` and players are
+  at `out.Arrive`.
+- **07:00:** a dawn notice at 06:45, then the fade. Everyone (alive, arrested or dead) comes back
+  to base with `Lives` reset. `Storage.truckItems()` is unloaded at base as physical loot
+  (`Loot.spawnAt(item, cf)`), heaped by the truck's back. Then `Storage.clearTruck()`, and
+  A calls `Loot.clearHeist()`, `Residents.clear()`, `Cops.clear()`, `Monsters.stop()`.
+- **Selling:** the giant crate is a box volume. Pulling the lever sells every `CareerLoot` model
+  inside it (each has a `Value` attribute), destroys them, and splits the sum evenly between
+  everyone in the session (`Data.addCoins`; `Round.reward`-style feed lines).
+- **Upgrades board** (bought with coins, saved in Data under `Career`):
+  - `Speed`: walk/run bonus per level;
+  - `Bag`: +2 loot slots per level, from a base of 8 (2026-12-12: the kit takes none);
+  - `Stamina`: longer sprint;
+  - `Lives`: +1 per level, max 2.
+
+  Ammo and weapons use the existing gun shop paths (`Gun`, `Config.Guns`). Keep the UI quiet: off-white Oswald, no big red text.
+- **Leaving:** a "Back to the lobby" sign at base ends the session (the usual results card is
+  fine). There's no `MaxRoundTime` cut-off while in Career.
+- **Lives:** `Round` handles death and lives as usual. Arrest counts as being caught (D); with no
+  lives left you spectate until 07:00.
+
+### C: Loot, storage and handling
+
+- A loot item is a model tagged **`CareerLoot`**, with attributes `LootId`, `Value` (coins) and
+  `Size` (`"S"` | `"M"` | `"L"`). Have 25+ kinds: cash, jewelry, a watch, phone, laptop, game
+  console, TV, painting, guitar, microwave, a toolbox, a gold-framed mirror and so on, with values
+  from about 5 to 250.
+- **E** (prompt "Take", object = the item's name and value) puts it in your bag.
+  - The bag has `8 + 2 × Upgrades.Bag` slots; one slot per item (loot only: the kit is separate,
+    "Two inventories" below).
+  - Size L items can't be bagged ("Too big. Carry it."): carry them.
+- **Click-hold:** aiming at a loot item, a rock or any small loose prop within reach, click picks
+  it up in front of you (physics, network-owned by you). Click again drops it; right-click (or R)
+  throws it.
+  - This takes priority over the equipped item's click only while you're aiming at a holdable
+    thing.
+  - A held item can be dropped into the car's trunk or the truck's back; each has a trigger
+    volume, and an item dropped in is stored.
+- **Car:** 20 slots. A prompt at the trunk, "Load bag (n)", moves your whole bag in, and "Take
+  out" moves one item to your bag.
+- **Truck:** unlimited. "Unload bag" at its back, and "Unload car" when the car is parked within
+  12 studs of it.
+- **API for A:** `Storage.truckItems(): { { id, value, name } }`, `Storage.clearTruck()`,
+  `Loot.spawnHeist(out)`, `Loot.clearHeist()`, `Loot.spawnAt(item, cf): Model`,
+  `Storage.bagSize(player)`.
+- Mirror state for UIs as attributes:
+  - player `Bag` (JSON list of { id, name, value }) and `BagSize`;
+  - car model `Stored` / `StoredValue`;
+  - the truck model `Stored` / `StoredValue`.
+- **Rocks:** spawned at `out.Rocks`, holdable, and thrown with force. A thrown rock or held item
+  that hits a `CareerWindow` hard enough breaks it: glass shards, a crash sound, and noise for the
+  monsters and residents. The pane's frame then lets you climb through: E "Climb through".
+- **Bag on death or arrest:** it's lost, dropped where you fell.
+
+As built (C):
+- `Loot.init(Game, out, ctx)` starts Storage and Handling too; those two have no `init` of their own.
+- Storage attaches the car and the truck by their tags (`CareerCar`, `CareerTruck`). The truck's
+  `LoadZone` part is its volume, and the prompts sit on `BackPrompt`.
+- Trunk and truck prompts:
+  - E: "Load bag (n)" and "Unload bag (n)".
+  - G: "Take out" and "Unload car".
+- Session calls `Storage.endHeist()` at 7 am, which empties the bags and the car.
+- Car and truck models also carry `StoredCount`. `Stored` is the JSON list.
+- Client ↔ server go over the `Remotes.CareerCarry` RemoteEvent: "hold" / "drop" / "throw", and
+  "climb" back to the client.
+- A held thing has attribute `HeldBy` = the holder's UserId.
+- Anything the map tags `CareerHoldable` can be held: a Model or a BasePart, welded on first
+  grab.
+- Other modules can call:
+  - `Handling.breakWindow(pane, by, push?)`;
+  - `Handling.onWindowBroken(fn)`;
+  - `Storage.dropBag(player, cf)`, which is idempotent.
+- Window noise goes out as `Noise` kind "Glass" (radius 70).
+
+### D: People
+
+- **Residents:** 1–3 per house at its `people` spots, using `Bystanders` (`Bystanders.spawn`,
+  `say`, `bonk`).
+  - Each house's `inside` boxes tell when a survivor is in their home and in their sight. Then
+    they say "Help!" with a real voice clip (not text spam; one short subtitle at most) and pull
+    out a phone.
+  - The 911 call completes 5 s after they start dialing, unless they're stopped. A completed call
+    runs `Cops.dispatch(house)`.
+  - A bat hit knocks them out for 15 s: they ragdoll, then get up, and if you're still there they
+    call again. A gun kills them for good; bodies stay.
+  - Residents are harmless.
+- **Cops:** `Cops.dispatch(house)` sends a police car (Creator Store model, sirens and lights)
+  from `out.PoliceIn` along `out.Road` to `house.curb`. Two officers get out, walk to `front`,
+  look around the yard and through the house for about 45 s, then drive away.
+  - On sight of a survivor they pursue on foot at speed 16 (a sprint is 20) and lose you after
+    about 6 s out of sight.
+  - Within 3 studs they cuff you over 1.2 s (a struggle you can break by getting away is fine).
+    A cuffed survivor is caught (`Round` lives as usual).
+  - They're only hostile to whoever shot at one of them. Each cop takes 4 pistol hits (the AK
+    does 1 damage, so about 4 AK hits too); once hit, they and their partner return fire
+    (hitscan, inaccurate at range, about 12 damage).
+  - Gunshots near a cop count as a call.
+- **Monsters:** while `CareerPhase == "Heist"`, `Monsters.start(out)` keeps a few roaming
+  grinners and woods dogs in `out.Wilds` that drift toward noise and light. Use Minions defs and
+  copy Night 4's `Pack` / `Tactics` if you need them.
+  - The teacher's profile comes from `Monsters.profile()`, which A returns from
+    `Night.monster()`. He roams the woods edge and the dark streets late in the night, never
+    inside lit houses.
+  - Also `Monsters.stop()`.
+
+### A's wiring (what's built; the other parts can rely on it)
+
+- **Hooks** `Career/init.luau` forwards to every part that exports them (all optional, all
+  pcall'd): `init(Game, out, ctx)` once after the map's built, `reset(difficulty)`, `stop()`,
+  `onPlayerDied(player, pos?)`, `onPlayerRespawned(player)`, `onRequest(player, value)` (return
+  true when it was yours), and `debug(d)` (or a `debug` table).
+  - `ctx` = `{ root, out, base, truck(), inTruck(pos), phase(), car(), profile }`, where `car()`
+    is the job's FreeCar `Car`.
+- **Job-time calls from Session:**
+  - At a job's start: `Loot.spawnHeist(out)`, `Residents.spawn(out)` (or `Residents.start(out)`),
+    `Cops.start?(out)`, `Monsters.start(out)`. A activates the teacher after
+    `MonsterActivateDelay`; D doesn't call `Monster.activate`.
+  - At 7 AM, in this order: `Storage.truckItems()`, `Storage.endHeist?()` (empty the bags and the
+    car), `Storage.clearTruck()`, `Loot.clearHeist()`, `Residents.clear()`, `Cops.clear()`,
+    `Monsters.stop()`.
+  - Then everyone is revived at base (`Round.revive`) and the haul is spawned with
+    `Loot.spawnAt(item, cf)`, where `item` is one of `truckItems()`' tables.
+  - Optional: `Storage.attachCar(model)` when the car spawns, and `Storage.takeBag(player): { item }`
+    (empty a bag and return its items). If `takeBag` exists, the crate gets an "Empty your bag in"
+    prompt.
+- **Client → server:** `Net.Request:FireServer("Drive", { career = "<Action>", ... })` reaches
+  `Night.onRequest`. A uses `"Pick"` (the job board) and `"Upgrade"` (the board). Any other
+  `career` action goes to the parts' `onRequest`. A `"Drive"` without `career` goes to FreeCar.
+- **The truck** is a model tagged `CareerTruck`.
+  - Its pivot is on the ground under it; LookVector is the cab's way.
+  - Its `LoadZone` part is the cargo box's inside (invisible, CanCollide/CanQuery off, CanTouch
+    on). Its `BackPrompt` part sits in the open back and holds the truck's prompts.
+  - `out.TruckSpot` is that pivot: the cab front ends 13.5 studs ahead, and the ramp's foot is 19
+    behind. 10 wide.
+- **The car** is FreeCar's model, named and tagged `CareerCar` (group `"Career"`).
+- **Base camp**
+  - Yard x 4700..4850, z 715..835 (`Shared.Nights.Career.BaseYard`), pad top y = 2.4.
+  - The sell crate counts every `CareerLoot` model inside it, by its `Value` attribute.
+  - The haul is unloaded behind the truck's ramp.
+- **Player attributes** `CareerSpeed`, `CareerBag`, `CareerStamina` and `CareerLives` are the
+  upgrade levels (saved). Upgrades also set `WalkBonus`, `RunBonus` and `StaminaMult`, which client
+  Controls reads.
+- **Client events:** `"CareerFade"` `{ t, hold, title, sub, sound }`, `"CareerJobs"`,
+  `"CareerShop"`.
+
+## Testing
+
+Agents don't use Studio (the lead tests live). Keep `selene src` at 0/0/0 for your own files. Run
+stylua on your own files only. Add Studio debug helpers to `Night.debug` through your module
+(`Module.debug(d)`, which A's init calls):
+- A: `career phase Base|Heist`, `career clock 6:40`, `career sell`, `career coins n`;
+- C: `career loot`, `career bag`;
+- D: `career call H1`, `career cops`, `career residents`.
+
+---
+
+# Phase 2: the heist expansion (2026-12-11)
+
+## The user's brief (condensed; their words in quotes)
+
+- **Already there, must keep working:** you can drive the car, store loot in its trunk, and the
+  cops work. The lead's smoke test (2026-12-11) confirmed driving, the trunk and police
+  dispatch/drive/search/leave all work. Cops already have their own vehicles. You can attack cops.
+- **Monsters** can spawn *outside* in Career: cave creeps (the most common, pale ones too), then
+  grinners/"screechers", hall creeps, cultists and gnomes, and rarest Bigfoot or the teacher.
+  There are **no ghost kids, rats or bats**. The more people you kill a night, the more monsters
+  come. Dead NPCs stay where they fall for the night. The teacher stays (still never named), but
+  **in Career he is killable "like the other monsters"**.
+- **Progress saved:** everything you unlock or buy in this mode is saved.
+- **Buy and unlock things to help with robberies:**
+  - zip ties;
+  - more inventory space (the Bag upgrade, more levels);
+  - the weapons;
+  - grenades you throw, with a **trajectory preview of where they'll land**; they break windows;
+  - stealth tools: a **blowtorch** for safes, a **window cutter** to be quiet, a **lockpick**
+    ("a lock pick won't take any inventory room, you just unlock the ability");
+  - an **axe** "so you can just break down doors by force".
+- **New places in the rural town** (alongside the regular houses):
+  - a **tech shop** full of electronics, more valuable. It has security cameras, **2 security
+    guards patrolling**, and a **glass storefront** "like stores showcase their goods, so you can
+    smash into these glass walls with your car";
+  - **apartments**: multiple floors of guests and many windows you can break, jump out of, or
+    throw held things out of. One strategy: clear a floor by breaking windows and throwing loot
+    down, then collect it all outside;
+  - **more valuable homes** with more people and security;
+  - a **party home** with lots of people partying ("you can ruin their fun");
+  - **low-value "hood" homes**;
+  - a **police station** you can take on to reach the **evidence room**;
+  - **one super-rich person's house** with insane loot that's super well defended;
+  - **houses with basements**: "just variety";
+  - lots of different loot of differing values.
+- **Security:** if a building's camera sees you, that building's guards are notified. Guards that
+  see you but aren't yet fighting you may call the cops.
+- **Police:** "at most up to 5 cop cars can spawn per night, so if you kill them all, no more cops
+  spawn for the night". "If you go on a cop-killing spree, more will come: strong units."
+- **Light:** "ensure enough street light and illumination in the small rural town" (said twice).
+- **Cars:** in your car you're **not safe from bullets**. You can **run over NPCs** (rare: most
+  aren't on the road).
+- **How people behave:**
+  - A resident who sees you in their home runs away "to some corner of the house in fear" and
+    tries to call the cops. **They won't leave the house.**
+  - **Security guards stay within a set range of their building.**
+  - **Cops follow you anywhere until they lose sight of you.** You run faster than cops: "if you
+    have full stamina you can easily lose them".
+
+## Decisions (the lead's)
+
+- **Police cap.** Each night has a pool of **5 police vehicles**. Each vehicle that rolls out
+  counts, and a car that drives off and comes back is the same one.
+  - Once an officer has been killed tonight, every later dispatch is a **strong unit**: an
+    armored SUV of 4 tactical officers, tougher, with rifles and better aim, who hunt the wanted
+    player rather than just answering a call. Strong units still count toward the 5.
+  - When all 5 vehicles' crews are dead, no more police come tonight. Dead officers stay.
+- **Kit.** The tools you bring on a heist are your kit (the hotbar's); since 2026-12-12 they take
+  no bag room ("Two inventories" below). The lockpick is an ability.
+  - The board at base has a "Bring tonight" toggle per tool, on by default once owned.
+- **Tool use**
+  - Lockpick, blowtorch and window cutter show as hold-E prompts when you have them. They have no
+    hotbar slot.
+  - Axe and grenade are hotbar items you equip and click.
+  - Zip ties work by a hold-E prompt on a person who is knocked out or cowering. Their count shows
+    in the pouch's line, bottom left (client `Career/Bag`).
+- **The axe** is a melee weapon. On people it knocks them out like the bat, with no gore. On
+  creatures and cops it does 2 damage, and it is very loud on doors.
+- **No floating text over heads anywhere** (memory: serious tone). Voices plus at most one quiet
+  subtitle line at the bottom, via `Monologue` or `HUD.notify`.
+- **Party music** is diegetic (from the party's speakers, positional, muffled outside). It stops
+  when the speaker is broken or the party panics. That's the only music. No soundtrack, no
+  stingers.
+- **Creator Store models.** Agents can't use Studio. Where a detailed model would help, look for
+  `ServerStorage.CreatorStore.Career:FindFirstChild(<Name>)`, clone it and fit it to your box.
+  Otherwise fall back to your own primitive build, so the code works today. The lead stocks that
+  folder later.
+  - Names to use (pick from these; ask in your report for more): `Safe`, `SecurityCamera`,
+    `FlatTV`, `Laptop`, `GameConsole`, `DisplayCase`, `ShopShelf`, `CashRegister`, `Sofa`, `Bed`,
+    `Fridge`, `PartySpeaker`, `DJTable`, `OfficeDesk`, `Locker`, `PoliceCruiser`, `SwatSUV`,
+    `Axe`, `Blowtorch`, `Grenade`, `ZipTies`, `WindowCutter`, `Lockpick`, `GoldBar`, `Painting`.
+- **Budget**
+  - The whole Career map stays at or under about **24k parts** (8.1k today) and about **420
+    lights**. Prefer fewer, larger-range lights.
+  - Build time stays under about 6 s, yielding (`task.wait()`) between buildings.
+
+## Who owns what (seven agents in parallel; stay in your own files)
+
+| Agent | Owns (create / edit freely) | May make small additive edits to |
+|---|---|---|
+| **T: town** | `server/Nights/Career/Neighborhood/init.luau`, `Houses.luau`, `Furniture.luau`, `Parts.luau`; `client/Nights/Career/World.luau` | `client/Areas.luau` (Career grade only) |
+| **L: landmarks** | new `server/Nights/Career/Neighborhood/Landmarks.luau` (index) plus `TechShop.luau`, `Apartments.luau`, `Mansion.luau`, `PoliceStation.luau` (and any `LandmarkKit.luau` helper) | none; require Parts/Furniture/Houses read-only |
+| **C: loot & tools** | `Career/Loot.luau`, `Storage.luau`, `Handling.luau`, new `Career/Tools.luau` (lockpick, blowtorch, window cutter, axe, safes, locked doors), new `Career/Grenades.luau`; `client/Nights/Career/Carry.luau`, `Bag.luau`, new `client/Nights/Career/Throw.luau` (grenade arc) | `server/Search.luau` (an unlock / break hook if you need one) |
+| **P: people & security** | `Career/Residents.luau`, new `Career/Guards.luau`, new `Career/Cameras.luau`, new `Career/Party.luau`, new `Career/ZipTies.luau`; `client/Nights/Career/People.luau` | `server/Bystanders.luau` |
+| **K: cops** | `Career/Cops.luau`, new `Career/Police.luau` (station, the 5-car pool, strong units) if you split it; a new client file if needed (`client/Nights/Career/Cops.luau`) | `client/Nights/Career/People.luau` only via a new required child module (ask P's file owner by keeping your code in your own file) |
+| **M: monsters** | `Career/Monsters.luau`, new `Career/Creatures.luau` if you split it | `server/Monster.luau` (the `killable` profile option), `server/Minions.luau`, `server/Nights/Night1/Enemies.luau` / `Creeps.luau` / `Bigfoot.luau` (export defs for reuse; don't change Night 1 behaviour), `server/TeacherRig.luau` (a death pose) |
+| **A: core, shop, saves** | `Career/init.luau`, `Session.luau`, `Base.luau`, `Upgrades.luau`; `client/Nights/Career/init.luau`, `Session.luau` | `shared/Config.luau`, `server/Data.luau`, `client/UI/Hotbar.luau` (Career-only items), `server/Items.luau` |
+
+The lead owns `server/Vehicles/FreeCar` and `client/Vehicles/FreeCar`. That covers run-overs and
+smashing glass with the car, below.
+
+**Shared files.** In `shared/Nights/Career.luau`, add only your own entries:
+- in its `Sounds` table, under a `-- <Agent letter> (phase 2)` comment of your own;
+- or in a new top-level key of your own, named after your agent (`Gear`, `LootKinds`,
+  `Creatures`...).
+
+Use small Edit calls, and re-read before each one: others edit the same file. `docs/CAREER.md`
+takes an **"As built (phase 2, <letter>)"** section from you, appended at the end.
+
+Never run stylua on a file you don't own. `selene src` must stay at 0 errors and 0 warnings for
+your files. Never `rojo build`. Don't touch `backup/`, `Night4*`, or `ServerStorage._Removed`.
+Don't use Studio or `/tmp/rbx-tools`: the lead tests live.
+
+## Contracts
+
+### T + L → everyone: the map (`out`, from `Neighborhood.build(root, out)`)
+
+Each building is one entry in `out.Houses`. The existing fields stay: `id`, `name`, `model`,
+`inside`, `doors`, `doorStates`, `windows`, `rooms`, `front` and `curb`. New fields:
+
+```lua
+house.kind = "Home" | "Hood" | "Rich" | "Party" | "Apartment" | "TechShop" | "Mansion" | "Police"
+house.tier = number            -- loot value multiplier: Hood 0.5, Home 1, Party 1.2, Apartment 1, Rich 2,
+                               -- TechShop 2.5, Police 3 (evidence room), Mansion 5
+house.floors = number          -- storeys above ground (basement not counted)
+house.basement = boolean?      -- has one (its rooms are in `rooms`, name starting "basement")
+house.leash = { center = Vector3, radius = number }  -- the grounds: residents and guards never go past it
+house.corners = { Vector3 }    -- hiding corners inside (where frightened residents run to); 3+ per floor
+house.cameras = { BasePart }   -- camera heads, tagged "CareerCamera" (attr HouseId); LookVector = the view axis
+house.guardRoutes = { { Vector3 } }  -- one patrol loop per guard (TechShop: 2; Rich: 1-2; Mansion: 5-6; Police: 0)
+house.safes = { Model }        -- tagged "CareerSafe" (attr HouseId); a PrimaryPart "Body" and a hinged part "Door"
+house.posts = { CFrame }       -- Police only: where officers stand inside (front desk, offices); 3-4
+house.speakers = { BasePart }  -- Party only: tagged "CareerSpeaker"
+house.partyFloor = { center = Vector3, size = Vector3 }?  -- Party only: where the crowd dances
+```
+
+- **Rooms.** `rooms[i].people` holds the spots for residents and guests: a party has 12–18; a
+  mansion has 2–3 family members besides its guards. A room named `"evidence"` (Police) or
+  `"vault"` (Mansion) marks the premium loot.
+- **Windows** stay tagged `CareerWindow`, on every floor. They get attribute `Floor` (0 = ground).
+  Storefront panes get attribute `CarSmash = true`: large, starting near the ground, with no
+  wall in front, so a car can drive through. Apartments have breakable windows on every floor,
+  at least one per unit room facing out.
+- **Doors** still use `Search.door` with group `"Career"`:
+  - locked ones use key `"Key_CareerHouse"`; the evidence room uses `"Key_CareerEvidence"` and
+    the mansion vault `"Key_CareerVault"`;
+  - every door model has attr `HouseId` and attr `Kind` (`Front` | `Back` | `Inner` | `Evidence`
+    | `Vault`);
+  - `house.doors[i]` and `house.doorStates[i]` stay aligned.
+- **`out.PoliceStation`** = `{ house = <its out.Houses entry>, bays = { CFrame } (5 parking bays,
+  facing the lot's exit), exit = CFrame (on the road at the lot's mouth) }`. `out.PoliceIn` stays:
+  units start at the station's bays when it exists.
+- **`out.Road`** must reach every new curb and the station exit.
+- **The town agent (T)** reserves the landmark plots in its layout. It calls
+  `Landmarks.build(root, out, plots)` once the roads exist. Plots are
+  `{ [kind] = { cf = CFrame, size = Vector2 (width x, depth z), curb = CFrame } }`, with `cf` at
+  the plot's ground centre and `cf.LookVector` pointing at the street. The minimum sizes are:
+
+  | Plot | Size (studs) |
+  |---|---|
+  | TechShop | 80 × 60 |
+  | Apartments | 70 × 50 |
+  | Mansion | 180 × 160 (walls, gate, driveway, grounds) |
+  | Police | 120 × 90 (with a 5-bay lot) |
+
+  - The landmarks agent (L) builds inside those plots. It appends its entries to `out.Houses`
+    and sets `out.PoliceStation`.
+  - Until `Landmarks.luau` exists, T guards the require with `pcall` / `FindFirstChild`.
+- **T's own building mix:** the existing regular houses become `kind = "Home"`, plus:
+  - 3–4 `Hood` homes (run-down, cheap loot, 1–2 people);
+  - 2 `Rich` homes (bigger, fenced, a camera or two, 1–2 guards, a safe);
+  - 1 `Party` home;
+  - basements in at least 3 homes.
+- **Light.** The town must read clearly at night:
+  - street lights about every 45–60 studs along every road (warm sodium, `Brightness` about 2
+    and `Range` about 45–60), plus at every corner;
+  - a porch light at every front door, lit windows, and yard or flood lights at the rich homes,
+    the mansion, the shop and the station;
+  - a slightly brighter Career grade (client `World` / `Areas`).
+
+  It should still be night, but you can see the street and the houses across the road without a
+  flashlight.
+
+### C: loot, tools, grenades
+
+- **More loot.** 50+ kinds in all.
+  - **Electronics** (TechShop): laptops, phones, tablets, cameras, drones, headphones, a gaming PC,
+    smartwatches, TVs.
+  - **Mansion:** gold bars, a diamond necklace, art, a luxury watch, cash stacks, a statue.
+  - **Evidence room:** seized cash bags, a gold chain, evidence boxes.
+  - **Hood:** an old radio, sneakers, a phone, loose cash.
+  - **Party:** speakers, a DJ deck, wallets.
+
+  Value = the base × `house.tier`, with some spread. A room named `vault` or `evidence` gets the
+  premium kinds. Use the sizes S, M and L sensibly (a TV is L).
+- **Safes** (`CareerSafe`) hold premium loot (cash, gold, jewelry). Opening them:
+  - **Blowtorch:** hold E 6 s ("Torch the safe"). Sparks and a bright flicker, with `Noise` kind
+    `"Torch"` radius 40.
+  - Nothing else opens them, except a grenade in Rich/Mansion homes, which blows the door off.
+- **Locked doors.** A door state with `locked = true` gets one of these, depending on what you have:
+  - **Lockpick** (ability): hold E 4 s ("Pick the lock"). Silent.
+  - **Axe:** equip and click the door; 3 hits break it, the leaf flies off, then it's an open
+    doorway. Each hit makes `Noise` `"Axe"` radius 90. The axe opens unlocked doors too, with
+    one hit.
+- **Window cutter:** hold E 2.5 s on a pane ("Cut the glass"). The pane is removed cleanly, with
+  no glass noise, and "Climb through" works as for a broken pane.
+- **Grenade** (hotbar item, a count):
+  - Hold click to aim: the client draws the arc and a landing ring.
+  - Release to throw: a server projectile, bouncing, with a 2.5 s fuse.
+  - The explosion (keep joints intact: `DestroyJointRadiusPercent = 0`, `BlastPressure = 0`, plus
+    your own effects):
+    - creatures take damage with falloff (8 at the centre; radius 14);
+    - people (residents, guests, guards, cops) are killed within 7 and knocked out within 14;
+    - players within 12 take up to 60 damage and are ragdolled;
+    - windows within 16 break, and Rich/Mansion safe doors within 6 blow open;
+    - `Noise` `"Explosion"` radius 320; cops treat it as an attack.
+- **Axe as a weapon:** bat-like swing, a little slower. Creatures and cops take 2. Residents,
+  guests and guards are knocked out (`Bystanders.bonk`), never killed.
+- **`Handling.breakWindow(pane, by, push?)`** stays the one way to break glass. The lead's FreeCar
+  calls it through `Game.FreeCar.onSmash(fn)`: register
+  `fn(part, carModel, speed, driver?)` in Handling's init when `Game.FreeCar` and
+  `Game.FreeCar.onSmash` exist.
+- **Bag slots.** `Storage.bagSize(player)` = 8 + 2 × Bag level (2026-12-12: was 6 + 2 × level
+  less the kit's slots; the kit takes none now, "Two inventories" below).
+  - The zip-tie count and grenade count show in the pouch's line, bottom left.
+- Debug: `career safe`, `career doors` (lists locked doors), `career grenade` (gives 3).
+
+### P: residents, guests, guards, cameras, zip ties
+
+- **Residents** (Home, Hood, Rich, Apartment and Mansion family): when one sees you inside
+  their home, they cry out (a voice clip, or the existing text-to-speech, but **no overhead
+  text**), then **run to the nearest `house.corners` spot away from you** and crouch there,
+  dialing. The call completes after 5 s (`Cops.dispatch(house, "911")`) unless they're stopped
+  (knocked out, killed, zip-tied, or the phone dropped by a hit).
+  - They never leave `house.leash` (or the `inside` boxes for plain homes).
+  - Bat or axe knocks them out for 15 s; guns, grenades and run-overs kill them. Bodies stay.
+  - The counts: Hood 1–2, Home 1–3, Rich 2–3, Apartments 1–2 per unit, Mansion 2–3 family.
+- **Party** (`kind = "Party"`): 12–18 guests dancing and mingling on `partyFloor` and the
+  rooms, with music from the `CareerSpeaker`s.
+  - The party **panics** on a gunshot, an explosion, a broken window nearby, a guest knocked
+    down in view, the speaker being broken (shoot it, bat it, throw something at it), or
+    someone seeing you with a gun out.
+  - When it panics, the music cuts, there's screaming, guests scatter to corners, and 2–3 of
+    them dial 911 at once (each one has to be stopped).
+  - "Ruin their fun" is the point: make it chaotic and funny but not gory.
+- **Guards** (TechShop 2, Rich 1–2, Mansion 5–6): `Bystanders` bodies in a dark security
+  uniform with a holstered pistol. They walk `guardRoutes` and **never go past `house.leash`**.
+  - When a guard sees you (or a camera alerts him), he goes to look. If he sees you and isn't
+    fighting you yet, he radios the cops: `Cops.dispatch(house, "guard")` after 4 s, unless you
+    take him down first.
+  - He attacks if you're inside the property, armed and close, or if you attack anyone there.
+    Then he shoots (hitscan like the cops' return fire, about 10 damage, wild at range),
+    including at players **in cars**.
+  - He takes 4 pistol hits. Bat or axe knocks him out for 20 s. Zip ties hold him.
+- **Cameras** (`CareerCamera`): each sweeps ±40° about its axis, sees 45 studs in a 50° cone,
+  less if you're crouched in the dark. A red LED on the camera is fine; no screen text.
+  - If it sees a survivor for 1 s, **its building's guards are alerted** to where you were. A
+    building without guards (Police) alerts the posted officers.
+  - A camera breaks when shot, batted, or hit by a thrown thing or a grenade. Broken cameras see
+    nothing.
+- **`Bystanders.onKilled(fn(model, by: Player?))`**: add this hook. It fires once per death; M counts tonight's kills with it.
+- **Zip ties:** "Tie up" (hold E 1.5 s) on a person who is knocked out, cowering in a corner, or
+  frozen in fear within 5 studs. They're tied for the rest of the heist: they sit and can't call
+  or move. It uses one zip tie (A's count attribute).
+- Debug: `career residents`, `career guards`, `career cameras`, `career party panic`.
+
+### K: cops
+
+- **Pool:** 5 vehicles a night (see Decisions).
+  - `Cops.dispatch(house, why)` returns false when nothing's left in the pool or every vehicle is
+    already out.
+  - Units leave from `out.PoliceStation.bays` when the station exists, else from `out.PoliceIn`.
+- **Strong units** once an officer has died tonight: an armored SUV (`SwatSUV` model, or your
+  own build), 4 officers with 10 HP, rifles (about 14 damage, tighter aim) and helmets. They
+  drive to the wanted player's last known position and hunt.
+- **Pursuit:** "cops follow you anywhere until they lose sight of you".
+  - Speed about 15 (a sprint is 20); they lose you about 4 s after losing sight.
+  - Full stamina plus a sprint should shake them reliably. Tune with
+    `Config`/`Career.Difficulty.StaminaSeconds` and your own constants.
+- **Bullets reach players in cars.** Cops aim at the seated body.
+- **The station** (`out.PoliceStation`): 3–4 officers at `house.posts` from the heist's start.
+  - They're part of the station, not the pool: killing them doesn't use a vehicle.
+  - Breaking in (the evidence room is locked with `Key_CareerEvidence`; lockpick or axe) makes
+    them hostile. A camera sighting does too.
+  - Station officers stay inside its `leash` unless they're pursuing someone who's wanted.
+- **Attackable:** cops take hits from the bat, axe, guns, grenades and cars. Hitting a cop makes
+  you wanted, and he and his partner fight back.
+- **Gunshots and explosions** within 120 studs of an officer count as a call to that spot.
+- Debug: `career cops`, `career pool`, `career wanted`, `career swat`.
+
+### M: monsters
+
+- **Outdoor creatures in Career** (outside only: woods, fields, dark streets; never inside lit
+  buildings; they give up at lit thresholds as today). The user's list (2026-12-11):
+  - by how common they are:
+    1. **cave creeps** (groups; `CaveCreep` and `CaveCreepPale`);
+    2. **grinners** (`ForestCreep`);
+    3. **hall creeps**, **cultists** and **gnomes** (rarer);
+    4. **Bigfoot** or **the teacher** (rarest);
+  - **no ghost kids ("no screaming kids"), no rats, no bats**;
+  - the existing woods dogs may stay as a minor kind;
+  - Bigfoot comes in after the crew kills a grinner tonight, as in Night 1, at most one a night;
+  - reuse Night 1's defs and behaviours (export them; don't change Night 1). Cultist and Gnome
+    models exist in `CreatorStore.Enemies`; give them simple Minions defs of your own if there's
+    no live def to reuse (check `backup/` read-only for the old Night 3 / Night 4 ones, and copy
+    with a `-- (from ...)` note);
+  - all of them are killable, as their defs already allow.
+- **The body count drives it.**
+  - Dead NPCs (residents, guests, guards, cops) and dead creatures **stay where they fell for the
+    rest of the night**; nothing tidies them before 7 AM.
+  - The more people the crew kills tonight, the more monsters come out: a spawn rate and an
+    at-once cap that rise with tonight's kill count (count it from `Bystanders` deaths:
+    agent P adds `Bystanders.onKilled(fn(model, by: Player?))`. Use it when it exists, else
+    poll `Bystanders.isDead` over `Bystanders.roots()` every couple of seconds; don't edit
+    Bystanders yourself),
+    plus a little with the hour and the crew size. The cap is about 16 at once.
+  - Calibration (the user: "if I massacred an entire party, I'd better be prepared to see
+    monsters semi-often"):
+    - 0 kills: an encounter (a creep group, a grinner) every 4–5 minutes or so, near the dark
+      edges;
+    - about 5 kills: every 2 minutes;
+    - 15 or more kills (a whole party): every 45–60 s, closer in, along the streets too.
+  - The teacher isn't a fixed late-night wake-up any more. He's a rare roll, likelier with more
+    kills: one appearance a night at most, never before midnight.
+- **The teacher is killable in Career.** Add an optional profile field to `server/Monster.luau`:
+  `killable = { health = 40 }`.
+  - Gun hits do the gun's minion damage. The bat does 1, the axe 2. Fire does 0.8/s while
+    burning. Grenades use the falloff above.
+  - His Down and stun still happen as today.
+  - At 0 he dies: TeacherRig's ragdoll collapse, and he stays down (no rise). The body stays.
+    He's out for the rest of the heist and comes back next heist.
+  - Nights without `killable` are untouched: **Night 1 never changes**.
+  - Low death groan only (deep voice, no text).
+- Debug: `career creatures`, `career spawn <Kind>`, `career kills <n>` (fake tonight's body count), `career teacher hp|kill|call`.
+
+### A: core, the board, saves
+
+- **Gear catalogue** in `shared/Nights/Career.luau` key `Gear` (ids, names, descriptions, prices,
+  kinds):
+
+  | id | kind | attribute | price | notes |
+  |---|---|---|---|---|
+  | `Lockpick` | ability | `CareerTool_Lockpick` | 250 | no slot |
+  | `WindowCutter` | tool | `CareerTool_WindowCutter` | 300 | |
+  | `Blowtorch` | tool | `CareerTool_Blowtorch` | 450 | |
+  | `Axe` | tool, hotbar | `CareerTool_Axe` | 350 | |
+  | `Grenade` | consumable, hotbar | `CareerCount_Grenade` | 3 for 120 | cap 9 |
+  | `ZipTie` | consumable | `CareerCount_ZipTie` | 5 for 50 | cap 20 |
+
+  - Bring toggles: `CareerKit_<Id>` (true by default once owned).
+  - `kitSlots(player)` counts brought tools that aren't abilities, plus one for each consumable
+    pack you have (2026-12-12: just a count now, no bag room).
+  - The Bag upgrade gets 6 levels (+2 each: 8 slots up to 20).
+  - Weapons (pistol, AK, napalm launcher) also show on the board, using the existing `Gun.buy` /
+    `BuyGear` path.
+  - Every attribute here is **saved** (Data's Career record, next to the upgrade levels).
+- **Hotbar.** `Items` entries in `shared/Nights/Career.luau` for `CareerAxe` and `CareerGrenade`
+  (using `Attr` to point at the attributes above), shown **only during Career**: gate them in
+  `client/UI/Hotbar.luau`. They need realistic icons (the lead makes them; use
+  `Config.IconImages[id]` when it's set).
+  - C registers their uses (`Items.registerUse`) and props (`Items.registerProp`).
+- **The board UI** (client `Career/Session`): a Gear section and a Weapons section next to the
+  upgrades. Quiet off-white Oswald, no big red text.
+- **Consumables are spent** with `Shared.Nights.Career.spend(player, id, n)` on the server: a
+  helper in A's `Upgrades.luau`, exposed as `Game.CareerGear` = `{ has, count, spend, give }`.
+  C, P and K call those.
+- **Lighting** belongs to T. A just keeps `Session` and the clock right.
+- **Wiring:** `Career/init.luau` loads every new part module that exports the usual hooks, in
+  this order: Loot, Storage, Handling, Tools, Grenades, Residents, Party, Guards, Cameras,
+  ZipTies, Cops, Police, Monsters, Creatures. A heist start calls each module's `start(out)`, and
+  7 AM calls each one's `clear()` / `stop()`, so new parts only need those hooks.
+- Debug: `career gear all` (gives every tool and full packs), `career gear reset`.
+
+## As built (phase 2, A)
+
+**Gear attributes** (player, written by the server, replicated, saved):
+- `CareerTool_<Id>` = true once an ability or a tool is yours (`Lockpick`, `Crowbar`,
+  `WindowCutter`, `Blowtorch`, `Axe`).
+- `CareerCount_<Id>` = how many of a consumable (`Grenade` cap 9, `ZipTie` cap 20, `Medkit` cap
+  3); nil at 0.
+- `CareerKit_<Id>` = a tool's "Bring tonight" toggle (Crowbar, WindowCutter, Blowtorch, Axe): `false` means
+  left at base; true or nil means brought. Buying sets it true. The lockpick has none, and nor do
+  consumables: a pack is always on you while you have any.
+- The catalogue is `Shared.Nights.Career.Gear`: `{ id, kind = "ability"|"tool"|"consumable", name,
+  desc, price, pack?, cap?, hotbar? }`. `GearById[id]` looks one up.
+
+**Pure helpers** in `Shared.Nights.Career` (attributes only, no requires; client or server):
+- `count(p, id)`, `owns(p, id)`, and `brings(p, id)` (alias `has`): yours and on you tonight.
+- `kitSlots(p)`: how many things `kitList` lists (no bag room since 2026-12-12).
+- `kitList(p)`: `{ { id, name, count? } }` in catalogue order, for the inventory's KIT list.
+- `kitAttrs()`: every attribute `kitSlots` and `bagSize` read. Watch these to keep `BagKit` and
+  `BagSize` fresh.
+- `toolAttr(id)` / `countAttr(id)` / `kitAttr(id)` give the attribute names.
+- `spend(p, id, n?) -> boolean` and `give(p, id, n?) -> number` write attributes, so they're
+  server only.
+
+**Server API**: `Game.CareerGear`, set in `Upgrades.init` before any part's `init`:
+- `has(p, id)`, `count(p, id)`;
+- `spend(p, id, n?) -> boolean` (false and nothing spent when you're short; consumables only);
+- `give(p, id, n?) -> number` (n defaults to a pack, clamped to the cap; a tool becomes yours and
+  brought; returns how many went in);
+- plus `owns`, `kitSlots` and `def(id)`.
+
+**Bag**: 6 Bag levels (+2 each: prices 120, 260, 480, 850, 1400, 2200). C's `Storage.bagSize`
+is `Shared.bagSize`: 8 + 2 a level, loot only (2026-12-12).
+
+**Hotbar**: `Items.CareerAxe`, `Items.CareerGrenade` and `Items.CareerMedkit` in
+`Shared.Nights.Career`.
+- Axe: Attr `CareerTool_Axe`, `Kit = "CareerKit_Axe"`, `Use`, `Swing`, Cooldown 0.55.
+- Grenade: Attr `CareerCount_Grenade`, `Use`, Cooldown 1. The hotbar fires `Use` on the press; C's
+  hold-to-aim can take the click first through `Hotbar.intercept`.
+- Medkit: Attr `CareerCount_Medkit`, `Use`, Cooldown 1 (K's Wounds registers the use).
+- `Only = "Career"`: `Config.itemInReach(player, item, mode)` hides an item outside a Career round
+  (Night 1 and the lobby). `Kit` hides it while it's left at base.
+- `UI/Hotbar` and `server/Items` (`has`, plus a re-equip on the Kit attribute) check it. Items
+  without `Only` or `Kit` take the old path unchanged.
+- Icons: `Config.IconImages["Career" .. id]` for the gear and the upgrades (CareerAxe,
+  CareerGrenade, CareerMedkit, CareerLockpick, CareerCrowbar, CareerBlowtorch, CareerWindowCutter,
+  CareerZipTie, CareerArmor). An entry without one shows its name in the picture's place.
+
+**The store** is the shop computer's website; see "As built (phase 2b, A)" below. Its requests
+(`"Drive"`): `{ career = "Upgrade", id }`, `{ career = "Gear", id }` (buy the tool or the next
+pack), `{ career = "Kit", id, on }` and `{ career = "LogOff" }`.
+
+**Save format.** Data's `Career` record:
+
+```lua
+Career = { Speed = 2, Bag = 3, Stamina = 1, Lives = 1, Armor = 2,   -- levels (absent = 0)
+           Tools = { Lockpick = true, Axe = true },        -- owned abilities/tools
+           Counts = { Grenade = 3, ZipTie = 10 },          -- consumables (absent = 0)
+           Kit = { Axe = false } }                         -- tools left at base (absent = brought)
+```
+
+- Loading a record without `Tools` / `Counts` / `Kit` gives no gear.
+- The save's change key includes every gear field.
+- Gear buys save at once. Toggles and spends ride the autosave and the save on leaving.
+
+**Wiring** (`init.luau` `PARTS`, in this order): Neighborhood, Loot, Storage, Handling, Tools,
+Grenades, Residents, Party, Wounds, Guards, Cameras, ZipTies, Cops, Police, Monsters, Creatures.
+All hooks are optional and pcall'd.
+- **Heist start:** `Neighborhood.resetDoors()`, then for each part in order: its phase-1 name if
+  it has one (`Loot.spawnHeist(out)`, `Residents.spawn(out)`), then `start(out)` if that's a
+  different function.
+- **7 AM:** `Storage.truckItems()`, `endHeist()` and `clearTruck()` first. Then for each part:
+  `Loot.clearHeist()` (Loot only), `clear()`, then `stop()` (each distinct function once). Then
+  `Minions.clear()` and the teacher's respawn.
+- **Session end:** the same without `stop`, then `Night.stop` runs every part's `stop()`. So
+  `clear` and `stop` must be safe to call twice.
+- The fixed teacher activation after `MonsterActivateDelay` is unchanged. M's Monsters keeps him
+  away until it decides.
+
+**Debug**: `night career gear all` gives every tool (brought) and full packs. `gear reset` takes
+it all away. `gear` alone lists what you have and how many things are in the kit.
+
+# Phase 2b: additions (2026-12-11, later the same day)
+
+The user's later asks, condensed:
+- "the catalog of stuff and player upgrades you can buy at the base ... your character gets on
+  a computer, and it's like he's ordering these from online";
+- "for cop and security guard aim, it'd probably have some success rate of like 30 percent ...
+  you can only tank like one bullet ... if you're down and alone that's it, if you have a
+  teammate with you, they can buy a medkit and use it to revive you, alternatively you can buy
+  bulletproof armor and upgrades for it, that can protect you from 1 bullet and scaling up";
+- "an abandoned scary house you can break in, but this one requires a crowbar or something,
+  because it has boarded up windows and doors, and inside is full of monsters";
+- the car crash sound at speed stays (the lead did that in FreeCar: a body, a creature or a shop
+  window hit at speed plays the full crash, at most one every 0.35 s).
+
+### A: the computer (the shop is a website)
+
+- **The board becomes a computer** on a desk in the base: a monitor, keyboard, mouse and an
+  office chair. Use a CreatorStore model if one fits, else build it from parts.
+  - Prompt "Use computer" (hold E 0.5 s). The camera eases onto the screen over about 0.6 s:
+    the player sits on the chair, or stands at the desk.
+  - The shop UI reads as **a web store in a browser window**:
+    - an address bar with a made-up generic URL, no real brand;
+    - the site header, then the existing UPGRADES / GEAR / WEAPONS as the site's sections;
+    - item cards with a picture, a price and ORDER.
+  - Ordering: "Order placed" (quiet), then the item is yours at once, as now. Optional flavor:
+    a cardboard parcel appears by the base door.
+  - "Log off" or Esc or walking away closes it.
+  - While at the computer, **clicks must not leak**: no flashlight toggle and no swings.
+    `client/Controls.inScene()` and `UI/Hotbar` already early-return during scenes. Make
+    `inScene` also true while a player attribute `AtComputer` is set. You may make that small
+    edit in `client/Controls.luau`.
+- **New catalogue entries:**
+
+  | id | kind | attribute | price | notes |
+  |---|---|---|---|---|
+  | `Crowbar` | tool | `CareerTool_Crowbar` | 200 | 1 slot; pries boards (C) |
+  | `Medkit` | consumable, hotbar | `CareerCount_Medkit` | 1 for 150 | cap 3 |
+  | Armor | **upgrade** `Armor`, 5 levels | player attr `CareerArmorLevel` (0–5) | 300, 600, 1000, 1600, 2400 | level n stops n bullets a heist |
+
+  - Hotbar entries: `Items.CareerMedkit` (Attr `CareerCount_Medkit`, `Only = "Career"`).
+    `CareerCrowbar` is not on the hotbar (a prompt tool, like the blowtorch).
+  - Icons: `Config.IconImages.CareerMedkit`, `CareerArmor`, `CareerCrowbar`. The lead uploads
+    them.
+  - All of it saved (the Career record), as with the rest.
+
+### K: wounds (new `Career/Wounds.luau`; cops and guards both use it)
+
+- **Aim.** `Wounds.hitChance(from: Vector3, player, shooter: "Police" | "Swat" | "Guard")`:
+  - base 0.30 (Swat 0.36);
+  - ×1.3 within 15 studs (never above 0.45), ×0.6 beyond 70 studs;
+  - ×0.7 sprinting;
+  - a seated driver or passenger gets no discount: "you're not safe in your car".
+  - Shooters roll it, then call `Wounds.shot` on a hit. K's `Cops.fire` and P's guards both
+    use it (replacing their own hit maths).
+- **`Wounds.shot(player, from, cause)`**, in order:
+  1. **Armor:** a player attribute `CareerArmor` (plates left tonight) above 0 loses one. A dull
+     thunk and a short hit on the screen edge; no health lost.
+  2. **First unarmored hit → Wounded:** health to 35% of max; attribute `CareerWounded = true`;
+     no natural regeneration while wounded; a slow dark-red edge pulse on the client.
+  3. **Second → Downed:** attribute `CareerDowned = true`; health held at 1. Can't stand: a slow
+     crawl (WalkSpeed about 3), no tools or items, can't drive (get out of the seat).
+     - **Bleed-out:** 40 s, then death.
+     - **"If you're down and alone that's it":** if nobody else in the heist is alive and not
+       downed, death at once.
+     - The last one standing going down kills everyone downed.
+     - Death goes through Round's lives as any death (with `DeathCause`).
+- **Revive.**
+  - A teammate with a medkit holds E 5 s on a downed player ("Patch up", the prompt on the downed
+    body; `Needs`-style "You need a MEDKIT" when they have none). That spends 1
+    (`Game.CareerGear.spend(p, "Medkit")`).
+  - The downed player is back on their feet, `CareerWounded` (one more hit downs them again),
+    health 50%.
+- **Self-use** (solo play): using the hotbar medkit while wounded and not downed takes 3 s
+  standing still. It clears `CareerWounded` and restores full health.
+- **Heist start:** `CareerArmor = CareerArmorLevel` (A's saved upgrade level). Clear everything
+  at the heist's end, on death and at respawn.
+- **Client:** new `client/Nights/Career/Wounds.luau`:
+  - small shield pips by the lives hearts, one per plate left;
+  - the wounded pulse;
+  - downed: the screen dims and greys, and one quiet line in off-white Oswald, "Bleeding out",
+    with a thin bar. No big red text.
+- Monster grabs, cuffs, falls and the rest are unchanged.
+- Debug: `career wound`, `career down`, `career armor <n>`.
+
+### L + T + C + M: the abandoned house
+
+- **T** reserves an `Abandoned` plot (90 × 70) at the town's edge, at the end of a dead-end
+  lane off the road graph.
+  - The lane stays lit up to its last stretch. Near the house, one dead or flickering street
+    light only: it must look wrong from the road.
+  - `Landmarks.build` gets it in `plots`.
+- **L** builds it (new `Neighborhood/Abandoned.luau`):
+  - a big two-storey decrepit house with a cellar;
+  - an overgrown yard, a dead tree, a sagging fence and a collapsed porch corner;
+  - **every door and ground-floor window boarded**. Upper windows are boarded or broken.
+- **The boards.**
+  - Each set of boards is a model tagged `CareerBoards`, with attr `HouseId`, covering a door or
+    window gap. It's solid until pried.
+  - The house entry: `kind = "Abandoned"`, `tier = 4` (old valuables: antiques, an old jewelry
+    box, silver, cash in a tin, a painting, a cellar safe), no residents, no cameras, no
+    guards, no `corners`.
+  - It has `monsterSpots = { CFrame }` (10–12 across its rooms, cellar and attic) and
+    `leash = { center, radius }` (the house).
+  - Inside it's unlit except moonlight through gaps: dust, sheeted furniture, a collapsed stair
+    section you climb round. Nothing floats.
+- **C:**
+  - The crowbar pries boards: hold E 2.5 s ("Pry the boards", `Needs` "You need a CROWBAR").
+    Loud-ish creaks, `Noise` about 60. The boards drop to the floor and the gap opens.
+  - The axe chops them too: 4 s, much louder.
+  - Nothing else opens them; not a grenade either, so the house stays a crowbar job.
+- **M:**
+  - The house is **full of monsters** from the heist's start: at the `monsterSpots`, about 9–12
+    of cave creeps, pale creeps, hall creeps, grinners and a cultist or two.
+  - They're dormant (idle, out of sight) until someone's inside or the boards come off.
+  - They stay inside the house's `leash`. The "no more after 6 AM" rule is for new outdoor
+    encounters only; these are already there.
+  - Bodies stay. They don't count towards the kill-driven outdoor rate (that's people only).
+- Debug: `career abandoned` (teleports you to its lane).
+
+## As built (phase 2b, A)
+
+**The shop computer** (server `Career/Base`, client `Career/Session`):
+- A desk against the site office's yard wall: a monitor (its screen part is `ShopScreen`, showing
+  the site's home page), a keyboard, a mouse, a clamp lamp and an office chair pushed back.
+  - `CreatorStore.Career.OfficeDesk` and `CreatorStore.Career.OfficeChair` replace the plain
+    desk and chair when they exist. The monitor stays a build of its own.
+  - `Base.screen()` returns the screen part.
+- The prompt is "Use computer" (hold E 0.5 s, 7 studs), in Base phase only.
+  - The server sets player attribute `AtComputer` and fires `"CareerShop"`.
+  - It clears the attribute on `{ career = "LogOff" }`, more than 14 studs from the screen,
+    death, leaving Base phase, or the session's end.
+- `client/Controls.inScene()` is also true while `AtComputer` is set, so clicks and F don't
+  leak.
+- The client eases the camera onto the screen over 0.6 s (Scriptable; it eases back and returns
+  to Custom on close) and hides the prompt locally.
+- The store appears as a browser window over the screen:
+  - a tab, `‹ ›`, and an address bar reading `https://lateshift-supply.example/<section>/<item>`
+    (the reserved `.example` domain: no real site);
+  - the site "LATE SHIFT SUPPLY", its tagline and your account balance;
+  - nav UPGRADES · GEAR · WEAPONS · PRANKS. Each section is a list on the left and the picked
+    item's page on the right (2026-12-12; it was a grid of cards):
+    - a row has a thumbnail, the name, a status line ("Level 1 of 3", "Yours till it's lost",
+      "Have 5 / 20", "Owned · bringing tonight" or "Owned · left at base") and the price, dimmed when you
+      can't pay it, or the state (`Owned`, `Maxed`, `Full`, `Locked`);
+    - a click picks it; the section's first item is picked until then;
+    - the page shows the picture large, the name, the line about it, the status (or the
+      "Bring tonight" box for an owned tool or gun), and a till: `PRICE` (`PRICE FOR 5` for a
+      pack), how short you are, and `ORDER` / `ORDER 5`. When there's nothing to order, the state
+      takes the price's place and ORDER is hidden;
+  - a footer with the loot bag's slots ("Loot bag: 8 slots."), and a quiet "Order placed ·
+    <name>" once the money goes.
+- It closes on LOG OFF, Esc (also the game menu opening), Backspace, moving more than 3.5 studs
+  from where you stood, going down, a fade, or leaving Base phase.
+- No parcel flavor yet.
+
+**New catalogue entries:**
+- `Crowbar`: a tool, `CareerTool_Crowbar` (and `CareerKit_Crowbar`), 200 coins, not on the
+  hotbar.
+- `Medkit`: a consumable, `CareerCount_Medkit`, 1 for 150, cap 3, hotbar `Items.CareerMedkit`
+  (`Only = "Career"`).
+- The `Armor` upgrade: 5 levels (300, 600, 1000, 1600, 2400).
+  - Its level is player attr **`CareerArmorLevel`**, through the upgrade's `attr` field:
+    `Shared.Nights.Career.upgradeAttr(id)` gives each upgrade's attribute.
+  - `Upgrades.apply` keeps it a number 0–5 while a session runs.
+  - It's saved as `Career.Armor`. Data now takes its upgrade list from
+    `Shared.Nights.Career.Upgrades`.
+
+## As built (phase 2, P)
+
+**Files:** server `Career/Residents`, `Guards`, `Cameras`, `Party` and `ZipTies` (new except
+Residents); client `Career/People`; small additions to `server/Bystanders`; P's sounds in
+`Shared.Nights.Career` Sounds (`CareerParty1/2`, `CareerYell1/2`, `CareerZip`, `CareerSpark`).
+
+**Bystanders (additive):**
+- `Bystanders.onKilled(fn(model, by: Player?))` fires once per death (the shooter, the bomber or
+  the driver as `by`).
+- `Bystanders.setScripted(model, on)` hands a body to its own AI or back to the wander.
+- Spawn opt `quiet = true`, the default for every `"Career..."` group: a bonk is a body-fall
+  thud. No "BONK!" pop text, no slap, no feed line.
+
+**Residents** (`Residents.kit` is the shared toolbox Guards, Cameras, Party and ZipTies use:
+sight, walking, leash, poses, voice, hit checks):
+- States: Calm, Return, Flee, Cower (crouched in a corner, maybe dialing), Frozen (hands up:
+  gun or axe out within 5 studs), Out, Tied, Dead.
+- The cry is TTS only. They flee to the corner farthest from you on that floor, and 5 s later
+  the call goes through (`Cops.dispatch(house, "911")`), unless they're knocked out, killed,
+  tied, frozen or hit by a thrown thing (the phone drops). A house calls once per 40 s.
+  Housemates within 34 studs hear the cry.
+- Body attributes: `Resident` = house id, `Role` = `"resident"` | `"guest"`, `PhoneUp`,
+  `DialAt`.
+- API:
+  - `houseAt(pos)`, `litHouseAt(pos)` (M: lit, lived-in, not Abandoned)
+  - `peopleOf(house)`, `stateOf(model)`, `homeOf(model)`, `isRuined(house)`
+  - `scatter(house, at?, by?, why?)`, `calmHouse(house)`
+  - `onScatter(fn(house, by, why))`, `onAttacked(fn(house, by, model, how))`
+
+**Party:** a speaker per party (a `CareerSpeaker` from the map, `CreatorStore.Career.PartySpeaker`,
+or a plain cabinet). Its attributes are `Music`, `MusicT0`, `Playing`, `Broken` and `HouseId`;
+the clients play it positionally and muffled through walls.
+- Guests dance (classic R15 emotes) or face each other.
+- It panics on a gunshot within 70 studs, a blast within 120, glass within 35, an axe within
+  30, a guest downed in view, a weapon seen or a broken speaker. Then the music cuts, there are
+  up to 5 screams, guests scatter and 2–3 of them dial.
+- The music comes back after 150 s if nobody died and nobody is near.
+- API: `Party.panic(house?, at?, by?, why?)`, `Party.breakSpeaker(part, by?)`.
+
+**Guards:**
+- Counts and routes come from `guardRoutes`; the fallback is TechShop 2, Rich 1–2, Mansion
+  5–6. They stay inside the leash.
+- He watches for 4 s, then radios (`Cops.dispatch(house, "guard")`, with one more radio per 60 s).
+- He fights when you're armed (gun within 30 studs, melee within 10) on the grounds, or once
+  you hurt anyone.
+- He fires about once a second up to 90 studs, through car glass. He uses `Wounds.hitChance(...,
+  "Guard")` and `Wounds.shot(..., "Shot by a guard")`; without Wounds, a 30% roll and 10
+  damage.
+- He never shoots or chases the downed.
+- He takes 4 hits; a bat or axe puts him out for 20 s. Body attributes: `Guard`, `GuardState`.
+- API: `Guards.alert(house, pos, player?, why?) -> number sent`, `Guards.attacked(house, by?,
+  pos?)`, `Guards.has(house)`.
+
+**Cameras:**
+- Each camera is a `house.cameras` part or a `CareerCamera`-tagged part, its head anchored.
+- The sweep is a shared clock (`SweepBase`, `SweepT0`, `SweepPeriod`, `SweepAngle`); clients
+  rotate the head and run the LED (`Spotting`, `Broken`).
+- Seeing you is 45 studs in a 50° cone, ×0.45 crouched in the dark and ×1.15 with your light
+  on. After 1 s it calls `Guards.alert`; with no guards there (Police), it calls
+  `Cops.cameraAlert(house, pos, player)` if K adds it, else `Police.cameraAlert`, else
+  `Cops.alert(pos, player)`.
+- A camera breaks from a gun, a bat or axe, a throw at 16+ studs/s, or a blast within 12 studs.
+- API: `Cameras.breakCamera(part, by?)`, `Cameras.isBroken(part)`.
+
+**Zip ties:**
+- `ZipTies.register(model, { canTie = fn(model) -> bool, onTied = fn(model, by) })` gives
+  anyone the "Tie up" prompt (hold E 1.5 s, 5 studs). It spends `CareerGear.spend(p, "ZipTie")`,
+  falling back to the `CareerCount_ZipTie` attribute, and the prompt is hidden without ties.
+- Tied people sit on the floor all heist (attribute `Tied`).
+- K can register cops too. Also `ZipTies.isTied(model)`, and `ZipTies.tie(model, by?)` (free).
+
+**Hits on gadgets:** Gun has no world-hit hook, so clients report hits on cameras and speakers
+as `Drive {career = "PHit", part, how = "gun" | "melee"}`. The server checks for a recent
+gunshot or an equipped melee tool, the range and the line of sight.
+
+**Debug:**
+- `career residents [spawn|scare|calm]`
+- `career guards [spawn|hostile|calm]`
+- `career cameras [break|fix]`
+- `career party [panic|resume]`
+- `career ties <n>`
+
+## As built (phase 2, K)
+
+**Files:**
+- `server/Nights/Career/Cops.luau`: the police.
+- `server/Nights/Career/Police.luau`: cars and uniforms only. It has no part hooks, so loading
+  it as a part does nothing.
+- `server/Nights/Career/Wounds.luau`: what rounds do to survivors.
+- `client/Nights/Career/Cops.luau`: the car drive smoothing, light bar, siren, engine, shot
+  sounds, radio chatter and the cuff bar.
+- `client/Nights/Career/Wounds.luau`: plates, wounds and the downed screen.
+
+People.luau's old `CareerCruiser` and cuff code no longer fires: cars carry the new
+`CareerPoliceCar` tag, and K's client file handles the `"CareerCops"` events.
+
+**The pool:**
+- `POOL` = 5 vehicles a night, each with a persistent crew. A car that leaves and comes back is
+  the same slot; its dead stay dead.
+- A dispatch takes a home vehicle with a live crew, then a fresh one. It fails once every crew is
+  dead or out.
+- After any officer dies, dispatches are strong units while the pool has one. A strong unit is
+  an SUV (a bay cruiser swaps for it only when nobody is within 150 studs) with 4 Tactical
+  officers: 10 HP, rifles, the "Swat" hit chance.
+- Strong units drive to the wanted's freshest `lastKnown`, hunt for 80 s, and redeploy (up to 3
+  times) to news more than 220 studs off.
+
+**The station:**
+- With `out.PoliceStation`, cars park nose-out in `bays` from the heist's start, leave through
+  `exit` (or 16 studs ahead of the bay) and back into the bay on return. The response is 9–15 s.
+- Without a station, cars come and go via `PoliceIn`, with a 16–26 s response.
+- Posted officers (`house.posts`, outside the pool) turn hostile on any of:
+  - someone seen inside;
+  - the evidence door unlocked, opened or broken;
+  - glass, an axe, a torch, a shot or a blast on the grounds;
+  - `Cops.alarm` / `Cops.cameraAlert`.
+  Hostile posted officers call one car out after 6 s and stay inside the leash unless pursuing
+  someone wanted.
+
+**Pursuit and sight:**
+- Pursue speed 15 (a sprint is 20); sight is 72, 58 once chasing.
+- They lose you 4 s after losing sight, then hunt your last spot.
+- Seated players are seen. Shots ignore the car, so the body inside takes the round.
+- Cuffs: 1.2 s within 3 studs, broken past 5; never while you're seated. Being cuffed counts as
+  a catch (lives as usual, and the bag drops).
+- The downed are cuffed, never shot.
+
+**Hurting officers:**
+- Damage: Gun / Flame 1, bat 1, axe 1 per C's `Bystanders.shot` call (2 a swing), run-over
+  floor(speed / 5), blast 3.
+- A blast with no reach kills within 7 studs and hurts within 14.
+- Whoever hurts an officer is wanted for the rest of the heist.
+- A gunshot or explosion within 120 studs of an officer is a call to that spot.
+- Bodies stay all night.
+
+**Wounds:**
+- `Wounds.hitChance(from, player, "Police"|"Swat"|"Guard")`: 0.30 / 0.36 / 0.30. Within 15
+  studs it's ×1.3 (capped at 0.45); past 70 studs ×0.6; sprinting ×0.7. Seated players get no
+  discount.
+- `Wounds.shot(player, from?, cause?)` returns `"Armor"`, `"Wounded"`, `"Downed"`, `"Dead"` or
+  `"None"`:
+  - an armor plate (`CareerArmor`) stops it;
+  - otherwise you're Wounded: health is capped at 35% with no regen;
+  - a second hit puts you Downed: health 1, `Ragdoll`, ejected from the car, crawling at speed 3,
+    40 s until you bleed out (`CareerBleedAt`);
+  - downed alone, or once nobody is left standing, you die;
+  - a round into a downed player kills them.
+- Revive: a "Patch up" prompt (hold 5 s, `Needs` = CareerMedkit) on the downed player's root
+  spends a medkit and brings them back to 50% health, still wounded.
+- Hotbar medkit: 3 s standing still clears the wound and restores full health.
+- `start` sets `CareerArmor` = `CareerArmorLevel`; `clear` / `stop` are idempotent.
+- P's guards can use either `require(script.Parent.Wounds)` (`kit.part`) or
+  `Game.CareerWounds`, which is set at Wounds' init.
+- If init.luau ever stops loading Wounds, Cops runs its hooks itself.
+
+**APIs:**
+- `Cops.dispatch(house | id | Vector3, why?)` and `Cops.alert(pos, player?)`
+- `Cops.alarm(house, pos, player?)`, also exported as `Cops.cameraAlert`
+- `Cops.hurt(model, dmg, by?, from?, cause?)`
+- `Cops.isOfficer`, `isWanted`, `lastKnown`, `active`, `pool`, `describe`
+- `Cops.onPlayerDied` / `onPlayerRespawned`
+- Client events, `"CareerCops"`: `shot`, `radio`, `cuff`, `arrest`. `"CareerWounds"`: `plate`,
+  `wounded`.
+
+**Debug:** `career call [H1]` · `cops` · `pool` · `wanted [off|list]` · `swat` · `wound` ·
+`down [test]` · `armor <n>`.
+
+# Phase 2c: cultists and the cell (2026-12-11, later still)
+
+The user: "cultists will be in groups ... keep the monsters inside [the abandoned house], and the
+cultists are on the outside, cultists may wander the sidewalks ... not aggressive, they will just
+stare at you until you leave them, and they will stand still until you leave, if you attack them
+then they will attack you, if they down you, they won't kill you ... you'll wake up teleported in
+the basement of the abandoned house ... locked in a jail cell ... the key is within reach and you
+have to grab it, from the cell, then you can unlock yourself out, getting killed by cultists
+doesn't count as a death ... the cultists move fast ... maybe they can hold some kind of dagger".
+Also: **the currency is dollars**. Every player-facing amount is written `$1,000` (`+$25`,
+`3 for $120`). The word "coins" never shows. Internal names (`Coins` attributes, Data's `Coins`)
+stay as they are: no save migration.
+
+### M: cultists (Career only; Night 1 untouched)
+
+- **Not in the abandoned house.** Its stock is creatures only (cave creeps, pale creeps, hall
+  creeps, grinners).
+- **Groups of 3–5** from the heist's start, 2–3 groups. They wander the town's sidewalks slowly
+  (offset from `out.Road`) and its dark edges. They're not part of the kill-driven encounter
+  rate.
+- **Passive.** A player within about 35 studs and in sight: the whole group stops and turns to
+  stare at the nearest one. They stand still until every player is beyond about 45 studs or out
+  of sight for about 4 s, then wander on. No sounds, no text.
+- **Provoked.** Any hit on a cultist makes its whole group hostile to whoever did it. That's the
+  bat, axe, gun, grenade, fire or the car (the car still kills the one it hits).
+  - They're fast: about 22 (a sprint is 20). They carry daggers (`CreatorStore.Career.Dagger`,
+    else a primitive blade in the right hand), with a slash about once a second.
+  - They give up after about 20 s out of sight, or 150 studs from where it started. Then they
+    calm down and wander again.
+  - They can't reach anyone seated in a car: they surround it and wait.
+- **A cut.** `Wounds.cut(player, from)` (the lead added it) wounds on a first cut; plates don't
+  stop blades. If it returns false (already wounded or down), they **take** you:
+  - **no death, no life lost**, nothing in Round;
+  - a fade to black, one quiet line ("You come to somewhere cold.");
+  - you're moved to the abandoned house's cell (`house.cell.inside`), with
+    `Wounds.heal(player, 0.6)`;
+  - the bag drops where you fell (`Storage.dropBag`, as an arrest);
+  - the cell is re-locked and its key put back on its hook.
+  - Taken, the group calms and walks off.
+- **The cell** (L builds it; `house.cell`):
+  - Inside, a prompt on the key, "Reach for the key" (hold E 1.5 s), works from inside the bars.
+    Then "Unlock" on the cell door from inside.
+  - A teammate outside can take the key and open it too.
+  - The door swings open on its hinge (CanCollide off).
+  - The basement's creatures (2–3 of the house's stock, none within 12 studs of the cell door)
+    stay dormant until the cell opens. Then the house is awake.
+  - Two players taken share the cell (two wake spots).
+- Cultist bodies stay. Killing cultists doesn't count as killing people (the encounter rate).
+
+### L: the cell (in the abandoned house's cellar)
+
+- An iron-barred cell of about 8 × 8 studs: a cot, a bucket, straw.
+- A barred door model tagged `CareerCell` (attr `HouseId`), its pivot on the hinge side.
+- The key on a nail or a small table **just outside the bars, about 3–4 studs from them, reachable
+  from inside**. Use the `Key` CreatorStore model if one fits, else a small brass key.
+- `house.cell = { inside = { CFrame, CFrame }, door = Model, key = BasePart }`.
+- The cellar is dark but readable: one dim bulb or a lantern. Nothing floats.
+
+## As built (phase 2, T)
+
+Files: `Neighborhood/Layout.luau` (phase 2d: the plan for one seed, pure data),
+`Neighborhood/init.luau` (builds the plan: terrain, roads, lights, houses, vacant lots, the park,
+woods, plots, road graph), `Houses.luau` (templates, basements, cameras, floods, safes),
+`Furniture.luau`, `Parts.luau` (`fit`, `weld`, colours), `client/Nights/Career/World.luau`
+(grades, the unsteady lamp, the fountain loop). Local coordinates below: world = (4000, 0, 0) +
+(x, y, z); ground ≈ 2 (`out.Ground`).
+
+**The seed (phase 2d).**
+- `Neighborhood.build(root, out, opts?)`: `opts.seed` is a number, or nil for a random one. The
+  same seed gives the same town: Layout and every builder draw from `Random.new(seed)`, and each
+  lot gets its own seed from it. `out.Seed` holds the seed, and so does the Neighborhood
+  folder's `Seed` attr.
+- `Neighborhood.destroy(root)` destroys `root.Neighborhood` and `root.Landmarks`. `build` calls
+  it itself if a town is still there.
+- `out` is refilled in place: `table.clear(out)` first, then every field. There's no module
+  state: each build's working set is a local `Town` record.
+- Each build fills the box's terrain again first: air over y 0..32, then the ground and the
+  grass. Once `root.BaseCamp` exists, it leaves base camp's corner (x, z ≥ 580) alone
+  (`Base.reground` redoes that corner).
+- It yields after the terrain, after the lamps, after each house, after the park, and every 6
+  woods columns.
+- The print: `[Career] town seed N: <kind site, …> · shop <kind> · <counts>, park <feature>`,
+  then the phase-2 parts/lights/times line.
+- `out.Town = { seed, sites = { Mansion = "M2", … }, shop, roads = { names }, houses, vacant }`.
+
+**Roads.**
+- Always: Maple Loop (x ±280, z -220..200), Mill Road (z -10) and County Road 9 (east from
+  (280, -10); the police come in at (925, -35)).
+- Present when a site needs them, else at random when they're clear of the plots:
+  - Main Street (z -10, x -280 → -520, with sidewalks), 70%;
+  - Pine Court (x 0, north to a circle at (0, -410), r 30), 60%;
+  - Elm Court (x 150, south to a circle at (150, 290), r 30), 35%;
+  - Rail Street (x -520, south to a turnaround at (-520, 262)), 65%.
+- The abandoned house's dead-end lane is one of three, each gravel at the end:
+  - Hollow Lane (x -520 north, ending at (-520, -250));
+  - Quarry Road (x 780, north off County Road 9, ending at (780, -318));
+  - Rail Street's long run past the tracks (ending at (-520, 428)). The rails are cut where it
+    crosses them, with a crossing sign each side.
+- `out.Road` covers every road present: ring nodes at 0.6 r round each turning circle, and a
+  road that leaves another between its nodes is joined to the two nearest.
+
+**Sites** (`out.Town.sites`; Layout's `SITES`). Each landmark takes the first site, in shuffled
+order, that fits with the others: the roads it needs clear of every plot, and the plots 8 apart.
+After 40 tries it falls back to M1 P1 W1 S1 A1 G1 K2. Over 300 seeds there were 221 different
+combinations. (z < 0 is north.)
+
+| Landmark (size) | Sites |
+|---|---|
+| Mansion (180 × 160) | M1 beyond Pine Court's circle · M2 beyond Elm Court's · M3 County Rd 9 at x 810 |
+| Police (120 × 90) | P1 County Rd 9 at x 630 · P2 the loop's east side at z 110, facing west · P3 Main St at x -440, south side |
+| Apartments (70 × 50) | W1 Main St at x -410, south side · W2 Mill Rd at x -20, south side · W3 Rail St at z 160, west side |
+| Shop (80 × 60) | S1 Main St at x -430, north side · S2 County Rd 9 at x 480 · S3 Mill Rd at x 140, north side |
+| Abandoned (90 × 70) | A1 Hollow Lane's end · A2 Quarry Road's end · A3 Rail Street's long end |
+| GasStation (70 × 50) | G1 County Rd 9 at x 340, south side · G2 Main St at x -340, north side · G3 Mill Rd at x -20, north side |
+| Park (190 × 178) | K1 the loop's north block (x ±95, z -204..-26) · K2 its south block (z 6..186) |
+
+**Plots** (`out.Plots`, also the `plots` argument): `Mansion`, `Police`, `Apartments`, `Shop`,
+`Abandoned`, `GasStation`.
+- Each: `cf` (ground centre, LookVector to the street), `size`, `curb` (on the near lane, facing
+  along it; a ring node at the court sites), `ground`, `site`, `kind`, and
+  `paint(x0, z0, x1, z1, material)` (terrain, in `cf`'s object space).
+- `Shop.kind` = `Shop.variant` = TechShop | JewelryStore | Boutique, about a third each.
+- Police also gets `mouth` (a CFrame on the front edge at plot-local x 33, the middle of
+  PoliceStation's lot) and `exit` (the near lane at the mouth, heading along the plot's right,
+  which is toward town on every site). The exit is a road-graph node joined to the two nearest.
+- `Landmarks.build(root, out, plots)` runs if `Neighborhood.Landmarks` exists (FindFirstChild +
+  pcall; a warn on failure), after `out.Road`/`out.Plots`, before the woods. Trees keep 4 studs
+  off every plot. Only the Abandoned plot is pre-painted (weeds, bare earth).
+- The park isn't a plot: T builds it.
+
+**Houses** (16–20, ids H1.. in slot order; vacant lots are V1..). Layout has 35 slots along the
+roads that can be present. They're filled in this order:
+1. a Party house in about 80% of towns (party-tagged slots);
+2. Rich 1–3: walled colonials on the rich-tagged slots (big lots outside the loop, Pine Court's
+   stem);
+3. Hood 2–5: bungalows, Rail Street's slots first;
+4. 1–2 vacant lots;
+5. Homes (ranch, cottage or farmhouse; 45% of ranches get a garage) up to the house count;
+6. basements in 3–6 houses (farmhouses and colonials; Homes are rebuilt as farmhouses to make
+   up the count).
+
+Every lot must fit clear of the roads, the plots, the lay-by, the field, the rails, base camp
+and the other lots.
+
+Per lot:
+- a colour, unique for its colour and type ("the faded blue bungalow");
+- locks;
+- at the Rich, 1–2 cameras and 1–2 guard beats, and a safe in the study (or in the basement,
+  when there is one);
+- how much of it is lit, a car, a fence, and on some ranches an office instead of the second
+  bedroom;
+- its own seed for its furniture and yard.
+
+Per entry, beyond the contract (unchanged from phase 2):
+- `rooms[i].floor` (-1 basement, 0 ground, 1 upstairs; basement rooms are named "basement …").
+  Windows and inside boxes carry a `Floor` attr on the same scale.
+- `leash`: the house + 5 for most; the walled lot at Rich; the house + back yard at Party.
+- `guardRoutes`: world points on the ground.
+- `corners`: 4 per room, world.
+- `cameras`: heads tagged `CareerCamera`, attr `HouseId`, LookVector = view.
+- `safes`: a Model tagged `CareerSafe`: PrimaryPart `Body`, a `Door` part with a `Hinge`
+  attachment and attr `Hinge` (world CFrame), a `Loot` attachment in `Body`.
+- `speakers` (Party: parts tagged `CareerSpeaker`) and `partyFloor = { center, size }` (Party).
+- `doorStates`, `frame`, `porchLight`.
+
+House models carry attr `HouseKind`. Rich fronts: a brick wall with pickets (not jumpable) and
+an open iron gate; the side and back walls can be climbed. The party's guest cars stand on
+Layout's `guestSpots`, which are clear of lamps, driveways and junctions.
+
+**Vacant lots** (model `Vacant_V1`…, attr `Vacant`; not on `out.Houses`):
+- weeds and bare earth, and a FOR SALE board at the front;
+- 40% have an old slab with two pipe stubs;
+- a tree or a stump, and one rock spot.
+
+**The park** (folder `Neighborhood.Park`; `out.Park = { center, size, fountain, feature, site }`).
+It fills K1 or K2.
+- The fountain: a stone basin (16 rim blocks) of glass water (`FountainWater`, tagged
+  `CareerFountain`, with a soft cool PointLight), a pedestal and bowl, and a small particle
+  jet. If `Career/Fountain` is stocked it's used, and an unseen `FountainWater` part carries
+  the tag.
+- Paved (terrain Pavement): a plaza (r 18), a ring path (r 52), a path straight through between
+  the two roads, and a path out to the corner feature.
+- Mown lawn, and 4 round flower beds (soil, a stone curb, leaf clumps with flowers).
+- 8 benches: 4 round the fountain and 4 on the ring facing out (`Career/ParkBench` if stocked).
+- 5 bins (`TrashCan`).
+- 9 lamps: iron posts with a lantern and one warm cone each (40 / 150° / 3.5). They're tagged
+  `CareerStreetLight` and are on `out.StreetLights`.
+- Up to 11 pines on the outer lawns (`Career/ParkTree` if stocked), and 3 hideable bushes in
+  the corners.
+- Low hedges (3.2 tall) with gaps at the path ends and halfway along each side.
+- In one corner, 50/50: a gazebo (8 posts, rails, a stepped roof, a step up) or a playground
+  (swing set, slide, seesaw, bark underfoot).
+- About 300 parts and 10 lights. No loot spots, no people, no `out.Houses` entry; creatures and
+  the wild ground may cross it.
+- The sound: client/World loops `CareerFountain` from every `CareerFountain`-tagged part
+  (Volume 0.6, InverseTapered, 8–60 studs). A new town's fountain gets its own.
+
+**Lights.** Layout places them (`plan.lamps`).
+- One shadowless sodium SpotLight per pole: 52 range, 125°, 4.5 (corners 58 / 140°).
+- About every 48 studs on each road (56 on County Road 9), alternating sides. When something is
+  in the way (a driveway mouth, a guest car, a sign, a frontage), the lamp shifts ±6 or ±12
+  along the road or moves to the other side.
+- None along a storefront or the gas station's forecourt, at the police lot's mouth or at the
+  estate's gate: there's a lamp just past each front corner instead.
+- Two at each junction (opposite corners when they're free). Two round most turning circles;
+  none at the gravel ones.
+- Every lamp is lit. The dead-end lane is lit up to its `darkAfter` (Hollow Lane 150, Quarry
+  Road 170, Rail Street's long run 300). Past that it's dark, and one lamp near the end has attr
+  `Unsteady`: the client stutters it every 2–6 s and lets it rest at 35–70 %.
+- Over 300 seeds: 79–102 road lamps (avg 93). No point on a lit stretch of road is more than 44
+  studs from a lamp. The park adds 9.
+- House lights are as in phase 2: a porch light, warm lit-room glass and ceiling lights, Rich
+  floods (2 each) and gate lamps, Party deck bulbs and the fire pit (`FlameLight`).
+- Estimate: about 290 lights for the town with L's landmarks. The build prints exact counts.
+
+**Grades** (World): STREET ambient 7.2, outdoor (4.2, 4.3, 4.7), exposure 0.32; WOODS 3.5 /
+(2.6, 2.7, 3.1) / 0.18; INDOOR 2.9 / 0.06.
+- The street grade (folder attr `Core`) is Layout's `plan.street`:
+  - the loop ± 24 and the field side;
+  - every lot (+6), every plot but the abandoned house's (+12), the park (+12), the paved courts;
+  - each lit road's corridor (±30) up to its dark stretch.
+- The abandoned house is in the woods grade.
+- World reloads `Core` on a new Neighborhood folder or a new gs `CareerTownSeed` (R).
+
+**Wild ground** (`out.Wilds`): 11 candidate circles, each shrunk to keep 8 off the lots, the
+plots (but the abandoned house's) and the park, and dropped when too little is left.
+
+**Parts.** Estimated 12–14k for the town: houses ~7–8k, the park ~300, the woods capped at
+2,700 parts, the rest roads, lamps and extras. Each house is built a frame apart.
+
+**CreatorStore.Career names tried** (primitive fallbacks otherwise):
+- houses: `Safe` (used only if it has `Body` and `Door`), `SecurityCamera`, `PartySpeaker`,
+  `DJTable`, `Sofa`, `Bed`, `Fridge`;
+- the park (phase 2d): `Fountain`, `ParkBench`, `ParkTree`;
+- the existing `OldCar`, `TrashCan`, `RustyDrum`.
+
+**Checking it offline.** `Layout.luau` has no requires, so it runs in Lune over thousands of
+seeds. The checks:
+- every landmark is present, the counts are in range, and nothing overlaps;
+- every lot is clear of the roads;
+- no lamp stands in a lot or on the road, and no two lamps are within 9;
+- exactly one unsteady lamp;
+- no dark road point on a lit stretch.
+
+`init.luau` was also smoke-tested in Lune with stubbed engine services: 80 seeds, a
+same-seed rebuild with identical counts, `out` kept and cleared in place.
+
+## As built (phase 2, C)
+
+**Files.** Server `Career/Loot`, `Storage`, `Handling`, new `Tools` and `Grenades`; client
+`Career/Carry`, `Bag`, new `Throw`. A small additive edit in `server/Search.luau` (below). Shared:
+C's own Sounds entries and the `Grenades` numbers in `Shared.Nights.Career` (nothing else there).
+
+**Loot** (70 kinds). The old 33, plus electronics (gaming PC, drone, smartwatch, VR headset,
+graphics card, earbuds, monitor, projector, boxed phone), mansion pieces (gold bar, diamonds,
+luxury watch, cash stack, statue, fine art, crystal bowl, candelabra), evidence (cash bag and evidence
+box, premium-only; gold chain), hood (old radio, sneakers, burner phone, loose cash), party
+(speaker, DJ deck, mirror ball) and the abandoned house's old valuables (antique clock, old jewelry
+box, silver tea set, cash tin, old portrait, pocket watch, gramophone).
+- `Loot.TIER` by house kind: Hood 0.5, Home / Apartment 1, Party 1.2, Rich 2, TechShop 2.5,
+  Police 3, Abandoned 4, Mansion 5 (`house.tier` wins when set). Value = base × tier with spread,
+  rounded to $5 above $100. Kinds have `places` (the house kinds they turn up in, 3 % elsewhere),
+  `premium` (the slots they fill: `"safe"`, `"vault"`, `"evidence"`), `onlyPremium` and `boost`.
+- Rooms whose name holds `vault` or `evidence` are filled (every spot) from the premium kinds.
+- New: `Loot.pick(room?, houseKind?)`, `Loot.pickPremium(slot, houseKind?)`,
+  `Loot.spawnPremium(slot, cf, { house, tier, kind })`, `Loot.entryFor(kind, tier?)`,
+  `Loot.tierOf(house)`, `Loot.spawnAt(item, cf, { tier })`.
+- Every player-facing amount reads `$1,000` (prompts, trunk and truck lines, the bag HUD).
+
+**Storage.** `bagSize` = 8 + 2 × Bag level (2026-12-12; it was 6 + 2 × level less the kit). Gear
+wrappers prefer `Game.CareerGear`, else the shared helpers, else the attributes:
+`Storage.gearCount / hasGear / spendGear / giveGear / kitList / kitSlots`. The player attribute
+`BagKit` (JSON `{ id, name, count? }`) mirrors the kit for the inventory; the bag refreshes when any
+`CareerTool_` / `CareerCount_` / `CareerKit_` attribute changes.
+
+**Tool prompts** (`CareerToolPrompt`; Tools and Handling make them, client Carry applies them).
+Attributes: `Tool` (gear id), `Action`, `Hold`, `On`, `Need` (shown with no hold to whoever lacks
+the tool: E gives the server's "You need a …" line), `Unless` (hidden from whoever has that tool),
+`Over` (while it's yours, the other prompts on its part are out of reach, unless one `Needs` an
+item you hold: your key wins; two Over prompts that are both yours both stay, either works). The
+server always checks again.
+
+**Tools** (`Career/Tools`).
+- Doors (every `house.doors` / `doorStates`, except anything tagged `CareerCell` or inside a
+  `CareerCell` model: M's cell gets nothing of ours). Nothing hands out `Key_Career*` keys, so
+  the tools are the way in. Three grades:
+  - **Wood:** "Pick the lock" (Lockpick, 4 s, no Noise, a faint ratchet only you hear) unlocks.
+    The axe: 3 hits on a locked door and the leaf flies off (a loose copy, settled after 5 s; the
+    door's hidden and its prompt off till Search's reset); one hit opens an unlocked one; Noise
+    `"Axe"` 90 a hit.
+  - **Metal** (a Metal / DiamondPlate / CorrodedMetal leaf that isn't a vault: the police
+    evidence room's, barred doors): the pick works but takes 8 s; or "Cut the lock" (Blowtorch,
+    8 s, Need "You need a BLOWTORCH.", Noise `"Torch"` 70 every second). The axe rings off.
+  - **Vault** (model attr `Kind == "Vault"` or named `VaultDoor`: the mansion's): no pick; "Cut
+    the lock" takes 15 s with Noise `"Torch"` 90 every second (the guards come). The axe rings
+    off; grenades open no door.
+  - Torched: unlocked and swung open, model attr `Forced = "torch"`. While torching, the door
+    model is tagged `CareerTorchable` with `Torching` and `TorchAt` (the lock's world CFrame on
+    your side), for client Throw's sparks.
+- Safes (`CareerSafe` or `house.safes`; `Body`, `Door`, the door's `Hinge` attribute; loot spot =
+  model attr `Inside`, else Body's attachment `Loot`, else an `Interior` part, else the floor in
+  front): "Torch the safe" (Blowtorch, 6 s, Need "You need a BLOWTORCH."). While held, the safe's
+  `Torching` attribute (client sparks + flicker), a hiss, Noise `"Torch"` 40 a second. Open: the
+  door swings out about 105° and 2 + tier/2 (max 5) premium `"safe"` items appear in it. A grenade
+  blows the door off instead in Rich / Mansion homes (or with `Blastable = true`). The axe only
+  rings off steel. Model attr `Opened` = `"torch"` | `"blast"`.
+- Boards (`CareerBoards`): "Pry the boards" (Crowbar, 2.5 s, Need "You need a CROWBAR.", a creak,
+  Noise `"Pry"` 60) or "Chop the boards" (Axe, 4 s, `Unless` Crowbar, Noise `"Axe"` 110 every 0.7
+  s; five swings do it too). The planks come loose (joints to the house off), drop toward you
+  and settle after 4 s; model attr `Open`. Panes inside the boards' box (+1.5) are boarded
+  (`Handling.setBoarded`): no breaking, cutting or climbing till they're off. Grenades never
+  open boards. Everything is put back at a heist's start and at 7 AM.
+- The axe (`CareerAxe`): 0.55 s, the blow lands 0.16 s after the click, nearest first among a
+  door / boards / glass / safe along your look (8 studs) and a creature, the teacher, a person or
+  a player in front (7). Creatures take 2 (`Minions.damage`, `source = "Axe"`); the teacher
+  `Monster.damage(model, 2, by, "Axe", from)`; police (`Officer`) two `Bystanders.shot`; anyone
+  else `Bystanders.bonk` (never killed); a friend is knocked flat. A primitive held axe (a haft,
+  a red head, a bright edge).
+- API: `Tools.onForced(fn(what, model, house, by, how))` (`"door"` | `"safe"` | `"boards"`;
+  `"pick"` | `"axe"` | `"torch"` | `"blast"` | `"pry"`), `Tools.safesNear(pos, r)`,
+  `Tools.blowSafe(model, by, from) -> boolean`, `Tools.isLocked(doorModel)`.
+
+**Search.luau** (additive): `Search.door` states also carry `prompt`, `part` (the leaf), `model`
+and `unlock()`, and call `state.onReset()` (when set) at the end of their reset.
+
+**Handling.** The window cutter ("Cut the glass", `Tool = "WindowCutter"`, 2.5 s, silent: the
+pane's gone clean, attr `Cut`, then "Climb through" as for a broken one). `Handling.canCut`
+(set by Tools), `cutWindow`, `setBoarded`, `panesNear(pos, r)`, `sweepPanes(from, to, vel, by)`,
+`breakWindow(pane, by, push?, { quiet })`. Car smashes: `FreeCar.onSmash` → `Handling.carSmash`
+breaks a `CarSmash` / `CareerWindow` pane along the car's velocity (`FreeCar.carOf(driver)`), the
+glass only (FreeCar plays the crash).
+
+**Grenades** (`Career/Grenades`, client `Career/Throw`). Hold click (R2) to aim: an arc of
+beams and a ring where it first lands (panes skipped: it goes through glass). Release: "Drive"
+`{ career = "Grenade", start, look }`; right-click / B cancels; on touch, tap Use to aim, tap
+again to throw. The server checks it's out, you've one, you're on your feet and not seated, a
+0.8 s cooldown, then spends one. A dense, springy ball (clanks on hard bounces); 2.5 s fuse.
+- No `Explosion` instance at all (its stock sound is arcade, and nothing should break joints or
+  be pushed by the engine). `"CareerBlast"` (pos, radius) to every client: flash, fireball, smoke,
+  sparks, dust, the boom and the debris after, camera shake by distance.
+- Damage as the contract; walls count: creatures and the teacher × 0.4, people's distance × 1.6,
+  players × 0.4 (a third in a car). `DeathCause` "Caught in a blast"; the knock-down reads
+  "Knocked flat by the blast." Noise `"Explosion"` 320 and `Cops.alert(pos, by)`.
+- `Grenades.explode(pos, by)`, `Grenades.onExplode(fn(pos, by))`. A plain click without the aim
+  (Items' use) throws it along your look.
+
+**Bag HUD.** The loot bag's slots in a column on the right (2026-12-12; the kit's dim slots are
+gone), and "Grenades 2 · Zip ties 3" bottom left when you've any.
+
+**Sounds** (all ids already in the game): `CareerAxeDoor`, `CareerDoorBreak`, `CareerPick`,
+`CareerTorch`, `CareerSafeOpen`, `CareerSafeBlown`, `CareerGlassCut`, `CareerClank`, `CareerPin`,
+`CareerBlast`, `CareerBlastDebris`, `CareerPry`.
+
+**Debug.** `career safe` (a test Rich safe in front of you), `career safe open | list`,
+`career doors` (locked ones with their grade, nearest first), `career doors unlock`, `career boards open | close`,
+`career grenade [n]` (gives n, default 3), `career grenade boom` (one goes off 10 studs ahead).
+`career smoke [n]` (gives n smoke bombs, default 2), `career smoke here` (a cloud 8 studs ahead).
+
+**Phase 2d (C): glass that takes rounds, the smoke bomb.**
+- **Rounds through glass.** `server/Gun.luau` got one additive hook: `Gun.glassHit(part, at,
+  normal, shooter, dir) -> boolean`, asked in the shot's cast for each solid part it meets.
+  Handling sets it (heist town only) to `Handling.shootWindow(pane, by, at, dir)`. The round
+  makes a hole and goes on through the pane (it can still hit whoever's behind it).
+  - Health: a case lid (attr `Case`) 2; a `CarSmash` pane, or any of 30 sq studs or more, 6; a
+    house window 3. Attr `GlassHealth` on a pane overrides it.
+  - Each round: a hole (an invisible plate through the pane, the lead's image on both faces,
+    0.6 stud, a random turn, at most 14) and a tink (`CareerGlassHit`, pitched up).
+  - At half health and below: the cracks image as Decals over both big faces, the pane's
+    Transparency down 0.12 and its Color 25 % toward white (its own look saved). At 0 the usual
+    shatter.
+  - Still at once: a car at speed, a grenade's blast (every pane within 16), a thrown thing. The
+    axe (`Handling.strikeWindow`) breaks a house window or a case at once; a 6-round pane cracks
+    right across at the first blow (Noise `"Glass"` 40) and goes at the second. The bat still
+    doesn't touch glass (Items is not C's).
+  - Holes and cracks are cleared when the pane breaks (the saved look is the clean one), at
+    `resetWindows` (a heist's start) and at `rebuild` for panes that stay.
+- **The smoke bomb.** Gear `SmokeBomb` (consumable, 2 for $100, cap 6, `CareerCount_SmokeBomb`)
+  and hotbar item `CareerSmokeBomb` (`Only = "Career"`) in `shared/Nights/Career.luau`, after the
+  grenade in `ItemOrder`; `Grenades.SmokeRadius = 18`, `SmokeTime = 25` there too.
+  - Thrown like a grenade (the same arc; "Drive" `{ career = "Grenade", kind = "SmokeBomb" }`). A
+    grey can; it goes off where it first lands (a hard bounce or at rest, after 0.3 s; 4 s in the
+    air at most): a hiss (`CareerSmokeHiss`, up to 9 s), Noise `"Smoke"` 30.
+  - The cloud: an invisible anchored part tagged `CareerSmoke` 2 studs above the spot (attrs
+    `Radius`, `Time`, `Start` = server time), gone after `Time`. Client Throw grows a cloud there
+    from two ParticleEmitters (volume-shaped, about 160 particles a cloud, shared out when more
+    than three are up), swelling over 3 s, no new smoke for the last 8.5 s so it thins away.
+  - Server: `Grenades.inSmoke(pos)`, `Grenades.smokeBetween(a, b)` (either end in a cloud or the
+    segment through one). A cloud's radius grows from 20 % over 3 s and shrinks over its last
+    5 s.
+  - `Wounds.hitChance` × 0.2 (`SMOKE_MULT`) when `smokeBetween(shooter, target)`: cops and guards
+    both go through it. `Cameras`' sight check returns unseen through smoke. Nothing else: ears
+    still hear you.
+  - The clouds and cans go at `clear` / `stop` / `start`.
+- The pouch's count line (bottom left) adds "Smoke bombs n".
+
+## As built (phase 2, M)
+
+**Files.** `Career/Monsters.luau` (the director, the teacher, debug) and the new library
+`Career/Creatures.luau` (the kinds, placement, the big one's brain, the abandoned house, its
+cell, the cultists). Creatures has no part hooks, so Career/init calls nothing in it.
+
+**Small engine edits** (additive; Night 1 behaves as before):
+- **Monster:**
+  - Profile `killable = { health, burn? }`, `onDeath(model, by)` and `stunStates`.
+  - `Monster.damage(model, amount, by?, kind?, from?) -> (took, died)`. This is the call for
+    the axe (2), grenades and anything else. Kind `"Car"` never hurts.
+  - Also `Monster.killable(model?)`, `Monster.health(model?)` and `isDead`.
+  - Guns do their minion damage (`Damage`, or `HeadDamage` on a head hit), and fire does 0.8 a
+    second while he burns. Down and stun work as before.
+  - At 0 his State becomes `"Dead"`. `Monster.models()` and `nearest()` skip him.
+- **Minions:**
+  - `Minions.addTarget(model, onHit)` and `removeTarget`. The bat reaches the teacher this way
+    (inFront and damage), and only on a killable night.
+  - New def fields:
+    - `alias`: the Minion attribute, so `CareerBigfoot` reads as `Bigfoot` to the car and
+      first-sight thoughts.
+    - `carProof`: source `"Car"` does nothing.
+    - `onBite(model, player) -> handled`.
+- **TeacherRig:** `Dead` keeps him collapsed with no rise; the body is anchored 5 s later.
+- **Night 1 exports:** `Night1/Creeps.def(Game)`, plus `Night1/Bigfoot.KILL`, `.TUNE` and
+  `.REAR_ANIM`.
+- **Shared/Nights/Career:** the `CareerCult*` and `CareerGnome*` sounds.
+
+**Kinds** (all `Career*`, so Night 1's defs are never overwritten):
+- **Creep:** Night 1's def, plain and pale bodies.
+- **Grinner:** as phase 1.
+- **Hall:** a beam pins it, then it slinks off and comes round.
+- **Gnome:** moves only while unwatched.
+- ~~**Dog:** as phase 1.~~ Cut 2026-12-11 (the user: no dogs as monsters).
+- **Called:** the teacher's grinners. 9 health (×1.8), speed 18.5 and bolder.
+- **Bigfoot:** Night 1's brain copied (charge, rear in a beam, creep calls capped 6 + 2 a
+  survivor, second wind, KILL). It's carProof.
+- **Cultist:** see below.
+
+Every outdoor kind turns back at a lit house's door and the truck's back, and can't see in.
+
+**The encounters** (they count people killed only, via `Bystanders.onKilled`, else polling):
+- **Rate:**
+  - One every 270 s at 0 dead, 120 s at 5, 52 s at 15+, straight lines between, ±11%.
+  - The first is at 70–130 s.
+  - The distance goes from 105–200 studs to 55–120, clear of everyone by 85 down to 45.
+  - Streets: 15% of placements at 5+ dead, 40% at 15+.
+  - More of them come looking as the count rises (15% → 90%).
+- **Table:** Creep 42 (2–3, +1 at 10+), Grinner 24 (1, sometimes 2 at 15+), Hall 12, Gnome 12
+  (2–4, in yards). (Dog 8 cut 2026-12-11: no dogs.)
+- **Cap:** 14 + 1 every two hours + 1 a survivor past the first (up to 3), at most 20. The house
+  and the cultists aren't counted.
+- **Linger:** after 240 s, one that's after nobody and is hidden from everyone within 160 studs
+  goes.
+- **06:00 on:** nothing new at all, no calls included. What's out keeps going.
+- Bodies stay until 7 AM (`Minions.clear`).
+
+**The big one:**
+- It comes 20–40 s after the crew kills any grinner, once a night, near the killer (or anyone out
+  on foot). It gives up after 180 s.
+- A car into it: the car's thrown (FreeCar), then `Creatures.carHit` makes it rear up and roar.
+
+**The teacher:**
+- **The roll:** every 20 s from midnight to 05:40, at a chance of 0.6% + 0.4% per body (at most
+  7%). That's about 1 night in 5 with nobody dead, 3 in 5 at 5 dead, 9 in 10 at 15.
+- **Out:** 180–270 s, once a night. He walks the woods' edge and dark road toward the crew.
+  At six (or when his time's up) he leaves once unseen.
+- **Calling:** every 45–70 s (the first 25–40 s in) he stops, State `"Calling"` (stunnable),
+  and growls low. 1–2 Called grinners come (+1 for a crew of 3+), capped at 3 + 1 a survivor
+  past the first (at most 7) and by the overall cap. It stops when he dies or at six.
+- **A car into him:** State `"Slash"` for 0.9 s, facing the car, with a growl (`FreeCar.onBigHit`).
+- **Dead:** a deep groan and breath, and a thought ("He isn't getting up."). His body moves into
+  `workspace.Minions`, so his dread effects stop, and it's cleared at 7 AM. The next heist's
+  respawn brings him back.
+
+**The abandoned house** (it skips quietly without `kind = "Abandoned"`):
+- **Stock:** 9–12 house variants of creep, grinner and hall at shuffled `monsterSpots`, snapped
+  to the floor. No cultists.
+- **Dormant until:** someone's inside (within 16 studs, or 42 in sight), boards come off nearby
+  (attr `Open`), there's a loud noise (Noise radius 50+) or one is hit.
+- They're leashed to `house.leash`.
+- **With `house.cell`:**
+  - 2–3 on the cellar floor (12+ studs from the cell door; the rest of that floor stays empty)
+    wait for the door.
+  - Prompts: "Reach for the key" (1.5 s, 7 studs), then "Unlock" (0.6 s), which works from
+    either side.
+  - The door swings 100° on its pivot with CanCollide off. Then the cellar wakes.
+  - Anyone inside the shut cell is ignored by the house.
+
+**Cultists** (2c):
+- **Groups:** 2–3 groups of 3–5 (always 3 for a crew of 3+), 1.5 s after the heist starts, out of
+  sight. Odd groups walk the sidewalk (road graph, 14 off the centreline), the others the wild
+  rims, in a loose file at 5.5.
+- **Passive:**
+  - They stare when someone's within 35 studs and in sight.
+  - They walk on once everyone's past 45 studs (0.5 s) or out of sight for 4 s.
+  - No sounds.
+- **Provoked** (any hit or kill, the car too):
+  - The group goes for the attacker only, at speed 22, with a dagger
+    (`CreatorStore.Career.Dagger`, else a primitive blade).
+  - Riders are ringed and waited out.
+  - They give up after 20 s unseen or 150 studs from the start.
+- **The bite** calls `Wounds.cut`. If that's false they take you:
+  - a `CareerFade` with "You come to somewhere cold.";
+  - the bag dropped;
+  - into the cell, which is re-locked, with `Wounds.heal(p, 0.6)`.
+  - Without a cell: "You come to. They're gone." where you fell.
+
+**Debug** (`career …`):
+- `creatures` / `monsters`: the full state.
+- `spawn creep|grinner|called|hall|cultist|gnome|bigfoot|encounter|teacher`
+- `kills <n>`
+- `teacher hp|kill|call`
+- `cultists [provoke]`
+- `cell open|take|wake`
+
+# Phase 2d: a different town every heist, voices, cops vs monsters (2026-12-11)
+
+The user: "make it so that the spawn and layout of the map is a bit varied or randomized each
+time, so like sometimes instead of a tech shop, it might be a jewelry store, or there might be more
+or less high value homes, but of course some things will always be the same ... the one super high
+value home, the one police station, the one abandoned house ... layout can of course be
+dynamically generated so when you and your teammate leave base camp to go on a heist, the
+experience will always feel a bit different".
+
+### Done by the lead (no action)
+
+- **Voices:**
+  - an NPC in a building (a resident, a guest or a guard) who hears you but doesn't see you says
+    only "What was that?";
+  - a resident or guest who sees you says only "Help!", then dials.
+  - The 911 calls and the guards' sight and fight lines stay.
+- **Cops and monsters ignore each other.** While an officer is cuffing a player, player attr
+  `CareerCuffing = true` (Cops' `syncCuffing`). Minions, Monster (the teacher), Creatures and
+  Monsters treat that player like a hidden one, so they lose interest. Cops already don't cuff
+  someone a monster has `Grabbed`.
+
+### T: a seeded town (Neighborhood/init, Houses, Furniture, Parts)
+
+- `Neighborhood.build(root, out, opts?)` with `opts.seed` (a number; nil means random). The same
+  seed gives the same town. Store the seed in `out.Seed`.
+- **Always, every seed:**
+  - exactly one Mansion, one Police station and one Abandoned house;
+  - one shop landmark (`TechShop` or `JewelryStore`);
+  - one Apartments building;
+  - the base camp's road in (`out.PoliceIn`, the truck and car spots).
+- **Varies with the seed:**
+  - **The shop slot:** TechShop or JewelryStore, 50/50. The plot is passed as `plots.Shop`
+    with `kind`, or as `plots.TechShop` / `plots.JewelryStore`. Agree on one with L; L reads it.
+  - **Landmark sites:** each landmark picks one of 2–3 candidate sites that your layout can
+    hold, and the roads follow (lanes and cul-de-sacs added or left out).
+  - **Lot mix:** Rich 1–3, Hood 2–5, a Party house in about 80% of towns, Homes the rest, and
+    basements in 3–6 houses, all on random lots.
+  - **Looks:** house styles, colours, furniture and which rooms hold what; vacant lots and a
+    for-sale sign or two.
+  - Street lighting stays as dense as now.
+- **Re-entrant.** A second `build` into the same root must work:
+  - no module-level state left over from the last build;
+  - `out` is refilled **in place**: `table.clear(out)`, then fill. Never replace the table:
+    every part holds it.
+  - The lead or R destroys the old town's instances first, using
+    `Neighborhood.destroy(root)` (yours).
+- Build time stays under about 6 s, yielding between buildings. Tune any heavy step.
+
+### L: the jewelry store and re-entrant landmarks
+
+- New `Neighborhood/JewelryStore.luau`, built on the same plot as the tech shop, chosen by the
+  seed:
+  - a glass storefront (CarSmash panes, as the tech shop's);
+  - lit glass display cases (rings, necklaces, watches, gold chains, loose diamonds; the case
+    glass breaks);
+  - a back office with a safe (`CareerSafe`);
+  - cameras and 2 guards (`guardRoutes`);
+  - `kind = "JewelryStore"`, `tier = 4`.
+  - C's loot must have jewelry kinds. If C's `Loot.luau` has none for "JewelryStore", note it
+    in your report and the lead adds them.
+- Every landmark build must be re-entrant, as with T above (no leftover module state).
+
+### R: rebuild-safe parts (Career/init, Session, every part, the Career client)
+
+- **When:**
+  - the first town at `Night.build`, as now;
+  - then a **new seed after every heist**, rebuilt while the crew is back at base, after the
+    sale and before the job board reopens. That way the board lists the next town's houses.
+  - The town must be out of sight of the base camp during the rebuild, or it happens behind the
+    return fade.
+- **How:** in order,
+  1. each part's `clear()`;
+  2. `Neighborhood.destroy(root)`;
+  3. `Neighborhood.build(root, out, { seed })`;
+  4. each part's `rebuild(out)` if it has one;
+  5. the next heist's `start(out)` as now.
+  - gs attr `CareerTownSeed` = the seed. Clients watch it to rescan.
+- **Every part** must take everything derived from `out` from `out` at `start` (or in a new
+  `rebuild(out)`), not only at `init`. That's houses, doors (`Search.door` states), windows,
+  boards, cameras, guard routes, posts, corners, safes, speakers, loot spots, the road graph,
+  plots, the police station, monster spots and the cell.
+  - Registrations on destroyed parts are dropped: prompts, connections, Search door states,
+    CollectionService caches.
+  - Audit each of these: Loot, Storage, Handling, Tools, Grenades, Residents, Party, Wounds,
+    Guards, Cameras, ZipTies, Cops, Police, Monsters, Creatures, Session, Base, and Search's
+    door registry.
+- **The client** (`client/Nights/Career/*`: World, People, Cops, Carry, Throw, Bag, Session,
+  Wounds) must not cache map parts from the first build. Listen for tags being added and
+  removed, or rescan when `CareerTownSeed` changes.
+- **FreeCar / the truck:** the car and truck are reset to the new `out.CarSpot` and
+  `out.TruckSpot` at the heist's start, as now. Check that nothing holds the old town's parts.
+- Debug: `career town [seed]` rebuilds now with that seed (or a random one) and prints it, the
+  part and light counts, and the time taken.
+
+## As built (phase 2, L)
+
+Landmarks, phases 2, 2b (the abandoned house), 2c (its cell) and 2d (the jewelry store). Files in
+`Neighborhood/`: `LandmarkKit.luau` (the shared toolkit), `TechShop.luau`, `JewelryStore.luau`,
+`Apartments.luau`, `PoliceStation.luau`, `Mansion.luau`, `Abandoned.luau`, `Landmarks.luau`.
+
+**`Landmarks.build(root, out, plots)`:**
+- Builds under `root.Landmarks`, in this order: the shop, the Apartments, the Police station, the
+  Mansion, the Abandoned house. Each is pcall'd (a failure only warns) and yields between.
+- The shop's plot: `plots.Shop` (its `kind` "TechShop" | "JewelryStore"; default the tech shop),
+  else `plots.JewelryStore`, else `plots.TechShop`.
+- It appends each record to `out.Houses` and sets `out.PoliceStation = { house, bays, exit }`.
+  It prints `[Career] landmarks: <name> parts/lights, …`.
+- Re-entrant: no module state anywhere. Everything is placed from each plot's `cf` / `size`
+  (tested: two builds into fresh roots, the plots moved, turned and enlarged).
+
+**Records:**
+- Ids and kinds: `TechShop`, `JewelryStore`, `Apartments` (kind `Apartment`), `Police`,
+  `Mansion`, `Abandoned`. Tiers 2.5, 4, 1, 3, 5, 4.
+- Floors count from 0: the ground storey is 0, a basement or cellar -1, the abandoned attic 2.
+  That goes for windows' `Floor`, rooms' `floor` and inside boxes' `Floor`.
+- Windows: `CareerWindow` panes with `HouseId`, `Floor` and `Inward` (a world vector).
+  Storefront panes also have `CarSmash`. Jewelry case lids also have `Case = true` (a
+  horizontal pane).
+- Doors: `Search.door` (group "Career") with `HouseId`, `Kind` and `Key` (when locked).
+  `doors[i]` and `doorStates[i]` line up.
+- Safes (`CareerSafe`): PrimaryPart `Body` (the plinth; its top is the cavity floor). The part
+  `Door` has attr `Hinge` (a world CFrame; a positive turn about its Y opens it). The model has
+  attr `Inside` (the cavity floor's CFrame, facing out).
+- Cameras: `CareerCamera` heads (LookVector = the view). The lens and hood are welded to the head.
+- Inside boxes: `CareerInside`, with `Floor`. The apartments' also have `Unit` ("core" or "3B").
+- Extras: `house.units` (Apartments: `{ name, floor, rooms = { room indices }, inside }`),
+  `house.boards`, `house.monsterSpots` and `house.cell` (Abandoned).
+- Creator Store models used when stocked (each has a primitive fallback): `Career/Safe` (needs
+  `Body` and `Door` parts), `SecurityCamera`, `DisplayCase`, `CashRegister`, `OfficeDesk`,
+  `Locker` and `Key`.
+
+**The buildings** (counts from the minimum plots):
+- **TechShop**: a 52 × 34 brick box behind its lot.
+  - Six storefront panes and a locked glass door; the sales floor (tables, wall counters, the TV
+    bench, two cases, the checkout); the stock room; a locked office with the safe.
+  - 57 loot spots, 12 windows, 4 doors, 4 cameras, 2 routes (the floor; the lot and building),
+    7 corners. About 320 parts and 16 lights.
+- **JewelryStore**: a 44 × 30 stone box behind its lot.
+  - Six storefront panes and a locked glass door.
+  - The showroom has 14 lit cases: 3 down each side wall, 4 along the back, 4 islands. Each is a
+    cabinet with a velvet deck under a glass box; the lid breaks. There's also a service counter
+    with the till.
+  - Behind a locked staff door: the stock room (racks, the jeweller's bench, the locked back door)
+    and a locked office with the safe.
+  - Rooms: "display cases" (36 spots, on the decks under the lids), "showroom counter",
+    "stock room", "back office"; 45 loot spots in all.
+  - 23 windows (14 of them lids), 4 doors, 5 cameras, 2 routes, 6 corners. About 420 parts and
+    15 lights.
+- **Apartments**: four storeys, 56 × 34.
+  - A core stair (stacked flights) with 2 units per floor (great room, bedroom, bath). The lobby
+    door and the fire exit are locked; about half the unit doors are.
+  - Windows on every floor of every unit, facing out.
+  - 56 windows, 10 doors, 25 rooms, 49 loot spots, 15 people spots (1–2 per unit), 37 corners,
+    12 inside boxes. About 1,250 parts and 30 lights.
+- **Police**: a 60 × 48 station with its 5-bay lot.
+  - Lobby and front desk, offices, the chief's office, the locker room, three barred cells, and
+    the evidence room (`Key_CareerEvidence`, Kind `Evidence`, room "evidence").
+  - `bays` face the exit. `exit` is `plots.Police.exit` when given, else the lot mouth on the
+    curb's lane.
+  - 38 loot spots, 10 windows, 9 doors, 4 posts, 4 cameras, 6 corners, no routes. About 475 parts
+    and 20 lights.
+- **Mansion**: a walled estate.
+  - The main gate stands open (static). The locked service gate at the back is a Back door.
+  - Driveway, fountain, lawns, a pool, floods. The 84 × 44 house has two floors and a basement.
+  - The vault: `Key_CareerVault`, Kind `Vault`, room "vault", floor -1.
+  - 3 safes (study, dressing room, vault), 102 loot spots, 3 family spots, 36 windows, 8 doors,
+    8 cameras, 6 routes (5 on the grounds, 1 in the hall), 21 corners. About 1,030 parts and 38
+    lights.
+- **Abandoned**: 46 × 32, two storeys, a cellar and an attic. No residents, cameras, guards or
+  corners; `windows` is empty (no glass).
+  - 16 sets of boards: every ground-floor gap (9 windows, 2 doorways) and 5 upstairs windows,
+    including all 3 at the front over the porch roof. The other 4 upstairs windows are broken
+    open (sides and back, out of reach).
+  - Each set is a model (`BoardedDoor` / `BoardedWindow`) tagged `CareerBoards`, with `HouseId`,
+    `Kind` (Door | Window), `Floor` and `Inward`. PrimaryPart is the middle board. The planks are
+    solid, with gaps under half a stud.
+  - Inside: 4 old doors standing open (`Search.door` startOpen), the main stair with treads 6–8
+    gone and a debris ramp beside it, the cellar stair from the kitchen, and a steep attic stair
+    from the upstairs stair room.
+  - 12 rooms, 46 loot spots, the cellar safe.
+  - `monsterSpots`: 12, on the floor (parlor, dining, study, kitchen, two bedrooms, nursery,
+    stair room, attic ×2, cellar ×2). The cellar's are at least 12 studs from the cell door.
+  - `leash = { center = the house's middle (8 up), radius = 32 }`.
+  - Light: 7 shadowed moonlight spots aimed in through the gaps (one through a hole in the roof),
+    a cold wash on the front, and the cellar lantern. 9 lights, about 990 parts.
+- **The cell** (`house.cell`), in the cellar's front-west corner, 8 × 8 with iron bars floor to
+  ceiling, a cot, a bucket and straw:
+  - `inside`: 2 floor CFrames facing the key.
+  - `door`: Model `CellDoor`, tagged `CareerCell`, attr `HouseId`. It isn't a Search door.
+    PrimaryPart is `Lock`. WorldPivot is on the hinge jamb; a positive turn about its Y swings it
+    out into the cellar.
+  - `key`: BasePart `CellKey`, anchored, CanCollide off, attrs `HouseId` and `Home` (its CFrame).
+    It lies on a table 3.4 studs outside the bars, by the lantern.
+
+**Totals:** about 4,040 parts and 113 lights with the tech shop; 4,140 and 112 with the jewelry
+store.
+
+### Phase 2d additions: the boutique, a park and a gas station
+
+The user: "a clothes shop with like designer clothes, purses and whatever else, watches, etc
+like another variant of the jewelry shop"; "a park somewhere in town, just to fill a block ...
+make it feel realistic, maybe a fountain in the middle of it, no loot here"; "a gas station
+somewhere in town too, probably would have pretty bad loot there".
+
+- **The shop slot has three variants**, chosen by the seed (about 1/3 each):
+  - `TechShop` (tier 2.5);
+  - `JewelryStore` (tier 4);
+  - `Boutique` (tier 3): designer clothes on racks and mannequins, handbags and purses on
+    shelves, shoes, sunglasses and watches in a lit case, a fitting-room corner, a back stock
+    room with a safe.
+  - All three have the glass storefront (CarSmash), cameras and 2 guards. T passes `plots.Shop`
+    with `variant`, or the variant's own plot key, as agreed with L. L builds
+    `Neighborhood/Boutique.luau`.
+- **A park (T), every town.** It fills a block:
+  - a central fountain (basin, water, a soft splash loop, with `Sounds` added by the lead if
+    needed);
+  - paths, lawns, trees, flower beds, benches, bins, a gazebo or a small playground;
+  - park lamps along the paths, so it's lit like the streets.
+  - No loot, no people, no `out.Houses` entry. Creatures may cross it like any open ground.
+  - Nothing floats. It's within the part budget: prefer CreatorStore models when present
+    (`Fountain`, `ParkBench`), else your own build.
+- **A gas station (L builds, T reserves the plot), every town.** A plot of about 70 × 50 on a
+  through road:
+  - pumps under a lit canopy, a small shop (`kind = "GasStation"`, tier 0.4), shelves of
+    snacks, a counter with a register, a back room;
+  - one clerk (a resident at the counter: `posts`), one camera, no guards;
+  - a car can pull onto the forecourt.
+- **Loot (the lead, after R):** `TIER.GasStation = 0.4`, `TIER.Boutique = 3`,
+  `TIER.JewelryStore = 4`.
+  - Gas station kinds: snacks, energy drinks, boxes of batteries, gift cards, motor oil, the
+    register's till.
+  - Boutique kinds: designer handbag, purse, designer jacket, dress, heels, sunglasses, plus
+    watches (existing).
+  - Jewelry store: rings and bracelets, plus Diamonds, GoldChain, Pearls, LuxWatch (existing).
+
+## As built (phase 2d, R)
+
+**The rebuild** is `Night.rebuildTown(seed?)` in `Career/init.luau`; parts reach it as
+`ctx.rebuildTown`, and `ctx.townBusy()` is true while it runs. In order:
+1. every part's `clear()` (PARTS order, pcall'd; Neighborhood skipped: its lifecycle is destroy /
+   build);
+2. `Neighborhood.destroy(root)`. If it errors, the `Neighborhood` and `Landmarks` folders under the
+   root are destroyed anyway. If `destroy` doesn't exist, nothing at all happens (a warn): the
+   town's terrain can't be told apart safely without it;
+3. `Search.prune("Career")`;
+4. `Neighborhood.build(root, out, { seed })` into the same `out`;
+5. `Base.reground()`;
+6. every part's `rebuild(out)` (the new optional hook; Neighborhood skipped);
+7. the root's `Parts` attribute is counted again (client NightReady: a late joiner's target), and gs
+   `CareerTownSeed` = `out.Seed`, or the seed passed.
+- gs `CareerTownBuilding` is true from step 1 to step 7.
+- The first town: `Night.build` builds with a random seed (also `{ seed }`), and sets
+  `CareerTownSeed`.
+- It returns `{ seed, built, parts, lights, secs }`, or nil and the reason. It prints `[Career] new
+  town: seed …, … parts, … lights, … old doors dropped, …s`.
+
+**When** (Session `returnToBase`, at 7 AM or when everyone's caught), behind the return fade:
+- First, as before: the bags, the car and the truck are emptied (the haul is read off with
+  `truckItems`), and every part is cleared and stopped. Then `Minions.clear()`, and the teacher is
+  despawned. The heist folder goes, and the truck goes home. Everyone is revived in its back,
+  frozen, so nobody's standing on the old town.
+- Then the rebuild. The fade is sent again (the same lines, the engine, `t` 0.1, hold 4) whenever
+  it's within 1.4 s of lifting, so the screens stay black until the build's done.
+- Then the teacher's respawn (his profile, walk and waiting spot come from the new town), the haul
+  unloaded at base (`Loot.spawnAt`), phase `Base`, and the board reopens on the new town. The job
+  prompt and `Pick` also refuse while a rebuild runs.
+- Selling is unchanged: the haul is put down at base after the rebuild. "After the sale" is read as
+  "after the truck's been emptied": the lever is manual and comes later.
+
+**Search** (additive): `Search.prune(group) -> number` forgets a group's containers, locks and doors
+whose part (a door's model) is no longer in the DataModel. Live ones stay. Locks and doors now
+remember their part for this. Nothing else changes; Night 1 never calls it.
+
+**Base:** `Base.reground()` runs base camp's ground again: the gravel fills, then the bare yard now,
+1 s later and 4 s later. The town's terrain fill covers the whole Career box, base camp's corner
+included.
+
+**The parts** (at start / rebuild / clear):
+- **Loot:** `spawnHeist` reads `out.Houses` rooms and `out.Rocks` every heist. Loot and rocks live
+  under `root/CareerLoot/{Heist, Rocks, Base}`, not in the town's folders, so the base haul survives
+  a rebuild. No `rebuild`.
+- **Storage:** the car and truck come by their tags. A car model that's gone is dropped. No
+  `rebuild`.
+- **Handling:** `rebuild` drops everything held and forgets panes that are gone. It takes the tagged
+  panes again and redoes the pane filter. The tag's add and remove signals do the rest; a bulk of
+  them redoes the list once, deferred.
+- **Tools:** doors (from `house.doors` / `doorStates`), safes and boards come from one `scan()`, at
+  init and at `rebuild`.
+  - `rebuild` stops any torch first. It drops the doors, safes and boards whose models are gone (and
+    a door's flown-off leaf), then scans the new `out`.
+  - Safes and boards tagged while `CareerTownBuilding` is set are skipped; `rebuild` scans them.
+- **Grenades, Wounds, Police:** nothing of the map.
+- **Residents:** `rebuild` clears and reads the street lights again (`scanLamps`). The sight
+  filter's glass is read again at once. Homes and people come from `out.Houses` at the heist's
+  start, as before.
+- **Party, Guards, Cameras, ZipTies:** they take everything from `out` at start and drop it all at
+  clear. No `rebuild`.
+- **Cops:**
+  - `rebuild` clears, then reads the lamps (`readLamps`) and the road graph again, and resets the
+    ray caches.
+  - The station (bays, exit, posts, the evidence doors) is read at start, as before.
+  - `dispatch` returns false while `CareerTownBuilding` is set.
+- **Monsters / Creatures:**
+  - `Monsters.rebuild` stops anything live. It runs `Creatures.setup` + `newNight` (the house, the
+    cell, the boards and the road links forgotten).
+  - It fills the teacher's patrol again (the same table Monster holds) and picks his parking spot,
+    and re-parks him if he's away. `profile()` refills both too.
+  - Creatures has no hooks: Monsters drives it.
+- **Session / Base / Upgrades:** Session reads `out.TruckSpot`, `CarSpot` and `Arrive` at each
+  heist's start, as before. `Neighborhood.resetDoors()` still runs first.
+
+**The client:**
+- **World:** reads the layout (`Core` / `Base`) from each new `Neighborhood` folder (its
+  `ChildAdded`, and `CareerTownSeed`). Lamps and inside boxes were already tracked by tag.
+- **People:** looks over the camera and speaker tags again on `CareerTownSeed` (and 3 s later). Dead
+  ones drop out in its update loops.
+- **Throw:** drops a safe's or a door's torch watch when it leaves the game.
+- **Carry, Bag, Cops, Wounds, Session:** nothing cached from the map (tags, or base camp only).
+
+**FreeCar** (the lead's, unchanged): nothing keeps the old town. Its ignore cache is weak-keyed, and
+its ray filters skip unparented parts whenever they're redone (a car spawn does it).
+
+**Debug:**
+- `career town [seed]` works in a Career session at base with no job picked, or with no round on.
+  - It closes the board, rebuilds (it yields for the build), respawns the teacher (in a session) and
+    reopens the board.
+  - It returns `town seed N · P parts · L lights · S s`. The counts are the town's only, without
+    base camp, the loot or a heist's folder.
+- `career state` shows `TownSeed`.
+
+### Phase 2d additions: the station's glass, the smoke bomb, glass that cracks
+
+The user: "the police station should also have some large glass walls in the front ... so
+players can crash / ram their car in ... or use grenades to blow that up, or ... throw a smoke
+bomb (add a smoke bomb) and that might affect a large area and make police aim decrease heavily
+when shooting if they're in it, and if a player wants to shoot up the glass, ideally it doesn't
+all break with a single bullet ... it might leave holes and cracks until it breaks".
+
+- **L:** the police station's lobby gets floor-to-ceiling glass panes along the street (CarSmash
+  panes). A car can drive straight into them: no kerb or bollards in the way.
+- **C: glass takes damage.** It applies to every breakable pane: CareerWindow, CarSmash, display
+  cases.
+  - Pane health by area:
+    - a house window (under about 30 sq studs): 3 bullets;
+    - a storefront or station pane: 6 bullets;
+    - a display case: 2.
+  - Each bullet leaves a hole where it hit: a Decal (or a SurfaceGui ImageLabel sized about 0.6
+    stud) with the lead's image `rbxassetid://109253863923026` (white on transparent), on both
+    faces, at the hit point, slightly rotated at random. Use a short tink and crack sound.
+  - At half health and below, the pane also shows the cracks texture
+    `rbxassetid://131075339803570` (white on transparent), scaled to the pane on both faces, and
+    the glass looks slightly whiter (Transparency down a touch).
+  - Breaking at 0: the existing shatter.
+  - These still break at once, as now: a car smash at speed, a grenade's blast (every pane within
+    its radius), a bat or axe hit, or a thrown object. Bat and axe could take 2 hits on
+    storefront panes if you prefer; your call.
+  - Shot holes and cracks reset with the pane at a heist's start (and at R's `rebuild`).
+- **C: the smoke bomb.** A new consumable, thrown like the grenade (the same arc preview).
+  - On landing: a hiss, then a big, thick grey cloud, about 18 studs in radius, for about 25 s,
+    fading at the end. Build it client-side from ParticleEmitters, kept within a sensible
+    particle budget.
+  - `Grenades.inSmoke(pos) -> boolean` on the server, true for any point inside a live cloud
+    (spheres).
+  - **Aim:** `Wounds.hitChance` ×0.2 when the shooter or the target is in smoke, or when the line
+    between them passes through a cloud. C may make that small edit in Career/Wounds.luau (K's
+    file; K is done).
+  - Cops and guards may still hear you; the smoke doesn't hide you from footsteps.
+  - Cameras can't see through it (Cameras' sight check: P's file, done; a small edit is fine).
+  - Catalogue (A's `Gear` in shared/Nights/Career.luau; A is done, so C may add it):
+    `SmokeBomb`, consumable, hotbar, `CareerCount_SmokeBomb`, 2 for 100, cap 6. It's an
+    `Items.CareerSmokeBomb` hotbar entry like `CareerGrenade`, with `Only = "Career"`. The icon
+    `Config.IconImages.CareerSmokeBomb` is set by the lead.
+
+## As built (phase 2d additions, L)
+
+**Plot keys.**
+- The shop slot: `plots.Shop` with `variant` (or `kind`) "TechShop" | "JewelryStore" |
+  "Boutique". Without `plots.Shop`, the first of `plots.Boutique`, `plots.JewelryStore` or
+  `plots.TechShop` that's there.
+- The gas station: `plots.GasStation`. It is built last.
+- Every building is still re-entrant: no module state, and everything is placed from its plot's
+  `cf` and `size`.
+
+**Boutique** (`Neighborhood/Boutique.luau`; id, kind `Boutique`, tier 3). A 46 × 30 charcoal box
+behind its lot, like the jewelry store.
+- The front: six CarSmash panes and a locked glass door. The outer panes are window displays
+  (four mannequins on plinths); you drive in through the middle panes.
+- The floor:
+  - three rails of clothes and two knitwear tables;
+  - two mannequins on a round plinth;
+  - the handbag wall (lit cubbies) and the shoe wall with its bench;
+  - a lit case of sunglasses and watches (its lid is CareerWindow + `Case`);
+  - the cash desk with the till;
+  - three fitting rooms whose curtains block sight but not movement (CanQuery on, CanCollide
+    off).
+- Behind a locked staff door: the stock room (racks, a rail of bagged garments, the packing
+  table, desk, filing cabinet, `CareerSafe`) and the locked back door.
+- Rooms and loot spots: "shop floor" 4, "handbag display" 8, "shoe display" 4, "shop fitting rooms" 3,
+  "display case" 6, "shop counter" 1, "stock room" 12 (38 in all).
+- 9 windows, 3 doors, 4 cameras, 2 routes, 7 corners, 1 safe, no people. About 470 parts and 15
+  lights.
+- Creator Store, optional: `Mannequin`, `CashRegister`, `OfficeDesk`, `Safe`, `SecurityCamera`.
+
+**GasStation** (`Neighborhood/GasStation.luau`; id, kind `GasStation`, tier 0.4).
+- The forecourt is one flat asphalt slab from the road apron to the plot's back, with no kerb.
+- Two pump islands (four pumps, bollards at the ends) under a 36 × 14 canopy, lit by 4
+  downlights.
+- Also outside: the price sign on its pylon (blank lit panels), an air machine, 3 parking bays,
+  a dumpster, an ice chest and a propane cage.
+- The 30 × 18 shop has an unlocked glass Front door. Inside: three snack gondolas, drinks coolers
+  (solid glass doors with CanQuery off), a coffee counter, and the counter with the register, a
+  gift-card stand and the stock rack behind it.
+- Behind a locked staff door: the back room (racks, desk, CCTV screen, boxes, a mop sink) and the
+  locked back door out to the side walk.
+- The clerk: `house.posts = { clerk }`. The same spot is also the "shop counter" room's one
+  `people` spot. Residents takes one clerk from the posts.
+- Rooms and loot spots: "shop aisles" 17, "shop counter" 5, "back room" 7 (29 in all).
+- 4 windows, 3 doors, 1 camera, no routes, 4 corners, no safe. About 300 parts and 12 lights.
+- Creator Store, optional: `Career/GasPump`, `CashRegister`, `OfficeDesk`, and the plain
+  `TrashCan` and `FireExtinguisher`.
+
+**Police lobby glass:**
+- ~~Two 6 × 11 CarSmash storefront panes either side of the open glass door.~~ Changed by the
+  lead after the live test (see below): one 12 × 11 pane, the door at its east end.
+- No bollards in front of the lobby. The canopy hangs on tie rods instead of posts.
+- The 0.65 landing became a 4-stud concrete ramp up to the floor. A paved walk as wide as the
+  lobby runs out to the road.
+- The rest of the station is unchanged: 10 windows (2 CarSmash), the Evidence door, 4 posts.
+
+**Totals:** about 4.36k parts and 125 lights with the tech shop, about 4.5k and 124 with the
+others.
+
+## Live test fixes (lead, 2026-12-11)
+
+Driven end to end in Studio: computer shop, car through glass, glass shots, smoke, armor, cops,
+guards, cultists → cell → key, the old house, a return to base with a new town.
+
+- **Police lobby glass** (`Neighborhood/PoliceStation`). The car (about 8 wide with its mirrors)
+  broke a 6-wide pane and then jammed on the 0.2 piers beside it. Now one 12.15 × 11.15 pane
+  (x −33.45…−21.3) and the glass door hard against it (x −21.3…−16.7), with no pier between. The
+  frames, the canopy (−31…−16.6), its tie rods and `house.front` (x −19) moved to match.
+  Verified: the car goes through and stops halfway in, at the front desk. Storefronts were already
+  fine: 7.1 panes edge to edge, and the car breaks two at once.
+- **No spawn camping** (`Cops`, `Guards`). A dead player came back at the truck still wanted, and
+  was shot down there again (and again). Now `Cops.onPlayerDied` / `onPlayerRespawned` forget them
+  (`wanted`, `known`), and the new `Guards.onPlayerDied` / `onPlayerRespawned` clear every site's
+  `hostile[player]` and send whoever was on them back to their rounds. Crimes after that count
+  again.
+- **The old house's come-to loop** (`Round`, `Career/init`, `Creatures`). Round's rule "attacked
+  with a life to spare → you come to where you fell" woke the player in the cellar among the same
+  creatures, and they died again at once (two lives for one mistake). New optional night hook:
+  `night.comeToAt(player, at) → Vector3?` (nil = get up where any catch does). Career returns nil
+  inside the abandoned house (`Creatures.inOldHouse(p)`: `houseAt(p, true).kind == "Abandoned"`,
+  the cellar's inside box included), so the respawn is by the truck. Verified.
+- **The smoke was a haze** (client `Career/Throw`). Body rate 15 → 32 a second, puffs 7–14 → 9–18,
+  denser alpha, a bigger first burst (30, 110 for a late joiner). Now a thick dome you can hide in.
+- **Text.** The police death card now says "The police opened fire." (it said "You fired on the
+  police", which was wrong for a plain wanted player). The bat's hint is "Click: swing" (it said
+  "swing at a friend" in every night).
+- **Debug.** `career car x,z,tx,tz`: the heist car at (x, z) facing (tx, tz), you at the wheel.
+
+Observed and left as designed: guards and cops land about 1 in 3 at a player who stands still; two
+guards kill a careless solo player in seconds. Firing near homes gets the police called ("Someone
+called the police."). Store interiors read very bright at night (fluorescent white walls).
+
+
+## Audit pass (lead + 3 read-only audits, 2026-12-11)
+
+Every requirement in the user's Career messages was checked against the code (economy and saves;
+people, guards and police; monsters, world and vehicles; Night 1 regressions). Then the fixes
+below were tested live.
+
+- **Crew of five** (`Config.partySize`, `Tents`, UI `Tents`, `Base.truckSpawns`, `Neighborhood`
+  Arrive). Career takes 5 (`Config.NightPartySize`), every other night 4. The tent's size buttons
+  follow the night, and the party row was tightened so five fit in the 360 panel. The fifth truck
+  spot is (0, 6.7, −3) in the bed (z 10 was over the ramp). There are five arrival spots.
+- **The kit's pouch** (`Shared.kitList`). Consumables (grenades, smoke, zip ties, medkits) share
+  one line in the kit, "Pouch", instead of one each. Verified: smoke ×2 + medkit + zip ties ×5 =
+  1 slot (2026-12-12: the kit takes no bag room at all now).
+- **Carry controls** (client `Carry`). Click picks up, click again throws, R / right-click / L2
+  puts it down. Verified both.
+- **Thrown things sinking into floors** (`Handling.unsink`). A thin item thrown hard came to rest
+  0.19 under the shop's floor surface and was anchored there, so it could never be aimed at again.
+  Before a thrown or dropped thing is anchored, it's lifted onto the floor it's in (a ray from just
+  above its top, an upward-facing surface less than 1 stud above its bottom).
+- **Boards couldn't be pried** (`Tools.middleOf`). The prompt attachment's `WorldPosition` was set
+  before its parent, so it was kept as a local offset. Every "Pry the boards" / "Chop the boards"
+  prompt sat about 4,800 studs from the house. It's parented first now. Verified: the crowbar
+  opens the old house's door and the creatures wake.
+- **The store only at the computer** (`Upgrades.onRequest`). Upgrade and Gear orders count only in
+  Base with `AtComputer`. Verified: refused away from it, bought at it.
+- **Only "Help!" and "What was that?"** (`Residents`, `Guards`, `ZipTies`). The 911 call, a
+  hands-up freeze, a tied captive, a guard's challenge, fight, search and radio are all silent now.
+  The phone, the radio static and the dispatch itself are unchanged. Verified: the gas-station
+  clerk sees you, takes out the phone, and a cruiser comes.
+- **Police fire back only when hit** (`Cops.heard`). A blast near officers no longer makes you
+  wanted. It's a call to the spot, and `blastFallback` / `hurt` mark whoever actually hurt one.
+- **Outrunning them** (`Cops`). On foot they pursue at 14 (was 15; a sprint is 20) and keep you in
+  sight to 46 (was 58) once they're after you. Patrol officers take 3 hits (was 4); tactical
+  units still take 10.
+- **Spawn camping, the rest** (`Cops.forget`, `Guards.onPlayerDied`). A death also clears
+  `bonkedBy` on officers and guards, so they don't get up after the new face. A guard who's Out,
+  Tied or Dead isn't sent back to his rounds (that had stood him up). Guards stay knocked out 15 s
+  (was 20), the same as a resident. Verified: a guard knocked down by a player who then died woke
+  into Search, not Fight.
+- **The old house's yard** (`Creatures.inOldHouse`). The respawn veto now covers its grounds too
+  (inside, or within its creatures' leash + 6), not just the indoor boxes. Verified: taken at the
+  boards, back at the truck. Cultists never spawn or walk there (`oldHouseGrounds(p, 10)` in
+  `Creatures.cultists` and `edgePoint`).
+- **The car and a downed teacher** (`Vehicles/FreeCar`). A shot-down teacher (`Downed`) or Bigfoot
+  playing dead was cached as a body for good, and the car ghosted through him after he got up.
+  Now he's re-checked every time, and his parts leave the filter on the next step.
+- **No first sight of him after six** (`Monsters`). A parked teacher doesn't try `wake()` at dawn.
+- **Debug.** `career guards ko`: the nearest guard knocked down as a bat does it, by you.
+
+Already as asked, confirmed: the lever's sale is split evenly between everyone in the match (the
+odd dollars go to whoever pulled it), and the feed says "· $N each". **No dogs** (the user's call):
+the Dog row (weight 8) is out of the encounter table and `spawn dog` is gone; the def stays in
+`Creatures`, never spawned. Not tested live: the split with more than one player, the
+blowtorch, the window cutter, grenade glass, a monster run over, the teacher or Bigfoot throwing
+the car (checked in the code).
+
+# Phase 2e: wrecks, new weapons, perks, the spell book, stolen cars (2026-12-11, night)
+
+The user's asks, condensed: cars blow up in a 40 mph crash (riders thrown and burning, loot
+scattered, the car dead for the night, fire for a minute) but only wear out below it; car HP;
+weapons blow cars past their HP, and a dead engine blows at the next hit; explosions fling,
+ragdoll and badly hurt you but only kill someone already hurt; every flame lasts a minute and
+hurts NPCs, never the crew; a minigun, molotovs, a fire staff; a spell book of loyal creeps; body
+perks, a heavy carry and a tonic; an inventory; cars to steal and sell; headlights on every
+vehicle. The cops leave after an arrest when nobody else is wanted, and monsters walk off from
+someone they've downed or killed.
+
+## Wrecks (lead: `Career/Wrecks`, `Vehicles/FreeCar`, `Shared/Vehicles.Wreck`)
+Every Career car has HP (`FreeCar.setDamage("Career", { hp = 100, explodeSpeed = 40 mph })`; the
+speedo's mph is studs/s × `Vehicles.SpeedScale`; the HUD shows an ENGINE bar from the `CarHP`
+attribute). Wear: crashes past `CrashFree` (×`CrashMult`), bodies, glass, scrapes and hard landings
+take it down; at 0 the engine dies (`Wrecked`): the car coasts to a stop, the hood smokes, and it
+won't turn over. Never an explosion from wear. Going up: a head-on hit on something solid at
+40 mph or more (crashes, a window at speed, a big creature or the teacher, another car), any
+player weapon past its HP (`FreeCar.weaponHit`: bullets ×`GunMult`, the bat `Bat`, bolts 10), the
+first weapon hit on a dead engine, a grenade or another car's blast within `BlastNear` (hurt out to
+`BlastFar`), or `HEAT_LIMIT` (10) seconds of fire on or under it (`Flame.heatAt`; more patches,
+faster). Then: everyone in it is thrown clear (`RiderShare` 70% of max health; they die only if
+that's more than they had; flung by `Items.ragdoll`), the shell tumbles on real physics (a welded
+`WreckHull` box), `Grenades.explode × 2.2` (sparing its riders), three waves of fuel patches out
+to ~15 studs, the shell and the dead burning (`Flame.burn`, charred after), the trunk spilt
+around it (`Storage.spillCar`). A car that's gone up is `Burnt` for the night. Chains are real:
+one car's blast sets off the next. `BLAST_GRACE` (Grenades, 1.5 s, player attr `BlastAt`): a
+player caught by one blast (or thrown by their own car) isn't hit again by the next in that
+moment, so a chain counts once. Studio: `career wreck [sit | boom | hp n | ram studs/s | fire |
+info]` (the car you're in, else the nearest), `career cars <Name|all> [lights] | clear`.
+
+## Body perks, the heavy carry, the tonic (agents; verified live: falls, carry, tonic stats)
+Body upgrades (server Career/Upgrades + Career/Body). Soft soles (Quiet, 3 levels) sets
+CareerNoiseMult 0.8/0.6/0.4: footstep noise, and the teacher's ear-chase reach, are multiplied by
+it (Survivors.stepNoise). Conditioning (Health, 3) raises MaxHealth to 100 + 25 a level on every
+body. Recovery (Regen, 3) heals 1/2/3.5 health a second on top of the body's own (Roblox's 1% a
+second) after 6 s unhurt, never the wounded, downed or dead. Headlamp (1) sets CareerHeadlamp:
+F lights a lamp on your head (same battery) whenever you hold anything but the flashlight or a
+gun with its gun light. Heavy lifting (Heavy, 2) sets CareerHeavy for the heavy carry. Falls
+(Career/Body, server-side): the drop from the highest point to the landing, in 11-stud storeys:
+up to 2 almost nothing, 3 about 15, 4 about 72, 5+ lethal or near it; the tonic makes up to 2.5
+free and halves the rest. Teleports, slow descents, water, seats, ragdoll, down, hidden, grabbed,
+cutscenes never count. DeathCause "Fell".
+
+Heavy carry: size L loot (TV, paintings, safe, statue, the Ming vase, the duffel of cash...) is
+held low in both hands and never goes in the bag. On a job it takes Heavy lifting or the
+nitrogen ("Too heavy to lift" otherwise). Level 1 walks at ×0.6 with no sprint; level 2 has no
+slowdown. While CarryingHeavy: no hotbar, tools or prompts, the light off unless headlamp;
+throwing, putting down and loading a trunk or the truck still work. The nitrogen (5 for
+$180, cap 10, the pouch; renamable) is a minute a breath: faster running with no stamina, high
+jumps (estate walls, first-floor windows), smashing through glass at a run, lifting as Heavy 2,
+half the rounds shrugged off, and the bat kills people. Studio: `career tonic [n|on|off]`,
+`career carry [0-2]`, `career body [max|reset|<Id>=<n>]`, `career fall <storeys>`.
+
+## The inventory (agent; verified live: I opens it, drop and pick up the bat)
+See `Career/Storage`'s header. The loot bag is 8 slots + 2 a "Bag" level; the kit you brought
+(the flashlight, unless the headlamp, the bat, a gun, a tool; one pouch for all consumables) takes
+none of it (2026-12-12, "Two inventories" below). I (DPadDown, the Bag button) opens the
+inventory on a heist (KIT, then LOOT BAG); X quick-drops. Dropped
+gear lies as a `CareerGear` model anyone can pick up (a pick-up by someone else is theirs for
+good). At 7 AM gear in the truck goes back to its owner and anything else dropped is lost; the
+flashlight and bat are bought again at the computer ($25 / $40).
+
+## Arms (agent; verified live: fire staff hits a car and breaks a window at 67 studs, molotov)
+Three Career-only weapons. The **minigun** ($1,800) winds up for 0.6 s while you hold the trigger,
+then sprays two wide rounds a tick from its own belt (`MinigunBelt`, 1,200, full every job, never
+bought). It slows you in hand and more while firing, and is heard across town. The **fire staff**
+($1,200, never runs out) throws a bolt of fire every click (0.15 s at most: spam it), up to 120 studs: through players,
+breaking every window on its way; where it lands one to three fire patches, creatures and the
+teacher within 4 burned, people hit as a round would, 10 to a car. The **molotov** (gear, 3 for
+$150, the pouch) is thrown like a grenade, breaks on the first thing it strikes (or the window in
+its way) and lights 5–7 patches over ~6 studs (inside, through a window). Every fire patch from
+any source burns a minute and fades; it hurts creatures and people who walk in, never players.
+The **napalm launcher** (the old flamethrower, any night; docs/NIGHTS.md) lobs burning globs that
+arc and fall (aimed high, a mortar ~220 studs off; from 100% oxygen flight, onto what's below): a
+patch where each bursts, creatures and the teacher within 5 caught (killable here: 1 a glob, then
+the burn), people hit as by the old stream, 8 to a car; a heist pane in its way breaks outright and
+it carries on in (`Flame.paneHit`, set by `Career/Arms`). Studio: `napalm [deg|monster|count]`.
+Server `Career/Arms`, `Gun`, `Flame`; client `Career/Arms`, `Gun`. Studio: `career arms`,
+`career belt [n]`, `career fires [out]`, `career molotov [n|boom]`. (Not yet seen live: the
+minigun's held fire; Studio ran at 1–2 fps in the background, too slow for its wind-up.)
+
+## The spell book (agent + lead; verified live)
+Gear `SpellBook` (a tool, $1,200, hotbar `CareerSpellBook`; server and client `Career/SpellBook`).
+A click summons a cave creep out of a puff of ash (every click, 0.15 s at most, fanned out to the
+sides when several rise at once; ten a player, thirty in all) on
+its summoner's side (`Minions.summon`, attribute `Summoned` = owner UserId): it never goes for a
+player and keeps at heel, catching up or reappearing at their side when left behind (and gone if
+they're moved 150+ studs at once: the cells). It goes for people (`Bystanders.roots()`) within 40
+studs of itself and 70 of its summoner; a bite is a `Bystanders.shot` from nobody (residents die,
+guards and police count a hit, nobody becomes wanted for it). With the book in hand, a click on
+someone sends them all there. A survivor's hit dismisses one (no body). Police and guards shoot
+any they see; **shot, it goes for the shooter, and so do its packmates within 40 with nobody to
+go for** (`Minions.damage` opts.attacker, the lead's addition). Their deaths leave a body, and
+dead officers bring stronger units as usual. Studio: `career spellbook [take]`, `career summon
+[n]`, `career summons [dismiss|sic]`.
+
+## Cars to steal and the chop spot (lead: `Career/Parked`; verified live)
+Every heist 2–3 Creator Store cars (`CreatorStore.Cars`, never the job's FamilyCar; by house kind:
+rich ones a muscle car / SUV / sedan, Hood ones the old pickups and the minivan) stand on
+driveways nothing else is on (Neighborhood's `house.drive` / `driveTaken`; never the party
+house), nose in or backed in, locked, no keys. They're Career cars (wear, wrecks, a 20-slot trunk).
+In: "Pick the lock" on any door with a Lockpick (hold 6 s, silent; Tools' tool-prompt contract,
+so it shows only to whoever brought one and the door's own prompt steps aside), or force: any
+player weapon on a locked one (a bat, a round, a blast) puts the glass in and sets off the alarm
+(horn and lights for 24 s, Noise "CarAlarm" every 1.5 s, and a neighbour calls it in after 8 s:
+`Cops.dispatch(house, "alarm")`). Starting it: no keys; with the **Hotwiring** upgrade ($350,
+`Shared` "Hotwire", `seconds` 5) W puts you under the dash and it turns over (`FreeCar` api
+`crank`); without it, "No keys in it". The **chop spot** is a tarp with a work lamp, oil drums
+and a crate beside the truck, on the side away from the job car. A stolen car stopped on it gets
+"Chop it" (on foot, G / ButtonY, hold 3 s, on the car itself; the prompt names it and its price;
+still seated, every 30 s: "On the tarp. Get out and chop it."): the trunk is put down on the tarp's edge,
+everyone's put out, the car's gone, and the price is split between the crew (`Session.payOut`
+with a label: "Sold the SUV for $950"). Price: value × (0.4 + 0.6 × HP), a burnt one nothing.
+Values: sedan $700, SUV $950, minivan $550, old pickup $450, pickup $650, muscle car $1,400.
+FreeCar gained `opts.onLocked` (true = handled, a string = said instead), `opts.onWeaponHit` and
+`api.crank()`. Studio: `career parked [list | here | pick | smash | chop | sell | clear]`,
+`career hotwire [0|1]`.
+
+## The cops and the monsters let go (lead)
+`Cops`: after an arrest (and when someone respawns or dies), a unit that isn't busy with anyone
+else wraps up and drives off (`wrapUp`: back to the car, Return, Leave). Verified: the arrest,
+then gone within ~15 s. `Creatures.onPlayerDied`: tracked creatures within 45 studs of someone
+downed or killed walk off (`Minions.leave`) unless another living player is within 28. Verified:
+the creeps despawned one by one over ~20 s after the kill.
+
+## 100% Oxygen and demolition (agent + lead; verified live: lift-off, rise, flight, fireballs through a house wall, 6 clicks → 6 blasts in 1 s)
+Gear `Oxygen` (a consumable: $2,500 for five, ten at most, hotbar `CareerOxygen`; server
+`Career/Oxygen`, client `Career/Oxygen`). On a job, clicking with the canister puts a mask over the
+face; a long breath in (`Shared.Oxygen.Breath`, 1.4 s), then 45 s of flight (player attrs
+`CareerOxygenAt` / `CareerOxygenUntil`; another breath restarts the 45 s, never stacks). Flight is
+client-driven: a LinearVelocity and AlignOrientation on the root, PlatformStand. W flies where the
+camera looks, back and strafe follow the camera (free look, Left Alt held: by the look at the
+press, `client/FreeLook`), Space/A rises and C/B sinks (touch: Up / Down);
+110 studs/s after a 0.55 s ramp, hover with a drift when you let go, a ceiling 500 studs over the
+ground. The last 6 s or more: laboured breathing, greying edges, a guided soft landing; Body never
+counts the flight as a fall, but a breath that ends high up falls as usual. Flying with the
+flashlight or bat in hand, **every click throws a fireball** from the left fingertips to the
+crosshair (`ClickGap` 0.12 s; held down, one every 0.45 s): 230 studs/s, range 650, along Gun.cast,
+breaking panes on the way. Where it lands: `Grenades.explode` ×1.1 (the thrower spared, teammates
+flung), `Gun.carHit` 45 on a car, fire patches, and `Career/Demolish.blast` within 13 studs.
+Demolish indexes the town's `House_*` models and Landmarks (never the abandoned house) on their
+first hit; each blast tears loose up to 60 parts nearest first (furniture models up to 18 studs
+whole), charred, flung, colliding, prompts off, anchored at rest or after 15 s (500 in the air at
+most). Wooden doors come off (`Tools.blowDoor`), panes break, cameras and speakers break, loot is
+knocked flying (`Handling.knock`). Ground-level flats, basements, parts over 60 studs, trees,
+safes, boards, cells, holdables and cars never move. 7 AM (`clear`) puts every part back. The
+"Someone called the police." line now shows once per 15 s (a fireball spree called them house after
+house). Studio: `career oxygen [n]`, `career fly [off]`, `career demolish`, `career debris [clear]`.
+
+## Rapid fire (lead, the user's call)
+The fire staff, the spell book and the oxygen fireballs fire on every click (0.12–0.15 s at most,
+server-checked). The minigun alone stays hold-to-fire: it already sprays.
+
+## The store (agent; verified live: tools into the bag, the 5th order and a pistol on the floor by the stool, "You've already got one.", PRANKS tab, hotbar shows only what you have)
+In a Career round nothing is bought anywhere but the truck's computer, at base or on a job (`Shared.Nights.Career`
+`inRound` / `atStore`: CareerPhase "Base" or "Heist", and `AtComputer`). The hotbar shows only what you have
+(the trolls you've charges of past the divider; no dim squares, no prices) and no square, key,
+bumper or empty pistol opens the buy confirm (`UI/Confirm.blocked`; the pistol says "Out of rounds.
+The computer at base sells them."). Server side every buy is the store's: `Career/Upgrades.order`
+takes "Upgrade", "Gear", "Gun", "Perk", "Ammo" and "Prank" (`count`: a pack) only at the computer,
+and `Gun.buy` / `buyPerk` / `buyAmmo` and `Trolls.buy` hand a Career round's requests to it
+(`Game.CareerShop.order`). The lobby and every other night are as they were. The store's sections:
+UPGRADES and GEAR as before, WEAPONS (the five guns, the gun light and the super flashlight, the box
+of rounds) and PRANKS (Slap, Jumpscare, Fart: `Config.trollAvailable` for Career, so never the
+Bigfoot; the button orders the biggest of the troll's packs you can pay for under its cap, as the
+confirm did; "Have n"). Prices, packs and caps are the game's. An order is one of the thing: a
+tool, a gun (with its rounds or a full belt) or the flashlight / bat after a loss goes into your
+kit ("Crowbar: in your kit."); consumables keep their packs and caps (the pouch). Never a second
+one: "You've already got one." (2026-12-12: the kit takes no bag room, so an order never goes on
+the floor any more; `Storage.overfull` is gone, `Storage.layOut` and `ctx.benchDrop` are kept with
+no caller. Before, an order with no slot left lay by the workbench, "No room on you. It's on the
+floor.") "Pick up" works at base too (never "No room": the kit has no cap). At a heist's start gear lying in the truck's back rides
+along in it (`Storage.start`). At 7 AM (`settleGear`) gear stowed in the truck, lying in its back,
+or lying anywhere in the base yard (`Shared.BaseYard`) goes back to its owner ("Your crowbar was
+waiting at base."); anything else dropped is lost for good and ordered again. Forgiving (a session's
+end or start, after 7 AM) also clears the models still lying about, so nothing's had twice. Known
+edge: a gear model carried into the sell crate is sold for $0 and so lost.
+
+## The truck's workbench (lead; verified live)
+The store's computer moved from the site office into the truck. Across the cargo box's front wall
+stands a workbench (Creator Store "Workbench", 129587597624069, scaled to 8.4 wide: pegboard,
+shelves, a vise, bins) with the monitor, keyboard, mouse and clamp lamp left of its middle
+(`Base.workbench`: the top and the pegboard found by rays, so the monitor sits on it whatever the
+model), and a wooden shop stool before it (Creator Store 2782193901, `ShopStoolModel`, with an unseen
+`Seat` "ShopStool" on top: `Base.stool`). "Use computer" (a press, at base and on a job: `B.shopPrompt.Enabled`
+follows the phase, `Session` storeOpen; the truck setting off or coming home logs everyone off: `logOffAll`) sits you on the stool (`Session` sitDown) and opens the store; LOG OFF, Esc,
+standing up, going down or the job ending logs you off and stands you in the aisle behind the stool
+(`Base.offStool`). A buy with no room lands on the floor beside it (`Base.benchDrop`, ctx.benchDrop).
+The job board moved to the left wall forward of the bench, the blankets onto the bench's back end.
+The job is now called "Rural Town". The crew's own gear in the sell crate isn't sold: it stays in
+the crate. Fixed on the way: the truck model's PrimaryPart (its floor) had become its pivot, so
+every `moveTruck` sank it 3.35 into the ground with the door floating over the roof
+(`Floor.PivotOffset` now keeps the pivot on the ground under it, as all Base's frames assume).
+
+## The scooter (agent; verified live: rides, 37 studs/s on grass, folds away when you go down)
+An electric kick scooter, Career-only tool gear ($750, `CareerScooter`, in the kit). Server
+`Career/Scooter`: a click with it in hand on a heist builds `CareerScooterRide` under your feet
+(~65 welded parts: deck with grip tape and battery, raked fork, two urethane wheels, folding stem,
+T-bar with grips and a thumb throttle, rear brake fender, a stem headlight with two SpotLights),
+hung off the root by the Motor6D `ScooterMount`; player attr `CareerScooter`. Click again, switch
+items or grab something to fold it (a stumble above 38 studs/s); seats, hiding, grabbed, down,
+cuffed, ragdoll, cutscenes, crawling, the computer, oxygen, death and leaving the Heist phase take
+you off it; no heavy loot, no trunk. Client `Career/Scooter` drives you to 67 studs/s (50 mph; the
+car 62 = 46) with ramp, momentum and gentle surface penalties (grass ~56, sand ~54, mud ~51); A/D steer
+and the view follows; Space jumps 7.4; in the air Q/Y spin, Z/X tailwhip, R/B backflip (big air
+only); landing a trick under 82% or falling over 80 studs/s is a bail. Crashes (client-reported,
+the server caps the claimed speed at what it saw plus 12): a wall or car head-on at 45, a creature
+at 30, a person at 22 (they're knocked down too) throw you (4–15 health, never fatal); a whole
+window at 28 breaks and you go through. Headlight L / F / d-pad right (attr
+`CareerScooterLightOff`), drawing creatures like a torch; an electric whine of radius 14–42 by
+speed. Studio: `career scooter [take|info|bail]`, `career ride [off]`.
+
+## Hacking (agent; verified live: the ATM on the gas station's wall by its door, a gold card run on the skimmer for $260)
+A three-level upgrade (`Hacker`, "Hacking", $300 / $700 / $1,300; rules in `Shared.Nights.Career.Hacking`;
+server and client `Career/Hacker`). Homes hold a few bank cards as loot (Debit, Gold, Platinum,
+Black; size S; face value $5–$25, the better ones in Rich homes and Mansions; a town short of cards
+gets one or two swapped in at the heist's start). Running a card turns the best one in your bag
+your level allows (1 Debit; 2 + Gold; 3 + Platinum and Black) into cash of about $120 / $300 / $650
+/ $1,500 (4 s), at the town's ATM ("Run a card") or anywhere with the Card skimmer ($250 tool, on
+sale only with Hacking 1+, in the kit), which stops if you move, are hurt or put it away; a full
+bag drops the cash at your feet. Each heist a part-built ATM stands against the outside wall of
+one store, beside its front door where the wall is solid, under a small lamp. "Hack the ATM"
+(hold 10 / 8 / 6 s by level, quiet key beeps) works once a heist and pays about $400 / $800 / $1,400
+in 3–5 bundles from its cash slot; then it's out of service and its silent alarm calls the police
+15 s later. Without the perk a press only says what it takes. Studio: `career hacker [0-3]`,
+`career cards [town]`, `career atm [here|reset|crack]`, `career skim [run|take]`.
+
+## Audit pass 2 (lead + 2 read-only audits + 3 fix agents, 2026-12-11, late)
+Verified live unless marked (code).
+- **Store on a job:** the truck's computer works on a heist too (above). Verified: a molotov
+  bought mid-heist went straight to the hotbar.
+- **Intro:** a night can set its own `IntroLastHold` / `IntroNameTime` (`Config.introNameTime`).
+  Career's is 0.4 / 3.2, so about 6 s from START to play (was about 13). The map's loading
+  (`Nights.awaitClients`) still comes first.
+- **Bat:**
+  - Glass uses your real aim, pitch included (`Items.use` hands `swingBat` the camera's look). The
+    flat look ran at head height into the wall just under a house pane's sill, so no window broke.
+  - `Items.batGlass` (Handling's `strikeWindow`) breaks a house pane at once; a storefront takes two.
+  - Nothing is hit through a wall (`Items.clearReach`, from the eye to the target). That covers
+    players, creatures, residents, bodies and the monster; the axe uses the same check (`Tools`
+    inReach).
+- **Residents:**
+  - They see out of windows: anyone inside, or within 70 studs of the front, is watched, and panes
+    don't block sight. Seen: "Help!", then the first one dials. The 9-1-1 keypad tones and ringback
+    play from the phone (`CareerDial911`, our own `assets/sounds/Dial911.wav`), then the police
+    are called.
+  - A house calls again after 20 s (`CALL_GAP`, was 40).
+  - Heard (footsteps or any noise in their ear's reach, half through walls): "What was that?",
+    at most once every 9 s each, and they face it.
+  - Party guests still mind only weapons (P).
+  - Studio: `career residents hear` (a sprint's noise where you stand).
+- **Clicks:** `Hotbar.addIntercept(fn, order)` is one ordered list: Carry first (hold, throw, the
+  grenade's aim), then the spell book, then Oxygen. The old wrappers swapped places every frame and
+  dropped Carry, so click-to-hold, throws and the grenade arc were dead.
+- **Downed or ragdolled:** the loot, bag and tool prompts go out of reach (client Carry
+  `handsOff`); Storage, Loot and ZipTies refuse it server side. `Items.ragdoll` skips a downed
+  player.
+- **Off a job:** the tonic, skimmer, grenades, smoke bomb and molotov say "Save it for a job." and
+  spend nothing. The sell crate's "Empty your bag in" is gone (a bag is never full at base).
+- **Zip ties:** not with your hands full (client and server).
+- **Leaving the crew:** `Night.onPlayerLeft` (new optional hook, `Round.leave`) clears the
+  upgrades' stats, the computer and the player's dropped gear.
+- **Physics (code, mostly):**
+  - Held loot keeps up with a fast holder, and a long fall always lands on the ground, never back
+    at the release point in the air (Handling).
+  - Things don't anchor on a car, a character or loose parts. Demolish knocks the loot nearest
+    first, plus any standing on a part it tore loose. Past 500 loose parts the flying ones are
+    hidden, not frozen in the air.
+  - Released items don't collide with the holder until clear. No climbing a window on the scooter.
+  - NPC ragdolls use the Ragdoll collision group, restored when they get up (verified).
+  - Bodies anchor only once at rest on solid ground.
+  - The minigun's burst knock has no lift. The blast fling scales with health share and is
+    capped, with a random flat direction when the blast is straight under you.
+  - Throws carry the thrower's velocity (server and the client's arc).
+  - Cars: a burnt shell is solid to other cars and to rays; a sunk car that blows up stays a
+    wreck; a summoner's car spares their own creeps; a dead rider's limbs are all server-owned;
+    the teacher's throw says "Thrown from the car."; a burnt parked car's picks go off.
+
+## Day camp, people, police and glass pass (lead + 3 agents, 2026-12-12)
+
+Verified live unless marked.
+
+- **Base camp by day**: see "Base camp" above. Props are grounded with `Parts.settle` (exported as
+  `Base.settle`): the chop spot's drum and crate, the store props and the parked cars.
+- **People**:
+  - Long sleeves on everyone (`look.sleeves` colours both arm segments; the hands keep the skin).
+    Skin runs from pink to brown.
+  - Guards: a light-blue uniform shirt with SECURITY lettering, a badge, epaulettes, a duty belt
+    and a navy cap. A pistol rides holstered at the hip and is drawn into the right hand to shoot
+    (shots start at `DrawnGunMuzzle`).
+  - Wall clipping: `wallRoom` / `easeOff` / `clearWalk` (WALL_MARGIN 1.6) keep spawn spots,
+    corners and walks off the walls.
+- **Sight, about four body lengths**: residents SIGHT 22 (10 in the dark, ×1.25 at the edges,
+  your light ×1.15 up to 1.5×). Guards SIGHT 24. Cops SIGHT 24 and CHASE_SIGHT 28. Through a
+  window as before.
+- **The bat on people**:
+  - Two blows: the first knocks them over limp for STAGGER_TIME (2.4 s; guards 2), and a second
+    within STAGGER_WINDOW (25 s) knocks them out (KO_TIME 15, settled where they lie). The axe, a
+    car or a throw is out at once.
+  - The ragdoll handles both Motor6D and AnimationConstraint rigs. `smack()` layers three hits.
+  - A knocked-over caller's 9-1-1 stops at once (client People `stopDial`).
+- **Cops**:
+  - Much tougher: `HURT.Bat` 0.5 against 3 hp, so 6 blows (the tonic bat takes 3).
+  - Calls: GameState `CareerPoliceETA` drives client Career/Heat's "Police on the way · 0:42",
+    then "Police are here." A real 911 call gives 16–26 s before the car sets off, plus the drive;
+    the debug `call` gives 2 s.
+  - Spotted: "Spotted by the police." with a dispatch crackle, then "Wanted · 0:30" (each
+    sighting resets it) and "Lost them."
+  - Chase music: `CareerCopChase` = APM "Police Chase" (1842577632), volume 0.25, only while
+    you're wanted (the user's exception to no chase music).
+  - Sirens are looped on the server per car (Volume 1.5, heard to 350 studs) until 20 s after
+    arrival. The client's old `Siren` attribute loop never fires now.
+- **Stealing a responding police car** (not the station's): "Search the car" (hold 3 s, once)
+  puts 2–4 police-themed loot kinds in your bag. "Drive" (instant) turns it into a Career FreeCar
+  with a trunk, and the crew radios for backup. It can't be sold at the chop spot.
+- **Police cars have hp** (2026-12-12): a cruiser 100, the armored SUV 250, worn like any Career
+  car by `Vehicles.Wreck` (a round = gun Damage × 4, bat 12, fire 4/s, a blast all of a cruiser
+  inside 9 studs and up to 70 out to 20). Rounds, napalm globs, fire bolts and the bat reach them
+  through `Gun.carTarget` (the `CareerPoliceCar` tag); blasts through the Explosion noise; fire
+  through `Flame.heatAt`. A thin bonnet plume under 35 %. At 0 it goes up wherever it is (bay,
+  road, scene): the crew inside dies with it (you're wanted, backup's sent), and it becomes a
+  burnt Career FreeCar wreck via FreeCar's explode, so its blast sets off cars and people round
+  it. A crew that wasn't inside comes again in a new car on the road in (only dead crews end
+  the police for the night). Debug: `night career copcar [hit n | boom]`.
+- **Instant E**: Take, Carry, Drive, Get in, Climb through and the trunk's G "Take out" all have
+  hold 0. Locks, glass cutting, safes and boards keep their holds.
+- **Driving**: in a car seat the zoom opens to 32 studs (`CAR_ZOOM_MAX`), so you can scroll out
+  to third person.
+- **Death**: you respawn inside the truck (`Session.respawns()` returns `Base.truckSpawns()`).
+- **Shelter** (code-reviewed, not live): inside the truck's back or any house, creatures and the
+  teacher outside can't see you; whatever is in there with you can (`Creatures.sheltered`,
+  hooked into `Minions.shelter` / `Monster.shelter`).
+- **Glass**:
+  - Panes are never clearer than GLASS_SEE 0.22, with sheen 0.16 and a faint green-grey tint;
+    Glass material at 0.38 still read as an empty frame at night.
+  - A crack whitens the pane and drops its transparency by 0.12.
+  - A break throws 10–22 shards (45% big wedges), leaves slivers in the frame's corners and
+    edges, and layers three glass sounds.
+- **Upper floors**: ground-floor walls stop at the slab's underside. A live scan found all 69
+  that meet an upper floor at or under it. Kit.slab bares the grass under the mansion, and a scan
+  found none under any of its floors.
+- **Inventory pictures**: loot shows its own model in a ViewportFrame (client Career/LootView:
+  `ReplicatedStorage.CareerLootModels`, built once by `Loot.init`). The kit keeps the hotbar's
+  images (Shared.CareerIcons.kit). Debug: `night bag Id,Id,...`.
+
+## No regulated content (2026-12-12)
+
+Roblox moderated the account over an uploaded loot icon of a wine bottle ("illegal or regulated
+content": alcohol, drugs, tobacco, bomb or weapon making). Nothing like that goes in the game or
+in any upload: no alcohol, tobacco, drugs, gambling (lottery, scratch cards) or how-to-make
+weapons. The five such loot kinds were swapped like for like (same size, value, rooms, places):
+Wine → Espresso pot (`MokaPot`), Crystal decanter → Crystal bowl (`CrystalBowl`), Champagne →
+Mirror ball (`MirrorBall`), Carton of cigarettes → Box of batteries (`Batteries`), Scratch cards →
+Gift cards (`GiftCards`). The mansion's wine cellar is now the basement cellar (storage racks), and
+the gas station's cigarette rack and lottery dispenser are a stock rack and a gift-card stand.
+
+## Monsters heal, people don't (2026-12-12)
+
+The user: "make it so monsters can heal while you dont attack them, cops dont heal". A monster
+left alone 8 s since its last hurt heals 10% of its full health a second back up to full; any
+hurt (bat, axe, gun, fire, grenade, a cop's or a guard's round) starts the 8 s over. One helper,
+`server/Regen` (`Regen.step`, its `DEFAULTS` the place to tune), used two ways:
+- Minions: a def's `regen = true` (or `{ after, rate }`), ticked in `step` on `m.health`. Career
+  sets it on every creature kind (Creatures `define`: creeps, grinners, the teacher's grinners,
+  the tall thing, gnomes, dogs, the big one, the abandoned house's copies) and on the spell book's
+  summoned creeps. Not the cultists: they're people. Dead stays dead; the big one doesn't heal
+  while it plays dead, and its rise starts the 8 s over (it gets up at half, as before).
+- Monster: a killable profile's `killable.regen` (Career's `KILLABLE`). The teacher heals only
+  while he's up: not while stunned or down (a gun's 30 s, the flames' 15 s), and never once dead.
+People never heal: officers' and guards' `hp` only ever goes down (a wounded officer's carries
+over in his crew), and residents have no health to heal (blows and rounds are states).
+Debug: `night career hp [radius]` (creatures near you, health of full), `night career teacher
+hit` (10 off him) and `teacher hp`; GigglesDebug `hitminions [radius] [damage]` hurts them.
+
+## Two inventories (2026-12-12)
+
+The user: the kit and the loot are two separate inventories.
+- **Kit**: what you buy and bring (the flashlight, the bat, the tools, the guns, the pouch of
+  consumables). It's the hotbar, and it takes no loot room and has no cap: an order always goes
+  straight into it ("Crowbar: in your kit."), and "Pick up" on dropped gear never says "No room"
+  (only "You've already got one."). The computer's "Bring tonight" boxes still decide what comes
+  along on a job. `Shared.kitList` / `BagKit` still list it for the inventory; `kitSlots` is only
+  a count now.
+- **Loot bag**: what you steal. `Shared.bagSize` = `BagBase` 8 + the Bigger bag's 2 a level (six
+  levels: up to 20), the kit not counted (`bagTotal` is kept as the same number). Server
+  `Storage.bagSize`, the `BagSize` attribute, the HUD, the inventory and the store all read it.
+- **Gone**: `Storage.overfull` and the order-on-the-floor path in `Upgrades` (`deliver`).
+  `Storage.layOut` and `ctx.benchDrop` stay, with no caller.
+- **Bag HUD** (client `Career/Bag`): a column on the right side of the screen, one slot a row,
+  top to bottom, centred between the dollars (top 108) and the speedometer (bottom 140): a full
+  row has the name, the worth in gold and the loot's own 3D view (LootView) at the row's end; an
+  empty one is a dim bar; `BAG 3/8 · $245` over it. Rows are 46 tall at most and shrink to fit the
+  slots (8 to 20) and the screen; below 22 the empty rows thin out first (to 6), then the whole
+  column scales down (UIScale, not under 0.5). On touch it's the pictures only, 6 from the edge
+  (clear of the jump button), over the bottom 104. The pouch's line ("Grenades 2 · Zip ties 5")
+  stays bottom left over the lives.
+- **Inventory** (I): title INVENTORY, sections KIT and LOOT BAG, `BAG 3/8 · $245` at the top.
+- **Store**: the gear's lines lost their slot talk ("One bag slot.", "Shares the pouch"); status
+  lines read "Yours till it's lost" (a tool, a gun), "Lost on a job" (the flashlight or bat after a
+  loss), "Always on you" (the lockpick), "The headlamp's your light", "Kept for good" (the gun
+  lights); the footer reads "Loot bag: 8 slots."
+
+## Guns in hand (2026-12-12; agent, lint-checked, not yet seen live)
+
+The user: "i dont see cops or security guards holding their weapons when they attack". Officers had
+no gun at all, and the guards' pistol was a 0.66-stud sliver lost in the blocky fist. Now
+`Career/Armed` (a helper of Cops and Guards, not a part) gives each one a real gun: the players'
+own model (`CreatorStore.Gear.Pistol` / `.Rifle`, as server/Gun holds it), else server/Gun's part
+build. It is a size up on these bodies (pistol 1.25 studs, rifle 3.2).
+- **Put away**: the pistol sits barrel down in the holster at the right hip (Police's holster;
+  the guards' holster grew to fit it). The tactical rifle is slung across the vest, muzzle by the
+  left shoulder, and replaces Police's metal stand-in bar (Cops removes it).
+- **Drawn**: the gun is up in front of the eyes in both hands. It is placed from the head like the
+  players' hold (`HOLD`) and pitched at the target on each shot. The arms come from client/Avatar's
+  two-bone reach, solved on the server once per draw or new pitch.
+  `Bystanders.hold(model, pose)` keeps them there: a Weld at each arm joint's rig attachments
+  takes over and the joint is switched off, so the walk and run anims can't swing them. This
+  works for Motor6D and AnimationConstraint rigs, with nothing per frame.
+- **When**: officers draw while they're after someone wanted (Pursue, Hunt and the looks in
+  between, not at a downed target, who gets cuffed) and for 2 s after a creep is in their
+  sights. Guards draw while they fight, as before (`drawn`; kit.pose no longer does "aim").
+- **Shots** start at the muzzle (`Armed.muzzle`), or from in front of the face as before when
+  the muzzle is through a wall from the eyes. The client shows a brief spark there as well as
+  the flash light.
+- **Down**: `fall()` lets go of anything held before the ragdoll, so `goLimp` sees the joints as
+  always. A drawn gun stays in the limp hand (massless, no collisions, rays or touches). Up again,
+  the next tick re-holds it or puts it away. A tied guard's pistol goes back in the holster.
+- Debug: `night career aim` (every officer on his feet holds his gun up, nobody shot) / `aim off`;
+  `night career guards aim` / `guards holster`. Then `night career wanted` and `night career call`
+  or `swat` for the real thing.
+
+## Free look (agent, 2026-12-12; lint-checked, not yet seen live)
+
+The user: flying on the oxygen "its hard to fly and then aim … i wanna be able to move and shoot
+at the direction i want in the same time", and on foot they want to keep running one way and look
+behind. No A/D turning ("maybe instead we might have some way to lock something").
+`client/FreeLook` (every night, not only Career): **hold Left Alt** (pad: click R3 in to toggle,
+which takes R3 from the default camera's zoom; V / d-pad up still switch views). The way you were
+looking at the press is locked: WASD / the stick move by its heading (the ControlModule's
+`moveFunction`, wrapped), run, crouch and jump as ever; the mouse turns only the view. The body
+still turns with the view (so the gun and the torch arm stay on the crosshair and the first-person
+body is unchanged; the legs run as when backing up with S). Flying (`Career/Oxygen`), WASD go by
+the whole locked look, pitch too; Space / C still straight up and down. On the scooter
+(`Career/Scooter`), W no longer eases the heading round to the look. A quiet "FREE LOOK" (Oswald
+12, off-white, half transparent) under the crosshair while it's on. It lets go (a fresh press
+needed) on death, a new body, a seat, hiding, the intro or a cutscene, grabbed, down, cuffed,
+ragdoll, crawling, a car or the van, the computer, the Roblox menu, a panel or Tab freeing the
+mouse, the camera taken, or the window losing focus. To take it out: the file, its line in Main,
+`FreeLook` in Oxygen's `fly` and Scooter's `drive` (and their requires), the lobby's "Hold Alt"
+line and Oxygen's hint sentence.
+
+## Creatures round cars and fire (agent, 2026-12-12; lint-checked, not yet seen live)
+
+The user: "sometimes the npc monsters get stuck walking into a car, or they dont avoid the fire on
+the ground".
+
+**Why it happened.** A creature ran straight at you whenever one ray from its root to you was
+clear. That ray slips over a car's bonnet or boot, past a corner, or through glass, since a
+FreeCar's non-collider parts don't take queries. So the creature ran into the car and pushed
+against it: nothing noticed it was getting nowhere unless you were up out of its reach. Fire never
+came into its walking: patches had no tag and no PathfindingModifier.
+
+**What changed.** New `server/Steer` does the avoidance. Minions' `moveTo` (every kind's walking),
+the teacher's `walk` and Creatures' own `steer` all use it. Details are in docs/NIGHTS.md,
+"Getting round things".
+- A parked car in the way (a stopped FreeCar, a police car, the Neighborhood's old cars, now
+  tagged `SteerAround`, and a wreck's hull) is walked round by the corner on the shorter side.
+  Someone crouched against its far side gets reached round the car. Someone up on it is still
+  Out of reach's.
+- Fire on the ground: Flame's patches (`startPatch`) are tagged `GroundFire` with `Radius`, and
+  carry a `FireZone` with a `Fire` PathfindingModifier (paths cost 30 a stud). So are the yard
+  fire pits. Creatures go round fire. When chasing, they go into a fire after someone standing in
+  it, and charge through once going round has got them nowhere for 3.5 s within 22 studs (a ring
+  of fire is no hiding place). The teacher ignores fire: patches don't catch him.
+- Stuck: they path, then step aside and go round the other way. The teacher steps aside on his
+  2nd and 3rd stuck checks, before his old teleport on the 4th.
+- The cultists' ring round a car you're sitting in stands beside the car, not in its side.
+
+**Testing.**
+- `GigglesDebug steer` lists every creature, nearest first: straight | path | car | fire | boxed |
+  sidestep, and "(brave)" while charging through fire. It also shows how long each has been stuck
+  and how many cars and fires Steer knows.
+- For a car: `night career parked here` (a locked car 14 studs in front, side on), step behind
+  it, then `night career spawn creep`. Watch for "car" and a walk round the corner, never a stuck
+  count climbing.
+- For fire: with one coming at you, `steer fire 3` lights a wall halfway (they should go round),
+  and `steer ring` lights a ring round you (they circle, then come through after ~3.5 s).
+- Not verified: whether the navmesh honours a `CanQuery = false` `FireZone`. The steering doesn't
+  need it. Check with Studio's "Show Navigation Mesh" and its labels.

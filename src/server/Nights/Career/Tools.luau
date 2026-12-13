@@ -1,0 +1,1918 @@
+-- ModuleScript → Server.Nights.Career.Tools
+-- The heist tools (docs/CAREER.md, phase 2, part C): what you bring from the board, and what it
+-- opens. The gear itself is A's (attributes CareerTool_<Id> / CareerCount_<Id> / CareerKit_<Id>);
+-- Storage.hasGear says whether you brought it tonight.
+--
+--   • Doors come in three grades: wood; "metal" (a steel or barred leaf that isn't a vault: the
+--     police evidence room's); "vault" (Kind "Vault" / VaultDoor: the mansion's). Nothing gives
+--     out their Key_Career* keys, so the tools are the way in. The cultists' cell (CareerCell,
+--     M's) gets nothing.
+--   • Lockpick (an ability, no slot): hold E 4 s on a locked door ("Pick the lock"), 8 s on a
+--     metal one, never on a vault. Silent: no Noise, a faint click only you hear. The door's then
+--     unlocked; E opens it as usual.
+--   • Blowtorch on a metal door: hold E 8 s ("Cut the lock", "You need a BLOWTORCH." without it),
+--     Noise "Torch" 70 every second; a vault's 15 s and 90 (the mansion's guards come). The lock's
+--     cut out and the door swings open. Sparks at the lock (model attr TorchAt, client Throw).
+--   • Axe (the hotbar's CareerAxe): click. A locked wooden door takes 3 hits and the leaf flies off
+--     its hinges (an open doorway till the morning); an unlocked one bursts open at the first.
+--     Steel only rings. Every hit on a door is Noise "Axe" (90). As a weapon it's the bat, a beat
+--     slower: creatures, the teacher (killable in Career) and police officers take 2; residents,
+--     guests and guards are knocked out, never killed; a friend is knocked flat. Glass breaks (a
+--     storefront's pane at the second blow: Handling.strikeWindow); a safe only rings.
+--   • Blowtorch: hold E 6 s on a safe ("Torch the safe"): sparks and a hard white flicker (client
+--     Throw, from the safe's "Torching" attribute), a hiss, Noise "Torch" (40) every second. The
+--     door swings open and its premium loot spills out in front (Loot.spawnPremium "safe").
+--   • Window cutter: Handling's "Cut the glass" on every whole pane; Tools sets Handling.canCut.
+--   • Crowbar: hold E 2.5 s on boards (the abandoned house's: models tagged "CareerBoards", attr
+--     HouseId) to "Pry the boards": a creak, Noise "Pry" (60), and the planks drop to the floor.
+--     The axe chops them too ("Chop the boards", hold E 4 s, or five swings), much louder (Noise
+--     "Axe" 110). Nothing else opens them, a grenade neither. Panes behind boards stay shut
+--     (Handling.setBoarded) until they're off.
+--   • Safes: models tagged "CareerSafe" (attr HouseId) or in house.safes; PrimaryPart "Body", a
+--     hinged part "Door", an optional "Interior" part the loot goes in. Tools.blowSafe (a
+--     grenade, Rich / Mansion homes only) blows the door off instead.
+--   Tool prompts are tagged "CareerToolPrompt" with attributes Tool (the gear id), Action, Hold,
+--   On (usable now), Need (shown to those without the tool, with no hold: E says what it takes),
+--   Unless (hidden from whoever has that other tool), Over (while it's yours, the other prompts on
+--   its part step aside: the lockpick over the door's own "Open"). Client Carry applies them.
+--   Doors, safes and boards opened by force or skill fire Tools.onForced(fn(what, model, house,
+--   by, how)): what "door" | "safe" | "boards", how "pick" | "axe" | "torch" | "blast" | "pry".
+--   Grenades open no door (a vault's neither).
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Seated = require(ReplicatedStorage.Shared.Seated)
+local Handling = require(script.Parent.Handling)
+local Storage = require(script.Parent.Storage)
+local Motion = require(ServerScriptService.Server.Motion)
+
+local Tools = {}
+
+local PROMPT_TAG = "CareerToolPrompt"
+local SAFE_TAG = "CareerSafe"
+local BOARDS_TAG = "CareerBoards"
+local WINDOW_TAG = "CareerWindow"
+local AXE_ITEM = "CareerAxe"
+local PICK_TIME = 4
+local PICK_METAL_TIME = 8 -- (a steel door's lock: slower)
+local DOOR_TORCH_TIME = 8 -- the blowtorch through a steel door's lock
+local VAULT_TORCH_TIME = 15 -- ...and a vault's
+local DOOR_TORCH_NOISE = 70
+local VAULT_TORCH_NOISE = 90 -- (the mansion's guards hear it)
+local CELL_TAG = "CareerCell" -- (the cultists' cell: M's door, nothing of ours on it)
+local TORCHABLE_TAG = "CareerTorchable" -- a door the blowtorch is at (client Throw's sparks)
+local TORCH_TIME = 6
+local PRY_TIME = 2.5
+local CHOP_TIME = 4
+local AXE_DOOR_HITS = 3
+local AXE_BOARD_HITS = 5
+local AXE_COOLDOWN = 0.55
+local AXE_LAND = 0.16 -- seconds from the click to the blow landing
+local AXE_RANGE = 7
+local AXE_REACH = 8 -- the ray at doors, glass and safes, from the head
+local AXE_DAMAGE = 2
+local AXE_NOISE = 90
+local CHOP_NOISE = 110
+local PRY_NOISE = 60
+local TORCH_NOISE = 40
+local QUIET = Color3.fromRGB(220, 212, 196)
+
+type Door = {
+	house: any?,
+	model: Instance,
+	state: any, -- Search.door's
+	leaf: BasePart,
+	hits: number,
+	broken: boolean,
+	grade: string, -- "wood" | "metal" | "vault" (see the header)
+	saved: { [BasePart]: { any } }?,
+	debris: Instance?,
+	pick: ProximityPrompt,
+	torch: ProximityPrompt?, -- (metal and vault doors: the blowtorch cuts the lock out)
+	torchTime: number,
+	torchers: { [Player]: number },
+}
+type Safe = {
+	model: Model,
+	body: BasePart,
+	door: PVInstance?,
+	house: any?,
+	opened: boolean,
+	prompt: ProximityPrompt,
+	hinge: Motion.Hinge?,
+	openAngle: number,
+	saved: { [BasePart]: { any } }?,
+	debris: Instance?,
+	torchers: { [Player]: number },
+}
+type Boards = {
+	model: Instance,
+	house: any?,
+	parts: { BasePart },
+	open: boolean,
+	hits: number,
+	saved: { [BasePart]: { any } },
+	joints: { Instance },
+	panes: { BasePart },
+	pry: ProximityPrompt,
+	chop: ProximityPrompt,
+}
+
+local Game: any = nil
+local out: any = nil
+local root: Instance? = nil
+local rng = Random.new()
+local gs = Net.gameState()
+local doors: { Door } = {}
+local doorByPart: { [BasePart]: Door } = {}
+local safes: { [Model]: Safe } = {}
+local boards: { [Instance]: Boards } = {}
+local houseById: { [string]: any } = {}
+local holdStart: { [Player]: number } = {}
+local chopping: { [Player]: number } = {} -- (an axe on boards, held: when it began)
+local lastSwing: { [Player]: number } = {}
+local lastLine: { [Player]: { [string]: number } } = {}
+local forcedFns: { (string, Instance, any?, Player?, string) -> () } = {}
+local inited = false
+
+local function heist(): boolean
+	return gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") == "Heist"
+end
+
+local function notify(player: Player, text: string, key: string?, gap: number?)
+	if key then
+		local seen = lastLine[player]
+		if not seen then
+			seen = {}
+			lastLine[player] = seen
+		end
+		local t = os.clock()
+		if t - (seen[key] or -math.huge) < (gap or 4) then
+			return
+		end
+		seen[key] = t
+	end
+	Net.Event:FireClient(player, "Notify", text, QUIET)
+end
+
+local function sfx(name: string, at: Vector3 | Instance, props: { [string]: any }?)
+	Net.Event:FireAllClients("Sfx", name, at, props)
+end
+
+local function noise(at: Vector3, radius: number, kind: string, by: Player?)
+	if Game and Game.Noise then
+		Game.Noise.emit(at, radius, kind, by)
+	end
+end
+
+local function rootOf(player: Player): BasePart?
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function headOf(player: Player): BasePart?
+	local c = player.Character
+	return c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")) :: BasePart?
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- On your feet, in the heist, not hiding, hands free (not both on something heavy: Handling's
+-- CarryingHeavy), and (seated) only what's in your car: nothing here.
+local function canUse(player: Player, inst: Instance): boolean
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	return heist()
+		and player:GetAttribute("Status") == "Alive"
+		and h ~= nil
+		and h.Health > 0
+		and not player:GetAttribute("Hidden")
+		and not player:GetAttribute("Ragdoll")
+		and not player:GetAttribute("CareerDowned")
+		and not player:GetAttribute("CarryingHeavy")
+		and Seated.canReach(c, inst)
+end
+
+local function near(player: Player, pos: Vector3, within: number): boolean
+	local r = rootOf(player)
+	return r ~= nil and (r.Position - pos).Magnitude <= within
+end
+
+-- The hold really lasted (the prompt's HoldBegan, this player's latest).
+local function held(player: Player, seconds: number): boolean
+	local t0 = holdStart[player]
+	holdStart[player] = nil
+	return t0 ~= nil and os.clock() - t0 >= seconds * 0.8
+end
+
+local function forced(what: string, model: Instance, house: any?, by: Player?, how: string)
+	for _, fn in forcedFns do
+		task.spawn(fn, what, model, house, by, how)
+	end
+end
+
+local function sibling(name: string): any?
+	local mod = script.Parent:FindFirstChild(name)
+	if not mod then
+		return nil
+	end
+	local ok, m = pcall(require, mod)
+	return if ok and typeof(m) == "table" then m else nil
+end
+
+local function debrisFolder(): Folder
+	local parent = root or workspace
+	local f = parent:FindFirstChild("CareerDebris")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "CareerDebris"
+		f.Parent = parent
+	end
+	return f :: Folder
+end
+
+local function partsOf(inst: Instance): { BasePart }
+	if inst:IsA("BasePart") then
+		return { inst }
+	end
+	local list = {}
+	for _, d in inst:GetDescendants() do
+		if d:IsA("BasePart") then
+			table.insert(list, d)
+		end
+	end
+	return list
+end
+
+local function boxOf(inst: Instance): (CFrame, Vector3)
+	if inst:IsA("Model") then
+		return inst:GetBoundingBox()
+	end
+	local p = inst :: BasePart
+	return p.CFrame, p.Size
+end
+
+-- See-through and out of the way (a door blown off, a safe door gone): saved for the morning.
+local function hide(parts: { BasePart }): { [BasePart]: { any } }
+	local saved = {}
+	for _, p in parts do
+		saved[p] = { p.Transparency, p.CanCollide, p.CanQuery, p.CanTouch }
+		p.Transparency = 1
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+	end
+	return saved
+end
+
+local function unhide(saved: { [BasePart]: { any } }?)
+	for p, v in saved or {} do
+		if p.Parent then
+			p.Transparency, p.CanCollide, p.CanQuery, p.CanTouch = v[1], v[2], v[3], v[4]
+		end
+	end
+end
+
+-- A loose copy of `inst` flung along `vel` (a door off its hinges): one rigid piece, no prompts or
+-- scripts, settled (anchored) where it lands after a few seconds. Gone at the morning's reset.
+local function fling(inst: Instance, vel: Vector3, spin: Vector3): Instance?
+	local copy = inst:Clone()
+	-- (just wood now: nothing indexes it as a door, a safe or a prompt)
+	for _, x in copy:GetDescendants() do
+		for _, tag in CollectionService:GetTags(x) do
+			CollectionService:RemoveTag(x, tag)
+		end
+	end
+	for _, tag in CollectionService:GetTags(copy) do
+		CollectionService:RemoveTag(copy, tag)
+	end
+	for _, d in copy:GetDescendants() do
+		if
+			d:IsA("ProximityPrompt")
+			or d:IsA("LuaSourceContainer")
+			or d:IsA("JointInstance")
+			or d:IsA("Constraint")
+			or d:IsA("ParticleEmitter")
+			or d:IsA("Light")
+		then
+			d:Destroy()
+		end
+	end
+	local parts = partsOf(copy)
+	local main: BasePart? = nil
+	for _, p in parts do
+		if not main or p.Size.Magnitude > main.Size.Magnitude then
+			main = p
+		end
+	end
+	if not main then
+		copy:Destroy()
+		return nil
+	end
+	for _, p in parts do
+		p.Anchored = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CanCollide = p == main
+		if p ~= main then
+			p.Massless = true
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = main
+			w.Part1 = p
+			w.Parent = p
+		end
+	end
+	copy.Parent = debrisFolder()
+	pcall(function()
+		main:SetNetworkOwner(nil)
+	end)
+	main.AssemblyLinearVelocity = vel
+	main.AssemblyAngularVelocity = spin
+	task.delay(5, function()
+		if main.Parent then
+			for _, p in parts do
+				if p.Parent then
+					p.Anchored = true
+				end
+			end
+		end
+	end)
+	return copy
+end
+
+-- Splinters off a hit (wood) or a few sparks (metal): small loose bits, gone in a few seconds.
+local function chips(at: Vector3, away: Vector3, color: Color3, material: Enum.Material, n: number)
+	for _ = 1, n do
+		local c = Instance.new("Part")
+		c.Name = "Chip"
+		c.Size = Vector3.new(rng:NextNumber(0.1, 0.3), rng:NextNumber(0.05, 0.12), rng:NextNumber(0.2, 0.5))
+		c.CFrame = CFrame.new(at) * CFrame.Angles(rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28), 0)
+		c.Color = color
+		c.Material = material
+		c.CanCollide = true
+		c.CanQuery = false
+		c.CanTouch = false
+		c.CastShadow = false
+		c.Parent = workspace
+		c.AssemblyLinearVelocity = away * rng:NextNumber(6, 14)
+			+ Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(2, 8), rng:NextNumber(-4, 4))
+		game:GetService("Debris"):AddItem(c, rng:NextNumber(3, 5))
+	end
+end
+
+-- A tool prompt (see the header): `opts` = { action, object, hold, tool, need?, unless?, over? }.
+local function toolPrompt(parent: Instance, opts: { [string]: any }): ProximityPrompt
+	local p = Instance.new("ProximityPrompt")
+	p.Name = opts.tool .. "Prompt"
+	p.ActionText = opts.action
+	p.ObjectText = opts.object or ""
+	p.KeyboardKeyCode = Enum.KeyCode.E
+	p.GamepadKeyCode = Enum.KeyCode.ButtonX
+	p.HoldDuration = opts.hold
+	p.MaxActivationDistance = opts.reach or 7
+	p.RequiresLineOfSight = false
+	p:SetAttribute("Tool", opts.tool)
+	p:SetAttribute("Action", opts.action)
+	p:SetAttribute("Hold", opts.hold)
+	p:SetAttribute("On", true)
+	if opts.need then
+		p:SetAttribute("Need", opts.need)
+	end
+	if opts.unless then
+		p:SetAttribute("Unless", opts.unless)
+	end
+	if opts.over then
+		p:SetAttribute("Over", true)
+	end
+	p.Parent = parent
+	CollectionService:AddTag(p, PROMPT_TAG)
+	p.PromptButtonHoldBegan:Connect(function(player)
+		holdStart[player] = os.clock()
+	end)
+	return p
+end
+
+-- An attachment at `inst`'s middle, on its biggest part (a prompt's place on a model).
+local function middleOf(inst: Instance, name: string): Attachment?
+	local parts = partsOf(inst)
+	local main: BasePart? = nil
+	for _, p in parts do
+		if not main or p.Size.Magnitude > main.Size.Magnitude then
+			main = p
+		end
+	end
+	if not main then
+		return nil
+	end
+	local cf = boxOf(inst)
+	local att = Instance.new("Attachment")
+	att.Name = name
+	att.Parent = main
+	att.WorldPosition = cf.Position -- (after the parent: unparented, it's taken as a local offset)
+	return att
+end
+
+-- Doors (Search.door, the houses') -----------------------------------------------------------------
+
+local function doorRestore(e: Door)
+	unhide(e.saved)
+	e.saved = nil
+	if e.debris then
+		e.debris:Destroy()
+		e.debris = nil
+	end
+	e.broken = false
+	e.hits = 0
+	e.model:SetAttribute("Forced", nil)
+	e.model:SetAttribute("Picked", nil)
+	local p = e.state.prompt
+	if p and p:IsA("ProximityPrompt") then
+		p.Enabled = true
+	end
+end
+
+local function doorUnlock(e: Door)
+	local state = e.state
+	if typeof(state.unlock) == "function" then
+		state.unlock()
+	else
+		state.locked = false
+		local p = state.prompt
+		if p then
+			p:SetAttribute("Needs", nil)
+		end
+	end
+end
+
+-- Off its hinges: the leaf flies into the room, away from whoever swung, and the gap's open.
+local function breakOff(e: Door, by: Player?, from: Vector3)
+	if e.broken then
+		return
+	end
+	e.broken = true
+	doorUnlock(e)
+	e.state.open = true
+	local p = e.state.prompt
+	if p and p:IsA("ProximityPrompt") then
+		p.Enabled = false
+	end
+	local away = flat(e.leaf.Position - from)
+	away = if away.Magnitude > 0.1 then away.Unit else e.leaf.CFrame.LookVector
+	e.debris = fling(
+		e.model,
+		away * rng:NextNumber(24, 32) + Vector3.new(0, rng:NextNumber(6, 10), 0),
+		Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-5, 5), rng:NextNumber(-3, 3))
+	)
+	e.saved = hide(partsOf(e.model))
+	e.model:SetAttribute("Forced", "axe")
+	sfx("CareerDoorBreak", e.leaf.Position, { Volume = 1.3, RollOffMaxDistance = 260 })
+	forced("door", e.model, e.house, by, "axe")
+end
+
+-- The axe into a door: true if it was one (the blow's spent on it).
+local function axeDoor(e: Door, by: Player, from: Vector3)
+	if e.broken then
+		return false
+	end
+	local state = e.state
+	local pos = e.leaf.Position
+	if e.grade ~= "wood" then
+		sfx("CareerClank", pos, { Volume = 0.8, PlaybackSpeed = 0.75 })
+		noise(pos, AXE_NOISE * 0.6, "Axe", by)
+		notify(by, "It's steel. The axe won't get through.", "steeldoor", 6)
+		return true
+	end
+	noise(pos, AXE_NOISE, "Axe", by)
+	sfx("CareerAxeDoor", pos, { Volume = 1.1, PlaybackSpeed = rng:NextNumber(0.92, 1.06), RollOffMaxDistance = 220 })
+	local back = flat(from - pos)
+	chips(
+		pos + Vector3.new(0, rng:NextNumber(-0.5, 0.8), 0),
+		if back.Magnitude > 0.1 then back.Unit else Vector3.yAxis,
+		e.leaf.Color,
+		Enum.Material.Wood,
+		4
+	)
+	if state.locked then
+		e.hits += 1
+		if e.hits >= AXE_DOOR_HITS then
+			breakOff(e, by, from)
+		end
+	elseif not state.open and typeof(state.set) == "function" then
+		state.set(true) -- (it wasn't locked: it bursts open)
+		e.model:SetAttribute("Forced", "axe")
+		forced("door", e.model, e.house, by, "axe")
+	end
+	return true
+end
+
+-- The cultists' cell, or anything inside it (M's: never ours to open).
+local function inCell(inst: Instance): boolean
+	local x: Instance? = inst
+	while x and x ~= workspace and x ~= game do
+		if CollectionService:HasTag(x, CELL_TAG) then
+			return true
+		end
+		x = x.Parent
+	end
+	return false
+end
+
+-- What a door's made of: "vault" (Kind Vault / VaultDoor: no pick, a long torch), "metal" (any
+-- other steel or barred leaf, the evidence room's: a slow pick or the torch), else "wood".
+local function gradeOf(model: Instance, leaf: BasePart): string
+	if model:GetAttribute("Kind") == "Vault" or model.Name == "VaultDoor" then
+		return "vault"
+	end
+	local mat = leaf.Material
+	if mat == Enum.Material.Metal or mat == Enum.Material.DiamondPlate or mat == Enum.Material.CorrodedMetal then
+		return "metal"
+	end
+	return "wood"
+end
+
+-- Where the flame goes: the lock (by the knob, if it has one) on the torcher's face of the leaf,
+-- facing out at them (model attr TorchAt, for client Throw's sparks).
+local function lockSpot(e: Door, from: Vector3): CFrame
+	local leaf = e.leaf
+	local cf, size = leaf.CFrame, leaf.Size
+	local x, y = 0, 0
+	for _, p in partsOf(e.model) do
+		if p ~= leaf and p.Size.Magnitude < 0.8 then
+			local lp = cf:PointToObjectSpace(p.Position) -- (the knob: the lock's by it)
+			x, y = lp.X, lp.Y + 0.45
+			break
+		end
+	end
+	local side = if cf:PointToObjectSpace(from).Z >= 0 then 1 else -1
+	local spot = cf * Vector3.new(x, y, side * (size.Z / 2 + 0.05))
+	local face = cf:VectorToWorldSpace(Vector3.new(0, 0, side))
+	return CFrame.lookAt(spot, spot + face)
+end
+
+local function stopDoorTorch(e: Door, player: Player)
+	if e.torchers[player] then
+		e.torchers[player] = nil
+		Net.Event:FireAllClients("SfxStop", "torch" .. player.UserId)
+	end
+	if next(e.torchers) == nil then
+		e.model:SetAttribute("Torching", nil)
+	end
+end
+
+-- The blowtorch through a steel door's lock (an evidence room's, a vault's): unlocked, and it
+-- swings open.
+local function torchDoor(e: Door)
+	local p = e.torch
+	if not p then
+		return
+	end
+	local noiseRadius = if e.grade == "vault" then VAULT_TORCH_NOISE else DOOR_TORCH_NOISE
+	local leaf = e.leaf
+	CollectionService:AddTag(e.model, TORCHABLE_TAG)
+	p.PromptButtonHoldBegan:Connect(function(player)
+		if not e.state.locked or e.broken or not canUse(player, leaf) or not Storage.hasGear(player, "Blowtorch") then
+			return
+		end
+		local t0 = os.clock()
+		e.torchers[player] = t0
+		local r = rootOf(player)
+		e.model:SetAttribute("TorchAt", lockSpot(e, if r then r.Position else leaf.Position))
+		e.model:SetAttribute("Torching", true)
+		Net.Event:FireAllClients("SfxStart", "torch" .. player.UserId, "CareerTorch", leaf, {
+			Volume = if e.grade == "vault" then 0.8 else 0.65,
+			PlaybackSpeed = 1.7,
+			Looped = true,
+			MaxTime = e.torchTime + 2,
+			RollOffMaxDistance = if e.grade == "vault" then 140 else 110,
+		})
+		task.spawn(function()
+			while e.torchers[player] == t0 and os.clock() - t0 < e.torchTime + 1 do
+				noise(leaf.Position, noiseRadius, "Torch", player)
+				task.wait(1)
+			end
+			if e.torchers[player] == t0 then
+				stopDoorTorch(e, player)
+			end
+		end)
+	end)
+	p.PromptButtonHoldEnded:Connect(function(player)
+		stopDoorTorch(e, player)
+	end)
+	p.Triggered:Connect(function(player)
+		stopDoorTorch(e, player)
+		if not e.state.locked or e.broken or not canUse(player, leaf) then
+			return
+		end
+		if not Storage.hasGear(player, "Blowtorch") then
+			notify(player, "You need a BLOWTORCH.", "doortorch")
+			return
+		end
+		if not held(player, e.torchTime) or not near(player, leaf.Position, 10) then
+			return
+		end
+		doorUnlock(e)
+		p:SetAttribute("On", false)
+		e.pick:SetAttribute("On", false)
+		e.model:SetAttribute("Forced", "torch")
+		sfx("CareerSafeOpen", leaf.Position, { Volume = 0.9, PlaybackSpeed = 0.7, RollOffMaxDistance = 120 })
+		if typeof(e.state.set) == "function" and not e.state.open then
+			task.delay(0.4, function()
+				if not e.state.open then
+					e.state.set(true)
+				end
+			end)
+		end
+		forced("door", e.model, e.house, player, "torch")
+	end)
+end
+
+local function addDoor(house: any?, model: Instance, state: any)
+	if typeof(state) ~= "table" or typeof(model) ~= "Instance" or inCell(model) then
+		return
+	end
+	local leaf = (typeof(state.part) == "Instance" and state.part)
+		or (if model:IsA("BasePart") then model else (model :: Model).PrimaryPart)
+	if not leaf or not leaf:IsA("BasePart") or doorByPart[leaf] or inCell(leaf) then
+		return
+	end
+	local label = if state.prompt and state.prompt:IsA("ProximityPrompt") then state.prompt.ObjectText else "Door"
+	local grade = gradeOf(model, leaf)
+	local pickTime = if grade == "metal" then PICK_METAL_TIME else PICK_TIME
+	local pick = toolPrompt(leaf, {
+		action = "Pick the lock",
+		object = label,
+		hold = pickTime,
+		tool = "Lockpick",
+		over = true,
+	})
+	pick:SetAttribute("On", state.locked == true and grade ~= "vault")
+	local e: Door = {
+		house = house,
+		model = model,
+		state = state,
+		leaf = leaf,
+		hits = 0,
+		broken = false,
+		grade = grade,
+		pick = pick,
+		torch = nil,
+		torchTime = if grade == "vault" then VAULT_TORCH_TIME else DOOR_TORCH_TIME,
+		torchers = {},
+	}
+	if grade ~= "wood" then
+		e.torch = toolPrompt(leaf, {
+			action = "Cut the lock",
+			object = label,
+			hold = e.torchTime,
+			tool = "Blowtorch",
+			need = "You need a BLOWTORCH.",
+			over = true,
+		})
+		e.torch:SetAttribute("On", state.locked == true)
+		torchDoor(e)
+	end
+	table.insert(doors, e)
+	for _, p in partsOf(model) do
+		doorByPart[p] = e
+	end
+	-- (a faint ratchet in your own ears only: picking is silent to everything else)
+	local key = "pick" .. #doors
+	pick.PromptButtonHoldBegan:Connect(function(player)
+		if state.locked and grade ~= "vault" and Storage.hasGear(player, "Lockpick") then
+			Net.Event:FireClient(player, "SfxStart", key, "CareerPick", leaf.Position, {
+				Volume = 0.22,
+				PlaybackSpeed = if grade == "metal" then 1.15 else 1.4,
+				Looped = true,
+				MaxTime = pickTime + 1,
+				RollOffMaxDistance = 25,
+			})
+		end
+	end)
+	pick.PromptButtonHoldEnded:Connect(function(player)
+		Net.Event:FireClient(player, "SfxStop", key)
+	end)
+	pick.Triggered:Connect(function(player)
+		Net.Event:FireClient(player, "SfxStop", key)
+		if
+			not held(player, pickTime)
+			or not state.locked
+			or e.broken
+			or grade == "vault"
+			or not canUse(player, leaf)
+			or not near(player, leaf.Position, 10)
+			or not Storage.hasGear(player, "Lockpick")
+		then
+			return
+		end
+		doorUnlock(e)
+		pick:SetAttribute("On", false)
+		if e.torch then
+			e.torch:SetAttribute("On", false)
+		end
+		model:SetAttribute("Picked", true)
+		Net.Event:FireClient(player, "Sfx", "Unlock", leaf.Position, { Volume = 0.35, RollOffMaxDistance = 30 })
+		forced("door", model, house, player, "pick")
+	end)
+	-- Search.reset (each heist's start): whole again, after it's shut and locked.
+	state.onReset = function()
+		for p in e.torchers do
+			stopDoorTorch(e, p)
+		end
+		doorRestore(e)
+		model:SetAttribute("TorchAt", nil)
+		pick:SetAttribute("On", state.locked == true and grade ~= "vault")
+		if e.torch then
+			e.torch:SetAttribute("On", state.locked == true)
+		end
+	end
+end
+
+-- (The door prompts follow each lock: a key, a pick, a torch, a reset.)
+local function syncDoors()
+	for _, e in doors do
+		local locked = e.state.locked == true and not e.broken
+		local on = locked and e.grade ~= "vault"
+		if e.pick:GetAttribute("On") ~= on then
+			e.pick:SetAttribute("On", on)
+		end
+		if e.torch and e.torch:GetAttribute("On") ~= locked then
+			e.torch:SetAttribute("On", locked)
+		end
+	end
+end
+
+-- Safes --------------------------------------------------------------------------------------------
+
+local function safeHouse(model: Model): any?
+	local id = model:GetAttribute("HouseId")
+	return if typeof(id) == "string" then houseById[id] else nil
+end
+
+local function safeTier(s: Safe): number
+	s.house = s.house or safeHouse(s.model)
+	local Loot = sibling("Loot")
+	if s.house and Loot then
+		return Loot.tierOf(s.house)
+	end
+	return tonumber(s.model:GetAttribute("Tier")) or 2
+end
+
+local function safeKind(s: Safe): string
+	s.house = s.house or safeHouse(s.model)
+	local h = s.house
+	if h and typeof(h.kind) == "string" then
+		return h.kind
+	end
+	local k = s.model:GetAttribute("Kind")
+	return if typeof(k) == "string" then k else "Home"
+end
+
+-- Which way the safe faces: from its body toward its door.
+local function safeFront(s: Safe): Vector3
+	local body = s.body
+	local d = if s.door then flat(s.door:GetPivot().Position - body.Position) else Vector3.zero
+	if d.Magnitude < 0.05 then
+		d = flat(body.CFrame.LookVector)
+	end
+	return if d.Magnitude > 0.05 then d.Unit else Vector3.zAxis
+end
+
+-- The door's hinge: its vertical edge, swinging out (away from the body).
+local function hingeOf(s: Safe): (Motion.Hinge?, number)
+	local door = s.door
+	if not door then
+		return nil, 0
+	end
+	local hingeCF: CFrame
+	local given = door:GetAttribute("Hinge")
+	if typeof(given) == "CFrame" then
+		hingeCF = CFrame.new(given.Position) * door:GetPivot().Rotation -- (the edge the builder marked)
+	else
+		local cf, size = boxOf(door)
+		local alongX = size.X >= size.Z
+		local w = if alongX then size.X else size.Z
+		local axis = if alongX then cf.RightVector else cf.LookVector
+		hingeCF = CFrame.fromMatrix(cf.Position - axis * (w / 2), axis, cf.UpVector)
+	end
+	local rel = hingeCF:ToObjectSpace(door:GetPivot())
+	-- (whichever way takes the door's middle further from the body)
+	local function farAt(a: number): number
+		local p = (hingeCF * CFrame.Angles(0, a, 0) * rel).Position
+		return (p - s.body.Position).Magnitude
+	end
+	local angle = math.rad(105)
+	if farAt(-angle) > farAt(angle) then
+		angle = -angle
+	end
+	return Motion.hinge(door, hingeCF), angle
+end
+
+-- The door and what rides on it (the dial, the handle: welded to it).
+local function safeDoorParts(door: PVInstance): { BasePart }
+	local list = partsOf(door)
+	if door:IsA("BasePart") then
+		for _, p in door:GetConnectedParts(true) do
+			if p ~= door and not p.Anchored and not table.find(list, p) then
+				table.insert(list, p)
+			end
+		end
+	end
+	return list
+end
+
+-- Where its loot goes: in its Interior part, else on the floor in front of the door.
+local function spillSpots(s: Safe, n: number): { CFrame }
+	local spots = {}
+	local front = safeFront(s)
+	local right = front:Cross(Vector3.yAxis)
+	-- The cavity floor the builder marked (model attr Inside, or Body's attachment "Loot").
+	local inside = s.model:GetAttribute("Inside")
+	local mark = s.body:FindFirstChild("Loot")
+	local floorCF = if typeof(inside) == "CFrame"
+		then inside
+		elseif mark and mark:IsA("Attachment") then mark.WorldCFrame
+		else nil
+	if floorCF then
+		local _, size = s.model:GetBoundingBox()
+		local width = math.max(1, math.min(size.X, size.Z) - 1.2)
+		for i = 1, n do
+			local off = (i - (n + 1) / 2) * (width / math.max(1, n))
+			local back = if i % 2 == 0 then 0.35 else -0.1
+			table.insert(spots, CFrame.lookAlong(floorCF.Position + right * off - front * back, front))
+		end
+		return spots
+	end
+	local interior = s.model:FindFirstChild("Interior", true)
+	if interior and interior:IsA("BasePart") then
+		local floor = interior.Position - Vector3.new(0, interior.Size.Y / 2 - 0.05, 0)
+		local span = math.min(interior.Size.X, interior.Size.Z) * 0.8
+		for i = 1, n do
+			local off = (i - (n + 1) / 2) * (span / math.max(1, n))
+			table.insert(spots, CFrame.lookAlong(floor + right * off, front))
+		end
+		return spots
+	end
+	local cf, size = s.model:GetBoundingBox()
+	local lf = cf:VectorToObjectSpace(front)
+	local depth = math.abs(lf.X) * size.X / 2 + math.abs(lf.Y) * size.Y / 2 + math.abs(lf.Z) * size.Z / 2
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { s.model }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	for i = 1, n do
+		local off = (i - (n + 1) / 2) * 1.1
+		local at = s.body.Position + front * (depth + 1.0 + rng:NextNumber(0, 0.6)) + right * off
+		local hit = workspace:Raycast(at + Vector3.new(0, 3, 0), Vector3.new(0, -12, 0), params)
+		local floor = if hit then hit.Position else at - Vector3.new(0, size.Y / 2, 0)
+		table.insert(spots, CFrame.lookAlong(floor, front) * CFrame.Angles(0, rng:NextNumber(-0.5, 0.5), 0))
+	end
+	return spots
+end
+
+local function spill(s: Safe)
+	local Loot = sibling("Loot")
+	if not Loot then
+		return
+	end
+	local tier = safeTier(s)
+	local n = math.clamp(2 + math.floor(tier / 2), 2, 5)
+	local id = s.house and s.house.id or s.model:GetAttribute("HouseId")
+	for _, cf in spillSpots(s, n) do
+		pcall(Loot.spawnPremium, "safe", cf, { house = id, tier = tier, kind = safeKind(s) })
+	end
+end
+
+local function stopTorch(s: Safe, player: Player)
+	if s.torchers[player] then
+		s.torchers[player] = nil
+		Net.Event:FireAllClients("SfxStop", "torch" .. player.UserId)
+	end
+	local n = 0
+	for _ in s.torchers do
+		n += 1
+	end
+	s.model:SetAttribute("Torching", if n > 0 then n else nil)
+end
+
+local function openSafe(s: Safe, by: Player?, how: string)
+	if s.opened then
+		return
+	end
+	s.opened = true
+	s.prompt:SetAttribute("On", false)
+	for p in s.torchers do
+		stopTorch(s, p)
+	end
+	s.model:SetAttribute("Opened", how)
+	if how == "torch" and s.hinge then
+		s.hinge.to(s.openAngle, 1.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		sfx("CareerSafeOpen", s.body.Position, { Volume = 0.8, PlaybackSpeed = 0.8 })
+	elseif s.door then
+		-- Blown off: it flies out the way the safe faces.
+		local away = safeFront(s)
+		s.debris = fling(
+			s.door,
+			away * rng:NextNumber(28, 40) + Vector3.new(0, rng:NextNumber(8, 14), 0),
+			Vector3.new(rng:NextNumber(-8, 8), rng:NextNumber(-8, 8), rng:NextNumber(-8, 8))
+		)
+		s.saved = hide(safeDoorParts(s.door))
+		sfx("CareerSafeBlown", s.body.Position, { Volume = 1.2, RollOffMaxDistance = 300 })
+	end
+	task.delay(if how == "torch" then 0.6 else 0.1, spill, s)
+	forced("safe", s.model, s.house, by, how)
+end
+
+local function resetSafe(s: Safe)
+	for p in s.torchers do
+		stopTorch(s, p)
+	end
+	s.opened = false
+	s.prompt:SetAttribute("On", true)
+	s.model:SetAttribute("Opened", nil)
+	if s.hinge then
+		s.hinge.set(0)
+	end
+	unhide(s.saved)
+	s.saved = nil
+	if s.debris then
+		s.debris:Destroy()
+		s.debris = nil
+	end
+end
+
+local function addSafe(model: Instance)
+	if not model:IsA("Model") or safes[model] then
+		return
+	end
+	local body = model.PrimaryPart or model:FindFirstChild("Body", true)
+	if not body or not body:IsA("BasePart") then
+		local best: BasePart? = nil
+		for _, p in partsOf(model) do
+			if not best or p.Size.Magnitude > best.Size.Magnitude then
+				best = p
+			end
+		end
+		body = best
+	end
+	if not body or not body:IsA("BasePart") then
+		return
+	end
+	local door = model:FindFirstChild("Door", true)
+	local prompt = toolPrompt(body, {
+		action = "Torch the safe",
+		object = "Safe",
+		hold = TORCH_TIME,
+		tool = "Blowtorch",
+		need = "You need a BLOWTORCH.",
+	})
+	local s: Safe = {
+		model = model,
+		body = body,
+		door = if door and (door:IsA("BasePart") or door:IsA("Model")) then door else nil,
+		house = safeHouse(model),
+		opened = false,
+		prompt = prompt,
+		hinge = nil,
+		openAngle = 0,
+		torchers = {},
+	}
+	local ok, h, a = pcall(hingeOf, s)
+	if ok then
+		s.hinge, s.openAngle = h, a
+	end
+	safes[model] = s
+	-- The flame: a hiss everyone near hears, sparks and a flicker (client Throw), noise each second.
+	prompt.PromptButtonHoldBegan:Connect(function(player)
+		if s.opened or not canUse(player, body) or not Storage.hasGear(player, "Blowtorch") then
+			return
+		end
+		local t0 = os.clock()
+		s.torchers[player] = t0
+		s.model:SetAttribute("Torching", (s.model:GetAttribute("Torching") or 0) + 1)
+		Net.Event:FireAllClients("SfxStart", "torch" .. player.UserId, "CareerTorch", body, {
+			Volume = 0.6,
+			PlaybackSpeed = 1.7,
+			Looped = true,
+			MaxTime = TORCH_TIME + 2,
+			RollOffMaxDistance = 90,
+		})
+		task.spawn(function()
+			while s.torchers[player] == t0 and os.clock() - t0 < TORCH_TIME + 1 do
+				noise(body.Position, TORCH_NOISE, "Torch", player)
+				task.wait(1)
+			end
+			if s.torchers[player] == t0 then
+				stopTorch(s, player)
+			end
+		end)
+	end)
+	prompt.PromptButtonHoldEnded:Connect(function(player)
+		stopTorch(s, player)
+	end)
+	prompt.Triggered:Connect(function(player)
+		stopTorch(s, player)
+		if s.opened or not canUse(player, body) then
+			return
+		end
+		if not Storage.hasGear(player, "Blowtorch") then
+			notify(player, "You need a BLOWTORCH.", "safe")
+			sfx("CareerClank", body.Position, { Volume = 0.3, PlaybackSpeed = 1.3, RollOffMaxDistance = 30 })
+			return
+		end
+		if held(player, TORCH_TIME) and near(player, body.Position, 10) then
+			openSafe(s, player, "torch")
+		end
+	end)
+end
+
+-- Boards (the abandoned house) ---------------------------------------------------------------------
+
+local function boardsOf(inst: Instance?): Boards?
+	local x = inst
+	while x and x ~= workspace and x ~= game do
+		local b = boards[x]
+		if b then
+			return b
+		end
+		x = x.Parent
+	end
+	return nil
+end
+
+-- The planks come away and drop, pulled toward `from` (whoever pried them).
+local function dropBoards(b: Boards, by: Player?, how: string, from: Vector3?)
+	if b.open then
+		return
+	end
+	b.open = true
+	b.pry:SetAttribute("On", false)
+	b.chop:SetAttribute("On", false)
+	b.model:SetAttribute("Open", how)
+	local cf = boxOf(b.model)
+	local toward = if from then flat(from - cf.Position) else Vector3.zero
+	toward = if toward.Magnitude > 0.1 then toward.Unit else Vector3.zero
+	-- (what nails them to the house lets go)
+	local inside: { [BasePart]: boolean } = {}
+	for _, p in b.parts do
+		inside[p] = true
+	end
+	b.joints = {}
+	for _, p in b.parts do
+		for _, j in p:GetJoints() do
+			local p0 = if j:IsA("Constraint")
+				then (j.Attachment0 and j.Attachment0.Parent)
+				elseif j:IsA("WeldConstraint") or j:IsA("JointInstance") then (j :: any).Part0
+				else nil
+			local p1 = if j:IsA("Constraint")
+				then (j.Attachment1 and j.Attachment1.Parent)
+				elseif j:IsA("WeldConstraint") or j:IsA("JointInstance") then (j :: any).Part1
+				else nil
+			local outside = (p0 and not inside[p0]) or (p1 and not inside[p1])
+			if outside and (j :: any).Enabled ~= false then
+				(j :: any).Enabled = false
+				table.insert(b.joints, j)
+			end
+		end
+	end
+	for _, p in b.parts do
+		p.Anchored = false
+		p.CanCollide = true
+		pcall(function()
+			p:SetNetworkOwner(nil)
+		end)
+		p.AssemblyLinearVelocity = toward * rng:NextNumber(3, 7)
+			+ Vector3.new(rng:NextNumber(-1.5, 1.5), rng:NextNumber(0, 3), rng:NextNumber(-1.5, 1.5))
+		p.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-2, 2), rng:NextNumber(-3, 3))
+	end
+	task.delay(4, function()
+		if b.open then
+			for _, p in b.parts do
+				if p.Parent then
+					p.Anchored = true
+				end
+			end
+		end
+	end)
+	for _, pane in b.panes do
+		Handling.setBoarded(pane, false)
+	end
+	sfx("CareerThud", cf.Position, { Volume = 0.8, PlaybackSpeed = 0.8 })
+	forced("boards", b.model, b.house, by, how)
+end
+
+local function resetBoards(b: Boards)
+	for _, p in b.parts do
+		local v = b.saved[p]
+		if p.Parent and v then
+			p.Anchored = true
+			p.AssemblyLinearVelocity = Vector3.zero
+			p.AssemblyAngularVelocity = Vector3.zero
+			p.CFrame = v[1]
+			p.CanCollide = v[2]
+		end
+	end
+	for _, j in b.joints do
+		if j.Parent then
+			(j :: any).Enabled = true
+		end
+	end
+	b.joints = {}
+	b.open = false
+	b.hits = 0
+	b.model:SetAttribute("Open", nil)
+	b.pry:SetAttribute("On", true)
+	b.chop:SetAttribute("On", true)
+	for _, pane in b.panes do
+		Handling.setBoarded(pane, true)
+	end
+end
+
+-- The axe on boards: five blows and they're off (or the prompt's held chop).
+local function axeBoards(b: Boards, by: Player, from: Vector3): boolean
+	if b.open then
+		return false
+	end
+	local cf = boxOf(b.model)
+	noise(cf.Position, CHOP_NOISE, "Axe", by)
+	sfx(
+		"CareerAxeDoor",
+		cf.Position,
+		{ Volume = 1.2, PlaybackSpeed = rng:NextNumber(1.0, 1.15), RollOffMaxDistance = 260 }
+	)
+	local back = flat(from - cf.Position)
+	chips(
+		cf.Position,
+		if back.Magnitude > 0.1 then back.Unit else Vector3.yAxis,
+		Color3.fromRGB(96, 80, 62),
+		Enum.Material.WoodPlanks,
+		4
+	)
+	b.hits += 1
+	if b.hits >= AXE_BOARD_HITS then
+		sfx("CareerDoorBreak", cf.Position, { Volume = 1.3, RollOffMaxDistance = 260 })
+		dropBoards(b, by, "axe", from)
+	end
+	return true
+end
+
+local function addBoards(model: Instance)
+	if boards[model] or not (model:IsA("Model") or model:IsA("BasePart")) then
+		return
+	end
+	local parts = partsOf(model)
+	if #parts == 0 then
+		return
+	end
+	local att = middleOf(model, "CareerBoardsPrompt")
+	if not att then
+		return
+	end
+	local id = model:GetAttribute("HouseId")
+	local house = if typeof(id) == "string" then houseById[id] else nil
+	local saved = {}
+	for _, p in parts do
+		saved[p] = { p.CFrame, p.CanCollide }
+	end
+	local pry = toolPrompt(att, {
+		action = "Pry the boards",
+		object = "Boards",
+		hold = PRY_TIME,
+		tool = "Crowbar",
+		need = "You need a CROWBAR.",
+	})
+	local chop = toolPrompt(att, {
+		action = "Chop the boards",
+		object = "Boards",
+		hold = CHOP_TIME,
+		tool = "Axe",
+		unless = "Crowbar",
+		over = true,
+	})
+	-- The panes it covers: shut till it's off.
+	local cf, size = boxOf(model)
+	local panes = {}
+	for _, pane in CollectionService:GetTagged(WINDOW_TAG) do
+		if pane:IsA("BasePart") then
+			local lp = cf:PointToObjectSpace(pane.Position)
+			local h = size / 2 + Vector3.new(1.5, 1.5, 1.5)
+			if math.abs(lp.X) <= h.X and math.abs(lp.Y) <= h.Y and math.abs(lp.Z) <= h.Z then
+				table.insert(panes, pane)
+				Handling.setBoarded(pane, true)
+			end
+		end
+	end
+	local b: Boards = {
+		model = model,
+		house = house,
+		parts = parts,
+		open = false,
+		hits = 0,
+		saved = saved,
+		joints = {},
+		panes = panes,
+		pry = pry,
+		chop = chop,
+	}
+	boards[model] = b
+	local key = "boards"
+		.. tostring(#parts)
+		.. "_"
+		.. tostring(math.floor(cf.Position.X))
+		.. "_"
+		.. tostring(math.floor(cf.Position.Z))
+	-- Prying: the wood groans as it comes (heard: Noise "Pry").
+	pry.PromptButtonHoldBegan:Connect(function(player)
+		if b.open or not canUse(player, att) or not Storage.hasGear(player, "Crowbar") then
+			return
+		end
+		Net.Event:FireAllClients("SfxStart", key .. player.UserId, "CareerPry", att.WorldPosition, {
+			Volume = 0.8,
+			PlaybackSpeed = rng:NextNumber(0.85, 1),
+			MaxTime = PRY_TIME + 1,
+			RollOffMaxDistance = 120,
+		})
+		noise(att.WorldPosition, PRY_NOISE, "Pry", player)
+	end)
+	pry.PromptButtonHoldEnded:Connect(function(player)
+		Net.Event:FireAllClients("SfxStop", key .. player.UserId)
+	end)
+	pry.Triggered:Connect(function(player)
+		Net.Event:FireAllClients("SfxStop", key .. player.UserId)
+		if b.open or not canUse(player, att) then
+			return
+		end
+		if not Storage.hasGear(player, "Crowbar") then
+			notify(player, "You need a CROWBAR.", "boards")
+			return
+		end
+		if held(player, PRY_TIME) and near(player, att.WorldPosition, 10) then
+			noise(att.WorldPosition, PRY_NOISE, "Pry", player)
+			sfx("CareerDoorBreak", att.WorldPosition, { Volume = 0.9, PlaybackSpeed = 1.1, RollOffMaxDistance = 160 })
+			local r = rootOf(player)
+			dropBoards(b, player, "pry", r and r.Position)
+		end
+	end)
+	-- Chopping (the axe, held): a blow every 0.7 s, very loud.
+	chop.PromptButtonHoldBegan:Connect(function(player)
+		if b.open or not canUse(player, att) or not Storage.hasGear(player, "Axe") then
+			return
+		end
+		local t0 = os.clock()
+		chopping[player] = t0
+		task.spawn(function()
+			while not b.open and chopping[player] == t0 and os.clock() - t0 < CHOP_TIME + 0.5 do
+				player:SetAttribute("Swings", (player:GetAttribute("Swings") or 0) + 1)
+				noise(att.WorldPosition, CHOP_NOISE, "Axe", player)
+				sfx("CareerAxeDoor", att.WorldPosition, {
+					Volume = 1.1,
+					PlaybackSpeed = rng:NextNumber(1.0, 1.15),
+					RollOffMaxDistance = 260,
+				})
+				task.wait(0.7)
+			end
+		end)
+	end)
+	chop.PromptButtonHoldEnded:Connect(function(player)
+		chopping[player] = nil -- (let go: the chopping stops)
+	end)
+	chop.Triggered:Connect(function(player)
+		chopping[player] = nil
+		if b.open or not canUse(player, att) or not Storage.hasGear(player, "Axe") then
+			holdStart[player] = nil
+			return
+		end
+		if held(player, CHOP_TIME) and near(player, att.WorldPosition, 10) then
+			sfx("CareerDoorBreak", att.WorldPosition, { Volume = 1.3, RollOffMaxDistance = 260 })
+			local r = rootOf(player)
+			dropBoards(b, player, "axe", r and r.Position)
+		end
+	end)
+end
+
+-- The axe ----------------------------------------------------------------------------------------
+
+-- Officers take the axe as wounds (their onShot counts them: K's Cops); anyone else is knocked out.
+local function hitPerson(model: Model, from: Vector3, by: Player, push: Vector3)
+	local B = Game and Game.Bystanders
+	if not B then
+		return
+	end
+	if model:GetAttribute("Officer") then
+		for _ = 1, AXE_DAMAGE do
+			if B.isDead(model) or not B.shot(model, from, by, push) then
+				break
+			end
+		end
+	elseif B.bonk(model, from, by, push) then
+		noise(from, Config.Noise.Slap, "Bonk", by)
+	end
+end
+
+local function playerInFront(player: Player, from: BasePart, look: Vector3, range: number): (Player?, number)
+	local best, bestD = nil, range
+	for _, other in Players:GetPlayers() do
+		if other ~= player and other:GetAttribute("Status") == "Alive" and not other:GetAttribute("Hidden") then
+			local r = rootOf(other)
+			local h = other.Character and other.Character:FindFirstChildOfClass("Humanoid")
+			if r and h and h.Health > 0 then
+				local offset = r.Position - from.Position
+				local f = flat(offset)
+				local facing = if f.Magnitude > 0.1 then look:Dot(f.Unit) else 1
+				if offset.Magnitude < bestD and facing > 0.35 then
+					best, bestD = other, offset.Magnitude
+				end
+			end
+		end
+	end
+	return best, bestD
+end
+
+-- The teacher within reach in front, if he's out (killable here: Monster.damage).
+local function monsterInFront(from: BasePart, look: Vector3, range: number): (Model?, number)
+	local M = Game and Game.Monster
+	if not M or typeof(M.models) ~= "function" then
+		return nil, math.huge
+	end
+	local best, bestD = nil, range + 2
+	for _, m in M.models() do
+		local r = m.PrimaryPart or m:FindFirstChild("HumanoidRootPart")
+		if r and r:IsA("BasePart") then
+			local offset = r.Position - from.Position
+			local f = flat(offset)
+			local facing = if f.Magnitude > 0.1 then look:Dot(f.Unit) else 1
+			if offset.Magnitude < bestD and facing > 0.3 then
+				best, bestD = m, offset.Magnitude
+			end
+		end
+	end
+	return best, bestD
+end
+
+local function swingAxe(player: Player, look: Vector3)
+	local t = os.clock()
+	if (lastSwing[player] or 0) + AXE_COOLDOWN > t then
+		return
+	end
+	lastSwing[player] = t
+	local r0 = rootOf(player)
+	if not r0 then
+		return
+	end
+	sfx("Swing", r0.Position, { Volume = 0.35, PlaybackSpeed = 0.78 })
+	task.delay(AXE_LAND, function()
+		if
+			not (Game and Game.Items and Game.Items.canAct(player))
+			or player:GetAttribute("Ragdoll")
+			or Game.Items.equipped(player) ~= AXE_ITEM
+		then
+			return
+		end
+		local r = rootOf(player)
+		local head = headOf(player)
+		if not r or not head then
+			return
+		end
+		local flatLook = flat(look)
+		flatLook = if flatLook.Magnitude > 0.1 then flatLook.Unit else flat(r.CFrame.LookVector).Unit
+		local inRound = player:GetAttribute("Status") == "Alive"
+		-- What's in reach, nearest first: a door, glass, a safe or boards along the look; a creature,
+		-- the teacher, a person, a friend in front.
+		local best, bestD, what = nil :: any, math.huge, nil :: string?
+		local function consider(x: any, d: number, kind: string)
+			if x ~= nil and d < bestD then
+				best, bestD, what = x, d, kind
+			end
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { player.Character :: Instance }
+		local hit = workspace:Raycast(head.Position, look * AXE_REACH, params)
+		if hit then
+			local d = (hit.Position - head.Position).Magnitude
+			local inst = hit.Instance
+			local door = doorByPart[inst :: BasePart]
+			local b = boardsOf(inst)
+			local safe = inst:FindFirstAncestorWhichIsA("Model")
+			while safe and not CollectionService:HasTag(safe, SAFE_TAG) do
+				safe = safe:FindFirstAncestorWhichIsA("Model")
+			end
+			if door and not door.broken then
+				consider(door, d, "door")
+			elseif b and not b.open then
+				consider(b, d, "boards")
+			elseif CollectionService:HasTag(inst, WINDOW_TAG) and not Handling.isBroken(inst :: BasePart) then
+				consider(inst, d, "pane")
+			elseif safe then
+				consider(safe, d, "safe")
+			end
+		end
+		-- (A body only in the open: nothing solid between your eyes and it, server Items.clearReach.)
+		local clear = Game.Items and Game.Items.clearReach
+		local function inReach(model: Instance?): boolean
+			if not model or typeof(clear) ~= "function" then
+				return model ~= nil
+			end
+			local at: BasePart? = nil
+			if model:IsA("Player") then
+				at = model.Character and model.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				model = model.Character
+			elseif model:IsA("Model") then
+				local p = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+				at = if p and p:IsA("BasePart") then p else model:FindFirstChildWhichIsA("BasePart", true)
+			end
+			return at ~= nil and clear(player, head.Position, model, at.Position)
+		end
+		if inRound and Game.Minions then
+			local m, md = Game.Minions.inFront(r, flatLook, AXE_RANGE)
+			if inReach(m) then
+				consider(m, md, "minion")
+			end
+		end
+		if inRound then
+			local mm, mmd = monsterInFront(r, flatLook, AXE_RANGE)
+			if mm and typeof(mm) == "Instance" and not inReach(mm) then
+				mm = nil
+			end
+			consider(mm, mmd, "monster")
+		end
+		if Game.Bystanders then
+			local npc, nd = Game.Bystanders.inFront(r, flatLook, AXE_RANGE)
+			if inReach(npc) then
+				consider(npc, nd, "person")
+			end
+		end
+		local victim, vd = playerInFront(player, r, flatLook, AXE_RANGE)
+		if inReach(victim) then
+			consider(victim, vd, "player")
+		end
+		if not what and Game.Minions and Game.Minions.bodyInFront then
+			local body, bd = Game.Minions.bodyInFront(r, flatLook, AXE_RANGE)
+			if inReach(body) then
+				consider(body, bd, "body")
+			end
+		end
+		local from = r.Position
+		if what == "door" then
+			axeDoor(best, player, from)
+		elseif what == "boards" then
+			axeBoards(best, player, from)
+		elseif what == "pane" then
+			-- (a storefront's pane takes two: Handling.strikeWindow)
+			Handling.strikeWindow(best, player, look * 30, hit and hit.Position)
+		elseif what == "safe" then
+			sfx("CareerClank", hit and hit.Position or from, { Volume = 0.7, PlaybackSpeed = 0.8 })
+			noise(from, 30, "Axe", player)
+			notify(player, "The axe just rings off the steel.", "safeaxe", 6)
+		elseif what == "minion" then
+			Game.Minions.damage(best, from, AXE_DAMAGE, player, { source = "Axe" })
+			noise(from, Config.Noise.Slap * 0.6, "Bonk", player)
+		elseif what == "monster" then
+			local took = false
+			if typeof(Game.Monster.damage) == "function" then
+				local ok, res = pcall(Game.Monster.damage, best, AXE_DAMAGE, player, "Axe", from)
+				took = ok and res == true
+			end
+			if not took then
+				-- (not hurtable now: he knows where you are, at least)
+				sfx("Slap", best.PrimaryPart or from, { PlaybackSpeed = 0.32, Volume = 0.55 })
+			end
+			noise(from, Config.Noise.Slap, "Bonk", player)
+		elseif what == "person" then
+			local npcRoot = (best :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
+			local away = if npcRoot then flat(npcRoot.Position - from) else flatLook
+			away = if away.Magnitude > 0.1 then away.Unit else flatLook
+			hitPerson(best, from, player, away * 34 + Vector3.new(0, 22, 0))
+		elseif what == "player" then
+			local vr = rootOf(best) :: BasePart
+			local push = flat(vr.Position - from)
+			push = if push.Magnitude > 0.1 then push.Unit else flatLook
+			if
+				Game.Items.ragdoll(
+					best,
+					push * Config.BatForce + Vector3.new(0, 26, 0),
+					Config.BatRagdollTime,
+					player.DisplayName,
+					"Car"
+				) and inRound
+			then
+				noise(vr.Position, Config.Noise.Slap, "Bonk", player)
+			end
+		elseif what == "body" then
+			Game.Minions.smackBody(best, from, player)
+		end
+	end)
+end
+
+-- The axe in your hand: a hickory haft, a red head, a bright edge (Items' prop frame: the haft out
+-- of the fist along the hand's -Z, the blade forward along -Y, like the bat).
+local function buildAxe(character: Model, hand: BasePart, isR6: boolean)
+	local Items = Game and Game.Items
+	if not Items then
+		return
+	end
+	local old = character:FindFirstChild("Held" .. AXE_ITEM)
+	if old then
+		old:Destroy()
+	end
+	local grip = if isR6 then CFrame.new(0, -0.95, 0) else CFrame.new(0, -0.2, 0)
+	local _, piece = Items.prop(character, AXE_ITEM, hand, grip * Items.UP)
+	local cyl = Enum.PartType.Cylinder
+	piece(
+		"Knob",
+		Vector3.new(0.14, 0.26, 0.26),
+		CFrame.new(-0.55, 0, 0),
+		Color3.fromRGB(40, 30, 24),
+		Enum.Material.Wood,
+		cyl
+	)
+	piece(
+		"Haft",
+		Vector3.new(2.9, 0.2, 0.2),
+		CFrame.new(0.9, 0, 0),
+		Color3.fromRGB(176, 136, 90),
+		Enum.Material.Wood,
+		cyl
+	)
+	piece(
+		"Grip",
+		Vector3.new(0.7, 0.23, 0.23),
+		CFrame.new(-0.1, 0, 0),
+		Color3.fromRGB(34, 32, 32),
+		Enum.Material.Fabric,
+		cyl
+	)
+	piece(
+		"Head",
+		Vector3.new(0.5, 1.0, 0.16),
+		CFrame.new(2.15, -0.22, 0),
+		Color3.fromRGB(150, 32, 28),
+		Enum.Material.Metal
+	)
+	piece(
+		"Poll",
+		Vector3.new(0.4, 0.3, 0.2),
+		CFrame.new(2.15, 0.36, 0),
+		Color3.fromRGB(60, 60, 64),
+		Enum.Material.Metal
+	)
+	piece(
+		"Edge",
+		Vector3.new(0.62, 0.12, 0.1),
+		CFrame.new(2.15, -0.76, 0),
+		Color3.fromRGB(205, 205, 210),
+		Enum.Material.Metal
+	)
+end
+
+-- API ----------------------------------------------------------------------------------------------
+
+-- fn(what, model, house, by, how) whenever a door, a safe or boards are opened by tool or force.
+function Tools.onForced(fn: (string, Instance, any?, Player?, string) -> ())
+	table.insert(forcedFns, fn)
+end
+
+-- Safes within `radius` of `pos` (a grenade's): { Model }.
+function Tools.safesNear(pos: Vector3, radius: number): { Model }
+	local list = {}
+	for model, s in safes do
+		if model.Parent and not s.opened and (s.body.Position - pos).Magnitude <= radius then
+			table.insert(list, model)
+		end
+	end
+	return list
+end
+
+-- A grenade at `from`: the safe's door comes off, if it's a rich home's or the mansion's (or the
+-- safe says Blastable). True if it did.
+function Tools.blowSafe(model: Model, by: Player?, _from: Vector3?): boolean
+	local s = safes[model]
+	if not s or s.opened then
+		return false
+	end
+	local kind = safeKind(s)
+	if kind ~= "Rich" and kind ~= "Mansion" and model:GetAttribute("Blastable") ~= true then
+		return false
+	end
+	openSafe(s, by, "blast")
+	return true
+end
+
+-- (Career/Demolish: a fireball tearing a house apart.) The wooden door `part` is of comes off its
+-- hinges as at the axe's last blow, flung away from `from`: an open doorway till the morning.
+-- Steel and vault doors hold. True if it went.
+function Tools.blowDoor(part: Instance, by: Player?, from: Vector3): boolean
+	local e = if part:IsA("BasePart") then doorByPart[part] else nil
+	if not e or e.broken or e.grade ~= "wood" or not e.leaf.Parent then
+		return false
+	end
+	breakOff(e, by, from)
+	e.model:SetAttribute("Forced", "blast")
+	return true
+end
+
+function Tools.isLocked(door: Instance): boolean
+	for _, e in doors do
+		if e.model == door then
+			return e.state.locked == true and not e.broken
+		end
+	end
+	return false
+end
+
+-- A heist's start (Session, after Loot.spawnHeist): every safe shut, every board back up, every
+-- door whole (the doors are also put back by Search.reset's onReset).
+function Tools.start(_out: any?)
+	Tools.clear()
+end
+
+-- 7 AM: the same (nothing of tonight's left lying about).
+function Tools.clear()
+	for _, s in safes do
+		resetSafe(s)
+	end
+	for _, b in boards do
+		resetBoards(b)
+	end
+	for _, e in doors do
+		for p in e.torchers do
+			stopDoorTorch(e, p)
+		end
+		if e.broken then
+			doorRestore(e)
+		end
+	end
+	local f = (root or workspace):FindFirstChild("CareerDebris")
+	if f then
+		f:ClearAllChildren()
+	end
+end
+
+function Tools.stop()
+	for _, s in safes do
+		for p in s.torchers do
+			stopTorch(s, p)
+		end
+	end
+	for _, e in doors do
+		for p in e.torchers do
+			stopDoorTorch(e, p)
+		end
+	end
+end
+
+-- The town's doors, safes and boards, from `out` (Neighborhood's map) and the tags. Idempotent: a
+-- door, safe or set of boards already known is skipped.
+local function scan()
+	table.clear(houseById)
+	for _, house in (out and out.Houses) or {} do
+		if typeof(house) == "table" and typeof(house.id) == "string" then
+			houseById[house.id] = house
+		end
+	end
+	-- Doors: each house's doors and their Search.door states (aligned lists).
+	for _, house in (out and out.Houses) or {} do
+		local states = house.doorStates or {}
+		for i, model in house.doors or {} do
+			pcall(addDoor, house, model, states[i])
+		end
+	end
+	-- Safes and boards: the houses' lists and their tags.
+	for _, house in (out and out.Houses) or {} do
+		for _, s in house.safes or {} do
+			pcall(addSafe, s)
+		end
+	end
+	for _, tag in { SAFE_TAG, BOARDS_TAG } do
+		for _, inst in CollectionService:GetTagged(tag) do
+			pcall(if tag == SAFE_TAG then addSafe else addBoards, inst)
+		end
+	end
+end
+
+-- A new town (docs/CAREER.md, phase 2d; after clear(), the old town destroyed, `out` refilled in
+-- place): everything of the old one's is dropped (its parts are gone with it: a debug test safe
+-- still standing stays), then the new one's doors, safes and boards are taken from `out`.
+function Tools.rebuild(out_: any?)
+	if typeof(out_) == "table" then
+		out = out_
+	end
+	Tools.stop()
+	for i = #doors, 1, -1 do
+		local e = doors[i]
+		if not e.model:IsDescendantOf(game) then
+			if e.debris then
+				e.debris:Destroy()
+			end
+			table.remove(doors, i)
+		end
+	end
+	for part in doorByPart do
+		if not part:IsDescendantOf(game) then
+			doorByPart[part] = nil
+		end
+	end
+	for model in safes do
+		if not model:IsDescendantOf(game) then
+			safes[model] = nil
+		end
+	end
+	for model in boards do
+		if not model:IsDescendantOf(game) then
+			boards[model] = nil
+		end
+	end
+	table.clear(holdStart)
+	table.clear(chopping)
+	scan()
+end
+
+function Tools.init(game_: any, out_: any, ctx: any)
+	if inited then
+		return
+	end
+	inited = true
+	Game = game_
+	out = if typeof(out_) == "table" then out_ elseif typeof(ctx) == "table" then ctx.out else nil
+	root = if typeof(ctx) == "table" then ctx.root else nil
+	scan()
+	-- Safes and boards added later (as the map builds them). Not while a new town's going up: its
+	-- windows may not be there yet for the boards to cover, and rebuild() scans it once it's done.
+	local function tagged(tag: string, fn: (Instance) -> ())
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst)
+			task.defer(function()
+				if not gs:GetAttribute("CareerTownBuilding") then
+					pcall(fn, inst)
+				end
+			end)
+		end)
+	end
+	tagged(SAFE_TAG, addSafe)
+	tagged(BOARDS_TAG, addBoards)
+	-- The window cutter.
+	Handling.canCut = function(player: Player): boolean
+		return Storage.hasGear(player, "WindowCutter")
+	end
+	-- The axe: its swing and the thing in your hands.
+	if Game and Game.Items then
+		Game.Items.registerUse(AXE_ITEM, swingAxe)
+		Game.Items.registerProp(AXE_ITEM, buildAxe)
+	end
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc >= 0.5 then
+			acc = 0
+			syncDoors()
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(p)
+		holdStart[p] = nil
+		chopping[p] = nil
+		lastSwing[p] = nil
+		lastLine[p] = nil
+		for _, s in safes do
+			s.torchers[p] = nil
+		end
+		for _, e in doors do
+			if e.torchers[p] then
+				stopDoorTorch(e, p)
+			end
+		end
+	end)
+end
+
+-- Studio helpers: `career safe [open|list]` (none: a test safe in front of you), `career doors
+-- [unlock]` (the locked ones, nearest first), `career boards [open|close]`.
+local function testSafe(at: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "TestSafe"
+	local body = Instance.new("Part")
+	body.Name = "Body"
+	body.Size = Vector3.new(3, 3.4, 2.6)
+	body.CFrame = at * CFrame.new(0, 1.7, 0)
+	body.Color = Color3.fromRGB(58, 62, 66)
+	body.Material = Enum.Material.Metal
+	body.Anchored = true
+	body.Parent = m
+	local door = Instance.new("Part")
+	door.Name = "Door"
+	door.Size = Vector3.new(2.6, 3.0, 0.2)
+	door.CFrame = body.CFrame * CFrame.new(0, 0, -1.4)
+	door.Color = Color3.fromRGB(72, 76, 80)
+	door.Material = Enum.Material.Metal
+	door.Anchored = true
+	door.Parent = m
+	local dial = Instance.new("Part")
+	dial.Name = "Dial"
+	dial.Shape = Enum.PartType.Cylinder
+	dial.Size = Vector3.new(0.12, 0.6, 0.6)
+	dial.CFrame = door.CFrame * CFrame.new(0.5, 0.3, -0.15) * CFrame.Angles(0, math.rad(90), 0)
+	dial.Color = Color3.fromRGB(182, 182, 186)
+	dial.Material = Enum.Material.Metal
+	dial.Anchored = true
+	dial.Parent = door
+	m.PrimaryPart = body
+	m:SetAttribute("HouseId", "Debug")
+	m:SetAttribute("Kind", "Rich")
+	m.Parent = debrisFolder().Parent
+	CollectionService:AddTag(m, SAFE_TAG)
+	return m
+end
+
+function Tools.debug(d: { [string]: any })
+	d.safe = function(player: Player, what: any)
+		local r = rootOf(player)
+		if what == "list" or not r then
+			local n, open = 0, 0
+			for _, s in safes do
+				n += 1
+				if s.opened then
+					open += 1
+				end
+			end
+			return string.format("%d safes, %d open", n, open)
+		elseif what == "open" then
+			local best, bestD = nil, math.huge
+			for _, s in safes do
+				local dd = (s.body.Position - r.Position).Magnitude
+				if not s.opened and dd < bestD then
+					best, bestD = s, dd
+				end
+			end
+			if not best then
+				return "no shut safe"
+			end
+			openSafe(best, player, "torch")
+			return string.format("opened one %.0f studs off", bestD)
+		end
+		local at = r.CFrame * CFrame.new(0, -r.Size.Y / 2 - 2, -6) * CFrame.Angles(0, math.pi, 0)
+		local m = testSafe(CFrame.new(at.Position) * at.Rotation)
+		addSafe(m)
+		return "a test safe in front of you (Rich: a grenade opens it too)"
+	end
+	d.doors = function(player: Player, what: any)
+		local r = rootOf(player)
+		local rows = {}
+		for _, e in doors do
+			if e.state.locked and not e.broken then
+				if what == "unlock" then
+					doorUnlock(e)
+				end
+				local dd = if r then (e.leaf.Position - r.Position).Magnitude else 0
+				table.insert(rows, {
+					dd,
+					string.format(
+						"%s %s (%s) %.0f",
+						tostring(e.house and e.house.id or "?"),
+						tostring(e.model:GetAttribute("Kind") or e.model.Name),
+						e.grade,
+						dd
+					),
+				})
+			end
+		end
+		table.sort(rows, function(a, b)
+			return a[1] < b[1]
+		end)
+		local list = {}
+		for i = 1, math.min(#rows, 20) do
+			list[i] = rows[i][2]
+		end
+		return string.format(
+			"%d locked of %d%s · %s",
+			#rows,
+			#doors,
+			if what == "unlock" then " (unlocked)" else "",
+			table.concat(list, " | ")
+		)
+	end
+	d.boards = function(player: Player, what: any)
+		local n = 0
+		for _, b in boards do
+			n += 1
+			if what == "open" then
+				local r = rootOf(player)
+				dropBoards(b, player, "pry", r and r.Position)
+			elseif what == "close" then
+				resetBoards(b)
+			end
+		end
+		return string.format("%d sets of boards%s", n, if what then " " .. tostring(what) else "")
+	end
+end
+
+return Tools

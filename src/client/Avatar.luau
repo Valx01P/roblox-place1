@@ -1,0 +1,1405 @@
+-- Characters, seen from every client:
+--   • First-person body: you see your own arms, legs, torso and the flashlight in your hand.
+--   • The held flashlight: the left arm aims it wherever that player is looking (local camera
+--     pitch for you, a replicated LookPitch attribute for everyone else), and its lights are
+--     switched locally from the owner's attributes, including the dying-battery flicker.
+--   • Your own flashlight is lit by a local rig instead: it aims exactly where the camera points
+--     (with a little hand sway) and layers a wide near spill, a shadowed main cone, a narrow
+--     long throw and a soft scatter glow, so it fades with distance like a real torch instead
+--     of hitting the far wall hardest. Other players see your held light.
+--   • The gun light (Config.Perks "GunLight"): with a gun in hand the light is the lamp under
+--     its barrel (server/Gun builds it): others see that lamp's lights instead of the
+--     flashlight's; your own view light is the same local rig whatever you hold.
+--   • The super flashlight (Config.Perks "SuperLight"): every layer reaches further and a little
+--     wider and brighter (Config.SuperLight), the gun light too. Roblox lights stop at 60
+--     studs, so your own view adds a "far" cone further down the beam for the extra reach.
+--   • Career's headlamp (CareerHeadlamp, Config.headlamp): with anything but the flashlight (or
+--     a gun with its gun light) in hand, the light is the lamp on their head (server Career/Body
+--     builds it): others see its lights, your own view light shines from your brow, no sway.
+--   • Real crouching: legs fold, torso leans, hips drop (HipHeight) and you waddle when moving.
+--   • Hotbar items: only the equipped held prop shows (LocalTransparencyModifier); the bat and
+--     other right-hand items get their own arm pose, and the bat swings (local click, or the
+--     replicated `Swings` counter for everyone else). A gun is held in both hands down the look
+--     (the rifle shouldered, the pistol at arm's length) and kicks up with each shot (Avatar.kick,
+--     from client/Gun). Ragdolled players are left limp.
+-- All poses are written to the joints' Transform in Stepped, after the Animator, so they layer
+-- over the player's own avatar animations without needing uploaded animation assets. Works with
+-- classic Motor6D rigs and the newer AnimationConstraint avatar joints.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Seated = require(ReplicatedStorage.Shared.Seated)
+
+local Avatar = {}
+
+local player = Players.LocalPlayer
+local predictedLight: boolean? = nil
+local predictedEquip: string? = nil
+local predictedEquipAt = 0
+local SWING_TIME = 0.32 -- (shorter than the bat's cooldown allows: a spammed swing still reads)
+local getCrouch: () -> boolean = function()
+	return false
+end
+local cameraLocked: () -> boolean = function()
+	return false
+end
+
+local CROUCH_HIP = math.rad(62)
+local CROUCH_KNEE = math.rad(112)
+local SHADOWLESS = { LeftHand = true, LeftLowerArm = true, LeftUpperArm = true, ["Left Arm"] = true }
+local LEG_JOINTS = { "LeftHip", "LeftKnee", "LeftAnkle", "RightHip", "RightKnee", "RightAnkle", "Waist" }
+
+type Rig = {
+	player: Player,
+	character: Model,
+	humanoid: Humanoid,
+	root: BasePart?,
+	isR6: boolean,
+	joints: { [string]: any }, -- Motor6D | AnimationConstraint
+	parts: { BasePart },
+	baseHip: number,
+	thigh: number,
+	shin: number,
+	crouch: number,
+	pitch: number,
+	phase: number,
+	legsPosed: boolean,
+	flicker: number,
+	nextFlicker: number,
+	beam: SpotLight?,
+	spill: SpotLight?,
+	glow: PointLight?,
+	haze: Beam?,
+	hazeEnd: Attachment?,
+	lens: BasePart?,
+	held: { [string]: { BasePart } },
+	heldLights: { [string]: { Light } }, -- lights inside night props (candle, lantern...)
+	-- The flames on held props (server/Gun's pilot flame and the staff's ember: their particles and
+	-- their flickered FlameLight): lit only while that item's in hand, as heldLights.
+	heldFx: { [string]: { ParticleEmitter | Light } },
+	gunLamps: { [string]: GunLamp }, -- the gun light on each held gun (server/Gun addLamp)
+	headlamp: GunLamp?, -- Career's headlamp on the head (server Career/Body), when they have one
+	swingStart: number,
+	swings: number,
+	kickStart: number,
+	leftPosed: boolean,
+	rightPosed: boolean,
+	camInRoot: Vector3?, -- your own camera in your root's space, taken at render (see viewEye)
+}
+
+type GunLamp = { beam: SpotLight?, spill: SpotLight?, lens: BasePart? }
+
+local rigs: { [Model]: Rig } = {}
+
+-- Local view flashlight --------------------------------------------------------------------
+-- Roblox lights don't dim with distance: a light is flat out to ~3/4 of its Range and then
+-- fades to nothing at Range, and a SpotLight's cone is already soft (half bright at ~45% of
+-- its half-angle). One bright cone therefore paints the far wall as hard as the floor at
+-- your feet (the far wall was the brightest thing on screen) and blows out pale paint, chalk
+-- and metal. A real torch is brightest near you and fades out, so the rig fakes that falloff
+-- the way Roblox horror games do: nested layers with shorter range and wider angle closer
+-- in (the light thins out with distance and widens near you), each one dim on its own and
+-- summing to about 4 at the centre instead of ~10, plus a shadowless "scatter" glow a few
+-- studs down the beam for the bounce light a real torch throws back off nearby surfaces.
+type ViewLight = {
+	beam: BasePart,
+	near: SpotLight,
+	spill: SpotLight,
+	throw: SpotLight,
+	farPart: BasePart,
+	far: SpotLight,
+	deepPart: BasePart,
+	deep: SpotLight,
+	scatterPart: BasePart,
+	scatter: PointLight,
+	aim: CFrame?,
+	scatterPos: Vector3?,
+	super: boolean?, -- which layer set the cones were last given (nil: not yet)
+}
+local view: ViewLight? = nil
+local aimParams = RaycastParams.new()
+aimParams.FilterType = Enum.RaycastFilterType.Exclude
+aimParams.IgnoreWater = true
+-- Other players' torch haze card (Survivors.luau builds it 16 studs long, 10 wide at the end).
+local HAZE_LENGTH, HAZE_WIDTH = 16, 10
+
+-- A tungsten bulb, not an LED: warm amber-white like the street lamps (and why the battery
+-- drains so fast).
+local LIGHT_COLOR = Color3.fromRGB(255, 206, 150)
+-- { angle, range, brightness, shadows }: near spill (no shadows: grass blades and your own
+-- arm would shadow it), the main shadowed cone, and the narrow throw that reaches far.
+local LAYERS = {
+	near = { 150, 12, 1.8, false },
+	spill = { 100, 30, 1.2, true },
+	throw = { 45, 60, 1.1, true },
+}
+local SCATTER_REACH = 5 -- the glow sits at most this far down the beam (short of what you hit)
+local SCATTER_LIFT = 1.8 -- and at least this high off the ground under it
+local SCATTER_RANGE = 16
+local SCATTER_BRIGHTNESS = 1
+local SCATTER_GRASS = 1.6 -- grass blades swallow light; the woods need a bit more
+-- The super flashlight's far cones: more throws riding down the beam, each lit only once the
+-- beam's clear past its FROM (fading in over FADE), so it carries well over twice as far (a
+-- Roblox light never reaches past 60): the far one from 36 studs out, the deep one from 82.
+local FAR_AT = 36
+local FAR_FROM, FAR_FADE = 45, 20
+local FAR_ANGLE, FAR_BRIGHTNESS = 62, 1.5
+local DEEP_AT = 82
+local DEEP_FROM, DEEP_FADE = 92, 25
+local DEEP_ANGLE, DEEP_BRIGHTNESS = 44, 1.3
+local MAX_RANGE = 60
+local AIM_REACH = 150 -- (how far down the view the beam looks for what it lands on)
+
+-- Engine quirks behind these choices (measured in play):
+--  * lights parented anywhere under workspace.Terrain never light terrain, so the view
+--    lights ride invisible client-only parts instead of Terrain attachments;
+--  * shadow-casting lights barely light terrain near them (the grass blades shadow it), so
+--    the near layer and the scatter glow are shadowless.
+local function holder(name: string): BasePart
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = Vector3.new(0.2, 0.2, 0.2)
+	p.Transparency = 1
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Parent = workspace
+	return p
+end
+
+local function makeViewLight(): ViewLight
+	local beam = holder("GigglesViewLight")
+	local farPart = holder("GigglesViewFar")
+	local deepPart = holder("GigglesViewDeep")
+	local scatterPart = holder("GigglesViewScatter")
+	local scatter = Instance.new("PointLight")
+	scatter.Name = "Scatter"
+	scatter.Shadows = false
+	scatter.Range = SCATTER_RANGE
+	scatter.Color = Color3.fromRGB(255, 200, 146) -- the bounce off the ground, a touch warmer still
+	scatter.Enabled = false
+	scatter.Parent = scatterPart
+	local function spot(name: string, layer: { any }, parent: BasePart?): SpotLight
+		local l = Instance.new("SpotLight")
+		l.Name = name
+		l.Face = Enum.NormalId.Front
+		l.Angle = layer[1]
+		l.Range = layer[2]
+		l.Shadows = layer[4]
+		l.Color = LIGHT_COLOR
+		l.Enabled = false
+		l.Parent = parent or beam
+		return l
+	end
+	return {
+		beam = beam,
+		near = spot("Near", LAYERS.near),
+		spill = spot("Spill", LAYERS.spill),
+		throw = spot("Throw", LAYERS.throw),
+		farPart = farPart,
+		far = spot("Far", { FAR_ANGLE, MAX_RANGE, FAR_BRIGHTNESS, true }, farPart),
+		deepPart = deepPart,
+		deep = spot("Deep", { DEEP_ANGLE, MAX_RANGE, DEEP_BRIGHTNESS, true }, deepPart),
+		scatterPart = scatterPart,
+		scatter = scatter,
+		aim = nil,
+		scatterPos = nil,
+	}
+end
+
+local function setViewLight(v: ViewLight, on: boolean)
+	v.near.Enabled = on
+	v.spill.Enabled = on
+	v.throw.Enabled = on
+	v.scatter.Enabled = on
+	if not on then
+		v.far.Enabled = false
+		v.deep.Enabled = false
+		v.aim = nil
+		v.scatterPos = nil
+	end
+end
+
+-- The layers' cones, plain or super: each reaches Config.SuperLight.Range as far (up to Roblox's
+-- 60) and the wider two wider. (The near layer's already as wide as it gets.)
+local function shapeViewLight(v: ViewLight, super: boolean)
+	if v.super == super then
+		return
+	end
+	v.super = super
+	local S = Config.SuperLight
+	for name, layer in LAYERS do
+		local l = (v :: any)[name] :: SpotLight
+		l.Range = math.min(MAX_RANGE, layer[2] * (if super then S.Range else 1))
+		l.Angle = if super and name ~= "near" then math.min(160, layer[1] * S.Angle) else layer[1]
+	end
+end
+
+-- (`fromHead`: Career's headlamp is the light, not the hand: it shines from your brow.)
+local function viewLight(rig: Rig, on: boolean, strength: number, dt: number, fromHead: boolean?)
+	local cam = workspace.CurrentCamera
+	if
+		not view
+		or not view.beam.Parent
+		or not view.scatterPart.Parent
+		or not view.farPart.Parent
+		or not view.deepPart.Parent
+	then
+		if view then
+			view.beam:Destroy()
+			view.farPart:Destroy()
+			view.deepPart:Destroy()
+			view.scatterPart:Destroy()
+		end
+		view = makeViewLight()
+	end
+	local v = view :: ViewLight
+	local emitter = rig.beam and rig.beam.Parent :: BasePart?
+	on = on and cam ~= nil and (emitter ~= nil or fromHead == true)
+	setViewLight(v, on)
+	if not on then
+		return
+	end
+	local super = Config.ownsPerk(player, "SuperLight")
+	shapeViewLight(v, super)
+	local camCF = (cam :: Camera).CFrame
+	local look = camCF.LookVector
+	aimParams.FilterDescendantsInstances = { rig.character }
+	local hit = workspace:Raycast(camCF.Position, look * AIM_REACH, aimParams)
+	local target = if hit then hit.Position else camCF.Position + look * AIM_REACH
+	-- Emit from chest height just right of the head, not from the lens: when you look down
+	-- the arm pose drops the lens to knee height, which only lit a tiny patch at your feet.
+	local head = rig.character:FindFirstChild("Head") :: BasePart?
+	local eye = if head then head.Position else camCF.Position
+	local flat = Vector3.new(look.X, 0, look.Z)
+	flat = if flat.Magnitude > 1e-3 then flat.Unit else Vector3.zero
+	local origin = if fromHead
+		then eye + Vector3.yAxis * 0.4 + flat * 0.45
+		else eye + camCF.RightVector * 0.55 - Vector3.yAxis * 0.85 + flat * 0.5
+	local toTarget = target - origin
+	-- Aim at the crosshair point; for very near hits just follow the view so it never swings wide.
+	local dir = if toTarget.Magnitude > 3 and toTarget.Unit:Dot(look) > 0.6 then toTarget.Unit else look
+	local want = CFrame.lookAt(origin, origin + dir)
+	-- A touch of lag reads as a hand holding it rather than a light glued to the screen. (A
+	-- headlamp goes where your head does.)
+	local prev = v.aim
+	local aim = if prev and not fromHead
+		then CFrame.new(origin) * (prev - prev.Position):Lerp(want - want.Position, 1 - math.exp(-dt * 30))
+		else want
+	v.aim = aim
+	v.beam.CFrame = aim
+	-- (Super: the spill and the throw much brighter; the near layer only a touch, or pale walls
+	-- right in front of you would blow out.)
+	local boost = if super then Config.SuperLight.Brightness else 1
+	v.near.Brightness = LAYERS.near[3] * strength * (if super then Config.SuperLight.Near else 1)
+	v.spill.Brightness = LAYERS.spill[3] * strength * boost
+	v.throw.Brightness = LAYERS.throw[3] * strength * boost
+	-- The far cones: each only once the beam runs clear past its FROM (a near wall gets nothing
+	-- extra). The aim ray reaches AIM_REACH: past that it's open ground.
+	local clear = (target - origin).Magnitude
+	local farOn = super and clear > FAR_FROM
+	v.far.Enabled = farOn
+	if farOn then
+		v.farPart.CFrame = aim + aim.LookVector * FAR_AT
+		v.far.Brightness = FAR_BRIGHTNESS * strength * math.clamp((clear - FAR_FROM) / FAR_FADE, 0, 1)
+	end
+	local deepOn = super and clear > DEEP_FROM
+	v.deep.Enabled = deepOn
+	if deepOn then
+		v.deepPart.CFrame = aim + aim.LookVector * DEEP_AT
+		v.deep.Brightness = DEEP_BRIGHTNESS * strength * math.clamp((clear - DEEP_FROM) / DEEP_FADE, 0, 1)
+	end
+	-- Scatter: a soft glow a few studs down the beam (stopping short of whatever it hits) and
+	-- held up off the floor, so the room around what you light picks up some of it the way
+	-- bounce light does. It stays near you whatever you point at; it never rides the far hit.
+	local d = (target - origin).Magnitude
+	local spot = origin + dir * math.clamp(d - 1.2, 0.5, SCATTER_REACH)
+	local ground = workspace:Raycast(spot + Vector3.yAxis * 2, Vector3.yAxis * -12, aimParams)
+	local scatterWant = if ground
+		then Vector3.new(spot.X, math.max(spot.Y, ground.Position.Y + SCATTER_LIFT), spot.Z)
+		else spot
+	local prevScatter = v.scatterPos
+	local pos = if prevScatter and (prevScatter - scatterWant).Magnitude < 6
+		then prevScatter:Lerp(scatterWant, 1 - math.exp(-dt * 20))
+		else scatterWant
+	v.scatterPos = pos
+	v.scatterPart.CFrame = CFrame.new(pos)
+	-- Strongest when the beam is on the ground ahead; aimed level, less of it comes back.
+	local down = math.clamp(0.6 - look.Y, 0.6, 1)
+	local onGrass = ground ~= nil
+		and ground.Instance == workspace.Terrain
+		and (ground.Material == Enum.Material.Grass or ground.Material == Enum.Material.LeafyGrass)
+	v.scatter.Brightness = (if onGrass then SCATTER_GRASS else SCATTER_BRIGHTNESS) * strength * down
+end
+local lastSentPitch = 0
+local lastSendTime = 0
+
+-- Joint pivot in Part0 (side 0) or Part1 (side 1) space, for either joint type.
+local function pivot(j: any, side: number): Vector3?
+	if j:IsA("Motor6D") then
+		return if side == 0 then j.C0.Position else j.C1.Position
+	end
+	local a = if side == 0 then j.Attachment0 else j.Attachment1
+	return a and a.Position
+end
+
+local function measureLegs(rig: Rig)
+	local hip, knee, ankle = rig.joints.LeftHip, rig.joints.LeftKnee, rig.joints.LeftAnkle
+	local hip1, knee0 = hip and pivot(hip, 1), knee and pivot(knee, 0)
+	if hip1 and knee0 then
+		rig.thigh = (hip1 - knee0).Magnitude
+	end
+	local knee1, ankle0 = knee and pivot(knee, 1), ankle and pivot(ankle, 0)
+	if knee1 and ankle0 then
+		rig.shin = (knee1 - ankle0).Magnitude
+	end
+end
+
+local function indexRig(rig: Rig)
+	table.clear(rig.joints)
+	table.clear(rig.parts)
+	table.clear(rig.held)
+	table.clear(rig.heldLights)
+	table.clear(rig.heldFx)
+	table.clear(rig.gunLamps)
+	local function fxOf(d: Instance, item: string)
+		local list = rig.heldFx[item]
+		if not list then
+			list = {}
+			rig.heldFx[item] = list
+		end
+		table.insert(list, d :: any)
+	end
+	local function lampOf(d: Instance): GunLamp?
+		local prop = d:FindFirstAncestorOfClass("Model")
+		local item = prop and prop ~= rig.character and prop:GetAttribute("Item")
+		if typeof(item) ~= "string" then
+			return nil
+		end
+		local lamp = rig.gunLamps[item]
+		if not lamp then
+			lamp = {}
+			rig.gunLamps[item] = lamp
+		end
+		return lamp
+	end
+	for _, d in rig.character:GetDescendants() do
+		if d:IsA("SpotLight") and d.Parent and d.Parent.Name == "GunLightEmitter" then
+			local lamp = lampOf(d)
+			if lamp and d.Name == "Beam" then
+				lamp.beam = d
+			elseif lamp and d.Name == "Spill" then
+				lamp.spill = d
+			end
+			continue
+		end
+		if d:IsA("BasePart") and d.Name == "GunLens" then
+			local lamp = lampOf(d)
+			if lamp then
+				lamp.lens = d
+			end
+		end
+		if d:IsA("Light") then
+			local prop = d:FindFirstAncestorOfClass("Model")
+			local item = prop and prop ~= rig.character and prop.Name ~= "HeldFlashlight" and prop:GetAttribute("Item")
+			if typeof(item) == "string" and not d:GetAttribute("Manual") then
+				local list = rig.heldLights[item]
+				if not list then
+					list = {}
+					rig.heldLights[item] = list
+				end
+				table.insert(list, d :: Light)
+			elseif typeof(item) == "string" and CollectionService:HasTag(d, "FlameLight") then
+				fxOf(d, item)
+			end
+			continue
+		end
+		-- (Only the ones meant to burn while it's held: a muzzle flash is off and only ever Emit()s.
+		-- HeldFx remembers it across re-indexes, while it's switched off here.)
+		if d:IsA("ParticleEmitter") and (d.Enabled or d:GetAttribute("HeldFx")) then
+			local prop = d:FindFirstAncestorOfClass("Model")
+			local item = prop and prop ~= rig.character and prop.Name ~= "HeldFlashlight" and prop:GetAttribute("Item")
+			if typeof(item) == "string" then
+				d:SetAttribute("HeldFx", true)
+				fxOf(d, item)
+			end
+			continue
+		end
+		if d:IsA("Motor6D") or d:IsA("AnimationConstraint") then
+			rig.joints[d.Name] = d
+		elseif d:IsA("BasePart") then
+			table.insert(rig.parts, d)
+			-- The flashlight bulb sits just past the hand; the holding arm's shadow would
+			-- otherwise swallow the beam (Future lighting shadow maps start at the bulb).
+			-- Your own body (and hats, hair, layered clothing) never shadows your own beam: the
+			-- view light starts at the lens, right in front of you. Local-only; others still
+			-- see your shadow.
+			if SHADOWLESS[d.Name] or rig.player == player then
+				d.CastShadow = false
+			end
+			local prop = d:FindFirstAncestorOfClass("Model")
+			if prop and prop ~= rig.character then
+				local item = if prop.Name == "HeldFlashlight" then "Flashlight" else prop:GetAttribute("Item")
+				if typeof(item) == "string" then
+					local list = rig.held[item]
+					if not list then
+						list = {}
+						rig.held[item] = list
+					end
+					table.insert(list, d)
+				end
+			end
+		end
+	end
+	local fl = rig.character:FindFirstChild("HeldFlashlight")
+	local emitter = fl and fl:FindFirstChild("Emitter")
+	if emitter then
+		rig.beam = emitter:FindFirstChild("Beam") :: SpotLight?
+		rig.spill = emitter:FindFirstChild("Spill") :: SpotLight?
+		rig.glow = emitter:FindFirstChild("Glow") :: PointLight?
+		rig.haze = emitter:FindFirstChild("Haze") :: Beam?
+		rig.hazeEnd = emitter:FindFirstChild("BeamEnd") :: Attachment?
+		rig.lens = fl:FindFirstChild("Lens") :: BasePart?
+	end
+	local hl = rig.character:FindFirstChild("Headlamp")
+	local hlEmitter = hl and hl:FindFirstChild("Emitter")
+	rig.headlamp = if hl and hlEmitter
+		then {
+			beam = hlEmitter:FindFirstChild("Beam") :: SpotLight?,
+			spill = hlEmitter:FindFirstChild("Spill") :: SpotLight?,
+			lens = hl:FindFirstChild("Lens") :: BasePart?,
+		}
+		else nil
+	rig.root = rig.character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	measureLegs(rig)
+end
+
+local function track(p: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	if not humanoid or not character.Parent then
+		return
+	end
+	local rig: Rig = {
+		player = p,
+		character = character,
+		humanoid = humanoid,
+		root = nil,
+		isR6 = humanoid.RigType == Enum.HumanoidRigType.R6,
+		joints = {},
+		parts = {},
+		baseHip = humanoid.HipHeight,
+		thigh = 1.2,
+		shin = 1.2,
+		crouch = 0,
+		pitch = 0,
+		phase = 0,
+		legsPosed = false,
+		flicker = 0,
+		nextFlicker = 0,
+		held = {},
+		heldLights = {},
+		heldFx = {},
+		gunLamps = {},
+		swingStart = -10,
+		swings = p:GetAttribute("Swings") or 0,
+		kickStart = -10,
+		leftPosed = false,
+		rightPosed = false,
+	}
+	indexRig(rig)
+	rigs[character] = rig
+	local pending = false
+	character.DescendantAdded:Connect(function()
+		if pending then
+			return
+		end
+		pending = true
+		task.defer(function()
+			pending = false
+			if rigs[character] then
+				indexRig(rig)
+			end
+		end)
+	end)
+	character.AncestryChanged:Connect(function(_, parent)
+		if not parent then
+			rigs[character] = nil
+		end
+	end)
+	-- Avatars can finish loading after spawn and change the hip height; keep the standing value.
+	task.delay(1, function()
+		if rigs[character] and rig.crouch < 0.01 then
+			rig.baseHip = humanoid.HipHeight
+			measureLegs(rig)
+		end
+	end)
+end
+
+local function watchPlayer(p: Player)
+	if p.Character then
+		task.spawn(track, p, p.Character)
+	end
+	p.CharacterAdded:Connect(function(c)
+		track(p, c)
+	end)
+end
+
+local function cameraPitch(): number
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return 0
+	end
+	return math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1))
+end
+
+local function isActive(p: Player): boolean
+	local status = p:GetAttribute("Status")
+	return (status == "Alive" or status == "Lobby") and not p:GetAttribute("Hidden")
+end
+
+local function setT(rig: Rig, name: string, cf: CFrame)
+	local j = rig.joints[name]
+	if j and j.Parent then
+		j.Transform = cf
+	end
+end
+
+local function equippedOf(rig: Rig): string
+	local server = rig.player:GetAttribute("Equipped") or "Flashlight"
+	if rig.player == player and predictedEquip then
+		if predictedEquip ~= server and os.clock() - predictedEquipAt < 1 then
+			return predictedEquip
+		end
+		predictedEquip = nil
+	end
+	return server
+end
+
+-- Only the equipped prop is visible (everyone sees the same thing; local only).
+local function seatedSelf(rig: Rig): boolean
+	-- Your own body (and what's in your hand) vanishes while you sit in a seat: from the driver's
+	-- seat you'd be staring at your own lap. Everyone else still sees you sitting there.
+	if rig.player ~= player then
+		return false
+	end
+	local h = rig.character:FindFirstChildOfClass("Humanoid")
+	return h ~= nil and h.SeatPart ~= nil
+end
+
+local function heldVisibility(rig: Rig)
+	local item = equippedOf(rig)
+	local mine = rig.player == player
+	-- (Your own: hidden in a cutscene too, as firstPersonBody hides the body.)
+	local hideAll = not isActive(rig.player) or seatedSelf(rig) or (mine and cameraLocked())
+	for name, list in rig.held do
+		local show = name == item and not hideAll
+		for _, part in list do
+			-- (Your own equipped prop is shown here too, every frame: in third person nothing else
+			-- does, and one switched to there kept the hidden it had while stowed: no gun in hand.)
+			part.LocalTransparencyModifier = if show then 0 else 1
+		end
+	end
+	for name, list in rig.heldLights do
+		local on = name == item and not hideAll
+		for _, light in list do
+			if light.Enabled ~= on then
+				light.Enabled = on
+			end
+		end
+	end
+	-- (Stowed, a prop's flame burned on unseen: its glow and its sparks trailed after you.)
+	for name, list in rig.heldFx do
+		local on = name == item and not hideAll
+		for _, fx in list do
+			if fx.Enabled ~= on then
+				fx.Enabled = on
+			end
+		end
+	end
+end
+
+-- Guns, both hands (R15) -------------------------------------------------------------------
+-- The gun is set in front of the eyes (GUN_HOLD, in the aim's frame: +X right, +Y up, -Z down
+-- the look) and both arms reach for it: the right hand to its "AimGrip" attachment (the grip;
+-- the wrist turns the hand so the barrel runs down the look), the left to its "AimSupport" (the
+-- rifle's handguard, the pistol's grip). server/Gun marks both on every held gun. Each arm is a two-bone
+-- reach from its own lengths, the elbow bent down and out, the upper arm twisted so the elbow
+-- folds the way an elbow does (about the arm's X, as the plain poses bend it).
+local GUN_HOLD = {
+	Pistol = CFrame.new(0.14, -0.4, -1.45), -- arms out, both hands on the grip
+	Rifle = CFrame.new(0.3, -0.55, -0.85), -- shouldered, low on the right
+	Flamethrower = CFrame.new(0.32, -0.62, -0.9), -- like the rifle, a touch lower (the tank)
+	Minigun = CFrame.new(0.34, -0.8, -0.6), -- at the hip, low: it's heavy
+	FireStaff = CFrame.new(0.36, -0.62, -0.7), -- held out down the look, the coal ahead
+}
+-- A shot throws the muzzle up (radians) and the gun back (studs); see `kickOf`.
+local GUN_RECOIL = {
+	Pistol = { 0.2, 0.06 },
+	Rifle = { 0.12, 0.16 },
+	Flamethrower = { 0.02, 0.03 },
+	Minigun = { 0.025, 0.04 }, -- (a shudder each tick, not a kick)
+	FireStaff = { 0.06, 0.08 },
+}
+
+-- 0..1: up fast after a shot, settled back by 0.32 s.
+local function kickOf(rig: Rig): number
+	local e = os.clock() - rig.kickStart
+	return if e < 0 then 0 elseif e < 0.04 then e / 0.04 elseif e < 0.32 then (1 - (e - 0.04) / 0.28) ^ 2 else 0
+end
+
+-- A joint's frame on each side (Part1 = Part0 * f0 * Transform * f1:Inverse(), either joint type).
+local function frames(j: any): (CFrame?, CFrame?)
+	if j:IsA("Motor6D") then
+		return j.C0, j.C1
+	end
+	local a0, a1 = j.Attachment0, j.Attachment1
+	if a0 and a1 then
+		return a0.CFrame, a1.CFrame
+	end
+	return nil, nil
+end
+
+-- The smallest turn taking unit direction `u` onto unit direction `w`.
+local function turn(u: Vector3, w: Vector3): CFrame
+	local axis = u:Cross(w)
+	local s = axis.Magnitude
+	if s < 1e-6 then
+		return CFrame.identity -- (already along it; an arm never needs the half turn)
+	end
+	return CFrame.fromAxisAngle(axis / s, math.atan2(s, u:Dot(w)))
+end
+
+-- The turn about unit `axis` that brings `from` onto `to`, both seen square to the axis.
+local function twist(axis: Vector3, from: Vector3, to: Vector3): CFrame
+	local f = from - axis * from:Dot(axis)
+	local t = to - axis * to:Dot(axis)
+	if f.Magnitude < 1e-4 or t.Magnitude < 1e-4 then
+		return CFrame.identity
+	end
+	f, t = f.Unit, t.Unit
+	return CFrame.fromAxisAngle(axis, math.atan2(f:Cross(t):Dot(axis), f:Dot(t)))
+end
+
+-- Bend `side`'s arm ("Right"/"Left") from the torso's frame `torso`: a CFrame target puts the
+-- hand exactly there (wrist turned to match), a Vector3 puts the hand's centre on that point
+-- (wrist straight). The elbow goes toward world direction `pole`. False if a joint is missing.
+local function reach(rig: Rig, torso: CFrame, side: string, target: CFrame | Vector3, pole: Vector3): boolean
+	local sh, el, wr = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
+	if not (sh and el and wr) then
+		return false
+	end
+	local s0, s1 = frames(sh)
+	local e0, e1 = frames(el)
+	local w0, w1 = frames(wr)
+	if not (s0 and s1 and e0 and e1 and w0 and w1) then
+		return false
+	end
+	local base = torso * s0 -- the shoulder's joint frame before its Transform
+	local S = base.Position
+	local upper = e0.Position - s1.Position -- shoulder pivot → elbow pivot (upper arm space)
+	local fore = w0.Position - e1.Position -- elbow pivot → wrist pivot (forearm space)
+	local a, b = upper.Magnitude, fore.Magnitude
+	if a < 0.05 or b < 0.05 then
+		return false
+	end
+	local wrist
+	if typeof(target) == "CFrame" then
+		wrist = (target * w1).Position
+	else
+		local away = target - S
+		wrist = target - (if away.Magnitude > 1e-3 then away.Unit else Vector3.zero) * w1.Position.Magnitude
+	end
+	local to = wrist - S
+	local d = math.clamp(to.Magnitude, math.abs(a - b) + 0.02, a + b - 0.002) -- (out of reach: arm straight at it)
+	local dir = if to.Magnitude > 1e-3 then to.Unit else -torso.UpVector
+	local cosA = math.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)
+	local out = pole - dir * pole:Dot(dir)
+	out = if out.Magnitude > 1e-3 then out.Unit else -torso.UpVector
+	local E = S + dir * (a * cosA) + out * (a * math.sqrt(1 - cosA * cosA))
+	local W = S + dir * d
+	-- Shoulder: the upper arm onto S → E, twisted so its X (the elbow's hinge) is square to the
+	-- arm's plane and the forearm folds forward.
+	local along = base:VectorToObjectSpace(E - S).Unit
+	local tS = turn(s1:VectorToObjectSpace(upper).Unit, along)
+	local hinge = along:Cross(base:VectorToObjectSpace(W - E))
+	if hinge.Magnitude > 1e-3 then
+		local x = tS:VectorToWorldSpace(s1:VectorToObjectSpace(Vector3.xAxis))
+		tS = twist(along, x, hinge.Unit) * tS
+	end
+	-- Elbow: the forearm onto E → W.
+	local elbow = base * tS * s1:Inverse() * e0
+	local tE = turn(e1:VectorToObjectSpace(fore).Unit, elbow:VectorToObjectSpace(W - E).Unit)
+	local tW = CFrame.identity
+	if typeof(target) == "CFrame" then
+		local wristBase = elbow * tE * e1:Inverse() * w0
+		tW = wristBase:ToObjectSpace(target * w1).Rotation
+	end
+	setT(rig, side .. "Shoulder", tS)
+	setT(rig, side .. "Elbow", tE)
+	setT(rig, side .. "Wrist", tW)
+	return true
+end
+
+-- Both hands on gun `item`, aimed down the look (pitch, and the body's facing). False when this
+-- rig can't (R6, a joint or the gun's marks missing, mid-respawn): the plain one-arm pose then.
+-- `eye` (your own first-person view) aims from the camera instead of the head: see `viewEye`.
+local function holdGun(rig: Rig, item: string, pitch: number, eye: CFrame?): boolean
+	if rig.isR6 or not rig.root then
+		return false
+	end
+	local c = rig.character
+	local torso = c:FindFirstChild("UpperTorso") :: BasePart?
+	local head = c:FindFirstChild("Head") :: BasePart?
+	local hand = c:FindFirstChild("RightHand") :: BasePart?
+	local held = c:FindFirstChild("Held" .. item)
+	local aimMark = held and held:FindFirstChild("AimGrip", true) :: Attachment?
+	local supportMark = held and held:FindFirstChild("AimSupport", true) :: Attachment?
+	if not (torso and head and hand and aimMark and supportMark) then
+		return false
+	end
+	local aim = eye or CFrame.new(head.Position) * rig.root.CFrame.Rotation * CFrame.Angles(pitch, 0, 0)
+	local recoil = GUN_RECOIL[item] or GUN_RECOIL.Pistol
+	local k = kickOf(rig)
+	local gun = aim
+		* (GUN_HOLD[item] or GUN_HOLD.Pistol)
+		* CFrame.new(0, 0, recoil[2] * k)
+		* CFrame.Angles(recoil[1] * k, 0, 0)
+	-- Where the hand must be for its grip to sit at `gun` (the weld keeps the gun on the hand).
+	local gripInHand = hand.CFrame:ToObjectSpace(aimMark.WorldCFrame)
+	local support = gun * aimMark.WorldCFrame:PointToObjectSpace(supportMark.WorldPosition)
+	local cf = torso.CFrame
+	local right, up = aim.RightVector, aim.UpVector
+	if not reach(rig, cf, "Right", gun * gripInHand:Inverse(), right * 0.6 - up) then
+		return false
+	end
+	if reach(rig, cf, "Left", support, -right * 0.3 - up) then
+		rig.leftPosed = true
+	end
+	return true
+end
+
+-- Your own gun in first person: aimed from where the camera sits on the root (not the bobbing
+-- head) with the torso held square to the root. Most avatars can't stretch to the hold, so the
+-- hands end wherever the shoulders are: the walk cycle's torso bob and lean slid them around the
+-- view and, backing up, off the ends of the forearms. (Crouching leans the torso on purpose:
+-- left alone.) The camera's own CFrame is a frame stale here (Stepped runs after the render), so
+-- moving shoved the gun in or out by a frame's travel; its place on the root (camInRoot, taken
+-- at render, when the two agree) isn't.
+local EYE_FROM_CAMERA = CFrame.new(0, -0.08, -0.2) -- where the head sits in first person (measured)
+local function viewEye(rig: Rig, pitch: number): CFrame?
+	local root = rig.root
+	if rig.player ~= player or not root or not rig.camInRoot or not Avatar.isFirstPerson() or seatedSelf(rig) then
+		return nil
+	end
+	if rig.crouch < 0.05 then
+		setT(rig, "Root", CFrame.identity)
+		setT(rig, "Waist", CFrame.identity)
+	end
+	return CFrame.new(root.CFrame * rig.camInRoot) * root.CFrame.Rotation * CFrame.Angles(pitch, 0, 0) * EYE_FROM_CAMERA
+end
+
+-- Pose (Stepped: after the Animator, before physics) ---------------------------------------
+local function pose(rig: Rig, dt: number)
+	local isLocal = rig.player == player
+	local active = isActive(rig.player)
+	local crouchTarget = if not active
+		then 0
+		elseif isLocal then (if getCrouch() then 1 else 0)
+		else (if rig.player:GetAttribute("Crouching") then 1 else 0)
+	rig.crouch += (crouchTarget - rig.crouch) * math.min(1, dt * 10)
+	local pitchTarget = if isLocal then cameraPitch() else (rig.player:GetAttribute("LookPitch") or 0)
+	rig.pitch += (pitchTarget - rig.pitch) * math.min(1, dt * 14)
+	local pitch = rig.pitch
+
+	local item = equippedOf(rig)
+	local limp = rig.player:GetAttribute("Ragdoll") == true
+	-- Someone else swung: their Swings counter ticked up.
+	local swings = rig.player:GetAttribute("Swings") or 0
+	if swings ~= rig.swings then
+		rig.swings = swings
+		if not isLocal or os.clock() - rig.swingStart > SWING_TIME then
+			rig.swingStart = os.clock()
+		end
+	end
+	local holdLight = active and not limp and item == "Flashlight"
+	local holdRight = active and not limp and item ~= "Flashlight"
+	if holdLight then
+		-- Flashlight arm: aim along the look direction, angled slightly in toward the centre.
+		rig.leftPosed = true
+		if rig.isR6 then
+			setT(rig, "Left Shoulder", CFrame.Angles(0, 0, -(math.pi / 2 + pitch)))
+		else
+			setT(rig, "LeftShoulder", CFrame.Angles(0, -0.04, 0) * CFrame.Angles(1.22 + pitch, 0, 0.04))
+			setT(rig, "LeftElbow", CFrame.Angles(0.35, 0, 0))
+			setT(rig, "LeftWrist", CFrame.Angles(0, 0, 0))
+		end
+	elseif rig.leftPosed then
+		rig.leftPosed = false
+		for _, name in { "Left Shoulder", "LeftShoulder", "LeftElbow", "LeftWrist" } do
+			setT(rig, name, CFrame.identity)
+		end
+	end
+	if holdRight then
+		rig.rightPosed = true
+		-- A gun: both arms on it (holdGun poses them), unless this rig can't.
+		local aimed = Config.Guns[item] ~= nil and holdGun(rig, item, pitch, viewEye(rig, pitch))
+		-- Rest: arm out front-right, bat upright off to the side. Swing: wind up back and out,
+		-- whip across the body to a level bat out front, recover (u = 0..1 over SWING_TIME).
+		-- Right arm signs: -yaw swings the arm outward, +tilt leans the item back toward you.
+		local yaw, lift, bend, tilt = -0.5, 0.95 + pitch * 0.4, 0.3, 0.12
+		local lean = if item == "Bat" then -0.12 else 0 -- bat tips slightly outward
+		if item ~= "Bat" then
+			yaw, lift, bend, tilt = -0.04, 1.15 + pitch * 0.8, 0.35, 0
+		end
+		if Config.Guns[item] then
+			-- One-handed (R6, or no marks on the gun): the forearm straight down the look, turned in
+			-- a touch toward the crosshair. A shot throws the muzzle up and it settles back.
+			yaw, lift, bend, tilt = 0.2, 1.22 + pitch, 0.32, 0
+			local k = kickOf(rig)
+			lift += 0.16 * k
+			tilt += 0.5 * k
+		end
+		local u = (os.clock() - rig.swingStart) / SWING_TIME
+		if u >= 0 and u < 1 then
+			local function ease(x: number): number
+				return 1 - (1 - x) * (1 - x)
+			end
+			local wYaw, wLift, wBend, wTilt = yaw - 0.6, lift + 0.15, bend + 0.4, tilt + 0.6
+			local sYaw, sLift, sBend, sTilt = 1.0, 1.45, 0.1, -1.25
+			local function mix(a: number, b: number, k: number): number
+				return a + (b - a) * k
+			end
+			if u < 0.22 then
+				local k = ease(u / 0.22)
+				yaw, lift, bend, tilt = mix(yaw, wYaw, k), mix(lift, wLift, k), mix(bend, wBend, k), mix(tilt, wTilt, k)
+			elseif u < 0.5 then
+				local k = ease((u - 0.22) / 0.28)
+				yaw, lift, bend, tilt =
+					mix(wYaw, sYaw, k), mix(wLift, sLift, k), mix(wBend, sBend, k), mix(wTilt, sTilt, k)
+			else
+				local k = ease((u - 0.5) / 0.5)
+				yaw, lift, bend, tilt = mix(sYaw, yaw, k), mix(sLift, lift, k), mix(sBend, bend, k), mix(sTilt, tilt, k)
+			end
+		end
+		if not aimed and rig.isR6 then
+			setT(rig, "Right Shoulder", CFrame.Angles(0, 0, math.pi / 2 + lift - 1.2) * CFrame.Angles(0, yaw, 0))
+		elseif not aimed then
+			setT(rig, "RightShoulder", CFrame.Angles(0, yaw, 0) * CFrame.Angles(lift, 0, 0.15))
+			setT(rig, "RightElbow", CFrame.Angles(bend, 0, 0))
+			setT(rig, "RightWrist", CFrame.Angles(tilt, lean, 0))
+		end
+	elseif rig.rightPosed then
+		rig.rightPosed = false
+		for _, name in { "Right Shoulder", "RightShoulder", "RightElbow", "RightWrist" } do
+			setT(rig, name, CFrame.identity)
+		end
+	end
+	if active and not limp and not rig.isR6 and not isLocal then
+		setT(rig, "Neck", CFrame.Angles(pitch * 0.6, 0, 0))
+	end
+
+	-- Crouch.
+	local c = rig.crouch
+	if rig.isR6 then
+		return
+	end
+	if c > 0.01 then
+		rig.legsPosed = true
+		local speed = 0
+		if rig.root then
+			local v = rig.root.AssemblyLinearVelocity
+			speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		end
+		local moving = math.clamp(speed / Config.CrouchSpeed, 0, 1)
+		rig.phase += dt * (3 + speed * 0.9)
+		local s = math.sin(rig.phase) * 0.38 * moving
+		local liftL = math.max(0, math.sin(rig.phase + 1.4)) * 0.45 * moving
+		local liftR = math.max(0, math.sin(rig.phase + 1.4 + math.pi)) * 0.45 * moving
+		local a, b = CROUCH_HIP * c, CROUCH_KNEE * c
+		setT(rig, "LeftHip", CFrame.Angles(a + s, 0, -0.05 * c))
+		setT(rig, "RightHip", CFrame.Angles(a - s, 0, 0.05 * c))
+		setT(rig, "LeftKnee", CFrame.Angles(-b - liftL, 0, 0))
+		setT(rig, "RightKnee", CFrame.Angles(-b - liftR, 0, 0))
+		setT(rig, "LeftAnkle", CFrame.Angles(b - a - s * 0.5 + liftL * 0.6, 0, 0))
+		setT(rig, "RightAnkle", CFrame.Angles(b - a + s * 0.5 + liftR * 0.6, 0, 0))
+		setT(rig, "Waist", CFrame.Angles(-0.32 * c, s * 0.15, 0))
+	elseif rig.legsPosed then
+		rig.legsPosed = false
+		for _, name in LEG_JOINTS do
+			setT(rig, name, CFrame.identity)
+		end
+	end
+	if isLocal then
+		local drop = rig.thigh * (1 - math.cos(CROUCH_HIP)) + rig.shin * (1 - math.cos(CROUCH_KNEE - CROUCH_HIP))
+		local target = rig.baseHip - drop * c
+		if math.abs(rig.humanoid.HipHeight - target) > 0.01 then
+			rig.humanoid.HipHeight = target
+		end
+	end
+end
+
+-- Lights + first-person body (render, after the camera) -------------------------------------
+-- Each held light's own Range / Angle / Brightness, as built (the first time it's seen).
+local baseOf: { [Light]: { number } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Switches one of a held model's lights, at the battery's strength and, with the super
+-- flashlight, reaching further (up to Roblox's 60), a little wider and brighter.
+local function drive(light: Light?, on: boolean, super: boolean, strength: number)
+	if not light then
+		return
+	end
+	if light.Enabled ~= on then
+		light.Enabled = on
+	end
+	if not on then
+		return
+	end
+	local spot = if light:IsA("SpotLight") then light else nil
+	local base = baseOf[light]
+	if not base then
+		base = { (light :: any).Range, if spot then spot.Angle else 0, light.Brightness }
+		baseOf[light] = base
+	end
+	local S = Config.SuperLight
+	local range = math.min(MAX_RANGE, base[1] * (if super then S.Range else 1))
+	local brightness = base[3] * strength * (if super then S.Brightness else 1)
+	if (light :: any).Range ~= range then
+		(light :: any).Range = range
+	end
+	if spot then
+		local angle = if super then math.min(160, base[2] * S.Angle) else base[2]
+		if spot.Angle ~= angle then
+			spot.Angle = angle
+		end
+	end
+	if light.Brightness ~= brightness then
+		light.Brightness = brightness
+	end
+end
+
+local function lights(rig: Rig, dt: number)
+	local p = rig.player
+	if not rig.beam and not rig.headlamp and p ~= player then
+		return -- (your own view light works without either: it switches itself off)
+	end
+	local isLocal = p == player
+	local on = p:GetAttribute("FlashlightOn") == true
+	if isLocal and predictedLight ~= nil then
+		on = predictedLight
+	end
+	local battery = p:GetAttribute("Battery") or 0
+	on = on and battery > 0 and isActive(p)
+	local t = os.clock()
+	if on and battery < Config.LowBatteryFlicker then
+		if t > rig.nextFlicker then
+			rig.flicker = t + math.random() * 0.18
+			rig.nextFlicker = t + 0.25 + math.random() * (battery / Config.LowBatteryFlicker) * 1.6
+		end
+		if t < rig.flicker then
+			on = false
+		end
+	end
+	local strength = math.clamp(battery / 30, 0.35, 1)
+	-- Your own beam comes from the local aimed rig; the held model's lights are for others:
+	-- the flashlight's, the lamp under the gun in their hands (the gun light), or with anything
+	-- else in hand Career's headlamp (Config.headlamp).
+	local item = equippedOf(rig)
+	local lamp = if Config.gunLight(p, item) then rig.gunLamps[item] else nil
+	local onHead = lamp == nil and Config.headlamp(p, item)
+	local held = on and not isLocal and lamp == nil and not onHead
+	local lampOn = on and not isLocal and lamp ~= nil
+	if isLocal then
+		viewLight(rig, on, strength, dt, onHead)
+	end
+	local super = Config.ownsPerk(p, "SuperLight")
+	drive(rig.beam, held, super, strength)
+	drive(rig.spill, held, super, strength)
+	drive(rig.glow, held, false, strength)
+	local hl = rig.headlamp
+	if hl then
+		local headOn = on and not isLocal and onHead
+		drive(hl.beam, headOn, super, strength)
+		drive(hl.spill, headOn, super, strength)
+		local mat = if on and onHead then Enum.Material.Neon else Enum.Material.Glass
+		if hl.lens and hl.lens.Material ~= mat then
+			hl.lens.Material = mat
+		end
+	end
+	if lamp then
+		drive(lamp.beam, lampOn, super, strength)
+		drive(lamp.spill, lampOn, super, strength)
+	end
+	for _, other in rig.gunLamps do
+		if other ~= lamp then
+			drive(other.beam, false, false, 1)
+			drive(other.spill, false, false, 1)
+		end
+		local lens = other.lens
+		local mat = if on and other == lamp then Enum.Material.Neon else Enum.Material.Glass
+		if lens and lens.Material ~= mat then
+			lens.Material = mat
+		end
+	end
+	if rig.haze then
+		rig.haze.Enabled = held
+		-- The faint cone is a flat card: stop it where the light lands so it never pokes
+		-- through the wall or floor they're pointing at (keeping the cone's taper).
+		local hazeEnd = rig.hazeEnd
+		local emitter = hazeEnd and hazeEnd.Parent
+		if held and hazeEnd and emitter and emitter:IsA("BasePart") then
+			aimParams.FilterDescendantsInstances = { rig.character }
+			local hit = workspace:Raycast(emitter.Position, emitter.CFrame.LookVector * HAZE_LENGTH, aimParams)
+			local len = if hit then math.max(0.5, hit.Distance - 0.4) else HAZE_LENGTH
+			hazeEnd.Position = Vector3.new(0, 0, -len)
+			rig.haze.Width1 = math.max(0.3, HAZE_WIDTH * len / HAZE_LENGTH)
+		end
+	end
+	if rig.lens then
+		local mat = if on and lamp == nil and not onHead then Enum.Material.Neon else Enum.Material.Glass
+		if rig.lens.Material ~= mat then
+			rig.lens.Material = mat
+		end
+	end
+end
+
+local function firstPersonBody(rig: Rig)
+	local cam = workspace.CurrentCamera
+	local head = rig.character:FindFirstChild("Head") :: BasePart?
+	if not cam or not head then
+		return
+	end
+	local hideAll = player:GetAttribute("Hidden") == true or cameraLocked() or seatedSelf(rig)
+	local firstPerson = (cam.CFrame.Position - head.Position).Magnitude < 2
+	if not firstPerson and not hideAll then
+		-- (Third person: all of you shows. Roblox's camera writes these only when the zoom moves,
+		-- so a body hidden a moment ago (a seat, a hiding place, a cutscene) stayed invisible.
+		-- What's in your hands is heldVisibility's, after this.)
+		for _, part in rig.parts do
+			if part.Parent and part.LocalTransparencyModifier ~= 0 then
+				part.LocalTransparencyModifier = 0
+			end
+		end
+		local face = head:FindFirstChildOfClass("Decal")
+		if face and face.LocalTransparencyModifier ~= 0 then
+			face.LocalTransparencyModifier = 0
+		end
+		return
+	end
+	for _, part in rig.parts do
+		if part.Parent then
+			local hidden = hideAll or part == head or part.Parent:IsA("Accessory") or part.Parent.Name == "Headlamp"
+			part.LocalTransparencyModifier = if hidden then 1 else 0
+		end
+	end
+	local face = head:FindFirstChildOfClass("Decal")
+	if face then
+		face.LocalTransparencyModifier = 1
+	end
+end
+
+function Avatar.setPredictedLight(on: boolean?)
+	predictedLight = on
+end
+
+function Avatar.setPredictedEquip(item: string)
+	predictedEquip = item
+	predictedEquipAt = os.clock()
+end
+
+-- A shot (client/Gun): `p`'s gun kicks up.
+function Avatar.kick(p: Player)
+	for _, rig in rigs do
+		if rig.player == p then
+			rig.kickStart = os.clock()
+		end
+	end
+end
+
+-- Local click: start the swing now instead of waiting for the server's counter.
+function Avatar.swing()
+	for _, rig in rigs do
+		if rig.player == player then
+			rig.swingStart = os.clock()
+		end
+	end
+end
+
+function Avatar.isLightOn(): boolean
+	if predictedLight ~= nil then
+		return predictedLight
+	end
+	return player:GetAttribute("FlashlightOn") == true
+end
+
+-- Camera: one Classic camera with a zoom range. Scroll / trackpad two-finger / pinch zooms;
+-- zooming all the way in IS first person (the default camera locks the mouse there). Rounds
+-- start zoomed in. V jumps between first person and over-the-shoulder. Spectating and the van
+-- ride use a wider orbit range.
+local ZOOM_MIN, ZOOM_MAX = 0.5, 14
+local THIRD_PERSON_ZOOM = 8
+local freeCamera = false
+local zoomToken = 0
+
+local function setRange(lo: number, hi: number)
+	-- Order matters: Min may never exceed Max, even for a moment.
+	if lo > player.CameraMaxZoomDistance then
+		player.CameraMaxZoomDistance = hi
+		player.CameraMinZoomDistance = lo
+	else
+		player.CameraMinZoomDistance = lo
+		player.CameraMaxZoomDistance = hi
+	end
+end
+
+-- Snap the zoom to a distance by briefly pinning the range there, then reopen the range.
+local function zoomTo(distance: number)
+	player.CameraMode = Enum.CameraMode.Classic
+	zoomToken += 1
+	local myToken = zoomToken
+	setRange(distance, distance)
+	task.delay(0.15, function()
+		if myToken == zoomToken and not freeCamera then
+			setRange(ZOOM_MIN, ZOOM_MAX)
+		end
+	end)
+end
+
+-- Is the local camera currently in first person (zoomed fully in)?
+function Avatar.isFirstPerson(): boolean
+	local cam = workspace.CurrentCamera
+	if not cam or freeCamera then
+		return false
+	end
+	return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.6
+end
+
+-- Spectate/escape call this with false; returning to play snaps back to first person.
+function Avatar.setFirstPerson(on: boolean)
+	if on then
+		freeCamera = false
+		zoomTo(ZOOM_MIN)
+	else
+		freeCamera = true
+		zoomToken += 1
+		player.CameraMode = Enum.CameraMode.Classic
+		setRange(6, 16)
+	end
+end
+
+-- Aim the view along the body's facing, tipped down at the ground ahead: every spawn and the
+-- end of every cutscene hand you control looking at the path, torch on it, instead of
+-- wherever the last cutscene shot pointed. The default camera keeps whatever look it finds,
+-- so setting it for a few frames after its update is enough.
+local LOOK_DOWN = math.rad(-30)
+local lookDownFrom, lookDownUntil = 0, 0
+function Avatar.lookAtGround(delay: number?)
+	lookDownFrom = os.clock() + (delay or 0)
+	lookDownUntil = lookDownFrom + 0.12
+end
+
+local function applyLookDown()
+	local t = os.clock()
+	if t < lookDownFrom or t > lookDownUntil or freeCamera then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	local c = player.Character
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not cam or not root or cam.CameraType ~= Enum.CameraType.Custom or player:GetAttribute("Hidden") then
+		return
+	end
+	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if flat.Magnitude < 1e-3 then
+		return
+	end
+	local dir = flat.Unit * math.cos(LOOK_DOWN) + Vector3.yAxis * math.sin(LOOK_DOWN)
+	local pos = cam.CFrame.Position
+	cam.CFrame = CFrame.lookAt(pos, pos + dir)
+end
+
+local SEATED_EYE = Vector3.new(0, -0.5, -0.1)
+
+-- Third person is over the shoulder, as in a shooter: the mouse stays locked to the middle (it
+-- turns the view without holding a button), the body turns with the view, and the camera sits
+-- off the right shoulder so the crosshair (UI/HUD, local attribute ShoulderView) isn't on your
+-- back. Shots go from your head to whatever's under the crosshair (client/Gun). Never seated,
+-- hidden, crawling, limp, in a cutscene or with the camera taken.
+local SHOULDER = Vector3.new(2.1, 0.35, 0)
+local gameSettings = UserSettings():GetService("UserGameSettings")
+local shoulderOn = false
+
+local function wantShoulder(rig: Rig): boolean
+	local cam = workspace.CurrentCamera
+	if freeCamera or not cam or cam.CameraType ~= Enum.CameraType.Custom or Avatar.isFirstPerson() then
+		return false
+	end
+	if rig.humanoid.SeatPart or rig.humanoid.Health <= 0 or cameraLocked() then
+		return false
+	end
+	local status = player:GetAttribute("Status")
+	return (status == "Alive" or status == "Lobby")
+		and not player:GetAttribute("Hidden")
+		and player:GetAttribute("Crawling") == nil
+		and player:GetAttribute("Ragdoll") ~= true
+		and player:GetAttribute("InCutscene") ~= true
+end
+
+-- (After the default camera's update, every frame: it sets these its own way out of first person.)
+local function setShoulder(on: boolean)
+	if on then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		gameSettings.RotationType = Enum.RotationType.CameraRelative
+	elseif shoulderOn and not Avatar.isFirstPerson() then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		gameSettings.RotationType = Enum.RotationType.MovementRelative
+	end
+	if on ~= shoulderOn then
+		shoulderOn = on
+		player:SetAttribute("ShoulderView", if on then true else nil) -- (local only: never replicates)
+	end
+end
+
+-- Over the shoulder right now (client/Gun aims from the head then)?
+function Avatar.isShoulderView(): boolean
+	return shoulderOn
+end
+
+-- In a seat it's first person: no V. A bench, a stool: no zooming out either. A car's (or the
+-- van's) seat: first person at the wheel, but scroll / pinch out to a view behind it, up to
+-- CAR_ZOOM_MAX, to see the car on the road. Spectating / the escape shot (freeCamera) still take over.
+local CAR_ZOOM_MAX = 32
+local seatLocked = false
+local function lockSeatedView(seated: boolean)
+	local want = seated and not freeCamera
+	if want == seatLocked then
+		return
+	end
+	seatLocked = want
+	if want then
+		zoomToken += 1
+		if Seated.vehicle(player.Character) then
+			player.CameraMode = Enum.CameraMode.Classic
+			setRange(ZOOM_MIN, ZOOM_MIN)
+			task.delay(0.2, function()
+				if seatLocked and not freeCamera then
+					setRange(ZOOM_MIN, CAR_ZOOM_MAX)
+				end
+			end)
+			return
+		end
+		setRange(ZOOM_MIN, ZOOM_MIN)
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
+		-- A lobby log or chair (Map/Props SitSpot): look the way it faces, at the fire. (A car's
+		-- own camera, client/Vehicles/FreeCar, turns you to the windscreen.)
+		local c = player.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		local seat = h and h.SeatPart
+		local camera = workspace.CurrentCamera
+		if seat and seat.Name == "SitSpot" and camera then
+			local eye = camera.CFrame.Position
+			local look = seat.CFrame.LookVector
+			camera.CFrame = CFrame.lookAt(eye, eye + Vector3.new(look.X, -0.18, look.Z))
+		end
+	elseif not freeCamera then
+		zoomTo(ZOOM_MIN)
+	end
+end
+
+-- V: first person <-> third person. Returns true when now in third person.
+function Avatar.toggleView(): boolean
+	if freeCamera then
+		return true
+	end
+	if seatLocked then
+		return false
+	end
+	local third = Avatar.isFirstPerson()
+	zoomTo(if third then THIRD_PERSON_ZOOM else ZOOM_MIN)
+	return third
+end
+
+function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
+	getCrouch = crouchFn
+	cameraLocked = lockedFn
+	Avatar.setFirstPerson(true)
+	player.CharacterAdded:Connect(function()
+		-- every spawn (lobby, round start) begins in first person, looking at the ground ahead
+		if not freeCamera then
+			task.defer(zoomTo, ZOOM_MIN)
+		end
+		Avatar.lookAtGround(0.25) -- once the server has placed and turned the new body
+	end)
+	for _, p in Players:GetPlayers() do
+		watchPlayer(p)
+	end
+	Players.PlayerAdded:Connect(watchPlayer)
+	player:GetAttributeChangedSignal("FlashlightOn"):Connect(function()
+		predictedLight = nil
+	end)
+
+	RunService.Stepped:Connect(function(_, dt)
+		for model, rig in rigs do
+			if model.Parent and rig.humanoid.Health > 0 then
+				pose(rig, dt)
+			end
+		end
+	end)
+
+	RunService:BindToRenderStep("GigglesAvatar", Enum.RenderPriority.Camera.Value + 10, function(dt)
+		applyLookDown()
+		local localRig = false
+		for model, rig in rigs do
+			if model.Parent then
+				lights(rig, dt)
+				localRig = localRig or rig.player == player
+				if rig.player == player and rig.humanoid.Health > 0 then
+					firstPersonBody(rig)
+					local cam = workspace.CurrentCamera
+					if cam and rig.root then
+						rig.camInRoot = rig.root.CFrame:PointToObjectSpace(cam.CFrame.Position)
+					end
+					lockSeatedView(rig.humanoid.SeatPart ~= nil)
+				elseif rig.player == player then
+					lockSeatedView(false)
+					setShoulder(false)
+				end
+				heldVisibility(rig)
+				if rig.player == player and rig.humanoid.Health > 0 then
+					-- (Seated, the eye drops to where a sitting driver's is: the top of the car's
+					-- own steering wheel shows at the bottom of the view.)
+					local shoulder = wantShoulder(rig)
+					setShoulder(shoulder)
+					rig.humanoid.CameraOffset = if rig.humanoid.SeatPart
+						then SEATED_EYE
+						elseif Avatar.isFirstPerson() then Vector3.new(0, 0, -0.35)
+						elseif shoulder then SHOULDER
+						else Vector3.zero
+				end
+			end
+		end
+		if not localRig and view then
+			setViewLight(view, false)
+		end
+		if not localRig and shoulderOn then
+			setShoulder(false)
+		end
+		-- Share where we're looking so others see the flashlight arm move.
+		local t = os.clock()
+		local pitch = cameraPitch()
+		if t - lastSendTime > 0.12 and math.abs(pitch - lastSentPitch) > 0.04 then
+			lastSendTime = t
+			lastSentPitch = pitch
+			Net.Request:FireServer("Look", pitch)
+		end
+	end)
+end
+
+return Avatar

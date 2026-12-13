@@ -1,0 +1,128 @@
+{
+  "name": "HauntedSchool",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "CreatorStore": {
+        "$path": "assets/CreatorStore.rbxm"
+      }
+    },
+    "StarterPlayer": {
+      "$properties": {
+        "CharacterWalkSpeed": 12,
+        "CharacterUseJumpPower": false,
+        "CharacterJumpHeight": 4.5,
+        "CameraMode": "Classic",
+        "CameraMaxZoomDistance": 14,
+        "CameraMinZoomDistance": 0.5,
+        "EnableMouseLockOption": false,
+        "LoadCharacterAppearance": true
+      },
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Players": {
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "Future",
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": true,
+        "ClockTime": 0.2,
+        "GeographicLatitude": 41,
+        "Brightness": 1.15,
+        "Ambient": [0.03, 0.032, 0.042],
+        "OutdoorAmbient": [0.085, 0.095, 0.13],
+        "ColorShift_Top": [0.62, 0.7, 0.86],
+        "ColorShift_Bottom": [0.04, 0.045, 0.06],
+        "EnvironmentDiffuseScale": 0.3,
+        "EnvironmentSpecularScale": 0.6,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.35,
+        "ExposureCompensation": 0
+      },
+      "Sky": {
+        "$className": "Sky",
+        "$properties": {
+          "StarCount": 4500,
+          "CelestialBodiesShown": true,
+          "MoonAngularSize": 15,
+          "MoonTextureId": "rbxasset://sky/moon.jpg",
+          "SunAngularSize": 11
+        }
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.42,
+          "Offset": 0.12,
+          "Color": [0.16, 0.19, 0.25],
+          "Decay": [0.07, 0.085, 0.12],
+          "Glare": 0.15,
+          "Haze": 1.7
+        }
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Brightness": 0,
+          "Contrast": 0.14,
+          "Saturation": -0.22,
+          "TintColor": [0.95, 0.97, 1.0]
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.8,
+          "Size": 32,
+          "Threshold": 1.25
+        }
+      },
+      "DepthOfField": {
+        "$className": "DepthOfFieldEffect",
+        "$properties": {
+          "FarIntensity": 0.1,
+          "FocusDistance": 40,
+          "InFocusRadius": 60,
+          "NearIntensity": 0
+        }
+      },
+      "SunRays": {
+        "$className": "SunRaysEffect",
+        "$properties": {
+          "Intensity": 0.02,
+          "Spread": 0.35
+        }
+      }
+    },
+    "SoundService": {
+      "$properties": {
+        "AmbientReverb": "Hallway",
+        "RespectFilteringEnabled": true
+      }
+    }
+  }
+}

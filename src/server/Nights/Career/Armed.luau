@@ -1,0 +1,505 @@
+-- ModuleScript → Server.Nights.Career.Armed
+-- The police's and the guards' guns, for Career/Cops and Career/Guards (their helper, not one of
+-- Career/init's parts). Each one wears his own: the players' model of it (ServerStorage.CreatorStore
+-- .Gear.Pistol / .Rifle, the ones server/Gun puts in your hand) when it's there, else one built of
+-- dark parts. A little bigger than a player's (LENGTH): these blocky fists hid a smaller one.
+--   Put away, it sits where `equip` says: the pistol in the holster at the right hip, the rifle
+--   slung across the vest.
+--   Drawn, it's up in front of his eyes in both hands, aimed: the right hand on the grip, the left
+--   cupping the pistol's grip or under the rifle (as far along as these short arms reach). The
+--   arms get there by client/Avatar's two-bone reach (the players' own gun hold), solved here once
+--   per draw or new pitch, and stay there by Bystanders.hold (welds in place of the arm joints:
+--   the walk and the run don't swing them). Nothing runs per frame.
+--   Knocked down or dead, the arms go limp (Bystanders lets go before the ragdoll) and the gun
+--   stays in the hand, or in the holster if it was away.
+-- Its parts are massless and never collide, take a ray or a touch; nothing in a store model runs.
+--
+--   Armed.equip(model, gun, rest) -> boolean   gun "Pistol" | "Rifle"; rest { part = "LowerTorso",
+--                                    at = CFrame }: where its grip frame (barrel -Z, top +Y) sits
+--                                    when it's away, in that body part's space
+--   Armed.aim(model, on, at?)       drawn and aimed (at: a point to pitch it at; else as it was),
+--                                    or put away. Nothing while he's down: it stays as he fell
+--   Armed.muzzle(model) -> Vector3?  where his round starts: the end of the barrel
+
+local ServerStorage = game:GetService("ServerStorage")
+
+local Server = script.Parent.Parent.Parent
+local Bystanders = require(Server.Bystanders)
+
+local Armed = {}
+
+-- Tunables ---------------------------------------------------------------------------------------------
+
+local LENGTH = { Pistol = 1.25, Rifle = 3.2 } -- studs, its longest side (a player's: 1.0 and 3.2)
+-- Where the right hand holds a store model: this share of its length in from its back end, this
+-- far under the bore (a pistol's grip is at the back; a rifle's pistol grip a third along).
+local GRIP_BACK: { [string]: number } = { Pistol = 0.2, Rifle = 0.34 }
+local GRIP_UNDER_BORE: { [string]: number } = { Pistol = 0.33, Rifle = 0.25 }
+-- Where the gun's grip frame is held, from the middle of his head along his aim (+X right, +Y up,
+-- -Z ahead). Both arms reach for it; a hand that can't get all the way stops short, the gun with it.
+local HOLD: { [string]: CFrame } = {
+	Pistol = CFrame.new(0.1, -0.7, -1.75), -- arms out straight, both hands on it, under the eyes
+	Rifle = CFrame.new(0.3, -0.95, -0.95), -- shouldered, low on the right, under the chin
+}
+-- The elbows go this way (aim space: +X right, +Y up): down and out, as client/Avatar's.
+local POLE_RIGHT = Vector3.new(0.6, -1, 0)
+local POLE_LEFT = Vector3.new(-0.3, -1, 0)
+local PITCH = math.rad(35) -- the most he tips it up or down at what he's shooting
+local PITCH_STEP = math.rad(4) -- (a new pitch closer than this to the last isn't worth new welds)
+-- The grip in the right hand: just in from the fingers' end (the hand's -Y), the slide along the
+-- top of the fist (the hand's -Z), so it points wherever the forearm does (server/Gun's frame).
+local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0)
+
+local BLACK = Color3.fromRGB(30, 30, 33)
+local STEEL = Color3.fromRGB(52, 54, 58)
+local DARK = Color3.fromRGB(40, 41, 45)
+local METAL = Enum.Material.Metal
+local POLYMER = Enum.Material.SmoothPlastic
+local ALONG = CFrame.Angles(0, math.rad(90), 0) -- a cylinder's axis (local X) down the barrel
+
+-- State ----------------------------------------------------------------------------------------------
+
+type Frames = { [string]: { CFrame } } -- joint name → { f0, f1 } (Bystanders.rigFrames)
+
+type Gun = {
+	kind: string,
+	model: Model, -- the gun
+	handle: BasePart,
+	offset: CFrame, -- the handle to the grip frame (the weld's C1)
+	tip: Vector3, -- the muzzle, in the grip frame
+	support: Vector3, -- where the left hand goes, in the grip frame
+	weld: Weld,
+	hand: BasePart,
+	torso: BasePart, -- UpperTorso: the arms' and the aim's frame
+	rest: BasePart,
+	restAt: CFrame,
+	grip: CFrame, -- the grip frame in the hand's space
+	eye: Vector3, -- the middle of his head, in the torso's space
+	frames: Frames,
+	aimed: boolean,
+	pitch: number,
+	held: CFrame?, -- (aimed: the grip frame in the torso's space, as the arms hold it)
+}
+
+local guns: { [Model]: Gun } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Building -------------------------------------------------------------------------------------------
+
+-- Nothing in a store model may run, talk or be clicked.
+local function strip(m: Instance)
+	for _, d in m:GetDescendants() do
+		if
+			d:IsA("LuaSourceContainer")
+			or d:IsA("RemoteEvent")
+			or d:IsA("RemoteFunction")
+			or d:IsA("UnreliableRemoteEvent")
+			or d:IsA("BindableEvent")
+			or d:IsA("BindableFunction")
+			or d:IsA("Sound")
+			or d:IsA("LayerCollector")
+			or d:IsA("ProximityPrompt")
+			or d:IsA("ClickDetector")
+			or d:IsA("Light")
+		then
+			d:Destroy()
+		end
+	end
+end
+
+-- The players' model (server/Gun's: a Model with PrimaryPart "Handle", the rest welded to it,
+-- barrel along -Z, up +Y, a "Muzzle" part or attachment at the barrel's end), scaled to `length`,
+-- its pivot moved to the grip. Returns the model, its handle and the muzzle in the grip frame.
+local function fromStore(kind: string, length: number): (Model?, BasePart?, Vector3?)
+	local store = ServerStorage:FindFirstChild("CreatorStore")
+	local gear = store and store:FindFirstChild("Gear")
+	local tpl = gear and gear:FindFirstChild(kind)
+	if not tpl or not tpl:IsA("Model") then
+		return nil, nil, nil
+	end
+	local m = tpl:Clone()
+	strip(m)
+	local handle = m.PrimaryPart or m:FindFirstChild("Handle")
+	if not handle or not handle:IsA("BasePart") then
+		m:Destroy()
+		return nil, nil, nil
+	end
+	local _, size = m:GetBoundingBox()
+	local long = math.max(size.X, size.Y, size.Z)
+	if long > 0.1 then
+		pcall(function()
+			m:ScaleTo(m:GetScale() * length / long)
+		end)
+	end
+	local pivot = m:GetPivot()
+	local muzzle = m:FindFirstChild("Muzzle", true)
+	local holder = muzzle and muzzle.Parent
+	local tip: Vector3
+	if muzzle and muzzle:IsA("BasePart") then
+		tip = pivot:PointToObjectSpace(muzzle.Position)
+	elseif muzzle and muzzle:IsA("Attachment") and holder and holder:IsA("BasePart") then
+		tip = pivot:PointToObjectSpace(holder.CFrame:PointToWorldSpace(muzzle.Position))
+	else
+		-- (None marked: the front of the bounding box, at the bore's height.)
+		local box, extent = m:GetBoundingBox()
+		tip = pivot:PointToObjectSpace((box * CFrame.new(0, extent.Y / 4, -extent.Z / 2)).Position)
+	end
+	-- Its back end, along the barrel (the farthest +Z of any corner, in the pivot's frame).
+	local back = -math.huge
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			local h = d.Size / 2
+			for _, c in { Vector3.new(1, 1, 1), Vector3.new(-1, 1, 1), Vector3.new(1, -1, 1), Vector3.new(1, 1, -1) } do
+				for _, sign in { 1, -1 } do
+					local z = pivot:PointToObjectSpace(d.CFrame:PointToWorldSpace(h * c * sign)).Z
+					back = math.max(back, z)
+				end
+			end
+		end
+	end
+	-- The grip, where the right hand goes: the model's pivot moved there (the players' rifle is
+	-- pivoted near its butt; their pistol already at its grip).
+	local grip = Vector3.new(0, tip.Y - (GRIP_UNDER_BORE[kind] or 0.33), back - (GRIP_BACK[kind] or 0.2) * length)
+	if m.PrimaryPart == handle then
+		handle.PivotOffset = handle.PivotOffset * CFrame.new(grip)
+	else
+		m.WorldPivot = pivot * CFrame.new(grip)
+	end
+	return m, handle, tip - grip
+end
+
+-- One of parts in server/Gun's shapes (a plain black 9mm; a plain rifle with a stock, a curved
+-- magazine and a handguard), `k` times their size, the grip frame at the origin.
+local function built(kind: string, k: number): (Model, BasePart, Vector3)
+	local m = Instance.new("Model")
+	local handle: BasePart? = nil
+	local function part(
+		name: string,
+		size: Vector3,
+		at: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size * k
+		p.Shape = shape or Enum.PartType.Block
+		p.Color = color
+		p.Material = material
+		p.CFrame = CFrame.new(at.Position * k) * at.Rotation
+		if handle then
+			local w = Instance.new("Weld")
+			w.Part0 = handle
+			w.Part1 = p
+			w.C0 = handle.CFrame:ToObjectSpace(p.CFrame)
+			w.Parent = p
+		else
+			handle = p
+		end
+		p.Parent = m
+		return p
+	end
+	local tip: Vector3
+	if kind == "Rifle" then
+		part(
+			"Grip",
+			Vector3.new(0.13, 0.44, 0.2),
+			CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+			BLACK,
+			POLYMER
+		)
+		part("Receiver", Vector3.new(0.17, 0.28, 0.9), CFrame.new(0, 0.2, -0.23), STEEL, METAL)
+		part("Rail", Vector3.new(0.1, 0.05, 0.8), CFrame.new(0, 0.365, -0.25), DARK, METAL)
+		part("Handguard", Vector3.new(0.19, 0.2, 0.77), CFrame.new(0, 0.2, -1.065), BLACK, POLYMER)
+		part(
+			"Barrel",
+			Vector3.new(0.72, 0.075, 0.075),
+			CFrame.new(0, 0.22, -1.81) * ALONG,
+			DARK,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		part("FrontSight", Vector3.new(0.04, 0.17, 0.05), CFrame.new(0, 0.36, -1.5), DARK, METAL)
+		part("RearSight", Vector3.new(0.07, 0.08, 0.1), CFrame.new(0, 0.43, 0.1), DARK, METAL)
+		part(
+			"Magazine",
+			Vector3.new(0.11, 0.48, 0.2),
+			CFrame.new(0, -0.14, -0.42) * CFrame.Angles(math.rad(14), 0, 0),
+			DARK,
+			METAL
+		)
+		part("Guard", Vector3.new(0.035, 0.03, 0.2), CFrame.new(0, 0.02, -0.14), BLACK, POLYMER)
+		part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.08, -0.1), DARK, METAL)
+		part("Stock", Vector3.new(0.13, 0.3, 0.78), CFrame.new(0, 0.14, 0.61), BLACK, POLYMER)
+		part("ButtPad", Vector3.new(0.14, 0.38, 0.06), CFrame.new(0, 0.12, 1.03), DARK, Enum.Material.Rubber)
+		tip = Vector3.new(0, 0.22, -2.19) * k
+	else
+		part(
+			"Grip",
+			Vector3.new(0.13, 0.46, 0.2),
+			CFrame.new(0, -0.06, 0.07) * CFrame.Angles(math.rad(-14), 0, 0),
+			BLACK,
+			POLYMER
+		)
+		part("Frame", Vector3.new(0.12, 0.1, 0.62), CFrame.new(0, 0.21, -0.22), BLACK, POLYMER)
+		part("Slide", Vector3.new(0.135, 0.15, 0.86), CFrame.new(0, 0.33, -0.3), STEEL, METAL)
+		part(
+			"Bore",
+			Vector3.new(0.06, 0.07, 0.07),
+			CFrame.new(0, 0.34, -0.75) * ALONG,
+			DARK,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		part("Guard", Vector3.new(0.035, 0.03, 0.22), CFrame.new(0, 0.07, -0.16), BLACK, POLYMER)
+		part("GuardFront", Vector3.new(0.035, 0.12, 0.03), CFrame.new(0, 0.12, -0.27), BLACK, POLYMER)
+		part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.13, -0.1), DARK, METAL)
+		part("RearSight", Vector3.new(0.1, 0.05, 0.05), CFrame.new(0, 0.425, 0.09), DARK, METAL)
+		part("FrontSight", Vector3.new(0.03, 0.05, 0.04), CFrame.new(0, 0.425, -0.68), DARK, METAL)
+		tip = Vector3.new(0, 0.34, -0.79) * k
+	end
+	m.WorldPivot = CFrame.identity
+	return m, handle :: BasePart, tip
+end
+
+-- The arms --------------------------------------------------------------------------------------------
+-- (client/Avatar's reach, in the upper torso's own space: Part1 = Part0 * f0 * T * f1⁻¹ at each joint.)
+
+-- The smallest turn taking unit direction `u` onto unit direction `w`.
+local function turn(u: Vector3, w: Vector3): CFrame
+	local axis = u:Cross(w)
+	local s = axis.Magnitude
+	if s < 1e-6 then
+		return CFrame.identity -- (already along it; an arm never needs the half turn)
+	end
+	return CFrame.fromAxisAngle(axis / s, math.atan2(s, u:Dot(w)))
+end
+
+-- The turn about unit `axis` that brings `from` onto `to`, both seen square to the axis.
+local function twist(axis: Vector3, from: Vector3, to: Vector3): CFrame
+	local f = from - axis * from:Dot(axis)
+	local t = to - axis * to:Dot(axis)
+	if f.Magnitude < 1e-4 or t.Magnitude < 1e-4 then
+		return CFrame.identity
+	end
+	f, t = f.Unit, t.Unit
+	return CFrame.fromAxisAngle(axis, math.atan2(f:Cross(t):Dot(axis), f:Dot(t)))
+end
+
+-- `side`'s arm ("Right"/"Left") bent so a CFrame target puts the hand exactly there (the wrist
+-- turned to it) or a Vector3 puts the hand's middle on that point (the wrist straight), the elbow
+-- toward `pole`. The three joints' Transforms go into `pose`; returns where the hand ends up (nil:
+-- a joint missing).
+local function reach(
+	f: Frames,
+	side: string,
+	target: CFrame | Vector3,
+	pole: Vector3,
+	pose: { [string]: CFrame }
+): CFrame?
+	local sh, el, wr = f[side .. "Shoulder"], f[side .. "Elbow"], f[side .. "Wrist"]
+	if not (sh and el and wr) then
+		return nil
+	end
+	local s0, s1 = sh[1], sh[2]
+	local e0, e1 = el[1], el[2]
+	local w0, w1 = wr[1], wr[2]
+	local S = s0.Position
+	local upper = e0.Position - s1.Position -- shoulder pivot → elbow pivot (upper arm space)
+	local fore = w0.Position - e1.Position -- elbow pivot → wrist pivot (forearm space)
+	local a, b = upper.Magnitude, fore.Magnitude
+	if a < 0.05 or b < 0.05 then
+		return nil
+	end
+	local wrist
+	if typeof(target) == "CFrame" then
+		wrist = (target * w1).Position
+	else
+		local away = target - S
+		wrist = target - (if away.Magnitude > 1e-3 then away.Unit else Vector3.zero) * w1.Position.Magnitude
+	end
+	local down = Vector3.new(0, -1, 0)
+	local to = wrist - S
+	local d = math.clamp(to.Magnitude, math.abs(a - b) + 0.02, a + b - 0.002) -- (out of reach: arm straight at it)
+	local dir = if to.Magnitude > 1e-3 then to.Unit else down
+	local cosA = math.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)
+	local out = pole - dir * pole:Dot(dir)
+	out = if out.Magnitude > 1e-3 then out.Unit else down
+	local E = S + dir * (a * cosA) + out * (a * math.sqrt(1 - cosA * cosA))
+	local W = S + dir * d
+	-- Shoulder: the upper arm onto S → E, twisted so its X (the elbow's hinge) is square to the
+	-- arm's plane and the forearm folds forward.
+	local along = s0:VectorToObjectSpace(E - S).Unit
+	local tS = turn(s1:VectorToObjectSpace(upper).Unit, along)
+	local hinge = along:Cross(s0:VectorToObjectSpace(W - E))
+	if hinge.Magnitude > 1e-3 then
+		local x = tS:VectorToWorldSpace(s1:VectorToObjectSpace(Vector3.xAxis))
+		tS = twist(along, x, hinge.Unit) * tS
+	end
+	-- Elbow: the forearm onto E → W.
+	local elbow = s0 * tS * s1:Inverse() * e0
+	local tE = turn(e1:VectorToObjectSpace(fore).Unit, elbow:VectorToObjectSpace(W - E).Unit)
+	local wristBase = elbow * tE * e1:Inverse() * w0
+	local tW = CFrame.identity
+	if typeof(target) == "CFrame" then
+		tW = wristBase:ToObjectSpace(target * w1).Rotation
+	end
+	pose[side .. "Shoulder"] = tS
+	pose[side .. "Elbow"] = tE
+	pose[side .. "Wrist"] = tW
+	return wristBase * tW * w1:Inverse()
+end
+
+-- Both arms on the gun aimed at `pitch` (radians up): the joints' Transforms, and where the grip
+-- frame ends up in the torso's space. Nil when a joint's missing.
+local function solve(g: Gun, pitch: number): ({ [string]: CFrame }?, CFrame?)
+	local aim = CFrame.new(g.eye) * CFrame.Angles(pitch, 0, 0)
+	local gun = aim * (HOLD[g.kind] or HOLD.Pistol)
+	local pose: { [string]: CFrame } = {}
+	local right, up = aim.RightVector, aim.UpVector
+	local hand = reach(g.frames, "Right", gun * g.grip:Inverse(), right * POLE_RIGHT.X + up * POLE_RIGHT.Y, pose)
+	if not hand then
+		return nil, nil
+	end
+	reach(g.frames, "Left", gun * g.support, right * POLE_LEFT.X + up * POLE_LEFT.Y, pose)
+	return pose, hand * g.grip
+end
+
+local function pitchTo(g: Gun, at: Vector3): number
+	local eye = g.torso.CFrame:PointToWorldSpace(g.eye)
+	local off = at - eye
+	local flat = Vector3.new(off.X, 0, off.Z).Magnitude
+	return math.clamp(math.atan2(off.Y, math.max(flat, 0.5)), -PITCH, PITCH)
+end
+
+local function stow(g: Gun)
+	g.weld.Part0 = g.rest
+	g.weld.C0 = g.restAt
+end
+
+-- The API ----------------------------------------------------------------------------------------------
+
+function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFrame }): boolean
+	local hand = model:FindFirstChild("RightHand")
+	local torso = model:FindFirstChild("UpperTorso")
+	local restPart = model:FindFirstChild(rest.part)
+	if
+		not (hand and hand:IsA("BasePart"))
+		or not (torso and torso:IsA("BasePart"))
+		or not (restPart and restPart:IsA("BasePart"))
+	then
+		return false
+	end
+	local old = guns[model]
+	if old then
+		old.model:Destroy()
+		guns[model] = nil
+	end
+	local length = LENGTH[kind] or LENGTH.Pistol
+	local m, handle, tip = fromStore(kind, length)
+	if not (m and handle and tip) then
+		m, handle, tip = built(kind, length / (if kind == "Rifle" then 3.25 else 1.0))
+	end
+	local gm, gh, gt = m :: Model, handle :: BasePart, tip :: Vector3
+	gm.Name = "Gun"
+	gm:SetAttribute("Gun", kind)
+	for _, d in gm:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Massless = true
+			d.CastShadow = false
+		end
+	end
+	gm:PivotTo(restPart.CFrame * rest.at)
+	local offset = gh.CFrame:ToObjectSpace(gm:GetPivot())
+	local w = Instance.new("Weld")
+	w.Name = "GunWeld"
+	w.Part0 = restPart
+	w.Part1 = gh
+	w.C0 = rest.at
+	w.C1 = offset
+	w.Parent = gh
+	gm.Parent = model
+	-- The arms' frames, and the head's middle (the neck at rest).
+	local frames: Frames = {}
+	for _, side in { "Right", "Left" } do
+		for _, j in { "Shoulder", "Elbow", "Wrist" } do
+			local f0, f1 = Bystanders.rigFrames(model, side .. j)
+			if f0 and f1 then
+				frames[side .. j] = { f0, f1 }
+			end
+		end
+	end
+	local n0, n1 = Bystanders.rigFrames(model, "Neck")
+	local eye = if n0 and n1
+		then (n0 * n1:Inverse()).Position
+		else Vector3.new(0, (torso :: BasePart).Size.Y / 2 + 0.6, 0)
+	local hs = (hand :: BasePart).Size
+	local support = if kind == "Rifle"
+		then Vector3.new(0, gt.Y - 0.28, gt.Z * 0.3) -- (under it, a third of the way out: short arms)
+		else Vector3.new(-0.45, -0.3, 0.12) -- (the left fist beside and under the right, cupping it)
+	local g: Gun = {
+		kind = kind,
+		model = gm,
+		handle = gh,
+		offset = offset,
+		tip = gt,
+		support = support,
+		weld = w,
+		hand = hand :: BasePart,
+		torso = torso :: BasePart,
+		rest = restPart :: BasePart,
+		restAt = rest.at,
+		grip = CFrame.new(0, -hs.Y * 0.4, -hs.Z * 0.1) * GUN_FRAME,
+		eye = eye,
+		frames = frames,
+		aimed = false,
+		pitch = 0,
+		held = nil,
+	}
+	guns[model] = g
+	return true
+end
+
+function Armed.aim(model: Model, on: boolean, at: Vector3?)
+	local g = guns[model]
+	if not g or not g.model.Parent or not model.Parent or Bystanders.isDown(model) then
+		return -- (down or dead: as he fell, it stays)
+	end
+	if not on then
+		if g.aimed then
+			g.aimed = false
+			g.held = nil
+			Bystanders.hold(model, nil)
+			stow(g)
+		end
+		return
+	end
+	local pitch = if at then pitchTo(g, at) else g.pitch
+	if g.aimed and math.abs(pitch - g.pitch) < PITCH_STEP and (g.held == nil or Bystanders.holding(model)) then
+		return
+	end
+	local pose, held = solve(g, pitch)
+	g.aimed = true
+	g.pitch = pitch
+	g.held = if pose and Bystanders.hold(model, pose) then held else nil
+	g.weld.Part0 = g.hand
+	g.weld.C0 = g.grip
+end
+
+function Armed.muzzle(model: Model): Vector3?
+	local g = guns[model]
+	if not g or not g.handle.Parent then
+		return nil
+	end
+	local held = g.held
+	if g.aimed and held and Bystanders.holding(model) then
+		return g.torso.CFrame:PointToWorldSpace(held:PointToWorldSpace(g.tip)) -- (as the arms hold it)
+	end
+	return (g.handle.CFrame * g.offset):PointToWorldSpace(g.tip)
+end
+
+return Armed

@@ -1,0 +1,402 @@
+-- ModuleScript → Server.Nights.Career.Neighborhood.Parts
+-- Part helpers and the palette for the rural neighborhood. Everything is anchored; "deco" parts
+-- never collide, never block raycasts or touches and cast no shadow (trim, curtains, lines).
+-- Creator Store props come from ServerStorage.CreatorStore (assets/CreatorStore.rbxm), stripped
+-- of anything that could run or talk. `Parts.fit` takes the heist models the lead stocks under
+-- CreatorStore.Career (docs/CAREER.md, "Creator Store models"); every caller keeps a primitive
+-- build for when the model isn't there.
+
+local Players = game:GetService("Players")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Parts = {}
+
+local M = Enum.Material
+Parts.M = M
+
+Parts.C = {
+	Asphalt = Color3.fromRGB(58, 58, 60),
+	Yellow = Color3.fromRGB(196, 160, 62),
+	White = Color3.fromRGB(210, 208, 198),
+	Trim = Color3.fromRGB(214, 210, 198),
+	Concrete = Color3.fromRGB(128, 126, 120),
+	Foundation = Color3.fromRGB(104, 100, 94),
+	Pole = Color3.fromRGB(92, 90, 86),
+	Lamp = Color3.fromRGB(70, 70, 72),
+	Sodium = Color3.fromRGB(255, 196, 128),
+	Bulb = Color3.fromRGB(255, 214, 168),
+	Warm = Color3.fromRGB(255, 212, 166),
+	Wood = Color3.fromRGB(118, 86, 58),
+	DarkWood = Color3.fromRGB(84, 60, 42),
+	PaleWood = Color3.fromRGB(168, 136, 98),
+	Floor = Color3.fromRGB(128, 94, 64),
+	Tile = Color3.fromRGB(176, 172, 162),
+	Cabinet = Color3.fromRGB(196, 190, 176),
+	Counter = Color3.fromRGB(150, 146, 140),
+	Appliance = Color3.fromRGB(214, 212, 204),
+	Steel = Color3.fromRGB(150, 152, 154),
+	Black = Color3.fromRGB(40, 40, 42),
+	Porcelain = Color3.fromRGB(220, 220, 214),
+	Mattress = Color3.fromRGB(206, 202, 190),
+	Glass = Color3.fromRGB(150, 168, 178),
+	Roof = Color3.fromRGB(66, 62, 64),
+	RoofRed = Color3.fromRGB(96, 58, 50),
+	Fence = Color3.fromRGB(132, 116, 94),
+	Mailbox = Color3.fromRGB(70, 74, 78),
+	Hay = Color3.fromRGB(176, 150, 92),
+	-- (phase 2: the town's new buildings)
+	Iron = Color3.fromRGB(38, 38, 40),
+	Hedge = Color3.fromRGB(60, 80, 50),
+	BrickWall = Color3.fromRGB(124, 72, 58),
+	Cap = Color3.fromRGB(170, 164, 152),
+	Chainlink = Color3.fromRGB(146, 148, 146),
+	Safe = Color3.fromRGB(64, 68, 72),
+	Felt = Color3.fromRGB(42, 94, 66),
+	Cardboard = Color3.fromRGB(162, 130, 90),
+	Plywood = Color3.fromRGB(170, 144, 106),
+	Flood = Color3.fromRGB(255, 240, 222),
+	Deck = Color3.fromRGB(138, 112, 86),
+}
+local C = Parts.C
+
+-- A solid, anchored part. `props` may override anything (Name, Shape, CanCollide...).
+function Parts.part(
+	parent: Instance,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	props: { [string]: any }?
+): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or M.SmoothPlastic
+	if props then
+		for k, v in props do
+			(p :: any)[k] = v
+		end
+	end
+	p.Parent = parent
+	return p
+end
+
+-- Decorative only: no collisions, raycasts, touches or shadows.
+function Parts.deco(
+	parent: Instance,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	props: { [string]: any }?
+): Part
+	local p = Parts.part(parent, size, cf, color, material, props)
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	return p
+end
+
+-- WedgePart: the slope rises toward local +Z (high edge at +Z, low at -Z).
+function Parts.wedge(
+	parent: Instance,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	props: { [string]: any }?
+): WedgePart
+	local p = Instance.new("WedgePart")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or M.SmoothPlastic
+	if props then
+		for k, v in props do
+			(p :: any)[k] = v
+		end
+	end
+	p.Parent = parent
+	return p
+end
+
+-- An upright cylinder (axis = world Y) standing on `base` (its bottom centre).
+function Parts.post(
+	parent: Instance,
+	base: Vector3,
+	height: number,
+	d: number,
+	color: Color3,
+	material: Enum.Material?,
+	props: { [string]: any }?
+): Part
+	local p = Parts.part(
+		parent,
+		Vector3.new(height, d, d),
+		CFrame.new(base + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		color,
+		material,
+		props
+	)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- A flat disc lying on a horizontal surface: centre `at`, diameter d, thickness t.
+function Parts.disc(
+	parent: Instance,
+	at: Vector3,
+	d: number,
+	t: number,
+	color: Color3,
+	material: Enum.Material?,
+	props: { [string]: any }?
+): Part
+	local p = Parts.part(
+		parent,
+		Vector3.new(t, d, d),
+		CFrame.new(at) * CFrame.Angles(0, 0, math.rad(90)),
+		color,
+		material,
+		props
+	)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- A square beam from a to b (w wide, h tall).
+function Parts.beam(
+	parent: Instance,
+	a: Vector3,
+	b: Vector3,
+	w: number,
+	h: number,
+	color: Color3,
+	material: Enum.Material?,
+	props: { [string]: any }?
+): Part
+	local len = (b - a).Magnitude
+	return Parts.part(parent, Vector3.new(w, h, len), CFrame.lookAt((a + b) / 2, b), color, material, props)
+end
+
+function Parts.model(name: string, parent: Instance): Model
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+	return m
+end
+
+function Parts.folder(name: string, parent: Instance): Folder
+	local f = Instance.new("Folder")
+	f.Name = name
+	f.Parent = parent
+	return f
+end
+
+-- Creator Store props (from Night4/Kit) ------------------------------------------------------------
+
+local function strip(m: Instance)
+	for _, d in m:GetDescendants() do
+		if
+			d:IsA("LuaSourceContainer")
+			or d:IsA("RemoteEvent")
+			or d:IsA("RemoteFunction")
+			or d:IsA("UnreliableRemoteEvent")
+			or d:IsA("BindableEvent")
+			or d:IsA("BindableFunction")
+		then
+			d:Destroy()
+		end
+	end
+end
+Parts.strip = strip
+
+function Parts.template(path: string): Instance?
+	local node: Instance? = ServerStorage:FindFirstChild("CreatorStore")
+	for seg in string.gmatch(path, "[^/]+") do
+		node = node and node:FindFirstChild(seg)
+	end
+	return node
+end
+
+-- Clones a Creator Store model, strips it, anchors it and sets its base centre down on `cf`
+-- (front = -Z). `height` scales it to that many studs tall. Nil without the template.
+function Parts.store(path: string, parent: Instance, cf: CFrame, height: number?): Model?
+	local tpl = Parts.template(path)
+	if not tpl or not tpl:IsA("Model") then
+		return nil
+	end
+	local m = tpl:Clone()
+	strip(m)
+	local any = false
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			any = true
+		end
+	end
+	if not any then
+		m:Destroy()
+		return nil
+	end
+	if height then
+		local _, size = m:GetBoundingBox()
+		if size.Y > 0.1 then
+			m:ScaleTo(m:GetScale() * height / size.Y)
+		end
+	end
+	local box, size = m:GetBoundingBox()
+	local pivot = m:GetPivot()
+	local base = pivot:ToObjectSpace(box * CFrame.new(0, -size.Y / 2, 0))
+	m:PivotTo(cf * CFrame.new(-base.Position))
+	m.Parent = parent
+	return m
+end
+
+-- A heist model from ServerStorage.CreatorStore.Career (`name`: Safe, SecurityCamera, Sofa...),
+-- stripped and anchored, scaled uniformly to fit inside `box` (x wide, y tall, z deep) and set
+-- down with its base centre on `cf` (front = -Z). Nil without the template: callers then build
+-- their own primitive version.
+function Parts.fit(name: string, parent: Instance, cf: CFrame, box: Vector3): Model?
+	local tpl = Parts.template("Career/" .. name)
+	if not tpl or not tpl:IsA("Model") then
+		return nil
+	end
+	local m = tpl:Clone()
+	strip(m)
+	local any = false
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			any = true
+		end
+	end
+	if not any then
+		m:Destroy()
+		return nil
+	end
+	local _, size = m:GetBoundingBox()
+	local k = math.min(box.X / math.max(size.X, 0.05), box.Y / math.max(size.Y, 0.05), box.Z / math.max(size.Z, 0.05))
+	if k > 0 and math.abs(k - 1) > 0.01 then
+		m:ScaleTo(m:GetScale() * k)
+	end
+	local bb, s2 = m:GetBoundingBox()
+	local base = m:GetPivot():ToObjectSpace(bb * CFrame.new(0, -s2.Y / 2, 0))
+	m:PivotTo(cf * CFrame.new(-base.Position))
+	m.Parent = parent
+	return m
+end
+
+-- Sets a placed model down on what's under it: its lowest visible part (a pivot isn't a model's
+-- bottom, and an invisible box can hang below the mesh) onto the highest of five rays down, through
+-- its middle and near each corner of its box, from a little above that bottom (so a rail or a shelf
+-- over it isn't "under" it). Nothing under it within reach: it stays put. (Rays miss terrain
+-- written the same frame: settle once the terrain's in.) Skips `skip` and the players.
+local settleRay = RaycastParams.new()
+settleRay.FilterType = Enum.RaycastFilterType.Exclude
+settleRay.RespectCanCollide = true
+settleRay.IgnoreWater = true
+function Parts.settle(m: Model, skip: { Instance }?): boolean
+	local lo = math.huge
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency < 1 then
+			local cf, h = d.CFrame, d.Size / 2
+			local ey = math.abs(cf.XVector.Y) * h.X + math.abs(cf.YVector.Y) * h.Y + math.abs(cf.ZVector.Y) * h.Z
+			lo = math.min(lo, cf.Position.Y - ey)
+		end
+	end
+	if lo == math.huge then
+		return false
+	end
+	local list: { Instance } = { m }
+	for _, s in skip or {} do
+		table.insert(list, s)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(list, p.Character)
+		end
+	end
+	settleRay.FilterDescendantsInstances = list
+	local box, size = m:GetBoundingBox()
+	local best: number? = nil
+	for _, o in { { 0, 0 }, { -0.35, -0.35 }, { 0.35, -0.35 }, { -0.35, 0.35 }, { 0.35, 0.35 } } do
+		local p = box:PointToWorldSpace(Vector3.new(o[1] * size.X, 0, o[2] * size.Z))
+		local hit = workspace:Raycast(Vector3.new(p.X, lo + 2.5, p.Z), Vector3.new(0, -14, 0), settleRay)
+		if hit and (best == nil or hit.Position.Y > best) then
+			best = hit.Position.Y
+		end
+	end
+	if best == nil then
+		return false
+	end
+	m:PivotTo(m:GetPivot() + Vector3.new(0, best - lo, 0))
+	return true
+end
+
+-- Welds an unanchored `part` to `to` (it then moves with `to`: a safe's dial on its door).
+function Parts.weld(to: BasePart, part: BasePart)
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = to
+	w.Part1 = part
+	w.Parent = part
+end
+
+-- Lights ----------------------------------------------------------------------------------------------
+
+function Parts.pointLight(
+	parent: Instance,
+	range: number,
+	brightness: number,
+	color: Color3?,
+	shadows: boolean?
+): PointLight
+	local l = Instance.new("PointLight")
+	l.Range = range
+	l.Brightness = brightness
+	l.Color = color or C.Warm
+	l.Shadows = shadows == true
+	l.Parent = parent
+	return l
+end
+
+function Parts.spotLight(
+	parent: Instance,
+	face: Enum.NormalId,
+	range: number,
+	angle: number,
+	brightness: number,
+	color: Color3?,
+	shadows: boolean?
+): SpotLight
+	local l = Instance.new("SpotLight")
+	l.Face = face
+	l.Range = range
+	l.Angle = angle
+	l.Brightness = brightness
+	l.Color = color or C.Warm
+	l.Shadows = shadows == true
+	l.Parent = parent
+	return l
+end
+
+-- Small helpers ------------------------------------------------------------------------------------
+
+function Parts.jitter(rng: Random, c: Color3, amount: number): Color3
+	local k = 1 + (rng:NextNumber() - 0.5) * amount
+	return Color3.new(math.clamp(c.R * k, 0, 1), math.clamp(c.G * k, 0, 1), math.clamp(c.B * k, 0, 1))
+end
+
+function Parts.pick<T>(rng: Random, list: { T }): T
+	return list[rng:NextInteger(1, #list)]
+end
+
+return Parts

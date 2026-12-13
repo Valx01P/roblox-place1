@@ -1,0 +1,1039 @@
+-- ModuleScript → ReplicatedStorage.Shared.Nights.Career
+-- The second level (shown as Night 2): career mode, night heists. Pure data (no requires): merged
+-- into Config / Sounds at boot, plus the gear's attribute helpers (A, phase 2: they only read and
+-- write player attributes). The contract between its parts is docs/CAREER.md.
+--
+-- Night-local coordinates: world = Origin + local. Career owns x 3000..5000, z -1000..1000.
+
+local function id(n: number): string
+	return "rbxassetid://" .. n
+end
+
+-- A (phase 2): the gear sold at the base computer (server Career/Upgrades, client Career/Session).
+-- An order is one of the thing, into your kit; it's yours till it's lost on a job, then you order
+-- another. Saved with the upgrade levels (server Data's Career record).
+-- Player attributes (the server writes them; they replicate):
+--   CareerTool_<Id>   true once an ability or a tool is yours
+--   CareerCount_<Id>  how many of a consumable you have (nil at none), at most its `cap`
+--   CareerKit_<Id>    a "Bring tonight" toggle (a tool, the flashlight, the bat, a gun): false =
+--                     left at base (true or nil: brought). Saved.
+--   CareerLost_<Id>   the flashlight or the bat (yours on every other night) lost on a job: gone in
+--                     career mode till it's bought again ("basic" below). Saved.
+--   CareerOut_<Id>    dropped tonight (server Career/Storage): out of your inventory till it's picked
+--                     up again; at 7 AM it's yours again if it's in the truck, gone for good if not.
+--                     Never saved: leaving mid-job, you keep it.
+-- Two inventories (2026-12-12): the kit, what you buy and bring (the hotbar; kitList below: the
+-- flashlight, not with the headlamp on (CareerHeadlamp), the bat, each gun, each tool, and the
+-- pouch, all the consumables together, while you have any; the lockpick, the perks and the trolls
+-- aren't listed), takes no room in the loot bag (bagSize below: what you steal, nothing else).
+-- The computer's "Bring tonight" boxes still say what comes along. `hotbar` names its Items entry
+-- (equipped and clicked).
+local GEAR = {
+	{
+		-- (Basic: always yours on every other night. On a job it can be dropped, and lost.)
+		id = "Flashlight",
+		kind = "basic",
+		hotbar = "Flashlight",
+		name = "Flashlight",
+		desc = "A wind-up torch. Lose it on a job and you'll need another.",
+		price = 25,
+	},
+	{
+		id = "Bat",
+		kind = "basic",
+		hotbar = "Bat",
+		name = "Bat",
+		desc = "Old wood, taped at the grip. Lose it on a job and you'll need another.",
+		price = 40,
+	},
+	{
+		id = "Lockpick",
+		kind = "ability",
+		name = "Lockpick",
+		desc = "Hold E on a locked door: quiet, a few seconds. Always on you.",
+		price = 250,
+	},
+	{
+		id = "Crowbar",
+		kind = "tool",
+		name = "Crowbar",
+		desc = "Hold E on boarded doors and windows to pry the boards off.",
+		price = 200,
+	},
+	{
+		id = "WindowCutter",
+		kind = "tool",
+		name = "Window cutter",
+		desc = "Hold E on a pane: it comes out clean, no glass noise.",
+		price = 300,
+	},
+	{
+		id = "Blowtorch",
+		kind = "tool",
+		name = "Blowtorch",
+		desc = "Hold E on a safe to cut it open. Bright, and heard.",
+		price = 450,
+	},
+	{
+		id = "Axe",
+		kind = "tool",
+		hotbar = "CareerAxe",
+		name = "Fire axe",
+		desc = "Breaks wooden doors down: a few swings if it's locked. Loud.",
+		price = 350,
+	},
+	{
+		-- (Calls cave creeps up on your side: server Career/SpellBook, client Career/SpellBook.)
+		id = "SpellBook",
+		kind = "tool",
+		hotbar = "CareerSpellBook",
+		name = "Spell book",
+		desc = "Click: something climbs up out of the ash and follows you, ten at most. Aim at "
+			.. "someone and click: they all go for them. Hit one to send it back.",
+		price = 1200,
+	},
+	{
+		-- (Ridden on a job: server Career/Scooter builds it under your feet, client Career/Scooter
+		-- drives it. Faster than the car, no trunk.)
+		id = "Scooter",
+		kind = "tool",
+		hotbar = "CareerScooter",
+		name = "Electric scooter",
+		desc = "Folds flat at your side. Click to ride: faster than the car, but no trunk. Space jumps; "
+			.. "in the air Q, Z or R tries a trick. Land it clean or you're thrown.",
+		price = 750,
+	},
+	{
+		-- (Runs a stolen card anywhere: server Career/Hacker. `needs`: only on sale once you've
+		-- the Hacking perk (gearNeeds below; server Career/Upgrades.buyGear holds to it).)
+		id = "Skimmer",
+		kind = "tool",
+		hotbar = "CareerSkimmer",
+		name = "Card skimmer",
+		desc = "A pocket card reader. Click: it runs the best card in your bag you know how to, "
+			.. "a few seconds standing still. The money comes out as cash.",
+		price = 250,
+		needs = { upgrade = "Hacker", level = 1 },
+	},
+	{
+		id = "Grenade",
+		kind = "consumable",
+		hotbar = "CareerGrenade",
+		name = "Grenades",
+		desc = "Hold click to aim, let go to throw. Breaks windows.",
+		pack = 3, -- (`price` buys a pack; fewer when that's all that fits under `cap`, for less)
+		price = 120,
+		cap = 9,
+	},
+	{
+		-- C (phase 2d): thrown like a grenade; a thick cloud where it lands (server Career/Grenades).
+		id = "SmokeBomb",
+		kind = "consumable",
+		hotbar = "CareerSmokeBomb",
+		name = "Smoke bombs",
+		desc = "Thrown like a grenade: a thick cloud for a while. Shots at you mostly miss in it.",
+		pack = 2,
+		price = 100,
+		cap = 6,
+	},
+	{
+		-- (Phase 2e: thrown like a grenade; fire where it breaks, a minute (server Career/Arms).)
+		id = "Molotov",
+		kind = "consumable",
+		hotbar = "CareerMolotov",
+		name = "Molotovs",
+		desc = "A bottle of fuel and a lit rag. Hold click to aim, let go to throw: fire where it "
+			.. "breaks, for a minute. Breaks windows.",
+		pack = 3,
+		price = 150,
+		cap = 9,
+	},
+	{
+		id = "ZipTie",
+		kind = "consumable",
+		name = "Zip ties",
+		desc = "Hold E on someone down or cowering: they stay put.",
+		pack = 5,
+		price = 50,
+		cap = 20,
+	},
+	{
+		id = "Medkit",
+		kind = "consumable",
+		hotbar = "CareerMedkit",
+		name = "Medkit",
+		desc = "Hold E on a downed friend to get them up, or use it on yourself when hit.",
+		pack = 1,
+		price = 150,
+		cap = 3,
+	},
+	{
+		-- (The nitrogen: a breath is a minute (TONIC below; server Career/Handling takes it).)
+		id = "NebulaTonic",
+		kind = "consumable",
+		hotbar = "CareerNebulaTonic",
+		name = "100% Nitrogen",
+		desc = "A frosted vial of nitrogen, venting cold. One breath: a minute of long strides and high "
+			.. "jumps, any weight lifted, rounds shrugged off.",
+		pack = 5,
+		price = 180,
+		cap = 10,
+	},
+	{
+		-- (100% oxygen: a canister is OXYGEN.Time in the air (OXYGEN below; server Career/Oxygen
+		-- takes the breath and throws the fire, client Career/Oxygen flies). The dearest thing here.)
+		id = "Oxygen",
+		kind = "consumable",
+		hotbar = "CareerOxygen",
+		name = "100% Oxygen",
+		desc = "A medical cylinder and a mask. One breath and your feet leave the ground: forty-five "
+			.. "seconds of flight wherever you look, and fire from your fingertips that blows things "
+			.. "apart, houses too.",
+		pack = 5, -- (as many as the nitrogen's)
+		price = 2500,
+		cap = 10,
+	},
+}
+
+-- 100% oxygen's flight (server Career/Oxygen, client Career/Oxygen; server Career/Body reads it).
+-- Player attributes (the server writes them): CareerOxygenUntil = the server time it runs out (a
+-- breath while it's on starts Time again, never more); CareerOxygenAt = when the breath was taken
+-- (your feet leave the ground Breath seconds later).
+local OXYGEN = {
+	Time = 45, -- seconds a canister, in the air
+	Breath = 1.4, -- the mask on and the long breath in, first
+	Speed = 110, -- studs/s flat out, along your look (up and down too)
+	Rise = 55, -- studs/s straight up or down (Space / C)
+	Ramp = 0.55, -- seconds to full speed
+	Ceiling = 500, -- studs over the ground under you
+	Warn = 6, -- the last seconds: laboured breaths, the edges grey, and you're brought down
+	Cooldown = 0.45, -- seconds between fireballs, the click held down
+	ClickGap = 0.12, -- seconds between fireballs, clicked (spam it)
+	BoltSpeed = 230, -- studs/s
+	Range = 650, -- studs a fireball flies
+	Blast = 1.1, -- × a grenade's blast where it lands
+	DemolishRadius = 13, -- studs of a house torn loose round it (server Career/Demolish)
+}
+
+local function oxygenActive(player: Instance): boolean
+	local untilT = player:GetAttribute("CareerOxygenUntil")
+	return typeof(untilT) == "number" and untilT > workspace:GetServerTimeNow()
+end
+
+-- The nitrogen's minute (server Career/Handling takes it; client Controls, Carry and server
+-- Wounds, Items read it). Player attribute CareerTonicUntil = the server time it wears off (a
+-- breath while it's on starts the minute again; it never stacks past Time).
+local TONIC = {
+	Time = 60, -- seconds a breath
+	Run = 1.8, -- × your running speed (walking stays as it is: no louder steps)
+	Jump = 19, -- studs of jump height (4.5 plain): over an estate wall, up to a first-floor sill
+	Smash = 22, -- studs/s into a whole pane (along its face normal): it breaks and you're through
+	Shrug = 0.5, -- chance a round that lands does nothing (before the plates)
+	BatDamage = 3, -- a bat blow on a creature (1 plain); people go down for good
+}
+
+local function tonicActive(player: Instance): boolean
+	local untilT = player:GetAttribute("CareerTonicUntil")
+	return typeof(untilT) == "number" and untilT > workspace:GetServerTimeNow()
+end
+
+-- Your grip on the heavy things (Size L loot): CareerHeavy (0-2, the Heavy lifting upgrade), 2
+-- while the nitrogen's on. 0: can't lift them on a job · 1: slow, no running · 2: full pace.
+local function heavyLevel(player: Instance): number
+	if tonicActive(player) then
+		return 2
+	end
+	local v = tonumber(player:GetAttribute("CareerHeavy")) or 0
+	return math.clamp(math.floor(v), 0, 2)
+end
+local GEAR_BY_ID: { [string]: any } = {}
+for _, g in GEAR do
+	GEAR_BY_ID[g.id] = g
+end
+
+local function toolAttr(gid: string): string
+	return "CareerTool_" .. gid
+end
+
+local function countAttr(gid: string): string
+	return "CareerCount_" .. gid
+end
+
+local function kitAttr(gid: string): string
+	return "CareerKit_" .. gid
+end
+
+local function lostAttr(gid: string): string
+	return "CareerLost_" .. gid
+end
+
+local function outAttr(gid: string): string
+	return "CareerOut_" .. gid
+end
+
+-- The game's guns (Config.Gear's, by id: this module can't require Config). Yours while the player
+-- attribute "Gear_<Id>" is true (server Data: bought for good, or "Lent_<Id>" for the night).
+local GUNS = {
+	{ id = "Pistol", name = "Pistol" },
+	{ id = "Rifle", name = "AK-47" },
+	{ id = "Flamethrower", name = "Napalm launcher" }, -- (still "Flamethrower" inside)
+	{ id = "Minigun", name = "Minigun" },
+	{ id = "FireStaff", name = "Fire staff" },
+}
+local GUN_BY_ID: { [string]: any } = {}
+for _, g in GUNS do
+	GUN_BY_ID[g.id] = g
+end
+
+-- A hotbar item (Config.Items id) → its gear id here: CareerAxe → Axe, a gun → itself.
+local ITEM_GEAR: { [string]: string } = {}
+for _, g in GEAR do
+	if g.hotbar then
+		ITEM_GEAR[g.hotbar] = g.id
+	end
+end
+for _, g in GUNS do
+	ITEM_GEAR[g.id] = g.id
+end
+
+-- The headlamp's on your head tonight (the Headlamp upgrade): it's your light (the flashlight's
+-- off the kit's list).
+local function headlamp(player: Instance): boolean
+	return player:GetAttribute("CareerHeadlamp") == true
+end
+
+-- How many of `gid` are yours (a consumable's count; an ability, a tool, the flashlight, the bat,
+-- a gun: 1 while it's yours).
+local function gearCount(player: Instance, gid: string): number
+	local g = GEAR_BY_ID[gid]
+	if not g then
+		return if GUN_BY_ID[gid] and player:GetAttribute("Gear_" .. gid) == true then 1 else 0
+	elseif g.kind == "consumable" then
+		local v = player:GetAttribute(countAttr(gid))
+		return if typeof(v) == "number" and v > 0 then math.floor(v) else 0
+	elseif g.kind == "basic" then
+		return if player:GetAttribute(lostAttr(gid)) == true then 0 else 1
+	end
+	return if player:GetAttribute(toolAttr(gid)) == true then 1 else 0
+end
+
+local function owns(player: Instance, gid: string): boolean
+	return gearCount(player, gid) > 0
+end
+
+-- Yours and on you tonight: the ability; a consumable with any left; a tool, the flashlight, the
+-- bat or a gun not left at base and not dropped. (The flashlight always, with the headlamp on.)
+local function brings(player: Instance, gid: string): boolean
+	if gid == "Flashlight" and headlamp(player) then
+		return true
+	elseif not owns(player, gid) then
+		return false
+	end
+	local g = GEAR_BY_ID[gid]
+	if g and (g.kind == "consumable" or g.kind == "ability") then
+		return true
+	end
+	return player:GetAttribute(kitAttr(gid)) ~= false and player:GetAttribute(outAttr(gid)) ~= true
+end
+
+-- Its "Bring tonight" box is ticked (true or nil: brought).
+local function kitOn(player: Instance, gid: string): boolean
+	return player:GetAttribute(kitAttr(gid)) ~= false
+end
+
+-- What the inventory calls a piece of kit.
+local function kitName(gid: string): string
+	local g = GEAR_BY_ID[gid] or GUN_BY_ID[gid]
+	return if g then g.name else gid
+end
+
+-- "flashlight" | "bat" | "gun" | "tool" for what can be dropped; nil for anything else.
+local function kitKind(gid: string): string?
+	if gid == "Flashlight" then
+		return "flashlight"
+	elseif gid == "Bat" then
+		return "bat"
+	elseif GUN_BY_ID[gid] then
+		return "gun"
+	end
+	local g = GEAR_BY_ID[gid]
+	return if g and g.kind == "tool" then "tool" else nil
+end
+
+-- The hotbar item `gid` is held as (Config.Items id), if it's held at all.
+local function itemOf(gid: string): string?
+	local g = GEAR_BY_ID[gid]
+	return if g then g.hotbar elseif GUN_BY_ID[gid] then gid else nil
+end
+
+-- ...and back: the gear id a hotbar item is (CareerAxe → Axe), if it's gear.
+local function gearOf(item: string): string?
+	return ITEM_GEAR[item]
+end
+
+-- The kit on you, in this order (the inventory's list; server Career/Storage mirrors it as BagKit):
+-- { id, name, kind, count? }: the flashlight (not with the headlamp on), the bat, the guns and the
+-- tools you bring, then the pouch (every consumable together: one line however many kinds). Kind
+-- is kitKind's, or "pouch" (the one thing here that can't be dropped). The lockpick isn't listed.
+-- None of it takes room in the loot bag.
+local function kitList(player: Instance): { { id: string, name: string, kind: string, count: number? } }
+	local list = {}
+	if not headlamp(player) and brings(player, "Flashlight") then
+		table.insert(list, { id = "Flashlight", name = kitName("Flashlight"), kind = "flashlight" })
+	end
+	if brings(player, "Bat") then
+		table.insert(list, { id = "Bat", name = kitName("Bat"), kind = "bat" })
+	end
+	for _, gun in GUNS do
+		if brings(player, gun.id) then
+			table.insert(list, { id = gun.id, name = gun.name, kind = "gun" })
+		end
+	end
+	local pouch = 0
+	for _, g in GEAR do
+		if g.kind == "tool" and brings(player, g.id) then
+			table.insert(list, { id = g.id, name = g.name, kind = "tool" })
+		elseif g.kind == "consumable" then
+			pouch += gearCount(player, g.id)
+		end
+	end
+	if pouch > 0 then
+		table.insert(list, { id = "Pouch", name = "Pouch", kind = "pouch", count = pouch })
+	end
+	return list
+end
+
+-- How many things the kit on you lists (kitList's length). Not bag room: the kit takes none.
+local function kitSlots(player: Instance): number
+	return #kitList(player)
+end
+
+-- Can `gid` be dropped from your inventory right now (it's on you, and not the pouch's)?
+local function droppable(player: Instance, gid: string): boolean
+	for _, k in kitList(player) do
+		if k.id == gid then
+			return k.kind ~= "pouch"
+		end
+	end
+	return false
+end
+
+-- Config.itemInReach's rule in a Career round (Config: a night's `inReach`): the flashlight, the
+-- bat, the guns and the gear's own hotbar items only while you bring them (left at base, dropped
+-- or lost: out of reach). Nil for any other item (Config decides).
+local function inReach(player: Instance, item: string): boolean?
+	local gid = ITEM_GEAR[item]
+	if not gid then
+		return nil
+	end
+	return brings(player, gid)
+end
+
+-- The bring toggles the game's own items get (Config sets them as Items[id].Kit: the hotbar and
+-- server Items then ask inReach above, in a Career round only).
+local KIT_ITEMS: { [string]: string } = { Flashlight = kitAttr("Flashlight"), Bat = kitAttr("Bat") }
+for _, g in GUNS do
+	KIT_ITEMS[g.id] = kitAttr(g.id)
+end
+
+-- An attribute the kit or the loot bag's size (CareerBag) depends on: watch these to keep both
+-- fresh.
+local KIT_PREFIXES = { "CareerTool_", "CareerCount_", "CareerKit_", "CareerLost_", "CareerOut_", "Gear_" }
+local function isKitAttr(name: string): boolean
+	if name == "CareerHeadlamp" or name == "CareerBag" then
+		return true
+	end
+	for _, p in KIT_PREFIXES do
+		if string.sub(name, 1, #p) == p then
+			return true
+		end
+	end
+	return false
+end
+
+-- The upgrades board at base (server Career/Upgrades). Each level costs the next price; saved
+-- with your coins (Data: player attributes "Career<Id>", or the entry's `attr`).
+local UPGRADES = {
+	{
+		id = "Speed",
+		name = "Running shoes",
+		desc = "Faster on your feet, quickest at a run.",
+		prices = { 150, 320, 650 },
+		walk = 0.5, -- studs/s a level, walking (kept under a sprint's noise)
+		run = 1.5, -- studs/s a level, running
+	},
+	{
+		id = "Bag",
+		name = "Bigger bag",
+		desc = "Two more loot slots a level.",
+		prices = { 120, 260, 480, 850, 1400, 2200 }, -- (six levels: 8 slots up to 20)
+		slots = 2,
+	},
+	{
+		id = "Stamina",
+		name = "Cardio",
+		desc = "Run longer before you're winded.",
+		prices = { 100, 240, 480 },
+		stamina = 0.25, -- ×StaminaSeconds a level
+	},
+	{
+		id = "Lives",
+		name = "Second chance",
+		desc = "One more life a night.",
+		prices = { 450, 1000 },
+	},
+	{
+		id = "Armor",
+		name = "Body armor",
+		desc = "Plates under your jacket: each level stops one more bullet a job.",
+		prices = { 300, 600, 1000, 1600, 2400 },
+		attr = "CareerArmorLevel", -- (CareerArmor is tonight's plates left: server Career/Wounds)
+	},
+	-- The body's (server Career/Upgrades + Career/Body; each sets its effect only while a career
+	-- session runs, and Upgrades.clear takes it off).
+	{
+		id = "Quiet",
+		name = "Soft soles",
+		desc = "Quieter footsteps, walking or running: less for anything to hear.",
+		prices = { 140, 300, 600 },
+		noise = 0.2, -- footstep noise off a level (CareerNoiseMult: 0.4 at the top)
+	},
+	{
+		id = "Health",
+		name = "Conditioning",
+		desc = "Twenty-five more health a level.",
+		prices = { 160, 360, 700 },
+		health = 25, -- MaxHealth a level, over the body's 100
+	},
+	{
+		id = "Regen",
+		name = "Recovery",
+		desc = "A few seconds out of harm's way and you heal faster.",
+		prices = { 200, 450, 800 },
+		regen = { 1, 2, 3.5 }, -- health a second by level, on top of the body's own (1% of max)
+		after = 6, -- seconds without a scratch first
+	},
+	{
+		id = "Headlamp",
+		name = "Headlamp",
+		desc = "On by itself on a job, whatever's in your hands: F switches it off and on. Same battery as the flashlight.",
+		prices = { 220 },
+		attr = "CareerHeadlampLevel", -- (CareerHeadlamp = true is it on your head tonight)
+	},
+	{
+		id = "Heavy",
+		name = "Heavy lifting",
+		desc = "Lift the heavy things: both hands, slow, no running. Level 2: full pace, running too.",
+		prices = { 250, 700 },
+		attr = "CareerHeavyLevel", -- (CareerHeavy = tonight's level, what the heavy carry reads)
+	},
+	{
+		id = "Hotwire",
+		name = "Hotwiring",
+		desc = "Start a car with no keys: a few seconds under the dash. Sell what you take at the chop spot.",
+		prices = { 350 },
+		seconds = 5, -- under the dash before it turns over (server Career/Parked)
+	},
+	{
+		-- (server Career/Hacker: HACKING below has what each level runs and pays)
+		id = "Hacker",
+		name = "Hacking",
+		desc = "Run stolen cards for cash and crack the town's ATM. Level 2: gold cards too. "
+			.. "Level 3: platinum and black. Faster at the ATM each level.",
+		prices = { 300, 700, 1300 },
+	},
+}
+
+-- The player attribute an upgrade's level lives in: "Career<Id>", or its `attr` (Armor's).
+local function upgradeAttr(uid: string): string
+	for _, u in UPGRADES do
+		if u.id == uid and u.attr then
+			return u.attr
+		end
+	end
+	return "Career" .. uid
+end
+
+-- The loot bag: BAG_BASE slots + the Bigger bag's `slots` a level (CareerBag), loot only (the
+-- kit takes none: 2026-12-12). One formula for the server (Career/Storage), the bag on screen and
+-- the store.
+local BAG_BASE = 8
+
+local function bagSize(player: Instance): number
+	local per = 2
+	for _, u in UPGRADES do
+		if u.id == "Bag" then
+			per = u.slots or per
+		end
+	end
+	local lv = tonumber(player:GetAttribute(upgradeAttr("Bag"))) or 0
+	return BAG_BASE + per * math.max(0, math.floor(lv))
+end
+
+-- Every attribute kitSlots and bagSize read (isKitAttr says the same of any one name).
+local function kitAttrs(): { string }
+	local list = { "CareerHeadlamp", upgradeAttr("Bag") }
+	for _, g in GEAR do
+		if g.kind == "consumable" then
+			table.insert(list, countAttr(g.id))
+		elseif g.kind == "basic" then
+			table.insert(list, lostAttr(g.id))
+		else
+			table.insert(list, toolAttr(g.id))
+		end
+		if g.kind == "tool" or g.kind == "basic" then
+			table.insert(list, kitAttr(g.id))
+			table.insert(list, outAttr(g.id))
+		end
+	end
+	for _, g in GUNS do
+		table.insert(list, "Gear_" .. g.id)
+		table.insert(list, kitAttr(g.id))
+		table.insert(list, outAttr(g.id))
+	end
+	return list
+end
+
+-- (Server only: these write the attributes.) Use up `n` (default 1) of a consumable you have on
+-- you: false, and nothing spent, if there aren't that many (or it's not a consumable).
+local function spend(player: Instance, gid: string, n: number?): boolean
+	local g = GEAR_BY_ID[gid]
+	local k = math.max(1, math.floor(n or 1))
+	local have = gearCount(player, gid)
+	if not g or g.kind ~= "consumable" or have < k then
+		return false
+	end
+	player:SetAttribute(countAttr(gid), if have - k > 0 then have - k else nil)
+	return true
+end
+
+-- Add `n` (default: a pack) of a consumable, up to its cap; an ability, a tool, a lost flashlight
+-- or bat becomes yours (and brought). Returns how many went in. (Guns: server Data.giveGear.)
+local function give(player: Instance, gid: string, n: number?): number
+	local g = GEAR_BY_ID[gid]
+	if not g then
+		return 0
+	elseif g.kind == "consumable" then
+		local have = gearCount(player, gid)
+		local now = math.clamp(have + math.floor(n or g.pack or 1), 0, g.cap or math.huge)
+		player:SetAttribute(countAttr(gid), if now > 0 then now else nil)
+		return now - have
+	elseif owns(player, gid) then
+		return 0
+	elseif g.kind == "basic" then
+		-- (the flashlight or the bat, bought again after one was lost on a job)
+		player:SetAttribute(lostAttr(gid), nil)
+		player:SetAttribute(kitAttr(gid), true)
+		return 1
+	end
+	player:SetAttribute(toolAttr(gid), true)
+	if g.kind == "tool" then
+		player:SetAttribute(kitAttr(gid), true)
+	end
+	return 1
+end
+
+-- The store's rule (docs/CAREER.md, "The store"). In a Career round (GameState Mode "Career", you
+-- in it, not the lobby) nothing is bought anywhere but the truck's computer: the hotbar sells
+-- nothing (client UI/Hotbar, UI/Confirm) and every buy goes through server Career/Upgrades, which
+-- takes it only at the computer (atStore). Other nights and the lobby: the game's own rules.
+local function gameState(): Instance?
+	return game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
+end
+
+local function inRound(player: Instance): boolean
+	local state = gameState()
+	local s = player:GetAttribute("Status")
+	return state ~= nil and state:GetAttribute("Mode") == "Career" and s ~= nil and s ~= "Lobby"
+end
+
+-- On the truck's computer right now: CareerPhase "Base" or "Heist", and AtComputer (server
+-- Career/Session holds it).
+local function atStore(player: Instance): boolean
+	local state = gameState()
+	local phase = state and state:GetAttribute("CareerPhase")
+	-- (the truck's computer: at base, and out on a job too, wherever the truck is)
+	return (phase == "Base" or phase == "Heist") and player:GetAttribute("AtComputer") == true
+end
+
+-- What a piece of gear still needs before it's on sale (its `needs`: an upgrade at some level):
+-- that upgrade's name ("Hacking"), or nil when nothing's missing (or it needs nothing). The store
+-- (client Career/Session) shows it; server Career/Upgrades.buyGear refuses till it's nil.
+local function gearNeeds(player: Instance, gid: string): string?
+	local g = GEAR_BY_ID[gid]
+	local need = g and g.needs
+	if typeof(need) ~= "table" or typeof(need.upgrade) ~= "string" then
+		return nil
+	end
+	local lv = tonumber(player:GetAttribute(upgradeAttr(need.upgrade))) or 0
+	if lv >= (need.level or 1) then
+		return nil
+	end
+	for _, u in UPGRADES do
+		if u.id == need.upgrade then
+			return u.name
+		end
+	end
+	return need.upgrade
+end
+
+-- The Hacking perk (the "Hacker" upgrade, player attr CareerHacker; server Career/Hacker, client
+-- Career/Hacker). Cards are loot (server Career/Loot: worth little at the crate as they are). Run
+-- one (the ATM's "Run a card", or the Skimmer) and it's out of the bag, its `payout` (± Spread) in
+-- its place as cash. Your level runs the cards of its `rank` or lower.
+local HACKING = {
+	Cards = {
+		{ id = "DebitCard", name = "Debit card", rank = 1, payout = 120 },
+		{ id = "GoldCard", name = "Gold card", rank = 2, payout = 300 },
+		{ id = "PlatinumCard", name = "Platinum card", rank = 3, payout = 650 },
+		{ id = "BlackCard", name = "Black card", rank = 3, payout = 1500 },
+	},
+	Spread = 0.12, -- ± a withdrawal, at random
+	RunTime = 4, -- seconds to run a card, at the ATM or with the skimmer
+	HackTime = { 10, 8, 6 }, -- seconds on the ATM's keypad, by level
+	AtmCash = { 400, 800, 1400 }, -- what a cracked ATM pays out, by level (in 3 to 5 bundles)
+	AlarmDelay = 15, -- seconds from cracking it to the police being called (a silent alarm)
+}
+local CARD_BY_ID: { [string]: any } = {}
+for _, c in HACKING.Cards do
+	CARD_BY_ID[c.id] = c
+end
+
+-- Your Hacking level (0-3).
+local function hackerLevel(player: Instance): number
+	local v = tonumber(player:GetAttribute(upgradeAttr("Hacker"))) or 0
+	return math.clamp(math.floor(v), 0, #HACKING.HackTime)
+end
+
+-- The best card in `bag` (a list of { id }: a bag's entries, or its Bag attribute decoded) that
+-- `level` can run: its index and its row (nil, nil if none), and whether there's a card at all.
+local function bestCard(bag: { any }, level: number): (number?, any?, boolean)
+	local best, bestI, any = nil, nil, false
+	for i, e in bag do
+		local c = if typeof(e) == "table" then CARD_BY_ID[e.id] else nil
+		if c then
+			any = true
+			if c.rank <= level and (not best or c.payout > best.payout) then
+				best, bestI = c, i
+			end
+		end
+	end
+	return bestI, best, any
+end
+
+return {
+	Origin = Vector3.new(4000, 0, 0), -- Nights.ORIGINS.Career
+	-- The base camp's fenced yard (server Career/Base; the client's lighting area for it).
+	BaseYard = { x0 = 4700, x1 = 4850, z0 = 715, z1 = 835 },
+
+	Difficulty = {
+		Name = "Night 2",
+		Title = "Night Shift",
+		Locked = false,
+		Color = Color3.fromRGB(214, 190, 140),
+		Blurb = "Whatever's in the truck by morning is yours.",
+		Place = "BASE CAMP",
+		Story = {
+			"Lights off. Engines off. In and out before sunrise.",
+		},
+		-- A quick card: you come back to this mode night after night (Config.introTime: ~5 s, not 12).
+		IntroLastHold = 0.4,
+		IntroNameTime = 3.2,
+		Controls = "E take · Click hold · R throw · WASD drive · Shift run · C crouch · 1-9 items",
+		MaxRoundTime = 6 * 3600, -- (unused: Round gives a career session no time limit)
+		Career = true, -- (Round: a session of heists, not a night you win or lose)
+		MonsterActivateDelay = 60,
+		MonsterPatrolSpeed = 9,
+		MonsterChaseSpeed = 18,
+		MonsterEnragedBonus = 2,
+		MonsterSightRange = 80,
+		MonsterHearingMult = 1,
+		MonsterLoseTime = 6,
+		MonsterRoamsOutside = true,
+		BatteryDrainPerSec = 1.2,
+		StaminaSeconds = 6,
+		CoinMult = 1,
+	},
+
+	-- A (phase 2): the gear you hold (C registers the axe's and grenade's uses and held props; K the
+	-- medkit's, server Career/Wounds).
+	-- Only = this night's own: in reach only in a Career round (Config.itemInReach: never on Night
+	-- 1, never in the lobby); Kit = the bring toggle (left at base: not in reach). Pictures:
+	-- Config.IconImages[<item id>].
+	Items = {
+		CareerAxe = {
+			Icon = "🪓",
+			Name = "AXE",
+			Hint = "Click: swing · breaks doors down, loudly",
+			Attr = "CareerTool_Axe",
+			Kit = "CareerKit_Axe",
+			Only = "Career",
+			Use = true,
+			Swing = true,
+			Cooldown = 0.55, -- (a little slower than the bat)
+		},
+		CareerGrenade = {
+			Icon = "💣",
+			Name = "GRENADE",
+			Hint = "Hold click: aim · let go: throw",
+			Attr = "CareerCount_Grenade",
+			Only = "Career",
+			Use = true,
+			Cooldown = 1,
+		},
+		CareerSmokeBomb = {
+			Icon = "💨",
+			Name = "SMOKE BOMB",
+			Hint = "Hold click: aim · let go: throw",
+			Attr = "CareerCount_SmokeBomb",
+			Only = "Career",
+			Use = true,
+			Cooldown = 1,
+		},
+		CareerMolotov = {
+			Icon = "🔥",
+			Name = "MOLOTOV",
+			Hint = "Hold click: aim · let go: throw",
+			Attr = "CareerCount_Molotov",
+			Only = "Career",
+			Use = true,
+			Cooldown = 1,
+		},
+		CareerMedkit = {
+			Icon = "🩹",
+			Name = "MEDKIT",
+			Hint = "Click: patch yourself up when you're hit · hold E on a downed friend",
+			Attr = "CareerCount_Medkit",
+			Only = "Career",
+			Use = true,
+			Cooldown = 1,
+		},
+		CareerNebulaTonic = {
+			Icon = "🧪",
+			Name = "NITROGEN",
+			Hint = "Click: one breath · a minute",
+			Attr = "CareerCount_NebulaTonic",
+			Only = "Career",
+			Use = true,
+			Cooldown = 1,
+		},
+		CareerOxygen = {
+			Icon = "🫁",
+			Name = "OXYGEN",
+			Hint = "Click: the mask on, a breath · then fly where you look · click: fire",
+			Attr = "CareerCount_Oxygen",
+			Only = "Career",
+			Use = true,
+			Cooldown = 1,
+		},
+		CareerSpellBook = {
+			Icon = "📖",
+			Name = "SPELL BOOK",
+			Hint = "Click: call one up from the ash · aim at someone: send them",
+			Attr = "CareerTool_SpellBook",
+			Kit = "CareerKit_SpellBook",
+			Only = "Career",
+			Use = true,
+			Cooldown = 0.15, -- (server Career/SpellBook: a click, one more; ten at most)
+		},
+		CareerScooter = {
+			Icon = "🛴",
+			Name = "SCOOTER",
+			Hint = "Click: ride · again: fold it · Space: jump · in the air: Q spin, Z whip, R flip · L light",
+			Attr = "CareerTool_Scooter",
+			Kit = "CareerKit_Scooter",
+			Only = "Career",
+			Use = true,
+			Cooldown = 0.5, -- (server Career/Scooter: on, or folded away again)
+		},
+		CareerSkimmer = {
+			Icon = "💳",
+			Name = "SKIMMER",
+			Hint = "Click: run the best card in your bag · stand still a few seconds",
+			Attr = "CareerTool_Skimmer",
+			Kit = "CareerKit_Skimmer",
+			Only = "Career",
+			Use = true,
+			Cooldown = 1, -- (server Career/Hacker: one card at a time)
+		},
+	},
+	ItemOrder = {
+		"CareerAxe",
+		"CareerGrenade",
+		"CareerSmokeBomb",
+		"CareerMolotov",
+		"CareerMedkit",
+		"CareerNebulaTonic",
+		"CareerOxygen",
+		"CareerSpellBook",
+		"CareerScooter",
+		"CareerSkimmer",
+	},
+
+	-- A (phase 2): the gear catalogue (GEAR above) and its helpers. Pure: attributes only.
+	Gear = GEAR,
+	GearById = GEAR_BY_ID,
+	toolAttr = toolAttr,
+	countAttr = countAttr,
+	kitAttr = kitAttr,
+	count = gearCount,
+	owns = owns,
+	brings = brings,
+	has = brings,
+	kitSlots = kitSlots,
+	kitList = kitList,
+	kitAttrs = kitAttrs,
+	spend = spend,
+	give = give,
+	upgradeAttr = upgradeAttr,
+	-- (Inventory & drop: the loadout, dropping, the bag's one formula. Server Career/Storage.)
+	lostAttr = lostAttr,
+	outAttr = outAttr,
+	Guns = GUNS,
+	GunById = GUN_BY_ID,
+	headlamp = headlamp,
+	kitOn = kitOn,
+	kitName = kitName,
+	kitKind = kitKind,
+	itemOf = itemOf,
+	gearOf = gearOf,
+	droppable = droppable,
+	isKitAttr = isKitAttr,
+	BagBase = BAG_BASE,
+	bagSize = bagSize,
+	bagTotal = bagSize, -- (the old name, from when the kit shared the bag: the same number now)
+	-- (Config: Items[id].Kit on the game's own items, and the rule Config.itemInReach asks.)
+	KitItems = KIT_ITEMS,
+	inReach = inReach,
+
+	-- The heavy carry and the nitrogen (TONIC, tonicActive, heavyLevel above).
+	Tonic = TONIC,
+	tonicActive = tonicActive,
+	heavyLevel = heavyLevel,
+	-- 100% oxygen (OXYGEN, oxygenActive above).
+	Oxygen = OXYGEN,
+	oxygenActive = oxygenActive,
+
+	-- C (phase 2): a grenade's throw, the same on the client's aim arc (client Career/Throw) and the
+	-- server's projectile (server Career/Grenades). It leaves Forward studs in front of the head
+	-- along the camera's look at Speed, plus Loft straight up; workspace.Gravity does the rest.
+	Grenades = {
+		Speed = 85, -- studs/s
+		Loft = 12, -- studs/s up on top
+		Forward = 1.6, -- studs ahead of the head it leaves from
+		Fuse = 2.5, -- seconds from the throw
+		Radius = 14, -- the blast (creatures; people knocked out); kills people within half
+		SmokeRadius = 18, -- (phase 2d) a smoke bomb's cloud
+		SmokeTime = 25, -- seconds, the last few fading
+	},
+
+	-- The jobs on the truck's map board (only one so far). `id` is what the server goes by.
+	Heists = {
+		{
+			id = "Rural",
+			name = "Rural Town",
+			blurb = "A dozen houses off a county road. Lights on, people home.",
+			note = "Cops are a long way out. Nobody out there locks a window.",
+		},
+	},
+
+	Upgrades = UPGRADES, -- (above)
+	-- The Hacking perk: its cards, rules and numbers (HACKING above), and gear sold only to the
+	-- skilled (a GEAR entry's `needs`: the Skimmer).
+	Hacking = HACKING,
+	CardById = CARD_BY_ID,
+	hackerLevel = hackerLevel,
+	bestCard = bestCard,
+	gearNeeds = gearNeeds,
+	-- The store's rule: in a Career round, only at the truck's computer (inRound, atStore above).
+	inRound = inRound,
+	atStore = atStore,
+
+	-- Free Creator Store audio. Each part adds its own entries in its own section (small edits only).
+	Sounds = {
+		-- A (core: base camp, truck, clock, selling)
+		CareerTruckIdle = id(9112988114), -- 1988 Chevy Pickup Truck Idle 1 (ProSoundEffects) · the drive out
+		CareerTruckStart = id(9125350177), -- 2003 Dodge Ram Truck Start (ProSoundEffects)
+		CareerRollDoor = id(9113560502), -- Boxcar Door 1 (ProSoundEffects) · the truck's back: 1.7–3.8 s of it, a roll and the clunk (server Session's DOOR_SFX)
+		CareerLever = id(9119727134), -- Switch Impact On Flip Up Large Metal 2 (ProSoundEffects)
+		CareerCrateThud = id(9113480917), -- Body Fall Thud 1 (ProSoundEffects) · loot into the crate
+		CareerCash = id(9116580704), -- Metal Desk Drawer 4 (ProSoundEffects) · the sale, quiet
+		CareerGenerator = id(6989262222), -- Diesel Generator · (unused: the base camp's generator is off)
+		CareerBirds = id(9113444532), -- Birds Peaceful 2 (ProSoundEffects): chirping, singing, a light wind · base camp by day
+		-- B (map: neighborhood, houses, street lights)
+		CareerFarDog1 = id(9113954868), -- Coyotes Gruff Barking 4 (ProSoundEffects) · a dog far off, pitched up
+		CareerFarDog2 = id(9113956187), -- Coyotes Gruff Barking 13 (ProSoundEffects)
+		-- C (loot: bag, car, truck, holding, rocks, windows)
+		CareerGlass1 = id(9114592117), -- Glass Breaks 1 (ProSoundEffects) · a window put in
+		CareerGlass2 = id(9114592245), -- Glass Breaks 3 (ProSoundEffects)
+		CareerGlass3 = id(9114592510), -- Glass Breaks 7 (ProSoundEffects)
+		CareerRockHit = id(9118597103), -- Rock Hit Dirt Impact 3 (ProSoundEffects) · a thrown rock lands
+		CareerRockDrop = id(9117266254), -- Pebble Drop Roll Stone Impact On Concrete 1 (ProSoundEffects)
+		CareerThud = id(9114742296), -- Gym Bag Thudding 6 (ProSoundEffects) · loot set down / stowed
+		CareerBagZip = id(9113260699), -- Bag Zipper From Nylon Bag Backpack Luggage 1 (ProSoundEffects)
+		CareerGrab = id(9113562807), -- Box Grab Department Store Type 10 (ProSoundEffects) · picked up
+		-- C (phase 2: tools, safes, doors, grenades). All ids already used elsewhere in the game.
+		CareerAxeDoor = id(1837829565), -- HIT-Door Slam 02 (APM) · the axe into a door (N1DoorBang's)
+		CareerDoorBreak = id(9126239755), -- Wood Crack Thick Splintering Bursts Creaking (ProSoundEffects) · it gives
+		CareerPick = id(9116785204), -- Metal Ratchet Small Ratchet Clicks 13 (ProSoundEffects) · a lockpick, faint
+		CareerTorch = id(4772620521), -- Steam Hiss (pitched up) · a blowtorch at a safe (FlameLoop's)
+		CareerSafeOpen = id(9116580704), -- Metal Desk Drawer 4 (ProSoundEffects) · a safe door swings
+		CareerSafeBlown = id(9116546593), -- Metal Crash 4 (ProSoundEffects) · a safe door blown off
+		CareerGlassCut = id(9118763010), -- Safety Glass 1 (ProSoundEffects) · the cutter, very quiet (N1Glass's)
+		CareerClank = id(9116541944), -- Metal Clanks 2 (ProSoundEffects) · a grenade bounces; the axe off steel
+		CareerPin = id(9117396530), -- Pistol Handling 1 (ProSoundEffects) · a grenade's pin (GunDry's)
+		CareerBlast = id(9125484367), -- Deep Hits Big Reverberant Booms Rumbling (ProSoundEffects) · a grenade
+		CareerBlastDebris = id(9114221795), -- Earthquake Debris 3 (ProSoundEffects) · ...and what comes down
+		CareerPry = id(9126263691), -- Wood Groan Creak Opening Wood Chest Coffin 1 (ProSoundEffects) · boards pried (N1HatchCreak's)
+		-- C (phase 2d: glass that takes rounds, the smoke bomb). Ids already in the game.
+		CareerGlassHit = id(9118763010), -- Safety Glass 1 (ProSoundEffects), pitched up · a round through a pane
+		CareerSmokeHiss = id(4772620521), -- Steam Hiss (pitched down) · a smoke bomb going (FlameLoop's)
+		-- D (people: residents, cops, monsters)
+		-- (Copies of Night 4's, so they outlive Camp Sundown.)
+		CareerBark = id(9113956187), -- Coyotes Gruff Barking 13 (ProSoundEffects) · a dog out there
+		CareerBark2 = id(9113954868), -- Coyotes Gruff Barking 4 (ProSoundEffects)
+		CareerGrowl = id(9120788137), -- Wolf Growl 3 (ProSoundEffects)
+		CareerDogBite = id(9120788992), -- Wolf Growls 3 (ProSoundEffects)
+		CareerDogYelp = id(9113950627), -- Coyote Barks Howls Cries Echo 7 (ProSoundEffects)
+		CareerHowl = id(9120790529), -- Wolf Howl Two Versions 1 (ProSoundEffects) · far off
+		CareerTwig = id(9120966676), -- Wood Stick Break 15 (ProSoundEffects) · a dry branch underfoot
+		CareerCuff = id(9116785204), -- Metal Ratchet Small Ratchet Clicks 13 (ProSoundEffects) · handcuffs
+		CareerCarDoor = id(9113204879), -- Audi Car Door 1 (ProSoundEffects) · an officer gets out / in
+		CareerCruiser = id(9112988114), -- 1988 Chevy Pickup Truck Idle 1 (ProSoundEffects) · the cruiser's engine
+		CareerDispatch = id(9125774208), -- Police Radio Line Feed Radio Voices Static 1 (ProSoundEffects)
+		CareerCopChase = id(1842577632), -- Police Chase (APMOfficial, Roblox-licensed, 2:53) · client Career/Heat, quiet, only while you're wanted (the user's call: police chases have music, the teacher's never)
+		-- P (phase 2: residents, the party, guards, cameras, zip ties). All ids already used in the game.
+		CareerParty1 = id(97476318292530), -- When We Danced in '34 (DistroKid) · the party's speakers (placeholder track)
+		CareerParty2 = id(97945540700031), -- Radio Memories (DistroKid) · the party's speakers (placeholder track)
+		CareerYell1 = id(9125652466), -- Male Scream Short Yelling Bursts Death Cries · the party scatters (pitched up)
+		CareerYell2 = id(9125652949), -- Male Scream Short Yelling Bursts Death Cries, another take
+		CareerZip = id(9113260699), -- Bag Zipper From Nylon Bag Backpack Luggage 1 · a zip tie pulled tight (pitched up)
+		CareerSpark = id(9114543680), -- Fuse Box Switch Clicks (ProSoundEffects) · a camera or a speaker shorts out
+		-- M (phase 2: creatures). Copies of the cut nights' (backup/removed-2026-12-11 shared Night3 / Night4).
+		CareerCultCall = id(9125652466), -- Male Scream Short Yelling Bursts Death Cries · a robed one sees you (played low)
+		CareerCultClaw = id(9125441917), -- Cloth Rips Tears Scissor Slashes On Material · its nails
+		CareerCultGrunt = id(9116457892), -- Male Vocal Grunts Coughs Panting 4 · struck
+		CareerCultDie = id(9114030411), -- Death Gasp Pained Gasps Short Inhales 12
+		CareerGnomeWobble = id(9113560118), -- Bowl Wobble Impacts Ceramic Table 1 · one has noticed you
+		CareerGnomeBite = id(9125466463), -- Creature Bite Pterodactyl Crunch Flying Bug · at the ankle
+		CareerGnomeHit = id(9113560108), -- Bowl Wobble Impacts Ceramic Table 2 · chipped
+		CareerGnomeBreak = id(9117859288), -- Pottery Breaks 4 (ProSoundEffects) · smashed
+		CareerGnomeScrape = id(9113807250), -- Cinder Block Slide On Stone Surface Course 4 · moving behind you
+		-- Lead (phase 2d: the park)
+		CareerFountain = id(9120557306), -- Water Fountain 1, Huntington Park exterior: splashing, plopping (ProSoundEffects) · the park's fountain, looped
+		-- The nitrogen (ids already in the game)
+		CareerTonicCap = id(9118763010), -- Safety Glass 1 (ProSoundEffects), pitched up, quiet · the vial's stopper
+		CareerTonicDrink = id(9120578500), -- Water Runs On Metal 3 (ProSoundEffects), short and quiet · a swallow (N1CarPour's)
+		-- 100% oxygen (ids already in the game)
+		CareerOxygenValve = id(9119717523), -- Switch Click On Or Off Toggle Button 2, low · the cylinder's valve (Click's)
+		CareerOxygenHiss = id(4772620521), -- Steam Hiss, pitched down · the gas into the mask, the long breath (FlameLoop's)
+		CareerOxygenInhale = id(9114030411), -- Death Gasp Pained Gasps Short Inhales 12, quiet · a breath in through the mask (CareerCultDie's)
+		CareerOxygenExhale = id(9113586144), -- Breath Exhale 17 (ProSoundEffects), unpitched · out through the mask (MonsterBreath's)
+		CareerOxygenPant = id(9116457892), -- Male Vocal Grunts Coughs Panting 4 · running out of it (CareerCultGrunt's)
+		CareerOxygenWind = id(4772620521), -- Steam Hiss, pitched right down · the air rushing past at speed (FlameLoop's)
+		-- Hacking: the ATM and the skimmer (ids already in the game)
+		CareerDial911 = id(118759737341530), -- 9-1-1 on a phone's keypad, then the ringback (our own: assets/sounds/Dial911.wav) · a resident calling the police (client People)
+		CareerKeyBeep = id(9119717523), -- Switch Click On Or Off Toggle Button 2, pitched right up, quiet · a key, the reader's chirp (Click's)
+		CareerCashFeed = id(9118047781), -- Ratchet Wrench Gear Winding 3, pitched up · the ATM's dispenser feeding notes out (Crank's)
+	},
+}
