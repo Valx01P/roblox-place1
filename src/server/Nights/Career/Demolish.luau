@@ -26,11 +26,16 @@
 --     REST_SPEED) or SETTLE s old is anchored where it lies; past LOOSE_MAX parts in the air at
 --     once the oldest go: anchored if they've about come down (NEAR_REST), else hidden (nothing
 --     stopped in mid-air). Fallen out of the world: hidden. Hidden is till the morning.
+--   • A bite (opts.bite; 2026-12-13: the fire staff's bolt, Career/Arms, and the axe's blow on
+--     plain building, Career/Tools): the same, small (the caller's radius and cap), and no blast.
+--     The loot round it stays where it is (only what stood on a piece that went falls with it),
+--     the splintering's heard BITE_CRACK apart at the most, and nothing rumbles down. opts.force:
+--     how hard the pieces are flung, a share of a fireball's (1).
 --   • Morning: clear() (7 AM, a session's end) puts every piece back as it was, so a town that
 --     isn't rebuilt is whole again; the town's rebuild (Session, after every heist) builds a new
 --     one anyway, and rebuild(out) forgets the old one's index. A blast after the job's over does
 --     nothing.
---   Demolish.blast(pos, by?, { radius?, cap? }) -> parts loosened · Demolish.stats()
+--   Demolish.blast(pos, by?, { radius?, cap?, force?, bite? }) -> parts loosened · Demolish.stats()
 --   Debug: `career demolish` (a blast at the wall in front of you) · `career debris [clear]`.
 
 local CollectionService = game:GetService("CollectionService")
@@ -51,6 +56,7 @@ local PER_BLAST = 60 -- parts one blast loosens at most (nearest first)
 local DOORS_PER_BLAST = 3
 local PANES_LOUD = 2 -- panes a blast breaks with their own crash (the rest go quietly)
 local LOOT_PER_BLAST = 16
+local BITE_CRACK = 0.3 -- seconds: bites (opts.bite, five a second off one staff) are heard this far apart at the least
 local LOOSE_MAX = 500 -- parts in the air at once; past it the oldest go (trim)
 local NEAR_REST = 4 -- studs/s: ...one this slow (REST_AFTER in) anchored where it lies, a faster one hidden
 local SETTLE = 15 -- seconds: anything still loose is anchored where it is
@@ -136,6 +142,7 @@ local loose: { Unit } = {} -- in the air, oldest first
 local touched: { Unit } = {} -- every piece moved this job (put back in the morning)
 local looseParts = 0
 local blasts = 0
+local crackAt = 0 -- (when a blast was last heard: BITE_CRACK)
 local acc = 0
 
 local function heist(): boolean
@@ -467,8 +474,9 @@ local function resting(u: Unit, now: number, speed: number, spin: number): boole
 		and m.AssemblyAngularVelocity.Magnitude < spin
 end
 
--- Off it goes: from `pos` (the blast), `d` studs off, within `radius`. Returns the parts in the air.
-local function loosen(u: Unit, pos: Vector3, radius: number, d: number, by: Player?): number
+-- Off it goes: from `pos` (the blast), `d` studs off, within `radius`, flung `force` as hard as a
+-- fireball flings it. Returns the parts in the air.
+local function loosen(u: Unit, pos: Vector3, radius: number, d: number, by: Player?, force: number): number
 	local alive: { BasePart } = {}
 	for _, p in u.parts do
 		if p.Parent then
@@ -544,10 +552,10 @@ local function loosen(u: Unit, pos: Vector3, radius: number, d: number, by: Play
 	end
 	local k = 1 - math.clamp(d / math.max(radius, 1), 0, 1)
 	local sizeK = math.clamp(2.4 / math.max(vol, 0.01) ^ (1 / 3), 0.22, 1.25)
-	local speed = (14 + 52 * k) * sizeK * rng:NextNumber(0.8, 1.2)
+	local speed = (14 + 52 * k) * sizeK * rng:NextNumber(0.8, 1.2) * force
 	local spin = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), rng:NextNumber(-1, 1))
 	main.AssemblyLinearVelocity = dir * speed
-	main.AssemblyAngularVelocity = spin * rng:NextNumber(2, 9) * sizeK
+	main.AssemblyAngularVelocity = spin * rng:NextNumber(2, 9) * sizeK * force
 	u.state = "loose"
 	u.t0 = os.clock()
 	u.count = #alive
@@ -603,8 +611,12 @@ end
 
 -- Loot and rocks in range, knocked flying, nearest first (not out of a shut safe); and any further
 -- off (or past LOOT_PER_BLAST) whose floor went from under it (`went`: the parts this blast tore
--- loose), let fall with it: nothing left hanging where a floor was.
-local function knockLoot(pos: Vector3, radius: number, by: Player?, went: { [Instance]: boolean })
+-- loose), let fall with it: nothing left hanging where a floor was. Not a `blast` (a bite): none
+-- knocked flying, only those let fall.
+local function knockLoot(pos: Vector3, radius: number, by: Player?, went: { [Instance]: boolean }, blast: boolean)
+	if not blast and next(went) == nil then
+		return -- (a bite that took nothing: nothing falls)
+	end
 	local Tools = sibling("Tools")
 	local safes: { { cf: CFrame, size: Vector3 } } = {}
 	if Tools and typeof(Tools.safesNear) == "function" then
@@ -656,7 +668,7 @@ local function knockLoot(pos: Vector3, radius: number, by: Player?, went: { [Ins
 		if inSafe then
 			continue
 		end
-		local blasted = c.d <= radius and n < LOOT_PER_BLAST
+		local blasted = blast and c.d <= radius and n < LOOT_PER_BLAST
 		if not blasted then
 			-- (what it stands on: one of the parts that went?)
 			table.insert(skip, c.obj)
@@ -695,14 +707,18 @@ end
 
 -- The blast -----------------------------------------------------------------------------------------------
 
--- A fireball's blast at `pos`: the town's buildings torn loose round it. opts.radius (RADIUS),
--- opts.cap (PER_BLAST parts). Returns how many parts went flying.
+-- A blast at `pos` (a fireball's, a pump's), or a bite (a bolt's, the axe's): the town's buildings
+-- torn loose round it. opts.radius (RADIUS), opts.cap (PER_BLAST parts), opts.force (1: how hard
+-- they're flung), opts.bite (true: a bite, not a blast; see the header). Returns how many parts
+-- went flying.
 function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): number
 	if not inited or not heist() or typeof(pos) ~= "Vector3" then
 		return 0
 	end
 	local radius = if opts and typeof(opts.radius) == "number" then opts.radius else RADIUS
 	local cap = if opts and typeof(opts.cap) == "number" then opts.cap else PER_BLAST
+	local force = if opts and typeof(opts.force) == "number" then math.clamp(opts.force, 0, 2) else 1
+	local bite = opts ~= nil and opts.bite == true
 	refreshList()
 	local cands: { { u: Unit, d: number } } = {}
 	for _, b in buildings do
@@ -734,7 +750,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 				loud += 1
 			end
 		elseif n < cap then
-			local k = loosen(u, pos, radius, c.d, by)
+			local k = loosen(u, pos, radius, c.d, by, force)
 			if k > 0 then
 				n += k
 				for _, p in u.parts do
@@ -743,18 +759,23 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 			end
 		end
 	end
-	knockLoot(pos, radius + 3, by, went) -- (a little past it, and whatever stood on what went)
+	knockLoot(pos, radius + 3, by, went, not bite) -- (a little past it, and whatever stood on what went)
 	trim()
 	if n > 0 or doors > 0 then
 		blasts += 1
-		-- (the house coming apart: wood splintering, and what comes down)
-		sfx("CareerDoorBreak", pos, {
-			Volume = math.clamp(0.6 + n / 60, 0.6, 1.3),
-			PlaybackSpeed = rng:NextNumber(0.78, 0.92),
-			RollOffMinDistance = 14,
-			RollOffMaxDistance = 320,
-		})
-		if n > 12 then
+		-- (the house coming apart: wood splintering, and what comes down. A bite's is spaced out, and
+		-- nothing comes down with it.)
+		local now = os.clock()
+		if not bite or now - crackAt >= BITE_CRACK then
+			crackAt = now
+			sfx("CareerDoorBreak", pos, {
+				Volume = math.clamp(0.6 + n / 60, 0.6, 1.3),
+				PlaybackSpeed = rng:NextNumber(0.78, 0.92),
+				RollOffMinDistance = 14,
+				RollOffMaxDistance = 320,
+			})
+		end
+		if n > 12 and not bite then
 			sfx("CareerBlastDebris", pos, {
 				Volume = 0.9,
 				PlaybackSpeed = rng:NextNumber(0.9, 1.05),

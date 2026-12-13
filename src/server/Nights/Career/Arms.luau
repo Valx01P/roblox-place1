@@ -19,6 +19,14 @@
 --     (Bystanders.shot: police count it, residents die of it); a car struck takes BoltCarDamage
 --     (Gun.carHit: FreeCar blows it past its hp, and Career/Wrecks makes a car left in the fire go
 --     up). Noise "Flame" there (gun.Noise), and a third of it where it's thrown.
+--   • And on a job the building it lands on or beside loses a bite (2026-12-13; Career/Demolish,
+--     opts.bite: put back at 7 AM as all it tears): what's within BITE_RADIUS of the spot comes
+--     loose, BITE_PARTS parts a bolt at the most, BITE_RATE parts a second between everyone's
+--     bolts and BITE_BURST at once (as the oxygen's fireballs are held to DEMOLISH_RATE). A staff
+--     held on a wall has it open in a few seconds and a long burn leaves a shell; a crew of them
+--     share the pace, so they don't bury the server. A bolt that ends in the open air takes nothing.
+--     The bite's taken first, and the fire's lit on what still stands under the spot: never on a
+--     piece that bolt has just torn loose.
 --   • The molotov (Career/Grenades throws it and calls Arms.molotov where it breaks): the bottle's
 --     shatter and the whoomph ("CareerMolotov" to every client: client Career/Arms), Noise "Glass"
 --     70 and "Flame" 140, then MOLOTOV_FIRES patches: one under the spot and the rest in a ring
@@ -31,7 +39,9 @@
 --     outright as one gets there (Handling.breakWindow), and the glob carries on in.
 --   Debug (`night career <sub>`): `arms` (the minigun, the fire staff, a full belt, 3 molotovs),
 --   `belt [n]` (the minigun's belt: full, or n), `fires [out]` (how many patches burn / put them out),
---   `bolt [degrees]` (one bolt of the staff from your head at that pitch: where it landed, on what),
+--   `bolt [degrees]` (one bolt of the staff from your head at that pitch: where it landed, on what,
+--   the parts it tore loose and what's left of the bolts' share of them), `staff [seconds]` (the
+--   staff held down for you, 3 s: what each bolt tore loose of the building in front of you),
 --   `rates [seconds]` (every weapon's tap / hold / server pace, and the uses the server let through:
 --   Gun.rates), `gunlight [full|low|off]` (the gun light's setting, as F steps it: Gun.debugLight).
 
@@ -57,11 +67,31 @@ local MOLOTOV_NOISE_GLASS = 70
 local MOLOTOV_NOISE_FIRE = 140
 local THROW_NOISE = 1 / 3 -- of the staff's Noise, where the bolt leaves
 local CAST_PASSES = 48 -- things a bolt flies through on its way, at the most (Gun.cast's 12 is for 200 studs)
+-- A bolt's bite out of the building where it lands (Career/Demolish, on a job). A fireball's is 20
+-- studs round and 90 parts, 240 a second (Shared.Oxygen, Career/Oxygen); the staff throws five of
+-- these a second.
+local BITE_RADIUS = 5 -- studs round the spot
+local BITE_PARTS = 6 -- parts a bolt tears loose, at the most
+local BITE_RATE = 30 -- parts a second, everyone's bolts together (one staff held down takes it all)...
+local BITE_BURST = 48 -- ...and at once (Demolish keeps 500 in the air at the most)
+local BITE_LEAST = 2 -- (less than this left of it: this bolt tears nothing loose)
+local BITE_OFF = 0.6 -- studs off what it struck, the side it came from: the pieces go in, away from it
+local LOOSE_PASSES = 8 -- pieces just torn loose the fire drops past, at the most, to the floor under them
 
 local Game: any = nil
 local inited = false
 local rng = Random.new()
 local job = 0 -- (a job's start and end drop whatever's still in the air)
+local biteLeft, biteAt = BITE_BURST, 0
+
+local function sibling(name: string): any?
+	local mod = script.Parent:FindFirstChild(name)
+	if not mod then
+		return nil
+	end
+	local ok, m = pcall(require, mod)
+	return if ok and typeof(m) == "table" then m else nil
+end
 
 local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
@@ -107,10 +137,24 @@ local function refreshGround()
 end
 
 -- The floor under `at` (stepped `normal` off whatever it struck first, so a wall's spot drops to the
--- floor at its foot): nil over nothing within 16, or onto water.
-local function groundUnder(at: Vector3, normal: Vector3?): Vector3?
+-- floor at its foot): nil over nothing within 16, or onto water. `standing`: only what still
+-- stands is a floor (a piece the bolt's bite has just torn loose isn't: on down past it, and the
+-- spatters with it, till the next refreshGround).
+local function groundUnder(at: Vector3, normal: Vector3?, standing: boolean?): Vector3?
 	local start = at + (if normal then normal * 0.8 else Vector3.zero) + Vector3.new(0, 0.6, 0)
-	local r = workspace:Raycast(start, Vector3.new(0, -16, 0), groundParams)
+	local drop = Vector3.new(0, -16, 0)
+	local r = workspace:Raycast(start, drop, groundParams)
+	if standing then
+		local skip = groundParams.FilterDescendantsInstances
+		for _ = 1, LOOSE_PASSES do
+			if not r or r.Instance.Anchored then
+				break
+			end
+			table.insert(skip, r.Instance)
+			groundParams.FilterDescendantsInstances = skip
+			r = workspace:Raycast(start, drop, groundParams)
+		end
+	end
 	if r and r.Material ~= Enum.Material.Water then
 		return r.Position
 	end
@@ -138,17 +182,50 @@ end
 
 -- The fire staff ---------------------------------------------------------------------------------------
 
--- The bolt arrives at `at` (`hit`: Gun.cast's, nil for open air at the end of its range).
-local function land(player: Player, gun: any, at: Vector3, hit: any, look: Vector3)
+-- What's left, now, of everyone's share of parts to tear loose (BITE_RATE a second, BITE_BURST at
+-- the most).
+local function biteShare(): number
+	local t = os.clock()
+	biteLeft = math.min(BITE_BURST, biteLeft + (t - biteAt) * BITE_RATE)
+	biteAt = t
+	return biteLeft
+end
+
+-- The building where a bolt struck (`at`, `normal` off it) loses a bite. Returns the parts torn
+-- loose: 0 off a job, away from the town's buildings, or with the share spent.
+local function bite(player: Player, at: Vector3, normal: Vector3): number
+	local Demolish = sibling("Demolish")
+	local cap = math.min(BITE_PARTS, math.floor(biteShare()))
+	if not Demolish or typeof(Demolish.blast) ~= "function" or cap < BITE_LEAST then
+		return 0
+	end
+	local ok, n =
+		pcall(Demolish.blast, at + normal * BITE_OFF, player, { radius = BITE_RADIUS, cap = cap, bite = true })
+	if not ok then
+		warn("[Career/Arms] a fire bolt's bite failed:", n)
+		return 0
+	elseif typeof(n) ~= "number" then
+		return 0
+	end
+	biteLeft -= n
+	return n
+end
+
+-- The bolt arrives at `at` (`hit`: Gun.cast's, nil for open air at the end of its range). Returns
+-- the parts it tore loose of the building there (the debug's).
+local function land(player: Player, gun: any, at: Vector3, hit: any, look: Vector3): number
 	local F = flame()
 	local radius = gun.BoltRadius or 4
 	refreshGround()
 	if hit and hit.kind == "Car" and Game.Gun and Game.Gun.carHit then
 		Game.Gun.carHit(hit.part, gun.BoltCarDamage or 10, player)
 	end
+	-- The building there (it struck something: not the open air): a bite of it, before the fire, so
+	-- what it tears loose is no floor for it.
+	local loosened = if hit then bite(player, at, hit.normal or -look) else 0
 	-- The fire: under the spot, and a spatter or two round it.
 	if F then
-		local ground = groundUnder(at, if hit then hit.normal else nil)
+		local ground = groundUnder(at, if hit then hit.normal else nil, loosened > 0)
 		if ground and typeof(F.spill) == "function" then
 			F.spill(ground, player)
 			local a = rng:NextNumber(0, math.pi * 2)
@@ -187,12 +264,21 @@ local function land(player: Player, gun: any, at: Vector3, hit: any, look: Vecto
 	if Game.Noise then
 		Game.Noise.emit(at, gun.Noise or 110, "Flame", player)
 	end
+	return loosened
 end
 
 -- Gun.bolt: one bolt from `from` down `look` (server/Gun has checked the click). As far as the
 -- staff's Range and no further than the town's edge (Shared.fireReach). Returns where it ends and
--- Gun.cast's hit there (the debug's; nil, nil with no Gun).
-local function fly(player: Player, gun: any, from: Vector3, look: Vector3, inRound: boolean): (Vector3?, any)
+-- Gun.cast's hit there (the debug's; nil, nil with no Gun). `report` (the debug's): its Loosened
+-- is what the bolt tore loose, once it's landed.
+local function fly(
+	player: Player,
+	gun: any,
+	from: Vector3,
+	look: Vector3,
+	inRound: boolean,
+	report: { [string]: any }?
+): (Vector3?, any)
 	local G = Game.Gun
 	if not G or typeof(G.cast) ~= "function" then
 		return nil, nil
@@ -231,9 +317,11 @@ local function fly(player: Player, gun: any, from: Vector3, look: Vector3, inRou
 		if mine ~= job then
 			return
 		end
-		local ok, err = pcall(land, player, gun, to, hit, look)
+		local ok, res = pcall(land, player, gun, to, hit, look)
 		if not ok then
-			warn("[Career] a fire bolt's landing failed:", err)
+			warn("[Career] a fire bolt's landing failed:", res)
+		elseif report then
+			report.Loosened = res
 		end
 	end)
 	return to, hit
@@ -389,8 +477,9 @@ function Arms.debug(d: { [string]: any })
 	end
 	-- `career bolt [degrees]`: one bolt of the fire staff from your head the way you face, tipped
 	-- `degrees` up from level (-20 by default; -90 straight down); no staff needed, no cooldown.
-	-- Waits till it lands: on what, where, how far and how long it flew, its radius, and what's
-	-- burning after it (the patches it lit, the creatures alight).
+	-- Waits till it lands: on what, where, how far and how long it flew, its radius, what's burning
+	-- after it (the patches it lit, the creatures alight), and the bite it took out of the building
+	-- there (Loosened: parts, on a job only; Bite: its reach and cap, and everyone's share left).
 	d.bolt = function(player: Player, degrees: any): any
 		local F = flame()
 		local c = player.Character
@@ -405,7 +494,8 @@ function Arms.debug(d: { [string]: any })
 		local look = (face * math.cos(pitch) + Vector3.yAxis * math.sin(pitch)).Unit
 		local from = head.Position
 		local patches, alight = F.count(), F.alight()
-		local to, hit = fly(player, gun, from, look, player:GetAttribute("Status") == "Alive")
+		local report: { [string]: any } = {}
+		local to, hit = fly(player, gun, from, look, player:GetAttribute("Status") == "Alive", report)
 		if not to then
 			return "no Gun.cast"
 		end
@@ -419,6 +509,78 @@ function Arms.debug(d: { [string]: any })
 			Lit = F.count() - patches,
 			Alight = string.format("%d (%d before it)", F.alight(), alight),
 			Patches = (F.count()),
+			Loosened = report.Loosened or 0,
+			Bite = string.format(
+				"%d studs round, %d parts a bolt · %d of %d left of everyone's share (%d a second)",
+				BITE_RADIUS,
+				BITE_PARTS,
+				math.floor(biteShare()),
+				BITE_BURST,
+				BITE_RATE
+			),
+		}
+	end
+	-- `career staff [seconds]`: the staff held down for you (3 s; 10 at the most): a bolt every
+	-- Hold seconds from your head, level, the way you face; no staff needed. Waits till the last has
+	-- landed: how many flew, what each tore loose of the building in front of you and all of them
+	-- together (on a job only), the share left, and how the debris stands (Demolish.stats).
+	d.staff = function(player: Player, seconds: any): any
+		local c = player.Character
+		local head = c and c:FindFirstChild("Head")
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		if not head or not root or not head:IsA("BasePart") or not root:IsA("BasePart") then
+			return "no character"
+		end
+		local gun = Config.Guns.FireStaff
+		local gap = math.max(gun.Hold or gun.Cooldown or 0.2, 0.05)
+		local bolts = math.clamp(math.floor((tonumber(seconds) or 3) / gap + 0.5), 1, math.floor(10 / gap))
+		local inRound = player:GetAttribute("Status") == "Alive"
+		local reports: { { [string]: any } } = {}
+		local longest = 0
+		for _ = 1, bolts do
+			if not head.Parent or not root.Parent then
+				break
+			end
+			local report: { [string]: any } = {}
+			local from = head.Position
+			local to = fly(player, gun, from, flatUnit(root.CFrame.LookVector, Vector3.zAxis), inRound, report)
+			if not to then
+				return "no Gun.cast"
+			end
+			longest = math.max(longest, (to - from).Magnitude / math.max(gun.BoltSpeed or 150, 1))
+			table.insert(reports, report)
+			task.wait(gap)
+		end
+		task.wait(longest + 0.3)
+		local total = 0
+		local each: { string } = {}
+		for _, report in reports do
+			total += report.Loosened or 0
+			table.insert(each, tostring(report.Loosened or 0))
+		end
+		local Demolish = sibling("Demolish")
+		local inAir, settled, moved = 0, 0, 0
+		if Demolish and typeof(Demolish.stats) == "function" then
+			inAir, settled, moved = Demolish.stats()
+		end
+		return {
+			Bolts = #reports,
+			Over = string.format("%.1f s (one every %.2f s)", #reports * gap, gap),
+			Loosened = total,
+			Each = table.concat(each, " "),
+			Share = string.format(
+				"%d of %d left of everyone's (%d a second, %d a bolt at the most)",
+				math.floor(biteShare()),
+				BITE_BURST,
+				BITE_RATE,
+				BITE_PARTS
+			),
+			Debris = string.format(
+				"%d parts in the air, %d pieces come down, %d moved this job",
+				inAir,
+				settled,
+				moved
+			),
 		}
 	end
 	-- `career rates [seconds]`: every weapon's pace (tap / hold / what the server holds it to) and

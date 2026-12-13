@@ -689,9 +689,11 @@ Config.Guns = {
 		Name = "FIRE STAFF",
 		Title = "Fire staff",
 		Icon = "🔥",
+		-- (On a job the building a bolt lands on loses a bite: Career/Arms BITE_*, Career/Demolish.)
 		Description = "Old wood, black with soot, a coal in its claws. Each strike throws a bolt of fire: "
-			.. "the ground burns a minute where it lands, and glass in its way breaks.",
-		Hint = "Click: a bolt of fire · hold: keeps throwing · sets things alight",
+			.. "the ground burns a minute where it lands, glass in its way breaks, and on a job the house it "
+			.. "strikes comes apart a piece at a time.",
+		Hint = "Click: a bolt of fire · hold: keeps throwing · sets things alight, tears houses apart",
 		Price = 1200,
 		Only = "Career",
 		Rounds = 0,

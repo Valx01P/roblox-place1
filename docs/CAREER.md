@@ -3117,6 +3117,24 @@ sections above say what was seen. What changed on the way, and what was added af
   isn't room for them on the plot. Checked off line against the real geometry with a stand-in
   random stream (house bushes through their house: 5,382 of 5,382 before, 0 after); not yet
   seen in a live town.
+- **The fire staff and the axe take houses apart** (the owner: "the flame rod should also be
+  able to destroy houses like the pure oxygen fire balls", "and the axe should be able to
+  destory houses too haha"). On a job both go through `Career/Demolish.blast` with `opts.bite`.
+  A bolt that strikes anything tears loose what stands within 5 studs of the spot, 6 parts at
+  most, the shooter's doing; all staffs share 30 parts a second (burst 48), so one staff held
+  down chews steadily and a crew splits the pace (`BITE_*` in `Career/Arms`). The bite is taken
+  before the bolt's fire is lit, so the fire lands on what still stands underneath. An axe
+  swing that meets no door, boards, glass, safe, car or body, but hits a wall, a roof's edge, a
+  fence or furniture, knocks out up to 5 parts within 3 studs at 0.6 of a fireball's force,
+  with the door-blow thunk, splinters and Noise "Axe" 90 (`AXE_BITE_*` in `Career/Tools`); its
+  only limit is the swing's own pace. A bite differs from a blast: the loot round it isn't
+  thrown (only what stood on a piece that went falls), the splintering is heard at most every
+  0.3 s, and nothing rumbles down. Demolish's other rules hold inside the bite: wooden doors
+  come off, panes break, cameras and speakers break, ground-level flats and parts over 60
+  studs never move, and it's all put back at 7 AM. Studio: `career bolt [deg]` (now says
+  `Loosened` and the share left), `career staff [seconds]` (holds the trigger for you),
+  `career axe`. Not yet seen in a live game: every number, and whether chopped pieces fall
+  clear of the hole (debris that's settled is anchored and can't be chopped again).
 - **The pale man in the park** (the skinwalker) has no body of its own to upload: its mesh
   was never made (see "let go" above). It wears the pale cave creep's (`EnemyRig.BORROWS`);
   a session started before that change shows the stand-in block.

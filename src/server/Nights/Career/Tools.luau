@@ -19,7 +19,11 @@
 --     (a locked parked one: the glass in, open, the alarm). As a weapon it's the bat, a beat
 --     slower: creatures, the teacher (killable in Career) and police officers take 2; residents,
 --     guests and guards are knocked out, never killed; a friend is knocked flat. Glass breaks (a
---     storefront's pane at the second blow: Handling.strikeWindow); a safe only rings.
+--     storefront's pane at the second blow: Handling.strikeWindow); a safe only rings. A blow that
+--     meets none of those but plain building (a wall, a roof's edge, a fence, furniture), on a job,
+--     knocks a bite out of it where the edge lands (2026-12-13; Career/Demolish, opts.bite: what's
+--     within AXE_BITE_RADIUS, AXE_BITE_PARTS parts at the most, put back at 7 AM as all it
+--     tears), Noise "Axe" (90) again: blow by blow a hole through a wall, and the house apart.
 --   • Blowtorch: hold E 6 s on a safe ("Torch the safe"): sparks and a hard white flicker (client
 --     Throw, from the safe's "Torching" attribute), a hiss, Noise "Torch" (40) every second. The
 --     door swings open and its premium loot spills out in front (Loot.spawnPremium "safe").
@@ -83,6 +87,12 @@ local AXE_RANGE = 7
 local AXE_REACH = 8 -- the ray at doors, glass and safes, from the head
 local AXE_DAMAGE = 2
 local AXE_NOISE = 90
+-- A blow on plain building (Career/Demolish, on a job): a bite out of it where the edge lands. No
+-- budget but the swing's own pace (a blow every AXE_COOLDOWN at the most: under thirty parts a second).
+local AXE_BITE_RADIUS = 3 -- studs round the edge
+local AXE_BITE_PARTS = 5 -- parts a blow knocks out, at the most
+local AXE_BITE_FORCE = 0.6 -- of a fireball's fling (about as hard as a door goes off its hinges)
+local AXE_BITE_OFF = 0.3 -- studs off the face struck, your side of it: the pieces go in, away from you
 local CHOP_NOISE = 110
 local PRY_NOISE = 60
 local TORCH_NOISE = 40
@@ -1619,6 +1629,39 @@ local function monsterInFront(from: BasePart, look: Vector3, range: number): (Mo
 	return best, bestD
 end
 
+-- The axe into plain building at `hit` (the swing's ray: no door, glass, safe, boards, car or body
+-- took the blow): a bite out of it there, on a job (Career/Demolish: the town's buildings only),
+-- flung in away from `from`. Returns the parts knocked out: 0, and nothing heard, where nothing
+-- comes loose (the ground, a tree, a floor on the ground, a building's that never moves).
+local function axeBite(by: Player, from: Vector3, hit: RaycastResult): number
+	local Demolish = sibling("Demolish")
+	if not heist() or not Demolish or typeof(Demolish.blast) ~= "function" then
+		return 0
+	end
+	local at = hit.Position + hit.Normal * AXE_BITE_OFF
+	local inst = hit.Instance
+	local color = if inst:IsA("Terrain") then nil else inst.Color -- (as it was: what goes is charred)
+	local ok, n = pcall(
+		Demolish.blast,
+		at,
+		by,
+		{ radius = AXE_BITE_RADIUS, cap = AXE_BITE_PARTS, force = AXE_BITE_FORCE, bite = true }
+	)
+	if not ok then
+		warn("[Career/Tools] the axe's bite failed:", n)
+		return 0
+	elseif typeof(n) ~= "number" or n <= 0 then
+		return 0
+	end
+	noise(at, AXE_NOISE, "Axe", by)
+	sfx("CareerAxeDoor", at, { Volume = 1, PlaybackSpeed = rng:NextNumber(0.92, 1.06), RollOffMaxDistance = 220 })
+	if color then
+		local back = flat(from - at)
+		chips(at, if back.Magnitude > 0.1 then back.Unit else Vector3.yAxis, color, hit.Material, 4)
+	end
+	return n
+end
+
 local function swingAxe(player: Player, look: Vector3)
 	local t = os.clock()
 	if (lastSwing[player] or 0) + AXE_COOLDOWN > t then
@@ -1783,6 +1826,9 @@ local function swingAxe(player: Player, look: Vector3)
 			end
 		elseif what == "body" then
 			Game.Minions.smackBody(best, from, player)
+		elseif not what and hit and inRound then
+			-- (Nothing of those: plain building, if it's a building's. A bite out of it.)
+			axeBite(player, from, hit)
 		end
 	end)
 end
@@ -2107,7 +2153,8 @@ function Tools.init(game_: any, out_: any, ctx: any)
 end
 
 -- Studio helpers: `career safe [open|list]` (none: a test safe in front of you), `career doors
--- [unlock]` (the locked ones, nearest first), `career boards [open|close]`.
+-- [unlock]` (the locked ones, nearest first), `career boards [open|close]`, `career axe` (the
+-- axe's bite out of the building in front of you).
 local function testSafe(at: CFrame): Model
 	local m = Instance.new("Model")
 	m.Name = "TestSafe"
@@ -2275,6 +2322,47 @@ function Tools.debug(d: { [string]: any })
 			armed = true
 		end
 		return describe() .. if armed then " · axe in hand" else " · no axe (career gear all)"
+	end
+	-- `career axe`: the axe's bite at the first thing in front of you (the swing's own ray, from
+	-- your head the way you face, but 250 studs long), as a blow on plain building lands it: no axe
+	-- needed, no swing, and nothing else the axe does (a door, glass, a body there are left alone).
+	-- Says what came loose, off what and how far off, and how the debris stands (Demolish.stats).
+	d.axe = function(player: Player): string
+		local r = rootOf(player)
+		local head = headOf(player)
+		if not r or not head then
+			return "no character"
+		end
+		if not heist() then
+			return "only on a job (career phase Heist)"
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { player.Character :: Instance }
+		local hit = workspace:Raycast(head.Position, r.CFrame.LookVector * 250, params)
+		if not hit then
+			return "nothing in front of you (250 studs)"
+		end
+		local n = axeBite(player, r.Position, hit)
+		local off = (hit.Position - head.Position).Magnitude
+		local Demolish = sibling("Demolish")
+		local inAir, settled, moved = 0, 0, 0
+		if Demolish and typeof(Demolish.stats) == "function" then
+			inAir, settled, moved = Demolish.stats()
+		end
+		return string.format(
+			"%d parts loose (%d studs round, %d at the most) at %s, %.0f studs off (the axe reaches %d)"
+				.. " · in the air %d, come down %d, pieces moved %d",
+			n,
+			AXE_BITE_RADIUS,
+			AXE_BITE_PARTS,
+			hit.Instance:GetFullName():sub(-48),
+			off,
+			AXE_REACH,
+			inAir,
+			settled,
+			moved
+		)
 	end
 	d.boards = function(player: Player, what: any)
 		local n = 0
