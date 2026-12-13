@@ -800,14 +800,14 @@ return {
 		CareerAxe = {
 			Icon = "🪓",
 			Name = "AXE",
-			Hint = "Click / E: swing · hold: keeps swinging · breaks doors down, loudly",
+			Hint = "Click: swing · hold: keeps swinging · breaks doors down, loudly",
 			Attr = "CareerTool_Axe",
 			Kit = "CareerKit_Axe",
 			Only = "Career",
 			Use = true,
 			Swing = true,
 			Cooldown = 0.3, -- (a tap; a little slower than the bat. 0.55 till 2026-12-13: it felt stuck)
-			Hold = 0.5, -- (held down, or E: Config.holdGap)
+			Hold = 0.5, -- (held down: Config.holdGap)
 		},
 		CareerGrenade = {
 			Icon = "💣",

@@ -20,11 +20,13 @@
 -- Switching away from the flashlight stows it (light off); coming back turns it back on if it
 -- was on. The server owns `Equipped`; this predicts it so swaps feel instant.
 -- A weapon in hand (Config.isWeapon: any gun, the bat, the axe), 2026-12-13:
---   E uses it too, when E has nothing else to work (no prompt on screen, none a moment ago:
---   client/Reach.busy). E is the weapon's only: it never grabs or throws what Carry would.
 --   Tapped, it goes as fast as you tap, down to its Cooldown (Config.useGap); a tap a moment
---   early waits its turn instead of being lost. Held down (the button, R2, the Use button or
---   E), it keeps going by itself every Config.holdGap. The server checks each one.
+--   early waits its turn instead of being lost. Held down (the button, R2, the Use button), it
+--   keeps going by itself every Config.holdGap. The server checks each one.
+--   E switches first person <-> third (as V does, a finger nearer), when E has nothing else to
+--   work (no prompt on screen, none a moment ago: client/Reach.busy); flying on Career's oxygen
+--   too, whatever's in hand. (Till later that day E used the weapon as the click does: the
+--   owner's call to swap it.)
 -- F: the light. With a gun that has the gun light in hand it steps that light full → low → off
 -- (stepGunLight); with anything else it's the flashlight / the headlamp, on and off, as ever.
 
@@ -78,7 +80,6 @@ local predictedAt = 0
 local lightMemory = false
 local lastUse = 0
 local triggerHeld = false -- the mouse button / R2 / the Use button down: a weapon keeps going
-local keyHeld = false -- USE_KEY down, with a weapon in hand and nothing in reach for it to work
 local queuedAt: number? = nil -- a tap that came a moment early: when its turn comes
 local USE_KEY = Enum.KeyCode.E -- (the prompts' own key: client/Reach.busy says when it's theirs)
 local QUEUE_MAX = 0.35 -- a tap this far ahead of its turn, at the most, waits for it
@@ -439,7 +440,6 @@ end
 -- A use of what's in your hands. `how`:
 --   "click"   a fresh press (the mouse, R2, the Use button, a tap on its square): the intercepts
 --             get first say, and whatever's in hand answers
---   "key"     E: a weapon's only
 --   "queued"  a tap that came a moment early, going now its turn has come
 --   "hold"    held down: the weapon's own repeat, Config.holdGap apart
 local function attempt(how: string)
@@ -462,7 +462,7 @@ local function attempt(how: string)
 	end
 	local info = Config.Items[item]
 	if not fresh and not Config.isWeapon(item) then
-		return -- (only a weapon repeats, or answers to E)
+		return -- (only a weapon repeats)
 	end
 	if item == "Bat" or (info and info.Use) then
 		-- (Not in the intro, a cutscene or on the results card: the server ignores those clicks, so
@@ -516,10 +516,16 @@ function Hotbar.use(repeated: boolean?)
 	attempt(if repeated then "hold" else "click")
 end
 
--- Is the use button down: the mouse, R2, the Use button, or E as a weapon's? (For a night's own
--- held fire, like Career/Oxygen's fireballs, to keep going under E too.)
+-- Is the use button down: the mouse, R2 or the Use button? (For a night's own held fire, like
+-- Career/Oxygen's fireballs, to keep going under the touch button too.)
 function Hotbar.isHeld(): boolean
-	return triggerHeld or keyHeld
+	return triggerHeld
+end
+
+-- Is USE_KEY (E) the view's switch right now: a weapon in hand, or flying on Career's oxygen, and
+-- nothing in reach for E to work?
+local function viewKey(): boolean
+	return (Config.isWeapon(Hotbar.equipped()) or CareerShared.oxygenActive(player)) and not Reach.busy(USE_KEY)
 end
 
 -- UI --------------------------------------------------------------------------------------
@@ -703,7 +709,7 @@ local function refresh()
 					s.shade.Visible = true
 					s.shade.Size = UDim2.fromScale(1, math.clamp(left / troll.Cooldown, 0, 1))
 				end
-			elseif Config.Guns[item] and Config.Guns[item].Unlimited then
+			elseif Config.Guns[item] and Config.endless(player, Config.Guns[item]) then
 				label = info.Name .. " ∞"
 			elseif Config.Guns[item] then
 				local rounds = player:GetAttribute(Config.Guns[item].AmmoAttr or Config.AmmoAttr)
@@ -777,10 +783,10 @@ local function bind()
 	ContextActionService:SetPosition("GigglesUse", UDim2.new(1, -190, 1, -170))
 	-- Mouse: clicks on UI never reach here (gameProcessed), nor while the cursor is freed or a
 	-- panel's up (a stray click beside the buy confirm mustn't spend a troll).
-	-- USE_KEY (E) with a weapon in hand uses it, unless E has something to work: a prompt on
-	-- screen or only just gone (Reach.busy), or anything that sank the key (a hiding place's
-	-- "leave", the car's "get out", the buy confirm's "yes": gameProcessed). It's never sunk here,
-	-- so all of those still get it.
+	-- USE_KEY (E) with a weapon in hand switches the view (viewKey), unless E has something to
+	-- work: a prompt on screen or only just gone (Reach.busy), or anything that sank the key (a
+	-- hiding place's "leave", the car's "get out", the buy confirm's "yes": gameProcessed). It's
+	-- never sunk here, so all of those still get it. No words on the screen for it (V's has them).
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed or deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
 			return
@@ -788,48 +794,42 @@ local function bind()
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			triggerHeld = true
 			attempt("click")
-		elseif input.KeyCode == USE_KEY and Config.isWeapon(Hotbar.equipped()) and not Reach.busy(USE_KEY) then
-			keyHeld = true
-			attempt("key")
+		elseif input.KeyCode == USE_KEY and viewKey() then
+			deps.Avatar.toggleView()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			triggerHeld = false
-		elseif input.KeyCode == USE_KEY then
-			keyHeld = false
 		end
 	end)
 	-- (The window's lost focus: the release never comes, and nothing should go on firing.)
 	UserInputService.WindowFocusReleased:Connect(function()
-		triggerHeld, keyHeld, queuedAt = false, false, nil
+		triggerHeld, queuedAt = false, nil
 	end)
 	-- Held down, a weapon keeps going by itself at its own pace (Config.holdGap: full auto at the
 	-- gun's Cooldown, the pistol, the bat and the axe slower), and a tap that came a moment early
 	-- goes as its turn comes. Anything else in hand: the hold's over (switching to a gun with the
 	-- button still down doesn't start it firing).
 	RunService.Heartbeat:Connect(function()
-		if not (triggerHeld or keyHeld or queuedAt) then
+		if not (triggerHeld or queuedAt) then
 			return
 		end
 		local item = Hotbar.equipped()
 		local gap = Config.holdGap(item)
 		if not gap then
-			triggerHeld, keyHeld, queuedAt = false, false, nil
+			triggerHeld, queuedAt = false, nil
 			return
 		elseif deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
-			keyHeld, queuedAt = false, nil -- (a panel's up: E is the panel's own there)
+			queuedAt = nil -- (a panel's up)
 			return
-		end
-		if keyHeld and not UserInputService:IsKeyDown(USE_KEY) then
-			keyHeld = false -- (its release went to something else: the chat, the Roblox menu)
 		end
 		local t = os.clock()
 		if queuedAt and t >= queuedAt then
 			queuedAt = nil
 			attempt("queued")
 		end
-		if (triggerHeld or keyHeld) and t - lastUse >= gap then
+		if triggerHeld and t - lastUse >= gap then
 			attempt("hold")
 		end
 	end)
@@ -940,8 +940,8 @@ function Hotbar.init(dependencies)
 		elseif a == "use" then
 			attempt("click")
 		elseif a == "e" then
-			if Config.isWeapon(Hotbar.equipped()) and not Reach.busy(USE_KEY) then
-				attempt("key")
+			if viewKey() then
+				deps.Avatar.toggleView()
 			end
 		elseif a == "light" then
 			Hotbar.lightKey()

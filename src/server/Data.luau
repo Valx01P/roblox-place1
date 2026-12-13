@@ -282,7 +282,8 @@ function Data.giveGear(player: Player, id: string, owned: boolean?)
 end
 
 -- Playtesting (Config.TestUnlock; Data.load calls it for anyone in Studio and for the game's
--- owner): every weapon in hand from the start. Each gun and perk, the pocket and the belts full,
+-- owner): every weapon in hand from the start. Each gun and perk, the pocket (which never empties:
+-- attr TestAmmo) and the belts full,
 -- and all of Career's gear: every tool (brought), every pack full. A gun, perk or tool they
 -- hadn't bought is marked "Test_<Id>" (Career's: "Test_Career_<Id>") and left out of the save
 -- (gearPayload, careerPayload), so it's theirs for the session only; rounds and packs are simply
@@ -300,6 +301,7 @@ function Data.testUnlock(player: Player)
 		end
 	end
 	Data.setAmmo(player, Config.MaxAmmo)
+	player:SetAttribute("TestAmmo", true) -- (the pistol never runs out: Config.endless)
 	for _, g in CareerShared.Gear do
 		if g.kind == "consumable" then
 			player:SetAttribute(CareerShared.countAttr(g.id), g.cap or g.pack or 1)

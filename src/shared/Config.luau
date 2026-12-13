@@ -347,8 +347,9 @@ Config.StartingCoins = 60
 Config.TestCoins = 10000 -- (Studio and the owner's account start a session with at least this: testing; 0 = off)
 -- The same people (anyone in Studio, the game's owner on a live server) also hold every weapon
 -- from the start of each session: every gun and perk with full rounds, and all of Career's gear
--- (every tool brought, every pack full). Server Data.testUnlock. What they hadn't really bought
--- isn't written to their save, so `false` here puts them back on what they own (to try the store).
+-- (every tool brought, every pack full), and the pistol never runs out of rounds (Config.endless).
+-- Server Data.testUnlock. What they hadn't really bought isn't written to their save, so `false`
+-- here puts them back on what they own (to try the store).
 Config.TestUnlock = true
 Config.Rewards = {
 	Participate = 5,
@@ -475,7 +476,7 @@ end
 --   Volume     the shot's loudness (its clip's own level differs)
 --   Cooldown   the least seconds between two shots: tap as fast as you like down to it (the server
 --              holds you to it, less a little slack: Config.serverGap)
---   Hold       seconds between shots while the button (or E) stays down: every gun keeps firing
+--   Hold       seconds between shots while the button stays down: every gun keeps firing
 --              by itself (UI/Hotbar). None: its Cooldown if it's Auto, else Config.holdGap's rule
 --   Unlimited  never uses rounds · Auto: full auto (held down, it fires at its Cooldown)
 --   Description  the buy confirm's line about it
@@ -496,11 +497,13 @@ Config.Guns = {
 		Title = "9mm Pistol",
 		Icon = "🔫",
 		Description = "A 9mm sidearm, yours to keep. Comes with 12 rounds. Loud.",
-		Hint = "Click / E: shoot · hold: keeps firing · loud: it carries",
+		Hint = "Click: shoot · hold: keeps firing · loud: it carries",
 		Price = 120,
 		Rounds = 12, -- comes loaded with these
 		Cooldown = 0.1, -- (as fast as you can tap: 0.15 lost every other click of a fast hand)
-		Hold = 0.24, -- (held down: about four a second, well under the AK's nine)
+		-- (Held down: as a fast hand taps it, nearly eight a second, so nobody has to hammer the
+		-- button. 0.24, four a second, till 2026-12-13. The AK's still nine, and never runs dry.)
+		Hold = 0.13,
 		Range = 150,
 		Damage = 2,
 		HeadDamage = 4, -- (twice a body shot: a cap or hair on the head counts, server/Gun)
@@ -521,7 +524,7 @@ Config.Guns = {
 		Title = "AK-47",
 		Icon = "🎯",
 		Description = "Full auto, never runs dry, yours to keep. Everything hears it.",
-		Hint = "Hold click / E: full auto · never runs out · LOUD",
+		Hint = "Hold click: full auto · never runs out · LOUD",
 		Price = 400,
 		Rounds = 0,
 		Unlimited = true,
@@ -556,7 +559,7 @@ Config.Guns = {
 		Icon = "🔥",
 		Description = "Hold the trigger and it sprays fire a few strides ahead. Whatever's in it burns, "
 			.. "and the ground where it lands, a minute. Never runs dry.",
-		Hint = "Hold click / E: spray fire · short reach · sets things alight",
+		Hint = "Hold click: spray fire · short reach · sets things alight",
 		Price = 350,
 		Rounds = 0,
 		Unlimited = true,
@@ -595,7 +598,7 @@ Config.Guns = {
 		Icon = "☄️",
 		Description = "Lobs burning napalm. Aim high and it comes down far off. Whatever it lands on "
 			.. "burns, and the ground with it, a minute. Never runs dry.",
-		Hint = "Click / E: lob napalm · hold: keeps lobbing · aim high to reach far",
+		Hint = "Click: lob napalm · hold: keeps lobbing · aim high to reach far",
 		Price = 500,
 		Rounds = 0,
 		Unlimited = true,
@@ -637,7 +640,7 @@ Config.Guns = {
 		Icon = "🔫",
 		Description = "Six barrels on a motor. Hold to spin it up, then nothing stands in front of it. "
 			.. "Heavy: you walk slow with it. A full belt every job. Heard across town.",
-		Hint = "Hold click / E: spin up, then fire · heavy · LOUD",
+		Hint = "Hold click: spin up, then fire · heavy · LOUD",
 		Price = 1800,
 		Only = "Career",
 		Rounds = 1200,
@@ -681,7 +684,7 @@ Config.Guns = {
 		Icon = "🔥",
 		Description = "Old wood, black with soot, a coal in its claws. Each strike throws a bolt of fire: "
 			.. "the ground burns a minute where it lands, and glass in its way breaks.",
-		Hint = "Click / E: a bolt of fire · hold: keeps throwing · sets things alight",
+		Hint = "Click: a bolt of fire · hold: keeps throwing · sets things alight",
 		Price = 1200,
 		Only = "Career",
 		Rounds = 0,
@@ -1017,13 +1020,20 @@ Config.BatRagdollTime = 1.6
 -- How fast what's in your hands goes ---------------------------------------------------------------
 -- A weapon is a gun (anything in Config.Guns, whenever it was added), the bat, or a night's own
 -- item that swings (Items .Swing: Career's axe; not a troll). Each can be tapped as fast as you
--- like down to its Cooldown, and held down (the mouse button, R2, the touch Use button, or E) it
+-- like down to its Cooldown, and held down (the mouse button, R2, the touch Use button) it
 -- keeps going by itself every Hold seconds (UI/Hotbar). With no Hold of its own: its Cooldown if
 -- it's a full-auto gun (.Auto), else twice its Cooldown and HoldMin at the least. The server holds
 -- each to serverGap: its Cooldown less UseSlack (the network bunches clicks up a little), and
 -- never under 60% of it.
 Config.UseSlack = 0.12
 Config.HoldMin = 0.25
+
+-- Does `gun` (a Config.Guns entry) never use rounds in `player`'s hands? Its own Unlimited; or,
+-- playtesting (Config.TestUnlock: server Data.testUnlock sets the player's attr TestAmmo), any gun
+-- that feeds from the pocket: the pistol. A belt-fed gun (AmmoAttr) keeps to its belt.
+function Config.endless(player: Instance, gun: any): boolean
+	return gun.Unlimited == true or (not gun.AmmoAttr and player:GetAttribute("TestAmmo") == true)
+end
 
 function Config.isWeapon(item: string?): boolean
 	if not item then

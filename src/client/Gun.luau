@@ -10,7 +10,7 @@
 --   A round that struck the world (a wall, a floor, a door, a prop, a car: "World", with the
 --   part it struck) leaves a bullet hole there, on every client: see "Bullet holes" below.
 --   How often Gun.fire is called is UI/Hotbar's business: each tap (down to the gun's Cooldown),
---   and by itself while the button or E is held (Config.holdGap).
+--   and by itself while the button is held (Config.holdGap).
 --   The first time you take each one out, a hint.
 --   The napalm launcher (Config.Guns .Flame, .Lob) sends the same "Use" each click (held: each
 --   Cooldown), with a small kick and no bang; client/Flame draws its glob (yours at once from the
@@ -541,7 +541,7 @@ function Gun.fire(id: string, quiet: boolean?)
 			return -- (still winding up: the server holds its rounds too)
 		end
 	end
-	if not gun.Unlimited and rounds(gun) <= 0 then
+	if not Config.endless(player, gun) and rounds(gun) <= 0 then
 		dry(gun, quiet)
 		return
 	end

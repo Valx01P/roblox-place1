@@ -2328,6 +2328,10 @@ server-checked). The minigun alone stays hold-to-fire: it already sprays. (2026-
 weapon now does both, a tap and a hold: next section.)
 
 ## Weapon input, rates, bullet holes, the gun light's low (agent, 2026-12-13; verified live: E and hold fire, the rates, holes, the light's three steps)
+(Superseded the same day: **E no longer uses the weapon; it switches first / third person**. See
+"Second playtest list". What follows about E is how it was; the tap, the hold, the rates, the holes
+and the light stand.)
+
 Every night, not Career alone. **E uses the weapon in your hands** (`Config.isWeapon`: the bat,
 anything in `Config.Guns`, an item with `Swing`), as a click does, unless E has something to work:
 a prompt on screen or gone within 0.35 s (`client/Reach.busy`), or anything that sank the key (a
@@ -3028,4 +3032,19 @@ sections above say what was seen. What changed on the way, and what was added af
   The bat, the axe, the flamethrower and a grenade hurt officers as before. Only police cars
   (`CAR_HP`) and the creatures take more than one round.
 - **Glass goes in one or two rounds** (`Handling.maxHealth`): see phase 2d above.
+- **The pistol, held down, fires as a fast hand taps it** (`Config.Guns.Pistol.Hold` 0.13, was
+  0.24: nearly eight a second), and **never runs out for a tester** (`Config.endless`: the
+  player attr `TestAmmo`, set by `Data.testUnlock`; server `Gun` spends no round, the client
+  never clicks dry, the hotbar square reads ∞). Belt-fed guns keep to their belts.
+- **E switches first / third person, and no longer fires** (the owner's swap). With a weapon in
+  hand, or flying on the oxygen, and nothing in reach for E to work (`Reach.busy`), E does what
+  V does (`UI/Hotbar.viewKey` -> `Avatar.toggleView`), with no words on the screen. The click,
+  R2 and the Use button fire and hold as before; the oxygen's fireballs are the click's only
+  (`client Career/Oxygen`: its E key gone). The hints and the lobby's controls say so.
+- **Aiming up over the shoulder keeps the camera out of the ground** (`client/Avatar`
+  `shoulderLift`). The default camera swings round a point by the head, so looking up put it in
+  the ground behind you and its zoom threw it in at your back. That point is now lifted
+  (`Humanoid.CameraOffset`, straight up in the world) by just what keeps the camera 1.5 studs
+  over the ground under it; never up through a ceiling (0.8 under it). Over open air (flying, a
+  roof's edge) nothing is lifted, so it is the same freedom the oxygen's flight always had.
 

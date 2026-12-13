@@ -18,7 +18,8 @@ local gs = Net.gameState()
 local CONTROLS = table.concat({
 	"Click / F  light · B  wind",
 	"Shift  run · C  crouch",
-	"E  use, hide, fire · 1–0  items · Q  more",
+	"E  use, hide · 1–0  items · Q  more",
+	"V  first / third person (E too, weapon in hand)",
 	"Hold Alt  free look", -- (client/FreeLook)
 }, "\n")
 

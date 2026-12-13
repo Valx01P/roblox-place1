@@ -172,17 +172,18 @@ end
 local function update()
 	local now = serverNow()
 	local heist = inHeist()
-	-- The call.
+	-- The call. (Only while you're up, 2026-12-13: dead or down, "Police on the way" over your
+	-- body read as if they were still coming for you.)
+	local up = heist and player:GetAttribute("Status") == "Alive"
 	local eta = gs:GetAttribute("CareerPoliceETA")
-	if heist and now < hereUntil then
+	if up and now < hereUntil then
 		show(callRow, "Police are here.")
-	elseif heist and typeof(eta) == "number" then
+	elseif up and typeof(eta) == "number" then
 		show(callRow, "Police on the way · " .. clock(eta - now))
 	else
 		hide(callRow)
 	end
 	-- You.
-	local up = heist and player:GetAttribute("Status") == "Alive"
 	local untilT = player:GetAttribute("CareerWantedUntil")
 	local wanted = up and typeof(untilT) == "number" and untilT > now
 	if wanted then

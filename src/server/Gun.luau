@@ -24,7 +24,7 @@
 -- One "GunFx" event tells every client what happened; client/Gun draws and plays it (a round
 -- that struck the world carries the part it struck: a bullet hole there, on each client).
 -- How fast: each click is held to Config.serverGap (the gun's Cooldown less a little slack);
--- client UI/Hotbar repeats it while the button or E is held (Config.holdGap). The gun light's
+-- client UI/Hotbar repeats it while the button is held (Config.holdGap). The gun light's
 -- low setting is Gun.setLight ("GunLight").
 -- The fire guns (Config.Guns .Flame; two items since 2026-12-13) go through the same checks, then
 -- server/Flame takes it instead of a bullet: the napalm launcher (.Lob) lobs a glob (Flame.lob: it
@@ -1246,7 +1246,7 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 		return -- (still winding up: no rounds yet)
 	end
 	local n = math.max(1, gun.Pellets or 1)
-	if not gun.Unlimited then
+	if not Config.endless(player, gun) then -- (its own Unlimited, or a tester's pistol)
 		local have = roundsOf(player, gun)
 		if have <= 0 then
 			Net.Event:FireAllClients("GunFx", player, id, from, nil, "Dry")
