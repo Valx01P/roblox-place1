@@ -550,7 +550,8 @@ house.partyFloor = { center = Vector3, size = Vector3 }?  -- Party only: where t
   - Full stamina plus a sprint should shake them reliably. Tune with
     `Config`/`Career.Difficulty.StaminaSeconds` and your own constants.
 - **Bullets reach players in cars.** Cops aim at the seated body.
-- **The station** (`out.PoliceStation`): 3–4 officers at `house.posts` from the heist's start.
+- **The station** (`out.PoliceStation`): one officer at each of `house.posts` (8 since
+  2026-12-13, 4 before) from the heist's start.
   - They're part of the station, not the pool: killing them doesn't use a vehicle.
   - Breaking in (the evidence room is locked with `Key_CareerEvidence`; lockpick or axe) makes
     them hostile. A camera sighting does too.
@@ -1757,13 +1758,14 @@ Landmarks, phases 2, 2b (the abandoned house), 2c (its cell) and 2d (the jewelry
   - Windows on every floor of every unit, facing out.
   - 56 windows, 10 doors, 25 rooms, 49 loot spots, 15 people spots (1–2 per unit), 37 corners,
     12 inside boxes. About 1,250 parts and 30 lights.
-- **Police**: a 60 × 48 station with its 5-bay lot.
+- **Police**: a 60 × 52 station with its 5-bay lot (60 × 48 until the lobby became a hall,
+  2026-12-13: see "The police station's lobby is a hall" in the second playtest list).
   - Lobby and front desk, offices, the chief's office, the locker room, three barred cells, and
     the evidence room (`Key_CareerEvidence`, Kind `Evidence`, room "evidence").
   - `bays` face the exit. `exit` is `plots.Police.exit` when given, else the lot mouth on the
     curb's lane.
-  - 38 loot spots, 10 windows, 9 doors, 4 posts, 4 cameras, 6 corners, no routes. About 475 parts
-    and 20 lights.
+  - 38 loot spots, 10 windows, 9 doors, 8 posts, 4 cameras, 6 corners, no routes. About 580 parts
+    and 25 lights.
 - **Mansion**: a walled estate.
   - The main gate stands open (static). The locked service gate at the back is a Back door.
   - Driveway, fountain, lawns, a pool, floods. The 84 × 44 house has two floors and a basement.
@@ -2030,7 +2032,8 @@ behind its lot, like the jewelry store.
 - No bollards in front of the lobby. The canopy hangs on tie rods instead of posts.
 - The 0.65 landing became a 4-stud concrete ramp up to the floor. A paved walk as wide as the
   lobby runs out to the road.
-- The rest of the station is unchanged: 10 windows (2 CarSmash), the Evidence door, 4 posts.
+- The rest of the station is unchanged: 10 windows (2 CarSmash), the Evidence door, 4 posts
+  (8 posts and a wider glass front since 2026-12-13).
 
 **Totals:** about 4.36k parts and 125 lights with the tech shop, about 4.5k and 124 with the
 others.
@@ -3429,3 +3432,28 @@ sections above say what was seen. What changed on the way, and what was added af
   the calls for anything that is not a weapon, such as a car driven into one. Studio:
   `career wreck old [boom | hp n | info]`. Checked against stubs offline (58 cases); whether
   the model's parts take a round's ray needs a live shot.
+- **The police station's lobby is a hall** (the lead: "right now its like a tiny room ... it
+  should be bigger with a few more cops"). The station is a 60 × 52 brick block with its 5-bay
+  lot. Its lobby is a public hall, 36 wide and 26 deep (about 900 square studs of floor, 2.4
+  times the old room), under its own raised roof: 16 studs to the ceiling where the other
+  rooms have 12. The street side is glass: two CarSmash storefront panes, 11 wide each and
+  edge to edge, with the glass door hard against their east end and no pier between; the
+  ramp, the paved approach and the canopy are as wide as all three, and a car that comes
+  through has 16.4 studs of bare floor before it meets the front desk. The desk is a counter
+  across the hall from the west wall with an open gate at its east end, the crest and "POLICE"
+  on the wall behind it and the locked staff door beside them. West of the glass, behind
+  brick, the waiting bay has two facing rows of seats, the wanted board, a vending machine and
+  a water cooler. The offices (14 × 26, four desks along the side walls) and the chief's
+  office (10 × 26) flank the hall; the corridor, locker room, cells and evidence room are as
+  they were. Eight officers are posted (`house.posts`, was 4): two behind the front desk, one
+  in the waiting bay, one inside the desk's gate by the staff door, and one each in the
+  offices, the corridor by the evidence door, the chief's office and the cell block's walkway.
+  Each stands 1.6 or more from any wall, door swing and piece of furniture, and none stands in
+  a car's way through the glass. There are 4 cameras (the lobby's hangs in the corner over the
+  front door and aims at the hall's middle), 10 windows (2 CarSmash), 9 doors, 6 corners, 2
+  inside boxes (the block, and the hall's air above 12), 38 loot spots, and about 580 parts
+  and 25 lights without Creator Store models (100 more parts). Checked by running the real
+  builder offline: 100 assertions on rooms, doorways, posts, the car's way in and walkability.
+  Not yet seen live: the car through each pane, the text signs, the raised roof from the
+  street, eight officers standing and pathing, and whether a street lamp or sign can now land
+  in front of the wider approach (`Layout` keeps them off the lot's mouth only).
