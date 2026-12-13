@@ -478,7 +478,7 @@ function Shop.init()
 		TextSize = 15,
 		TextColor3 = C.Muted,
 		Text = "Gear is yours for good. Trolls go on your hotbar:\n"
-			.. "press its number (1-9), click to use. Each use spends one.",
+			.. "press its number (1-0; Q turns the page), click to use. Each use spends one.",
 		Parent = window,
 	})
 

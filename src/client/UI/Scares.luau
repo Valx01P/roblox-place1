@@ -523,7 +523,9 @@ local function intro(mode: string)
 		blackoutText.TextColor3 = d.Color
 		blackoutSub.Text = d.Blurb
 			.. "\n\n"
-			.. (d.Controls or "Click / F light · hold B wind · 1-9 items · Shift run · C crouch · E hide")
+			.. (
+				d.Controls or "Click / F light · hold B wind · 1-0 items (Q: more) · Shift run · C crouch · E hide"
+			)
 		task.wait(Config.introNameTime(mode))
 		if mine ~= introToken then
 			return
