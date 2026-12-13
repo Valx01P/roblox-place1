@@ -7,6 +7,7 @@
 -- build for when the model isn't there. `Parts.standClear` moves a planted bush out of whatever
 -- it was planted into (a wall, a window, a porch, a step): the houses' and the landmarks' yards.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -200,6 +201,25 @@ function Parts.folder(name: string, parent: Instance): Folder
 	f.Name = name
 	f.Parent = parent
 	return f
+end
+
+-- Street furniture a car knocks down (Career/Ram): `m` holds the whole prop, built and standing
+-- where it stays. `kind`: "Lamp" | "Mailbox" | "Sign" | "Bin" (what it costs the car, how it
+-- sounds). (Attr `Prop`, never `Kind`: that's a door's, to Search and Demolish.) What of it
+-- collides is CarSolid: a car meets it however thin it is (FreeCar drives through small clutter,
+-- and a post it drove through would never be knocked down).
+Parts.PROP_TAG = "CareerBreakProp"
+function Parts.breakable(m: Model?, kind: string): Model?
+	if m then
+		m:SetAttribute("Prop", kind)
+		CollectionService:AddTag(m, Parts.PROP_TAG)
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") and d.CanCollide then
+				d:SetAttribute("CarSolid", true)
+			end
+		end
+	end
+	return m
 end
 
 -- Creator Store props (from Night4/Kit) ------------------------------------------------------------

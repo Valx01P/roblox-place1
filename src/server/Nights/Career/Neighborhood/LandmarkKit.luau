@@ -1138,7 +1138,9 @@ function Kit.lampPost(
 )
 	local o = opts or {}
 	local base = Kit.pos(b, x, 0, z)
-	Parts.post(parent, base - Vector3.new(0, 0.4, 0), h + 0.4, 0.55, o.pole or C.Pole, M.Metal, { Name = "Pole" })
+	-- (One Model: a car takes the whole post down, and its light with it. Career/Ram.)
+	local m = Parts.model("LampPost", parent)
+	Parts.post(m, base - Vector3.new(0, 0.4, 0), h + 0.4, 0.55, o.pole or C.Pole, M.Metal, { Name = "Pole" })
 	local d = b.frame:VectorToWorldSpace(Vector3.new(dir.X, 0, dir.Z))
 	if d.Magnitude < 1e-3 then
 		d = b.frame.LookVector
@@ -1146,19 +1148,19 @@ function Kit.lampPost(
 	d = d.Unit
 	local arm = o.arm or 2.4
 	local top = base + Vector3.new(0, h, 0)
-	Parts.beam(parent, top, top + d * arm, 0.3, 0.3, o.pole or C.Pole, M.Metal, {
+	Parts.beam(m, top, top + d * arm, 0.3, 0.3, o.pole or C.Pole, M.Metal, {
 		Name = "Arm",
 		CanCollide = false,
 		CastShadow = false,
 	})
 	local headPos = top + d * arm - Vector3.new(0, 0.3, 0)
-	part(parent, Vector3.new(1.8, 0.4, 0.9), CFrame.lookAt(headPos, headPos + d), C.Lamp, M.Metal, {
+	part(m, Vector3.new(1.8, 0.4, 0.9), CFrame.lookAt(headPos, headPos + d), C.Lamp, M.Metal, {
 		Name = "LampHousing",
 		CanCollide = false,
 		CastShadow = false,
 	})
 	local glow = deco(
-		parent,
+		m,
 		Vector3.new(1.4, 0.12, 0.7),
 		CFrame.lookAt(headPos - Vector3.new(0, 0.25, 0), headPos - Vector3.new(0, 0.25, 0) + d),
 		o.glow or C.Sodium,
@@ -1167,6 +1169,7 @@ function Kit.lampPost(
 	)
 	b.lights += 1
 	Parts.spotLight(glow, Enum.NormalId.Bottom, range, o.angle or 120, brightness, o.color or C.Sodium, false)
+	Parts.breakable(m, "Lamp")
 end
 
 -- A wall pack: a small box on a wall at local `at`, lighting down and out along `out` (local).

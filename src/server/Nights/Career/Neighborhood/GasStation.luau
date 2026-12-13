@@ -418,8 +418,11 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			CastShadow = false,
 		})
 	end
-	if not Parts.store("TrashCan", grounds, Kit.cf(b, 11.6, 0.5, 3.0), 2.6) then
-		Kit.column(b, grounds, 11.6, 0.5, 3.0, 2.6, 1.3, DARK, M.Metal)
+	-- (A Model either way: a car knocks it flying, Career/Ram.)
+	if not Parts.breakable(Parts.store("TrashCan", grounds, Kit.cf(b, 11.6, 0.5, 3.0), 2.6), "Bin") then
+		local can = Parts.model("TrashCan", grounds)
+		Kit.column(b, can, 11.6, 0.5, 3.0, 2.6, 1.3, DARK, M.Metal)
+		Parts.breakable(can, "Bin")
 	end
 
 	-- The sales floor. -------------------------------------------------------------------------------------

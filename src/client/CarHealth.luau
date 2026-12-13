@@ -14,7 +14,8 @@ local RunService = game:GetService("RunService")
 
 local CarHealth = {}
 
-local TAGS = { "FreeCar", "CareerPoliceCar", "CareerPump" } -- (a gas pump takes a few rounds too: Career/Pumps)
+-- (A gas pump takes a few rounds too: Career/Pumps. So does a rusty old car: Career/Wrecks.)
+local TAGS = { "FreeCar", "CareerPoliceCar", "CareerPump", "CareerOldCar" }
 local ATTR = "CarHP"
 local SHOW = 6 -- seconds a bar stays after the last blow
 local GONE = 1.5 -- ...after the one that wrecked it

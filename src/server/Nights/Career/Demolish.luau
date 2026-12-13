@@ -93,7 +93,7 @@ local NO_CHAR = {
 }
 -- Tags other parts own (never touched here), but the ones handled below.
 -- (CareerBreakProp: a yard's mailbox and bin, a landmark's lamp post. A blast flings them as it
--- always has; Career/StreetProps only has the ones still standing where they were built.)
+-- always has; Career/Ram only has the ones still standing where they were built.)
 local OK_TAGS = { CareerLoose = true, CareerTorchable = true, CareerBreakProp = true }
 local SKIP_NAMES = {
 	Foundation = true,

@@ -2154,7 +2154,8 @@ around it (`Storage.spillCar`). A car that's gone up is `Burnt` for the night. C
 one car's blast sets off the next. `BLAST_GRACE` (Grenades, 1.5 s, player attr `BlastAt`): a
 player caught by one blast (or thrown by their own car) isn't hit again by the next in that
 moment, so a chain counts once. Studio: `career wreck [sit | boom | hp n | ram studs/s | fire |
-info]` (the car you're in, else the nearest), `career cars <Name|all> [lights] | clear`.
+info | bail [studs/s] | seats]` (the car you're in, else the nearest),
+`career cars <Name|all> [lights] | clear`.
 
 ## Body perks, the heavy carry, the tonic (agents; verified live: falls, carry, tonic stats)
 Body upgrades (server Career/Upgrades + Career/Body). Soft soles (Quiet, 3 levels) sets
@@ -3140,7 +3141,8 @@ sections above say what was seen. What changed on the way, and what was added af
 - **You see yourself at the wheel in third person** (`client/Avatar.seatedSelf`). Your own
   body was hidden whenever you sat, whatever the view; now only with the camera at your head.
 - **Space gets you out of a car** (`client/Vehicles/FreeCar`: `FreeCarExit` on Space as well as
-  E; the server's "Too fast to get out" still holds). The handbrake moved from Space to Left
+  E; the server's "Too fast to get out" held then, and is gone since: see "Jumping out"
+  below). The handbrake moved from Space to Left
   Shift (pad A as before); the car's hint line says so. Night 1's own car is as it was.
 - **The pale man in the park** (the skinwalker) has no body of its own to upload: its mesh
   was never made (see "let go" above). It wears the pale cave creep's (`EnemyRig.BORROWS`);
@@ -3299,3 +3301,131 @@ sections above say what was seen. What changed on the way, and what was added af
   stopped against something is still left alone. Which of the two it was in the lead's game
   was not measured (nobody rode while the recorder was in); both are closed. Not yet seen live:
   `night career scooter speed` reports the asked and the real speed while riding.
+- **Headlights: three lights a car, the far one 80 studs.** Driving, the road lit up a square
+  at a time with hard straight edges (seen in screenshots taken while the lead drove). Each car
+  carried six spotlights: a wide near pool, a 90-stud cone and a shadowed 150-stud throw on
+  each side. Past the distance it draws lights per pixel, the engine lights the world in
+  blocks and relights them a few per frame behind a light that moves, so the long, overlapping
+  beams always had stale blocks ahead of them. `Vehicles.HeadLayers` is now a near pool on each
+  side (120 degrees, 28 studs, no shadows) and one shadowed cone at the middle of the nose (50
+  degrees, 80 studs, brightness 6; `FreeCar/Rig` builds a layer marked `one` once, between the
+  two lamps). That is half the lights, one shadow map instead of two and about a quarter of
+  the volume to relight, with most of the beam inside what is drawn per pixel. It is a
+  mitigation chosen from the engine's behaviour, not a measured fix: the look at speed, the
+  reach at 46 mph and whether any blockiness is left all need a live drive. Night 1's wagon and
+  the police's own cars keep their lights.
+- **Jumping out.** Getting out of a car works at any speed. Space, E or X in a rolling car is a
+  jump: the player lands beside the door they would normally leave by, keeps 85% of the car's
+  velocity, and above 15 mph lands rolling for one to two seconds. It costs no health below 34
+  mph and at most 12% flat out, never the last point. The car rolls on with nobody at the
+  wheel: no throttle, no handbrake, steering easing straight, slowing by its normal drag, and
+  it crashes, runs things down and explodes by the same rules as a driven car (40 mph or more
+  into something solid). Until it stops or someone takes the wheel, what it does is credited
+  to the player who jumped (`driverOf`). Passengers stay in and can jump the same way. The
+  sinking-car rule is unchanged. Numbers are in `Vehicles.Car.Bail`. Studio:
+  `night wreck "bail 60"`. A runaway does not engine-brake (`si.runaway` in `Sim.step`: nobody
+  lifted off), so it slows at about 4 studs/s² on asphalt instead of 6: left at top speed it
+  is still at 40 mph or more for about 2.2 s and 125 studs (83 before). And a car its driver
+  left at 40 mph or more goes up on the next solid thing it meets at 60% of that (24 mph,
+  `Bail.BlowShare`; `c.jumpSpeed`), so the jump the lead asked for ("jump out going 40 plus and
+  the car explodes") ends in a blast for about 350 studs of road, not 125. Known limit: the
+  jumper is not spared their own car's blast. Not yet seen live.
+- **Made-up seats.** A car whose template has no seats gets four. The front row sits 2.6 to
+  4.5 studs behind the front edge of the cabin's glass rather than at the body's middle, with
+  a per-model figure in `SEAT_SETBACK` (the armored police SUV: 2.8, which moves its driver
+  from 48% to 38% of the way back from the nose, eye inside the window band). The back row is
+  22% of the body's length further back. A template's own seats are dropped and remade the
+  same way when the driver's seat is outside the body or more than 10% of its length behind
+  the middle. The front of every car is -Z. Studio: `night wreck seats`. The armored truck's
+  body is a shell with no cab in it, and the client hides parts marked `HideFromInside` from
+  riders in first person, but no part in the place carried the mark (checked in the lead's
+  running game: none). `Rig.build` now sets it itself, for the models in `SEAT_SETBACK` only:
+  every opaque part whose box holds a rider's eye (seat + 2.2). In first person the truck's
+  riders see out through its glass with the shell gone; zoomed out, the whole truck again.
+  Not yet seen live.
+- **Police cars keep clear of every other car, and of people.** A stolen police car is the
+  same model handed to FreeCar, not a copy. On the road police cars keep right of the middle,
+  so two that meet pass. At a call each takes a spot of its own: the curb if nothing stands
+  there or is bound for it, otherwise a car's length and a gap back along the road, otherwise
+  across it; a stolen car, the crew's car, a resident's or a wreck counts the same as another
+  police car. (Three armored trucks sent to one house 5.5 s apart used to park on one point;
+  measured in the lead's game.) A car standing in their lane is gone round where the road is
+  wide enough; otherwise they stop short of it, and after a wait pull up where they are rather
+  than push through. Going home, the station's lot takes one car at a time (a U-turn, then
+  straight back into its bay) while the rest wait on the road. A survivor on foot in a moving
+  police car's way is knocked aside (thrown, limp for 1.4 s, 5 health, never the last point,
+  once every 2.5 s) and the car keeps going; it stops only for residents, officers and someone
+  being cuffed. A police car's remaining health shows as a bar over it when hit (`CarHP` on
+  the model, every damage path, rounded down so a first scratch on the SUV's 250 shows).
+  Calls that named a player who has since died are called off, the backup after an officer's
+  death and the station alarm included. Checked with the real road code run offline on mock
+  cars (five to one curb, a stolen car on the spot, wrecks in the lane, five going home): no
+  overlap. Not yet seen live. Debug: `night backup [H1]`, `night copcar [hit n | boom]`.
+- **Street furniture breaks under a car** (new part `Career/Ram`; FreeCar's `onKnock` hook: a
+  night may say that something solid in a car's way gives). A car driven into a street lamp, a
+  landmark's lamp post, a mailbox, a street or For Sale or crossing sign, or a trash can at
+  more than a crawl (6 mph) knocks it down. The prop comes off its footing and is thrown the
+  way the car is going as loose debris, with a crunch; a lamp's light goes out and stays out
+  for the rest of the night. The car keeps going: a lamp post takes 40% of its speed and a few
+  hit points, a mailbox or sign a tenth, a bin hardly anything, and none of it counts as the
+  solid crash that blows a car up. A rolling car with nobody in it breaks them the same. At
+  most twelve pieces lie loose at once; older ones are fixed where they came to rest.
+  Everything stands again at the next job. About 110 to 120 lamps, 20 mailboxes, 10 signs and
+  20 to 25 bins a town (counted from the layout offline). `night prop` counts them;
+  `night prop break` breaks the nearest. Known gap: the police's and the residents' lists of
+  lit lamps are read once a town, so a lamp knocked down still counts as lit for who is "in
+  the dark". Not yet seen live.
+- **Creatures and cars.** A car in use has no physical body (the server moves it), so
+  creatures used to walk into it. Now walkers treat a slow or standing car as something to go
+  round (`Standing` on the model, `Steer`), and a small creature that ends up inside the body
+  is pushed out by the nearest side every step, as are bystanders at a standing car. A model
+  with no colliding part at all (the armored truck) gets an invisible hull. Who can hurt a
+  rider is unchanged: small creatures cannot see or bite someone seated, cultists ring the
+  car, Bigfoot watches, the teacher kills within 4.5 studs and pulls the rider out, and guards
+  and cops shoot through the car. Not yet seen live.
+- **A car breaks the building it hits.** A car driven into a house or landmark at 10 mph or
+  more during a job bites out the part it hit (`Demolish.blast` with `bite`): the wall, fence,
+  porch post or garage door within reach of its nose comes loose and is thrown inward, more of
+  it the faster the car (6 pieces at 10 mph, up to 16 at 37 mph and above). If the piece it
+  hit gave, the car loses 55% of its speed and takes ordinary crash damage; if nothing gave,
+  it is a wall and the usual crash rules apply. Fast enough to blow up (40 mph or more head
+  on, or a runaway's 24), the car does both: the wall is broken and the car goes up against
+  it. Windows break as before. The driver, or whoever jumped out, is credited. `night ram`
+  reports the last impact. Not yet seen live.
+- **Pumps and ramming cars.** A car driven or rolling into a gas pump at 8 mph or more sets it
+  off at once, exactly as if it had been shot out (`Pumps.blow`); neighbouring pumps chain as
+  usual and the car takes the blast like any car. Ramming another car at 10 mph or more costs
+  both at least 6 hit points, more with speed; if that empties the car that was run into, or
+  its engine was already dead, it explodes there and then, and the blast reaches the rammer by
+  the normal blast rule (about 35 hit points in a tail or side hit, all of it within 9 studs),
+  which may set it off too. A car at 5% goes up from a 10 mph ram. Police cruisers and the
+  rusty old cars take ram damage the same way; the armored truck has no colliding part for a
+  ram to meet. Every blast reaches nearby cars a fraction of a second later (0.15 to 0.35 s),
+  so a row of cars goes up one after another and no car explodes twice. `night ram hp [n]`
+  and `night ram pump` try both without driving. Not yet seen live.
+- **Base camp's parked cars blow up** (`Career/BaseCars`). The three parked cars at base camp
+  are live Career cars, not scenery: every weapon that hurts a car in town hurts them, by day,
+  the health bar shows over them, and at 100 hp gone they go up as a town car does, thrown,
+  with the blast, the burning fuel and a black husk left (13 pistol rounds, 25 from the AK, 9
+  blows of the bat, about 5 s of the flamethrower). Nobody can get in: they are locked, have
+  no keys and are switched off once parked. They are whole again at a session's start and when
+  the crew is back from a job at 7 AM; a bay still on fire gets its car when the fire is out.
+  The truck cannot be hurt: at base, a blast or fire that would have blown a car makes it
+  bang, rattle, lick flames at the grille for 6 seconds and smoke for 25, and nothing of it
+  changes; rounds, the bat and the axe do not count for it. Grenades, molotovs and the
+  fireball still cannot be used at base ("Save it for a job."), as before. Studio:
+  `night basecar [boom | hit n | reset | truck]`. Checked against stubs offline (55 cases);
+  not yet seen live.
+- **The rusty old cars blow up with enough shots.** The old cars nobody drives (the Creator
+  Store's OldCar, in town yards and by base camp's container, tag `CareerOldCar`) stay scenery
+  but take what a car takes (`Career/Wrecks`): 60 hp to a working car's 100, which is 8 pistol
+  rounds, 15 from the AK, 38 from the minigun or 5 blows of the bat. Rounds, the bat, the axe,
+  bolts, napalm, the flamethrower, blasts and fire all count, and what is left shows in
+  `CarHP`, so the health bar appears over them. Out of hp one goes up where it stands (it is
+  not thrown) with a car's blast, fuel and burning shell, and is left a black husk (attr
+  `Blown`) for the rest of the night. At 7 AM and at a session's start and end each husk is
+  swapped for the copy taken as it blew, so base camp's is whole when the crew is back and a
+  town's go with the town. `Wrecks.oldCar(inst)` and `Wrecks.hurtOld(inst, amount, by)` are
+  the calls for anything that is not a weapon, such as a car driven into one. Studio:
+  `career wreck old [boom | hp n | info]`. Checked against stubs offline (58 cases); whether
+  the model's parts take a round's ray needs a live shot.

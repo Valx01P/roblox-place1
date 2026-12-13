@@ -3,10 +3,11 @@
 --
 -- The base is a freight depot's fenced lot in Career's south-east corner (x 4600..4950, z 600..950),
 -- seen by day (the crew's back at 7 am; client Career/Session lights it): asphalt with painted bays
--- and a few parked cars, where the truck parks, the giant sell crate with its lever, the depot (an
--- office block and a warehouse with dock doors) with its generator, a container, light poles, and
--- the gate with the "back to the lobby" sign; grass and conifers round the outside. The fence is
--- closed: you only come and go in the truck (Session fades between the base and a job).
+-- and a few parked cars (live ones stand in their place, to shoot up: Career/BaseCars), where the
+-- truck parks, the giant sell crate with its lever, the depot (an office block and a warehouse
+-- with dock doors) with its generator, a container, light poles, and the gate with the "back to
+-- the lobby" sign; grass and conifers round the outside. The fence is closed: you only come and go
+-- in the truck (Session fades between the base and a job).
 --
 -- The truck is one anchored model that moves (Base.moveTruck): parked here between jobs, at the
 -- job's TruckSpot during one. Its frame: the pivot is on the ground under it; LookVector is the
@@ -1513,12 +1514,21 @@ local function parkedCar(parent: Instance, kind: string, cf: CFrame): Model?
 end
 
 -- The parked cars (nose in, a little crooked, as people park) and an old wreck by the container.
+-- The three are scenery as built here; Career/BaseCars stands a live one (a Career FreeCar: shot,
+-- burnt and blown up as the town's are) in each one's place, from `parked` (Base.parkedCars), and
+-- the scenery stays wherever it can't.
+local parked: { { kind: string, cf: CFrame, model: Model? } } = {}
 local function cars(parent: Instance)
 	local m = model("ParkedCars", parent)
 	for _, c in { { "Minivan", 4716.3, 0.02 }, { "Sedan", 4739.6, -0.025 }, { "MuscleCar", 4808.2, 0.015 } } do
-		parkedCar(m, c[1], CFrame.new(c[2], TOP, 739.6) * CFrame.Angles(0, c[3], 0))
+		local cf = CFrame.new(c[2], TOP, 739.6) * CFrame.Angles(0, c[3], 0)
+		table.insert(parked, { kind = c[1], cf = cf, model = parkedCar(m, c[1], cf) })
 	end
-	store("OldCar", m, CFrame.new(4730, TOP, 802) * CFrame.Angles(0, 0.4, 0), 1.15)
+	local old = store("OldCar", m, CFrame.new(4730, TOP, 802) * CFrame.Angles(0, 0.4, 0), 1.15)
+	if old then
+		-- (Shot up and blown as the town's are, and whole again when the crew's back: Career/Wrecks.)
+		CollectionService:AddTag(old, "CareerOldCar")
+	end
 end
 
 -- Round the outside of the fence: grass, conifers and bushes, clear of the drive in. Planted a
@@ -1934,6 +1944,13 @@ Base.TOP = TOP
 
 function Base.root(): Folder?
 	return root
+end
+
+-- The three parked cars' spots (the list itself, for Career/BaseCars to keep): what stands on each
+-- (CreatorStore.Cars.<kind>), where (its tyres on cf, its nose along cf's look), and the scenery
+-- built there (nil once a live car has taken its place).
+function Base.parkedCars(): { { kind: string, cf: CFrame, model: Model? } }
+	return parked
 end
 
 -- The shop computer's screen (its Front face looks at whoever's using it).

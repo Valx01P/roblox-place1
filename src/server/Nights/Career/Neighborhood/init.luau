@@ -560,6 +560,7 @@ local function streetLight(town: Town, parent: Instance, l: Layout.Lamp)
 	-- Down onto the road: one wide sodium cone (no shadows: it's outside). The neon lens is the
 	-- glow you see from down the street. (Every one lit: the user wants the town well lit.)
 	Parts.spotLight(head, Enum.NormalId.Bottom, spec.range, spec.angle, spec.brightness, C.Sodium, false)
+	Parts.breakable(m, "Lamp") -- (a car takes it down, and its light with it: Career/Ram)
 end
 
 local function signBlades(blade: BasePart, text: string, color: Color3)
@@ -597,6 +598,7 @@ local function sign(town: Town, parent: Instance, s: { [string]: any })
 		)
 		signBlades(blade, text, Color3.fromRGB(226, 230, 224))
 	end
+	Parts.breakable(m, "Sign")
 end
 
 -- Houses -------------------------------------------------------------------------------------------------
@@ -988,6 +990,7 @@ local function oldCar(parent: Instance, cf: CFrame)
 	end
 	if m then
 		CollectionService:AddTag(m, "SteerAround") -- (creatures walk round it: server/Steer)
+		CollectionService:AddTag(m, "CareerOldCar") -- (shot up and blown as a car is: Career/Wrecks' old cars)
 	end
 end
 
@@ -1301,15 +1304,18 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 	house.curb = CFrame.lookAt(cpos, cpos + Vector3.new(t.X, 0, t.Y))
 
 	-- Mailbox by the driveway mouth (leaning at the run-down ones), a trash can on the other side.
+	-- (Each one Model: what a car knocks flying, Career/Ram.)
 	local mb = frame * CFrame.new(dx + 6 * (if kind == "Rich" then 1.4 else 1), gy, edge + 1.2)
 	if rundown then
 		mb = mb * CFrame.Angles(0, 0, math.rad(rng:NextNumber(6, 12)))
 	end
-	Parts.post(yard, mb.Position - Vector3.new(0, 0.3, 0), 4, 0.35, C.Fence, M.Wood)
-	part(yard, Vector3.new(1, 1.1, 1.8), mb * CFrame.new(0, 4.2, 0), C.Mailbox, M.Metal, { Name = "Mailbox" })
-	deco(yard, Vector3.new(0.1, 0.8, 0.25), mb * CFrame.new(0.55, 4.6, 0.4), Color3.fromRGB(170, 52, 44), M.Metal)
+	local mail = Parts.model("Mailbox", yard)
+	Parts.post(mail, mb.Position - Vector3.new(0, 0.3, 0), 4, 0.35, C.Fence, M.Wood)
+	part(mail, Vector3.new(1, 1.1, 1.8), mb * CFrame.new(0, 4.2, 0), C.Mailbox, M.Metal, { Name = "Mailbox" })
+	deco(mail, Vector3.new(0.1, 0.8, 0.25), mb * CFrame.new(0.55, 4.6, 0.4), Color3.fromRGB(170, 52, 44), M.Metal)
+	Parts.breakable(mail, "Mailbox")
 	if kind ~= "Rich" then
-		storeProp("TrashCan", yard, frame * CFrame.new(dx - 6.5, gy, edge + 2), 3.6, 3)
+		Parts.breakable(storeProp("TrashCan", yard, frame * CFrame.new(dx - 6.5, gy, edge + 2), 3.6, 3), "Bin")
 	end
 
 	-- What the yard's planting keeps off (frame-local): the house and all that stands on it
@@ -1445,11 +1451,12 @@ end
 
 -- A for-sale board on two posts, `cf` on the ground, its face (-Z) to the road.
 local function saleSign(parent: Instance, cf: CFrame, rng: Random)
+	local m = Parts.model("ForSale", parent)
 	for _, x in { -1.9, 1.9 } do
-		Parts.post(parent, (cf * CFrame.new(x, -0.4, 0)).Position, 5.2, 0.3, C.White, M.Wood)
+		Parts.post(m, (cf * CFrame.new(x, -0.4, 0)).Position, 5.2, 0.3, C.White, M.Wood)
 	end
 	local board = part(
-		parent,
+		m,
 		Vector3.new(4.6, 2.4, 0.14),
 		cf * CFrame.new(0, 3.6, 0) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-2, 2))),
 		Color3.fromRGB(216, 212, 202),
@@ -1457,6 +1464,7 @@ local function saleSign(parent: Instance, cf: CFrame, rng: Random)
 		{ Name = "SaleSign" }
 	)
 	signBlades(board, "For Sale", Color3.fromRGB(128, 40, 36))
+	Parts.breakable(m, "Sign")
 end
 
 local function buildVacant(town: Town, parent: Instance, lot): Rect
@@ -1611,12 +1619,14 @@ local function bench(parent: Instance, cf: CFrame, rng: Random)
 end
 
 local function bin(parent: Instance, at: Vector3)
-	if storeProp("TrashCan", parent, CFrame.new(at), 3.4, 3) then
+	if Parts.breakable(storeProp("TrashCan", parent, CFrame.new(at), 3.4, 3), "Bin") then
 		return
 	end
 	local green = Color3.fromRGB(46, 58, 48)
-	Parts.post(parent, at - Vector3.new(0, 0.2, 0), 3.2, 1.7, green, M.Metal, { Name = "Bin" })
-	Parts.disc(parent, at + Vector3.new(0, 3.1, 0), 1.9, 0.2, green, M.Metal, { Name = "Lid" })
+	local m = Parts.model("TrashCan", parent)
+	Parts.post(m, at - Vector3.new(0, 0.2, 0), 3.2, 1.7, green, M.Metal, { Name = "Bin" })
+	Parts.disc(m, at + Vector3.new(0, 3.1, 0), 1.9, 0.2, green, M.Metal, { Name = "Lid" })
+	Parts.breakable(m, "Bin")
 end
 
 -- A round bed: a low stone curb, the soil (the terrain's), clumps of leaves with flowers on them.
@@ -1672,6 +1682,7 @@ local function parkLamp(town: Town, parent: Instance, p: Vector2)
 	CollectionService:AddTag(head, "CareerStreetLight")
 	table.insert(town.streetLights, head)
 	Parts.spotLight(head, Enum.NormalId.Bottom, PARK_LAMP.range, PARK_LAMP.angle, PARK_LAMP.brightness, C.Bulb, false)
+	Parts.breakable(m, "Lamp")
 end
 
 local function parkTree(parent: Instance, base: Vector3, rng: Random)
@@ -2152,6 +2163,7 @@ local function extras(town: Town, parent: Instance, rng: Random)
 				)
 				signBlades(blade, text, C.Black)
 			end
+			Parts.breakable(m, "Sign")
 		end
 	end
 	-- Road closed, just inside the east boundary (the police come in past it).

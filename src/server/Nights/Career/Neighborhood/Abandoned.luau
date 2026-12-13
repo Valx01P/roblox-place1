@@ -771,11 +771,13 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			}
 		)
 	end
-	-- A mailbox on a leaning post outside the fence.
+	-- A mailbox on a leaning post outside the fence. (One Model: a car knocks it flying,
+	-- Career/Ram.)
 	do
 		local cf = Kit.cf(b, 5, 0, FZ - 0.9) * CFrame.Angles(0.12, 0, -0.08)
+		local mail = Parts.model("Mailbox", grounds)
 		Parts.part(
-			grounds,
+			mail,
 			Vector3.new(0.4, 4.4, 0.4),
 			cf * CFrame.new(0, 1.8, 0),
 			OLD_WOOD,
@@ -783,7 +785,7 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			{ Name = "MailboxPost" }
 		)
 		Parts.part(
-			grounds,
+			mail,
 			Vector3.new(1.1, 1.1, 1.9),
 			cf * CFrame.new(0, 4.4, 0),
 			Color3.fromRGB(70, 60, 54),
@@ -792,6 +794,7 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				Name = "Mailbox",
 			}
 		)
+		Parts.breakable(mail, "Mailbox")
 	end
 	-- Flagstones to the porch, cracked and sunk.
 	do

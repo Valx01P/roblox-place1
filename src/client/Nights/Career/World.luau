@@ -377,11 +377,20 @@ local function flicker(head: BasePart, len: number?, rest: number?)
 	end
 	task.spawn(function()
 		local stop = os.clock() + (len or rand(1.1, 2.3))
-		while os.clock() < stop and head.Parent do
+		-- (Dead mid-stutter: a car's knocked it down, server Career/Ram. Its light's off and its
+		-- lens dark from there, and neither's lit again from here: only the brightness goes back to
+		-- full, for a town that's kept and its lamp stood up again.)
+		while os.clock() < stop and head.Parent and not head:GetAttribute("Dead") do
 			set(if math.random() < 0.55 then rand(0, 0.15) else rand(0.6, 1))
 			task.wait(rand(0.04, 0.18))
 		end
-		set(rest or 1)
+		if head:GetAttribute("Dead") then
+			for i, l in lights do
+				l.Brightness = bright[i]
+			end
+		else
+			set(rest or 1)
+		end
 		flickering[head] = nil
 	end)
 end

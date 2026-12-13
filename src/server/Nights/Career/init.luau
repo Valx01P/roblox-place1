@@ -14,9 +14,13 @@
 --   Wounds, Cops, Police   hits, armor, downed and medkits; the police and the five-car pool (K)
 --   Monsters, Creatures   what's out in the dark (M)
 --   SpellBook    the spell book: cave creeps called up on the crew's side (server/Minions summon)
---   Wrecks       Career cars' wear, and a 40 mph crash going up (fire, the blast, the trunk spilt)
+--   Wrecks       Career cars' wear, and a 40 mph crash going up (fire, the blast, the trunk spilt); the rusty old
+--                cars nobody drives, shot up and blown the same
 --   Pumps        the gas station's fuel pumps: shot, one goes up, and the rest of the forecourt after it
+--   Ram          what a car's driven into: street furniture knocked down (a lamp's light with it), a
+--                building's wall broken in (Demolish's bite), a pump set off, a police car hurt
 --   Parked       cars on driveways to steal (lockpick or a bat through the glass, Hotwiring), the chop spot
+--   BaseCars     base camp's parked cars, live Career cars (shot, burnt, blown up; new at 7 AM), the truck's show
 --   Hacker       the Hacking perk: stolen cards run for cash, the card skimmer, the town's ATM (client Career/Hacker)
 --   Demolish     a fireball's blast tearing a house apart (loose debris, settled, put back at 7 AM)
 --   Oxygen       100% oxygen: the mask, 45 s of flight, fire from the fingertips (client Career/Oxygen)
@@ -80,7 +84,9 @@ local PARTS = {
 	"Police",
 	"Wrecks", -- (cars going up: after Grenades, whose blast it sets off)
 	"Pumps", -- (the gas station's pumps going up: after Grenades and Demolish, whose blast and debris it sets off)
+	"Ram", -- (what a car's driven into: after Demolish, whose bite it takes and whose morning comes first, and Pumps)
 	"Parked", -- (cars on driveways to steal, the chop spot: after Wrecks and Storage)
+	"BaseCars", -- (base camp's parked cars, live, the truck's show: after Wrecks, whose hp they get, and Grenades)
 	"Hacker", -- (cards run for cash, the skimmer, the ATM: after Loot, whose cards it counts, and Cops)
 	"Monsters",
 	"Creatures",
