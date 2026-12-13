@@ -816,8 +816,19 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	pcall(Nature.gnarled, grounds, Kit.pos(b, 35, 0, -26), rng, 0.9)
 	pcall(Nature.snag, grounds, Kit.pos(b, 35, 0, 25), rng, 1.0)
 	pcall(Nature.stump, grounds, Kit.pos(b, -31, 0, 22), rng)
+	-- (Each bush and weed is planted, then stood clear of the walls and their boards, the porch
+	-- with its fallen corner, its steps, and the back stoop: Parts.standClear.)
+	local keep: { Parts.Solid } = {
+		{ x0 = HX0 - IN - 0.5, x1 = HX1 + IN + 0.5, z0 = HZ0 - IN - 0.5, z1 = HZ1 + IN + 0.5 },
+		{ x0 = -9, x1 = 9.2, z0 = -22, z1 = HZ0 },
+		{ x0 = -2.6, x1 = 2.6, z0 = -24.2, z1 = -22 },
+		{ x0 = 7, x1 = 13, z0 = HZ1, z1 = 20 },
+	}
 	for _, p in { { -21.5, -18.6 }, { 21.5, -18.6 }, { -25.6, 4 }, { 25.6, -3 }, { -14, HZ1 + 2.4 } } do
-		pcall(Nature.bush, grounds, Kit.pos(b, p[1], 0, p[2]), rng, true)
+		local ok, bush = pcall(Nature.bush, grounds, Kit.pos(b, p[1], 0, p[2]), rng, true)
+		if ok then
+			Parts.standClear(bush, b.frame, keep)
+		end
 	end
 	do
 		local placed = 0
@@ -829,7 +840,10 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			local onPath = math.abs(x) < 3.5 and z < -22
 			local nearTree = (Vector2.new(x, z) - Vector2.new(-33, -24)).Magnitude < 4
 			if not inHouse and not onPath and not nearTree then
-				pcall(Nature.undergrowth, grounds, Kit.pos(b, x, 0, z), rng)
+				local ok, brush = pcall(Nature.undergrowth, grounds, Kit.pos(b, x, 0, z), rng)
+				if ok then
+					Parts.standClear(brush, b.frame, keep)
+				end
 				placed += 1
 			end
 		end

@@ -787,9 +787,13 @@ end
 
 local function insideBush(position: Vector3): boolean
 	for _, p in bushParts do
-		local r = p:GetAttribute("Radius") or p.Size.X / 2
-		if (p.Position - position).Magnitude < r * 0.95 then
-			return true
+		-- (One taken out since the list was made hides nobody: Career's Parts.standClear removes
+		-- a bush it finds no room for.)
+		if p.Parent then
+			local r = p:GetAttribute("Radius") or p.Size.X / 2
+			if (p.Position - position).Magnitude < r * 0.95 then
+				return true
+			end
 		end
 	end
 	return false

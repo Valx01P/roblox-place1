@@ -44,6 +44,7 @@ local FL = Houses.FL
 local GROUP = "Career" -- Search group (Search.reset("Career") shuts and relocks every door)
 Houses.GROUP = GROUP
 local OUT_T, IN_T = 0.4, 0.4 -- exterior wall: siding layer + drywall layer (0.8 in all)
+local SILL = 0.9 -- an outside wall's line → the outer edge of its windows' sills
 local INT_T = 0.5 -- interior walls
 local UP_SLAB, CEIL_T = 0.6, 0.4 -- the upstairs floor's and the top ceiling's thickness
 local LOCKED_TEXT = "Locked."
@@ -555,6 +556,17 @@ local function localPoint(alongX: boolean, line: number, s: number, y: number, o
 	return Vector3.new(line + out, y, s)
 end
 
+-- Notes a piece of the house that stands on the ground (frame-local x0..x1 × z0..z1) on
+-- `house.solids`: what the yard's bushes are kept clear of (Parts.standClear).
+local function solid(ctx: Ctx, x0: number, x1: number, z0: number, z1: number)
+	table.insert(ctx.house.solids, {
+		x0 = math.min(x0, x1),
+		x1 = math.max(x0, x1),
+		z0 = math.min(z0, z1),
+		z1 = math.max(z0, z1),
+	})
+end
+
 -- A glass pane in an opening. `floorAttr` counts from the ground (0); `lit` = the room behind it
 -- has its light on (the glass glows warm from the street).
 local function window(
@@ -725,6 +737,12 @@ local function door(
 		end
 		step(2.4, -0.05, outward * (OUT_T + 1.2))
 		step(1.3, -FL / 2, outward * (OUT_T + 2.4 + 0.65))
+		local far = line + outward * (OUT_T + 2.4 + 1.3)
+		if alongX then
+			solid(ctx, mid - w / 2, mid + w / 2, line, far)
+		else
+			solid(ctx, line, far, mid - w / 2, mid + w / 2)
+		end
 	end
 	if ctx.rng:NextNumber() < 0.6 then
 		local lamp = deco(
@@ -1066,6 +1084,8 @@ local function porch(ctx: Ctx)
 		M.WoodPlanks,
 		{ Name = "Step" }
 	)
+	solid(ctx, x0, x1, zf - depth, zf)
+	solid(ctx, c - 2.3, c + 2.3, zf - depth - 1.4, zf - depth)
 	-- (A run-down porch has lost a post, and its roof sags toward the gap.)
 	for i, x in { x0 + 0.4, x1 - 0.4 } do
 		if not (rundown and i == 2) then
@@ -1183,6 +1203,7 @@ local function garage(ctx: Ctx)
 		table.insert(ctx.house.corners, p)
 	end
 	ctx.house.garage = { x0 = gx0, x1 = gx1, z0 = gz0, z1 = gz1 }
+	solid(ctx, gx0 - SILL, gx1 + SILL, gz0 - 0.3, gz1 + 0.3)
 end
 
 -- The basement's shell: thick concrete walls from the outside line in past the terrain's bulge,
@@ -1251,6 +1272,8 @@ local function deck(ctx: Ctx): { CFrame }
 		M.WoodPlanks,
 		{ Name = "Step" }
 	)
+	solid(ctx, dk.x0, dk.x1, dk.z0, dk.z1)
+	solid(ctx, cx - 3, cx + 3, dk.z1, dk.z1 + 1.4)
 	-- Two poles at the deck's far corners, a string of bulbs from each to the eave.
 	for i, x in { dk.x0 + 1, dk.x1 - 1 } do
 		local base = (frame * CFrame.new(x, 0, dk.z1 - 0.6)).Position
@@ -1373,8 +1396,10 @@ end
 
 -- Builds one house in `frame`. Returns the house record (docs/CAREER.md `out.Houses[i]`, minus
 -- `curb`, `kind`, `tier`, `leash` and `guardRoutes`, which the neighborhood sets from the lot)
--- plus `frame`, `doorStates` (Search.door states: :set(true) opens one) and `footprint`
--- (frame-local x0..x1 × z0..z1, garage and deck included).
+-- plus `frame`, `doorStates` (Search.door states: :set(true) opens one), `footprint`
+-- (frame-local x0..x1 × z0..z1, garage and deck included) and `solids` (frame-local rectangles:
+-- the walls out to their sills, the porch and its step, the garage, the deck, the back doors'
+-- steps; the yard's bushes are stood clear of them).
 function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [string]: any }
 	local rng = Random.new(spec.seed)
 	local t = TEMPLATES[spec.template](spec)
@@ -1402,6 +1427,7 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 		cameras = {},
 		safes = {},
 		speakers = {},
+		solids = {},
 	}
 	house.windowsFolder = Parts.folder("Windows", model)
 	house.doorsFolder = Parts.folder("Doors", model)
@@ -1449,6 +1475,7 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 		)
 		model.PrimaryPart = base
 	end
+	solid(ctx, -w / 2 - SILL, w / 2 + SILL, -d / 2 - SILL, d / 2 + SILL)
 	local downHole: Rect? = nil
 	local dn = t.down
 	if hasBasement and dn then

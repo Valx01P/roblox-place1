@@ -41,6 +41,7 @@ local IW = 0.25
 local GS = { x0 = -4, x1 = 4, z0 = -1, z1 = 17 }
 -- The basement stair (treads), rising toward +X from the cellar to the back of the hall.
 local BS = { x0 = -9.2, x1 = 9, z0 = 20.5, z1 = 25 }
+local UPLIGHTS = { -32, -20, 20, 32 } -- the façade's uplights (x), on the ground 1.6 off the wall
 
 local function V(x: number, z: number): Vector2
 	return Vector2.new(x, z)
@@ -333,8 +334,20 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			pcall(Nature.forestTree, grounds, Kit.pos(b, p[1], 0, p[2]), rng, "mixed")
 		end
 	end
+	-- (Planted along the front, then stood clear of the walls and their sills, the portico and
+	-- its steps, and the uplights: Parts.standClear.)
+	local keep: { Parts.Solid } = {
+		{ x0 = HX0 - IN - 0.5, x1 = HX1 + IN + 0.5, z0 = HZ0 - IN - 0.5, z1 = HZ1 + IN + 0.5 },
+		{ x0 = -11, x1 = 11, z0 = -24.8, z1 = HZ0 },
+	}
+	for _, x in UPLIGHTS do
+		table.insert(keep, { x0 = x - 0.5, x1 = x + 0.5, z0 = HZ0 - 1.9, z1 = HZ0 - 1.3 })
+	end
 	for _, x in { -36, -26, -16, 16, 26, 36 } do
-		pcall(Nature.bush, grounds, Kit.pos(b, x, 0, HZ0 - 3.2), rng, true)
+		local ok, bush = pcall(Nature.bush, grounds, Kit.pos(b, x, 0, HZ0 - 3.2), rng, true)
+		if ok then
+			Parts.standClear(bush, b.frame, keep)
+		end
 	end
 
 	-- Outside lights: floods on the wall's corners, uplights on the façade, terrace lanterns.
@@ -348,7 +361,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			})
 		end
 	end
-	for _, x in { -32, -20, 20, 32 } do
+	for _, x in UPLIGHTS do
 		Kit.spot(b, grounds, Vector3.new(x, 0.5, HZ0 - 1.6), Vector3.new(x, 26, HZ0), 32, 50, 0.9, {
 			head = Vector3.new(0.9, 0.6, 0.4),
 		})

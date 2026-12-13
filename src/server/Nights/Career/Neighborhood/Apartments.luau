@@ -403,12 +403,28 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.wallPack(b, shell, Vector3.new(3.5, FLOOR0 + 8.6, BZ1 + IN + 0.4), Vector3.new(0, 0, 1), 26, 1.3)
 	Kit.wallPack(b, shell, Vector3.new(BX0 - IN - 0.4, FLOOR0 + 9, 2), Vector3.new(-1, 0, 0), 30, 1.2)
 	Kit.wallPack(b, shell, Vector3.new(BX1 + IN + 0.4, FLOOR0 + 9, 2), Vector3.new(1, 0, 0), 30, 1.2)
-	-- A dumpster out the back; bushes along the front (somewhere to hide).
+	-- A dumpster out the back; bushes along the front (somewhere to hide): planted under the
+	-- windows, then stood clear (Parts.standClear) of the walls and their sills, the landing, the
+	-- walk, the floods and the lamp posts, on the plot or the verge in front of it.
 	Kit.box(b, grounds, 12, 18, 0, 4.2, BZ1 + IN + 0.4, BZ1 + IN + 3.2, Color3.fromRGB(46, 84, 62), M.Metal, {
 		Name = "Dumpster",
 	})
+	local keep: { Parts.Solid } = {
+		{ x0 = BX0 - IN - 0.5, x1 = BX1 + IN + 0.5, z0 = BZ0 - IN - 0.5, z1 = BZ1 + IN + 0.5 },
+		{ x0 = -6, x1 = 6, z0 = BZ0 - 4.3, z1 = BZ0 },
+		{ x0 = -2.5, x1 = 2.5, z0 = roadEdge, z1 = BZ0 - 4, gap = 0 },
+	}
+	for _, sx in { -1, 1 } do
+		local fx, lx = sx * (BX1 + 2), sx * 11
+		table.insert(keep, { x0 = fx - 0.8, x1 = fx + 0.8, z0 = BZ0 - 3.6, z1 = BZ0 - 2.4 })
+		table.insert(keep, { x0 = lx - 0.3, x1 = lx + 0.3, z0 = FE + 2.7, z1 = FE + 3.3 })
+	end
+	local verge: Parts.Solid = { x0 = -W / 2, x1 = W / 2, z0 = math.min(roadEdge, FE - 4), z1 = D / 2 }
 	for _, x in { -24, -15, 15, 24 } do
-		pcall(Nature.bush, grounds, Kit.pos(b, x, 0, BZ0 - 2.6), rng, true)
+		local ok, bush = pcall(Nature.bush, grounds, Kit.pos(b, x, 0, BZ0 - 2.6), rng, true)
+		if ok then
+			Parts.standClear(bush, b.frame, keep, verge)
+		end
 	end
 
 	house.front = Kit.facing(b, 0, 0.6, BZ0 - 5, 0, BZ0)

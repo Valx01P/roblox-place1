@@ -4,7 +4,8 @@
 -- Creator Store props come from ServerStorage.CreatorStore (assets/CreatorStore.rbxm), stripped
 -- of anything that could run or talk. `Parts.fit` takes the heist models the lead stocks under
 -- CreatorStore.Career (docs/CAREER.md, "Creator Store models"); every caller keeps a primitive
--- build for when the model isn't there.
+-- build for when the model isn't there. `Parts.standClear` moves a planted bush out of whatever
+-- it was planted into (a wall, a window, a porch, a step): the houses' and the landmarks' yards.
 
 local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
@@ -340,6 +341,123 @@ function Parts.settle(m: Model, skip: { Instance }?): boolean
 	end
 	m:PivotTo(m:GetPivot() + Vector3.new(0, best - lo, 0))
 	return true
+end
+
+-- Planting -------------------------------------------------------------------------------------------
+
+-- A rectangle of ground, in some frame's local XZ, that planting keeps off: leaves stay `gap`
+-- clear of it (default LEAF_GAP; 0 for flat ground such as a drive: they may come up to its edge).
+export type Solid = { x0: number, x1: number, z0: number, z1: number, gap: number? }
+
+local LEAF_GAP = 0.5
+local SPOT_STEP = 0.25 -- the grid of spots a bush is tried on
+local SPOT_REACH = 14 -- the furthest one is moved
+
+-- That grid's offsets out to SPOT_REACH, nearest first (made once).
+local spots: { Vector2 }? = nil
+local function spotOffsets(): { Vector2 }
+	if spots then
+		return spots
+	end
+	local list: { Vector2 } = {}
+	local n = math.floor(SPOT_REACH / SPOT_STEP)
+	for i = -n, n do
+		for k = -n, n do
+			local o = Vector2.new(i * SPOT_STEP, k * SPOT_STEP)
+			if (i ~= 0 or k ~= 0) and o.Magnitude <= SPOT_REACH then
+				table.insert(list, o)
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		local da, db = a.X * a.X + a.Y * a.Y, b.X * b.X + b.Y * b.Y
+		if da ~= db then
+			return da < db
+		elseif a.X ~= b.X then
+			return a.X < b.X
+		end
+		return a.Y < b.Y
+	end)
+	spots = list
+	return list
+end
+
+-- Stands a planted bush clear of what's built round it. `m` is a model of leaf balls (Map/Nature's
+-- bush or undergrowth), planted where the caller wants it; `solids` are rectangles in `frame`'s
+-- local XZ (a building's walls out to their sills, its porch, steps, garage; a drive, a walk);
+-- `within`, if given, is the ground it must stay on. A bush with a ball nearer a rectangle than
+-- its gap (inside a wall, through a window, across a step) is slid, whole, to the nearest spot
+-- where none is: as it stands, else turned a quarter about its first ball; taken out if there's
+-- no such spot within SPOT_REACH. No randomness, and the bush keeps its shape: a seed's town is
+-- the same but for where these stand. True if it's still there.
+function Parts.standClear(m: Model, frame: CFrame, solids: { Solid }, within: Solid?): boolean
+	local balls: { BasePart } = {}
+	local xs: { number }, zs: { number }, rs: { number } = {}, {}, {}
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			local l = frame:PointToObjectSpace(d.Position)
+			table.insert(balls, d)
+			table.insert(xs, l.X)
+			table.insert(zs, l.Z)
+			table.insert(rs, math.max(d.Size.X, d.Size.Z) / 2)
+		end
+	end
+	if #balls == 0 then
+		return true
+	end
+	-- (x0, x1, z0, z1, gap) in order, whichever way round the caller gave them.
+	local rects: { { number } } = {}
+	for _, s in solids do
+		table.insert(rects, {
+			math.min(s.x0, s.x1),
+			math.max(s.x0, s.x1),
+			math.min(s.z0, s.z1),
+			math.max(s.z0, s.z1),
+			s.gap or LEAF_GAP,
+		})
+	end
+	local px, pz = xs[1], zs[1]
+	-- Ball i's centre, turned or not, moved by (ox, oz).
+	local function at(i: number, turned: boolean, ox: number, oz: number): (number, number)
+		if turned then
+			return px - (zs[i] - pz) + ox, pz + (xs[i] - px) + oz
+		end
+		return xs[i] + ox, zs[i] + oz
+	end
+	local function clear(turned: boolean, ox: number, oz: number): boolean
+		for i, r in rs do
+			local x, z = at(i, turned, ox, oz)
+			if within and (x - r < within.x0 or x + r > within.x1 or z - r < within.z0 or z + r > within.z1) then
+				return false
+			end
+			for _, s in rects do
+				local ex = x - math.clamp(x, s[1], s[2])
+				local ez = z - math.clamp(z, s[3], s[4])
+				local reach = r + s[5]
+				if ex * ex + ez * ez < reach * reach then
+					return false
+				end
+			end
+		end
+		return true
+	end
+	if clear(false, 0, 0) then
+		return true
+	end
+	for _, turned in { false, true } do
+		for _, o in spotOffsets() do
+			if clear(turned, o.X, o.Y) then
+				for i, p in balls do
+					local x, z = at(i, turned, o.X, o.Y)
+					local y = frame:PointToObjectSpace(p.Position).Y
+					p.CFrame = p.CFrame.Rotation + frame:PointToWorldSpace(Vector3.new(x, y, z))
+				end
+				return true
+			end
+		end
+	end
+	m:Destroy()
+	return false
 end
 
 -- Welds an unanchored `part` to `to` (it then moves with `to`: a safe's dial on its door).

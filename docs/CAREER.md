@@ -3103,6 +3103,20 @@ sections above say what was seen. What changed on the way, and what was added af
   how 28 and 40 feel, the run cycle at those speeds, the weave near walls. Left as it was, and
   the lead's to decide: after a kill it still walks off and despawns once unseen (`stays`
   would keep it on the rest of the crew).
+- **Bushes stand clear of the buildings** (`Neighborhood/Parts.standClear`). Every house got
+  two hiding bushes 3.4 studs in front of its wall; a bush is 8 to 13 studs across, so every one
+  of them was through the wall and most through a front window. Each bush and weed a house or
+  landmark plants is still built where it always was (same seed, same shape), then slid to the
+  nearest spot where no leaf ball is within 0.5 studs of anything standing there: the walls out
+  to their window sills, the porch and its step, the garage, the deck and the back-door steps
+  (`Houses.build` returns these as `solids`), plus the drive, the front walk and a run-down
+  lot's couch. The Apartments, the Mansion and the Abandoned house pass their own rectangles.
+  A bush with no clear spot within 14 studs, as it stands or turned a quarter, is taken out
+  (about 1 in 700, only at run-down lots; `Survivors.insideBush` skips a removed one). The
+  apartment block's bushes now stand on the verge between its front wall and the road: there
+  isn't room for them on the plot. Checked off line against the real geometry with a stand-in
+  random stream (house bushes through their house: 5,382 of 5,382 before, 0 after); not yet
+  seen in a live town.
 - **The pale man in the park** (the skinwalker) has no body of its own to upload: its mesh
   was never made (see "let go" above). It wears the pale cave creep's (`EnemyRig.BORROWS`);
   a session started before that change shows the stand-in block.

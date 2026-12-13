@@ -1119,7 +1119,8 @@ local function richYard(
 end
 
 -- The run-down lot's junk: tyres, bin bags, a mattress against the wall, a couch on the lawn.
-local function hoodJunk(yard: Instance, lot, frame: CFrame, size: Vector2, rng: Random)
+-- (`keep`: what the yard's planting keeps off, as buildLot has it.)
+local function hoodJunk(yard: Instance, lot, frame: CFrame, size: Vector2, rng: Random, keep: { Parts.Solid })
 	local w, d = size.X, size.Y
 	local gy = -FL
 	local side = if lot.mirror then 1 else -1 -- (away from the drive)
@@ -1174,8 +1175,11 @@ local function hoodJunk(yard: Instance, lot, frame: CFrame, size: Vector2, rng: 
 			{ w = 6 }
 		)
 	end
+	-- (Weeds on the lawn, not up through the porch's boards, the couch or a parked car.)
 	for _ = 1, 2 do
-		Nature.undergrowth(yard, at(rng:NextNumber(-w / 2, w / 2), -d / 2 - rng:NextNumber(8, 18)).Position, rng)
+		local brush =
+			Nature.undergrowth(yard, at(rng:NextNumber(-w / 2, w / 2), -d / 2 - rng:NextNumber(8, 18)).Position, rng)
+		Parts.standClear(brush, frame, keep)
 	end
 end
 
@@ -1282,7 +1286,11 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 	local ground = G
 	local gy = -FL -- frame-local ground
 	local edge = lot.geom.edge
-	local dx = Layout.driveway(lot, size)
+	local dx, driveEnd = Layout.driveway(lot, size)
+	-- The lot's sides and back (frame-local).
+	local fp = house.footprint
+	local lx0, lx1 = fp.x0 - k.side, fp.x1 + k.side
+	local back = d / 2 + k.back
 
 	-- The curb: on the road in the house's lane, facing along it (house on the right).
 	local f: Vector2 = lot.f
@@ -1304,11 +1312,26 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		storeProp("TrashCan", yard, frame * CFrame.new(dx - 6.5, gy, edge + 2), 3.6, 3)
 	end
 
-	-- Bushes along the front (hiding places), clear of the porch.
+	-- What the yard's planting keeps off (frame-local): the house and all that stands on it
+	-- (Houses' `solids`), the drive, the front walk and, at a run-down lot, where its couch goes
+	-- (hoodJunk). And the ground it stays on: this lot, short of the mailbox and the bins.
 	local porchX = Layout.porchX(lot)
+	local keep: { Parts.Solid } = table.clone(house.solids)
+	table.insert(keep, { x0 = dx - 5, x1 = dx + 5, z0 = edge, z1 = driveEnd, gap = 0 })
+	table.insert(keep, { x0 = porchX - 1.6, x1 = porchX + 1.6, z0 = edge, z1 = -d / 2, gap = 0 })
+	if rundown then
+		local sx = (if lot.mirror then 1 else -1) * w / 4
+		table.insert(keep, { x0 = sx - 3.5, x1 = sx + 3.5, z0 = -d / 2 - 17, z1 = -d / 2 - 11 })
+	end
+	local onLot: Parts.Solid = { x0 = lx0 + 1, x1 = lx1 - 1, z0 = edge + 4, z1 = back }
+
+	-- Bushes along the front (hiding places), clear of the porch: planted by the house's front
+	-- corners, then stood clear of all that. (A bush is 8–13 across: planted 3.4 off the wall,
+	-- nine in ten had leaves through it and the windows, into the room.)
 	for _, x in { -w / 2 + 3.5, w / 2 - 3.5 } do
 		if math.abs(x - porchX) > 9 then
-			Nature.bush(yard, (frame * CFrame.new(x, gy, -d / 2 - 3.4)).Position, rng, true)
+			local bush = Nature.bush(yard, (frame * CFrame.new(x, gy, -d / 2 - 3.4)).Position, rng, true)
+			Parts.standClear(bush, frame, keep, onLot)
 		end
 	end
 
@@ -1321,10 +1344,7 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		oldCar(yard, cf)
 	end
 
-	-- The lot's sides and back (frame-local), then its fences, kind by kind.
-	local fp = house.footprint
-	local lx0, lx1 = fp.x0 - k.side, fp.x1 + k.side
-	local back = d / 2 + k.back
+	-- The lot's fences, kind by kind.
 	local beats: { { Vector3 } } = {}
 	if kind == "Rich" then
 		beats = richYard(town, yard, lot, frame, size, lx0, lx1, edge, back)
@@ -1334,7 +1354,7 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		chainlink(yard, frame, V2(lx0, -d / 2), V2(lx0, back), ground, rng)
 		chainlink(yard, frame, V2(lx1, -d / 2), V2(lx1, back), ground, rng)
 		chainlink(yard, frame, V2(lx0, back), V2(lx1, back), ground, rng)
-		hoodJunk(yard, lot, frame, size, rng)
+		hoodJunk(yard, lot, frame, size, rng, keep)
 	elseif lot.fence then
 		fence(yard, frame, V2(lx0, 0), V2(lx0, back), ground)
 		fence(yard, frame, V2(lx1, 0), V2(lx1, back), ground)
