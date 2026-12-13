@@ -3234,3 +3234,18 @@ sections above say what was seen. What changed on the way, and what was added af
   what it costs the server.
 - **Lock picking takes half as long:** 2 s on a wooden door, 4 s on a steel one
   (`PICK_TIME`, `PICK_METAL_TIME`; were 4 and 8).
+- **The store's pictures are there before you look** (`client/Nights/Career/StorePics`, used by
+  `Session`). Roblox fetches an image only when something showing it is first drawn, and in the
+  store most pictures are not drawn: an item's page is hidden until its row is picked, rows
+  below the fold of the list are clipped, and the other sections' lists are hidden. So
+  `StorePics` loads every picture ahead with `ContentProvider:PreloadAsync`, four at a time in a
+  background task, starting when a Career round begins (`GameState.Mode` becomes "Career") and
+  again each time the computer opens. The order is the picked row, then the rows either side of
+  it going outward (the way the pick last moved first), then the neighbouring sections. While
+  the store is on screen a copy of every picture is also drawn out of sight, under a cover of
+  the page's colour behind the pages, because a texture preloaded for a hidden label can be
+  dropped from memory again and a drawn one is not. The napalm launcher, which has no uploaded
+  image, gets the same treatment for its model view. Rows, pages and copies are built once at
+  client start and kept for the session (about 50 MB of textures while the store is open,
+  nothing pinned while it is closed). Spring heels still has no picture. Checked offline only
+  (a stand-in `ContentProvider` under lune); not yet seen in a live game.

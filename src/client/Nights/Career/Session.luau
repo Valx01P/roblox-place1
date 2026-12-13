@@ -33,6 +33,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
+local StorePics = require(script.Parent.StorePics)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Session = {}
@@ -366,6 +367,11 @@ end
 -- over the status line's; the page's line about the item is Theme.reading (a clean face, more
 -- line spacing). The window is a plain Frame, not a CanvasGroup (a group's texture softened every
 -- word in it): it comes up and goes behind a veil of the page's colour instead.
+-- Pictures (2026-12-13, "it loads the image as soon as you are on it"): a page is hidden till its
+-- row's picked and a row past the list's foot is clipped, and Roblox fetches no image till it's
+-- drawn, so each came in after its page. Client Career/StorePics loads every one ahead (from the
+-- start of a Career round, and again as the computer opens) and keeps a copy of each drawn under
+-- the pages while the store's up: picking a row, by key or click, shows its picture with it.
 
 local SITE = "LATE SHIFT SUPPLY"
 local HOST = "lateshift-supply.example"
@@ -486,6 +492,9 @@ local function showPicked()
 			end
 		end
 		picked[shownSection] = cur :: any
+	end
+	if cur then
+		StorePics.look(cur.section, cur.order) -- (its picture's loaded first, then its neighbours')
 	end
 	for _, e in entries do
 		local on = e == picked[e.section]
@@ -770,6 +779,9 @@ local function card(
 	})
 	Theme.corner(pic, 6)
 	picture(pic, opts, PIC_H - 20, 34)
+	-- (This page is hidden till its row's picked, and nothing hidden is fetched: Career/StorePics
+	-- has the picture in before then, the row's thumbnail with it.)
+	StorePics.add(shelf.Name, order, opts.icon, opts.model)
 	Theme.label({
 		Name = "ItemName",
 		Position = UDim2.fromOffset(0, PAGE_NAME_Y),
@@ -1274,6 +1286,7 @@ local function buildShop()
 		BackgroundTransparency = 1,
 		Parent = body,
 	})
+	StorePics.under(pages, PIC_H - 20, PAGE) -- (a copy of each picture, the page's size: `card` adds them)
 	footLabel = Theme.reading({
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
@@ -1740,6 +1753,7 @@ local function openComputer(onSection: any)
 		showSection(want)
 	end
 	refreshShop()
+	StorePics.warm() -- (the pictures back in memory while the camera's on its way: the picked row's first)
 	task.delay(0.4, function()
 		if my == computerSerial and atComputer then
 			veilStore(true, my)
@@ -2116,6 +2130,15 @@ function Session.init(c)
 	buildJobs()
 	buildShop()
 	registerAreas()
+	-- The store's pictures, in long before the computer's first used: from the moment a Career
+	-- round's on (Career/StorePics; openComputer asks again, for one opened before they're all in).
+	local function warmStore()
+		if gs:GetAttribute("Mode") == "Career" then
+			StorePics.warm()
+		end
+	end
+	gs:GetAttributeChangedSignal("Mode"):Connect(warmStore)
+	warmStore()
 
 	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
 		if kind == "CareerFade" then
