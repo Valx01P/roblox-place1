@@ -6,7 +6,8 @@
 --
 -- Lives: every survivor starts with the mode's Lives. Caught with one to spare, you're back on
 -- your feet when you ask to be (the "GetUp" request, from Config.RespawnMin after you fell; on
--- your own after Config.RespawnDelay) with everything you carried (nights only drop what you
+-- your own after Config.RespawnDelay only if that's set: 0 = you lie there till you ask) with
+-- everything you carried (nights only drop what you
 -- had when it's the end: Round.isRespawning). Attacked (the teacher, a creature: the "Attacked"
 -- attribute), it thought you were dead and left (Monster, Minions.leave): you come to where you
 -- fell. Anything else (a fall, the water) puts you at the night's safest spawn. Out of lives,
@@ -27,7 +28,8 @@
 --   EndChoice ("" while open; then "Next" | "Lobby", or after a wipe "Retry" (someone goes
 --   again) | "Lobby" (nobody does)).
 -- Player attributes: Lives, LivesMax, Respawning, RespawnFrom (server time: they can ask to get
---   up from then), RespawnAt (server time: up on their own then), EndVoter, EndVote
+--   up from then), RespawnAt (server time: up on their own then; unset when nothing gets them
+--   up but themselves, Config.RespawnDelay 0), EndVoter, EndVote
 --   ("Next" | "Lobby"; after a wipe "Retry" | "Lobby").
 --
 -- Career (a night whose Difficulty has Career = true, docs/CAREER.md): a session of heists, not a
@@ -499,7 +501,8 @@ function Round.onPlayerDied(player: Player)
 		player:SetAttribute("Respawning", true)
 		local t = workspace:GetServerTimeNow()
 		player:SetAttribute("RespawnFrom", t + Config.RespawnMin)
-		player:SetAttribute("RespawnAt", t + Config.RespawnDelay)
+		-- (No RespawnDelay: nothing gets them up but their own "GetUp". The body lies there.)
+		player:SetAttribute("RespawnAt", if Config.RespawnDelay > 0 then t + Config.RespawnDelay else nil)
 	end
 	local r = Game.Survivors.root(player)
 	local night = Round.night()
@@ -523,7 +526,7 @@ function Round.onPlayerDied(player: Player)
 		end
 	end
 	Game.Survivors.deathPositions[player] = nil
-	if comeBack then
+	if comeBack and Config.RespawnDelay > 0 then
 		task.delay(Config.RespawnDelay, respawn, player, serial)
 	end
 	Net.Event:FireClient(player, "Died", comeBack)

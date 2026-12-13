@@ -13,7 +13,7 @@
 -- More than ten squares (2026-12-13): the bar shows a page of ten at a time, the number keys pick
 -- from the page shown, and a chip at the bar's end (the key's cap, "PAGE", "1/2") turns it: Q
 -- (PAGE_KEY), or a click / tap on the chip. The page follows what's in your hands (the bumpers,
--- F, a buy), so every square is a key or two away. (Not the mouse wheel: that's the camera's
+-- the light's key, a buy), so every square is a key or two away. (Not the mouse wheel: that's the camera's
 -- zoom, first person out to third.)
 -- The bar shrinks to fit narrow screens. Gamepad: L1/R1 cycle (landing on something to buy
 -- asks), R2 uses. Touch: tap a square, then the Use button.
@@ -23,15 +23,14 @@
 --   Tapped, it goes as fast as you tap, down to its Cooldown (Config.useGap); a tap a moment
 --   early waits its turn instead of being lost. Held down (the button, R2, the Use button), it
 --   keeps going by itself every Config.holdGap. The server checks each one.
---   F switches first person <-> third (as V does, a finger nearer); flying on Career's oxygen
---   too, whatever's in hand. (E did for a few hours, and before that E used the weapon as the
---   click does: the owner's calls, "instead of e being an alt way to go third person also, maybe
---   f could do that". E is the prompts' alone again.)
+--   T switches first person <-> third (as V does, a finger nearer), whatever's in hand. (F did
+--   for a few hours with a weapon out, E before that; the owner's calls, the last one "no f to
+--   third person, make it t instead, since f before was for flashlight". E is the prompts' alone.)
 --   R changes a gun's magazine (client/Gun.reload: a gun with Config.Guns .Mag, the pistol);
 --   passed on with anything else in hand (R is Career/Carry's "put down" and the scooter's flip).
--- The light: L, always; F too with no weapon in hand (and not flying). With a gun that has the
--- gun light in hand it steps that light full → low → off (stepGunLight); with anything else it's
--- the flashlight / the headlamp, on and off, as ever.
+-- The light: F or L, always. With a gun that has the gun light in hand it steps that light
+-- full → low → off (stepGunLight); with anything else it's the flashlight / the headlamp, on and
+-- off, as ever.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -83,8 +82,9 @@ local lightMemory = false
 local lastUse = 0
 local triggerHeld = false -- the mouse button / R2 / the Use button down: a weapon keeps going
 local queuedAt: number? = nil -- a tap that came a moment early: when its turn comes
-local VIEW_KEY = Enum.KeyCode.F -- (with a weapon in hand; the light's, with anything else)
-local LIGHT_KEY = Enum.KeyCode.L -- (the light's, whatever's in hand)
+local VIEW_KEY = Enum.KeyCode.T -- (first person <-> third, whatever's in hand)
+local LIGHT_KEY = Enum.KeyCode.F -- (the light's, whatever's in hand)
+local LIGHT_KEY_2 = Enum.KeyCode.L -- (the same)
 local RELOAD_KEY = Enum.KeyCode.R
 local QUEUE_MAX = 0.35 -- a tap this far ahead of its turn, at the most, waits for it
 local SLOT = 64
@@ -526,20 +526,10 @@ function Hotbar.isHeld(): boolean
 	return triggerHeld
 end
 
--- Is VIEW_KEY (F) the view's switch right now, and not the light's: a weapon in hand, or flying
--- on Career's oxygen?
-local function viewKey(): boolean
-	return Config.isWeapon(Hotbar.equipped()) or CareerShared.oxygenActive(player)
-end
-
--- VIEW_KEY: the view with a weapon in hand, the light with anything else.
-local function viewOrLight()
-	if viewKey() then
-		if canAct() and not deps.Controls.inScene() then
-			deps.Avatar.toggleView() -- (no words on the screen for it: V's has them)
-		end
-	else
-		Hotbar.lightKey()
+-- VIEW_KEY: first person <-> third, as V does.
+local function switchView()
+	if canAct() and not deps.Controls.inScene() then
+		deps.Avatar.toggleView() -- (no words on the screen for it: V's has them)
 	end
 end
 
@@ -798,13 +788,13 @@ local function bind()
 	ContextActionService:BindAction("GigglesLight", function(_, state, input)
 		if state == Enum.UserInputState.Begin then
 			if input.KeyCode == VIEW_KEY then
-				viewOrLight()
+				switchView()
 			else
 				Hotbar.lightKey()
 			end
 		end
 		return Enum.ContextActionResult.Sink
-	end, false, VIEW_KEY, LIGHT_KEY)
+	end, false, VIEW_KEY, LIGHT_KEY, LIGHT_KEY_2)
 	-- (Passed on unless a gun with a magazine's in hand: R is other things' too.)
 	ContextActionService:BindAction("GigglesReload", function(_, state)
 		if state == Enum.UserInputState.Begin and reloadKey() then
@@ -973,8 +963,8 @@ function Hotbar.init(dependencies)
 	end
 	bind()
 	-- (a test's hand on it, from the server's debug `career hotbarkey`: "page", a square's key,
-	-- "use" (one click), "f" (VIEW_KEY, as the binding takes it), "r" (RELOAD_KEY), "hold3" (the
-	-- button down for 3 seconds), "light" (LIGHT_KEY))
+	-- "use" (one click), "t" (VIEW_KEY), "f" / "light" (LIGHT_KEY), "r" (RELOAD_KEY), "hold3" (the
+	-- button down for 3 seconds))
 	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
 		if kind ~= "HotbarKey" then
 			return
@@ -982,12 +972,12 @@ function Hotbar.init(dependencies)
 			flipPage()
 		elseif a == "use" then
 			attempt("click")
-		elseif a == "f" then
-			viewOrLight()
+		elseif a == "t" then
+			switchView()
+		elseif a == "f" or a == "light" then
+			Hotbar.lightKey()
 		elseif a == "r" then
 			reloadKey()
-		elseif a == "light" then
-			Hotbar.lightKey()
 		elseif type(a) == "string" and string.sub(a, 1, 4) == "hold" then
 			triggerHeld = true
 			attempt("click")

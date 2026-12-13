@@ -2,7 +2,8 @@
 -- you're back on your feet. Watching a friend is your call: Q / E or the on-screen arrows step
 -- through the survivors and back to your body (it never moves off it by itself).
 -- With a life to spare, getting back up is your call too: Space / the button asks the server
--- (the "GetUp" request, server/Round) from RespawnFrom on; left alone you're up at RespawnAt.
+-- (the "GetUp" request, server/Round) from RespawnFrom on. Left alone you lie there and watch
+-- (the server sets a RespawnAt only if Config.RespawnDelay says so: it doesn't, 2026-12-13).
 -- Safely escaped, there's no body of yours out there: you watch your friends, as before.
 
 local ContextActionService = game:GetService("ContextActionService")

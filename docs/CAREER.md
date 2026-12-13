@@ -3000,10 +3000,11 @@ sections above say what was seen. What changed on the way, and what was added af
   4.5 s after you fall: it holds on your own body; Q / E (or the arrows) are your choice to watch
   a friend, and step back to your body. With a life to spare, getting up is your choice too:
   Space, pad A or the GET BACK UP button sends `"GetUp"` (`Round.onRequest`), allowed from
-  `RespawnFrom` (`Config.RespawnMin` = 3 s after the fall); left alone you're up at `RespawnAt`
-  (`Config.RespawnDelay`, now 30 s, was 7 with no choice) so nobody can hold a night open lying
-  there. The HUD line reads "SPACE: get back up · 2 lives left · on your own in 25". Seen:
-  down 30 s untouched; up within 1.5 s of Space; the view on the body throughout.
+  `RespawnFrom` (`Config.RespawnMin` = 3 s after the fall); left alone you were up at `RespawnAt`
+  (`Config.RespawnDelay`, 30 s then, 7 with no choice before) so nobody could hold a night open
+  lying there. The HUD line read "SPACE: get back up · 2 lives left · on your own in 25". Seen:
+  down 30 s untouched; up within 1.5 s of Space; the view on the body throughout. (Later the
+  same day `RespawnDelay` went to 0: nothing gets you up but you. See the second playtest list.)
 - **The hint line clears the pouch line.** The item hint and the battery hint lift over the hotbar
   when it would cover them (`UI/HUD`), and over Career's "Grenades 9 · ..." line too.
 - **Checks**: `lune run tools/check/compile.luau` compiles every script (selene can't see Luau's
@@ -3036,7 +3037,8 @@ sections above say what was seen. What changed on the way, and what was added af
   0.24: nearly eight a second), and **never runs out for a tester** (`Config.endless`: the
   player attr `TestAmmo`, set by `Data.testUnlock`; server `Gun` spends no round, the client
   never clicks dry, the hotbar square reads ∞). Belt-fed guns keep to their belts.
-- **F switches first / third person with a weapon out; E is the prompts' alone** (the owner's
+- **(Superseded the same day: T is the view's key and F the light's again, see "T is the view,
+  F is the light" below.)** **F switches first / third person with a weapon out; E is the prompts' alone** (the owner's
   second swap the same day: first E stopped firing and switched the view, then "instead of e
   being an alt way to go third person also, maybe f could do that"). With a weapon in hand, or
   flying on the oxygen, F does what V does (`UI/Hotbar.viewOrLight` -> `Avatar.toggleView`),
@@ -3249,3 +3251,37 @@ sections above say what was seen. What changed on the way, and what was added af
   client start and kept for the session (about 50 MB of textures while the store is open,
   nothing pinned while it is closed). Spring heels still has no picture. Checked offline only
   (a stand-in `ContentProvider` under lune); not yet seen in a live game.
+- **Down, you stay down till you say so.** `Config.RespawnDelay` is 0: with a life to spare the
+  server sets no `RespawnAt` and starts no timer (`Round`), so the body lies where it fell and
+  the camera stays on it (or on a friend, Q / E) for as long as the player likes; Space, pad A
+  or the button gets them up from `RespawnMin` (3 s) on, as before. The HUD line reads
+  "SPACE: get back up when you like · 2 lives left". It holds in every mode; what ends a night
+  with someone lying there is the night's own clock, and Career's morning stands everyone up
+  at base (`Round.revive`). A number in `RespawnDelay` brings the old timer and countdown back.
+  Not yet seen in a live game.
+- **Down, nothing offers itself.** While `Status` is "Dead" (lying there with or without a life
+  left) or `CareerDowned` is set (shot down and bleeding), every proximity prompt is out of
+  reach on that player's screen (`client/Reach`: the trick it already used for prompts outside
+  a car, now for all of them), and back the moment they are on their feet. The server refused
+  them already; now no "E" shows over a door or a bag beside the body. Not yet seen live.
+- **T is the view, F is the light.** T switches first and third person whatever is in hand, with
+  no words on the screen (`UI/Hotbar.switchView`; V still does it with its line of text). F is
+  the light's key again in every case, with L: the flashlight or headlamp on and off, or the
+  gun light's full, low, off with a lit gun in hand. The lobby's controls card and the gun
+  light's store text say so. Debug: `career hotbarkey t` and `career hotbarkey f`. Not yet seen
+  live.
+- **Nobody keeps quiet.** Every person who is not police or a creature now does the same three
+  things. Seeing a player they say "Help!" and keep saying it every five seconds or so: house
+  people, tenants, the mansion's family, the gas station's clerk, guards (now also as a fight
+  starts), and a party's guests, who used to mind only a gun or an axe and now treat any
+  stranger as one: the first guest to see a player cries out and the whole party scatters with
+  two or three phones out (`Residents.scatter`, reason "stranger" or "weapon"). Someone held at
+  gunpoint with their hands up says it too, every seven seconds; the call stays stopped.
+  Whoever can see a player also tells the police already out where that player is, every four
+  seconds at the most (`kit.point` to `Cops.alarm`: the officers at that building go and look);
+  with no police out it does nothing, the phone is for that. Hearing something close without
+  seeing who made it they say "What was that?": calm people as before, people already hiding
+  now for any noise and not only shots, a guard again at each new noise while he is looking,
+  and a party's guests at half a noise's reach over the music. Only a zip-tied captive and
+  someone knocked out say nothing. Crouch-walking is still silent and still seen from much
+  closer, so sneaking past works as it did. Not yet seen live.

@@ -1076,17 +1076,19 @@ function HUD.init(
 		end
 		local back = player:GetAttribute("RespawnAt")
 		local respawnText = ""
-		if inNight and status == "Dead" and player:GetAttribute("Respawning") and typeof(back) == "number" then
-			-- (Getting up is theirs to ask for from RespawnFrom: client Spectate. Left alone, up at
-			-- RespawnAt.)
+		if inNight and status == "Dead" and player:GetAttribute("Respawning") then
+			-- (Getting up is theirs to ask for from RespawnFrom: client Spectate. Nothing else gets
+			-- them up, unless the server gave a RespawnAt: Config.RespawnDelay.)
 			local t = workspace:GetServerTimeNow()
-			local secs = math.max(0, math.ceil(back - t))
 			local from = player:GetAttribute("RespawnFrom")
 			local left = if lives <= 1 then "last life" else string.format("%d lives left", lives)
 			if typeof(from) == "number" and t < from then
 				respawnText = string.format("You're down.   %s", left)
-			else
+			elseif typeof(back) == "number" then
+				local secs = math.max(0, math.ceil(back - t))
 				respawnText = string.format("SPACE: get back up   ·   %s   ·   on your own in %d", left, secs)
+			else
+				respawnText = string.format("SPACE: get back up when you like   ·   %s", left)
 			end
 		end
 		if respawnLabel.Text ~= respawnText then

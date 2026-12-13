@@ -551,9 +551,7 @@ local function investigate(g: Guard, pos: Vector3, t: number)
 	if s == "Fight" or s == "Watch" or s == "Out" or s == "Down" or s == "Tied" or s == "Dead" then
 		return
 	end
-	if s ~= "Investigate" then
-		line(g, WHAT, t, 5)
-	end
+	line(g, WHAT, t, 5) -- (again at each new noise while he's looking: line keeps its own gap)
 	g.goal = standAt(kit.clampLeash(g.site.leash, pos, 2))
 	g.searchUntil = t + SEARCH_TIME + 12 -- (the walk there, then a look round)
 	setState(g, "Investigate")
@@ -869,6 +867,7 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 	if seen and g.seenPos then
 		g.lastSeenAt = t
 		g.lastSeenPos = g.seenPos
+		line(g, HEY, t, 5) -- (whatever he does about it, a fight too: nobody sees you and says nothing)
 		if site.hostile[seen] then
 			fight(g, seen, t)
 		elseif st ~= "Fight" then

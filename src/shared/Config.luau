@@ -57,11 +57,14 @@ function Config.partySize(night: string?): number
 end
 Config.TentCountdown = 5 -- seconds from the host's START to leaving
 -- Caught with a life left, you stay down, looking at your own body, till you choose to get back
--- up (Space / the button: client Spectate → the "GetUp" request): no sooner than RespawnMin
--- after you fell, and on your own after RespawnDelay if you never ask (so nobody can hold a night
--- open lying there). 7 s and no choice till 2026-12-13.
+-- up (Space / the button: client Spectate → the "GetUp" request), no sooner than RespawnMin
+-- after you fell. Nothing gets you up but you: RespawnDelay 0 (the owner, 2026-12-13: "it doesnt
+-- force you to respawn if you have more lives or are alone with no friends to revive you, you can
+-- just sit and watch"). A number there is the seconds till you're up on your own (30 for a few
+-- hours that day; 7 and no choice before). What ends a night with someone lying there is its own
+-- clock, and Career's morning stands everyone up at base (Round.revive).
 Config.RespawnMin = 3
-Config.RespawnDelay = 30
+Config.RespawnDelay = 0
 -- MonsterStunMult scales how long a gun stun holds the teacher (Config.Monster.Stun.Time).
 Config.Modes = {
 	Easy = { Lives = 3, CarDamages = 1, MonsterStunMult = 1.25 },
@@ -781,7 +784,7 @@ Config.Perks = {
 		Name = "GUN LIGHT",
 		Title = "gun light",
 		Icon = "🔦",
-		Description = "A light under the barrel of any gun you hold. Same battery. L: full, low, off.",
+		Description = "A light under the barrel of any gun you hold. Same battery. F: full, low, off.",
 		Price = 90,
 	},
 	{

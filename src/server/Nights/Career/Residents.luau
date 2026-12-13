@@ -20,9 +20,12 @@
 --   kill them; the body stays all night.
 --   A gunshot or an explosion near a house frightens everyone in it (someone dials); any other
 --   loud noise puts them on edge (they look farther for a while).
---   Party guests (kind "Party") don't mind strangers: they mind weapons. Seeing a gun or an axe,
---   or a guest knocked down in front of them, the whole party scatters (Residents.scatter; Party
---   cuts the music, and has its own triggers too).
+--   Party guests (kind "Party") mind strangers as anyone does (2026-12-13; once only a gun or an
+--   axe): the first guest to see you cries out and the whole party scatters (Residents.scatter;
+--   Party cuts the music, and has its own triggers too). A guest knocked down in front of them
+--   does it as well.
+--   Whoever can see you also tells any police already out where you are (kit.point → K's
+--   Cops.alarm: the officers at that building come looking there), every TIP_GAP seconds.
 -- Crouched in a dark corner they see you from much closer. They see out of their windows too: seen
 -- from outside, through the glass, it's "Help!" and the phone just the same (the user's call).
 -- Anything they hear (a step, glass, a thud, a door...) within its reach (half through the walls),
@@ -70,6 +73,9 @@ local NOTICE = 8 -- this close they notice you whichever way they face
 local WATCH_OUT = 30 -- studs from a house's front: someone outside can be seen through its windows
 local WHAT_GAP = 5 -- one "What was that?" a person this often (9 once: too few of them, lead 2026-12-13)
 local HELP_GAP = 5 -- ...and one "Help!", while they can see you or are on the phone
+local FROZEN_GAP = 7 -- ...and one with their hands up, a gun on them
+local TIP_GAP = 4 -- someone who can see you tells the police on the scene where, this often
+local PARTY_EAR = 0.5 -- of a noise's reach, what a guest hears of it over the music
 local EDGE = 12 -- seconds on edge after a loud noise (sight x EDGE_SIGHT)
 local WALL_MARGIN = 1.6 -- where anyone stands or crouches, their middle is this far off any wall
 local CALM_AFTER = 45 -- a fright lasts this long after they last saw you
@@ -90,7 +96,12 @@ local GROUP = "CareerResidents"
 -- saying help when they spot me and calling 911, or saying what was that"): "Help!" again every
 -- HELP_GAP for as long as they can see you, as the phone comes out and as the call goes through;
 -- "What was that?" every WHAT_GAP at whatever they hear, hiding or not.
--- (A hands-up freeze and a tied captive are silent.)
+-- And nobody's left out (lead, the same day: "without exception all the non cop or monster npcs
+-- should say help when they see you and help the cops, and what was that if they hear you near
+-- but dont see you yet"): a party's guests see a stranger as anyone does and hear over the music
+-- what's close; hands up with a gun on them it's still "Help!" (FROZEN_GAP); and whoever sees you
+-- points the police at you (TIP_GAP). Only a tied captive, and anyone out cold, says nothing:
+-- that's what tying them is for.
 local HELP = { "Help!" }
 local WHAT = { "What was that?" }
 local PANIC = HELP -- (a party's guests too)
@@ -378,6 +389,23 @@ function kit.dispatch(house: any, why: string, who: Player?): boolean
 		return ok and res == true
 	end
 	return false
+end
+
+-- Someone in `house` can see `who` at `pos`: the police already out are told (K's Cops.alarm: the
+-- officers on the scene there go and look). Nothing with no car out: that's what the phone's for.
+function kit.point(house: any, pos: Vector3, who: Player?)
+	local cops = kit.part("Cops")
+	if not cops or type(cops.alarm) ~= "function" or type(cops.active) ~= "function" then
+		return
+	end
+	local ok, n = pcall(cops.active)
+	if not ok or type(n) ~= "number" or n <= 0 then
+		return
+	end
+	local fine, err = pcall(cops.alarm, house, pos, who)
+	if not fine then
+		warn("[Residents] Cops.alarm:", err)
+	end
 end
 
 -- Houses ---------------------------------------------------------------------------------------------
@@ -1342,6 +1370,15 @@ local function cower(r: Person)
 	kit.faceOut(r.root, r.seenAt or r.threatAt, r.humanoid.HipHeight + r.root.Size.Y / 2)
 end
 
+-- They can see `p` at `at`: the police out there hear of it (kit.point), every TIP_GAP at the most.
+local tipAt: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+local function tip(r: Person, p: Player, at: Vector3?, t: number)
+	if at and t >= (tipAt[r] or 0) then
+		tipAt[r] = t + TIP_GAP
+		kit.point(r.home.house, at, p)
+	end
+end
+
 local alarm: (Person, Player?, Vector3?, boolean) -> ()
 
 -- They've seen you (or heard a shot: `p` nil): a cry, and off to a corner. `mayDial`: the first
@@ -1349,6 +1386,9 @@ local alarm: (Person, Player?, Vector3?, boolean) -> ()
 alarm = function(r: Person, p: Player?, at: Vector3?, mayDial: boolean)
 	local t = os.clock()
 	local home = r.home
+	if p then
+		tip(r, p, at, t)
+	end
 	if r.role == "guest" and not home.ruined then
 		Residents.scatter(home.house, at, p, "fright")
 		return
@@ -1579,16 +1619,22 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 	if st == "Calm" or st == "Return" then
 		if seen then
 			if r.role == "guest" and not r.home.ruined then
+				-- (A stranger at the party is a stranger, armed or not: nobody's left out. The one
+				-- who saw you says so over the screams.)
 				local a = kit.armed(seen)
-				if a == "gun" or a == "axe" then
-					Residents.scatter(r.home.house, r.seenAt, seen, "weapon")
-					return
-				end
-				-- (Unarmed, you're just someone else at the party.)
+				tip(r, seen, r.seenAt, t)
+				Residents.scatter(
+					r.home.house,
+					r.seenAt,
+					seen,
+					if a == "gun" or a == "axe" then "weapon" else "stranger"
+				)
+				r.nextLine = 0
+				line(r, HELP, t, HELP_GAP)
 			else
 				alarm(r, seen, r.seenAt, true)
-				return
 			end
+			return
 		end
 		if st == "Return" and (kit.walk(r.walker, r.spot.Position, WALK, t) or t > r.fleeUntil) then
 			settle(r)
@@ -1615,6 +1661,7 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 			r.intruder = seen
 			r.calmAt = math.max(r.calmAt, t + 15)
 			line(r, HELP, t, HELP_GAP + rng:NextNumber(0, 2)) -- (for as long as you're in sight)
+			tip(r, seen, r.seenAt, t)
 			if st == "Cower" and r.seenAt then
 				kit.faceOut(r.root, r.seenAt, r.humanoid.HipHeight + r.root.Size.Y / 2)
 			end
@@ -1639,9 +1686,11 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 		local threat = threatClose(r, here, FREEZE_NEAR + 3)
 		if threat then
 			r.frozenUntil = t + FREEZE_HOLD
+			line(r, HELP, t, FROZEN_GAP) -- (hands up, and still asking for it)
 			local pr = kit.rootOf(threat)
 			if pr then
 				kit.face(r.root, pr.Position)
+				tip(r, threat, pr.Position, t)
 			end
 		elseif t >= r.frozenUntil then
 			r.calmAt = math.max(r.calmAt, t + 20)
@@ -1658,12 +1707,13 @@ local function heard(pos: Vector3, radius: number, kind: string, source: Player?
 		lastShot[source] = t
 	end
 	for _, home in homes do
-		if home.kind == "Party" and not home.ruined then
-			continue -- (the party's own triggers: Party)
-		end
+		local party = home.kind == "Party" and not home.ruined
 		local d = kit.nearHouse(home.house, pos)
 		local reach = if kind == "Explosion" then 90 elseif kind == "Gunshot" then 50 else 0
 		if d < reach then
+			if party then
+				continue -- (the party's own triggers: Party)
+			end
 			local first = true
 			for _, r in home.people do
 				r.edgeUntil = t + EDGE
@@ -1682,16 +1732,20 @@ local function heard(pos: Vector3, radius: number, kind: string, source: Player?
 			end
 		elseif d < radius + 40 then
 			-- (Anything else they could hear: each one in its reach, two thirds of it through the
-			-- walls. All of it and half of it once: few of them ever said a word.)
+			-- walls. All of it and half of it once: few of them ever said a word. A party's guests
+			-- hear half of that over the music; someone hiding who can't see you asks too.)
 			local inside = d == 0
+			local ear = radius * (if inside then 1 else 0.65) * (if party then PARTY_EAR else 1)
 			for _, r in home.people do
-				if (r.state == "Calm" or r.state == "Return") and r.root and r.root.Parent then
-					local ear = radius * (if inside then 1 else 0.65)
-					if (r.root.Position - pos).Magnitude < ear then
-						r.edgeUntil = t + EDGE
-						kit.face(r.root, pos)
-						line(r, WHAT, t, WHAT_GAP)
-					end
+				if not r.root or not r.root.Parent or (r.root.Position - pos).Magnitude >= ear then
+					continue
+				end
+				if r.state == "Calm" or r.state == "Return" then
+					r.edgeUntil = t + EDGE
+					kit.face(r.root, pos)
+					line(r, WHAT, t, WHAT_GAP)
+				elseif (r.state == "Flee" or r.state == "Cower") and not r.seen then
+					line(r, WHAT, t, WHAT_GAP + rng:NextNumber(0, 2))
 				end
 			end
 		end

@@ -3,6 +3,10 @@
 -- ground, a crate, a door (their reach is 0 here only, and put back the moment you get out; the
 -- server refuses them too: Shared.Seated). What's in the car (the glovebox, the key, the radio)
 -- stays. (Night 1's car hides its own outside prompts, the doors and the hood: client/Nights/Night1/Car.)
+-- Down (dead and lying there with or without a life to spare, or shot down and bleeding:
+-- Career/Wounds), nothing's in reach at all: no "E" over a door you can't open, a bag you can't
+-- take (2026-12-13, the owner: "when you're downed, you shouldnt be able to see the option to
+-- press e for anything"). Same trick, every prompt; back the moment you're on your feet.
 -- Reach.busy(key): is there something in reach for that key to work (a prompt on screen now, or
 -- one a moment ago)? (UI/Hotbar asked while E doubled as the weapon's key and then the view's;
 -- nobody does since F took that over, 2026-12-13. Kept for the next key that has to share.)
@@ -31,16 +35,22 @@ local away: { [ProximityPrompt]: number } = {} -- prompt → its own reach, whil
 local GRACE = 0.35
 local gone: { [Enum.KeyCode]: number } = {} -- key → when a prompt of that key last went or was used
 
-local function hide(prompt: ProximityPrompt, vehicle: Model)
-	if away[prompt] == nil and not prompt:IsDescendantOf(vehicle) then
+-- (`vehicle` nil: every prompt, what's in a car too.)
+local function hide(prompt: ProximityPrompt, vehicle: Model?)
+	if away[prompt] == nil and not (vehicle and prompt:IsDescendantOf(vehicle)) then
 		away[prompt] = prompt.MaxActivationDistance
 		prompt.MaxActivationDistance = 0
 	end
 end
 
+local function down(): boolean
+	return player:GetAttribute("Status") == "Dead" or player:GetAttribute("CareerDowned") == true
+end
+
 local function update()
-	local vehicle = Seated.vehicle(player.Character)
-	if vehicle then
+	local isDown = down()
+	local vehicle = if isDown then nil else Seated.vehicle(player.Character)
+	if isDown or vehicle then
 		for prompt in shown do
 			hide(prompt, vehicle)
 		end
@@ -96,9 +106,13 @@ function Reach.init()
 	ProximityPromptService.PromptShown:Connect(function(prompt)
 		keyOnly(prompt) -- (one that came from anywhere else)
 		shown[prompt] = true
-		local vehicle = Seated.vehicle(player.Character)
-		if vehicle then
-			hide(prompt, vehicle)
+		if down() then
+			hide(prompt, nil)
+		else
+			local vehicle = Seated.vehicle(player.Character)
+			if vehicle then
+				hide(prompt, vehicle)
+			end
 		end
 	end)
 	ProximityPromptService.PromptHidden:Connect(function(prompt)
@@ -111,6 +125,9 @@ function Reach.init()
 	player.CharacterAdded:Connect(bindCharacter)
 	if player.Character then
 		task.spawn(bindCharacter, player.Character)
+	end
+	for _, attr in { "Status", "CareerDowned" } do
+		player:GetAttributeChangedSignal(attr):Connect(update)
 	end
 end
 

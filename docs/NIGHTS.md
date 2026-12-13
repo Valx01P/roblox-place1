@@ -202,8 +202,10 @@ still counts as in play. Everyone in the night gets a warning at 5 minutes and a
 - A caught survivor loses a life. With one to spare they're `Status = "Dead"` with
   `Respawning = true`, looking at their own body (`client/Spectate`: Q / E to watch a friend),
   until they ask to get up (Space / pad A / the button: the `"GetUp"` request, from
-  `RespawnFrom` = `Config.RespawnMin`, 3 s, after the fall) or `RespawnAt` comes round
-  (`Config.RespawnDelay`, 30 s; it was 7 s with no choice until 2026-12-13). Then they get a
+  `RespawnFrom` = `Config.RespawnMin`, 3 s, after the fall). Nothing else gets them up:
+  `Config.RespawnDelay` is 0 since 2026-12-13, so no `RespawnAt` is set and the body lies there
+  while they watch (a number there brings back the timer: 30 s for a few hours, 7 s with no
+  choice before). Then they get a
   fresh body at the spawn **farthest from the monster** among `Night.respawns()` (or
   `Night.spawns()`), keeping their battery charge. Anything transient is reset (`Hidden`,
   `Riding`, `Ragdoll`, the light...). Then `Night.onPlayerRespawned(player)` runs.

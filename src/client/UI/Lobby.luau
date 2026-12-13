@@ -19,7 +19,7 @@ local CONTROLS = table.concat({
 	"Click / F / L  light · B  wind",
 	"Shift  run · C  crouch",
 	"E  use, hide · 1–0  items · Q  more",
-	"V  first / third person (F too, weapon in hand) · R  reload",
+	"V / T  first / third person · R  reload",
 	"Hold Alt  free look", -- (client/FreeLook)
 }, "\n")
 
