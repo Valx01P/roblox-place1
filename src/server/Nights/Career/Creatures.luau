@@ -1,9 +1,9 @@
 -- ModuleScript → Server.Nights.Career.Creatures
 -- The things out in the dark round the neighborhood (docs/CAREER.md, phase 2, part M): the
 -- Minions kinds Career fields, where they can stand, and the big one's brain. Career/Monsters (the
--- director) decides when, where and how many; this says what each one is and does. A library: it
--- has none of the part hooks (init, start, stop, reset, debug...), so Career/init finds nothing to
--- call in it.
+-- director) decides when, where and how many; this says what each one is and does. A library: of
+-- the part hooks Career/init calls it has only onPlayerDied, onPlayerRespawned and debug (the big
+-- one's `night bigfoot`), none of init, start, stop or reset.
 --
 -- The kinds, most common first (Monsters' table):
 --   Creep    cave creeps in groups, plain and pale bodies mixed (Night 1's own def: Night1/Creeps.def)
@@ -19,8 +19,13 @@
 --            (the old Night 4 gnomes)
 --   Dog      woods dogs, a pair now and then (a minor kind: Night 4's, copied in phase 1)
 --   Bigfoot  the big one, after the crew has killed a grinner tonight, once a night (a copy of
---            Night1/Bigfoot's brain: its charge, the rear-up in a torch beam, the creep calls, its
---            second wind and its kill, Night1/Bigfoot.KILL)
+--            Night1/Bigfoot's brain: its charge, the rear-up in a torch beam, its calls, its
+--            second wind and its kill, Night1/Bigfoot.KILL). Career's own since 2026-12-13: twice
+--            the health, it never backs off, and up from its second wind it's enraged for good
+--            (faster than you can run, and it calls twice as many)
+--   BigGrinner, BigShade   what the big one calls out of the trees, about half and half: the
+--            king's quick grinners, and shades as quick that never come straight at you (and
+--            bring nobody, whoever hurts them)
 --   Called   grinners the teacher calls out of the trees (Monsters): tougher and quicker
 -- The night's three fixtures, out from the heist's start like the cultists (not the encounters, not
 -- in the cap, never culled; 2026-12-13, see "The king, the shades, the walker" below):
@@ -67,6 +72,7 @@
 --   Creatures.cultists(n, near?, debug?) -> number · Creatures.cultReport() · Creatures.take(player)
 --   Creatures.provokeNearest(player) · Creatures.wounds() (Career/Wounds, if it's there)
 --   Creatures.carHit(model, car)    the big one driven into: it rears up and roars
+--   Creatures.debug(d)              (Career/init's hook) night bigfoot [down | call | shoot [n]]
 --   Creatures.tracked()  { [Model]: Info } · Creatures.alive(filter?) · Creatures.newNight()
 --   Creatures.wildSpot / streetSpot / yardSpot / spotNear, refuge, houseAt, hidden, ground
 
@@ -93,6 +99,8 @@ local K = {
 	Gnome = "CareerGnome",
 	Dog = "CareerDog",
 	Bigfoot = "CareerBigfoot",
+	BigGrinner = "CareerBigGrinner", -- (what it calls: grinners...
+	BigShade = "CareerBigShade", -- ...and shades)
 	Brute = "CareerBrute", -- (the king)
 	Summoned = "CareerKingGrinner", -- (what it calls)
 	Shade = "CareerShade", -- (an original)
@@ -123,8 +131,9 @@ local defined = false
 local rng = Random.new()
 
 -- (fixed: one of the night's fixtures, the king, an original shade, a walker: not an encounter.
--- by: what brought it out, "King" | "Shade". debug: put out by a debug command, or brought out by
--- one that was: the base camp, the hour and the ceiling don't hold it. born: where it was put.)
+-- by: what brought it out, "King" | "Shade" | "Bigfoot". debug: put out by a debug command, or
+-- brought out by one that was: the base camp, the hour and the ceiling don't hold it. born: where
+-- it was put.)
 type Info = {
 	key: string,
 	at: number,
@@ -145,7 +154,8 @@ local spared: { [Player]: number } = {} -- (back on their feet: the walker doesn
 -- So each kind's own code sits in a `do` block below, its locals its own, and what the rest of the
 -- file needs of a block it's handed through one of these, not through a local each:
 --   defs.<Key>()   the kind's Minions def (define)
---   Big.*          the big one's block: forget() (newNight), trial(try, n, anchor, anyWay) (baseTrial)
+--   Big.*          the big one's block: forget() (newNight), trial(try, n, anchor, anyWay) (baseTrial),
+--                  debug(player, arg, n?) (Creatures.debug)
 --   Fixed.*        the fixtures' block: forget(), gone(model) (spawnOne), lifeLost(model, t)
 --                  (onPlayerDied), trial(try, n, anchor, anyWay)
 -- A new kind goes the same way: its own `do` block, its def in `defs`. (tools/check/compile.luau
@@ -1406,12 +1416,31 @@ end
 
 -- The big one (a copy of Night1/Bigfoot's brain, out here) ------------------------------------------
 -- It turns up in the trees near whoever killed a grinner tonight (or whoever's out), follows them a
--- while, and calls cave creeps out of the trees until it's dead. A torch in its eyes makes it rear
+-- while, and calls things out of the trees until it's dead. A torch in its eyes makes it rear
 -- up and stop; it plants, huffs and charges in a straight line (side-step it, and into a tree it's
 -- stunned); its bites knock you flat more often than not; it never goes for anyone in a car or in
 -- a lit house. The first time it's killed it only plays dead (Minions' second wind), then gets up
 -- at half its health. Its kill: Night1/Bigfoot.KILL. Driven into, it throws the car (FreeCar) and
 -- rears up roaring (Creatures.carHit).
+-- Career's own since 2026-12-13 (the user: "the big foot monster should always run after you, it
+-- never runs away, and when it gets knocked down and comes up, its super fast and can spawn twice
+-- as many monsters, it also has double hp, and the monsters it spawns are fast grinners and those
+-- fast shadow creeps that are unpredictable"). Its numbers are OWN's, below; Night 1's big one
+-- (Night1/Bigfoot, and its TUNE, only read here) is as it was.
+--   It never backs off. A bullet used to send it running one time in five; now whoever hurts it,
+--     seen or not, it comes looking for. Whoever it's after and loses, it goes on looking for
+--     (SEEK_TIME). And its home goes with it on a chase, so its leash never turns it round.
+--   Twice the health (OWN.health), its second wind's too.
+--   Enraged (the model's BigfootEnraged), from the moment its second wind gets it up, for good: on
+--     its feet it rears up and roars (phase "Rage"), then it chases faster than anyone runs
+--     (OWN.rageSpeed), charges faster (OWN.rageCharge), and calls twice as many at a time with
+--     twice as many of its own up (OWN.rageCalls).
+--   What it calls, always (cave creeps before): about half grinners and half shades (OWN.mix).
+--     BigGrinner: the king's quick grinner. BigShade: one of a shade's four, as quick, that brings
+--     nobody whoever hurts it and never comes straight at you (`weave`). Where they come out, how
+--     clear of everyone, who they go to look for and the director's say (hooks.mayCall) are as
+--     they were for the creeps. Its death calls nothing off: what's out stays out.
+--   Debug: night bigfoot [down | call | shoot [n]] (Big.debug).
 
 local N1Bigfoot: any = nil
 local N1Creeps: any = nil
@@ -1492,24 +1521,51 @@ do
 	local KNOCK = 0.6
 	local KNOCK_NAME = "something huge"
 	local KNOCK_GRACE = 0.9
-	local SHOT_RETREAT = 0.2
-	local RETREAT_TIME = 7
-	local RETREAT_FORGET = 18
 	local BIG_LEASH = 160
 	local RISE_AFTER = 5
 	local RISE_HEALTH = 0.5
 	local RISE_HEAVE = 1.1
 	local SHOVE_TIME = 1.4 -- (driven into: reared up roaring this long)
+	-- Career's own (see the top of this section). Studs a second against yours: a walk is 12 and a
+	-- run 20 (Config.WalkSpeed / RunSpeed; 24.5 at a run in the best shoes).
+	local OWN = {
+		health = 2, -- x BIG_TUNE.health (14): 28 bat hits, and its second wind gets it up at 14
+		speed = 13.5, -- its chase, until it's enraged (as it always was: you out-run it)
+		follow = 60, -- after someone this far from its home, where it stands is its home
+		rageSpeed = 28, -- enraged, its chase: nobody out-runs it, get indoors, into a car, or kill it
+		rageCharge = 40, -- enraged, its charge (BIG_TUNE.speed, 30, before): twice your run. From as
+		-- close as it starts one (CHARGE_MIN) it's on you in 0.35 s: at a run across its line you're
+		-- 7 studs off it by then (HIT_RADIUS 4.6), at a walk only from 16 studs or more
+		rageCalls = 2, -- enraged: x CALL_SIZE, and x how many of its own may be up
+		rageRoar = 1.6, -- on its feet again, it rears up and roars this long before it comes
+		mix = 0.5, -- of a call, grinners; the rest are shades (an odd one out: either)
+	}
+	-- How one of its shades comes at you (`weave`). Chances, then seconds (least, most).
+	local WEAVE = {
+		close = 9, -- nearer than this it just comes (a hold doesn't bite)...
+		far = 60, -- ...and further off than this it just runs: it's making up ground
+		first = { 0.2, 0.9 }, -- seconds into a chase before the first of them
+		gap = { 0.5, 1.4 }, -- seconds of plain running between one and the next
+		cut = { 0.55, 0.45, 0.9 }, -- across to one side, WEAVE.angle off the line to you...
+		angle = { 40, 65 }, -- (degrees)
+		cutSpeed = 1.25, -- ...at this much of its run, so it still closes on you at a run...
+		flip = 0.7, -- ...and the chance the next one's to the other side
+		step = 12, -- (how far ahead a cut aims: Minions walks it there)
+		burst = { 0.3, 0.4, 0.8 }, -- straight in...
+		burstSpeed = 1.35, -- ...at this much of its run
+		stop = { 0.15, 0.2, 0.4 }, -- stock still, the mask on you (what's left of the chances)
+	}
 
 	local THOUGHT_ARRIVE = "That wasn't one of them. Something bigger, out in the trees."
-	local THOUGHT_CALL = "It's calling them. More of those pale things, coming out of the trees."
+	local THOUGHT_CALL = "It's calling them. Something's answering, out in the trees. Something quick."
 	local THOUGHT_DEAD = "It's down. Nothing's answering it now."
 	local THOUGHT_RISE = "It's getting up. It's getting UP."
+	local THOUGHT_RAGE = "That only made it angry. It's fast now. Too fast to run from."
 
 	local bigDef: { [string]: any } = {}
 
 	type Brain = {
-		phase: string, -- "Free" | "Call" | "Windup" | "Charge" | "Recover" | "Rear" | "Retreat"
+		phase: string, -- "Free" | "Call" | "Windup" | "Charge" | "Recover" | "Rear" | "Rage"
 		phaseAt: number,
 		until_: number,
 		lastT: number,
@@ -1530,9 +1586,10 @@ do
 		nextSeek: number,
 		nextCall: number,
 		down: boolean,
+		enraged: boolean, -- up from its second wind (the model's BigfootEnraged): for good
 	}
 	local brains: { [Model]: Brain } = {}
-	local called: { Model } = {} -- every creep it's brought tonight
+	local called: { Model } = {} -- everything it's brought out tonight
 	local calledOnce = false
 	local lastWarn = 0
 
@@ -1640,21 +1697,28 @@ do
 		h:TakeDamage(dmg)
 	end
 
-	local function calledAlive(): number
-		local n = 0
+	-- How many of what it's brought out are still up: all of them, and the shades among them.
+	local function calledAlive(): (number, number)
+		local n, shades = 0, 0
 		for i = #called, 1, -1 do
 			local c = called[i]
 			if not c.Parent then
 				table.remove(called, i)
 			elseif c:GetAttribute("MinionState") ~= "Dead" then
 				n += 1
+				local info = tracked[c]
+				if info and info.key == "BigShade" then
+					shades += 1
+				end
 			end
 		end
-		return n
+		return n, shades
 	end
 
-	local function callCap(): number
-		return math.min(CALL_CAP_MAX, BIG_TUNE.cap + (participants() - 1) * CALL_PER_PLAYER)
+	-- How many of its own may be up at once (enraged: OWN.rageCalls times as many).
+	local function callCap(b: Brain): number
+		local cap = math.min(CALL_CAP_MAX, BIG_TUNE.cap + (participants() - 1) * CALL_PER_PLAYER)
+		return if b.enraged then math.floor(cap * OWN.rageCalls) else cap
 	end
 
 	local function mayCall(): boolean
@@ -1665,8 +1729,19 @@ do
 		return ok and yes == true
 	end
 
+	-- Its call's answered: `n` out of the trees at `at`, about OWN.mix of them grinners and the rest
+	-- shades, with one scream, and they go to look for whoever's nearest.
 	local function letOut(at: Vector3, n: number, dbg: boolean?)
-		local group = Creatures.group("Creep", at, n, 5, nil, { debug = dbg })
+		local grinners = math.clamp(math.floor(n * OWN.mix + rng:NextNumber()), 0, n)
+		local group: { Model } = {}
+		for i, key in { "BigGrinner", "BigShade" } do
+			local count = if i == 1 then grinners else n - grinners
+			if count > 0 then
+				for _, c in Creatures.group(key, at, count, 5, nil, { by = "Bigfoot", debug = dbg }) do
+					table.insert(group, c)
+				end
+			end
+		end
 		if #group == 0 then
 			return
 		end
@@ -1689,32 +1764,34 @@ do
 		end
 	end
 
-	local function call(m: Model, b: Brain, t: number, root: BasePart): boolean
-		if not mayCall() then
+	-- It stands and calls. `force` (debug), or a debug one: whatever the hour and the director's
+	-- ceiling (never past its own cap). Returns whether it did, and how many are on their way.
+	local function call(m: Model, b: Brain, t: number, root: BasePart, force: boolean?): (boolean, number)
+		local dbg = debugOne(m)
+		if not (force or dbg) and not mayCall() then
 			b.nextCall = t + 10 -- (dawn's coming: nothing new comes out now)
-			return false
+			return false, 0
 		end
-		local cap = callCap()
+		local cap = callCap(b)
 		local up = calledAlive()
 		if up >= cap then
 			b.nextCall = t + 6
-			return false
+			return false, 0
 		end
 		local who, near = nearest(root.Position, CALL_RANGE, true)
 		if not who then
 			b.nextCall = t + 4
-			return false
+			return false, 0
 		end
 		local away = if near then flat(root.Position - near.Position) else flat(-root.CFrame.LookVector)
-		local dbg = debugOne(m)
 		local at = spotNear(root.Position, away, CALL_DIST, CALL_CLEAR, nil, dbg)
 			or spotNear(root.Position, away, CALL_DIST * 1.5, CALL_CLEAR, nil, dbg)
 		if not at then
 			b.nextCall = t + 6
-			return false
+			return false, 0
 		end
 		local n = rng:NextInteger(CALL_SIZE[1], CALL_SIZE[2]) + (if participants() >= 3 then 1 else 0)
-		n = math.min(n, cap - up)
+		n = math.min(if b.enraged then math.floor(n * OWN.rageCalls) else n, cap - up)
 		local fighting = m:GetAttribute("MinionState") == "Chase"
 		local g = if fighting then CALL_GAP_FIGHT else CALL_GAP
 		b.nextCall = t + CALL_TIME + rand(g[1], g[2])
@@ -1742,7 +1819,7 @@ do
 				letOut(at, n, dbg)
 			end
 		end)
-		return true
+		return true, n
 	end
 
 	local function endCall(m: Model, b: Brain)
@@ -1752,8 +1829,30 @@ do
 		end
 	end
 
+	-- Up from its second wind, on its feet: it rears up and roars, higher and louder than it has
+	-- yet, before it comes (stood as for a call: a torch still rears it, a blow still lands).
+	local function rage(m: Model, b: Brain, root: BasePart)
+		setPhase(m, b, "Rage", os.clock(), OWN.rageRoar)
+		m:SetAttribute("Frozen", true)
+		local tr = b.rearTrack
+		if tr then
+			tr:Play(0.15, 1, 1.3)
+			task.delay(0.4, function()
+				if b.phase == "Rage" and tr.IsPlaying then
+					tr:AdjustSpeed(0)
+				end
+			end)
+		end
+		farSfx("N1BigfootRoar", eyeOf(m, root), 2, 0.95)
+		sfx("N1BigfootThud", root.Position, { Volume = 1.2, PlaybackSpeed = 0.6 })
+		local pos = root.Position
+		task.delay(1.2, function()
+			thinkNear(pos, 160, THOUGHT_RAGE)
+		end)
+	end
+
 	local function rear(m: Model, b: Brain, t: number, p: Player?, root: BasePart, dur: number?)
-		if b.phase == "Call" then
+		if b.phase == "Call" or b.phase == "Rage" then
 			endCall(m, b)
 		end
 		setPhase(m, b, "Rear", t, dur or BIG_TUNE.rear)
@@ -1803,27 +1902,13 @@ do
 		b.lastPos = root.Position
 		b.hit = {}
 		sfx("N1BigfootCharge", root.Position, { Volume = 1.3, PlaybackSpeed = 0.75 })
-		drive(m, h, BIG_TUNE.speed, b.from + b.dir * 90)
+		drive(m, h, if b.enraged then OWN.rageCharge else BIG_TUNE.speed, b.from + b.dir * 90)
 	end
 
 	local function recover(m: Model, b: Brain, t: number, dur: number, root: BasePart)
 		setPhase(m, b, "Recover", t, dur)
 		b.nextCharge = t + dur + gap()
 		sfx("N1BigfootHuff", root.Position, { Volume = 0.9, PlaybackSpeed = 0.7 })
-	end
-
-	local function retreat(m: Model, b: Brain, t: number, root: BasePart, forgetFor: number)
-		local tp = targetOf(m)
-		for _, p in survivors() do
-			local r = rootOf(p)
-			if p == tp or p == b.victim or (r and (r.Position - root.Position).Magnitude < 40) then
-				Game.Minions.forget(m, p, forgetFor)
-			end
-		end
-		b.victim = nil
-		b.seekWho = nil
-		setPhase(m, b, "Retreat", t, RETREAT_TIME)
-		sfx("N1BigfootHuff", root.Position, { Volume = 1.2, PlaybackSpeed = 0.65 })
 	end
 
 	local function charging(m: Model, b: Brain, root: BasePart, h: Humanoid, t: number): boolean
@@ -1847,16 +1932,18 @@ do
 			recover(m, b, t, STUN, root)
 			return true
 		end
+		-- (Enraged it covers more ground a tick: it looks that much further ahead for a lit house.)
+		local speed = if b.enraged then OWN.rageCharge else BIG_TUNE.speed
 		if
 			flatDist(pos, b.from) >= CHARGE_DIST
 			or t >= b.until_
 			or (pos - b.home).Magnitude > BIG_LEASH * 1.1
-			or refuge(pos + b.dir * 4) -- (never on into a lit house)
+			or refuge(pos + b.dir * 4 * speed / BIG_TUNE.speed) -- (never on into a lit house)
 		then
 			recover(m, b, t, RECOVER, root)
 			return true
 		end
-		drive(m, h, BIG_TUNE.speed, b.from + b.dir * 90)
+		drive(m, h, speed, b.from + b.dir * 90)
 		return true
 	end
 
@@ -1886,10 +1973,20 @@ do
 				nextSeek = 0,
 				nextCall = t + rand(CALL_FIRST[1], CALL_FIRST[2]),
 				down = false,
+				enraged = false,
 			}
 			brains[m] = b
 		end
 		return b
+	end
+
+	-- It never turns for home with someone to go for, or to look for: this far from its home, where
+	-- it stands is its home. So neither Minions' leash nor its charge's is what ends a chase.
+	local function follow(m: Model, b: Brain, root: BasePart)
+		if (root.Position - b.home).Magnitude > OWN.follow then
+			b.home = root.Position
+			Game.Minions.rehome(m, b.home)
+		end
 	end
 
 	local function think(m: Model, t: number): boolean
@@ -1902,10 +1999,12 @@ do
 		local dt = math.clamp(t - b.lastT, 0, 0.3)
 		b.lastT = t
 		refreshRays()
+		-- (Its def's, set for this one as Minions comes to it: how far it sees, how fast it comes.)
 		bigDef.sight = if litNear(root.Position) then SIGHT_LIT else SIGHT_DARK
+		bigDef.speed = if b.enraged then OWN.rageSpeed else OWN.speed
 
 		-- A torch in its eyes: it rears up, whatever it was doing.
-		if b.phase ~= "Rear" and b.phase ~= "Retreat" and t >= b.immuneUntil then
+		if b.phase ~= "Rear" and t >= b.immuneUntil then
 			local p = dazzler(m, root)
 			if p then
 				rear(m, b, t, p, root)
@@ -1929,7 +2028,7 @@ do
 			setPhase(m, b, "Free", t)
 		end
 
-		if b.phase == "Call" then
+		if b.phase == "Call" or b.phase == "Rage" then
 			if t < b.until_ then
 				local _, r = targetOf(m)
 				if r then
@@ -1970,15 +2069,6 @@ do
 			setPhase(m, b, "Free", t)
 		end
 
-		if b.phase == "Retreat" then
-			if t >= b.until_ or flatDist(root.Position, b.home) < 6 then
-				setPhase(m, b, "Free", t)
-				return false
-			end
-			drive(m, h, (bigDef.speed or 13.5) * 1.1, b.home)
-			return true
-		end
-
 		if b.graceUntil and t < b.graceUntil then
 			local _, r = targetOf(m)
 			if r then
@@ -1994,12 +2084,14 @@ do
 		local p, r = targetOf(m)
 		if not p or m:GetAttribute("MinionState") ~= "Chase" then
 			b.lastTarget = nil
-			-- Following the one it came for (as if it heard them), until it sees someone.
+			-- Following the one it came for, the one it lost or the one who hurt it (as if it heard
+			-- them), until it sees someone.
 			local who = b.seekWho
 			if who and t >= b.seekUntil then
 				b.seekWho = nil
 			elseif who and t >= b.nextSeek then
 				b.nextSeek = t + SEEK_EVERY
+				follow(m, b, root)
 				local wr = onFoot(who) and rootOf(who)
 				if wr and flatDist(wr.Position, b.home) < BIG_LEASH and not refuge(wr.Position) then
 					Game.Minions.investigate(m, wr.Position)
@@ -2009,7 +2101,8 @@ do
 			end
 			return false
 		end
-		b.seekWho = nil
+		-- (Out of its sight, they aren't rid of it: it goes on looking for them, SEEK_TIME from now.)
+		b.seekWho, b.seekUntil = p, t + SEEK_TIME
 		if r and refuge(r.Position) then
 			Game.Minions.forget(m, p, GIVE_UP)
 			return false
@@ -2024,6 +2117,7 @@ do
 			end
 			return false
 		end
+		follow(m, b, root)
 		if b.lastTarget ~= p then
 			b.lastTarget = p
 			b.nextCharge = math.max(b.nextCharge, t + 1.6)
@@ -2056,21 +2150,21 @@ do
 		return res == true
 	end
 
-	local function bigHurt(m: Model, _by: Player?, opts: { [string]: any }?)
-		if not (opts and opts.source == "Gun") or rng:NextNumber() >= SHOT_RETREAT then
-			return
-		end
+	-- Hurt, it never backs off (a bullet used to send it running, one time in five): whoever did
+	-- it, seen or not, it comes looking for, as it does for the one it came for.
+	local function bigHurt(m: Model, by: Player?, _opts: { [string]: any }?)
 		local b = brains[m]
-		local root = m.PrimaryPart
-		if not b or not root or (b.phase ~= "Free" and b.phase ~= "Recover" and b.phase ~= "Windup") then
-			return
+		if b and by then
+			b.seekWho = by
+			b.seekUntil = os.clock() + SEEK_TIME
+			b.nextSeek = 0
 		end
-		retreat(m, b, os.clock(), root, RETREAT_FORGET)
 	end
 
 	local function attachBig(m: Model)
 		local b = brainOf(m)
 		m:SetAttribute("BigfootPhase", b.phase)
+		m:SetAttribute("BigfootEnraged", b.enraged)
 		m.Destroying:Connect(function()
 			brains[m] = nil
 		end)
@@ -2160,14 +2254,18 @@ do
 		local t = os.clock()
 		local b = brainOf(m)
 		b.down = false
+		-- Up from this, it's enraged for the rest of its life (OWN's rage*).
+		b.enraged = true
+		m:SetAttribute("BigfootEnraged", true)
 		setPhase(m, b, "Free", t)
 		b.immuneUntil = 0
-		b.nextCharge = t + RISE_HEAVE + 2
-		b.nextCall = t + RISE_HEAVE + rand(5, 9)
+		local up = t + RISE_HEAVE + OWN.rageRoar -- (on its feet, and done roaring)
+		b.nextCharge = up + 2
+		b.nextCall = up + rand(5, 9)
 		local who = nearest(root.Position, 250)
 		if who then
 			b.seekWho = who
-			b.seekUntil = t + SEEK_TIME
+			b.seekUntil = up + SEEK_TIME
 			b.nextSeek = t + RISE_HEAVE + 0.5
 		end
 		sfx("N1BigfootRear", root, { Volume = 1.3, PlaybackSpeed = 0.6 })
@@ -2179,6 +2277,11 @@ do
 		local pos = root.Position
 		task.delay(0.9, function()
 			thinkNear(pos, 130, THOUGHT_RISE)
+		end)
+		task.delay(RISE_HEAVE, function()
+			if brains[m] == b and not b.down and m.Parent and m:GetAttribute("MinionState") ~= "Dead" then
+				rage(m, b, root)
+			end
 		end)
 	end
 
@@ -2195,8 +2298,8 @@ do
 				end
 				EnemyRig.animate(m, { lookIdle = true, rises = true })
 			end,
-			health = BIG_TUNE.health,
-			speed = 13.5,
+			health = BIG_TUNE.health * OWN.health,
+			speed = OWN.speed, -- (OWN.rageSpeed once it's enraged: `think` sets it)
 			wander = 4.5,
 			sight = SIGHT_DARK,
 			ownLight = true,
@@ -2338,14 +2441,261 @@ do
 		return true
 	end
 
+	-- What it calls -----------------------------------------------------------------------------------
+
+	-- As quick as the quickest grinner out here goes (QUICK, below: the teacher's, the king's).
+	local function quickest(): number
+		local q = Creatures.QUICK
+		return math.max(q.called, q.summoned)
+	end
+
+	-- How one of its shades comes at you (the user: "those fast shadow creeps that are
+	-- unpredictable"). A shade trails you out of sight and then runs straight in, like anything
+	-- else. This one, once it's after someone (Minions' Chase) between WEAVE.close and WEAVE.far of
+	-- it, breaks its run every WEAVE.gap seconds with one of three things, picked by chance, for a
+	-- random while: a cut across to one side (closing still, at an angle, and more often than not to
+	-- the other side from the last), a burst straight in, quicker than it runs, or a dead stop.
+	-- Between them it's Minions' own run at you, and inside WEAVE.close it just comes (a hold
+	-- doesn't bite). Cheap: no rays of its own. A cut or a burst is Minions.walk from its hold, the
+	-- one moveTo its chase would have made that tick, to somewhere else.
+	type Weave = { move: string?, until_: number, next: number, side: number, angle: number }
+	local weaves: { [Model]: Weave } = {}
+
+	local function weave(model: Model, t: number): boolean
+		local root = model.PrimaryPart
+		local p, pr = targetOf(model)
+		if not root or not p or not pr or model:GetAttribute("MinionState") ~= "Chase" or not onFoot(p) then
+			weaves[model] = nil
+			return false
+		end
+		local w = weaves[model]
+		if not w then
+			w = {
+				move = nil,
+				until_ = 0,
+				next = t + rand(WEAVE.first[1], WEAVE.first[2]),
+				side = if rng:NextNumber() < 0.5 then 1 else -1,
+				angle = 0,
+			}
+			weaves[model] = w
+		end
+		local to = flat(pr.Position - root.Position)
+		local dist = to.Magnitude
+		if dist < WEAVE.close or dist > WEAVE.far then
+			w.move = nil
+			return false
+		end
+		if w.move and t >= w.until_ then
+			w.move = nil
+			w.next = t + rand(WEAVE.gap[1], WEAVE.gap[2])
+		end
+		if not w.move then
+			if t < w.next then
+				return false
+			end
+			local roll = rng:NextNumber()
+			local move, span = "stop", WEAVE.stop
+			if roll < WEAVE.cut[1] then
+				move, span = "cut", WEAVE.cut
+			elseif roll < WEAVE.cut[1] + WEAVE.burst[1] then
+				move, span = "burst", WEAVE.burst
+			end
+			w.move = move
+			w.until_ = t + rand(span[2], span[3])
+			if move == "cut" then
+				if rng:NextNumber() < WEAVE.flip then
+					w.side = -w.side
+				end
+				w.angle = RAD(rand(WEAVE.angle[1], WEAVE.angle[2])) * w.side
+			end
+		end
+		if w.move == "cut" then
+			local goal = root.Position + CFrame.Angles(0, w.angle, 0):VectorToWorldSpace(to.Unit) * WEAVE.step
+			if refuge(goal) then
+				w.move = nil -- (never a cut in at a lit house's door, or the truck's: it runs on)
+				return false
+			end
+			Game.Minions.walk(model, goal, quickest() * WEAVE.cutSpeed)
+		elseif w.move == "burst" then
+			Game.Minions.walk(model, pr.Position, quickest() * WEAVE.burstSpeed)
+		else
+			task.defer(face, root, pr.Position)
+		end
+		return true
+	end
+
+	-- One of its grinners: the king's (defs.Summoned: quick, frail, and it doesn't hang back), as
+	-- quick as any grinner out here goes.
+	function defs.BigGrinner(): { [string]: any }
+		local def = defs.Summoned()
+		def.speed = quickest()
+		def.stalk.perTarget = CALL_CAP_MAX * OWN.rageCalls -- (every one it has up, on one of you)
+		def.inspect = {
+			"It came when the big one roared.",
+			"Still grinning. It ran the whole way here.",
+		}
+		def.killText = "It roared, and they came running."
+		def.feedText = "was run down by what the thing in the trees called"
+		def.resultText = "Run down by what it called"
+		return def
+	end
+
+	-- One of its shades: one of a shade's four (defs.ShadeKin: the same thing, a little frailer), as
+	-- quick as its grinners. It brings nobody: it isn't an original (Creatures.shade's), and a hit
+	-- on it, or its death, calls nothing. It trails as the king's grinners do (defs.Summoned's
+	-- stalk: it doesn't hang back, and a beam brings it on instead of driving it off), and it never
+	-- comes straight (`weave`).
+	function defs.BigShade(): { [string]: any }
+		local def = defs.ShadeKin()
+		def.onHurt = nil -- (as ShadeKin has them: nobody comes, whoever hurts it)
+		def.onDeath = nil
+		def.speed = quickest()
+		def.drops = { coins = { 0.3, 1, 3 } }
+		local pack = defs.Summoned().stalk
+		for _, key in { "speed", "far", "near", "closeTime", "patience", "spot", "bold" } do
+			def.stalk[key] = pack[key]
+		end
+		def.stalk.onRepel = nil
+		def.stalk.perTarget = CALL_CAP_MAX * OWN.rageCalls
+		def.hold = guarded(weave)
+		def.inspect = {
+			"It never once came straight at me.",
+			"The mask's split. There's nothing under it but more of the black.",
+		}
+		def.killText = "You never saw which way it was coming."
+		def.feedText = "was taken by what the thing in the trees called"
+		def.resultText = "Taken by what it called"
+		return def
+	end
+
+	-- Debug -------------------------------------------------------------------------------------------
+
+	-- The big one nearest `from` that's in the world (up, or playing dead), and its brain.
+	local function nearestBig(from: Vector3): (Model?, Brain?)
+		local best, bestB, bestD = nil, nil, math.huge
+		for m, b in brains do
+			local root = m.PrimaryPart
+			if m.Parent and root and (b.down or m:GetAttribute("MinionState") ~= "Dead") then
+				local dist = (root.Position - from).Magnitude
+				if dist < bestD then
+					best, bestB, bestD = m, b, dist
+				end
+			end
+		end
+		return best, bestB
+	end
+
+	-- What it's doing, in a line: its state and phase, who it's after (or looking for), how far off,
+	-- its health, whether it's enraged (and the speeds that go with that), how many of its own are
+	-- up of how many it may have, by kind, and its next call.
+	local function report(m: Model, b: Brain, from: Vector3): string
+		local t = os.clock()
+		local root = m.PrimaryPart
+		local who = targetOf(m)
+		local hp, full = Game.Minions.healthOf(m)
+		local up, shades = calledAlive()
+		local held = not debugOne(m) and not mayCall()
+		return string.format(
+			"big one: %s, phase %s, %s, %.0f studs off · hp %s/%.0f · enraged %s (chase %.1f, charge %.0f)"
+				.. " · %d/%d of its own up (%d grinners, %d shades) · next call %s%s",
+			if b.down
+				then string.format(
+					"playing dead (up in %.1fs, enraged from then)",
+					math.max(0, b.phaseAt + RISE_AFTER - t)
+				)
+				elseif not hp then "getting up"
+				else tostring(m:GetAttribute("MinionState")),
+			b.phase,
+			if who then "after " .. who.Name elseif b.seekWho then "looking for " .. b.seekWho.Name else "after nobody",
+			if root then (root.Position - from).Magnitude else 0,
+			if hp then string.format("%.1f", hp) else "-",
+			full or BIG_TUNE.health * OWN.health,
+			if b.enraged then "YES" else "no",
+			if b.enraged then OWN.rageSpeed else OWN.speed,
+			if b.enraged then OWN.rageCharge else BIG_TUNE.speed,
+			up,
+			callCap(b),
+			up - shades,
+			shades,
+			if b.down then "-" elseif t >= b.nextCall then "now" else string.format("in %ds", math.ceil(b.nextCall - t)),
+			if held then " (held: not the heist, 06:00 on, or the night's full)" else ""
+		)
+	end
+
+	-- night bigfoot [down | call | shoot [n]] (Creatures.debug): the big one nearest you (night
+	-- spawn bigfoot puts one out). No argument: what it's doing (`report`). down: it's killed where
+	-- it stands. The first time it only plays dead, and it's up RISE_AFTER seconds on, enraged; the
+	-- second is for good. call: it calls now, whatever its timer, the hour and the director's
+	-- ceiling (never past its own cap). shoot [n]: n pistol rounds into it from where you stand (2
+	-- each, as server/Gun's land: 5 by default), what used to send it running one time in five; then
+	-- what it's doing half a second on.
+	function Big.debug(player: Player, arg: any, extra: any): string
+		local r = rootOf(player)
+		if not r then
+			return "no body"
+		end
+		local what, count = string.match(string.lower(tostring(arg or "")), "^(%a*)%s*(%d*)")
+		local m, b = nearestBig(r.Position)
+		local root = m and m.PrimaryPart
+		if not m or not b or not root then
+			return "big one: not out (night spawn bigfoot)"
+		end
+		-- (Playing dead, or heaving itself up: out of the fight, nothing lands on it.)
+		local out = if b.down then "playing dead" elseif Game.Minions.healthOf(m) == nil then "getting up" else nil
+		if what == "down" then
+			if out then
+				return string.format("it's %s already · %s", out, report(m, b, r.Position))
+			end
+			Game.Minions.damage(m, r.Position, 999, player)
+			if brains[m] ~= b then
+				return "it's dead, for good (that was its second wind)"
+			end
+			return "it's down · " .. report(m, b, r.Position)
+		elseif what == "call" then
+			if out or b.phase ~= "Free" then
+				return string.format(
+					"it's %s: again in a moment · %s",
+					out or ("mid " .. string.lower(b.phase)),
+					report(m, b, r.Position)
+				)
+			end
+			local did, n = call(m, b, os.clock(), root, true)
+			return string.format(
+				"%s · %s",
+				if did
+					then string.format("it calls: %d more out in 1s", n)
+					else "it can't: all of its own are up, nobody's in earshot of it, or there's nowhere to bring them out",
+				report(m, b, r.Position)
+			)
+		elseif what == "shoot" then
+			if out then
+				return string.format("it's %s (nothing lands) · %s", out, report(m, b, r.Position))
+			end
+			local fired = 0
+			for _ = 1, math.clamp(math.floor(tonumber(count) or tonumber(extra) or 5), 1, 50) do
+				fired += 1
+				if Game.Minions.damage(m, r.Position, 2, player, { source = "Gun" }) then
+					break
+				end
+			end
+			if brains[m] ~= b then
+				return string.format("%d rounds: it's dead, for good", fired)
+			end
+			task.wait(0.5) -- (its stagger's over: what it does about it)
+			return string.format("%d rounds into it · %s", fired, report(m, b, r.Position))
+		end
+		return report(m, b, r.Position)
+	end
+
 	-- A new night: no brains, nothing called.
 	function Big.forget()
 		table.clear(brains)
 		table.clear(called)
+		table.clear(weaves)
 		calledOnce = false
 	end
 
-	-- The base camp's trial (Creatures.baseTrial): where it arrives, and where its creeps come out.
+	-- The base camp's trial (Creatures.baseTrial): where it arrives, and where what it calls comes out.
 	function Big.trial(try: any, n: number, anchor: (number) -> Vector3, anyWay: () -> Vector3)
 		try("the big one's arrival", n, function(i: number): Vector3?
 			return spotNear(anchor(i), anyWay(), ARRIVE_DIST, ARRIVE_CLEAR, BIG_BOX)
@@ -4544,13 +4894,30 @@ local function define()
 	local cult = defs.Cultist()
 	local gnome = defs.Gnome()
 	local dog = defs.Dog()
-	local big = defs.Bigfoot()
+	local big, bigGrinner, bigShade = defs.Bigfoot(), defs.BigGrinner(), defs.BigShade()
 	local king, summoned = defs.Brute(), defs.Summoned()
 	local shade, shadeKin = defs.Shade(), defs.ShadeKin()
 	local skinwalker = defs.Skinwalker()
 	-- Let be a while, every creature out here heals back up (Minions' regen: server/Regen), the
 	-- house's too (its variants are copies). Not the cultists: they're people, and people don't.
-	for _, def in { creep, grinner, calledG, hall, gnome, dog, big, king, summoned, shade, shadeKin, skinwalker } do
+	for _, def in
+		{
+			creep,
+			grinner,
+			calledG,
+			hall,
+			gnome,
+			dog,
+			big,
+			bigGrinner,
+			bigShade,
+			king,
+			summoned,
+			shade,
+			shadeKin,
+			skinwalker,
+		}
+	do
 		def.regen = REGEN
 	end
 	local M = Game.Minions
@@ -4562,6 +4929,8 @@ local function define()
 	M.define(K.Gnome, gnome)
 	M.define(K.Dog, dog)
 	M.define(K.Bigfoot, big)
+	M.define(K.BigGrinner, bigGrinner)
+	M.define(K.BigShade, bigShade)
 	M.define(K.Brute, king)
 	M.define(K.Summoned, summoned)
 	M.define(K.Shade, shade)
@@ -5407,6 +5776,13 @@ function Creatures.provokeNearest(player: Player): boolean
 end
 
 -- Bookkeeping ----------------------------------------------------------------------------------------
+
+-- Career/init's `debug` hook: this file's own helper, beside Monsters' (spawn, king, shade, walker,
+-- pace and the rest are Monsters.debug's).
+--   night bigfoot [down | call | shoot [n]]   the big one nearest you (Big.debug, in its block)
+function Creatures.debug(d: { [string]: any })
+	d.bigfoot = Big.debug
+end
 
 function Creatures.tracked(): { [Model]: Info }
 	return tracked

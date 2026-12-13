@@ -10,7 +10,8 @@
 --   about 16 are up at once (a few more late on and with a bigger crew). From 06:00 nothing new
 --   comes out at all; what's out keeps going. Bodies stay all night (7 AM clears them).
 --   The big one: after the crew kills a grinner, once a night, it comes out of the trees near
---   whoever did it. It calls cave creeps until it's dead.
+--   whoever did it. It calls quick grinners and shades (Creatures' BigGrinner, BigShade) until
+--   it's dead; up from its second wind it's enraged: faster, and twice as many.
 --   The teacher: away (parked far under the woods) until a roll brings him out, rare with nobody
 --   dead and likelier the more are, never before midnight, never after 06:00, and once a night.
 --   He walks the woods' edge and the dark road a few minutes, calling grinners out of the trees
@@ -1147,6 +1148,8 @@ function Monsters.describe(): string
 			"Dog",
 			"Called",
 			"Bigfoot",
+			"BigGrinner", -- (what the big one calls: grinners...
+			"BigShade", -- ...and shades)
 			"Cultist",
 			"Brute",
 			"Summoned",

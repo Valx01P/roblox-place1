@@ -1541,7 +1541,7 @@ None is ever put out in the base camp (2026-12-13: "No monsters at the base camp
 - **06:00 on:** nothing new at all, no calls included. What's out keeps going.
 - Bodies stay until 7 AM (`Minions.clear`).
 
-**The big one:**
+**The big one** (as first built; Career's own numbers and what it calls now are under "Second playtest list", 2026-12-13)**:**
 - It comes 20–40 s after the crew kills any grinner, once a night, near the killer (or anyone out
   on foot). It gives up after 180 s.
 - A car into it: the car's thrown (FreeCar), then `Creatures.carHit` makes it rear up and roar.
@@ -3084,6 +3084,25 @@ sections above say what was seen. What changed on the way, and what was added af
   still counts only those three (`Tonic.Shoes`), so it adds nothing to shoes past them. Spring
   heels (`Jump`, six levels, attr `CareerJumpHeight`): 6.5 studs of jump up to the nitrogen's
   19 at the top. Debug: `career legs [n | max | reset | speed=n | jump=n]`.
+- **The big one is Career's own** (`Career/Creatures`, the `OWN` table; Night 1's is as it
+  was). It has 28 health, twice Night 1's, and it never backs off: a bullet no longer sends it
+  running, whoever hurts it or slips out of its sight it comes looking for (45 s), and its home
+  moves with it on a chase, so its leash never turns it round. Only a lit house, the truck or a
+  car stops it, and a torch in its eyes still rears it up. The first time it's killed it plays
+  dead 5 s, gets up at 14 health and is enraged for good (`BigfootEnraged` on the model; it
+  rears up and roars 1.6 s, phase `Rage`). Enraged it chases at 28 (13.5 before; a run is 20,
+  24.5 at the shoes' third level, 30 and up from their fifth: only the best shoes or the
+  nitrogen out-run it), charges at 40 (30 before; still a straight line, side-stepped at a
+  run), and calls twice as many: 4-6 a call (2-3 before, +1 for a crew of 3+), with up to 12 of
+  its own up solo, +4 a survivor, at most 24 (6, +2, at most 12 before). What it calls is
+  always about half grinners and half shades (`BigGrinner`, `BigShade`), both at speed 26 with
+  4 health. The grinners are the king's; the shades never come straight (cuts to the side,
+  bursts, dead stops: `weave`) and bring nobody when hurt. Where they come out, who they go
+  looking for and the director's ceiling are as they were for its creeps; its death calls
+  nothing off. Debug: `night bigfoot [down | call | shoot [n]]`. Not yet seen in a live game:
+  how 28 and 40 feel, the run cycle at those speeds, the weave near walls. Left as it was, and
+  the lead's to decide: after a kill it still walks off and despawns once unseen (`stays`
+  would keep it on the rest of the crew).
 - **The pale man in the park** (the skinwalker) has no body of its own to upload: its mesh
   was never made (see "let go" above). It wears the pale cave creep's (`EnemyRig.BORROWS`);
   a session started before that change shows the stand-in block.
