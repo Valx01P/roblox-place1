@@ -33,6 +33,13 @@
 --     The loot round it stays where it is (only what stood on a piece that went falls with it),
 --     the splintering's heard BITE_CRACK apart at the most, and nothing rumbles down. opts.force:
 --     how hard the pieces are flung, a share of a fireball's (1).
+--   • A cave-in (2026-12-13, the lead: "houses aren't being destroyed to the degree they could
+--     be": a roof stood on air where its walls had gone, an upper floor over nothing). After
+--     anything comes loose, the building's looked over every CAVE.every for what still stands with
+--     nothing under it: a piece off the ground that no standing, anchored part reaching lower than
+--     it touches any more is dropped (not flung), and what stood on that goes the pass after, so
+--     it comes down from the hole outwards: CAVE.parts a pass at most, CAVE.passes passes after
+--     the last hit. Panes and wooden doors left in mid-air break and drop with it.
 --   • Morning: clear() (7 AM, a session's end) puts every piece back as it was, so a town that
 --     isn't rebuilt is whole again; the town's rebuild (Session, after every heist) builds a new
 --     one anyway, and rebuild(out) forgets the old one's index. A blast after the job's over does
@@ -55,7 +62,7 @@ local Demolish = {}
 -- Tunables ---------------------------------------------------------------------------------------------
 
 local RADIUS = (Shared.Oxygen and Shared.Oxygen.DemolishRadius) or 13
-local PER_BLAST = 60 -- parts one blast loosens at most (nearest first)
+local PER_BLAST = 80 -- parts one blast loosens at most (nearest first; 60 till 2026-12-13)
 local DOORS_PER_BLAST = 3
 local PANES_LOUD = 2 -- panes a blast breaks with their own crash (the rest go quietly)
 local LOOT_PER_BLAST = 16
@@ -68,7 +75,10 @@ local REST_SPEED = 0.8 -- studs/s
 local UNIT_MAX = 18 -- studs across: a model this size or less goes as one piece
 local HUGE = 60 -- studs: a part longer than this never moves
 local BIG = 24 -- studs: one longer than this only from close in...
-local BIG_REACH = 0.45 -- ...within this share of the radius
+local BIG_REACH = 0.7 -- ...within this share of the radius (0.45 till 2026-12-13: roofs outlived their houses)
+-- The cave-in (header): seconds between passes, passes after the last hit, parts dropped a pass at
+-- the most, how near counts as touching (studs), how hard they're pushed (a share of a fireball's).
+local CAVE = { every = 0.35, passes = 14, parts = 70, reach = 0.6, force = 0.12 }
 local TINY = 0.05 -- studs³: a detail this small just goes (hidden), as does a thin non-colliding one
 local THIN = 0.25 -- studs
 local GROUND_SLACK = 1.8 -- studs over the ground: a flat thing this low is the ground (a floor, a porch)
@@ -82,7 +92,9 @@ local NO_CHAR = {
 	[Enum.Material.ForceField] = true,
 }
 -- Tags other parts own (never touched here), but the ones handled below.
-local OK_TAGS = { CareerLoose = true, CareerTorchable = true }
+-- (CareerBreakProp: a yard's mailbox and bin, a landmark's lamp post. A blast flings them as it
+-- always has; Career/StreetProps only has the ones still standing where they were built.)
+local OK_TAGS = { CareerLoose = true, CareerTorchable = true, CareerBreakProp = true }
 local SKIP_NAMES = {
 	Foundation = true,
 	Pine = true,
@@ -132,7 +144,8 @@ type Unit = {
 	t0: number,
 	count: number, -- parts in the air while loose
 }
-type Building = { model: Instance, cf: CFrame, size: Vector3, units: { Unit }? }
+-- (lo, hi: the box round what last came loose in it, where the cave-in looks next.)
+type Building = { model: Instance, cf: CFrame, size: Vector3, units: { Unit }?, lo: Vector3?, hi: Vector3? }
 
 local ctx: any = nil
 local out: any = nil
@@ -144,6 +157,8 @@ local listed = false
 local loose: { Unit } = {} -- in the air, oldest first
 local touched: { Unit } = {} -- every piece moved this job (put back in the morning)
 local looseParts = 0
+local unitOf: { [BasePart]: Unit } = {} -- (every indexed part's piece: what still stands, for the cave-in)
+local caving: { [Building]: number } = {} -- (passes left)
 local blasts = 0
 local crackAt = 0 -- (when a blast was last heard: BITE_CRACK)
 local acc = 0
@@ -201,6 +216,8 @@ local function refreshList()
 	end
 	listed = true
 	table.clear(buildings)
+	table.clear(unitOf)
+	table.clear(caving)
 	local root = ctx and ctx.root
 	if not root or not root.Parent then
 		return
@@ -383,7 +400,7 @@ local function index(b: Building)
 		if g.kind == "piece" and fixed(cf, size, G) then
 			continue
 		end
-		table.insert(units, {
+		local u: Unit = {
 			parts = parts,
 			main = main,
 			cf = cf,
@@ -393,7 +410,11 @@ local function index(b: Building)
 			state = "whole",
 			t0 = 0,
 			count = 0,
-		})
+		}
+		table.insert(units, u)
+		for _, p in parts do
+			unitOf[p] = u
+		end
 	end
 	b.units = units
 end
@@ -708,6 +729,149 @@ local function trim()
 	end
 end
 
+-- The cave-in ----------------------------------------------------------------------------------------------
+
+-- Nothing under it: off the ground, and no standing part that reaches lower than it is touching it
+-- (a wall under a floor, a floor under a wall, the wall beside and below a lintel). What holds: an
+-- anchored part of a piece still whole, or one that's no piece at all and solid (a foundation, a
+-- ground floor, a safe). Two roof planes don't hold each other up: neither reaches lower.
+local function hanging(u: Unit, G: number): boolean
+	local bottom = u.cf.Position.Y - halfOf(u.cf, u.size).Y
+	if bottom <= G + GROUND_SLACK + 1 then
+		return false -- (on the ground)
+	end
+	local pad = Vector3.new(CAVE.reach, CAVE.reach, CAVE.reach) * 2
+	for _, p in workspace:GetPartBoundsInBox(u.cf, u.size + pad) do
+		if p.Anchored then
+			local o = unitOf[p]
+			if o ~= u and (if o then o.state == "whole" else p.CanCollide) then
+				if p.Position.Y - halfOf(p.CFrame, p.Size).Y < bottom - 0.4 then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
+-- `b`'s box to look in grown to take in (lo, hi).
+local function disturbed(b: Building, lo: Vector3, hi: Vector3)
+	b.lo = if b.lo then b.lo:Min(lo) else lo
+	b.hi = if b.hi then b.hi:Max(hi) else hi
+end
+
+-- One look over a building: what hangs comes down. How many pieces went. Only round what last came
+-- loose (b.lo, b.hi: a big landmark is over a thousand pieces, and most of them are nowhere near).
+local function cavePass(b: Building, by: Player?): number
+	local units = b.units
+	local lo, hi = b.lo, b.hi
+	if not units or not lo or not hi or not b.model.Parent then
+		return 0
+	end
+	b.lo, b.hi = nil, nil
+	local G = groundY()
+	local fall: { Unit } = {}
+	local parts = 0
+	local more = false
+	for _, u in units do
+		if u.state == "whole" and u.main.Parent then
+			local c, h = u.cf.Position, halfOf(u.cf, u.size)
+			if
+				c.X + h.X >= lo.X
+				and c.X - h.X <= hi.X
+				and c.Y + h.Y >= lo.Y
+				and c.Y - h.Y <= hi.Y
+				and c.Z + h.Z >= lo.Z
+				and c.Z - h.Z <= hi.Z
+				and hanging(u, G)
+			then
+				if parts >= CAVE.parts then
+					more = true -- (the pass after: looked at again)
+					break
+				end
+				table.insert(fall, u)
+				parts += #u.parts
+			end
+		end
+	end
+	if #fall == 0 then
+		return 0
+	end
+	if more then
+		disturbed(b, lo, hi)
+	end
+	-- (Next: round what's just gone, and well above it: what stood on it.)
+	for _, u in fall do
+		local c, h = u.cf.Position, halfOf(u.cf, u.size)
+		disturbed(b, c - h - Vector3.new(3, 3, 3), c + h + Vector3.new(3, 30, 3))
+	end
+	local went: { [Instance]: boolean } = {}
+	local sum, loud = Vector3.zero, 0
+	for _, u in fall do
+		local c = u.cf.Position
+		sum += c
+		if u.kind == "pane" then
+			pane(u, by, c + Vector3.new(0, 4, 0), PANES_LOUD) -- (quietly)
+			if u.state == "whole" then
+				u.state = "gone" -- (boarded: it stays as it is, and isn't asked again)
+			end
+		elseif u.kind == "door" then
+			door(u, by, c)
+		else
+			-- (Dropped: pushed down from just over it, a little off its middle so it turns.)
+			local over = c + Vector3.new(rng:NextNumber(-1.5, 1.5), 8, rng:NextNumber(-1.5, 1.5))
+			loud += loosen(u, over, 16, 8, by, CAVE.force)
+			for _, p in u.parts do
+				went[p] = true
+			end
+		end
+	end
+	local mid = sum / #fall
+	knockLoot(mid, 0, by, went, false) -- (what stood on it falls with it)
+	trim()
+	if loud > 6 then
+		sfx("CareerBlastDebris", mid, {
+			Volume = math.clamp(0.4 + loud / 80, 0.4, 1),
+			PlaybackSpeed = rng:NextNumber(0.8, 0.95),
+			RollOffMinDistance = 14,
+			RollOffMaxDistance = 260,
+		})
+	end
+	return #fall
+end
+
+-- Something's come loose in `b` within `radius` of `pos`: it's looked over there for what hangs,
+-- pass after pass, till nothing does or CAVE.passes are done (hit again meanwhile: counted from
+-- there).
+local function cave(b: Building, by: Player?, pos: Vector3, radius: number)
+	local r = Vector3.new(radius + 6, radius + 6, radius + 6)
+	disturbed(b, pos - r, pos + r + Vector3.new(0, 30, 0))
+	local running = caving[b] ~= nil
+	caving[b] = CAVE.passes
+	if running then
+		return
+	end
+	task.spawn(function()
+		while (caving[b] or 0) > 0 and heist() and b.model.Parent do
+			task.wait(CAVE.every)
+			local left = caving[b]
+			if not left then
+				break -- (the morning, or a new town)
+			end
+			caving[b] = left - 1
+			local ok, n = pcall(cavePass, b, by)
+			if not ok then
+				warn("[Career/Demolish] a cave-in failed:", n)
+				break
+			elseif n == 0 then
+				break
+			end
+		end
+		caving[b] = nil
+		b.lo, b.hi = nil, nil
+	end)
+end
+
 -- The blast -----------------------------------------------------------------------------------------------
 
 -- A blast at `pos` (a fireball's, a pump's), or a bite (a bolt's, the axe's): the town's buildings
@@ -724,8 +888,10 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	local bite = opts ~= nil and opts.bite == true
 	refreshList()
 	local cands: { { u: Unit, d: number } } = {}
+	local hit: { Building } = {}
 	for _, b in buildings do
 		if b.model.Parent and boxDist(b.cf, b.size, pos) <= radius then
+			table.insert(hit, b)
 			index(b)
 			for _, u in b.units :: { Unit } do
 				if u.state == "whole" then
@@ -772,6 +938,11 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	end
 	knockLoot(pos, radius + 3, by, went, not bite) -- (a little past it, and whatever stood on what went)
 	trim()
+	if n > 0 or doors > 0 then
+		for _, b in hit do
+			cave(b, by, pos, radius) -- (and what that leaves hanging)
+		end
+	end
 	if n > 0 or doors > 0 then
 		blasts += 1
 		-- (the house coming apart: wood splintering, and what comes down. A bite's is spaced out, and
@@ -885,6 +1056,7 @@ end
 
 -- 7 AM and a session's end (twice is fine): every piece put back.
 function Demolish.clear()
+	table.clear(caving)
 	restore()
 	blasts = 0
 end
@@ -899,6 +1071,8 @@ function Demolish.rebuild(_out: any?)
 	table.clear(loose)
 	looseParts = 0
 	table.clear(buildings)
+	table.clear(unitOf)
+	table.clear(caving)
 	listed = false
 end
 

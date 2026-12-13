@@ -3220,3 +3220,17 @@ sections above say what was seen. What changed on the way, and what was added af
   boards with it. What is tagged there (the cell's barred door, safes, the boards themselves)
   still never flies. Not yet tried in a live game: what the house's creatures do with the
   walls gone.
+- **Houses cave in.** A blast took what was in its radius and left the rest where it was
+  built, so a roof stood on air and an upper floor hung over an empty ground floor. After
+  anything comes loose, `Career/Demolish` now looks the building over every 0.35 s for what
+  has nothing under it (`hanging`: a piece off the ground that no standing, anchored part
+  reaching lower than it touches) and drops it, and what stood on that the pass after, so it
+  comes down from the hole outwards: 70 parts a pass at most, 14 passes after the last hit,
+  only in the box round what last went (`cavePass`, numbers in `CAVE`). Panes and wooden doors
+  left in mid-air break and drop with it; loot on a floor that goes falls with it. A blast
+  also takes 80 parts (was 60) and reaches a roof plane or an upper floor from 0.7 of its
+  radius (was 0.45). Parts longer than 60 studs still never move, so a very long roof can
+  outlive its walls. Not yet seen in a live game: how a whole storey coming down looks and
+  what it costs the server.
+- **Lock picking takes half as long:** 2 s on a wooden door, 4 s on a steel one
+  (`PICK_TIME`, `PICK_METAL_TIME`; were 4 and 8).

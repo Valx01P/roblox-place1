@@ -7,7 +7,7 @@
 --     police evidence room's); "vault" (Kind "Vault" / VaultDoor: the mansion's). Nothing gives
 --     out their Key_Career* keys, so the tools are the way in. The cultists' cell (CareerCell,
 --     M's) gets nothing.
---   • Lockpick (an ability, no slot): hold E 4 s on a locked door ("Pick the lock"), 8 s on a
+--   • Lockpick (an ability, no slot): hold E 2 s on a locked door ("Pick the lock"), 4 s on a
 --     metal one, never on a vault. Silent: no Noise, a faint click only you hear. The door's then
 --     unlocked; E opens it as usual.
 --   • Blowtorch on a metal door: hold E 8 s ("Cut the lock", "You need a BLOWTORCH." without it),
@@ -65,8 +65,8 @@ local SAFE_TAG = "CareerSafe"
 local BOARDS_TAG = "CareerBoards"
 local WINDOW_TAG = "CareerWindow"
 local AXE_ITEM = "CareerAxe"
-local PICK_TIME = 4
-local PICK_METAL_TIME = 8 -- (a steel door's lock: slower)
+local PICK_TIME = 2 -- (4 till 2026-12-13: the lead wanted it half as long)
+local PICK_METAL_TIME = 4 -- (a steel door's lock: slower; 8 till then)
 local DOOR_TORCH_TIME = 8 -- the blowtorch through a steel door's lock
 local VAULT_TORCH_TIME = 15 -- ...and a vault's
 local DOOR_TORCH_NOISE = 70
