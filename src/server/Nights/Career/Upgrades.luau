@@ -15,6 +15,8 @@
 --
 -- What each upgrade does while a career session runs (player attributes the client reads):
 --   Speed    WalkBonus / RunBonus (studs/s, client Controls), a little walking, more at a run
+--            (eight levels; the top runs as the nitrogen does)
+--   Jump     CareerJumpHeight (studs, client Controls): higher a level, the nitrogen's at the top
 --   Bag      CareerBag itself: the loot bag (part C, Shared.bagSize) gives 8 + 2 a level slots
 --   Stamina  StaminaMult (client Controls: × the night's StaminaSeconds)
 --   Lives    + a life a night (Upgrades.lives, at the start and back at base each morning)
@@ -137,12 +139,24 @@ function Upgrades.applyHealth(player: Player)
 	end
 end
 
+-- What an upgrade's number `v` comes to at level `lv`: a list is by level (its last entry past
+-- the end), a plain number is that much a level.
+local function atLevel(v: any, lv: number): number
+	if typeof(v) == "table" then
+		return tonumber(v[math.min(lv, #v)]) or 0
+	end
+	return lv * (tonumber(v) or 0)
+end
+
 -- Put this player's upgrades to work (a session's start, a fresh body, a purchase).
 function Upgrades.apply(player: Player)
 	local speed = byId.Speed
 	local lv = Upgrades.level(player, "Speed")
-	player:SetAttribute("WalkBonus", if lv > 0 then lv * (speed.walk or 0) else nil)
-	player:SetAttribute("RunBonus", if lv > 0 then lv * (speed.run or 0) else nil)
+	local walkLv = math.min(lv, tonumber(speed.walkLevels) or lv)
+	player:SetAttribute("WalkBonus", if lv > 0 then atLevel(speed.walk, walkLv) else nil)
+	player:SetAttribute("RunBonus", if lv > 0 then atLevel(speed.run, lv) else nil)
+	local jump = Upgrades.level(player, "Jump")
+	player:SetAttribute("CareerJumpHeight", if jump > 0 and byId.Jump then atLevel(byId.Jump.jump, jump) else nil)
 	local st = Upgrades.level(player, "Stamina")
 	player:SetAttribute("StaminaMult", if st > 0 then 1 + st * (byId.Stamina.stamina or 0) else nil)
 	-- (Data keeps a level of 0 as nil; Wounds reads a number.)
@@ -162,6 +176,7 @@ end
 function Upgrades.clear(player: Player)
 	player:SetAttribute("WalkBonus", nil)
 	player:SetAttribute("RunBonus", nil)
+	player:SetAttribute("CareerJumpHeight", nil)
 	player:SetAttribute("StaminaMult", nil)
 	player:SetAttribute("CareerNoiseMult", nil)
 	player:SetAttribute("CareerHeadlamp", nil)
@@ -548,6 +563,39 @@ end
 -- Studio: `night career gear all` (every tool, full packs) · `gear reset` (none of it) · `gear`
 -- (what you've got).
 function Upgrades.debug(d: { [string]: any })
+	-- `career legs [n | max | reset | speed=n | jump=n]`: the running shoes' and the spring heels'
+	-- levels (n: both, as far as each goes), put to work at once on a job night. Says where they
+	-- stand: the levels, and what the client's legs read.
+	d.legs = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		local id, lv = string.match(what, "^(%a+)=(%d+)$")
+		for _, uid in { "Speed", "Jump" } do
+			local top = #byId[uid].prices
+			if what == "max" then
+				Game.Data.setCareerLevel(player, uid, top)
+			elseif what == "reset" then
+				Game.Data.setCareerLevel(player, uid, 0)
+			elseif tonumber(what) then
+				Game.Data.setCareerLevel(player, uid, math.clamp(math.floor(tonumber(what) :: number), 0, top))
+			elseif id == string.lower(uid) then
+				Game.Data.setCareerLevel(player, uid, math.clamp(tonumber(lv) or 0, 0, top))
+			end
+		end
+		local gs = ReplicatedStorage:FindFirstChild("GameState")
+		if what ~= "" and gs and gs:GetAttribute("Mode") == "Career" then
+			Upgrades.apply(player)
+		end
+		return string.format(
+			"legs: Speed %d/%d (walk +%s, run +%s) · Jump %d/%d (jump height %s)",
+			Upgrades.level(player, "Speed"),
+			#byId.Speed.prices,
+			tostring(player:GetAttribute("WalkBonus") or 0),
+			tostring(player:GetAttribute("RunBonus") or 0),
+			Upgrades.level(player, "Jump"),
+			#byId.Jump.prices,
+			tostring(player:GetAttribute("CareerJumpHeight") or "plain")
+		)
+	end
 	d.gear = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or ""))
 		if what == "all" then

@@ -72,7 +72,9 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b)
 	elseif action == "BuyAmmo" then
 		Game.Gun.buyAmmo(player)
 	elseif action == "GunLight" then
-		Game.Gun.setLight(player, a) -- (UI/Hotbar's F with a lit gun in hand: "Low" | "Full")
+		Game.Gun.setLight(player, a) -- (UI/Hotbar's light key with a lit gun in hand: "Low" | "Full")
+	elseif action == "Reload" then
+		Game.Gun.reload(player) -- (client/Gun's R, or its click on an empty magazine)
 	elseif action == "Equip" or action == "Use" then
 		Game.Items.onRequest(player, action, a, b) -- ("Use": the camera's look, and its origin)
 	elseif action == "Struggle" then
@@ -137,9 +139,23 @@ if RunService:IsStudio() then
 			-- gun [Pistol|Rifle|all] [rounds] [player]: the gun(s) for the first player (or the one
 			-- named), the pocket set to `rounds` (default: each gun's own load more). "take
 			-- [Pistol|Rifle|all] [player]" = lose it (all: the rounds too; try the shop). "where" =
-			-- this round's boxes of rounds. Returns what they hold.
+			-- this round's boxes of rounds. "endless [on|off]" = the tester's pistol that never runs
+			-- out (TestAmmo), on or off for this session: off, the magazine and R are the real game's.
+			-- Returns what they hold.
 			if a == "where" then
 				return Game.Gun.where()
+			elseif a == "endless" and player then
+				if b ~= nil then
+					player:SetAttribute("TestAmmo", if tostring(b):lower() == "off" then nil else true)
+				end
+				local pistol = Config.Guns.Pistol
+				return string.format(
+					"endless %s · pocket %d · magazine %s/%d",
+					if player:GetAttribute("TestAmmo") == true then "on" else "off",
+					Game.Data.ammo(player),
+					tostring(Config.magRounds(player, pistol) or "-"),
+					pistol.Mag
+				)
 			end
 			local take = a == "take"
 			local which, rounds, name = a, b, c

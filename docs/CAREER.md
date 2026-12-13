@@ -3036,11 +3036,24 @@ sections above say what was seen. What changed on the way, and what was added af
   0.24: nearly eight a second), and **never runs out for a tester** (`Config.endless`: the
   player attr `TestAmmo`, set by `Data.testUnlock`; server `Gun` spends no round, the client
   never clicks dry, the hotbar square reads ∞). Belt-fed guns keep to their belts.
-- **E switches first / third person, and no longer fires** (the owner's swap). With a weapon in
-  hand, or flying on the oxygen, and nothing in reach for E to work (`Reach.busy`), E does what
-  V does (`UI/Hotbar.viewKey` -> `Avatar.toggleView`), with no words on the screen. The click,
-  R2 and the Use button fire and hold as before; the oxygen's fireballs are the click's only
+- **F switches first / third person with a weapon out; E is the prompts' alone** (the owner's
+  second swap the same day: first E stopped firing and switched the view, then "instead of e
+  being an alt way to go third person also, maybe f could do that"). With a weapon in hand, or
+  flying on the oxygen, F does what V does (`UI/Hotbar.viewOrLight` -> `Avatar.toggleView`),
+  with no words on the screen; with anything else in hand F is the light, as ever. **L is the
+  light whatever you hold** (the gun light's full / low / off moved there from F). The click, R2
+  and the Use button fire and hold as before; the oxygen's fireballs are the click's only
   (`client Career/Oxygen`: its E key gone). The hints and the lobby's controls say so.
+- **R reloads** (`Config.Guns.Pistol.Mag` 12, `.Reload` 1.4 s; `server/Gun.reload`, `client/Gun`
+  `Gun.reload`, request `"Reload"`). The pistol fires from a magazine: the player attr
+  `Mag_Pistol` (`Config.magRounds`; not saved, the pocket's `Ammo` includes what's loaded, so a
+  new session's gun comes full). Empty, the next click changes it by itself; R changes one
+  that's part used. Nothing fires for the 1.4 s; putting the gun away half done leaves it as it
+  was. The hotbar reads `PISTOL 7/28` (in it / left to fill it from), `--/28` while it's out.
+  The client counts the magazine down shot by shot so a held trigger stops on the last round.
+  A tester's endless pistol (`TestAmmo`) has no magazine and R is only the motion's two clicks;
+  `gun endless off` (debug) puts the real rules on for the session, `gun endless on` back.
+  R stays Career/Carry's "put down" while something's held and the scooter's flip in the air.
 - **Aiming up over the shoulder keeps the camera out of the ground** (`client/Avatar`
   `shoulderPull`). The default camera swings round a point by the head, so looking up takes it
   down behind you; its own zoom lets it pass a thin slab (a road, a lawn) and look up from
@@ -3049,6 +3062,31 @@ sections above say what was seen. What changed on the way, and what was added af
   camera go closer to our player's face"), about four studs off at the steepest, never under
   2.2. Over open air (flying, a roof's edge) nothing changes. (A first version lifted the
   camera's pivot instead and kept the distance; replaced the same day, before it was played.)
+- **A click on loot picks it up; it no longer bags it** (`client/Reach`). The owner: "when i
+  click something, that's not the same as pressing e, it should let me hold the object". Click
+  to hold and click again to throw were there all along (`client Career/Carry`, first say on
+  the click, a gun in hand or not), but every `ProximityPrompt` is clickable unless told
+  otherwise, and with the mouse locked to the middle of the screen the thing you aim at has its
+  prompt under the click: the click pressed "Take". Every prompt now has `ClickablePrompt` off
+  on this screen as it arrives (on a touch screen, where a tap is the only way, it stays on).
+  So: E takes, opens, unlocks; the click holds, throws, shoots. While something's held the
+  click is its throw, never the gun's.
+- **The bag column is narrow: what it's worth and its picture** (`client Career/Bag`, 104 px,
+  was 220). No names; with the cursor free (Tab, or the I panel) the slot under the mouse says
+  what it is beside it, and a click drops it at your feet (the I panel's DROP request). On
+  touch the first tap names it and the second drops it.
+- **No zip when loot goes in the bag** (`Loot.onTake`): a quiet hand on it (`CareerGrab` at
+  0.3) instead. The zips that are a bag being loaded or unloaded (the trunk, the truck, a
+  body searched, the card run) stay.
+- **Running shoes go to eight levels and Spring heels are new** (`Shared.Upgrades`, `Career/
+  Upgrades.apply`, `client/Controls`). The shoes' top level runs at 36 studs/s, the nitrogen's
+  pace with no shoes on (20 x 1.8); levels 1 to 3 are what they were, and the nitrogen's x
+  still counts only those three (`Tonic.Shoes`), so it adds nothing to shoes past them. Spring
+  heels (`Jump`, six levels, attr `CareerJumpHeight`): 6.5 studs of jump up to the nitrogen's
+  19 at the top. Debug: `career legs [n | max | reset | speed=n | jump=n]`.
+- **The pale man in the park** (the skinwalker) has no body of its own to upload: its mesh
+  was never made (see "let go" above). It wears the pale cave creep's (`EnemyRig.BORROWS`);
+  a session started before that change shows the stand-in block.
 - **The cursor is there when you're down.** Dead or escaped, the mouse was free but its icon
   was hidden (`client/Controls` shows it only with a menu open); it's now shown in both, so
   "Get back up" and the spectate arrows can be found and clicked.

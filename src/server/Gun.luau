@@ -134,6 +134,67 @@ local function setRounds(player: Player, gun, n: number)
 	end
 end
 
+-- Magazines ---------------------------------------------------------------------------------------
+-- A gun with .Mag (the pistol) fires from its magazine: Config.magRounds, the player attr
+-- Config.magAttr. Not saved: the pocket's count includes what's loaded, so a new session's gun
+-- comes full. Empty, it only clicks until it's changed: Gun.reload ("Reload": R, or the click on an
+-- empty one, client/Gun), .Reload seconds in which it fires nothing; put away before that's up, it
+-- stays as it was. A gun that never runs out in these hands (Config.endless: a tester's pistol)
+-- has nothing to change, and R is only the motion and its sound.
+local reloads: { [Player]: number } = {} -- player → this change's number, while it's going on
+local reloadSeq = 0
+
+local function setMag(player: Player, gun, n: number)
+	player:SetAttribute(Config.magAttr(gun), math.clamp(math.floor(n), 0, gun.Mag))
+end
+
+function Gun.reload(player: Player)
+	local Items = Game.Items
+	local id = Items.equipped(player)
+	local gun = Config.Guns[id]
+	if
+		not gun
+		or typeof(gun.Mag) ~= "number"
+		or reloads[player]
+		or not Items.canAct(player)
+		or not Game.Data.ownsGear(player, id)
+	then
+		return
+	end
+	local c = player.Character
+	local head = c and c:FindFirstChild("Head") :: BasePart?
+	local mag = Config.magRounds(player, gun)
+	if not head or (mag and mag >= math.min(gun.Mag, roundsOf(player, gun))) then
+		return -- (full already, or nothing left to put in it)
+	end
+	reloadSeq += 1
+	local mine = reloadSeq
+	reloads[player] = mine
+	Net.Event:FireAllClients("GunFx", player, id, head.Position, nil, "Reload")
+	-- (Put away half done: it's as it was.)
+	local swapped: RBXScriptConnection? = nil
+	swapped = player:GetAttributeChangedSignal("Equipped"):Connect(function()
+		if reloads[player] == mine then
+			reloads[player] = nil
+		end
+		if swapped then
+			swapped:Disconnect()
+		end
+	end)
+	task.delay(gun.Reload or 1.4, function()
+		if swapped then
+			swapped:Disconnect()
+		end
+		if reloads[player] ~= mine then
+			return
+		end
+		reloads[player] = nil
+		if player.Parent and Items.equipped(player) == id and Config.magRounds(player, gun) then
+			setMag(player, gun, math.min(gun.Mag, roundsOf(player, gun)))
+		end
+	end)
+end
+
 -- The held guns --------------------------------------------------------------------------------
 -- ServerStorage.CreatorStore.Gear.<Id> when it's there (a Model with PrimaryPart "Handle" at the
 -- grip, the rest welded to it, barrel along -Z, up +Y, a transparent "Muzzle" part at the barrel's
@@ -1252,6 +1313,18 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 			Net.Event:FireAllClients("GunFx", player, id, from, nil, "Dry")
 			return
 		end
+		local mag = Config.magRounds(player, gun)
+		if mag then
+			if reloads[player] then
+				return -- (the magazine's out of it)
+			elseif mag <= 0 then
+				Net.Event:FireAllClients("GunFx", player, id, from, nil, "Dry")
+				Gun.reload(player) -- (the click on an empty one changes it)
+				return
+			end
+			n = math.min(n, mag)
+			setMag(player, gun, mag - n)
+		end
 		n = math.min(n, have)
 		setRounds(player, gun, have - n)
 	end
@@ -1896,6 +1969,7 @@ function Gun.init(game_)
 		nextNoise[p] = nil
 		thudAt[p] = nil
 		spins[p] = nil
+		reloads[p] = nil
 	end)
 end
 

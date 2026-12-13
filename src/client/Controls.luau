@@ -381,7 +381,13 @@ function Controls.init()
 		elseif crouching then
 			speed = Config.CrouchSpeed
 		elseif sprinting then
-			speed = (Config.RunSpeed + runBonus) * (if tonic then CareerShared.Tonic.Run else 1)
+			speed = Config.RunSpeed + runBonus
+			if tonic then
+				-- (The nitrogen's × counts the shoes' first three levels, as it always did; shoes
+				-- past that run as fast as it by themselves, and it adds nothing to those.)
+				local T = CareerShared.Tonic
+				speed = math.max(speed, (Config.RunSpeed + math.min(runBonus, T.Shoes or runBonus)) * T.Run)
+			end
 		end
 		if burdened then
 			speed *= HEAVY_WALK
@@ -393,12 +399,15 @@ function Controls.init()
 			speed = if sprinting then Config.RunSpeed else Config.WalkSpeed + 2
 		end
 		h.WalkSpeed = speed
+		-- (Career's Spring heels: CareerJumpHeight, set by server Career/Upgrades on a job night.)
+		local jumpUp = tonumber(player:GetAttribute("CareerJumpHeight")) or 0
 		if crouching or snared then
 			h.JumpHeight = 0
 		elseif tonic then
-			h.JumpHeight = CareerShared.Tonic.Jump -- (over an estate wall, up to a first-floor sill)
+			-- (over an estate wall, up to a first-floor sill)
+			h.JumpHeight = math.max(CareerShared.Tonic.Jump, jumpUp)
 		else
-			h.JumpHeight = if status() == "Lobby" then 7.2 else 4.5
+			h.JumpHeight = if status() == "Lobby" then 7.2 else math.max(4.5, jumpUp)
 		end
 	end)
 end

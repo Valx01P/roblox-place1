@@ -479,6 +479,9 @@ end
 --   Hold       seconds between shots while the button stays down: every gun keeps firing
 --              by itself (UI/Hotbar). None: its Cooldown if it's Auto, else Config.holdGap's rule
 --   Unlimited  never uses rounds · Auto: full auto (held down, it fires at its Cooldown)
+--   Mag        rounds a magazine holds: that many shots, then it's changed (R, or the click on an
+--              empty one) from the pocket, Reload seconds with nothing fired. What's in it is
+--              the player attr Config.magAttr (Config.magRounds); the pocket's count includes it
 --   Description  the buy confirm's line about it
 Config.AmmoAttr = "Ammo" -- the pistol's rounds: nil when you have none
 Config.MaxAmmo = 40
@@ -497,9 +500,13 @@ Config.Guns = {
 		Title = "9mm Pistol",
 		Icon = "🔫",
 		Description = "A 9mm sidearm, yours to keep. Comes with 12 rounds. Loud.",
-		Hint = "Click: shoot · hold: keeps firing · loud: it carries",
+		Hint = "Click: shoot · hold: keeps firing · R: reload · loud: it carries",
 		Price = 120,
 		Rounds = 12, -- comes loaded with these
+		-- (2026-12-13, the owner: "r for reloading your gun ... in the real game, there would be a
+		-- reload". A tester's endless pistol never needs one: Config.endless.)
+		Mag = 12,
+		Reload = 1.4,
 		Cooldown = 0.1, -- (as fast as you can tap: 0.15 lost every other click of a fast hand)
 		-- (Held down: as a fast hand taps it, nearly eight a second, so nobody has to hammer the
 		-- button. 0.24, four a second, till 2026-12-13. The AK's still nine, and never runs dry.)
@@ -772,7 +779,7 @@ Config.Perks = {
 		Name = "GUN LIGHT",
 		Title = "gun light",
 		Icon = "🔦",
-		Description = "A light under the barrel of any gun you hold. Same battery. F: full, low, off.",
+		Description = "A light under the barrel of any gun you hold. Same battery. L: full, low, off.",
 		Price = 90,
 	},
 	{
@@ -791,8 +798,8 @@ end
 -- The super flashlight, against the plain one: range, cone angle, brightness.
 -- (`Near`: the wide close-in layer's own boost, kept small so pale walls don't blow out.)
 Config.SuperLight = { Range = 2, Angle = 1.3, Brightness = 1.9, Near = 1.25 }
--- The gun light's low setting (2026-12-13: the super bulb under an AK washed rooms out). F with a
--- lit gun in hand steps full → low → off (UI/Hotbar); low is the player attribute "GunLightLow"
+-- The gun light's low setting (2026-12-13: the super bulb under an AK washed rooms out). L with a
+-- lit gun in hand steps full → low → off (UI/Hotbar: F is the view's with a weapon out); low is the player attribute "GunLightLow"
 -- (server/Gun.setLight), kept while the light's off or the gun's put away. Low is the plain bulb,
 -- never the super one, at this share of its brightness and reach (client/Avatar, for you and for
 -- everyone watching), and the super bulb's extra reach is off with it (Config.lightReach).
@@ -1033,6 +1040,28 @@ Config.HoldMin = 0.25
 -- that feeds from the pocket: the pistol. A belt-fed gun (AmmoAttr) keeps to its belt.
 function Config.endless(player: Instance, gun: any): boolean
 	return gun.Unlimited == true or (not gun.AmmoAttr and player:GetAttribute("TestAmmo") == true)
+end
+
+-- A gun with a magazine (.Mag): the player attr that holds what's in it. Nil till its first shot:
+-- it comes full.
+function Config.magAttr(gun: any): string
+	return "Mag_" .. gun.Id
+end
+
+-- Rounds in `gun`'s magazine in `player`'s hands: never more than the magazine holds or the pocket
+-- has (the pocket's count includes them). Nil for a gun without one, and for one that never runs
+-- out in these hands (Config.endless): nothing to change.
+function Config.magRounds(player: Instance, gun: any): number?
+	if typeof(gun.Mag) ~= "number" or Config.endless(player, gun) then
+		return nil
+	end
+	local pocket = player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)
+	local v = player:GetAttribute(Config.magAttr(gun))
+	return math.clamp(
+		if typeof(v) == "number" then v else gun.Mag,
+		0,
+		math.min(gun.Mag, if typeof(pocket) == "number" then pocket else 0)
+	)
 end
 
 function Config.isWeapon(item: string?): boolean

@@ -23,12 +23,15 @@
 --   Tapped, it goes as fast as you tap, down to its Cooldown (Config.useGap); a tap a moment
 --   early waits its turn instead of being lost. Held down (the button, R2, the Use button), it
 --   keeps going by itself every Config.holdGap. The server checks each one.
---   E switches first person <-> third (as V does, a finger nearer), when E has nothing else to
---   work (no prompt on screen, none a moment ago: client/Reach.busy); flying on Career's oxygen
---   too, whatever's in hand. (Till later that day E used the weapon as the click does: the
---   owner's call to swap it.)
--- F: the light. With a gun that has the gun light in hand it steps that light full → low → off
--- (stepGunLight); with anything else it's the flashlight / the headlamp, on and off, as ever.
+--   F switches first person <-> third (as V does, a finger nearer); flying on Career's oxygen
+--   too, whatever's in hand. (E did for a few hours, and before that E used the weapon as the
+--   click does: the owner's calls, "instead of e being an alt way to go third person also, maybe
+--   f could do that". E is the prompts' alone again.)
+--   R changes a gun's magazine (client/Gun.reload: a gun with Config.Guns .Mag, the pistol);
+--   passed on with anything else in hand (R is Career/Carry's "put down" and the scooter's flip).
+-- The light: L, always; F too with no weapon in hand (and not flying). With a gun that has the
+-- gun light in hand it steps that light full → low → off (stepGunLight); with anything else it's
+-- the flashlight / the headlamp, on and off, as ever.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -39,7 +42,6 @@ local UserInputService = game:GetService("UserInputService")
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
-local Reach = require(script.Parent.Parent.Reach)
 local ItemView = require(script.Parent.ItemView)
 local Theme = require(script.Parent.Theme)
 
@@ -81,7 +83,9 @@ local lightMemory = false
 local lastUse = 0
 local triggerHeld = false -- the mouse button / R2 / the Use button down: a weapon keeps going
 local queuedAt: number? = nil -- a tap that came a moment early: when its turn comes
-local USE_KEY = Enum.KeyCode.E -- (the prompts' own key: client/Reach.busy says when it's theirs)
+local VIEW_KEY = Enum.KeyCode.F -- (with a weapon in hand; the light's, with anything else)
+local LIGHT_KEY = Enum.KeyCode.L -- (the light's, whatever's in hand)
+local RELOAD_KEY = Enum.KeyCode.R
 local QUEUE_MAX = 0.35 -- a tap this far ahead of its turn, at the most, waits for it
 local SLOT = 64
 local GAP = 8
@@ -522,10 +526,35 @@ function Hotbar.isHeld(): boolean
 	return triggerHeld
 end
 
--- Is USE_KEY (E) the view's switch right now: a weapon in hand, or flying on Career's oxygen, and
--- nothing in reach for E to work?
+-- Is VIEW_KEY (F) the view's switch right now, and not the light's: a weapon in hand, or flying
+-- on Career's oxygen?
 local function viewKey(): boolean
-	return (Config.isWeapon(Hotbar.equipped()) or CareerShared.oxygenActive(player)) and not Reach.busy(USE_KEY)
+	return Config.isWeapon(Hotbar.equipped()) or CareerShared.oxygenActive(player)
+end
+
+-- VIEW_KEY: the view with a weapon in hand, the light with anything else.
+local function viewOrLight()
+	if viewKey() then
+		if canAct() and not deps.Controls.inScene() then
+			deps.Avatar.toggleView() -- (no words on the screen for it: V's has them)
+		end
+	else
+		Hotbar.lightKey()
+	end
+end
+
+-- RELOAD_KEY with a gun that has a magazine in hand: change it (client/Gun.reload). False (the
+-- key's somebody else's) with anything else.
+local function reloadKey(): boolean
+	local item = Hotbar.equipped()
+	local gun = Config.Guns[item]
+	if not gun or typeof(gun.Mag) ~= "number" or not deps.Gun then
+		return false
+	end
+	if canAct() and not deps.Controls.inScene() and player:GetAttribute("CarryingHeavy") ~= true then
+		deps.Gun.reload(item)
+	end
+	return true
 end
 
 -- UI --------------------------------------------------------------------------------------
@@ -713,7 +742,16 @@ local function refresh()
 				label = info.Name .. " ∞"
 			elseif Config.Guns[item] then
 				local rounds = player:GetAttribute(Config.Guns[item].AmmoAttr or Config.AmmoAttr)
-				label = string.format("%s %d", info.Name, if typeof(rounds) == "number" then rounds else 0)
+				local pocket = if typeof(rounds) == "number" then rounds else 0
+				local mag = Config.magRounds(player, Config.Guns[item])
+				-- (a magazine: what's in it / what's left to fill it from; "--" while it's out)
+				if not mag then
+					label = string.format("%s %d", info.Name, pocket)
+				elseif deps.Gun and deps.Gun.isReloading(item) then
+					label = string.format("%s --/%d", info.Name, pocket - mag)
+				else
+					label = string.format("%s %d/%d", info.Name, mag, pocket - mag)
+				end
 			elseif item == "Fuse" or count > 1 then
 				label = string.format("%s x%d", info.Name, count)
 			elseif item == "Flashlight" then
@@ -757,12 +795,23 @@ local function bind()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, PAGE_KEY)
-	ContextActionService:BindAction("GigglesLight", function(_, state)
+	ContextActionService:BindAction("GigglesLight", function(_, state, input)
 		if state == Enum.UserInputState.Begin then
-			Hotbar.lightKey()
+			if input.KeyCode == VIEW_KEY then
+				viewOrLight()
+			else
+				Hotbar.lightKey()
+			end
 		end
 		return Enum.ContextActionResult.Sink
-	end, false, Enum.KeyCode.F)
+	end, false, VIEW_KEY, LIGHT_KEY)
+	-- (Passed on unless a gun with a magazine's in hand: R is other things' too.)
+	ContextActionService:BindAction("GigglesReload", function(_, state)
+		if state == Enum.UserInputState.Begin and reloadKey() then
+			return Enum.ContextActionResult.Sink
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, RELOAD_KEY)
 	ContextActionService:BindAction("GigglesCycle", function(_, state, input)
 		if state == Enum.UserInputState.Begin then
 			cycle(if input.KeyCode == Enum.KeyCode.ButtonL1 then -1 else 1)
@@ -783,10 +832,6 @@ local function bind()
 	ContextActionService:SetPosition("GigglesUse", UDim2.new(1, -190, 1, -170))
 	-- Mouse: clicks on UI never reach here (gameProcessed), nor while the cursor is freed or a
 	-- panel's up (a stray click beside the buy confirm mustn't spend a troll).
-	-- USE_KEY (E) with a weapon in hand switches the view (viewKey), unless E has something to
-	-- work: a prompt on screen or only just gone (Reach.busy), or anything that sank the key (a
-	-- hiding place's "leave", the car's "get out", the buy confirm's "yes": gameProcessed). It's
-	-- never sunk here, so all of those still get it. No words on the screen for it (V's has them).
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed or deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
 			return
@@ -794,8 +839,6 @@ local function bind()
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			triggerHeld = true
 			attempt("click")
-		elseif input.KeyCode == USE_KEY and viewKey() then
-			deps.Avatar.toggleView()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
@@ -930,8 +973,8 @@ function Hotbar.init(dependencies)
 	end
 	bind()
 	-- (a test's hand on it, from the server's debug `career hotbarkey`: "page", a square's key,
-	-- "use" (one click), "e" (USE_KEY, as the binding takes it), "hold3" (the button down for 3
-	-- seconds), "light" (F))
+	-- "use" (one click), "f" (VIEW_KEY, as the binding takes it), "r" (RELOAD_KEY), "hold3" (the
+	-- button down for 3 seconds), "light" (LIGHT_KEY))
 	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
 		if kind ~= "HotbarKey" then
 			return
@@ -939,10 +982,10 @@ function Hotbar.init(dependencies)
 			flipPage()
 		elseif a == "use" then
 			attempt("click")
-		elseif a == "e" then
-			if viewKey() then
-				deps.Avatar.toggleView()
-			end
+		elseif a == "f" then
+			viewOrLight()
+		elseif a == "r" then
+			reloadKey()
 		elseif a == "light" then
 			Hotbar.lightKey()
 		elseif type(a) == "string" and string.sub(a, 1, 4) == "hold" then

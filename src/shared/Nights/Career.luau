@@ -79,7 +79,8 @@ local GEAR = {
 		kind = "tool",
 		hotbar = "CareerAxe",
 		name = "Fire axe",
-		desc = "Breaks wooden doors down: a few swings if it's locked. Loud.",
+		desc = "Breaks a door down in one blow, and chops walls, fences and furniture apart a bite at "
+			.. "a time. Loud.",
 		price = 350,
 	},
 	{
@@ -260,6 +261,7 @@ end
 local TONIC = {
 	Time = 60, -- seconds a breath
 	Run = 1.8, -- × your running speed (walking stays as it is: no louder steps)
+	Shoes = 4.5, -- studs/s of the running shoes that the × counts (their first three levels)
 	Jump = 19, -- studs of jump height (4.5 plain): over an estate wall, up to a first-floor sill
 	Smash = 22, -- studs/s into a whole pane (along its face normal): it breaks and you're through
 	Shrug = 0.5, -- chance a round that lands does nothing (before the plates)
@@ -489,13 +491,26 @@ end
 -- The upgrades board at base (server Career/Upgrades). Each level costs the next price; saved
 -- with your coins (Data: player attributes "Career<Id>", or the entry's `attr`).
 local UPGRADES = {
+	-- (2026-12-13, the owner: "add a jumping perk that eventually lets you jump as high as the pure
+	-- nitrogen, and eventually the running perk should let you run that fast also". The shoes go on
+	-- past their three levels to eight: the top is the nitrogen's run with no shoes on, Config.
+	-- RunSpeed 20 × Tonic.Run 1.8 = 36 studs/s. Levels 1-3 are what they were.)
 	{
 		id = "Speed",
 		name = "Running shoes",
-		desc = "Faster on your feet, quickest at a run.",
-		prices = { 150, 320, 650 },
-		walk = 0.5, -- studs/s a level, walking (kept under a sprint's noise)
-		run = 1.5, -- studs/s a level, running
+		desc = "Faster on your feet, quickest at a run. At the top you run as fast as the nitrogen.",
+		prices = { 150, 320, 650, 1100, 1700, 2500, 3500, 5000 },
+		walk = 0.5, -- studs/s a level, walking (kept under a sprint's noise)...
+		walkLevels = 3, -- ...for this many levels: past them it's all in the run
+		run = { 1.5, 3, 4.5, 6.5, 8.5, 11, 13.5, 16 }, -- studs/s over Config.RunSpeed, by level
+	},
+	{
+		id = "Jump",
+		name = "Spring heels",
+		desc = "Jump higher each level. At the top, as high as the nitrogen: over an estate wall.",
+		prices = { 150, 320, 650, 1100, 1700, 2500 },
+		-- (studs of jump height by level, 4.5 plain: client Controls reads CareerJumpHeight)
+		jump = { 6.5, 9, 11.5, 14, 16.5, TONIC.Jump },
 	},
 	{
 		id = "Bag",
@@ -800,7 +815,7 @@ return {
 		CareerAxe = {
 			Icon = "🪓",
 			Name = "AXE",
-			Hint = "Click: swing · hold: keeps swinging · breaks doors down, loudly",
+			Hint = "Click: swing · hold: keeps swinging · breaks doors down, chops through walls, loudly",
 			Attr = "CareerTool_Axe",
 			Kit = "CareerKit_Axe",
 			Only = "Career",

@@ -1,9 +1,14 @@
 -- ModuleScript → Client.Nights.Career.Bag
 -- Your loot bag on a heist (server Career/Storage; docs/CAREER.md, part C and "Two inventories"):
--- a quiet column down the right side of the screen, one slot a row, top to bottom. A full slot
--- has the thing's name and what it's worth, its picture at the row's end (its own model: Career/
--- LootView; gear, the hotbar's icon: Shared.CareerIcons); an empty one is a dim bar. Over them:
+-- a narrow column down the right side of the screen, one slot a row, top to bottom. A full slot
+-- has what the thing's worth and its picture at the row's end (its own model: Career/LootView;
+-- gear, the hotbar's icon: Shared.CareerIcons); an empty one is a dim bar. Over them:
 -- BAG 3/8 · $245. Off-white on the game's dark panels; a new thing's slot brightens for a moment.
+-- No names in the column (2026-12-13, the owner: "we dont need to know the name, just the value
+-- and icon, and then when we click one of them, that can drop it, like we could hover over it"):
+-- with the cursor free (Tab, or the I panel open) a slot under the mouse says what it is, beside
+-- it, and a click drops it at your feet (the I panel's DROP: "Drive" { career = "Drop", loot =
+-- index, name }). On touch the first tap says what it is and the second drops it.
 -- Reads the player attributes Bag (JSON) and BagSize (8 + 2 a Bigger bag level: Shared.bagSize);
 -- shown on a heist (or while there's still something in it), only in career mode, only while
 -- you're up. The kit (what you bought and brought) isn't in it: that's the hotbar's, and takes no
@@ -27,27 +32,28 @@ local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Bag = {}
 
-local COL_W = 220 -- a row's width (touch: just the picture's)
+local COL_W = 104 -- a row's width: what it's worth and its picture (touch: just the picture's)
+local HEADER_W = 220 -- (the header keeps its one line: wider than the column, out to the left)
 local ROW_MAX = 46 -- a slot's height at most (its picture's side, less a little)
 local ROW_MIN = 22 -- a full slot's least before the column itself is scaled down
 local EMPTY_MIN = 6 -- an empty slot's least: a thin dim bar
 local GAP = 3
 local HEADER_H = 20
-local VALUE_W = 54
 local EDGE = 18 -- from the screen's right edge (the dollars' margin; touch: TOUCH_EDGE)
 local TOUCH_EDGE = 6 -- (right of the touch buttons: the jump button stops 50 short of the edge)
 local TOP = 108 -- under the dollars (UI/HUD, top right)
 local BOTTOM = 140 -- over the car's and the scooter's speedometer (bottom right)
 local TOUCH_BOTTOM = 104 -- over the jump button
+local TIP_GAP = 8 -- between a slot and what it says
+local TAP_TIME = 3 -- seconds a touch's first tap stays armed (the second drops it)
 local C = Theme.Colors
 local VALUE_COLOR = Color3.fromRGB(214, 188, 104)
+local MUTED = Color3.fromRGB(170, 160, 146)
 
 type Slot = {
-	frame: Frame,
+	frame: TextButton,
 	stroke: UIStroke,
 	icon: ImageLabel,
-	text: Frame,
-	name: TextLabel,
 	value: TextLabel,
 }
 
@@ -60,6 +66,13 @@ local header: TextLabel
 local slots: { Slot } = {}
 local counts: TextLabel
 local lastCount = 0
+local ctx: any = nil
+local tip: Frame
+local tipName: TextLabel
+local tipNote: TextLabel
+local over: number? = nil -- the slot under the mouse (or a touch's first tap)
+local overNote: string? = nil -- (why it can't be dropped, said in place of "Click to drop")
+local armedAt = 0
 
 -- An amount as players read it: $1,000.
 local function money(n: number): string
@@ -80,19 +93,98 @@ local function decode(): { { [string]: any } }
 	return if ok and typeof(list) == "table" then list else {}
 end
 
+-- Why nothing can be dropped right now (nil: it can). (Career/Inventory's; the server checks the
+-- same.)
+local function blocked(): string?
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if h and h.SeatPart then
+		return "Not from a seat."
+	elseif player:GetAttribute("CarryingHeavy") == true then
+		return "Not with your hands full."
+	elseif player:GetAttribute("Hidden") or player:GetAttribute("Ragdoll") or player:GetAttribute("InCutscene") then
+		return "Not now."
+	end
+	return nil
+end
+
+-- What the slot under the mouse is, beside it (hidden with nothing there).
+local function showTip()
+	local i = over
+	local s = if i then slots[i] else nil
+	local e = if i then decode()[i] else nil
+	if not i or not s or not e or not root.Visible then
+		tip.Visible = false
+		return
+	end
+	tipName.Text = tostring(e.name or "?")
+	tipNote.Text = overNote or (if Theme.isTouch() then "Tap again to drop" else "Click to drop")
+	local at, size = s.frame.AbsolutePosition, s.frame.AbsoluteSize
+	tip.Position = UDim2.fromOffset(at.X - TIP_GAP, at.Y + size.Y / 2)
+	tip.Visible = true
+end
+
+local function point(i: number?)
+	local was = over
+	over, overNote = i, nil
+	if was and was ~= i and slots[was] then
+		slots[was].stroke.Transparency = 0.45
+	end
+	if i and slots[i] then
+		slots[i].stroke.Transparency = 0.1
+	end
+	showTip()
+end
+
+-- A click (a tap) on slot `i`: what's in it is dropped at your feet.
+local function press(i: number)
+	local e = decode()[i]
+	if not e then
+		return
+	end
+	local touch = Theme.isTouch()
+	if touch and (over ~= i or os.clock() - armedAt > TAP_TIME) then
+		-- (no mouse to say what it is first: this tap does, the next one drops it)
+		point(i)
+		armedAt = os.clock()
+		task.delay(TAP_TIME, function()
+			if over == i and os.clock() - armedAt >= TAP_TIME then
+				point(nil)
+			end
+		end)
+		return
+	end
+	local why = blocked()
+	if why then
+		over, overNote = i, why
+		showTip()
+		return
+	end
+	if ctx and ctx.Audio then
+		ctx.Audio.play("Click", { Volume = 0.4, PlaybackSpeed = 1.1 })
+	end
+	Net.Request:FireServer("Drive", { career = "Drop", loot = i, name = tostring(e.name or "") })
+	if touch then
+		point(nil)
+	end
+end
+
 local function makeSlot(i: number): Slot
-	local f = Theme.new("Frame", {
+	local f = Theme.new("TextButton", {
 		Name = "Slot" .. i,
 		Size = UDim2.fromOffset(COL_W, ROW_MAX),
 		BackgroundColor3 = C.Panel,
 		BackgroundTransparency = 0.72,
 		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Active = false, -- (an empty one lets the click by: refresh)
+		Text = "",
 		LayoutOrder = 10 + i,
 		Parent = root,
 	})
 	Theme.corner(f, 4)
 	local stroke = Theme.stroke(f, C.Stroke, 1, 0.45)
-	-- The picture at the row's end, by the screen's edge; the name and the worth to its left.
+	-- The picture at the row's end, by the screen's edge; what it's worth to its left.
 	local icon = Theme.new("ImageLabel", {
 		Name = "Icon",
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -104,32 +196,10 @@ local function makeSlot(i: number): Slot
 		Parent = f,
 	})
 	Theme.corner(icon, 3)
-	local text = Theme.new("Frame", {
-		Name = "Text",
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.new(1, -(ROW_MAX + 12), 1, 0),
-		BackgroundTransparency = 1,
-		Parent = f,
-	})
-	local name = Theme.new("TextLabel", {
-		Name = "ItemName",
-		Size = UDim2.new(1, -VALUE_W, 1, 0),
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = C.Text,
-		TextTransparency = 0.05,
-		TextWrapped = false,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Text = "",
-		Parent = text,
-	})
 	local value = Theme.new("TextLabel", {
 		Name = "Value",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0, VALUE_W, 1, 0),
+		Position = UDim2.fromOffset(4, 0),
+		Size = UDim2.new(1, -(ROW_MAX + 8), 1, 0),
 		BackgroundTransparency = 1,
 		Font = Theme.Title,
 		TextSize = 14,
@@ -137,9 +207,22 @@ local function makeSlot(i: number): Slot
 		TextTransparency = 0.05,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Text = "",
-		Parent = text,
+		Parent = f,
 	})
-	return { frame = f, stroke = stroke, icon = icon, text = text, name = name, value = value }
+	f.MouseEnter:Connect(function()
+		if not Theme.isTouch() and decode()[i] then
+			point(i)
+		end
+	end)
+	f.MouseLeave:Connect(function()
+		if over == i and not Theme.isTouch() then
+			point(nil)
+		end
+	end)
+	f.Activated:Connect(function()
+		press(i)
+	end)
+	return { frame = f, stroke = stroke, icon = icon, value = value }
 end
 
 local function shown(n: number): boolean
@@ -192,6 +275,7 @@ local function refresh()
 	if not root.Visible then
 		counts.Visible = false
 		lastCount = #list
+		point(nil)
 		return
 	end
 	while #slots < size do
@@ -205,15 +289,14 @@ local function refresh()
 		local e = list[i]
 		s.frame.Visible = i <= size
 		s.frame.Size = UDim2.fromOffset(if touch then full else COL_W, if e then full else thin)
+		s.frame.Active = e ~= nil
 		s.icon.Size = UDim2.fromOffset(full - 4, full - 4)
-		s.text.Size = UDim2.new(1, -(full + 12), 1, 0)
-		s.text.Visible = e ~= nil and not touch -- (touch: the picture alone; I lists the rest)
-		s.name.TextSize = if big then 13 else 11
+		s.value.Size = UDim2.new(1, -(full + 8), 1, 0)
+		s.value.Visible = e ~= nil and not touch -- (touch: the picture alone; a tap says the rest)
 		s.value.TextSize = if big then 15 else 12
 		if e then
 			local v = tonumber(e.value) or 0
 			value += v
-			s.name.Text = tostring(e.name or "?")
 			s.value.Text = money(v)
 			-- (gear you picked back up: its hotbar icon; loot: its own model)
 			-- (gear with no image: its own model too, UI/ItemView)
@@ -224,7 +307,6 @@ local function refresh()
 			s.icon.Visible = true
 			s.frame.BackgroundTransparency = 0.3
 		else
-			s.name.Text = ""
 			s.value.Text = ""
 			s.icon.Image = ""
 			LootView.set(s.icon, nil)
@@ -248,12 +330,19 @@ local function refresh()
 		local s = slots[#list]
 		s.stroke.Color = C.Text
 		s.stroke.Transparency = 0
-		Theme.tween(s.stroke, 0.9, { Transparency = 0.45, Color = C.Stroke })
+		Theme.tween(s.stroke, 0.9, { Transparency = if over == #list then 0.1 else 0.45, Color = C.Stroke })
 	end
 	lastCount = #list
+	-- (what was under the mouse may be another thing now, or nothing)
+	if over and not list[over] then
+		point(nil)
+	else
+		showTip()
+	end
 end
 
-function Bag.init(_ctx: any)
+function Bag.init(ctx_: any)
+	ctx = ctx_
 	gui = Theme.screen("CareerBag", 3)
 	root = Theme.new("Frame", {
 		Name = "Bag",
@@ -276,7 +365,7 @@ function Bag.init(_ctx: any)
 	header = Theme.new("TextLabel", {
 		Name = "Header",
 		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, HEADER_H),
+		Size = UDim2.fromOffset(HEADER_W, HEADER_H),
 		BackgroundTransparency = 1,
 		Font = Theme.Title,
 		TextSize = 15,
@@ -301,6 +390,58 @@ function Bag.init(_ctx: any)
 		Text = "",
 		Visible = false,
 		Parent = gui,
+	})
+	-- What the slot under the mouse is: its name, and what a click does, to the column's left.
+	tip = Theme.new("Frame", {
+		Name = "Tip",
+		AnchorPoint = Vector2.new(1, 0.5),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundColor3 = C.Panel,
+		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 5,
+		Parent = gui,
+	})
+	Theme.corner(tip, 4)
+	Theme.stroke(tip, C.Stroke, 1, 0.3)
+	Theme.new("UIPadding", {
+		PaddingLeft = UDim.new(0, 8),
+		PaddingRight = UDim.new(0, 8),
+		PaddingTop = UDim.new(0, 5),
+		PaddingBottom = UDim.new(0, 5),
+		Parent = tip,
+	})
+	Theme.new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Vertical,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		Padding = UDim.new(0, 1),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = tip,
+	})
+	tipName = Theme.new("TextLabel", {
+		Name = "ItemName",
+		LayoutOrder = 1,
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = C.Text,
+		Text = "",
+		ZIndex = 5,
+		Parent = tip,
+	})
+	tipNote = Theme.new("TextLabel", {
+		Name = "Note",
+		LayoutOrder = 2,
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextColor3 = MUTED,
+		Text = "",
+		ZIndex = 5,
+		Parent = tip,
 	})
 	for _, attr in { "Bag", "BagSize", "Status" } do
 		player:GetAttributeChangedSignal(attr):Connect(refresh)

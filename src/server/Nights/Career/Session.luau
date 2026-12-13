@@ -1005,7 +1005,7 @@ end
 -- Studio: `night career phase Base|Heist`, `clock 6:40`, `sell`, `coins 500`, `town [seed]`,
 -- `shop [upgrades|gear|weapons|pranks]` (onto the stool, the store open at that section),
 -- `shopkey up|down|left|right|enter` (that key at the store), `hotbar [n]` (fill the hotbar to n
--- squares), `hotbarkey page|1..0|use|e|hold3|light` (the hotbar's page key, a square's number
+-- squares), `hotbarkey page|1..0|use|f|r|hold3|light` (the hotbar's page key, a square's number
 -- key, one click, E, the button held 3 seconds, F).
 function Session.debug(player: Player, sub: string, arg: any): any
 	if sub == "town" then

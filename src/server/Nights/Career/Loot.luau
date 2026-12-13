@@ -1947,7 +1947,9 @@ local function onTake(player: Player, model: Model)
 	end
 	local at = model:GetPivot().Position
 	model:Destroy()
-	Net.Event:FireAllClients("Sfx", "CareerBagZip", at, { Volume = 0.5, PlaybackSpeed = rng:NextNumber(0.95, 1.12) })
+	-- (No zip, 2026-12-13, the owner: "i dont like hearing that zip noise everytime i put money in
+	-- my bag". A hand closing on it, quietly, as when it's picked up: Handling's grab.)
+	Net.Event:FireAllClients("Sfx", "CareerGrab", at, { Volume = 0.3, PlaybackSpeed = rng:NextNumber(0.95, 1.12) })
 end
 
 local function addPrompt(model: Model, handle: BasePart)

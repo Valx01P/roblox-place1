@@ -9,6 +9,8 @@
 --   shot from where it was fired.
 --   A round that struck the world (a wall, a floor, a door, a prop, a car: "World", with the
 --   part it struck) leaves a bullet hole there, on every client: see "Bullet holes" below.
+--   A gun with a magazine (Config.Guns .Mag: the pistol) fires that many, then it's changed: R
+--   (UI/Hotbar → Gun.reload) or the click on an empty one, .Reload seconds with nothing fired.
 --   How often Gun.fire is called is UI/Hotbar's business: each tap (down to the gun's Cooldown),
 --   and by itself while the button is held (Config.holdGap).
 --   The first time you take each one out, a hint.
@@ -78,6 +80,77 @@ local fed: { [string]: number } = {} -- (a burst's "X shot Y": once in a while, 
 local function rounds(gun): number
 	local v = player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)
 	return if typeof(v) == "number" then v else 0
+end
+
+-- The magazine (a gun with .Mag: Config.magRounds; server/Gun keeps it) ----------------------------
+-- R (UI/Hotbar → Gun.reload), or the click on an empty one, changes it: .Reload seconds with
+-- nothing fired, a click as it comes out and another as the slide goes home. What's in it is
+-- counted down here shot by shot (`spent`) so a held trigger stops on the last round and not a
+-- shot or two after, when the server's count arrives.
+local reloading = { id = nil :: string?, till = 0 }
+local spent = { id = "", left = 0, at = -10 }
+
+-- Rounds in `gun`'s magazine; nil for one without, or that never runs out in your hands.
+local function magNow(gun): number?
+	local m = Config.magRounds(player, gun)
+	if m and spent.id == gun.Id and os.clock() - spent.at < 0.5 then
+		return math.min(m, spent.left)
+	end
+	return m
+end
+
+local function reloadSound(gun, at: Vector3?, still: (() -> boolean)?)
+	local function click(pitch: number, volume: number)
+		if at then
+			deps.Audio.playAt("GunDry", at, { Volume = volume * 0.6, PlaybackSpeed = pitch, RollOffMaxDistance = 40 })
+		else
+			deps.Audio.play("GunDry", { Volume = volume, PlaybackSpeed = pitch })
+		end
+	end
+	click(0.82, 0.7)
+	task.delay(math.max(0.2, (gun.Reload or 1.4) - 0.3), function()
+		if not still or still() then
+			click(1.22, 0.8)
+		end
+	end)
+end
+
+-- Is gun `id`'s magazine being changed right now?
+function Gun.isReloading(id: string): boolean
+	return reloading.id == id and os.clock() < reloading.till
+end
+
+local function beginReload(id: string, gun)
+	local till = os.clock() + (gun.Reload or 1.4)
+	reloading.id, reloading.till = id, till
+	reloadSound(gun, nil, function()
+		return reloading.id == id and reloading.till == till
+	end)
+end
+
+-- R with gun `id` out, or the click on an empty magazine. True if a change began (not: no
+-- magazine, one being changed already, a full one, nothing in the pocket to fill it from).
+function Gun.reload(id: string): boolean
+	local gun = Config.Guns[id]
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if
+		not gun
+		or typeof(gun.Mag) ~= "number"
+		or not h
+		or h.Health <= 0
+		or not Config.has(player, id)
+		or Gun.isReloading(id)
+	then
+		return false
+	end
+	local mag = magNow(gun)
+	if mag and mag >= math.min(gun.Mag, rounds(gun)) then
+		return false
+	end
+	beginReload(id, gun)
+	Net.Request:FireServer("Reload")
+	return true
 end
 
 -- The rifle-sized ones: a bigger flash.
@@ -490,6 +563,14 @@ function Gun.fire(id: string, quiet: boolean?)
 	if not gun or not h or h.SeatPart or not cam or not Config.has(player, id) then
 		return -- (the server won't take a shot from a seat either)
 	end
+	if Gun.isReloading(id) then
+		return -- (the magazine's out of it)
+	end
+	local mag = magNow(gun)
+	if mag and mag <= 0 and rounds(gun) > 0 then
+		Gun.reload(id) -- (the click on an empty one changes it)
+		return
+	end
 	local look = cam.CFrame.LookVector
 	local origin = cam.CFrame.Position
 	local head = c:FindFirstChild("Head") :: BasePart?
@@ -545,6 +626,9 @@ function Gun.fire(id: string, quiet: boolean?)
 		dry(gun, quiet)
 		return
 	end
+	if mag then
+		spent.id, spent.left, spent.at = id, mag - 1, os.clock()
+	end
 	shot(gun, nil, { Volume = 0.55, PlaybackSpeed = (0.97 + math.random() * 0.06) * (gun.Pitch or 1) })
 	flash(muzzleOf(player, id) or (cam.CFrame.Position + look * 1.5), look, bigGun(id))
 	kick(gun)
@@ -559,6 +643,16 @@ local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal
 		return
 	end
 	local mine = shooter == player
+	if what == "Reload" then
+		-- (Yours began on the key; the server's own start, a click that got to it on an empty
+		-- magazine, begins it here too.)
+		if not mine then
+			reloadSound(gun, muzzleOf(shooter, id) or from)
+		elseif not Gun.isReloading(id) then
+			beginReload(id, gun)
+		end
+		return
+	end
 	if what == "Dry" then
 		local t = os.clock()
 		if not mine and t - (dryHeard[shooter] or -10) >= 0.35 then
@@ -710,6 +804,12 @@ function Gun.init(dependencies)
 			onBurst(...)
 		elseif kind == "GunSpin" then
 			onSpin(...)
+		end
+	end)
+	-- (Put away half done, the magazine's as it was: the server's rule.)
+	player:GetAttributeChangedSignal("Equipped"):Connect(function()
+		if reloading.id and player:GetAttribute("Equipped") ~= reloading.id then
+			reloading.id = nil
 		end
 	end)
 	Controls.weight = weight

@@ -16,10 +16,10 @@ local player = Players.LocalPlayer
 local gs = Net.gameState()
 
 local CONTROLS = table.concat({
-	"Click / F  light · B  wind",
+	"Click / F / L  light · B  wind",
 	"Shift  run · C  crouch",
 	"E  use, hide · 1–0  items · Q  more",
-	"V  first / third person (E too, weapon in hand)",
+	"V  first / third person (F too, weapon in hand) · R  reload",
 	"Hold Alt  free look", -- (client/FreeLook)
 }, "\n")
 

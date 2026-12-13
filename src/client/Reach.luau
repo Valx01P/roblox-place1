@@ -4,12 +4,20 @@
 -- server refuses them too: Shared.Seated). What's in the car (the glovebox, the key, the radio)
 -- stays. (Night 1's car hides its own outside prompts, the doors and the hood: client/Nights/Night1/Car.)
 -- Reach.busy(key): is there something in reach for that key to work (a prompt on screen now, or
--- one a moment ago)? UI/Hotbar asks before E uses the weapon in your hand: E takes, opens and
--- unlocks first, and only shoots or swings when there's nothing to.
+-- one a moment ago)? (UI/Hotbar asked while E doubled as the weapon's key and then the view's;
+-- nobody does since F took that over, 2026-12-13. Kept for the next key that has to share.)
+-- A prompt is its key's, never the click's (2026-12-13, the owner: "when i click something, that's
+-- not the same as pressing e, it should let me hold the object"). A ProximityPrompt can be clicked
+-- as well as keyed unless told otherwise (ClickablePrompt), and with the mouse locked to the
+-- middle of the screen the thing you aim at has its prompt right under the click: clicking loot
+-- pressed "Take" and bagged it, where the click is Career/Carry's (pick it up, throw it) and the
+-- weapon's. So every prompt has ClickablePrompt off on this screen, as it comes; on a touch
+-- screen, where the tap is the only way to use one, it stays on.
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Seated = require(ReplicatedStorage.Shared.Seated)
 
@@ -59,6 +67,19 @@ function Reach.busy(key: Enum.KeyCode): boolean
 	return os.clock() - (gone[key] or -10) < GRACE
 end
 
+-- Is a tap the only way to use a prompt here (a phone, a tablet: no keys)?
+local function tapOnly(): boolean
+	return UserInputService.TouchEnabled
+		and not UserInputService.KeyboardEnabled
+		and not UserInputService.GamepadEnabled
+end
+
+local function keyOnly(inst: Instance)
+	if inst:IsA("ProximityPrompt") then
+		inst.ClickablePrompt = tapOnly()
+	end
+end
+
 local function bindCharacter(c: Model)
 	local h = c:WaitForChild("Humanoid", 10) :: Humanoid?
 	if h then
@@ -68,7 +89,12 @@ local function bindCharacter(c: Model)
 end
 
 function Reach.init()
+	for _, d in workspace:GetDescendants() do
+		keyOnly(d)
+	end
+	workspace.DescendantAdded:Connect(keyOnly)
 	ProximityPromptService.PromptShown:Connect(function(prompt)
+		keyOnly(prompt) -- (one that came from anywhere else)
 		shown[prompt] = true
 		local vehicle = Seated.vehicle(player.Character)
 		if vehicle then
