@@ -62,7 +62,12 @@ local function say(part: any, text: any, opts: any)
 	if (part.Position - camPos()).Magnitude > VOICE_RANGE then
 		return
 	end
-	Audio.speak(text, part, if typeof(opts) == "table" then opts else nil)
+	-- (Their few lines, said all night by everyone: made once and kept, Audio's Keep; and heard
+	-- out to VOICE_RANGE.)
+	local voice = if typeof(opts) == "table" then table.clone(opts) else {}
+	voice.Keep = true
+	voice.Range = VOICE_RANGE
+	Audio.speak(text, part, voice)
 end
 
 -- Phones ------------------------------------------------------------------------------------------

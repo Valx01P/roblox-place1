@@ -552,7 +552,7 @@ local function investigate(g: Guard, pos: Vector3, t: number)
 		return
 	end
 	if s ~= "Investigate" then
-		line(g, WHAT, t, 8)
+		line(g, WHAT, t, 5)
 	end
 	g.goal = standAt(kit.clampLeash(g.site.leash, pos, 2))
 	g.searchUntil = t + SEARCH_TIME + 12 -- (the walk there, then a look round)
@@ -880,9 +880,10 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 			elseif st ~= "Watch" then
 				setState(g, "Watch")
 				g.target = seen
-				line(g, HEY, t, 8)
+				line(g, HEY, t, 5)
 			else
 				g.target = seen
+				line(g, HEY, t, 5) -- (again, for as long as he's watching you)
 			end
 		end
 		st = g.state

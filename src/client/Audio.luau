@@ -137,13 +137,125 @@ local function deviceOutput(): AudioDeviceOutput
 	return o
 end
 
+-- Where a voice comes out of `part`. With `range` (a townsperson's): all of it up close, most of
+-- it across a room or a yard, gone at `range`. (The default falls off as the square of the
+-- distance: a cry from a doorway was a murmur at the kerb.)
+local function voiceEmitter(part: BasePart, range: number?): AudioEmitter
+	local emitter = part:FindFirstChild("VoiceEmitter") :: AudioEmitter?
+	if not emitter then
+		local e = Instance.new("AudioEmitter")
+		e.Name = "VoiceEmitter"
+		if range then
+			pcall(function()
+				e:SetDistanceAttenuation({
+					[0] = 1,
+					[range * 0.12] = 1,
+					[range * 0.4] = 0.55,
+					[range * 0.75] = 0.2,
+					[range] = 0,
+				})
+			end)
+		end
+		e.Parent = part
+		emitter = e
+	end
+	return emitter :: AudioEmitter
+end
+
+-- Lines said again and again. Every speak() asks for new speech, and a client only gets so much
+-- of it: in a town of people crying "Help!" the console filled with "Failed to load sound: Rate
+-- limited by the client" and most of them said nothing (lead, 2026-12-13: "i dont hear enough
+-- npcs saying help"). A line marked Keep is made once, at a plain pitch, and kept: each time it's
+-- said the same speech plays again from the start, through a pitch shifter set to the speaker's
+-- own pitch (so they still don't all sound alike), out of the speaker's emitter. KEEP_AT_ONCE of
+-- one line can be in the air together (each its own copy, made the first time it's needed); past
+-- that it isn't said.
+local KEEP_AT_ONCE = 4
+type Kept = { tts: AudioTextToSpeech, shift: AudioPitchShifter, busy: boolean }
+local kept: { [string]: { Kept } } = {}
+
+local function keptVoice(text: string, opts: { [string]: any }): Kept?
+	local key = text .. "|" .. tostring(opts.Voice or "1") .. "|" .. tostring(opts.Speed or 1)
+	local pool = kept[key]
+	if not pool then
+		pool = {}
+		kept[key] = pool
+	end
+	for _, k in pool do
+		if not k.busy then
+			k.busy = true
+			return k
+		end
+	end
+	if #pool >= KEEP_AT_ONCE then
+		return nil
+	end
+	local tts = Instance.new("AudioTextToSpeech")
+	tts.Text = text
+	tts.VoiceId = opts.Voice or "1"
+	tts.Speed = opts.Speed or 1
+	local shift = Instance.new("AudioPitchShifter")
+	shift.Parent = tts
+	local wire = Instance.new("Wire")
+	wire.SourceInstance = tts
+	wire.TargetInstance = shift
+	wire.Parent = shift
+	local k: Kept = { tts = tts, shift = shift, busy = true } -- (busy: being made)
+	table.insert(pool, k)
+	tts.Parent = SoundService
+	if tts:LoadAsync() ~= Enum.AssetFetchStatus.Success then
+		-- (Not made: rate limited, most likely. Out of the pool, and the next cry asks again.)
+		local i = table.find(pool, k)
+		if i then
+			table.remove(pool, i)
+		end
+		tts:Destroy()
+		return nil
+	end
+	return k
+end
+
+local function speakKept(text: string, part: BasePart, opts: { [string]: any })
+	local k = keptVoice(text, opts)
+	if not k then
+		return
+	end
+	if not part.Parent then
+		k.busy = false -- (gone while it was being made)
+		return
+	end
+	k.shift.Pitch = math.clamp(tonumber(opts.Pitch) or 1, 0.5, 2)
+	k.tts.Volume = tonumber(opts.Volume) or 1.5
+	local out = Instance.new("Wire")
+	out.SourceInstance = k.shift
+	out.TargetInstance = voiceEmitter(part, tonumber(opts.Range))
+	out.Parent = k.shift
+	k.tts.TimePosition = 0
+	k.tts:Play()
+	task.delay(math.max(k.tts.TimeLength, 0.6) + 0.4, function()
+		out:Destroy()
+		k.busy = false
+	end)
+end
+
 -- The voices the nights share. Monsters speak low (Deep/Grit); the dead children of Night 1
 -- speak like a child's voice slowed and dragged down, hanging in the air.
 Audio.GHOST_CHILD = { Voice = "1", Pitch = 1.32, Speed = 0.64, Deep = 0.8, Grit = 0.08, Echo = 2.4 }
 
--- Speaks text with TTS. If `part` is given the voice comes from that part in 3D.
+-- Speaks text with TTS. If `part` is given the voice comes from that part in 3D. opts.Keep (with a
+-- part): a line said over and over, made once and played again (speakKept above; Voice, Speed,
+-- Pitch, Volume and Range only).
 function Audio.speak(text: string, part: BasePart?, opts: { [string]: any }?)
 	if not ttsWorks then
+		return
+	end
+	if part and opts and opts.Keep then
+		task.spawn(function()
+			local ok, err = pcall(speakKept, text, part, opts)
+			if not ok then
+				warn("[Audio] a kept line wasn't said:", err)
+			end
+		end)
 		return
 	end
 	task.spawn(function()
@@ -156,13 +268,7 @@ function Audio.speak(text: string, part: BasePart?, opts: { [string]: any }?)
 			tts.Volume = (opts and opts.Volume) or 1.5
 			local target: Instance
 			if part then
-				local emitter = part:FindFirstChild("VoiceEmitter") :: AudioEmitter?
-				if not emitter then
-					emitter = Instance.new("AudioEmitter")
-					emitter.Name = "VoiceEmitter"
-					emitter.Parent = part
-				end
-				target = emitter :: AudioEmitter
+				target = voiceEmitter(part, opts and tonumber(opts.Range))
 			else
 				target = deviceOutput()
 			end

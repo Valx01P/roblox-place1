@@ -3192,3 +3192,19 @@ sections above say what was seen. What changed on the way, and what was added af
   borrow the same grunt, are as they were.
 - **Nitrogen lasts three minutes** a breath (`TONIC.Time` 180, was 60); the shop text and the
   hotbar hint say so.
+- **People say more, and are heard.** Two causes for "i dont hear enough npcs saying help".
+  First, most lines were never spoken: every `Audio.speak` asked for new text-to-speech, the
+  client only gets so many requests, and the console filled with "Failed to load sound: Rate
+  limited by the client". A townsperson's line is now made once and kept (`Audio.speak` with
+  `Keep`, set by client `Career/People`): the same speech is played again from the start
+  through a pitch shifter set to that person's pitch, up to four copies of one line at a time,
+  so "Help!" and "What was that?" cost a handful of requests a session however often they are
+  said. Their voices also carry further: the emitter has its own fall-off out to 110 studs
+  (`VOICE_RANGE`) in place of the default inverse square. Second, they said little:
+  a resident now says "Help!" again every 5 s (`HELP_GAP`) for as long as they can see you,
+  as the phone comes out and as the call goes through, and "What was that?" every 5 s
+  (`WHAT_GAP`, was 9) at what they hear, also while hiding from a shot or a blast they did not
+  see; a noise reaches them at all of its radius indoors and 0.65 of it through the walls (was
+  0.85 and 0.5). Guards repeat their line every 5 s (was 8), also while they keep watching
+  you. Not yet heard in a live game; whether a kept line replays without a new request is from
+  the engine reference's own sample, not from a test.

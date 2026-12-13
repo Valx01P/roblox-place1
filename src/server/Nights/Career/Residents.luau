@@ -68,7 +68,8 @@ local SIGHT_DARK = 10 -- crouched, light off
 local EDGE_SIGHT = 1.25 -- on edge (EDGE), they look this much farther
 local NOTICE = 8 -- this close they notice you whichever way they face
 local WATCH_OUT = 30 -- studs from a house's front: someone outside can be seen through its windows
-local WHAT_GAP = 9 -- one "What was that?" a person this often
+local WHAT_GAP = 5 -- one "What was that?" a person this often (9 once: too few of them, lead 2026-12-13)
+local HELP_GAP = 5 -- ...and one "Help!", while they can see you or are on the phone
 local EDGE = 12 -- seconds on edge after a loud noise (sight x EDGE_SIGHT)
 local WALL_MARGIN = 1.6 -- where anyone stands or crouches, their middle is this far off any wall
 local CALM_AFTER = 45 -- a fright lasts this long after they last saw you
@@ -85,8 +86,11 @@ local THROWN_STARTLE = 10
 local GROUP = "CareerResidents"
 
 -- The user's rule: heard but not seen, everyone says just "What was that?"; seeing you, just "Help!"
--- (then the phone).
--- (The 911 call, a hands-up freeze and a tied captive are silent: the phone to the ear says it.)
+-- (then the phone). And more of both than there was (lead, 2026-12-13: "i dont hear enough npcs
+-- saying help when they spot me and calling 911, or saying what was that"): "Help!" again every
+-- HELP_GAP for as long as they can see you, as the phone comes out and as the call goes through;
+-- "What was that?" every WHAT_GAP at whatever they hear, hiding or not.
+-- (A hands-up freeze and a tied captive are silent.)
 local HELP = { "Help!" }
 local WHAT = { "What was that?" }
 local PANIC = HELP -- (a party's guests too)
@@ -1308,6 +1312,7 @@ local function startDial(r: Person, t: number)
 	r.callAt = t + DIAL_TIME
 	refreshPose(r)
 	showPhone(r, true, workspace:GetServerTimeNow() + 0.7)
+	line(r, HELP, t, HELP_GAP) -- (into the phone)
 end
 
 local function cancelDial(r: Person, dropped: boolean)
@@ -1353,6 +1358,8 @@ alarm = function(r: Person, p: Player?, at: Vector3?, mayDial: boolean)
 		Bystanders.setScripted(r.model, true)
 		Bystanders.setPose(r.model, "stand")
 		line(r, if p then HELP else WHAT, t, 3)
+	else
+		line(r, if p then HELP else WHAT, t, if p then HELP_GAP else WHAT_GAP) -- (again, already hiding)
 	end
 	r.state = "Flee"
 	r.intruder = p or r.intruder
@@ -1404,6 +1411,7 @@ local function callThrough(r: Person, t: number)
 	home.calledAt = t
 	r.phoneOut = true
 	r.calmAt = math.max(r.calmAt, t + CALM_AFTER)
+	line(r, HELP, t, HELP_GAP) -- (someone's picked up)
 	kit.dispatch(home.house, "911", r.intruder)
 	task.delay(3.5, function()
 		if r.phoneOut and not r.dialing then
@@ -1606,6 +1614,7 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 		if seen then
 			r.intruder = seen
 			r.calmAt = math.max(r.calmAt, t + 15)
+			line(r, HELP, t, HELP_GAP + rng:NextNumber(0, 2)) -- (for as long as you're in sight)
 			if st == "Cower" and r.seenAt then
 				kit.faceOut(r.root, r.seenAt, r.humanoid.HipHeight + r.root.Size.Y / 2)
 			end
@@ -1658,6 +1667,9 @@ local function heard(pos: Vector3, radius: number, kind: string, source: Player?
 			local first = true
 			for _, r in home.people do
 				r.edgeUntil = t + EDGE
+				if (r.state == "Flee" or r.state == "Cower") and not r.seen then
+					line(r, WHAT, t, WHAT_GAP + rng:NextNumber(0, 2)) -- (hiding, and another one)
+				end
 				if r.state == "Calm" or r.state == "Return" then
 					local dial = first
 					task.delay(rng:NextNumber(0.1, 0.7), function()
@@ -1669,11 +1681,12 @@ local function heard(pos: Vector3, radius: number, kind: string, source: Player?
 				end
 			end
 		elseif d < radius + 40 then
-			-- (Anything else they could hear: each one in its reach, half through the walls.)
+			-- (Anything else they could hear: each one in its reach, two thirds of it through the
+			-- walls. All of it and half of it once: few of them ever said a word.)
 			local inside = d == 0
 			for _, r in home.people do
 				if (r.state == "Calm" or r.state == "Return") and r.root and r.root.Parent then
-					local ear = radius * (if inside then 0.85 else 0.5)
+					local ear = radius * (if inside then 1 else 0.65)
 					if (r.root.Position - pos).Magnitude < ear then
 						r.edgeUntil = t + EDGE
 						kit.face(r.root, pos)
