@@ -169,12 +169,12 @@ local GEAR = {
 		cap = 3,
 	},
 	{
-		-- (The nitrogen: a breath is a minute (TONIC below; server Career/Handling takes it).)
+		-- (The nitrogen: a breath is three minutes (TONIC below; server Career/Handling takes it).)
 		id = "NebulaTonic",
 		kind = "consumable",
 		hotbar = "CareerNebulaTonic",
 		name = "100% Nitrogen",
-		desc = "A frosted vial of nitrogen, venting cold. One breath: a minute of long strides and high "
+		desc = "A frosted vial of nitrogen, venting cold. One breath: three minutes of long strides and high "
 			.. "jumps, any weight lifted, rounds shrugged off.",
 		pack = 5,
 		price = 180,
@@ -255,11 +255,12 @@ local function oxygenActive(player: Instance): boolean
 	return typeof(untilT) == "number" and untilT > workspace:GetServerTimeNow()
 end
 
--- The nitrogen's minute (server Career/Handling takes it; client Controls, Carry and server
+-- The nitrogen's three minutes (server Career/Handling takes it; client Controls, Carry and server
 -- Wounds, Items read it). Player attribute CareerTonicUntil = the server time it wears off (a
--- breath while it's on starts the minute again; it never stacks past Time).
+-- breath while it's on starts the time again; it never stacks past Time). (A minute at first: too
+-- short to get anything done on, lead 2026-12-13.)
 local TONIC = {
-	Time = 60, -- seconds a breath
+	Time = 180, -- seconds a breath
 	Run = 1.8, -- × your running speed (walking stays as it is: no louder steps)
 	Shoes = 4.5, -- studs/s of the running shoes that the × counts (their first three levels)
 	Jump = 19, -- studs of jump height (4.5 plain): over an estate wall, up to a first-floor sill
@@ -863,7 +864,7 @@ return {
 		CareerNebulaTonic = {
 			Icon = "🧪",
 			Name = "NITROGEN",
-			Hint = "Click: one breath · a minute",
+			Hint = "Click: one breath · three minutes",
 			Attr = "CareerCount_NebulaTonic",
 			Only = "Career",
 			Use = true,

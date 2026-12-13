@@ -3173,3 +3173,22 @@ sections above say what was seen. What changed on the way, and what was added af
   at the next job's start. Debug: `night pump` and `night pump boom`. Not yet seen in a live
   game: where the canopy lands, and the charred look on the stocked model.
 
+- **Police cars' own light bars.** The store's cruiser and the armored truck have a light bar
+  of their own on the roof, and `Police.vehicle` stood a second one (a black housing with a red
+  and a blue lamp) on top of it. On a body from the store there is now no housing and nothing
+  to see of the lamps: `BarRed` and `BarBlue` are still there, 0.4-stud parts at
+  Transparency 1 a little over the roof, each with its `Flash` PointLight, so the client's
+  flashing (client `Career/Cops`) is unchanged and the red and the blue light fall on the roof
+  and the road. The wagon painted black and the primitive builds, which have no bar, keep the
+  visible one (`dressUp`'s `ownBar`).
+- **Sunrise, then a second of night.** `World.skyStep` put the night's clock and brightness
+  back the moment the phase stopped being "Heist", which is 0.8 s before the fade to black
+  closes (`FADE_IN`), so the morning went dark under the fade. It now leaves the sky as it
+  stands through "Return" and puts the night back at "Base", under the black, where base
+  camp's own morning (client `Career/Session`) takes over.
+- **Cultists make no sound.** Their call on seeing you, the grunt when struck, the dying gasp
+  and the cloth rip of their cut are gone from `defs.Cultist` (no `sounds`, no `voice`): with
+  three to five in every group they were on all night. The skinwalker's warning sounds, which
+  borrow the same grunt, are as they were.
+- **Nitrogen lasts three minutes** a breath (`TONIC.Time` 180, was 60); the shop text and the
+  hotbar hint say so.

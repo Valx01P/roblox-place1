@@ -40,7 +40,7 @@
 --     Heavy lifting upgrade's CareerHeavy, or the tonic); at base anyone lifts (Handling.canLift).
 --     The walk (client Controls): level 1 slow and no running, level 2 full pace.
 --   • The nitrogen (the hotbar's CareerNebulaTonic, Shared.Tonic): a click on a job takes a
---     breath: CareerTonicUntil = server time + Tonic.Time (another breath starts the minute again). While
+--     breath: CareerTonicUntil = server time + Tonic.Time (another breath starts the time again). While
 --     it's on: heavy level 2, faster running and very high jumps (client Controls), half the
 --     rounds shrugged off (Wounds), the bat kills (server Items). A body flying into a whole pane
 --     at Tonic.Smash breaks it and goes through: the client asks first ("smash", so the glass is
@@ -1742,7 +1742,7 @@ end
 
 -- The nitrogen: a breath of it ----------------------------------------------------------------------
 
--- The hotbar's nitrogen clicked (server Items' use): a breath spent, the minute (again) from now.
+-- The hotbar's nitrogen clicked (server Items' use): a breath spent, its three minutes (again) from now.
 local function drinkTonic(player: Player)
 	if gs:GetAttribute("Mode") ~= "Career" or player:GetAttribute("CareerDowned") then
 		return
@@ -1992,7 +1992,7 @@ function Handling.carSmash(part: BasePart, carModel: Model, speed: number, drive
 end
 
 -- `career glass`: the panes within 16 of you (whole / broken / boarded / cut) and the nearest's state.
--- `career tonic [n]`: n breaths (default a pack) · `career tonic on` / `off`: the minute starts / ends
+-- `career tonic [n]`: n breaths (default a pack) · `career tonic on` / `off`: its time starts / ends
 -- now (no breath spent) · `career tonic`: where it stands. `career carry [0-2]`: tonight's Heavy
 -- lifting level (CareerHeavy) · `career carry`: what you hold and can lift.
 function Handling.debug(d: { [string]: any })

@@ -252,8 +252,8 @@ end
 
 -- The sky from 06:00: the night's clock and sun walked over to the morning by 07:00, the heist's
 -- end: twilight by 06:12, the sun on the horizon by 06:25, a low morning sun (15 degrees) at
--- seven. The night's put back the moment it's over (base camp's morning is Career/Session's: no
--- tug of war over Lighting there).
+-- seven. The night's put back once it's over and the screen's black (not on the way back,
+-- "Return": skyStep); base camp's morning is Career/Session's: no tug of war over Lighting there.
 local SKY_FROM, SKY_TO = 360, 420 -- heist clock (game minutes)
 -- { share of the hour, the sun's elevation (degrees), Lighting.Brightness }
 local SKY_KEYS = { { 0.2, -8, 1.5 }, { 0.42, 0, 2.3 }, { 1, 15, 3 } }
@@ -284,7 +284,15 @@ end
 
 local function skyStep(dt: number)
 	local clock = tonumber(gs:GetAttribute("CareerClock"))
-	local heist = gs:GetAttribute("CareerPhase") == "Heist" and gs:GetAttribute("Mode") == "Career"
+	local phase = gs:GetAttribute("CareerPhase")
+	local career = gs:GetAttribute("Mode") == "Career"
+	-- (The truck pulling out, "Return": the screen's still going to black over that morning, the
+	-- server's FADE_IN of it. The sky's left as it stands till it's base camp's, under the black:
+	-- put back at once, the night showed for a second before the fade closed. Lead, 2026-12-13.)
+	if career and phase == "Return" and skyFrom then
+		return
+	end
+	local heist = phase == "Heist" and career
 	skyGoal = if heist and clock and clock < 720 then math.clamp((clock - SKY_FROM) / (SKY_TO - SKY_FROM), 0, 1) else 0
 	local from = skyFrom
 	if not heist or (skyGoal <= 0 and skyK < 0.01) then

@@ -3447,8 +3447,9 @@ function defs.Cultist(): { [string]: any }
 		drops = { ammo = { 0.4, 2, 4 }, coins = { 0.7, 2, 5 } },
 		reward = 2,
 		leash = 600, -- (their own leash: CULT_GIVE_UP_DIST from where it started)
-		voice = 0.74, -- (low: Minions plays its sounds slower and deeper)
-		sounds = { Alert = "CareerCultCall", Bite = "CareerCultClaw", Hit = "CareerCultGrunt", Die = "CareerCultDie" },
+		-- (No voice, no sounds of their own: the call when one sees you, the grunt when it's hit, the
+		-- gasp when it dies and the cloth rip of its cut were on all night with this many of them
+		-- about, and the lead had heard enough: 2026-12-13. They come in silence.)
 		inspect = {
 			"Black robe, rope belt. Barefoot, out here.",
 			"A mark burned into his palm.",

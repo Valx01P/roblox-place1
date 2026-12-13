@@ -6,7 +6,8 @@
 --   Police.vehicle(kind) -> Model       "Cruiser" | "SUV": a scripted car (one anchored root, the rest
 --                                         welded, massless), pivot on the ground under its middle, nose
 --                                         toward -Z, tagged CareerPoliceCar, attr PoliceKind, light-bar
---                                         parts BarRed / BarBlue (client Career/Cops flashes them)
+--                                         parts BarRed / BarBlue (client Career/Cops flashes them;
+--                                         unseen on a body with a bar of its own: the light alone)
 --   Police.setCollide(car, on) · Police.headlights(car, on)
 --   Police.siren(car, on)                the siren: a looped Sound on the root, played from here so
 --                                         everyone hears it where the car is (SIREN: loud, a long
@@ -132,8 +133,9 @@ local function decal(parent: Instance, name: string, size: Vector3, cf: CFrame, 
 	gui.Parent = p
 end
 
--- A red or a blue lamp the client flashes (its "Flash" light off until then).
-local function strobe(parent: Instance, red: boolean, size: Vector3, cf: CFrame, range: number)
+-- A red or a blue lamp the client flashes (its "Flash" light off until then). `seen` false: the
+-- light alone, on a part nobody sees (a body with a bar of its own on the roof: dressUp).
+local function strobe(parent: Instance, red: boolean, size: Vector3, cf: CFrame, range: number, seen: boolean)
 	local lamp = part(
 		parent,
 		if red then "BarRed" else "BarBlue",
@@ -142,7 +144,8 @@ local function strobe(parent: Instance, red: boolean, size: Vector3, cf: CFrame,
 		if red then Color3.fromRGB(120, 20, 22) else Color3.fromRGB(20, 34, 120),
 		Enum.Material.Glass
 	)
-	lamp.Transparency = 0.15
+	lamp.Transparency = if seen then 0.15 else 1
+	lamp.CastShadow = seen
 	local light = Instance.new("PointLight")
 	light.Name = "Flash"
 	light.Color = if red then Color3.fromRGB(255, 40, 40) else Color3.fromRGB(50, 90, 255)
@@ -153,7 +156,10 @@ local function strobe(parent: Instance, red: boolean, size: Vector3, cf: CFrame,
 end
 
 -- Light bar, door lettering: around the cabin's top and the hull's sides (pivot frame: forward -Z).
-local function dressUp(m: Model, pivot: CFrame)
+-- `ownBar`: the body has a light bar of its own (the store's cruiser, the armored truck), so there's
+-- no housing and no lamp to see from here, only the red and the blue light over its roof. (A second
+-- bar stood on top of the model's own: lead, 2026-12-13, "just keep the red and blue lights".)
+local function dressUp(m: Model, pivot: CFrame, ownBar: boolean)
 	local _, size = m:GetBoundingBox()
 	local hull = m:FindFirstChild("Hull") :: BasePart?
 	local cabin = m:FindFirstChild("Cabin") :: BasePart?
@@ -164,9 +170,16 @@ local function dressUp(m: Model, pivot: CFrame)
 	bar.Name = "LightBar"
 	bar.Parent = m
 	local at = pivot * CFrame.new(0, roofY + 0.12, roofZ - 1.2)
-	part(bar, "BarBase", Vector3.new(4.6, 0.22, 1.0), at, BLACK, Enum.Material.Metal)
-	for _, side in { -1, 1 } do
-		strobe(bar, side < 0, Vector3.new(2.1, 0.36, 0.86), at * CFrame.new(side * 1.16, 0.28, 0), 30)
+	if ownBar then
+		-- (Clear of the roof by a hand: the light falls on it and on the road, from nothing.)
+		for _, side in { -1, 1 } do
+			strobe(bar, side < 0, Vector3.new(0.4, 0.4, 0.4), at * CFrame.new(side * 1.16, 0.6, 0), 30, false)
+		end
+	else
+		part(bar, "BarBase", Vector3.new(4.6, 0.22, 1.0), at, BLACK, Enum.Material.Metal)
+		for _, side in { -1, 1 } do
+			strobe(bar, side < 0, Vector3.new(2.1, 0.36, 0.86), at * CFrame.new(side * 1.16, 0.28, 0), 30, true)
+		end
 	end
 	local doorY = if hull then pivot:PointToObjectSpace(hull.Position).Y else size.Y * 0.35
 	for _, side in { -1, 1 } do
@@ -267,8 +280,8 @@ local function primitiveSUV(): Model
 		)
 	end
 	part(m, "Grille", Vector3.new(5.2, 1.3, 0.1), pivot * CFrame.new(0, 3.6, -9.8), BLACK, Enum.Material.Metal)
-	strobe(m, true, Vector3.new(0.9, 0.35, 0.12), pivot * CFrame.new(-1.4, 3.6, -9.86), 22)
-	strobe(m, false, Vector3.new(0.9, 0.35, 0.12), pivot * CFrame.new(1.4, 3.6, -9.86), 22)
+	strobe(m, true, Vector3.new(0.9, 0.35, 0.12), pivot * CFrame.new(-1.4, 3.6, -9.86), 22, true)
+	strobe(m, false, Vector3.new(0.9, 0.35, 0.12), pivot * CFrame.new(1.4, 3.6, -9.86), 22, true)
 	part(
 		m,
 		"SpareWheel",
@@ -304,10 +317,11 @@ local function fit(m: Model, length: number)
 	m.PrimaryPart = root :: BasePart
 end
 
-local function fromStore(kind: string): Model?
+-- The store's body for `kind`, and whether it has a light bar of its own (all but the wagon).
+local function fromStore(kind: string): (Model?, boolean)
 	local store = ServerStorage:FindFirstChild("CreatorStore")
 	if not store then
-		return nil
+		return nil, false
 	end
 	local career = store:FindFirstChild("Career")
 	local own = career and career:FindFirstChild(if kind == "SUV" then "SwatSUV" else "PoliceCruiser")
@@ -315,17 +329,17 @@ local function fromStore(kind: string): Model?
 		local m = own:Clone()
 		strip(m)
 		fit(m, LENGTH[kind])
-		return m
+		return m, true
 	end
 	if kind ~= "Cruiser" then
-		return nil
+		return nil, false
 	end
 	local cars = store:FindFirstChild("Cars")
 	local old = cars and cars:FindFirstChild("PoliceCar")
 	local wagon = cars and cars:FindFirstChild("FamilyCar")
 	local tpl = old or wagon
 	if not (tpl and tpl:IsA("Model")) then
-		return nil
+		return nil, false
 	end
 	local m = tpl:Clone()
 	strip(m)
@@ -338,11 +352,12 @@ local function fromStore(kind: string): Model?
 			m.PrimaryPart = r
 		end
 	end
-	return m
+	return m, old ~= nil
 end
 
 function Police.vehicle(kind: string): Model
-	local m = fromStore(kind) or (if kind == "SUV" then primitiveSUV() else primitiveCruiser())
+	local stored, ownBar = fromStore(kind)
+	local m = stored or (if kind == "SUV" then primitiveSUV() else primitiveCruiser())
 	m.Name = if kind == "SUV" then "PoliceSUV" else "PoliceCar"
 	m:SetAttribute("Kind", nil) -- (it's nobody's to drive)
 	m:SetAttribute("AssetId", nil)
@@ -360,7 +375,7 @@ function Police.vehicle(kind: string): Model
 		m.PrimaryPart = root
 	end
 	if not m:FindFirstChild("LightBar") then
-		dressUp(m, m:GetPivot())
+		dressUp(m, m:GetPivot(), ownBar)
 	end
 	-- Everything welded to the one anchored root: moving it moves the car.
 	local root = m.PrimaryPart :: BasePart
