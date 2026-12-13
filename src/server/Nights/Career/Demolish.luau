@@ -5,8 +5,10 @@
 -- little and flung out from the blast with a spin, and comes down as debris that collides with the
 -- world. Repeated hits keep chewing at what's left until the house is a shell.
 --   • What a building is: every child of the town's Neighborhood.Houses (House_* and the vacant
---     lots) and of the night root's Landmarks (Landmark_*), but the abandoned house (its boards,
---     its cell and its monsters stay M's and C's). Each is indexed once, at its first blast, into
+--     lots) and of the night root's Landmarks (Landmark_*), the abandoned house with the rest
+--     since 2026-12-13 (the lead: "the fireballs should be able to destroy the house as well";
+--     its cell's door and what else is tagged there still never move, and its boards come off the
+--     way they do for a crowbar: Tools.blowBoards). Each is indexed once, at its first blast, into
 --     pieces: a furniture model up to UNIT_MAX across goes as one rigid piece (welded to its
 --     biggest part); everything else (walls, slabs, roof, trim, fences) part by part.
 --   • What never moves: terrain (it's no part), the roads, lamps, park and woods (not buildings),
@@ -35,7 +37,8 @@
 --     isn't rebuilt is whole again; the town's rebuild (Session, after every heist) builds a new
 --     one anyway, and rebuild(out) forgets the old one's index. A blast after the job's over does
 --     nothing.
---   Demolish.blast(pos, by?, { radius?, cap?, force?, bite? }) -> parts loosened · Demolish.stats()
+--   Demolish.blast(pos, by?, { radius?, cap?, force?, bite?, boards? }) -> parts loosened (boards:
+--   a bite that takes boards off too, the fire bolt's) · Demolish.stats()
 --   Debug: `career demolish` (a blast at the wall in front of you) · `career debris [clear]`.
 
 local CollectionService = game:GetService("CollectionService")
@@ -214,7 +217,7 @@ local function refreshList()
 	end
 	for _, src in sources do
 		for _, m in src:GetChildren() do
-			if m:IsA("Model") and m:GetAttribute("HouseKind") ~= "Abandoned" then
+			if m:IsA("Model") then
 				local cf, size = m:GetBoundingBox()
 				table.insert(buildings, { model = m, cf = cf, size = size, units = nil })
 			end
@@ -737,6 +740,14 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	table.sort(cands, function(a, b)
 		return a.d < b.d
 	end)
+	-- (Boards nailed over an opening in range, the abandoned house's: off, with the wall they're
+	-- on going or burning. Not at an axe's bite: the axe has its own way with boards.)
+	if not bite or (opts and opts.boards == true) then
+		local Tools = sibling("Tools")
+		if Tools and typeof(Tools.blowBoards) == "function" then
+			pcall(Tools.blowBoards, pos, radius, by)
+		end
+	end
 	local n, doors, loud = 0, 0, 0
 	local went: { [Instance]: boolean } = {} -- (every part torn loose: what loot stood on)
 	for _, c in cands do

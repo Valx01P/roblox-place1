@@ -30,8 +30,9 @@
 --   • Window cutter: Handling's "Cut the glass" on every whole pane; Tools sets Handling.canCut.
 --   • Crowbar: hold E 2.5 s on boards (the abandoned house's: models tagged "CareerBoards", attr
 --     HouseId) to "Pry the boards": a creak, Noise "Pry" (60), and the planks drop to the floor.
---     The axe chops them too ("Chop the boards", hold E 4 s, or five swings), much louder (Noise
---     "Axe" 110). Nothing else opens them, a grenade neither. Panes behind boards stay shut
+--     The axe chops them too ("Chop the boards", hold E 4 s, or three swings, each taking planks
+--     off), much louder (Noise "Axe" 110). A fireball or a fire bolt takes them off with the wall
+--     (Tools.blowBoards, from Career/Demolish); a grenade doesn't. Panes behind boards stay shut
 --     (Handling.setBoarded) until they're off.
 --   • Safes: models tagged "CareerSafe" (attr HouseId) or in house.safes; PrimaryPart "Body", a
 --     hinged part "Door", an optional "Interior" part the loot goes in. Tools.blowSafe (a
@@ -80,7 +81,7 @@ local CHOP_TIME = 4
 local AXE_BREAKS = { wood = true, metal = true, vault = false }
 local AXE_CAR = 12 -- hp off a car a blow (the bat's: Shared Vehicles.Wreck.Bat)
 local DEBUG_DOOR_GAP = 5 -- studs back from a door `career door` stands you (inside the axe's reach)
-local AXE_BOARD_HITS = 5
+local AXE_BOARD_HITS = 3
 local AXE_COOLDOWN = 0.18 -- (Shared Items.CareerAxe.Cooldown, 0.3 a tap, less the network's slack: Config.serverGap)
 local AXE_LAND = 0.16 -- seconds from the click to the blow landing
 local AXE_RANGE = 7
@@ -134,6 +135,9 @@ type Boards = {
 	hits: number,
 	saved: { [BasePart]: { any } },
 	joints: { Instance },
+	gone: { [BasePart]: boolean }, -- (planks an axe has knocked off already: axeBoards)
+	cf: CFrame, -- (its box as nailed up: boardsAlong)
+	size: Vector3,
 	panes: { BasePart },
 	pry: ProximityPrompt,
 	chop: ProximityPrompt,
@@ -1356,6 +1360,9 @@ local function dropBoards(b: Boards, by: Player?, how: string, from: Vector3?)
 		end
 	end
 	for _, p in b.parts do
+		if b.gone[p] then
+			continue -- (on the floor already: an axe's earlier blow)
+		end
 		p.Anchored = false
 		p.CanCollide = true
 		pcall(function()
@@ -1398,6 +1405,7 @@ local function resetBoards(b: Boards)
 		end
 	end
 	b.joints = {}
+	b.gone = {}
 	b.open = false
 	b.hits = 0
 	b.model:SetAttribute("Open", nil)
@@ -1408,8 +1416,49 @@ local function resetBoards(b: Boards)
 	end
 end
 
--- The axe on boards: five blows and they're off (or the prompt's held chop).
-local function axeBoards(b: Boards, by: Player, from: Vector3): boolean
+-- An axe's blow takes planks off: the ones nearest `at` (where the blade landed), `n` of them,
+-- let go of by whatever nails them (to the house, to each other) and dropped toward `toward`. They
+-- lie where they fall, as the rest will (dropBoards skips them).
+local function knockPlanks(b: Boards, at: Vector3, n: number, toward: Vector3)
+	local left: { BasePart } = {}
+	for _, p in b.parts do
+		if not b.gone[p] and p.Parent then
+			table.insert(left, p)
+		end
+	end
+	table.sort(left, function(x, y)
+		return (x.Position - at).Magnitude < (y.Position - at).Magnitude
+	end)
+	for i = 1, math.min(n, #left) do
+		local p = left[i]
+		b.gone[p] = true
+		for _, j in p:GetJoints() do
+			if (j :: any).Enabled ~= false then
+				(j :: any).Enabled = false
+				table.insert(b.joints, j) -- (put back by resetBoards)
+			end
+		end
+		p.Anchored = false
+		p.CanCollide = true
+		pcall(function()
+			p:SetNetworkOwner(nil)
+		end)
+		p.AssemblyLinearVelocity = toward * rng:NextNumber(4, 8)
+			+ Vector3.new(rng:NextNumber(-1.5, 1.5), rng:NextNumber(1, 4), rng:NextNumber(-1.5, 1.5))
+		p.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-2, 2), rng:NextNumber(-4, 4))
+		task.delay(4, function()
+			if b.gone[p] and p.Parent then
+				p.Anchored = true
+			end
+		end)
+	end
+end
+
+-- The axe on boards: AXE_BOARD_HITS blows and they're off (or the prompt's held chop), and every
+-- blow before the last takes its share of the planks with it, the ones round where it landed
+-- (`at`). (Five blows with nothing to show for the first four read as an axe that couldn't: lead,
+-- 2026-12-13, "the axe should break the boards on the abandoned house".)
+local function axeBoards(b: Boards, by: Player, from: Vector3, at: Vector3?): boolean
 	if b.open then
 		return false
 	end
@@ -1432,8 +1481,53 @@ local function axeBoards(b: Boards, by: Player, from: Vector3): boolean
 	if b.hits >= AXE_BOARD_HITS then
 		sfx("CareerDoorBreak", cf.Position, { Volume = 1.3, RollOffMaxDistance = 260 })
 		dropBoards(b, by, "axe", from)
+	else
+		knockPlanks(
+			b,
+			at or cf.Position,
+			math.max(1, math.floor(#b.parts / AXE_BOARD_HITS)),
+			if back.Magnitude > 0.1 then back.Unit else Vector3.zero
+		)
 	end
 	return true
+end
+
+-- The boards still up that a swing from `origin` along `dir` (unit) crosses within `reach`, and
+-- how far along: the ray against each set's box as it was nailed up (a little over: the planks
+-- have gaps a blade's line goes through).
+local function boardsAlong(origin: Vector3, dir: Vector3, reach: number): (Boards?, number?)
+	local best: Boards?, bestT: number? = nil, nil
+	for _, b in boards do
+		if not b.open and b.model.Parent then
+			local o = b.cf:PointToObjectSpace(origin)
+			local d = b.cf:VectorToObjectSpace(dir)
+			local h = b.size / 2 + Vector3.new(0.3, 0.3, 0.3)
+			local t0, t1 = 0, reach
+			local hit = true
+			for _, ax in { { o.X, d.X, h.X }, { o.Y, d.Y, h.Y }, { o.Z, d.Z, h.Z } } do
+				if math.abs(ax[2]) < 1e-6 then
+					if math.abs(ax[1]) > ax[3] then
+						hit = false
+						break
+					end
+				else
+					local a, c = (-ax[3] - ax[1]) / ax[2], (ax[3] - ax[1]) / ax[2]
+					if a > c then
+						a, c = c, a
+					end
+					t0, t1 = math.max(t0, a), math.min(t1, c)
+					if t0 > t1 then
+						hit = false
+						break
+					end
+				end
+			end
+			if hit and (not bestT or t0 < bestT) then
+				best, bestT = b, t0
+			end
+		end
+	end
+	return best, bestT
 end
 
 local function addBoards(model: Instance)
@@ -1490,6 +1584,9 @@ local function addBoards(model: Instance)
 		hits = 0,
 		saved = saved,
 		joints = {},
+		gone = {},
+		cf = cf,
+		size = size,
 		panes = panes,
 		pry = pry,
 		chop = chop,
@@ -1706,6 +1803,14 @@ local function swingAxe(player: Player, look: Vector3)
 			local inst = hit.Instance
 			local door = doorByPart[inst :: BasePart]
 			local b = boardsOf(inst)
+			if not b and not door then
+				-- (Through a gap between two planks, onto the pane or the wall behind: the boards
+				-- all the same, where the blade crossed them.)
+				local through, at = boardsAlong(head.Position, look, d + 0.5)
+				if through and at then
+					b, d = through, at
+				end
+			end
 			local safe = inst:FindFirstAncestorWhichIsA("Model")
 			while safe and not CollectionService:HasTag(safe, SAFE_TAG) do
 				safe = safe:FindFirstAncestorWhichIsA("Model")
@@ -1777,7 +1882,7 @@ local function swingAxe(player: Player, look: Vector3)
 		if what == "door" then
 			axeDoor(best, player, from, hit and hit.Position)
 		elseif what == "boards" then
-			axeBoards(best, player, from)
+			axeBoards(best, player, from, head.Position + look * bestD)
 		elseif what == "pane" then
 			-- (a storefront's pane takes two: Handling.strikeWindow)
 			Handling.strikeWindow(best, player, look * 30, hit and hit.Position)
@@ -1966,6 +2071,22 @@ function Tools.blowSafe(model: Model, by: Player?, _from: Vector3?): boolean
 	end
 	openSafe(s, by, "blast")
 	return true
+end
+
+-- (Career/Demolish: a fireball, a fire bolt.) Every set of boards still up within `radius` of
+-- `pos` comes off, as pried: the wall they're nailed to is going, or burning. How many.
+function Tools.blowBoards(pos: Vector3, radius: number, by: Player?): number
+	local n = 0
+	for _, b in boards do
+		if not b.open and b.model.Parent then
+			local cf = boxOf(b.model)
+			if (cf.Position - pos).Magnitude <= radius then
+				dropBoards(b, by, "blast", cf.Position + (cf.Position - pos))
+				n += 1
+			end
+		end
+	end
+	return n
 end
 
 -- (Career/Demolish: a fireball tearing a house apart.) The wooden door `part` is of comes off its

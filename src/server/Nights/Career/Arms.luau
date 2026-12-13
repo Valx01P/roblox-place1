@@ -199,8 +199,12 @@ local function bite(player: Player, at: Vector3, normal: Vector3): number
 	if not Demolish or typeof(Demolish.blast) ~= "function" or cap < BITE_LEAST then
 		return 0
 	end
-	local ok, n =
-		pcall(Demolish.blast, at + normal * BITE_OFF, player, { radius = BITE_RADIUS, cap = cap, bite = true })
+	local ok, n = pcall(
+		Demolish.blast,
+		at + normal * BITE_OFF,
+		player,
+		{ radius = BITE_RADIUS, cap = cap, bite = true, boards = true }
+	)
 	if not ok then
 		warn("[Career/Arms] a fire bolt's bite failed:", n)
 		return 0

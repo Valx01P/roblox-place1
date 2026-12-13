@@ -3208,3 +3208,15 @@ sections above say what was seen. What changed on the way, and what was added af
   0.85 and 0.5). Guards repeat their line every 5 s (was 8), also while they keep watching
   you. Not yet heard in a live game; whether a kept line replays without a new request is from
   the engine reference's own sample, not from a test.
+- **The abandoned house comes apart too.** It was the one building `Career/Demolish` left out,
+  and its boards only came off for a crowbar, the axe's held chop or five swings that showed
+  nothing until the fifth. Now: the axe takes the boards off in three swings
+  (`AXE_BOARD_HITS`), each of the first two knocking its share of the planks off where the
+  blade landed (`knockPlanks`), and a swing whose line goes through a gap between planks still
+  counts as the boards (`boardsAlong`: the ray against the set's box). A fireball tears the
+  abandoned house apart like any other (it is indexed with the rest), and takes the boards in
+  its radius off as pried (`Tools.blowBoards`); the fire staff's bolts do the same in their
+  small radius (`boards = true` on their bite). An axe's bite into plain wall never takes
+  boards with it. What is tagged there (the cell's barred door, safes, the boards themselves)
+  still never flies. Not yet tried in a live game: what the house's creatures do with the
+  walls gone.
