@@ -15,6 +15,7 @@
 --   Monsters, Creatures   what's out in the dark (M)
 --   SpellBook    the spell book: cave creeps called up on the crew's side (server/Minions summon)
 --   Wrecks       Career cars' wear, and a 40 mph crash going up (fire, the blast, the trunk spilt)
+--   Pumps        the gas station's fuel pumps: shot, one goes up, and the rest of the forecourt after it
 --   Parked       cars on driveways to steal (lockpick or a bat through the glass, Hotwiring), the chop spot
 --   Hacker       the Hacking perk: stolen cards run for cash, the card skimmer, the town's ATM (client Career/Hacker)
 --   Demolish     a fireball's blast tearing a house apart (loose debris, settled, put back at 7 AM)
@@ -78,6 +79,7 @@ local PARTS = {
 	"Cops",
 	"Police",
 	"Wrecks", -- (cars going up: after Grenades, whose blast it sets off)
+	"Pumps", -- (the gas station's pumps going up: after Grenades and Demolish, whose blast and debris it sets off)
 	"Parked", -- (cars on driveways to steal, the chop spot: after Wrecks and Storage)
 	"Hacker", -- (cards run for cash, the skimmer, the ATM: after Loot, whose cards it counts, and Cops)
 	"Monsters",

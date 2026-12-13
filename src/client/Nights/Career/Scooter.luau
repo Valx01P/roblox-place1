@@ -907,11 +907,11 @@ end
 
 local function hintText(): string
 	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
-		return "A jump · in the air Y spin, X whip, B flip · d-pad right light · RT fold it"
+		return "A jump, again in the air: spin · Y spin, X whip, B flip · d-pad right light · RT fold it"
 	elseif Theme.isTouch() then
 		return "Jump, then a trick button in the air · Use folds it"
 	end
-	return "Space jump · in the air Q spin, Z whip, R flip · L light · click to fold it"
+	return "Space jump, again in the air: spin · Q spin, Z whip, R flip · L light · click to fold it"
 end
 
 local function buildHud()
@@ -1057,6 +1057,15 @@ local function bindControls()
 		ContextActionService:SetTitle(action, spec[2])
 		ContextActionService:SetPosition(action, spec[4])
 	end
+	-- The jump's own key again, in the air: the spin (2026-12-13, the owner's call: "press space
+	-- in mid air, then you do a trick, like how we do now with q"). On the ground, or with a trick
+	-- already going, the key's passed on: it's the jump's.
+	ContextActionService:BindActionAtPriority("ScooterAirTrick", function(_, state)
+		if state == Enum.UserInputState.Begin and tryTrick("Spin") then
+			return sink()
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, PRIORITY, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
 	ContextActionService:BindActionAtPriority("ScooterLight", function(_, state, input)
 		if state ~= Enum.UserInputState.Begin then
 			return Enum.ContextActionResult.Pass
@@ -1083,6 +1092,7 @@ local function unbindControls()
 	for action in TRICK_KEYS do
 		ContextActionService:UnbindAction(action)
 	end
+	ContextActionService:UnbindAction("ScooterAirTrick")
 	ContextActionService:UnbindAction("ScooterLight")
 	ContextActionService:UnbindAction("ScooterHold")
 end

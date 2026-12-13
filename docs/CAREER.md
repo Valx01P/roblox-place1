@@ -3042,9 +3042,36 @@ sections above say what was seen. What changed on the way, and what was added af
   R2 and the Use button fire and hold as before; the oxygen's fireballs are the click's only
   (`client Career/Oxygen`: its E key gone). The hints and the lobby's controls say so.
 - **Aiming up over the shoulder keeps the camera out of the ground** (`client/Avatar`
-  `shoulderLift`). The default camera swings round a point by the head, so looking up put it in
-  the ground behind you and its zoom threw it in at your back. That point is now lifted
-  (`Humanoid.CameraOffset`, straight up in the world) by just what keeps the camera 1.5 studs
-  over the ground under it; never up through a ceiling (0.8 under it). Over open air (flying, a
-  roof's edge) nothing is lifted, so it is the same freedom the oxygen's flight always had.
+  `shoulderPull`). The default camera swings round a point by the head, so looking up takes it
+  down behind you; its own zoom lets it pass a thin slab (a road, a lawn) and look up from
+  under the map. The ground is now a hard limit: the camera stops 2 studs over it and, as you
+  look further up, comes in along its own line toward your shoulder (the owner's call: "the
+  camera go closer to our player's face"), about four studs off at the steepest, never under
+  2.2. Over open air (flying, a roof's edge) nothing changes. (A first version lifted the
+  camera's pivot instead and kept the distance; replaced the same day, before it was played.)
+- **The cursor is there when you're down.** Dead or escaped, the mouse was free but its icon
+  was hidden (`client/Controls` shows it only with a menu open); it's now shown in both, so
+  "Get back up" and the spectate arrows can be found and clicked.
+- **The scooter: Space in mid-air is a trick** (`client Career/Scooter`, action
+  `ScooterAirTrick`, Space / the pad's A): the spin Q does, only while the wheels are off the
+  ground; on the ground Space is the hop it was. Its speed was not changed: it builds as you
+  ride, as before (the "slow" playtest was a session whose movement keys a Studio probe had
+  taken over; `tools/studio/README.md` says how not to do that again).
+- **A car being hurt shows its health over its roof** (`client/CarHealth`). Any model tagged
+  `FreeCar` or `CareerPoliceCar` with the attribute `CarHP` (0..1): each time it drops, a bar
+  shows over that car for 6 s, green down to red, seen through walls out to 260 studs. Every
+  Career car wears (`Wrecks`: 100 hp, a round is `Damage × Wreck.GunMult`), so every one you can
+  blow up has it; a car that's whole and let be shows nothing.
+- **The gas station's pumps blow up** (`Career/Pumps`). Each pump is a Model tagged
+  `CareerPump`, registered with `Gun.carTarget`, so on a job the first round, fire bolt, napalm
+  glob, flamethrower tick or fireball that hits one sets it off; the bat and the axe do
+  nothing. A blast within 10 studs (a grenade, a car going up) lights it too, a moment later.
+  The explosion is `Grenades.explode` at 2.5 times a grenade, whoever set it off's, with the
+  fireball's look on top, a 12-stud pool of burning fuel for a minute, and the canopy and
+  islands torn loose by `Career/Demolish`. The pump is left a black, burning husk (attr
+  `Blown`) and blows once. The other pumps on the forecourt follow nearest first, 0.25 to 0.6 s
+  apart, and a player caught by one blast of the chain is spared by the rest. Every heist's new
+  town has new pumps; in a town that's kept, each husk is swapped back for a copy at 7 AM and
+  at the next job's start. Debug: `night pump` and `night pump boom`. Not yet seen in a live
+  game: where the canopy lands, and the charred look on the stocked model.
 

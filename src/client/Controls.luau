@@ -321,7 +321,10 @@ function Controls.init()
 	-- the mouse, so both are checked by name.)
 	local iconShown: boolean? = nil
 	RunService.RenderStepped:Connect(function()
-		local show = Controls.isCursorFree() or Controls.isMenuOpen()
+		-- (And while you're down or out of the night, watching: the bar's arrows and GET BACK UP
+		-- are there to be clicked, and the mouse was free all along, only unseen.)
+		local st = status()
+		local show = Controls.isCursorFree() or Controls.isMenuOpen() or st == "Dead" or st == "Escaped"
 		if iconShown ~= show then
 			iconShown = show
 			UserInputService.MouseIconEnabled = show

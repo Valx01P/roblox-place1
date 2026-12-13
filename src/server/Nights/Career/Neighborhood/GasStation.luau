@@ -5,7 +5,8 @@
 --     in the way: a car pulls straight in between the pumps. Two pump islands (two pumps each,
 --     bollards at the ends) under a tall white canopy lit from beneath; a lit price sign on its
 --     pylon by the road (blank panels, no lettering); an air machine; parking bays and the
---     dumpster at the back.
+--     dumpster at the back. Each pump is one Model tagged "CareerPump" in Grounds: a player's
+--     weapon blows it, and the rest of the forecourt after it (Career/Pumps).
 --   • The shop, 30 × 18, at the back right: an unlocked glass door, shop windows, an ice chest
 --     and a propane cage out front. Inside: three gondolas of snacks, the drinks coolers along
 --     the back, a coffee counter, and the counter with the register, the gift-card stand and
@@ -16,6 +17,8 @@
 -- Plot frame (LandmarkKit): local -Z faces the street. The shop keeps 2 studs behind it; a deeper
 -- plot just gets a deeper forecourt. Layout is for the minimum plot, 70 × 50. No state is kept
 -- between builds.
+
+local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
@@ -37,6 +40,7 @@ local CANOPY_Y = 14.5 -- its underside
 local ISLANDS = { -21, -3 } -- the pump islands' centre lines (x), each along z
 local ISLAND_Z0, ISLAND_Z1 = -19, -9
 local ISLAND_TOP = 0.75
+local PUMP_TAG = "CareerPump" -- (Career/Pumps: what a player's weapon blows up)
 
 local BLOCK = Color3.fromRGB(190, 186, 176) -- painted block
 local INNER = Color3.fromRGB(228, 226, 218)
@@ -79,22 +83,26 @@ local function put(
 end
 
 -- A fuel pump on an island at local (x, z), its faces to the lanes either side (±X). A stocked
--- Career/GasPump wins.
+-- Career/GasPump wins. Either way it's one Model under `parent`, tagged PUMP_TAG (Career/Pumps: the
+-- pumps under one parent are one forecourt).
 local function pump(b: Kit.B, parent: Instance, x: number, z: number)
 	local cf = Kit.cf(b, x, ISLAND_TOP, z, math.pi / 2)
-	if Kit.store("GasPump", parent, cf, Vector3.new(2.6, 6.2, 1.5)) then
-		return
+	local model = Kit.store("GasPump", parent, cf, Vector3.new(2.6, 6.2, 1.5))
+	if not model then
+		local own = Parts.model("GasPump", parent)
+		local V3 = Vector3.new
+		put(own, cf, V3(2.6, 0.3, 1.5), V3(0, 0.15, 0), K.Concrete, M.Concrete, true, { Name = "PumpPlinth" })
+		put(own, cf, V3(2.2, 4.2, 1.1), V3(0, 2.4, 0), WHITE, M.SmoothPlastic, true, { Name = "Pump" })
+		put(own, cf, V3(2.4, 1.3, 1.2), V3(0, 5.15, 0), WHITE, M.SmoothPlastic, true, { Name = "PumpHead" })
+		put(own, cf, V3(2.44, 0.3, 1.24), V3(0, 5.3, 0), ACCENT, M.SmoothPlastic, false)
+		for _, s in { -1, 1 } do
+			put(own, cf, V3(1.1, 0.7, 0.04), V3(0, 3.7, s * 0.57), Color3.fromRGB(60, 90, 110), M.Neon, false)
+			put(own, cf, V3(0.36, 0.9, 0.3), V3(-s * 0.7, 2.4, s * 0.7), DARK, M.SmoothPlastic, false)
+			put(own, cf, V3(0.12, 2.0, 0.12), V3(-s * 0.9, 1.4, s * 0.72), DARK, M.SmoothPlastic, false)
+		end
+		model = own
 	end
-	local V3 = Vector3.new
-	put(parent, cf, V3(2.6, 0.3, 1.5), V3(0, 0.15, 0), K.Concrete, M.Concrete, true, { Name = "PumpPlinth" })
-	put(parent, cf, V3(2.2, 4.2, 1.1), V3(0, 2.4, 0), WHITE, M.SmoothPlastic, true, { Name = "Pump" })
-	put(parent, cf, V3(2.4, 1.3, 1.2), V3(0, 5.15, 0), WHITE, M.SmoothPlastic, true, { Name = "PumpHead" })
-	put(parent, cf, V3(2.44, 0.3, 1.24), V3(0, 5.3, 0), ACCENT, M.SmoothPlastic, false)
-	for _, s in { -1, 1 } do
-		put(parent, cf, V3(1.1, 0.7, 0.04), V3(0, 3.7, s * 0.57), Color3.fromRGB(60, 90, 110), M.Neon, false)
-		put(parent, cf, V3(0.36, 0.9, 0.3), V3(-s * 0.7, 2.4, s * 0.7), DARK, M.SmoothPlastic, false)
-		put(parent, cf, V3(0.12, 2.0, 0.12), V3(-s * 0.9, 1.4, s * 0.72), DARK, M.SmoothPlastic, false)
-	end
+	CollectionService:AddTag(model, PUMP_TAG)
 end
 
 -- A double-sided gondola of snacks along local z at x (z0..z1): a kick plinth, a spine, three

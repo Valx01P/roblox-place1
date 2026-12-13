@@ -1309,68 +1309,68 @@ function Avatar.isShoulderView(): boolean
 end
 
 -- Aiming up, over the shoulder (2026-12-13). The default camera swings round a point by your
--- head, so looking up took it down into the ground behind you, and its own zoom then threw it in
--- at your back. Now that point is lifted (CameraOffset's Y) by just what keeps the camera
--- AIM_CLEAR over the ground under it: the view tilts up, the camera stays out where it was, and
--- the crosshair and the shot go on as before. Over open air (flying on the oxygen, a roof's
--- edge) nothing's lifted: the camera goes under you there as it always could, and this is that
--- same freedom on the ground. Never up through what's over your head (AIM_HEADROOM under it:
--- indoors, past that, the old way takes over).
-local AIM_CLEAR = 1.5
-local AIM_HEADROOM = 0.8
-local AIM_LIFT_MAX = 16
-local aimLift = 0
-local liftParams = RaycastParams.new()
-liftParams.FilterType = Enum.RaycastFilterType.Exclude
-liftParams.IgnoreWater = true
-liftParams.RespectCanCollide = true
-local liftFor: Model? = nil
+-- head, so looking up takes it down behind you, and through the ground: its own zoom lets it
+-- pass a thin slab (a road's, a lawn's) and look up from under the map. Now the ground is a hard
+-- limit: the camera stops AIM_CLEAR over it and, as you look further up, comes in along its own
+-- line toward your shoulder instead (the owner's call: "the camera go closer to our player's
+-- face"), about four studs off at the steepest and never under AIM_NEAR. A ray a frame, from the
+-- swing point lowered by AIM_CLEAR, back along the look: where that meets ground (anything
+-- facing up), the camera may be no further. Over open air (flying, a roof's edge) there's no
+-- ground to meet and nothing changes.
+local AIM_CLEAR = 2 -- (over the grass, too: nobody aims up to look at a lawn)
+local AIM_NEAR = 2.2 -- (well clear of first person's 1.6: Avatar.isFirstPerson)
+local AIM_EASE = 10 -- /s it eases back out as the ground lets go (in, it's at once)
+local aimPull: number? = nil -- studs from the swing point it's held to; nil: not held
+local pullParams = RaycastParams.new()
+pullParams.FilterType = Enum.RaycastFilterType.Exclude
+pullParams.IgnoreWater = true
+pullParams.RespectCanCollide = true
+local pullFor: Model? = nil
 
--- (After the default camera's update, each frame it's over the shoulder: how far up, studs.)
-local function shoulderLift(rig: Rig, dt: number): number
+-- (After the default camera's update, each frame it's over the shoulder.)
+local function shoulderPull(rig: Rig, dt: number)
 	local cam = workspace.CurrentCamera
 	if not cam then
-		aimLift = 0
-		return 0
+		aimPull = nil
+		return
 	end
-	if liftFor ~= rig.character then
-		liftFor = rig.character
-		liftParams.FilterDescendantsInstances = { rig.character }
+	if pullFor ~= rig.character then
+		pullFor = rig.character
+		pullParams.FilterDescendantsInstances = { rig.character }
 	end
-	local focus, at = cam.Focus.Position, cam.CFrame.Position
-	local headY = focus.Y - aimLift -- (the point it swings round, and the camera, with nothing lifted)
-	local camY = at.Y - aimLift
-	local want = 0
-	local drop = headY - camY + AIM_CLEAR
-	if drop > 0.05 then
-		-- (Only what's under that point is ground: a roof over the camera isn't.)
-		local under = workspace:Raycast(Vector3.new(at.X, headY, at.Z), Vector3.new(0, -drop, 0), liftParams)
-		if under then
-			want = math.clamp(under.Position.Y + AIM_CLEAR - camY, 0, AIM_LIFT_MAX)
-			local over = workspace:Raycast(
-				Vector3.new(focus.X, headY, focus.Z),
-				Vector3.new(0, want + AIM_HEADROOM, 0),
-				liftParams
-			)
-			if over then
-				want = math.clamp(over.Position.Y - headY - AIM_HEADROOM, 0, want)
+	local cf = cam.CFrame
+	local focus, look = cam.Focus.Position, cf.LookVector
+	local dist = (cf.Position - focus).Magnitude
+	local limit = dist
+	if look.Y > 0.03 and dist > AIM_NEAR then
+		-- (Past a kerb's side, a low wall's: only what faces up is ground. The camera's own zoom
+		-- still answers for whatever's really in the way.)
+		local from, left = focus - Vector3.new(0, AIM_CLEAR, 0), dist
+		for _ = 1, 3 do
+			local hit = workspace:Raycast(from, -look * left, pullParams)
+			if not hit then
+				break
 			end
+			local gone = (hit.Position - from).Magnitude
+			if hit.Normal.Y > 0.5 then
+				limit = math.max(dist - left + gone, AIM_NEAR)
+				break
+			end
+			left -= gone + 0.05
+			if left <= 0.1 then
+				break
+			end
+			from = hit.Position - look * 0.05
 		end
 	end
-	-- (Up nearly at once: a beat late and the camera's in the ground. Down more gently.)
-	local to = aimLift + (want - aimLift) * math.min(1, dt * (if want > aimLift then 45 else 12))
-	if math.abs(want - to) < 0.02 then
-		to = want
+	local held = aimPull or dist
+	held = if limit <= held then limit else held + (limit - held) * math.min(1, dt * AIM_EASE)
+	if held >= dist - 0.02 then
+		aimPull = nil
+		return
 	end
-	local delta = to - aimLift
-	if delta ~= 0 then
-		aimLift = to
-		-- (This frame's view too: the default camera reads the offset only at its next update.)
-		local up = Vector3.new(0, delta, 0)
-		cam.CFrame += up
-		cam.Focus += up
-	end
-	return aimLift
+	aimPull = held
+	cam.CFrame = cf.Rotation + (focus - look * held)
 end
 
 -- In a seat it's first person: no V. A bench, a stool: no zooming out either. A car's (or the
@@ -1481,21 +1481,15 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 					-- own steering wheel shows at the bottom of the view.)
 					local shoulder = wantShoulder(rig)
 					setShoulder(shoulder)
-					-- (The lift goes straight up in the world, however the body leans: flying, the
-					-- scooter. CameraOffset is in the root's own space.)
-					local over = SHOULDER
 					if shoulder then
-						local lift = shoulderLift(rig, dt)
-						if lift > 0 and rig.root then
-							over += rig.root.CFrame:VectorToObjectSpace(Vector3.new(0, lift, 0))
-						end
+						shoulderPull(rig, dt)
 					else
-						aimLift = 0
+						aimPull = nil
 					end
 					rig.humanoid.CameraOffset = if rig.humanoid.SeatPart
 						then SEATED_EYE
 						elseif Avatar.isFirstPerson() then Vector3.new(0, 0, -0.35)
-						elseif shoulder then over
+						elseif shoulder then SHOULDER
 						else Vector3.zero
 				end
 			end

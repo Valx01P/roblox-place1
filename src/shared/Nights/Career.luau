@@ -100,7 +100,7 @@ local GEAR = {
 		hotbar = "CareerScooter",
 		name = "Electric scooter",
 		desc = "Folds flat at your side. Click to ride: faster than the car, but no trunk. Space jumps; "
-			.. "in the air Q, Z or R tries a trick. Land it clean or you're thrown.",
+			.. "in the air Space again, Q, Z or R tries a trick. Land it clean or you're thrown.",
 		price = 750,
 	},
 	{
@@ -876,7 +876,7 @@ return {
 		CareerScooter = {
 			Icon = "🛴",
 			Name = "SCOOTER",
-			Hint = "Click: ride · again: fold it · Space: jump · in the air: Q spin, Z whip, R flip · L light",
+			Hint = "Click: ride · again: fold it · Space: jump, again in the air: spin · Q spin, Z whip, R flip · L light",
 			Attr = "CareerTool_Scooter",
 			Kit = "CareerKit_Scooter",
 			Only = "Career",

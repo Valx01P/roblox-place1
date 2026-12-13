@@ -101,6 +101,7 @@ Hotbar.init({ Controls = Controls, Avatar = Avatar, Audio = Audio, HUD = HUD, Co
 Markers.init()
 require(Client.Reach).init() -- in a car, only what's in it is in reach (Shared.Seated)
 require(Client.Glow).init() -- a faint white glow on what you can use, as you come near it
+require(Client.CarHealth).init() -- a health bar over a car that's being hurt (its CarHP)
 Spectate.init(Scares.isCameraLocked)
 require(Client.FreeLook).init({ Controls = Controls, Scares = Scares }) -- hold Left Alt: go one way, look / aim another
 pcall(function() -- free-roam cars (Server.Vehicles.FreeCar)

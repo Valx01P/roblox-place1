@@ -49,6 +49,14 @@ place's owner has approved in Studio: Assistant Settings → MCP Permissions.
   main part as `m.PrimaryPart or m:FindFirstChild("Handle")`.
 - **Pictures in Edit mode** come out black on an empty map: put a few PointLights and a backdrop
   in a temporary `Workspace._PhotoStudio` folder and delete it afterwards.
+- **Never `require` a game module from `studio.py lua` in a running playtest.** That code runs
+  in its own context with its own module cache, so the module loads a second time beside the
+  game's. `require(PlayerScripts.PlayerModule)` on the Client did real damage on 2026-12-13: a
+  second ControlModule took over the movement key bindings (ContextActionService names are
+  global) and a second camera at Roblox's default 12.5 zoom fought the game's, so the oxygen's
+  flight and the scooter stopped seeing W/A/S/D for the rest of that session. A second
+  `Bystanders` or `Gun` on the Server has empty tables and proves nothing. Read instances and
+  attributes only; for the game's own state use the hook (`dbg.py`), which runs inside the game.
 - **Before a commit**: `stylua src`, `selene src`, and `lune run tools/check/compile.luau` (it
   compiles every script: selene can't see Luau's limit of 200 locals in one function, which
   stops a module loading at run time).

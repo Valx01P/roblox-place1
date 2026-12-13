@@ -1208,7 +1208,7 @@ local function info(p: Player): string
 	)
 	table.insert(
 		lines,
-		"keys: click on/off · Space jump · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · L or F light (pad d-pad down)"
+		"keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · L or F light (pad d-pad down)"
 	)
 	return table.concat(lines, "\n")
 end
