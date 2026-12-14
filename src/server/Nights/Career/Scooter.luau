@@ -24,7 +24,8 @@
 --            breaks (Handling.breakWindow) and you go through it, thrown.
 --     hit    a person at HIT_SPEED or more: knocked flat (Bystanders.bonk: a resident, a guard,
 --            the police all take it as being hit; a player: Items.ragdoll), and you're thrown.
---     bail   landed mid-trick, or far too hard: thrown, a little hurt.
+--     bail   landed far too hard: thrown, a little hurt. (Until 2026-12-13 landing mid-trick
+--            too: a trick now holds the rider up until it's round, the client's FLOAT.)
 --     trick  Spin | Whip | Flip: player attr CareerScooterTrick = "<kind>:<dir>:<n>", so every
 --            client plays it (the tailwhip's deck, a quiet whoosh).
 --     light  the headlight on / off.     off  folded away (the client's own reasons: water).

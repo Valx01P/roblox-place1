@@ -11,8 +11,11 @@
 --     Rolling freely, the body's kept at the pace on the speedo (PUSH_FROM): what it reads is
 --     what you're doing.
 --     Space jumps higher than on foot. In the air: Q / Y spins it round, Z / X whips the deck
---     round under your feet, R / B flips it backward (big air only). Land before a trick's round
---     and you're thrown ("bail"); land far too hard, too.
+--     round under your feet, R / B flips it backward. A trick holds you up while it goes round
+--     (a kick up of POP as it starts, then hardly sinking: FLOAT seconds of that in each time off
+--     the ground), so one started anywhere in a jump is round before the wheels touch. Land
+--     mid-trick anyway and it whips the rest of the way round: you ride on. Land far too hard
+--     (LAND_HARD) and you're thrown ("bail").
 --     The road ahead is watched: a wall, a creature, a car head on at CRASH studs/s or more, a
 --     whole window at GLASS, a person at HIT: the server's told ("crash" / "hit") and you're
 --     thrown. A sudden dead stop against something the look-ahead missed counts as a crash too.
@@ -68,7 +71,12 @@ local HIT = 22 -- ...into a person
 local CREATURE = 30 -- ...into a creature
 local GLASS = 28 -- ...into a whole window: through it
 local LAND_HARD = 80 -- studs/s falling: too hard to ride it out
-local LAND_OK = 0.82 -- how far round a trick must be when the wheels touch
+-- A trick holds you up while it goes round (the owner, 2026-12-13: "so ... we can actually do our
+-- trick in mid air, as i keep falling and breaking my face". A jump is 0.55 s of air and a spin
+-- 0.52 s: started later than a tenth of a second after take-off it could not be landed).
+local FLOAT = 1 -- s of being held up in each time off the ground (a flip, or a spin and a whip)...
+local SINK = 2 -- ...sinking no faster than this, studs/s, while a trick's going round...
+local POP = 10 -- ...from a kick up of this, studs/s, as it starts (a quarter of a stud)
 local MOUNT_GRACE = 0.3 -- s after getting on before a dead stop counts as a crash
 local LAND_GRACE = 0.15 -- ...and after a landing
 local CLEAR_WAIT = 2 -- s to wait for the server after a throw before driving again
@@ -93,7 +101,7 @@ local STEER_MAX = 0.55 -- rad the bar turns
 local TUCK = 0.25 -- studs the scooter's pulled up under you in the air
 local WHIP_LIFT = 0.95 -- studs the feet come up off it while the deck goes round
 local TRICK_TIME = { Spin = 0.52, Whip = 0.42, Flip = 0.8 }
-local FLIP_AIR = 0.55 -- s of air left, at least, to start a flip
+local FLIP_AIR = 0.55 -- s of air to start a flip: what's left of the fall, plus what's left of FLOAT
 local FLIP_PIVOT = Vector3.new(0, -0.6, 0) -- (root space: about the hips)
 local RAY_EVERY = 0.15 -- s between each rider's ground checks
 local EARSHOT = 160 -- studs: further than this, no sounds, no posing
@@ -419,6 +427,7 @@ local me = {
 	takeoffAt = 0,
 	landedAt = 0,
 	fallMax = 0,
+	floatLeft = 0, -- (s of FLOAT left this time off the ground)
 	slow = 0,
 	trick = nil :: Trick?,
 	sent = nil :: number?,
@@ -429,7 +438,7 @@ local me = {
 
 local function trickU(tr: Trick, t: number): number
 	if tr.landing then
-		-- (Landed past LAND_OK: the rest of the way round in a blink.)
+		-- (Landed mid-trick: the rest of the way round in a blink.)
 		return math.clamp(tr.landing + (t - tr.t0) / 0.06, 0, 1)
 	end
 	return (t - tr.t0) / tr.time
@@ -1009,11 +1018,17 @@ local function tryTrick(kind: string): boolean
 	if not me.airborne or os.clock() - me.takeoffAt < 0.04 then
 		return false
 	end
-	if kind == "Flip" and airLeft(root, standHeight(h, root)) < FLIP_AIR then
+	if kind == "Flip" and airLeft(root, standHeight(h, root)) + me.floatLeft < FLIP_AIR then
 		return false -- (not enough air for it: nothing happens)
 	end
 	local dir = if me.steer < -0.2 then -1 else 1
 	me.trick = { kind = kind, dir = dir, t0 = os.clock(), time = TRICK_TIME[kind] }
+	-- The kick up as it starts: on the way down, the fall stops here (drive holds you up from
+	-- now). Not once FLOAT's spent, and not out of a drop that's already too hard to ride out.
+	local v = root.AssemblyLinearVelocity
+	if me.floatLeft > 0 and me.fallMax <= LAND_HARD and v.Y < POP then
+		root.AssemblyLinearVelocity = Vector3.new(v.X, POP, v.Z)
+	end
 	send({ act = "trick", kind = kind, dir = dir })
 	deps.Audio.playAt("Swing", root, { Volume = 0.22, PlaybackSpeed = 0.85, RollOffMaxDistance = 40 })
 	return true
@@ -1119,6 +1134,7 @@ local function startRide(c: Model, h: Humanoid, root: BasePart)
 	me.since = os.clock()
 	me.airborne = h.FloorMaterial == Enum.Material.Air
 	me.takeoffAt, me.landedAt, me.fallMax = os.clock(), os.clock(), 0
+	me.floatLeft = FLOAT
 	me.trick = nil
 	h.AutoRotate = false
 	h:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
@@ -1288,6 +1304,17 @@ local function drive(dt: number)
 	local throttle = math.clamp(-mv.Z / FULL_STICK, -1, 1)
 	local steerIn = math.clamp(-mv.X, -1, 1)
 	local grounded = hum.FloorMaterial ~= Enum.Material.Air
+	-- A trick going round holds you up: no sinking faster than SINK until it's round, FLOAT
+	-- seconds of that in each time off the ground. Rising is left alone (a trick at take-off is no
+	-- higher a jump), and so is a drop that's already too hard to ride out.
+	if me.trick and not grounded and me.floatLeft > 0 and me.fallMax <= LAND_HARD then
+		local v = body.AssemblyLinearVelocity
+		local least = -SINK + workspace.Gravity * dt -- (gravity takes that much back in the step to come)
+		if v.Y < least then
+			body.AssemblyLinearVelocity = Vector3.new(v.X, least, v.Z)
+			me.floatLeft -= dt
+		end
+	end
 	local speed = me.speed
 	local k = math.clamp(speed / TOP, 0, 1)
 	local surf = 1
@@ -1394,15 +1421,16 @@ local function afterPhysics()
 			me.airborne = true
 			me.takeoffAt = t
 			me.fallMax = 0
+			me.floatLeft = FLOAT
 		end
 		me.fallMax = math.max(me.fallMax, -v.Y)
 	elseif me.airborne then
 		me.airborne = false
 		me.landedAt = t
-		local air = t - me.takeoffAt
 		local tr = me.trick
-		-- (Mid-trick, not round far enough yet; or far too hard a drop to ride out.)
-		if (tr and air > 0.08 and trickU(tr, t) < LAND_OK) or me.fallMax > LAND_HARD then
+		-- (Far too hard a drop to ride out. Mid-trick is no fall since 2026-12-13: it whips the
+		-- rest of the way round, below, and you ride on.)
+		if me.fallMax > LAND_HARD then
 			thrown("bail", { fall = me.fallMax })
 			return
 		end
