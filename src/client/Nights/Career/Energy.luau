@@ -36,6 +36,9 @@
 --                                  chamber before a volley; "lance": the lance's head, crackling,
 --                                  before a strike)
 --   "zap", from, to, hit           the lance's strike: a short arc from its head
+--   "field", officer, from, seconds   a Prism officer's field stopped a hit: a pale shell round
+--                                  him that fades over `seconds`, a ripple on it toward `from`
+--                                  (where it was struck from), a short ring
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -70,6 +73,8 @@ local SPECTRUM = {
 	Color3.fromRGB(190, 110, 255),
 }
 local BEAM_LIFE = 0.2 -- seconds a laser's beams are seen
+local FIELD = Color3.fromRGB(190, 150, 255) -- a Prism officer's field: its shell...
+local FIELD_RIM = Color3.fromRGB(235, 215, 255) -- ...and the ripple where it was struck
 
 -- State ----------------------------------------------------------------------------------------------
 
@@ -810,6 +815,81 @@ local function zap(from: any, to: any, hit: any)
 	end
 end
 
+-- A Prism officer's field, shown for `seconds`: the shell, and the ripple toward `from`.
+local function field(officer: any, from: any, seconds: any)
+	if typeof(officer) ~= "Instance" or type(seconds) ~= "number" then
+		return
+	end
+	local root = officer:FindFirstChild("HumanoidRootPart")
+	if not (root and root:IsA("BasePart")) then
+		return
+	end
+	local function ride(p: Part, cf: CFrame)
+		p.Anchored = false
+		p.Massless = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CFrame = cf
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = root
+		w.Part1 = p
+		w.Parent = p
+		p.Parent = workspace
+	end
+	local shell = Instance.new("Part")
+	shell.Name = "EnergyField"
+	shell.Shape = Enum.PartType.Ball
+	shell.Material = Enum.Material.ForceField
+	shell.Color = FIELD
+	shell.Size = Vector3.one * 8.6
+	shell.Transparency = 0
+	ride(shell, root.CFrame)
+	TweenService:Create(shell, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(shell, seconds + 0.05)
+	-- (The ripple: a ring that opens on the shell where it was struck, and a flash there.)
+	local way = if typeof(from) == "Vector3" then from - root.Position else root.CFrame.LookVector
+	way = if way.Magnitude > 0.5 then way.Unit else root.CFrame.LookVector
+	local at = root.Position + way * 4.1
+	for i = 1, 2 do
+		local ring = Instance.new("Part")
+		ring.Name = "EnergyFieldRipple"
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Material = Enum.Material.ForceField
+		ring.Color = FIELD_RIM
+		ring.Size = Vector3.new(0.08, 0.6, 0.6)
+		ring.Transparency = -0.5
+		-- (A cylinder's axis is its X: laid along the way out from him.)
+		ride(ring, CFrame.lookAt(at, at + way) * CFrame.Angles(0, math.rad(90), 0))
+		TweenService:Create(
+			ring,
+			TweenInfo.new(0.35 + 0.2 * i, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(0.08, 2.6 + 2.4 * i, 2.6 + 2.4 * i), Transparency = 1 }
+		):Play()
+		Debris:AddItem(ring, 0.8)
+	end
+	local h = host(at, 0.6)
+	local flash = Instance.new("PointLight")
+	flash.Color = FIELD_RIM
+	flash.Brightness = 5
+	flash.Range = 14
+	flash.Shadows = false
+	flash.Parent = h
+	TweenService:Create(flash, TweenInfo.new(0.4), { Brightness = 0 }):Play()
+	dot(h, at, FIELD_RIM, 10, 0.4)
+	if Audio then
+		Audio.playAt(
+			"CareerClank",
+			at,
+			{ Volume = 0.3, PlaybackSpeed = rng:NextNumber(2.2, 2.6), RollOffMaxDistance = 90 }
+		)
+		Audio.playAt("TeslaHum", at, { Volume = 0.3, PlaybackSpeed = 3.2, RollOffMaxDistance = 90, FadeAfter = 0.4 })
+	end
+end
+
 -- Init ------------------------------------------------------------------------------------------------
 
 function Energy.init(ctx)
@@ -843,6 +923,8 @@ function Energy.init(ctx)
 				flare(a, b, c)
 			elseif what == "zap" then
 				zap(a, b, c)
+			elseif what == "field" then
+				field(a, b, c)
 			end
 		end)
 		if not ok then

@@ -887,7 +887,12 @@ function CopTiers.armor(o: any, dmg: number, by: Player?, cause: string): number
 	local out = dmg
 	local b = K.lastBlast()
 	local near = b ~= nil and t - b.t < 0.7 and (o.root.Position - b.pos).Magnitude < 20
-	if cause == "Blast" or (near and (cause == "Gun" or cause == "Hit")) then
+	local blasted = cause == "Blast" or (near and (cause == "Gun" or cause == "Hit"))
+	if dmg > 0 and tac.prism and Prism.field(o, by, blasted) then
+		tac.head = nil
+		return 0 -- (the Prism unit's field stopped it whole: Career/Prism's PRISM_FIELD)
+	end
+	if blasted then
 		if t - (tac.blastAt or -10) < 0.7 then
 			out = 0
 		else

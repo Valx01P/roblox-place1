@@ -44,6 +44,17 @@
 -- in docs/CAREER.md.
 -- No friendly fire: a ray, a bolt's burst and the lance only ever look for players. Each passes
 -- every officer, police car and creature as if they weren't there, hurts none and stuns none.
+-- Their field (PRISM_FIELD). 2026-12-14, the owner: "also the level 5 cops have like energy force
+-- fields, so when you attack them with any attack they have a 50% chance to take any damage ...
+-- if you hit a cop level 5 and their force field / energy field reflects the attack, we might see
+-- a glow of the shield, like it was just activated for a second". Every hit on a Prism officer
+-- (a round, a pellet, a blow, a blast, fire, a car: all of it comes through Cops' hurt and
+-- CopTiers.armor) is rolled once: FIELD_CHANCE that the field stops it whole and nothing comes off
+-- his plate. A hit it stops shows the field for FIELD_GLOW seconds: a pale shell round him with a
+-- ripple where it was struck, and a ring of sound, no words; a hit that gets through shows
+-- nothing. "Reflects" is stopped: nothing's sent back. It stops the damage, not the fall: a blow
+-- or a blast that knocks people flat still puts him on the ground. false: no field, every hit
+-- lands on his plate.
 -- PRISM_TIER = false: the response stops at the elite, as it did before, and nothing here runs.
 --
 --   Prism.ON · AFTER                  the switch; the elite dead it takes
@@ -52,6 +63,7 @@
 --   Prism.seat(i, truck) -> seat      a crew seat's gun and part (CopTiers.crew)
 --   Prism.recruit(tac, member)        an officer's own state, into his tac (CopTiers.recruit)
 --   Prism.bind(kit)                   CopTiers' helpers (K: Cops' kit; wall, used, try, fighting, ...)
+--   Prism.field(o, by, blast) -> boolean   his field stopped this hit (CopTiers.armor)
 --   Prism.fire(o, p, r, d, t) -> boolean   a shot of one of its guns (CopTiers.fight)
 --   Prism.lance(o, p, r, d, t) -> boolean  the lance officer's whole tick after someone (CopTiers.fight)
 --   Prism.advance(o, p, r, goal, t) -> (goal, pace)   his place on his ring (CopTiers.advance)
@@ -131,6 +143,12 @@ local LANCE_SHARE = 0.08 -- of a player's max health a strike takes (8 of 100)
 local LANCE_STUN = 1.2 -- seconds they're held where they stand: "so the others have an easier attack"
 local LANCE_GAP = 5 -- seconds from one strike to his next, at the least...
 local LANCE_JITTER = 2 -- ...and up to this many more
+
+-- Their field (the header).
+local PRISM_FIELD = true -- false: no field
+local FIELD_CHANCE = 0.5 -- of a hit being stopped whole (one roll a hit; a blast is one hit however often it reaches him)
+local FIELD_GLOW = 1 -- seconds the shell's seen
+local FIELD_GLOW_GAP = 0.25 -- seconds between two shows of it on one officer (a minigun's pellets)
 
 Prism.ON = PRISM_TIER
 Prism.AFTER = PRISM_AFTER
@@ -322,6 +340,46 @@ function Prism.splash(pos: Vector3, radius: number, share: number, look: string)
 		end
 	end
 	Net.Event:FireAllClients("CareerEnergy", "burst", pos, radius, look)
+end
+
+-- The field ----------------------------------------------------------------------------------------------
+
+-- Does his field stop this hit (CopTiers.armor, before anything's taken off his plate)? `blast`: a
+-- blast's, which may reach him more than once: one roll for all of it.
+function Prism.field(o: any, by: Player?, blast: boolean): boolean
+	local tac = o.tac
+	if not PRISM_FIELD or not tac.prism then
+		return false
+	end
+	local K = T.K
+	local t = K.now()
+	if blast and t - (tac.fieldAt or -10) < 0.7 then
+		return tac.fieldHeld == true
+	end
+	local held = rng:NextNumber() < FIELD_CHANCE
+	if blast then
+		tac.fieldAt, tac.fieldHeld = t, held
+	end
+	if not held then
+		T.used("field: hits through")
+		return false
+	end
+	T.used("field: hits stopped")
+	if t - (tac.fieldGlowAt or -10) >= FIELD_GLOW_GAP then
+		tac.fieldGlowAt = t
+		-- (Where on the shell: toward the blast, or whoever struck him.)
+		local from: Vector3? = nil
+		if blast then
+			local b = K.lastBlast()
+			from = if b then b.pos else nil
+		end
+		if not from and by then
+			local r = K.rootOf(by)
+			from = if r then r.Position else nil
+		end
+		Net.Event:FireAllClients("CareerEnergy", "field", o.model, from, FIELD_GLOW)
+	end
+	return true
 end
 
 -- The prism laser -----------------------------------------------------------------------------------------
