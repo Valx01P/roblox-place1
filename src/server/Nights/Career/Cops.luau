@@ -2180,7 +2180,9 @@ end
 -- the dark: never from down the street.)
 local function sightRange(p: Player, at: Vector3): number
 	local r = SIGHT
-	local lit = p:GetAttribute("FlashlightOn") == true or p:GetAttribute("CarLights") == true
+	local lit = p:GetAttribute("FlashlightOn") == true
+		or p:GetAttribute("CarLights") == true
+		or p:GetAttribute("CareerSpotlit") == true -- (POLICE_TIERS: in the helicopter's light. Career/Helicopter.)
 	if lit then
 		r *= LIT_SIGHT
 	elseif p:GetAttribute("Crouching") then
@@ -6035,7 +6037,7 @@ function Cops.debug(d: { [string]: any })
 		pcall(Wounds.debug, d)
 	end
 	-- (Career/CopTiers' own: tier [n] | tierstats [reset] | dry [on|off] | bench [studs|off] | ff [control] |
-	-- killcop [gun] [head] | squad | track [secs].)
+	-- killcop [gun] [head] | squad | track [secs] | heli [call|here|hit n|shoot gun|down|off].)
 	Cops.Tiers.debug(d)
 	local sub = d._career
 	if type(sub) == "table" then
@@ -6045,7 +6047,7 @@ function Cops.debug(d: { [string]: any })
 		sub.cuff = d.cuff
 		sub.wound, sub.down, sub.armor = d.wound, d.down, d.armor
 		sub.tier, sub.tierstats, sub.dry, sub.bench, sub.ff = d.tier, d.tierstats, d.dry, d.bench, d.ff
-		sub.squad, sub.track, sub.killcop = d.squad, d.track, d.killcop
+		sub.squad, sub.track, sub.killcop, sub.heli = d.squad, d.track, d.killcop, d.heli
 	end
 end
 
@@ -6108,6 +6110,13 @@ function Cops.init(a: any, b: any?)
 			muzzle = muzzle,
 			bodies = bodies,
 			notify = notifyAll,
+			spotted = spotted,
+			-- (Being hunted now: the HUD's wanted time hasn't run out.)
+			hot = function(p: Player): boolean
+				return heat[p] ~= nil
+			end,
+			roadPoint = roadPoint,
+			setState = setState,
 			sibling = sibling,
 			dispatch = Cops.dispatch,
 			lastBlast = function(): any

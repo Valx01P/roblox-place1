@@ -20,6 +20,8 @@
 --                  rifle and grenades. They fight as a unit (Tactics, below): the miniguns pin
 --                  from the front, the other two go round the sides. At most HEAVY_OUT such
 --                  units are out at once; SUPER_RESERVE more SUVs than Cops' pool come with them.
+--                  With them comes the police helicopter (Career/Helicopter: its own file,
+--                  switch and numbers): while it flies the police know where the wanted are.
 -- What a tier changes is its weapons and how it fights, never its aim: every officer of every
 -- tier rolls Wounds' hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT
 -- rolled 0.36 before this), a burst's or a volley's rounds each roll a share of that (GUNS'
@@ -81,6 +83,7 @@ local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
 local Police = require(script.Parent.Police)
 local Armed = require(script.Parent.Armed)
+local Helicopter = require(script.Parent.Helicopter)
 
 local CopTiers = {}
 
@@ -1018,6 +1021,9 @@ end
 
 function CopTiers.bind(kit: any)
 	K = kit
+	kit.tier = CopTiers.tier
+	kit.blast = CopTiers.blast
+	Helicopter.bind(kit) -- (the helicopter that comes with tier 3: Career/Helicopter)
 end
 
 function CopTiers.clear()
@@ -1037,10 +1043,12 @@ function CopTiers.clear()
 	table.clear(bench.hits)
 	table.clear(bench.used)
 	bench.t0, bench.dry = os.clock(), false
+	Helicopter.clear()
 end
 
 function CopTiers.start()
 	CopTiers.clear()
+	Helicopter.start()
 end
 
 -- Debug -----------------------------------------------------------------------------------------------
@@ -1145,6 +1153,7 @@ function CopTiers.debug(d: { [string]: any })
 	if not POLICE_TIERS then
 		return
 	end
+	Helicopter.debug(d) -- (career heli)
 	d.tier = function(player: Player, arg: any): string
 		local n = tonumber(arg)
 		local sent = ""
