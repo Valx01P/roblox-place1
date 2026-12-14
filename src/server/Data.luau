@@ -329,6 +329,14 @@ function Data.testUnlock(player: Player)
 			end
 		end
 	end
+	-- (Career perks a tester starts with, Config.TestCareerPerks: marked like the gear, so the
+	-- save keeps only what they bought.)
+	for id, level in Config.TestCareerPerks or {} do
+		if Data.careerLevel(player, id) < level then
+			Data.setCareerLevel(player, id, level)
+			player:SetAttribute("Test_Career_" .. id, true)
+		end
+	end
 end
 
 -- Gear found out there (a night's own find): in your hands like owned gear, but only for the night.
@@ -490,7 +498,7 @@ function Data.careerPayload(player: Player): { [string]: any }
 	local out: { [string]: any } = { Tools = {}, Counts = {}, Kit = {}, Lost = {} }
 	for _, id in CAREER_UPGRADES do
 		local n = Data.careerLevel(player, id)
-		if n > 0 then
+		if n > 0 and not player:GetAttribute("Test_Career_" .. id) then -- (not testUnlock's)
 			out[id] = n
 		end
 	end

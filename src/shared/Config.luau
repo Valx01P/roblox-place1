@@ -322,6 +322,10 @@ Config.TestCoins = 10000 -- (Studio and the owner's account start a session with
 -- Server Data.testUnlock. What they hadn't really bought isn't written to their save, so `false`
 -- here puts them back on what they own (to try the store).
 Config.TestUnlock = true
+-- ...and these Career perks at these levels, unless they own more (2026-12-14, the owner: "since
+-- im play testing, give me the car unlocked perk by default": Hotwiring, a parked car starts with
+-- no keys). Not written to their save either. {} = none.
+Config.TestCareerPerks = { Hotwire = 1 }
 Config.Rewards = {
 	Participate = 5, -- (Round: a night that ends in a results card; a Career session has none)
 	Escape = 25, -- (Nights.escape)
