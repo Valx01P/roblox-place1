@@ -46,6 +46,38 @@ pcall(function()
 	end
 end)
 
+-- 2026-12-14, the owner: "there's like this to chat display that looks bad on screen". The place
+-- was still on Roblox's old chat (TextChatService.ChatVersion = LegacyChatService, what a place
+-- built from files starts as), and the old chat is a ScreenGui of its own in PlayerGui, "Chat",
+-- with the line 'To chat click here or press "/" key': the two switches above ask it to hide
+-- and it comes back by itself (a system message, the "/" key). The project file now sets the
+-- place to the current chat with its window and bar off (default.project.json), so that
+-- ScreenGui is never made; and for a place file saved before that, it is switched off here and
+-- kept off. HIDE_OLD_CHAT = false: left alone, as it was.
+local HIDE_OLD_CHAT = true
+if HIDE_OLD_CHAT then
+	task.spawn(function()
+		local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		local function hide(gui: Instance)
+			-- (the old chat's own: nothing of the game's is called Chat)
+			if gui.Name == "Chat" and gui:IsA("ScreenGui") and gui:FindFirstChild("Frame") then
+				gui.Enabled = false
+				gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+					if gui.Enabled then
+						gui.Enabled = false
+					end
+				end)
+			end
+		end
+		for _, gui in playerGui:GetChildren() do
+			hide(gui)
+		end
+		playerGui.ChildAdded:Connect(function(gui)
+			task.defer(hide, gui) -- (its Frame comes with it; a tick later to be sure)
+		end)
+	end)
+end
+
 Audio.init()
 Controls.init()
 -- Client-side rendering polish (post-processing, weather, light shaping), if present.
