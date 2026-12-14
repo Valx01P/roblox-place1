@@ -4146,3 +4146,81 @@ switch.
   then: a prompt in reach (a door, more loot) gets the press first, and the press that picked
   the thing up never throws it. The hint reads "Click / E · throw". Seen live on open ground
   with a bag at 8/8: E picked a radio up into the hands, E again threw it four studs.
+- **Security cameras you can see working** (`client Career/People`, `CAMERA_SCAN = true`,
+  `SCAN_CONE = true`; `server Career/Cameras`, `CATCH_BEEP = true`). The owner: "add security
+  cameras, to the rich people buildings and tech/clothes/jewelery store, so if you walk by, it
+  alerts security guards and they can come and see what triggered it, so they could find you".
+  The town already had them (`Career/Cameras`: every shop, the mansion, the rich houses, the
+  police station and the gas station; a second in view and the guards are sent), and nobody
+  had noticed one. So they are not rebuilt, they are made plain: a working camera throws a red
+  light where it looks (its own view, 50° across and 45 studs long, brighter while it has
+  someone), carries a faint red haze the shape of that view from the lens out (a camera high on
+  a wall, the mansion's at 14 studs, lights nothing on the lawn: the haze shows where it is
+  looking from anywhere), and beeps twice at the camera when it sends the guards. Each has its
+  switch; all three `false` is the blinking LED alone, as before. Seen live: the red pool on
+  the pavement outside the boutique; standing in an outdoor camera's view, "1 seeing someone",
+  both guards on their way, one fighting, the test player dead in about six seconds. The beep
+  was not listened to.
+- **The scooter knocks creatures flat** (`server Career/Scooter`, `SCOOTER_KNOCKS = true`,
+  `KNOCK_RAGDOLL = true`; `server Minions`, `Minions.floor`). The owner: "if i crash into
+  something with my scooter, they should get hit and rag doll a bit, except for big foot or
+  murphy, they are unphased". A crash into a creature at speed (the one that throws you off)
+  lands a blow of 1 on it from where you hit, and if it lives it is knocked flat: limp, thrown
+  at about half your speed, out of the fight for two and a half seconds (no biting, and hits do
+  nothing meanwhile), then up again as hurt as it was and after whoever is nearest. That is
+  the engine's second-wind body with a state of its own, "Down", so nothing counts it dead and
+  its real second wind is still to come. Bigfoot and the Flesh King are not moved (`UNFAZED`,
+  and anything a car cannot move); Murphy is no creature of this kind and was never touched.
+  `KNOCK_RAGDOLL = false` is the blow's own knock back and stagger, on its feet;
+  `SCOOTER_KNOCKS = false` is the day before. Seen live: a cave creep ridden into at 38 studs/s
+  went "Down" for 2.5 seconds, was thrown, got up and gave chase (the throw has been turned
+  down a little since); Bigfoot ridden into at 40 studs/s did not change state or move.
+- **The cultists take you once** (`server Career/Creatures`, `TAKE_ONCE = true`). The owner:
+  "once cultists kidnap you the first time to the abandoned building, they wont for the rest
+  of the game if you escaped the house, like exited and broke the boards covering the door".
+  Carried to the cell once and off the old house's grounds again, you are never carried back
+  for as long as you stay in the server: the cut that would have taken you puts you down
+  instead ("Cut down by the cultists"), and the group goes quiet for a minute and leaves you
+  lying for a friend to patch up. Alone that is a death, by the game's own rule that the last
+  one standing does not get up. Still in the cell or on the grounds, they take you as before.
+  `false` is the day before. Seen live, alone: taken to the cell, moved off the grounds,
+  provoked; wounded at the first cut, dead at the second a second later, at the same spot and
+  not in the cell.
+- **You can dance at the party** (`server Career/Party`, `PLAYER_DANCE = true`). The owner
+  asked to be able to dance on the dance floor with E. While the music plays the floor has a
+  "Dance" prompt (E, from anywhere on it); it starts one of the guests' dances on you and E
+  again stops it, as does a step, a jump, leaving the floor, the party's panic or going down.
+  Seen live: E on the floor, the dance playing on the test player among the guests, a step and
+  it stopped.
+- **Play-testing: hot-wiring comes unlocked** (`shared Config`, `TestCareerPerks = { Hotwire =
+  1 }`; `server Data`, `testUnlock`). The owner: "since im play testing, give me the car
+  unlocked perk by default". Every player gets the listed career perks at the listed level
+  while the list is there, marked as test levels so they are never written to the save. Empty
+  the table to turn it off. Seen live: `CareerHotwire=1` on the test player. Not tried: the
+  hot-wiring itself.
+- **A wall between rooms goes to pieces** (`server Career/Demolish`, `WALLS_SHATTER = true`).
+  The owner: "when im in a house and i have an axe, or a flame wand or pure oxygen, i expect
+  when im inside, i can break walls betweens rooms to move quickly". An inner wall the axe
+  took came loose in one slab, slid two studs and was anchored again where it stopped,
+  upright and solid. Now a standing wall panel that a blow, a bolt or a fireball takes is
+  hidden (till the morning, like the rest) and its chunks are thrown through into the room
+  behind, come down and lie there as rubble that is no longer solid: you walk through. After
+  the axe, the staff or a car, the ceiling that stood on that wall comes down in chunks the
+  same way rather than as one slab across the gap; after a fireball the cave-in is whole
+  slabs as before. Three panels a blast at the most; 260 chunks lying about at the most, the
+  oldest go. `false` is the slab. Seen live in three houses, three rays from the player
+  through where the wall stood: the axe, one blow, the next room open (only that room's own
+  furniture on the line); the fire staff, one bolt, all three clear; a fireball, waist and
+  head clear and a fallen slab at shin height five studs on.
+- **The far trees have a body** (`server Map/Nature`, `FAR_TREES_SOLID = true`). The owner:
+  "the trees in the far distance shouldnt look like cardboard cutouts of triangles, they
+  should be more like pyramids or low polygon trees". The tree line past the town's edge (and
+  the lobby's far row) was one flat card a tree. Each is now a trunk and three square pyramids
+  stacked and turned on each other, the top one a little moonlit: 13 parts for 2, 224 trees
+  and 2,912 parts round the town where there were 448, still without collisions or shadows.
+  `false` is the card. Seen live from 55 studs.
+- **The lobby no longer blocks the two ground-floor flats** (`Neighborhood/Apartments`). The
+  owner: "for the apartment building, i saw the first two doors at the bottom floor were
+  blocked by objects or furniture". The mailboxes hung across 1B's doorway and the bench stood
+  across 1A's. Both are further up the lobby's side walls, past the doors; the bench is shorter
+  and shallower so the foot of the stairs stays wide.
