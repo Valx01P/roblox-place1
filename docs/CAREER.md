@@ -4682,6 +4682,8 @@ switch.
   still a customer. Seen in the test window: $14 of cash taken 9 studs from the clerk, no
   reaction and `night career residents lifted` read "has goods of GasStation"; one step onto
   the forecourt and his phone was up at once, "Someone called the police" and the police
-  timer about 8 s later, `witness` read "walked out without paying". Not tried: a clerk
-  knocked out first, and goods put back before leaving (they still count as taken).
+  timer about 8 s later, `witness` read "walked out without paying". And with the
+  clerk knocked out first (the bat): a box of batteries carried out, no call, no police unit
+  out 10 s later (hitting him had already made the shop done with you, as violence there
+  always has). Not tried: goods put back before leaving (they still count as taken).
   `false`: a customer whatever they carry out, as before.
