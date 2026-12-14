@@ -48,6 +48,9 @@ local FreeCar = {}
 -- (hurl). The teacher (any Monster model) is one too.
 local BIG = { Bigfoot = true }
 local SMASH_SPEED = 8 -- studs/s: faster than this, glass in the way (CarSmash / CareerWindow) breaks
+local FLOOR_STEP = 0.5 -- studs over a wheel: ground this much higher is a step up (world.ground asks if it's a floor)
+local FLOOR_DROP = 0.8 -- studs under a wheel: ground this much lower, or none, and a floor's looked for over the probe...
+local FLOOR_OVER = 2.4 -- ...this far up from its top
 local KILL_SPEED = 26 -- studs/s: a person hit this fast is killed, slower only knocked flat
 local HURL_COOLDOWN = 2.5
 local HURL_SOFT = 3 -- s after a creature throws a car: nothing it lands on or into takes anything off it
@@ -76,6 +79,7 @@ local knockHandlers: {
 -- crash's bounce and sound, but it takes nothing off the car and can't blow it. Asked only with
 -- Shared.Vehicles.Wreck.SoftWear off.
 local softHandlers: { (BasePart) -> boolean } = {}
+local floorHandlers: { (BasePart, number?) -> (boolean, number?) } = {}
 -- Wear and wrecks (opt-in: FreeCar.setDamage(group, cfg), or the spawn opts hp / explodeSpeed).
 -- FreeCar.onExplode(fn(car, pos, speed, dead, driver?)): a night's own part of a car going up.
 type DamageCfg = { hp: number?, explodeSpeed: number? }
@@ -278,6 +282,9 @@ overlapParams.RespectCanCollide = true
 local filterDirty = true
 local ignorable: { [BasePart]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local downForNow: { [BasePart]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+-- A floor a car's body rides over (a night's, FreeCar.onFloor: isFloor): out of the body's sweeps,
+-- and ground to the wheels still.
+local overFloor: { [BasePart]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 local function isIgnorable(part: BasePart): boolean
 	local known = ignorable[part]
@@ -363,8 +370,15 @@ local function rebuildFilter()
 		end
 	end
 	groundParams.FilterDescendantsInstances = list
-	overlapParams.FilterDescendantsInstances = list
-	local withTerrain = table.clone(list)
+	-- (The floors the body rides over: no wall to it, and the wheels' ground still.)
+	local body = table.clone(list)
+	for part in overFloor do
+		if part.Parent then
+			table.insert(body, part)
+		end
+	end
+	overlapParams.FilterDescendantsInstances = body
+	local withTerrain = table.clone(body)
 	table.insert(withTerrain, workspace.Terrain)
 	partsParams.FilterDescendantsInstances = withTerrain
 	terrainParams.FilterDescendantsInstances = { workspace.Terrain }
@@ -419,6 +433,22 @@ local function isSoft(inst: BasePart): boolean
 	return false
 end
 
+-- Is `inst` what a night says is a building's floor (FreeCar.onFloor: Career's foundations,
+-- slabs and porches, on a job)? A car's never through one: its body's over the edge (world.sweep)
+-- and its wheels go up it (world.ground).
+-- (`wheelY`: a wheel's asking, at that height. The second answer: how much more than
+-- Wreck.Knock.FloorLift it may climb to it, the night's to say: Career's, by how far the wheel
+-- is under the town's ground, in the dip along a basement's wall.)
+local function isFloor(inst: BasePart, wheelY: number?): (boolean, number)
+	for _, fn in floorHandlers do
+		local ok, floor, more = pcall(fn, inst, wheelY)
+		if ok and floor == true then
+			return true, if typeof(more) == "number" then more else 0
+		end
+	end
+	return false, 0
+end
+
 -- What the car being stepped (world.by) ran into this step that didn't give: something soft
 -- (c.metSoft: a creature's body, c.metBy, or a night's fence) or anything else (c.metHard: `inst`
 -- nil is the terrain). Only what Sim takes for a wall: a face that looks up is ground to it.
@@ -454,22 +484,56 @@ end
 
 -- (`step`: a wheel of the car being stepped asks, and can climb no higher than that. A part
 -- taller, a ledge, that a night says gives is asked as anything in the car's way is, world.knock:
--- a building's floor, a piece of one come down under the wheel. Then it's no ground to any car,
--- and what's under it is. Wreck.Knock.BackOut; off, a ledge is a ledge.)
-function world.ground(origin: Vector3, length: number, step: number?): (number?, Vector3?, string?)
+-- a piece of a building come down under the wheel. Then it's no ground to any car, and what's
+-- under it is. Wreck.Knock.BackOut; off, a ledge is a ledge.
+-- A building's floor (isFloor) is ground, never gone through: a step up onto one is taken though
+-- it's Wreck.Knock.FloorLift taller than the wheel climbs, and more by the night's say (the
+-- fourth answer, true), and it's no landing (c.floorUp: stepCar).)
+function world.ground(origin: Vector3, length: number, step: number?): (number?, Vector3?, string?, boolean?)
 	local down = Vector3.new(0, -length, 0)
 	for _ = 1, 4 do
 		local r = cast(origin, down, groundParams)
+		local c = world.by
+		-- (A building's floor over the probe's own top: the wheel's in a dip at its foot, the
+		-- probe starts inside the foundation and sees what's under the house, or nothing, and the
+		-- car, whose body's over a floor's edge, sank through it into the basement. 2026-12-14,
+		-- seen in Studio at a house with one: the ground slopes 1.8 studs down to its wall. Looked
+		-- for only when the ground's dropped away under the wheel.)
+		if
+			step ~= nil
+			and c ~= nil
+			and #floorHandlers > 0
+			and (not r or r.Position.Y < step - T.MaxStep - FLOOR_DROP)
+		then
+			local over = cast(origin + Vector3.new(0, FLOOR_OVER, 0), Vector3.new(0, -FLOOR_OVER, 0), groundParams)
+			local oi = over and over.Instance
+			if over and oi and oi ~= workspace.Terrain and oi:IsA("BasePart") then
+				local floor, more = isFloor(oi, step - T.MaxStep)
+				if floor and over.Position.Y - step <= Vehicles.Wreck.Knock.FloorLift + more then
+					c.floorUp = true
+					return over.Position.Y, over.Normal, over.Material.Name, true
+				end
+			end
+		end
 		if not r then
 			return nil, nil, nil
 		end
 		local inst = r.Instance
-		local ledge = step ~= nil
-			and r.Position.Y > step
-			and world.by ~= nil
-			and Vehicles.Wreck.Knock.BackOut
-			and inst ~= workspace.Terrain
-			and inst:IsA("BasePart")
+		local part = inst ~= workspace.Terrain and inst:IsA("BasePart")
+		if step ~= nil and c ~= nil and part and r.Position.Y - (step - T.MaxStep) > FLOOR_STEP then
+			local floor, more = false, 0
+			if #floorHandlers > 0 then
+				floor, more = isFloor(inst :: BasePart, step - T.MaxStep)
+			end
+			if floor then
+				local climb = r.Position.Y - step <= Vehicles.Wreck.Knock.FloorLift + more
+				if climb then
+					c.floorUp = true
+				end
+				return r.Position.Y, r.Normal, r.Material.Name, climb
+			end
+		end
+		local ledge = step ~= nil and r.Position.Y > step and c ~= nil and Vehicles.Wreck.Knock.BackOut and part
 		if ledge and world.knock(inst :: BasePart, r.Position, nil) then
 			addIgnored(inst :: BasePart)
 		else
@@ -493,11 +557,17 @@ function world.sweep(cf: CFrame, size: Vector3, disp: Vector3, terrain: boolean)
 		if terrain or not inst:IsA("BasePart") then
 			met(nil, r.Normal, terrain)
 			return r.Distance, r.Normal
-		elseif not isIgnorable(inst) and not world.knock(inst, r.Position, r.Normal) then
+		elseif not isIgnorable(inst) and #floorHandlers > 0 and isFloor(inst) then
+			-- (A building's floor's edge: the body's over it, and it's the wheels' ground still.)
+			overFloor[inst] = true
+			partsParams:AddToFilter(inst)
+			overlapParams:AddToFilter(inst)
+		elseif isIgnorable(inst) or world.knock(inst, r.Position, r.Normal) then
+			addIgnored(inst)
+		else
 			met(inst, r.Normal, false)
 			return r.Distance, r.Normal -- (solid, and it doesn't give: world.knock, with the wear)
 		end
-		addIgnored(inst)
 	end
 	return nil, nil
 end
@@ -1664,7 +1734,16 @@ local function smashAhead(c: any, dt: number)
 				for _, fn in smashHandlers do
 					task.spawn(fn, part, c.model, speed, driverOf(c))
 				end
-				if blows(c, speed, speed) then
+				-- (Wreck.Knock.CleanBreak, 2026-12-14: a house's own window is its wall's, and with
+				-- someone at the wheel a building's butter at any speed, "i can go in one way and out
+				-- the other". Seen in Studio: these rays pass under a window's sill from the lawn and
+				-- meet the pane from the floor inside, so a car that went in through the mansion's wall
+				-- at 45 mph went up on the window it came to on its way out, 2 runs of 2. A
+				-- storefront's pane, CarSmash, blows it as it always has, and a runaway goes up on
+				-- either, as on a wall: world.knock.)
+				local runaway = c.seatPlayers[1] == nil and c.jumper ~= nil
+				local butter = WR.Knock.CleanBreak and not runaway and not part:GetAttribute("CarSmash")
+				if not butter and blows(c, speed, speed) then
 					explode(c, r.Position, speed, r.Normal)
 					return
 				end
@@ -1885,6 +1964,9 @@ local function stepCar(c: any, dt: number)
 	-- what anything solid behind it was hit at.)
 	world.by, c.knockV, c.metSoft, c.metHard, c.metBy = c, nil, false, false, nil
 	c.metLight, c.metHeavy = false, false
+	-- (Up onto a building's floor this step, world.ground, and not out of the air: no landing.)
+	c.floorUp = false
+	local wasAir = s.air
 	Sim.step(s, si, world, dt)
 	world.by = nil
 	if c.knockV then
@@ -1930,7 +2012,10 @@ local function stepCar(c: any, dt: number)
 	end
 	if s.land > T.LandSoft then
 		fire("Land", c, s.land)
-		if not thrown then
+		-- (A wheel going up a building's floor: the ground under it rose a stud in a step, which
+		-- Sim reports as it does a touchdown. 2026-12-14, seen in Studio: 14 and 21 hp, an axle
+		-- each, for driving up into a house. Heard, and nothing off the car.)
+		if not thrown and not (c.floorUp and not wasAir) then
 			hurt(c, math.max(0, s.land - WR.LandFree) * WR.LandMult)
 		end
 	end
@@ -2672,6 +2757,16 @@ function FreeCar.onSoft(fn: (BasePart) -> boolean)
 	table.insert(softHandlers, fn)
 end
 
+-- A building's floor, a night says (Career/Ram, with Shared.Vehicles' CLEAN_BREAK: a foundation,
+-- a ground floor's slab, a porch, on a job): fn(part, wheelY?) -> boolean, number?. A car's
+-- never through one. Its body's sweep goes over the floor's edge, where it stopped it or
+-- (Career) was let through the floor itself and sank into the room; its wheels go up it,
+-- Wreck.Knock.FloorLift more than they climb anything else, and as much more again as fn's second
+-- answer for a wheel at wheelY; and going up it is no hard landing (no wear).
+function FreeCar.onFloor(fn: (BasePart, number?) -> (boolean, number?))
+	table.insert(floorHandlers, fn)
+end
+
 -- Every part of `inst` (itself too) driven through by every car from now on (`on`), or back to
 -- the usual rules (not `on`: it's put back where it stood).
 function FreeCar.through(inst: Instance, on: boolean)
@@ -2682,6 +2777,7 @@ function FreeCar.through(inst: Instance, on: boolean)
 				addIgnored(p)
 			else
 				ignorable[p] = nil
+				overFloor[p] = nil
 				filterDirty = true
 			end
 		end

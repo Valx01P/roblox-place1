@@ -142,6 +142,54 @@
 --          but for the splintering; and a standing prop, the bin it threw on the way in, is
 --          knocked at any speed. FreeCar breaks glass at a crawl there as well. A floor under it
 --          is still a floor. Off a job, and outside, a crawl's a crawl: a wall's a wall.
+--   • A clean break (2026-12-14, the owner: "when i try to drive my car into a house, sometimes
+--     it doesnt break in as cleanly as i expect and some pieces remain, im guessing the
+--     foundation, but still, i want a nicer breaking experience, like by breaking i mean smashing
+--     into a home with my car"; Shared.Vehicles' CLEAN_BREAK, read as Knock.CleanBreak; off, all
+--     of this is as the bullets above have it). Seen in Studio, 22 rams with it off (a poor, a
+--     middle and a rich house, the mansion, a shop, a garage; 14 to 45 mph; square on, aslant, at
+--     a corner, a window, a door), one of them clean: in 12 the bed or the fridge behind the
+--     wall, a band of the wall or a shop's display case was left standing in the car's outline
+--     (and a mullion upright in the shop front's gap), and in 6 the gap wasn't open to the
+--     car's height; at the poor and the middle house, 13 of 13, the car was through the floor,
+--     down at lawn height, and at the house with a basement it fell in, 3 of 3, and blew up
+--     there once; a television in its way was a wall, 2 crashes; and one in at 45 mph went up
+--     on a window on its way out. (And 5 stopped dead on whoever was in the room: Shared.Vehicles'
+--     RUN_DOWN.) With both on, the same 22: all clean. What a hit does now:
+--       1. The hole is the car's shape (Demolish's punch, opts.punch): a box on the car's own
+--          line from where its body met the wall, Knock.HoleSide wider than the car each side,
+--          from Knock.HoleUnder under it to Knock.HoleTop over its roof, and deeper the more
+--          aslant the wall's met. A wall band in it is cut, however long: that stretch goes to
+--          pieces thrown in the car's way at its speed, and the band stands on either side (and
+--          over the hole, where it's a storey high: a garage's wall, a mullion, a porch's post).
+--          Whatever else is in the box goes with it: sill, casing, pane, a bed, a fridge, the
+--          store's models and a long low table too, which nothing moved before. Knock.HoleParts
+--          parts and Knock.HoleBites punches a hit, not Knock.Parts and Knock.Bites: the hole's
+--          the same at 15 mph as at 45.
+--       2. A floor is never gone through (isFloor, FreeCar.onFloor: Demolish.floor, a
+--          foundation, a ground floor's slab, a porch, a garage's floor). The car's body rides
+--          over its edge and a wheel climbs it, Knock.FloorLift more than it climbs anything
+--          else, and from as far down again as the wheel is under the town's ground (the ground
+--          dips to a basement house's wall); and going up it is no hard landing. It used to be
+--          passed, like anything Demolish leaves: the car went in through the foundation and
+--          stood in the room sunk to its sills, or, at a house with a basement, fell into it.
+--       3. A house's window in the way goes with the wall round it (onKnock: it was a wall, and
+--          a crash, where the body met the pane before the wall, its sill being over the bonnet
+--          and under FreeCar's look ahead). And met at 40 mph or more it doesn't blow a car
+--          with someone at the wheel, as a wall doesn't (FreeCar's smashAhead): the look ahead
+--          meets a pane from the floor inside, so a car that had gone through a house went up
+--          on the window it came to on its way out. A storefront's pane is FreeCar's still, the
+--          blast at 40 mph with it; but once it's broken the shop front's punched as a wall is
+--          (shopFront): the mullions either side and the next panes, which the car was through
+--          as through ghosts.
+--       4. Loot in the way is knocked on ahead of the car (Handling.knock, Knock.LootCarry of
+--          its speed), for nothing; it was a wall, and a crash. Under Knock.Speed, outside a
+--          building the car's broken into, it's a wall still.
+--     What's as it was: at a crawl a wall's a wall (Knock.Wall, Knock.WallInto); what Demolish
+--     never moves is never moved (a foundation, a safe, a steel door, boards, a tree), and is
+--     passed as before if it isn't a floor; a roof and an upper floor come down only by the
+--     cave-in's rules, as after any bite; the speed and the wear a hit costs; a storefront's
+--     glass, and any glass to a runaway.
 --   Ram.blowable(part) -> boolean · Ram.blow(part, by, from, look) -> boolean   (the axe's)
 --   Debug: `night prop` (how many of each kind, whole and down, the bins let go, and the nearest)
 --   · `night prop break` (the nearest one standing goes down, thrown the way you face; on a job;
@@ -1175,6 +1223,12 @@ end
 
 -- Buildings ------------------------------------------------------------------------------------------
 
+-- Loot a car's knocked on (K.CleanBreak): when, so the rest of its parts met the same moment don't
+-- knock it again; and how fast it goes at the least.
+local lootAt: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
+local LOOT_AGAIN = 0.5
+local LOOT_LEAST = 14
+
 -- One of the town's buildings' (Demolish's: Neighborhood.Houses and Landmarks)?
 local function inBuilding(part: BasePart): boolean
 	local houses, marks = town.houses, town.marks
@@ -1186,6 +1240,27 @@ local function inBuilding(part: BasePart): boolean
 		town.houses, town.marks = houses, marks
 	end
 	return (houses ~= nil and part:IsDescendantOf(houses)) or (marks ~= nil and part:IsDescendantOf(marks))
+end
+
+-- FreeCar's other question (onFloor): is `part` a building's floor, on a job? (The header's clean
+-- break: a car's never through one. What a floor is: Demolish.floor, asked once a part.) And for
+-- a wheel at `wheelY`, how much more it may climb to it: as far as the wheel's under the town's
+-- ground (the ground dips to a basement's wall, and the floor's that much taller from down there).
+local floors: { [BasePart]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local function isFloor(part: BasePart, wheelY: number?): (boolean, number)
+	if not K.CleanBreak or not heist() then
+		return false, 0
+	end
+	local known = floors[part]
+	if known == nil then
+		local Demolish = sibling("Demolish")
+		known = inBuilding(part)
+			and Demolish ~= nil
+			and typeof(Demolish.floor) == "function"
+			and Demolish.floor(part) == true
+		floors[part] = known
+	end
+	return known, if known and wheelY then math.max(0, groundY() - wheelY) else 0
 end
 
 -- `car` into a building's `part`, met `at`, `into` against its face: Demolish's bite, where the
@@ -1252,7 +1327,9 @@ local function ramWall(
 		end
 		-- A new hit: so many pieces, so far round and flung so hard, by how fast it's going.
 		local k = math.clamp((speed - K.Wall) / (K.WallFast - K.Wall), 0, 1)
-		h = { t = now, k = k, left = math.floor(lerp(K.Parts, k) + 0.5), bites = 0, paid = false, wear = false }
+		-- (A clean break's hole is the car's shape at any speed: K.HoleParts, not by how fast.)
+		local left = if K.CleanBreak then K.HoleParts else math.floor(lerp(K.Parts, k) + 0.5)
+		h = { t = now, k = k, left = left, bites = 0, paid = false, wear = false }
 		hits[car] = h
 		last = { car = car.Name, speed = speed, into = into, parts = 0, bites = 0, paid = false, hp = 0 }
 	end
@@ -1260,18 +1337,35 @@ local function ramWall(
 	-- (Something light, a fence, a hedge, a little thing on the lot: heard at Wreck.LightCrash of
 	-- what a wall is, its splintering and the car's crash both.)
 	local light = isSoft(part)
-	if h.bites < K.Bites and h.left > 0 then
+	-- (A clean break's punches are the car's shape, each a few studs on from the last: more of
+	-- them a hit, or the fifth thing in its way in a kitchen, the fridge, stood on in the hole.)
+	if h.bites < (if K.CleanBreak then K.HoleBites else K.Bites) and h.left > 0 then
 		-- (The body's box: how wide it is, and its middle's height, where the bite's centred.)
 		local box, size = car:GetBoundingBox()
 		local dir = if speed > 0.1 then vel.Unit else Vector3.zAxis
 		local pos = Vector3.new(at.X, box.Position.Y, at.Z) - dir * K.Back
 		h.bites += 1
+		-- (A clean break, the header's: the hole's the car's own shape, on its own line, from where
+		-- it met the wall. `square`: how squarely, 1 head on.)
+		local punch = nil
+		if K.CleanBreak then
+			local mid = box.Position + dir * (at - box.Position):Dot(dir)
+			punch = {
+				cf = CFrame.lookAt(mid, mid + dir),
+				half = size.X / 2 + K.HoleSide,
+				lo = -size.Y / 2 - K.HoleUnder,
+				hi = size.Y / 2 + K.HoleTop,
+				speed = speed,
+				square = if crawl or speed < 1 then 1 else into / speed,
+			}
+		end
 		local ok, n = pcall(Demolish.blast, pos, by, {
 			bite = true,
 			radius = size.X / 2 + lerp(K.Reach, h.k),
 			cap = h.left,
 			force = lerp(K.Force, h.k),
 			volume = if light then Vehicles.Wreck.LightCrash else nil,
+			punch = punch,
 		})
 		if not ok then
 			warn("[Career/Ram] a bite failed:", n)
@@ -1315,7 +1409,7 @@ local function ramWall(
 end
 
 -- FreeCar's question (onKnock): `part`, solid, in the way of `car` going `vel` (flat), met `at`,
--- `into` against its face; `by`'s doing.
+-- `into` against its face; `by`'s doing. `inside`: in a building it broke into.
 local function onKnock(
 	part: BasePart,
 	car: Model,
@@ -1369,9 +1463,19 @@ local function onKnock(
 		-- (One a blast has thrown about: a building's loose piece, or what's left of one, below.)
 	end
 	-- (Glass is FreeCar's own, as it's always been: a pane it's going to break it breaks before
-	-- its body gets there, onSmash, and one it doesn't is a wall.)
+	-- its body gets there, onSmash, and one it doesn't is a wall. But a house's window, the header's
+	-- clean break: its sill is over the bonnet, FreeCar's look ahead goes under it, and the body
+	-- met the pane, a wall and a crash, where it didn't meet the wall round it first. It goes with
+	-- that wall, below: the punch breaks the panes in it.)
 	if part:GetAttribute("CarSmash") or CollectionService:HasTag(part, "CareerWindow") then
-		return nil
+		local inWall = K.CleanBreak
+			and heist()
+			and not part:GetAttribute("CarSmash")
+			and part.Anchored
+			and inBuilding(part)
+		if not inWall then
+			return nil
+		end
 	end
 	local pump = tagged(part, PUMP_TAG)
 	if pump then
@@ -1398,6 +1502,25 @@ local function onKnock(
 			return nil
 		end
 	end
+	if K.CleanBreak and heist() then
+		-- (Loot in the way, the header's clean break: knocked on ahead of the car, for nothing. At
+		-- a crawl it's a wall, as a bin was: not in a building the car broke into.)
+		local Handling = sibling("Handling")
+		local loot = if Handling and typeof(Handling.holdableOf) == "function" then Handling.holdableOf(part) else nil
+		if loot and loot:GetAttribute("HeldBy") == nil then
+			if speed < K.Speed and not inside then
+				return nil
+			end
+			local now = os.clock()
+			if now - (lootAt[loot] or 0) > LOOT_AGAIN then
+				lootAt[loot] = now
+				local dir = if speed > 0.1 then vel.Unit else car:GetPivot().LookVector
+				local go = (dir + Vector3.new(0, 0.3, 0)).Unit * math.max(speed * K.LootCarry, LOOT_LEAST)
+				pcall(Handling.knock, loot, go, by)
+			end
+			return 0, 0, nil
+		end
+	end
 	if not inBuilding(part) then
 		if not ours then
 			plain[part] = true -- (a rock, a tree, a kerb: nothing of anybody's, and not asked again)
@@ -1419,6 +1542,70 @@ local function onKnock(
 		end
 	end
 	return ramWall(part, car, vel, at, into, by, inside)
+end
+
+-- A storefront's pane a car's gone through (FreeCar.onSmash: Handling breaks the pane), the
+-- header's clean break. The car's wider than a pane: seen in Studio, it was through the mullions
+-- either side and the edges of the next panes, all of them left standing whole in its path. So
+-- the pane's a punch too: what of the shop front is in the car's shape goes with it, the
+-- mullions and the sill bar thrown in, the panes beside it broken. Once a pane in FRONT_AGAIN s,
+-- and at no more cost than the glass was.
+local fronts: { [BasePart]: number } = setmetatable({}, { __mode = "k" }) :: any
+local FRONT_AGAIN = 1
+
+local function shopFront(part: BasePart, car: Model, speed: number, by: Player?)
+	if not K.CleanBreak or not heist() or not part:GetAttribute("CarSmash") or not inBuilding(part) then
+		return
+	end
+	local now = os.clock()
+	if now - (fronts[part] or -math.huge) < FRONT_AGAIN then
+		return
+	end
+	fronts[part] = now
+	local Demolish = sibling("Demolish")
+	if not Demolish or typeof(Demolish.blast) ~= "function" then
+		return
+	end
+	local box, size = car:GetBoundingBox()
+	-- (The car's way: its own velocity, FreeCar's. Its body reads none under the rigid aligns.)
+	local dir = Vector3.new(box.LookVector.X, 0, box.LookVector.Z)
+	local api = if FreeCar and typeof(FreeCar.carAt) == "function" then FreeCar.carAt(car) else nil
+	if api and typeof(api.velocity) == "function" then
+		local ok, v = pcall(api.velocity)
+		if ok and typeof(v) == "Vector3" and Vector3.new(v.X, 0, v.Z).Magnitude > 1 then
+			dir = Vector3.new(v.X, 0, v.Z)
+		end
+	end
+	if dir.Magnitude < 0.1 then
+		return
+	end
+	dir = dir.Unit
+	-- (Where its middle line meets the pane: the pane's own plane, through its thin side.)
+	local cf = part.CFrame
+	local n = if part.Size.X <= part.Size.Z then cf.RightVector else cf.LookVector
+	local facing = dir:Dot(n)
+	local along = if math.abs(facing) > 0.2
+		then (part.Position - box.Position):Dot(n) / facing
+		else (part.Position - box.Position):Dot(dir)
+	local mid = box.Position + dir * along
+	local k = math.clamp((speed - K.Wall) / (K.WallFast - K.Wall), 0, 1)
+	local ok, err = pcall(Demolish.blast, mid - dir * K.Back, by, {
+		bite = true,
+		radius = size.X / 2 + lerp(K.Reach, k),
+		cap = K.HoleParts,
+		force = lerp(K.Force, k),
+		punch = {
+			cf = CFrame.lookAt(mid, mid + dir),
+			half = size.X / 2 + K.HoleSide,
+			lo = -size.Y / 2 - K.HoleUnder,
+			hi = size.Y / 2 + K.HoleTop,
+			speed = speed,
+			square = math.abs(facing),
+		},
+	})
+	if not ok then
+		warn("[Career/Ram] a shop front's punch failed:", err)
+	end
 end
 
 -- Blows ----------------------------------------------------------------------------------------------
@@ -1525,6 +1712,16 @@ function Ram.init(game_: any, out_: any?, ctx_: any?)
 	-- for running into it.)
 	if typeof(fc.onSoft) == "function" then
 		fc.onSoft(isSoft)
+	end
+	-- (And what's a building's floor: a car's up on it, never through it. And a storefront's pane
+	-- it's gone through: the shop front round it goes too. The header's clean break.)
+	if K.CleanBreak then
+		if typeof(fc.onFloor) == "function" then
+			fc.onFloor(isFloor)
+		end
+		if typeof(fc.onSmash) == "function" then
+			fc.onSmash(shopFront)
+		end
 	end
 end
 

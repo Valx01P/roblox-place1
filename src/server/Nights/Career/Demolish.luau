@@ -49,17 +49,21 @@
 --     one anyway, and rebuild(out) forgets the old one's index. A blast after the job's over does
 --     nothing.
 --   Demolish.blast(pos, by?, { radius?, cap?, force?, bite?, boards?, volume? }) -> parts loosened
---   (boards: a bite that takes boards off too, the fire bolt's) · Demolish.stats() ·
---   Demolish.fallen(part) -> boolean (a piece come off, flying or settled)
+--   (boards: a bite that takes boards off too, the fire bolt's; punch: { cf, half, lo, hi,
+--   speed, square? }, a car's own shape cut out of what's there, PUNCH below) · Demolish.stats() ·
+--   Demolish.fallen(part) -> boolean (a piece come off, flying or settled) ·
+--   Demolish.floor(part) -> boolean (a foundation, a slab, a porch)
 --   Debug: `career demolish` (a blast at the wall in front of you) · `career debris [clear]`.
 
 local CollectionService = game:GetService("CollectionService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Handling = require(script.Parent.Handling)
 
 local Demolish = {}
@@ -89,6 +93,12 @@ local THIN = 0.25 -- studs
 local GROUND_SLACK = 1.8 -- studs over the ground: a flat thing this low is the ground (a floor, a porch)
 local FLAT = 3 -- studs: ...as flat as this
 local FLAT_AREA = 30 -- studs²: ...and this wide
+local FLOOR_WIDE = 3 -- studs: a floor a car's up on (Demolish.floor) is this wide the narrow way at the least
+local FLOOR_TOP = 2.4 -- studs over the ground: ...and a foundation's top is no higher than this
+local LOW = { least = 0.8, most = 80 } -- studs high at the least, studs² at the most: lowThing
+-- Shared.Vehicles' CLEAN_BREAK (a car's clean break: PUNCH below). Here it's also how "this wide"
+-- is measured, `fixed`: see footprint.
+local CLEAN = Vehicles.Wreck.Knock.CleanBreak == true
 local CHAR = Color3.fromRGB(30, 26, 22)
 local DARK = Color3.fromRGB(38, 36, 34) -- a dead lamp's lens (as Career/Ram's)
 local TICK = 0.25
@@ -116,6 +126,47 @@ local SHATTER = {
 	life = 7, -- ...and any chunk at all is by now
 	cap = 260, -- chunks left lying about; past it the oldest go
 }
+-- A car's punch (opts.punch: Career/Ram, with Shared.Vehicles' CLEAN_BREAK). 2026-12-14, the
+-- owner: "when i try to drive my car into a house, sometimes it doesnt break in as cleanly as i
+-- expect and some pieces remain, im guessing the foundation, but still, i want a nicer breaking
+-- experience". Seen in Studio: a house's wall is long bands, one over another (28 studs by 2.6, an
+-- outer and an inner skin). A bite took the nearest of them whole: a 28 stud board toppled out
+-- onto the lawn, and the inner band of the same height was left standing knee high across the
+-- gap, with the car gone through it. A punch is the car's own shape instead: a box as wide as the
+-- car and a little more, from under it to over its roof, from PUNCH.back behind where it met the
+-- wall to PUNCH.deep on (and on by as much as a wall met aslant runs on across the car's width,
+-- PUNCH.slant at the most). A wall band in it is cut: the stretch in the box goes to pieces, thrown
+-- the car's way at its speed, and what's left of the band either side stands on as two shorter
+-- ones (stubs: new parts, the band itself hidden; gone in the morning), their ends ragged. (And
+-- over the hole, where the band's a panel a storey high or more: a garage's wall. A post that
+-- tall, a storefront's mullion, a porch's, is cut the same way.)
+-- Whatever else is in the box, a sill, a frame, trim, a pane, a chair, goes with it, flung the
+-- car's way and out to its side; and with CLEAN_BREAK on that takes in three things nothing
+-- moved before: a store's model (verdict), a wall's low band on a building that stands off the
+-- grid (fixed, footprint) and, for a punch alone, a long low table (lowThing). What the punch
+-- leaves hanging comes down by the cave-in's rules, as after any bite, but a short bit of wall
+-- among it goes to pieces too (it lay whole in the hole), and a jamb or a post (it stood in it).
+local PUNCH = {
+	back = 1.5, -- studs the box reaches back from where the car met the wall...
+	deep = 3.5, -- ...and on into the building
+	slant = 12, -- studs deeper at the most, for a wall met aslant (opts.punch.square: 1, square on)
+	graze = 0.3, -- studs: something this little into the box is left be
+	stub = 1.2, -- studs: what a cut leaves of a band at the least (less: that end goes too)
+	post = 6, -- studs: something upright this tall is cut as a band is, however short along the wall
+	lintel = 1.5, -- studs of a tall panel over the hole's top, at the least, for that to be left
+	small = 1.5, -- studs: a bit of wall this long and high, a stick this long, that the cave-in drops after it goes to pieces too
+	ghost = 0.07, -- seconds a chunk is through whatever it's next to (the band behind it, a stub's end)
+	inward = 0.15, -- how much a chunk's thrown in towards the car's line (of 1: straight on)
+	aside = 0.5, -- ...and a whole piece (a chair, a bed) out to the side it's on, clear of the car
+	ragged = 0.7, -- studs: a cut's edge is this far out at the most, at random
+	carry = 1.15, -- of the car's speed the pieces are thrown at, about: ahead of its nose...
+	least = 24, -- ...and this fast at the least (studs/s): clear of the sill, into the room
+}
+-- (Its dust: puff. `lit`: how much of the scene's light it takes. At 1, as the town's other dust
+-- is, a burst this short wasn't seen at all at night, in a dark room.)
+local PUFF = { gap = 0.3, time = 0.15, rate = 110, life = 3, lit = 0.5, color = Color3.fromRGB(128, 118, 104) }
+local PUNCH_STUFF = PhysicalProperties.new(1, 0.9, 0, 1, 100) -- (a punch's chunks: no bounce in them)
+local PUNCH_GROUP = "CareerPunchRubble" -- (...and nothing to each other: they don't jam in the hole)
 local NO_CHAR = {
 	[Enum.Material.Glass] = true,
 	[Enum.Material.Neon] = true,
@@ -125,6 +176,7 @@ local NO_CHAR = {
 -- (CareerBreakProp: a yard's mailbox and bin, a landmark's lamp post. A blast flings them as it
 -- always has; Career/Ram only has the ones still standing where they were built.)
 local OK_TAGS = { CareerLoose = true, CareerTorchable = true, CareerBreakProp = true }
+local STORE_TAG = "Assistant:" -- (how a store model's own tag begins: verdict)
 local SKIP_NAMES = {
 	Foundation = true,
 	Pine = true,
@@ -168,6 +220,7 @@ type Unit = {
 	size: Vector3,
 	kind: string, -- "piece" | "door" | "pane" | "camera" | "speaker"
 	big: boolean,
+	low: boolean?, -- (lowThing: a car's punch only)
 	state: string, -- "whole" | "loose" | "settled" | "gone"
 	saved: { [BasePart]: Saved }?,
 	welds: { Instance }?,
@@ -186,6 +239,7 @@ type Building = {
 	lo: Vector3?,
 	hi: Vector3?,
 	smash: boolean?,
+	punched: boolean?, -- (the last thing to open it was a car's punch: the cave-in crumbles)
 }
 
 local ctx: any = nil
@@ -202,8 +256,10 @@ local unitOf: { [BasePart]: Unit } = {} -- (every indexed part's piece: what sti
 local caving: { [Building]: number } = {} -- (passes left)
 local blasts = 0
 local crackAt = 0 -- (when a blast was last heard: BITE_CRACK)
+local puffAt = 0 -- (when a punch last raised its dust: puff)
 -- (WALLS_SHATTER: a wall's chunks still coming down, with when they were thrown; and the ones laid.)
 local chunks: { { p: BasePart, t0: number } } = {}
+local stubs: { { p: BasePart, u: any, b: any } } = {} -- (what a punch's cuts left standing: PUNCH)
 local rubble: { BasePart } = {}
 local acc = 0
 
@@ -304,7 +360,10 @@ local function verdict(x: Instance, cache: { [Instance]: string | false }): stri
 		res = "speaker"
 	else
 		for _, tag in CollectionService:GetTags(x) do
-			if not OK_TAGS[tag] then
+			-- (The store's models carry a tag of the tool that put them in, "Assistant:" and a
+			-- number: it says nothing. 2026-12-14: by it a bed, a sofa and a fridge never moved, for
+			-- a blast or a car, and a car's hole had the bed stood in it. With CLEAN it's no tag.)
+			if not OK_TAGS[tag] and not (CLEAN and string.sub(tag, 1, #STORE_TAG) == STORE_TAG) then
 				res = "block" -- (a safe, boards, the cell, a holdable, an inside box, a car...)
 				break
 			end
@@ -356,6 +415,26 @@ local function boxOfParts(parts: { BasePart }): (CFrame, Vector3, BasePart)
 	return CFrame.new((lo + hi) / 2), hi - lo, main
 end
 
+-- The ground a box covers, its own: the two sides of it that lie flat, multiplied, and the lesser
+-- of them. 2026-12-14, found looking at what a car's hole leaves standing: the ground was measured
+-- by the box's world-axis extents, and the tech shop and the police station stand 7 degrees off
+-- the grid, so a wall's lowest band there (34 studs by 0.4 through, 2.6 high) covered 140 studs²
+-- of "ground", was never a piece, and nothing ever broke it: a car, a fireball and the axe all
+-- left it standing knee high across the hole. (With CLEAN: Shared.Vehicles' CLEAN_BREAK. Off,
+-- measured as it was.)
+local function footprint(cf: CFrame, size: Vector3): (number, number)
+	local axes = { cf.RightVector, cf.UpVector, cf.LookVector }
+	local s = { size.X, size.Y, size.Z }
+	local up = 1
+	for i = 2, 3 do
+		if math.abs(axes[i].Y) > math.abs(axes[up].Y) then
+			up = i
+		end
+	end
+	local a, b = s[up % 3 + 1], s[(up + 1) % 3 + 1]
+	return a * b, math.min(a, b)
+end
+
 -- Stays put: the ground's own (flat and low), under it, huge, or nothing to see.
 local function fixed(cf: CFrame, size: Vector3, G: number): boolean
 	local h = halfOf(cf, size)
@@ -363,10 +442,28 @@ local function fixed(cf: CFrame, size: Vector3, G: number): boolean
 	if top < G + 0.3 then
 		return true -- (a basement's)
 	end
-	if bottom < G + GROUND_SLACK and h.Y * 2 < FLAT and (h.X * 2) * (h.Z * 2) > FLAT_AREA then
+	local area = if CLEAN then (footprint(cf, size)) else (h.X * 2) * (h.Z * 2)
+	if bottom < G + GROUND_SLACK and h.Y * 2 < FLAT and area > FLAT_AREA then
 		return true -- (a foundation, a ground floor, a porch, a lot)
 	end
 	return math.max(size.X, size.Y, size.Z) > HUGE
+end
+
+-- One of the things `fixed` calls the ground that's no ground: low, wide furniture standing on a
+-- floor, a model of `parts` parts (the mansion's dining table is 12 studs by 4 and 2.7 high; a
+-- single flat part that size is a landing or a raised walk, and stays the ground). 2026-12-14:
+-- nothing ever moved one, and a car that had cut its hole in the wall was through it as through
+-- a ghost. With CLEAN it's a piece all the same, marked `low`: only a car's punch takes it
+-- (PUNCH), so a blast, a bite and the cave-in leave it as they always have.
+local function lowThing(cf: CFrame, size: Vector3, G: number, parts: number): boolean
+	if not CLEAN or parts < 2 or math.max(size.X, size.Y, size.Z) > HUGE then
+		return false
+	end
+	local h = halfOf(cf, size)
+	if cf.Position.Y + h.Y < G + 0.3 then
+		return false
+	end
+	return h.Y * 2 >= LOW.least and (footprint(cf, size)) <= LOW.most
 end
 
 local function index(b: Building)
@@ -441,8 +538,12 @@ local function index(b: Building)
 		if key:IsA("Model") and (key :: Model).PrimaryPart and table.find(parts, (key :: Model).PrimaryPart) then
 			main = (key :: Model).PrimaryPart :: BasePart
 		end
+		local low = false
 		if g.kind == "piece" and fixed(cf, size, G) then
-			continue
+			if not lowThing(cf, size, G, #parts) then
+				continue
+			end
+			low = true -- (a long low table: a car's punch takes it, and nothing else does)
 		end
 		local u: Unit = {
 			parts = parts,
@@ -451,6 +552,7 @@ local function index(b: Building)
 			size = size,
 			kind = g.kind,
 			big = math.max(size.X, size.Y, size.Z) > BIG,
+			low = if low then true else nil,
 			state = "whole",
 			t0 = 0,
 			count = 0,
@@ -585,6 +687,22 @@ local function rubbleFolder(): Instance
 	return f
 end
 
+-- A punch's chunks' collision group (PUNCH_GROUP), made the first time it's wanted: solid to the
+-- world, not to one another. nil: it couldn't be made, and they're as any chunk.
+local punchGroup: string? | false = nil
+local function groupOfPunch(): string?
+	if punchGroup == nil then
+		local ok = pcall(function()
+			if not PhysicsService:IsCollisionGroupRegistered(PUNCH_GROUP) then
+				PhysicsService:RegisterCollisionGroup(PUNCH_GROUP)
+			end
+			PhysicsService:CollisionGroupSetCollidable(PUNCH_GROUP, PUNCH_GROUP, false)
+		end)
+		punchGroup = if ok then PUNCH_GROUP else false
+	end
+	return punchGroup or nil
+end
+
 -- Every chunk gone (the morning, a new town).
 local function clearRubble()
 	for _, c in chunks do
@@ -614,9 +732,10 @@ local function lay(p: BasePart)
 end
 
 -- The axis (1, 2 or 3: X, Y, Z) a standing wall panel is thin along, or nil for anything else: one
--- plain block, SHATTER.thin through at the most, SHATTER.least long and high, on its edge (`lying`:
--- or lying flat, a floor or a ceiling: the cave-in's).
-local function panelAxis(u: Unit, alive: { BasePart }, lying: boolean?): number?
+-- plain block, SHATTER.thin through at the most, SHATTER.least long and high (or `least`), on its
+-- edge (`lying`: or lying flat, a floor or a ceiling: the cave-in's). `stick`: or long or high
+-- alone, a post, a jamb, a strip of trim (the cave-in after a car's punch).
+local function panelAxis(u: Unit, alive: { BasePart }, lying: boolean?, least: number?, stick: boolean?): number?
 	local w = u.main
 	if u.kind ~= "piece" or #alive ~= 1 or not w:IsA("Part") or w.Shape ~= Enum.PartType.Block then
 		return nil
@@ -629,7 +748,8 @@ local function panelAxis(u: Unit, alive: { BasePart }, lying: boolean?): number?
 		end
 	end
 	local a, b = thin % 3 + 1, (thin + 1) % 3 + 1
-	if s[thin] > SHATTER.thin or s[a] < SHATTER.least or s[b] < SHATTER.least then
+	local min = least or SHATTER.least
+	if s[thin] > SHATTER.thin or (if stick then math.max(s[a], s[b]) < min else s[a] < min or s[b] < min) then
 		return nil
 	end
 	local cf = w.CFrame
@@ -637,28 +757,26 @@ local function panelAxis(u: Unit, alive: { BasePart }, lying: boolean?): number?
 	return if lying or math.abs(axis.Y) < 0.35 then thin else nil
 end
 
--- The wall `u` (a panel, thin along `thin`) to pieces: hidden, and its chunks thrown through to
--- the far side of it from `pos` (from `by`, struck edge on), `force` as hard as a fireball throws
--- them; `drop`: let fall where they are instead (the cave-in's). Returns the chunks.
-local function shatter(u: Unit, thin: number, pos: Vector3, by: Player?, force: number, drop: boolean?): number
-	local w = u.main
-	local cf, size = w.CFrame, w.Size
+-- `w`'s stuff in the box `cf`, `size` (all of it, or a stretch of it), thin along `thin`, to
+-- chunks: thrown `through` at `speed` or so, spreading from `pos`; `drop`: let fall where they
+-- are instead (the cave-in's). `punch` (a car's, PUNCH): thrown in towards the car's line instead
+-- of spreading from it, through whatever's next to them for PUNCH.ghost s, and dead when they
+-- land. Returns the chunks.
+local function crumble(
+	w: BasePart,
+	cf: CFrame,
+	size: Vector3,
+	thin: number,
+	pos: Vector3,
+	through: Vector3,
+	speed: number,
+	drop: boolean?,
+	punch: boolean?
+): number
 	local s = { size.X, size.Y, size.Z }
 	local a, b = thin % 3 + 1, (thin + 1) % 3 + 1
 	local na = math.clamp(math.round(s[a] / SHATTER.cell), 1, SHATTER.most)
 	local nb = math.clamp(math.round(s[b] / SHATTER.cell), 1, SHATTER.most)
-	local axis = if thin == 1 then cf.RightVector elseif thin == 2 then cf.UpVector else cf.LookVector
-	-- (which way is through: off the side the blow came from)
-	local side = (cf.Position - pos):Dot(axis)
-	if math.abs(side) < 0.05 then
-		local root = by and by.Character and by.Character:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			side = (cf.Position - root.Position):Dot(axis)
-		end
-	end
-	local through = if side < 0 then -axis else axis
-	through = Vector3.new(through.X, 0, through.Z)
-	through = if through.Magnitude > 0.1 then through.Unit else axis
 	-- (A lit panel's chunks: dark glass, as lightsOut leaves the lamp that falls whole.)
 	local neon = w.Material == Enum.Material.Neon
 	local color = if neon then DARK elseif NO_CHAR[w.Material] then w.Color else w.Color:Lerp(CHAR, 0.3)
@@ -693,12 +811,31 @@ local function shatter(u: Unit, thin: number, pos: Vector3, by: Player?, force: 
 			local out_ = c.Position - pos
 			out_ = Vector3.new(out_.X, 0, out_.Z)
 			local spread = if out_.Magnitude > 0.1 then out_.Unit * 0.3 else Vector3.zero
+			if punch then
+				-- (Seen in Studio: a chunk at the hole's edge caught on the ragged end of the band
+				-- behind its own and stood there, the ones thrown hard came back off the wardrobe
+				-- and out onto the lawn, and thrown all at once they jammed and came down in a heap
+				-- on the sill.)
+				local side = out_ - through * out_:Dot(through)
+				spread = if side.Magnitude > 0.1 then -side.Unit * PUNCH.inward else Vector3.zero
+				c.CanCollide = false
+				c.CustomPhysicalProperties = PUNCH_STUFF
+				local group = groupOfPunch()
+				if group then
+					c.CollisionGroup = group
+				end
+				task.delay(PUNCH.ghost, function()
+					if c.Parent and not c.Anchored then
+						c.CanCollide = true
+					end
+				end)
+			end
 			if drop then
 				c.AssemblyLinearVelocity =
 					Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-4, -1), rng:NextNumber(-3, 3))
 			else
 				local dir = (through + spread + Vector3.new(0, rng:NextNumber(0.1, 0.4), 0)).Unit
-				c.AssemblyLinearVelocity = dir * (SHATTER.speed + SHATTER.more * force) * rng:NextNumber(0.75, 1.25)
+				c.AssemblyLinearVelocity = dir * speed * rng:NextNumber(0.75, 1.25)
 			end
 			c.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), rng:NextNumber(-1, 1))
 				* 6
@@ -706,15 +843,254 @@ local function shatter(u: Unit, thin: number, pos: Vector3, by: Player?, force: 
 			made += 1
 		end
 	end
+	return made
+end
+
+-- The wall `u` (a panel, thin along `thin`) to pieces: hidden, and its chunks thrown through to
+-- the far side of it from `pos` (from `by`, struck edge on), `force` as hard as a fireball throws
+-- them; `drop`: let fall where they are instead (the cave-in's). Returns the chunks.
+local function shatter(u: Unit, thin: number, pos: Vector3, by: Player?, force: number, drop: boolean?): number
+	local w = u.main
+	local cf = w.CFrame
+	local axis = if thin == 1 then cf.RightVector elseif thin == 2 then cf.UpVector else cf.LookVector
+	-- (which way is through: off the side the blow came from)
+	local side = (cf.Position - pos):Dot(axis)
+	if math.abs(side) < 0.05 then
+		local root = by and by.Character and by.Character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			side = (cf.Position - root.Position):Dot(axis)
+		end
+	end
+	local through = if side < 0 then -axis else axis
+	through = Vector3.new(through.X, 0, through.Z)
+	through = if through.Magnitude > 0.1 then through.Unit else axis
+	local made = crumble(w, cf, w.Size, thin, pos, through, SHATTER.speed + SHATTER.more * force, drop)
 	hideParts(u, { w })
 	u.state = "gone"
 	return made
 end
 
+-- The punch (PUNCH) ------------------------------------------------------------------------------------
+
+-- A punch's box: `cf` where the car's middle line met the wall, looking the car's way; `half` its
+-- width, `lo`..`hi` its height (from cf), `deep` how far on it reaches, `speed` the car's.
+type Hole = { cf: CFrame, half: number, lo: number, hi: number, deep: number, speed: number }
+
+-- Is the box `cf`, `size` in the hole (by more than a graze)?
+local function inHole(cf: CFrame, size: Vector3, h: Hole): boolean
+	local rel = h.cf:ToObjectSpace(cf)
+	local r, u, l = rel.RightVector, rel.UpVector, rel.LookVector
+	local ex = (math.abs(r.X) * size.X + math.abs(u.X) * size.Y + math.abs(l.X) * size.Z) / 2
+	local ey = (math.abs(r.Y) * size.X + math.abs(u.Y) * size.Y + math.abs(l.Y) * size.Z) / 2
+	local ez = (math.abs(r.Z) * size.X + math.abs(u.Z) * size.Y + math.abs(l.Z) * size.Z) / 2
+	local p = rel.Position
+	local g = PUNCH.graze
+	return p.X - ex < h.half - g
+		and p.X + ex > -h.half + g
+		and p.Y - ey < h.hi - g
+		and p.Y + ey > h.lo + g
+		and p.Z - ez < PUNCH.back - g -- (hole space: the car's way is -Z)
+		and p.Z + ez > -h.deep + g
+end
+
+-- A band of wall: one plain block standing upright, thin one way across and long the other. The
+-- axes it's thin and long along (1, 2 or 3: X, Y, Z), or nil for anything else.
+local function bandAxes(u: Unit): (number?, number?)
+	local w = u.main
+	if u.kind ~= "piece" or #u.parts ~= 1 or not w:IsA("Part") or w.Shape ~= Enum.PartType.Block then
+		return nil, nil
+	end
+	local cf = w.CFrame
+	local axes = { cf.RightVector, cf.UpVector, cf.LookVector }
+	local s = { w.Size.X, w.Size.Y, w.Size.Z }
+	local up = 1
+	for i = 2, 3 do
+		if math.abs(axes[i].Y) > math.abs(axes[up].Y) then
+			up = i
+		end
+	end
+	if math.abs(axes[up].Y) < 0.95 then
+		return nil, nil -- (leaning: a roof's slope, something fallen)
+	end
+	local thin, long = up % 3 + 1, (up + 1) % 3 + 1
+	if s[thin] > s[long] then
+		thin, long = long, thin
+	end
+	if s[thin] > SHATTER.thin then
+		return nil, nil
+	end
+	-- (Short along the wall: a bit of wall, thrown whole. But a tall one, PUNCH.post or more, is
+	-- a post: a storefront's mullion, a porch's, the strip of wall by a door. Thrown whole, the
+	-- mullion's 10 studs jammed upright in the hole, between the floor and the header.)
+	if s[long] < 2 * PUNCH.stub and s[up] < PUNCH.post then
+		return nil, nil
+	end
+	return thin, long
+end
+
+-- The band `u` (of `b`; thin and long along those axes) cut where the hole crosses it: that
+-- stretch to pieces, thrown the car's way, and a stub left standing either side of it (a new
+-- part and its own piece of the building, till the morning); over it too, where the band's a
+-- tall panel that goes on PUNCH.lintel or more over the hole's top. True if it was cut.
+local function cut(u: Unit, b: Building, h: Hole, thin: number, long: number): boolean
+	local w = u.main
+	local cf = w.CFrame
+	local up = 6 - thin - long
+	local axes = { cf.RightVector, cf.UpVector, cf.LookVector }
+	local dims = { w.Size.X, w.Size.Y, w.Size.Z }
+	local L, len = axes[long], dims[long]
+	local U, tall = if axes[up].Y >= 0 then axes[up] else -axes[up], dims[up]
+	-- (The stretch of it in the box: the box's four corners, seen from above, along the band.)
+	local t0, t1 = math.huge, -math.huge
+	for _, x in { -h.half, h.half } do
+		for _, z in { -h.deep, PUNCH.back } do
+			local t = (h.cf:PointToWorldSpace(Vector3.new(x, 0, z)) - cf.Position):Dot(L)
+			t0, t1 = math.min(t0, t), math.max(t1, t)
+		end
+	end
+	t0 = math.max(t0 - rng:NextNumber(0, PUNCH.ragged), -len / 2)
+	t1 = math.min(t1 + rng:NextNumber(0, PUNCH.ragged), len / 2)
+	-- (A graze: not cut. Of a post, half its width or more is no graze: a door's jamb, 0.49 wide,
+	-- failed a flat half stud here, and was thrown whole: 7.6 studs of it, to stand in the hole.)
+	if t1 - t0 < math.min(0.5, len / 2) then
+		return false
+	end
+	if t0 + len / 2 < PUNCH.stub then
+		t0 = -len / 2
+	end
+	if len / 2 - t1 < PUNCH.stub then
+		t1 = len / 2
+	end
+	-- (How high the cut goes: the band's top, or the hole's where there's a lintel's worth over it.)
+	local v1 = tall / 2
+	local top = h.cf.Position.Y + h.hi - cf.Position.Y
+	if tall / 2 - top >= PUNCH.lintel then
+		v1 = top + rng:NextNumber(0, PUNCH.ragged)
+	end
+	table.insert(touched, u)
+	promptsOff(u, { w })
+	-- (The band's stuff from a0 to a1 along it and c0 to c1 up it: where, and how big.)
+	local function box(a0: number, a1: number, c0: number, c1: number): (CFrame, Vector3)
+		local s = table.clone(dims)
+		s[long] = a1 - a0
+		s[up] = c1 - c0
+		return cf + L * ((a0 + a1) / 2) + U * ((c0 + c1) / 2), Vector3.new(s[1], s[2], s[3])
+	end
+	local function leave(a0: number, a1: number, c0: number, c1: number, least: number)
+		if a1 - a0 < least or c1 - c0 < least then
+			return
+		end
+		local stub = w:Clone()
+		for _, ch in stub:GetChildren() do
+			if not (ch:IsA("Texture") or ch:IsA("Decal") or ch:IsA("SurfaceAppearance")) then
+				ch:Destroy() -- (a light, a prompt, a sound: the band's own, and it's gone)
+			end
+		end
+		local at, size = box(a0, a1, c0, c1)
+		stub.Size = size
+		stub.CFrame = at
+		stub.Anchored = true
+		stub.Parent = w.Parent
+		local su: Unit = {
+			parts = { stub },
+			main = stub,
+			cf = at,
+			size = size,
+			kind = "piece",
+			big = math.max(size.X, size.Y, size.Z) > BIG,
+			state = "whole",
+			t0 = 0,
+			count = 0,
+		}
+		if b.units then
+			table.insert(b.units, su)
+		end
+		unitOf[stub] = su
+		table.insert(stubs, { p = stub, u = su, b = b })
+	end
+	leave(-len / 2, t0, -tall / 2, tall / 2, PUNCH.stub)
+	leave(t1, len / 2, -tall / 2, tall / 2, PUNCH.stub)
+	leave(t0, t1, v1, tall / 2, 0.3)
+	local at, size = box(t0, t1, -tall / 2, v1)
+	local speed = math.max(PUNCH.least, h.speed * PUNCH.carry)
+	-- (Which way: the car's, and the wall's own way in. Met aslant, the car's way alone is along
+	-- the wall, and the pieces came down along its foot, half of them outside.)
+	local look = h.cf.LookVector
+	local inward = if axes[thin]:Dot(look) >= 0 then axes[thin] else -axes[thin]
+	inward = Vector3.new(inward.X, 0, inward.Z)
+	local through = look + inward
+	through = if through.Magnitude > 0.1 then through.Unit else look
+	crumble(w, at, size, thin, h.cf.Position, through, speed, false, true)
+	hideParts(u, { w })
+	u.state = "gone"
+	return true
+end
+
+-- A punch's dust: a burst blown the car's way from across the hole (PUFF.gap apart at the most).
+-- The server's own emitters, switched on for PUFF.time: everyone sees them (a burst by Emit is
+-- only seen where it's called).
+local function puff(h: Hole)
+	local now = os.clock()
+	if now - puffAt < PUFF.gap then
+		return
+	end
+	puffAt = now
+	for _, x in { -h.half * 0.55, 0, h.half * 0.55 } do
+		local att = Instance.new("Attachment")
+		att.Name = "CareerPunchDust"
+		att.Parent = workspace.Terrain
+		att.WorldCFrame = h.cf * CFrame.new(x, (h.lo + h.hi) / 2 - 1, 0)
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		e.Color = ColorSequence.new(PUFF.color)
+		e.Size = NumberSequence.new(2, 5.5)
+		e.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(0.5, 0.6),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		e.Lifetime = NumberRange.new(0.8, 1.7)
+		e.Speed = NumberRange.new(math.max(8, h.speed * 0.3), math.max(14, h.speed * 0.6))
+		e.SpreadAngle = Vector2.new(50, 35)
+		e.EmissionDirection = Enum.NormalId.Front -- (the hole's box looks the car's way)
+		e.Drag = 2.5
+		e.Acceleration = Vector3.new(0, 1.5, 0)
+		e.Rotation = NumberRange.new(0, 360)
+		e.RotSpeed = NumberRange.new(-40, 40)
+		e.LightInfluence = PUFF.lit
+		e.Rate = PUFF.rate
+		e.Parent = att
+		task.delay(PUFF.time, function()
+			e.Enabled = false
+		end)
+		task.delay(PUFF.life, function()
+			att:Destroy()
+		end)
+	end
+end
+
+-- Every stub gone, and out of its building's pieces (the morning; `gone`: its town went with it).
+local function clearStubs(gone: boolean?)
+	for _, s in stubs do
+		unitOf[s.p] = nil
+		if not gone then
+			local units = s.b.units
+			local i = units and table.find(units, s.u)
+			if i then
+				table.remove(units, i)
+			end
+			s.p:Destroy()
+		end
+	end
+	table.clear(stubs)
+end
+
 -- Off it goes: from `pos` (the blast), `d` studs off, within `radius`, flung `force` as hard as a
 -- fireball flings it. Returns the parts in the air. `smash` (WALLS_SHATTER): "throw", a standing
 -- wall panel goes to pieces, thrown through; "drop", any panel does, let fall (the cave-in after a
--- bite). Either counts as the one part it was.
+-- bite); "crumble", the same and a short piece of wall too (the cave-in after a car's punch: a
+-- bit of wall dropped whole stood on in the hole). Any counts as the one part it was. `fling`: how
+-- it goes instead (a car's punch: the car's way, PUNCH).
 local function loosen(
 	u: Unit,
 	pos: Vector3,
@@ -722,7 +1098,8 @@ local function loosen(
 	d: number,
 	by: Player?,
 	force: number,
-	smash: string?
+	smash: string?,
+	fling: Vector3?
 ): number
 	local alive: { BasePart } = {}
 	for _, p in u.parts do
@@ -762,9 +1139,14 @@ local function loosen(
 		return 0
 	end
 	if smash and WALLS_SHATTER then
-		local thin = panelAxis(u, alive, smash == "drop")
+		-- ("crumble": the cave-in after a car's punch. A short piece of wall too, PUNCH.small, and
+		-- a stick that long: a window's jamb, 5 studs of it, came down on its end and stood in the
+		-- hole.)
+		local drop = smash ~= "throw"
+		local crumbles = smash == "crumble"
+		local thin = panelAxis(u, alive, drop, if crumbles then PUNCH.small else nil, crumbles)
 		if thin then
-			shatter(u, thin, pos, by, force, smash == "drop")
+			shatter(u, thin, pos, by, force, drop)
 			return 1
 		end
 	end
@@ -809,7 +1191,7 @@ local function loosen(
 	local sizeK = math.clamp(2.4 / math.max(vol, 0.01) ^ (1 / 3), 0.22, 1.25)
 	local speed = (14 + 52 * k) * sizeK * rng:NextNumber(0.8, 1.2) * force
 	local spin = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), rng:NextNumber(-1, 1))
-	main.AssemblyLinearVelocity = dir * speed
+	main.AssemblyLinearVelocity = fling or dir * speed
 	main.AssemblyAngularVelocity = spin * rng:NextNumber(2, 9) * sizeK * force
 	u.state = "loose"
 	u.t0 = os.clock()
@@ -1051,7 +1433,8 @@ local function cavePass(b: Building, by: Player?): number
 		else
 			-- (Dropped: pushed down from just over it, a little off its middle so it turns.)
 			local over = c + Vector3.new(rng:NextNumber(-1.5, 1.5), 8, rng:NextNumber(-1.5, 1.5))
-			loud += loosen(u, over, 16, 8, by, CAVE.force, if b.smash then "drop" else nil)
+			local smash = if b.punched then "crumble" elseif b.smash then "drop" else nil
+			loud += loosen(u, over, 16, 8, by, CAVE.force, smash)
 			for _, p in u.parts do
 				went[p] = true
 			end
@@ -1074,8 +1457,9 @@ end
 -- Something's come loose in `b` within `radius` of `pos`: it's looked over there for what hangs,
 -- pass after pass, till nothing does or CAVE.passes are done (hit again meanwhile: counted from
 -- there).
-local function cave(b: Building, by: Player?, pos: Vector3, radius: number, bite: boolean)
+local function cave(b: Building, by: Player?, pos: Vector3, radius: number, bite: boolean, punched: boolean?)
 	b.smash = bite -- (a way cut through: what comes down behind it mustn't block it. See WALLS_SHATTER)
+	b.punched = punched == true -- (a car's: PUNCH)
 	local r = Vector3.new(radius + 6, radius + 6, radius + 6)
 	disturbed(b, pos - r, pos + r + Vector3.new(0, 30, 0))
 	local running = caving[b] ~= nil
@@ -1119,8 +1503,24 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	local force = if opts and typeof(opts.force) == "number" then math.clamp(opts.force, 0, 2) else 1
 	local bite = opts ~= nil and opts.bite == true
 	local volume = if opts and typeof(opts.volume) == "number" then math.clamp(opts.volume, 0, 1) else 1
+	-- (opts.punch: a car's, PUNCH. What's in its box goes, however big: a long band is cut.)
+	local hole: Hole? = nil
+	local punch = opts and opts.punch
+	if typeof(punch) == "table" and typeof(punch.cf) == "CFrame" then
+		local half = tonumber(punch.half) or 5
+		-- (Met aslant, the wall runs on across the car's width: that much deeper.)
+		local sq = math.clamp(tonumber(punch.square) or 1, 0.3, 1)
+		hole = {
+			cf = punch.cf,
+			half = half,
+			lo = tonumber(punch.lo) or -3,
+			hi = tonumber(punch.hi) or 5,
+			deep = PUNCH.deep + math.min(2 * half * math.sqrt(1 - sq * sq) / sq, PUNCH.slant),
+			speed = tonumber(punch.speed) or 0,
+		}
+	end
 	refreshList()
-	local cands: { { u: Unit, d: number } } = {}
+	local cands: { { u: Unit, d: number, b: Building } } = {}
 	local hit: { Building } = {}
 	for _, b in buildings do
 		if b.model.Parent and boxDist(b.cf, b.size, pos) <= radius then
@@ -1129,8 +1529,14 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 			for _, u in b.units :: { Unit } do
 				if u.state == "whole" then
 					local d = boxDist(u.cf, u.size, pos)
-					if d <= (if u.big then radius * BIG_REACH else radius) then
-						table.insert(cands, { u = u, d = d })
+					if hole then
+						if inHole(u.cf, u.size, hole) then
+							table.insert(cands, { u = u, d = d, b = b })
+						end
+					elseif u.low then
+						continue -- (the ground, to anything but a car's punch: lowThing)
+					elseif d <= (if u.big then radius * BIG_REACH else radius) then
+						table.insert(cands, { u = u, d = d, b = b })
 					end
 				end
 			end
@@ -1160,7 +1566,27 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 				loud += 1
 			end
 		elseif n < cap then
-			local k = loosen(u, pos, radius, c.d, by, force, if smashed < SHATTER.walls then "throw" else nil)
+			local k
+			local thin, long = nil, nil
+			if hole then
+				thin, long = bandAxes(u)
+			end
+			if hole and thin and long and cut(u, c.b, hole, thin, long) then
+				k = 1 -- (a band cut: the one part it was)
+			else
+				local smash = if not hole and smashed < SHATTER.walls then "throw" else nil
+				-- (A punch's: the car's way and out to the side it's on, at about the car's speed.)
+				local fling = nil
+				if hole then
+					local rel = hole.cf:PointToObjectSpace(u.cf.Position)
+					local side = if math.abs(rel.X) > 0.5
+						then math.sign(rel.X)
+						else (if rng:NextNumber() < 0.5 then -1 else 1)
+					local dir = hole.cf.LookVector + hole.cf.RightVector * side * PUNCH.aside + Vector3.new(0, 0.35, 0)
+					fling = dir.Unit * math.max(PUNCH.least, hole.speed * PUNCH.carry) * rng:NextNumber(0.7, 1)
+				end
+				k = loosen(u, pos, radius, c.d, by, force, smash, fling)
+			end
 			if u.state == "gone" and k == 1 then
 				smashed += 1 -- (a wall gone to pieces)
 			end
@@ -1174,9 +1600,12 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	end
 	knockLoot(pos, radius + 3, by, went, not bite) -- (a little past it, and whatever stood on what went)
 	trim()
+	if hole and n > 0 then
+		puff(hole)
+	end
 	if n > 0 or doors > 0 then
 		for _, b in hit do
-			cave(b, by, pos, radius, bite) -- (and what that leaves hanging)
+			cave(b, by, pos, radius, bite, hole ~= nil) -- (and what that leaves hanging)
 		end
 	end
 	if n > 0 or doors > 0 then
@@ -1295,6 +1724,7 @@ local function restore()
 	table.clear(loose)
 	looseParts = 0
 	clearRubble()
+	clearStubs()
 end
 
 -- Hooks ---------------------------------------------------------------------------------------------------
@@ -1333,13 +1763,31 @@ function Demolish.rebuild(_out: any?)
 	table.clear(loose)
 	looseParts = 0
 	clearRubble()
+	clearStubs(true)
 	table.clear(buildings)
 	table.clear(unitOf)
 	table.clear(caving)
 	listed = false
 end
 
--- How it stands: (in the air now, come down, pieces moved this job, buildings indexed).
+-- Is `part` a floor: anchored, flat, wide and low (a ground floor's slab, a porch, a garage's
+-- floor: what `fixed` leaves be), FLOOR_WIDE the narrow way at the least (not a long low bench);
+-- or a foundation, whatever it is under the ground (a house with a basement stands on walls 9
+-- studs deep), its top FLOOR_TOP over the ground at the most? (Career/Ram, with Shared.Vehicles'
+-- CLEAN_BREAK: a car's never through one, it's up on it.)
+function Demolish.floor(part: BasePart): boolean
+	if not part.Anchored then
+		return false
+	end
+	local G = groundY()
+	local h = halfOf(part.CFrame, part.Size)
+	if part.Name == "Foundation" then
+		return part.Position.Y + h.Y < G + FLOOR_TOP
+	end
+	local area, narrow = footprint(part.CFrame, part.Size)
+	return part.Position.Y - h.Y < G + GROUND_SLACK and h.Y * 2 < FLAT and area > FLAT_AREA and narrow >= FLOOR_WIDE
+end
+
 -- Is `part` a piece that's come off a building: in the air, or lying where it settled? (Career/Ram:
 -- no wall to a car at any speed, and no ledge under its wheel.)
 function Demolish.fallen(part: BasePart): boolean
@@ -1347,6 +1795,7 @@ function Demolish.fallen(part: BasePart): boolean
 	return u ~= nil and (u.state == "loose" or u.state == "settled")
 end
 
+-- How it stands: (in the air now, come down, pieces moved this job, buildings indexed).
 function Demolish.stats(): (number, number, number, number)
 	local settled, indexed = 0, 0
 	for _, u in touched do

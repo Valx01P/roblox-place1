@@ -39,6 +39,29 @@ local QUIET_LIGHT_CRASH = true
 -- false: as it was (asked at 6 mph or more only, and never of a ledge).
 local BACK_OUT = true
 
+-- A car breaks into a building cleanly (2026-12-14, the owner: "when i try to drive my car into a
+-- house, sometimes it doesnt break in as cleanly as i expect and some pieces remain, im guessing
+-- the foundation, but still, i want a nicer breaking experience, like by breaking i mean smashing
+-- into a home with my car"). Seen in Studio: the bite took a wall's long bands whole (a 28 stud
+-- board toppled onto the lawn) or left one standing knee high across the gap with the car gone
+-- through it; and the floor, 1.4 studs up, was a coin's toss: a wheel climbed it, or was a hair
+-- short and the car went through the foundation instead, sunk to its sills in the room (into the
+-- basement, where the house has one). Now the hole is the car's own shape (Career/Demolish's
+-- punch: Knock.HoleSide wider than the car each side, from under it to Knock.HoleTop over its
+-- roof), a wall band in it is cut and only that stretch goes, to pieces thrown the car's way at
+-- its speed, with whatever else is in it: a window, the bed behind the wall, loot (knocked on);
+-- a shop front's mullions and the panes beside the one it broke go the same way; and a
+-- building's floor is never gone through: the body rides over its edge and a wheel climbs it
+-- (Knock.FloorLift more than it could). Career/Ram's header has the rules, and what's kept.
+-- Read as Vehicles.Wreck.Knock.CleanBreak by Career/Ram (the punch, the floor, the window, the
+-- shop front, loot) and Career/Demolish (what's a piece: a store's bed, a wall's low band on a
+-- building that stands off the grid, a long low table); server Vehicles/FreeCar does the floor
+-- when Ram asks it to (onFloor), and reads it once itself (smashAhead): a house's own window, met
+-- at 40 mph or more, no longer blows a car with someone at the wheel, which it did on its way out
+-- of a house it had gone through (a storefront's pane still does). false: the bite, the floor and
+-- the window as they were.
+local CLEAN_BREAK = true
+
 -- A quicker car (2026-12-14, the owner: "i feel like the car should accelerate and reach top speed
 -- at least twice as fast, right now its so slow, i can barely reach 40mph with it haha", "like i
 -- should be able to reach 60mph in the car"). It topped out at 62 studs/s, 46 on the speedo, and
@@ -279,6 +302,15 @@ Vehicles.Wreck = {
 		Bites = 4, -- of Demolish's a hit, at the most: the pieces are shared out between them
 		Ghost = 3,
 		GhostClear = 12,
+		-- A clean break (the switch at the top of this file, CLEAN_BREAK; Career/Ram's header).
+		CleanBreak = CLEAN_BREAK,
+		HoleSide = 1, -- studs the hole's wider than the car, each side
+		HoleTop = 2.2, -- ...and higher than its roof (the floor inside is 1.4 up from the lawn, 1.6 at the most)
+		HoleUnder = 0.3, -- ...and lower than its wheels
+		HoleParts = 120, -- parts a hit's punches take at the most (a band cut is one; a bed is 31)
+		HoleBites = 8, -- punches a hit, at the most (Bites: a bite's are 4)
+		FloorLift = 0.8, -- studs over what a wheel climbs (Car.MaxStep) that a building's floor may be
+		LootCarry = 1.2, -- of the car's speed: how fast loot in its way is knocked on
 		-- Backing out (the switch at the top of this file; Career/Ram's header). A car that's
 		-- broken into a building is in it till it's BackClear studs from where it last went
 		-- through any of it.
