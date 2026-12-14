@@ -61,6 +61,11 @@ local Sounds = require(ReplicatedStorage.Shared.Sounds)
 
 local Flame = {}
 
+-- True while a Bystanders.shot from here is on its way through whoever's hit (the stream, a glob's
+-- burst, burning ground): what hit them was fire, whatever the one who lit it is holding now.
+-- Career/CopTiers' FLAME_SUITS reads it (2026-12-14).
+Flame.searing = false
+
 local Game
 local F = Config.Flame
 local LIGHT_TAG = "FlameLight" -- (client/Flame flickers every PointLight with it, from its Base)
@@ -700,7 +705,9 @@ local function tickPatches(t: number)
 					local off = part.Position - p.at
 					local away = Vector3.new(off.X, 0, off.Z)
 					away = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
+					Flame.searing = true -- (it's fire that's on them: Career/CopTiers' FLAME_SUITS)
 					pcall(Game.Bystanders.shot, npc, p.at, p.by, away * 10 + Vector3.new(0, 12, 0))
+					Flame.searing = false
 				end
 			end
 		end
@@ -814,7 +821,12 @@ function Flame.fire(
 					bystanderAt[npc] = t
 					local push = Vector3.new(look.X, 0, look.Z)
 					push = if push.Magnitude > 0.1 then push.Unit * 26 else Vector3.zero
-					Game.Bystanders.shot(npc, from, player, push + Vector3.new(0, 12, 0))
+					Flame.searing = true -- (it's fire that's on them: Career/CopTiers' FLAME_SUITS)
+					local ok, err = pcall(Game.Bystanders.shot, npc, from, player, push + Vector3.new(0, 12, 0))
+					Flame.searing = false
+					if not ok then
+						error(err, 0)
+					end
 				end
 			end
 		end
@@ -1169,7 +1181,9 @@ local function burst(g: Glob, hit: any)
 				bystanderAt[npc] = t
 				local away = Vector3.new(part.Position.X - centre.X, 0, part.Position.Z - centre.Z)
 				away = if away.Magnitude > 0.1 then away.Unit else along
+				Flame.searing = true -- (it's fire that's on them: Career/CopTiers' FLAME_SUITS)
 				local ok, err = pcall(B.shot, npc, centre, by, away * 18 + Vector3.new(0, 12, 0))
+				Flame.searing = false
 				if not ok then
 					warn("[Flame] napalm on a bystander failed:", err)
 				end

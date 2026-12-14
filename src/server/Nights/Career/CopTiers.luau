@@ -241,6 +241,18 @@ local PLASMA_RADIUS = 2 -- × its radius (a player's reach of it 12 studs: 24)
 local HEAVY_NO_ARREST = true
 local NO_ARREST_FROM = 3 -- the lowest tier that never cuffs
 local NO_ARREST_NEAR = 2 -- studs: nearer than this even they don't fire (the muzzle's past them)
+-- 2026-12-14, the owner: "and cops at level 3 and above have flame retardant suits so if you hit
+-- them with fire attacks maybe it could mention that". Tier SUIT_FROM and up: fire (the
+-- flamethrower's stream, a napalm glob, a molotov's or anything else's burning ground, the fire
+-- staff's bolt) takes SUIT_SHARE of what it took off their plate before (a lick of flame was a
+-- point of it, a bolt two; the elite's ELITE_FIRE gives way to this), and no officer is ever set
+-- alight (none was). The first time a player's fire reaches one in a heist that player is told,
+-- once, in their own inner voice (the game's thought line, not the notify bar). Tiers 1 and 2
+-- burn as they did. false: fire on them as before.
+local FLAME_SUITS = true
+local SUIT_FROM = 3 -- the lowest tier that wears one
+local SUIT_SHARE = 0.25 -- of fire's damage that gets through it
+local SUIT_LINE = "Fire barely touches them. Those suits don't burn."
 -- A tier's first unit out, said on the game's notify bar ("The police are sending their heavy
 -- unit."): off. 2026-12-14, the owner: "i dont want that text popup ... or any in general of that
 -- style". Their truck, their plate and their guns say it. true: the line's back.
@@ -430,6 +442,7 @@ local told: { [number]: boolean } = {} -- (a tier's first unit out: the crew's t
 local specs: { [string]: any } = {}
 local ownBlasts: { { pos: Vector3, t: number } } = {}
 local landedAt: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+local suitTold: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- (FLAME_SUITS: told once a heist)
 -- A unit's own state as one (the front it fights along): unit → { bearing, at }.
 local squads: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 -- The bench (career tierstats): every round the police fire, by gun, and what of it landed.
@@ -918,11 +931,27 @@ function CopTiers.armor(o: any, dmg: number, by: Player?, cause: string): number
 				out = if tac.head then gun.HeadDamage or gun.Damage else gun.Damage
 				if not out or out <= 0 then
 					out = gun.BoltDamage or gun.GlobDamage or 1 -- (the fire staff's bolt, a glob)
+					tac.fire = true
 				end
 			end
 		end
 	end
-	if tac.elite then
+	-- (FLAME_SUITS. Fire: the flamethrower in their hands, a fire weapon's bolt or glob, or
+	-- server/Flame saying it's fire that's on him now, whatever they hold: its own point then.)
+	local F = if FLAME_SUITS then K.flame() else nil
+	local searing = F ~= nil and F.searing == true
+	local fire = FLAME_SUITS and (cause == "Flame" or tac.fire == true or searing)
+	tac.fire = nil
+	if fire and (tac.tier or 1) >= SUIT_FROM and not blasted then
+		if searing and cause ~= "Flame" then
+			out = 1
+		end
+		out *= SUIT_SHARE
+		if by and not suitTold[by] then
+			suitTold[by] = true
+			Net.Event:FireClient(by, "Thought", SUIT_LINE)
+		end
+	elseif tac.elite then
 		if cause == "Flame" then
 			out *= ELITE_FIRE
 		elseif cause == "Gun" and out > 0 and by then
@@ -1635,6 +1664,7 @@ function CopTiers.clear()
 		reserve[i] = T.reserve or 0
 	end
 	table.clear(told)
+	table.clear(suitTold)
 	forced = nil
 	pinned = nil
 	table.clear(ownBlasts)
