@@ -67,6 +67,10 @@
 --   again otherwise. A round starts at the muzzle (from his face when that's through a wall).
 --   A shot or a blast within HEAR studs of an officer is a call to that spot: officers on foot go
 --   to look; if none can (the station's keep to their grounds), a car is sent there.
+--   2026-12-14, POLICE_TIERS (Career/CopTiers, this file's helper): who's in a car, what each
+--   carries and how it fires is that file's, by tier, through the hooks marked Cops.Tiers here;
+--   every officer of every tier aims as the patrolman does, and nothing of the police's hurts the
+--   police. Off, the paragraphs above are the whole of it.
 -- Officers are server/Bystanders bodies (scripted: this file moves them). Gun and Flame reach them
 -- through Bystanders' onShot; the bat, the axe and cars through its onBonk (which one is told by
 -- the attacker's equipped item, or the seat they're in). The bat only staggers them (HURT.Bat a
@@ -115,7 +119,8 @@
 --   Cops.debug(d)                            career call | cops | pool | wanted | swat | aim | copcar | police |
 --                                            arrest [hot] | cuff [n | win | reset | state] | burn | cleared |
 --                                            backup (and Wounds' wound | down | armor when init.luau
---                                            doesn't load it)
+--                                            doesn't load it; and Career/CopTiers' tier | tierstats |
+--                                            dry | bench | ff)
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -150,6 +155,14 @@ end
 local ownWounds = false -- (true: init.luau didn't run Wounds' hooks, so this file does)
 
 local Cops = {}
+
+-- 2026-12-14: the police in tiers (Career/CopTiers; the owner: "swat police all have rifles some
+-- have automatic rifles, regular cops only have pistols, some might have a rifle ... their
+-- weapons dont hurt each other ... accuracy however doesnt improve among cops"). Its switch,
+-- POLICE_TIERS, and every tier's numbers are at that file's top. A field here, not a local: this
+-- file's top-level chunk has one register left (the note at `slate`). Every hook below asks
+-- Cops.Tiers.ON first: with it false none of them runs and the police are as they were.
+Cops.Tiers = require(script.Parent.CopTiers)
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
@@ -228,6 +241,12 @@ type Spec = {
 	jitter: number,
 	shooter: string, -- Wounds.hitChance's: "Police" | "Swat"
 	downTime: number,
+	-- (Career/CopTiers' specs only, POLICE_TIERS: nil on the two below, which fire as they did.)
+	sound: string?, -- the crack the clients play, when not `gun`'s
+	share: number?, -- × Wounds.hitChance, a round (a burst's rounds each roll a share of it)
+	pursue: number?, -- his pace after someone (PURSUE)...
+	hunt: number?, -- ...and to where they were last seen (HUNT)
+	creeps: string?, -- CREEP_HIT's row, when not `shooter`'s
 }
 local SPECS: { [string]: Spec } = {
 	Patrol = {
@@ -260,7 +279,8 @@ local CREW: { [string]: { kind: string, n: number } } = {
 -- State ----------------------------------------------------------------------------------------------
 
 type Leash = { center: Vector3, radius: number }
-type Member = { look: any, hp: number, dead: boolean } -- one of a vehicle's crew, all night
+-- One of a vehicle's crew, all night. (tier, kind, gun: Career/CopTiers' outfit, POLICE_TIERS.)
+type Member = { look: any, hp: number, dead: boolean, tier: number?, kind: string?, gun: string? }
 
 type Vehicle = {
 	id: number,
@@ -273,6 +293,7 @@ type Vehicle = {
 	searched: boolean, -- (its trunk's been gone through tonight)
 	stolen: boolean, -- (driven off by a survivor: never rolls out again)
 	hp: number?, -- (what it's taken: carHurt; nil = not a scratch)
+	tier: number?, -- (Career/CopTiers: the tier its crew was outfitted for)
 }
 
 type Leg = { pts: { Vector3 }, reverse: boolean, speed: number, accel: number, lot: boolean? } -- (lot: fleet.taken)
@@ -314,6 +335,8 @@ type Officer = {
 	lastHurt: number,
 	nextRadio: number,
 	creepAt: number, -- (he last had a creep in his sights: the gun stays up a moment)
+	spec: Spec, -- (his kind's of SPECS; POLICE_TIERS: his tier's and his gun's, Career/CopTiers)
+	tac: any?, -- (Career/CopTiers' own state for him; nil with POLICE_TIERS off)
 }
 
 type Unit = {
@@ -3011,6 +3034,9 @@ local function died(o: Officer, by: Player?, from: Vector3?, impulse: Vector3?)
 		Bystanders.kill(o.model, from or o.root.Position, by, impulse)
 	end
 	killed += 1
+	if Cops.Tiers.ON then
+		Cops.Tiers.fallen(o) -- (the night's dead, by tier)
+	end
 	local where = o.root.Position
 	-- (Whoever's to answer for it, slate.culprit: not someone arrested since, for a fire they left.)
 	slate.answer(by, from or where, function(who: Player)
@@ -3173,14 +3199,15 @@ local function fire(o: Officer, target: Player)
 	if not r or o.state == "Dead" or not o.model.Parent or target:GetAttribute("CareerDowned") then
 		return
 	end
-	local spec = SPECS[o.kind] or SPECS.Patrol
+	local spec = o.spec
 	local torso = target.Character and target.Character:FindFirstChild("UpperTorso") :: BasePart?
 	local aim = if torso then torso.Position else r.Position + Vector3.new(0, 1, 0)
 	local from = muzzle(o, aim)
 	local dist = (aim - from).Magnitude
 	-- (Wounds' chance: about 0.3 a round, more up close, less far off or at a sprint; none off for
 	-- a car. The sightline is ours: the car itself doesn't stop it.)
-	local p = if Wounds then Wounds.hitChance(from, target, spec.shooter) else 0.3
+	-- (spec.share: a burst's rounds each roll a share of it, Career/CopTiers.)
+	local p = (if Wounds then Wounds.hitChance(from, target, spec.shooter) else 0.3) * (spec.share or 1)
 	local hit = lineClear(from, aim) and rng:NextNumber() < p
 	local to = aim
 	if not hit then
@@ -3192,9 +3219,12 @@ local function fire(o: Officer, target: Player)
 		local ray = workspace:Raycast(from, dir * spec.range * 1.3, sightParams)
 		to = if ray then ray.Position else from + dir * spec.range * 1.3
 	end
-	Net.Event:FireAllClients("CareerCops", "shot", from, to, hit, spec.gun)
+	Net.Event:FireAllClients("CareerCops", "shot", from, to, hit, spec.sound or spec.gun)
 	if Game and Game.Noise then
 		Game.Noise.emit(from, 220, "Gunshot", nil)
+	end
+	if Cops.Tiers.ON then
+		hit = Cops.Tiers.tally(o, hit) -- (counted for career tierstats; career dry: counted, not felt)
 	end
 	if hit then
 		local ok, err = false, "no Wounds"
@@ -3333,7 +3363,8 @@ end
 local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, points: { Vector3 }, post: CFrame?)
 	local at = ground(cf.Position)
 	local ahead = cf.Position + cf.LookVector
-	local spec = SPECS[kind] or SPECS.Patrol
+	-- (POLICE_TIERS: his tier's body and pace and his own gun's numbers, Career/CopTiers.)
+	local spec: Spec = if Cops.Tiers.ON then Cops.Tiers.spec(member, kind) else SPECS[kind] or SPECS.Patrol
 	local o: Officer? = nil
 	-- A round in him (server/Gun, the flamethrower: Bystanders' onShot).
 	local function onShot(by: Player?, from: Vector3, impulse: Vector3?, _head: boolean?): boolean
@@ -3436,7 +3467,12 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 		lastHurt = -100,
 		nextRadio = t + rng:NextNumber(8, 30),
 		creepAt = -100,
+		spec = spec,
+		tac = nil,
 	}
+	if Cops.Tiers.ON then
+		me.tac = Cops.Tiers.recruit(me)
+	end
 	o = me
 	officers[model] = me
 	model:SetAttribute("CopState", me.state)
@@ -3453,7 +3489,9 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 				end
 			end
 		end
-		Armed.equip(model, "Rifle", { part = "UpperTorso", at = SLING })
+		-- (POLICE_TIERS: a patrolman's rifle hangs on his shirt, not out where a vest would hold it.)
+		local rest = if Cops.Tiers.ON then Cops.Tiers.rest(kind, spec) else nil
+		Armed.equip(model, "Rifle", rest or { part = "UpperTorso", at = SLING })
 	else
 		Armed.equip(model, "Pistol", { part = "LowerTorso", at = HOLSTER })
 	end
@@ -3898,6 +3936,9 @@ blowUp = function(v: Vehicle, by: Player?)
 	end
 	if dead > 0 then
 		killed += dead
+		if Cops.Tiers.ON then
+			Cops.Tiers.lost(v, dead)
+		end
 		if by then
 			wanted[by] = true
 			Net.Event:FireAllClients(
@@ -4052,7 +4093,8 @@ local function arrive(u: Unit)
 	local kind = (CREW[v.kind or "Cruiser"] or CREW.Cruiser).kind
 	local doors = Police.doors(v.kind or "Cruiser")
 	for i, m in crew do
-		task.spawn(spawnOfficer, u, m, kind, pivot * doors[(i - 1) % #doors + 1], lists[i], nil)
+		-- (m.kind: his own, when Career/CopTiers outfitted the crew.)
+		task.spawn(spawnOfficer, u, m, m.kind or kind, pivot * doors[(i - 1) % #doors + 1], lists[i], nil)
 	end
 	chatter(car.PrimaryPart)
 end
@@ -4194,10 +4236,10 @@ local function fireAtCreep(o: Officer, model: Model)
 	if not r or o.state == "Dead" or not o.model.Parent or not model.Parent then
 		return
 	end
-	local spec = SPECS[o.kind] or SPECS.Patrol
+	local spec = o.spec
 	local aim = r.Position + Vector3.new(0, 0.5, 0)
 	local from = muzzle(o, aim)
-	local hit = lineClear(from, aim) and rng:NextNumber() < (CREEP_HIT[spec.shooter] or 0.5)
+	local hit = lineClear(from, aim) and rng:NextNumber() < (CREEP_HIT[spec.creeps or spec.shooter] or 0.5)
 	local to = aim
 	if not hit then
 		local dist = (aim - from).Magnitude
@@ -4208,7 +4250,7 @@ local function fireAtCreep(o: Officer, model: Model)
 		local ray = workspace:Raycast(from, dir * spec.range * 1.3, sightParams)
 		to = if ray then ray.Position else from + dir * spec.range * 1.3
 	end
-	Net.Event:FireAllClients("CareerCops", "shot", from, to, hit, spec.gun)
+	Net.Event:FireAllClients("CareerCops", "shot", from, to, hit, spec.sound or spec.gun)
 	if Game and Game.Noise then
 		Game.Noise.emit(from, 220, "Gunshot", nil)
 	end
@@ -4242,7 +4284,7 @@ local function creepFight(o: Officer, t: number): boolean
 	face(o, r.Position)
 	o.creepAt = t
 	if t >= o.nextShot then
-		local spec = SPECS[o.kind] or SPECS.Patrol
+		local spec = o.spec
 		o.nextShot = t + spec.gap + rng:NextNumber(0, spec.jitter)
 		o.holdUntil = t + 0.4
 		task.delay(0.3, function()
@@ -4355,7 +4397,11 @@ local function officerTick(o: Officer, t: number, dt: number)
 		local goal = if t - o.lastSeenAt < 0.5 then r.Position else (o.lastSeenPos or r.Position)
 		local off = r.Position - o.root.Position
 		local d = flat(off).Magnitude
-		local spec = SPECS[o.kind] or SPECS.Patrol
+		local spec = o.spec
+		-- (POLICE_TIERS: a gun that fires its own way, a burst, takes his tick here. Career/CopTiers.)
+		if o.tac and Cops.Tiers.fight(o, p, r, d, t) then
+			return
+		end
 		-- Shooting (only at the wanted; at the body in a car too; not at the downed: they're cuffed).
 		if
 			wanted[p]
@@ -4446,6 +4492,12 @@ local function officerTick(o: Officer, t: number, dt: number)
 			face(o, r.Position)
 			return
 		end
+		if o.tac then
+			-- (POLICE_TIERS: his tier's pace, and its way of coming at them. Career/CopTiers.)
+			local to, pace = Cops.Tiers.advance(o, p, r, goal, t)
+			moveTo(o, to, pace, t)
+			return
+		end
 		moveTo(o, goal, PURSUE, t)
 		return
 	end
@@ -4482,7 +4534,7 @@ local function officerTick(o: Officer, t: number, dt: number)
 			o.lookUntil = t + 3.5
 			return
 		end
-		moveTo(o, goal, HUNT, t)
+		moveTo(o, goal, o.spec.hunt or HUNT, t)
 		return
 	end
 	if st == "Look" then
@@ -5079,7 +5131,8 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	end
 	if not v.kind then
 		v.kind = if strong then "SUV" else "Cruiser"
-		v.crew = makeCrew(v.kind :: string)
+		-- (POLICE_TIERS: outfitted for its tier, each with his own gun. Career/CopTiers.)
+		v.crew = if Cops.Tiers.ON then Cops.Tiers.crew(v) else makeCrew(v.kind :: string)
 	end
 	v.state = "Out"
 	nextId += 1
@@ -5291,6 +5344,9 @@ function Cops.clear()
 	gs:SetAttribute("CareerPoliceHere", nil)
 	killed = 0
 	lastBlast = nil
+	if Cops.Tiers.ON then
+		Cops.Tiers.clear()
+	end
 	Bystanders.clear(GROUP)
 	if folder then
 		folder:Destroy()
@@ -5333,6 +5389,9 @@ function Cops.start(out: any?)
 	end
 	station = stationOf()
 	ensurePool()
+	if Cops.Tiers.ON then
+		Cops.Tiers.start()
+	end
 	local st = station
 	if st then
 		for i, v in pool do
@@ -5948,6 +6007,8 @@ function Cops.debug(d: { [string]: any })
 	if Wounds and d.wound == nil and type(Wounds.debug) == "function" then
 		pcall(Wounds.debug, d)
 	end
+	-- (Career/CopTiers' own: tier [n] | tierstats [reset] | dry [on|off] | bench [studs|off] | ff [control].)
+	Cops.Tiers.debug(d)
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.call, sub.cops, sub.pool, sub.wanted, sub.swat = d.call, d.cops, d.pool, d.wanted, d.swat
@@ -5955,6 +6016,7 @@ function Cops.debug(d: { [string]: any })
 		sub.police, sub.arrest, sub.burn, sub.cleared = d.police, d.arrest, d.burn, d.cleared
 		sub.cuff = d.cuff
 		sub.wound, sub.down, sub.armor = d.wound, d.down, d.armor
+		sub.tier, sub.tierstats, sub.dry, sub.bench, sub.ff = d.tier, d.tierstats, d.dry, d.bench, d.ff
 	end
 end
 
@@ -5991,6 +6053,65 @@ function Cops.init(a: any, b: any?)
 		return
 	end
 	started = true
+	if Cops.Tiers.ON then
+		-- Career/CopTiers works through these: this file's own helpers and tables, by name.
+		Cops.Tiers.bind({
+			officers = officers,
+			units = units,
+			pool = pool,
+			wanted = wanted,
+			known = known,
+			now = now,
+			rootOf = rootOf,
+			isAlive = isAlive,
+			survivors = survivors,
+			canTask = canTask,
+			lineClear = lineClear,
+			ground = ground,
+			face = face,
+			stand = stand,
+			moveTo = moveTo,
+			pursue = pursue,
+			fire = fire,
+			sibling = sibling,
+			dispatch = Cops.dispatch,
+			killed = function(): number
+				return killed
+			end,
+			setKilled = function(n: number)
+				killed = n
+			end,
+			-- (As career wanted does: wanted, on the HUD, and a last-known spot to drive to.)
+			want = function(p: Player, at: Vector3)
+				cleared[p] = nil
+				wanted[p] = true
+				spotted(p)
+				known[p] = { pos = at, t = now() }
+			end,
+			flame = function(): any
+				carFire(0) -- (looks server/Flame up)
+				return if flameMod then flameMod else nil
+			end,
+			-- (Every police car out, for career ff: where it is and what it has left.)
+			cars = function(): { any }
+				local list = {}
+				for _, v in pool do
+					local car = v.model
+					if car and car.Parent and not v.stolen then
+						table.insert(list, {
+							at = function(): Vector3
+								return car:GetPivot().Position
+							end,
+							hp = function(): number
+								return if v.model == car then v.hp or fullHp(v) else 0
+							end,
+						})
+					end
+				end
+				return list
+			end,
+		})
+	end
 	-- A police car under a player's weapon (server/Gun: rounds, a fire bolt, a glob, the bat).
 	local GunMod = Game.Gun
 	if not GunMod then
@@ -6049,6 +6170,9 @@ function Cops.init(a: any, b: any?)
 				elseif kind == "Flame" then
 					who = slate.fired(pos, source) -- (noted only: fire isn't heard down the street)
 				elseif kind == "Explosion" then
+					if Cops.Tiers.ON and Cops.Tiers.ownBlast(pos) then
+						return -- (the police's own grenade: no blast of theirs hurts them or sends them to look)
+					end
 					who = slate.fired(pos, source)
 					lastBlast = { pos = pos, by = who, t = now() }
 					heard(pos, who, kind)

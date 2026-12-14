@@ -41,6 +41,9 @@ local RADIO_RANGE = 60
 local SHOT = {
 	Pistol = { sound = "PistolShot", stop = 1.6, volume = 1 }, -- (the clip holds several: the first only)
 	Rifle = { sound = "RifleShot", stop = 0.9, volume = 0.8 },
+	-- (2026-12-14, POLICE_TIERS: the automatic rifle some SWAT carry. A burst is three of these a
+	-- tenth of a second apart, so each is a little quieter than the one aimed round.)
+	AK = { sound = "RifleShot", stop = 0.9, volume = 0.62 },
 }
 
 local function camPos(): Vector3

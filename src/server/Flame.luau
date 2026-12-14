@@ -36,6 +36,11 @@
 --   any minion that walks through it alight, and hurts a bystander who walks into it (as the stream
 --   does, once in a while). Nothing here hurts a player (Flame.patch's opts.hurt can, but no fire
 --   in the game uses it: the crew never burn in their own flames).
+--   2026-12-14, the police's own fire (Flame.patch's opts.police; Career/CopTiers; the owner:
+--   "they dont deal any damage to each other, their weapons dont hurt each other"): a patch that
+--   burns no officer (a body with the attribute Officer) and is no heat to a car (Flame.heatAt
+--   doesn't count it: theirs don't cook in it, and nobody's goes up beside them for it). It and
+--   the crew's fire never feed one another: each side's patch stays that side's.
 -- A POOL of fire is one big patch (Flame.spill's opts.radius: the ground a fireball leaves burning,
 --   Career/Oxygen): flames on its middle and on a ring of spots round it, each on the floor there
 --   and this side of any wall; in the fire is within POOL_SPOT of any of them. One landing on
@@ -87,6 +92,7 @@ type Patch = {
 	light: PointLight,
 	bright: number, -- (the light's Brightness, burning at full)
 	hurt: boolean?, -- (Flame.patch's: it burns players who stand in it too)
+	police: boolean?, -- (Flame.patch's: the police's own: no officer burns in it, no car cooks)
 	reach: number, -- studs round `at` it burns, flat (PatchRadius; a pool's own radius)
 	spots: { Vector3 }?, -- a pool's: where its flames stand (its middle, then the ring)
 }
@@ -469,13 +475,22 @@ end
 
 -- Fire on the floor at `at`: a patch, or with `radius` a pool of fire that wide. Fire already
 -- there is fed instead (it burns on, `life` from now at the least): nil. Else the new patch.
-local function startPatch(at: Vector3, by: Player?, life: number?, hurt: boolean?, radius: number?): Patch?
+local function startPatch(
+	at: Vector3,
+	by: Player?,
+	life: number?,
+	hurt: boolean?,
+	radius: number?,
+	police: boolean?
+): Patch?
 	local t = os.clock()
 	local lasts = life or F.PatchLife
 	local wide = radius ~= nil and radius > F.PatchRadius + 1
 	for i, p in patches do
 		local fed: boolean
-		if p.spots then
+		if (p.police == true) ~= (police == true) then
+			fed = false -- (the police's fire and the crew's never feed one another)
+		elseif p.spots then
 			-- (A pool: anything landing in its flames; another pool, near its middle.)
 			local off = p.at - at
 			fed = if wide
@@ -608,6 +623,7 @@ local function startPatch(at: Vector3, by: Player?, life: number?, hurt: boolean
 		light = light,
 		bright = bright,
 		hurt = hurt,
+		police = police,
 		reach = reach,
 		spots = spots,
 	}
@@ -676,6 +692,9 @@ local function tickPatches(t: number)
 		if k > 0.3 and people then
 			-- People who walk into it (residents, guards, police) are hurt by it, as by the stream.
 			for npc, part in people do
+				if p.police and npc:GetAttribute("Officer") then
+					continue -- (the police's own fire: no officer burns in it)
+				end
 				if inPatch(p, part.Position, 3, 6) and t - (bystanderAt[npc] or -10) > BYSTANDER_GAP then
 					bystanderAt[npc] = t
 					local off = part.Position - p.at
@@ -877,9 +896,10 @@ end
 -- A fire patch on the ground at `at` (a spill of burning fuel: a car gone up, a bottle broken).
 -- opts.life: how long it burns (default PatchLife); opts.hurt: it burns players who stand in it
 -- (the flamethrower's never do). Creatures that walk through catch, as with any patch.
+-- opts.police: the police's own fire (the header): no officer burns in it, no car cooks in it.
 function Flame.patch(at: Vector3, by: Player?, opts: { [string]: any }?)
 	local o = opts or {}
-	startPatch(at, by, if typeof(o.life) == "number" then o.life else nil, o.hurt == true)
+	startPatch(at, by, if typeof(o.life) == "number" then o.life else nil, o.hurt == true, nil, o.police == true)
 end
 
 -- Set `model` alight for `seconds` (a body thrown burning from a wreck, a burnt-out car): flames
@@ -960,8 +980,8 @@ function Flame.heatAt(pos: Vector3, radius: number): (number, Player?)
 	local t = os.clock()
 	local n, by, newest = 0, nil, -math.huge
 	for _, p in patches do
-		if t > p.untilT or not p.part.Parent then
-			continue
+		if t > p.untilT or not p.part.Parent or p.police then
+			continue -- (burnt down; or the police's own, which cooks no car)
 		end
 		local off = p.at - pos
 		local reach = if p.spots then radius + p.reach - F.PatchRadius else radius

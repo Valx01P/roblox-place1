@@ -171,7 +171,13 @@ end
 
 -- opts.scale: a bigger blast (a car going up: every radius × scale, creatures hit × scale too).
 -- opts.spare: players it leaves alone (a wreck's riders: the car's own blast already threw them).
+-- opts.police (2026-12-14, Career/CopTiers.blast; the owner: "they dont deal any damage to each
+-- other, their weapons dont hurt each other"): one of the police's own. It's a blast to players,
+-- creatures and glass, and to nobody and nothing else: no officer or any other person is killed
+-- or knocked down by it, the police aren't called to it, no safe is blown, and nothing that hears
+-- a blast to be hurt by it (a car, a pump: onExplode) is told, so no car goes up beside them.
 function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
+	local police = opts ~= nil and opts.police == true
 	local k = if opts and typeof(opts.scale) == "number" then math.max(0.2, opts.scale) else 1
 	local radius, killR, playerR = RADIUS * k, KILL_RADIUS * k, PLAYER_RADIUS * k
 	local windowR, safeR, creatureDmg = WINDOW_RADIUS * k, SAFE_RADIUS * k, CREATURE_DAMAGE * k
@@ -180,7 +186,7 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 		Game.Noise.emit(pos, NOISE, "Explosion", by)
 	end
 	local Cops = (Game and Game.Cops) or sibling("Cops")
-	if Cops and typeof(Cops.alert) == "function" then
+	if Cops and typeof(Cops.alert) == "function" and not police then
 		task.spawn(pcall, Cops.alert, pos, by)
 	end
 	local ignore = ignoreList()
@@ -231,7 +237,7 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	end
 	-- People: dead close, flat further out.
 	local B = Game and Game.Bystanders
-	if B then
+	if B and not police then
 		for model, r in B.shootable() do
 			local d = (r.Position - pos).Magnitude
 			if d <= radius then
@@ -312,6 +318,9 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 		out = if out.Magnitude > 0.1 then out.Unit else Vector3.yAxis
 		n += 1
 		Handling.breakWindow(pane, by, out * 40, { quiet = n > 3 })
+	end
+	if police then
+		return
 	end
 	-- Safes close by (only the rich homes' and the mansion's give).
 	local Tools = sibling("Tools")
