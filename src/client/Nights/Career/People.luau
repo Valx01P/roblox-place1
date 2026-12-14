@@ -678,6 +678,11 @@ local CONE_IDLE, CONE_SEEN = { 0.9, 1 }, { 0.72, 0.97 }
 --   from the start: it was the card that went through.)
 local SCAN_NEEDS_PERK = true
 local SPOTTER_ATTR = "CareerSpotter" -- (Shared.upgradeAttr("Spotter"): the perk's level)
+if SCAN_NEEDS_PERK then
+	-- (A perk somebody paid for: a haze they can make out across a room, not the hint it was when
+	-- everyone had it. Seen in the gas station at 0.9: the light's pool on the floor, no cone.)
+	CONE_IDLE, CONE_SEEN = { 0.8, 0.95 }, { 0.6, 0.9 }
+end
 local CONE_STOPS = true
 local CONE_HZ = 10
 local CONE_SLICES = 5
