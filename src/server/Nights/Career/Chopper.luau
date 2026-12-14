@@ -149,6 +149,12 @@ local BOX = Shared.Town
 local GUNS = H.Guns -- (its pods: Shared's CHOPPER_GUNS)
 local ARMED = STEAL and type(GUNS) == "table" and GUNS.On == true
 local FIRE_TIMEOUT = 0.6 -- seconds with no word from the pilot: the trigger's let go
+-- 2026-12-14, the owner: "maybe the police copter on the roof is one of the gun variants". The armed
+-- one's pods are the police gunship's own (Career/Helicopter's build(at, { guns = true }): a stub
+-- wing each side, the pod at its end, its red lens), so the one you steal looks like the one that
+-- hunts you at tier 5. false: this file's own pods, slung under the belly (`arm` below), as they
+-- were first built.
+local PODS_AS_GUNSHIP = true
 local POD = Vector3.new(4.3, -2.75, -1) -- a pod's middle, the body's frame (the right one; the left is its mirror)
 local POD_DARK = Color3.fromRGB(40, 42, 46)
 local POD_STEEL = Color3.fromRGB(122, 126, 132)
@@ -532,8 +538,10 @@ end
 -- The body, standing with its skids on `at` (a CFrame on the ground, facing the way its nose
 -- points), shut down and anchored. Not parented.
 local function body(at: CFrame, kind: string): Craft
-	local craft = Helicopter.build(at * CFrame.new(0, SKID, 0))
+	local craft =
+		Helicopter.build(at * CFrame.new(0, SKID, 0), if ARMED and PODS_AS_GUNSHIP then { guns = true } else nil)
 	local m: Model = craft.model
+	m:SetAttribute("Gunship", nil) -- (the police gunship's own mark: this one isn't theirs)
 	local root: BasePart = craft.root
 	if ARMED and not m:FindFirstChild("GunPodL") then
 		arm(m, root) -- (the armed one. A body that came with its pods keeps its own.)
