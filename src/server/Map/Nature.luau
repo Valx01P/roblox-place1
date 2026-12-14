@@ -643,10 +643,68 @@ function Nature.randomTree(parent: Instance, base: Vector3, rng: Random)
 	return Nature.forestTree(parent, base, rng, "mixed")
 end
 
+-- 2026-12-14, the lead: "the trees in the far distance shouldnt look like cardboard cutouts of
+-- triangles, they should be more like pyramids or low polygon trees". With FAR_TREES_SOLID the
+-- far conifer (Nature.silhouette) is a low-poly tree with a body: a short trunk and three
+-- square pyramids stacked and turned on each other, the top one catching a little of the moon.
+-- 13 parts where the card was 2, still no collisions and no shadows. false: the flat card.
+local FAR_TREES_SOLID = true
+
+-- Four corner wedges round an upright axis: a square pyramid standing on `base` (its bottom
+-- centre), half-width r, height h. (A CornerWedgePart's peak is over one corner of its foot:
+-- APEX says which, in its own X and Z.)
+local APEX = { x = 1, z = -1 }
+local function pyramid(parent: Instance, base: CFrame, r: number, h: number, props: { [string]: any })
+	for k = 0, 3 do
+		local w = Build.new("CornerWedgePart", props)
+		w.Size = Vector3.new(r, h, r)
+		w.CFrame = base * CFrame.Angles(0, k * math.pi / 2, 0) * CFrame.new(-APEX.x * r / 2, h / 2, -APEX.z * r / 2)
+		w.Parent = parent
+	end
+end
+
+-- The far conifer with a body (FAR_TREES_SOLID): `h` tall, standing on `base`.
+local function solidFar(m: Instance, base: Vector3, rng: Random, s: number, h: number, trunk: boolean)
+	local turn = CFrame.new(base) * CFrame.Angles(0, rng:NextNumber() * math.pi * 2, 0)
+	local color = jitter(rng, pick(rng, NEEDLES), 0.2)
+	local foot = if trunk then h * 0.16 else h * 0.06
+	deco({
+		Name = "Trunk",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(foot + h * 0.2, 1.7 * s, 1.7 * s),
+		CFrame = CFrame.new(base + Vector3.new(0, (foot + h * 0.2) / 2 - 1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = pick(rng, BARK),
+		Material = Enum.Material.Wood,
+		Parent = m,
+	})
+	-- (Each tier: where its foot is and how tall, as shares of what's left over the trunk; how
+	-- wide; how much of the moon it takes.)
+	local body = h - foot
+	for i, t in
+		{
+			{ y = 0, h = 0.5, r = 7.2, moon = 0 },
+			{ y = 0.27, h = 0.48, r = 5.6, moon = 0.06 },
+			{ y = 0.54, h = 0.46, r = 3.9, moon = 0.14 },
+		}
+	do
+		local props = needleProps(color:Lerp(MOONLIT, t.moon))
+		props.CanQuery = false
+		props.CastShadow = false
+		pyramid(
+			m,
+			turn * CFrame.new(0, foot + body * t.y, 0) * CFrame.Angles(0, i * 0.6, 0),
+			t.r * s * (0.9 + rng:NextNumber() * 0.2),
+			body * t.h,
+			props
+		)
+	end
+end
+
 -- Cheap far-away conifer outline (beyond the playable edge): no collisions, no shadows. They
--- are only ever seen from inside the woods, so each is a single card turned to face the middle
--- of the map (`facing`, default the origin). `far` drops the trunk and the second tier for the
--- deep backdrop rows.
+-- are only ever seen from inside the woods, so each was a single card turned to face the middle
+-- of the map (`facing`, default the origin); since 2026-12-14 a low-poly tree with a body
+-- (FAR_TREES_SOLID, above). `far` drops the trunk and the second tier for the deep backdrop
+-- rows (the solid one: the trunk's hidden under its skirt).
 function Nature.silhouette(
 	parent: Instance,
 	base: Vector3,
@@ -659,6 +717,10 @@ function Nature.silhouette(
 	local s = (scale or 1) * (0.9 + rng:NextNumber() * 0.8)
 	local h = 34 * s
 	local to = facing or Vector3.zero
+	if FAR_TREES_SOLID then
+		solidFar(m, base, rng, s, h, not far)
+		return m
+	end
 	-- The card's broad face is its local X axis: turn X toward the viewer, with a little slop.
 	local face = CFrame.lookAt(base, Vector3.new(to.X, base.Y, to.Z))
 		* CFrame.Angles(0, math.rad(90) + (rng:NextNumber() - 0.5) * 0.6, 0)
