@@ -1234,8 +1234,10 @@ local function playDead(m: Minion, killer: Player?, cfg: { [string]: any })
 			parts[j] = { j.Anchored, j.CanCollide, j.CanQuery, j.CanTouch, j.CollisionGroup }
 		end
 	end
-	setState(m, "Dead")
-	sfx(m.def, "Die", m.root.Position)
+	-- (cfg.down: knocked flat, not killed: Minions.floor. "Down" to everyone who reads the state,
+	-- so nothing counts it dead, and its hit sound, not its death's.)
+	setState(m, if cfg.down then "Down" else "Dead")
+	sfx(m.def, if cfg.down then "Hit" else "Die", m.root.Position)
 	m.humanoid.WalkSpeed = 0
 	goLimp(m)
 	if cfg.onFall then
@@ -1293,6 +1295,36 @@ local function die(m: Minion, killer: Player?)
 			settleBody(m.model)
 		end
 	end)
+end
+
+-- Knocked flat (2026-12-14, Career's scooter: the owner, "they should get hit and rag doll a
+-- bit"). It goes limp where it stands and is thrown `speed` studs/s away from `from`; out of the
+-- fight meanwhile as a second wind's body is (no AI, hits do nothing, a bat knocks it about),
+-- and `seconds` later it heaves itself up as hurt as it was and goes for whoever's nearest. Not
+-- its death and not its second wind (that's still to come): MinionState reads "Down" meanwhile.
+-- false: no such creature alive, a summoned ally, or one a car can't move (def.carProof).
+function Minions.floor(model: Model, from: Vector3, by: Player?, seconds: number?, speed: number?): boolean
+	local m = byModel[model]
+	if not m or m.ally or m.def.carProof or m.state == "Dead" or m.state == "Down" then
+		return false
+	end
+	local used = windUsed[model]
+	local full = math.max(d(m.def, "health", 2), 1e-3)
+	local away = flatUnit(m.root.Position - from, Vector3.zAxis)
+	playDead(m, by, {
+		after = seconds or 2.5,
+		heave = 0.6,
+		health = math.clamp(m.health / full, 0.01, 1),
+		down = true,
+	})
+	windUsed[model] = used
+	local v = away * (speed or 30) + Vector3.new(0, 14, 0)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and not part.Anchored then
+			part.AssemblyLinearVelocity = v
+		end
+	end
+	return true
 end
 
 -- The nearest body in front of `from` within `range` (by its nearest piece), and how far.

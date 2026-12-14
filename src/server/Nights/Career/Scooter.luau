@@ -22,7 +22,8 @@
 -- dead, a new body, out of the heist (CareerPhase), gone. The bag on your back still works.
 --   The rider's client says what it ran into ("Drive" { career = "Scooter", act, ... }):
 --     crash  a wall or a car at CRASH studs/s or more, head on (a creature at CREATURE): thrown
---            over the bars (Items.ragdoll), a little hurt. A whole pane (CareerWindow / CarSmash) at GLASS
+--            over the bars (Items.ragdoll), a little hurt. The creature takes a blow and reels
+--            (SCOOTER_KNOCKS; never the big one or the teacher). A whole pane (CareerWindow / CarSmash) at GLASS
 --            breaks (Handling.breakWindow) and you go through it, thrown.
 --     hit    a person at HIT_SPEED or more: knocked flat (Bystanders.bonk: a resident, a guard,
 --            the police all take it as being hit; a player: Items.ragdoll), and you're thrown.
@@ -78,6 +79,23 @@ local CRASH = 45 -- studs/s head on into something solid: thrown (the client's C
 local GLASS = 28 -- ...into a whole pane: through it
 local HIT_SPEED = 22 -- ...into a person: they go down, and so do you
 local CREATURE = 30 -- ...into a creature (the client's word what="creature")
+-- What you ride into takes it too (2026-12-14, the owner: "if i crash into something with my
+-- scooter, they should get hit and rag doll a bit, except for big foot or murphy, they are
+-- unphased"). A person already did (onHit). A creature now takes a blow of KNOCK_BLOW (a bat's
+-- is 1) from where you were: thrown back, reeling, and after you if it lives (Minions.damage).
+-- Not the big one, nor anything else too heavy for a scooter (UNFAZED: by the name on the
+-- creature's Minion attribute), nor the teacher, who's no Minion at all. false: the creature
+-- never felt it, as before.
+-- KNOCK_RAGDOLL: and if it lives, it's knocked flat (Minions.floor): limp, thrown at KNOCK_THROW
+-- of your speed (KNOCK_SLOW..KNOCK_FAST studs/s), up again KNOCK_DOWN seconds later and after
+-- you. false: the blow's own knock back and stagger only, on its feet.
+local SCOOTER_KNOCKS = true
+local KNOCK_RAGDOLL = true
+local KNOCK_BLOW = 1
+local KNOCK_REACH = 14
+local KNOCK_DOWN = 2.5
+local KNOCK_THROW, KNOCK_SLOW, KNOCK_FAST = 0.55, 16, 34
+local UNFAZED = { "Bigfoot", "FleshKing" }
 local STUMBLE = 38 -- folding it away faster than this, you stumble off
 local CLAIM_SLACK = 12 -- studs/s a client's word may run past the best the server saw
 local PEAK_FALL = 30 -- studs/s a second: how fast that best is forgotten
@@ -947,6 +965,37 @@ local function isPane(part: Instance): boolean
 		and (CollectionService:HasTag(part, "CareerWindow") or CollectionService:HasTag(part, "CarSmash"))
 end
 
+-- The creature `part` belongs to takes the scooter's blow (SCOOTER_KNOCKS), unless it's one that
+-- doesn't feel it.
+local function knockCreature(p: Player, r: Ride, part: any, speed: number)
+	local M = Game and Game.Minions
+	if typeof(part) ~= "Instance" or not M or typeof(M.damage) ~= "function" then
+		return
+	end
+	local node: Instance? = part
+	while node and node ~= workspace do
+		local kind = node:IsA("Model") and node:GetAttribute("Minion")
+		if typeof(kind) == "string" then
+			for _, name in UNFAZED do
+				if string.find(kind, name, 1, true) then
+					return
+				end
+			end
+			local at = (node :: Model):GetPivot().Position
+			if node:GetAttribute("MinionState") ~= "Dead" and (at - r.root.Position).Magnitude <= KNOCK_REACH then
+				local from = r.root.Position
+				local ok, died = pcall(M.damage, node, from, KNOCK_BLOW, p, { source = "Scooter" })
+				if KNOCK_RAGDOLL and ok and not died and typeof(M.floor) == "function" then
+					local throw = math.clamp(speed * KNOCK_THROW, KNOCK_SLOW, KNOCK_FAST)
+					pcall(M.floor, node, from, p, KNOCK_DOWN, throw)
+				end
+			end
+			return
+		end
+		node = node.Parent
+	end
+end
+
 local function onCrash(p: Player, r: Ride, value: any)
 	local speed = claimed(r, value.speed)
 	local dir = dirOf(value.dir, r)
@@ -968,6 +1017,9 @@ local function onCrash(p: Player, r: Ride, value: any)
 		end
 	end
 	local least = if value.what == "creature" then CREATURE - 4 else CRASH - 8
+	if SCOOTER_KNOCKS and value.what == "creature" and speed >= least then
+		knockCreature(p, r, part, speed)
+	end
 	if speed >= least then
 		throwOff(p, r, speed, dir, math.clamp((speed - 30) * 0.32, 4, 15), "crash")
 	else
