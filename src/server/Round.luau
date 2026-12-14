@@ -197,6 +197,12 @@ local function startRound(opts: StartOpts): boolean
 	roundDifficulty = Config.roundDifficulty(Round.mode, Round.difficultyName)
 	local difficulty = roundDifficulty :: { [string]: any }
 	local night = Game.Nights.get(Round.mode)
+	if not night then
+		-- (Its module didn't load, or its map failed to build: with one night there is no other to
+		-- fall back on. Everyone stays in the lobby.)
+		warn("[Round] no night to start:", Round.mode)
+		return false
+	end
 	gs:SetAttribute("Mode", Round.mode)
 	gs:SetAttribute("Difficulty", Round.difficultyName)
 	setPhase("Intro")
@@ -224,7 +230,6 @@ local function startRound(opts: StartOpts): boolean
 	monsterName = if typeof(profile) == "table" and typeof(profile.name) == "string" then profile.name else nil
 	guarded("monster spawn", Game.Monster.spawn, difficulty, if typeof(profile) == "table" then profile else nil)
 	guarded("reset", night.reset, difficulty)
-	Game.Map.resetLoose()
 
 	local _, spawnList = guarded("spawns", night.spawns)
 	local spawns: { CFrame } = if typeof(spawnList) == "table" then spawnList else {}
@@ -651,7 +656,7 @@ local function toMainCamp(list: { Player })
 		if not Game.Party.toLobby(list) then
 			for _, p in list do
 				if p.Parent == Players then
-					Net.Event:FireClient(p, "Notify", "Couldn't reach the main camp. Use a tent here.", WARM)
+					Net.Event:FireClient(p, "Notify", "Couldn't reach the main camp. Use a truck here.", WARM)
 				end
 			end
 		end

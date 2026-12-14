@@ -243,20 +243,34 @@ function Data.useTrollCharge(player: Player, id: string): boolean
 	return true
 end
 
+-- Charges of a troll that isn't in Config.Shop any more (the horror game's Bigfoot, which went
+-- with it on 2026-12-13): nothing here can use them, and each save writes them back as they were
+-- read, so nobody's record loses what it held.
+local keptTrolls: { [Player]: { [string]: number } } = {}
+
 function Data.loadTrolls(player: Player, saved: any)
 	if type(saved) ~= "table" then
 		return
 	end
+	local sold: { [string]: boolean } = {}
 	for _, troll in Config.Shop do
+		sold[troll.Id] = true
 		local n = tonumber(saved[troll.Id])
 		if n then
 			Data.setTrollCharges(player, troll.Id, n)
 		end
 	end
+	local kept: { [string]: number } = {}
+	for id, n in saved do
+		if type(id) == "string" and not sold[id] and type(n) == "number" and n > 0 then
+			kept[id] = n
+		end
+	end
+	keptTrolls[player] = if next(kept) ~= nil then kept else nil
 end
 
 function Data.trollsPayload(player: Player): { [string]: number }
-	local out = {}
+	local out: { [string]: number } = table.clone(keptTrolls[player] or {})
 	for _, troll in Config.Shop do
 		local n = Data.trollCharges(player, troll.Id)
 		if n > 0 then
@@ -317,7 +331,7 @@ function Data.testUnlock(player: Player)
 	end
 end
 
--- Gear found out there (N1's glovebox gun): in your hands like owned gear, but only for the night.
+-- Gear found out there (a night's own find): in your hands like owned gear, but only for the night.
 -- "Lent_<Id>" keeps it out of the save, and Data.returnLent (Items.clearInventory) takes it back.
 function Data.lendGear(player: Player, id: string)
 	if not Data.ownsGear(player, id) then
@@ -516,6 +530,10 @@ end
 -- "NightsBeaten" (player attribute, replicated, saved) = how far down Config.Nights this player
 -- has escaped: Night N+1 opens once someone in the tent has beaten Night N. A count, not a set:
 -- beating a later night with friends opens everything before it too.
+-- With one night in Config.Nights nothing is gated on it, but it is still loaded and saved: a
+-- record from before 2026-12-13 counted the horror game's Night 1 and Career (0 to 2), and loading
+-- it must not lower what it holds. So the ceiling is that old 2, or #Config.Nights once it's more.
+local MAX_NIGHTS_BEATEN = math.max(#Config.Nights, 2)
 
 function Data.nightsBeaten(player: Player): number
 	local v = player:GetAttribute("NightsBeaten")
@@ -531,7 +549,7 @@ end
 
 -- Raise (never lower) a player's progress to `n` nights.
 function Data.mergeProgress(player: Player, n: any)
-	local v = math.clamp(math.floor(tonumber(n) or 0), 0, #Config.Nights)
+	local v = math.clamp(math.floor(tonumber(n) or 0), 0, MAX_NIGHTS_BEATEN)
 	if v > Data.nightsBeaten(player) then
 		player:SetAttribute("NightsBeaten", v)
 	end
@@ -550,6 +568,7 @@ function Data.init()
 		Data.save(p)
 		loaded[p] = nil
 		savedAs[p] = nil
+		keptTrolls[p] = nil
 	end)
 	-- Every few minutes, whatever changed (a server crash then loses minutes, not a whole night).
 	task.spawn(function()

@@ -23,12 +23,10 @@ Game.Survivors = require(Server.Survivors)
 Game.Items = require(Server.Items)
 Game.Monster = require(Server.Monster)
 Game.Struggle = require(Server.Struggle) -- caught: the last-chance escapes (Monster profiles with grabEscape)
-Game.Objectives = require(Server.Objectives)
 Game.Trolls = require(Server.Trolls)
 Game.Round = require(Server.Round)
 Game.Minions = require(Server.Minions)
 Game.Search = require(Server.Search)
-Game.Combo = require(Server.Combo)
 Game.Nights = require(Server.Nights)
 Game.Party = require(Server.Party)
 Game.Tents = require(Server.Tents)
@@ -39,21 +37,17 @@ Game.FreeCar = require(Server.Vehicles.FreeCar) -- drivable cars (nights spawn t
 Game.Data.init()
 Game.Survivors.init(Game)
 Game.Items.init(Game)
-Game.Survivors.registerLockers(Game.Map.School.Lockers)
-Game.Survivors.registerLockers(Game.Map.Woods.HideSpots or {}) -- the woods and yard (Map/Hides)
 Game.Monster.init(Game)
-Game.Objectives.init(Game)
 Game.Trolls.init(Game)
 Game.Minions.init(Game)
 Game.Search.init(Game)
-Game.Combo.init(Game)
 Game.Bystanders.init(Game)
 Game.Gun.init(Game)
 Game.FreeCar.init(Game) -- (run-overs: Items / Bystanders / Minions / Monster)
-Game.Nights.init(Game) -- builds the later nights' maps (Night 1's woods + school come from Server.Map)
+Game.Nights.init(Game) -- builds the nights' maps (Server.Map built the lobby)
 Game.Round.init(Game)
 Game.Party.init(Game) -- teleports; a party (reserved) server starts its night once everyone's in
-Game.Tents.init(Game) -- the lobby's party tents
+Game.Tents.init(Game) -- the lobby's party trucks (called tents in the code)
 
 Net.Request.OnServerEvent:Connect(function(player, action, a, b)
 	if typeof(action) ~= "string" then
@@ -79,14 +73,12 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b)
 		Game.Items.onRequest(player, action, a, b) -- ("Use": the camera's look, and its origin)
 	elseif action == "Struggle" then
 		Game.Struggle.onRequest(player, a, b)
-	elseif action == "ComboTry" then
-		Game.Combo.onRequest(player, action, a, b)
 	elseif action == "NightLoaded" then
 		Game.Nights.onLoaded(player, a) -- (client/NightReady: this night's map has all arrived)
 	elseif action == "Brightness" then
 		Game.Data.setBrightness(player, a) -- (client/Brightness: their setting, saved with the coins)
 	elseif action == "Drive" then
-		-- Night-specific input (Night 1's car): the night module handles it.
+		-- Night-specific input (Career's requests all come this way): the night module handles it.
 		local night = Game.Round.night()
 		if night and night.onRequest then
 			night.onRequest(player, action, a)
@@ -94,13 +86,6 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b)
 	elseif action == "SkipCutscene" then
 		-- Skip on a night's opening (client/Cutscene): everyone in it has to.
 		Game.Nights.skipCutscene(player, a)
-	elseif action == "Kick" then
-		-- Kicked clutter (client/Clutter). A hard punt is heard; a crouched nudge isn't.
-		local at = Game.Map.kickLoose(player, a, b)
-		local speed = if typeof(b) == "Vector3" then b.Magnitude else 0
-		if at and speed > 8 and player:GetAttribute("Status") == "Alive" then
-			Game.Noise.emit(at, if speed > 14 then 16 else 9, "Prop", player)
-		end
 	else
 		Game.Survivors.onRequest(player, action, a)
 	end
@@ -247,15 +232,16 @@ if RunService:IsStudio() then
 			local m = Game.Monster.model()
 			return { State = Game.Monster.state(), Position = m and m:GetPivot().Position, Goal = Game.Monster.goal() }
 		elseif cmd == "start" then
-			-- start night `a` now with everyone in the lobby (bypasses tents + unlocks); b = mode
-			Game.Round.forceStart(a or "Night1", b)
+			-- start night `a` (Config.DefaultNight when nil) now with everyone in the lobby (bypasses
+			-- the trucks + unlocks); b = mode
+			Game.Round.forceStart(a or Config.DefaultNight, b)
 			return { Mode = Game.Round.mode, Difficulty = Game.Round.difficultyName, Phase = Game.Round.phase }
 		elseif cmd == "progress" and player then
-			-- set how many nights player 1 has beaten (0 to #Config.Nights): opens nights in the tents
+			-- set how many nights player 1 has beaten (0 to #Config.Nights): opens nights in the trucks
 			player:SetAttribute("NightsBeaten", math.clamp(tonumber(a) or 0, 0, #Config.Nights))
 			return player:GetAttribute("NightsBeaten")
 		elseif cmd == "tent" and player then
-			-- get into tent `a` (1-4) as if by its door prompt; no `a` = get out
+			-- get into truck `a` (1-4; Server.Tents) as if by its door prompt; no `a` = get out
 			return Game.Tents.debugJoin(player, tonumber(a))
 		elseif cmd == "lives" and player then
 			-- set player 1's lives left this night
@@ -292,126 +278,14 @@ if RunService:IsStudio() then
 				EndChoice = gs:GetAttribute("EndChoice"),
 			}
 		elseif (cmd == "objective" or cmd == "night") and player then
-			-- run the current night's debug helper `a` (Night 1: openGate/powerOn/callForHelp)
-			local debug = Game.Round.night().debug
+			-- run the current night's debug helper `a` (Career's: `night career ...`, docs/CAREER.md)
+			local night = Game.Round.night()
+			local debug = night and night.debug
 			local fn = debug and debug[a]
 			if fn then
 				return fn(player, b, c)
 			end
 			return Net.gameState():GetAttribute("Stage")
-		elseif cmd == "hide" and player and character then
-			-- hide in the nearest locker (a = true) or leave it (a = false)
-			if a == false then
-				Game.Survivors.unhide(player)
-				return "out"
-			end
-			local best, bestD = nil, math.huge
-			for _, list in { Game.Map.School.Lockers, Game.Map.Woods.HideSpots or {} } do -- (school + woods)
-				for _, info in list do
-					local d = (info.Inside.Position - character:GetPivot().Position).Magnitude
-					if d < bestD then
-						best, bestD = info, d
-					end
-				end
-			end
-			if best then
-				character:PivotTo(best.Exit)
-				task.wait(0.2)
-				Game.Survivors.hide(player, best)
-			end
-			return player:GetAttribute("Hidden")
-		elseif (cmd == "potty" or cmd == "shed" or cmd == "outhouse") and player and character then
-			-- the nearest porta-potty / tool shed / outhouse (Map/Hides): stand at its door; a = "in" bolts you
-			-- in, "knock" also sends the nearest minion to try the door, "out" lets you out
-			if a == "out" then
-				Game.Survivors.unhide(player)
-				return "out"
-			end
-			local kind = if cmd == "potty" then "portaPotty" else cmd
-			local here = character:GetPivot().Position
-			local best, bestD = nil, math.huge
-			for _, spot in require(Server.Map.Hides).lockables() do
-				if spot.Model:GetAttribute("HideKind") == kind then
-					local d = (spot.Inside.Position - here).Magnitude
-					if d < bestD then
-						best, bestD = spot, d
-					end
-				end
-			end
-			if not best then
-				return "none"
-			end
-			if not Game.Survivors.lockerOf(player) then
-				character:PivotTo(best.Exit)
-			end
-			if a == "in" or a == "knock" then
-				task.wait(0.2)
-				Game.Survivors.hide(player, best)
-				task.wait(0.7)
-			end
-			if a == "knock" then
-				local near, nearD = nil, math.huge
-				for _, m in (workspace:FindFirstChild("Minions") or workspace):GetChildren() do
-					local mr = m:IsA("Model") and m.PrimaryPart
-					if mr and m:GetAttribute("Minion") and m:GetAttribute("MinionState") ~= "Dead" then
-						local d = (mr.Position - best.Inside.Position).Magnitude
-						if d < nearD then
-							near, nearD = m, d
-						end
-					end
-				end
-				if near and Game.Minions.toDoor(near, player) then
-					return string.format("%s coming from %.0f studs", near.Name, nearD)
-				end
-				return "no minion"
-			end
-			local at = best.Inside.Position
-			return string.format(
-				"%s at (%.0f, %.0f, %.0f), %.0f studs off; Locked=%s",
-				best.Model.Name,
-				at.X,
-				at.Y,
-				at.Z,
-				bestD,
-				tostring(best.Model:GetAttribute("Locked"))
-			)
-		elseif cmd == "vent" and player and character then
-			-- vent [A|B|C] [1|2] [in]: stand at that end of a school vent (default A, end 1; see
-			-- Map/School VENTS); "in" also crawls in. "vent out" climbs out at the nearer end.
-			-- Returns "<vent> <end> <room>", or what you're crawling through and how far along.
-			if a == "out" then
-				Game.Survivors.unhide(player)
-				local cr = Game.Survivors.crawlOf(player)
-				return if cr then string.format("still in %s at %.1f", cr.vent.Name, cr.s) else "out"
-			end
-			if a == nil and Game.Survivors.crawlOf(player) then
-				local cr = Game.Survivors.crawlOf(player)
-				return string.format("%s at %.1f of %.1f", cr.vent.Name, cr.s, cr.vent.Length)
-			end
-			local name = if typeof(a) == "string" and a ~= "in" then a:upper() else "A"
-			local which = if tonumber(b) == 2 then 2 else 1
-			for _, v in Game.Map.School.Vents or {} do
-				if v.Name == name then
-					local e = v.Ends[which]
-					character:PivotTo(e.Exit)
-					if a == "in" or b == "in" or c == "in" then
-						task.wait(0.2)
-						Game.Survivors.crawl(player, v, which)
-					end
-					return string.format("%s %d %s", v.Name, which, e.Room)
-				end
-			end
-			return "no vent " .. name
-		elseif cmd == "basement" and player and character then
-			-- basement [Furnace|Archive|Storage]: stand in that basement room (default Furnace)
-			local spots = Game.Map.School.Basement or {}
-			local room = if typeof(a) == "string" then a:sub(1, 1):upper() .. a:sub(2):lower() else "Furnace"
-			local at = spots[room]
-			if not at then
-				return "rooms: Furnace, Archive, Storage"
-			end
-			character:PivotTo(CFrame.new(at))
-			return room
 		elseif cmd == "pause" then
 			-- hold every minion still for `a` seconds (default 600); "monster" also pauses the monster;
 			-- "teacher" pauses only the monster (to test minions in peace)
@@ -572,17 +446,6 @@ if RunService:IsStudio() then
 				return { Seen = player:GetAttribute("Seen"), State = Game.Monster.state() }
 			end
 			return "selftest: minion|search|cutscene|seen"
-		elseif cmd == "where" then
-			local school, woods = Game.Map.School, Game.Map.Woods
-			return {
-				FuseBox = school.FuseBox.Position,
-				Generator = school.Generator.Position,
-				Phone = school.Phone.Position,
-				Gate = woods.Gate.Position,
-				MonsterSpawn = school.MonsterSpawn,
-				FuseSpawns = #school.FuseSpawns,
-				Stage = Game.Objectives.stage,
-			}
 		end
 		return "ok"
 	end

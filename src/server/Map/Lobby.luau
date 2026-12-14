@@ -1,6 +1,8 @@
--- Cozy campfire lobby, far from the school. Players gather here, get into one of the camp tents
--- around the edge of the clearing with their friends (server/Tents reads the Tents returned
--- below: who's in, the host's night/mode, leaving), and troll each other before heading out.
+-- Cozy campfire lobby. Players gather here, get into one of the camp tents around the edge of the
+-- clearing with their friends (server/Tents reads the Tents returned below: who's in, the host's
+-- night/mode, leaving), and troll each other before heading out.
+-- (Players are told each tent is a TRUCK: its sign and its Name say so, while its Id stays
+-- "Tent<n>" for server/Tents and the client. Map/TruckLobby is to replace this lobby.)
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -268,7 +270,7 @@ local function buildTent(parent: Instance, index: number, base: CFrame, rng: Ran
 		Material = Enum.Material.Wood,
 		Parent = m,
 	})
-	local sign = Build.label(plank, "TENT " .. index, {
+	local sign = Build.label(plank, "TRUCK " .. index, {
 		TextColor3 = Color3.fromRGB(226, 210, 180),
 		LightInfluence = 0.25,
 	})
@@ -326,7 +328,7 @@ local function buildTent(parent: Instance, index: number, base: CFrame, rng: Ran
 	return {
 		Id = "Tent" .. index,
 		Index = index,
-		Name = "Tent " .. index,
+		Name = "Truck " .. index, -- (what players read: the sign, the panel's title, "... is full.")
 		Model = m,
 		Base = base,
 		Width = W,
@@ -362,16 +364,8 @@ local function paint(t: Terrain, at: Vector3, radius: number, material: Enum.Mat
 end
 
 -- The camp notice board -------------------------------------------------------------------------
--- Weathered MISSING posters, one per night, in Config.Nights order (Read: the story behind it).
--- Each photo hides a pale smiling face (Frame "Smile", off): client LobbyOmens shows it on the
--- posters of the nights you've lived through. Nothing else changes, and nobody says why.
+-- Weathered posters, one per night, in Config.Nights order (Read: the story behind it).
 local NOTICES = {
-	{
-		head = "MISSING",
-		body = "WILLOW CREEK ELEMENTARY\nThe Field Day children\nLast seen June 12, 1987",
-		read = "A school photo, the faces bleached to nothing. In felt pen: "
-			.. '"COACH SAYS HE SAW HIM AT THE PARTY. NOBODY LISTENS TO COACH."',
-	},
 	{
 		head = "WANTED",
 		body = "NIGHT WORK\nDrivers, movers, no questions\nCash every morning",
@@ -436,7 +430,6 @@ local function noticeBoard(model: Instance, base: CFrame)
 			CastShadow = false,
 			Parent = m,
 		})
-		poster:SetAttribute("Night", i)
 		for _, px in { -0.72, 0.72 } do -- (in the corners, clear of the headline)
 			Build.part({
 				Name = "Pin",
@@ -469,7 +462,7 @@ local function noticeBoard(model: Instance, base: CFrame)
 			})
 		end
 		text(n.head, 0.03, 0.12, Enum.Font.SpecialElite, Color3.fromRGB(150, 30, 26))
-		-- The photo: a sepia rectangle with a row of shoulders, and (hidden) the smile.
+		-- The photo: a sepia rectangle with a row of shoulders.
 		local photo = Build.new("Frame", {
 			Name = "Photo",
 			Position = UDim2.fromScale(0.12, 0.17),
@@ -497,40 +490,6 @@ local function noticeBoard(model: Instance, base: CFrame)
 				Parent = photo,
 			})
 			Build.new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = head })
-		end
-		local smile = Build.new("Frame", {
-			Name = "Smile",
-			Visible = false,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(rng:NextNumber(0.3, 0.8), 0.24),
-			Size = UDim2.fromScale(0.17, 0.3),
-			BackgroundColor3 = Color3.fromRGB(226, 220, 204),
-			BackgroundTransparency = 0.25,
-			BorderSizePixel = 0,
-			Parent = photo,
-		})
-		Build.new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = smile })
-		for _, ex in { 0.3, 0.7 } do
-			local eye = Build.new("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(ex, 0.4),
-				Size = UDim2.fromScale(0.2, 0.14),
-				BackgroundColor3 = Color3.fromRGB(150, 18, 14),
-				BorderSizePixel = 0,
-				Parent = smile,
-			})
-			Build.new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = eye })
-		end
-		for k = -2, 2 do
-			Build.new("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5 + k * 0.13, 0.68 + (k * k) * -0.025),
-				Size = UDim2.fromScale(0.14, 0.06),
-				Rotation = k * 14,
-				BackgroundColor3 = Color3.fromRGB(30, 10, 10),
-				BorderSizePixel = 0,
-				Parent = smile,
-			})
 		end
 		text(n.body, 0.62, 0.32, Enum.Font.SpecialElite, INK)
 		local prompt = Build.new("ProximityPrompt", {
@@ -857,20 +816,6 @@ function Lobby.build(parent: Instance)
 		paint(t, at, 5.5, Enum.Material.Ground)
 		paint(t, at + toFire * 5, 6, Enum.Material.Ground)
 		paint(t, at + toFire * 10, 4.5, Enum.Material.Ground)
-	end
-
-	-- The thing at the treeline (client LobbyOmens): a still copy of the teacher (TeacherRig.statue),
-	-- which each client clones for itself now and then.
-	local ok, watcher = pcall(function()
-		local statue = require(script.Parent.Parent.TeacherRig).statue(CFrame.new(0, -400, 0))
-		if statue then
-			statue.Name = "LobbyWatcher"
-			statue.Parent = ReplicatedStorage
-		end
-		return statue
-	end)
-	if not ok then
-		warn("[Lobby] no watcher:", watcher)
 	end
 
 	return {

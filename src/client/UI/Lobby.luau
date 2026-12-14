@@ -1,11 +1,13 @@
 -- Lobby text: no menus, just a few quiet grey lines in the top left corner, a narrow column
 -- (about the width of the in-round battery meter and its hint). The top line says what to do
--- next (get into a tent; the tent panel, UI/Tents, takes over once you're in one); the rest
--- are the controls.
+-- next (get into a truck; its panel, UI/Tents, takes over once you're in one); the rest are the
+-- controls. (Players read "truck"; the code's names for the party pads are still "tent": the
+-- "Tent" attribute read below, UI/Tents, server/Tents.)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Theme)
 local Brightness = require(script.Parent.Parent.Brightness)
@@ -64,11 +66,12 @@ local function refresh()
 	if typeof(waiting) == "string" and waiting ~= "" then
 		statusLabel.Text = waiting .. "\nStarts when everyone's here."
 	elseif player:GetAttribute("Tent") then
-		statusLabel.Text = "In a tent. The host picks the night."
+		statusLabel.Text = "In a truck. The host starts the night."
 	elseif gs:GetAttribute("Phase") ~= "Lobby" and gs:GetAttribute("Teleports") ~= true then
 		statusLabel.Text = "A night's under way. Yours can start after."
 	else
-		statusLabel.Text = "Walk into a tent to start a night (up to 4)."
+		statusLabel.Text =
+			string.format("Walk into a truck to start a night (up to %d).", Config.partySize(Config.DefaultNight))
 	end
 end
 

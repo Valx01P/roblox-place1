@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+## What this repo is
+
+A Roblox robbing game in Luau, synced into Roblox Studio with Rojo. The working title is not
+chosen yet; in the code the game is the mode `Career`. The repo is **public**:
+https://github.com/Valx01P/roblox-place1.
+
+Its sibling is the horror game, https://github.com/Valx01P/roblox-horror, split from this repo
+at tag `split-base` on 2026-12-13. Night 1, the school and the woods live there, not here.
+
+## Docs
+
+- `docs/CAREER.md`: the game's contract. What Career is, its parts, and every decision and fix,
+  dated. Its last section records the split.
+- `docs/NIGHTS.md`: the engine's contract (the night registry, rounds, parties, the monster,
+  minions, searching, the debug hook). The note at its top says which sections are history.
+- `README.md`: setup and the daily loop. `tools/studio/README.md`: the Studio helpers.
+
+## Commands (run from the repo root)
+
+```sh
+~/.rokit/bin/stylua <files you changed>            # format; `stylua --check src` must pass
+~/.rokit/bin/selene src                            # lint: 0 errors, 0 warnings
+~/.rokit/bin/lune run tools/check/compile.luau     # compile check: 0 failed
+~/.rokit/bin/rojo build default.project.json -o build/heist.rbxl
+```
+
+All four must pass before a commit.
+
+## Rules
+
+- **Never `require` a game module from the Studio bridge in a running playtest**
+  (`tools/studio/studio.py lua ...`). That code runs in its own context with its own module
+  cache, so the module loads a second time beside the game's and can break the session: on
+  2026-12-13 a second `PlayerModule` took over the movement keys. Read instances and
+  attributes only. For the game's own state use the debug hook, `tools/studio/dbg.py`, which
+  runs inside the game. The full note is in `tools/studio/README.md`.
+- **Rojo syncs one way**, from the files into Studio. A running playtest keeps the code it
+  started with: stop it and press Play again to test a change.
+- **The whole map is built by code** when the server starts. `Workspace` stays empty in the
+  saved place.
+- **Trucks are called tents in the code.** The lobby's party pads read TRUCK to players, but
+  the identifiers stay as they are: the `Tents` modules (`src/server/Tents.luau`,
+  `src/client/UI/Tents.luau`), `GameState.Tents`, the `Tent` attribute, the `TentSet` /
+  `TentStart` / `TentLeave` requests and the ids `Tent1` to `Tent4`. Don't rename them. Change
+  only the text players see.
+- **Saved data:** don't rename or drop a key in `src/server/Data.luau`. Existing saves hold
+  them.
+- **`assets/CreatorStore.rbxm` is written by Studio** (`tools/studio/rbxm_export.py`). Don't
+  rewrite it with lune: that round trip snaps some rotations (see the split section of
+  `docs/CAREER.md`).
+
+## Commits
+
+Commit with the repo's personal identity, never a work email:
+
+```sh
+git -c user.name="Pablo Valdes" -c user.email="pablovaldes0925@gmail.com" commit ...
+```

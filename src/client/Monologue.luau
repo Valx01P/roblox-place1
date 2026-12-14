@@ -32,7 +32,6 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Areas = require(script.Parent.Areas) -- (where you are: each night's registered places)
-local World = require(script.Parent.World) -- (World.insideSchool: Night 1's school)
 
 local Monologue = {}
 
@@ -878,15 +877,11 @@ local function minionList(): { Model }
 	return out
 end
 
-local function placeAt(p: Vector3, night: string): string
+-- (The "N1School" and "N4..." places in the tables above were the horror game's: its school
+-- was found here by World.insideSchool until 2026-12-13. No area registers those names now.)
+local function placeAt(p: Vector3): string
 	local area = Areas.at(p)
-	if area then
-		return area.name
-	end
-	if night == "Night1" and World.insideSchool(p) then
-		return "N1School"
-	end
-	return ""
+	return if area then area.name else ""
 end
 
 local function snapshot(dt: number, now: number): Snap?
@@ -900,7 +895,7 @@ local function snapshot(dt: number, now: number): Snap?
 	local Controls = deps.Controls
 	local MonsterFX = deps.MonsterFX
 	local night = tostring(gs:GetAttribute("Mode") or "")
-	local place = placeAt(root.Position + Vector3.new(0, 2, 0), night)
+	local place = placeAt(root.Position + Vector3.new(0, 2, 0))
 	local minions = minionList()
 	local minionChase = false
 	for _, m in minions do

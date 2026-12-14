@@ -1,14 +1,13 @@
 -- ModuleScript → ServerScriptService.Server.Gun
 -- The guns (Config.Guns: a pistol and a rifle): each bought once (the buy confirm, client
 -- UI/Confirm, from its hotbar square) and yours for good, both fed from one pocket of rounds found
--- in the nights' containers (Search's `{ ammo = n }` loot, dealt by Gun.scatter), lying out at
--- Night 1's woods camps (Gun.campRounds), dropped by creatures you kill (Minions' `drops`, in a
--- Gun.ammoBox), or bought when the pistol clicks empty.
+-- in the nights' containers (Search's `{ ammo = n }` loot, dealt by Gun.scatter), dropped by
+-- creatures you kill (Minions' `drops`, in a Gun.ammoBox), or bought when the pistol clicks empty.
 --   Clicking with one out: client/Gun sends the camera's look and origin through "Use"
 --   (Items.use → Gun.use). Everything is checked here: owned, a round left, the cooldown, able
 --   to act. Then one round is spent and the shot is cast from the head along the look.
 --   A minion takes Damage (HeadDamage on its Head) through Minions.damage (with { source = "Gun" },
---   so a kind can take a bullet differently: Night 1's grinner may bolt). Seized by one (Minions'
+--   so a kind can take a bullet differently: a grinner may bolt). Seized by one (Minions'
 --   finisher) you can still shoot, from the kill cam, and a hit breaks it off. A friend (same place
 --   as you, as with the bat) is knocked flat from afar, no harm done. A bystander goes down as if
 --   bonked (unless its night says otherwise: Bystanders' onShot). The teacher can't be hurt or
@@ -1588,7 +1587,7 @@ function Gun.buyAmmo(player: Player)
 	task.spawn(pcall, Game.Data.save, player)
 end
 
--- A gun found out there (N1's glovebox): yours until the night ends (Data.lendGear), with
+-- A gun found out there (a night's own find): yours until the night ends (Data.lendGear), with
 -- `rounds` in it. Own one already? Then it's just the rounds. `found` opens the line.
 function Gun.lend(player: Player, id: string, rounds: number, found: string)
 	local gun = Config.Guns[id]
@@ -1693,8 +1692,8 @@ end
 -- A box of rounds lying out ---------------------------------------------------------------------
 -- A small carton of pistol rounds, lid open and the brass showing, standing with its base centre
 -- on `cf` (+Y up off whatever it rests on). E "Take" pockets its `rounds` (Gun.foundAmmo); with
--- full pockets it stays put for someone else. Night 1's camps (Gun.campRounds) and what a dead
--- creature drops (Minions' `drops`) both use it. Never collides, never blocks a ray.
+-- full pockets it stays put for someone else. For what a night leaves lying out, or a dead
+-- creature drops. Never collides, never blocks a ray.
 local CARTON = Color3.fromRGB(118, 104, 76)
 local CARTON_BAND = Color3.fromRGB(140, 52, 42)
 local CASING = Color3.fromRGB(198, 162, 86)
@@ -1771,63 +1770,6 @@ function Gun.ammoBox(cf: CFrame, rounds: number, parent: Instance, onTaken: ((Pl
 	return m
 end
 
--- Night 1: this round's boxes lying out at the woods camps (Game.Map.Camps, from Map/Camps).
-type CampBox = { model: Model, label: string, at: Vector3 }
-local campBoxes: { CampBox } = {}
-
--- Each round (Night 1's reset, after Gun.scatter): Config.CampRounds of the camps, picked at
--- random, get a box of Config.AmmoBox rounds on one of their rests (a cooler's lid, a log). The
--- rest stay bare. Its own dice. They're gone when the round ends, or when the next one deals its
--- own. Returns how many went out.
-function Gun.campRounds(): number
-	for _, b in campBoxes do
-		b.model:Destroy()
-	end
-	local batch: { CampBox } = {}
-	campBoxes = batch
-	local camps = Game.Map and Game.Map.Camps
-	if type(camps) ~= "table" or #camps == 0 then
-		return 0
-	end
-	local roll = Random.new()
-	local cfg = Config.CampRounds or { Min = 2, Max = 3 }
-	local want = math.min(#camps, roll:NextInteger(cfg.Min, cfg.Max))
-	local order = {}
-	for i = 1, #camps do
-		table.insert(order, roll:NextInteger(1, #order + 1), i)
-	end
-	for _, i in order do
-		if #batch >= want then
-			break
-		end
-		local camp = camps[i]
-		local rests = camp.rests
-		if type(rests) == "table" and #rests > 0 and camp.folder and camp.folder.Parent then
-			local cf = rests[roll:NextInteger(1, #rests)] * CFrame.Angles(0, (roll:NextNumber() - 0.5) * 0.5, 0)
-			local model = Gun.ammoBox(cf, Config.AmmoBox, camp.folder)
-			table.insert(batch, { model = model, label = "Camp " .. tostring(camp.name), at = cf.Position })
-		end
-	end
-	-- (Off the map once this round is over.)
-	local mine = Game.Round.token()
-	task.spawn(function()
-		while Game.Round.token() == mine do
-			task.wait(1)
-		end
-		for _, b in batch do
-			b.model:Destroy()
-		end
-	end)
-	if RunService:IsStudio() then
-		local where = {}
-		for _, b in batch do
-			table.insert(where, string.format("%s at %s", b.label, tostring(b.at)))
-		end
-		print(string.format("[Gun] rounds lying out at %d camp(s): %s", #batch, table.concat(where, "; ")))
-	end
-	return #batch
-end
-
 -- Deal this round's boxes of rounds among `list` (Search containers; only the empty ones take
 -- one). Call it after the night has dealt the rest of its loot, so nothing it placed moves: one
 -- or two boxes, and one more with 3+ players. Its own dice, so a night's seeded Random never
@@ -1856,8 +1798,7 @@ function Gun.scatter(list: { any }): number
 	return #placed
 end
 
--- This round's boxes (debug `gun where`): { label, position, taken }, the containers' and then the
--- ones lying out at Night 1's camps.
+-- This round's boxes (debug `gun where`): { label, position, taken }, the containers'.
 -- A night's own boxes of rounds (its Caches) for `gun where`: `list()` returns
 -- { label, position, taken } entries, listed while that night is the round's.
 local nightWhere: { [string]: () -> { any } } = {}
@@ -1869,9 +1810,6 @@ function Gun.where(): { any }
 	local out = {}
 	for _, c in placed do
 		table.insert(out, { label = c.label, position = c.part.Position, taken = c.searched })
-	end
-	for _, b in campBoxes do
-		table.insert(out, { label = b.label, position = b.at, taken = b.model.Parent == nil })
 	end
 	local list = Game and Game.Round and nightWhere[Game.Round.mode]
 	if list then

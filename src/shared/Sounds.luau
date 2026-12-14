@@ -13,14 +13,8 @@ local Sounds = {
 	SchoolDrone = id(9125400975), -- Body Interior Big Rumbly Presence Low Drone (ProSoundEffects) · room tone
 	LightHum = id(4227579935), -- Fluorescent Light Hum (loop) · inside once the power is on
 	GeneratorRun = id(6989262222), -- Diesel Generator · positional loop at the generator
-	-- Night 1's rain (client Rain), once someone is inside the school.
-	RainLeaves = id(9112854438), -- Rain On Leaves 1 (ProSoundEffects) · outdoors
-	RainRoof = id(9112853653), -- Rain Hitting Roof 2 (ProSoundEffects) · indoors, muffled
-	RainSplatter = id(9112857764), -- Rain Splatty Asphalt And Wood Roof 2 · under the roof holes
 
-	-- Music: only the final Escape run (client Music). None at rest, none when he spots you.
-	ChaseMusic = id(80586845389169), -- Horror Chase (DistrokidOfficial) · starts at its 24 s build
-	ChaseHit = id(9041752524), -- Eyes Scream Horror Hit (APMOfficial) · (unused: no spotted sting)
+	-- No music. (The rain and the chase music were the horror game's, and went with it.)
 	Heartbeat = id(9043365842), -- HEARTBEAT 02 96BPM (APMOfficial)
 
 	-- Stingers / scares
@@ -78,7 +72,7 @@ local Sounds = {
 	Bang = id(109093251834527), -- Distant metal banging
 	PropBump = id(9113480917), -- Body Fall Thud 1 (ProSoundEffects) · kicked clutter, played soft + high
 	DoorCreak = id(9120839010), -- Wood Door Creak Squeak 2 (ProSoundEffects)
-	-- Lobby omens (client LobbyOmens): something out past the tents.
+	-- Something stepping through the brush (the cave creeps' cues: Server.Nights.Career.Creeps).
 	LeafStep = id(9114518233), -- Foliage Movement 1 (ProSoundEffects) · a step through the brush
 	TwigSnap = id(9119232904), -- Small Branch Break Cracks Snaps 8 (ProSoundEffects)
 
@@ -102,6 +96,39 @@ local Sounds = {
 	StalkCrash1 = id(9114518077), -- Foliage Movement 1 (Bursting Through Thick Hedge, Branches Snapping), 1.7 s · running
 	StalkCrash2 = id(9114518070), -- Foliage Movement 2 (Bursting Through Thick Hedge...), 2.0 s
 	StalkCrash3 = id(9120258724), -- Tree Branches Breaking Snapping Cracking 1, 0.9 s
+
+	-- The creatures' sounds. These were the horror game's Night 1 sounds (Shared.Nights.Night1), which
+	-- moved to its own repository on 2026-12-13; the names keep their N1 prefix because the engine
+	-- (Minions, Bystanders) and Career's creatures (Server.Nights.Career.Creatures, Creeps, Bigfoot,
+	-- SpellBook) play them by these names. The ids and names are unchanged.
+	N1DoorBang = id(1837829565), -- HIT-Door Slam 02 (APM) · a door thrown open
+	N1RatHit = id(9113525391), -- Body Impact 1 (ProSoundEffects) · the bat connects
+	N1RatSkitter = id(9126280858), -- Wood Skitter Scraping Dried Palm Frond (ProSoundEffects) · claws, before a pack comes out
+	-- The hall thing (Career's creeper).
+	N1CreepHiss = id(9113989919), -- Creature Vocal Spider Hiss Exhale 1 (ProSoundEffects) · the hall thing sees you / is lit
+	N1CreepSlash = id(9113453649), -- Blade Scrape Slide Metal Bar Against Knife 5 (ProSoundEffects) · its blade fingers
+	N1CreepHit = id(9116484222), -- Meat Chop Big Meaty Impacts 5 (ProSoundEffects) · the bat connects
+	N1CreepDie = id(9113987655), -- Creature Vocal Huge Groan Spider Screech 1 (ProSoundEffects)
+	-- The woods thing (Career's grinner).
+	N1GrinShriek = id(9125474863), -- Creature Screech Pterodactyl Vocals Screams (ProSoundEffects) · the woods thing spots you
+	N1GrinBite = id(9125475729), -- Creature Vocal Spider Growl Belch Hiss Snarl (ProSoundEffects) · it strikes
+	N1GrinHit = id(9113542363), -- Bone Cracks 10 (ProSoundEffects) · the bat connects
+	N1GrinDie = id(9113988323), -- Creature Vocal Pterodactyl Death Shriek 5 (ProSoundEffects)
+	-- The cave creeps (Server.Nights.Career.Creeps).
+	N1CaveAlert = id(9113987788), -- Creature Vocal Huge Groan Spider Screech 2 (ProSoundEffects) · it's onto you
+	N1CaveBite = id(9113538757), -- Bone Cracks 4 (ProSoundEffects) · its claws find you
+	N1CaveHit = id(9113542694), -- Bone Cracks 16 (ProSoundEffects) · the bat lands
+	N1CaveDie = id(9125652949), -- Male Scream Short Yelling Bursts Death Cries (ProSoundEffects)
+	-- The big one in the woods (Server.Nights.Career.Bigfoot and Creatures).
+	N1BigfootRoar = id(9120047949), -- Tiger Roars 6 (ProSoundEffects) · it has seen you / it calls them
+	N1BigfootRear = id(9114630281), -- Goliath Vocal Deep Growling Voice 46 · a light in its eyes
+	N1BigfootCharge = id(9116302511), -- Lion Roar Short Blast Attack Angry Sharp 4 · it comes
+	N1BigfootHuff = id(9112863325), -- Rumble Breath Growl 2 (ProSoundEffects) · winded / turning
+	N1BigfootMaul = id(9125629454), -- Lion Roar Short Attack Lunge Jumping Fightin · its blow
+	N1BigfootHurt = id(9120038597), -- Tiger Growls 2 (ProSoundEffects) · a bat hit
+	N1BigfootDie = id(9125628981), -- Lion Roar Painful Bellows Cries Whines Gargl · down for good
+	N1BigfootThud = id(9113480917), -- Body Fall Thud 1 (ProSoundEffects) · it hits something / someone
+	N1TreeCrack = id(9126239755), -- Wood Crack Thick Splintering Bursts Creaking (ProSoundEffects) · a charge into a tree
 }
 
 -- Night configs (Shared.Nights.<id>) add their own sounds as `Sounds = { Name = "rbxassetid://..." }`.

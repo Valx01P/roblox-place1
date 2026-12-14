@@ -1427,8 +1427,10 @@ local function create()
 		pausedUntil = 0 -- (a cutscene at the end of the last night mustn't hold this one still)
 		profile = prof
 		pacing = pacingFor(prof)
-		local spawnAt = if prof then prof.spawn else (Game.Map.School.MonsterSpawn or Vector3.new(0, 5, 40))
-		patrolPoints = if prof then prof.patrol else Game.Map.School.PatrolPoints
+		-- (Every night passes a profile. With none there is no map of his own to read: he stands at
+		-- this spot and has nowhere to patrol.)
+		local spawnAt = if prof then prof.spawn else Vector3.new(0, 5, 40)
+		patrolPoints = if prof then prof.patrol else {}
 		local agent = table.clone(DEFAULT_AGENT)
 		for k, v in (prof and prof.agent) or {} do
 			agent[k] = v

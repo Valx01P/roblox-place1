@@ -3,8 +3,8 @@
 --   Slap       knocks the friend in front of you off their feet for a moment. Loud.
 --   Jumpscare  a screaming face on one nearby friend's screen (theirs only).
 --   Fart       a loud fart at your feet. In a round the monster hears it at once and rushes there.
---   Bigfoot    (Night 1, two or more of you) sends the big one in the woods after the friend
---              nearest your crosshair (else the nearest): the night does it (Night.onTroll).
+-- (A fourth, Bigfoot, was the horror game's Night 1's and went with it on 2026-12-13. Charges of it
+-- in a save are kept there untouched: server/Data's keptTrolls.)
 -- Charges live in "Troll_<Id>" attributes (server/Data saves them). Owned trolls are hotbar
 -- items (Config.Items, built from Config.Shop): equip one, click, and Items.use lands here.
 -- Everything is checked here: price, charges, range, line of sight, cooldowns, a spam limit.
@@ -28,7 +28,6 @@ for _, troll in Config.Shop do
 end
 
 local PINK = Color3.fromRGB(255, 160, 210)
-local QUIET = Color3.fromRGB(232, 224, 210)
 local WARN = Color3.fromRGB(255, 160, 160)
 local DANGER = Color3.fromRGB(255, 90, 80)
 local MISS_COOLDOWN = 0.6 -- a miss costs no charge and only a short wait
@@ -198,57 +197,10 @@ local function fart(player: Player, me: BasePart): boolean
 	return true
 end
 
--- The other living survivor nearest your crosshair (within the troll's Cone, flat), else the
--- nearest one anywhere.
-local function friendAimedAt(player: Player, me: BasePart, look: Vector3, cone: number): Player?
-	local minDot = math.cos(math.rad(cone))
-	local aimed, bestDot = nil, minDot
-	local near, nearD = nil, math.huge
-	for _, other in Game.Survivors.alivePlayers() do
-		if other == player then
-			continue
-		end
-		local r = root(other)
-		if not r then
-			continue
-		end
-		local f = flat(r.Position - me.Position)
-		local d = f.Magnitude
-		local dot = if d > 0.1 then look:Dot(f.Unit) else 1
-		if dot >= bestDot then
-			aimed, bestDot = other, dot
-		end
-		if d < nearD then
-			near, nearD = other, d
-		end
-	end
-	return aimed or near
-end
-
--- Bigfoot: the night that's on sends it (Night.onTroll(player, id, victim) -> landed, line).
-local function bigfoot(player: Player, me: BasePart, look: Vector3): boolean
-	local troll = byId.Bigfoot
-	local night = Game.Round.night()
-	if not night or Game.Round.mode ~= troll.Night or type(night.onTroll) ~= "function" then
-		return false
-	end
-	local victim = friendAimedAt(player, me, look, troll.Cone or 35)
-	if not victim then
-		notify(player, "🦶 Nobody else out there.", QUIET)
-		return false
-	end
-	local landed, line = night.onTroll(player, troll.Id, victim)
-	if typeof(line) == "string" then
-		notify(player, line, QUIET)
-	end
-	return landed == true
-end
-
 local USE: { [string]: (Player, BasePart, Vector3) -> boolean } = {
 	Slap = slap,
 	Jumpscare = jumpscare,
 	Fart = fart,
-	Bigfoot = bigfoot,
 }
 
 -- Using one (from Items.use while it's equipped) ----------------------------------------------

@@ -1,9 +1,15 @@
 -- ModuleScript → ServerScriptService.Server.Tents
+-- The lobby's party pads. Players are told they are TRUCKS (every notice, sign and panel says
+-- truck); the code still calls them tents, and those names are kept on purpose: this module,
+-- GameState.Tents, the "Tent" player attribute and the "TentSet" / "TentStart" / "TentLeave"
+-- requests (see CLAUDE.md). The rest of this header uses the code's word.
+--
 -- The lobby's party tents (built by Map/Lobby). Walk up to the door (or right in) and you're in;
 -- jump (SPACE: client/UI/Tents sends "TentLeave"), walk out or press LEAVE to go. Leaving puts
 -- you out past the door, and that tent won't take you again until you've walked clear of its door
 -- (else stepping out would put you straight back in). The first one in is the host, who picks:
---   • the night (Night N+1 opens once someone in the tent has escaped Night N: Data.nightsBeaten),
+--   • the night (one for now, Career; with more, Night N+1 opens once someone in the tent has
+--     escaped Night N: Data.nightsBeaten),
 --   • the mode (Config.Modes: Easy 3 lives each, Medium 2, Hard 1),
 --   • friends only (only the host's Roblox friends can get in) and the party size (1-4),
 -- then presses START. After Config.TentCountdown seconds everyone inside leaves together: to
@@ -12,8 +18,8 @@
 --
 -- Replicated state, for the tent panel (client/UI/Tents): GameState.Tents.<TentN> folders with
 --   Name, Index, Host (UserId; 0 = empty), Members ("id,id,..." in join order), Night, Mode,
---   FriendsOnly, MaxPlayers, Countdown (0 = not counting), Launching, Unlocked ("Night1,..."),
---   Locks ("Night2=Escape Night 1 first;...");
+--   FriendsOnly, MaxPlayers, Countdown (0 = not counting), Launching, Unlocked ("Career,..."),
+--   Locks ("<NightId>=<why not>;...");
 -- plus each player's "Tent" attribute (the TentN they're in, or nil).
 -- Requests: "TentSet" (key, value) and "TentStart" from the host; "TentLeave" from anyone inside.
 
@@ -255,7 +261,7 @@ local function leave(player: Player, tent: Tent, outside: boolean)
 		tent.launching = false
 	elseif i == 1 then
 		cancelCountdown(tent, player.DisplayName .. " left. Countdown stopped.")
-		notify(tent.members[1], "You're the host now. Pick a night, press START.")
+		notify(tent.members[1], "You're the host now. Press START when you're ready.")
 	end
 	if lockReason(tent, tent.night) then
 		tent.night = defaultNight(tent)
@@ -280,7 +286,7 @@ local function joinBlock(player: Player, tent: Tent): (string | boolean)?
 		if yes == nil then
 			return false
 		elseif not yes then
-			return host.DisplayName .. "'s tent is friends only."
+			return host.DisplayName .. "'s truck is friends only."
 		end
 	end
 	return nil
@@ -310,7 +316,7 @@ local function join(player: Player, tent: Tent, placeInside: boolean)
 		tent.friendsOnly = false
 		tent.night = defaultNight(tent)
 		tent.maxPlayers = Config.partySize(tent.night)
-		notify(player, "You're the host. Pick a night and mode, then START.")
+		notify(player, "You're the host. Pick a mode, then START.")
 	end
 	if placeInside then
 		local c = player.Character

@@ -1,4 +1,11 @@
-# Career mode (the second level): night heists
+# Career mode: night heists (the game)
+
+**2026-12-13:** this is the whole game now. It began as the second level ("Night 2") of a horror
+game; that game (Night 1, Willow Creek Elementary) moved to
+https://github.com/Valx01P/roblox-horror, split from this repo at tag `split-base`. What was
+removed and what moved is in "The split" at the end of this file. Where the text below says
+"Night 2" or "the second level", or points at Night 1's files, read it as history. The engine
+Career plugs into is described in `docs/NIGHTS.md`.
 
 The user's brief, 2026-12-11 (condensed; the full words are in the session):
 
@@ -21,8 +28,10 @@ The user's brief, 2026-12-11 (condensed; the full words are in the session):
 
 ## Identity
 
-- Night id **`Career`**. `Config.Nights = { "Night1", "Career" }`. It's shown as **Night 2**
-  (`Difficulty.Name = "Night 2"`, `Title = "Night Shift"` placeholder, `Place = "BASE CAMP"`).
+- Night id **`Career`**. `Config.Nights = { "Career" }` and `Config.DefaultNight = "Career"`
+  (until the 2026-12-13 split: `{ "Night1", "Career" }`, shown as Night 2). It's shown as
+  **Night Shift** (`Difficulty.Name = "Night Shift"`, `Title = "Night work"`, both placeholders
+  until the game has a name; `Place = "BASE CAMP"`).
 - It replaces Camp Sundown (`Night4`). Don't edit, move or delete anything under
   `src/*/Nights/Night4*`. If you need Night 4 code (Kit builders, `World` terrain helpers, `Pack`
   and `Tactics` for dogs, `Attention`), **copy** it into `Career/` with a `-- (from Night4/X)`
@@ -3503,3 +3512,104 @@ sections above say what was seen. What changed on the way, and what was added af
   Not yet seen live: the car through each pane, the text signs, the raised roof from the
   street, eight officers standing and pathing, and whether a street lamp or sign can now land
   in front of the wider approach (`Layout` keeps them off the lot's mouth only).
+
+# The split (2026-12-13): the horror game moved out
+
+Until tag `split-base` this repo held two games: the horror game (Night 1, Willow Creek
+Elementary) and Career. The horror game now lives in https://github.com/Valx01P/roblox-horror.
+This repo is Career only, on the same Roblox place and the same saved player data. Career's
+rules and numbers did not change. Lint, the compile check and `rojo build` pass. **None of it
+has been seen live in Studio yet.**
+
+## Removed (all of it is in the horror repo, and in this repo's history up to `split-base`)
+
+- **Night 1:** `src/server/Nights/Night1/` (Attention, Bigfoot, Car, Classmates, Creeps, Enemies,
+  Footlocker, Hazards, Prologue, Radio, Story, init), `src/client/Nights/Night1/` (Car, Kids,
+  Radio, init) and `src/shared/Nights/Night1.luau`.
+- **Its engine parts:** `src/server/Objectives.luau`; `src/server/Combo.luau` with the client's
+  `UI/Combo.luau` (combination locks: only the footlocker had one).
+- **Its map:** `src/server/Map/School.luau`, `Woods.luau`, `Camps.luau`, `Hides.luau` and
+  `Landmarks.luau`, and the school and woods dressing in `Map/Props.luau`, which keeps the
+  lobby's dressing only.
+- **Client modules only it used:** `LobbyOmens`, `Crawl`, `Clutter`, `Music`, `Rain`.
+- **From `Config`:** `Difficulty.Night1`, the modes' `CarDamages`, `Noise.GeneratorPull`,
+  `Noise.FuseInsert` and `Noise.Phone`, every reward but `Participate` and `Escape`,
+  `CampRounds`, and the Bigfoot prank (its `Shop` entry and its icon id).
+- **From `Sounds`:** `RainLeaves`, `RainRoof`, `RainSplatter`, `ChaseMusic`, `ChaseHit`.
+- **Calls:** the client requests `ComboTry` and `Kick`; the debug commands `hide`, `potty`,
+  `shed`, `outhouse`, `vent`, `basement` and `where`; `Gun.campRounds`; `Map.isInsideSchool`,
+  `Map.resetLoose` and `Map.kickLoose`; `Props.loosen`, `resetLoose` and `kickLoose`.
+- **In the lobby:** the MISSING notice for Willow Creek, the smiling face on a beaten night's
+  poster, and the treeline omens.
+
+## Moved, because Career uses it
+
+- `Night1/Bigfoot`'s data (`KILL`, `TUNE`, `REAR_ANIM`) is `src/server/Nights/Career/Bigfoot.luau`,
+  the same numbers. `Night1/Creeps`'s `KIND` and `def(Game)` are
+  `src/server/Nights/Career/Creeps.luau`, the same code. `Career/Creatures` requires both from
+  its own folder, inside the same `pcall`s as before.
+- The 24 `N1*` sound ids that `Minions`, `Bystanders` and Career play (the door bang, the rat,
+  the creep, the grinner, the cave creep, bigfoot, the tree crack) are in
+  `src/shared/Sounds.luau` under the same names.
+- The terrain's look for the whole place (nine material colours, the water, `Decoration`, and
+  the one `Terrain:Clear()` at boot) was set by `Map/Woods`. It is in `src/server/Map/init.luau`
+  with the same values, and Career's ground reads it.
+- `ReplicatedStorage.LobbyWatcher`, the still teacher that the Jumpscare prank's face is cloned
+  from (client `UI/Scares`), was made by `Map/Lobby`. `Map/init` makes it now, so it is there
+  whichever lobby gets built.
+
+## What changed for one game
+
+- `Config.Nights = { "Career" }` and `Config.DefaultNight = "Career"`. The night is shown as
+  "Night Shift" (was "Night 2") and its `Title` is "Night work"; both are placeholders.
+- `Map.build()` builds the lobby only and returns `Map.Lobby` (`Model`, `Center`, `Spawn`,
+  `SpawnCFrame`, `Tents`). `Server.Tents` reads `Tents`; `Map/Props` reads `Center`, `Model` and
+  each tent's `Base` and `Depth`.
+- A party pad opens Career on a fresh save: with one night there is no "Escape ... first" lock.
+  If Career's module fails to load, or its map fails to build, there is no other night to fall
+  back on: the pads say "Not open yet", `Round` warns `[Round] no night to start`, and everyone
+  stays in the lobby.
+- A teleport or a debug call that still names `Night1` gets Career (`Config.getDifficulty` and
+  `Round` fall back to the default night). Debug `start` with no night starts Career.
+- `Monster.spawn` with no profile no longer reads the school: the monster stands at (0, 5, 40)
+  with no patrol. Career always passes a profile.
+- `Vehicles/FreeCar` sends its own notices (the same `Notify` event `Objectives.notify` sent).
+- **Players read "truck" where the code says "tent"**: the lobby's signs, the pad's panel and
+  the notices. The identifiers are as they were: `Server.Tents`, the client's `UI/Tents`,
+  `GameState.Tents`, the `Tent` attribute, the `TentSet` / `TentStart` / `TentLeave` requests
+  and the ids `Tent1` to `Tent4`. The lobby itself is still the campfire with canvas tents
+  until the truck lobby (`Map/TruckLobby`) is wired in.
+
+## Saved data
+
+Nothing was renamed or dropped in `src/server/Data.luau`. The payload is still `Coins`,
+`Escapes`, `Trolls`, `NightsBeaten`, `Gear`, `Ammo`, `Brightness` and `Career`.
+
+- `NightsBeaten` still tops out at 2 (`MAX_NIGHTS_BEATEN = math.max(#Config.Nights, 2)`), so a
+  save that holds 2 is not written back as 1. With one night nothing is gated on it.
+- Charges of a prank that is no longer sold (Bigfoot) are kept as loaded and written back
+  unchanged (`keptTrolls`). They can't be used or seen.
+
+## Left as it is
+
+- `Config.Items.Cutters` and `Fuse`, `Config.Tags`, `Config.Struggle`, the rest of
+  `Config.IconImages` and the `Night4` placeholder stay, because Career's debug hotbar, the
+  self-test or shared code read them.
+- Dead but harmless: the client's `World` and `Atmosphere` still grade a "school" box at the
+  origin (nothing is built there); `Monologue` holds Night 1 and Night 4 lines no area triggers;
+  the server half of vent crawling is still in `Survivors`; the project file still sets
+  `SoundService.AmbientReverb = "Hallway"`.
+- "Camp" wording that players see is unchanged: "BASE CAMP", "back to camp", "main camp",
+  "CAMP NOTICES".
+- **`assets/CreatorStore.rbxm` was not pruned.** 24 top-level templates are named by no code
+  now (StudentDesk, SchoolChair, ChairStack, WasteBasket, WetFloorSign, JanitorCart, MopBucket,
+  Bookcase, Books, BookPile, LunchTray, MilkCarton, WaterFountain, BallRack, TVCart, ToyBlocks,
+  OfficeChair, ToiletPaper, MusicStand, PaperTowelDispenser, Tent, CollapsedTent, Gravestone,
+  GravestoneRIP: 411 instances, about 210 KB). Seven more are unused but generic (PortaPotty,
+  ToolShed, CardboardBox, OpenBox, WreckedCar, BrokenFence, WoodSign). Writing the file with
+  lune (`roblox.serializeModel`) is not lossless: it leaves every instance and property in
+  place but snaps 446 rotations that are almost square to exactly square (385 of them in
+  templates the game keeps, by up to 0.154 degrees, in `CFrame`, `PivotOffset`, weld `C0` / `C1`
+  and `WeldConstraint.CFrame0`), and it drops the file's `ExplicitAutoJoints` flag. So the file
+  is as it was. To prune it, delete the templates in Studio and save the store with
+  `tools/studio/rbxm_export.py`, as for any other change to it.

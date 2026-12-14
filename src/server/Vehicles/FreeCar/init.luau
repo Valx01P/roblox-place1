@@ -173,11 +173,7 @@ local function canAct(player: Player): boolean
 end
 
 local function notify(player: Player, text: string)
-	if Game and Game.Objectives and Game.Objectives.notify then
-		Game.Objectives.notify(player, text, WARM)
-	else
-		Net.Event:FireClient(player, "Notify", text, WARM)
-	end
+	Net.Event:FireClient(player, "Notify", text, WARM)
 end
 
 local function fire(sub: string, c: any, a: any?, b: any?, d: any?)

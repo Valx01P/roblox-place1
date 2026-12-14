@@ -1,5 +1,38 @@
 # Nights: how a night plugs into the game
 
+> **2026-12-13: read this first.** This repo is now the robbing game only. `Config.Nights` is
+> `{ "Career" }`, and the game's own contract is `docs/CAREER.md`. Night 1 (Willow Creek
+> Elementary) moved to https://github.com/Valx01P/roblox-horror, which was split from this repo
+> at tag `split-base`. This file stays as the **engine contract**: the night registry, `Round`,
+> parties and modes, lives, the `Game.Nights` helpers, the monster profile, `Minions`, `Search`,
+> cutscenes, stealth and the debug hook all work as written below, and Career plugs into them.
+>
+> What below is history in this repo (that code is in the horror repo or in `backup/`):
+>
+> - The two opening paragraphs after this note, and every line that says Career is the second
+>   level or is shown as Night 2. It is the only game here, shown as "Night Shift".
+> - **Design rules**: written for the horror nights. Where they differ from `docs/CAREER.md`,
+>   that file wins.
+> - **World space**: only the lobby is built near the origin now, at (0, 2, 1600).
+>   `Map.build()` builds it and returns `Map.Lobby` and nothing else. `Map/init` clears the
+>   Terrain once at boot and sets the material colours and the water that every map shares
+>   (Night 1's woods used to do this). A night still must never call `Terrain:Clear()`.
+> - In **Parties, modes and the `difficulty` table**: the `CarDamages` column.
+> - In **Other systems you can use**: the hide builders (`Map/Hides`; `Survivors.registerLockers`
+>   is still there, but nothing calls it), vents and crawling (`client/Crawl`; the server half in
+>   `Survivors` is unused), combination locks (`Game.Combo`), `Game.Gun.campRounds` and
+>   `Config.CampRounds`, loose props and the kick (`Props.loosen`, `Map.kickLoose`), and the
+>   client's `Music`, `Rain` and `Clutter`.
+> - **Night 1's objective hooks** (`Game.Objectives` is gone) and **Night 1's woods attention**.
+> - In **Per-night extras** and **Enemies per night**: everything listed under Night 1, like the
+>   nights cut before it. The enemy kinds are still in `Minions`. The two data tables Career's
+>   creatures borrowed from Night 1 are now `Career/Bigfoot` (`KILL`, `TUNE`, `REAR_ANIM`) and
+>   `Career/Creeps` (`KIND`, `def`), and the `N1*` sound ids they play are in `Shared/Sounds`.
+> - **The lobby**: the notice per night, the smiling face on a beaten night's poster and the
+>   omens (`client/LobbyOmens`) are gone. Players read TRUCK where the code says tent.
+> - **Testing in Studio**: `hide`, `potty`, `shed`, `outhouse`, `vent`, `basement` and `where`
+>   are gone from the debug hook. `start` with no night starts `Config.DefaultNight` (Career).
+
 Each night is its own map with its own objectives. The monster is the same on every night:
 the teacher (`src/server/TeacherRig.luau`, a nameless skinned R15 from
 `CreatorStore.Monsters.Teacher`). Each night's profile changes how he hunts, never who he is.

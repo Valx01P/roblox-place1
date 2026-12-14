@@ -17,10 +17,11 @@
 --   Night.onRequest(player, action, value)? night input from the client ("Drive")
 --   Night.debug: { [string]: (player, a, b) -> any }?   Studio playtest helpers
 --
--- Maps are built far apart so nights never overlap: Night 1 near the origin (woods ±730,
--- lobby at z=1600), the career mode (shown as Night 2: x 3000..5000, z -1000..1000) around
--- x=4000, Night 4 (Camp Sundown, out of Config.Nights: a 4800-stud square, x -2400..2400,
--- z -6400..-1600) around z=-4000 (Nights.ORIGINS). (The old Nights 2 and 3 were cut.)
+-- Maps are built far apart so nothing overlaps: the lobby at z=1600 (Server.Map), the career
+-- mode (the game: x 3000..5000, z -1000..1000) around x=4000 (Nights.ORIGINS). The ground round
+-- the origin is empty: the horror game's Night 1 stood there (woods ±730) until it moved to its
+-- own repository on 2026-12-13. Night 4 (Camp Sundown, retired: a 4800-stud square, x -2400..2400,
+-- z -6400..-1600) had the ground around z=-4000.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -33,7 +34,6 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Nights = {}
 
 Nights.ORIGINS = {
-	Night1 = Vector3.zero,
 	Night4 = Vector3.new(0, 0, -4000),
 	Career = Vector3.new(4000, 0, 0), -- x 3000..5000, z -1000..1000 (docs/CAREER.md)
 }
@@ -549,7 +549,7 @@ end
 function Nights.awaitClients(id: string, players: { Player }, timeout: number)
 	local night = loaded[id]
 	if not night or not night.build then
-		return -- (Night 1's map is Server.Map's: every client has it from the start)
+		return -- (a night with no map of its own to build: every client has all there is from the start)
 	end
 	local t0 = os.clock()
 	while os.clock() - t0 < timeout do
@@ -588,7 +588,7 @@ function Nights.init(game_)
 		end
 		loaded[id] = night
 		if not night.build then
-			built[id] = true -- (Night 1: its map is Server.Map's)
+			built[id] = true -- (no build hook: nothing of its own to build)
 		end
 	end
 	if not lazy() then

@@ -820,9 +820,8 @@ function Survivors.init(game_)
 			Survivors.unhide(player, true)
 		end
 	end)
-	-- Night 1's school vents (Map/School: VENTS).
-	local school = game_.Map and game_.Map.School
-	Survivors.registerVents(school and school.Vents or {})
+	-- (Vents: a night that builds any registers them with Survivors.registerVents. The horror
+	-- game's school had three; nothing here has one, and the client's half, Crawl, went with it.)
 
 	local noiseClock = 0
 	local bushClock = 0

@@ -1,5 +1,5 @@
 -- ModuleScript → ReplicatedStorage.Shared.Nights.Career
--- The second level (shown as Night 2): career mode, night heists. Pure data (no requires): merged
+-- The game (shown as Night Shift): career mode, night heists. Pure data (no requires): merged
 -- into Config / Sounds at boot, plus the gear's attribute helpers (A, phase 2: they only read and
 -- write player attributes). The contract between its parts is docs/CAREER.md.
 --
@@ -778,8 +778,8 @@ return {
 	BaseYard = { x0 = 4700, x1 = 4850, z0 = 715, z1 = 835 },
 
 	Difficulty = {
-		Name = "Night 2",
-		Title = "Night Shift",
+		Name = "Night Shift", -- (was "Night 2", with this as its Title, beside the horror game's Night 1)
+		Title = "Night work",
 		Locked = false,
 		Color = Color3.fromRGB(214, 190, 140),
 		Blurb = "Whatever's in the truck by morning is yours.",

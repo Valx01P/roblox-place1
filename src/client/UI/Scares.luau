@@ -33,7 +33,7 @@ local holdingIntro = false
 local cameraLocked = false
 
 -- The jumpscare: the teacher's face, right up against yours ------------------------------------
--- A local copy of the lobby's still figure (ReplicatedStorage.LobbyWatcher, server Lobby) held in
+-- A local copy of the teacher's still figure (ReplicatedStorage.LobbyWatcher, server Map) held in
 -- front of the camera for a moment, lit from below, with a line in his low voice.
 
 -- His voice (the same as server TeacherRig.attributes).

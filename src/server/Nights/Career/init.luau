@@ -1,5 +1,5 @@
 -- ModuleScript → Server.Nights.Career (folder-module)
--- The second level (shown as Night 2): career mode. A crew of 1–4 starts in the back of a box
+-- The game (shown as Night Shift): career mode. A crew of 1–4 starts in the back of a box
 -- truck at base camp, picks a job, robs a neighborhood at night, and is driven home at 7 AM with
 -- whatever made it into the truck; at base they sell the haul and spend it on upgrades. The
 -- contract between its parts is docs/CAREER.md; the night contract is docs/NIGHTS.md.

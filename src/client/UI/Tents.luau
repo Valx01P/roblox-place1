@@ -1,4 +1,6 @@
--- The tent panel: shows while you're in one of the lobby's party tents (server/Tents). The host
+-- The truck panel: shows while you're in one of the lobby's party pads (server/Tents). Players
+-- read TRUCK everywhere; the code's names stay "tent" on purpose (this module, GameState.Tents,
+-- the "Tent" attribute, the "TentSet" / "TentStart" / "TentLeave" requests). The host
 -- picks the night (locked ones greyed out, with why), the mode (lives each), friends only and
 -- the party size, then presses START; everyone else sees the same choices and the countdown.
 -- The cursor is free while the panel is up (a Modal button). To leave: jump (SPACE, a gamepad's A,
@@ -195,7 +197,7 @@ local function refresh()
 			else "Everyone's in. Press START."
 	else
 		startButton.Text = "WAITING FOR " .. string.upper(hostName)
-		statusLabel.Text = hostName .. " picks the night and starts it."
+		statusLabel.Text = hostName .. " starts the night."
 	end
 	local canStart = isHost and not launching and (countdown > 0 or not busyHere)
 	startButton.BackgroundColor3 = if canStart then Color3.fromRGB(150, 34, 30) else IDLE
@@ -391,7 +393,7 @@ function Tents.init()
 		Size = UDim2.new(1, 0, 0, 30),
 		TextSize = 14,
 		TextColor3 = C.Muted,
-		Text = "LEAVE THE TENT",
+		Text = "LEAVE THE TRUCK",
 		LayoutOrder = 41,
 		Parent = panel,
 	})

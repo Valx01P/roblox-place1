@@ -6,7 +6,7 @@
 -- one's `night bigfoot`), none of init, start, stop or reset.
 --
 -- The kinds, most common first (Monsters' table):
---   Creep    cave creeps in groups, plain and pale bodies mixed (Night 1's own def: Night1/Creeps.def)
+--   Creep    cave creeps in groups, plain and pale bodies mixed (the horror game's def, kept: Career/Creeps.def)
 --   Grinner  the long-legged grinning thing (Career's own since phase 1): trails you tree to tree,
 --            and out here it's quick: faster than you can run (QUICK, 2026-12-13)
 --   Hall     the tall thin thing from the school's halls, out here in the dark: a beam pins it,
@@ -20,7 +20,7 @@
 --   Dog      woods dogs, a pair now and then (a minor kind: Night 4's, copied in phase 1)
 --   Bigfoot  the big one, after the crew has killed a grinner tonight, once a night (a copy of
 --            Night1/Bigfoot's brain: its charge, the rear-up in a torch beam, its calls, its
---            second wind and its kill, Night1/Bigfoot.KILL). Career's own since 2026-12-13: twice
+--            second wind and its kill, Career/Bigfoot.KILL). Career's own since 2026-12-13: twice
 --            the health, it never backs off, and up from its second wind it's enraged for good
 --            (faster than you can run, and it calls twice as many)
 --   BigGrinner, BigShade   what the big one calls out of the trees, about half and half: the
@@ -86,7 +86,6 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Server = script.Parent.Parent.Parent
 local EnemyRig = require(Server.EnemyRig)
 local Steer = require(Server.Steer)
-local Night1 = Server.Nights:FindFirstChild("Night1")
 
 local Creatures = {}
 
@@ -1420,13 +1419,13 @@ end
 -- up and stop; it plants, huffs and charges in a straight line (side-step it, and into a tree it's
 -- stunned); its bites knock you flat more often than not; it never goes for anyone in a car or in
 -- a lit house. The first time it's killed it only plays dead (Minions' second wind), then gets up
--- at half its health. Its kill: Night1/Bigfoot.KILL. Driven into, it throws the car (FreeCar) and
+-- at half its health. Its kill: Career/Bigfoot.KILL. Driven into, it throws the car (FreeCar) and
 -- rears up roaring (Creatures.carHit).
 -- Career's own since 2026-12-13 (the user: "the big foot monster should always run after you, it
 -- never runs away, and when it gets knocked down and comes up, its super fast and can spawn twice
 -- as many monsters, it also has double hp, and the monsters it spawns are fast grinners and those
 -- fast shadow creeps that are unpredictable"). Its numbers are OWN's, below; Night 1's big one
--- (Night1/Bigfoot, and its TUNE, only read here) is as it was.
+-- (Career/Bigfoot now, and its TUNE, only read here) is as it was.
 --   It never backs off. A bullet used to send it running one time in five; now whoever hurts it,
 --     seen or not, it comes looking for. Whoever it's after and loses, it goes on looking for
 --     (SEEK_TIME). And its home goes with it on a chase, so its leash never turns it round.
@@ -1442,12 +1441,14 @@ end
 --     they were for the creeps. Its death calls nothing off: what's out stays out.
 --   Debug: night bigfoot [down | call | shoot [n]] (Big.debug).
 
+-- (Career/Bigfoot and Career/Creeps, this folder's: what was read from Night 1's modules of those
+-- names until the horror game was split out, 2026-12-13. The same tables, the same def.)
 local N1Bigfoot: any = nil
 local N1Creeps: any = nil
-if Night1 then
-	local okB, b = pcall(require, Night1:FindFirstChild("Bigfoot") :: any)
+do
+	local okB, b = pcall(require, script.Parent:FindFirstChild("Bigfoot") :: any)
 	N1Bigfoot = if okB then b else nil
-	local okC, c = pcall(require, Night1:FindFirstChild("Creeps") :: any)
+	local okC, c = pcall(require, script.Parent:FindFirstChild("Creeps") :: any)
 	N1Creeps = if okC then c else nil
 end
 
@@ -2803,7 +2804,7 @@ function defs.Grinner(): { [string]: any }
 	}
 end
 
--- Night 1's creep def (Night1/Creeps.def), else the same numbers here.
+-- The cave creep's def (Career/Creeps.def, from the horror game's Night 1), else the same numbers here.
 function defs.Creep(): { [string]: any }
 	local base: { [string]: any }? = nil
 	if N1Creeps and type(N1Creeps.def) == "function" then

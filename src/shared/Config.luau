@@ -25,15 +25,15 @@ Config.IntroLastHold = 2.5 -- extra seconds the last story line stays up before 
 Config.ResultsTime = 20
 Config.MaxRoundTime = 20 * 60
 
--- Nights replace difficulty modes; each night is its own map (see docs/NIGHTS.md).
--- Night 1 is Willow Creek Elementary; "Career" (shown as Night 2) is the career mode: night heists
--- from a base camp (docs/CAREER.md). Each extends its entry from Shared.Nights.<id>. (Camp Sundown,
--- "Night4", is out of the list: its code stays until it's backed up.)
+-- The engine runs "nights": each is its own map (see docs/NIGHTS.md). This game has one, "Career"
+-- (shown as Night Shift): night heists from a base camp (docs/CAREER.md). It extends its entry from
+-- Shared.Nights.Career. The horror game's Night 1 (Willow Creek Elementary) was first in this list
+-- until 2026-12-13, when it moved to its own repository; Career was shown as Night 2 beside it.
 -- Optional per-night fields: Place, Story = {lines}, StartBattery, WindEnabled, Controls,
 -- OpensWithCutscene (the intro card stays black until the night's opening cutscene takes over,
 -- so nobody glimpses the start first; that cutscene's first shot must be black or fadeIn).
-Config.Nights = { "Night1", "Career" } -- (the old Nights 2 and 3 were cut 2026-12-11; Camp Sundown gave way to Career)
-Config.DefaultNight = "Night1"
+Config.Nights = { "Career" }
+Config.DefaultNight = "Career"
 
 -- Career mode (docs/CAREER.md): heists from a base camp, the haul sold for coins.
 Config.Career = {
@@ -45,12 +45,12 @@ Config.Career = {
 	-- (The loot bag's slots: Shared.Nights.Career.bagSize, one formula everywhere; the kit takes none.)
 }
 
--- Parties + modes (lobby tents, server/Tents) -------------------------------------------------
--- Friends get into a tent (up to MaxPartySize); the first one in is its host and picks the night
+-- Parties + modes (the lobby's trucks; "tents" in the code: server/Tents) ----------------------
+-- Friends get into a truck (up to MaxPartySize); the first one in is its host and picks the night
 -- and the mode. A mode's fields are merged over the night's Difficulty for that round
 -- (Config.roundDifficulty): Lives = times each survivor can be caught before they're out and
--- spectating; CarDamages = how many things Night 1's crash broke.
-Config.MaxPartySize = 5 -- the most any night takes: a tent's ceiling, the party server's
+-- spectating.
+Config.MaxPartySize = 5 -- the most any night takes: a truck's ceiling, the party server's
 Config.NightPartySize = { Career = 5 } -- a heist crew: you and up to 4 friends; any other night 4
 function Config.partySize(night: string?): number
 	return (night and Config.NightPartySize[night]) or 4
@@ -67,45 +67,16 @@ Config.RespawnMin = 3
 Config.RespawnDelay = 0
 -- MonsterStunMult scales how long a gun stun holds the teacher (Config.Monster.Stun.Time).
 Config.Modes = {
-	Easy = { Lives = 3, CarDamages = 1, MonsterStunMult = 1.25 },
-	Medium = { Lives = 2, CarDamages = 2, MonsterStunMult = 1 },
-	Hard = { Lives = 1, CarDamages = 3, MonsterStunMult = 0.75 },
+	Easy = { Lives = 3, MonsterStunMult = 1.25 },
+	Medium = { Lives = 2, MonsterStunMult = 1 },
+	Hard = { Lives = 1, MonsterStunMult = 0.75 },
 }
 Config.ModeOrder = { "Easy", "Medium", "Hard" }
-Config.DefaultMode = "Easy" -- (a tent's mode until its host picks another)
+Config.DefaultMode = "Easy" -- (a truck's mode until its host picks another)
 
 Config.Difficulty = {
-
-	Night1 = {
-		Name = "Night 1",
-		Title = "Willow Creek Elementary",
-		Color = Color3.fromRGB(226, 196, 120),
-		Blurb = "Just a shortcut through the woods.",
-		FusesNeeded = 3,
-		GeneratorPulls = 2,
-		RescueTime = 90,
-		EscapeTime = 60,
-		MonsterActivateDelay = 15,
-		MonsterPatrolSpeed = 10,
-		MonsterChaseSpeed = 18.5,
-		MonsterEnragedBonus = 2,
-		MonsterSightRange = 75,
-		MonsterHearingMult = 1,
-		MonsterLoseTime = 6,
-		MonsterRoamsOutside = false,
-		BatteryDrainPerSec = 1.7,
-		StaminaSeconds = 6,
-		CoinMult = 1.5,
-		Place = "WILLOW CREEK",
-		OpensWithCutscene = true, -- the crash (server Night1.start)
-		Story = {
-			"Your car died on the road through the woods.",
-			"No signal, and nobody knows you came this way.",
-			"The old school has a phone. Get inside. Call for help.",
-		},
-	},
 	Career = {
-		Name = "Night 2", -- (the career mode: Shared.Nights.Career fills in the rest)
+		Name = "Night Shift", -- (the career mode: Shared.Nights.Career fills in the rest)
 		Title = "Coming soon",
 		Locked = true,
 		Color = Color3.fromRGB(214, 190, 140),
@@ -158,7 +129,7 @@ Config.StaminaRegenRate = 0.6 -- fraction of drain speed
 Config.BatteryMax = 100
 Config.WindRatePerSec = 10 -- battery % gained per second while holding B (loud: batteries beat it)
 Config.LowBatteryFlicker = 15
-Config.FlashlightRange = 60 -- also gameplay reach (Night 1 classmates freeze within ~55% of it)
+Config.FlashlightRange = 60
 -- Another player's torch as you see it: one shadowed cone plus a short shadowless spill (your
 -- own uses a layered rig, see Avatar). Roblox lights don't dim with distance, so a bright
 -- narrow cone hits far walls as hard as near ones and blows out pale paint.
@@ -171,9 +142,6 @@ Config.Noise = {
 	Sprint = 45,
 	Wind = 28,
 	Slap = 55,
-	GeneratorPull = 160,
-	FuseInsert = 40,
-	Phone = 9999,
 	Locker = 22,
 }
 
@@ -241,7 +209,7 @@ Config.Monster = {
 		DownWindow = 4,
 		DownTime = 15,
 	},
-	-- Pacing (Monster profile `pacing`; Night 1 uses it): a tension/breather rhythm so a search
+	-- Pacing (Monster profile `pacing`; Career's teacher has it): a tension/breather rhythm so a search
 	-- isn't harassment. When an encounter ends (he lost you, you got off his ground, he was
 	-- stunned, you tore free, someone was caught) everyone involved, plus anyone within Group
 	-- studs, gets a Breather (seconds, random in the range): his rounds keep to the far side of his
@@ -355,13 +323,8 @@ Config.TestCoins = 10000 -- (Studio and the owner's account start a session with
 -- here puts them back on what they own (to try the store).
 Config.TestUnlock = true
 Config.Rewards = {
-	Participate = 5,
-	Fuse = 6,
-	BoltCutters = 6,
-	Generator = 10,
-	Phone = 10,
-	Escape = 25,
-	Coin = 2, -- loose cash dropped around the school (Objectives: folds of bills on the floor)
+	Participate = 5, -- (Round: a night that ends in a results card; a Career session has none)
+	Escape = 25, -- (Nights.escape)
 }
 
 -- Trolls ------------------------------------------------------------------------------------------
@@ -413,22 +376,6 @@ Config.Shop = {
 		Packs = { { Count = 1, Price = 6 }, { Count = 3, Price = 15 } },
 		Cooldown = 5,
 		Noise = 400, -- studs heard (minions too); in a round the monster also rushes to the spot
-	},
-	{
-		-- (Night 1's big one in the woods, sent after a friend: server/Nights/Night1/Bigfoot.troll.
-		-- Its square only shows in a Night 1 round with two or more of you alive: Night, MinPlayers.)
-		Id = "Bigfoot",
-		Name = "BIGFOOT",
-		Title = "Bigfoot",
-		Icon = "🦶",
-		Description = "Send the big one in the woods after a friend. They have to be out in the trees.",
-		Hint = "Click: send it after the friend you're looking toward",
-		Packs = { { Count = 1, Price = 60 } },
-		MaxCharges = 1,
-		Cooldown = 60,
-		Night = "Night1", -- only in a round of this night...
-		MinPlayers = 2, -- ...with at least this many of you alive
-		Cone = 35, -- degrees: the friend nearest your crosshair within this, else the nearest one
 	},
 }
 Config.TrollMaxCharges = 99 -- per troll (a troll's own MaxCharges, if lower, caps it)
@@ -490,9 +437,6 @@ Config.AmmoAttr = "Ammo" -- the pistol's rounds: nil when you have none
 Config.MaxAmmo = 40
 Config.AmmoBox = 6 -- rounds in each box found
 Config.AmmoPack = { Count = 12, Price = 30 } -- the box of rounds an empty pistol offers
--- Night 1's abandoned camps in the woods (Map/Camps): each round this many of them have a box of
--- Config.AmmoBox rounds lying out on a cooler or a log (Gun.campRounds).
-Config.CampRounds = { Min = 2, Max = 3 }
 -- What a creature leaves when a survivor kills it (Minions' per-kind `drops`): it falls out this
 -- many seconds after the body does, at the killer's side of it.
 Config.DropDelay = 0.6
@@ -872,7 +816,6 @@ Config.CoinPacks = {
 Config.IconImages = {
 	Ammo = "rbxassetid://94474771060345",
 	Bat = "rbxassetid://91923598897844",
-	Bigfoot = "rbxassetid://80458328229607", -- (the troll: send it after a friend)
 	Flamethrower = "rbxassetid://93947027829977",
 	GunLight = "rbxassetid://140587860460900",
 	SuperLight = "rbxassetid://119918885908014",
@@ -890,7 +833,7 @@ Config.IconImages = {
 	CareerZipTie = "rbxassetid://84698724710318",
 	CareerMedkit = "rbxassetid://125384672495089",
 	CareerArmor = "rbxassetid://136226458489383",
-	CareerCrowbar = "rbxassetid://117663159699026", -- (the same crowbar as Night 1's)
+	CareerCrowbar = "rbxassetid://117663159699026", -- (the same crowbar the horror game's Night 1 had)
 	CareerSmokeBomb = "rbxassetid://72215701325299",
 	-- (the base computer's upgrades: "Career" .. the upgrade's id)
 	CareerSpeed = "rbxassetid://137793263059399",
@@ -1126,7 +1069,7 @@ Config.Tags = {
 }
 
 -- Inventory ------------------------------------------------------------------------------
--- How many of `item` a player carries. Night 1's items keep their original attributes; every
+-- How many of `item` a player carries. The two oldest items keep their original attributes; every
 -- other carried item lives in a generic "Inv_<Item>" attribute (a number, or true for 1).
 local LEGACY_ATTR = { Cutters = "HasCutters", Fuse = "Fuses" }
 
@@ -1157,7 +1100,8 @@ end
 -- player attribute, false = left at base) only while it's brought. Everything else always is.
 -- In a round of a night with its own rule (Config.ReachRules[night]: Shared.Nights.<id>.inReach,
 -- Career's loadout) that rule decides first: Career's flashlight, bat and guns carry a Kit too,
--- but only Career's rule reads it (left at base, dropped or lost on a job), so Night 1 is as ever.
+-- but only Career's rule reads it (left at base, dropped or lost on a job): a night without a rule
+-- is as it ever was.
 -- `mode` = GameState's Mode. (UI/Hotbar and server/Items check it beside Config.has.)
 Config.ReachRules = {} :: { [string]: (Instance, string) -> boolean? }
 function Config.itemInReach(player: Instance, item: string, mode: string?): boolean
@@ -1195,7 +1139,7 @@ end
 -- Per-night config ------------------------------------------------------------------------
 -- ReplicatedStorage.Shared.Nights.<NightId> (optional) returns
 --   { Difficulty = {...}, Items = { [id] = {Icon, Name, Hint, Use?, Swing?, Attr?} }, ItemOrder = {...} }
--- Difficulty fields override the placeholder above; Items join the hotbar (after Night 1's).
+-- Difficulty fields override the placeholder above; Items join the hotbar (after the game's own).
 -- These modules must NOT require Config (it requires them).
 local nightsFolder = script.Parent:FindFirstChild("Nights")
 for _, night in Config.Nights do

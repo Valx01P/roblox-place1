@@ -33,6 +33,13 @@ automation and the enemy-model steps. They talk to Studio through its own MCP se
    the copy you made by hand and keep Rojo's (the later one), and check the store's descendant count
    matches the file's.
 
+**Removing a template** goes the same way: delete it under `ServerStorage.CreatorStore` in Studio,
+then steps 5 and 6. Don't rewrite `assets/CreatorStore.rbxm` with lune instead
+(`roblox.deserializeModel` then `serializeModel`). Measured on 2026-12-13, that round trip keeps
+every instance and property but snaps 446 almost-square rotations to exactly square (by up to
+0.154 degrees, in `CFrame`, `PivotOffset`, weld `C0` / `C1` and `WeldConstraint.CFrame0`) and drops
+the file's `ExplicitAutoJoints` flag. Reading the file with lune is fine.
+
 Uploading a local file through the MCP (`open_cloud_invoke` with `files`) only works from a folder the
 place's owner has approved in Studio: Assistant Settings → MCP Permissions.
 
@@ -57,7 +64,7 @@ place's owner has approved in Studio: Assistant Settings → MCP Permissions.
   flight and the scooter stopped seeing W/A/S/D for the rest of that session. A second
   `Bystanders` or `Gun` on the Server has empty tables and proves nothing. Read instances and
   attributes only; for the game's own state use the hook (`dbg.py`), which runs inside the game.
-- **Before a commit**: `stylua src`, `selene src`, and `lune run tools/check/compile.luau` (it
+- **Before a commit**: `stylua src`, `selene src`, `lune run tools/check/compile.luau` (it
   compiles every script: selene can't see Luau's limit of 200 locals in one function, which
-  stops a module loading at run time).
+  stops a module loading at run time) and `rojo build default.project.json -o build/heist.rbxl`.
 
