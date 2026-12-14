@@ -3710,11 +3710,165 @@ says what was seen live and what was not.
   that colour is not a mist over the trees. Tried in Studio from the street before choosing:
   haze 1.4 gave a thin band on the horizon only, a warmer colour an olive sky, density 0.35 fog
   over the houses across the road. The lobby's sky is as it was.
-- **The cultists make no sound at all** (`server Career/Creatures` `cultBite`). The owner, a
-  second time: "like i said before, remove the sound effects the cultists make, its annoying".
-  Their call, grunt, gasp and cloth rip went earlier the same day (`1fb2ac3`), but each cut
-  still played `N1CreepSlash` at 0.95, once a second from every one of them in reach. A
-  recorder on the client (every `Sound` that starts, by name and place) heard nothing in 12 s
-  beside a group that stood and stared, and only that slash once they were set on the player,
-  two cuts and then the fade to the cell. The slash is gone. What is left around them is not
-  theirs: the player's own wound effects, and the cell door's key and creak.
+- **The cultists keep the slash of their cut; the pale man has no voice** (`server
+  Career/Creatures`: `cultBite`, `defs.Skinwalker`). The owner, a second time: "like i said
+  before, remove the sound effects the cultists make, its annoying". Their call, grunt, gasp and
+  cloth rip went earlier the same day (`1fb2ac3`). A recorder on the client (every `Sound` that
+  starts, by name and place) heard nothing in 12 s beside a group that stood and stared, and
+  only `N1CreepSlash` once they were set on the player, so the slash was taken out (`7515483`).
+  Then the owner: "i mightve been wrong, i dont think it was their slash, so restore that, i
+  think it was the pale man's sound effect, like the all white creature, i think it says no when
+  you get away maybe?". The slash is back as it was. The pale man (the skinwalker) had a slowed
+  male yell when he first saw you (`Alert = "N1CaveDie"`, with `shriek = 120`) and the cult's
+  grunt and an inhale among the sounds he makes in the brush: those are out. He keeps the
+  rattle in the brush, his bite, his hit and his death. Not heard live: the yell was found by
+  reading his definition, not by the recorder.
+
+## Second batch, the same evening (lead + agents)
+
+Each of these was run in Studio by the lead in a test window of its own unless the bullet says
+otherwise.
+
+- **Picking a lock is quiet, and Locksmith makes it quick** (agent; `server Career/Tools`
+  `pickStart` / `pickStop` / `pickGave`, `shared Career` `pickTime` / `locksmithLevel`, `client
+  Career/Carry`). The owner: "the door unlock sound is too loud ... maybe a perk to unlock doors
+  faster". The ratchet and the key in the lock are gone: soft ticks (`Click`, volume 0.12 to
+  0.17, pitched up) while you hold, and one low click (0.22) when it gives. The hold is 2 s on a
+  wooden door, 4 s on steel, 6 s on a car. **Locksmith** is a perk in the store ($300, then
+  $800; attribute `CareerLocksmith`, saved as `Career.Locksmith`): level 1 halves the hold,
+  level 2 makes it a press. Each player's own client sets their prompt's hold, so a party can
+  have different levels. Debug: `night career locksmith 0|1|2`. Seen live: the hold read 2.00 /
+  4.00, then 1.00 / 2.00, then 0; at level 1 a 1.4 s hold opened the gas station's staff door,
+  and the recorder heard only the ticks and the low click. Not tried: buying it in the store
+  and the save.
+- **White lines down both edges of every road** (agent; `server Career/Neighborhood`
+  `EDGE_LINES_EVERYWHERE`, `Layout.edgeLines`, `EDGE_IN = 0.8`). The owner asked for them and
+  may not keep them: set `EDGE_LINES_EVERYWHERE = false` and the roads are exactly as before
+  (compared part for part over 200 towns). A town gets 63 to 117 strips. Seen live from above
+  at one crossing: the lines stop at each corner and nothing runs across a road's mouth. Curves,
+  the ring and the dead ends were not looked at.
+- **Bins move, and the bat and the axe smash mailboxes and bins** (agent; `server Career/Ram`,
+  `Items.batProp`, the axe's "prop" target in `Tools.swingAxe`). A bin is anchored until a
+  walking body touches it, then it is loose (about mass 3, owned by that player's client) and
+  goes back to sleep 0.5 s after it stops. A blow sends it flying; a mailbox goes down and stays
+  down for the job; the noise is a `Bonk` of 60. Debug: `night prop`. Seen live: walking into a
+  yard bin moved it 10 studs and tipped it; the bat put a mailbox down. Not tried: the axe, cars
+  and people pushing them.
+- **The abandoned house's cellar joist stops at the stairs** (`server
+  Career/Neighborhood/Abandoned`). The owner: "there's a wooden beam above where the basement
+  stairs lead up to, which looks odd". The joist over the stair now ends at a header across the
+  opening. Seen live, before and after.
+- **Mash Space to tear free of the cuffs** (agent; `server Career/Cops`, `client Career/Cops`,
+  request `{ career = "Cuffs" }`). The owner asked for a way out of an arrest. The cuffs take
+  2.5 s to go on (it was 1.2). In that time the screen says BREAK FREE! MASH [SPACE] over a
+  bar: 8 presses the first time, 2 more for each time you have already torn free this job and 2
+  more for each other officer within 8 studs (two at most). The server counts the presses (12 a
+  second at most). Free, the officers near you stand for 1.5 s and nobody cuffs you for 2.5 s.
+  You are not held while it goes on, so walking 5 studs away still works. Debug: `night career
+  cuff [n | win | reset | state]` (it needs an officer: `night career call`). Seen live: the bar
+  on screen; no presses and the arrest went through; ten presses tore free and the next bar
+  asked for 10, then 12.
+- **The scooter's light is on F: high, medium, off** (`server Career/Scooter` `setLight`,
+  `LIGHT_MEDIUM`; attribute `CareerScooterLightLow`). The owner: "the super flash light could
+  apply to our scooter, and we could have two modes, high, medium, and the off ... by pressing f
+  to toggle". High takes the super flashlight's boost if you own it (twice the range up to 60
+  studs, a wider throw, 1.9 times as bright); medium is the plain light for an owner and a
+  dimmer, shorter one (0.55 and 0.65) for anyone else. F is the scooter's while you ride, the
+  headlamp's again when you get off. Seen live with the perk: throw 3.61 at 52 degrees, then
+  1.90 at 40, then off, then high again.
+- **Space at a wall kicks off it** (`client Career/Scooter` `wallFace`, `wallKick`, `WALL_*`).
+  The owner: "if we're about to make contact with an object and we press space before we get
+  smacked then it transitions into a parkour trick or a wall ride and bouce". At 14 studs/s or
+  more, a press of Space up to half a second before a wall (or with one close alongside) turns
+  the hit into a kick: from the side the heading is thrown back off the wall like a ball, 95%
+  of the pace kept, a pop of 38 studs/s up and a spin; straighter at it than about 37 degrees
+  off square it is a flip back the way you came at 60% of the pace. Only off something at
+  least 2.5 studs high and 2 wide, so a fence's rail is never a wall. Seen live on a test wall:
+  at 30 degrees the rider left at the mirror angle at 56 of 59 studs/s and landed riding; head
+  on they flipped back at 36 and rode away. With no press the same wall was a slide along it,
+  as before.
+- **Shift drifts** (`client Career/Scooter` `DRIFT_*`). The owner: "press shift while moving
+  and it will drift in your direction, so you can make sharp turns". Held at 12 studs/s or more
+  on the ground: the turn is 2.4 times as fast, the heading comes round to the view three times
+  as fast, the tail hangs out up to 32 degrees and the pace scrubs off at 12 studs/s each
+  second. Seen live at 66 studs/s: a turn of 190 degrees in 0.8 s, against about 85 degrees a
+  second without it.
+- **Land on a fence and you ride its rail** (`client Career/Scooter` `railUnder`, `GRIND_*`).
+  The owner: "by default if you jump on a fence on your scooter, you ride it like a rail". A
+  narrow, long, level part under the wheels (a yard fence's top rail is the case) at 8 studs/s
+  or more: the heading locks to it, the body is pulled onto its line, sparks come off the deck
+  (on the rider's own screen only) and you drop off its end still riding. Seen live on a test
+  rail built like a yard fence: landed from a jump at 55 studs/s, rode 52 studs of it and rode
+  on off the end. Not tried on a real yard's fence, round a corner post or on a chain-link
+  fence.
+- **Ridden at from the ground, a window breaks and you go in through it** (`client
+  Career/Scooter` `paneAbove`, `throughGlass`, `GLASS_*`). The owner: "i was trying to ride my
+  scooter fast and break into a house window, but i couldnt". A ground-floor window's glass
+  starts about 4 studs above the ground outside, so the wheels met the wall under it and it was
+  a crash. Now at 28 studs/s or more, a wall with a whole window just above it counts as the
+  window: the glass breaks (the server, as before), and the rider's own client lifts them to
+  the sill and keeps them moving through the opening until the server's throw comes. The first
+  build did the lift on the server, which sees the rider a moment late: it put them back 6
+  studs and they dropped under the sill, outside. Seen live after the change: the pane broke
+  and the rider came to rest 13 studs inside the house. A yard fence in the way is still a
+  crash: jump it first.
+- **The truck's box has the colour of the ground it stands on** (`client Career/Session`
+  `TRUCK_OWN_LIGHT`, `client Areas` `gradeAt`). The owner: "when im in the truck ... the outside
+  and inside color changes, and its a weird effect ... ideally the colors would always be like
+  the outside one". The box had its own colour grade, by day and by night. It keeps its own
+  sound (the room reverb) and takes its colour from the area under it; `TRUCK_OWN_LIGHT = true`
+  gives the old look back. Seen live at base by day and in town at night: every lighting value
+  the same inside and out.
+
+## Witnesses: who gets a look, a cry or a call (agent + lead)
+
+The owner, over several messages: no police for passing by on the road; being near is not a
+call; "what was that" was said over and over; people upstairs knew of you through the floor;
+other houses heard a shot in this one; guards came off their property; the party and the gas
+station should be open ("unless you get aggressive and start hitting them or shooting around
+the area"); and "if an npc says that, they cant say it again for let's say, 2 minutes ... same
+with help, unless they got knocked out, and came back to life". One rule now decides it for
+residents, tenants, the mansion's family, party guests, the clerk, guards, cameras and, for
+passers-by, the police (`server Career/Residents`, the `kit.*` functions from `kit.onRoad` to
+`kit.maySay`; `Guards`, `Party`, `Cameras` and `Cops` call them).
+
+- **By sight alone.** Steps, sprinting, doors, blows and engines are not heard. Glass, a shot,
+  flame, a blast, a car alarm, an axe and a crash are, only on the property they happen on, and
+  only for a look and "What was that?", never a call.
+- **The road.** Within 16 studs of a road's centre line, or in a car out of doors, at no crime,
+  you are nobody's business, the police included.
+- **Homes.** A household cries out and calls only for someone it sees plainly inside or within
+  5 studs of the building, or at a crime. On the lawn it is a look. Guards and cameras mind
+  their own plot and nobody off it. A tenant minds their own apartment, not the block.
+- **A glimpse or plain sight.** Farther than 0.55 of a sight range it is "What was that?";
+  nearer it is "Help!", they run, and the phone after 5 s. Violence in sight is plain at any
+  range.
+- **Floors.** Across floors they need a true line, and see 0.6 as far.
+- **A crime in sight**, anywhere: a shot, flame, a blast, a blow or a throw (violence), and for
+  10 s after it a broken window, the axe, a cut or pried lock, tying someone; also carrying
+  something heavy and being wanted. Not a weapon merely held, a bag, small loot, picking a lock
+  or the ATM hack.
+- **The party house and the gas station are open to anyone**, in any room, whatever they hold.
+  Hit someone there or fire on the property and that place treats you as any house would for
+  the rest of the job. Before that the party minds only violence; the gas station also minds
+  its glass and locks being broken in front of it, and not what a customer carries or is wanted
+  for (the lead's change to the agent's rule, to match the owner's words).
+- **Lines.** Each person says each of the two lines once in 120 s (`LINE_COOLDOWN`), whatever
+  sets them off again; what they do (run, hide, dial) never waits on it. "What was that?" also
+  comes from one person a building in 30 s. "Help!" is free again at once for someone knocked
+  down who gets up. Of one building's people three cry "Help!" within 10 s (`HELP_CROWD`); the
+  rest of a crowd run without a word (the lead's addition: the party's seventeen guests were a
+  wall of it).
+- **Left as they were:** car alarms and the ATM's silent alarm still call on their own; the
+  police still hear shots and blasts within 120 studs of an officer; officers on a call still
+  go after anyone off the road at the scene.
+- Debug: `night witness` (what you are to the nearest building, person and guard, and why),
+  `night witness reset`, `night lines [studs]` (seconds left on each line for everyone near).
+- **Seen live:** on the road the read-out said nobody minds; 8 s beside the clerk in the gas
+  station and 7 s among fifteen party guests, nobody spoke or changed state; in a house the
+  homeowner cried "Help!" and another resident asked the question, and after leaving for 40 s
+  and coming back both timers had kept counting (60 s left) while two others each used their
+  own line once; the bat on a party guest scattered the party and the read-out named the
+  player violent there. **Not seen:** the floors rule, the lawn, guards off their plot, a shot
+  in one house and its neighbours, the three-voice limit (added after that session), and the
+  police passing a player on the road.
