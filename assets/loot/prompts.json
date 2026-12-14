@@ -1,5 +1,5 @@
 {
-	"_about": "Prompts for tools/studio/loot_gen.py (docs/LOOT-MODELS.md). size: [x wide, y tall, z deep] in studs, the box the model is fitted into (front -Z). tris: the generator's maxTriangles. The generator itself is given a cube as big as the longest side (it squashes things asked to fill a flat box); gen: [x, y, z] overrides that. Optional: turn ([rx, ry, rz] degrees: how to turn what the generator made so it sits right, front to -Z; without it the tool lays it whichever way fills the box best), material, reflectance, collision (Box by default; Hull for odd shapes). style is added to every prompt. Generic objects only: no brands, logos or real products. Not here, because the generator does them badly and they are built from parts in Career/LootLooks instead: Phone, Tablet, Smartwatch, Earbuds, TV, Monitor, Painting, FineArt, OldPortrait, Mirror, Safe.",
+	"_about": "Prompts for tools/studio/loot_gen.py (docs/LOOT-MODELS.md). size: [x wide, y tall, z deep] in studs, the box the model is fitted into (front -Z). tris: the generator's maxTriangles. The generator itself is given a cube as big as the longest side (it squashes things asked to fill a flat box); gen: [x, y, z] overrides that. Optional: turn ([rx, ry, rz] degrees: how to turn what the generator made so it sits right, front to -Z; without it the tool lays it whichever way fills the box best), material, reflectance, collision (Box by default; Hull for odd shapes). style is added to every prompt. Generic objects only: no brands, logos or real products. Not here, because the generator does them badly and they are built from parts in Career/LootLooks instead: Phone, Tablet, Smartwatch, Earbuds, TV, Monitor, Painting, FineArt, OldPortrait, Mirror, Safe, the four bank cards, GiftCards, BurnerPhone, BoxedPhone, Silverware, CoinJar (glass comes out opaque white: two rolls), SilverTeaSet (three rolls, none a whole set on a tray). Dress is not here either: the generator refused its prompt (moderation), so the prompt was dropped, not reworded, and the dress is built from parts. Projector has a template that no pack lists: the owner asked for the old projector to stay.",
 	"style": "Single object for a video game, realistic proportions, clean readable shapes, no text, no letters, no logos, no brand marks.",
 	"kinds": {
 		"Cash": {
@@ -48,13 +48,13 @@
 			"tris": 2000
 		},
 		"Purse": {
-			"prompt": "A small burgundy leather clutch purse standing upright, with a gold clasp and a short strap handle.",
+			"prompt": "A small burgundy leather clutch purse standing upright: an envelope flap with a gold twist clasp, neat stitching along the edges and a thin gold chain strap.",
 			"size": [
 				0.7,
 				0.5,
 				0.28
 			],
-			"tris": 1500
+			"tris": 2000
 		},
 		"Snacks": {
 			"prompt": "A crinkled foil bag of potato crisps standing upright, bright red with a plain yellow stripe, with a chocolate bar in a plain blue wrapper leaning against it.",
@@ -66,14 +66,14 @@
 			"tris": 2000
 		},
 		"MokaPot": {
-			"prompt": "A stovetop espresso maker, a moka pot: an eight-sided polished aluminium body with a narrow waist, a hinged lid with a black knob and a black plastic handle.",
+			"prompt": "A stovetop moka pot coffee maker: an eight-sided brushed grey aluminium body with a narrow waist and darker shading in its facets, a pouring spout, a hinged lid with a round black knob and a curved black plastic handle on the side.",
 			"size": [
 				0.55,
 				1.0,
 				0.4
 			],
-			"tris": 2000,
-			"material": "Metal"
+			"tris": 2500,
+			"reflectance": 0.08
 		},
 		"Watch": {
 			"prompt": "A gold wristwatch with a round white dial and a gold link bracelet, wrapped round a small plum velvet display cushion.",
@@ -148,13 +148,13 @@
 			"tris": 1500
 		},
 		"GoldBar": {
-			"prompt": "A solid gold bullion bar: a trapezoid ingot with bevelled edges, polished shiny gold, plain smooth faces.",
+			"prompt": "A cast gold bullion bar: a long trapezoid ingot with bevelled edges and softly rounded corners, a recessed rectangular panel stamped into its top face with a small round assay seal and rows of tiny engraved numbers, polished shiny yellow gold with a few light scuffs.",
 			"size": [
 				0.9,
 				0.32,
 				0.45
 			],
-			"tris": 500,
+			"tris": 1500,
 			"material": "Metal",
 			"reflectance": 0.12
 		},
@@ -186,13 +186,18 @@
 			"tris": 2500
 		},
 		"LuxWatch": {
-			"prompt": "A luxury wristwatch with a dark blue dial and a silver steel case and bracelet, wrapped round a cream cushion inside an open black leather watch box.",
+			"prompt": "A luxury wristwatch on a watch display stand: a gold case with a white dial and gold hour markers, a crown on its side and a brown crocodile leather strap, buckled round a C-shaped cream leather cushion stand so the dial faces the front.",
 			"size": [
 				0.62,
-				0.48,
+				0.62,
 				0.62
 			],
-			"tris": 2500
+			"tris": 3000,
+			"turn": [
+				0,
+				0,
+				0
+			]
 		},
 		"GoldChain": {
 			"prompt": "A heavy gold chain necklace with thick links, coiled in a loose pile.",
@@ -296,6 +301,373 @@
 			],
 			"tris": 5000,
 			"collision": "Hull"
+		},
+		"Perfume": {
+			"prompt": "A perfume bottle: a square faceted bottle of pale pink glass filled with rose-coloured perfume, with a gold collar and a round gold cap.",
+			"size": [
+				0.32,
+				0.56,
+				0.2
+			],
+			"tris": 1500
+		},
+		"Drill": {
+			"prompt": "A cordless power drill standing on its battery pack: an orange and black body with a pistol grip and a trigger, a black chuck and a steel drill bit.",
+			"size": [
+				0.45,
+				1.1,
+				1.15
+			],
+			"tris": 2500,
+			"turn": [
+				0,
+				0,
+				0
+			]
+		},
+		"Toaster": {
+			"prompt": "A two-slice pop-up toaster: a polished chrome body with rounded corners, two slots on top, a black base, a black lever and a small black dial on one end.",
+			"size": [
+				0.95,
+				0.63,
+				0.5
+			],
+			"tris": 2000
+		},
+		"Toolbox": {
+			"prompt": "A red steel toolbox with a hinged lid, two silver latches on its front and a black carry handle on top, a little scuffed.",
+			"size": [
+				1.52,
+				1.05,
+				0.75
+			],
+			"tris": 2000
+		},
+		"Speaker": {
+			"prompt": "A bookshelf hi-fi loudspeaker: an upright walnut wood cabinet with a black front, a large woofer cone below a small tweeter.",
+			"size": [
+				0.8,
+				1.3,
+				0.75
+			],
+			"tris": 2000
+		},
+		"RecordPlayer": {
+			"prompt": "A record player turntable: a walnut wood plinth, a black vinyl record with a red label on a silver platter, a silver tonearm and two small knobs.",
+			"size": [
+				1.4,
+				0.5,
+				1.13
+			],
+			"tris": 2500
+		},
+		"Microwave": {
+			"prompt": "A countertop microwave oven: a white body, a dark glass door with a silver handle, and a control panel with a round dial and plain buttons on the right.",
+			"size": [
+				1.6,
+				0.95,
+				1.18
+			],
+			"tris": 2000
+		},
+		"Vase": {
+			"prompt": "An antique ceramic vase: a round-bellied body glazed deep blue with a gold band and painted gold leaves, a narrow neck and a flared rim.",
+			"size": [
+				0.92,
+				1.46,
+				0.92
+			],
+			"tris": 2500
+		},
+		"Globe": {
+			"prompt": "A desk globe: an antique-style world globe with sepia brown continents on cream oceans, held in a brass meridian arc on a turned dark wood stand.",
+			"size": [
+				0.85,
+				1.7,
+				0.85
+			],
+			"tris": 2500
+		},
+		"Teddy": {
+			"prompt": "A sitting teddy bear: soft brown plush fur, a lighter muzzle and paw pads, black button eyes and a red ribbon bow round its neck.",
+			"size": [
+				1.08,
+				1.3,
+				0.86
+			],
+			"tris": 3000,
+			"material": "Fabric"
+		},
+		"Basketball": {
+			"prompt": "A basketball: a bright deep-orange pebbled rubber ball with black seam lines.",
+			"size": [
+				0.8,
+				0.8,
+				0.8
+			],
+			"tris": 1000
+		},
+		"Extinguisher": {
+			"prompt": "A fire extinguisher: a red steel cylinder with a black hose and nozzle, a silver valve with a lever handle and a small pressure gauge on top, a blank white label.",
+			"size": [
+				0.92,
+				1.7,
+				0.47
+			],
+			"tris": 2500
+		},
+		"OldBooks": {
+			"prompt": "A row of old leather-bound books standing upright beside a short stack of three more lying flat: worn red, green and brown spines with faded gold bands, yellowed pages.",
+			"size": [
+				2.6,
+				1.07,
+				0.84
+			],
+			"tris": 3000
+		},
+		"Cooler": {
+			"prompt": "A picnic cooler box: a blue plastic chest with a white lid, a white swing-up carry handle and a small drain plug.",
+			"size": [
+				2.4,
+				1.75,
+				1.49
+			],
+			"tris": 2000,
+			"turn": [
+				0,
+				0,
+				0
+			]
+		},
+		"RockingHorse": {
+			"prompt": "A child's wooden rocking horse: a painted cream horse with a brown mane and tail, a red saddle and bridle, standing on two curved red wooden rockers.",
+			"size": [
+				3.4,
+				2.41,
+				2.27
+			],
+			"tris": 5000,
+			"collision": "Hull"
+		},
+		"CrystalBowl": {
+			"prompt": "A cut crystal fruit bowl on a short foot: thick sparkling glass with a deep diamond-cut pattern and a scalloped rim.",
+			"size": [
+				1.04,
+				0.69,
+				1.04
+			],
+			"tris": 2500,
+			"material": "Glass",
+			"reflectance": 0.15
+		},
+		"Candelabra": {
+			"prompt": "An antique silver candelabra with three curved arms, each holding a tall ivory wax candle, on a round stepped base: grey tarnished silver, darker in its creases.",
+			"size": [
+				1.0,
+				1.52,
+				0.5
+			],
+			"tris": 3000,
+			"reflectance": 0.06
+		},
+		"OldRadio": {
+			"prompt": "An old wooden tabletop radio: a rounded walnut cabinet, a woven cloth speaker grille, a round tuning dial with a cream face and two brown knobs.",
+			"size": [
+				1.2,
+				0.81,
+				0.49
+			],
+			"tris": 2000
+		},
+		"MirrorBall": {
+			"prompt": "A disco mirror ball on a short black stand: a sphere covered in a grid of small square mirror tiles with dark gaps between them, each tile a different shade of silver, grey and pale blue.",
+			"size": [
+				0.7,
+				0.84,
+				0.7
+			],
+			"tris": 2000,
+			"material": "Metal",
+			"reflectance": 0.15
+		},
+		"AntiqueClock": {
+			"prompt": "An antique mantel clock: a dark mahogany case with an arched top, a round cream dial with plain black tick marks and two black hands inside a brass bezel, and small brass feet.",
+			"size": [
+				1.0,
+				1.18,
+				0.54
+			],
+			"tris": 2500
+		},
+		"OldJewelryBox": {
+			"prompt": "An old closed jewellery casket: dark worn wood with a domed lid, tarnished silver corner mounts and a tarnished silver clasp.",
+			"size": [
+				0.87,
+				0.48,
+				0.6
+			],
+			"tris": 2000
+		},
+		"CashTin": {
+			"prompt": "An old round dark red biscuit tin, dented, with its lid off and leaning against its side, stuffed full of rolls of green banknotes held with rubber bands.",
+			"size": [
+				0.62,
+				0.8,
+				0.62
+			],
+			"tris": 2000,
+			"turn": [
+				0,
+				0,
+				0
+			]
+		},
+		"PocketWatch": {
+			"prompt": "An antique silver pocket watch lying open on its back with a short chain: a white dial with plain black tick marks and black hands, an engraved case and lid.",
+			"size": [
+				0.6,
+				0.36,
+				0.46
+			],
+			"tris": 2000
+		},
+		"Bracelet": {
+			"prompt": "A wide gold bangle bracelet set with a row of small diamonds, resting on a black velvet jewellery cushion.",
+			"size": [
+				0.7,
+				0.45,
+				0.5
+			],
+			"tris": 2000
+		},
+		"Earrings": {
+			"prompt": "A pair of large pearl drop earrings with gold hooks, lying side by side on a small dark navy velvet jewellery pad.",
+			"size": [
+				0.42,
+				0.24,
+				0.34
+			],
+			"tris": 2000
+		},
+		"Drone": {
+			"prompt": "A camera drone quadcopter: a sleek white and grey shaped body with four arms, each ending in a motor with a thin black two-blade propeller, two landing skids, a camera with a glass lens on a gimbal under its nose, a small glowing red light on each front arm and a small glowing green light on each rear arm.",
+			"size": [
+				1.72,
+				0.6,
+				1.72
+			],
+			"tris": 3500,
+			"collision": "Hull"
+		},
+		"VRHeadset": {
+			"prompt": "A virtual reality headset: a white visor with a glossy black front plate, grey face padding and an adjustable black head strap.",
+			"size": [
+				1.2,
+				0.9,
+				1.26
+			],
+			"tris": 2500
+		},
+		"GraphicsCard": {
+			"prompt": "A long rectangular computer graphics card lying flat: a black shroud with three round cooling fans in a row, silver heat sink fins along its side and a metal bracket at one end.",
+			"size": [
+				1.44,
+				0.5,
+				0.75
+			],
+			"tris": 2500
+		},
+		"Projector": {
+			"prompt": "A home cinema projector: a white rectangular body with rounded edges and a plain smooth top, a large round glass lens set in its front face, and neat rows of thin vent slots along its sides.",
+			"size": [
+				1.1,
+				0.43,
+				0.96
+			],
+			"tris": 2000
+		},
+		"Handbag": {
+			"prompt": "A leather handbag standing upright: tan brown leather with a front flap, a plain gold clasp, stitched edges and two rolled top handles.",
+			"size": [
+				0.92,
+				1.02,
+				0.41
+			],
+			"tris": 2500
+		},
+		"DesignerJacket": {
+			"prompt": "A zipped-up brown leather jacket on a wooden coat hanger, laid flat on its back and pressed flat like a garment in a shop: the hem closed flat, sleeves straight down at its sides, ribbed cuffs and hem, a brass zip down the middle and two pockets.",
+			"size": [
+				1.5,
+				0.45,
+				1.3
+			],
+			"tris": 3000,
+			"material": "Leather",
+			"turn": [
+				90,
+				0,
+				0
+			]
+		},
+		"Heels": {
+			"prompt": "A pair of glossy red patent leather stiletto high-heeled shoes standing side by side, with plain tan soles.",
+			"size": [
+				0.9,
+				0.54,
+				0.6
+			],
+			"tris": 2500
+		},
+		"Sunglasses": {
+			"prompt": "A pair of sunglasses with thick black square frames and dark tinted lenses, the arms folded, resting in an open brown leather glasses case.",
+			"size": [
+				0.62,
+				0.36,
+				0.4
+			],
+			"tris": 2000
+		},
+		"EnergyDrinks": {
+			"prompt": "Four tall slim drink cans standing together in a shallow cardboard tray: plain bright blue cans with one silver band and silver tops with ring pulls.",
+			"size": [
+				0.62,
+				0.65,
+				0.62
+			],
+			"tris": 2500
+		},
+		"Batteries": {
+			"prompt": "An open cardboard box packed with rows of cylindrical batteries standing on end: plain silver batteries with blue bands.",
+			"size": [
+				0.56,
+				0.5,
+				0.52
+			],
+			"tris": 2000
+		},
+		"MotorOil": {
+			"prompt": "A plastic bottle of motor oil: a tall flat black jug with a moulded handle, a yellow screw cap and a blank yellow label.",
+			"size": [
+				0.56,
+				1.04,
+				0.34
+			],
+			"tris": 1500
+		},
+		"Till": {
+			"prompt": "A shop cash register: a dark grey body with a sloped keypad of rows of square keys, a small display screen on a short stalk on top, a slot with a curl of white receipt paper, and a cash drawer underneath pulled half open showing green banknotes and coins in its tray.",
+			"size": [
+				0.7,
+				0.7,
+				1.0
+			],
+			"tris": 3000,
+			"turn": [
+				0,
+				0,
+				0
+			]
 		}
 	}
 }
