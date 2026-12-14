@@ -22,8 +22,9 @@ local Sim = {}
 
 export type World = {
 	-- straight down from `origin`: the ground's Y, normal and material name (parts and terrain,
-	-- never water)
-	ground: (origin: Vector3, length: number) -> (number?, Vector3?, string?),
+	-- never water). `step`: a wheel's asking, and that's as high as it can climb (FreeCar: a
+	-- ledge taller than that which a night says gives is no ground, and what's under it is)
+	ground: (origin: Vector3, length: number, step: number?) -> (number?, Vector3?, string?),
 	-- a box swept by `disp`: distance to the first solid thing (parts, or terrain only)
 	sweep: (cf: CFrame, size: Vector3, disp: Vector3, terrain: boolean) -> (number?, Vector3?),
 	-- does a ray hit anything solid? (parts; terrain too when `terrain`)
@@ -233,7 +234,8 @@ local function probe(s: { [string]: any }, world: World, up: number, down: numbe
 	local wheels = spec.wheels
 	for i, off in wheels do
 		local wp = pose:PointToWorldSpace(off)
-		local y, _, mat = world.ground(Vector3.new(wp.X, wp.Y + up, wp.Z), up + down)
+		local step = if s.fresh then nil else wp.Y + T.MaxStep
+		local y, _, mat = world.ground(Vector3.new(wp.X, wp.Y + up, wp.Z), up + down, step)
 		s.stepHit[i] = false
 		if y then
 			if y > wp.Y + T.MaxStep and not s.fresh then

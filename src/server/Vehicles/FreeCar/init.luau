@@ -59,7 +59,17 @@ local bigHitHandlers: { (Model, Model) -> () } = {}
 -- FreeCar.onKnock(fn): something solid in a moving car's way that a night says gives (Career/Ram:
 -- street furniture knocked down, a building's wall broken in). world.knock, further down, has what
 -- it costs the car.
-local knockHandlers: { (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?, boolean?, boolean?) } =
+local knockHandlers: {
+	(
+		BasePart,
+		Model,
+		Vector3,
+		Vector3,
+		number,
+		Player?,
+		boolean?
+	) -> (number?, number?, number?, boolean?, boolean?)
+} =
 	{}
 -- FreeCar.onSoft(fn(part) -> boolean): something solid a night says is soft (Career/Ram: a fence,
 -- a lamp post, a little thing in a yard). It's a wall still, the car stops against it with a
@@ -442,12 +452,31 @@ local function met(inst: BasePart?, n: Vector3, terrain: boolean)
 	c.metHard = true
 end
 
-function world.ground(origin: Vector3, length: number): (number?, Vector3?, string?)
-	local r = cast(origin, Vector3.new(0, -length, 0), groundParams)
-	if not r then
-		return nil, nil, nil
+-- (`step`: a wheel of the car being stepped asks, and can climb no higher than that. A part
+-- taller, a ledge, that a night says gives is asked as anything in the car's way is, world.knock:
+-- a building's floor, a piece of one come down under the wheel. Then it's no ground to any car,
+-- and what's under it is. Wreck.Knock.BackOut; off, a ledge is a ledge.)
+function world.ground(origin: Vector3, length: number, step: number?): (number?, Vector3?, string?)
+	local down = Vector3.new(0, -length, 0)
+	for _ = 1, 4 do
+		local r = cast(origin, down, groundParams)
+		if not r then
+			return nil, nil, nil
+		end
+		local inst = r.Instance
+		local ledge = step ~= nil
+			and r.Position.Y > step
+			and world.by ~= nil
+			and Vehicles.Wreck.Knock.BackOut
+			and inst ~= workspace.Terrain
+			and inst:IsA("BasePart")
+		if ledge and world.knock(inst :: BasePart, r.Position, nil) then
+			addIgnored(inst :: BasePart)
+		else
+			return r.Position.Y, r.Normal, r.Material.Name
+		end
 	end
-	return r.Position.Y, r.Normal, r.Material.Name
+	return nil, nil, nil
 end
 
 function world.sweep(cf: CFrame, size: Vector3, disp: Vector3, terrain: boolean): (number?, Vector3?)
@@ -1393,15 +1422,33 @@ local function blows(c: any, speed: number, headOn: number): boolean
 	return speed >= ex and headOn >= ex * WR.HeadOn
 end
 
+-- Is `c` in a building it broke into? From the last time a night said a wall gave to it (a
+-- knock's `wall`) till it's Knock.BackClear studs from where that was. (Wreck.Knock.BackOut.)
+local function breached(c: any): boolean
+	local at = c.breachAt
+	if not at then
+		return false
+	elseif (c.sim.pos - at).Magnitude >= WR.Knock.BackClear then
+		c.breachAt = nil
+		return false
+	end
+	return true
+end
+
 -- Something solid in the way of the car being stepped (world.by: stepCar), found by its body's
--- sweep: `inst`, met `at`, on the face `n`. A night may say it gives (FreeCar.onKnock: Career's
+-- sweep: `inst`, met `at`, on the face `n` (nil: found under a wheel, a ledge too tall for it,
+-- world.ground). A night may say it gives (FreeCar.onKnock: Career's
 -- street furniture, a building's wall). Then the car's through it from here on, with `slow` of its
 -- speed gone and `hp` off it, and Sim never hears of it: it's no crash, so nothing that gives can
 -- blow the car. `felt`: the speed it's heard and felt as a crash at (nil: a knock; and nothing at
 -- all for what cost nothing). `light` (the handler's fifth): something light, heard at
 -- Wreck.LightCrash of that. c.knockV: what it came out of it going (stepCar: a real wall right
 -- behind it was hit at that, not at what it went in at).
-function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
+-- Wreck.Knock.BackOut (2026-12-14: a car that's gone into a building can always back out): the
+-- night's asked at any speed, not at SMASH_SPEED or more only, so that what it calls debris gives
+-- to a car at a crawl too; and told, its seventh, when the car's in a building it broke into
+-- (breached) and this is no floor under it: there a wall gives at a crawl as well.
+function world.knock(inst: BasePart, at: Vector3, n: Vector3?): boolean
 	local c = world.by
 	if not c or not c.alive or #knockHandlers == 0 then
 		return false
@@ -1409,15 +1456,23 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
 	local s = c.sim
 	local v = Vector3.new(s.vel.X, 0, s.vel.Z)
 	local speed = v.Magnitude
-	if speed < SMASH_SPEED then
+	local backOut = WR.Knock.BackOut == true
+	if speed < SMASH_SPEED and not backOut then
 		return false
 	end
-	-- (How hard it went in: against the face. A face that looks up is ground, to Sim: 0.)
-	local flatN = Vector3.new(n.X, 0, n.Z)
-	local into = if n.Y < 0.72 and flatN.Magnitude > 1e-3 then math.max(0, -v:Dot(flatN.Unit)) else 0
+	-- (How hard it went in: against the face. A face that looks up is ground, to Sim: 0. A ledge
+	-- under a wheel: all of its speed.)
+	local into = speed
+	local upward = false
+	if n then
+		local flatN = Vector3.new(n.X, 0, n.Z)
+		upward = n.Y >= 0.72
+		into = if not upward and flatN.Magnitude > 1e-3 then math.max(0, -v:Dot(flatN.Unit)) else 0
+	end
+	local inside = backOut and not upward and breached(c)
 	local driver = driverOf(c)
 	for _, fn in knockHandlers do
-		local ok, slow, hp, felt, wall, light = pcall(fn, inst, c.model, v, at, into, driver)
+		local ok, slow, hp, felt, wall, light = pcall(fn, inst, c.model, v, at, into, driver, inside)
 		if not ok then
 			if not c.knockWarned then
 				c.knockWarned = true
@@ -1432,6 +1487,9 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
 			-- ("i can go in one way and out the other").
 			if wall == true and c.seatPlayers[1] == nil and c.jumper and blows(c, speed, into) then
 				return false
+			end
+			if wall == true and backOut then
+				c.breachAt = s.pos -- (in a building: breached)
 			end
 			local k = math.clamp(slow, 0, 0.95)
 			s.vel *= 1 - k
@@ -1581,7 +1639,8 @@ local function smashAhead(c: any, dt: number)
 	local s = c.sim
 	local v = Vector3.new(s.vel.X, 0, s.vel.Z)
 	local speed = v.Magnitude
-	if speed < SMASH_SPEED then
+	-- (In a building it broke into, glass gives at a crawl too: Wreck.Knock.BackOut.)
+	if speed < (if WR.Knock.BackOut and breached(c) then 0.5 else SMASH_SPEED) then
 		return
 	end
 	local box = s.spec.box
@@ -2580,10 +2639,14 @@ function FreeCar.onBigHit(fn: (Model, Model) -> ())
 end
 
 -- Something solid in a moving car's way (SMASH_SPEED or more: its body's sweep met `part`, `at`):
--- a night may say it gives. fn(part, carModel, vel, at, into, driver?) -> slow?, hp?, felt?, wall?
--- (`vel` flat, `into` how hard against the face it met, studs/s; `driver`: at the wheel, or who
--- jumped out of it). nil: a wall, as ever (the crash rules). `slow` (0..0.95 of its speed gone):
--- it gave, the car's through that part from here on, `hp` off it, heard as a crash at `felt`
+-- a night may say it gives. fn(part, carModel, vel, at, into, driver?, inside?) -> slow?, hp?,
+-- felt?, wall?, light? (`vel` flat, `into` how hard against the face it met, studs/s; `driver`: at
+-- the wheel, or who jumped out of it). With Shared.Vehicles.Wreck.Knock.BackOut on it's asked at
+-- any speed, down to a standstill's first push, and of a ledge too tall for a wheel (`into` the
+-- car's speed); `inside`: the car's in a building it broke into (a `wall` gave to it, and it's
+-- not Knock.BackClear studs from there yet), and this is no floor under it. nil: a wall, as
+-- ever (the crash rules). `slow` (0..0.95 of its speed gone): it gave, the car's through that
+-- part from here on, `hp` off it, heard as a crash at `felt`
 -- studs/s (nil: a knock). `wall` true: a building's, which a car going fast enough to blow still
 -- blows against, broken or not. `light` true: something light (a lamp post, a fence), heard at
 -- Shared.Vehicles.Wreck.LightCrash of what it would be. The first to answer has it. The night
@@ -2594,7 +2657,8 @@ type Knock = (
 	Vector3,
 	Vector3,
 	number,
-	Player?
+	Player?,
+	boolean?
 ) -> (number?, number?, number?, boolean?, boolean?)
 function FreeCar.onKnock(fn: Knock)
 	table.insert(knockHandlers, fn)

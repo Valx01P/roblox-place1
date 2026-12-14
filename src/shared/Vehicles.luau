@@ -27,6 +27,18 @@ local SOFT_WEAR = false
 -- it as loud as it was (the share is 1).
 local QUIET_LIGHT_CRASH = true
 
+-- A car that's gone into a building can always back out of it (2026-12-14, the owner: "if i crash
+-- into a building, ideally i want it so i can back up, i dont see why i would be stuck
+-- sometimes"). It was stuck three ways, all seen in Studio: what the hit brought down round it
+-- (a wall's chunks still in the air, a door's planks, a porch roof, a bookshelf: solid to a car
+-- under 6 mph, and a wall's chunks at any speed, which cost it a crash's wear besides); a wheel
+-- under a piece of it ("a ledge too tall", which stopped the car like a wall and cost a crash);
+-- and, from a standstill inside, the house's own walls and the bin it had thrown, which are a wall
+-- at a crawl. Read as Vehicles.Wreck.Knock.BackOut by server Vehicles/FreeCar (it asks the night
+-- at any speed, and of a ledge under a wheel) and Career/Ram, which has the rules (its header).
+-- false: as it was (asked at 6 mph or more only, and never of a ledge).
+local BACK_OUT = true
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
@@ -244,6 +256,11 @@ Vehicles.Wreck = {
 		Bites = 4, -- of Demolish's a hit, at the most: the pieces are shared out between them
 		Ghost = 3,
 		GhostClear = 12,
+		-- Backing out (the switch at the top of this file; Career/Ram's header). A car that's
+		-- broken into a building is in it till it's BackClear studs from where it last went
+		-- through any of it.
+		BackOut = BACK_OUT,
+		BackClear = 25,
 		-- A fuel pump (Career/Pumps): Pump or more (8 mph) and it goes up, there and then.
 		Pump = 10.7,
 		-- Car against car (FreeCar's own, at Car.CrashSpeed closing or more): both take a crash's

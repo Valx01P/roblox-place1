@@ -49,7 +49,8 @@
 --     one anyway, and rebuild(out) forgets the old one's index. A blast after the job's over does
 --     nothing.
 --   Demolish.blast(pos, by?, { radius?, cap?, force?, bite?, boards?, volume? }) -> parts loosened
---   (boards: a bite that takes boards off too, the fire bolt's) · Demolish.stats()
+--   (boards: a bite that takes boards off too, the fire bolt's) · Demolish.stats() ·
+--   Demolish.fallen(part) -> boolean (a piece come off, flying or settled)
 --   Debug: `career demolish` (a blast at the wall in front of you) · `career debris [clear]`.
 
 local CollectionService = game:GetService("CollectionService")
@@ -1297,6 +1298,13 @@ function Demolish.rebuild(_out: any?)
 end
 
 -- How it stands: (in the air now, come down, pieces moved this job, buildings indexed).
+-- Is `part` a piece that's come off a building: in the air, or lying where it settled? (Career/Ram:
+-- no wall to a car at any speed, and no ledge under its wheel.)
+function Demolish.fallen(part: BasePart): boolean
+	local u = unitOf[part]
+	return u ~= nil and (u.state == "loose" or u.state == "settled")
+end
+
 function Demolish.stats(): (number, number, number, number)
 	local settled, indexed = 0, 0
 	for _, u in touched do

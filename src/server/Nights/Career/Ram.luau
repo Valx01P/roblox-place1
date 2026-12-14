@@ -57,11 +57,13 @@
 --     (base camp's crate on two others) is let go with it. Not the bat's or the axe's to throw
 --     (BLOWN is as it was). They were scenery: anchored, and to a car a wall that cost it a
 --     crash's wear (and at 40 mph the car).
---     And with LOOSE_CLUTTER what's loose, a bin too, is ploughed: while one a car threw is in
---     that car's body (it lands a stud or two on and the car runs it down; the car's body is
---     carried by rigid aligns and pushes nothing), it's carried along and out by the side it's
---     nearer (PLOUGH), and it's not a wall again till it's out. (Under Knock.Speed a car's stopped
---     by one, unhurt, as a bin always stopped it.)
+--     And with LOOSE_CLUTTER nothing that's loose, a bin either, is ever a wall to a car on a job
+--     (they "can be moved over"). Under Knock.Speed it's shoved: let go, heard as a body's bump
+--     is, cars through it, at no cost (FreeCar asks that slowly only with Vehicles' BACK_OUT on;
+--     off, a slow car is stopped by one, unhurt, as a bin always stopped it). And ploughed: while
+--     one a car threw or shoved is in that car's body (it lands a stud or two on and the car
+--     runs it down; the car's body is carried by rigid aligns and pushes nothing), it's carried
+--     along and out by the side it's nearer (PLOUGH), and it's not a wall again till it's out.
 --   • A blow (2026-12-13, the lead: "it'd also be funny if we could smash mail boxes with like our
 --     bat or smash trash cans with our bat too"): the bat (server Items.batProp: the nearest one
 --     in front within its reach, nothing solid between, once nobody and no glass took the swing)
@@ -115,6 +117,30 @@
 --     thing's splintering (Demolish's bite, opts.volume), and the car's own crash or knock
 --     (FreeCar: onKnock's fifth answer, and what it's stopped by, onSoft). The bat's and the axe's
 --     blow on a mailbox or a bin, a building's wall and everything else: as loud as ever.
+--   • Backing out (2026-12-14, the owner: "if i crash into a building, ideally i want it so i can
+--     back up, i dont see why i would be stuck sometimes"; Shared.Vehicles' BACK_OUT, read as
+--     Knock.BackOut). Seen in Studio, 24 runs into 12 houses: 2 of the 19 that got in couldn't
+--     reverse out (with these rules: 0 of 24), and the debris cost some a crash's wear (a wall's
+--     chunk 21 hp, a door's plank 25) where a wall costs 1. Three things did it, and each has its
+--     rule here. FreeCar asks at any speed now (a standstill's first push too), and of a wheel as
+--     of the body.
+--       1. What the hit brought down. A wall's chunks and a door's planks (Demolish's
+--          CareerRubble, Tools' CareerDebris: isDebris) and a building's piece that's come off,
+--          in the air or lying where it settled (Demolish.fallen), are no wall to a car at any
+--          speed and no ground to its wheels: driven through, for nothing. (Under 6 mph they were
+--          walls; a wall's chunks, which are nobody's building, at any speed, and a crash.)
+--       2. A ledge. Something of a building's under a wheel that's too tall for it to climb (a
+--          porch, a floor's edge, a casing, a fallen roof) stopped the car as a wall does, a
+--          crash and its wear, at 40 mph the car. It's asked like anything the body meets (`into`
+--          the car's whole speed): debris gives by 1, what stands gives as a wall does, by the
+--          speed, and then the wheel's on what's under it.
+--       3. Inside. A car's in a building from the moment any of it gives to it till it's
+--          Knock.BackClear studs from where it last went through some (FreeCar's `inside`). There
+--          a wall gives at a crawl too, and sideways on (no Knock.Wall, no Knock.WallInto): the
+--          bite at its smallest, the part passed and solid again as ever, at no cost and unheard
+--          but for the splintering; and a standing prop, the bin it threw on the way in, is
+--          knocked at any speed. FreeCar breaks glass at a crawl there as well. A floor under it
+--          is still a floor. Off a job, and outside, a crawl's a crawl: a wall's a wall.
 --   Ram.blowable(part) -> boolean · Ram.blow(part, by, from, look) -> boolean   (the axe's)
 --   Debug: `night prop` (how many of each kind, whole and down, the bins let go, and the nearest)
 --   · `night prop break` (the nearest one standing goes down, thrown the way you face; on a job;
@@ -193,6 +219,7 @@ local PLOUGH = 12 -- studs/s out to the side, at the least, for what's loose and
 local PLOUGH_PER = 0.6 -- ...and this much of the car's own speed, if that's more
 local PLOUGH_TRY = 0.9 -- seconds in there before it's tried the other way (something's beside the car)
 local PLOUGH_ROLL = 2 -- studs/s: a car slower than this is stopped (out by its nose or tail will do)
+local SHOVE_UP = 5 -- studs/s up as it's shoved: off the ground, so its grip doesn't hold it there
 local BIN_REST = 0.5 -- seconds lain still before it's asleep (anchored where it lies)
 local BIN_KEEP = 8 -- studs: not asleep with a player this near
 local BIN_HOLD = 0.5 -- seconds its physics stay its pusher's after their last touch (two at it: no tug of war)
@@ -216,6 +243,8 @@ local LITTLE = 8 -- studs, the longest way: a part of a lot's smaller than this 
 local THIN = 1 -- studs across, both ways: or one no thicker than this, however long (a sign's leg)
 local HEDGE = "Hedge" -- (a rich yard's, the park's, a landmark's: Neighborhood, LandmarkKit.hedge)
 local HARD = { Collider = true, Wall = true } -- never little: a tree's trunk, a brick wall's short run
+-- Where what a hit brings down is put (Demolish's wall chunks, Tools' door wrecks and flung doors).
+local DEBRIS = { CareerRubble = true, CareerDebris = true }
 
 type Saved = {
 	cf: CFrame,
@@ -255,7 +284,7 @@ type Bin = {
 	thru: boolean, -- cars are through it (thrown: till it's lain still)
 	pass: Instance?, -- its PathfindingModifier (from the first time it's let go till it's home)
 	stood: boolean, -- it's been let go once (`home` is where it stood then: a prop set down late)
-	by: Model?, -- the car that last threw it (till it's asleep: plough)
+	by: Model?, -- the car that last threw or shoved it (till it's asleep: plough)
 	inAt: number?, -- since when it's been in that car's body
 }
 -- One hit on a building, a car: when its first bite was, how hard (0 at Knock.Wall .. 1 at
@@ -348,6 +377,20 @@ local function isLittle(part: BasePart): boolean
 		if not x or x == workspace then
 			return false
 		elseif LOT[x.Name] then
+			return true
+		end
+		x = x.Parent
+	end
+	return false
+end
+
+-- One of the pieces a hit brought down (DEBRIS: in one of those folders)?
+local function isDebris(part: Instance): boolean
+	local x = part.Parent
+	for _ = 1, 3 do
+		if not x or x == workspace then
+			return false
+		elseif DEBRIS[x.Name] then
 			return true
 		end
 		x = x.Parent
@@ -645,7 +688,26 @@ local function inCar(b: Bin, car: Model): (boolean, Vector3, number, number)
 	return dx > 0.1 and dz > 0.1 and rel.Y < size.Y / 2 + b.root.Size.Y / 2, rel, dx, dz
 end
 
--- What's loose and in the body of the car that threw it (LOOSE_CLUTTER, the header):
+-- `b`, in the way of `car` at a crawl (going `vel`, flat): let go, the server's, and cars through
+-- it; it goes the car's way, and plough has it out of the car's body. Heard as a body's bump is.
+local function shove(b: Bin, vel: Vector3, car: Model)
+	local now = os.clock()
+	local bump = not b.loose and now - b.t0 > BIN_BUMP[4]
+	letGo(b)
+	own(b, nil)
+	carsThrough(b, true)
+	b.by = car
+	b.root.AssemblyLinearVelocity = Vector3.new(vel.X, SHOVE_UP, vel.Z)
+	if bump then
+		Net.Event:FireAllClients("Sfx", BIN_BUMP[1], b.root.Position, {
+			Volume = BIN_BUMP[2],
+			PlaybackSpeed = BIN_BUMP[3] * rng:NextNumber(0.94, 1.06),
+			RollOffMaxDistance = 60,
+		})
+	end
+end
+
+-- What's loose and in the body of the car that threw or shoved it (LOOSE_CLUTTER, the header):
 -- carried along with the car and out by its nearer side, every frame it's in there.
 local function plough()
 	if not LOOSE_CLUTTER then
@@ -1158,23 +1220,34 @@ local function ramWall(
 	vel: Vector3,
 	at: Vector3,
 	into: number,
-	by: Player?
+	by: Player?,
+	inside: boolean?
 ): (number?, number?, number?, boolean?, boolean?)
 	local Demolish = sibling("Demolish")
 	if not Demolish or typeof(Demolish.blast) ~= "function" then
 		return nil
 	end
+	-- (`inside`, the header's Backing out: in a building it broke into, whatever of it is in the
+	-- car's way gives however slowly and however squarely it's met. `crawl`: it gave that way, and
+	-- costs nothing.)
+	local crawl = false
 	if into < K.WallInto then
 		-- A face that looks up (FreeCar gives those 0: the floor it's landing on) or one it's only
 		-- sliding along: as ever. Let through, a ground floor would be no ground to its wheels.
-		return nil
+		if not inside then
+			return nil
+		end
+		crawl = true
 	end
 	local now = os.clock()
 	local speed = vel.Magnitude
 	local h = hits[car]
 	if not h or now - h.t >= K.Again then
 		if speed < K.Wall then
-			return nil -- (at a crawl a wall's a wall: parking against one, nosing up to a door)
+			if not inside then
+				return nil -- (at a crawl a wall's a wall: parking against one, nosing up to a door)
+			end
+			crawl = true
 		end
 		-- A new hit: so many pieces, so far round and flung so hard, by how fast it's going.
 		local k = math.clamp((speed - K.Wall) / (K.WallFast - K.Wall), 0, 1)
@@ -1216,6 +1289,9 @@ local function ramWall(
 	if part.Parent and part.Anchored and part.CanCollide then
 		solidLater(part, car)
 	end
+	if crawl then
+		return 0, 0, nil, true
+	end
 	-- (The hit's wear: once, and not for a fence or a little thing on the lot.)
 	local wear = 0
 	if not h.wear and (Vehicles.Wreck.SoftWear or not light) then
@@ -1226,7 +1302,7 @@ local function ramWall(
 		end
 	end
 	if h.paid then
-		return 0, wear, nil
+		return 0, wear, nil, if K.BackOut then true else nil -- (a wall still: FreeCar's `inside`)
 	end
 	h.paid = true
 	if l then
@@ -1245,10 +1321,13 @@ local function onKnock(
 	vel: Vector3,
 	at: Vector3,
 	into: number,
-	by: Player?
+	by: Player?,
+	inside: boolean?
 ): (number?, number?, number?, boolean?, boolean?)
 	if plain[part] then
 		return nil
+	elseif K.BackOut and isDebris(part) then
+		return 0, 0, nil -- (what a hit brought down: no wall at any speed, the header's Backing out)
 	end
 	local speed = vel.Magnitude
 	local p = propOf[part]
@@ -1262,13 +1341,23 @@ local function onKnock(
 		if p.state ~= "whole" then
 			return 0, 0, nil -- (down already: driven through)
 		elseif standing(p) then
-			if speed < K.Speed or not heist() then
+			if not heist() then
 				return nil
 			end
-			knockDown(p, vel, at, car:GetPivot().Position, Vehicles.Wreck.LightCrash)
 			local bin = bins[p.model]
+			if speed < K.Speed then
+				-- (At a crawl it's a wall. Not what's loose, LOOSE_CLUTTER: shoved. Nor, `inside`, the
+				-- bin it threw on the way in, lain still behind it: Backing out.)
+				if bin and (LOOSE_CLUTTER or inside) then
+					shove(bin, vel, car)
+					return 0, 0, nil
+				elseif not inside then
+					return nil
+				end
+			end
+			knockDown(p, vel, at, car:GetPivot().Position, Vehicles.Wreck.LightCrash)
 			if bin then
-				bin.by = car -- (plough)
+				bin.by = car
 			end
 			local cost = K[p.kind]
 			-- (Its share of the speed, and no wear; Vehicles.Wreck.SoftWear on: the wear too. Light:
@@ -1320,7 +1409,15 @@ local function onKnock(
 		table.insert(passed, part)
 		return 0, 0, nil -- (a piece in the air, or coming down: no wall)
 	end
-	return ramWall(part, car, vel, at, into, by)
+	if K.BackOut then
+		-- (...nor one lying where it settled: Backing out.)
+		local Demolish = sibling("Demolish")
+		if Demolish and typeof(Demolish.fallen) == "function" and Demolish.fallen(part) then
+			table.insert(passed, part)
+			return 0, 0, nil
+		end
+	end
+	return ramWall(part, car, vel, at, into, by, inside)
 end
 
 -- Blows ----------------------------------------------------------------------------------------------
