@@ -8,8 +8,10 @@
 -- body so everyone sees it: an alloy deck with grip tape and its battery under it, two small
 -- urethane wheels on alloy hubs, the fork, the stem with its folding clamp and height collar,
 -- the T-bar and grips with a thumb throttle, the rear brake fender, and a headlight clamped to
--- the stem (two real SpotLights and a lens glow; on unless you switched it off: player attr
--- CareerScooterLightOff, L / F on the rider's client). The rider's client drives it (client
+-- the stem (two real SpotLights and a lens glow; F / L on the rider's client steps it high →
+-- medium → off: player attrs CareerScooterLightLow and CareerScooterLightOff, kept between
+-- rides; with the super flashlight, high is the super bulb's: lightMode, setLight). The rider's
+-- client drives it (client
 -- Career/Scooter: the humanoid at up to TOP studs/s with its own momentum, the jumps, the tricks)
 -- and every client poses whoever's on one; everything that hurts is decided here.
 --   Click again (or switch to anything else, or drop it) and it folds back into your hands.
@@ -28,7 +30,8 @@
 --            too: a trick now holds the rider up until it's round, the client's FLOAT.)
 --     trick  Spin | Whip | Flip: player attr CareerScooterTrick = "<kind>:<dir>:<n>", so every
 --            client plays it (the tailwhip's deck, a quiet whoosh).
---     light  the headlight on / off.     off  folded away (the client's own reasons: water).
+--     light  the headlight's next step: high → medium → off → high.
+--     off    folded away (the client's own reasons: water).
 --     report the rider's own speedo (asked for by `career scooter speed`: player attr
 --            CareerScooterDebug), for the test only.
 --   A claimed speed never counts past what the server saw over the last second (CLAIM_SLACK).
@@ -48,6 +51,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -60,6 +64,14 @@ local RIDE = "CareerScooterRide" -- (the model in your character: client Career/
 local RIDING = "CareerScooter" -- player attr: true while you're on it
 local TRICK = "CareerScooterTrick"
 local LIGHT_OFF = "CareerScooterLightOff"
+local LIGHT_LOW = "CareerScooterLightLow" -- (medium: F's second step)
+-- The headlight's three settings (2026-12-13, the owner: "it'd also be nice if the super flash
+-- light could apply to our scooter, and we could have two modes, high, medium, and the off ... by
+-- pressing f to toggle"). Each light keeps its plain numbers (build's Base* attrs). High is those,
+-- or the super bulb's for a rider who owns the super flashlight (Config.SuperLight: brighter, a
+-- wider throw, the near pool twice as far; the throw's already at Roblox's 60 studs). Medium is
+-- the plain light for the super bulb's owner, and this share of it for anyone else.
+local LIGHT_MEDIUM = { brightness = 0.55, range = 0.65 }
 
 local TOP = 67 -- studs/s flat out: 50 mph (client Career/Scooter's TOP; the car's 62)
 local CRASH = 45 -- studs/s head on into something solid: thrown (the client's CRASH)
@@ -122,6 +134,8 @@ type Ride = {
 	lights: { Light },
 	lens: BasePart?,
 	lightOn: boolean?,
+	lightMode: string?, -- "high" | "medium" | "off"
+	lightSuper: boolean?, -- (the rider's super flashlight, as last applied)
 	folded: Model?,
 	since: number,
 	speed: number,
@@ -595,6 +609,9 @@ local function build(root: BasePart, stand: number): (Model, Motor6D, { Light },
 		s.Shadows = spec[5] :: boolean
 		s.Color = Vehicles.HeadColor
 		s.Enabled = false
+		s:SetAttribute("BaseAngle", s.Angle)
+		s:SetAttribute("BaseRange", s.Range)
+		s:SetAttribute("BaseBrightness", s.Brightness)
 		s.Parent = emitter
 		table.insert(lights, s)
 	end
@@ -605,6 +622,7 @@ local function build(root: BasePart, stand: number): (Model, Motor6D, { Light },
 	glow.Color = LENS_ON
 	glow.Shadows = false
 	glow.Enabled = false
+	glow:SetAttribute("BaseBrightness", glow.Brightness)
 	glow.Parent = lens
 	table.insert(lights, glow)
 
@@ -703,11 +721,43 @@ local function setFolded(char: Model, show: boolean): Model?
 	return held :: Model
 end
 
-local function setLight(r: Ride, on: boolean)
+-- The headlight's setting, from the rider's two attributes.
+local function lightMode(p: Player): string
+	if p:GetAttribute(LIGHT_OFF) == true then
+		return "off"
+	end
+	return if p:GetAttribute(LIGHT_LOW) == true then "medium" else "high"
+end
+
+-- `mode`: "high" | "medium" | "off". `super`: the rider owns the super flashlight (LIGHT_MEDIUM's
+-- note, above, says what each step is then).
+local function setLight(r: Ride, mode: string, super: boolean)
+	local on = mode ~= "off"
 	r.lightOn = on
+	r.lightMode = mode
+	r.lightSuper = super
+	local S = Config.SuperLight
 	for _, l in r.lights do
 		if l.Parent then
 			l.Enabled = on
+			local bright = l:GetAttribute("BaseBrightness")
+			if on and typeof(bright) == "number" then
+				local near = l.Name == "Near"
+				local kRange, kAngle, kBright = 1, 1, 1
+				if mode == "high" and super then
+					kRange = S.Range
+					kAngle = if near then 1 else S.Angle -- (the near pool's as wide as it gets)
+					kBright = if near then S.Near else S.Brightness
+				elseif mode == "medium" and not super then
+					kRange, kBright = LIGHT_MEDIUM.range, LIGHT_MEDIUM.brightness
+				end
+				l.Brightness = bright * kBright
+				local range, angle = l:GetAttribute("BaseRange"), l:GetAttribute("BaseAngle")
+				if l:IsA("SpotLight") and typeof(range) == "number" and typeof(angle) == "number" then
+					l.Range = math.min(60, range * kRange)
+					l.Angle = math.min(160, angle * kAngle)
+				end
+			end
 		end
 	end
 	local lens = r.lens
@@ -831,7 +881,7 @@ local function mount(p: Player, forced: boolean?): (boolean, string)
 		end)
 	)
 	r.folded = setFolded(c, false)
-	setLight(r, p:GetAttribute(LIGHT_OFF) ~= true)
+	setLight(r, lightMode(p), Config.ownsPerk(p, "SuperLight"))
 	p:SetAttribute(TRICK, nil)
 	p:SetAttribute(RIDING, true)
 	sfx("CareerLever", root, { Volume = 0.32, PlaybackSpeed = 1.15, RollOffMaxDistance = 40 })
@@ -909,6 +959,10 @@ local function onCrash(p: Player, r: Ride, value: any)
 			if H and typeof(H.breakWindow) == "function" then
 				pcall(H.breakWindow, pane, p, (flat(dir) or dir) * speed * 0.6)
 			end
+			-- (Ridden at on the ground, the glass starts above the rider's middle: the client
+			-- names the window over the wall it met, and lifts itself to the sill, paneAbove and
+			-- throughGlass. Not from here: this side sees the rider late, and moving them put
+			-- them back a few studs, short of the wall. 2026-12-13)
 			throwOff(p, r, speed, dir, math.clamp((speed - 24) * 0.3, 4, 13), "through the glass")
 			return
 		end
@@ -968,10 +1022,14 @@ function Scooter.onRequest(player: Player, value: any): boolean?
 			return true
 		end
 		lastAct[player] = t
-		local off = player:GetAttribute(LIGHT_OFF) == true
-		player:SetAttribute(LIGHT_OFF, if off then nil else true)
+		-- (high → medium → off → high)
+		local was = lightMode(player)
+		local now = if was == "high" then "medium" elseif was == "medium" then "off" else "high"
+		player:SetAttribute(LIGHT_LOW, if now == "medium" then true else nil)
+		player:SetAttribute(LIGHT_OFF, if now == "off" then true else nil)
 		if r then
-			sfx("Click", r.root, { Volume = 0.3, PlaybackSpeed = if off then 1.05 else 0.92, RollOffMaxDistance = 30 })
+			local pitch = if now == "high" then 1.05 elseif now == "medium" then 0.98 else 0.92
+			sfx("Click", r.root, { Volume = 0.3, PlaybackSpeed = pitch, RollOffMaxDistance = 30 })
 		end
 		return true
 	end
@@ -1060,11 +1118,12 @@ local function keep(r: Ride, p: Player, t: number, dt: number)
 		r.noiseAt = t + NOISE_EVERY
 		noise(rootPart.Position, WHINE_MIN + (WHINE_MAX - WHINE_MIN) * math.clamp(s / TOP, 0, 1), "Scooter", p)
 	end
-	local on = p:GetAttribute(LIGHT_OFF) ~= true
-	if on ~= r.lightOn then
-		setLight(r, on)
+	local mode = lightMode(p)
+	local super = Config.ownsPerk(p, "SuperLight")
+	if mode ~= r.lightMode or super ~= r.lightSuper then
+		setLight(r, mode, super)
 	end
-	if on and t - r.lightAt >= LIGHT_EVERY then
+	if mode ~= "off" and t - r.lightAt >= LIGHT_EVERY then
 		r.lightAt = t
 		if phase() == "Heist" and not indoors(rootPart.Position) then
 			noise(rootPart.Position, LIGHT_NOISE, "CareerLight", p)
@@ -1169,7 +1228,7 @@ local function info(p: Player): string
 			tostring(Shared.owns(p, GEAR)),
 			tostring(Shared.brings(p, GEAR)),
 			tostring(I and I.equipped(p) == ITEM),
-			if p:GetAttribute(LIGHT_OFF) == true then "switched off" else "on when riding"
+			lightMode(p) .. (if Config.ownsPerk(p, "SuperLight") then " (super bulb)" else "")
 		)
 	)
 	local r = rides[p]
@@ -1182,7 +1241,7 @@ local function info(p: Player): string
 				r.speed,
 				r.speed * Vehicles.SpeedScale,
 				r.peak,
-				if r.lightOn then "on" else "off",
+				r.lightMode or "off",
 				r.trickN
 			)
 		)
@@ -1209,7 +1268,7 @@ local function info(p: Player): string
 	)
 	table.insert(
 		lines,
-		"keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · L or F light (pad d-pad down)"
+		"keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · F or L light: high, medium, off (pad d-pad right) · Space at a wall: kick off it · Shift drift · land on a fence rail: grind"
 	)
 	return table.concat(lines, "\n")
 end

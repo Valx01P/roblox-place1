@@ -928,7 +928,7 @@ return {
 		CareerScooter = {
 			Icon = "🛴",
 			Name = "SCOOTER",
-			Hint = "Click: ride · again: fold it · Space: jump, again in the air: spin · Q spin, Z whip, R flip · L light",
+			Hint = "Click: ride · again: fold it · Space: jump, in the air: spin, at a wall: kick off · Q spin, Z whip, R flip · Shift drift · F light",
 			Attr = "CareerTool_Scooter",
 			Kit = "CareerKit_Scooter",
 			Only = "Career",

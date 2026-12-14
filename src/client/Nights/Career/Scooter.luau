@@ -16,10 +16,23 @@
 --     the ground), so one started anywhere in a jump is round before the wheels touch. Land
 --     mid-trick anyway and it whips the rest of the way round: you ride on. Land far too hard
 --     (LAND_HARD) and you're thrown ("bail").
+--     Shift held, rolling at DRIFT_MIN or more: a drift. The bar turns it DRIFT_TURN as fast and
+--     it comes round to where you look DRIFT_CHASE as fast, the tail hanging out (the body's
+--     turned past the heading: `slip`), for a little of the pace: sharp turns.
+--     Come down on a fence's top rail, a railing or the top of a wall, going more or less its
+--     way at GRIND_MIN or more, and you ride it like a rail: drawn onto its line, the heading
+--     the rail's (the bar and the look let go), sparks under the deck, till it ends or you jump
+--     off (railUnder, railLine).
+--     Space just before something solid and tall (a wall, a fence, a car: on the ground or in
+--     the air, at WALL_MIN or more) is the kick off it instead of the hit: from the side the
+--     heading's thrown back off it like a ball off a cushion, up and out with a spin; head on
+--     it's a flip back the way you came. The press is kept WALL_EARLY, so a moment early is
+--     fine, and a wall close alongside counts (wallFace, wallKick).
 --     The road ahead is watched: a wall, a creature, a car head on at CRASH studs/s or more, a
 --     whole window at GLASS, a person at HIT: the server's told ("crash" / "hit") and you're
 --     thrown. A sudden dead stop against something the look-ahead missed counts as a crash too.
---     L / F / d-pad right: the headlight (F stays the headlamp's if you wear one). The speed
+--     F / L / d-pad right: the headlight's next step, high → medium → off (while you ride, F is
+--     the scooter's even if you wear the headlamp: the owner asked for F, 2026-12-13). The speed
 --     (MPH) and the light, bottom right; a quiet hint line. While player attr CareerScooterDebug
 --     is set (the server's `career scooter speed`), the server's told the pace every REPORT_EVERY.
 --   • Everyone's, on every client: the motor's whine and the wheels by speed and ground, a clack
@@ -51,6 +64,7 @@ local RIDE = "CareerScooterRide"
 local RIDING = "CareerScooter"
 local TRICK = "CareerScooterTrick"
 local LIGHT_OFF = "CareerScooterLightOff"
+local LIGHT_LOW = "CareerScooterLightLow" -- (medium: the server's, Career/Scooter)
 
 -- Riding (studs, seconds) ---------------------------------------------------------------------
 local TOP = 67 -- flat out on good ground: 50 mph on the HUD's scale (the car's 62; server Career/Scooter's TOP)
@@ -70,6 +84,9 @@ local CRASH = 45 -- studs/s head on into something solid: thrown (server's CRASH
 local HIT = 22 -- ...into a person
 local CREATURE = 30 -- ...into a creature
 local GLASS = 28 -- ...into a whole window: through it
+local GLASS_SILL = 2.6 -- studs over the bottom of the glass the body's middle is put (its feet clear the sill)
+local GLASS_LIFT = 5.5 -- ...if that's no more than this far up (a ground-floor window from the ground)
+local GLASS_CARRY = 0.7 -- of the pace kept going in, till the server's throw comes
 local LAND_HARD = 80 -- studs/s falling: too hard to ride it out
 -- A trick holds you up while it goes round (the owner, 2026-12-13: "so ... we can actually do our
 -- trick in mid air, as i keep falling and breaking my face". A jump is 0.55 s of air and a spin
@@ -77,6 +94,45 @@ local LAND_HARD = 80 -- studs/s falling: too hard to ride it out
 local FLOAT = 1 -- s of being held up in each time off the ground (a flip, or a spin and a whip)...
 local SINK = 2 -- ...sinking no faster than this, studs/s, while a trick's going round...
 local POP = 10 -- ...from a kick up of this, studs/s, as it starts (a quarter of a stud)
+-- The kick off a wall (2026-12-13, the owner: "when we're next to a wall in our scooter and we're
+-- in middair we can bounce off of it or do some like cool thing, like if we approach it from the
+-- side instead of head on and with some speed", then: "if we're about to make contact with an
+-- object and we press space before we get smacked then it transitions into a parkour trick or a
+-- wall ride and bouce").
+-- The drift (2026-12-13, the owner: "you do press shift while moving and it will drift in your
+-- direction, so you can make sharp turns").
+local DRIFT_MIN = 12 -- studs/s: slower than this Shift does nothing
+local DRIFT_TURN = 2.4 -- × the bar's turn rate while it's held...
+local DRIFT_RATE = 5.5 -- ...up to this, rad/s
+local DRIFT_CHASE = 3 -- × how fast the heading comes round to where you look (W held)
+local DRIFT_SCRUB = 12 -- studs/s² it costs, turning as hard as it will
+local DRIFT_SLIP = 0.16 -- s × the turn rate: how far round the tail hangs, rad...
+local DRIFT_SLIP_MAX = math.rad(32) -- ...at the most
+-- The grind (2026-12-13, the owner: "by default if you jump on a fence on your scooter, you ride
+-- it like a rail").
+local GRIND_MIN = 8 -- studs/s: slower than this a rail's just something you landed on
+local GRIND_CATCH = 1.6 -- studs to either side it's caught from, coming down onto it
+local GRIND_DROP = 2.5 -- studs under the wheels it's looked for
+local GRIND_WIDE = 1.3 -- studs across at the most (wider is a floor)...
+local GRIND_LONG = 5 -- ...studs along at the least...
+local GRIND_UP = 1.2 -- ...and standing this far proud of the ground either side of it
+local GRIND_ALONG = 0.35 -- (a cosine) how far the heading and the rail must agree: across it you hop over
+local GRIND_PULL = 14 -- /s the body's drawn onto its line
+local WALL_MIN = 14 -- studs/s: slower than this there's no kick
+local WALL_EARLY = 0.5 -- s a press of Space is kept, waiting for the wall to come into reach
+local WALL_REACH = 2.2 -- studs ahead it's kicked from, plus two frames' travel (probe's crash is 1.4)
+local WALL_SIDE = 2.8 -- studs to a wall alongside
+local WALL_HEAD_ON = 0.8 -- (a cosine) straighter at it than this: the flip back off it
+local WALL_OUT = 0.45 -- how hard it kicks out from the wall, against the pace along it
+local WALL_KEEP = 0.95 -- of the pace kept off a wall taken from the side...
+local WALL_KEEP_FLIP = 0.6 -- ...and head on
+local WALL_POP = 38 -- studs/s up off it (a jump is 54)...
+local WALL_POP_FLIP = 48 -- ...and head on: room for the flip
+local WALL_GAP = 0.3 -- s between two kicks (across an alley, wall to wall)
+local WALL_BOX = Vector3.new(1.4, 1.8, 0.4) -- what's felt for, from WALL_UP above the middle of the body:
+local WALL_UP = 0.5 -- chest high and up, so a kerb, a step or a low rail is never a wall
+local WALL_TALL = 2.5 -- studs high at the least, and...
+local WALL_WIDE = 2 -- ...this wide: a fence's rail or a post is no wall (the rail's for riding: the grind)
 local MOUNT_GRACE = 0.3 -- s after getting on before a dead stop counts as a crash
 local LAND_GRACE = 0.15 -- ...and after a landing
 local CLEAR_WAIT = 2 -- s to wait for the server after a throw before driving again
@@ -434,6 +490,13 @@ local me = {
 	camSaved = nil :: CFrame?,
 	softAt = nil :: number?, -- (os.clock() the wheels came onto soft ground)
 	toldAt = 0, -- (the last speed report: DEBUG)
+	wallWant = -99, -- (os.clock() of the last press of Space: a kick off a wall is wanted, WALL_EARLY)
+	wallAt = -99, -- (the last kick)
+	wallTrick = nil :: { kind: string, dir: number, at: number }?, -- (its spin or flip, owed once in the air)
+	camOwed = 0, -- (rad the view still has to come round after a kick)
+	slip = 0, -- (rad the body's turned past the heading: a drift's tail)
+	grinding = false, -- (the wheels are on a rail)
+	sparks = nil :: ParticleEmitter?, -- (under the deck while they are)
 }
 
 local function trickU(tr: Trick, t: number): number
@@ -919,11 +982,11 @@ end
 
 local function hintText(): string
 	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
-		return "A jump, again in the air: spin · Y spin, X whip, B flip · d-pad right light · RT fold it"
+		return "A jump, again in the air: spin, at a wall: kick off it · Y spin, X whip, B flip · d-pad right light · RT fold it"
 	elseif Theme.isTouch() then
 		return "Jump, then a trick button in the air · Use folds it"
 	end
-	return "Space jump, again in the air: spin · Q spin, Z whip, R flip · L light · click to fold it"
+	return "Space jump, again in the air: spin, at a wall: kick off it · Q spin, Z whip, R flip · Shift drift · F light · click to fold it"
 end
 
 local function buildHud()
@@ -990,7 +1053,10 @@ local function updateHud()
 		return
 	end
 	hud.speed.Text = tostring(math.floor(math.abs(me.speed) * Vehicles.SpeedScale + 0.5))
-	hud.light.Text = if player:GetAttribute(LIGHT_OFF) == true then "Light off" else "Light on"
+	hud.light.Text = if player:GetAttribute(LIGHT_OFF) == true
+		then "Light off"
+		elseif player:GetAttribute(LIGHT_LOW) == true then "Light medium"
+		else "Light high"
 	local hint = hintText()
 	if hud.hint.Text ~= hint then
 		hud.hint.Text = hint
@@ -1010,7 +1076,7 @@ local function airLeft(root: BasePart, stand: number): number
 	return (vy + math.sqrt(vy * vy + 2 * g * h)) / g
 end
 
-local function tryTrick(kind: string): boolean
+local function tryTrick(kind: string, way: number?): boolean
 	local root, h = me.root, me.hum
 	if not me.active or me.sent or me.trick or not root or not h then
 		return false
@@ -1021,7 +1087,7 @@ local function tryTrick(kind: string): boolean
 	if kind == "Flip" and airLeft(root, standHeight(h, root)) + me.floatLeft < FLIP_AIR then
 		return false -- (not enough air for it: nothing happens)
 	end
-	local dir = if me.steer < -0.2 then -1 else 1
+	local dir = way or (if me.steer < -0.2 then -1 else 1)
 	me.trick = { kind = kind, dir = dir, t0 = os.clock(), time = TRICK_TIME[kind] }
 	-- The kick up as it starts: on the way down, the fall stops here (drive holds you up from
 	-- now). Not once FLOAT's spent, and not out of a drop that's already too hard to ride out.
@@ -1033,6 +1099,9 @@ local function tryTrick(kind: string): boolean
 	deps.Audio.playAt("Swing", root, { Volume = 0.22, PlaybackSpeed = 0.85, RollOffMaxDistance = 40 })
 	return true
 end
+
+-- (Defined with the look-ahead, below: the solid upright face a kick would go off.)
+local wallFace: (root: BasePart, heading: Vector3, reach: number) -> (Vector3?, number)
 
 local function sink(): Enum.ContextActionResult
 	return Enum.ContextActionResult.Sink
@@ -1078,18 +1147,28 @@ local function bindControls()
 	-- The jump's own key again, in the air: the spin (2026-12-13, the owner's call: "press space
 	-- in mid air, then you do a trick, like how we do now with q"). On the ground, or with a trick
 	-- already going, the key's passed on: it's the jump's.
+	-- At something solid and tall, on the ground or off it: the kick off it instead (drive's
+	-- wallKick). The press is kept WALL_EARLY, so a moment early still counts; with the wall
+	-- already in reach the key's sunk here (the kick is its own jump).
 	ContextActionService:BindActionAtPriority("ScooterAirTrick", function(_, state)
-		if state == Enum.UserInputState.Begin and tryTrick("Spin") then
+		if state ~= Enum.UserInputState.Begin then
+			return Enum.ContextActionResult.Pass
+		end
+		local root = me.root
+		if me.active and root then
+			me.wallWant = os.clock()
+			if me.speed >= WALL_MIN and wallFace(root, headingOf(me.yaw), WALL_REACH + me.speed * 0.05) then
+				return sink()
+			end
+		end
+		if tryTrick("Spin") then
 			return sink()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, PRIORITY, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
-	ContextActionService:BindActionAtPriority("ScooterLight", function(_, state, input)
+	ContextActionService:BindActionAtPriority("ScooterLight", function(_, state)
 		if state ~= Enum.UserInputState.Begin then
 			return Enum.ContextActionResult.Pass
-		end
-		if input.KeyCode == Enum.KeyCode.F and player:GetAttribute("CareerHeadlamp") == true then
-			return Enum.ContextActionResult.Pass -- (the headlamp's)
 		end
 		send({ act = "light" })
 		return sink()
@@ -1130,6 +1209,8 @@ local function startRide(c: Model, h: Humanoid, root: BasePart)
 	local v = root.AssemblyLinearVelocity
 	me.speed = math.clamp(Vector3.new(v.X, 0, v.Z):Dot(headingOf(me.yaw)), 0, TOP)
 	me.steer, me.yawRate, me.camTurn, me.slow = 0, 0, 0, 0
+	me.wallWant, me.wallAt, me.wallTrick, me.camOwed = -99, -99, nil, 0
+	me.slip, me.grinding = 0, false
 	me.softAt = nil
 	me.since = os.clock()
 	me.airborne = h.FloorMaterial == Enum.Material.Air
@@ -1151,6 +1232,10 @@ local function stopRide()
 	end
 	me.active = false
 	me.trick = nil
+	me.grinding = false
+	if me.sparks then
+		me.sparks.Enabled = false
+	end
 	unbindControls()
 	restoreCamera()
 	local h = me.hum
@@ -1206,6 +1291,43 @@ local function isPane(part: BasePart): boolean
 	return CollectionService:HasTag(part, "CareerWindow") or CollectionService:HasTag(part, "CarSmash")
 end
 
+-- A whole window just above what the look-ahead met: a house's ground-floor glass starts some
+-- 4.5 studs off the ground outside, over a wall the wheels reach first. (2026-12-13, the owner:
+-- "i was trying to ride my scooter fast and break into a house window, but i couldnt, ideally you
+-- could".) Felt for at three heights over the body, as far as the wall and a little past it.
+local function paneAbove(root: BasePart, heading: Vector3, dist: number): BasePart?
+	probeParams.FilterDescendantsInstances = { player.Character :: any }
+	for _, up in { 1.5, 2.6, 3.7 } do
+		local hit = workspace:Raycast(root.Position + Vector3.new(0, up, 0), heading * (dist + 1.4), probeParams)
+		local part = hit and hit.Instance
+		if part and part:IsA("BasePart") and part.CanCollide and isPane(part) then
+			return part
+		end
+	end
+	return nil
+end
+
+-- Through a window: up to the sill, the glass out of the way and still moving, here and now. The
+-- server breaks the pane and throws you, but it sees you a moment late and a few studs back: left
+-- to it, the lift put you back there and the throw fell short, under the sill (seen in a playtest,
+-- 2026-12-13). The pane's let go of on this client only until the server's word comes; if it
+-- never does (it wouldn't have it), it's solid again.
+local function throughGlass(root: BasePart, pane: BasePart, heading: Vector3, speed: number)
+	local need = pane.Position.Y - pane.Size.Y / 2 + GLASS_SILL - root.Position.Y
+	if need > 0 and need <= GLASS_LIFT then
+		root.CFrame += Vector3.new(0, need, 0)
+	end
+	root.AssemblyLinearVelocity = heading * math.max(GLASS, speed * GLASS_CARRY) + Vector3.new(0, 6, 0)
+	if pane.CanCollide then
+		pane.CanCollide = false
+		task.delay(1.5, function()
+			if pane.Parent and not pane:GetAttribute("Broken") then
+				pane.CanCollide = true
+			end
+		end)
+	end
+end
+
 local function probe(root: BasePart, heading: Vector3, dt: number): boolean
 	local speed = me.speed
 	if speed < HIT then
@@ -1238,10 +1360,21 @@ local function probe(root: BasePart, heading: Vector3, dt: number): boolean
 		elseif isPane(part) then
 			if speed >= GLASS and headOn > 0.4 then
 				thrown("crash", { part = part })
+				throughGlass(root, part, heading, speed)
 				return true
 			end
 			return false
 		else
+			-- (The wall under a window, at the glass's pace: it's the window you hit. Up to the
+			-- sill and in through it: throughGlass.)
+			if speed >= GLASS and headOn > 0.4 and res.Normal.Y < 0.45 then
+				local pane = paneAbove(root, heading, res.Distance)
+				if pane then
+					thrown("crash", { part = pane })
+					throughGlass(root, pane, heading, speed)
+					return true
+				end
+			end
 			if res.Normal.Y < 0.45 and headOn > 0.55 and speed * headOn >= CRASH then
 				thrown("crash", { part = part })
 				return true
@@ -1250,6 +1383,227 @@ local function probe(root: BasePart, heading: Vector3, dt: number): boolean
 		end
 	end
 	return false
+end
+
+-- The solid upright face a kick would go off (WALL_BOX: chest high and up): ahead along the
+-- heading within `reach`, else close alongside. Its flat normal, and how straight at it you are
+-- (1: head on; 0: along it, or it's beside you). Not a person, a creature or a window: those are
+-- probe's.
+function wallFace(root: BasePart, heading: Vector3, reach: number): (Vector3?, number)
+	local ignore: { Instance } = { player.Character :: any }
+	local at = root.Position + Vector3.new(0, WALL_UP, 0)
+	local function cast(dir: Vector3, dist: number): Vector3?
+		local box = CFrame.lookAt(at, at + dir)
+		for _ = 1, 4 do
+			probeParams.FilterDescendantsInstances = ignore
+			local res = workspace:Blockcast(box, WALL_BOX, dir * dist, probeParams)
+			if not res then
+				return nil
+			end
+			local part = res.Instance :: BasePart
+			local kind, who = classify(part)
+			if kind == "none" or not part.CanCollide then
+				table.insert(ignore, if who then who else part)
+			elseif kind ~= "thing" or isPane(part) or math.abs(res.Normal.Y) > 0.35 then
+				return nil
+			else
+				-- (Big enough to be a wall: its most upright side WALL_TALL, the longer of the
+				-- other two WALL_WIDE. The ground's own rock faces always are.)
+				if not part:IsA("Terrain") then
+					local cf, size = part.CFrame, part.Size
+					local tall, wide = size.Y, math.max(size.X, size.Z)
+					if
+						math.abs(cf.RightVector.Y) > math.abs(cf.UpVector.Y)
+						and math.abs(cf.RightVector.Y) >= math.abs(cf.LookVector.Y)
+					then
+						tall, wide = size.X, math.max(size.Y, size.Z)
+					elseif math.abs(cf.LookVector.Y) > math.abs(cf.UpVector.Y) then
+						tall, wide = size.Z, math.max(size.X, size.Y)
+					end
+					if tall < WALL_TALL or wide < WALL_WIDE then
+						return nil
+					end
+				end
+				return flat(res.Normal)
+			end
+		end
+		return nil
+	end
+	local n = cast(heading, reach)
+	if n then
+		return n, math.max(0, -n:Dot(heading))
+	end
+	local right = Vector3.new(-heading.Z, 0, heading.X)
+	for _, side in { right, -right } do
+		n = cast(side, WALL_SIDE)
+		if n then
+			return n, math.max(0, -n:Dot(heading))
+		end
+	end
+	return nil, 0
+end
+
+-- Space was pressed (within WALL_EARLY) and there's a wall in reach: the kick off it. The heading
+-- is thrown back off the wall and out from it, most of the pace kept, up WALL_POP with a spin the
+-- way it turned; straighter at it than WALL_HEAD_ON it's the flip back off it instead, slower and
+-- higher. The air time starts again (the float, the fall), so the next wall is another. Tried
+-- before probe: a kick in time is no crash. Returns the new heading.
+local function wallKick(hum: Humanoid, root: BasePart, heading: Vector3, dt: number): Vector3?
+	local t = os.clock()
+	local speed = me.speed
+	if speed < WALL_MIN or t - me.wallWant > WALL_EARLY or t - me.wallAt < WALL_GAP then
+		return nil
+	end
+	local n, headOn = wallFace(root, heading, speed * dt * 2 + WALL_REACH)
+	if not n then
+		return nil
+	end
+	local flip = headOn > WALL_HEAD_ON
+	local into = -heading:Dot(n)
+	local off = if into > 0 then heading + n * (2 * into) else heading
+	local out = flat(off + n * WALL_OUT) or n
+	local turned = wrap(yawOf(out) - me.yaw)
+	me.wallWant, me.wallAt = -99, t
+	me.yaw = wrap(me.yaw + turned)
+	me.camOwed += turned
+	me.steer, me.slow = 0, 0
+	me.speed = if flip then math.max(WALL_MIN, speed * WALL_KEEP_FLIP) else speed * WALL_KEEP
+	me.floatLeft, me.fallMax = FLOAT, 0
+	if hum.FloorMaterial ~= Enum.Material.Air then
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+	local v = root.AssemblyLinearVelocity
+	local up = if flip then WALL_POP_FLIP else WALL_POP
+	root.AssemblyLinearVelocity = out * me.speed + Vector3.new(0, math.max(v.Y, up), 0)
+	me.wallTrick = { kind = if flip then "Flip" else "Spin", dir = if turned >= 0 then 1 else -1, at = t }
+	deps.Audio.playAt("CareerClank", root, { Volume = 0.3, PlaybackSpeed = 1.6, RollOffMaxDistance = 60 })
+	return out
+end
+
+-- A rail: `part` is one if it's narrow, long and near enough level. Where its top's line passes
+-- nearest `pos`, and its direction on the flat, turned to agree with `heading`. Nothing if it's
+-- too wide or short, too steep, across the heading, or `pos` is past its end.
+local function railLine(part: BasePart, pos: Vector3, heading: Vector3): (Vector3?, Vector3?, number)
+	local cf, size = part.CFrame, part.Size
+	local up, upSize = cf.UpVector, size.Y
+	local along, alongSize = cf.LookVector, size.Z
+	local across, acrossSize = cf.RightVector, size.X
+	-- (The most upright axis is its height; of the other two the longer runs along it.)
+	if math.abs(along.Y) > math.abs(up.Y) then
+		up, upSize, along, alongSize = along, alongSize, up, upSize
+	end
+	if math.abs(across.Y) > math.abs(up.Y) then
+		up, upSize, across, acrossSize = across, acrossSize, up, upSize
+	end
+	if acrossSize > alongSize then
+		along, alongSize, across, acrossSize = across, acrossSize, along, alongSize
+	end
+	if math.abs(up.Y) < 0.75 or acrossSize > GRIND_WIDE or alongSize < GRIND_LONG then
+		return nil, nil, 0
+	end
+	local dir = flat(along)
+	if not dir then
+		return nil, nil, 0
+	end
+	local agree = dir:Dot(heading)
+	if math.abs(agree) < GRIND_ALONG then
+		return nil, nil, 0
+	end
+	local top = cf.Position + up * (upSize / 2 * (if up.Y >= 0 then 1 else -1))
+	local t = (pos - top):Dot(along)
+	if math.abs(t) > alongSize / 2 then
+		return nil, nil, 0
+	end
+	return top + along * t, if agree < 0 then -dir else dir, acrossSize
+end
+
+-- The rail under the wheels, or within GRIND_CATCH to either side on the way down: the point on
+-- its top's line beside you, and its direction your way. It has to be the thing you're on or
+-- coming down onto (not one beside you on the ground) and to stand proud of the ground on both
+-- sides (a fence, a railing, a wall's top: not a kerb or a plank on the floor).
+local function railUnder(root: BasePart, stand: number, heading: Vector3): (Vector3?, Vector3?)
+	local ignore: { Instance } = { player.Character :: any }
+	local feet = root.Position.Y - stand
+	local from = CFrame.new(root.Position)
+	local box = Vector3.new(GRIND_CATCH * 2, 0.2, GRIND_CATCH * 2)
+	local down = Vector3.new(0, -(stand + GRIND_DROP), 0)
+	for _ = 1, 5 do
+		probeParams.FilterDescendantsInstances = ignore
+		local res = workspace:Blockcast(from, box, down, probeParams)
+		if not res then
+			return nil, nil
+		end
+		local part = res.Instance :: BasePart
+		if part.CanCollide and classify(part) == "thing" then
+			local at, dir, wide = railLine(part, root.Position, heading)
+			if at and dir then
+				if at.Y > feet + 0.75 then
+					return nil, nil -- (beside you, not under you)
+				end
+				local side = Vector3.new(-dir.Z, 0, dir.X) * (wide / 2 + 1)
+				rayParams.FilterDescendantsInstances = ignore
+				rayParams.RespectCanCollide = true
+				for _, off in { side, -side } do
+					if
+						workspace:Raycast(
+							at + off + Vector3.new(0, 0.3, 0),
+							Vector3.new(0, -(GRIND_UP + 0.3), 0),
+							rayParams
+						)
+					then
+						rayParams.RespectCanCollide = false
+						return nil, nil -- (the ground's right there: not a rail)
+					end
+				end
+				rayParams.RespectCanCollide = false
+				return at, dir
+			end
+			-- (Something wide and level: the floor. Nothing under it is yours.)
+			local s = part.Size
+			if res.Normal.Y > 0.7 and (part:IsA("Terrain") or math.min(s.X, s.Z) > GRIND_WIDE) then
+				return nil, nil
+			end
+		end
+		table.insert(ignore, part)
+	end
+	return nil, nil
+end
+
+-- Sparks under the deck while it grinds (this client's own: nobody else's screen has them).
+local function sparks(root: BasePart, stand: number, on: boolean)
+	local e = me.sparks
+	if on and (not e or not e.Parent) then
+		local at = Instance.new("Attachment")
+		at.Name = "GrindSparks"
+		at.Position = Vector3.new(0, -stand + 0.1, 0.4)
+		at.Parent = root
+		local made = Instance.new("ParticleEmitter")
+		made.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		made.Color = ColorSequence.new(Color3.fromRGB(255, 214, 140), Color3.fromRGB(255, 120, 40))
+		made.LightEmission = 1
+		made.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.28), NumberSequenceKeypoint.new(1, 0) })
+		made.Lifetime = NumberRange.new(0.15, 0.35)
+		made.Speed = NumberRange.new(6, 14)
+		made.SpreadAngle = Vector2.new(35, 35)
+		made.EmissionDirection = Enum.NormalId.Back
+		made.Acceleration = Vector3.new(0, -50, 0)
+		made.Rate = 70
+		made.Enabled = false
+		made.Parent = at
+		me.sparks = made
+		e = made
+	end
+	if e then
+		e.Enabled = on
+	end
+end
+
+-- Shift (the stick's click on a pad) held: the drift's asked for. (The keys are sunk while you
+-- ride, ScooterHold: read here.)
+local function driftHeld(): boolean
+	return UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+		or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+		or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3)
 end
 
 -- Stepped: before physics. Your ride's controls.
@@ -1304,6 +1658,28 @@ local function drive(dt: number)
 	local throttle = math.clamp(-mv.Z / FULL_STICK, -1, 1)
 	local steerIn = math.clamp(-mv.X, -1, 1)
 	local grounded = hum.FloorMaterial ~= Enum.Material.Air
+	-- The grind: on a rail, or coming down onto one. The heading's the rail's, the bar and the
+	-- look are let go, and (below) the body's drawn onto its line.
+	local railAt: Vector3? = nil
+	if me.speed >= GRIND_MIN and (grounded or body.AssemblyLinearVelocity.Y < 4) then
+		local at, dir = railUnder(body, standHeight(hum, body), headingOf(me.yaw))
+		if at and dir then
+			railAt = at
+			local turned = wrap(yawOf(dir) - me.yaw)
+			me.yaw = wrap(me.yaw + turned)
+			me.camOwed += turned
+			me.steer = 0
+			steerIn = 0
+		end
+	end
+	local grinding = railAt ~= nil and grounded
+	if grinding ~= me.grinding then
+		me.grinding = grinding
+		sparks(body, standHeight(hum, body), grinding)
+		if grinding then
+			deps.Audio.playAt("CareerClank", body, { Volume = 0.3, PlaybackSpeed = 1.9, RollOffMaxDistance = 60 })
+		end
+	end
 	-- A trick going round holds you up: no sinking faster than SINK until it's round, FLOAT
 	-- seconds of that in each time off the ground. Rising is left alone (a trick at take-off is no
 	-- higher a jump), and so is a drop that's already too hard to ride out.
@@ -1347,34 +1723,67 @@ local function drive(dt: number)
 	else
 		speed = math.max(0, speed - AIR_DRAG * dt)
 	end
+	-- The drift: Shift held on the ground at some pace. It turns far faster (below), for a little
+	-- of the pace by how hard it's turning.
+	local drifting = grounded and speed >= DRIFT_MIN and driftHeld()
+	if drifting then
+		local hard = math.clamp(math.abs(me.yawRate) / 3, 0, 1)
+		speed = math.max(DRIFT_MIN, speed - DRIFT_SCRUB * hard * dt)
+	end
 	me.speed = speed
 	k = math.clamp(speed / TOP, 0, 1)
 	local rate = if speed < 3 then PIVOT_TURN else TURN_SLOW + (TURN_FAST - TURN_SLOW) * k
 	if not grounded then
 		rate *= AIR_TURN
+	elseif drifting then
+		rate = math.max(rate, math.min(rate * DRIFT_TURN, DRIFT_RATE))
 	end
 	me.steer += (steerIn * rate - me.steer) * math.min(1, dt * 10)
 	local turnBy = me.steer * dt
 	local chase = 0
 	local cam = workspace.CurrentCamera
 	local look = cam and flat(cam.CFrame.LookVector)
-	if look and throttle > 0.1 and grounded and not FreeLook.active() then -- (free look: hold the heading)
+	if look and throttle > 0.1 and grounded and not railAt and not FreeLook.active() then -- (free look: hold the heading)
 		local diff = wrap(yawOf(look) - (me.yaw + turnBy))
 		if math.abs(diff) < CHASE_MAX then
 			local room = math.max(0, rate - math.abs(me.steer))
-			chase = math.clamp(diff * CHASE, -room, room) * dt
+			chase = math.clamp(diff * CHASE * (if drifting then DRIFT_CHASE else 1), -room, room) * dt
 		end
 	end
 	me.yaw = wrap(me.yaw + turnBy + chase)
 	me.camTurn += turnBy
+	-- (After a kick off a wall the view comes round to the new heading over a few frames.)
+	local owed = me.camOwed
+	if owed ~= 0 then
+		local step = if math.abs(owed) < 0.01 then owed else owed * math.min(1, dt * 9)
+		me.camOwed = owed - step
+		me.camTurn += step
+	end
 	me.yawRate = if dt > 0 then (turnBy + chase) / dt else 0
 	local heading = headingOf(me.yaw)
+	-- Space at a wall: the kick off it (it turns the heading), then its spin or flip once the
+	-- wheels are off the ground.
+	heading = wallKick(hum, body, heading, dt) or heading
+	local owedTrick = me.wallTrick
+	if owedTrick then
+		if os.clock() - owedTrick.at > 0.4 or me.trick or tryTrick(owedTrick.kind, owedTrick.dir) then
+			me.wallTrick = nil -- (done, too late, or another trick's already going)
+		end
+	end
 	-- What's ahead (it may end the ride here).
 	if probe(body, heading, dt) then
 		return
 	end
-	-- The body: facing the heading, the humanoid at the scooter's pace.
-	body.CFrame = CFrame.new(body.Position) * CFrame.Angles(0, me.yaw, 0)
+	-- The body: facing the heading (in a drift, turned past it: the tail hangs out), the humanoid
+	-- at the scooter's pace.
+	local wantSlip = if drifting then math.clamp(me.yawRate * DRIFT_SLIP, -DRIFT_SLIP_MAX, DRIFT_SLIP_MAX) else 0
+	me.slip += (wantSlip - me.slip) * math.min(1, dt * 8)
+	local pos = body.Position
+	if railAt then
+		local pull = math.min(1, dt * GRIND_PULL)
+		pos = Vector3.new(pos.X + (railAt.X - pos.X) * pull, pos.Y, pos.Z + (railAt.Z - pos.Z) * pull)
+	end
+	body.CFrame = CFrame.new(pos) * CFrame.Angles(0, me.yaw + me.slip, 0)
 	body.AssemblyAngularVelocity = Vector3.zero
 	hum.WalkSpeed = speed
 	hum:Move(if speed > 0.05 then heading else Vector3.zero, false)
