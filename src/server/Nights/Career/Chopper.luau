@@ -77,6 +77,25 @@
 --   once anyone at base has it, the same body stands in the parking row between the sedan and
 --   the muscle car (showAtBase). A thing to look at and walk round: no seats, doors, prompts or
 --   tag, not one of `crafts`, so nothing flies it, hurts it or blows it up.
+--   Its guns (Shared's CHOPPER_GUNS: Shared.Chopper.Guns, every number is there; the owner:
+--   "maybe the police copter on the roof is one of the gun variants"). The stolen helicopter is
+--   the armed one, the station's and the crew's own alike: a pod under each side of the cabin
+--   (parts GunPodL and GunPodR, straight under the model, each with an Attachment `Muzzle` at
+--   its barrels' end, turned the way the nose points; `arm` puts them on after the body's
+--   built, unless the body came with them). The pilot's fire button comes in with the keys
+--   ("Drive": fire, and aim, the point their view's middle is on): while it's held and the
+--   rotors are up, a volley every Gap seconds, one round from each muzzle toward that point,
+--   no further round than Arc off the nose (past it the rounds go to the arc's edge) and up to
+--   Spread off that. A round is the game's own (server/Gun's cast, then its resolve, with the
+--   pod's gun: the minigun's numbers): a creature, a person, a crew mate, a pane, a car, a
+--   police car or the police helicopter takes it as it takes a round from a gun in their
+--   hands; an officer's plate reads the pod's gun and not what the pilot holds (Gun.mounted,
+--   CopTiers' armor). Never this helicopter or anyone in it. Heard as gunfire (Noise, every
+--   NoiseGap). Heat: Heat seconds of fire and they shut (a clunk), Cool seconds till they're
+--   cold and open again; a shorter burst cools at the same pace. Model attributes Guns (true),
+--   Heat (0..1) and Hot. The one in base camp has the pods and nothing that fires them.
+--   Everyone sees a volley from the server's "ChopperGuns" (model, { { to, what, normal? } }
+--   in muzzle order): client Career/Chopper draws it. `false`: no pods, no fire, as before.
 --
 --   Chopper.model() -> Model?        the one on the pad (nil: none tonight)
 --   Debug: `career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> |
@@ -85,7 +104,13 @@
 --   tonight's key; unlock / lock: the starter helicopter yours / not yours, from the next heist;
 --   sit: unlocks it and sits you in it; hold: the stick held for you that long, 1,0,0,5 is five
 --   seconds flat out; hp: that much off it; boom: it goes up). Of two, the one you're in, else
---   the nearer.
+--   the nearer. Its guns: `career chopper guns` (their heat, and what the rounds since the last
+--   `fire` or `trigger` struck), `fire <secs> [ahead | officer [kind] | head [kind] | car |
+--   heli | creature]` (the server holds the trigger that long, aimed dead ahead or at the
+--   nearest the pods can bear on: an officer on his feet or his head, of that OfficerKind if
+--   one's given (patrol, tactical, super, ...), a police car, the police helicopter, a
+--   creature), `trigger <secs>` (the pilot's own client holds its fire button that long:
+--   their view's aim, as a click).
 
 local CollectionService = game:GetService("CollectionService")
 local PhysicsService = game:GetService("PhysicsService")
@@ -121,6 +146,12 @@ local SLIP_FOR = 4 -- seconds of that before it's left where it is
 local EXIT_HOLD = 0.5 -- seconds someone put out of it is the server's to hold where they were put (release)
 local WARM = Color3.fromRGB(255, 200, 120)
 local BOX = Shared.Town
+local GUNS = H.Guns -- (its pods: Shared's CHOPPER_GUNS)
+local ARMED = STEAL and type(GUNS) == "table" and GUNS.On == true
+local FIRE_TIMEOUT = 0.6 -- seconds with no word from the pilot: the trigger's let go
+local POD = Vector3.new(4.3, -2.75, -1) -- a pod's middle, the body's frame (the right one; the left is its mirror)
+local POD_DARK = Color3.fromRGB(40, 42, 46)
+local POD_STEEL = Color3.fromRGB(122, 126, 132)
 
 -- The seats, in the body's frame (forward is its -Z), and what each door is called.
 local SEATS = {
@@ -175,8 +206,16 @@ type Craft = {
 	roll: number,
 	rotor: number, -- 0 still .. 1 lifting
 	hp: number,
-	input: { f: number, t: number, u: number, at: number },
+	input: { f: number, t: number, u: number, at: number, fire: boolean, aim: Vector3? },
 	auto: { f: number, t: number, u: number, untilT: number }?, -- (career chopper hold)
+	muzzles: { Attachment }, -- its pods' (none: unarmed)
+	heat: number, -- 0 cold .. 1 shut
+	hot: boolean, -- shut till they're cold
+	volleyAt: number, -- when the next volley's due
+	gunNoiseAt: number,
+	autoFire: { untilT: number, at: string, kind: string? }?, -- (career chopper fire)
+	tally: { [string]: number }, -- what its rounds struck, by kind; "rounds"; "off", the widest off the nose (career chopper guns)
+	firedAt: { first: number, last: number },
 	groundY: number, -- the ground under it (the ceiling's)
 	groundAt: number,
 	noiseAt: number,
@@ -204,6 +243,8 @@ local hooked = false
 local through: { [Instance]: boolean } = {} -- people and creatures a cast has met: looked past from then
 local filterAt = 0
 local Flame: any = nil
+local GunMod: any = nil -- (server/Gun: its carTarget, and the pods' rounds go its way: cast, resolve)
+local gunRng = Random.new()
 
 local solid = RaycastParams.new() -- parts and the ground, what's solid
 solid.FilterType = Enum.RaycastFilterType.Exclude
@@ -446,12 +487,57 @@ end
 local refreshPrompts: (c: Craft) -> ()
 local onDoor: (c: Craft, player: Player, i: number) -> ()
 
+-- Its guns (CHOPPER_GUNS): a pod under each side of the cabin, on a stub off the belly: the pod
+-- itself (GunPodL on its left, GunPodR on its right, straight under the model), a collar, three
+-- barrels, and at the barrels' end the pod's `Muzzle` (an Attachment, turned as the body is:
+-- its look is the nose's). Welded on and as the rest of the body is: nothing collides.
+local function arm(m: Model, root: BasePart)
+	local function piece(name: string, size: Vector3, offset: CFrame, color: Color3, shape: Enum.PartType?): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = if shape then Enum.Material.Metal else Enum.Material.SmoothPlastic
+		p.Shape = shape or Enum.PartType.Block
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.CanCollide = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CFrame = root.CFrame * offset
+		weld(root, p)
+		p.Parent = m
+		return p
+	end
+	local alongZ = CFrame.Angles(0, math.rad(90), 0) -- (a cylinder's axis is its X: this lays it fore and aft)
+	local cyl = Enum.PartType.Cylinder
+	for _, side in { { "L", -1 }, { "R", 1 } } do
+		local x = POD.X * side[2]
+		piece("PodStub", Vector3.new(2.2, 0.24, 1.7), CFrame.new(x - side[2] * 1, POD.Y + 0.2, POD.Z + 0.2), POD_DARK)
+		local pod =
+			piece("GunPod" .. side[1], Vector3.new(3.4, 1, 1), CFrame.new(x, POD.Y, POD.Z) * alongZ, POD_DARK, cyl)
+		piece("PodCollar", Vector3.new(0.5, 0.74, 0.74), CFrame.new(x, POD.Y, POD.Z - 1.95) * alongZ, POD_STEEL, cyl)
+		for i = 1, 3 do
+			local a = math.rad(90 + 120 * (i - 1))
+			local at = CFrame.new(x + math.cos(a) * 0.17, POD.Y + math.sin(a) * 0.17, POD.Z - 2.95)
+			piece("PodBarrel", Vector3.new(1.5, 0.2, 0.2), at * alongZ, POD_STEEL, cyl)
+		end
+		local muzzle = Instance.new("Attachment")
+		muzzle.Name = "Muzzle"
+		muzzle.Parent = pod
+		muzzle.WorldCFrame = root.CFrame * CFrame.new(x, POD.Y, POD.Z - 3.7)
+	end
+end
+
 -- The body, standing with its skids on `at` (a CFrame on the ground, facing the way its nose
 -- points), shut down and anchored. Not parented.
 local function body(at: CFrame, kind: string): Craft
 	local craft = Helicopter.build(at * CFrame.new(0, SKID, 0))
 	local m: Model = craft.model
 	local root: BasePart = craft.root
+	if ARMED and not m:FindFirstChild("GunPodL") then
+		arm(m, root) -- (the armed one. A body that came with its pods keeps its own.)
+	end
 	m.Name = if kind == "Starter"
 		then "StarterHelicopter"
 		elseif kind == "Base" then "BaseHelicopter"
@@ -526,8 +612,16 @@ local function body(at: CFrame, kind: string): Craft
 		roll = 0,
 		rotor = 0,
 		hp = H.Hp,
-		input = { f = 0, t = 0, u = 0, at = 0 },
+		input = { f = 0, t = 0, u = 0, at = 0, fire = false, aim = nil },
 		auto = nil,
+		muzzles = {},
+		heat = 0,
+		hot = false,
+		volleyAt = 0,
+		gunNoiseAt = 0,
+		autoFire = nil,
+		tally = {},
+		firedAt = { first = 0, last = 0 },
 		groundY = root.Position.Y - SKID,
 		groundAt = 0,
 		noiseAt = 0,
@@ -589,6 +683,21 @@ local function fit(c: Craft)
 	-- attribute of that name, the share of its health left, gets a bar over it as it drops.)
 	m:SetAttribute("HpBar", 1)
 	CollectionService:AddTag(m, "HpBar")
+	-- Its pods, if it has them (CHOPPER_GUNS): the pilot's to fire.
+	if ARMED then
+		for _, name in { "GunPodL", "GunPodR" } do
+			local pod = m:FindFirstChild(name)
+			local muzzle = pod and pod:FindFirstChild("Muzzle")
+			if muzzle and muzzle:IsA("Attachment") then
+				table.insert(c.muzzles, muzzle)
+			end
+		end
+		if #c.muzzles > 0 then
+			m:SetAttribute("Guns", true) -- (client Career/Chopper: the fire button, the aim, the heat)
+			m:SetAttribute("Heat", 0)
+			m:SetAttribute("Hot", false)
+		end
+	end
 	CollectionService:AddTag(m, TAG)
 	refreshPrompts(c)
 end
@@ -784,7 +893,9 @@ local function release(c: Craft, player: Player, how: string)
 	end
 	if r.seat == 1 then
 		c.input.f, c.input.t, c.input.u = 0, 0, 0
+		c.input.fire, c.input.aim = false, nil
 		c.auto = nil
+		c.autoFire = nil
 	end
 	if how == "exit" and seat then
 		sfx("CareerCarDoor", seat.Position, { Volume = 0.5, PlaybackSpeed = 1.15 })
@@ -818,6 +929,7 @@ local function board(c: Craft, player: Player, i: number): boolean
 	if i == 1 then
 		wake(c)
 		c.input.f, c.input.t, c.input.u, c.input.at = 0, 0, 0, 0
+		c.input.fire, c.input.aim = false, nil
 		c.lastPilot = player
 		c.slip = 0
 	end
@@ -903,6 +1015,7 @@ local function explode(c: Craft, at: Vector3, by: Player?)
 	m:SetAttribute("Hp", 0)
 	m:SetAttribute("HpBar", 0)
 	m:SetAttribute("Vehicle", nil)
+	m:SetAttribute("Guns", nil)
 	m.Name = m.Name .. "Wreck"
 	c.hp = 0
 	refreshPrompts(c)
@@ -1055,6 +1168,170 @@ local function onBlast(pos: Vector3, by: Player?)
 		if amount > 0 then
 			task.delay(0.25, hurt, c, amount, by)
 		end
+	end
+end
+
+-- Its guns --------------------------------------------------------------------------------------------
+
+-- A round's line: up to `degrees` off `dir`, evenly over the cone (as server/Gun's spread).
+local function scatter(dir: Vector3, degrees: number): Vector3
+	if degrees <= 0 then
+		return dir
+	end
+	local up = if math.abs(dir.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis
+	local cf = CFrame.lookAt(Vector3.zero, dir, up)
+	local a = gunRng:NextNumber(0, math.pi * 2)
+	local r = math.rad(degrees) * math.sqrt(gunRng:NextNumber())
+	return (cf * CFrame.Angles(math.sin(a) * r, math.cos(a) * r, 0)).LookVector
+end
+
+-- (career chopper fire: what the server's own hand on the trigger aims at. The nearest of its
+-- kind the pods can bear on; with none inside the arc, the nearest. `kind`: an officer's
+-- OfficerKind, lower case: patrol, tactical, super, ...)
+local function targetOf(c: Craft, at: string, kind: string?): Vector3?
+	local from = c.root.Position
+	local nose = c.root.CFrame.LookVector
+	local best: Vector3?, bestD = nil, math.huge
+	local function offer(p: Vector3)
+		local off = p - from
+		local d = off.Magnitude
+		if d > 1 and math.deg(math.acos(math.clamp(off.Unit:Dot(nose), -1, 1))) > GUNS.Arc - 2 then
+			d += 1e5 -- (past the arc: after every one inside it)
+		end
+		if d < bestD then
+			best, bestD = p, d
+		end
+	end
+	if at == "officer" or at == "head" then
+		local Cops = (Game and Game.Cops) or sibling("Cops")
+		local B = Game and Game.Bystanders
+		if Cops and B and typeof(B.shootable) == "function" then
+			for model, part in B.shootable() do
+				local is = string.lower(tostring(model:GetAttribute("OfficerKind")))
+				if Cops.isOfficer(model) and not B.isDown(model) and (not kind or is == kind) then
+					local head = model:FindFirstChild("Head")
+					offer(if at == "head" and head and head:IsA("BasePart") then head.Position else part.Position)
+				end
+			end
+		end
+	elseif at == "car" or at == "heli" then
+		for _, m in CollectionService:GetTagged(if at == "car" then "CareerPoliceCar" else Helicopter.TAG) do
+			if m:IsA("Model") and m:IsDescendantOf(workspace) then
+				offer(m:GetPivot().Position)
+			end
+		end
+	elseif at == "creature" then
+		local minions = workspace:FindFirstChild("Minions")
+		for _, m in (if minions then minions:GetChildren() else {}) do
+			if m:IsA("Model") and m:GetAttribute("MinionState") ~= "Dead" then
+				offer(m:GetPivot().Position)
+			end
+		end
+	end
+	return best
+end
+
+-- One volley: a round from each muzzle toward `aim` (nil: dead ahead), held to the arc, each on
+-- its own line. server/Gun's own path: what it meets (cast) and what that takes (resolve).
+local function volley(c: Craft, pilot: Player, aim: Vector3?, now: number)
+	local G = GunMod
+	if not G or typeof(G.cast) ~= "function" or typeof(G.resolve) ~= "function" then
+		return
+	end
+	local nose = c.root.CFrame.LookVector
+	local ignore: { Instance } = { c.model }
+	for _, p in c.riders do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	local inRound = pilot:GetAttribute("Status") == "Alive"
+	local hits = {}
+	for i, muzzle in c.muzzles do
+		local from = muzzle.WorldPosition
+		local dir = if aim and (aim - from).Magnitude > 1 then (aim - from).Unit else nose
+		dir = scatter(GUNS.bear(dir, nose), GUNS.Spread) -- (the arc, then its own scatter)
+		c.tally.off = math.max(c.tally.off or 0, math.deg(math.acos(math.clamp(dir:Dot(nose), -1, 1))))
+		local hit = G.cast(pilot, from, dir * GUNS.Range, { ignore = ignore })
+		-- (Which gun this is, for what asks: an officer's plate, CopTiers' armor, reads the gun in
+		-- their hands otherwise.)
+		G.mounted = GUNS
+		local ok, what = pcall(G.resolve, pilot, GUNS, hit, dir, from, inRound, true)
+		G.mounted = nil
+		if not ok then
+			warn("[Chopper] a round failed: " .. tostring(what))
+			what = "Miss"
+		end
+		-- ("Car" reads "World" from resolve: told apart here for the count.)
+		local kind = if hit and hit.kind == "Car" then "Car" else tostring(what)
+		c.tally[kind] = (c.tally[kind] or 0) + 1
+		hits[i] = {
+			to = if hit then hit.position else from + dir * GUNS.Range,
+			what = what,
+			normal = hit and hit.normal,
+		}
+	end
+	c.tally.rounds = (c.tally.rounds or 0) + #c.muzzles
+	if c.firedAt.first == 0 then
+		c.firedAt.first = now
+	end
+	c.firedAt.last = now
+	Net.Event:FireAllClients("ChopperGuns", c.model, hits)
+	if inRound and now >= c.gunNoiseAt and Game and Game.Noise then
+		c.gunNoiseAt = now + GUNS.NoiseGap
+		Game.Noise.emit(c.root.Position, GUNS.Noise, "Gunshot", pilot)
+	end
+end
+
+-- Every step: the trigger, the heat, and the volleys that are due.
+local function guns(c: Craft, dt: number)
+	if #c.muzzles == 0 then
+		return
+	end
+	local now = os.clock()
+	local pilot = c.riders[1]
+	local held = c.input.fire and now - c.input.at < FIRE_TIMEOUT
+	local aim = c.input.aim
+	local auto = c.autoFire
+	if auto then
+		if now < auto.untilT and pilot then
+			held = true
+			aim = targetOf(c, auto.at, auto.kind)
+		else
+			c.autoFire = nil
+		end
+	end
+	local firing = held
+		and pilot ~= nil
+		and c.awake
+		and c.rotor >= 1
+		and not c.hot
+		and pilot:GetAttribute("Status") == "Alive"
+	if firing then
+		c.heat = math.min(1, c.heat + dt / GUNS.Heat)
+		if c.heat >= 1 then
+			c.hot = true -- (shut till they're cold)
+			sfx("GunDry", c.root, { Volume = 0.9, PlaybackSpeed = 0.6, RollOffMaxDistance = 90 })
+		end
+	else
+		c.heat = math.max(0, c.heat - dt / GUNS.Cool)
+		if c.hot and c.heat <= 0 then
+			c.hot = false
+		end
+	end
+	setAttr(c, "Heat", math.floor(c.heat * 20 + 0.5) / 20)
+	setAttr(c, "Hot", c.hot)
+	if not firing or not pilot then
+		return
+	end
+	if now - c.volleyAt > 0.25 then
+		c.volleyAt = now -- (the trigger's just been pulled: the first one goes at once)
+	end
+	local n = 0
+	while now >= c.volleyAt and n < 2 do
+		n += 1
+		c.volleyAt += GUNS.Gap
+		volley(c, pilot, aim, now)
 	end
 end
 
@@ -1272,6 +1549,12 @@ local function heartbeat(dt: number)
 				warn("[Chopper] " .. tostring(err))
 			end
 		end
+		if c.state == "Whole" then
+			local ok, err = pcall(guns, c, dt)
+			if not ok then
+				warn("[Chopper] its guns: " .. tostring(err))
+			end
+		end
 	end
 end
 
@@ -1464,6 +1747,7 @@ local function hook()
 		local ok, g = pcall(require, ServerScriptService.Server.Gun)
 		Gun = if ok and type(g) == "table" then g else nil
 	end
+	GunMod = Gun
 	if Gun and typeof(Gun.carTarget) == "function" then
 		Gun.carTarget(TAG, weaponHit)
 	end
@@ -1721,6 +2005,15 @@ function Chopper.onRequest(player: Player, value: any): boolean?
 		c.input.t = clampNum(value.t, -1, 1)
 		c.input.u = clampNum(value.u, -1, 1)
 		c.input.at = os.clock()
+		-- (The fire button, and the point their view's middle is on: only a sane one is taken, and
+		-- the pods' arc holds whatever it is.)
+		local aim = value.aim
+		c.input.fire = value.fire == true
+		c.input.aim = if typeof(aim) == "Vector3"
+				and aim.Magnitude == aim.Magnitude
+				and aim.Magnitude < 1e6
+			then aim
+			else nil
 	end
 	return true
 end
@@ -1759,7 +2052,8 @@ local function describe(c: Craft, r: any?): string
 end
 
 function Chopper.debug(d: { [string]: any })
-	-- career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom]
+	-- career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom
+	--   | guns | fire <secs> [ahead | officer [kind] | head [kind] | car | heli | creature] | trigger <secs>]
 	d.chopper = function(player: Player, arg: any): string
 		local words = {}
 		for w in string.gmatch(string.lower(tostring(arg or "state")), "[^%s,]+") do
@@ -1893,8 +2187,69 @@ function Chopper.debug(d: { [string]: any })
 		elseif what == "boom" then
 			explode(c, c.root.Position, nil)
 			return "it goes up"
+		elseif what == "guns" or what == "fire" or what == "trigger" then
+			if #c.muzzles == 0 then
+				return "it has no guns (CHOPPER_GUNS is off, or it's the one that only stands there)"
+			end
+			if what == "guns" then
+				local t = c.tally
+				local n = t.rounds or 0
+				local span = c.firedAt.last - c.firedAt.first
+				local parts = {}
+				for k, v in t do
+					if k ~= "rounds" and k ~= "off" then
+						table.insert(parts, string.format("%s %d", k, v))
+					end
+				end
+				table.sort(parts)
+				return string.format(
+					"its guns: heat %.0f%%%s · %d rounds since the last fire or trigger, over %.2f s (%.1f a second) · %s · the widest %.1f° off the nose (arc %d°, scatter %g°), %d studs",
+					c.heat * 100,
+					if c.hot then ", shut till they're cold" else "",
+					n,
+					span,
+					if span > 0 then (n - #c.muzzles) / span else 0,
+					if #parts > 0 then table.concat(parts, ", ") else "nothing struck",
+					t.off or 0,
+					GUNS.Arc,
+					GUNS.Spread,
+					GUNS.Range
+				)
+			end
+			if not c.riders[1] then
+				return "nobody at the stick (career chopper sit)"
+			end
+			local secs = math.clamp(tonumber(words[2]) or 1, 0.05, 30)
+			table.clear(c.tally)
+			c.firedAt.first, c.firedAt.last = 0, 0
+			if what == "trigger" then
+				-- (Their own client's fire button, held: the view's aim, as a click.)
+				Net.Event:FireClient(c.riders[1], "ChopperKey", "fire", secs)
+				return string.format("the pilot's fire button held for %.1f s", secs)
+			end
+			local at = words[3] or "ahead"
+			local aimed = if at == "ahead" then nil else targetOf(c, at, words[4])
+			if at ~= "ahead" and not aimed then
+				return "nothing of that kind to aim at: "
+					.. at
+					.. " (ahead | officer [kind] | head [kind] | car | heli | creature)"
+			end
+			c.autoFire = { untilT = os.clock() + secs, at = at, kind = words[4] }
+			local off = if aimed then aimed - c.root.Position else nil
+			return string.format(
+				"the trigger held for %.1f s, aimed %s%s",
+				secs,
+				at,
+				if off
+					then string.format(
+						": %.0f studs off, %.0f° off the nose",
+						off.Magnitude,
+						math.deg(math.acos(math.clamp(off.Unit:Dot(c.root.CFrame.LookVector), -1, 1)))
+					)
+					else ""
+			)
 		end
-		return "career chopper state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom"
+		return "career chopper state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom | guns | fire <secs> [ahead | officer [kind] | head [kind] | car | heli | creature] | trigger <secs>"
 	end
 end
 

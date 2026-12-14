@@ -5560,3 +5560,60 @@ switch.
   not felt) does not cover the gunship's bolts. Not tried on the merged tree: the key found
   on foot, a crash, the starter helicopter beside the car on the next job, the one in base
   camp, the health bar over it, a second player.
+- **The stolen helicopter is the armed one: two gun pods the pilot fires (2026-12-14).** Switch
+  `CHOPPER_GUNS` in `src/shared/Nights/Career.luau` (every number in `Chopper.Guns` there; the
+  pods, the fire and the heat in `src/server/Nights/Career/Chopper.luau`, the fire button, the
+  aim and what is seen in `src/client/Nights/Career/Chopper.luau`). The owner: "maybe the
+  police copter on the roof is one of the gun variants". The helicopter on the station's roof,
+  the crew's own beside their car and the one in base camp each carry a pod under either side
+  of the cabin: parts `GunPodL` and `GunPodR`, straight under the model, each with an
+  Attachment `Muzzle` at its barrels' end (body frame ±4.3, −2.75, −4.7), turned as the body
+  is (its look is the nose's). Twelve parts in all (a stub, the pod, a collar and three
+  barrels a side), put on in `arm` after `Helicopter.build` returns and only if the body has
+  no `GunPodL`. Whoever is at the stick fires them: the left mouse button, a pad's right
+  trigger (up and down move to RB and LB on an armed one), a "Fire" button on a touch screen.
+  Held, with the rotors up: a volley every 0.08 s, one round from each muzzle (25 rounds a
+  second) toward the point the middle of the pilot's view is on, no further than 70° off the
+  nose any way (past that the rounds go to the edge of the arc), each up to 2° off its line,
+  260 studs. The pilot's view is lifted a fifth of its distance so its middle is clear of
+  the helicopter, and a ring marks where the rounds will go (the view's middle; the arc's
+  edge if that is past it; what stands between the pods and there, a roof's edge under it).
+  A round is the game's own: `Gun.cast` finds what it meets and `Gun.resolve` (now exported,
+  one line) lands it with the pod's gun, which has the minigun's numbers, so nothing is taken
+  a new way: a creature 0.4 (0.8 in the head), a car, a police car or the police helicopter
+  1.6 (0.4 × `Vehicles.Wreck.GunMult`), an officer without plate all he has, a plated one 0.4
+  off his plate (0.8 the helmet), a pane broken, a crew mate knocked flat, never the
+  helicopter itself or anyone in it. A plated officer's `CopTiers.armor` read the gun in the
+  shooter's hands, which for a pilot is whatever they hold: it now takes `Gun.mounted` first
+  (set while a pod's round lands), the one line changed there. Heard as gunfire, 560 studs,
+  every 0.25 s. Heat: 4 s of fire (100 rounds) and the pods shut with a clunk, 3 s till they
+  are cold and open again; a shorter burst cools at the same pace; the panel grows a row
+  (GUNS, the heat, "CLICK fire") and says "Guns too hot: cooling". Everyone sees a volley as
+  two red streaks, a flash at each muzzle and a spark where a round struck, with the rifle's
+  report pitched down. Passengers keep what they had (their click is still the hotbar's). The
+  one in base camp has the pods and nothing else: no seat, no attribute, nothing that fires.
+  Seen in the agent's window: the pods on all three; 100 rounds in 3.93 s (24.9 a second),
+  shut at 3.90 s, open again 3.0 s later, 202 rounds over a 12 s hold; a real left click at
+  the stick fired them and did not switch the flashlight in hand, and from a back seat the
+  same click switched the flashlight and fired nothing; two patrol officers 105 studs off,
+  one round each and both were dead; a tier 3 officer (plate 12) 108 studs off took 4.8 from
+  10 rounds and 6.4 from the next 14 (0.4 and 0.8 each) with a flashlight in the pilot's
+  hand, and 1.2 from 2 rounds with a pistol in it (the pistol's own round is 2); about 10 to
+  14 of 26 rounds a second landed on him at that range; a cruiser 66 studs off went from 100
+  to 77.6 on 14 rounds; the police helicopter from 300 to 280.8 on 12; a cultist died inside
+  23 rounds; a tier 5 officer (plate 20, the field) 105 studs off went 20, 14, 9.6, 4.4 over
+  three 2 s bursts, 68 rounds on him, his field stopping 35 and letting 33 through (15.6
+  off his plate); the widest round 71.7° off the nose. The arc was 45° at first: the police
+  helicopter holds 50 studs over whoever it is after and about 30 off, 60° up from a
+  helicopter it is after, and the pods never bore on it, so it is 70°. Debug: `night career
+  chopper guns` (heat, and what the rounds since the last `fire` struck), `chopper "fire
+  <secs> [ahead | officer [kind] | head [kind] | car | heli | creature]"` (the server holds
+  the trigger, aimed at the nearest of that kind the pods can bear on), `chopper "trigger
+  <secs>"` (the pilot's own client holds its fire button: the view's aim). Not tried: a pad
+  and a touch screen (the bindings are written, not pressed); a second player (their view of
+  the streaks, a crew mate or a passenger in the line of fire); a resident or the teacher
+  hit; a pane; a tier 4 officer's second life (it sits in the same `armor` the plate does);
+  what the gunfire's noise brings; lag. For the owner: the
+  arc (70°), the heat (4 s on, 3 s off) and the lifted view (`View = 0.2`; 0 puts it back)
+  are the numbers to try. `false`: no pods on any of them, no fire button, the pilot's view
+  and a pad's triggers as they were; `Gun.resolve` and `Gun.mounted` stay, unused.

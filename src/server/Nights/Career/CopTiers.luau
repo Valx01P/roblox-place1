@@ -1115,12 +1115,15 @@ function CopTiers.armor(o: any, dmg: number, by: Player?, cause: string): number
 		out = 1
 		local G = K.game()
 		local equipped = G and G.Items and G.Items.equipped
-		if tac.as or (by and typeof(equipped) == "function") then
+		-- (A round from a gun that isn't in their hands, server/Gun's `mounted`: the stolen
+		-- helicopter's pods, Career/Chopper. Its own numbers, whatever the pilot holds.)
+		local named = tac.as or (G and G.Gun and G.Gun.mounted)
+		if named or (by and typeof(equipped) == "function") then
 			local ok, id = true, nil
-			if not tac.as then
+			if not named then
 				ok, id = pcall(equipped, by)
 			end
-			local gun = tac.as or (if ok then Config.Guns[tostring(id)] else nil) -- (tac.as: career killcop's gun)
+			local gun = named or (if ok then Config.Guns[tostring(id)] else nil) -- (tac.as: career killcop's gun)
 			if gun then
 				out = if tac.head then gun.HeadDamage or gun.Damage else gun.Damage
 				if not out or out <= 0 then

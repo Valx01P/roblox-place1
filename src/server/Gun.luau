@@ -1261,6 +1261,10 @@ local function resolve(
 	return what, nil
 end
 
+-- (Career/Chopper: a round from its pods lands as one from a gun in their hands. Gun.mounted is
+-- that gun while it lands, for what asks which gun it was: Career/CopTiers' plate.)
+Gun.resolve = resolve
+
 -- A round's line: up to `degrees` off `look`, evenly over the cone.
 local spreadRng = Random.new()
 local function spread(look: Vector3, degrees: number): Vector3

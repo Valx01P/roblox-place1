@@ -16,6 +16,17 @@
 --   • The key where it lies (tag CareerChopperKey): its "Take" is out of reach on this screen with
 --     a building between it and your head (Shared.walled, the loot's rule; the server refuses
 --     the same).
+--   • Its guns (Shared's CHOPPER_GUNS, Shared.Chopper.Guns; the model's Guns attribute). At the
+--     stick of an armed one: the click (a pad's right trigger; "Fire" on a touch screen) is the
+--     fire button, held → the same "Drive" request with fire and aim (the point the view's
+--     middle is on, from the helicopter on), sent every AIM_EVERY while it's held. A pad's up
+--     and down move to RB and LB. The view is lifted Guns.View of its distance, so its middle
+--     is clear of the helicopter, and a ring marks where the rounds will go: the view's middle,
+--     or the edge of the pods' arc if that's past it (Guns.bear, the server's rule). The panel
+--     grows a row: the pods' heat (the model's Heat and Hot), and the fire button's name.
+--     Every volley, anyone's (the server's "ChopperGuns": model, { { to, what, normal? } } in
+--     muzzle order): a red streak from each muzzle, a flash at it, a spark where a round
+--     struck, the shot. With CHOPPER_GUNS off: none of it, the keys and the view as before.
 -- With HELI_STEAL off nothing carries either tag, and this file does nothing.
 
 local CollectionService = game:GetService("CollectionService")
@@ -32,9 +43,15 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
+local TweenService = game:GetService("TweenService")
+
 local Chopper = {}
 
 local H = Shared.Chopper
+local GUNS = H.Guns
+local ARMED = type(GUNS) == "table" and GUNS.On == true -- (Shared's CHOPPER_GUNS)
+local AIM_EVERY = 0.1 -- the pilot's aim, while the trigger's held
+local STREAK = Color3.fromRGB(255, 64, 48) -- a round's streak (red, as the police's own)
 local TAG = H.Tag
 local KEY_TAG = "CareerChopperKey"
 local KEY_REACH = 5 -- (the server's: the key's "Take")
@@ -59,6 +76,7 @@ type View = {
 	lamps: { BasePart },
 	strobe: BasePart?,
 	beacon: BasePart?,
+	muzzles: { Attachment }, -- its pods' (GunPodL's, GunPodR's), if it has them
 	speed: number, -- 0 still .. 1 lifting
 	turn: number, -- the rotor's angle, in seconds at full speed
 }
@@ -86,6 +104,7 @@ local function track(m: Instance)
 		lamps = {},
 		strobe = nil,
 		beacon = nil,
+		muzzles = {},
 		speed = 0,
 		turn = 0,
 	}
@@ -149,6 +168,14 @@ local function resolve(v: View): boolean
 	table.clear(v.discs)
 	table.clear(v.loops)
 	table.clear(v.lamps)
+	table.clear(v.muzzles)
+	for _, name in { "GunPodL", "GunPodR" } do
+		local pod = m:FindFirstChild(name)
+		local muzzle = pod and pod:FindFirstChild("Muzzle")
+		if muzzle and muzzle:IsA("Attachment") then
+			table.insert(v.muzzles, muzzle)
+		end
+	end
 	for _, d in m:GetDescendants() do
 		if d:IsA("BasePart") and d.Name == "Disc" then
 			table.insert(v.discs, d)
@@ -270,12 +297,19 @@ local KEYS_FWD = { Enum.KeyCode.W, Enum.KeyCode.Up }
 local KEYS_LEFT = { Enum.KeyCode.A, Enum.KeyCode.Left }
 local KEYS_RIGHT = { Enum.KeyCode.D, Enum.KeyCode.Right }
 
-local held = { up = 0, down = 0 }
+local held = { up = 0, down = 0, fire = false }
 local pending = { exit = false }
-local payload = { career = "Chopper", f = 0, t = 0, u = 0, exit = false }
-local lastSent = { f = 0, t = 0, u = 0, at = 0 }
+local payload: { [string]: any } = { career = "Chopper", f = 0, t = 0, u = 0, exit = false, fire = false, aim = nil }
+local lastSent = { f = 0, t = 0, u = 0, at = 0, fire = false }
 local bound = false
 local seatNow = 0
+local gunner = false -- at the stick of an armed one: the fire button, the lifted view, the aim mark
+local aimPoint: Vector3? = nil -- the point the view's middle is on (the render step's)
+
+-- Has it guns to fire (CHOPPER_GUNS, and its pods on it)?
+local function armed(model: Model?): boolean
+	return ARMED and model ~= nil and model:GetAttribute("Guns") == true
+end
 
 local function sink(): Enum.ContextActionResult
 	return Enum.ContextActionResult.Sink
@@ -292,7 +326,9 @@ local function pressed(state: Enum.UserInputState, input: InputObject): number
 	return 1
 end
 
-local function bindControls()
+-- `guns`: at the stick of an armed one. The right trigger is its fire button then, and up and
+-- down are the bumpers.
+local function bindControls(guns: boolean)
 	if bound then
 		return
 	end
@@ -304,11 +340,31 @@ local function bindControls()
 			pending.exit = true
 		end
 		return sink()
-	end, true, PRIORITY, Enum.KeyCode.Space, Enum.KeyCode.ButtonR2)
-	ContextActionService:BindActionAtPriority("ChopperDown", function(_, state, input)
-		held.down = pressed(state, input)
-		return sink()
-	end, true, PRIORITY, Enum.KeyCode.C, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonL2)
+	end, true, PRIORITY, Enum.KeyCode.Space, if guns then Enum.KeyCode.ButtonR1 else Enum.KeyCode.ButtonR2)
+	ContextActionService:BindActionAtPriority(
+		"ChopperDown",
+		function(_, state, input)
+			held.down = pressed(state, input)
+			return sink()
+		end,
+		true,
+		PRIORITY,
+		Enum.KeyCode.C,
+		Enum.KeyCode.LeftControl,
+		if guns then Enum.KeyCode.ButtonL1 else Enum.KeyCode.ButtonL2
+	)
+	if guns then
+		ContextActionService:BindActionAtPriority("ChopperFire", function(_, state)
+			if state == Enum.UserInputState.Begin then
+				held.fire = true
+			elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+				held.fire = false
+			end
+			return sink()
+		end, true, PRIORITY, Enum.UserInputType.MouseButton1, Enum.KeyCode.ButtonR2)
+		ContextActionService:SetTitle("ChopperFire", "Fire")
+		ContextActionService:SetPosition("ChopperFire", UDim2.new(1, -270, 1, -110))
+	end
 	ContextActionService:BindActionAtPriority("ChopperExit", function(_, state)
 		if state == Enum.UserInputState.Begin then
 			pending.exit = true
@@ -328,10 +384,10 @@ local function unbindControls()
 		return
 	end
 	bound = false
-	for _, name in { "ChopperUp", "ChopperDown", "ChopperExit" } do
+	for _, name in { "ChopperUp", "ChopperDown", "ChopperExit", "ChopperFire" } do
 		ContextActionService:UnbindAction(name)
 	end
-	held.up, held.down = 0, 0
+	held.up, held.down, held.fire = 0, 0, false
 	pending.exit = false
 end
 
@@ -361,13 +417,16 @@ local function sendInput(pilot: boolean, now: number)
 	if not pilot and not exit then
 		return
 	end
-	local changed = f ~= lastSent.f or t ~= lastSent.t or u ~= lastSent.u or exit
-	if not changed and (not pilot or now - lastSent.at < SEND_EVERY) then
+	-- (The fire button: held, the aim goes with it, and often enough to follow the view.)
+	local fire = pilot and gunner and held.fire and not busy and aimPoint ~= nil
+	local changed = f ~= lastSent.f or t ~= lastSent.t or u ~= lastSent.u or exit or fire ~= lastSent.fire
+	if not changed and (not pilot or now - lastSent.at < (if fire then AIM_EVERY else SEND_EVERY)) then
 		return
 	end
 	payload.f, payload.t, payload.u, payload.exit = f, t, u, exit
+	payload.fire, payload.aim = fire, if fire then aimPoint else nil
 	Net.Request:FireServer("Drive", payload)
-	lastSent.f, lastSent.t, lastSent.u, lastSent.at = f, t, u, now
+	lastSent.f, lastSent.t, lastSent.u, lastSent.at, lastSent.fire = f, t, u, now, fire
 end
 
 -- The view ------------------------------------------------------------------------------------------------
@@ -416,6 +475,160 @@ local function cameraStep()
 		camera.CFrame = CFrame.new(c.Position) * CFrame.Angles(0, wrap(yaw - cam.yaw), 0) * c.Rotation
 	end
 	cam.yaw, cam.valid = yaw, true
+	-- (At the guns: the view lifted, so its middle, where they aim, is clear of the helicopter. The
+	-- camera's own update puts it back behind its subject every frame: nothing builds up.)
+	if gunner and GUNS.View > 0 then
+		local cf = camera.CFrame
+		camera.CFrame = cf + cf.UpVector * ((cf.Position - camera.Focus.Position).Magnitude * GUNS.View)
+	end
+end
+
+-- The aim ---------------------------------------------------------------------------------------------------
+
+local hud: { [string]: any } = {}
+local aimParams = RaycastParams.new()
+aimParams.FilterType = Enum.RaycastFilterType.Exclude
+aimParams.RespectCanCollide = true
+aimParams.IgnoreWater = true
+
+-- At the guns, after the view's set: the point its middle is on (from the helicopter on: nothing
+-- between the view and it is aimed at; Range off if there's nothing), and the ring where the
+-- rounds will go: that point, unless it's past the pods' arc or something stands between the
+-- pods and it.
+local function aimStep()
+	local camera = workspace.CurrentCamera
+	local model = inside
+	local root = model and model.PrimaryPart
+	local v = model and views[model]
+	local ring = hud.ring
+	if not gunner or not camera or not model or not root or not v or #v.muzzles == 0 or locked() then
+		aimPoint = nil
+		if ring then
+			ring.Visible = false
+		end
+		return
+	end
+	local cf = camera.CFrame
+	local look = cf.LookVector
+	local start = cf.Position + look * math.max(0, (root.Position - cf.Position):Dot(look))
+	aimParams.FilterDescendantsInstances = { model, player.Character :: Instance }
+	local hit = workspace:Raycast(start, look * GUNS.Range, aimParams)
+	local p = if hit then hit.Position else start + look * GUNS.Range
+	aimPoint = p
+	if not ring then
+		return
+	end
+	local from = Vector3.zero
+	for _, a in v.muzzles do
+		from += a.WorldPosition / #v.muzzles
+	end
+	local d = p - from
+	local shown = p
+	if d.Magnitude > 1 then
+		-- (Held to the arc, and stopped by what's between the pods and there: a roof's edge under
+		-- it, a wall the view sees over.)
+		local reach = GUNS.bear(d.Unit, root.CFrame.LookVector) * d.Magnitude
+		local stop = workspace:Raycast(from, reach, aimParams)
+		shown = if stop then stop.Position else from + reach
+	end
+	local s = camera:WorldToViewportPoint(shown)
+	ring.Visible = s.Z > 0
+	ring.Position = UDim2.fromOffset(s.X, s.Y)
+	local hot = model:GetAttribute("Hot") == true
+	hud.ringStroke.Color = if hot then Theme.Colors.BatteryLow else Color3.new(1, 1, 1)
+end
+
+-- A volley, anyone's: a streak from each muzzle to where its round ended, a flash at the muzzle,
+-- a spark where it struck, and the shot. The streak is a ribbon that faces the view (bright and
+-- the same width from any side), a pair of pins on the terrain used again and again.
+type Streak = { a: Attachment, b: Attachment, beam: Beam }
+local spare: { Streak } = {}
+local STREAK_LIFE = 0.09 -- seconds one's seen (a volley every Gap: the fire reads as one line)
+
+local function streak(from: Vector3, to: Vector3)
+	local s = table.remove(spare)
+	if not s then
+		local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+		local beam = Instance.new("Beam")
+		beam.Attachment0, beam.Attachment1 = a, b
+		beam.FaceCamera = true
+		beam.Segments = 1
+		beam.Width0, beam.Width1 = 0.34, 0.22
+		beam.LightEmission = 1
+		beam.LightInfluence = 0
+		beam.Color = ColorSequence.new(STREAK)
+		beam.Transparency = NumberSequence.new(0.1, 0.35)
+		a.Parent, b.Parent, beam.Parent = workspace.Terrain, workspace.Terrain, workspace.Terrain
+		s = { a = a, b = b, beam = beam }
+	end
+	local one = s :: Streak
+	one.a.WorldPosition, one.b.WorldPosition = from, to
+	one.beam.Enabled = true
+	task.delay(STREAK_LIFE, function()
+		one.beam.Enabled = false
+		table.insert(spare, one)
+	end)
+end
+
+local function glow(at: Vector3, size: number, color: Color3, life: number)
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Ball
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Transparency = 0.15
+	p.Size = Vector3.new(size, size, size)
+	p.Position = at
+	p.Parent = workspace
+	TweenService:Create(p, TweenInfo.new(life), { Transparency = 1 }):Play()
+	task.delay(life + 0.03, function()
+		p:Destroy()
+	end)
+end
+
+local function onGuns(model: any, hits: any)
+	local v = typeof(model) == "Instance" and views[model]
+	if not v or typeof(hits) ~= "table" or not resolve(v) then
+		return
+	end
+	for i, h in hits do
+		local muzzle = v.muzzles[i]
+		if not muzzle or typeof(h) ~= "table" or typeof(h.to) ~= "Vector3" then
+			continue
+		end
+		local from = muzzle.WorldPosition
+		local d = h.to - from
+		if d.Magnitude < 1 then
+			continue
+		end
+		streak(from, h.to)
+		glow(from, 0.8, Color3.fromRGB(255, 190, 120), 0.05)
+		if h.what ~= "Miss" then
+			glow(h.to, 0.7, Color3.fromRGB(255, 150, 90), 0.12)
+		end
+	end
+	local audio = deps.Audio
+	local root = v.root
+	if audio and typeof(audio.playAt) == "function" and root then
+		-- (The rifle's shot, its first report only, pitched down: the clip holds several.)
+		local snd = audio.playAt("RifleShot", root, {
+			Volume = 0.3,
+			PlaybackSpeed = 0.78 + math.random() * 0.06,
+			PlaybackRegionsEnabled = true,
+			PlaybackRegion = NumberRange.new(0, 0.3),
+			RollOffMinDistance = 40,
+			RollOffMaxDistance = GUNS.Noise * 3.5,
+		})
+		if snd then
+			task.delay(0.7, function()
+				snd:Destroy()
+			end)
+		end
+	end
 end
 
 local function setInside(model: Model?)
@@ -430,7 +643,7 @@ local function setInside(model: Model?)
 	local c = player.Character
 	local h = c and c:FindFirstChildOfClass("Humanoid")
 	if model then
-		bindControls()
+		bindControls(seatNow == 1 and armed(model))
 		if h then
 			h:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		end
@@ -454,7 +667,6 @@ end
 
 -- The panel -----------------------------------------------------------------------------------------------
 
-local hud: { [string]: any } = {}
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
 groundParams.IgnoreWater = true
@@ -538,6 +750,75 @@ local function buildHud()
 		Text = "",
 		Parent = panel,
 	})
+	-- At the guns: their heat, and the fire button's name; and the ring where the rounds will go.
+	if ARMED then
+		local row = Theme.new("Frame", {
+			Name = "Guns",
+			Position = UDim2.fromOffset(14, 68),
+			Size = UDim2.new(1, -28, 0, 14),
+			BackgroundTransparency = 1,
+			Visible = false,
+			Parent = panel,
+		})
+		Theme.label({
+			Name = "Name",
+			Size = UDim2.fromOffset(40, 14),
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = Theme.Colors.Muted,
+			Text = "GUNS",
+			Parent = row,
+		})
+		local heatBack = Theme.new("Frame", {
+			Name = "Heat",
+			Position = UDim2.fromOffset(42, 5),
+			Size = UDim2.new(1, -122, 0, 4),
+			BackgroundColor3 = Theme.Colors.PanelLight,
+			BorderSizePixel = 0,
+			Parent = row,
+		})
+		Theme.corner(heatBack, 2)
+		hud.heat = Theme.new("Frame", {
+			Size = UDim2.fromScale(0, 1),
+			BackgroundColor3 = Color3.fromRGB(255, 150, 60),
+			BorderSizePixel = 0,
+			Parent = heatBack,
+		})
+		Theme.corner(hud.heat, 2)
+		hud.fire = Theme.label({
+			Name = "Fire",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.fromOffset(74, 14),
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextColor3 = Theme.Colors.Muted,
+			Text = "",
+			Parent = row,
+		})
+		hud.guns = row
+		local ring = Theme.new("Frame", {
+			Name = "Aim",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(22, 22),
+			BackgroundTransparency = 1,
+			Visible = false,
+			Parent = gui,
+		})
+		Theme.corner(ring, 11)
+		hud.ringStroke = Theme.stroke(ring, Color3.new(1, 1, 1), 1.5, 0.35)
+		local dot = Theme.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(3, 3),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.35,
+			BorderSizePixel = 0,
+			Parent = ring,
+		})
+		Theme.corner(dot, 2)
+		hud.ring = ring
+	end
 	hud.panel = panel
 	hud.touch = touch
 end
@@ -570,9 +851,12 @@ local function updateHud(model: Model?, idx: number, now: number)
 	hud.hull.Size = UDim2.fromScale(hp, 1)
 	hud.hull.BackgroundColor3 = if hp <= H.SmokeBelow then Theme.Colors.BatteryLow else Theme.Colors.Battery
 	local pilot = idx == 1
+	local guns = pilot and armed(model)
+	local hot = guns and model:GetAttribute("Hot") == true
 	hud.status.Text = if now < yoursUntil
 		then "Yours now: by the car next job"
 		elseif v.speed < 1 and model:GetAttribute("Rotor") == true then "Rotors running up"
+		elseif hot then "Guns too hot: cooling"
 		elseif hp <= H.SmokeBelow then "Smoke from the engine"
 		elseif height >= H.Ceiling - 5 then "As high as it goes"
 		else ""
@@ -580,8 +864,27 @@ local function updateHud(model: Model?, idx: number, now: number)
 	hud.hint.Text = if hud.touch
 		then ""
 		elseif not pilot then (if pad then "X get out" else "E / SPACE get out")
-		elseif pad then "Stick fly and turn · RT up · LT down · X out"
+		elseif pad then (if guns
+			then "Stick fly and turn · RB up · LB down · X out"
+			else "Stick fly and turn · RT up · LT down · X out")
 		else "W S fly · A D turn · SPACE up · C down · E out"
+	-- (At the guns the panel's a row taller: their heat, and the fire button's name.)
+	local row = hud.guns
+	if row then
+		row.Visible = guns
+		panel.Size = UDim2.fromOffset(panel.Size.X.Offset, if guns then 120 else 104)
+		hud.status.Position = UDim2.fromOffset(14, if guns then 82 else 66)
+		hud.hint.Position = UDim2.fromOffset(14, if guns then 100 else 84)
+		if guns then
+			local heat = model:GetAttribute("Heat")
+			heat = if typeof(heat) == "number" then math.clamp(heat, 0, 1) else 0
+			hud.heat.Size = UDim2.fromScale(if hot then 1 else heat, 1)
+			hud.heat.BackgroundColor3 = if hot or heat >= 0.75
+				then Theme.Colors.BatteryLow
+				else Color3.fromRGB(255, 150, 60)
+			hud.fire.Text = if hud.touch then "" elseif pad then "RT fire" else "CLICK fire"
+		end
+	end
 end
 
 -- The key behind a wall ------------------------------------------------------------------------------------
@@ -639,6 +942,24 @@ function Chopper.init(ctx: { [string]: any }?)
 	player.CharacterAdded:Connect(function()
 		setInside(nil)
 	end)
+	if ARMED then
+		-- (The window's lost focus: the release never comes, and nothing should go on firing.)
+		UserInputService.WindowFocusReleased:Connect(function()
+			held.fire = false
+		end)
+		-- Everyone's volleys; and a test's hand on the fire button (the server's debug `career
+		-- chopper trigger <secs>`: held that long, as the click is).
+		Net.Event.OnClientEvent:Connect(function(kind: string, a: any, b: any)
+			if kind == "ChopperGuns" then
+				onGuns(a, b)
+			elseif kind == "ChopperKey" and a == "fire" and gunner then
+				held.fire = true
+				task.delay(tonumber(b) or 1, function()
+					held.fire = false
+				end)
+			end
+		end)
+	end
 	-- (Theirs for good, the moment it's flown off the roof: the panel says so for a few seconds.)
 	player:GetAttributeChangedSignal(H.Attr):Connect(function()
 		if player:GetAttribute(H.Attr) == true and inside then
@@ -649,6 +970,7 @@ function Chopper.init(ctx: { [string]: any }?)
 		local now = os.clock()
 		local model, idx = mySeat()
 		seatNow = idx
+		gunner = idx == 1 and armed(model)
 		setInside(model)
 		if model then
 			sendInput(idx == 1, now)
@@ -666,7 +988,12 @@ function Chopper.init(ctx: { [string]: any }?)
 		wallWatch(now)
 	end)
 	RunService.RenderStepped:Connect(animate)
-	RunService:BindToRenderStep("ChopperView", Enum.RenderPriority.Camera.Value + 3, cameraStep)
+	RunService:BindToRenderStep("ChopperView", Enum.RenderPriority.Camera.Value + 3, function()
+		cameraStep()
+		if ARMED then
+			aimStep()
+		end
+	end)
 end
 
 return Chopper

@@ -305,6 +305,15 @@ end
 -- this (Neighborhood/PoliceStation's STATION_ROOF): no key anywhere, no prompt on it, nothing
 -- saved, none by the car, none in base camp.
 local HELI_STEAL = true
+-- Its guns (2026-12-14, the owner: "maybe the police copter on the roof is one of the gun
+-- variants"). The one on the station's roof is the armed one, and so is the one that's yours
+-- once you've stolen it: a pod under each side (GunPodL, GunPodR), and whoever flies it fires
+-- them (the click; a pad's right trigger; a button on a touch screen) toward where the view
+-- looks, as far round as Arc off its nose. Every number is in CHOPPER.Guns below; what a round
+-- does is server/Gun's, as a gun's in their hands (server Career/Chopper's fire).
+-- `false`: the stolen helicopter is unarmed, as it was: no pods on it, no fire button, the
+-- pilot's view and keys as before (a pad's triggers are up and down again).
+local CHOPPER_GUNS = true
 local CHOPPER = {
 	On = HELI_STEAL,
 	Key = "Key_CareerHeli", -- (the item: Items below; player attr Inv_Key_CareerHeli, as any key)
@@ -332,7 +341,46 @@ local CHOPPER = {
 	Zoom = 46, -- studs behind it the view starts
 	ZoomMin = 18,
 	ZoomMax = 90,
+	-- Its two pods (CHOPPER_GUNS above). A round is the minigun's (Config.Guns.Minigun: Damage,
+	-- HeadDamage, StunHit and its push), so everything takes it as it takes that gun: a creature
+	-- 0.4 (0.8 in the head), a car, a police car or the police helicopter 0.4 × Vehicles.Wreck's
+	-- GunMult = 1.6, an officer with no plate all he has, a plated one 0.4 of it (0.8 the helmet).
+	Guns = {
+		On = HELI_STEAL and CHOPPER_GUNS,
+		Id = "ChopperGun",
+		Damage = 0.4,
+		HeadDamage = 0.8,
+		StunHit = 0.12,
+		Force = 16,
+		Lift = 8,
+		Range = 260, -- studs a round goes (the minigun's 180: this one's fired from up in the air)
+		Spread = 2, -- degrees off the aim, at most (the minigun's 4.5: these are bolted on)
+		Gap = 0.08, -- seconds between volleys, a round from each pod: 25 rounds a second (the minigun's 28.6)
+		-- Degrees off its nose, any way, the pods can bear; past that the rounds go to the arc's edge.
+		-- (The police helicopter holds 50 studs over whoever it's after and about 30 off: 60° up
+		-- from a helicopter it's after. At 45 the pods never bore on it.)
+		Arc = 70,
+		Heat = 4, -- seconds of fire that overheat them (100 rounds)...
+		Cool = 3, -- ...then seconds they're shut while they cool; a shorter burst cools at the same pace
+		Noise = 560, -- studs it's heard, every NoiseGap seconds of fire (the minigun's)
+		NoiseGap = 0.25,
+		View = 0.2, -- of the view's distance: how far up the pilot's view is lifted, so the aim is clear of the helicopter (0: not lifted)
+	},
 }
+
+-- A round's line held to the pods' arc: `dir`, no further than Guns.Arc off `nose` (both unit);
+-- past that, the arc's edge nearest it. One rule for the server's rounds and the pilot's aim mark.
+function CHOPPER.Guns.bear(dir: Vector3, nose: Vector3): Vector3
+	local arc = math.rad(CHOPPER.Guns.Arc)
+	if math.acos(math.clamp(dir:Dot(nose), -1, 1)) <= arc then
+		return dir
+	end
+	local axis = nose:Cross(dir)
+	if axis.Magnitude < 1e-4 then
+		axis = nose:Cross(Vector3.yAxis) -- (straight behind it: either edge)
+	end
+	return CFrame.fromAxisAngle(axis.Unit, arc):VectorToWorldSpace(nose)
+end
 
 -- A building in the way of a hand (2026-12-14, the owner: "when im outside a house, i'm able to
 -- take loot or at least see the e to do so from outside the house, which shouldn't work, i mean,
