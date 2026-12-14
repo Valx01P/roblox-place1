@@ -5305,3 +5305,23 @@ switch.
   30); the prism laser's rays and the plasma are as they were. Debug: `career laser [on|off|
   chance|hit|burn|rifleon|rifleoff]`. Each `false`: that gun is never carried; `LASER_RED =
   false`: amber, as they first were.
+- **A health bar over whoever is being hurt** (`HP_BARS = true`, `src/client/HealthBars.luau`;
+  the numbers come from `src/server/HpBar.luau`). The owner: "if i shoot at a helicopter, it
+  should have hp, just like a car so i can take it down, when i shoot at cops they should
+  also have an hp bar, security too, and monsters, tho i might revert that if i dont like the
+  hp bars, but add them for now, maybe make it some flag so its a quick revert". The police
+  helicopter always had health (300, shot down by the crew's guns as a police car is); what
+  it lacked was anything to show it. Now the car's bar (client `CarHealth`, as it was) has a
+  twin for the rest: an officer (`Career/Cops`' `hurt`), a security guard (`Career/Guards`),
+  a creature of any kind (`server/Minions`), the teacher (`server/Monster`) and the police
+  helicopter (its own `Hp` / `MaxHp`). Whoever keeps a thing's health says the share left on
+  its model (tag and attribute `HpBar`, 0 to 1) as it drops; each drop shows a bar over its
+  head for 5 s, green down to red, 64 px for a body and 130 for the helicopter, gone 1.2 s
+  after the blow that kills. Nothing over one that is whole; no words; everyone sees it; and
+  it is not drawn through walls, so it gives nobody's place away (the car's bar is). A hit a
+  tier 5 officer's field stops moves nothing. Seen in the test window: the helicopter hit
+  for 100 of 300, a bar at 0.67 and then 0.43; a Super SWAT officer after four pistol rounds
+  (12 points to 4) a bar at 0.34, yellow, over his helmet; a creep after one round 0.34 and
+  after the second 0. Not tried: a guard (one round kills him, so his bar is only the empty
+  one for a moment), the teacher, a creature healing while its bar is up, a second player's
+  view. `HP_BARS = false`: none of these bars; the cars keep theirs.
