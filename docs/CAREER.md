@@ -4459,3 +4459,14 @@ switch.
   lowest third, black with the stars above it; 1.90, a strip over the roofs; 1.60 and under,
   a line on the horizon. Nothing else moved: the far fog (`FAR_FOG`), the light on the ground
   (`GROUND_LIGHT`), the star count, the dawn. `SKY_LOW = false` is the old sky exactly.
+- **Hedges have leaves on them** (the look pass, 2026-12-14; `Parts.HEDGE_CLUMPS = true` in
+  `Neighborhood/Parts`). A hedge was one clipped box, the plainest thing left out of doors.
+  `Parts.hedgeClumps` puts leafy blocks along it (one about every hedge's width), each a
+  little off square and a shade off, a little proud of the top and of both faces, so the top
+  edge is broken and the faces are facets. The rich yards' side hedges, the park's and the
+  landmarks' (`Kit.hedge`) all get them: 16 hedges and 570 blocks in the town looked at. They
+  are trim and the hedge's own children: nothing meets them, a car goes through them with the
+  hedge, and a blast leaves them as it leaves the hedge (they are named Leaves). Drawn with
+  dice of their own, so `false` is the old hedge exactly. Seen live in the park and in a rich
+  yard; not driven through. Fences stay posts and rails: a car and a blast knock those apart
+  piece by piece, and trim on them would be left standing in the air.

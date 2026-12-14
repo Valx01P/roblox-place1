@@ -632,4 +632,48 @@ function Parts.pick<T>(rng: Random, list: { T }): T
 	return list[rng:NextInteger(1, #list)]
 end
 
+-- A hedge is one clipped box. HEDGE_CLUMPS gives it the leaves a box hasn't got (2026-12-14, the
+-- owner: "do quality checks all around the game to ensure it looks good and not too blocky or
+-- simplistic"): leafy blocks along it, each a little off square and a shade off, standing a
+-- little proud of its top and of both faces, so its outline is broken and its faces are facets.
+-- All trim (Parts.deco, children of the hedge: nothing meets them, a car goes through them with
+-- the hedge), named Leaves so a blast leaves them as it leaves the hedge, and drawn with dice of
+-- their own (the hedge's place), so `false` is the old hedge exactly and nothing else moves.
+Parts.HEDGE_CLUMPS = true
+function Parts.hedgeClumps(hedge: Part)
+	if not Parts.HEDGE_CLUMPS then
+		return
+	end
+	local size = hedge.Size
+	local alongX = size.X > size.Z
+	local len = if alongX then size.X else size.Z
+	local w = if alongX then size.Z else size.X
+	local h = size.Y
+	local pos = hedge.Position
+	local rng = Random.new(math.floor(pos.X * 31 + pos.Z * 17) % 1000003)
+	local n = math.max(1, math.floor(len / math.max(1.6, w * 0.95)))
+	local each = len / n
+	for i = 1, n do
+		local along = -len / 2 + (i - 0.5) * each + (rng:NextNumber() - 0.5) * each * 0.2
+		local cw = w + 0.12 + rng:NextNumber() * 0.3
+		local cl = each * (0.8 + rng:NextNumber() * 0.28)
+		local top = h / 2 + 0.1 + rng:NextNumber() * 0.35
+		local bottom = -h / 2 + 0.3 + rng:NextNumber() * 0.3
+		local turn = CFrame.Angles(
+			math.rad((rng:NextNumber() - 0.5) * 7),
+			math.rad((rng:NextNumber() - 0.5) * 14),
+			math.rad((rng:NextNumber() - 0.5) * 7)
+		)
+		local at = (top + bottom) / 2
+		Parts.deco(
+			hedge,
+			if alongX then Vector3.new(cl, top - bottom, cw) else Vector3.new(cw, top - bottom, cl),
+			hedge.CFrame * (if alongX then CFrame.new(along, at, 0) else CFrame.new(0, at, along)) * turn,
+			Parts.jitter(rng, hedge.Color, 0.24),
+			hedge.Material,
+			{ Name = "Leaves" }
+		)
+	end
+end
+
 return Parts

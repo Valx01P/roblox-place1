@@ -1703,10 +1703,10 @@ end
 
 -- A hedge (a clipped box) from local (x0, z0) to (x1, z1), h tall.
 function Kit.hedge(b: B, parent: Instance, x0: number, x1: number, z0: number, z1: number, h: number)
-	Kit.box(b, parent, x0, x1, 0, h, z0, z1, Parts.jitter(b.rng, K.Hedge, 0.1), M.Grass, {
+	Parts.hedgeClumps(Kit.box(b, parent, x0, x1, 0, h, z0, z1, Parts.jitter(b.rng, K.Hedge, 0.1), M.Grass, {
 		Name = "Hedge",
 		CastShadow = true,
-	})
+	}))
 end
 
 -- Painted parking stripes: a deco strip on a lot whose top is y.

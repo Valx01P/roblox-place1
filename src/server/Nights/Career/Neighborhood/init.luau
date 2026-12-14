@@ -1089,17 +1089,19 @@ local function richYard(
 		local inset = if x < 0 then 1.6 else -1.6
 		local a = (frame * CFrame.new(x + inset, 0, zf + 6)).Position
 		local b = (frame * CFrame.new(x + inset, 0, back - 4)).Position
-		Parts.beam(
-			yard,
-			Vector3.new(a.X, ground + 2.8, a.Z),
-			Vector3.new(b.X, ground + 2.8, b.Z),
-			2.2,
-			6,
-			C.Hedge,
-			M.LeafyGrass,
-			{
-				Name = "Hedge",
-			}
+		Parts.hedgeClumps(
+			Parts.beam(
+				yard,
+				Vector3.new(a.X, ground + 2.8, a.Z),
+				Vector3.new(b.X, ground + 2.8, b.Z),
+				2.2,
+				6,
+				C.Hedge,
+				M.LeafyGrass,
+				{
+					Name = "Hedge",
+				}
+			)
 		)
 	end
 	brickWall(yard, frame, V2(lx0, back), V2(lx1, back), ground, false)
@@ -1910,7 +1912,9 @@ local function buildPark(town: Town, parent: Instance, pk: ParkPlan, rng: Random
 	local gap = PATH_W + 2.5
 	local function hedge(a: Vector2, b: Vector2)
 		if (b - a).Magnitude >= 3 then
-			Parts.beam(parent, at(c + a, 1.5), at(c + b, 1.5), 2.2, 3.4, C.Hedge, M.LeafyGrass, { Name = "Hedge" })
+			Parts.hedgeClumps(
+				Parts.beam(parent, at(c + a, 1.5), at(c + b, 1.5), 2.2, 3.4, C.Hedge, M.LeafyGrass, { Name = "Hedge" })
+			)
 		end
 	end
 	for _, z in { -hz, hz } do
