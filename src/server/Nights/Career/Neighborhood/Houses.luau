@@ -53,6 +53,27 @@ local BASE_WALL = 2.4 -- basement walls, inside the carved box
 local LIT_GLASS = Color3.fromRGB(222, 196, 150) -- a lit room's window from outside
 local DIM_GLASS = Color3.fromRGB(198, 188, 140) -- a run-down house's yellowed bulb behind the glass
 
+-- The houses' fronts have their trim (2026-12-14, the owner: "do quality checks all around the game
+-- to ensure it looks good and not too blocky or simplistic"). A house's face was bare: a window
+-- was a pane with a head and a sill, a door one slab, the porch a floor, a flat roof and two round
+-- posts. With FACADE: casings down a window's sides and its sash's two bars over the glass (the
+-- bars are the pane's own children and go when it's broken or cut out, Handling's "Broken");
+-- shutters on some houses' front windows; two panels a door leaf and a frame round every doorway
+-- and archway; square porch posts with a base and a cap under a beam, a fascia round the porch
+-- roof; rake and eave boards on the roofs and a vent in each gable; corner boards; a belt board
+-- at a two-storey house's upstairs floor; a cap and a flue on the chimney. All of it is trim
+-- (Parts.deco: nothing collides with it, no ray stops on it), drawn with no roll of the house's
+-- own dice (ctx.own has its own), so false is the houses exactly as they were.
+local FACADE = true
+-- The porch's railings (with FACADE): a top and a bottom rail between the posts and the wall and
+-- along the front either side of the steps, balusters between. The two rails are solid (you go
+-- up the steps, or over the rail: walk at it and the body climbs it like a ladder and drops on
+-- the far side, about a second) but no ray stops on them (CanQuery off: a hand, a round and the
+-- camera pass). false: an open porch, as it was.
+local FACADE_RAILS = true
+local DOOR_FRAME = Color3.fromRGB(226, 222, 212) -- an inside doorway's frame
+local LAP = 0.04 -- a casing laps this far into its opening (its edge is never flush with the wall's end)
+
 local OPEN = {
 	window = { w = 5, bottom = 2.6, top = 7.6 },
 	small = { w = 3, bottom = 4.6, top = 7.4 },
@@ -516,6 +537,7 @@ type Ctx = {
 	house: { [string]: any },
 	defs: { RoomDef }, -- every room, basement too
 	lit: { [number]: boolean }, -- defs[i]'s light is on
+	shutters: boolean, -- FACADE: its front windows have shutters
 }
 
 -- Is the room at frame-local (x, z) on `floor` lit? (For a window's glow; nil: no room there.)
@@ -587,7 +609,10 @@ local function window(
 	y0: number,
 	dims,
 	floorAttr: number,
-	lit: boolean?
+	lit: boolean?,
+	gapL: number?, -- FACADE: the wall between this opening and the one before it / after it
+	gapR: number?, -- along the wall (nil: none that side)
+	shutters: boolean?
 )
 	local frame = ctx.frame
 	local w = s1 - s0
@@ -618,6 +643,56 @@ local function window(
 	end
 	deco(ctx.shell, Vector3.new(w + 0.8, 0.3, 0.7), at(mid, y0 + dims.bottom - 0.15, outward * 0.55), trim, M.Wood)
 	deco(ctx.shell, Vector3.new(w + 0.8, 0.45, 0.35), at(mid, y0 + dims.top + 0.22, outward * 0.5), trim, M.Wood)
+	if FACADE then
+		local cy = y0 + dims.bottom + h / 2
+		-- Casings down both sides. Two windows side by side share one post: the first one's, as
+		-- wide as the wall between them.
+		-- (LAP into the opening: a casing's edge is never flush with the wall's end under it.)
+		local side = 0.4
+		local shared = side * 2 + 0.05
+		if not (gapL and gapL < shared) then
+			deco(
+				ctx.shell,
+				Vector3.new(side + LAP, h, 0.3),
+				at(s0 - side / 2 + LAP / 2, cy, outward * 0.5),
+				trim,
+				M.Wood,
+				{ Name = "Casing" }
+			)
+		end
+		local between = gapR ~= nil and gapR < shared
+		deco(
+			ctx.shell,
+			Vector3.new(if between then gapR :: number + LAP * 2 else side + LAP, h, 0.3),
+			at(if between then s1 + (gapR :: number) / 2 else s1 + side / 2 - LAP / 2, cy, outward * 0.5),
+			trim,
+			M.Wood,
+			{ Name = "Casing" }
+		)
+		-- The sash: a meeting rail across the glass, and an upright in a full window. The pane's
+		-- own children: gone with the glass (Handling marks a pane "Broken" when it's broken or
+		-- cut out, and clears the mark when it's whole again in the morning).
+		local bars = { deco(pane, Vector3.new(w, 0.2, 0.3), at(mid, cy, 0), trim, M.Wood, { Name = "Sash" }) }
+		if w > 3.5 then
+			table.insert(bars, deco(pane, Vector3.new(0.14, h, 0.28), at(mid, cy, 0), trim, M.Wood, { Name = "Sash" }))
+		end
+		pane:GetAttributeChangedSignal("Broken"):Connect(function()
+			local gone = pane:GetAttribute("Broken") == true
+			for _, bar in bars do
+				bar.Transparency = if gone then 1 else 0
+			end
+		end)
+		-- Shutters flat on the siding either side (buildWall says which walls: a front wall whose
+		-- windows all have the room).
+		if shutters then
+			local color = (ctx.spec.door or Color3.fromRGB(64, 78, 70)):Lerp(Color3.new(), 0.25)
+			for _, s in { s0 - side - 0.6, s1 + side + 0.6 } do
+				deco(ctx.shell, Vector3.new(1.05, h + 0.2, 0.14), at(s, cy, outward * 0.47), color, M.WoodPlanks, {
+					Name = "Shutter",
+				})
+			end
+		end
+	end
 	if ctx.rng:NextNumber() < 0.3 then
 		local cloth = ctx.spec.curtain or Color3.fromRGB(190, 170, 140)
 		for _, s in { s0 - 0.3, s1 + 0.3 } do
@@ -661,7 +736,9 @@ local function door(
 	s1: number,
 	y0: number,
 	op: Op,
-	ext: boolean
+	ext: boolean,
+	gapL: number?, -- FACADE: as window()'s
+	gapR: number?
 )
 	local frame = ctx.frame
 	local dims = OPEN.door
@@ -707,6 +784,75 @@ local function door(
 			ctx.spec.trim or C.Trim,
 			M.Wood
 		)
+	end
+	if FACADE then
+		-- Two panels a leaf, through it and proud of both its faces: a shade darker on a pale
+		-- door, lighter on a dark one (a dark panel on a dark door doesn't read at night). (In the
+		-- door's model: they swing with it, Motion.hinge.)
+		local _, _, value = leaf.Color:ToHSV()
+		local shade = if value < 0.45
+			then leaf.Color:Lerp(Color3.new(1, 1, 1), 0.16)
+			else leaf.Color:Lerp(Color3.new(), 0.22)
+		for _, band in { { 0.55, 3.0 }, { 3.8, leafH - 0.55 } } do
+			deco(
+				m,
+				Vector3.new(leafW - 1.1, band[2] - band[1], 0.42),
+				frame * CFrame.new(localPoint(alongX, line, mid, y0 + 0.02 + (band[1] + band[2]) / 2, 0)) * rot,
+				shade,
+				M.Wood,
+				{ Name = "Panel" }
+			)
+		end
+		if front then
+			-- A front door's brass: a kick plate and a letter slot, on its outside face.
+			local brass = Color3.fromRGB(176, 146, 84)
+			for _, e in { { leafW - 0.5, 0.6, 0.36 }, { 1.1, 0.24, 3.4 } } do
+				deco(
+					m,
+					Vector3.new(e[1], e[2], 0.06),
+					frame * CFrame.new(localPoint(alongX, line, mid, y0 + e[3], outward * 0.2)) * rot,
+					brass,
+					M.Metal,
+					{ Name = "Brass" }
+				)
+			end
+		end
+		-- Its frame: outside, casings under the head trim (a window hard by on the left has the
+		-- post between them); inside, a frame through the wall, proud of both its faces.
+		local function post(s: number, wide: number, deep: number, out: number, color: Color3)
+			deco(
+				ctx.shell,
+				Vector3.new(wide, dims.top, deep),
+				frame * CFrame.new(localPoint(alongX, line, s, y0 + dims.top / 2, out)) * rot,
+				color,
+				M.Wood,
+				{ Name = "Casing" }
+			)
+		end
+		if ext then
+			local side = 0.45
+			local trim = ctx.spec.trim or C.Trim
+			if not (gapL and gapL < side + 0.45) then
+				post(s0 - side / 2 + LAP / 2, side + LAP, 0.3, outward * 0.5, trim)
+			end
+			if gapR and gapR < side + 0.45 then
+				post(s1 + gapR / 2, gapR + LAP * 2, 0.3, outward * 0.5, trim)
+			else
+				post(s1 + side / 2 - LAP / 2, side + LAP, 0.3, outward * 0.5, trim)
+			end
+		else
+			local wide = 0.3
+			post(s0 - wide / 2 + LAP, wide, INT_T + 0.14, 0, DOOR_FRAME)
+			post(s1 + wide / 2 - LAP, wide, INT_T + 0.14, 0, DOOR_FRAME)
+			deco(
+				ctx.shell,
+				Vector3.new((s1 - s0) + (wide - LAP) * 2, wide, INT_T + 0.14),
+				frame * CFrame.new(localPoint(alongX, line, mid, y0 + dims.top + wide / 2 - LAP, 0)) * rot,
+				DOOR_FRAME,
+				M.Wood,
+				{ Name = "Casing" }
+			)
+		end
 	end
 	local hinge = frame * CFrame.new(localPoint(alongX, line, hs, y0, 0))
 	local locked = op.locked
@@ -830,10 +976,48 @@ local function buildWall(ctx: Ctx, wd: WallDef)
 		table.insert(cuts, cap)
 	end
 	local spans = {}
-	for _, op in ops do
+	-- (FACADE: the wall either side of an opening, to the next one or the wall's end.)
+	local function edges(op: Op): (number, number)
+		local w = op.w or OPEN[op.kind].w
+		return op.c - w / 2, op.c + w / 2
+	end
+	-- Shutters (ctx.shutters: this house has them) on a front wall only when every window in it
+	-- has SHUT clear each side (half the wall to the next opening, or all of it to the wall's
+	-- end) and none would sit behind the porch lamp: all of a wall's windows, or none.
+	local shut = false
+	if FACADE and ctx.shutters and wd.ext and alongX and outward < 0 then
+		local SHUT = 1.65
+		local lamp = ctx.t.porch + 3.3
+		local n = 0
+		shut = true
+		for i, op in ops do
+			if op.kind ~= "window" or (op.board and ctx.spec.rundown) then
+				continue
+			end
+			n += 1
+			local a0, a1 = edges(op)
+			local left = if ops[i - 1] then (a0 - select(2, edges(ops[i - 1]))) / 2 else a0 - s0
+			local right = if ops[i + 1] then ((edges(ops[i + 1])) - a1) / 2 else s1 - a1
+			local byLamp = wd.floor == 1 and a1 + SHUT > lamp - 0.4 and a0 - SHUT < lamp + 0.4
+			if left < SHUT or right < SHUT or byLamp then
+				shut = false
+				break
+			end
+		end
+		shut = shut and n > 0
+	end
+	for i, op in ops do
 		local dims = OPEN[op.kind]
 		local w = op.w or dims.w
 		local a0, a1 = op.c - w / 2, op.c + w / 2
+		local gapL, gapR = a0 - s0, s1 - a1
+		if ops[i - 1] then
+			local _, before = edges(ops[i - 1])
+			gapL = a0 - before
+		end
+		if ops[i + 1] then
+			gapR = (edges(ops[i + 1])) - a1
+		end
 		table.insert(spans, { a0 = a0, a1 = a1, y0 = dims.bottom, y1 = math.min(dims.top, h) })
 		for _, y in { dims.bottom, dims.top } do
 			if y > 0 and y < h and not table.find(cuts, y) then
@@ -854,10 +1038,36 @@ local function buildWall(ctx: Ctx, wd: WallDef)
 			else
 				local probe = localPoint(alongX, line, op.c, 0, -outward * 1.5)
 				local lit = litAt(ctx, wd.floor, probe.X, probe.Z)
-				window(ctx, alongX, line, outward, a0, a1, y0, dims, wd.floor - 1, lit)
+				local shutters = shut and op.kind == "window"
+				window(ctx, alongX, line, outward, a0, a1, y0, dims, wd.floor - 1, lit, gapL, gapR, shutters)
 			end
 		elseif op.kind == "door" then
-			door(ctx, alongX, line, outward, a0, a1, y0, op, wd.ext)
+			door(ctx, alongX, line, outward, a0, a1, y0, op, wd.ext, gapL, gapR)
+		elseif FACADE and op.kind == "arch" and not wd.ext then
+			-- An inside archway's frame: through the wall, proud of both its faces.
+			local rot = if alongX then CFrame.identity else CFrame.Angles(0, math.pi / 2, 0)
+			local top = math.min(dims.top, h)
+			local wide = 0.28
+			for _, s in { a0 - wide / 2 + LAP, a1 + wide / 2 - LAP } do
+				deco(
+					ctx.shell,
+					Vector3.new(wide, top, INT_T + 0.14),
+					ctx.frame * CFrame.new(localPoint(alongX, line, s, y0 + top / 2, 0)) * rot,
+					DOOR_FRAME,
+					M.Wood,
+					{ Name = "Casing" }
+				)
+			end
+			if top < h - 0.3 then
+				deco(
+					ctx.shell,
+					Vector3.new(w + (wide - LAP) * 2, wide, INT_T + 0.14),
+					ctx.frame * CFrame.new(localPoint(alongX, line, op.c, y0 + top + wide / 2 - LAP, 0)) * rot,
+					DOOR_FRAME,
+					M.Wood,
+					{ Name = "Casing" }
+				)
+			end
 		end
 	end
 	table.sort(cuts)
@@ -1007,14 +1217,45 @@ local function gable(ctx: Ctx, rf: CFrame, w: number, d: number, eave: number, r
 		local yc = eave + rise - dy / 2
 		local normal = Vector3.new(0, math.cos(theta), side * math.sin(theta))
 		local c = Vector3.new(0, yc, zc) + normal * (t / 2)
-		part(
-			ctx.shell,
-			Vector3.new(w + over * 2, t, len),
-			rf * CFrame.new(c) * CFrame.Angles(side * theta, 0, 0),
-			color,
-			M.Slate,
-			{ Name = "Roof" }
-		)
+		local slope = rf * CFrame.new(c) * CFrame.Angles(side * theta, 0, 0)
+		part(ctx.shell, Vector3.new(w + over * 2, t, len), slope, color, M.Slate, { Name = "Roof" })
+		if FACADE then
+			-- A rake board on each end of the slope and a fascia along its eave.
+			local trim = ctx.spec.trim or C.Trim
+			for _, e in { -1, 1 } do
+				deco(
+					ctx.shell,
+					Vector3.new(0.12, t + 0.2, len),
+					slope * CFrame.new(e * (w / 2 + over + 0.06), -0.1, 0),
+					trim,
+					M.Wood,
+					{ Name = "Rake" }
+				)
+			end
+			deco(
+				ctx.shell,
+				Vector3.new(w + over * 2 + 0.24, t + 0.2, 0.12),
+				slope * CFrame.new(0, -0.1, side * (len / 2 + 0.06)),
+				trim,
+				M.Wood,
+				{ Name = "Fascia" }
+			)
+		end
+	end
+	if FACADE and rise >= 3.5 then
+		-- A louvred vent high in each gable end.
+		for _, e in { -1, 1 } do
+			local at = rf * CFrame.new(e * (w / 2 + 0.03), eave + rise * 0.42, 0)
+			deco(ctx.shell, Vector3.new(0.08, 1.5, 1.9), at, ctx.spec.trim or C.Trim, M.Wood, { Name = "Vent" })
+			deco(
+				ctx.shell,
+				Vector3.new(0.12, 1.1, 1.5),
+				at,
+				Color3.fromRGB(52, 54, 58),
+				M.DiamondPlate,
+				{ Name = "Vent" }
+			)
+		end
 	end
 	deco(
 		ctx.shell,
@@ -1104,23 +1345,128 @@ local function porch(ctx: Ctx)
 	solid(ctx, x0, x1, zf - depth, zf)
 	solid(ctx, c - 2.3, c + 2.3, zf - depth - 1.4, zf - depth)
 	-- (A run-down porch has lost a post, and its roof sags toward the gap.)
-	for i, x in { x0 + 0.4, x1 - 0.4 } do
-		if not (rundown and i == 2) then
-			Parts.post(
+	local sag = if rundown then CFrame.Angles(math.rad(-9), 0, math.rad(-3)) else CFrame.Angles(math.rad(-6), 0, 0)
+	local roofCF = frame * CFrame.new(cx, if rundown then 8.6 else 8.8, zf - depth / 2 - 0.2) * sag
+	local trim = ctx.spec.trim or C.Trim
+	local pz = zf - depth + 0.4 -- the posts' line
+	if FACADE then
+		-- A beam under the roof's front edge and one down each side, in the roof's own tilt; the
+		-- posts square, each as tall as the beam over it is high, on a base and under a cap.
+		local BEAM = 0.5
+		local function under(x: number, z: number): number
+			local at = roofCF:PointToObjectSpace((frame * CFrame.new(x, 0, z)).Position)
+			-- (the roof's underside over frame-local x, z, less the beam: near enough upright)
+			return (frame:ToObjectSpace(roofCF * CFrame.new(at.X, -0.2 - BEAM, at.Z))).Position.Y
+		end
+		deco(
+			ctx.shell,
+			Vector3.new(w - 0.2, BEAM, 0.5),
+			roofCF * CFrame.new(0, -0.2 - BEAM / 2, pz - (zf - depth / 2 - 0.2)),
+			trim,
+			M.Wood,
+			{ Name = "PorchBeam" }
+		)
+		for i, x in { x0 + 0.4, x1 - 0.4 } do
+			deco(
 				ctx.shell,
-				(frame * CFrame.new(x, 0, zf - depth + 0.4)).Position,
-				8.6,
-				0.6,
-				ctx.spec.trim or C.Trim,
+				Vector3.new(0.4, BEAM - 0.06, depth - 0.2),
+				roofCF * CFrame.new(x - cx, -0.2 - BEAM / 2, 0.3),
+				trim,
+				M.Wood,
+				{ Name = "PorchBeam" }
+			)
+			if not (rundown and i == 2) then
+				local tall = under(x, pz) + 0.06
+				part(ctx.shell, Vector3.new(0.6, tall, 0.6), frame * CFrame.new(x, tall / 2, pz), trim, M.Wood, {
+					Name = "PorchPost",
+				})
+				deco(ctx.shell, Vector3.new(0.95, 0.5, 0.95), frame * CFrame.new(x, 0.25, pz), trim, M.Wood)
+				deco(ctx.shell, Vector3.new(0.95, 0.28, 0.95), frame * CFrame.new(x, tall - 0.2, pz), trim, M.Wood)
+			end
+		end
+		-- A fascia round the roof's three open edges.
+		local rw, rd = w + 1, depth + 1
+		deco(ctx.shell, Vector3.new(rw + 0.24, 0.55, 0.12), roofCF * CFrame.new(0, -0.06, -rd / 2 - 0.06), trim, M.Wood)
+		for _, side in { -1, 1 } do
+			deco(
+				ctx.shell,
+				Vector3.new(0.12, 0.55, rd),
+				roofCF * CFrame.new(side * (rw / 2 + 0.06), -0.06, 0),
+				trim,
 				M.Wood
 			)
 		end
+		if FACADE_RAILS then
+			-- Railings: wall to post down each side, post to the steps along the front. A run-down
+			-- porch keeps the side that still has its post, less a baluster here and there.
+			local TOP, LOW = 2.7, 0.45
+			local function run(ax: number, az: number, bx: number, bz: number, gaps: boolean)
+				local a, b = Vector3.new(ax, 0, az), Vector3.new(bx, 0, bz)
+				local len = (b - a).Magnitude
+				if len < 1.2 then
+					return
+				end
+				local mid = (a + b) / 2
+				local cf = frame * CFrame.lookAt(mid, b)
+				for _, r in { { TOP, 0.25, 0.34 }, { LOW, 0.2, 0.2 } } do
+					part(ctx.shell, Vector3.new(r[3], r[2], len), cf * CFrame.new(0, r[1], 0), trim, M.Wood, {
+						Name = "PorchRail",
+						CanQuery = false,
+					})
+				end
+				local n = math.max(1, math.floor(len / 0.85))
+				for k = 1, n do
+					if not (gaps and k % 3 == 2) then
+						deco(
+							ctx.shell,
+							Vector3.new(0.16, TOP - LOW, 0.16),
+							cf * CFrame.new(0, (TOP + LOW) / 2, -len / 2 + len * (k - 0.5) / n),
+							trim,
+							M.Wood,
+							{ Name = "Baluster" }
+						)
+					end
+				end
+			end
+			local function newel(x: number)
+				part(
+					ctx.shell,
+					Vector3.new(0.42, TOP + 0.35, 0.42),
+					frame * CFrame.new(x, (TOP + 0.35) / 2, pz),
+					trim,
+					M.Wood,
+					{
+						Name = "PorchPost",
+						CanQuery = false,
+					}
+				)
+				deco(ctx.shell, Vector3.new(0.6, 0.14, 0.6), frame * CFrame.new(x, TOP + 0.42, pz), trim, M.Wood)
+			end
+			local stepL, stepR = c - 2.55, c + 2.55
+			run(x0 + 0.4, zf - 0.05, x0 + 0.4, pz + 0.3, rundown)
+			if stepL - 0.2 - (x0 + 0.7) >= 1.2 then
+				run(x0 + 0.7, pz, stepL - 0.2, pz, rundown)
+				newel(stepL)
+			end
+			if not rundown then
+				run(x1 - 0.4, zf - 0.05, x1 - 0.4, pz + 0.3, false)
+				if (x1 - 0.7) - (stepR + 0.2) >= 1.2 then
+					run(stepR + 0.2, pz, x1 - 0.7, pz, false)
+					newel(stepR)
+				end
+			end
+		end
+	else
+		for i, x in { x0 + 0.4, x1 - 0.4 } do
+			if not (rundown and i == 2) then
+				Parts.post(ctx.shell, (frame * CFrame.new(x, 0, pz)).Position, 8.6, 0.6, trim, M.Wood)
+			end
+		end
 	end
-	local sag = if rundown then CFrame.Angles(math.rad(-9), 0, math.rad(-3)) else CFrame.Angles(math.rad(-6), 0, 0)
 	part(
 		ctx.shell,
 		Vector3.new(w + 1, 0.4, depth + 1),
-		frame * CFrame.new(cx, if rundown then 8.6 else 8.8, zf - depth / 2 - 0.2) * sag,
+		roofCF,
 		ctx.spec.roof or C.Roof,
 		M.Slate,
 		{ Name = "PorchRoof" }
@@ -1526,7 +1872,11 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 		house = house,
 		defs = defs,
 		lit = {},
+		shutters = false,
 	}
+	-- (FACADE's own dice: the house's stay as they were.)
+	local own = Random.new(spec.seed + 31)
+	ctx.shutters = FACADE and not spec.rundown and own:NextNumber() < 0.55
 	-- Which rooms have their light on, decided first so the windows can glow to match. (Its own
 	-- random stream: the furnishing rolls stay the same as before.)
 	local litRng = Random.new(spec.seed + 7)
@@ -1618,6 +1968,60 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 			M.Brick,
 			{ Name = "Chimney" }
 		)
+		if FACADE then
+			local cy = top + t.rise + 4
+			deco(ctx.shell, Vector3.new(3.1, 0.3, 3.1), frame * CFrame.new(cx, cy + 0.15, 3), C.Concrete, M.Concrete)
+			deco(
+				ctx.shell,
+				Vector3.new(1.3, 0.9, 1.3),
+				frame * CFrame.new(cx, cy + 0.75, 3),
+				Color3.fromRGB(58, 50, 46),
+				M.Brick
+			)
+		end
+	end
+	if FACADE then
+		local trim = spec.trim or C.Trim
+		local ox, oz = w / 2 + OUT_T, d / 2 + OUT_T
+		-- Corner boards on a sided house (brick turns its own corners).
+		if spec.sidingMaterial ~= M.Brick then
+			for _, sx in { -1, 1 } do
+				for _, sz in { -1, 1 } do
+					deco(
+						ctx.shell,
+						Vector3.new(0.6, top, 0.6),
+						frame * CFrame.new(sx * (ox - 0.22), top / 2, sz * (oz - 0.22)),
+						trim,
+						M.Wood,
+						{ Name = "CornerBoard" }
+					)
+				end
+			end
+		end
+		-- A belt board round a two-storey house at the upstairs floor.
+		if t.floors == 2 then
+			local by = 10.6 - UP_SLAB / 2
+			for _, sz in { -1, 1 } do
+				deco(
+					ctx.shell,
+					Vector3.new(ox * 2 + 0.2, 0.45, 0.12),
+					frame * CFrame.new(0, by, sz * (oz + 0.05)),
+					trim,
+					M.Wood,
+					{ Name = "Belt" }
+				)
+			end
+			for _, sx in { -1, 1 } do
+				deco(
+					ctx.shell,
+					Vector3.new(0.12, 0.45, oz * 2 + 0.2),
+					frame * CFrame.new(sx * (ox + 0.05), by, 0),
+					trim,
+					M.Wood,
+					{ Name = "Belt" }
+				)
+			end
+		end
 	end
 
 	porch(ctx)

@@ -4260,3 +4260,27 @@ switch.
   the car's hp unchanged; a farmhouse's front wall at 10 studs/s, through it for 1 hp and 14
   chunks lying. Known and not touched: a car the big one throws can fall through the ground
   (it is put back at its last good spot), and a house's basement swallows a car driven in.
+- **The houses' fronts have their trim** (`Neighborhood/Houses`, `FACADE = true`, and
+  `FACADE_RAILS = true` for the porch railings). The owner asked for a pass over the whole game
+  "to ensure it looks good and not too blocky or simplistic"; the ordinary houses were the
+  plainest thing in the town: a window was a pane with a head and a sill, a door one slab, the
+  porch a floor, a flat roof and two round posts. Now a window has casings down its sides and
+  its sash's two bars over the glass (the bars are the pane's own children and are hidden when
+  Handling marks it `Broken`, back in the morning); some houses have shutters on a front wall
+  whose windows all have the room; a door leaf has two panels (lighter on a dark door, darker
+  on a pale one), a front door a brass kick plate and letter slot; every outside doorway has
+  casings, every inside doorway and archway a frame through the wall; the porch has square
+  posts on a base under a cap, a beam under the roof, a fascia round it and railings (a
+  run-down porch keeps the side that still has its post, less a baluster here and there); the
+  roofs have rake boards, an eave fascia and a vent in each gable; a sided house has corner
+  boards, a two-storey one a belt board at the upstairs floor, a chimney a cap and a flue.
+  All of it is trim that nothing collides with and no ray stops on, except the porch's posts
+  and its two rails: the rails are solid but out of every ray's way (`CanQuery` off), and a
+  body walked at one climbs it like a ladder and drops on the far side in about a second.
+  Drawn with dice of its own (`spec.seed + 31`), so `false` is every house as it was. Cost:
+  about 2,350 parts over 18 houses (the town went from about 12,900 to 15,200). Seen live:
+  four house kinds from the street; a window blown in, both bars gone with the glass and the
+  casings standing; up the steps to a front door; into a side rail, over it in a second. A
+  lesson from this change: `Enum.Material.CorrugatedMetal` does not exist, the compile check
+  passes it, and every house stopped building after its walls; the test script now prints any
+  "failed:" line from the console after a rebuild.
