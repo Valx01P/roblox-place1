@@ -15,9 +15,10 @@
 -- loot room. The column fits between the dollars and the speedometer: with more slots (up to 20)
 -- or a small screen the rows get shorter, the empty ones first, then the whole column is scaled
 -- down. On touch it's the pictures only, at the very edge, clear of the buttons.
--- Bottom-left over the lives, a quiet line of the pouch's things to use: "Grenades 2 · Smoke
--- bombs 1 · Zip ties 5" (every consumable, CareerCount_<Id>). Dropping or picking something up
--- (client Career/Inventory) changes these attributes: it follows.
+-- Bottom-left over the lives, the pouch's things to use, quietly, one to a line (COUNTS_STACKED):
+-- "Grenades 2", "Smoke bombs 1", "Zip ties 5" (every consumable, CareerCount_<Id>), the list
+-- growing upward. Dropping or picking something up (client Career/Inventory) changes these
+-- attributes: it follows.
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -65,6 +66,13 @@ local scale: UIScale
 local header: TextLabel
 local slots: { Slot } = {}
 local counts: TextLabel
+-- The pouch's counts stand one over another (2026-12-14, the owner: "on the bottom left of the
+-- screen, it says grenades smoke bombs, and whatever other quantity you have, change thatso
+-- they're stacked vertically not horizontally"). The label keeps its foot where the line was and
+-- grows upward, COUNT_LINE px a row. false: one line across, "Grenades 2  ·  Smoke bombs 1", as
+-- it was.
+local COUNTS_STACKED = true
+local COUNT_LINE = 15
 local lastCount = 0
 local ctx: any = nil
 local tip: Frame
@@ -323,7 +331,10 @@ local function refresh()
 			table.insert(parts, string.format("%s %d", g.name, n))
 		end
 	end
-	counts.Text = table.concat(parts, "  ·  ")
+	counts.Text = table.concat(parts, if COUNTS_STACKED then "\n" else "  ·  ")
+	if COUNTS_STACKED then
+		counts.Size = UDim2.fromOffset(420, COUNT_LINE * math.max(1, #parts))
+	end
 	counts.Visible = #parts > 0
 	-- The newest one brightens for a moment.
 	if #list > lastCount and slots[#list] then
@@ -387,6 +398,8 @@ function Bag.init(ctx_: any)
 		TextColor3 = C.Text,
 		TextTransparency = 0.3,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = if COUNTS_STACKED then Enum.TextYAlignment.Bottom else Enum.TextYAlignment.Center,
+		LineHeight = if COUNTS_STACKED then 1.1 else 1, -- (a row is COUNT_LINE px: a little air between them)
 		Text = "",
 		Visible = false,
 		Parent = gui,

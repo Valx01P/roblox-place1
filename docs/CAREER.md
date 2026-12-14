@@ -4781,3 +4781,11 @@ switch.
   HUD's Wanted within 1.5 s, arrested about 4 s later. Known edge: your own loot dropped
   there and picked up again counts as a theft. Not tried: a torch, an axe or a car through the
   glass; two players. `false`: no line, no sign, and anyone inside is chased.
+- **The pouch's counts stand one over another** (`COUNTS_STACKED = true`,
+  `src/client/Nights/Career/Bag.luau`). The owner: "on the bottom left of the screen, it says
+  grenades smoke bombs, and whatever other quantity you have, change thatso they're stacked
+  vertically not horizontally". The line over the lives ("Grenades 9  ·  Smoke bombs 6  ·  …")
+  is now a list, one thing to a row (15 px a row, the same small type), its foot where the
+  line was and growing upward, in the order the shop lists them. Seen in the test window with
+  seven kinds in the pouch: seven rows from Grenades down to 100% Oxygen, clear of the lives
+  and the hotbar. `false`: the one line across, as it was.
