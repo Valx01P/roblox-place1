@@ -22,11 +22,22 @@
 --           never burns twice as hard. It's out the moment you're down, dead or in a seat.
 -- LASER_MINIGUN = false: no unit ever has one (every minigun officer carries the minigun).
 --
+-- The laser auto rifle (LASER_RIFLE): tier 4's, and only tier 4's ("cops level 4 might just have a
+-- regular laser auto rifle, but not a minigun laser").
+--   Who   LASER_RIFLE_CHANCE of an elite unit: its rifleman (the one with the automatic rifle and
+--         the grenades) carries this in that rifle's place, and throws his grenades as before.
+--   It's that rifle in everything that decides whether it lands: its row is the automatic rifle's
+--         own (the same bursts of three, the same share of the patrolman's chance a round).
+--   A bolt that wounds takes LASER_RIFLE_SEAR of your max health more (the rifle's round leaves
+--         you at 0.35 of your health, this one at 0.32). It never sets anyone alight.
+-- LASER_RIFLE = false: no unit ever has one (every such officer carries the automatic rifle).
+--
 --   Lasers.rows(GUNS)                 its guns' rows, added to CopTiers' GUNS
 --   Lasers.swap(gun, tier) -> gun     what a seat's officer carries in that gun's place (CopTiers.crew)
 --   Lasers.landed(o, p, result)       a round of his got to `p` (Cops' fire: Wounds.shot's answer)
 --   Lasers.bind(kit) · Lasers.clear()
---   Lasers.debug(d)                   career laser [on | off | chance | hit | burn]
+--   Lasers.debug(d)                   career laser [on | off | chance | hit | burn], and the rifle's:
+--                                     career laser [rifleon | rifleoff | riflechance | riflehit]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -43,11 +54,23 @@ local LASER_MINIGUN_SEAR = 0.05 -- of a player's max health more, off the bolt t
 local LASER_BURN_CHANCE = 0.35 -- of that bolt setting them alight
 local LASER_BURN_TIME = 1.5 -- seconds alight (the game's fire's rate: 10 hp a second, 15 hp in all)
 
+local LASER_RIFLE = true -- false: no elite unit's rifleman ever carries the laser rifle
+local LASER_RIFLE_CHANCE = 0.5 -- of a tier 4 unit's automatic rifle being the laser one
+local LASER_RIFLE_SEAR = 0.03 -- of a player's max health more, off the bolt that wounds them (no burn)
+
 -- State ----------------------------------------------------------------------------------------------
 
 local T: any = nil -- CopTiers' kit (bind)
 local rng = Random.new()
 local force: { [string]: boolean } = {} -- (career laser on | off: every unit to come has one, or none)
+-- (What each one's bolt adds: its row's `laser`, and what the debug hook lands on you.)
+local MINIGUN = {
+	what = "laser minigun",
+	sear = LASER_MINIGUN_SEAR,
+	burn = LASER_BURN_CHANCE,
+	time = LASER_BURN_TIME,
+}
+local RIFLE = { what = "laser rifle", sear = LASER_RIFLE_SEAR }
 -- Who's alight: till when, and up to when it's been taken off them (os.clock). `burn` runs while
 -- anyone is, and not otherwise.
 local alight: { [Player]: { till: number, at: number } } = {}
@@ -128,18 +151,20 @@ function Lasers.rows(GUNS: { [string]: any })
 	-- (The minigun's own row: whatever it's tuned to, this is too.)
 	local m = table.clone(GUNS.Minigun)
 	m.gun, m.sound = "LaserMinigun", "LaserMinigun"
-	m.laser = {
-		what = "laser minigun",
-		sear = LASER_MINIGUN_SEAR,
-		burn = LASER_BURN_CHANCE,
-		time = LASER_BURN_TIME,
-	}
+	m.laser = MINIGUN
 	GUNS.LaserMinigun = m
+	-- (The elite rifleman's own row, his grenades with it.)
+	local r = table.clone(GUNS.Grenadier)
+	r.gun, r.sound = "LaserRifle", "LaserRifle"
+	r.laser = RIFLE
+	GUNS.LaserRifle = r
 end
 
 function Lasers.swap(gun: string, tier: number): string
 	if gun == "Minigun" and tier >= 5 and LASER_MINIGUN and has("minigun", LASER_MINIGUN_CHANCE) then
 		return "LaserMinigun"
+	elseif gun == "Grenadier" and tier == 4 and LASER_RIFLE and has("rifle", LASER_RIFLE_CHANCE) then
+		return "LaserRifle"
 	end
 	return gun
 end
@@ -193,16 +218,27 @@ end
 --   night career laser on | off | chance   every tier 5 unit to come has the laser minigun / none / by chance
 --   night career laser hit       a laser minigun's bolt lands on you now, as a round through (Wounds.shot)
 --   night career laser burn      you're alight now, as its bolt would leave you
+--   night career laser rifleon | rifleoff | riflechance | riflehit   the same, for tier 4's laser rifle
 function Lasers.debug(d: { [string]: any })
 	d.laser = function(player: Player, arg: any): string
 		local K = T.K
 		local a = string.lower(tostring(arg or ""))
+		-- (One word after the command: "rifle" in front of it means the laser rifle's.)
+		local which, L, chance, unit = "minigun", MINIGUN, LASER_MINIGUN_CHANCE, "tier 5"
+		if string.sub(a, 1, 5) == "rifle" and #a > 5 then
+			which, L, chance, unit = "rifle", RIFLE, LASER_RIFLE_CHANCE, "tier 4"
+			a = string.sub(a, 6)
+		end
 		if a == "on" or a == "off" then
-			force.minigun = a == "on"
-			return "every tier 5 unit to come has " .. (if a == "on" then "the laser minigun" else "the minigun")
+			force[which] = a == "on"
+			return string.format(
+				"every %s unit to come has %s",
+				unit,
+				if a == "on" then "the " .. L.what else "the ordinary one"
+			)
 		elseif a == "chance" then
-			force.minigun = nil
-			return string.format("a tier 5 unit to come has it %d times in a hundred", LASER_MINIGUN_CHANCE * 100)
+			force[which] = nil
+			return string.format("a %s unit to come has the %s %d times in a hundred", unit, L.what, chance * 100)
 		elseif a == "burn" then
 			light(player, LASER_BURN_TIME)
 			return string.format("alight %.1f s", LASER_BURN_TIME)
@@ -216,12 +252,7 @@ function Lasers.debug(d: { [string]: any })
 			local was = h.Health
 			local result = W.shot(player, r.Position + r.CFrame.LookVector * 20, "Shot by the police")
 			local after = h.Health
-			through(player, {
-				what = "laser minigun",
-				sear = LASER_MINIGUN_SEAR,
-				burn = LASER_BURN_CHANCE,
-				time = LASER_BURN_TIME,
-			}, result)
+			through(player, L, result)
 			return string.format(
 				"%s · health %.0f → %.0f by the round → %.0f with the laser's (max %.0f)",
 				last or "?",
@@ -257,7 +288,11 @@ function Lasers.debug(d: { [string]: any })
 			.. (if force.minigun ~= nil
 				then " · every tier 5 unit to come: " .. (if force.minigun then "laser" else "minigun")
 				else "")
+			.. (if force.rifle ~= nil
+				then " · every tier 4 unit to come: " .. (if force.rifle then "laser rifle" else "rifle")
+				else "")
 			.. (if LASER_MINIGUN then "" else " · LASER_MINIGUN is off")
+			.. (if LASER_RIFLE then "" else " · LASER_RIFLE is off")
 	end
 end
 

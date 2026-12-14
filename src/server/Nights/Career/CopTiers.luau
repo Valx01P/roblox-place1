@@ -40,6 +40,8 @@
 --                  player or not). Their first unit brings another helicopter with it. One
 --                  of the four carries the Tesla gun in place of the second minigun
 --                  (Career/Tesla: its own file, switch and numbers; no lower tier has one).
+--                  Its rifleman's automatic rifle may be a laser one (Career/Lasers: its own
+--                  file, switch and numbers; no other tier has it).
 --   5  Prism       once Prism.AFTER elite (or heavier) officers have died tonight (Career/Prism:
 --                  its own file, switch and numbers). An SUV of five with the most plate of any
 --                  tier and energy weapons whose shots break up and fan out (a prism laser, a
@@ -435,7 +437,7 @@ end
 for name, row in Launchers.GUNS do
 	GUNS[name] = row -- (Career/Launchers' own: kind "rocket", kind "bomb")
 end
-Lasers.rows(GUNS) -- (Career/Lasers' own: the minigun's row again, fired as light)
+Lasers.rows(GUNS) -- (Career/Lasers' own: the minigun's row and the rifleman's again, fired as light)
 
 local TIERS: { [number]: any } = {
 	{
@@ -804,6 +806,7 @@ function CopTiers.crew(v: any): { any }
 			if tier >= 4 and i == 2 and Tesla.ON then
 				m.gun = "Tesla" -- (the elite's second man: the Tesla gun for his minigun, from the same place)
 			end
+			m.gun = Lasers.swap(m.gun, tier) -- (the elite's rifle may be the laser one: Career/Lasers)
 		else
 			m.gun = gunFor(tier, i, T.crew)
 		end

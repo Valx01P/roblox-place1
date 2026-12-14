@@ -13,7 +13,8 @@
 --   twentieth of a second on, a little off the first), so ten a second sound like the motor
 --   they are. Before a volley its motor winds up ("spin", part, seconds): the players' minigun's
 --   whir from his gun, rising, for that long. That whir is the tell: rounds follow it.
---   2026-12-14, the laser guns (server Career/Lasers; the owner: "a laser mini gun"): "LaserMinigun".
+--   2026-12-14, the laser guns (server Career/Lasers; the owner: "a laser mini gun ... a regular
+--   laser auto rifle"): "LaserMinigun", and the elite's "LaserRifle" (bursts of three, as the AK's).
 --   No crack, flash or tracer: each round is a thin bright bolt of light from the gun to where it
 --   went, a white core in an amber glow, gone in a seventh of a second, a short hard tick for its
 --   sound and a hot spot where it ends (brighter where it landed on someone).
@@ -64,6 +65,14 @@ local SHOT = {
 		volume = 0.3,
 		speed = 3.2,
 		twin = true,
+		laser = Color3.fromRGB(255, 140, 50),
+	},
+	-- (The laser auto rifle: three of these to a burst, as the AK's; the same stand-in, lower.)
+	LaserRifle = {
+		sound = "TeslaCrack",
+		stop = 0.25,
+		volume = 0.45,
+		speed = 2.3,
 		laser = Color3.fromRGB(255, 140, 50),
 	},
 }
