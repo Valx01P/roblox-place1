@@ -282,6 +282,23 @@ local function setupCharacter(player: Player, character: Model)
 	equipFlashlight()
 	character:WaitForChild(rightName, 10)
 	equipProps()
+	-- (CharacterAdded can come before the character is in the world, and both of those only build
+	-- on one that is. The avatar's own body parts arriving a moment later used to be what got them
+	-- built, by the ChildAdded below. With no avatar to arrive (it failed to load: Studio signed
+	-- out on 2026-12-14, a bad day at Roblox) nothing did, and every hand stayed empty: no
+	-- flashlight, no bat, no tool. So: once more when it is put in the world.)
+	if not character.Parent then
+		local placed: RBXScriptConnection? = nil
+		placed = character.AncestryChanged:Connect(function()
+			if character.Parent then
+				if placed then
+					placed:Disconnect()
+				end
+				equipFlashlight()
+				equipProps()
+			end
+		end)
+	end
 	local pending, pendingRight = false, false
 	character.ChildAdded:Connect(function(child)
 		if child.Name == handName and not pending then

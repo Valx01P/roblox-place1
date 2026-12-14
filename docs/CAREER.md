@@ -4529,3 +4529,14 @@ switch.
   chases again, 2 of 3 health left, and the rider is thrown; a Bigfoot met at 40 to 49 is
   unmoved and unhurt, the rider thrown all the same. A test note: W drives along the camera,
   not the way the character faces, so a creature lined up by the character's facing is missed.
+- **Held things are built even when the avatar never loads** (a fix, 2026-12-14,
+  `server/Survivors` `setupCharacter`). Found looking for the folded scooter in the hand: in
+  the signed-out test window the character had no held model at all, not the flashlight, not
+  the bat, none of the 22. `CharacterAdded` comes before the character is put in the world,
+  and the flashlight and the props are only built on one that is; what got them built was
+  the avatar's own body parts arriving a moment later (the `ChildAdded` for a new hand). With
+  no avatar to arrive (Studio signed out; for a player, a day Roblox's avatars fail) nothing
+  did, and every hand stayed empty. Now they are built once more when the character is
+  placed in the world. Seen: 0 held models before, 22 after, in the lobby; the folded scooter
+  hangs from the fist, its front wheel up past the hand in first person. Not seen: the same
+  in a signed-in window (there the avatar's arrival rebuilds them as it always did).
