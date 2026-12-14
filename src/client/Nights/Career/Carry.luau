@@ -17,7 +17,8 @@
 --     shown while On and you have the Tool; without it, shown only if it has a Need (no hold: E
 --     says what it takes); hidden if you have its Unless tool. One with Over, while it's yours,
 --     takes its part's other prompts out of reach (the pick over the door's "Open"), unless one of
---     them Needs an item you have (your key's quicker).
+--     them Needs an item you have (your key's quicker). A prompt's hold is its Hold attribute, set
+--     on this screen; the lockpick's is Shared.pickTime's (the Locksmith perk: half, then a press).
 --   • Heavy (Size L): held low in both hands. On a job it takes Shared.heavyLevel >= 1 to lift (the
 --     Heavy lifting upgrade, or the nitrogen): the hint says so ("Too heavy to lift"). While the
 --     server's CarryingHeavy is on: the bag, trunk, truck, tool and loot "Take" prompts are out of
@@ -48,6 +49,7 @@ local LOOT_TAG = "CareerLoot"
 local WINDOW_TAG = "CareerWindow"
 local PROMPT_TAG = "CareerBagPrompt"
 local TOOL_TAG = "CareerToolPrompt"
+local LOCKSMITH_ATTR = Shared.upgradeAttr("Locksmith") -- (the perk's level: the lockpick's hold follows it)
 local REACH = 9 -- studs, head to where the aim ray meets it
 local THROW_ACTION = "CareerThrow"
 -- How far in front of the camera, and how low, by what it is.
@@ -579,7 +581,13 @@ local function fixTool(p: Instance)
 	if show and typeof(unless) == "string" and hasTool(unless) then
 		show = false
 	end
-	local hold = tonumber(p:GetAttribute("Hold")) or p.HoldDuration
+	local own = tonumber(p:GetAttribute("Hold"))
+	local hold = own or p.HoldDuration
+	-- (The lockpick's is your own: less with the Locksmith perk, none at its top, a press. Set
+	-- here it's this screen's only, so the ring fills in your time; the server checks the same.)
+	if own and p:GetAttribute("Tool") == "Lockpick" then
+		hold = Shared.pickTime(player, own)
+	end
 	p.HoldDuration = if have then hold else 0
 	-- Over: the part's other prompts step aside while this one's yours (and you're on your feet,
 	-- not holding one of theirs' keys).
@@ -779,6 +787,7 @@ function Carry.init(ctx: any)
 			attr:sub(1, 11) == "CareerTool_"
 			or attr:sub(1, 12) == "CareerCount_"
 			or attr:sub(1, 10) == "CareerKit_"
+			or attr == LOCKSMITH_ATTR
 			or Config.Items[attr] ~= nil
 		then
 			fixTools()

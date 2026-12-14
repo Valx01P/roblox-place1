@@ -32,6 +32,9 @@
 --            instead, client UI/Hotbar; its off is this same switch, so the headlamp stays off
 --            with it till F again. Low is the gun light's alone: GunLightLow, server/Gun.setLight.)
 --   Heavy    CareerHeavy = the level (1-2): the heavy carry reads it
+--   Locksmith  the level itself (CareerLocksmith, 1-2; Shared.pickTime): the lockpick's hold on a
+--            door or a parked car is half at 1, none at 2 (server Career/Tools and Career/Parked
+--            check the hold by it; client Career/Carry sets the prompt's on that player's screen)
 -- (Levels of 0 leave those attributes nil; Upgrades.clear takes every one off.)
 -- The gear (phase 2): abilities and tools are yours once bought ("CareerTool_<Id>") till they're
 -- lost, consumables are counts up to a cap ("CareerCount_<Id>"), and each tool has a "Bring tonight" toggle
@@ -561,8 +564,25 @@ function Upgrades.init(game_, context: any?)
 end
 
 -- Studio: `night career gear all` (every tool, full packs) · `gear reset` (none of it) · `gear`
--- (what you've got).
+-- (what you've got) · `night career locksmith [0|1|2]` (the Locksmith perk's level).
 function Upgrades.debug(d: { [string]: any })
+	-- `career locksmith [0 | 1 | 2]`: the Locksmith perk's level (as bought: it's saved with the
+	-- rest), at work on the next lock. Says where it stands: the level, and what it makes of the
+	-- lockpick's hold (× 1 plain, × 0.5, × 0: a press). A tester isn't given the perk (Data.
+	-- testUnlock hands out gear, not levels): 0 is the game as bought.
+	d.locksmith = function(player: Player, arg: any): string
+		local top = #byId.Locksmith.prices
+		local n = tonumber(arg)
+		if n then
+			Game.Data.setCareerLevel(player, "Locksmith", math.clamp(math.floor(n), 0, top))
+		end
+		return string.format(
+			"Locksmith %d/%d · the lockpick's hold × %s",
+			Shared.locksmithLevel(player),
+			top,
+			tostring(Shared.pickTime(player, 1))
+		)
+	end
 	-- `career legs [n | max | reset | speed=n | jump=n]`: the running shoes' and the spring heels'
 	-- levels (n: both, as far as each goes), put to work at once on a job night. Says where they
 	-- stand: the levels, and what the client's legs read.

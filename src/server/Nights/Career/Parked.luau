@@ -4,12 +4,13 @@
 -- on (Neighborhood's house.drive / driveTaken; never the party house's), nose in or backed in,
 -- locked, keys gone. They're Career FreeCars like the job's: they wear, crash, burn and blow up
 -- (Career/Wrecks), and each has a trunk (Storage.attachCar).
---   • In: a Lockpick on the driver's door ("Pick the lock", hold PICK_TIME s; silent, soft ticks
---     only you hear, as at a door: Tools.pickStart. Tools' tool-prompt contract, so it shows only
---     to whoever brought a pick and steps over the door's own prompt). Or force: any weapon of a
---     player's on a locked one (a bat, a round, a blast) puts the glass in and it's open, and the
---     alarm goes: the horn and the lights for ALARM_TIME s, Noise every ALARM_GAP s (residents
---     hear it), and a neighbour calls it in after ALARM_CALL s (Cops.dispatch(house, "alarm")).
+--   • In: a Lockpick on the driver's door ("Pick the lock", hold PICK_TIME s, less with the
+--     Locksmith perk: Shared.pickTime; silent, soft ticks only you hear, as at a door: Tools.
+--     pickStart. Tools' tool-prompt contract, so it shows only to whoever brought a pick and
+--     steps over the door's own prompt). Or force: any weapon of a player's on a locked one (a
+--     bat, a round, a blast) puts the glass in and it's open, and the alarm goes: the horn and
+--     the lights for ALARM_TIME s, Noise every ALARM_GAP s (residents hear it), and a neighbour
+--     calls it in after ALARM_CALL s (Cops.dispatch(house, "alarm")).
 --   • Starting it: no keys. Without Hotwiring (Shared upgrade "Hotwire") W only gets "No keys";
 --     with it, W puts you under the dash for its `seconds` and it turns over (stay in the seat).
 --     Once wired it starts like any car.
@@ -304,10 +305,13 @@ local function pickPrompt(e: Entry, door: BasePart)
 	p.Parent = door
 	CollectionService:AddTag(p, TOOL_TAG)
 	table.insert(e.picks, p)
+	-- (PICK_TIME is the lock's own hold; each player's is Shared.pickTime's, less with the Locksmith
+	-- perk, none at its top: `mine`. Client Career/Carry sets the prompt's hold to it on their screen.)
 	p.PromptButtonHoldBegan:Connect(function(player)
 		holdStart[player] = os.clock()
-		if e.car.isLocked() and hasGear(player, "Lockpick") then
-			pickSfx("pickStart", player, door.Position, PICK_TIME)
+		local mine = Shared.pickTime(player, PICK_TIME)
+		if mine > 0 and e.car.isLocked() and hasGear(player, "Lockpick") then
+			pickSfx("pickStart", player, door.Position, mine)
 		end
 	end)
 	p.PromptButtonHoldEnded:Connect(function(player)
@@ -317,11 +321,11 @@ local function pickPrompt(e: Entry, door: BasePart)
 		pickSfx("pickStop", player)
 		local t0 = holdStart[player]
 		holdStart[player] = nil
+		local mine = Shared.pickTime(player, PICK_TIME)
 		local r = rootOf(player)
 		if
 			not heist()
-			or not t0
-			or os.clock() - t0 < PICK_TIME * 0.8
+			or (mine > 0 and (not t0 or os.clock() - t0 < mine * 0.8)) -- (none: a press, nothing to last)
 			or not e.car.isLocked()
 			or e.car.isBurnt()
 			or not r

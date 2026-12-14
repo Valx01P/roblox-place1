@@ -593,6 +593,17 @@ local UPGRADES = {
 			.. "Level 3: platinum and black. Faster at the ATM each level.",
 		prices = { 300, 700, 1300 },
 	},
+	{
+		-- (2026-12-13, the owner: "make that a perk, to unlock doors faster, at level one it's twice as
+		-- fast, at level 2 it's instant". The lockpick's hold × `pick` by level, on every lock it
+		-- opens: a door's (server Career/Tools), a parked car's (Career/Parked). pickTime below.)
+		id = "Locksmith",
+		name = "Locksmith",
+		desc = "Pick a lock faster, on a door or a parked car. Level 1: half the time. Level 2: at once. "
+			.. "It takes the lockpick.",
+		prices = { 300, 800 },
+		pick = { 0.5, 0 }, -- × the lockpick's hold, by level
+	},
 }
 
 -- The player attribute an upgrade's level lives in: "Career<Id>", or its `attr` (Armor's).
@@ -770,6 +781,31 @@ local function bestCard(bag: { any }, level: number): (number?, any?, boolean)
 		end
 	end
 	return bestI, best, any
+end
+
+-- The Locksmith perk (the "Locksmith" upgrade, player attr CareerLocksmith): how long the lockpick
+-- takes you. A lock's own hold is the same for everyone (a door's 2 s, a steel one's 4, a parked
+-- car's 6); yours is that × the perk's `pick` at your level. One formula for both sides: the
+-- server's check that the hold really lasted (Career/Tools, Career/Parked) and the prompt on your
+-- own screen (client Career/Carry sets its HoldDuration there only: the ring fills in your time,
+-- and at 0 it's a press).
+local LOCKSMITH: { number } = {}
+for _, u in UPGRADES do
+	if u.id == "Locksmith" then
+		LOCKSMITH = u.pick or LOCKSMITH
+	end
+end
+
+-- Your Locksmith level (0-2).
+local function locksmithLevel(player: Instance): number
+	local v = tonumber(player:GetAttribute(upgradeAttr("Locksmith"))) or 0
+	return math.clamp(math.floor(v), 0, #LOCKSMITH)
+end
+
+-- Seconds the lockpick takes `player` on a lock whose own hold is `base` (0: a press).
+local function pickTime(player: Instance, base: number): number
+	local lv = locksmithLevel(player)
+	return if lv > 0 then base * LOCKSMITH[lv] else base
 end
 
 return {
@@ -999,6 +1035,9 @@ return {
 	hackerLevel = hackerLevel,
 	bestCard = bestCard,
 	gearNeeds = gearNeeds,
+	-- The Locksmith perk: your level, and the lockpick's hold at it (LOCKSMITH above).
+	locksmithLevel = locksmithLevel,
+	pickTime = pickTime,
 	-- The store's rule: in a Career round, only at the truck's computer (inRound, atStore above).
 	inRound = inRound,
 	atStore = atStore,

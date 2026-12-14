@@ -11,6 +11,9 @@
 --     metal one, never on a vault. Silent: no Noise, and in your own ears only a soft tick as each
 --     pin sets and one low click as it gives (Tools.pickStart / pickStop / pickGave; a parked
 --     car's lock, Career/Parked, sounds the same). The door's then unlocked; E opens it as usual.
+--     The Locksmith perk (Shared.pickTime) shortens the hold for whoever has it: half at level 1,
+--     none at level 2 (a press). The prompt's own hold stays 2 s / 4 s for everyone else: client
+--     Career/Carry sets each player's on their own screen, and the check here goes by theirs.
 --   • Blowtorch on a metal door: hold E 8 s ("Cut the lock", "You need a BLOWTORCH." without it),
 --     Noise "Torch" 70 every second; a vault's 15 s and 90 (the mansion's guards come). The lock's
 --     cut out and the door swings open. Sparks at the lock (model attr TorchAt, client Throw).
@@ -55,6 +58,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
 local Motion = require(ServerScriptService.Server.Motion)
@@ -226,11 +230,21 @@ local function near(player: Player, pos: Vector3, within: number): boolean
 	return r ~= nil and (r.Position - pos).Magnitude <= within
 end
 
--- The hold really lasted (the prompt's HoldBegan, this player's latest).
+-- The hold really lasted (the prompt's HoldBegan, this player's latest). A hold of no seconds (the
+-- lockpick's, with the Locksmith perk at its top) is a press: there was nothing to last.
 local function held(player: Player, seconds: number): boolean
 	local t0 = holdStart[player]
 	holdStart[player] = nil
+	if seconds <= 0 then
+		return true
+	end
 	return t0 ~= nil and os.clock() - t0 >= seconds * 0.8
+end
+
+-- The axe is in their hands (a door's prompts are then its blow, never the pick: addDoor).
+local function axeInHand(player: Player): boolean
+	local Items = Game and Game.Items
+	return Items ~= nil and Items.equipped(player) == AXE_ITEM
 end
 
 -- A lock being worked with the pick (a door's: addDoor; a parked car's: Career/Parked), in the
@@ -958,10 +972,12 @@ local function addDoor(house: any?, model: Instance, state: any)
 		doorByPart[p] = e
 	end
 	-- (soft ticks in your own ears only, a steel door's a little lower: picking is silent to
-	-- everything else. Tools.pickStart, above.)
+	-- everything else. Tools.pickStart, above. `pickTime` is the lock's own hold; each player's is
+	-- Shared.pickTime's, less with the Locksmith perk: `mine`.)
 	pick.PromptButtonHoldBegan:Connect(function(player)
-		if state.locked and grade ~= "vault" and Storage.hasGear(player, "Lockpick") then
-			Tools.pickStart(player, leaf.Position, pickTime, if grade == "metal" then 1.5 else nil)
+		local mine = Shared.pickTime(player, pickTime)
+		if mine > 0 and state.locked and grade ~= "vault" and Storage.hasGear(player, "Lockpick") then
+			Tools.pickStart(player, leaf.Position, mine, if grade == "metal" then 1.5 else nil)
 		end
 	end)
 	pick.PromptButtonHoldEnded:Connect(function(player)
@@ -969,8 +985,14 @@ local function addDoor(house: any?, model: Instance, state: any)
 	end)
 	pick.Triggered:Connect(function(player)
 		Tools.pickStop(player)
+		local mine = Shared.pickTime(player, pickTime)
+		-- (A press with no hold, the axe in your hands: the axe's blow, below, never the pick.)
+		if mine <= 0 and axeInHand(player) and AXE_BREAKS[grade] then
+			holdStart[player] = nil
+			return
+		end
 		if
-			not held(player, pickTime)
+			not held(player, mine)
 			or not state.locked
 			or e.broken
 			or grade == "vault"
@@ -1024,6 +1046,14 @@ local function addDoor(house: any?, model: Instance, state: any)
 		own.Triggered:Connect(axeBlow)
 	end
 	pick.PromptButtonHoldBegan:Connect(axeBlow)
+	-- (The Locksmith perk at its top: the pick's prompt is a press on that player's screen, and a
+	-- press has no HoldBegan, so the blow comes from the press itself. `busy`: a HoldBegan did
+	-- come with it, and the blow's already on its way.)
+	pick.Triggered:Connect(function(player)
+		if Shared.pickTime(player, pickTime) <= 0 and not state.busy then
+			axeBlow(player)
+		end
+	end)
 	if e.torch then
 		e.torch.PromptButtonHoldBegan:Connect(axeBlow)
 	end
