@@ -1118,7 +1118,7 @@ function D.boiler(p, cf, _rng, _o)
 	trim(m, cf, 0, 1.2, -1.56, 1.1, 1, 0.14, iron, M.CorrodedMetal, "Door")
 	trim(m, cf, 0.38, 1.2, -1.66, 0.1, 0.5, 0.1, Color3.fromRGB(104, 100, 92), M.Metal, "Latch")
 	rod(m, at(cf, -0.7, 3.5, -1.45), 0.62, 0.1, "z", iron, M.Metal, false, { Name = "Gauge" })
-	rod(m, at(cf, -0.7, 3.5, -1.5), 0.5, 0.06, "z", Color3.fromRGB(176, 170, 150), SMOOTH, false, { Name = "Gauge" })
+	rod(m, at(cf, -0.7, 3.5, -1.5), 0.5, 0.06, "z", Color3.fromRGB(124, 120, 106), M.Metal, false, { Name = "Gauge" })
 	return spots()
 end
 
