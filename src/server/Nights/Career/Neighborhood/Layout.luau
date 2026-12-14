@@ -396,7 +396,7 @@ local SIZES = {
 	Apartments = V2(70, 50),
 	Shop = V2(80, 60),
 	Abandoned = V2(90, 70),
-	GasStation = V2(70, 50),
+	GasStation = V2(76, 54), -- (was 70 × 50: the shop grew from 30 × 18 to 36 × 22, Neighborhood/GasStation)
 }
 
 local SITES: { [string]: { Site } } = {

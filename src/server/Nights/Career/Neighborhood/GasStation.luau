@@ -1,22 +1,23 @@
 -- ModuleScript → Server.Nights.Career.Neighborhood.GasStation
 -- The gas station (kind "GasStation", tier 0.4; phase 2d additions), every town, on the plot T
--- reserves for it on a through road (about 70 × 50). Open all night: one clerk, poor pickings.
+-- reserves for it on a through road (76 × 54). Open all night: one clerk, poor pickings.
 --   • The forecourt: one flat asphalt apron from the road to the back of the plot, with no kerb
 --     in the way: a car pulls straight in between the pumps. Two pump islands (two pumps each,
 --     bollards at the ends) under a tall white canopy lit from beneath; a lit price sign on its
 --     pylon by the road (blank panels, no lettering); an air machine; parking bays and the
 --     dumpster at the back. Each pump is one Model tagged "CareerPump" in Grounds: a player's
 --     weapon blows it, and the rest of the forecourt after it (Career/Pumps).
---   • The shop, 30 × 18, at the back right: an unlocked glass door, shop windows, an ice chest
---     and a propane cage out front. Inside: three gondolas of snacks, the drinks coolers along
---     the back, a coffee counter, and the counter with the register, the gift-card stand and
---     the stock rack behind it (the clerk's post: `posts`, and that room's one people spot).
+--   • The shop, 36 × 22, at the back right: an unlocked glass door, shop windows, an ice chest
+--     and a propane cage out front. Inside: four gondolas of snacks, two banks of drinks coolers
+--     along the back, a coffee counter, and the counter with the register, the gift-card stand
+--     and the stock rack behind it (the clerk's post: `posts`, and that room's one people spot).
 --   • Behind a locked staff door: the back room (stock racks, boxes, the office desk with the
 --     CCTV screen, a mop sink) and the locked back door out to the side walk.
 --   • One camera (over the counter), no guards.
--- Plot frame (LandmarkKit): local -Z faces the street. The shop keeps 2 studs behind it; a deeper
--- plot just gets a deeper forecourt. Layout is for the minimum plot, 70 × 50. No state is kept
--- between builds.
+-- Plot frame (LandmarkKit): local -Z faces the street, and local x = LEFT is the plot's left edge.
+-- The shop keeps 2 studs behind it; a deeper plot just gets a deeper forecourt, a wider one more
+-- room right of the shop. Layout is for the minimum plot, 76 × 54. No state is kept between
+-- builds.
 
 local CollectionService = game:GetService("CollectionService")
 
@@ -31,8 +32,18 @@ local K = Kit.C
 
 local FLOOR = 0.6 -- the shop floor above the ground
 local H = 11 -- the shop's storey height
-local SX0, SX1, SZ0, SZ1 = -2, 28, 5, 23 -- the shop's outside walls' centre lines
-local PART_Z = 17 -- the sales floor in front of this wall, the back room behind
+-- The shop grew on 2026-12-13 (the lead: "a bit bigger"): 30 × 18 outside to 36 × 22, the sales
+-- floor half as big again, on a plot 6 wider and 4 deeper. To undo: the old values below (the
+-- GROW_ numbers follow them), Layout's SIZES.GasStation back to 70 × 50, and take out the pieces
+-- marked "new" (a front window, a gondola row, a cooler bank, a stock rack).
+local SX0, SX1, SZ0, SZ1 = -2, 34, 5, 27 -- the shop's outside walls' centre lines (was -2, 28, 5, 23)
+local PART_Z = 20 -- the sales floor in front of this wall, the back room behind (was 17)
+local GROW_X = SX1 - 28 -- what stood right of the front door moved this far right with the wall
+local GROW_Z = PART_Z - 17 -- how much deeper the sales floor is
+local GROW_BACK = SZ1 - 23 -- how much further back the back wall is, and the bays beside the shop
+local DOOR_X = 15.5 + GROW_X -- the front door's middle
+local BACK_MID = (PART_Z + SZ1) / 2 -- the middle of the back room's depth: its door and its window
+local LEFT = -35 -- the plot's left edge (local x): the forecourt keeps its numbers on a wider plot
 local IN = 0.4 -- half an outside wall
 local IW = 0.25 -- half an inside wall
 local CX0, CX1, CZ0, CZ1 = -30, 6, -21, -7 -- the canopy
@@ -147,20 +158,22 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		trim = WHITE,
 	})
 	local house = b.house
-	-- Anchor the shop to the back of the plot (a deeper plot gets a deeper forecourt).
-	local oz = D / 2 - 25
-	b.frame = plot.cf * CFrame.new(0, 0, oz)
+	-- Anchor the shop to the back of the plot (a deeper plot gets a deeper forecourt) and the
+	-- forecourt to its left edge (a wider one gets more room right of the shop).
+	local oz = D / 2 - (SZ1 + 2)
+	b.frame = plot.cf * CFrame.new(-W / 2 - LEFT, 0, oz)
 	local FE = -D / 2 - oz -- the plot's front edge (local)
 	local BE = D / 2 - oz -- its back edge
+	local XL, XR = LEFT, LEFT + W -- its left and right edges
 	local curbL = b.frame:PointToObjectSpace(house.curb.Position)
 	local roadEdge = math.clamp(curbL.Z + 5.5, FE - 30, FE)
 	local shell, inner, grounds = b.shell, b.interior, b.grounds
 
 	-- Ground: paint under the paving; one flat forecourt, the apron out to the road, the walks. -------
-	Kit.paint(b, -W / 2 + 1, FE + 1, W / 2 - 1, BE - 1, M.Concrete)
-	Kit.slab(b, grounds, -W / 2, W / 2, FE, BE, 0.2, 1.2, K.Asphalt, M.Asphalt, nil, { Name = "Forecourt" })
+	Kit.paint(b, XL + 1, FE + 1, XR - 1, BE - 1, M.Concrete)
+	Kit.slab(b, grounds, XL, XR, FE, BE, 0.2, 1.2, K.Asphalt, M.Asphalt, nil, { Name = "Forecourt" })
 	if roadEdge < FE - 0.5 then
-		Kit.slab(b, grounds, -W / 2 + 2, W / 2 - 2, roadEdge, FE, 0.2, 1.2, K.Asphalt, M.Asphalt, nil, {
+		Kit.slab(b, grounds, XL + 2, XR - 2, roadEdge, FE, 0.2, 1.2, K.Asphalt, M.Asphalt, nil, {
 			Name = "Apron",
 		})
 	end
@@ -172,11 +185,14 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Name = "Walk",
 	})
 	-- Parking bays at the back left, nose in; the dumpster on its pad beside them.
+	local gb = GROW_BACK
 	for _, x in { -32, -26, -20, -14 } do
-		Kit.stripe(b, grounds, x - 0.15, x + 0.15, 11, 23, 0.2)
+		Kit.stripe(b, grounds, x - 0.15, x + 0.15, 11 + gb, 23 + gb, 0.2)
 	end
-	Kit.dbox(b, grounds, -11.6, -4.4, 0.2, 0.23, 19.8, 24, K.Concrete, M.Concrete)
-	Kit.box(b, grounds, -11, -5, 0.23, 4.4, 20.4, 23.4, Color3.fromRGB(46, 84, 62), M.Metal, { Name = "Dumpster" })
+	Kit.dbox(b, grounds, -11.6, -4.4, 0.2, 0.23, 19.8 + gb, 24 + gb, K.Concrete, M.Concrete)
+	Kit.box(b, grounds, -11, -5, 0.23, 4.4, 20.4 + gb, 23.4 + gb, Color3.fromRGB(46, 84, 62), M.Metal, {
+		Name = "Dumpster",
+	})
 
 	-- The pump islands and the canopy. ---------------------------------------------------------------
 	for _, x in ISLANDS do
@@ -251,7 +267,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 
 	-- The price sign by the road: a pylon, a lit cabinet with blank price panels. ---------------------
 	do
-		local sx, sz = W / 2 - 4, FE + 3.5
+		local sx, sz = XR - 4, FE + 3.5
 		Kit.box(
 			b,
 			grounds,
@@ -329,7 +345,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	-- The air machine at the left edge.
 	do
-		local ax = -W / 2 + 2.5
+		local ax = XL + 2.5
 		Kit.box(b, grounds, ax - 0.7, ax + 0.7, 0.2, 4.4, 1.5, 2.5, Color3.fromRGB(70, 90, 120), M.Metal, {
 			Name = "AirMachine",
 		})
@@ -351,13 +367,14 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		front = {
 			win(2, 6),
 			win(8.6, 5),
-			{ c = 15.5, w = 4.4, kind = "door", style = "glass", doorKind = "Front", label = "Front door" },
-			win(23.6, 5),
+			win(14.6, 5), -- (new)
+			{ c = DOOR_X, w = 4.4, kind = "door", style = "glass", doorKind = "Front", label = "Front door" },
+			win(23.6 + GROW_X, 5),
 		},
-		left = { win(20, 3, 4.2, 7.0) },
+		left = { win(BACK_MID, 3, 4.2, 7.0) },
 		right = {
 			{
-				c = 20,
+				c = BACK_MID,
 				w = 3.6,
 				kind = "door",
 				doorKind = "Back",
@@ -377,7 +394,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		inset = IN,
 		color = INNER,
 		ops = {
-			{ c = 24.5, w = 3.6, kind = "door", label = "Staff door", key = Kit.KEY, swing = -1 },
+			{ c = 24.5 + GROW_X, w = 3.6, kind = "door", label = "Staff door", key = Kit.KEY, swing = -1 },
 		},
 	})
 	-- Roof and parapet; the awning over the walk and the teal fascia band (no lettering).
@@ -399,7 +416,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Name = "Awning",
 	})
 	Kit.dbox(b, shell, SX0 - IN, SX1 + IN, FLOOR + 9.8, roofY + 1.0, SZ0 - IN - 0.08, SZ0 - IN, ACCENT, M.SmoothPlastic)
-	Kit.spot(b, shell, Vector3.new(15.5, FLOOR + 9.3, SZ0 - 2.0), Vector3.new(15.5, 0, SZ0 - 3), 20, 120, 1.0, {
+	Kit.spot(b, shell, Vector3.new(DOOR_X, FLOOR + 9.3, SZ0 - 2.0), Vector3.new(DOOR_X, 0, SZ0 - 3), 20, 120, 1.0, {
 		head = Vector3.new(1.0, 1.0, 0.2),
 		color = COLD,
 		headColor = COLD,
@@ -419,20 +436,24 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		})
 	end
 	-- (A Model either way: a car knocks it flying, Career/Ram.)
-	if not Parts.breakable(Parts.store("TrashCan", grounds, Kit.cf(b, 11.6, 0.5, 3.0), 2.6), "Bin") then
+	local binX = 11.6 + GROW_X -- (left of the door, as it was)
+	if not Parts.breakable(Parts.store("TrashCan", grounds, Kit.cf(b, binX, 0.5, 3.0), 2.6), "Bin") then
 		local can = Parts.model("TrashCan", grounds)
-		Kit.column(b, can, 11.6, 0.5, 3.0, 2.6, 1.3, DARK, M.Metal)
+		Kit.column(b, can, binX, 0.5, 3.0, 2.6, 1.3, DARK, M.Metal)
 		Parts.breakable(can, "Bin")
 	end
 
 	-- The sales floor. -------------------------------------------------------------------------------------
 	local aisleLoot: { CFrame } = {}
-	gondola(b, inner, 3.2, 7.4, 12.4, aisleLoot)
-	gondola(b, inner, 8.6, 7.4, 12.4, aisleLoot)
-	gondola(b, inner, 14.2, 9.2, 12.4, aisleLoot)
+	local gz = GROW_Z / 2 -- (the rows stand in the middle of the deeper floor: wider aisles front and back)
+	gondola(b, inner, 3.2, 7.4 + gz, 12.4 + gz, aisleLoot)
+	gondola(b, inner, 8.6, 7.4 + gz, 12.4 + gz, aisleLoot)
+	gondola(b, inner, 14.2, 7.4 + gz, 12.4 + gz, aisleLoot) -- (new: a full row where the short one stood)
+	gondola(b, inner, 14.2 + GROW_X, 9.2 + gz, 12.4 + gz, aisleLoot) -- the short one, inside the door
 	-- The drinks coolers along the back: glass doors (solid, see-through to prompts), lit shelves.
-	do
-		local x0, x1, z0, z1 = 1, 13, 14.95, PART_Z - IW
+	-- Two banks side by side (the second is new).
+	for _, x0 in { 1, 13 } do
+		local x1, z0, z1 = x0 + 12, PART_Z - 2.05, PART_Z - IW
 		Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 0.6, z0, z1, WHITE, M.Metal, { Name = "Cooler" })
 		Kit.box(b, inner, x0, x1, FLOOR + 6.8, FLOOR + 7.4, z0, z1, WHITE, M.Metal, { Name = "Cooler" })
 		for _, x in { x0 + 0.1, x1 - 0.1 } do
@@ -455,7 +476,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				M.SmoothPlastic
 			)
 		end
-		for _, x in { 2.5, 5.5, 8.5, 11.5 } do
+		for _, x in { x0 + 1.5, x0 + 4.5, x0 + 7.5, x0 + 10.5 } do
 			table.insert(aisleLoot, Kit.cf(b, x, FLOOR + 3.8, (z0 + z1) / 2 + 0.1, b.rng:NextNumber(-0.2, 0.2)))
 		end
 		Kit.box(b, inner, x0 + 0.2, x1 - 0.2, FLOOR + 0.6, FLOOR + 6.8, z0, z0 + 0.1, C.Glass, M.Glass, {
@@ -465,7 +486,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			CanTouch = false,
 			CastShadow = false,
 		})
-		for _, x in { 4, 7, 10 } do
+		for _, x in { x0 + 3, x0 + 6, x0 + 9 } do
 			Kit.dbox(b, inner, x - 0.06, x + 0.06, FLOOR + 0.6, FLOOR + 6.8, z0 - 0.04, z0 + 0.1, WHITE, M.Metal)
 		end
 		Kit.dbox(b, inner, x0 + 0.2, x1 - 0.2, FLOOR + 6.68, FLOOR + 6.8, z0 + 0.1, z0 + 0.3, COLD, M.Neon)
@@ -492,9 +513,12 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 
 	-- The counter, the register, the gift-card stand, the stock rack; the clerk's post. ------ --------
 	local counterLoot: { CFrame } = {}
-	Kit.box(b, inner, 20, 21.8, FLOOR, FLOOR + 3.4, 7.0, 13.4, CAB, M.Wood, { Name = "Counter" })
-	Kit.box(b, inner, 19.9, 21.9, FLOOR + 3.4, FLOOR + 3.6, 6.9, 13.5, K.Marble, M.Marble, { Name = "CounterTop" })
-	local tillCf = Kit.cf(b, 21.0, FLOOR + 3.6, 11.4, -math.pi / 2)
+	local gx = GROW_X -- (the counter, the till, the clerk and the rack behind: all where they were from the door)
+	Kit.box(b, inner, 20 + gx, 21.8 + gx, FLOOR, FLOOR + 3.4, 7.0, 13.4, CAB, M.Wood, { Name = "Counter" })
+	Kit.box(b, inner, 19.9 + gx, 21.9 + gx, FLOOR + 3.4, FLOOR + 3.6, 6.9, 13.5, K.Marble, M.Marble, {
+		Name = "CounterTop",
+	})
+	local tillCf = Kit.cf(b, 21.0 + gx, FLOOR + 3.6, 11.4, -math.pi / 2)
 	if not Kit.store("CashRegister", inner, tillCf, Vector3.new(1.8, 1.4, 1.6)) then
 		Parts.part(inner, Vector3.new(1.6, 0.6, 1.4), tillCf * CFrame.new(0, 0.3, 0), C.Black, M.SmoothPlastic, {
 			Name = "Till",
@@ -507,14 +531,37 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			M.Glass
 		)
 	end
-	table.insert(counterLoot, Kit.cf(b, 20.9, FLOOR + 3.6, 9.4, -math.pi / 2))
-	table.insert(counterLoot, Kit.cf(b, 20.9, FLOOR + 3.6, 12.9, -math.pi / 2))
-	Kit.dbox(b, inner, 20.3, 21.5, FLOOR + 3.6, FLOOR + 4.6, 7.3, 8.3, Color3.fromRGB(200, 210, 220), M.Glass, {
-		Transparency = 0.4,
-	})
-	Kit.dbox(b, inner, 20.5, 21.3, FLOOR + 3.7, FLOOR + 4.4, 7.5, 8.1, Color3.fromRGB(214, 176, 60), M.SmoothPlastic)
+	table.insert(counterLoot, Kit.cf(b, 20.9 + gx, FLOOR + 3.6, 9.4, -math.pi / 2))
+	table.insert(counterLoot, Kit.cf(b, 20.9 + gx, FLOOR + 3.6, 12.9, -math.pi / 2))
+	Kit.dbox(
+		b,
+		inner,
+		20.3 + gx,
+		21.5 + gx,
+		FLOOR + 3.6,
+		FLOOR + 4.6,
+		7.3,
+		8.3,
+		Color3.fromRGB(200, 210, 220),
+		M.Glass,
+		{
+			Transparency = 0.4,
+		}
+	)
+	Kit.dbox(
+		b,
+		inner,
+		20.5 + gx,
+		21.3 + gx,
+		FLOOR + 3.7,
+		FLOOR + 4.4,
+		7.5,
+		8.1,
+		Color3.fromRGB(214, 176, 60),
+		M.SmoothPlastic
+	)
 	do
-		local x0, x1, z0, z1 = 26.4, SX1 - IN, 7.0, 13.0
+		local x0, x1, z0, z1 = 26.4 + gx, SX1 - IN, 7.0, 13.0
 		Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 3.0, z0, z1, CAB, M.Wood, { Name = "BackCabinet" })
 		Kit.dbox(b, inner, x1 - 0.08, x1, FLOOR + 3.0, FLOOR + 8.0, z0, z1, DARK, M.SmoothPlastic)
 		for _, z in { z0, z1 } do
@@ -544,18 +591,29 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			table.insert(counterLoot, Kit.cf(b, mid, FLOOR + 4.4, z, math.pi / 2))
 		end
 	end
-	local clerk = Kit.facing(b, 23.6, FLOOR, 10.2, 18, 10.2)
+	local clerk = Kit.facing(b, 23.6 + gx, FLOOR, 10.2, 18 + gx, 10.2)
 	house.posts = { clerk }
 	Kit.room(b, "shop counter", 0, counterLoot, { clerk })
 	-- A mat inside the door; cold ceiling lights.
-	Kit.dbox(b, inner, 13.6, 17.4, FLOOR, FLOOR + 0.04, SZ0 + IN, SZ0 + 3, Color3.fromRGB(44, 46, 50), M.Fabric)
-	for _, x in { 4, 13, 23.5 } do
+	Kit.dbox(
+		b,
+		inner,
+		DOOR_X - 1.9,
+		DOOR_X + 1.9,
+		FLOOR,
+		FLOOR + 0.04,
+		SZ0 + IN,
+		SZ0 + 3,
+		Color3.fromRGB(44, 46, 50),
+		M.Fabric
+	)
+	for _, x in { 3, 12, 21, 30 } do -- (was three, at 4, 13 and 23.5)
 		Kit.ceiling(
 			b,
 			inner,
 			x,
 			FLOOR + H,
-			10.5,
+			10.5 + gz,
 			22,
 			{ panel = Vector3.new(4, 0.15, 1.2), color = K.Cold, brightness = 1.1 }
 		)
@@ -564,25 +622,25 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- The back room. ---------------------------------------------------------------------------------------
 	local backLoot: { CFrame } = {}
 	local backIn = SZ1 - IN
-	for _, x in { 1.8, 8.6 } do
+	for _, x in { 1.8, 8.6, 15.2 } do -- (the third rack is new)
 		Kit.add(backLoot, Kit.piece(b, inner, "shelfrack", x, FLOOR, backIn - 1.0, 0, { w = 6 }).loot)
 	end
 	local deskZ = backIn - 1.9
-	local desk = Kit.store("OfficeDesk", inner, Kit.cf(b, 15, FLOOR, deskZ), Vector3.new(4.6, 3, 3.8))
+	local desk = Kit.store("OfficeDesk", inner, Kit.cf(b, 15 + gx, FLOOR, deskZ), Vector3.new(4.6, 3, 3.8))
 	if desk then
 		local top = Kit.topOf(desk) - b.frame.Position.Y
-		table.insert(backLoot, Kit.cf(b, 13.9, top, deskZ + 0.9))
-		table.insert(backLoot, Kit.cf(b, 16.1, top, deskZ + 0.9))
+		table.insert(backLoot, Kit.cf(b, 13.9 + gx, top, deskZ + 0.9))
+		table.insert(backLoot, Kit.cf(b, 16.1 + gx, top, deskZ + 0.9))
 	else
-		Kit.add(backLoot, Kit.piece(b, inner, "desk", 15, FLOOR, deskZ, 0).loot)
+		Kit.add(backLoot, Kit.piece(b, inner, "desk", 15 + gx, FLOOR, deskZ, 0).loot)
 	end
 	-- The CCTV screen on the wall over the desk.
-	Kit.dbox(b, inner, 14.3, 15.7, FLOOR + 5.0, FLOOR + 6.0, backIn - 0.12, backIn, DARK, M.SmoothPlastic)
+	Kit.dbox(b, inner, 14.3 + gx, 15.7 + gx, FLOOR + 5.0, FLOOR + 6.0, backIn - 0.12, backIn, DARK, M.SmoothPlastic)
 	Kit.dbox(
 		b,
 		inner,
-		14.4,
-		15.6,
+		14.4 + gx,
+		15.6 + gx,
 		FLOOR + 5.1,
 		FLOOR + 5.9,
 		backIn - 0.14,
@@ -590,20 +648,22 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Color3.fromRGB(70, 96, 120),
 		M.Neon
 	)
-	Kit.add(backLoot, Kit.piece(b, inner, "boxes", 19.6, FLOOR, backIn - 1.3, 0).loot)
-	Kit.box(b, inner, 21.4, 23.8, FLOOR, FLOOR + 1.0, backIn - 1.4, backIn, C.Porcelain, M.SmoothPlastic, {
+	Kit.add(backLoot, Kit.piece(b, inner, "boxes", 19.6 + gx, FLOOR, backIn - 1.3, 0).loot)
+	Kit.box(b, inner, 21.4 + gx, 23.8 + gx, FLOOR, FLOOR + 1.0, backIn - 1.4, backIn, C.Porcelain, M.SmoothPlastic, {
 		Name = "MopSink",
 	})
 	Parts.store("FireExtinguisher", inner, Kit.cf(b, SX1 - IN - 0.5, FLOOR, PART_Z + IW + 0.5, math.pi / 2), 2.0)
-	Kit.ceiling(
-		b,
-		inner,
-		12,
-		FLOOR + H,
-		20,
-		18,
-		{ panel = Vector3.new(4, 0.15, 0.8), color = K.Cold, brightness = 0.9 }
-	)
+	for _, x in { 7, 25 } do -- (was one, at 12)
+		Kit.ceiling(
+			b,
+			inner,
+			x,
+			FLOOR + H,
+			BACK_MID,
+			18,
+			{ panel = Vector3.new(4, 0.15, 0.8), color = K.Cold, brightness = 0.9 }
+		)
+	end
 	Kit.room(b, "back room", 0, backLoot)
 
 	-- Inside boxes, the camera, the walls' lights, a pole over the bays.
@@ -612,18 +672,18 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.camera(
 		b,
 		Vector3.new(SX1 - IN - 1.2, FLOOR + 9.4, SZ0 + 1.2),
-		Vector3.new(14, FLOOR, 11),
+		Vector3.new(14 + GROW_X / 2, FLOOR, 11 + gz),
 		Vector3.new(-1, 0, 0)
 	)
-	Kit.wallPack(b, shell, Vector3.new(SX1 + IN + 0.4, FLOOR + 8, 20), Vector3.new(1, 0, 0), 28, 1.2)
-	Kit.wallPack(b, shell, Vector3.new(SX0 - IN - 0.4, FLOOR + 8, 12), Vector3.new(-1, 0, 0), 28, 1.2)
-	Kit.lampPost(b, grounds, -W / 2 + 1.5, 16, 16, Vector3.new(1, 0, 0), 40, 1.6, { angle = 120 })
+	Kit.wallPack(b, shell, Vector3.new(SX1 + IN + 0.4, FLOOR + 8, BACK_MID), Vector3.new(1, 0, 0), 28, 1.2)
+	Kit.wallPack(b, shell, Vector3.new(SX0 - IN - 0.4, FLOOR + 8, 12 + gb / 2), Vector3.new(-1, 0, 0), 28, 1.2)
+	Kit.lampPost(b, grounds, XL + 1.5, 16 + gb, 16, Vector3.new(1, 0, 0), 40, 1.6, { angle = 120 })
 
 	-- Corners (the clerk's places to cower), the front (cops), the leash (the plot).
-	for _, p in { { -0.4, 15.6 }, { 26.6, 15.6 }, { -0.4, 18.4 }, { 26.6, 19.0 } } do
-		Kit.corner(b, p[1], FLOOR, p[2])
+	for _, p in { { -0.4, 15.6 }, { 26.6 + gx, 15.6 }, { -0.4, 18.4 }, { 26.6 + gx, 19.0 } } do
+		Kit.corner(b, p[1], FLOOR, p[2] + GROW_Z)
 	end
-	house.front = Kit.facing(b, 15.5, 0.5, SZ0 - 2.4, 15.5, SZ0)
+	house.front = Kit.facing(b, DOOR_X, 0.5, SZ0 - 2.4, DOOR_X, SZ0)
 	house.leash = { center = plot.cf.Position, radius = math.sqrt((W / 2) ^ 2 + (D / 2) ^ 2) + 2 }
 	return Kit.finish(b)
 end

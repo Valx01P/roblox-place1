@@ -9,7 +9,7 @@
 --   • The shop's plot: `plots.Shop` (its `variant` or `kind` "TechShop" | "JewelryStore" |
 --     "Boutique", default the tech shop), else the variant's own key: `plots.Boutique`,
 --     `plots.JewelryStore` or `plots.TechShop` (the first there).
---   • The gas station: `plots.GasStation` (about 70 × 50, on a through road).
+--   • The gas station: `plots.GasStation` (76 × 54, on a through road).
 --   • Every building's record goes on `out.Houses` (the phase-2 house fields).
 --   • The station's lot also sets `out.PoliceStation = { house, bays, exit }`.
 --   • One failing building only warns: the rest still go up. They yield between buildings.
