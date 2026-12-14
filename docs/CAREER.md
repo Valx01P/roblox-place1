@@ -3657,3 +3657,64 @@ Nothing was renamed or dropped in `src/server/Data.luau`. The payload is still `
   and `WeldConstraint.CFrame0`), and it drops the file's `ExplicitAutoJoints` flag. So the file
   is as it was. To prune it, delete the templates in Studio and save the store with
   `tools/studio/rbxm_export.py`, as for any other change to it.
+
+# First playtest after the split (2026-12-13)
+
+The owner played the robbing game alone in Studio and sent these, one after another. Each bullet
+says what was seen live and what was not.
+
+## Scooter, blows, the dead, the sky (lead)
+
+- **A scooter trick holds you up while it goes round** (`client Career/Scooter`: `FLOAT`,
+  `SINK`, `POP`). The owner: "when we're on the scooter that we can actually do our trick in mid
+  air, as i keep falling and breaking my face". A jump is 0.55 s of air and a spin 0.52 s, of
+  which 0.82 had to be round at touchdown: started later than about a tenth of a second after
+  take-off, it threw you. Now a trick gives a kick up of 10 studs/s as it starts (only if you
+  are falling or slower than that: a trick at take-off is no higher a jump) and then you sink
+  no faster than 2 studs/s until it is round, for up to 1 s in each time off the ground (a
+  flip, or a spin and a whip). Landing mid-trick is no fall any more: it whips the rest of the
+  way round and you ride on. The flip no longer needs big air (what is left of the float counts
+  toward its 0.55 s). Still thrown: a landing harder than 80 studs/s, and a drop already that
+  fast is not caught by a trick. Seen live (a recorded trace of height and speed): a spin
+  pressed 0.4 s into a jump held at 6 studs for half a second, then landed riding; an early
+  spin, a late flip and a very late tailwhip all landed riding, and the jump's height stayed
+  7.5 studs in every case.
+- **The bat smacks** (`server/Bystanders` `smack`). The owner: "when we hit an npc with our bat
+  it should make like a more smack sound effect". A blow from the bat (the one bonk with no
+  impulse) adds the hand slap, pitched down, over the body impact and the thud. Other blows (a
+  car, a thrown thing) sound as before.
+- **The axe kills** (`server Career/Tools` `hitPerson`). The owner: "if we hit them with our axe
+  it should be like a kill instead, not a knockout". Anyone but an officer goes down for good
+  through `Bystanders.kill`, the kill a bullet is, so the witnesses, the police and the count see
+  it (`Residents`' `onKilled`), and it finishes someone already knocked out. A guard takes the
+  blow first so his partners see it (`Guards`' `onBonk`), as with the tonic's bat. Officers
+  still take it as wounds.
+- **The dead have crosses for eyes and the tongue out** (`server/Bystanders` `deadFace`, called
+  from `Bystanders.kill`). The owner: "when they're dead, their eyes will become x's, so players
+  can distinguish that difference instead of just thinking they're knocked out, maybe ... their
+  tongue out on the side of their mouth". A `SurfaceGui` named `DeadFace` on the front of the
+  head draws two crossed bars for each eye, a straight mouth and a pink tongue at its side: no
+  picture to upload. These heads are the animated kind with eyes and a mouth in the head's own
+  texture, so a patch of the head's colour goes over each first (setting the head's
+  `FaceControls` from the server changed nothing). Someone knocked out keeps their own face.
+  Seen live, close up, on a resident killed with the axe; a security guard (the axe) and an
+  officer (the pistol) got it too, as the owner asked ("ensure cops and security guards get the
+  dead face also"): they die through the same `Bystanders.kill`.
+- **The town's night sky glows** (`client Career/World`: `SKY_FOG`, `SKY_DECAY`, `SKY_HAZE`).
+  The owner: "the ground is dark as it is, but maybe we can make the sky a bit brighter at
+  night, like think light pollution, this is a town after all, it would also make it easier to
+  see". The street, the woods and indoors now share one brighter air colour and more haze (2.2
+  where the street had 0.7), which lights the sky from the horizon up and leaves the tree line
+  and the roofs dark against it; the ambient light, the exposure and the density are as they
+  were, so the ground is no lighter. The woods' density went from 0.32 to the street's 0.22 so
+  that colour is not a mist over the trees. Tried in Studio from the street before choosing:
+  haze 1.4 gave a thin band on the horizon only, a warmer colour an olive sky, density 0.35 fog
+  over the houses across the road. The lobby's sky is as it was.
+- **The cultists make no sound at all** (`server Career/Creatures` `cultBite`). The owner, a
+  second time: "like i said before, remove the sound effects the cultists make, its annoying".
+  Their call, grunt, gasp and cloth rip went earlier the same day (`1fb2ac3`), but each cut
+  still played `N1CreepSlash` at 0.95, once a second from every one of them in reach. A
+  recorder on the client (every `Sound` that starts, by name and place) heard nothing in 12 s
+  beside a group that stood and stared, and only that slash once they were set on the player,
+  two cuts and then the fade to the cell. The slash is gone. What is left around them is not
+  theirs: the player's own wound effects, and the cell door's key and creak.
