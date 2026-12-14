@@ -104,6 +104,7 @@ type Patch = {
 -- (In the order they were last lit or fed: the first is the one longest left alone.)
 local patches: { Patch } = {}
 local PLAYER_BURN = 10 -- hp/s, standing in a patch that burns players (Flame.patch opts.hurt)
+Flame.PlayerBurn = PLAYER_BURN -- (Career/Launchers' plasma fire burns at a multiple of it)
 -- A pool of fire (Flame.spill's opts.radius): one big patch.
 local POOL_RING = 6 -- spots round its middle...
 local POOL_OUT = 0.62 -- ...this share of its radius out

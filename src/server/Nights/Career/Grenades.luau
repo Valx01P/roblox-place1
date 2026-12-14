@@ -23,7 +23,7 @@
 --   Grenades.onExplode(fn(pos, by)) hears each one.
 --   2026-12-14, the police's own (Career/CopTiers): Grenades.toss(from, vel, opts) throws one that
 --   is nobody's (a grenade, or opts.kind "SmokeBomb"), opts.blast(at) in place of the blast when
---   it goes off; Grenades.explode's opts.police and opts.share; Grenades.thrown() is every one in
+--   it goes off; Grenades.explode's opts.police, opts.share and opts.edge; Grenades.thrown() is every one in
 --   the air or rolling (attrs Kind, and Blows: the os.clock() a grenade goes off).
 --   • Phase 2d: the smoke bomb (CareerSmokeBomb, gear "SmokeBomb"), thrown the same way ("Drive"
 --     { career = "Grenade", kind = "SmokeBomb", start, look }): a grey can that goes off where it
@@ -186,6 +186,9 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	local police = opts ~= nil and opts.police == true
 	-- (opts.share: of a player's max health at the middle, when not PLAYER_SHARE: the police's own.)
 	local shareMax = if opts and typeof(opts.share) == "number" then opts.share else PLAYER_SHARE
+	-- (opts.edge: of a player's max health still taken at its rim, where every other blast takes
+	-- nothing: Career/Launchers' plasma bomb. None given: the sum below is as it always was.)
+	local shareEdge = if opts and typeof(opts.edge) == "number" then opts.edge else 0
 	local k = if opts and typeof(opts.scale) == "number" then math.max(0.2, opts.scale) else 1
 	local radius, killR, playerR = RADIUS * k, KILL_RADIUS * k, PLAYER_RADIUS * k
 	local windowR, safeR, creatureDmg = WINDOW_RADIUS * k, SAFE_RADIUS * k, CREATURE_DAMAGE * k
@@ -298,6 +301,9 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 			local d = (r.Position - pos).Magnitude
 			if d <= playerR then
 				local amount = shareMax * h.MaxHealth * (1 - d / playerR)
+				if shareEdge > 0 then
+					amount += shareEdge * h.MaxHealth * (d / playerR)
+				end
 				if occluded(pos, r.Position, ignore) then
 					amount *= 0.4
 				end

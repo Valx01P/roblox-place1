@@ -48,6 +48,23 @@
 --   "shot" with look "rocket"      the rocket: a dark body nose first along its path, its motor lit
 --                                  behind it, a thin grey smoke trail, a hiss. Its blast is a
 --                                  grenade's own (client Career/Throw), bigger.
+-- ...and its plasma bomb launcher, 2026-12-14, the owner: "as they load up the gun the area around
+-- them starts to glow green like how the electric tesla gun has its area turn blue ... the green
+-- glow around the office should start glowing and increasing the area while it charges fully, the
+-- blast for the plasma bomb should cause a huge green electric like explosion, maybe if you could
+-- have some green electrical bolts coming out also":
+--   "charge" with look "bomb"      green round him from the first moment: a light and a dome of
+--                                  it at his feet that widen and brighten at a steady rate the
+--                                  whole `seconds`, small bolts off the gun's cell, more of them
+--                                  as it fills, and a tone that climbs all the way
+--   "aimEnd", officer              ...called off, or he's been put down: all of it's gone
+--   "shot" with look "bomb"        the bomb in the air: a big lit green ball, sparks off it
+--   "bomb", pos, radius            its blast, over the blast every grenade has: a white-green
+--                                  ball of light, two shells out to its reach, a ring along the
+--                                  ground, long green bolts out of its middle struck four times,
+--                                  sparks, embers that hang, thunder; your screen washed green
+--                                  if you're near
+-- (The green fire after it is the server's own parts: server Career/Launchers.)
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -331,9 +348,102 @@ local function plasma(pos: any, radius: any)
 	end)
 end
 
+-- The plasma bomb launcher's charge: green round him, wider and brighter the whole `seconds`.
+local function bombCharge(officer: Instance, seconds: number)
+	local gun = officer:FindFirstChild("Gun")
+	local core = gun and gun:FindFirstChild("Core")
+	local root = officer:FindFirstChild("HumanoidRootPart")
+	if not (core and core:IsA("BasePart") and root and root:IsA("BasePart")) then
+		return
+	end
+	local steady = TweenInfo.new(seconds, Enum.EasingStyle.Linear)
+	-- (From the first moment: it starts lit, and only grows.)
+	local light = Instance.new("PointLight")
+	light.Color = PLASMA
+	light.Brightness = 1.5
+	light.Range = 12
+	light.Shadows = false
+	light.Parent = core
+	TweenService:Create(light, steady, { Brightness = 8, Range = 52 }):Play()
+	local feet = root.Position - Vector3.new(0, 2.8, 0)
+	local dome = Instance.new("Part")
+	dome.Name = "PlasmaCharge"
+	dome.Shape = Enum.PartType.Ball
+	dome.Material = Enum.Material.ForceField
+	dome.Color = PLASMA
+	dome.Anchored = true
+	dome.CanCollide = false
+	dome.CanQuery = false
+	dome.CanTouch = false
+	dome.CastShadow = false
+	dome.Size = Vector3.one * 5
+	dome.Transparency = 0.35
+	dome.CFrame = CFrame.new(feet)
+	dome.Parent = workspace
+	TweenService:Create(dome, steady, { Size = Vector3.one * 32, Transparency = -0.6 }):Play()
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = SPARKLE
+	e.Color = ColorSequence.new(PLASMA_CORE, PLASMA)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) })
+	e.Lifetime = NumberRange.new(0.15, 0.4)
+	e.Speed = NumberRange.new(3, 10)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Rate = 25
+	e.Parent = core
+	TweenService:Create(e, steady, { Rate = 160 }):Play()
+	local made: { Instance } = { light, dome, e }
+	if Audio then
+		local s = Audio.playAt("TeslaHum", core, { Volume = 0.35, PlaybackSpeed = 0.7, RollOffMaxDistance = 240 })
+		if s then
+			TweenService:Create(s, steady, { PlaybackSpeed = 3.6, Volume = 1 }):Play()
+			table.insert(made, s)
+		end
+	end
+	aims[officer] = made
+	-- (Bolts off the cell, out as far as the green's got: one at first, three by the end.)
+	task.spawn(function()
+		local t0 = os.clock()
+		while aims[officer] == made and core.Parent and os.clock() - t0 < seconds do
+			local k = (os.clock() - t0) / seconds
+			local h = host(core.Position, 0.1)
+			for _ = 1, 1 + math.floor(k * 2.5) do
+				local way = rng:NextUnitVector()
+				way = Vector3.new(way.X, math.abs(way.Y) * 0.4 - 0.15, way.Z).Unit
+				run(
+					h,
+					core.Position,
+					core.Position + way * (2.5 + 13.5 * k) * rng:NextNumber(0.5, 1),
+					1.4,
+					0.07,
+					true,
+					PLASMA_CORE,
+					PLASMA
+				)
+			end
+			task.wait(0.22 - 0.12 * k)
+		end
+	end)
+	task.delay(seconds + 0.1, function()
+		if aims[officer] == made then
+			aims[officer] = nil
+		end
+		for _, x in made do
+			if x.Parent then
+				x:Destroy()
+			end
+		end
+	end)
+end
+
 -- His gun's core (Armed's part-built Tesla gun: Gun.Core), flaring for `seconds`.
-local function charge(officer: any, seconds: any)
+local function charge(officer: any, seconds: any, look: any)
 	if typeof(officer) ~= "Instance" or type(seconds) ~= "number" then
+		return
+	end
+	if look == "bomb" then
+		bombCharge(officer, seconds)
 		return
 	end
 	local gun = officer:FindFirstChild("Gun")
@@ -721,6 +831,138 @@ local function burst(pos: any, radius: any, _look: any)
 	end
 end
 
+-- The plasma bomb's blast at `pos`, out to `radius`.
+local function bomb(pos: any, radius: any)
+	if typeof(pos) ~= "Vector3" or type(radius) ~= "number" then
+		return
+	end
+	local h = host(pos, 4.5)
+	local flash = Instance.new("PointLight")
+	flash.Color = PLASMA
+	flash.Brightness = 26
+	flash.Range = 60
+	flash.Shadows = false
+	flash.Parent = h
+	TweenService:Create(flash, TweenInfo.new(2.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Brightness = 0,
+	}):Play()
+	local function ball(name: string, material: Enum.Material, color: Color3, from: number, clear: number): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = Enum.PartType.Ball
+		p.Material = material
+		p.Color = color
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Size = Vector3.one * from
+		p.Transparency = clear
+		p.CFrame = CFrame.new(pos)
+		p.Parent = h
+		return p
+	end
+	local out = TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	-- (The ball of light at its middle: white-green, out to a third of its reach, and gone.)
+	local heart = ball("PlasmaHeart", Enum.Material.Neon, PLASMA_CORE, 3, 0.05)
+	TweenService:Create(heart, out, { Size = Vector3.one * radius * 0.7, Color = PLASMA }):Play()
+	task.delay(0.3, function()
+		TweenService:Create(heart, TweenInfo.new(0.45), { Transparency = 1 }):Play()
+	end)
+	-- (Two shells out to its reach, one behind the other.)
+	for i = 1, 2 do
+		local shell = ball("PlasmaShell", Enum.Material.ForceField, PLASMA, 4, -0.5)
+		TweenService:Create(shell, TweenInfo.new(0.45 + 0.35 * i, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.one * radius * 2,
+			Transparency = 1,
+		}):Play()
+	end
+	-- (A ring of it along the ground. A cylinder's axis is its X: stood up.)
+	local ring = Instance.new("Part")
+	ring.Name = "PlasmaRing"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Material = Enum.Material.Neon
+	ring.Color = PLASMA
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.CastShadow = false
+	ring.Size = Vector3.new(0.25, 4, 4)
+	ring.Transparency = 0.25
+	ring.CFrame = CFrame.new(pos - Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = h
+	TweenService:Create(ring, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.25, radius * 2, radius * 2),
+		Transparency = 1,
+	}):Play()
+	local a = pin(h, pos)
+	local function puff(n: number, speed: NumberRange, life: NumberRange, size: number, drag: number, fall: number)
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = SPARKLE
+		e.Color = ColorSequence.new(PLASMA_CORE, PLASMA)
+		e.LightEmission = 0.8
+		e.LightInfluence = 0
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, 0) })
+		e.Lifetime = life
+		e.Speed = speed
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Drag = drag
+		e.Acceleration = Vector3.new(0, -fall, 0)
+		e.Rate = 0
+		e.Parent = a
+		e:Emit(n)
+	end
+	puff(110, NumberRange.new(radius * 2.4, radius * 3), NumberRange.new(0.3, 0.42), 3.2, 0, 0)
+	puff(70, NumberRange.new(8, 30), NumberRange.new(1.6, 3.2), 1.8, 2, 4)
+	-- (The bolts: long ones out of its middle, along the ground and up, struck four times.)
+	for strike = 0, 3 do
+		task.delay(strike * 0.13, function()
+			if not h.Parent then
+				return
+			end
+			local hb = host(pos, 0.12)
+			for _ = 1, 12 - strike * 2 do
+				local way = rng:NextUnitVector()
+				way = Vector3.new(way.X, math.abs(way.Y) * 0.55, way.Z).Unit
+				local tip = pos + way * radius * rng:NextNumber(0.5, 1.05)
+				local corners = run(hb, pos, tip, 3.4, 0.24, true, PLASMA_CORE, PLASMA)
+				-- (A fork off the middle of each.)
+				local mid = corners[math.max(2, math.floor(#corners / 2))]
+				run(hb, mid, mid + (way + across(way) * 0.9).Unit * radius * 0.3, 2, 0.1, false, PLASMA_CORE, PLASMA)
+			end
+		end)
+	end
+	if Audio then
+		Audio.playAt(
+			"CareerBlast",
+			pos,
+			{ Volume = 2, PlaybackSpeed = 0.55, RollOffMaxDistance = 700, RollOffMinDistance = 30 }
+		)
+		Audio.playAt("Thunder", pos, { Volume = 1.2, PlaybackSpeed = 1.5, RollOffMaxDistance = 600 })
+		Audio.playAt("TeslaCrack", pos, { Volume = 1.4, PlaybackSpeed = 0.6, RollOffMaxDistance = 400 })
+	end
+	-- (Near it: the screen's washed green a moment. No words.)
+	local cam = workspace.CurrentCamera
+	local near = if cam then 1 - (cam.CFrame.Position - pos).Magnitude / (radius * 2.2) else 0
+	if near > 0 then
+		local wash = Instance.new("Frame")
+		wash.Name = "Bomb"
+		wash.Size = UDim2.fromScale(1, 1)
+		wash.BorderSizePixel = 0
+		wash.BackgroundColor3 = PLASMA_CORE
+		wash.BackgroundTransparency = 1 - 0.75 * math.min(near * 1.6, 1)
+		wash.Active = false
+		wash.Parent = screen()
+		TweenService:Create(wash, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 1,
+			BackgroundColor3 = PLASMA,
+		}):Play()
+		Debris:AddItem(wash, 1)
+	end
+end
+
 -- Something of theirs in the air: flown every frame along the path the server gave, while there is one.
 local function fly()
 	local t = os.clock()
@@ -820,12 +1062,13 @@ local function shot(id: any, from: any, vel: any, gravity: any, life: any, look:
 		end
 		return
 	end
+	local big = look == "bomb" -- (the plasma bomb: the same ball, twice as wide and far brighter)
 	local ball = Instance.new("Part")
 	ball.Name = "EnergyShot"
 	ball.Shape = Enum.PartType.Ball
 	ball.Material = Enum.Material.Neon
 	ball.Color = PLASMA
-	ball.Size = Vector3.one * 0.8
+	ball.Size = Vector3.one * (if big then 1.9 else 0.8)
 	ball.Anchored = true
 	ball.CanCollide = false
 	ball.CanQuery = false
@@ -834,24 +1077,42 @@ local function shot(id: any, from: any, vel: any, gravity: any, life: any, look:
 	ball.CFrame = CFrame.new(from)
 	local glow = Instance.new("PointLight")
 	glow.Color = PLASMA
-	glow.Brightness = 3
-	glow.Range = 12
+	glow.Brightness = if big then 8 else 3
+	glow.Range = if big then 34 else 12
 	glow.Shadows = false
 	glow.Parent = ball
 	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
-	a0.Position, a1.Position = Vector3.new(0, 0.3, 0), Vector3.new(0, -0.3, 0)
+	a0.Position, a1.Position =
+		Vector3.new(0, if big then 0.8 else 0.3, 0), Vector3.new(0, if big then -0.8 else -0.3, 0)
 	a0.Parent, a1.Parent = ball, ball
 	local tail = Instance.new("Trail")
 	tail.Attachment0, tail.Attachment1 = a0, a1
 	tail.Color = ColorSequence.new(PLASMA_CORE, PLASMA)
 	tail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
-	tail.Lifetime = 0.22
+	tail.Lifetime = if big then 0.5 else 0.22
 	tail.LightEmission = 1
 	tail.LightInfluence = 0
 	tail.FaceCamera = true
 	tail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.1) })
 	tail.Parent = ball
+	if big then
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = SPARKLE
+		e.Color = ColorSequence.new(PLASMA_CORE, PLASMA)
+		e.LightEmission = 1
+		e.LightInfluence = 0
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 0) })
+		e.Lifetime = NumberRange.new(0.2, 0.5)
+		e.Speed = NumberRange.new(2, 8)
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Rate = 90
+		e.Parent = ball
+	end
 	ball.Parent = workspace
+	if big and Audio then
+		Audio.playAt("Swing", from, { Volume = 1, PlaybackSpeed = 0.4, RollOffMaxDistance = 260 })
+		Audio.loopAt("TeslaHum", ball, { Volume = 0.8, PlaybackSpeed = 2.6, RollOffMaxDistance = 220 })
+	end
 	flying[id] = {
 		ball = ball,
 		from = from,
@@ -1054,13 +1315,15 @@ function Energy.init(ctx)
 			if what == "arc" then
 				arc(a, b, c)
 			elseif what == "charge" then
-				charge(a, b)
+				charge(a, b, c)
 			elseif what == "stun" then
 				stun(a)
 			elseif what == "shock" then
 				shock(a, b)
 			elseif what == "plasma" then
 				plasma(a, b)
+			elseif what == "bomb" then
+				bomb(a, b)
 			elseif what == "aim" then
 				aimLine(a, b, c, d)
 			elseif what == "aimEnd" then

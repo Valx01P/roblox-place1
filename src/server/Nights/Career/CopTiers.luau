@@ -47,7 +47,8 @@
 --                  holds you where you stand, the Tesla gun or the napalm, and a minigun. Nobody
 --                  in the unit stands to fire: each keeps going round you on a ring of his own.
 --                  A unit may have a sixth officer with a rocket launcher, who stands far off
---                  and aims (Career/Launchers: its own file, switch and numbers).
+--                  and aims, and another with a plasma bomb launcher, who stands off and charges
+--                  it (Career/Launchers: its own file, switches and numbers).
 -- Escalation and reset (TIER_RESET). The response is one thing for the whole crew, not a player's
 -- own: every unit called out, from the first one called to the last one gone.
 --   Up       the tier is what the officers dead since the tiers last started over make it (the
@@ -136,7 +137,7 @@
 --                                       bench [studs|off] | ff [control] | squad | track [secs] |
 --                                       throwback [n] | fear | nade [plain|plasma] [studs] |
 --                                       tesla ... (Career/Tesla) | prism ... (Career/Prism) |
---                                       rocket ... (Career/Launchers)
+--                                       rocket ... | bomb ... (Career/Launchers)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -429,7 +430,7 @@ for name, row in Prism.GUNS do
 	GUNS[name] = row -- (Career/Prism's own: kinds "scatter", "fan", "lance")
 end
 for name, row in Launchers.GUNS do
-	GUNS[name] = row -- (Career/Launchers' own: kind "rocket")
+	GUNS[name] = row -- (Career/Launchers' own: kind "rocket", kind "bomb")
 end
 
 local TIERS: { [number]: any } = {
@@ -1330,7 +1331,7 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 	if w.kind == "lance" then
 		return Prism.lance(o, p, r, d, t) -- (the Prism unit's melee officer: his whole tick, however close)
 	end
-	if w.kind == "rocket" then
+	if w.kind == "rocket" or w.kind == "bomb" then
 		return Launchers.fight(o, p, r, d, t) -- (the one with the launcher: his aim is his whole tick)
 	end
 	if
@@ -2215,7 +2216,7 @@ function CopTiers.debug(d: { [string]: any })
 	Helicopter.debug(d) -- (career heli)
 	Tesla.debug(d) -- (career tesla)
 	Prism.debug(d) -- (career prism)
-	Launchers.debug(d) -- (career rocket)
+	Launchers.debug(d) -- (career rocket, career bomb)
 	-- (Cops' career police, and after it the tiers' own state.)
 	local police = d.police
 	if typeof(police) == "function" then
@@ -2660,7 +2661,7 @@ function CopTiers.debug(d: { [string]: any })
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.tesla, sub.nade, sub.prism, sub.psmoke = d.tesla, d.nade, d.prism, d.psmoke
-		sub.earn, sub.rocket = d.earn, d.rocket
+		sub.earn, sub.rocket, sub.bomb = d.earn, d.rocket, d.bomb
 	end
 end
 
