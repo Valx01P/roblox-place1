@@ -4805,3 +4805,93 @@ switch.
   puts you down for good (the view should stay out until you are helped up), a knock-down that
   is not a blast's, the police's own blasts (not merged yet). `LIMP_THIRD = false`: the view
   stays where it is, as it was.
+- **A car into something light is heard at half volume** (`QUIET_LIGHT_CRASH = true`,
+  `src/shared/Vehicles.luau`; the client's part is `onEvent` in
+  `src/client/Vehicles/FreeCar.luau`). The owner: "the car crash shound effect should be like
+  cut by half when we hit like a pole or sign or mailbox or something light, obv if we go into
+  a building than that's different and we'd probably want the full sound effect". The server
+  says with the crash whether what was hit was light, and the client plays it at half. Read on
+  the client by the agent: a lamp post's crash 0.400 before, 0.200 after; a sign's bump 0.800
+  and 0.400; a house wall's unchanged. `false`: full volume for everything.
+- **Drums, barrels and crates are loose, as a bin is** (`LOOSE_CLUTTER = true`,
+  `Career/Ram.luau`). The owner: "ideally the barrels or crate near the truck as well as trash
+  cans can be moved over, like so if i hit them with my car it wont do any damage to my car
+  either". They are thrown by a car and cost it nothing (the agent: car hp 1.000 after; with
+  the switch off a crate took it 100 to 67 and a drum 67 to 19). `false`: walls at a crawl,
+  and wear, as before.
+- **A car that has gone into a building can always back out** (`BACK_OUT = true`,
+  `src/shared/Vehicles.luau`; `Wreck.BackOut`, `BackClear = 25`). The owner: "if i crash into
+  a building, ideally i want it so i can back up, i dont see why i would be stuck sometimes".
+  What a hit brought down no longer holds a car at a crawl, and inside a building it broke
+  into (within 25 studs of the last wall it broke) whatever is in its way gives. The agent's
+  count: before, 24 rams, 19 got in, 17 backed out and 2 stuck; on the final code 24 of 24
+  backed out 15 studs (median 2.0 s, longest 3.2 s), and 82 back-outs after the `RUN_DOWN`
+  fix below with none stuck. Seen by the lead on the merged tree: through a poor house at 22
+  mph and out the far wall, then 45 studs back through both holes in 4.5 s on the S key.
+  `false`: fallen pieces hold a car at a crawl again.
+- **A quicker car: 67 mph flat out** (`CAR_QUICK = true`, `src/shared/Vehicles.luau`). The
+  owner: "i feel like the car should accelerate and reach top speed at least twice as fast,
+  right now its so slow, i can barely reach 40mph with it haha", "like i should be able to
+  reach 60mph in the car". `MaxSpeed` 90 studs/s for 62, `Accel` 35 for 17, the pull fading
+  with the fourth power of the speed and not its square, `Brake` 65 for 40; and the body
+  follows the sim on a stiff spring (`Car.Follow = 200`, `FreeCar/Rig`), since a rigid align
+  moved it no faster than about 72 studs/s whatever the sim said. Measured by the agent from
+  a standing start on the long road: 0 to 40 mph in 4.7 s and a top of 46 before; 0 to 40 in
+  1.64 s, 0 to 60 in 2.77 s and a top of 67.8 mph after. Steering, reverse, the handbrake and
+  every speed the game reads off a car in studs/s (what blows it, what breaks a wall, what
+  knocks someone down) are as they were. Not seen by the lead at the wheel (the car's
+  `MaxSpeed` read 90 in the test window). `false`: the old numbers and the rigid align.
+- **A lamp that comes off a building goes dark** (`LAMPS_OUT = true`, `Career/Demolish.luau`,
+  `lightsOut`). The owner: "i just see blinding lights after i rammed thru a house and went
+  in, just blinding circles of light, i think its only for houses i rammed thru … maybe its
+  from the ceiling or the windows and when i rammed thru they fell on the floor somehow".
+  That was it: ceiling lights and porch lamps came off with the wall and lay lit and neon at
+  knee height. They go dark as they come off, lens and light both, and the morning puts them
+  back. The agent's count over three rams: switch off, 13 lamps off and 13 still lit; on, 13
+  off and none lit. `false`: one that falls stays lit where it lies.
+- **A car breaks into a building cleanly** (`CLEAN_BREAK = true`, `src/shared/Vehicles.luau`;
+  the work is in `Career/Ram.luau`, `Career/Demolish.luau` and server `Vehicles/FreeCar`). The
+  owner: "when i try to drive my car into a house, sometimes it doesnt break in as cleanly as
+  i expect and some pieces remain, im guessing the foundation, but still, i want a nicer
+  breaking experience". What was left before, by the agent's 22 rams on the old code (1 clean):
+  a bed, a fridge, a wall's inner band or a shop's display case still standing in the car's
+  outline (12), a gap not open to the car's height (6), and the floor: at a poor or a middle
+  house the car went through the foundation and sat at lawn height (13 of 13), and at a
+  basement house it fell in (3 of 3, blown up once). Now:
+  - the hole is the car's own shape on its own line, 1 stud wider each side, 0.3 under and
+    2.2 over the roof; a band across it is cut and only that stretch goes, thrown the car's
+    way with ragged ends, and the sill, casing, pane, bed, fridge or store models in the box
+    go with it (`Knock.HoleParts = 120`, `HoleBites = 8`, in place of the bite's sphere and
+    its `Parts` / `Bites` for a car);
+  - the floor is never gone through: the body rides over its edge and the wheels climb it,
+    and a wheel going up something inside a building the car broke into is no hard landing;
+  - a house window goes with its wall and no longer blows a driven car at 40 mph (a
+    storefront's pane still does, and a driverless runaway still goes up on anything); a
+    shop front is punched once its pane breaks; loot in the way is knocked on ahead; dust
+    puffs at the hole.
+  Kept: the crawl (at 6 studs/s a wall is a wall), safes, boards, steel doors, searchables,
+  the roof and bearing rules. The agent's count on the new code, "clean" meaning through, a
+  hole at least 8.9 wide (the car is 8.06 to the eye) and open to its height, nothing left in
+  its outline, no crash: 22 of 22 (poor 10, middle 3, basement 3, mansion 2, shop glass and
+  side 2, garage side and back 2), holes 10.5 to 18.5 wide, roof counts unchanged; a recheck
+  of 8 on the committed code gave 7 clean and the crawl held. Seen by the lead on the merged
+  tree: one poor house, square on at 22 mph: a car-shaped gap between the two windows, the
+  car up on the floor, through the room and out the far wall, 4 hp of wear, no errors in the
+  console. Pictures (before and after, out and in) are the agent's, not kept in the repo. Not
+  tried: a garage door (the map has none), other kinds of car, two players. Known: a whole
+  house costs 4 to 13 hp (1 a wall, 3 or 4 a person, 1 a window); a safe in the way is still a
+  wall; the ground dips 1.8 studs to a basement house's walls and a car leaving noses into
+  it. `false`: the old bite, the floor passed through, the window's blast and the landing's
+  wear as they were.
+- **Someone in a car's way is run down, not a wall** (`RUN_DOWN = true`,
+  `src/shared/Vehicles.luau`; read as `Wreck.RunDown` by server `Vehicles/FreeCar`). Not
+  asked for: the agent found it testing the break-in, and it has its own commit to be dropped
+  by. A bystander's body stopped a car dead in the room it had just broken into (5 rams of
+  22) at a crash's cost, and one knocked out behind the tail held a reversing car where it
+  stood. Now one on their feet is no wall to a car over 9 studs/s (the speed that knocks them
+  flat), so the car goes on through and the rule that always knocked them flat or killed them
+  does; and one who is knocked out is driven over until they get up. The agent's count: a
+  standing guard at 30 studs/s was a crash and 14 hp, and at 64 the car blew up; after, no
+  crash and 3 to 7 hp. A knocked-out guard behind the tail held the car 3 of 3 (0.7 to 1.5
+  studs in 4 s); after, backed over 3 of 3 (about 38 studs). Under 9 studs/s someone standing
+  is a wall still. `false`: a bystander is a wall at any speed, a knocked-out one too.
