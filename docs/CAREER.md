@@ -5517,3 +5517,46 @@ switch.
   client's `HealthBars`, which is not on this branch: nothing shows here. Seen in the agent's
   window: 1 at the heist's start, 0.7 after 30 hp off it, 0 on the wreck. `false`: no tag, no
   attribute.
+- **The police helicopter first comes at tier 4** (`HELI_TIER = 4`, `Career/Helicopter.luau`).
+  The owner: "maybe, like level 4, the helicopter appears". It came with the Super SWAT
+  (tier 3); now it is called once the response reaches the elite. With no helicopter in the
+  air at tier 3 there is none to shoot down first, so the elite roll out once four Super SWAT
+  (or heavier) officers are dead (`ELITE_AFTER`, `Career/CopTiers.luau`). `HELI_TIER = 3`:
+  it comes with the Super SWAT and the elite again need one shot down, both as they were.
+- **At tier 5 the helicopter is a gunship** (`HELI_GUNSHIP = true`, `Career/Helicopter.luau`).
+  The owner: "at level 5 the helicopter appears, but maybe it also tries shooting at you, so
+  maybe the police copter on the roof is one of the gun variants". From tier 5 the helicopter
+  that is called carries a stub wing and a gun pod each side (`build(at, { guns = true })`:
+  `GunPodL` and `GunPodR`, each with an Attachment `Muzzle`); a plain one already in the air
+  turns away and the gunship is called 4 s later. It does all the spotter does. Its first
+  pass is 6 s after it arrives, then one every 9 to 13 s: a tell of 1.6 s (its searchlight
+  turns red, two red sight lines from the pods to the ground where the player stands at that
+  moment, a red disc there that tightens, a climbing tone; no text), then ten red bolts
+  0.12 s apart walked along 16 studs of ground through that mark. The mark does not follow
+  the player ("accuracy however doesnt improve among cops": at a walk you are out from under
+  it before the first bolt). A bolt takes 4% of max health off a player on foot within 3
+  studs of where it lands; no officer, police car, bystander or glass is touched, nobody in a
+  seat is fired on, and it holds its fire while anything is between its pods and them.
+  Debug: `night career heli gunhere` (one hung in front of you, to look at), `gunship` (one
+  called that hunts), `pass`. `false`: the helicopter at every tier is the plain spotter.
+- **The helicopter by tier and the station's helicopter on the merged tree (lead,
+  2026-12-14).** The two commits above and the first five of the stolen helicopter's
+  (`STATION_ROOF`, `HELI_STEAL`) went onto master together. One overlap, in
+  `src/shared/Nights/Career.luau`: the flying packs wrap the item table and its order
+  (`packItems`, `packOrder`) and the helicopter's key adds to both, so the key now sits
+  inside those wrappers, last in the order. The four checks passed (178 files). Seen in the
+  lead's window: the helicopter on the station's pad; with the debug key, in the pilot's
+  seat, the rotors ran up and four seconds of forward and up took it 432 studs off and 194
+  over the ground at 110 studs a second, the panel read "Yours now: by the car next job" and
+  the state line "yours to start with", "one stands in base camp"; nine seconds of down
+  landed it with the hull at 100, and a real press of E put the test player out and the
+  rotors ran down. The gunship hung in front of the test player had both pods and their
+  muzzles; called for real with the test player wanted and standing on a lawn it was on
+  station 6 s after its call and in 14 s had made one pass of nine bolts, three of which
+  caught the test player for 4% each; with the test player 194 studs up in the stolen
+  helicopter and not wanted it came, lit nobody and left. The console was clean. Two things
+  to know: with both flying packs on page 2 of the hotbar (ten squares) the HELI KEY is
+  alone on a third page while you hold it; and `night career dry on` (police rounds counted,
+  not felt) does not cover the gunship's bolts. Not tried on the merged tree: the key found
+  on foot, a crash, the starter helicopter beside the car on the next job, the one in base
+  camp, the health bar over it, a second player.
