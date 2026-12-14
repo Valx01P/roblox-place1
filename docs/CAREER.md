@@ -4619,3 +4619,68 @@ switch.
   `TextChatService`, no `PlayerGui.Chat`, the core input bar not visible. **A place file
   built before this keeps the old chat version until it is rebuilt or Rojo syncs the
   service**; the client-side switch covers it meanwhile.
+- **The bigger Bigfoot keeps to itself until it is hurt** (`BIGGER.passive = true`,
+  `Career/Creatures.luau`). The owner: "big foot shouldnt be spawning enemies unless he's
+  provoked, same for murphy". The first Bigfoot and the teacher already wandered and called
+  nothing (`PASSIVE` in `Career/Bigfoot.luau` and `Career/Monsters.luau`); the bigger one
+  hunted from the start and called its shades as it went. Seen in the test window: the first
+  one unprovoked for 90 s, "0/6 of its own up" throughout (it reared at the torch once); the
+  bigger one for 50 s, "0/12 of its own up", then `night bigfoot provoke` and six shades were
+  up within 6 s and it gave chase, `calm` and it was passive again; the teacher walked from
+  78 to 433 studs off in 50 s and the creature counts never moved. `false`: it hunts on
+  sight, as it did.
+- **Where a camera is looking is a perk: Camera sense** (upgrade `Spotter`, $280, in
+  `src/shared/Nights/Career.luau`; `SCAN_NEEDS_PERK = true` and `CONE_STOPS = true` in
+  `src/client/Nights/Career/People.luau`; `night career spotter [0|1]`). The owner: "i see
+  the security cameras have a red light where they scan, ideally they shouldnt, maybe you
+  can make that a perk that you can see where they're looking, but also these lights
+  shouldnt phase through walls as im seeing them do in the gas station". Without the perk a
+  camera is its blinking LED and nothing else. With it you see the red pool of light on what
+  it watches and a red haze the shape of its view. The haze was one flat card from the lens,
+  and a card stops at nothing: in the gas station it ran on through the back wall. It is now
+  a fan of five narrow cards, each cut ten times a second where a ray down its middle meets
+  something you cannot see through, so it ends at the shelf, the counter and the wall. (One
+  card cut at the nearest of five rays was tried first: a camera turned toward the wall it
+  hangs on shrank the whole cone to nothing for half of every sweep.) Measured on the gas
+  station's camera: perk 0, light and cone off; perk 1, both on, the five slices 19.8 / 18.9
+  / 18.6 / 15.0 / 19.2 studs looking down the shop and 0.5 / 0.7 / 1.3 / 6.3 / 19.8 turned
+  toward its own wall; from the lot behind the station, no red. The haze was too thin to
+  make out indoors (one tenth opaque at the lens), so with the perk it is twice that, and
+  three times while the camera has someone. `SCAN_NEEDS_PERK = false`: everyone sees both;
+  `CONE_STOPS = false`: the one card, through walls. The perk is not in
+  `Config.TestCareerPerks`: a tester buys it or uses the debug line.
+- **People have faces: drawn, in the middle of the head, and they change** (`DRAWN_FACES =
+  true`, `src/server/Bystanders.luau`; `Bystanders.setMood`). The owner: "the npcs eyes are
+  way too high above their head, it looks goofy, is there any way we can have better npc
+  faces". The head every body comes with has its face in its texture: two black dots a third
+  of the way down, under the hair, and a line at the chin. That texture now comes off and a
+  face is drawn on the front of the head the way the dead's crosses were (frames on a
+  SurfaceGui: nothing uploaded, lit as the head is, not drawn past 140 studs): eyes just
+  above the middle with whites, an iris and a lid, brows, the shadow under a nose, a mouth.
+  Each body has its own from a seed (seven eye colours, brows the colour of dyed hair or one
+  of three browns, their tilt, five mouths), and it changes: calm; stern for guards and
+  officers (brows down, eyes narrowed); scared (eyes wide, brows up, mouth open) while a
+  resident flees, cowers, is held up, tied or knocked over; eyes shut when knocked out;
+  crosses and the tongue when dead. Seen in the test window, each by the game's own path: 71
+  of 71 bodies with a face at the start of a heist; a house scared and its owner's face
+  changed; a guard hit twice with the bat, eyes shut; a homeowner killed by a grenade,
+  crosses. What is not right yet: nose to nose, the head's own eye sockets still show as two
+  faint ovals on the forehead (they are in its mesh, and a patch of skin colour over them
+  showed more than they do). `false`: the head's own face, and the old crosses over it.
+- **Walk out of the gas station with its goods and the clerk calls the police**
+  (`SHOP_MINDS_THEFT = true`, `Career/Residents.luau`, "Shoplifting"; `Loot.onTaken`). The
+  owner: "when i steal from the gas station and walkout the door, they should call the
+  cops". The shop is open all night and a customer may go anywhere in it with anything in
+  their hands; that stands. What it minds now is its goods leaving unpaid for. Loot taken
+  off its floor, into the bag or into your arms, is on you; the moment you are out of the
+  building with it, the clerk, if he is on his feet in there and about his night, shouts
+  ("Hey! You didn't pay for that!") and dials, as for anyone seen at a crime: the call can
+  be stopped as any call can, and the shop is done with you for the night (inside it again
+  you are an intruder). The bell on the door tells him, so it does not take his eyes on the
+  door. A clerk who is out cold, tied or dead hears nothing: you got away with it and you are
+  still a customer. Seen in the test window: $14 of cash taken 9 studs from the clerk, no
+  reaction and `night career residents lifted` read "has goods of GasStation"; one step onto
+  the forecourt and his phone was up at once, "Someone called the police" and the police
+  timer about 8 s later, `witness` read "walked out without paying". Not tried: a clerk
+  knocked out first, and goods put back before leaving (they still count as taken).
+  `false`: a customer whatever they carry out, as before.
