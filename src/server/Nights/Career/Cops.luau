@@ -81,7 +81,8 @@
 --   A survivor on foot in a moving car's way is knocked aside (fleet.bump: thrown, limp a moment,
 --   BUMP_HURT off them) and the car keeps its line; it stops only for a resident, an officer or
 --   someone being cuffed (blocked).
--- They wear like any car (Vehicles.Wreck's numbers; CAR_HP a cruiser, ARMOR_MULT × that the SUV):
+-- They wear like any car (Vehicles.Wreck's numbers; CAR_HP a cruiser, ARMOR_MULT × SWAT_TOUGH ×
+-- that the SUV):
 -- rounds, globs, bolts and the bat through Gun.carTarget, a blast through its Explosion noise, fire
 -- through Flame.heatAt. Past it one goes up, whoever's in it with it, and stays a Career FreeCar
 -- wreck (FreeCar's explode: its fire and blast, Career/Wrecks). What's left of it, 0..1, is the
@@ -3489,21 +3490,28 @@ end
 
 -- Wear: a police car takes a beating as any car does (Vehicles.Wreck's numbers, a FreeCar's: a
 -- round is the gun's Damage × GunMult, a bat swing Bat, fire Fire a second, a blast BlastHp × how
--- close out to BlastFar and all of it inside BlastNear). CAR_HP a cruiser, ARMOR_MULT times that
--- the armored SUV. A thin plume from the bonnet under SmokeBelow. Past its hp it goes up, in its
--- bay, on the road or at a scene: whoever's in it dies with it (the crew of a car on its way, or
--- those back in it), and it turns into a Career FreeCar that FreeCar blows on the spot (its fire,
--- its blast, the wreck that stays: the blast's Grenades.explode, cars and people round it too).
+-- close out to BlastFar and all of it inside BlastNear). CAR_HP a cruiser, ARMOR_MULT × SWAT_TOUGH
+-- times that the armored SUV. A thin plume from the bonnet under SmokeBelow. Past its hp it goes
+-- up, in its bay, on the road or at a scene: whoever's in it dies with it (the crew of a car on its
+-- way, or those back in it), and it turns into a Career FreeCar that FreeCar blows on the spot (its
+-- fire, its blast, the wreck that stays: the blast's Grenades.explode, cars and people round it
+-- too).
 -- A crew that wasn't in it lives to come again, in another car on the road in (no bay to park in
 -- now): only killing the crews ends the police for the night, as ever, not burning the cars.
 local WR = Vehicles.Wreck
 local CAR_HP = 100
 local ARMOR_MULT = 2.5
+-- The SWAT car, twice as tough again (2026-12-14, the owner: "also the swat police cars should
+-- need to take double the hits they currently do to die"): its hp × this, so every kind of wear
+-- (rounds, bolts, globs, the bat, a ram, fire, a blast) takes twice as much to finish it. 1: as it
+-- was (250). A cruiser's the same either way, in their hands or driven off; an SUV that's driven
+-- off keeps what it had (steal: "the armored SUV stays armored"), so that one's twice as tough too.
+local SWAT_TOUGH = 2
 local FIRE_REACH = 8 -- studs from the car's middle: fire this close is on it or under it
 local blowUp: (v: Vehicle, by: Player?) -> ()
 
 fullHp = function(v: Vehicle): number
-	return CAR_HP * (if v.kind == "SUV" then ARMOR_MULT else 1)
+	return CAR_HP * (if v.kind == "SUV" then ARMOR_MULT * SWAT_TOUGH else 1)
 end
 
 local function vehicleOf(model: Instance): Vehicle?
@@ -3574,7 +3582,7 @@ local function carHurt(v: Vehicle, amount: number, by: Player?)
 	local full = fullHp(v)
 	v.hp = (v.hp or full) - amount
 	-- (Client CarHealth's bar over it: what's left, 0..1 by hundredths, rounded down so the first
-	-- scratch on an SUV's 250 shows; 0 only as it goes up. A model that's stolen or blown is a
+	-- scratch on an SUV's 500 shows; 0 only as it goes up. A model that's stolen or blown is a
 	-- FreeCar from there, and the attribute FreeCar's own.)
 	car:SetAttribute("CarHP", if v.hp > 0 then math.clamp(math.floor(v.hp * 100 / full) / 100, 0.01, 1) else 0)
 	if v.hp <= 0 then
