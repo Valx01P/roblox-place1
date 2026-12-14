@@ -367,8 +367,12 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.spot(b, shell, Vector3.new(0, cy - 0.1, BZ0 - 2.4), Vector3.new(0, 0, BZ0 - 3), 20, 120, 1.3, {
 		head = Vector3.new(1.2, 1.2, 0.2),
 	})
+	-- (2026-12-14, the lead: "the first two doors at the bottom floor were blocked by objects or
+	-- furniture". The mailboxes hung across 1B's doorway and the bench stood across 1A's: both
+	-- doors are at z -14.1..-9.9. Both moved up the lobby's side walls, past the doors, LZ0..LZ1.)
+	local LZ0, LZ1 = -9.2, -4.4
 	local mx = CORE - IW
-	Kit.box(b, inner, mx - 0.6, mx, FLOOR0 + 2, FLOOR0 + 6.5, -14.5, -9.5, Color3.fromRGB(150, 146, 120), M.Metal, {
+	Kit.box(b, inner, mx - 0.6, mx, FLOOR0 + 2, FLOOR0 + 6.5, LZ0, LZ1, Color3.fromRGB(150, 146, 120), M.Metal, {
 		Name = "Mailboxes",
 	})
 	for i = 1, 3 do
@@ -379,14 +383,16 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			mx - 0.6,
 			FLOOR0 + 2 + i * 1.12,
 			FLOOR0 + 2.06 + i * 1.12,
-			-14.4,
-			-9.6,
+			LZ0 + 0.1,
+			LZ1 - 0.1,
 			C.Black,
 			M.Metal
 		)
 	end
-	Kit.box(b, inner, -6.6, -4.8, FLOOR0, FLOOR0 + 1.6, -15.4, -10.5, C.DarkWood, M.Wood, { Name = "Bench" })
-	Kit.room(b, "lobby", 0, { Kit.cf(b, -5.7, FLOOR0 + 1.6, -12.8, -math.pi / 2) })
+	-- (The bench: shorter and shallower than it was, 1.4 deep, so the way to the stairs behind it
+	-- stays wide.)
+	Kit.box(b, inner, -6.6, -5.2, FLOOR0, FLOOR0 + 1.6, LZ0, LZ1 - 1.2, C.DarkWood, M.Wood, { Name = "Bench" })
+	Kit.room(b, "lobby", 0, { Kit.cf(b, -5.9, FLOOR0 + 1.6, (LZ0 + LZ1 - 1.2) / 2, -math.pi / 2) })
 
 	-- Outside light: two lamp posts by the walk, two floods washing the front, a wall pack
 	-- over the fire exit, one at each end wall.
