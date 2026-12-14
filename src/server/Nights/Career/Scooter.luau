@@ -30,7 +30,10 @@
 --     bail   landed far too hard: thrown, a little hurt. (Until 2026-12-13 landing mid-trick
 --            too: a trick now holds the rider up until it's round, the client's FLOAT.)
 --     trick  Spin | Whip | Flip: player attr CareerScooterTrick = "<kind>:<dir>:<n>", so every
---            client plays it (the tailwhip's deck, a quiet whoosh).
+--            client plays it (the tailwhip's deck, a quiet whoosh). Which one is the client's
+--            call (since 2026-12-14 Space in the air only: the spin, or off a height the flip
+--            first; no whip: shared Nights/Career's SCOOTER_TRICKS_SIMPLE). Nothing's checked
+--            here but the kind and the pace of them: a trick hurts nobody.
 --     light  the headlight's next step: high → medium → off → high.
 --     off    folded away (the client's own reasons: water).
 --     report the rider's own speedo (asked for by `career scooter speed`: player attr
@@ -1320,7 +1323,9 @@ local function info(p: Player): string
 	)
 	table.insert(
 		lines,
-		"keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
+		if Shared.ScooterTricksSimple
+			then "keys: click on/off · Space jump, again in the air (pad A) the trick: a spin, or off a height (the ground 3 studs or more below where the wheels stood) a backflip first, once each time off the ground · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
+			else "keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
 	)
 	return table.concat(lines, "\n")
 end

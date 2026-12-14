@@ -9,6 +9,17 @@ local function id(n: number): string
 	return "rbxassetid://" .. n
 end
 
+-- The scooter's tricks, made simple (2026-12-14, the owner: "for the skate board tricks, there
+-- shouldn't be all these other commands, its just you press space while you're already up and you
+-- do that one trick, no back flips maybe you could make it so you automatically do a backflip if
+-- you're jumping from a platform above a certain distance off the ground, because then it would
+-- make sense, so it automatically would if you jump and press space, and then after would be the
+-- default trick if you press space again"). The one switch for all of it: the keys and the rule
+-- (client Career/Scooter: TRICKS_SIMPLE, FLIP_DROP), the words in the shop and on the hotbar
+-- below, and the server's `career scooter info`. `false`: as it was, Q / Z / R (the pad's Y / X /
+-- B, the touch buttons) spin, whip and flip in the air and Space in the air only spins.
+local SCOOTER_TRICKS_SIMPLE = true
+
 -- A (phase 2): the gear sold at the base computer (server Career/Upgrades, client Career/Session).
 -- An order is one of the thing, into your kit; it's yours till it's lost on a job, then you order
 -- another. Saved with the upgrade levels (server Data's Career record).
@@ -101,7 +112,11 @@ local GEAR = {
 		hotbar = "CareerScooter",
 		name = "Electric scooter",
 		desc = "Folds flat at your side. Click to ride: faster than the car, but no trunk. Space jumps; "
-			.. "in the air Space again, Q, Z or R tries a trick. Land it clean or you're thrown.",
+			.. (
+				if SCOOTER_TRICKS_SIMPLE
+					then "Space again in the air is a trick: a spin, or a backflip first off something high."
+					else "in the air Space again, Q, Z or R tries a trick. Land it clean or you're thrown."
+			),
 		price = 750,
 	},
 	{
@@ -1024,7 +1039,9 @@ return {
 		CareerScooter = {
 			Icon = "🛴",
 			Name = "SCOOTER",
-			Hint = "Click: ride · again: fold it · Space: jump, in the air: spin · Q spin, Z whip, R flip · mid-trick you bounce off walls · Shift drift · F light",
+			Hint = if SCOOTER_TRICKS_SIMPLE
+				then "Click: ride · again: fold it · Space: jump, in the air: spin (off a height: a backflip first) · mid-trick you bounce off walls · Shift drift · F light"
+				else "Click: ride · again: fold it · Space: jump, in the air: spin · Q spin, Z whip, R flip · mid-trick you bounce off walls · Shift drift · F light",
 			Attr = "CareerTool_Scooter",
 			Kit = "CareerKit_Scooter",
 			Only = "Career",
@@ -1100,6 +1117,7 @@ return {
 	oxygenActive = oxygenActive,
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
+	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
 	walled = walled,
 
 	-- C (phase 2): a grenade's throw, the same on the client's aim arc (client Career/Throw) and the

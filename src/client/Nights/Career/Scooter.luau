@@ -10,8 +10,13 @@
 --     eases round to where you look (not while free look's on, Left Alt held: client/FreeLook).
 --     Rolling freely, the body's kept at the pace on the speedo (PUSH_FROM): what it reads is
 --     what you're doing.
---     Space jumps higher than on foot. In the air: Q / Y spins it round, Z / X whips the deck
---     round under your feet, R / B flips it backward. A trick holds you up while it goes round
+--     Space jumps higher than on foot. Space again in the air (the pad's A, a phone's jump
+--     button) is the trick, and the only one (TRICKS_SIMPLE, 2026-12-14): it spins it round. Off
+--     something high (the ground under you FLIP_DROP or more below where the wheels last stood:
+--     a roof, the truck's box, a car, a ledge) the first press flips it backward instead, once
+--     in each time off the ground, and the next spins it (airTrick). (With TRICKS_SIMPLE off, as
+--     it was: Space in the air spins it, Q / Y spins it too, Z / X whips the deck round under
+--     your feet, R / B flips it backward.) A trick holds you up while it goes round
 --     (a kick up of POP as it starts, then hardly sinking: FLOAT seconds of that in each time off
 --     the ground), so one started anywhere in a jump is round before the wheels touch. Land
 --     mid-trick anyway and it whips the rest of the way round: you ride on. Land far too hard
@@ -142,6 +147,25 @@ local WALL_BOX = Vector3.new(1.4, 1.8, 0.4) -- what's felt for, from WALL_UP abo
 local WALL_UP = 0.5 -- chest high and up, so a kerb, a step or a low rail is never a wall
 local WALL_TALL = 2.5 -- studs high at the least, and...
 local WALL_WIDE = 2 -- ...this wide: a fence's rail or a post is no wall (the rail's for riding: the grind)
+-- The tricks made simple (2026-12-14, the owner: "for the skate board tricks, there shouldn't be
+-- all these other commands, its just you press space while you're already up and you do that one
+-- trick, no back flips maybe you could make it so you automatically do a backflip if you're
+-- jumping from a platform above a certain distance off the ground, because then it would make
+-- sense, so it automatically would if you jump and press space, and then after would be the
+-- default trick if you press space again"). Space in the air is the only trick input: the spin;
+-- off something high, the backflip first (once in each time off the ground), then the spin. No
+-- Q / Z / R, no Y / X / B on a pad, no touch buttons (a phone's jump button is its Space). The
+-- switch is shared Nights/Career's SCOOTER_TRICKS_SIMPLE (the shop's and the hotbar's words turn
+-- with it); false: the keys and the rule as they were.
+local TRICKS_SIMPLE = Shared.ScooterTricksSimple == true
+-- "High" is the drop, not the height of the jump: how far the ground under you now is below the
+-- ground the wheels last stood on. On the flat that's 0 however high the jump goes (7.5 studs;
+-- 19 on the nitrogen), so a jump on level ground never flips. Measured 2026-12-14, over the
+-- ground: a kerb 0.65, a ramp 1.0, a stoop 1.3, a porch or a deck 1.4; the truck's box 3.6, a
+-- car's roof 5.6, the truck's cab 9, a porch roof 10.4, the truck's roof 12.3.
+local FLIP_DROP = 3 -- studs: off the truck's box and anything higher, not off a porch or a kerb
+local FLIP_STOOD = 2.6 -- studs under the wheels the ground they stand on is looked for (a humanoid's own floor: 2.5)
+local JUMP_TAP = 0.2 -- s since a phone's jump button last asked: a new press of it
 local MOUNT_GRACE = 0.3 -- s after getting on before a dead stop counts as a crash
 local LAND_GRACE = 0.15 -- ...and after a landing
 local CLEAR_WAIT = 2 -- s to wait for the server after a throw before driving again
@@ -493,6 +517,8 @@ local me = {
 	landedAt = 0,
 	fallMax = 0,
 	floatLeft = 0, -- (s of FLOAT left this time off the ground)
+	groundY = 0, -- (the top of the ground the wheels last stood on: FLIP_DROP)
+	flipped = false, -- (the backflip's been done this time off the ground: TRICKS_SIMPLE)
 	slow = 0,
 	trick = nil :: Trick?,
 	sent = nil :: number?,
@@ -991,6 +1017,15 @@ local function canRide(h: Humanoid, root: BasePart): boolean
 end
 
 local function hintText(): string
+	if TRICKS_SIMPLE then
+		local trick = "again in the air: spin, off a height a backflip first"
+		if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
+			return "A jump, " .. trick .. " · d-pad right light · RT fold it"
+		elseif Theme.isTouch() then
+			return "Jump, " .. trick .. " · Use folds it"
+		end
+		return "Space jump, " .. trick .. " · Shift drift · F light · click to fold it"
+	end
 	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
 		return "A jump, again in the air: spin, at a wall: kick off it · Y spin, X whip, B flip · d-pad right light · RT fold it"
 	elseif Theme.isTouch() then
@@ -1099,6 +1134,9 @@ local function tryTrick(kind: string, way: number?): boolean
 	end
 	local dir = way or (if me.steer < -0.2 then -1 else 1)
 	me.trick = { kind = kind, dir = dir, t0 = os.clock(), time = TRICK_TIME[kind] }
+	if kind == "Flip" then
+		me.flipped = true -- (this time off the ground's one: airTrick)
+	end
 	-- The kick up as it starts: on the way down, the fall stops here (drive holds you up from
 	-- now). Not once FLOAT's spent, and not out of a drop that's already too hard to ride out.
 	local v = root.AssemblyLinearVelocity
@@ -1108,6 +1146,37 @@ local function tryTrick(kind: string, way: number?): boolean
 	send({ act = "trick", kind = kind, dir = dir })
 	deps.Audio.playAt("Swing", root, { Volume = 0.22, PlaybackSpeed = 0.85, RollOffMaxDistance = 40 })
 	return true
+end
+
+-- The top of whatever's solid straight under you, within `reach` of the body's middle.
+local function solidUnder(root: BasePart, reach: number): number?
+	rayParams.FilterDescendantsInstances = { player.Character :: any }
+	rayParams.RespectCanCollide = true
+	local hit = workspace:Raycast(root.Position, Vector3.new(0, -reach, 0), rayParams)
+	rayParams.RespectCanCollide = false
+	return if hit then hit.Position.Y else nil
+end
+
+-- Which trick a press in the air is (TRICKS_SIMPLE): the backflip, once in each time off the
+-- ground, while the ground under you is FLIP_DROP or more below the ground the wheels last
+-- stood on (nothing under you at all counts); else the spin.
+local function airTrick(root: BasePart): string
+	if me.flipped then
+		return "Spin"
+	end
+	local below = solidUnder(root, 250)
+	return if not below or me.groundY - below >= FLIP_DROP then "Flip" else "Spin"
+end
+
+-- Space in the air (the pad's A, a phone's jump button): the trick. True if one started.
+local function airPress(): boolean
+	local root = me.root
+	local kind = "Spin"
+	if TRICKS_SIMPLE and me.active and root and me.airborne and not me.trick then
+		kind = airTrick(root)
+	end
+	-- (Off a height but without the air left for a flip: the spin.)
+	return tryTrick(kind) or (kind == "Flip" and tryTrick("Spin"))
 end
 
 -- (Defined with the look-ahead, below: the solid upright face a kick would go off.)
@@ -1136,7 +1205,8 @@ local function bindControls()
 		return
 	end
 	bound = true
-	for action, spec in TRICK_KEYS do
+	-- (TRICKS_SIMPLE: no trick keys at all. Q, Z, R and the pad's Y go on to whatever else has them.)
+	for action, spec in if TRICKS_SIMPLE then {} else TRICK_KEYS do
 		ContextActionService:BindActionAtPriority(action, function(_, state, input)
 			if state ~= Enum.UserInputState.Begin then
 				return Enum.ContextActionResult.Pass
@@ -1161,6 +1231,8 @@ local function bindControls()
 	-- instead (drive's wallKick). The press is kept WALL_EARLY, so a moment early still counts;
 	-- with the wall already in reach the key's sunk here (the kick is its own jump). Without it
 	-- the spin this starts is what bounces you off a wall (WALL_ON_TRICK).
+	-- With TRICKS_SIMPLE this is the only trick key, and off a height its first press is the
+	-- backflip (airPress, airTrick).
 	ContextActionService:BindActionAtPriority("ScooterAirTrick", function(_, state)
 		if state ~= Enum.UserInputState.Begin then
 			return Enum.ContextActionResult.Pass
@@ -1172,7 +1244,7 @@ local function bindControls()
 				return sink()
 			end
 		end
-		if tryTrick("Spin") then
+		if airPress() then
 			return sink()
 		end
 		return Enum.ContextActionResult.Pass
@@ -1186,10 +1258,16 @@ local function bindControls()
 	end, true, PRIORITY, Enum.KeyCode.L, Enum.KeyCode.F, Enum.KeyCode.DPadRight)
 	ContextActionService:SetTitle("ScooterLight", "Light")
 	ContextActionService:SetPosition("ScooterLight", UDim2.new(1, -350, 1, -310))
-	-- No crouching, running or winding on it (they'd fight the ride, or put it away).
+	-- No crouching, running or winding on it (they'd fight the ride, or put it away). (The pad's
+	-- X / B wind and crouch: the trick keys sank them; with TRICKS_SIMPLE they're sunk here.)
+	local holds = table.clone(HOLD_KEYS)
+	if TRICKS_SIMPLE then
+		table.insert(holds, Enum.KeyCode.ButtonX)
+		table.insert(holds, Enum.KeyCode.ButtonB)
+	end
 	ContextActionService:BindActionAtPriority("ScooterHold", function()
 		return sink()
-	end, false, PRIORITY, table.unpack(HOLD_KEYS))
+	end, false, PRIORITY, table.unpack(holds))
 end
 
 local function unbindControls()
@@ -1197,7 +1275,7 @@ local function unbindControls()
 		return
 	end
 	bound = false
-	for action in TRICK_KEYS do
+	for action in if TRICKS_SIMPLE then {} else TRICK_KEYS do
 		ContextActionService:UnbindAction(action)
 	end
 	ContextActionService:UnbindAction("ScooterAirTrick")
@@ -1227,6 +1305,8 @@ local function startRide(c: Model, h: Humanoid, root: BasePart)
 	me.airborne = h.FloorMaterial == Enum.Material.Air
 	me.takeoffAt, me.landedAt, me.fallMax = os.clock(), os.clock(), 0
 	me.floatLeft = FLOAT
+	me.groundY = solidUnder(root, 250) or (root.Position.Y - standHeight(h, root))
+	me.flipped = false
 	me.trick = nil
 	h.AutoRotate = false
 	h:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
@@ -1848,12 +1928,21 @@ local function afterPhysics()
 	local t = os.clock()
 	local v = root.AssemblyLinearVelocity
 	local grounded = h.FloorMaterial ~= Enum.Material.Air
+	-- Where the wheels stand, for airTrick: the ground's own top, not the feet's height (a
+	-- humanoid has a floor from 2.5 studs over it: the first frames of a jump, the last of a
+	-- fall). With nothing right under the middle of you (on an edge: a car's roof, a ledge), no
+	-- higher than the feet are.
+	if TRICKS_SIMPLE and grounded then
+		local stand = standHeight(h, root)
+		me.groundY = solidUnder(root, stand + FLIP_STOOD) or math.min(me.groundY, root.Position.Y - stand)
+	end
 	if not grounded then
 		if not me.airborne then
 			me.airborne = true
 			me.takeoffAt = t
 			me.fallMax = 0
 			me.floatLeft = FLOAT
+			me.flipped = false
 		end
 		me.fallMax = math.max(me.fallMax, -v.Y)
 	elseif me.airborne then
@@ -2056,6 +2145,20 @@ function Scooter.init(ctx: any)
 			hum:Move(if me.speed > 0.05 then headingOf(me.yaw) else Vector3.zero, false)
 		end
 	end)
+	-- A phone's jump button is its Space (TRICKS_SIMPLE took the trick buttons away): a new press
+	-- of it in the air is the trick. Every frame it's held asks to jump again, so a press is an
+	-- ask that comes JUMP_TAP or more after the last. (Space and the pad's A: ScooterAirTrick.)
+	if TRICKS_SIMPLE then
+		local lastAsk = 0
+		UserInputService.JumpRequest:Connect(function()
+			local t = os.clock()
+			local fresh = t - lastAsk >= JUMP_TAP
+			lastAsk = t
+			if fresh and me.active and Theme.isTouch() then
+				airPress()
+			end
+		end)
+	end
 	RunService:BindToRenderStep("CareerScooterCamUndo", Enum.RenderPriority.Camera.Value - 1, cameraBefore)
 	RunService:BindToRenderStep("CareerScooterCam", Enum.RenderPriority.Camera.Value + 1, cameraFollow)
 	RunService:BindToRenderStep("CareerScooterCamTrick", Enum.RenderPriority.Camera.Value + 11, cameraTrick)
