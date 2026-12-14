@@ -1,52 +1,86 @@
 -- ModuleScript → Server.Nights.Career.CopTiers
 -- The police's tiers, for Career/Cops (its helper, as Police and Armed are: not one of Career/init's
 -- parts). 2026-12-14, the owner: "swat police all have rifles some have automatic rifles, regular
--- cops only have pistols, some might have a rifle ... they dont deal any damage to each other,
--- their weapons dont hurt each other ... accuracy however doesnt improve among cops, as we dont
--- want players to get killed too fast".
+-- cops only have pistols, some might have a rifle, and then super swat police who are jacked and
+-- even more armored will have miniguns and some will have flame throwers, napalm, and grenades
+-- they throw at you, they dont deal any damage to each other, their weapons dont hurt each other,
+-- and they may have actual combat techniques, they also can move slightly faster, flank you, and
+-- have advanced techniques ... accuracy however doesnt improve among cops, as we dont want
+-- players to get killed too fast".
 --
--- The response climbs as the crew keeps beating it (Cops' own rule, carried on: `killed`):
---   1  Patrol   a cruiser, two officers. Pistols; PATROL_RIFLE of them carry a rifle instead.
---   2  SWAT     once any officer has died tonight (as before: Cops' strong unit, the armored SUV
---               of four). Every one a rifle; SWAT_AUTO of the four fire theirs in bursts.
--- What a tier changes is its weapons, never its aim: every officer of every tier rolls Wounds'
--- hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT rolled 0.36 before
--- this), and a burst's rounds each roll a share of that (GUNS' `share`), so a gun that fires more
--- lands no more often a second than a pistol does. Measured 2026-12-14, 120 s at 30 studs on
--- someone standing still (career bench): a pistol lands 0.23 rounds a second, a rifle 0.21, an
--- automatic rifle 0.16 (11% of 1.45 rounds a second). A cruiser's two: 0.43 a second; an SUV's
--- four: 0.76 (four rifles at SWAT's old aim work out at 0.95). An officer's own sight still ends at 28
--- studs (16 in a dark yard, Cops' SIGHT): from further off than that nothing is fired at all.
+-- The response climbs as the crew keeps beating it (Cops' own rule, carried on: its `killed`):
+--   1  Patrol      a cruiser, two officers. Pistols; PATROL_RIFLE of them carry a rifle instead.
+--   2  SWAT        once any officer has died tonight (as before: Cops' strong unit, the armored
+--                  SUV of four). Every one a rifle; SWAT_AUTO of the four fire theirs in bursts.
+--   3  Super SWAT  once SUPER_AFTER SWAT (or heavier) officers have died tonight. An SUV of four,
+--                  bigger than anyone (SUPER_SCALE) in full plate (Police's "Super" dress) that
+--                  takes a gun's own damage a round, not their life (SUPER_HP), a little faster
+--                  (SUPER_PURSUE) and seeing a little further (SUPER_SIGHT). Two carry miniguns;
+--                  one a flamethrower or (every other truck) a napalm launcher; one an automatic
+--                  rifle and grenades. They fight as a unit (Tactics, below): the miniguns pin
+--                  from the front, the other two go round the sides. At most HEAVY_OUT such
+--                  units are out at once; SUPER_RESERVE more SUVs than Cops' pool come with them.
+-- What a tier changes is its weapons and how it fights, never its aim: every officer of every
+-- tier rolls Wounds' hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT
+-- rolled 0.36 before this), a burst's or a volley's rounds each roll a share of that (GUNS'
+-- `share`: a minigun's round lands 8 times in a hundred), and once a round has landed on someone
+-- no other police round can for HIT_GRACE seconds: a wound, then a moment to move, never two in
+-- one burst. An officer's own sight still ends at 28 studs (16 in a dark yard, Cops' SIGHT;
+-- × SUPER_SIGHT for tier 3): from further off than that nothing is fired at all.
+-- Measured 2026-12-14 (career bench 30: officers stood 30 studs off a player who stands still,
+-- their sight forced, rounds counted and not felt): a patrol pair lands 0.43 rounds a second; a
+-- SWAT truck's four 0.76 (two rifles 0.22 each, two automatics 0.16 each); a Super SWAT truck's
+-- four 0.44 to 0.55 (a minigun 0.20, the grenadier's rifle 0.15) and a grenade every ten seconds
+-- or so, 17 hp off whoever is still standing there. Left to place themselves round that player
+-- they land 0.39 and burn and blast 4.9 hp a second off him: nobody is meant to stand there.
 -- No friendly fire: nothing of the police's hurts the police (officers, their cars).
 --   Rounds never could: an officer's shot is a roll against the one he's shooting at, and the
 --   line it's drawn along looks past every officer, car seat and body (Cops' lineClear).
 --   A blast of theirs (Grenades.explode's opts.police) leaves officers standing and is no blast
 --   to Cops (CopTiers.blast / ownBlast: no fallback kill, no car hurt, nobody sent to look).
---   Fire of theirs (Flame.patch's opts.police) burns no officer and cooks no car.
+--   Fire of theirs (Flame.patch's opts.police; Flame.policeStream / policeLob) burns no officer
+--   and cooks no car.
 -- POLICE_TIERS = false: none of it. Cops asks nothing of this file and the police are as they
 -- were on 2026-12-13 (two patrolmen with pistols, then SUVs of four with rifles at Swat's aim).
 --
 --   CopTiers.ON                         the switch, for Cops' hooks
 --   CopTiers.bind(kit)                  Cops' own helpers and state (Cops.init), by name
 --   CopTiers.start() · clear()          a heist's start / end
---   CopTiers.crew(vehicle) -> { member }   its crew, outfitted for its tier (member.tier / kind / gun)
+--   CopTiers.pick(pool, strong, own) -> vehicle?   the next car out (own: Cops' pickVehicle, which
+--                                       it is for tiers 1 and 2); nil: none to send, or enough out
+--   CopTiers.crew(vehicle) -> { member }   its crew, outfitted for its tier (member.tier / kind /
+--                                       gun, and for tier 3 his part in the unit: role, side, slot)
 --   CopTiers.spec(member?, kind) -> spec   Cops' Spec for that officer (the station's get theirs here)
---   CopTiers.rest(kind, spec) -> { part, at }?   where a gun sits put away, when not Cops' own place
+--   CopTiers.dress(kind, spec) -> ((Model) -> ())?   his uniform, when it's not Police.dress(kind)
+--   CopTiers.arm(model, kind, spec) -> boolean   his gun on him, when it's not Cops' pistol or rifle
+--   CopTiers.rest(kind, spec) -> { part, at }?   where a rifle sits put away, when not Cops' own place
 --   CopTiers.recruit(officer) -> tac    his tier's own state (officer.tac)
---   CopTiers.fight(o, p, root, dist, t) -> boolean   his weapon's own way of firing (a burst): true
---                                       when it took his tick; false: Cops' single shot
---   CopTiers.advance(o, p, root, goal, t) -> (goal, pace)   where he heads after `p`, and how fast
---   CopTiers.tally(o, hit) -> boolean   every round an officer fires: counted (the bench), and
---                                       whether it lands (`dry`: counted, never felt)
+--   CopTiers.sight(o, p, range) -> number   how far he sees `p` (Cops' sees)
+--   CopTiers.armor(o, dmg, by, cause) -> number   what a hit takes off a plated officer (Cops' hurt)
+--   CopTiers.shrugs(o?) -> boolean      a kill another part dealt him is a knock-down instead (plate)
+--   CopTiers.fight(o, p, root, dist, t) -> boolean   his weapon's own way of firing (a burst, a
+--                                       volley, the stream, a glob, a grenade): true when it took
+--                                       his tick; false: Cops' single shot
+--   CopTiers.advance(o, p, root?, goal, t) -> (goal, pace)   where he heads after `p`, and how fast
+--                                       (root nil: hunting, to where they were last seen)
+--   CopTiers.tally(o, hit, target?) -> boolean   every round an officer fires: counted (the bench),
+--                                       and whether it lands (HIT_GRACE; `dry`: counted, never felt)
 --   CopTiers.fallen(officer) · lost(vehicle, n)   an officer died / n went up with their car
 --   CopTiers.tier() -> number           the tier the next car out is
 --   CopTiers.blast(pos, opts?)          a blast of the police's own, harmless to them
 --   CopTiers.ownBlast(pos) -> boolean   was the blast just heard at `pos` theirs?
---   CopTiers.debug(d)                   career tier [n] | tierstats [reset] | dry [on|off] | bench [studs|off] | ff [control]
+--   CopTiers.debug(d)                   career tier [n] | tierstats [reset] | dry [on|off] | killcop [gun] |
+--                                       bench [studs|off] | ff [control] | squad | track [secs]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
 
 local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
 local Police = require(script.Parent.Police)
+local Armed = require(script.Parent.Armed)
 
 local CopTiers = {}
 
@@ -61,6 +95,10 @@ local POLICE_TIERS = true
 -- get killed too fast". Wounds.hitChance's row for every officer of every tier: the patrolman's
 -- (0.30 a round, ×1.3 within 15 studs, ×0.6 past 70, ×0.7 at a sprint, ×0.2 through smoke).
 local HIT = "Police"
+-- ...and seconds after a police round lands on someone before another can (any officer's, any
+-- tier's): two rounds of one burst never both land, and four rifles can't take a plate, wound
+-- and down someone inside one second.
+local HIT_GRACE = 0.5
 -- 2026-12-14, the owner: "regular cops only have pistols, some might have a rifle".
 local PATROL_HP = 3 -- (as Cops' Patrol: the bat and the axe count it; a round is all he has)
 local PATROL_CREW = 2 -- officers a cruiser
@@ -73,15 +111,69 @@ local SWAT_CREW = 4 -- officers an SUV
 local SWAT_AUTO = 0.5 -- of an SUV's crew fire in bursts (two of the four); the rest a round at a time
 local SWAT_PURSUE = 14
 local SWAT_HUNT = 12
+-- 2026-12-14, the owner: "super swat police who are jacked and even more armored will have
+-- miniguns and some will have flame throwers, napalm, and grenades they throw at you ... they
+-- also can move slightly faster, flank you, and have advanced techniques".
+local SUPER_AFTER = 4 -- SWAT (or heavier) officers dead tonight before the Super SWAT roll out: a truck's worth
+local SUPER_CREW = 4 -- officers an SUV: two miniguns, a flamethrower or a napalm launcher, a grenadier
+-- Points of his plate. A round takes its gun's own Damage off it (Config.Guns: the pistol's 2,
+-- the AK's 1, a minigun's pellet 0.4; double to the head), where anyone else out there dies of
+-- one: six pistol rounds, twelve of the AK's.
+local SUPER_HP = 12
+local SUPER_SCALE = 1.18 -- × anyone else's size (Police's "Super" dress scales the whole body, plates and gun)
+local SUPER_PURSUE = 16 -- "slightly faster" (SWAT's 14; a sprint is 20)
+local SUPER_HUNT = 14
+local SUPER_SIGHT = 1.5 -- × Cops' sight (42 studs at the most once they're after you; 23 in a dark yard)
+local SUPER_RESERVE = 2 -- SUVs more than Cops' pool of five, for this tier: the night's own heavy trucks
+local HEAVY_OUT = 2 -- units of tier 3 and up out at once (eight officers): the rest wait for one to fall
+-- What a blast takes off a plated officer: a grenade within Grenades' kill radius, and further out
+-- (it kills anyone else there, and knocks them flat further out; he's knocked flat by both).
+local NADE_SHORT = 3 -- studs short of them a grenade's thrown to land (it rolls on)
+local ARMOR_BLAST = 8
+local ARMOR_BLAST_FAR = 3
+local ARMOR_BLAST_NEAR = 8 -- studs from the blast that's "close" (Grenades' kill radius is 7)
 
--- The guns. `gun`: the model in his hands (Career/Armed) and the crack the clients play (client
--- Career/Cops' SHOT). range / gap / jitter as Cops' own two (a round every gap + 0..jitter s).
--- burst: rounds a pull of the trigger, `each` seconds apart; share: × the patrolman's chance, a
--- round (so three rounds at 0.45 land 0.4 of a hit a burst, where one aimed round lands 0.3).
+-- Tactics (tier 3 and up). The unit's front is the way from the one they're after to where its
+-- miniguns stand (`bearing`); every place below is an angle off that, round them.
+local PIN_AT = 30 -- studs off them a minigun stands to pin them (as near as he needs to see them, at the least)
+local PIN_SPREAD = 16 -- degrees either side of the front, the two of them
+local PIN_NEAR = 12 -- (nearer than this he backs out to PIN_AT again: a minigun wants room)
+local LOB_AT = 40 -- ...and the napalm launcher, further back,
+local LOB_SIDE = 42 -- degrees off the front, on his side
+local LOB_NEAR = 18 -- (nearer than this he backs out: a glob can't be dropped that close)
+local FLANK_WIDE = 34 -- studs off them a flanker swings out, on his way round...
+local FLANK_OUT = 70 -- ...to this many degrees off the front,
+local FLANK_ROUND = 55 -- (past this many, he's round: he turns in)
+local FLANK_IN = 115 -- then in from this many, behind their shoulder,
+local FLANK_SIDE = 80 -- (he stops once he's this far round and in reach: square on their side, at the least)
+local FLANK_CLOSE = 24 -- to this far off them (the grenadier; the flamethrower closes to its reach)
+local FLANK_GIVE = 8 -- (...and this much nearer than that before he backs out to it again)
+local COVER = true -- a pinning officer steps behind what's near between volleys (false: he stands)
+local COVER_REACH = 8 -- studs he'll go for it
+local COVER_MAX = 2.6 -- seconds out of sight at the most (Cops loses them after 4)
+
+-- The guns. `gun`: the model on him (Career/Armed) and, with `sound`, the crack the clients play
+-- (client Career/Cops' SHOT). range / gap / jitter as Cops' own two (a pull of the trigger every
+-- gap + 0..jitter s). kind:
+--   "round"   one aimed round a pull: Cops' own shot.
+--   "burst"   `burst` rounds a pull, `each` seconds apart, each rolling `share` × the patrolman's
+--             chance (three at 0.45 land 0.4 of a hit a burst; one aimed round lands 0.3). spin:
+--             seconds its motor winds up first, heard (the tell), before the first round.
+--   "stream"  the flamethrower: inside `reach` it sprays `spray` seconds, the nozzle swinging
+--             after them (never onto them at once), `burn` hp a second to a player in it, the
+--             floor left burning `life` s (Flame.policeStream).
+--   "lob"     the napalm launcher: between `near` and `far` studs a glob onto where they stand,
+--             `scatter` studs off at the most, two seconds in the air (Flame.policeLob): `splash`
+--             hp at the burst, a pool of `pool` studs' radius burning `life` s (Flame's own rule
+--             for fire that burns players: 10 hp a second to one who stands in it).
+-- nade: grenades too, one every gap + 0..jitter s from `near` to `far` studs, thrown to land
+-- `scatter` studs off them at the most and go off `fuse` s after leaving the hand: `share` of a
+-- player's max health at the middle (a player's own takes 0.7).
 local GUNS: { [string]: any } = {
-	Pistol = { gun = "Pistol", damage = 12, range = 95, gap = 1.05, jitter = 0.45 },
-	Rifle = { gun = "Rifle", damage = 14, range = 130, gap = 1.2, jitter = 0.5 },
+	Pistol = { kind = "round", gun = "Pistol", damage = 12, range = 95, gap = 1.05, jitter = 0.45 },
+	Rifle = { kind = "round", gun = "Rifle", damage = 14, range = 130, gap = 1.2, jitter = 0.5 },
 	AK = {
+		kind = "burst",
 		gun = "Rifle",
 		sound = "AK",
 		damage = 14,
@@ -91,6 +183,58 @@ local GUNS: { [string]: any } = {
 		burst = 3,
 		each = 0.11,
 		share = 0.45,
+	},
+	Minigun = {
+		kind = "burst",
+		gun = "Minigun",
+		sound = "Minigun",
+		damage = 10,
+		range = 120,
+		gap = 4.4, -- (0.9 winding up, 1.4 firing, about 2 before the next)
+		jitter = 1.2,
+		burst = 14,
+		each = 0.1,
+		share = 0.28,
+		spin = 0.9,
+	},
+	Flamethrower = {
+		kind = "stream",
+		gun = "Flamethrower",
+		damage = 0,
+		range = 0, -- (no rounds: Cops' own shot never fires)
+		reach = 22,
+		spray = 1.6,
+		gap = 3,
+		jitter = 1.5,
+		burn = 12,
+		life = 6,
+	},
+	Napalm = {
+		kind = "lob",
+		gun = "NapalmLauncher",
+		damage = 0,
+		range = 0,
+		near = 16,
+		far = 75,
+		gap = 8,
+		jitter = 4,
+		scatter = 4,
+		splash = 10,
+		pool = 6,
+		life = 6,
+	},
+	Grenadier = {
+		kind = "burst",
+		gun = "Rifle",
+		sound = "AK",
+		damage = 14,
+		range = 130,
+		gap = 1.7,
+		jitter = 0.6,
+		burst = 3,
+		each = 0.11,
+		share = 0.45,
+		nade = { gap = 9, jitter = 4, near = 14, far = 48, scatter = 3.5, fuse = 2.5, share = 0.35 },
 	},
 }
 
@@ -115,35 +259,190 @@ local TIERS: { [number]: any } = {
 		downTime = 1.8,
 		creeps = "Swat",
 	},
+	{
+		name = "Super SWAT",
+		kind = "Super",
+		crew = SUPER_CREW,
+		hp = SUPER_HP,
+		pursue = SUPER_PURSUE,
+		hunt = SUPER_HUNT,
+		downTime = 1.6,
+		creeps = "Swat",
+		armor = true,
+		scale = SUPER_SCALE,
+		sight = SUPER_SIGHT,
+		reserve = SUPER_RESERVE,
+	},
 }
-local TIER_OF: { [string]: number } = { Patrol = 1, Station = 1, Tactical = 2 }
+local TIER_OF: { [string]: number } = { Patrol = 1, Station = 1, Tactical = 2, Super = 3 }
 -- Where a rifle hangs on a patrolman (no vest under it: closer in than Cops' SLING on the tactical one).
 local SLING_SHIRT =
 	CFrame.fromMatrix(Vector3.new(0.48, -0.36, -0.7), Vector3.new(0, 0, -1), Vector3.new(0.643, 0.766, 0))
+-- ...and a heavy weapon across a Super SWAT's front plate (at the body's scale 1: Armed scales it).
+local SLING_PLATE =
+	CFrame.fromMatrix(Vector3.new(0.5, -0.55, -1.12), Vector3.new(0, 0, -1), Vector3.new(0.643, 0.766, 0))
 
 -- State ----------------------------------------------------------------------------------------------
 
 local K: any = nil -- Cops' kit (bind)
 local rng = Random.new()
-local kills: { number } = { 0, 0 } -- officers dead tonight, by tier
+local kills: { number } = { 0, 0, 0, 0 } -- officers dead tonight, by tier
 local forced: number? = nil -- (career tier n: the tier held there)
+local reserve: { [number]: number } = {} -- a tier's own trucks still to come
+local told: { [number]: boolean } = {} -- (a tier's first unit out: the crew's told once)
 local specs: { [string]: any } = {}
 local ownBlasts: { { pos: Vector3, t: number } } = {}
+local landedAt: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+-- A unit's own state as one (the front it fights along): unit → { bearing, at }.
+local squads: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 -- The bench (career tierstats): every round the police fire, by gun, and what of it landed.
-local bench = { t0 = os.clock(), shots = {} :: { [string]: number }, hits = {} :: { [string]: number }, dry = false }
+local bench = {
+	t0 = os.clock(),
+	shots = {} :: { [string]: number },
+	hits = {} :: { [string]: number },
+	used = {} :: { [string]: number }, -- (the rest: sprays, the ticks of them that caught someone, globs, grenades)
+	dry = false,
+}
 local pinned: number? = nil -- (career bench: every officer stands where it put him)
 local keepAt = 0 -- (...and when it next says the one they're after is still wanted)
+local warnedAt = 0
+
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+wallParams.IgnoreWater = true
 
 CopTiers.ON = POLICE_TIERS
 
+-- A call into another part (Flame, Grenades): its failure is said, once a second at the most, and
+-- never thrown into an officer's tick.
+local function try(what: string, fn: any, ...: any): any
+	local ok, res = pcall(fn, ...)
+	if ok then
+		return res
+	end
+	if os.clock() - warnedAt > 1 then
+		warnedAt = os.clock()
+		warn("[CopTiers] " .. what .. ": " .. tostring(res))
+	end
+	return nil
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function used(what: string, n: number?)
+	bench.used[what] = (bench.used[what] or 0) + (n or 1)
+end
+
+-- `v` (flat) turned `deg` degrees about the up axis.
+local function turned(v: Vector3, deg: number): Vector3
+	local a = math.rad(deg)
+	local c, s = math.cos(a), math.sin(a)
+	return Vector3.new(v.X * c - v.Z * s, 0, v.X * s + v.Z * c)
+end
+
+-- The degrees from flat `a` round to flat `b` (the way `turned` turns: -180..180).
+local function degreesTo(a: Vector3, b: Vector3): number
+	return math.deg(math.atan2(a.X * b.Z - a.Z * b.X, a.X * b.X + a.Z * b.Z))
+end
+
+-- The first solid thing from `a` toward `b` (past every body): where, or nil.
+local function wall(a: Vector3, b: Vector3): Vector3?
+	wallParams.FilterDescendantsInstances = K.bodies()
+	local r = workspace:Raycast(a, b - a, wallParams)
+	return if r then r.Position else nil
+end
+
 -- The tiers -------------------------------------------------------------------------------------------
 
--- The tier the next car out is: 1 till an officer's died tonight, then 2 (Cops' `killed`).
+-- The tier the next car out is: 1 till an officer's died tonight, then 2 (Cops' `killed`); 3 once
+-- SUPER_AFTER of tier 2 and up have.
 function CopTiers.tier(): number
 	if forced then
 		return forced
 	end
+	if (kills[2] or 0) + (kills[3] or 0) + (kills[4] or 0) >= SUPER_AFTER then
+		return 3
+	end
 	return if K and K.killed() > 0 then 2 else 1
+end
+
+local function alive(v: any): number
+	local n = 0
+	for _, m in v.crew do
+		if not m.dead then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- The next car out. Tiers 1 and 2: Cops' own pick. Tier 3 and up: nothing while HEAVY_OUT such
+-- units are out; else a truck of that tier that's home with crew left, else a fresh one of the
+-- pool's (outfitted for the tier as it rolls out), else one of the tier's own reserve, else
+-- whatever Cops would send.
+function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?): any?
+	local tier = CopTiers.tier()
+	if tier < 3 then
+		return own(strong)
+	end
+	local out = 0
+	local home, fresh = nil, nil
+	for _, v in pool do
+		if v.state == "Out" and (v.tier or 1) >= 3 then
+			out += 1
+		elseif (v.state == "Parked" or v.state == "Away") and (v.tier or 1) >= tier and alive(v) > 0 then
+			home = home or v
+		elseif v.state == "Unused" then
+			fresh = fresh or v
+		end
+	end
+	if out >= HEAVY_OUT then
+		return nil
+	end
+	local v = home or fresh
+	if not v and (reserve[tier] or 0) > 0 then
+		reserve[tier] -= 1
+		v = {
+			id = #pool + 1,
+			kind = nil,
+			state = "Unused",
+			crew = {},
+			bay = nil,
+			model = nil,
+			trips = 0,
+			searched = false,
+			stolen = false,
+		}
+		table.insert(pool, v)
+	end
+	if not v then
+		return own(strong)
+	end
+	if v.state == "Unused" then
+		v.tier = tier
+	end
+	if not told[tier] then
+		told[tier] = true
+		K.notify("The police are sending their heavy unit.")
+	end
+	return v
+end
+
+-- (A tier-3 crew by seat: what each carries and his part in the unit. `side`: which way round
+-- them he goes, or stands off the front. Every other truck's third man has the napalm.)
+local function superSeat(i: number, napalm: boolean): any
+	if i == 1 then
+		return { gun = "Minigun", role = "pin", slot = -PIN_SPREAD }
+	elseif i == 2 then
+		return { gun = "Minigun", role = "pin", slot = PIN_SPREAD }
+	elseif i == 3 and napalm then
+		return { gun = "Napalm", role = "lob", side = 1, slot = LOB_SIDE }
+	elseif i == 3 then
+		return { gun = "Flamethrower", role = "flank", side = 1 }
+	end
+	return { gun = "Grenadier", role = "flank", side = -1, close = FLANK_CLOSE }
 end
 
 local function gunFor(tier: number, i: number, n: number): string
@@ -154,8 +453,8 @@ local function gunFor(tier: number, i: number, n: number): string
 	return if i <= math.floor(n * SWAT_AUTO + 0.5) then "AK" else "Rifle"
 end
 
--- A vehicle's crew, outfitted for its tier (the cruiser's 1, the SUV's 2): Cops' members, with
--- each one's tier, kind (Police's looks and dress) and gun.
+-- A vehicle's crew, outfitted for its tier (the cruiser's 1, the SUV's 2, or the tier `pick` gave
+-- it): Cops' members, with each one's tier, kind (Police's looks and dress) and gun.
 function CopTiers.crew(v: any): { any }
 	local tier = v.tier or (if v.kind == "SUV" then 2 else 1)
 	v.tier = tier
@@ -163,14 +462,20 @@ function CopTiers.crew(v: any): { any }
 	local looks = Police.looks(T.kind)
 	local out = {}
 	for i = 1, T.crew do
-		table.insert(out, {
+		local m: any = {
 			look = looks[rng:NextInteger(1, #looks)],
 			hp = T.hp,
 			dead = false,
 			tier = tier,
 			kind = T.kind,
-			gun = gunFor(tier, i, T.crew),
-		})
+		}
+		if tier >= 3 then
+			local seat = superSeat(i, (v.id or 0) % 2 == 0)
+			m.gun, m.role, m.side, m.slot, m.close = seat.gun, seat.role, seat.side, seat.slot, seat.close
+		else
+			m.gun = gunFor(tier, i, T.crew)
+		end
+		table.insert(out, m)
 	end
 	return out
 end
@@ -181,7 +486,7 @@ function CopTiers.spec(member: any?, kind: string): any
 	local tier = (member and member.tier) or TIER_OF[kind] or 1
 	local gun = member and member.gun
 	if not gun then
-		gun = gunFor(tier, 1, 1)
+		gun = gunFor(math.min(tier, 2), 1, 1)
 		if member then
 			member.tier, member.gun = tier, gun
 		end
@@ -195,12 +500,11 @@ function CopTiers.spec(member: any?, kind: string): any
 			gun = G.gun,
 			sound = G.sound,
 			weapon = gun,
+			g = G,
 			damage = G.damage,
 			range = G.range,
 			gap = G.gap,
 			jitter = G.jitter,
-			burst = G.burst,
-			each = G.each,
 			share = G.share,
 			shooter = HIT,
 			creeps = T.creeps,
@@ -208,14 +512,33 @@ function CopTiers.spec(member: any?, kind: string): any
 			pursue = T.pursue,
 			hunt = T.hunt,
 			tier = tier,
+			armor = T.armor == true,
+			scale = T.scale or 1,
+			sight = T.sight or 1,
 		}
 		specs[key] = s
 	end
 	return s
 end
 
--- Where his gun sits put away, when it isn't where Cops puts that gun: a patrolman's rifle, on his
--- shirt.
+-- His uniform, when it's not Police.dress(kind): the plated tiers', at their size.
+function CopTiers.dress(kind: string, spec: any): ((Model) -> ())?
+	if spec.armor then
+		return Police.dress(kind, spec.scale)
+	end
+	return nil
+end
+
+-- His gun on him, when it's not Cops' pistol in the holster or rifle on the sling: a heavy one,
+-- across the front plate. False: Cops arms him.
+function CopTiers.arm(model: Model, _kind: string, spec: any): boolean
+	if spec.gun == "Pistol" or (spec.gun == "Rifle" and not spec.armor) then
+		return false
+	end
+	return Armed.equip(model, spec.gun, { part = "UpperTorso", at = SLING_PLATE })
+end
+
+-- Where a rifle sits put away, when it isn't where Cops puts that gun: a patrolman's, on his shirt.
 function CopTiers.rest(kind: string, spec: any): { part: string, at: CFrame }?
 	if spec.gun == "Rifle" and kind ~= "Tactical" then
 		return { part = "UpperTorso", at = SLING_SHIRT }
@@ -225,7 +548,19 @@ end
 
 -- An officer's own tier state (officer.tac), as he's spawned.
 function CopTiers.recruit(o: any): any
-	return { tier = o.spec.tier or 1 }
+	local m = o.member or {}
+	local spec = o.spec
+	local nade = spec.g and spec.g.nade
+	return {
+		tier = spec.tier or 1,
+		armor = spec.armor == true,
+		role = m.role,
+		side = m.side or 1,
+		slot = m.slot or 0,
+		close = m.close or FLANK_CLOSE,
+		round = false, -- (a flanker: he's got round them, and turns in)
+		nextNade = if nade then K.now() + rng:NextNumber(3, 7) else math.huge,
+	}
 end
 
 -- An officer died (Cops' died), n went up with their car (Cops' blowUp): the night's count, by tier.
@@ -239,21 +574,216 @@ function CopTiers.lost(v: any, n: number)
 	kills[tier] = (kills[tier] or 0) + n
 end
 
+-- How far he sees `p` (Cops' sees: `range` is its own, lit or dark, chase and all): his tier's
+-- eyes on it.
+function CopTiers.sight(o: any, _p: Player, range: number): number
+	return range * (o.spec.sight or 1)
+end
+
+-- Plate ----------------------------------------------------------------------------------------------
+
+-- What a hit takes off a plated officer (Cops' hurt, which has `dmg` for anyone else: all he has
+-- for a round or a blast close by). A round: the Damage of the gun in their hands (HeadDamage to
+-- the head). A blast: ARMOR_BLAST within Grenades' kill radius, ARMOR_BLAST_FAR further out, once
+-- a blast however many times it reaches him. Anything else (the bat, the axe, a car, fire): as
+-- Cops had it.
+function CopTiers.armor(o: any, dmg: number, by: Player?, cause: string): number
+	local tac = o.tac
+	local t = K.now()
+	local out = dmg
+	local b = K.lastBlast()
+	local near = b ~= nil and t - b.t < 0.7 and (o.root.Position - b.pos).Magnitude < 20
+	if cause == "Blast" or (near and (cause == "Gun" or cause == "Hit")) then
+		if t - (tac.blastAt or -10) < 0.7 then
+			out = 0
+		else
+			tac.blastAt = t
+			local close = b ~= nil and (o.root.Position - b.pos).Magnitude <= ARMOR_BLAST_NEAR
+			out = if close then ARMOR_BLAST else ARMOR_BLAST_FAR
+		end
+	elseif cause == "Gun" then
+		out = 1
+		local G = K.game()
+		local equipped = G and G.Items and G.Items.equipped
+		if tac.as or (by and typeof(equipped) == "function") then
+			local ok, id = true, nil
+			if not tac.as then
+				ok, id = pcall(equipped, by)
+			end
+			local gun = tac.as or (if ok then Config.Guns[tostring(id)] else nil) -- (tac.as: career killcop's gun)
+			if gun then
+				out = if tac.head then gun.HeadDamage or gun.Damage else gun.Damage
+				if not out or out <= 0 then
+					out = gun.BoltDamage or gun.GlobDamage or 1 -- (the fire staff's bolt, a glob)
+				end
+			end
+		end
+	end
+	tac.head = nil
+	if out < o.hp and out > 0 and t - (tac.clankAt or -10) > 0.25 then
+		-- (The plate rings: he's hit, and still coming.)
+		tac.clankAt = t
+		Net.Event:FireAllClients("Sfx", "CareerClank", o.root.Position, {
+			Volume = 0.5,
+			PlaybackSpeed = 0.8 + rng:NextNumber(0, 0.25),
+			RollOffMaxDistance = 90,
+		})
+	end
+	return out
+end
+
+-- A kill some other part dealt him outright (a grenade's, the nitrogen's bat: Bystanders.kill): a
+-- plated officer with plate left is knocked flat instead. What it took off him, his plate counted
+-- already (armor, through Cops' onShot and onBonk).
+function CopTiers.shrugs(o: any?): boolean
+	return o ~= nil and o.tac ~= nil and o.tac.armor == true and o.state ~= "Dead" and o.hp > 0
+end
+
 -- Fighting --------------------------------------------------------------------------------------------
 
--- Every round an officer fires (Cops' fire): counted, and whether it lands.
-function CopTiers.tally(o: any, hit: boolean): boolean
+-- Every round an officer fires (Cops' fire): counted, and whether it lands. One that would land
+-- inside HIT_GRACE of the last police round to land on them doesn't.
+function CopTiers.tally(o: any, hit: boolean, target: Player?): boolean
 	local key = (o.spec and (o.spec.weapon or o.spec.gun)) or "Pistol"
 	bench.shots[key] = (bench.shots[key] or 0) + 1
+	if hit and target then
+		local t = os.clock()
+		if t - (landedAt[target] or -10) < HIT_GRACE then
+			hit = false
+		else
+			landedAt[target] = t
+		end
+	end
 	if hit then
 		bench.hits[key] = (bench.hits[key] or 0) + 1
 	end
 	return hit and not bench.dry
 end
 
--- His weapon's own way of firing, in Cops' Pursue with `p` in his sights at `d` studs: a burst
--- (the automatic rifle's). True when it took his tick; false for a gun fired a round at a time
--- (Cops' own shot, as ever).
+local function fighting(o: any, p: Player): boolean
+	return o.state == "Pursue" and o.target == p and o.model.Parent ~= nil and not Bystanders.isDown(o.model)
+end
+
+-- A burst or a volley: n rounds, `each` apart, after `lead` seconds (the aim; a motor winding up).
+local function volley(o: any, p: Player, r: BasePart, w: any, t: number)
+	local n, lead = w.burst, 0.3 + (w.spin or 0)
+	o.nextShot = t + w.gap + rng:NextNumber(0, w.jitter)
+	o.holdUntil = t + lead + (n - 1) * w.each + 0.1
+	K.stand(o)
+	K.face(o, r.Position)
+	if w.spin then
+		K.muzzle(o, r.Position) -- (up and aimed while it winds)
+		Net.Event:FireAllClients("CareerCops", "spin", o.head or o.root, lead + (n - 1) * w.each)
+	end
+	task.delay(lead, function()
+		for i = 1, n do
+			if not fighting(o, p) then
+				return
+			end
+			local now_ = K.rootOf(p)
+			if now_ then
+				K.face(o, now_.Position)
+			end
+			o.tac.mute = i > 1 -- (one Noise a volley: Cops' fire)
+			K.fire(o, p)
+			o.tac.mute = nil
+			if i < n then
+				task.wait(w.each)
+			end
+		end
+	end)
+end
+
+-- The flamethrower: `spray` seconds of the stream, five ticks a second, the nozzle swinging after
+-- them a part of the way each tick (it can be outrun round him), out to its reach or the first wall.
+local function spray(o: any, p: Player, r: BasePart, w: any, t: number)
+	o.nextShot = t + w.spray + w.gap + rng:NextNumber(0, w.jitter)
+	o.holdUntil = t + 0.25 + w.spray
+	K.stand(o)
+	K.face(o, r.Position)
+	local F = K.flame()
+	if not F or typeof(F.policeStream) ~= "function" then
+		return
+	end
+	local aim = r.Position
+	K.muzzle(o, aim)
+	used("sprays")
+	task.delay(0.25, function()
+		for i = 1, math.floor(w.spray / 0.2 + 0.5) do
+			if not fighting(o, p) then
+				return
+			end
+			local now_ = K.rootOf(p)
+			if now_ then
+				aim = aim:Lerp(now_.Position, 0.45)
+			end
+			K.face(o, aim)
+			local from = K.muzzle(o, aim)
+			local dir = aim - from
+			dir = if dir.Magnitude > 0.5 then dir.Unit else o.root.CFrame.LookVector
+			local to = from + dir * w.reach
+			to = wall(from, to) or to
+			-- (The floor it lands on is lit every other tick: a patch each would be a carpet of them.)
+			local opts = { burn = w.burn, life = w.life, patch = i % 2 == 1 }
+			local caught = try("the stream", F.policeStream, o.model, from, to, 0.2, opts)
+			if typeof(caught) == "number" and caught > 0 then
+				used("spray ticks that caught someone")
+			end
+			task.wait(0.2)
+		end
+	end)
+end
+
+-- The napalm launcher: one glob onto where they stand, a few studs off.
+local function lob(o: any, _p: Player, r: BasePart, w: any, t: number)
+	o.nextShot = t + w.gap + rng:NextNumber(0, w.jitter)
+	o.holdUntil = t + 0.8
+	K.stand(o)
+	K.face(o, r.Position)
+	local F = K.flame()
+	if not F or typeof(F.policeLob) ~= "function" then
+		return
+	end
+	local a, d = rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, w.scatter)
+	local to = K.ground(r.Position + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d))
+	local from = K.muzzle(o, to + Vector3.new(0, 12, 0))
+	used("globs")
+	try("a glob", F.policeLob, o.model, from, to, { splash = w.splash, radius = w.pool, life = w.life })
+end
+
+-- A grenade, thrown to come down `scatter` studs off them at the most: up and over, a second in
+-- the air, then it rolls. The pin's click and the ball itself are the tell.
+local function throw(o: any, r: BasePart, nade: any, t: number)
+	o.tac.nextNade = t + nade.gap + rng:NextNumber(0, nade.jitter)
+	o.holdUntil = math.max(o.holdUntil, t + 0.6)
+	K.stand(o)
+	K.face(o, r.Position)
+	local G = K.sibling("Grenades")
+	if not G or typeof(G.toss) ~= "function" then
+		return
+	end
+	local a, d = rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, nade.scatter)
+	local from = (o.head or o.root).Position + o.root.CFrame.LookVector * 1.4 + Vector3.new(0, 0.8, 0)
+	-- (Short of them by a few studs: it rolls on.)
+	local short = flat(from - r.Position)
+	short = if short.Magnitude > 6 then short.Unit * NADE_SHORT else Vector3.zero
+	local to = K.ground(r.Position + short + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d))
+	-- (About a second in the air, whatever the distance: the world's own gravity.)
+	local off = to - from
+	local air = math.clamp(flat(off).Magnitude / 32, 0.7, 1.1)
+	local vel = flat(off) / air + Vector3.new(0, (off.Y + 0.5 * workspace.Gravity * air * air) / air, 0)
+	used("grenades")
+	try("a grenade's throw", G.toss, from, vel, {
+		fuse = nade.fuse,
+		blast = function(at: Vector3)
+			CopTiers.blast(at, { share = nade.share })
+		end,
+	})
+end
+
+-- His weapon's own way of firing, in Cops' Pursue with `p` in front of him at `d` studs. True
+-- when it took his tick; false for a gun fired a round at a time (Cops' own shot, as ever) and
+-- whenever there's nothing to fire at.
 function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): boolean
 	local spec = o.spec
 	if pinned then
@@ -265,48 +795,193 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 			K.want(p, r.Position) -- (and they stay wanted: nobody wraps up and drives off mid-count)
 		end
 	end
-	local n = spec.burst
-	if not n then
+	local w = spec.g
+	if not w or w.kind == "round" then
 		return false
 	end
-	if
-		not K.wanted[p]
-		or p:GetAttribute("CareerDowned")
-		or d <= 5
-		or d >= spec.range
-		or t < o.nextShot
-		or t - o.lastSeenAt >= 0.4
-	then
+	if not K.wanted[p] or p:GetAttribute("CareerDowned") or d <= 5 or t - o.lastSeenAt >= 0.4 then
 		return false
 	end
-	o.nextShot = t + spec.gap + rng:NextNumber(0, spec.jitter)
-	o.holdUntil = t + 0.4 + (n - 1) * spec.each
-	K.stand(o)
-	K.face(o, r.Position)
-	task.delay(0.3, function()
-		for i = 1, n do
-			if o.state ~= "Pursue" or o.target ~= p or not o.model.Parent or Bystanders.isDown(o.model) then
-				return
-			end
-			local now_ = K.rootOf(p)
-			if now_ then
-				K.face(o, now_.Position)
-			end
-			K.fire(o, p)
-			if i < n then
-				task.wait(spec.each)
-			end
+	local nade = w.nade
+	if nade and t >= o.tac.nextNade and d >= nade.near and d <= nade.far then
+		throw(o, r, nade, t)
+		return true
+	end
+	if t < o.nextShot then
+		return false
+	end
+	if w.kind == "burst" then
+		if d >= w.range then
+			return false
 		end
-	end)
+		volley(o, p, r, w, t)
+	elseif w.kind == "stream" then
+		if d >= w.reach then
+			return false
+		end
+		spray(o, p, r, w, t)
+	elseif w.kind == "lob" then
+		if d < w.near or d > w.far then
+			return false
+		end
+		lob(o, p, r, w, t)
+	else
+		return false
+	end
 	return true
 end
 
--- Where he heads after `p` and how fast: Cops' own goal at his tier's pace (the bench: nowhere).
-function CopTiers.advance(o: any, _p: Player, _r: BasePart, goal: Vector3, _t: number): (Vector3, number)
-	if pinned then
-		return o.root.Position, 0
+-- Tactics ---------------------------------------------------------------------------------------------
+-- 2026-12-14, the owner: "they may have actual combat techniques ... flank you, and have advanced
+-- techniques". A Super SWAT unit fights along a front: the line from the one they're after to
+-- where its miniguns are. The two miniguns stand off (PIN_AT at the most, PIN_NEAR at the least:
+-- nearer, they back out), PIN_SPREAD either side of that line, and pin: a volley, then (COVER)
+-- behind whatever's within a few steps till the next. The other two go round, one each side: out
+-- on their own sides (FLANK_OUT degrees off the front, as wide as FLANK_WIDE studs), then in from
+-- behind the shoulder (FLANK_IN) till they're square on the side at the least (FLANK_SIDE): the
+-- flamethrower right up to its reach, the grenadier to FLANK_CLOSE, throwing as he comes. A
+-- napalm launcher stands further back off to one side and lobs over the rest. Everyone keeps his
+-- own lane, so they come spread out, from three sides; and nobody walks up to cuff someone who's
+-- still on their feet: that's for the downed. (Their truck drives to where the wanted are, as
+-- every police car does: let out beside them, each goes to his place from there.)
+
+-- The unit's front: the flat way from `anchor` (where the one they're after is) to its miniguns
+-- (to all of it, with none), kept while it holds and looked at again every few seconds.
+local function frontOf(u: any, anchor: Vector3, t: number): Vector3
+	local sq = squads[u]
+	if not sq then
+		sq = { bearing = nil, at = -100 }
+		squads[u] = sq
 	end
-	return goal, o.spec.pursue
+	if not sq.bearing or t - sq.at > 6 then
+		local sum, n, all, m = Vector3.zero, 0, Vector3.zero, 0
+		for _, o in u.officers do
+			if K.canTask(o) and o.tac then
+				all += o.root.Position
+				m += 1
+				if o.tac.role == "pin" then
+					sum += o.root.Position
+					n += 1
+				end
+			end
+		end
+		local mid = if n > 0 then sum / n elseif m > 0 then all / m else nil
+		local off = if mid then flat(mid - anchor) else Vector3.zero
+		if off.Magnitude > 4 then
+			sq.bearing, sq.at = off.Unit, t
+		end
+	end
+	return sq.bearing or Vector3.zAxis
+end
+
+-- Somewhere within COVER_REACH of him that the one at `eye` can't see into, and that he can walk
+-- straight to: the nearest of a ring of spots round him (nil: he's in the open).
+local function findCover(o: any, eye: Vector3): Vector3?
+	local me = o.root.Position
+	local best, bestD = nil, math.huge
+	for _, radius in { 4, COVER_REACH } do
+		for i = 0, 7 do
+			local a = i * math.pi / 4
+			local spot = K.ground(me + Vector3.new(math.cos(a) * radius, 0, math.sin(a) * radius))
+			local chest = spot + Vector3.new(0, 3.5, 0)
+			if math.abs(spot.Y - (me.Y - 3)) < 3 and wall(chest, eye) ~= nil and wall(me, chest) == nil then
+				local d = (spot - me).Magnitude
+				if d < bestD then
+					best, bestD = spot, d
+				end
+			end
+		end
+		if best then
+			break
+		end
+	end
+	return best
+end
+
+-- Standing where he is, facing them; a pinning officer between volleys goes behind something.
+local function hold(o: any, r: BasePart?, t: number): (Vector3, number)
+	local tac = o.tac
+	local me = o.root.Position
+	if COVER and r and tac.role == "pin" and not tac.cover and o.nextShot - t > 1.4 and t >= (tac.coverAt or 0) then
+		tac.coverAt = t + 2
+		local head = r.Parent and r.Parent:FindFirstChild("Head")
+		local spot = findCover(o, if head and head:IsA("BasePart") then head.Position else r.Position)
+		if spot then
+			tac.cover, tac.post = spot, me
+			tac.coverUntil = math.min(o.nextShot - 0.9, t + COVER_MAX)
+		end
+	end
+	if r then
+		K.face(o, r.Position)
+	end
+	return me, 0
+end
+
+-- Where he heads after `p` and how fast. Tiers 1 and 2: Cops' own goal at his tier's pace. Tier 3
+-- and up, after someone wanted and on their feet: his place in the unit (Tactics). `r` nil: he's
+-- hunting, to where they were last seen (`goal`).
+function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: number): (Vector3, number)
+	if pinned then
+		return o.root.Position, 0 -- (the bench: nowhere)
+	end
+	local tac, spec = o.tac, o.spec
+	local pace = if r then spec.pursue else spec.hunt
+	if not tac.role or not K.wanted[p] or p:GetAttribute("CareerDowned") then
+		return goal, pace
+	end
+	local me = o.root.Position
+	-- (Behind cover between volleys, then back out to where he fired from.)
+	if tac.cover then
+		if t < tac.coverUntil and r then
+			if flat(tac.cover - me).Magnitude < 1.2 then
+				return me, 0
+			end
+			return tac.cover, pace
+		end
+		tac.cover = nil
+	end
+	if tac.post then
+		if r and flat(tac.post - me).Magnitude > 1.5 and t - o.lastSeenAt > 0.3 and t < (tac.coverUntil or 0) + 3 then
+			return tac.post, pace
+		end
+		tac.post = nil
+	end
+	if o.noPath then
+		return goal, pace -- (no way found to his place: straight at them, as anyone)
+	end
+	local front = frontOf(o.unit, goal, t)
+	local off = flat(me - goal)
+	local d = off.Magnitude
+	local seen = r ~= nil and t - o.lastSeenAt < 1
+	if tac.role == "pin" or tac.role == "lob" then
+		local R = if tac.role == "pin" then PIN_AT else LOB_AT
+		if d > R + 6 or (r and d < (if tac.role == "pin" then PIN_NEAR else LOB_NEAR)) then
+			-- (Up his own lane; and back out along it when they're on top of him, or his truck
+			-- let him out beside them.)
+			return K.ground(goal + turned(front, tac.slot) * R), pace
+		elseif seen then
+			return hold(o, r, t) -- (he has them: no nearer than he needs to be)
+		end
+		return goal, pace -- (close, and they're out of sight: in till he has them)
+	end
+	-- A flanker: out on his side (as wide as he is, up to FLANK_WIDE), then in from behind their
+	-- shoulder to his own reach, and no nearer.
+	local side = tac.side
+	local round = degreesTo(front, off) * side -- (degrees round them he is, on his own side)
+	if not tac.round and d < FLANK_WIDE + 16 and round > FLANK_ROUND then
+		tac.round = true
+	end
+	local w = spec.g
+	local close = if w and w.kind == "stream" then w.reach - 5 else tac.close
+	if not tac.round then
+		return K.ground(goal + turned(front, side * FLANK_OUT) * math.clamp(d, close, FLANK_WIDE)), pace
+	end
+	if seen and d <= close + 3 and d >= close - FLANK_GIVE and round > FLANK_SIDE then
+		return hold(o, r, t) -- (at their side or behind it, in reach)
+	elseif d < FLANK_WIDE + 20 and (r or d > close + 3) then
+		return K.ground(goal + turned(front, side * FLANK_IN) * close), pace
+	end
+	return goal, pace
 end
 
 -- Their own blasts -------------------------------------------------------------------------------------
@@ -336,10 +1011,7 @@ function CopTiers.blast(pos: Vector3, opts: { [string]: any }?)
 	table.insert(ownBlasts, { pos = pos, t = os.clock() })
 	local o = if opts then table.clone(opts) else {}
 	o.police = true
-	local ok, err = pcall(G.explode, pos, nil, o)
-	if not ok then
-		warn("[CopTiers] a police blast failed: " .. tostring(err))
-	end
+	try("a police blast", G.explode, pos, nil, o)
 end
 
 -- A heist ---------------------------------------------------------------------------------------------
@@ -350,12 +1022,20 @@ end
 
 function CopTiers.clear()
 	table.clear(kills)
-	kills[1], kills[2] = 0, 0
+	for i = 1, #TIERS + 1 do
+		kills[i] = 0
+	end
+	table.clear(reserve)
+	for i, T in TIERS do
+		reserve[i] = T.reserve or 0
+	end
+	table.clear(told)
 	forced = nil
 	pinned = nil
 	table.clear(ownBlasts)
 	table.clear(bench.shots)
 	table.clear(bench.hits)
+	table.clear(bench.used)
 	bench.t0, bench.dry = os.clock(), false
 end
 
@@ -377,6 +1057,9 @@ local function benchText(): string
 			rows,
 			string.format("%s %d fired, %d landed (%.0f%%)", gun, n, h, if n > 0 then h * 100 / n else 0)
 		)
+	end
+	for what, n in bench.used do
+		table.insert(rows, string.format("%s %d", what, n))
 	end
 	table.sort(rows)
 	return string.format(
@@ -400,6 +1083,44 @@ local function officersOut(): { any }
 	return list
 end
 
+-- Every tier-3 officer out, from `player`: his unit, gun, part, plate, state, how far off and how
+-- many degrees round them from his unit's front.
+local function squadText(player: Player): string
+	local r = K.rootOf(player)
+	if not r then
+		return "no character"
+	end
+	local rows = {}
+	for _, o in officersOut() do
+		if o.tac and o.tac.role then
+			local off = flat(o.root.Position - r.Position)
+			local front = frontOf(o.unit, r.Position, K.now())
+			table.insert(
+				rows,
+				string.format(
+					"#%d %s %s%s hp%g %s %.0f studs %+.0f° (seen %.1fs ago, fires in %.1fs)",
+					o.unit.id,
+					o.spec.weapon,
+					o.tac.role,
+					if o.tac.role == "flank"
+						then (if o.tac.round then " (round)" else " (wide)")
+						elseif o.tac.cover then " (in cover)"
+						else "",
+					o.hp,
+					o.state,
+					off.Magnitude,
+					degreesTo(front, off),
+					math.min(K.now() - o.lastSeenAt, 99),
+					math.max(o.nextShot - K.now(), 0)
+				)
+			)
+		end
+	end
+	return if #rows > 0
+		then table.concat(rows, " · ")
+		else "no tier-3 officer out (career tier 3, and wait for the truck)"
+end
+
 -- Night debug (`career <sub>`), added to Cops' own:
 --   tier [n]            the tier now, the night's dead by tier; n: the response held at tier n, and a
 --                       unit of it sent to hunt you
@@ -410,15 +1131,23 @@ end
 --                       yard), dry, the count reset: what they land a second from there. With
 --                       nobody out yet: whoever comes stands where he first sees you (no cuffs)
 --   ff [control]        no friendly fire: a police blast at every officer's feet and every police
---                       car, police fire under each for 3 s, and what it cost them (nothing).
---                       control: the same blast as nobody's, which does hurt them
+--                       car, police fire under each for 3 s, their own stream across each officer
+--                       and a glob onto him, and what it cost them (nothing). control: the same
+--                       blast as nobody's, which does hurt them
+--   killcop [gun] [head]  the nearest officer on his feet takes that gun's rounds (Config.Guns: Pistol,
+--                       Rifle, Minigun; with none named, the one in your hands) as server/Gun lands
+--                       them, every one a hit, till he's dead: how many it took, and how long that
+--                       is at the gun's own rate (the best a player can do: no misses)
+--   squad               every tier-3 officer out: his gun, his part, his plate, and where he is
+--                       from you (studs, and degrees round you from his unit's front)
+--   track [secs]        the same, a line a second for that long (12): a unit coming round you
 function CopTiers.debug(d: { [string]: any })
 	if not POLICE_TIERS then
 		return
 	end
 	d.tier = function(player: Player, arg: any): string
 		local n = tonumber(arg)
-		local said = ""
+		local sent = ""
 		if n then
 			n = math.clamp(math.floor(n), 1, #TIERS)
 			forced = n
@@ -428,14 +1157,16 @@ function CopTiers.debug(d: { [string]: any })
 				return "no character"
 			end
 			K.want(player, r.Position)
-			said = if K.dispatch(r.Position, "swat")
+			sent = if K.dispatch(r.Position, "swat")
 				then string.format("a tier %d unit's on its way · ", n)
 				else "nothing left to send · "
 		end
 		local T = TIERS[CopTiers.tier()]
 		local dead = {}
 		for i, k in kills do
-			table.insert(dead, string.format("tier %d: %d", i, k))
+			if i <= #TIERS then
+				table.insert(dead, string.format("tier %d: %d", i, k))
+			end
 		end
 		local out = {}
 		for _, o in officersOut() do
@@ -443,7 +1174,7 @@ function CopTiers.debug(d: { [string]: any })
 		end
 		return string.format(
 			"%stier %d (%s)%s · officers dead tonight %d (%s) · out: %s",
-			said,
+			sent,
 			CopTiers.tier(),
 			T.name,
 			if forced then ", held there" else "",
@@ -456,6 +1187,7 @@ function CopTiers.debug(d: { [string]: any })
 		if string.lower(tostring(arg or "")) == "reset" then
 			table.clear(bench.shots)
 			table.clear(bench.hits)
+			table.clear(bench.used)
 			bench.t0 = os.clock()
 		end
 		return benchText()
@@ -498,15 +1230,17 @@ function CopTiers.debug(d: { [string]: any })
 			-- (An arc across the front of them, 9 degrees apart: every one a clear line.)
 			local a_ = base + math.rad(9) * (i - (#list + 1) / 2)
 			local spot = K.ground(r.Position + Vector3.new(math.sin(a_), 0, math.cos(a_)) * dist + Vector3.new(0, 3, 0))
-			o.root.CFrame =
-				CFrame.lookAt(spot + Vector3.new(0, 3, 0), Vector3.new(r.Position.X, spot.Y + 3, r.Position.Z))
+			local up = Vector3.new(0, 3 * (o.spec.scale or 1), 0)
+			o.root.CFrame = CFrame.lookAt(spot + up, Vector3.new(r.Position.X, spot.Y + up.Y, r.Position.Z))
 			o.holdUntil, o.nextShot = 0, t + rng:NextNumber(0.3, 1.2)
+			o.tac.cover, o.tac.post = nil, nil
 			K.pursue(o, player, r.Position, t)
 		end
 		pinned = dist
 		bench.dry = true
 		table.clear(bench.shots)
 		table.clear(bench.hits)
+		table.clear(bench.used)
 		bench.t0 = os.clock()
 		return string.format(
 			"%d officers stood %d studs in front of you, after you, dry · career tierstats for the count, career bench off to let them go",
@@ -530,29 +1264,28 @@ function CopTiers.debug(d: { [string]: any })
 		end
 		local G = K.sibling("Grenades")
 		local F = K.flame()
-		for _, o in list do
-			local at = o.root.Position - Vector3.new(0, 2.5, 0)
+		local function at(pos: Vector3, body: Model?)
 			if control then
-				pcall(G.explode, at, nil)
-			else
-				CopTiers.blast(at)
-				if F then
-					pcall(F.patch, at, nil, { life = 3, hurt = true, police = true })
+				pcall(G.explode, pos, nil)
+				return
+			end
+			CopTiers.blast(pos)
+			if F then
+				pcall(F.patch, pos, nil, { life = 3, hurt = true, police = true })
+				if body then
+					-- (And their own stream across them, and a glob onto them.)
+					pcall(F.policeStream, body, pos + Vector3.new(6, 3, 0), pos + Vector3.new(-6, 3, 0), 0.2, {})
+					pcall(F.policeLob, nil, pos + Vector3.new(0, 8, 0), pos, { speed = 20 })
 				end
 			end
+		end
+		for _, o in list do
+			at(o.root.Position - Vector3.new(0, 2.5, 0), o.model)
 		end
 		for _, c in cars do
-			local at = c.at()
-			if control then
-				pcall(G.explode, at, nil)
-			else
-				CopTiers.blast(at)
-				if F then
-					pcall(F.patch, at, nil, { life = 3, hurt = true, police = true })
-				end
-			end
+			at(c.at(), nil)
 		end
-		task.wait(4) -- (the fallback's beat, a fire patch's ticks, a car's cooking)
+		task.wait(4) -- (the fallback's beat, a fire patch's ticks, a car's cooking, a glob's fall)
 		local hpAfter, carAfter, down, dead = 0, 0, 0, 0
 		for _, o in list do
 			hpAfter += math.max(o.hp, 0)
@@ -570,7 +1303,7 @@ function CopTiers.debug(d: { [string]: any })
 			if control then "CONTROL, a blast that's nobody's" else "the police's own",
 			#list,
 			#cars,
-			if control then "" else " and 3 s of fire",
+			if control then "" else ", 3 s of fire, a stream and a glob",
 			hp,
 			hpAfter,
 			dead,
@@ -578,6 +1311,71 @@ function CopTiers.debug(d: { [string]: any })
 			carHp,
 			carAfter
 		)
+	end
+	d.killcop = function(player: Player, arg: any): string
+		local a = tostring(arg or "")
+		local head = string.find(string.lower(a), "head", 1, true) ~= nil
+		local r = K.rootOf(player)
+		if not r then
+			return "no character"
+		end
+		local id = string.match(a, "^(%a+)")
+		if not id or string.lower(id) == "head" then
+			local G = K.game()
+			id = if G and G.Items then G.Items.equipped(player) else "Pistol"
+		end
+		local gun = Config.Guns[id :: string]
+		if not gun then
+			return "no such gun: " .. tostring(id) .. " (Pistol, Rifle, Minigun)"
+		end
+		local best, bestD = nil, math.huge
+		for _, o in officersOut() do
+			local dist = (o.root.Position - r.Position).Magnitude
+			if not Bystanders.isDown(o.model) and dist < bestD then
+				best, bestD = o, dist
+			end
+		end
+		if not best then
+			return "no officer on his feet"
+		end
+		local o = best
+		local was = o.hp
+		local rounds = 0
+		while o.state ~= "Dead" and rounds < 600 do
+			rounds += 1
+			o.tac.as = gun
+			Bystanders.shot(o.model, r.Position, player, nil, head)
+			o.tac.as = nil
+		end
+		local pulls = math.ceil(rounds / (gun.Pellets or 1))
+		local secs = (gun.SpinUp or 0) + (pulls - 1) * (gun.Cooldown or 0.2)
+		return string.format(
+			"%s %s (hp %g, %.0f studs off): %d %s of the %s%s%s · %.2f s of fire at its rate (every round a hit)",
+			o.kind,
+			o.spec.weapon or o.spec.gun,
+			was,
+			bestD,
+			rounds,
+			if (gun.Pellets or 1) > 1 then "pellets" else "rounds",
+			gun.Id or tostring(id),
+			if head then ", to the head" else "",
+			if o.state == "Dead" then " killed him" else " and he's still up",
+			secs
+		)
+	end
+	d.squad = function(player: Player): string
+		return squadText(player)
+	end
+	d.track = function(player: Player, arg: any): string
+		local secs = math.clamp(tonumber(arg) or 12, 1, 40)
+		local lines = {}
+		for i = 0, secs do
+			table.insert(lines, string.format("t+%d: %s", i, squadText(player)))
+			if i < secs then
+				task.wait(1)
+			end
+		end
+		return table.concat(lines, "\n")
 	end
 end
 

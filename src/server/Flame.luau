@@ -1319,6 +1319,140 @@ local function aimAt(from: Vector3, to: Vector3, speed: number, g: number, high:
 	return (level.Unit * math.cos(angle) + Vector3.yAxis * math.sin(angle)).Unit
 end
 
+-- The police's own fire ---------------------------------------------------------------------------
+-- 2026-12-14 (Career/CopTiers; the owner: "super swat police ... some will have flame throwers,
+-- napalm ... they dont deal any damage to each other, their weapons dont hurt each other"). Their
+-- flamethrower's stream and their launcher's globs, with the police's own numbers. Unlike the
+-- crew's, this fire burns players (the crew never burn in their own); like every patch it sets a
+-- creature that walks through it alight. It burns no officer and cooks no car (a patch's
+-- `police`, the header), and nobody answers for it.
+local policeNight = 0 -- (Flame.clear: a glob still in the air when the heist ended never lands)
+
+-- Players in fire the police lit: `amount` off each within `reach` of the line a → b (wider by
+-- `flare` a stud along it: a cone), never one in a seat (the car's in the way), hidden or down
+-- and out. How many it caught.
+local function policeBurn(a: Vector3, b: Vector3, reach: number, flare: number, amount: number): number
+	local d = b - a
+	local len = d.Magnitude
+	local dir = if len > 0.01 then d.Unit else Vector3.yAxis
+	local n = 0
+	for _, pl in Players:GetPlayers() do
+		local c = pl.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if
+			not h
+			or not r
+			or h.Health <= 0
+			or h.SeatPart
+			or pl:GetAttribute("Status") ~= "Alive"
+			or pl:GetAttribute("Hidden")
+			or pl:GetAttribute("InCutscene")
+		then
+			continue
+		end
+		local along = math.clamp((r.Position - a):Dot(dir), 0, len)
+		if (r.Position - (a + dir * along)).Magnitude <= reach + along * flare then
+			n += 1
+			if amount >= h.Health then
+				pl:SetAttribute("DeathCause", "Burned")
+			end
+			h:TakeDamage(amount)
+		end
+	end
+	return n
+end
+
+-- One tick, `dt` seconds, of an officer's flamethrower from its nozzle at `from` to `to` (where
+-- CopTiers aimed it: the stream's end, this side of any wall). Every client draws it ("FlameFx",
+-- the players' stream, from `shooter`'s nozzle). A player in it takes opts.burn hp a second
+-- (default 10); creatures at its end catch; the floor it lands on is left burning opts.life
+-- seconds (default 6), a patch of the police's own that burns players (opts.patch false: none).
+-- How many players it caught.
+function Flame.policeStream(shooter: Model, from: Vector3, to: Vector3, dt: number, opts: { [string]: any }?): number
+	local o = opts or {}
+	Net.Event:FireAllClients("FlameFx", shooter, from, to)
+	if (to - from).Magnitude < 0.5 then
+		return 0
+	end
+	local n = policeBurn(from, to, 2.4, 0.09, (if typeof(o.burn) == "number" then o.burn else 10) * dt)
+	pcall(Flame.igniteNear, to, 4, nil, { damage = 0 })
+	if o.patch ~= false then
+		refreshFloor()
+		local floor = floorUnder(to, Vector3.yAxis, STREAM_DROP)
+		if floor then
+			startPatch(floor, nil, if typeof(o.life) == "number" then o.life else 6, true, nil, true)
+		end
+	end
+	return n
+end
+
+-- A glob of napalm from an officer's launcher at `from`, lobbed onto `to` (the mortar's steep arc
+-- unless opts.high is false; opts.speed studs/s, default 60, under the launcher's own gravity).
+-- Every client draws it as a player's ("NapalmFx" / "NapalmHit"). Where it comes down, worked out
+-- here once (the arc a tenth of a second at a time, past everybody): a pool of the police's own
+-- fire opts.radius wide (default 7) for opts.life seconds (default 8) that burns players, opts.splash
+-- hp (default 12) off any player within opts.reach (default 5) of the burst, and creatures there
+-- alight. Returns its seconds in the air (the tell: it can be seen coming all that way).
+function Flame.policeLob(shooter: Model?, from: Vector3, to: Vector3, opts: { [string]: any }?): number
+	local o = opts or {}
+	local gun = Config.Guns.NapalmLauncher or {}
+	local g = gun.GlobGravity or 55
+	local speed = if typeof(o.speed) == "number" then o.speed else 60
+	local vel = aimAt(from, to, speed, g, o.high ~= false) * speed
+	globSeq += 1
+	local id = globSeq
+	Net.Event:FireAllClients("NapalmFx", shooter, id, from, vel)
+	refreshFloor()
+	local fall = Vector3.new(0, -g, 0)
+	local at, t = from, 0
+	local hitAt: Vector3?, normal = nil, Vector3.yAxis
+	for _ = 1, 90 do
+		local nt = t + 0.1
+		local nextAt = from + vel * nt + fall * (0.5 * nt * nt)
+		local seg = nextAt - at
+		local r = workspace:Raycast(at, seg, floorParams)
+		if r then
+			hitAt, normal = r.Position, r.Normal
+			t += 0.1 * r.Distance / math.max(seg.Magnitude, 0.01)
+			if r.Material == Enum.Material.Water then
+				hitAt = nil -- (into water: it goes out)
+				at = r.Position
+			end
+			break
+		end
+		at, t = nextAt, nt
+		if at.Y < workspace.FallenPartsDestroyHeight then
+			break
+		end
+	end
+	local night = policeNight
+	task.delay(t, function()
+		if night ~= policeNight then
+			return
+		end
+		if not hitAt then
+			Net.Event:FireAllClients("NapalmHit", id, at, Vector3.yAxis, "Gone")
+			return
+		end
+		Net.Event:FireAllClients("NapalmHit", id, hitAt, normal, "World")
+		refreshFloor()
+		local floor = floorUnder(hitAt, normal)
+		if floor then
+			local radius = if typeof(o.radius) == "number" then o.radius else 7
+			startPatch(floor, nil, if typeof(o.life) == "number" then o.life else 8, true, radius, true)
+		end
+		local centre = hitAt + normal * 0.6
+		local reach = if typeof(o.reach) == "number" then o.reach else 5
+		policeBurn(centre, centre, reach, 0, if typeof(o.splash) == "number" then o.splash else 12)
+		pcall(Flame.igniteNear, centre, reach, nil, { damage = gun.GlobDamage or 1 })
+		if Game.Noise then
+			Game.Noise.emit(centre, (gun.Noise or 180) / 2, "Flame", nil)
+		end
+	end)
+	return t
+end
+
 -- The way `player` faces, tipped `degrees` up from level (-90 straight down); nil with no body.
 local function debugAim(player: Player, degrees: any, default: number): (Vector3?, Vector3?)
 	local c = player.Character
@@ -1435,6 +1569,7 @@ end
 -- (Flame.clear: the globs in the air go out too.)
 local clearFires = Flame.clear
 function Flame.clear()
+	policeNight += 1 -- (the police's globs still in the air: they never land)
 	for _, g in globs do
 		Net.Event:FireAllClients("NapalmHit", g.id, g.at, Vector3.yAxis, "Gone")
 	end

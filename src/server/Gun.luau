@@ -875,6 +875,71 @@ local function builder(gun)
 	end
 end
 
+-- 2026-12-14 (Career/Armed: the police's heavy weapons are the players' own, on an officer): gun
+-- `id` as it sits in a player's hand, in nobody's. The store's model when there's one, else the
+-- part-built one above (the fire guns' pilot flame lit), its grip frame at the origin (barrel -Z,
+-- top +Y) and the model's pivot there, every part welded to the first. Returns the model, that
+-- first part and the muzzle in the grip frame; nil when there's no such gun or it won't build.
+function Gun.replica(id: string): (Model?, BasePart?, Vector3?)
+	local gun = Config.Guns[id]
+	if not gun or not Game or not Game.Items then
+		return nil, nil, nil
+	end
+	local rig = Instance.new("Model")
+	local hand = Instance.new("Part")
+	hand.Name = "RightHand"
+	hand.Anchored = true
+	hand.Size = Vector3.new(1, 1, 1)
+	hand.CFrame = grip(false):Inverse() -- (so the gun's own frame is the world's)
+	hand.Parent = rig
+	local ok, built = pcall(fromTemplate, rig, hand, false, gun)
+	if not (ok and built) then
+		local half = rig:FindFirstChild("Held" .. id)
+		if half then
+			half:Destroy()
+		end
+		local okP, err = pcall(PRIMITIVES[id] or primitivePistol, rig, hand, false, gun)
+		if not okP then
+			warn("[Gun] a replica of the " .. id .. " failed:", err)
+			rig:Destroy()
+			return nil, nil, nil
+		end
+	end
+	if gun.Flame then
+		pcall(addPilot, rig, gun)
+	end
+	local m = rig:FindFirstChild("Held" .. id)
+	local first = m and (m:FindFirstChild("Handle") or m:FindFirstChild("Grip") or m:FindFirstChildWhichIsA("BasePart"))
+	if not m or not m:IsA("Model") or not first or not first:IsA("BasePart") then
+		rig:Destroy()
+		return nil, nil, nil
+	end
+	local handle: BasePart = if m.PrimaryPart then m.PrimaryPart else first
+	local tip = muzzleOf(m) or Vector3.new(0, 0.22, -gun.Length * 0.8)
+	-- Off the hand, onto its own first part.
+	for _, d in m:GetDescendants() do
+		if d:IsA("Weld") and d.Part0 == hand then
+			local part = d.Part1
+			if part == handle or not part then
+				d:Destroy()
+			else
+				d.Part0 = handle
+				d.C0 = handle.CFrame:ToObjectSpace(part.CFrame)
+				d.C1 = CFrame.identity
+			end
+		elseif d:IsA("Attachment") and (d.Name == "AimGrip" or d.Name == "AimSupport") then
+			d:Destroy() -- (client/Avatar's marks for a player's hold: nobody's holding this one that way)
+		end
+	end
+	m.PrimaryPart = handle
+	handle.PivotOffset = handle.CFrame:Inverse()
+	m.Name = "Replica" .. id
+	m:SetAttribute("Item", nil)
+	m.Parent = nil
+	rig:Destroy()
+	return m, handle, tip
+end
+
 -- The shot ------------------------------------------------------------------------------------
 
 local castParams = RaycastParams.new()

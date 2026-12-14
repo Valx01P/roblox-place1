@@ -8,6 +8,11 @@
 --   Shots ("CareerCops" "shot", from, to, hit, gun): the pistol's or the rifle's crack, a muzzle
 --   flash (a light and a brief spark) and a faint tracer, out of the officer's barrel (`from` is
 --   his gun's muzzle: server Career/Armed).
+--   2026-12-14, the tiers (server Career/CopTiers): "AK", the automatic rifle's burst, and
+--   "Minigun", a Super SWAT's: each of its rounds drawn as two (a second crack and tracer a
+--   twentieth of a second on, a little off the first), so ten a second sound like the motor
+--   they are. Before a volley its motor winds up ("spin", part, seconds): the players' minigun's
+--   whir from his gun, rising, for that long. That whir is the tell: rounds follow it.
 --   Radio ("radio", part): a short, quiet burst of dispatch chatter from an officer's shoulder or a
 --   car (sound only).
 --   Cuffs ("cuff", 0..1 | nil): an officer has hold of you, the screen closes in, one quiet line
@@ -44,6 +49,9 @@ local SHOT = {
 	-- (2026-12-14, POLICE_TIERS: the automatic rifle some SWAT carry. A burst is three of these a
 	-- tenth of a second apart, so each is a little quieter than the one aimed round.)
 	AK = { sound = "RifleShot", stop = 0.9, volume = 0.62 },
+	-- (The players' minigun's own: the rifle's crack cut short, higher and quieter. twin: each
+	-- round drawn as two.)
+	Minigun = { sound = "RifleShot", stop = 0.3, volume = 0.3, speed = 1.2, twin = true },
 }
 
 local function camPos(): Vector3
@@ -317,14 +325,19 @@ local function fxPart(cf: CFrame, size: Vector3): Part
 	return p
 end
 
-local function shot(from: any, to: any, hit: any, gun: any)
+local function shot(from: any, to: any, hit: any, gun: any, twin: boolean?)
 	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
 		return
 	end
-	local g = SHOT[if typeof(gun) == "string" then gun else "Pistol"] or SHOT.Pistol
+	local g: any = SHOT[if typeof(gun) == "string" then gun else "Pistol"] or SHOT.Pistol
+	if g.twin and not twin then
+		-- (The minigun's other barrel: the same round again a beat on, a little off the first.)
+		local off = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 3
+		task.delay(0.05, shot, from, to + off, false, gun, true)
+	end
 	oneShot(g.sound, from, {
 		Volume = g.volume,
-		PlaybackSpeed = 0.96 + math.random() * 0.08,
+		PlaybackSpeed = (0.96 + math.random() * 0.08) * (g.speed or 1),
 		PlaybackRegionsEnabled = true,
 		PlaybackRegion = NumberRange.new(0, g.stop),
 		RollOffMinDistance = 20,
@@ -360,8 +373,8 @@ local function shot(from: any, to: any, hit: any, gun: any)
 			tracer:Destroy()
 		end)
 	end
-	if hit ~= true then
-		-- (A miss: something nearby takes it.)
+	if hit ~= true and not twin and (not g.twin or math.random() < 0.35) then
+		-- (A miss: something nearby takes it. A minigun's: one in three of them heard.)
 		oneShot("PropBump", to, { Volume = 0.25, PlaybackSpeed = 1.6, RollOffMaxDistance = 40 }, 2)
 	end
 end
@@ -383,6 +396,39 @@ local function radio(part: any)
 		RollOffMinDistance = 3,
 		RollOffMaxDistance = 28,
 	}, 5)
+end
+
+-- A minigun's motor winding up on an officer ("spin", part, seconds): the players' own whir
+-- (MinigunSpin), rising, for that long.
+local function spin(part: any, seconds: any)
+	if typeof(part) ~= "Instance" or not part:IsA("BasePart") or typeof(seconds) ~= "number" or not Audio then
+		return
+	end
+	if (part.Position - camPos()).Magnitude > 220 then
+		return
+	end
+	local s = Audio.loopAt("MinigunSpin", part, {
+		Volume = 0.1,
+		PlaybackSpeed = 0.6,
+		RollOffMinDistance = 12,
+		RollOffMaxDistance = 170,
+	})
+	if not s then
+		return
+	end
+	local life = math.clamp(seconds, 0.2, 8)
+	TweenService:Create(s, TweenInfo.new(math.min(0.9, life), Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Volume = 0.6,
+		PlaybackSpeed = 1.6,
+	}):Play()
+	task.delay(life, function()
+		if s.Parent then
+			TweenService:Create(s, TweenInfo.new(0.5), { Volume = 0, PlaybackSpeed = 0.7 }):Play()
+		end
+		task.delay(0.55, function()
+			s:Destroy()
+		end)
+	end)
 end
 
 -- Cuffs ---------------------------------------------------------------------------------------------
@@ -704,6 +750,8 @@ function CopsFx.init(ctx)
 		local ok, err = pcall(function()
 			if what == "shot" then
 				shot(a, b, c, d)
+			elseif what == "spin" then
+				spin(a, b)
 			elseif what == "radio" then
 				radio(a)
 			elseif what == "cuff" then

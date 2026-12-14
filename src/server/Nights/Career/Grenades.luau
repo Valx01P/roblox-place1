@@ -21,6 +21,10 @@
 --         mansion are blown open (Career/Tools.blowSafe). Boards don't care.
 --       Noise "Explosion" (320), and Cops.alert where it went off.
 --   Grenades.onExplode(fn(pos, by)) hears each one.
+--   2026-12-14, the police's own (Career/CopTiers): Grenades.toss(from, vel, opts) throws one that
+--   is nobody's (a grenade, or opts.kind "SmokeBomb"), opts.blast(at) in place of the blast when
+--   it goes off; Grenades.explode's opts.police and opts.share; Grenades.thrown() is every one in
+--   the air or rolling (attrs Kind, and Blows: the os.clock() a grenade goes off).
 --   • Phase 2d: the smoke bomb (CareerSmokeBomb, gear "SmokeBomb"), thrown the same way ("Drive"
 --     { career = "Grenade", kind = "SmokeBomb", start, look }): a grey can that goes off where it
 --     first lands, with a hiss, and a cloud of SmokeRadius (18) for SmokeTime (25 s): it swells
@@ -178,6 +182,8 @@ end
 -- a blast to be hurt by it (a car, a pump: onExplode) is told, so no car goes up beside them.
 function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	local police = opts ~= nil and opts.police == true
+	-- (opts.share: of a player's max health at the middle, when not PLAYER_SHARE: the police's own.)
+	local shareMax = if opts and typeof(opts.share) == "number" then opts.share else PLAYER_SHARE
 	local k = if opts and typeof(opts.scale) == "number" then math.max(0.2, opts.scale) else 1
 	local radius, killR, playerR = RADIUS * k, KILL_RADIUS * k, PLAYER_RADIUS * k
 	local windowR, safeR, creatureDmg = WINDOW_RADIUS * k, SAFE_RADIUS * k, CREATURE_DAMAGE * k
@@ -279,7 +285,7 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 		then
 			local d = (r.Position - pos).Magnitude
 			if d <= playerR then
-				local amount = PLAYER_SHARE * h.MaxHealth * (1 - d / playerR)
+				local amount = shareMax * h.MaxHealth * (1 - d / playerR)
 				if occluded(pos, r.Position, ignore) then
 					amount *= 0.4
 				end
@@ -293,7 +299,7 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 					end
 					-- (Thrown by the share of you it took, as if out of 100: Conditioning's extra
 					-- health doesn't throw you further, or longer.)
-					local share = math.min(amount / h.MaxHealth, PLAYER_SHARE) * 100
+					local share = math.min(amount / h.MaxHealth, shareMax) * 100
 					h:TakeDamage(amount)
 					p:SetAttribute("BlastAt", workspace:GetServerTimeNow())
 					if h.Health > 0 and not h.SeatPart and Items and share >= 8 then
@@ -624,17 +630,29 @@ local function breakBottle(player: Player, ball: BasePart, at: Vector3, vel: Vec
 	end
 end
 
-local function throwFrom(player: Player, start: Vector3, look: Vector3, kind: string?, carry: Vector3)
+-- (toss: Grenades.toss's, the police's own: nobody's (`player` nil), leaving at toss.vel, going off
+-- after toss.fuse, and toss.blast(at) in place of Grenades.explode when it does.)
+local function throwFrom(
+	player: Player?,
+	start: Vector3,
+	look: Vector3,
+	kind: string?,
+	carry: Vector3,
+	toss: { [string]: any }?
+): BasePart
 	local smoke = kind == "SmokeBomb"
 	local molotov = kind == "Molotov"
 	local ball = if smoke then canModel() elseif molotov then bottleModel() else grenadeModel()
 	ball.CFrame = CFrame.new(start) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
-	ball:SetAttribute("Thrower", player.UserId)
+	ball:SetAttribute("Thrower", if player then player.UserId else 0)
+	ball:SetAttribute("Kind", kind or "Grenade")
 	ball.Parent = root or workspace
 	pcall(function()
 		ball:SetNetworkOwner(nil)
 	end)
-	ball.AssemblyLinearVelocity = look * (G.Speed or 85) + Vector3.new(0, G.Loft or 12, 0) + carry
+	ball.AssemblyLinearVelocity = if toss and typeof(toss.vel) == "Vector3"
+		then toss.vel
+		else look * (G.Speed or 85) + Vector3.new(0, G.Loft or 12, 0) + carry
 	ball.AssemblyAngularVelocity = Vector3.new(math.random() * 10 - 5, math.random() * 10 - 5, math.random() * 10 - 5)
 	live[ball] = true
 	if molotov then
@@ -647,11 +665,16 @@ local function throwFrom(player: Player, start: Vector3, look: Vector3, kind: st
 	local lastVel = ball.AssemblyLinearVelocity
 	local prev = start
 	local t0 = os.clock()
-	local fuse = G.Fuse or 2.5
+	local fuse = if toss and typeof(toss.fuse) == "number" then toss.fuse else G.Fuse or 2.5
+	local blast = if toss and typeof(toss.blast) == "function" then toss.blast else nil
+	if not smoke and not molotov then
+		ball:SetAttribute("Blows", t0 + fuse) -- (the os.clock() it goes off: Grenades.thrown's readers)
+	end
 	local conn: RBXScriptConnection
 	conn = RunService.Heartbeat:Connect(function()
 		if not ball.Parent then
 			conn:Disconnect()
+			live[ball] = nil
 			return
 		end
 		local now = ball.Position
@@ -675,6 +698,24 @@ local function throwFrom(player: Player, start: Vector3, look: Vector3, kind: st
 			lastVel = vel
 			prev = now
 			return
+		end
+		if toss and (now - prev).Magnitude > 0.05 then
+			-- (2026-12-14: a tossed ball comes down steep, and a small ball that fast is through the
+			-- terrain's skin between two physics steps and falls for ever. Its middle through
+			-- something solid since the last frame, it's put back on it, with what a bounce would
+			-- have left.)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = ignoreList({ ball })
+			params.RespectCanCollide = true
+			local hit = workspace:Raycast(prev, now - prev, params)
+			if hit then
+				local n = hit.Normal
+				vel = (vel - 2 * vel:Dot(n) * n) * 0.3
+				now = hit.Position + n * 0.4
+				ball.CFrame = CFrame.new(now)
+				ball.AssemblyLinearVelocity = vel
+			end
 		end
 		if vel.Magnitude > 20 then
 			Handling.sweepPanes(prev, now, vel, player)
@@ -713,11 +754,33 @@ local function throwFrom(player: Player, start: Vector3, look: Vector3, kind: st
 			local at = ball.Position
 			live[ball] = nil
 			ball:Destroy()
-			if heist() then
+			if blast then
+				local ok, err = pcall(blast, at)
+				if not ok then
+					warn("[Grenades] a tossed grenade's blast failed: " .. tostring(err))
+				end
+			elseif heist() then
 				Grenades.explode(at, player)
 			end
 		end
 	end)
+	return ball
+end
+
+-- 2026-12-14 (Career/CopTiers: the police's own grenades and smoke): one thrown by nobody from
+-- `from`, leaving at `vel`. opts.kind: "SmokeBomb" for the can (it goes off where it first lands,
+-- as a player's does); else a grenade, going off opts.fuse seconds on (default Fuse), when
+-- opts.blast(at) is called in place of Grenades.explode (the thrower's own blast). The ball.
+function Grenades.toss(from: Vector3, vel: Vector3, opts: { [string]: any }?): BasePart
+	local o = opts or {}
+	local kind = if o.kind == "SmokeBomb" then "SmokeBomb" else nil
+	return throwFrom(nil, from, Vector3.zAxis, kind, Vector3.zero, { vel = vel, fuse = o.fuse, blast = o.blast })
+end
+
+-- Every grenade, can and bottle in the air or rolling now (the ball → true). A grenade's attrs:
+-- Kind "Grenade", Thrower (a UserId; 0: nobody's), Blows (the os.clock() it goes off).
+function Grenades.thrown(): { [BasePart]: boolean }
+	return live
 end
 
 -- A throw, checked: on your feet in the heist, the grenade (or smoke bomb) out, one left, not in

@@ -70,7 +70,9 @@
 --   2026-12-14, POLICE_TIERS (Career/CopTiers, this file's helper): who's in a car, what each
 --   carries and how it fires is that file's, by tier, through the hooks marked Cops.Tiers here;
 --   every officer of every tier aims as the patrolman does, and nothing of the police's hurts the
---   police. Off, the paragraphs above are the whole of it.
+--   police. Its third tier (the Super SWAT) is plated: a round takes its gun's damage off him, not
+--   his life, and his unit fights as one (pin and flank). Off, the paragraphs above are the whole
+--   of it.
 -- Officers are server/Bystanders bodies (scripted: this file moves them). Gun and Flame reach them
 -- through Bystanders' onShot; the bat, the axe and cars through its onBonk (which one is told by
 -- the attacker's equipped item, or the seat they're in). The bat only staggers them (HURT.Bat a
@@ -2223,6 +2225,9 @@ local function sees(o: Officer, p: Player): (boolean, Vector3?)
 	if o.state == "Pursue" or o.state == "Hunt" then
 		range = math.min(range, CHASE_SIGHT)
 	end
+	if o.tac then
+		range = Cops.Tiers.sight(o, p, range) -- (POLICE_TIERS: his tier's eyes. Career/CopTiers.)
+	end
 	if d > range then
 		return false, nil
 	end
@@ -3064,6 +3069,12 @@ local function hurt(o: Officer, dmg: number, by: Player?, from: Vector3, impulse
 	end
 	local t = now()
 	o.lastHurt = t
+	-- (POLICE_TIERS: a plated officer's plate takes a round for what its gun does, and a blast for
+	-- so much, not all he has; and a hit doesn't stop him. Career/CopTiers.)
+	local plated = o.tac ~= nil and o.tac.armor == true
+	if plated then
+		dmg = Cops.Tiers.armor(o, dmg, by, cause)
+	end
 	o.hp -= dmg
 	if o.member then
 		o.member.hp = math.max(0, o.hp)
@@ -3092,7 +3103,7 @@ local function hurt(o: Officer, dmg: number, by: Player?, from: Vector3, impulse
 	end)
 	if o.hp <= 0 then
 		died(o, by, from, impulse)
-	elseif cause == "Gun" or cause == "Flame" then
+	elseif (cause == "Gun" or cause == "Flame") and not plated then
 		o.holdUntil = t + 0.35 -- (the hit stops him a moment)
 		Net.Event:FireAllClients("Sfx", "PropBump", o.root.Position, { Volume = 0.5, PlaybackSpeed = 0.7 })
 	end
@@ -3220,11 +3231,13 @@ local function fire(o: Officer, target: Player)
 		to = if ray then ray.Position else from + dir * spec.range * 1.3
 	end
 	Net.Event:FireAllClients("CareerCops", "shot", from, to, hit, spec.sound or spec.gun)
-	if Game and Game.Noise then
+	-- (POLICE_TIERS: a volley is one noise, its first round's, not fourteen.)
+	if Game and Game.Noise and not (o.tac and o.tac.mute) then
 		Game.Noise.emit(from, 220, "Gunshot", nil)
 	end
 	if Cops.Tiers.ON then
-		hit = Cops.Tiers.tally(o, hit) -- (counted for career tierstats; career dry: counted, not felt)
+		-- (Counted for career tierstats; no second round inside HIT_GRACE; career dry: not felt.)
+		hit = Cops.Tiers.tally(o, hit, target)
 	end
 	if hit then
 		local ok, err = false, "no Wounds"
@@ -3367,12 +3380,15 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 	local spec: Spec = if Cops.Tiers.ON then Cops.Tiers.spec(member, kind) else SPECS[kind] or SPECS.Patrol
 	local o: Officer? = nil
 	-- A round in him (server/Gun, the flamethrower: Bystanders' onShot).
-	local function onShot(by: Player?, from: Vector3, impulse: Vector3?, _head: boolean?): boolean
+	local function onShot(by: Player?, from: Vector3, impulse: Vector3?, head: boolean?): boolean
 		local me = o
 		if me and me.state ~= "Dead" then
 			local cause = causeOf(by, "Gun")
 			if cause == "Car" then
 				cause = "Gun"
+			end
+			if me.tac then
+				me.tac.head = head == true -- (POLICE_TIERS: a plated officer's helmet takes HeadDamage)
 			end
 			-- (C's axe reaches him here, one call a point of its damage: a point each. A round, or
 			-- a bolt: all he has, wherever it lands.)
@@ -3408,7 +3424,8 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 		pose = "stand",
 		scripted = true,
 		speed = WALK,
-		dress = Police.dress(kind),
+		-- (POLICE_TIERS: a plated tier's own dress, at its size. Career/CopTiers.)
+		dress = (Cops.Tiers.ON and Cops.Tiers.dress(kind, spec)) or Police.dress(kind),
 		lines = {},
 		downTime = spec.downTime,
 		onShot = onShot,
@@ -3480,7 +3497,10 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 	model:SetAttribute("OfficerKind", kind)
 	-- His gun, put away (Career/Armed). Police's tactical dress has a metal bar standing in for the
 	-- slung rifle: the real one takes its place.
-	if spec.gun == "Rifle" then
+	if Cops.Tiers.ON and Cops.Tiers.arm(model, kind, spec) then
+		-- (POLICE_TIERS: a heavy weapon, across his front plate. Career/CopTiers put it on him.)
+		me.tac.armed = true
+	elseif spec.gun == "Rifle" then
 		local chest = model:FindFirstChild("UpperTorso")
 		if chest then
 			for _, d in chest:GetChildren() do
@@ -4534,6 +4554,12 @@ local function officerTick(o: Officer, t: number, dt: number)
 			o.lookUntil = t + 3.5
 			return
 		end
+		if o.tac and o.target then
+			-- (POLICE_TIERS: a unit that fights as one comes on where they were lost in its own lanes.)
+			local to, pace = Cops.Tiers.advance(o, o.target, nil, goal, t)
+			moveTo(o, to, pace, t)
+			return
+		end
 		moveTo(o, goal, o.spec.hunt or HUNT, t)
 		return
 	end
@@ -5125,7 +5151,8 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	end
 	ensurePool()
 	local strong = killed > 0
-	local v = pickVehicle(strong)
+	-- (POLICE_TIERS: a heavy tier's own trucks, and only so many of them out at once. Career/CopTiers.)
+	local v = if Cops.Tiers.ON then Cops.Tiers.pick(pool, strong, pickVehicle) else pickVehicle(strong)
 	if not v then
 		return false -- (every car's out, or its crew is dead)
 	end
@@ -6007,7 +6034,8 @@ function Cops.debug(d: { [string]: any })
 	if Wounds and d.wound == nil and type(Wounds.debug) == "function" then
 		pcall(Wounds.debug, d)
 	end
-	-- (Career/CopTiers' own: tier [n] | tierstats [reset] | dry [on|off] | bench [studs|off] | ff [control].)
+	-- (Career/CopTiers' own: tier [n] | tierstats [reset] | dry [on|off] | bench [studs|off] | ff [control] |
+	-- killcop [gun] [head] | squad | track [secs].)
 	Cops.Tiers.debug(d)
 	local sub = d._career
 	if type(sub) == "table" then
@@ -6017,6 +6045,7 @@ function Cops.debug(d: { [string]: any })
 		sub.cuff = d.cuff
 		sub.wound, sub.down, sub.armor = d.wound, d.down, d.armor
 		sub.tier, sub.tierstats, sub.dry, sub.bench, sub.ff = d.tier, d.tierstats, d.dry, d.bench, d.ff
+		sub.squad, sub.track, sub.killcop = d.squad, d.track, d.killcop
 	end
 end
 
@@ -6049,6 +6078,9 @@ function Cops.init(a: any, b: any?)
 	buildGraph()
 	Bystanders.preload(Police.looks("Patrol"))
 	Bystanders.preload(Police.looks("Tactical"))
+	if Cops.Tiers.ON then
+		Bystanders.preload(Police.looks("Super"))
+	end
 	if started then
 		return
 	end
@@ -6073,8 +6105,17 @@ function Cops.init(a: any, b: any?)
 			moveTo = moveTo,
 			pursue = pursue,
 			fire = fire,
+			muzzle = muzzle,
+			bodies = bodies,
+			notify = notifyAll,
 			sibling = sibling,
 			dispatch = Cops.dispatch,
+			lastBlast = function(): any
+				return lastBlast
+			end,
+			game = function(): any
+				return Game
+			end,
 			killed = function(): number
 				return killed
 			end,
@@ -6133,6 +6174,16 @@ function Cops.init(a: any, b: any?)
 	B.kill = function(model: Model, from: Vector3, by: Player?, ...: any): boolean
 		if tonicBlow(model, from, by) then
 			return Bystanders.bonk(model, from, by, ...)
+		end
+		-- (POLICE_TIERS: a plated officer with plate left is knocked flat by what kills anyone else
+		-- outright, a grenade close by. What it took off him is counted already, Career/CopTiers'
+		-- armor through onShot and onBonk; down already, the blow's a point all the same.)
+		local o = if Cops.Tiers.ON then officers[model] else nil
+		if o and Cops.Tiers.shrugs(o) then
+			if not Bystanders.bonk(model, from, by, ...) and o.state ~= "Dead" and now() - o.lastHurt > 0.6 then
+				hurt(o, 1, by, from, nil, "Hit")
+			end
+			return false
 		end
 		return rawKill(model, from, by, ...)
 	end

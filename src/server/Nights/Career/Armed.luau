@@ -14,9 +14,16 @@
 --   stays in the hand, or in the holster if it was away.
 -- Its parts are massless and never collide, take a ray or a touch; nothing in a store model runs.
 --
---   Armed.equip(model, gun, rest) -> boolean   gun "Pistol" | "Rifle"; rest { part = "LowerTorso",
---                                    at = CFrame }: where its grip frame (barrel -Z, top +Y) sits
---                                    when it's away, in that body part's space
+--   2026-12-14, the heavy weapons (Career/CopTiers' Super SWAT): "Minigun", "Flamethrower" and
+--   "NapalmLauncher" too, the players' own (server/Gun.replica: the store's model, else Gun's
+--   part-built one), carried low at the hip in both hands (HOLD), the launcher shouldered. And a
+--   body that's been scaled up (Model:ScaleTo, Police's "Super" dress) wears its gun that much
+--   bigger and holds it that much further out: every length here is × the body's scale.
+--
+--   Armed.equip(model, gun, rest) -> boolean   gun "Pistol" | "Rifle" | "Minigun" | "Flamethrower" |
+--                                    "NapalmLauncher"; rest { part = "LowerTorso", at = CFrame }:
+--                                    where its grip frame (barrel -Z, top +Y) sits when it's
+--                                    away, in that body part's space (at the body's scale 1)
 --   Armed.aim(model, on, at?)       drawn and aimed (at: a point to pitch it at; else as it was),
 --                                    or put away. Nothing while he's down: it stays as he fell
 --   Armed.muzzle(model) -> Vector3?  where his round starts: the end of the barrel
@@ -30,17 +37,29 @@ local Armed = {}
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
-local LENGTH = { Pistol = 1.25, Rifle = 3.2 } -- studs, its longest side (a player's: 1.0 and 3.2)
+-- studs, its longest side (a player's: 1.0, 3.2, 3.4, 3.2 and 3.1)
+local LENGTH: { [string]: number } = {
+	Pistol = 1.25,
+	Rifle = 3.2,
+	Minigun = 3.7,
+	Flamethrower = 3.4,
+	NapalmLauncher = 3.3,
+}
 -- Where the right hand holds a store model: this share of its length in from its back end, this
 -- far under the bore (a pistol's grip is at the back; a rifle's pistol grip a third along).
-local GRIP_BACK: { [string]: number } = { Pistol = 0.2, Rifle = 0.34 }
-local GRIP_UNDER_BORE: { [string]: number } = { Pistol = 0.33, Rifle = 0.25 }
+local GRIP_BACK: { [string]: number } = { Pistol = 0.2, Rifle = 0.34, NapalmLauncher = 0.3 }
+local GRIP_UNDER_BORE: { [string]: number } = { Pistol = 0.33, Rifle = 0.25, NapalmLauncher = 0.3 }
 -- Where the gun's grip frame is held, from the middle of his head along his aim (+X right, +Y up,
 -- -Z ahead). Both arms reach for it; a hand that can't get all the way stops short, the gun with it.
 local HOLD: { [string]: CFrame } = {
 	Pistol = CFrame.new(0.1, -0.7, -1.75), -- arms out straight, both hands on it, under the eyes
 	Rifle = CFrame.new(0.3, -0.95, -0.95), -- shouldered, low on the right, under the chin
+	Minigun = CFrame.new(0.75, -2.15, -0.45), -- at the right hip, the left hand on its front grip
+	Flamethrower = CFrame.new(0.7, -2.0, -0.5), -- at the hip, as the minigun
+	NapalmLauncher = CFrame.new(0.32, -0.9, -0.8), -- shouldered, as the rifle
 }
+-- (The long ones: the left hand under them, along toward the muzzle. A pistol's is cupped.)
+local LONG: { [string]: number } = { Rifle = 0.3, Minigun = 0.46, Flamethrower = 0.5, NapalmLauncher = 0.5 }
 -- The elbows go this way (aim space: +X right, +Y up): down and out, as client/Avatar's.
 local POLE_RIGHT = Vector3.new(0.6, -1, 0)
 local POLE_LEFT = Vector3.new(-0.3, -1, 0)
@@ -63,6 +82,7 @@ type Frames = { [string]: { CFrame } } -- joint name → { f0, f1 } (Bystanders.
 
 type Gun = {
 	kind: string,
+	scale: number, -- the body's (Model:GetScale): HOLD is × this
 	model: Model, -- the gun
 	handle: BasePart,
 	offset: CFrame, -- the handle to the grip frame (the weld's C1)
@@ -158,7 +178,8 @@ local function fromStore(kind: string, length: number): (Model?, BasePart?, Vect
 	end
 	-- The grip, where the right hand goes: the model's pivot moved there (the players' rifle is
 	-- pivoted near its butt; their pistol already at its grip).
-	local grip = Vector3.new(0, tip.Y - (GRIP_UNDER_BORE[kind] or 0.33), back - (GRIP_BACK[kind] or 0.2) * length)
+	local big = length / (LENGTH[kind] or length) -- (a scaled-up body's: under the bore by that much more)
+	local grip = Vector3.new(0, tip.Y - (GRIP_UNDER_BORE[kind] or 0.33) * big, back - (GRIP_BACK[kind] or 0.2) * length)
 	if m.PrimaryPart == handle then
 		handle.PivotOffset = handle.PivotOffset * CFrame.new(grip)
 	else
@@ -262,6 +283,31 @@ local function built(kind: string, k: number): (Model, BasePart, Vector3)
 	return m, handle :: BasePart, tip
 end
 
+-- The players' own gun `kind` (server/Gun.replica: the heavy ones the store has no model of), made
+-- `length` long. Gun's loaded here, on the first one asked for: nothing of it runs till then.
+local GunMod: any = nil
+local function replica(kind: string, length: number): (Model?, BasePart?, Vector3?)
+	if GunMod == nil then
+		local ok, g = pcall(require, Server.Gun)
+		GunMod = if ok and typeof(g) == "table" then g else false
+	end
+	if not GunMod or typeof(GunMod.replica) ~= "function" then
+		return nil, nil, nil
+	end
+	local ok, m, handle, tip = pcall(GunMod.replica, kind)
+	if not ok or not m or not handle or not tip then
+		return nil, nil, nil
+	end
+	strip(m)
+	local _, size = m:GetBoundingBox()
+	local long = math.max(size.X, size.Y, size.Z)
+	local scale = if long > 0.1 then length / long else 1
+	pcall(function()
+		m:ScaleTo(m:GetScale() * scale)
+	end)
+	return m, handle, tip * scale
+end
+
 -- The arms --------------------------------------------------------------------------------------------
 -- (client/Avatar's reach, in the upper torso's own space: Part1 = Part0 * f0 * T * f1⁻¹ at each joint.)
 
@@ -354,7 +400,8 @@ end
 -- frame ends up in the torso's space. Nil when a joint's missing.
 local function solve(g: Gun, pitch: number): ({ [string]: CFrame }?, CFrame?)
 	local aim = CFrame.new(g.eye) * CFrame.Angles(pitch, 0, 0)
-	local gun = aim * (HOLD[g.kind] or HOLD.Pistol)
+	local hold = HOLD[g.kind] or HOLD.Pistol
+	local gun = aim * (CFrame.new(hold.Position * g.scale) * hold.Rotation)
 	local pose: { [string]: CFrame } = {}
 	local right, up = aim.RightVector, aim.UpVector
 	local hand = reach(g.frames, "Right", gun * g.grip:Inverse(), right * POLE_RIGHT.X + up * POLE_RIGHT.Y, pose)
@@ -395,12 +442,19 @@ function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFram
 		old.model:Destroy()
 		guns[model] = nil
 	end
-	local length = LENGTH[kind] or LENGTH.Pistol
+	-- (A scaled-up body, Police's "Super": its gun, and everything measured off it, that much bigger.)
+	local k = model:GetScale()
+	local length = (LENGTH[kind] or LENGTH.Pistol) * k
 	local m, handle, tip = fromStore(kind, length)
+	if not (m and handle and tip) and kind ~= "Pistol" and kind ~= "Rifle" then
+		m, handle, tip = replica(kind, length) -- (the players' own part-built one: server/Gun)
+	end
 	if not (m and handle and tip) then
-		m, handle, tip = built(kind, length / (if kind == "Rifle" then 3.25 else 1.0))
+		local plain = if kind == "Pistol" then "Pistol" else "Rifle"
+		m, handle, tip = built(plain, length / (if plain == "Rifle" then 3.25 else 1.0))
 	end
 	local gm, gh, gt = m :: Model, handle :: BasePart, tip :: Vector3
+	rest = { part = rest.part, at = CFrame.new(rest.at.Position * k) * rest.at.Rotation }
 	gm.Name = "Gun"
 	gm:SetAttribute("Gun", kind)
 	for _, d in gm:GetDescendants() do
@@ -438,11 +492,13 @@ function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFram
 		then (n0 * n1:Inverse()).Position
 		else Vector3.new(0, (torso :: BasePart).Size.Y / 2 + 0.6, 0)
 	local hs = (hand :: BasePart).Size
-	local support = if kind == "Rifle"
-		then Vector3.new(0, gt.Y - 0.28, gt.Z * 0.3) -- (under it, a third of the way out: short arms)
-		else Vector3.new(-0.45, -0.3, 0.12) -- (the left fist beside and under the right, cupping it)
+	local long = LONG[kind]
+	local support = if long
+		then Vector3.new(0, gt.Y - 0.28 * k, gt.Z * long) -- (under it, a third of the way out: short arms)
+		else Vector3.new(-0.45, -0.3, 0.12) * k -- (the left fist beside and under the right, cupping it)
 	local g: Gun = {
 		kind = kind,
+		scale = k,
 		model = gm,
 		handle = gh,
 		offset = offset,

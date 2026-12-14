@@ -14,7 +14,8 @@
 --                                         tapered roll-off); the car's Siren attribute stays off
 --   Police.TAG                           "CareerPoliceCar"
 --   Police.doors(kind) -> { CFrame }     where the crew gets out (car space, on the ground)
---   Police.looks(kind) -> { look }       Bystanders looks: "Patrol" (also the station's) | "Tactical";
+--   Police.looks(kind) -> { look }       Bystanders looks: "Patrol" (also the station's) | "Tactical"
+--                                         | "Super" (also "Elite": Career/CopTiers' two top tiers);
 --                                         all in long sleeves the colour of the shirt (navy)
 --   Police.dress(kind) -> (model) -> ()  welded uniform bits: cap, badge and belt ("Patrol", "Station":
 --                                         no torch indoors) or helmet, vest and slung rifle ("Tactical")
@@ -474,7 +475,7 @@ local OLIVE_DARK = Color3.fromRGB(40, 42, 38)
 -- have): a bare body's arms are skin otherwise, which read as a uniform with the sleeves torn off.
 -- Patrol and the station wear navy; the tactical unit a darker navy under its black vest (it was
 -- charcoal: blue says police from across the street).
-local LOOKS: { [string]: { any } } = { Patrol = {}, Tactical = {} }
+local LOOKS: { [string]: { any } } = { Patrol = {}, Tactical = {}, Super = {} }
 for i, skin in SKINS do
 	table.insert(LOOKS.Patrol, {
 		face = FACES[(i - 1) % #FACES + 1],
@@ -492,9 +493,20 @@ for i, skin in SKINS do
 		legs = OLIVE_DARK,
 		sleeves = NAVY_DARK,
 	})
+	-- (2026-12-14, Career/CopTiers' Super SWAT and Elite: black under the plates, head to foot.)
+	table.insert(LOOKS.Super, {
+		face = FACES[(i - 1) % #FACES + 1],
+		skin = skin,
+		torso = BLACK,
+		legs = BLACK,
+		sleeves = BLACK,
+	})
 end
 
 function Police.looks(kind: string): { any }
+	if kind == "Super" or kind == "Elite" then
+		return LOOKS.Super
+	end
 	return if kind == "Tactical" then LOOKS.Tactical else LOOKS.Patrol
 end
 
@@ -611,9 +623,102 @@ local function tactical(m: Model)
 	torch(m, 52, 30)
 end
 
-function Police.dress(kind: string): (Model) -> ()
+-- 2026-12-14, the Super SWAT (Career/CopTiers; the owner: "super swat police who are jacked and
+-- even more armored"). A full helmet with a dark face shield and a neck guard, a thick plate
+-- carrier wider than the body with steel plates front and back and a collar, pauldrons and
+-- forearm guards, a wide belt, thigh, knee and shin plates, and an ammunition pack on the back.
+-- Then the whole of him, plates and all, is scaled up `scale` times (Model:ScaleTo): taller and
+-- broader than anyone else out there. Career/Armed gives him a gun that much bigger.
+-- `elite` (the tier above, Career/CopTiers: "essentially ... super soldiers on like the
+-- nitrogen"): the same, in gunmetal, with the pale blue of the nitrogen in the visor's slit and
+-- in two canisters on the pack.
+local GUNMETAL = Color3.fromRGB(58, 62, 70)
+local STRIP = Color3.fromRGB(120, 124, 130) -- (the name strip: grey, not white: a torch on white glares)
+local NITRO = Color3.fromRGB(150, 215, 255)
+local function super(m: Model, scale: number, elite: boolean)
+	local plate = if elite then GUNMETAL else CHARCOAL
+	local metal, hard = Enum.Material.Metal, Enum.Material.SmoothPlastic
+	bit(m, "Head", Vector3.new(1.52, 1.14, 1.52), CFrame.new(0, 0.4, 0.03), BLACK, hard, Enum.PartType.Ball)
+	bit(m, "Head", Vector3.new(1.34, 0.66, 0.12), CFrame.new(0, 0.0, -0.66), GLASS, Enum.Material.Glass)
+	bit(m, "Head", Vector3.new(1.46, 0.34, 1.34), CFrame.new(0, -0.52, 0.08), BLACK, hard)
+	if elite then
+		local slit = bit(m, "Head", Vector3.new(1.0, 0.09, 0.05), CFrame.new(0, 0.12, -0.74), NITRO, Enum.Material.Neon)
+		if slit then
+			slit.Name = "NitroGlow" -- (CopTiers pulses these while he's down for his second life)
+		end
+	end
+	bit(m, "UpperTorso", Vector3.new(2.5, 1.86, 1.56), CFrame.new(0, 0.05, 0), BLACK, hard)
+	bit(m, "UpperTorso", Vector3.new(1.74, 1.22, 0.2), CFrame.new(0, 0.12, -0.84), plate, metal)
+	bit(m, "UpperTorso", Vector3.new(1.74, 1.3, 0.2), CFrame.new(0, 0.1, 0.84), plate, metal)
+	bit(m, "UpperTorso", Vector3.new(1.56, 0.42, 1.34), CFrame.new(0, 1.0, 0.02), BLACK, hard)
+	bit(m, "UpperTorso", Vector3.new(1.24, 0.2, 0.04), CFrame.new(0, 0.5, -0.95), STRIP, hard)
+	for _, x in { -0.62, 0, 0.62 } do
+		bit(m, "UpperTorso", Vector3.new(0.46, 0.5, 0.24), CFrame.new(x, -0.52, -0.86), plate, Enum.Material.Fabric)
+	end
+	bit(m, "UpperTorso", Vector3.new(0.3, 0.42, 0.18), CFrame.new(0.7, 0.66, -0.8), BLACK, hard)
+	-- The pack: the belt's drum (or, the elite's, the canisters).
+	bit(m, "UpperTorso", Vector3.new(1.6, 1.5, 0.66), CFrame.new(0, 0.08, 1.26), OLIVE_DARK, Enum.Material.Fabric)
+	if elite then
+		for _, x in { -0.42, 0.42 } do
+			local across = CFrame.Angles(0, 0, math.rad(90))
+			bit(
+				m,
+				"UpperTorso",
+				Vector3.new(1.3, 0.5, 0.5),
+				CFrame.new(x, 0.1, 1.72) * across,
+				plate,
+				metal,
+				Enum.PartType.Cylinder
+			)
+			local band = bit(
+				m,
+				"UpperTorso",
+				Vector3.new(0.16, 0.54, 0.54),
+				CFrame.new(x, 0.42, 1.72) * across,
+				NITRO,
+				Enum.Material.Neon,
+				Enum.PartType.Cylinder
+			)
+			if band then
+				band.Name = "NitroGlow"
+			end
+		end
+	end
+	for _, side in { "Left", "Right" } do
+		local out = if side == "Left" then -1 else 1
+		bit(m, side .. "UpperArm", Vector3.new(1.3, 0.78, 1.34), CFrame.new(out * 0.1, 0.4, 0), BLACK, hard)
+		bit(m, side .. "UpperArm", Vector3.new(0.3, 0.6, 1.0), CFrame.new(out * 0.62, 0.3, 0), plate, metal)
+		bit(m, side .. "LowerArm", Vector3.new(1.12, 0.72, 1.12), CFrame.new(0, 0.05, 0), plate, hard)
+		bit(m, side .. "UpperLeg", Vector3.new(1.08, 0.9, 0.3), CFrame.new(0, 0.05, -0.5), plate, metal)
+		bit(m, side .. "UpperLeg", Vector3.new(0.3, 0.8, 0.9), CFrame.new(out * 0.56, 0.05, 0), plate, metal)
+		bit(m, side .. "LowerLeg", Vector3.new(1.12, 0.52, 0.56), CFrame.new(0, 0.5, -0.4), BLACK, hard)
+		bit(m, side .. "LowerLeg", Vector3.new(1.04, 0.86, 0.3), CFrame.new(0, -0.2, -0.48), plate, metal)
+	end
+	bit(m, "LowerTorso", Vector3.new(2.34, 0.42, 1.34), CFrame.new(0, 0.12, 0), BLACK, hard)
+	torch(m, 52, 30)
+	-- Jacked: all of it, the plates with him. (His hips' height off the floor with it, if the
+	-- engine didn't work that out for itself.)
+	if scale > 1.001 then
+		local h = m:FindFirstChildOfClass("Humanoid")
+		local hip = if h then h.HipHeight else 0
+		pcall(function()
+			m:ScaleTo(m:GetScale() * scale)
+		end)
+		if h and math.abs(h.HipHeight - hip) < 0.001 then
+			h.HipHeight = hip * scale
+		end
+	end
+end
+
+-- kind "Super" / "Elite": `scale` times anyone else's size (Career/CopTiers' SUPER_SCALE).
+function Police.dress(kind: string, scale: number?): (Model) -> ()
 	if kind == "Tactical" then
 		return tactical
+	end
+	if kind == "Super" or kind == "Elite" then
+		return function(m: Model)
+			super(m, scale or 1, kind == "Elite")
+		end
 	end
 	local lit = kind ~= "Station"
 	return function(m: Model)

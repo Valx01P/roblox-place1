@@ -5,6 +5,10 @@
 --   click (Flame.fired, from client/Gun: it follows your crosshair every frame); everyone else's
 --   from server/Flame's "FlameFx" (shooter, from, to), each tick of it. Each particle lives as long
 --   as it takes to reach the stream's end: no flames through the wall you're hosing.
+--   2026-12-14: a police officer's too (Career/CopTiers' flamethrowers; server/Flame's
+--   policeStream sends "FlameFx" with his body for the shooter): the same jet, from the nozzle of
+--   the gun on him (his "Gun" model's Muzzle; else the `from` the server sent), no item to hold.
+--   His launcher's globs come the same way ("NapalmFx" with his body, or nobody, for the shooter).
 --   The NAPALM LAUNCHER's glob (Config.Guns.NapalmLauncher): a ball of burning napalm wrapped in
 --   flame, a short trail of fire and smoke behind it, its own glow, and a hiss as it goes (the gas
 --   loop, higher than the stream's; a few at a time). It follows the server's arc (from, vel, the
@@ -78,9 +82,10 @@ type Stream = {
 	sound: Sound?,
 	untilT: number,
 	to: Vector3?, -- (someone else's: where their stream ended, last tick)
+	from: Vector3?, -- (an officer's: where the server had his nozzle, last tick)
 	on: boolean,
 }
-local streams: { [Player]: Stream } = {}
+local streams: { [Instance]: Stream } = {} -- (a player's, or an officer's body: the police's)
 
 local aimParams = RaycastParams.new()
 aimParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -190,11 +195,12 @@ local function makeStream(): Stream
 		sound = nil,
 		untilT = 0,
 		to = nil,
+		from = nil,
 		on = false,
 	}
 end
 
-local function streamOf(p: Player): Stream
+local function streamOf(p: Instance): Stream
 	local s = streams[p]
 	if not s or not s.holder.Parent or not s.glowPart.Parent then
 		if s then
@@ -277,15 +283,27 @@ local function step()
 			streams[p] = nil
 			continue
 		end
-		local c = p.Character
+		-- (An officer's: his body is the shooter, and his gun's on him: no item to have out.)
+		local who = if p:IsA("Player") then p else nil
+		local c = if who then who.Character else p
 		local head = c and c:FindFirstChild("Head") :: BasePart?
-		local active = t < s.untilT and head ~= nil and p:GetAttribute("Equipped") == STREAM.Id
+		local active = t < s.untilT and head ~= nil and (who == nil or who:GetAttribute("Equipped") == STREAM.Id)
 		if not active or not head then
 			setOn(s, false)
 			continue
 		end
-		local from = muzzleOf(p, STREAM.Id)
-			or ((head :: BasePart).Position + (head :: BasePart).CFrame.LookVector * 1.5)
+		local from: Vector3?
+		if who then
+			from = muzzleOf(who, STREAM.Id)
+		else
+			local gun = p:FindFirstChild("Gun")
+			local m = gun and gun:FindFirstChild("Muzzle", true)
+			from = if m and m:IsA("BasePart")
+				then m.Position
+				elseif m and m:IsA("Attachment") then m.WorldPosition
+				else s.from
+		end
+		from = from or ((head :: BasePart).Position + (head :: BasePart).CFrame.LookVector * 1.5)
 		local to = if p == player then myTarget(from) else s.to
 		if not to or (to - from).Magnitude < 0.5 then
 			to = from + (head :: BasePart).CFrame.LookVector * STREAM.Range
@@ -350,14 +368,22 @@ end
 
 -- (shooter, from, to) from server/Flame, every tick of anyone's stream.
 local function onFx(shooter: any, from: any, to: any)
-	if typeof(shooter) ~= "Instance" or not shooter:IsA("Player") or typeof(from) ~= "Vector3" then
+	if typeof(shooter) ~= "Instance" or typeof(from) ~= "Vector3" then
+		return
+	end
+	local officer = shooter:IsA("Model") -- (the police's: server/Flame's policeStream)
+	if not officer and not shooter:IsA("Player") then
 		return
 	end
 	local s = streamOf(shooter)
 	if shooter ~= player then
 		s.to = if typeof(to) == "Vector3" then to else nil
 	end
-	s.untilT = os.clock() + HOLD
+	if officer then
+		s.from = from
+	end
+	-- (An officer's ticks come five a second, not ten: held a little longer between them.)
+	s.untilT = os.clock() + (if officer then HOLD + 0.16 else HOLD)
 end
 
 -- Napalm ------------------------------------------------------------------------------------------
@@ -825,14 +851,13 @@ end
 -- "NapalmFx" (shooter, id, from, vel): anyone's glob leaving, from server/Flame. Yours is already
 -- in the air: this gives it the server's id.
 local function onLaunch(shooter: any, id: any, from: any, vel: any)
-	if
-		typeof(shooter) ~= "Instance"
-		or not shooter:IsA("Player")
-		or typeof(id) ~= "number"
-		or typeof(from) ~= "Vector3"
-		or typeof(vel) ~= "Vector3"
-		or vel.Magnitude < 0.1
-	then
+	if typeof(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(vel) ~= "Vector3" or vel.Magnitude < 0.1 then
+		return
+	end
+	if typeof(shooter) ~= "Instance" or not shooter:IsA("Player") then
+		-- (The police's, server/Flame's policeLob: an officer's body or nobody. From where it says.)
+		newGlob(id, from, vel, nil)
+		launchSound(from, false)
 		return
 	end
 	if shooter == player then
