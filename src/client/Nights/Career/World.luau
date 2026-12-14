@@ -133,21 +133,35 @@ local SKY_FOG = Color3.new(0.42, 0.36, 0.33)
 local SKY_DECAY = Color3.new(0.3, 0.24, 0.2)
 local SKY_HAZE = 0.5 -- (on top of the place's own 1.7)
 
+-- Two things from the owner on 2026-12-14, each one number to undo:
+--   "you could make the light on the ground just a bit more" / "the ground and trees could use
+--   just a bit more light on them": GROUND_LIGHT multiplies the fill light out of doors (the
+--   street's and the woods' ambient and outdoor). 1 = as it was. The grass and the pines are
+--   dark things to start with, so under 1.25 it is hard to tell and at 1.5 the walls get it too.
+--   "for the night you can add some fog in the distance so players dont see too clearly too far
+--   away": FAR_FOG is added to the air's density all night, indoors too (so the view out of a
+--   window is the one from the porch). 0 = as it was. Seen from the street in Studio: at 0.08
+--   nothing changes, at 0.22 the houses across the road are clear, a house 250 studs off is a
+--   grey shape and the far end of a 500-stud road is gone, at 0.26 the near houses mist over.
+--   Dawn lifts it (DAWN's density is its own).
+local GROUND_LIGHT = 1.35
+local FAR_FOG = 0.22
+
 -- Under the street lights: a cool moonlit night you can see across the road in, the lamps warm.
 local STREET = {
 	tint = Color3.new(0.94, 0.95, 1),
 	saturation = -0.1,
 	contrast = 0.06,
 	brightness = 0.01,
-	density = -0.2,
+	density = -0.2 + FAR_FOG,
 	haze = SKY_HAZE,
 	fog = SKY_FOG,
 	decay = SKY_DECAY,
 	-- (lifted twice on 2026-12-11 and a touch again on 12-12: the user wants the street and the
 	-- houses across it readable without a flashlight. Still night. The sky and the fog stayed
-	-- dark until 2026-12-13: SKY_FOG above.)
-	ambient = 8.3,
-	outdoor = Vector3.new(4.8, 4.95, 5.4),
+	-- dark until 2026-12-13: SKY_FOG above. And once more on 12-14: GROUND_LIGHT.)
+	ambient = 8.3 * GROUND_LIGHT,
+	outdoor = Vector3.new(4.8, 4.95, 5.4) * GROUND_LIGHT,
 	exposure = 0.36,
 	bloom = 1.1,
 	dof = 0.04,
@@ -162,12 +176,12 @@ local WOODS = {
 	saturation = -0.12,
 	contrast = 0.06,
 	brightness = 0,
-	density = -0.2, -- (the street's, with the sky's glow: at -0.1 that colour is a mist over the trees)
+	density = -0.2 + FAR_FOG, -- (the street's, with the sky's glow: at -0.1 that colour is a mist over the trees)
 	haze = SKY_HAZE,
 	fog = SKY_FOG,
 	decay = SKY_DECAY,
-	ambient = 4.1, -- (a touch lighter, 2026-12-12, as the street)
-	outdoor = Vector3.new(3.0, 3.1, 3.55),
+	ambient = 4.1 * GROUND_LIGHT, -- (a touch lighter, 2026-12-12, as the street)
+	outdoor = Vector3.new(3.0, 3.1, 3.55) * GROUND_LIGHT,
 	exposure = 0.22,
 	bloom = 1,
 	dof = 0.08,
@@ -182,7 +196,7 @@ local INDOOR = {
 	saturation = -0.04,
 	contrast = 0.06,
 	brightness = 0.005,
-	density = -0.3,
+	density = -0.3 + FAR_FOG,
 	haze = SKY_HAZE, -- (the sky through the windows: the town's)
 	fog = SKY_FOG,
 	decay = SKY_DECAY,
