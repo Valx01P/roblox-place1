@@ -3977,3 +3977,46 @@ the garage is way too small for the car".
   end past the clerk, with the counter, the camera and the gondolas in place. **Not seen:**
   driving a car out of a garage and back in, the staff door and back room, the ATM's place on
   the new wall, and the station at its other two sites.
+
+## Loot models, the safes and the glint (agent; seen live)
+
+The owner: "the items you collect and grab in the game dont look that good or eye catching ...
+the safe looks buns also ... having better models for them will help them stand out to players
+so they know oh, i can and should steal that", and: "if i dont like it, we may revert it quickly
+if need be, so be prepared". The workflow, the gallery and what was rejected are in
+`docs/LOOT-MODELS.md`.
+
+- **One switch.** `src/shared/CareerLooks.luau`: `NEW_LOOT_MODELS = false` and every kind of
+  loot, every safe and the dark are exactly as they were (run live: 507 loot, none a generated
+  mesh, all safes the old box, no glint). `OLD` in the same file turns single things back with
+  the switch on: a loot kind's id (`Phone = true`), `TownSafe` (the safes in buildings) or
+  `Glint`. All the old builders are still in the code, and each look is its own commit.
+- **41 of the 89 kinds have a new look.** 30 are meshes from Studio's own generator (cash,
+  wallets, watches, rings, pearls, gold bars, the laptop, the console, the lamp, sneakers and
+  more; 254 to 4,928 triangles each; the templates are in `assets/CreatorStore.rbxm` under
+  `Loot`, the prompts in `assets/loot/prompts.json`). 11 are better part builds where the
+  generator did badly: phone, tablet, smartwatch, earbuds, television, monitor, the three
+  paintings (gilt frames with a picture), the mirror and the small carried safe. The other 48
+  keep their old looks for now.
+- **The safes in buildings** (`server Career/SafeLook`) have a dial, a wheel, hinges, bolts,
+  felt and a shelf inside: bottle green in houses, steel in landmarks, black for the mansion's
+  vault. They open by blowtorch and by blast as before. A safe in a cellar now clears the earth
+  that `Kit.carve` leaves inside it (it buried what spilled, with the old safe too).
+- **The glint** (`client Career/Glint`): loot 7 to 32 studs off, in front of the camera and
+  lying still, shows a small four-pointed twinkle for half a second every 2 to 6 seconds, sooner
+  for dearer things. No text. Four pooled BillboardGuis, one pass every 0.3 s.
+- **Tools:** `tools/studio/loot_gallery.py` (every kind on labelled shelves, photographed as
+  contact sheets) and `tools/studio/loot_gen.py` (generate or re-roll one kind). The store as it
+  was is `backup/creatorstore/CreatorStore.before-loot-20261213-2018.rbxm`.
+- **Seen live by the agent:** the house safe opened by a real 7.5 s blowtorch hold, the cellar
+  safe by the debug open, the mansion's vault by a blast; a tablet and a lamp taken into the bag
+  with their icons; a painting picked up and set down; four things sold on the crate for $816;
+  the switch off and four kinds opted out. **By the lead after the merge:** 250 of a town's 485
+  loot models carried a generated mesh and all eight safes were the new build. **Not seen:** a
+  second player's view, the glint in motion at its final size, the fireball as a blast, and
+  performance on a phone.
+- **Open for the owner:** keep the glint or not; the safes' three colours or all steel; lit
+  phone and tablet screens or dark ones; a second round for the other 48 kinds (about 30 suit
+  the generator, about 8 want code builds, 7 store models can stay); and the earth left on the
+  mansion's vault floor and the abandoned cellar's outside the patch each safe clears. About 45
+  generations (30 kept) are now assets on the owner's Roblox account.
