@@ -688,6 +688,18 @@ local UPGRADES = {
 		prices = { 300, 800 },
 		pick = { 0.5, 0 }, -- × the lockpick's hold, by level
 	},
+	{
+		-- (2026-12-14, the owner: "i see the security cameras have a red light where they scan,
+		-- ideally they shouldnt, maybe you can make that a perk that you can see where they're
+		-- looking". Client Career/People draws a camera's red scan light and the cone of its view
+		-- only on the screen of a player with this (attr CareerSpotter); for everyone else a
+		-- camera is its blinking LED and nothing more.)
+		id = "Spotter",
+		name = "Camera sense",
+		desc = "See where every security camera is looking: a red cone from its lens, "
+			.. "and its light on what it watches.",
+		prices = { 280 },
+	},
 }
 
 -- The player attribute an upgrade's level lives in: "Career<Id>", or its `attr` (Armor's).

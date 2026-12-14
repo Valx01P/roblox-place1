@@ -634,7 +634,10 @@ type Cam = {
 	led: BasePart?,
 	light: PointLight?,
 	scan: SpotLight?,
-	cone: Beam?,
+	cone: { Beam }?, -- (the cone's cards: one, or CONE_STOPS' fan of CONE_SLICES)
+	coneEnd: { Attachment }?, -- (each card's far end: CONE_STOPS moves it)
+	coneAt: number, -- (os.clock of the fan's last cut)
+	coneSeen: boolean?, -- (how see-through the cards were last set: idle or seeing)
 	sparked: boolean,
 }
 local cams: { [BasePart]: Cam } = {}
@@ -657,6 +660,63 @@ local SCAN_IDLE, SCAN_SEEN = 4, 9
 -- the light alone. (How see-through it is, at the lens and at the far end: idle, then seeing.)
 local SCAN_CONE = true
 local CONE_IDLE, CONE_SEEN = { 0.9, 1 }, { 0.72, 0.97 }
+-- 2026-12-14, later, the owner: "i see the security cameras have a red light where they scan,
+-- ideally they shouldnt, maybe you can make that a perk that you can see where they're looking,
+-- but also these lights shouldnt phase through walls as im seeing them do in the gas station".
+-- Two things:
+--   SCAN_NEEDS_PERK: the scan light and the cone are drawn only for a player who has bought
+--   Camera sense (the "Spotter" upgrade, attr CareerSpotter). Without it a camera is its blinking
+--   LED. false: everyone sees them, as that morning.
+--   CONE_STOPS: the cone is a flat card in the air, and a card stops at nothing: in the gas
+--   station it ran on through the back wall into the lot. Now it is a fan of CONE_SLICES narrow
+--   cards side by side across the view, and each ends where a ray down its middle meets
+--   something (not glass or anything else you see through), CONE_HZ times a second a camera: the
+--   fan is the shape of what the camera can see, round a shelf and up to a wall. (One card cut
+--   at the nearest of five rays was tried first: a camera turned toward the wall it hangs on
+--   had an edge ray in that wall, and the whole cone shrank to nothing for half of every sweep.)
+--   false: one card, its full length whatever is in the way. (The light itself has cast shadows
+--   from the start: it was the card that went through.)
+local SCAN_NEEDS_PERK = true
+local SPOTTER_ATTR = "CareerSpotter" -- (Shared.upgradeAttr("Spotter"): the perk's level)
+local CONE_STOPS = true
+local CONE_HZ = 10
+local CONE_SLICES = 5
+local CONE_MIN = 0.5 -- studs: a slice is never shorter than this (its lens at a wall)
+local coneParams = RaycastParams.new()
+coneParams.FilterType = Enum.RaycastFilterType.Exclude
+coneParams.IgnoreWater = true
+
+local function hasSpotter(): boolean
+	return not SCAN_NEEDS_PERK or (tonumber(player:GetAttribute(SPOTTER_ATTR)) or 0) > 0
+end
+
+-- How far along `dir` (a unit vector) from `from` the first thing that blocks a view is, up to
+-- `reach`. What you can see through (glass, a doorway's invisible frame) doesn't.
+local function clearReach(from: Vector3, dir: Vector3, reach: number): number
+	local gone = 0
+	for _ = 1, 4 do
+		local hit = workspace:Raycast(from + dir * gone, dir * (reach - gone), coneParams)
+		if not hit then
+			return reach
+		end
+		local d = gone + hit.Distance
+		if hit.Instance.Transparency <= 0.6 then
+			return d
+		end
+		gone = d + 0.1
+		if gone >= reach then
+			return reach
+		end
+	end
+	return gone
+end
+
+-- A slice of the cone's fan: the angle of its middle off the view's axis (radians, about the
+-- LED's own up) and how wide it is across (radians). One slice: the whole cone.
+local function sliceOf(i: number, n: number): (number, number)
+	local across = math.rad(SCAN_ANGLE) / n
+	return (i - (n + 1) / 2) * across, across
+end
 
 local function trackCamera(inst: Instance)
 	local part: BasePart? = nil
@@ -666,7 +726,16 @@ local function trackCamera(inst: Instance)
 		part = inst.PrimaryPart
 	end
 	if part and not cams[part] then
-		cams[part] = { part = part, led = nil, light = nil, scan = nil, cone = nil, sparked = false }
+		cams[part] = {
+			part = part,
+			led = nil,
+			light = nil,
+			scan = nil,
+			cone = nil,
+			coneEnd = nil,
+			coneAt = 0,
+			sparked = false,
+		}
 	end
 end
 
@@ -735,23 +804,32 @@ local function ledOf(c: Cam): (BasePart, PointLight)
 		scan.Parent = p
 		c.scan = scan
 		if SCAN_CONE then
-			local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
-			a1.Position = Vector3.new(0, 0, -SCAN_RANGE)
-			a0.Parent, a1.Parent = p, p
-			local cone = Instance.new("Beam")
-			cone.Name = "ScanCone"
-			cone.Attachment0, cone.Attachment1 = a0, a1
-			cone.FaceCamera = true
-			cone.Segments = 1
-			cone.Width0 = 0.3
-			cone.Width1 = 2 * SCAN_RANGE * math.tan(math.rad(SCAN_ANGLE / 2))
-			cone.Color = ColorSequence.new(LED_ON)
-			cone.LightEmission = 1
-			cone.LightInfluence = 0
-			cone.Transparency = NumberSequence.new(CONE_IDLE[1], CONE_IDLE[2])
-			cone.Enabled = false
-			cone.Parent = p
-			c.cone = cone
+			local a0 = Instance.new("Attachment")
+			a0.Parent = p
+			local n = if CONE_STOPS then CONE_SLICES else 1
+			local cards, ends = {}, {}
+			for i = 1, n do
+				local turn, across = sliceOf(i, n)
+				local a1 = Instance.new("Attachment")
+				a1.Name = "ConeEnd"
+				a1.Position = CFrame.Angles(0, turn, 0):VectorToWorldSpace(Vector3.new(0, 0, -SCAN_RANGE))
+				a1.Parent = p
+				local cone = Instance.new("Beam")
+				cone.Name = "ScanCone"
+				cone.Attachment0, cone.Attachment1 = a0, a1
+				cone.FaceCamera = true
+				cone.Segments = 1
+				cone.Width0 = 0.3 / n
+				cone.Width1 = 2 * SCAN_RANGE * math.tan(across / 2)
+				cone.Color = ColorSequence.new(LED_ON)
+				cone.LightEmission = 1
+				cone.LightInfluence = 0
+				cone.Transparency = NumberSequence.new(CONE_IDLE[1], CONE_IDLE[2])
+				cone.Enabled = false
+				cone.Parent = p
+				cards[i], ends[i] = cone, a1
+			end
+			c.cone, c.coneEnd, c.coneSeen = cards, ends, false
 		end
 	end
 	return p, l
@@ -761,6 +839,7 @@ local function updateCameras()
 	local now = workspace:GetServerTimeNow()
 	local t = os.clock()
 	local cam = camPos()
+	local spotter = hasSpotter()
 	for part, c in cams do
 		if not part.Parent then
 			if c.led then
@@ -773,7 +852,7 @@ local function updateCameras()
 		if typeof(base) ~= "CFrame" or (base.Position - cam).Magnitude > CAM_RANGE then
 			if c.led then
 				c.led:Destroy()
-				c.led, c.light, c.scan, c.cone = nil, nil, nil, nil
+				c.led, c.light, c.scan, c.cone, c.coneEnd = nil, nil, nil, nil, nil
 			end
 			continue
 		end
@@ -808,16 +887,41 @@ local function updateCameras()
 		light.Brightness = if on then 0.8 else 0
 		local scan = c.scan
 		if scan then
-			local near = not broken and (base.Position - cam).Magnitude <= SCAN_NEAR
+			-- (SCAN_NEEDS_PERK: only with Camera sense)
+			local near = not broken and spotter and (base.Position - cam).Magnitude <= SCAN_NEAR
 			scan.Enabled = near
 			scan.Brightness = if spotting then SCAN_SEEN else SCAN_IDLE
-			local cone = c.cone
-			if cone then
+			local cards, ends = c.cone, c.coneEnd
+			if cards and ends then
+				local fresh = c.coneSeen ~= spotting
+				c.coneSeen = spotting
 				local tr = if spotting then CONE_SEEN else CONE_IDLE
-				cone.Enabled = near
-				if cone:GetAttribute("Seen") ~= spotting then
-					cone:SetAttribute("Seen", spotting)
-					cone.Transparency = NumberSequence.new(tr[1], tr[2])
+				for _, cone in cards do
+					if cone.Enabled ~= near then
+						cone.Enabled = near
+					end
+					if fresh then
+						cone.Transparency = NumberSequence.new(tr[1], tr[2])
+					end
+				end
+				if near and CONE_STOPS and t - c.coneAt >= 1 / CONE_HZ then
+					c.coneAt = t
+					-- (Its own gear only: the landmarks' cameras are parts in a "Security" folder
+					-- under the building's model, so the nearest Model above one is the building.)
+					local own = part.Parent
+					local gear: Instance = if own and (own:IsA("Folder") or own.Name == "SecurityCamera")
+						then own
+						else part
+					coneParams.FilterDescendantsInstances = { gear, led, player.Character :: Instance }
+					local ledCF = led.CFrame
+					for i, cone in cards do
+						local turn, across = sliceOf(i, #cards)
+						local way = CFrame.Angles(0, turn, 0):VectorToWorldSpace(Vector3.new(0, 0, -1))
+						local len =
+							math.max(CONE_MIN, clearReach(ledCF.Position, ledCF:VectorToWorldSpace(way), SCAN_RANGE))
+						ends[i].Position = way * len
+						cone.Width1 = 2 * len * math.tan(across / 2)
+					end
 				end
 			end
 		end

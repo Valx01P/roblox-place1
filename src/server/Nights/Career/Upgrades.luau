@@ -566,7 +566,8 @@ function Upgrades.init(game_, context: any?)
 end
 
 -- Studio: `night career gear all` (every tool, full packs) · `gear reset` (none of it) · `gear`
--- (what you've got) · `night career locksmith [0|1|2]` (the Locksmith perk's level).
+-- (what you've got) · `night career locksmith [0|1|2]` (the Locksmith perk's level) ·
+-- `night career spotter [0|1]` (the Camera sense perk's).
 function Upgrades.debug(d: { [string]: any })
 	-- `career locksmith [0 | 1 | 2]`: the Locksmith perk's level (as bought: it's saved with the
 	-- rest), at work on the next lock. Says where it stands: the level, and what it makes of the
@@ -584,6 +585,15 @@ function Upgrades.debug(d: { [string]: any })
 			top,
 			tostring(Shared.pickTime(player, 1))
 		)
+	end
+	-- `career spotter [0 | 1]`: the Camera sense perk's level (as bought: saved with the rest).
+	-- With it the cameras' red scan light and cone show on your screen (client Career/People).
+	d.spotter = function(player: Player, arg: any): string
+		local n = tonumber(arg)
+		if n then
+			Game.Data.setCareerLevel(player, "Spotter", math.clamp(math.floor(n), 0, #byId.Spotter.prices))
+		end
+		return string.format("Camera sense %d/%d", Upgrades.level(player, "Spotter"), #byId.Spotter.prices)
 	end
 	-- `career legs [n | max | reset | speed=n | jump=n]`: the running shoes' and the spring heels'
 	-- levels (n: both, as far as each goes), put to work at once on a job night. Says where they
