@@ -3603,8 +3603,18 @@ has been seen live in Studio yet.**
   of the Roblox API (about 5,800 assertions: every pad field, slots inside the box, the ramp
   walkable at 24 degrees with no lip, the door clear, exits on the ground, the boundary
   closed, nothing floating or z-fighting, a crew of five joining, a sixth refused, START
-  reaching `Round.startParty`). Not yet seen in Studio: its looks, the lighting, the "Lobby"
-  colour grade (tuned for a campfire in the woods), real build time.
+  reaching `Round.startParty`).
+- Seen in Studio the same day, on a place built from the files alone (`rojo build`, opened as
+  a local file, one player): the server comes up with no errors (`[Map] built in 0.01s (1369
+  parts)`, Career built in under 2 s); the lot, the lamps, the four trucks and their signs
+  draw at night; walking from the spawn to a ramp and up it puts you in that truck's party and
+  on a place to stand, with the panel (TRUCK 2, NIGHT SHIFT, the modes, START, LEAVE THE
+  TRUCK); walking back down puts you out on the asphalt and leaves you out; START runs the
+  countdown and the round begins in the back of the truck at base camp; a job starts; Bigfoot
+  and three creeps spawn from their moved data (`Career/Bigfoot`, `Career/Creeps`) and Bigfoot
+  calls. Not yet seen: more than one player, a save from before the split loading, the
+  results card's way back to the lobby, and whether the "Lobby" colour grade (tuned for a
+  campfire in the woods) wants retuning for the lot.
 
 ## Saved data
 
