@@ -257,10 +257,38 @@ local function indoors(outside: { [string]: any }): { [string]: any }
 	return g
 end
 
+-- One sky over the whole town. The owner, 2026-12-14: "the lighting outside isn't always
+-- consistent, like it shouldn't be darker in the horizon when im in a darker section or whether
+-- im in a lighter section or whether im inside or outside, it should be consistent, like when im
+-- outside under a street lamp or something, it looks really good, but when i walk to a dark
+-- section in the woods or something, suddenly the horizon and sky become slightly darker as
+-- well, it's odd and inconsistent". WOODS had its own exposure (0.22 against the street's 0.36),
+-- tint, far blur and fill light, and all of those are the whole screen's: step off the road and
+-- within a second the sky, the glow on the horizon and every house behind you dimmed by a
+-- third. So the woods now wear the street's grade whole, as a room does (indoors() above): the
+-- trees are a dark place because no lamp stands there, not because the picture is turned down.
+-- What the woods keep is what stays round you: the glow at your feet (eyes), the mist and the
+-- dust. (A room's own fill light was checked the same day from the street, with Lighting.Ambient
+-- at the room's 2.4 and at the street's 11.2: the two pictures of the house, the yard and the
+-- sky are the same, so going indoors never moved the outside.)
+-- ONE_SKY = false: WOODS whole, as it was (and its slower dawn).
+local ONE_SKY = true
+local function underOneSky(street: { [string]: any }, woods: { [string]: any }): { [string]: any }
+	if not ONE_SKY then
+		return woods
+	end
+	local g = table.clone(street)
+	g.eyes = woods.eyes
+	g.fogRate = woods.fogRate
+	g.dustRate = woods.dustRate
+	return g
+end
+
 local dawnK = -1
 local function register()
 	local k = math.max(dawnK, 0)
-	local street, woods = lerpGrade(STREET, DAWN, k), lerpGrade(WOODS, DAWN, k * 0.8)
+	local street = lerpGrade(STREET, DAWN, k)
+	local woods = underOneSky(street, lerpGrade(WOODS, DAWN, k * 0.8))
 	Areas.register({
 		name = "CareerStreet",
 		contains = function(p: Vector3): boolean
