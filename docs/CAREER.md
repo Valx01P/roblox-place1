@@ -5065,3 +5065,15 @@ switch.
   (the tank of the jetpack that is on, full by default), and `pack info` now gives the rockets'
   numbers, whether they are lit, the fuel and how many times they were lit this flight. From
   `tools/studio/dbg.py` the words after `pack` go in quotes as one argument: `pack "fuel 0"`.
+- **Both packs on the merged tree** (lead, 2026-12-14). The packs were built before the car's
+  clean break-in (`CLEAN_BREAK`) changed what `Ram`'s `onKnock` does, and `Ram.knock` asks
+  that same question with the flyer's body in the car's place, so this is the check that the
+  two agree. In the lead's test window, the tester's kit: both packs owned and brought. The
+  rotor pack on, hovering: three solid blades with orange tips on a mast over the head, at a
+  different angle in each of two pictures, no blur. Flown at a middle house's wall from 45
+  studs off: through at 79 studs/s (a fifth of the speed, 1 hp), through the far side at 73
+  (1 hp), back at 89 a second later; the hole is a tall gap a body wide between the two
+  windows, not the car's. The jetpack on, Sprint held on a climb: 110 inside the first
+  second, 180 for about 3 s, 110 again. No errors in the console. Not tried by the lead: a
+  gun in the air, the store's lines, the jetpack through a wall, a lamp or a person in the
+  way (the agent's, above).
