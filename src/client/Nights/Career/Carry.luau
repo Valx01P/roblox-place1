@@ -565,6 +565,19 @@ local function stepBack(p: ProximityPrompt)
 	end
 end
 
+-- Are you on the side a door guards (the server's Search.door: the door's own prompt carries
+-- `Inside`, a world direction into what it guards, and `InsideAt`, a point on its line)? There the
+-- latch opens it: no pick, no torch.
+local function onInside(q: ProximityPrompt): boolean
+	local inside, at = q:GetAttribute("Inside"), q:GetAttribute("InsideAt")
+	if typeof(inside) ~= "Vector3" or typeof(at) ~= "Vector3" then
+		return false
+	end
+	local c = player.Character
+	local root = c and c:FindFirstChild("HumanoidRootPart")
+	return root ~= nil and root:IsA("BasePart") and (root.Position - at):Dot(inside) > 0.6
+end
+
 local function fixTool(p: Instance)
 	if not p:IsA("ProximityPrompt") then
 		return
@@ -601,6 +614,10 @@ local function fixTool(p: Instance)
 				if over and typeof(needs) == "string" and Config.has(player, needs) then
 					over = false
 					show = false -- (the key: the door's own prompt, at once)
+				end
+				if show and p:GetAttribute("Over") == true and onInside(q) then
+					over = false
+					show = false -- (inside what it guards: the latch, the door's own prompt)
 				end
 			end
 		end

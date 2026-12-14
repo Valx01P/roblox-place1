@@ -43,6 +43,10 @@ local nextSearchId = 0 -- keys each container's rummage sound (see Search.contai
 local resetters: { [string]: { () -> () } } = {}
 local owners: { [() -> ()]: Instance } = {} -- (each lock's / door's resetter: its part, for Search.prune)
 
+-- A door's latch (Search.door's `inside`): how far past the door's line, on the side it guards,
+-- somebody's middle has to be to turn it. (A body is a stud from a wall at the nearest.)
+local INSIDE_MIN = 0.6
+
 local EMPTY_LINES = {
 	"Nothing. Just dust.",
 	"Empty.",
@@ -305,7 +309,9 @@ end
 -- A hinged door. `door` is a BasePart or Model (anchored); `hinge` is the world CFrame it turns
 -- around (Y axis). opts: { group, angle = 100 (degrees), time = 0.9, label = "Door",
 --   key = "Key_X"? (locked until used), lockedText?, consume?, startOpen = false, noise = 16,
---   oneWay = false (can't be closed again) }
+--   oneWay = false (can't be closed again),
+--   inside = Vector3? (a world direction from the door into what it guards: a locked door
+--   opens from that side with no key, the latch's on the inside) }
 function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 	local group = opts.group or "default"
 	local pivotPart = if door:IsA("BasePart") then door else (door :: Model).PrimaryPart
@@ -323,6 +329,24 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 	doorState.prompt = p
 	doorState.part = pivotPart
 	doorState.model = door
+	-- The latch (the owner, 2026-12-14: "if there's a door, and we get inside were the door was
+	-- guarding, then we can open it from the inside, any door, either from a house, a room, etc").
+	-- A door built with `inside` is unlocked by whoever stands on that side of it: through a
+	-- window, a hole in the wall, another door. The prompt carries the side for the client (a
+	-- night's own prompt over the door's, Career's lockpick, steps aside there: client Carry).
+	local inside: Vector3? = if typeof(opts.inside) == "Vector3" then opts.inside else nil
+	if inside then
+		p:SetAttribute("Inside", inside)
+		p:SetAttribute("InsideAt", hinge.Position)
+	end
+	local function onInside(player: Player): boolean
+		local c = player.Character
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		return inside ~= nil
+			and root ~= nil
+			and root:IsA("BasePart")
+			and (root.Position - hinge.Position):Dot(inside) > INSIDE_MIN
+	end
 	function doorState.unlock()
 		state.locked = false
 		p:SetAttribute("Needs", nil)
@@ -353,7 +377,11 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 			return
 		end
 		if state.locked then
-			if opts.key and Game.Items.has(player, opts.key) then
+			if onInside(player) then
+				state.locked = false
+				p:SetAttribute("Needs", nil)
+				Net.Event:FireAllClients("Sfx", "Unlock", pivotPart.Position, { Volume = 0.5 })
+			elseif opts.key and Game.Items.has(player, opts.key) then
 				if opts.consume ~= false then
 					Game.Items.take(player, opts.key)
 				end

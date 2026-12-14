@@ -60,7 +60,15 @@ local OPEN = {
 	arch = { w = 4, bottom = 0, top = 8 },
 }
 
-type Op = { c: number, kind: string, w: number?, label: string?, locked: boolean?, board: boolean? }
+type Op = {
+	c: number,
+	kind: string,
+	w: number?,
+	label: string?,
+	locked: boolean?,
+	board: boolean?,
+	inside: number?, -- an inside wall's door: the side it guards (+1 / -1 along the wall's normal: +z, or +x)
+}
 type WallDef = { a: Vector2, b: Vector2, ext: boolean, ops: { Op }, floor: number }
 type RoomDef = {
 	name: string,
@@ -314,7 +322,7 @@ function TEMPLATES.colonial(spec)
 			W(V(-11, -18), V(-11, 18), false, { { c = -8, kind = "arch", w = 6 } }),
 			W(V(11, -18), V(11, 18), false, { { c = -9, kind = "arch", w = 6 }, { c = 10, kind = "arch", w = 3.6 } }),
 			W(V(-26, 3), V(-11, 3), false, {
-				{ c = -18.5, kind = "door", label = "Study door", locked = spec.studyLocked == true },
+				{ c = -18.5, kind = "door", label = "Study door", locked = spec.studyLocked == true, inside = 1 },
 			}),
 			W(V(11, 1), V(26, 1), false, { { c = 18.5, kind = "arch", w = 4 } }),
 			W(V(-11, 4), V(11, 4), false, { { c = 0, kind = "arch", w = 8 } }),
@@ -705,6 +713,14 @@ local function door(
 	if locked == nil then
 		locked = if front then ctx.spec.frontLocked else ctx.spec.backLocked
 	end
+	-- The side it guards (Search.door's `inside`: it opens from there with no key): the house,
+	-- for an outside door; for an inside one the room its `inside` names (the study).
+	local guards: Vector3? = nil
+	if ext then
+		guards = inward
+	elseif op.inside then
+		guards = if alongX then Vector3.new(0, 0, op.inside) else Vector3.new(op.inside, 0, 0)
+	end
 	local state = Search.door(m, hinge, {
 		group = GROUP,
 		label = op.label or "Door",
@@ -712,6 +728,7 @@ local function door(
 		key = if locked then "Key_CareerHouse" else nil,
 		lockedText = LOCKED_TEXT,
 		noise = 14,
+		inside = if guards then frame:VectorToWorldSpace(guards) else nil,
 	})
 	m:SetAttribute("HouseId", ctx.house.id)
 	m:SetAttribute("Kind", kind)

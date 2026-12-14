@@ -177,6 +177,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				label = "Service gate",
 				top = 7.6,
 				swing = -1,
+				inside = -1, -- (the grounds, this side of the back wall)
 			},
 		},
 	})
@@ -572,7 +573,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		inset = IN,
 		color = plaster,
 		ops = {
-			{ c = -3, w = 4.2, kind = "door", label = "Study", key = Kit.KEY, swing = 1, leaf = wood },
+			{ c = -3, w = 4.2, kind = "door", label = "Study", key = Kit.KEY, swing = 1, inside = 1, leaf = wood },
 			{ c = 19, w = 5, kind = "arch", top = 9 },
 		},
 	})
@@ -690,6 +691,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				key = Kit.KEY_VAULT,
 				label = "Vault door",
 				swing = -1,
+				inside = -1, -- (the vault, in front of the wall)
 				top = 8,
 			},
 			{ c = -17, w = 4, kind = "arch" },

@@ -88,6 +88,7 @@ export type Op = {
 	time: number?,
 	angle: number?,
 	swing: number?, -- inside walls' doors: the side they open to (+1 / -1 along the normal)
+	inside: number?, -- inside walls' doors: the side they guard (+1 / -1 along the normal: +z, or +x), Search.door's `inside`
 	startOpen: boolean?, -- doors: stand open (and go back to open on a reset)
 	sill: boolean?, -- windows and gaps: trim outside (default true)
 }
@@ -494,6 +495,14 @@ local function doorLeaf(
 		end
 	end
 	local hinge = frame * CFrame.new(localPoint(alongX, line, hs, y0, 0))
+	-- The side it guards (Search.door's `inside`: a locked one opens from there with no key): the
+	-- building, for an outside door; the room op.inside names, for an inside one. (A cell's door
+	-- names none: it's there to keep someone in.)
+	local guards = if outward ~= 0 then -outward else op.inside
+	local guardsDir: Vector3? = nil
+	if guards then
+		guardsDir = frame:VectorToWorldSpace(if alongX then Vector3.new(0, 0, guards) else Vector3.new(guards, 0, 0))
+	end
 	local state = Search.door(m, hinge, {
 		group = Kit.GROUP,
 		label = op.label or "Door",
@@ -503,6 +512,7 @@ local function doorLeaf(
 		noise = if style == "steel" then 22 else 14,
 		time = op.time or (if style == "steel" then 1.8 else nil),
 		startOpen = op.startOpen,
+		inside = guardsDir,
 	})
 	m:SetAttribute("HouseId", b.id)
 	m:SetAttribute("Kind", kind)

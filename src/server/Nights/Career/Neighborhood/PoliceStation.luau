@@ -325,7 +325,7 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		color = plaster,
 		ops = {
 			{ c = -49, w = 5, kind = "arch" },
-			{ c = -15, w = 4.2, kind = "door", label = "Staff door", key = Kit.KEY, swing = 1 },
+			{ c = -15, w = 4.2, kind = "door", label = "Staff door", key = Kit.KEY, swing = 1, inside = 1 },
 			{ c = -1, w = 4.2, kind = "door", label = "Office", swing = -1 },
 		},
 	})
@@ -351,6 +351,7 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 				key = Kit.KEY_EVIDENCE,
 				label = "Evidence room",
 				swing = 1,
+				inside = 1,
 				leaf = Color3.fromRGB(96, 100, 106),
 				leafMaterial = M.Metal,
 			},

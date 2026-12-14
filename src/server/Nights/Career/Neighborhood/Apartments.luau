@@ -204,6 +204,7 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 						label = "Apartment " .. num .. letter,
 						key = if rng:NextNumber() < 0.5 then Kit.KEY else nil,
 						swing = sx,
+						inside = sx, -- (the flat: away from the core)
 					},
 				},
 			})

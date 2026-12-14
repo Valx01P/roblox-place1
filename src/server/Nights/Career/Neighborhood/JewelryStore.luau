@@ -267,6 +267,7 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				label = "Staff door",
 				key = Kit.KEY,
 				swing = 1,
+				inside = 1, -- (the stock room, behind the wall)
 				leaf = Color3.fromRGB(150, 140, 128),
 			},
 		},
@@ -279,7 +280,7 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		floor = 0,
 		color = plaster,
 		ops = {
-			{ c = 18, w = 4.2, kind = "door", label = "Office", key = Kit.KEY, swing = 1 },
+			{ c = 18, w = 4.2, kind = "door", label = "Office", key = Kit.KEY, swing = 1, inside = 1 },
 		},
 	})
 

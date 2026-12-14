@@ -249,7 +249,7 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		floor = 0,
 		color = plaster,
 		ops = {
-			{ c = 15.5, w = 4.2, kind = "door", label = "Office", key = Kit.KEY, swing = 1 },
+			{ c = 15.5, w = 4.2, kind = "door", label = "Office", key = Kit.KEY, swing = 1, inside = 1 },
 		},
 	})
 

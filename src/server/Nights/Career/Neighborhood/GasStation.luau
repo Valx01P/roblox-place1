@@ -394,7 +394,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		inset = IN,
 		color = INNER,
 		ops = {
-			{ c = 24.5 + GROW_X, w = 3.6, kind = "door", label = "Staff door", key = Kit.KEY, swing = -1 },
+			{ c = 24.5 + GROW_X, w = 3.6, kind = "door", label = "Staff door", key = Kit.KEY, swing = -1, inside = 1 },
 		},
 	})
 	-- Roof and parapet; the awning over the walk and the teal fascia band (no lettering).
