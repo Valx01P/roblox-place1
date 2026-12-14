@@ -1937,6 +1937,15 @@ local function daylight(p: Vector3): boolean
 	return gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") ~= "Heist" and inCorner(p)
 end
 
+-- Inside the truck's cargo box the picture is the one outside it (2026-12-13, the owner: "when
+-- im in the truck, like the one with the computer and where we put the loot, the outside and
+-- inside color changes, and its a weird effect ... ideally the colors would always be like the
+-- outside one"). The box's two areas keep their sound (the room's reverb, the crickets turned
+-- down) and no longer carry a grade of their own, so the colour is the area's beneath: base
+-- camp's morning, or the town's street at night (Areas.gradeAt). true: TRUCK_GRADE by night and
+-- TRUCK_DAY by day inside the box, as it was.
+local TRUCK_OWN_LIGHT = false
+
 local function inTruck(p: Vector3): boolean
 	local t = truckModel()
 	if not t then
@@ -2041,10 +2050,11 @@ local function registerAreas()
 		reverb = Enum.ReverbType.ParkingLot,
 		priority = 4,
 	})
+	-- (The truck's box: its own sound, and its own colour only with TRUCK_OWN_LIGHT.)
 	ctx.Areas.register({
 		name = "CareerTruck",
 		contains = inTruck,
-		grade = TRUCK_GRADE,
+		grade = if TRUCK_OWN_LIGHT then TRUCK_GRADE else nil,
 		woods = 0.12,
 		reverb = Enum.ReverbType.Room,
 		priority = 8,
@@ -2054,7 +2064,7 @@ local function registerAreas()
 		contains = function(p: Vector3): boolean
 			return daylight(p) and inTruck(p)
 		end,
-		grade = TRUCK_DAY,
+		grade = if TRUCK_OWN_LIGHT then TRUCK_DAY else nil,
 		woods = 0,
 		reverb = Enum.ReverbType.Room,
 		priority = 9,

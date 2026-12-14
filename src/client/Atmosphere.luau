@@ -591,8 +591,8 @@ function Atmosphere.init()
 
 		-- Area weights.
 		local target = "Woods"
-		local area = Areas.at(pos)
-		if area and area.grade and GRADES[area.name] then
+		local area = Areas.gradeAt(pos)
+		if area and GRADES[area.name] then
 			target = area.name
 		elseif inLobby(pos) then
 			target = "Lobby"

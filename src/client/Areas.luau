@@ -6,7 +6,8 @@
 --   Areas.register({
 --     name = "Mine",                       -- unique; also the Atmosphere grade's name
 --     contains = function(p: Vector3): boolean,
---     grade = { ...Atmosphere Grade fields... }?,  -- see Atmosphere.luau `type Grade`
+--     grade = { ...Atmosphere Grade fields... }?,  -- see Atmosphere.luau `type Grade`; with none,
+--                         -- the colour is the next area's down that has one (Areas.gradeAt)
 --     woods = 0,          -- Night 1 crickets + wind volume multiplier here (default 0)
 --     reverb = Enum.ReverbType.Cave?,
 --     priority = 0?,      -- higher wins when areas overlap
@@ -47,6 +48,21 @@ function Areas.at(p: Vector3): Area?
 		local ok, inside = pcall(a.contains, p)
 		if ok and inside then
 			return a
+		end
+	end
+	return nil
+end
+
+-- The area whose colour grade applies at `p`: the first one there that has a grade. (An area with
+-- none, like the Career truck's cargo box, keeps its sound and leaves the colour to whatever is
+-- under it, so stepping into it changes nothing you see.)
+function Areas.gradeAt(p: Vector3): Area?
+	for _, a in list do
+		if a.grade then
+			local ok, inside = pcall(a.contains, p)
+			if ok and inside then
+				return a
+			end
 		end
 	end
 	return nil
