@@ -46,6 +46,34 @@
 --                  plasma caster), one of them a fast melee officer with an electric lance that
 --                  holds you where you stand, the Tesla gun or the napalm, and a minigun. Nobody
 --                  in the unit stands to fire: each keeps going round you on a ring of his own.
+-- Escalation and reset (TIER_RESET). The response is one thing for the whole crew, not a player's
+-- own: every unit called out, from the first one called to the last one gone.
+--   Up       the tier is what the officers dead since the tiers last started over make it (the
+--            list above); every officer killed calls backup, which comes at the tier the dead
+--            have made by then. So a tier is beaten by killing its officers, and the next comes
+--            while the fight's still on.
+--   Evaded   nobody in the crew is on the HUD's Wanted (it ran out, or the one it was on was
+--            arrested or shot down): every unit that has had EVADE_LOOK seconds at its scene
+--            gives them up at once and goes home, instead of searching on. A unit still on its
+--            way still comes and has its EVADE_LOOK seconds to find someone: seen again by any
+--            officer before the last has left, the hunt's on again at the tier it was. When no
+--            unit is called, on the road or at a scene any more and nobody's on the HUD's Wanted
+--            (for RESPONSE_HOLD s) and an officer of the response went home alive, the tiers
+--            start over: the dead are counted from nought, so the next call brings tier 1 (a
+--            cruiser: the heavier trucks that went home stay home until the dead make their tier
+--            again), the helicopter flies off, and the pool gets RESET_CARS cars more and each
+--            tier's reserve is made up. Only once an officer has died: a call nobody died on
+--            runs as it always did.
+--   Beaten   the response ended with every officer of it dead and none coming: the dead stand,
+--            and the next call comes at the tier they make.
+--   Tier 5 beaten   every officer of this response's tier 5 units is dead and none is on its way
+--            (at most LAST_STAND such units come in one response). Then nobody comes: the backup
+--            their deaths would have called isn't sent, a car on the road turns for home, the
+--            helicopter flies off, and for STAND_QUIET s no call at all is answered. The next
+--            call after that (a resident's, a guard's, an alarm, shots an officer hears: any but
+--            backup) is answered by tier 5, and so is every call for the rest of the night:
+--            nothing starts the tiers over again, whoever gets away.
+-- TIER_RESET = false: the tier only ever climbs, as before it.
 -- What a tier changes is its weapons and how it fights, never its aim: every officer of every
 -- tier rolls Wounds' hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT
 -- rolled 0.36 before this), a burst's or a volley's rounds each roll a share of that (GUNS'
@@ -74,8 +102,9 @@
 --   CopTiers.ON                         the switch, for Cops' hooks
 --   CopTiers.bind(kit)                  Cops' own helpers and state (Cops.init), by name
 --   CopTiers.start() · clear()          a heist's start / end
---   CopTiers.pick(pool, strong, own) -> vehicle?   the next car out (own: Cops' pickVehicle, which
---                                       it is for tiers 1 and 2); nil: none to send, or enough out
+--   CopTiers.pick(pool, strong, own, why?) -> vehicle?   the next car out (own: Cops' pickVehicle,
+--                                       which it is for tiers 1 and 2; why: the call's reason);
+--                                       nil: none to send, or enough out, or nobody's answering
 --   CopTiers.crew(vehicle) -> { member }   its crew, outfitted for its tier (member.tier / kind /
 --                                       gun, and for tier 3 his part in the unit: role, side, slot)
 --   CopTiers.spec(member?, kind) -> spec   Cops' Spec for that officer (the station's get theirs here)
@@ -100,7 +129,8 @@
 --   CopTiers.noCuffs(o) -> boolean      his tier never cuffs or arrests (HEAVY_NO_ARREST)
 --   CopTiers.blast(pos, opts?)          a blast of the police's own, harmless to them
 --   CopTiers.ownBlast(pos) -> boolean   was the blast just heard at `pos` theirs?
---   CopTiers.debug(d)                   career tier [n] | tierstats [reset] | dry [on|off] | killcop [gun] |
+--   CopTiers.debug(d)                   career tier [n|0|lock|unlock] | earn <n> | tierstats [reset] |
+--                                       dry [on|off] | killcop [gun] |
 --                                       bench [studs|off] | ff [control] | squad | track [secs] |
 --                                       throwback [n] | fear | nade [plain|plasma] [studs] |
 --                                       tesla ... (Career/Tesla) | prism ... (Career/Prism)
@@ -267,6 +297,19 @@ local SUIT_LINE = "Fire barely touches them. Those suits don't burn."
 -- A player's own grenades, rounds, fire and cars do to them what they did. false: as before.
 local POLICE_NO_SELF_HARM = true
 local WRECK_SPARE = 14 -- studs
+-- 2026-12-14, the owner: "if they're killed, then there's no more cops that spawn until you cause
+-- trouble again and someone calls 911, but then once you do that, only the level 5 cops will be
+-- sent after you for the rest of the night, since you're such a threat, but if you were at say
+-- level 3, and then you ran away and evaded the cops, then the next time the cops are called it
+-- will restart at 1, if you were being attacked by level 5 and somehow evaded them as well and
+-- didnt beat them all, then you will also restart at level 1 police response". The header's
+-- Escalation and reset. false: the tier only ever climbs with the night's dead, as before.
+local TIER_RESET = true
+local EVADE_LOOK = 30 -- seconds a unit must have had at its scene before it gives a crew nobody's seeing up
+local RESPONSE_HOLD = 6 -- seconds with no unit called, on the road or at a scene before the response is over (a death's backup is called 4 s on)
+local LAST_STAND = 2 -- tier 5 units in one response: every officer of them dead is tier 5 beaten
+local STAND_QUIET = 20 -- seconds after that in which no call at all is answered (the calls about the fight just over)
+local RESET_CARS = 2 -- cars more for the pool each time the tiers start over (a cruiser to send, when every car's been a truck)
 -- A tier's first unit out, said on the game's notify bar ("The police are sending their heavy
 -- unit."): off. 2026-12-14, the owner: "i dont want that text popup ... or any in general of that
 -- style". Their truck, their plate and their guns say it. true: the line's back.
@@ -467,6 +510,23 @@ local bench = {
 	used = {} :: { [string]: number }, -- (the rest: sprays, the ticks of them that caught someone, globs, grenades)
 	dry = false,
 }
+-- The response (TIER_RESET: the header's Escalation and reset).
+local resp = {
+	units = {} :: { [any]: boolean }, -- every unit of it: called, on the road or at a scene since it began
+	idleAt = nil :: number?, -- since when none is any more
+	five = {} :: { any }, -- its tier 5 vehicles
+	fiveDeadAt = nil :: number?, -- since when nobody of them has been alive
+	lock = false, -- tier 5 beaten tonight: tier 5 only from here
+	quiet = false, -- ...and nobody sent till someone calls again
+	quietAt = 0,
+	base = 0, -- helicopters down when the tiers last started over
+	spare = 0, -- cars the pool may still grow by (RESET_CARS a reset)
+	resets = 0,
+	beaten = 0, -- times tier 5 has been beaten tonight
+	dead = 0, -- officers dead tonight in all (Cops' `killed` starts over with the tiers)
+	last = "nothing yet",
+	lastAt = 0,
+}
 local eliteConn: RBXScriptConnection? = nil -- (the elite's own loop: start)
 local pinned: number? = nil -- (career bench: every officer stands where it put him)
 local keepAt = 0 -- (...and when it next says the one they're after is still wanted)
@@ -523,11 +583,16 @@ end
 
 -- The tier the next car out is: 1 till an officer's died tonight, then 2 (Cops' `killed`); 3 once
 -- SUPER_AFTER of tier 2 and up have; 4 once ELITE_AFTER of tier 3 and up have and a helicopter's
--- been shot down (with no helicopters, HELICOPTER false, the officers alone); 5 once Prism.AFTER
--- of tier 4 and up have.
+-- been shot down (with no helicopters, HELICOPTER false, or none left to send tonight, the
+-- officers alone); 5 once Prism.AFTER of tier 4 and up have. TIER_RESET: the dead and the
+-- helicopters down are counted since the tiers last started over, and once tier 5 has been beaten
+-- it's the top one whatever they are.
 function CopTiers.tier(): number
 	if forced then
 		return forced
+	end
+	if TIER_RESET and resp.lock then
+		return TOP
 	end
 	if Prism.ON and ELITE_TIER and (kills[4] or 0) + (kills[5] or 0) >= Prism.AFTER then
 		return 5
@@ -535,7 +600,7 @@ function CopTiers.tier(): number
 	if
 		ELITE_TIER
 		and (kills[3] or 0) + (kills[4] or 0) >= ELITE_AFTER
-		and (not Helicopter.ON or Helicopter.downed() >= 1)
+		and (not Helicopter.ON or Helicopter.downed() - resp.base >= 1 or Helicopter.left() == 0)
 	then
 		return 4
 	end
@@ -555,14 +620,70 @@ local function alive(v: any): number
 	return n
 end
 
+-- (What last happened to the response, for career police.)
+local function note(text: string)
+	resp.last, resp.lastAt = text, K.now()
+end
+
+-- (One more car for the pool: a tier's own reserve, or what a reset allows.)
+local function spareCar(pool: { any }): any
+	local v = {
+		id = #pool + 1,
+		kind = nil,
+		state = "Unused",
+		crew = {},
+		bay = nil,
+		model = nil,
+		trips = 0,
+		searched = false,
+		stolen = false,
+	}
+	table.insert(pool, v)
+	return v
+end
+
+-- Tiers 1 and 2 with TIER_RESET: Cops' own pick, but never a truck of a heavier tier that went
+-- home (once the tiers have started over the pool has those: they wait for their tier to come
+-- round again), and a car more when the pool has none left to send (RESET_CARS a reset). Before
+-- the first reset there's no such truck and no such car: Cops' pick as it is.
+local function lightPick(pool: { any }, tier: number, strong: boolean, own: (boolean) -> any?): any?
+	local held: { [any]: string } = {}
+	for _, v in pool do
+		if (v.state == "Parked" or v.state == "Away") and (v.tier or (if v.kind == "SUV" then 2 else 1)) > tier then
+			held[v] = v.state
+			v.state = "Held"
+		end
+	end
+	local v = own(strong)
+	for h, s in held do
+		h.state = s
+	end
+	if not v and resp.spare > 0 then
+		resp.spare -= 1
+		v = spareCar(pool)
+	end
+	return v
+end
+
 -- The next car out. Tiers 1 and 2: Cops' own pick. Tier 3 and up: nothing while HEAVY_OUT such
 -- units are out; else a truck of that tier that's home with crew left, else a fresh one of the
 -- pool's (outfitted for the tier as it rolls out), else one of the tier's own reserve, else
--- whatever Cops would send.
-function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?): any?
+-- whatever Cops would send. TIER_RESET: nothing at all while tier 5's just been beaten and
+-- nobody's called again (`why`: the call's reason), and no more than LAST_STAND tier 5 units in
+-- one response.
+function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?, why: string?): any?
+	if TIER_RESET and resp.quiet then
+		-- (Nobody comes for the fight that's over. The first call that isn't its echo ends the
+		-- quiet, and tier 5 answers it: tier()'s lock.)
+		if why == "backup" or K.now() - resp.quietAt < STAND_QUIET then
+			return nil
+		end
+		resp.quiet = false
+		note("someone called again (" .. tostring(why) .. "): tier 5 answers, as it will every call from here")
+	end
 	local tier = CopTiers.tier()
 	if tier < 3 then
-		return own(strong)
+		return if TIER_RESET then lightPick(pool, tier, strong, own) else own(strong)
 	end
 	local out = 0
 	local home, fresh = nil, nil
@@ -578,27 +699,33 @@ function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?): 
 	if out >= HEAVY_OUT then
 		return nil
 	end
+	if TIER_RESET and tier >= 5 then
+		-- (The last stand: LAST_STAND units of it, not counting one that went home with crew left.)
+		local standing = 0
+		for _, s in resp.five do
+			if not ((s.state == "Parked" or s.state == "Away") and alive(s) > 0) then
+				standing += 1
+			end
+		end
+		if standing >= LAST_STAND then
+			return nil
+		end
+	end
 	local v = home or fresh
 	if not v and (reserve[tier] or 0) > 0 then
 		reserve[tier] -= 1
-		v = {
-			id = #pool + 1,
-			kind = nil,
-			state = "Unused",
-			crew = {},
-			bay = nil,
-			model = nil,
-			trips = 0,
-			searched = false,
-			stolen = false,
-		}
-		table.insert(pool, v)
+		v = spareCar(pool)
+	elseif not v and TIER_RESET and resp.lock and tier >= 5 then
+		v = spareCar(pool) -- ("only the level 5 cops will be sent after you for the rest of the night": never none)
 	end
 	if not v then
 		return own(strong)
 	end
 	if v.state == "Unused" then
 		v.tier = tier
+	end
+	if TIER_RESET and tier >= 5 and not table.find(resp.five, v) then
+		table.insert(resp.five, v)
 	end
 	if not told[tier] then
 		told[tier] = true
@@ -768,11 +895,13 @@ end
 function CopTiers.fallen(o: any)
 	local tier = (o.spec and o.spec.tier) or 1
 	kills[tier] = (kills[tier] or 0) + 1
+	resp.dead += 1
 end
 
 function CopTiers.lost(v: any, n: number)
 	local tier = v.tier or 1
 	kills[tier] = (kills[tier] or 0) + n
+	resp.dead += n
 end
 
 -- How far he sees `p` (Cops' sees: `range` is its own, lit or dark, chase and all): his tier's
@@ -1655,6 +1784,195 @@ local function eliteTick()
 	Prism.tick(list, t)
 end
 
+-- The response (TIER_RESET) ------------------------------------------------------------------------------
+
+-- The tiers start over (the header's Evaded).
+local function startOver(why: string)
+	for i in kills do
+		kills[i] = 0
+	end
+	K.setKilled(0) -- (Cops' own count: its next car's a cruiser again)
+	forced = nil -- (a career tier hold goes with it)
+	resp.base = Helicopter.downed()
+	resp.spare = RESET_CARS
+	resp.resets += 1
+	table.clear(told)
+	for i, T in TIERS do
+		reserve[i] = math.max(reserve[i] or 0, T.reserve or 0)
+	end
+	Helicopter.dismiss()
+	note(why)
+end
+
+-- Is anyone in the crew on the HUD's Wanted?
+local function hunted(): boolean
+	for _, p in K.survivors() do
+		if K.hot(p) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Five times a second (start's loop): the response's units, whether its tier 5 units are beaten,
+-- whether those at a scene should give a lost crew up, and whether it's over.
+local function respTick()
+	local t = K.now()
+	local active = 0
+	for _, u in K.units do
+		if not u.station and (u.state == "Wait" or u.state == "Drive" or u.state == "Scene") then
+			active += 1
+			resp.units[u] = true
+		end
+	end
+	-- Tier 5 beaten: every officer of its units dead, and no other of them coming.
+	if #resp.five > 0 then
+		local living = 0
+		for _, v in resp.five do
+			living += alive(v)
+		end
+		if living > 0 then
+			resp.fiveDeadAt = nil
+		else
+			resp.fiveDeadAt = resp.fiveDeadAt or t
+			if #resp.five >= LAST_STAND or t - (resp.fiveDeadAt :: number) >= RESPONSE_HOLD then
+				local n = #resp.five
+				resp.lock, resp.quiet, resp.quietAt = true, true, t
+				resp.beaten += 1
+				table.clear(resp.five)
+				resp.fiveDeadAt = nil
+				for _, u in K.units do
+					if not u.station and (u.state == "Wait" or u.state == "Drive") then
+						K.standDown(u) -- ("there's no more cops that spawn": the ones on the road turn back)
+					end
+				end
+				Helicopter.dismiss()
+				note(
+					string.format(
+						"tier 5 beaten (%d unit%s of it, every officer dead): nobody's sent",
+						n,
+						if n == 1 then "" else "s"
+					)
+				)
+			end
+		end
+	end
+	-- (Something to start over: an officer's died since the last time, or a debug hold above 1.)
+	local climbed = K.killed() > 0 or (forced or 1) > 1
+	-- Evaded: nobody's on the HUD's Wanted, so a unit that's had its look goes home now.
+	if climbed and not resp.lock and not hunted() then
+		for _, u in K.units do
+			if not u.station and u.state == "Scene" and t - u.arrivedAt >= EVADE_LOOK then
+				for _, o in u.officers do
+					if o.state ~= "Dead" and o.state ~= "In" and o.state ~= "Return" then
+						K.wrapUp(u)
+						break
+					end
+				end
+			end
+		end
+	end
+	-- Over: none of it called, on the road or at a scene, nobody on the HUD's Wanted, and no
+	-- helicopter over anyone.
+	if active > 0 or Helicopter.hunting() or hunted() then
+		resp.idleAt = nil
+		return
+	end
+	if next(resp.units) == nil then
+		return -- (none on)
+	end
+	resp.idleAt = resp.idleAt or t
+	if t - (resp.idleAt :: number) < RESPONSE_HOLD then
+		return
+	end
+	local home, n = 0, 0
+	for u in resp.units do
+		n += 1
+		if u.vehicle then
+			home += alive(u.vehicle)
+		end
+	end
+	table.clear(resp.units)
+	table.clear(resp.five)
+	resp.idleAt, resp.fiveDeadAt = nil, nil
+	if resp.lock then
+		note(
+			string.format(
+				"a response of %d units over, %d officers home: locked to tier 5, nothing starts over",
+				n,
+				home
+			)
+		)
+	elseif home > 0 and climbed then
+		startOver(
+			string.format("evaded: the last of %d units left, %d officers home alive: the tiers start over", n, home)
+		)
+	elseif home > 0 then
+		note(
+			string.format(
+				"a response of %d units over, %d officers home: nobody had died, nothing to start over",
+				n,
+				home
+			)
+		)
+	else
+		note(string.format("a response of %d units beaten, every officer of it dead: the dead stand", n))
+	end
+end
+
+-- The tier now and why, the lock, the response and what last happened to it (career police / tier).
+local function tierText(): string
+	local tier = CopTiers.tier()
+	local since = if resp.resets > 0 then " since the tiers started over" else " tonight"
+	local why
+	if forced then
+		why = "held there by career tier"
+	elseif TIER_RESET and resp.lock then
+		why = "tier 5 was beaten tonight"
+	elseif tier >= 5 then
+		why = string.format("%d of tier 4 and up dead%s", (kills[4] or 0) + (kills[5] or 0), since)
+	elseif tier == 4 then
+		why =
+			string.format("%d of tier 3 and up dead%s, and a helicopter down", (kills[3] or 0) + (kills[4] or 0), since)
+	elseif tier == 3 then
+		why = string.format("%d of tier 2 and up dead%s", (kills[2] or 0) + (kills[3] or 0) + (kills[4] or 0), since)
+	elseif tier == 2 then
+		why = string.format("%d dead%s", K.killed(), since)
+	else
+		why = "nobody dead" .. since
+	end
+	local n = 0
+	for _ in resp.units do
+		n += 1
+	end
+	local five = ""
+	if #resp.five > 0 then
+		local living = 0
+		for _, v in resp.five do
+			living += alive(v)
+		end
+		five = string.format(", %d of them tier 5 with %d officers left", #resp.five, living)
+	end
+	return string.format(
+		"tier %d (%s): %s · %s · response %s · started over %d times tonight, tier 5 beaten %d times · officers dead tonight %d"
+			.. " · last: %s%s",
+		tier,
+		(TIERS[tier] or TIERS[1]).name,
+		why,
+		if not TIER_RESET
+			then "TIER_RESET off"
+			elseif resp.lock and resp.quiet then "LOCKED to tier 5, nobody sent till someone calls again"
+			elseif resp.lock then "LOCKED to tier 5"
+			else "not locked",
+		if n > 0 then string.format("on (%d units in it%s)", n, five) else "off",
+		resp.resets,
+		resp.beaten,
+		resp.dead,
+		resp.last,
+		if resp.lastAt > 0 then string.format(" (%.0f s ago)", K.now() - resp.lastAt) else ""
+	)
+end
+
 -- A heist ---------------------------------------------------------------------------------------------
 
 function CopTiers.bind(kit: any)
@@ -1665,6 +1983,10 @@ function CopTiers.bind(kit: any)
 	-- for them and the helicopter doesn't keep them wanted: Career/Helicopter's wantedList.)
 	kit.spared = function(p: Player): boolean
 		return HEAVY_NO_ARREST and p:GetAttribute("CareerDowned") == true and CopTiers.tier() >= NO_ARREST_FROM
+	end
+	-- (TIER_RESET: tier 5's been beaten and nobody's called again. No helicopter's sent either.)
+	kit.quiet = function(): boolean
+		return TIER_RESET and resp.quiet
 	end
 	Helicopter.bind(kit) -- (the helicopter that comes with tier 3: Career/Helicopter)
 	Tesla.bind({ K = kit, wall = wall, used = used, try = try, fighting = fighting }) -- (the elite's Tesla gun)
@@ -1703,6 +2025,12 @@ function CopTiers.clear()
 	table.clear(suitTold)
 	forced = nil
 	pinned = nil
+	table.clear(resp.units)
+	table.clear(resp.five)
+	resp.idleAt, resp.fiveDeadAt = nil, nil
+	resp.lock, resp.quiet, resp.quietAt = false, false, 0
+	resp.base, resp.spare, resp.resets, resp.beaten, resp.dead = 0, 0, 0, 0, 0
+	resp.last, resp.lastAt = "nothing yet", 0
 	table.clear(ownBlasts)
 	table.clear(bench.shots)
 	table.clear(bench.hits)
@@ -1719,13 +2047,18 @@ end
 function CopTiers.start()
 	CopTiers.clear()
 	Helicopter.start()
-	if ELITE_TIER and K then
+	if (ELITE_TIER or TIER_RESET) and K then
 		local acc = 0
 		eliteConn = RunService.Heartbeat:Connect(function(dt: number)
 			acc += dt
 			if acc >= 0.2 then
 				acc = 0
-				try("the elite's loop", eliteTick)
+				if ELITE_TIER then
+					try("the elite's loop", eliteTick)
+				end
+				if TIER_RESET then
+					try("the response", respTick)
+				end
 			end
 		end)
 	end
@@ -1814,8 +2147,14 @@ local function squadText(player: Player): string
 end
 
 -- Night debug (`career <sub>`), added to Cops' own:
---   tier [n]            the tier now, the night's dead by tier; n: the response held at tier n, and a
---                       unit of it sent to hunt you
+--   tier [n]            the tier now and why, the night's dead by tier, the response; n: the response
+--                       held at tier n, and a unit of it sent to hunt you; 0: the hold let go; lock:
+--                       as if tier 5 had been beaten and someone had called again (tier 5 only);
+--                       unlock: not any more
+--   earn <n>            the dead set as tier n needs them (no hold: it climbs, and starts over, as a
+--                       night's would), and a unit of it sent to hunt you
+--   police              Cops' own line, and after it the tier now and why, whether it's locked to
+--                       tier 5, the response and what last happened to it
 --   tierstats [reset]   the bench: rounds fired and landed by gun since the last reset
 --   dry [on|off]        rounds are rolled and counted but never felt (to stand in front of them)
 --   bench [studs|off]   every officer out on an arc that far in front of you (30), stood there and
@@ -1840,21 +2179,65 @@ function CopTiers.debug(d: { [string]: any })
 	Helicopter.debug(d) -- (career heli)
 	Tesla.debug(d) -- (career tesla)
 	Prism.debug(d) -- (career prism)
+	-- (Cops' career police, and after it the tiers' own state.)
+	local police = d.police
+	if typeof(police) == "function" then
+		d.police = function(player: Player, arg: any): string
+			return police(player, arg) .. " · " .. tierText()
+		end
+	end
+	-- (Wanted, and a unit of the tier now to where they stand.)
+	local function send(player: Player, n: number): string
+		local r = K.rootOf(player) or (player.Character and player.Character.PrimaryPart)
+		if not r then
+			return "no character · "
+		end
+		K.want(player, r.Position)
+		return if K.dispatch(r.Position, "swat")
+			then string.format("a tier %d unit's on its way · ", n)
+			else "nothing sent (none left, enough out, or nobody's answering) · "
+	end
+	d.earn = function(player: Player, arg: any): string
+		local n = math.clamp(math.floor(tonumber(arg) or 1), 1, TOP)
+		forced = nil
+		for i in kills do
+			kills[i] = 0
+		end
+		resp.lock, resp.quiet = false, false
+		resp.base = Helicopter.downed()
+		K.setKilled(if n >= 2 then 1 else 0)
+		if n >= 2 then
+			kills[1] = 1
+		end
+		if n >= 3 then
+			kills[2] = SUPER_AFTER
+		end
+		if n >= 4 then
+			kills[3] = ELITE_AFTER
+			resp.base -= 1 -- (as if one had been shot down since)
+		end
+		if n >= 5 then
+			kills[4] = Prism.AFTER
+		end
+		return send(player, n) .. tierText()
+	end
 	d.tier = function(player: Player, arg: any): string
+		local a = string.lower(tostring(arg or ""))
 		local n = tonumber(arg)
 		local sent = ""
-		if n then
+		if a == "lock" then
+			resp.lock, resp.quiet = true, false
+			note("career tier lock")
+		elseif a == "unlock" then
+			resp.lock, resp.quiet = false, false
+			note("career tier unlock")
+		elseif n and n < 1 then
+			forced = nil
+		elseif n then
 			n = math.clamp(math.floor(n), 1, TOP)
 			forced = n
 			K.setKilled(if n >= 2 then math.max(K.killed(), 1) else 0)
-			local r = K.rootOf(player) or (player.Character and player.Character.PrimaryPart)
-			if not r then
-				return "no character"
-			end
-			K.want(player, r.Position)
-			sent = if K.dispatch(r.Position, "swat")
-				then string.format("a tier %d unit's on its way · ", n)
-				else "nothing left to send · "
+			sent = send(player, n)
 		end
 		local T = TIERS[CopTiers.tier()]
 		local dead = {}
@@ -1868,14 +2251,15 @@ function CopTiers.debug(d: { [string]: any })
 			table.insert(out, string.format("%s %s hp%g", o.kind, o.spec.weapon or o.spec.gun, o.hp))
 		end
 		return string.format(
-			"%stier %d (%s)%s · officers dead tonight %d (%s) · out: %s",
+			"%stier %d (%s)%s · officers dead %d (%s) · out: %s · %s",
 			sent,
 			CopTiers.tier(),
 			T.name,
 			if forced then ", held there" else "",
 			K.killed(),
 			table.concat(dead, ", "),
-			if #out > 0 then table.concat(out, ", ") else "nobody"
+			if #out > 0 then table.concat(out, ", ") else "nobody",
+			tierText()
 		)
 	end
 	d.tierstats = function(_player: Player, arg: any): string
@@ -2239,6 +2623,7 @@ function CopTiers.debug(d: { [string]: any })
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.tesla, sub.nade, sub.prism, sub.psmoke = d.tesla, d.nade, d.prism, d.psmoke
+		sub.earn = d.earn
 	end
 end
 

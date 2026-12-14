@@ -540,7 +540,8 @@ local function setLit(who: Player?)
 	if not K then
 		return
 	end
-	for _, p in K.survivors() do
+	-- (Every player, not the survivors alone: one shot down in its light isn't left lit.)
+	for _, p in game:GetService("Players"):GetPlayers() do
 		local on = p == who
 		if (p:GetAttribute("CareerSpotlit") == true) ~= on then
 			p:SetAttribute("CareerSpotlit", if on then true else nil)
@@ -950,6 +951,22 @@ local function crash(c: Craft)
 	end)
 end
 
+-- Away: off the way it's heading, its light out, gone 14 s on (tick's "Out").
+local function depart(c: Craft, t: number)
+	setLit(nil)
+	c.state = "Out"
+	c.since = t
+	local away = flat(c.root.CFrame.LookVector)
+	away = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
+	c.move.MaxVelocity = HELI_SPEED
+	fly(c, c.root.Position + away * 1400 + Vector3.new(0, 60, 0), away, 0)
+	for _, d in c.model:GetDescendants() do
+		if d:IsA("Beam") or d:IsA("SpotLight") then
+			d.Enabled = false
+		end
+	end
+end
+
 local function tick(t: number, dt: number)
 	if callAt and t >= callAt then
 		callAt = nil
@@ -958,7 +975,16 @@ local function tick(t: number, dt: number)
 	local c = craft
 	if not c then
 		-- (Another, when there's cause: the header.)
-		if HELICOPTER and not callAt and down < HELI_MAX and t >= againAt and K.tier() >= 3 and #wantedList() > 0 then
+		-- (K.quiet: CopTiers' TIER_RESET, tier 5 beaten and nobody's called again: nothing's sent.)
+		if
+			HELICOPTER
+			and not callAt
+			and down < HELI_MAX
+			and t >= againAt
+			and K.tier() >= 3
+			and not (K.quiet and K.quiet())
+			and #wantedList() > 0
+		then
 			callAt = t + HELI_DELAY
 			calledAt = t
 		end
@@ -1011,17 +1037,7 @@ local function tick(t: number, dt: number)
 		setLit(nil)
 		c.idleSince = c.idleSince or t
 		if t - c.idleSince > HELI_LEAVE then
-			c.state = "Out"
-			c.since = t
-			local away = flat(c.root.CFrame.LookVector)
-			away = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
-			c.move.MaxVelocity = HELI_SPEED
-			fly(c, c.root.Position + away * 1400 + Vector3.new(0, 60, 0), away, 0)
-			for _, d in c.model:GetDescendants() do
-				if d:IsA("Beam") or d:IsA("SpotLight") then
-					d.Enabled = false
-				end
-			end
+			depart(c, t)
 			return
 		end
 	else
@@ -1103,6 +1119,28 @@ end
 function Helicopter.model(): Model?
 	local c = craft
 	return if c then c.model else nil
+end
+
+-- (CopTiers' TIER_RESET.) The police have given the crew up, or their last stand's been beaten:
+-- the one in the air flies off now (no HELI_LEAVE seconds of circling first), one that was
+-- called isn't sent.
+function Helicopter.dismiss()
+	callAt = nil
+	local c = craft
+	if c and K and (c.state == "In" or c.state == "On") then
+		depart(c, K.now())
+	end
+end
+
+-- How many more can come tonight (HELI_MAX).
+function Helicopter.left(): number
+	return if HELICOPTER then math.max(HELI_MAX - down, 0) else 0
+end
+
+-- Over someone or on its way in to them: nobody's lost the police while it is.
+function Helicopter.hunting(): boolean
+	local c = craft
+	return c ~= nil and (c.state == "In" or c.state == "On") and #wantedList() > 0
 end
 
 function Helicopter.bind(kit: any)

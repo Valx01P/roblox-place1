@@ -5188,7 +5188,7 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	ensurePool()
 	local strong = killed > 0
 	-- (POLICE_TIERS: a heavy tier's own trucks, and only so many of them out at once. Career/CopTiers.)
-	local v = if Cops.Tiers.ON then Cops.Tiers.pick(pool, strong, pickVehicle) else pickVehicle(strong)
+	local v = if Cops.Tiers.ON then Cops.Tiers.pick(pool, strong, pickVehicle, reason) else pickVehicle(strong)
 	if not v then
 		return false -- (every car's out, or its crew is dead)
 	end
@@ -6155,6 +6155,9 @@ function Cops.init(a: any, b: any?)
 			setState = setState,
 			sibling = sibling,
 			dispatch = Cops.dispatch,
+			-- (TIER_RESET: a unit at a scene gives the crew up and goes home; one on the road turns back.)
+			wrapUp = wrapUp,
+			standDown = slate.standDown,
 			lastBlast = function(): any
 				return lastBlast
 			end,
