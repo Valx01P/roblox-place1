@@ -450,8 +450,11 @@ local function build(at: CFrame): Craft
 		s.Parent = root
 		s:Play()
 	end
-	loop("Rotors", Sounds.GeneratorRun, 1.6, 1.75, 520)
-	loop("Turbine", Sounds.MinigunSpin, 0.35, 2.4, 260)
+	-- 2026-12-14, the owner: "make the helicopter less noisy, like 50% less noisy". Both loops at
+	-- HELI_LOUD of what they were (1: as loud as it was, the rotors 1.6 and the turbine 0.35).
+	local HELI_LOUD = 0.5
+	loop("Rotors", Sounds.GeneratorRun, 1.6 * HELI_LOUD, 1.75, 520)
+	loop("Turbine", Sounds.MinigunSpin, 0.35 * HELI_LOUD, 2.4, 260)
 	-- Its flight: held where this file says, turned the way it says. Nothing it touches stops it.
 	local att = Instance.new("Attachment")
 	att.Name = "Flight"
