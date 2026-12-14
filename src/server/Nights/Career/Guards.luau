@@ -697,6 +697,12 @@ local function perceive(g: Guard)
 		if not hostile and not onSite(site, pr.Position) then
 			continue -- (out on the street: not his business)
 		end
+		-- (Nor is a car on the grounds: someone pulling in at the pumps or going by is no prowler
+		-- (the lead, 2026-12-13: "when im driving my car ... it shouldnt be suspicious"). In
+		-- through the wall is something else.)
+		if not hostile and p:GetAttribute("FreeCarSeat") ~= nil and not kit.inHouse(site.house, pr.Position) then
+			continue
+		end
 		if sees(g, p, pr) then
 			local d = (pr.Position - g.root.Position).Magnitude
 			if (hostile and not bestHostile) or (hostile == bestHostile and d < bestD) then
@@ -1437,7 +1443,10 @@ local function heard(pos: Vector3, radius: number, kind: string, source: Player?
 		end
 		if (kind == "Gunshot" or kind == "Explosion") and source then
 			makeHostile(site, source, pos)
-		elseif radius >= 25 then
+		elseif radius >= 25 and (kind ~= "Engine" or kit.inHouse(site.house, pos)) then
+			-- (Not a car running or pulling up outside, "Engine": that's a street at night, and the
+			-- lead's "when im driving my car ... it shouldnt be suspicious". One that hits
+			-- something is a "Crash", and one in the building is in the building.)
 			for _, g in site.guards do
 				investigate(g, pos, t)
 			end

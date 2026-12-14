@@ -3029,8 +3029,9 @@ sections above say what was seen. What changed on the way, and what was added af
   gives the real save back. Buying one for real clears its mark.
 - **A weapon in hand puts no words on the screen.** Gone: the toast the first time a gun is
   drawn (`client/Gun`), and the hint line and the "F: gun light on" line while a gun, the bat or
-  the axe is held (`UI/HUD`, `Config.isWeapon`). Other things in hand keep their line. The
-  "Gun light: full / low / off" word on F and "Out of rounds" stay: they answer a key.
+  the axe is held (`UI/HUD`, `Config.isWeapon`). Other things in hand keep their line. "Out
+  of rounds" stays: it answers a key. (The "Gun light: full / low / off" word on F went later
+  the same day, with every other line for a switch you flip yourself: see the second list.)
 - **A person takes one bullet.** Guards (`HP` 1, was 4; whatever reaches a guard's `onShot` is
   the end of him, a flame or a blast too, as it is of a resident) and every officer, tactical
   ones too (`Cops.onShot`: a round or a bolt is all he has; was 3 and 10, double in the head).
@@ -3394,7 +3395,52 @@ sections above say what was seen. What changed on the way, and what was added af
   it is a wall and the usual crash rules apply. Fast enough to blow up (40 mph or more head
   on, or a runaway's 24), the car does both: the wall is broken and the car goes up against
   it. Windows break as before. The driver, or whoever jumped out, is credited. `night ram`
-  reports the last impact. Not yet seen live.
+  reports the last impact. Not yet seen live. (Replaced the same day by the next rule.)
+- **Through a building like butter.** The owner: "when i ram through a building with my car,
+  it should be like going through butter and i can go in one way and out the other". Going
+  6 mph or more (`Wreck.Knock.Wall` 8 studs/s, total speed; was 10 mph against the face),
+  nothing of a house or landmark stops a car with someone at the wheel. Each wall costs 5%
+  of its speed and 1 hit point (`WallSlow`, `WallWear`; was 55% and crash damage), the bite
+  is wider and takes more (reach 2.5 to 4.5 studs past the car's half width, 18 to 40 pieces,
+  up to 4 bites a hit, a new hit every 0.2 s), and whatever the bite leaves standing in the
+  way is driven through and is solid again 3 s later, once the car is 12 studs clear of it
+  (`Ghost`, `GhostClear`, `Ram.solidLater`). A driven car no longer explodes against a
+  building at any speed; only a driverless runaway does (its driver jumped at 40 mph or
+  more). Two things stay solid: a face the car is only sliding along (under 2 studs/s
+  against it, `WallInto`) and anything it lands on, so a ground floor stays ground. Known
+  rough edge: a floor or porch slab tall enough for the car's body to meet its side is passed
+  through like a wall, so the car rides at lawn height through that floor until it is clear.
+  Checked by the linters and the compile check only; not yet seen live.
+- **A car is not suspicious.** The owner: "when im driving my car, if its near a security
+  guard or cop, they say help, like it shouldnt be suspicious". Guards and residents no
+  longer see a player who is seated in a car (`FreeCarSeat`) unless the car is inside their
+  building or, for guards, that player is already their enemy (`Guards.perceive`,
+  `Residents.sees`). A car's engine, horn and rolling are noise kind "Engine", which guards
+  and residents now ignore unless it comes from inside the building; a car hitting something
+  is now kind "Crash" (`FreeCar` `noise`), which they still turn to with "What was that?".
+  Creatures and the police hear both as before. Police officers have no spoken lines at all
+  (`Cops` only plays radio static), so a "Help!" near the station came from a guard or a
+  resident. On foot nothing changed: every civilian still calls out. Not yet seen live.
+- **No line for a switch you flip yourself.** The owner: "i dont want that text popup when i
+  turn my gun flash light on or off, or any in general of that style". Gone: "Gun light: full
+  / low / off" on F (`UI/Hotbar` `stepGunLight`) and "Third person view / First person view"
+  on V (`Controls`). Kept: lines that tell you something you cannot see (a dead flashlight,
+  out of rounds, a purchase, money earned, the police being called).
+- **Lights that draw in blocks: Studio's graphics level, not the lamps.** The owner: "the
+  lighting mechanic is so bad for the car light and my light ... i can see it rendering block
+  by block". Measured in the running game through the Studio bridge: with Studio's quality
+  on Automatic the renderer had dropped to a low level (`AutoFRMLevel` 1 to 2) with no shadow
+  maps at all (0 shadow draw calls). At those levels `Future` lighting falls back to the
+  coarse voxel grid for local lights, which updates a block at a time as a light moves. At
+  level 21 the same machine draws real shadows (780 to 860 shadow draw calls) and still
+  holds 17 ms a frame in the heist town (worst 18.8 ms) and 16.6 ms at base. So on this Mac
+  Studio's Quality Level is now set to 21 (Studio Settings, Rendering, Quality Level; it was
+  Automatic). It is a per-machine Studio setting, not part of the place or this repo: set it
+  again on any other computer. In the published game each player's own graphics slider
+  decides, and nothing in a script can force it. What would let Automatic stay high is a
+  cheaper scene: the town has about 600 enabled lights, 245 of them casting shadows (190 are
+  house interior lamps), and 23,000 shadow-casting parts. Not done yet. Not confirmed by eye
+  yet either: the owner has to say whether the blocks are gone at level 21.
 - **Pumps and ramming cars.** A car driven or rolling into a gas pump at 8 mph or more sets it
   off at once, exactly as if it had been shot out (`Pumps.blow`); neighbouring pumps chain as
   usual and the car takes the blast like any car. Ramming another car at 10 mph or more costs

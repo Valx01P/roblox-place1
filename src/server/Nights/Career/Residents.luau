@@ -1136,6 +1136,12 @@ local function sees(r: Person, p: Player, t: number): boolean
 	if not pr or p:GetAttribute("Hidden") or p:GetAttribute("InCutscene") or p:GetAttribute("Status") ~= "Alive" then
 		return false
 	end
+	-- (In a car out on the street or the drive: a car going by is nobody's business (the lead,
+	-- 2026-12-13: "when im driving my car ... it shouldnt be suspicious"). One that's come in
+	-- through the wall is.)
+	if p:GetAttribute("FreeCarSeat") ~= nil and not kit.inHouse(r.home.house, pr.Position) then
+		return false
+	end
 	local eye = (r.head or r.root).Position
 	local off = pr.Position - eye
 	local d = off.Magnitude
@@ -1730,7 +1736,9 @@ local function heard(pos: Vector3, radius: number, kind: string, source: Player?
 					first = false
 				end
 			end
-		elseif d < radius + 40 then
+		elseif d < radius + 40 and (kind ~= "Engine" or d == 0) then
+			-- (Not a car going by or pulling up outside, "Engine": nobody looks up at that. One that
+			-- hits something is a "Crash", and one in the house is in the house.)
 			-- (Anything else they could hear: each one in its reach, two thirds of it through the
 			-- walls. All of it and half of it once: few of them ever said a word. A party's guests
 			-- hear half of that over the music; someone hiding who can't see you asks too.)

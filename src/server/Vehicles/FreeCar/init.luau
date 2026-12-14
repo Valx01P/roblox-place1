@@ -191,9 +191,11 @@ local function driverOf(c: any): Player?
 	return c.seatPlayers[1] or c.jumper
 end
 
-local function noise(c: any, radius: number, who: Player?)
+-- (`kind`: "Engine", a car running, rolling, sounding its horn: nobody's business in a town at
+-- night; "Crash", one that's hit something, which is (the scooter's crash is a "Crash" too).)
+local function noise(c: any, radius: number, who: Player?, kind: string?)
 	if Game and Game.Noise then
-		Game.Noise.emit(c.rig.Root.Position, radius * c.noiseScale, "Engine", who)
+		Game.Noise.emit(c.rig.Root.Position, radius * c.noiseScale, kind or "Engine", who)
 	end
 end
 
@@ -208,7 +210,7 @@ local function impact(c: any, pos: Vector3, speed: number)
 	end
 	c.impactT = now
 	fire("Crash", c, pos, math.max(speed, 24))
-	noise(c, N.Crash, driverOf(c))
+	noise(c, N.Crash, driverOf(c), "Crash")
 end
 
 local function callback(fn: any, ...: any)
@@ -987,7 +989,7 @@ local function hurl(c: any, by: Model, now: number)
 	s.roll += (if math.random() < 0.5 then -1 else 1) * 1.1
 	s.pitch -= 0.25
 	fire("Crash", c, c.rig.Root.Position, 30)
-	noise(c, N.Crash, driver)
+	noise(c, N.Crash, driver, "Crash")
 	callback(c.opts.onCrash, c.api, 30)
 	for i = #c.seatPlayers, 1, -1 do
 		local p = c.seatPlayers[i]
@@ -1254,7 +1256,7 @@ local function explode(c: any, at: Vector3, speed: number, n: Vector3?, by: Play
 	setAttr(c, "Engine", false)
 	Rig.lamps(c.rig, false, false, false, false)
 	fire("Crash", c, at, math.max(speed, 60))
-	noise(c, N.Crash * 2, driver)
+	noise(c, N.Crash * 2, driver, "Crash")
 	local thrown: { Player } = {}
 	for i = #c.rig.Seats, 1, -1 do
 		local p = c.seatPlayers[i]
@@ -1336,11 +1338,12 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
 			end
 		elseif typeof(slow) == "number" then
 			ignorable[inst] = true
-			-- A building's wall that gave (`wall`) is still what blows a car going fast enough for
-			-- that: the wall's broken and the car goes up against it, both (the lead's two asks:
-			-- "it should break the part of the building it smashed in", and a crash at 40 mph or
-			-- more explodes). Sim hears of this one as the solid crash it is.
-			if wall == true and blows(c, speed, into) then
+			-- A building's wall that gave (`wall`) is still what blows a runaway, its driver gone out
+			-- of the door at 40 mph or more: the wall's broken and the car goes up against it, both
+			-- (the lead: "jump out going 40 plus and the car explodes"). Sim hears of that one as
+			-- the solid crash it is. With someone at the wheel a building's butter at any speed
+			-- ("i can go in one way and out the other").
+			if wall == true and c.seatPlayers[1] == nil and c.jumper and blows(c, speed, into) then
 				return false
 			end
 			local k = math.clamp(slow, 0, 0.95)
@@ -1354,7 +1357,7 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
 				if now - (c.impactT or 0) >= IMPACT_GAP then
 					c.impactT = now
 					fire("Crash", c, at, felt)
-					noise(c, N.Crash, driver)
+					noise(c, N.Crash, driver, "Crash")
 					callback(c.opts.onCrash, c.api, felt)
 				end
 			elseif (k > 0 or (typeof(hp) == "number" and hp > 0)) and now - c.scrapeT > 0.4 then
@@ -1748,7 +1751,7 @@ local function stepCar(c: any, dt: number)
 			return
 		end
 		fire("Crash", c, c.rig.Root.Position, s.crash)
-		noise(c, N.Crash, driver)
+		noise(c, N.Crash, driver, "Crash")
 		callback(c.opts.onCrash, c.api, s.crash)
 		hurt(c, crashDamage(s.crash))
 	elseif s.scrape > 3 and now - c.scrapeT > 0.4 then
@@ -1829,7 +1832,7 @@ local function resolvePairs()
 						continue
 					end
 					fire("Crash", c, at, closing)
-					noise(c, N.Crash, driverOf(c))
+					noise(c, N.Crash, driverOf(c), "Crash")
 					callback(c.opts.onCrash, c.api, closing)
 					-- A car's no wall: the one that was run into (the other brought its share of the
 					-- closing speed) goes up there and then if this is all it had left, or its engine

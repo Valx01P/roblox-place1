@@ -218,8 +218,7 @@ local function bind()
 
 	ContextActionService:BindAction("GigglesView", function(_, state)
 		if state == Enum.UserInputState.Begin then
-			local third = Avatar.toggleView()
-			Controls.notify(if third then "Third person view (V to go back)" else "First person view")
+			Avatar.toggleView() -- (no line on the screen: the camera moving is the answer)
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.KeyCode.V, Enum.KeyCode.DPadUp)

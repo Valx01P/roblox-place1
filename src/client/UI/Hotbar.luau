@@ -302,27 +302,20 @@ local function stepGunLight()
 		deps.Avatar.setPredictedGunLow(value)
 		Net.Request:FireServer("GunLight", if value then "Low" else "Full")
 	end
-	local said = "off"
+	-- (No words on the screen for any of the three: the beam itself is the answer. The owner,
+	-- 2026-12-13: "i dont want that text popup when i turn my gun flash light on or off, or any
+	-- in general of that style". A switch you flip yourself never puts up a line.)
 	if not deps.Avatar.isLightOn() then
 		if low then
 			set(false)
 		end
 		deps.Controls.toggleFlashlight() -- (a dead battery says so, and stays off)
-		if not deps.Avatar.isLightOn() then
-			return
-		end
-		said = "full"
 	elseif not low then
 		set(true)
 		deps.Audio.play("Click", { Volume = 0.5, PlaybackSpeed = 0.98 })
-		said = "low"
 	else
 		deps.Controls.toggleFlashlight()
-		if deps.Avatar.isLightOn() then
-			return -- (it couldn't be switched: a cutscene, the wheel)
-		end
 	end
-	deps.HUD.notify("🔦 Gun light: " .. said, Color3.fromRGB(255, 210, 140))
 end
 
 -- F: the flashlight from anywhere. In hand already: toggle it. A gun with the gun light in hand:

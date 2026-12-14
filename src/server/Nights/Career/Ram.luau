@@ -526,7 +526,30 @@ local function inBuilding(part: BasePart): boolean
 end
 
 -- `car` into a building's `part`, met `at`, `into` against its face: Demolish's bite, where the
--- body met it. What FreeCar's told (onKnock's): nil, it stays a wall.
+-- body met it, and the car's through. "Like going through butter and i can go in one way and out
+-- the other" (the lead, 2026-12-13): going K.Wall or more, nothing of a building stops a car. What
+-- the bite took is debris; what it left standing in the car's way (the bite's had its share, or
+-- it's something Demolish leaves be: a floor's edge, a settled heap) is passed through all the
+-- same, and solid again once the car's clear of it (solidLater). It costs K.WallSlow of the speed
+-- and K.WallWear hp a hit, once. What FreeCar's told (onKnock's): nil, it stays a wall (too slow).
+local function solidLater(part: BasePart, car: Model)
+	local function check(tries: number)
+		if not part.Parent or not part.Anchored or not part.CanCollide then
+			return -- (it went after all: debris, and FreeCar's own business)
+		end
+		local near = car.Parent ~= nil
+			and (car:GetPivot().Position - part.Position).Magnitude < K.GhostClear + part.Size.Magnitude / 2
+		if near and tries < 30 then
+			task.delay(K.Ghost, check, tries + 1)
+			return
+		end
+		if FreeCar and typeof(FreeCar.through) == "function" then
+			pcall(FreeCar.through, part, false)
+		end
+	end
+	task.delay(K.Ghost, check, 1)
+end
+
 local function ramWall(
 	part: BasePart,
 	car: Model,
@@ -539,56 +562,64 @@ local function ramWall(
 	if not Demolish or typeof(Demolish.blast) ~= "function" then
 		return nil
 	end
+	if into < K.WallInto then
+		-- A face that looks up (FreeCar gives those 0: the floor it's landing on) or one it's only
+		-- sliding along: as ever. Let through, a ground floor would be no ground to its wheels.
+		return nil
+	end
 	local now = os.clock()
+	local speed = vel.Magnitude
 	local h = hits[car]
 	if not h or now - h.t >= K.Again then
-		if into < K.Wall then
-			return nil
+		if speed < K.Wall then
+			return nil -- (at a crawl a wall's a wall: parking against one, nosing up to a door)
 		end
-		-- A new hit: so many pieces, so far round and flung so hard, by how hard it went in.
-		local k = math.clamp((into - K.Wall) / (K.WallFast - K.Wall), 0, 1)
+		-- A new hit: so many pieces, so far round and flung so hard, by how fast it's going.
+		local k = math.clamp((speed - K.Wall) / (K.WallFast - K.Wall), 0, 1)
 		h = { t = now, k = k, left = math.floor(lerp(K.Parts, k) + 0.5), bites = 0, paid = false }
 		hits[car] = h
-		last = { car = car.Name, speed = vel.Magnitude, into = into, parts = 0, bites = 0, paid = false }
-	elseif h.bites >= K.Bites or h.left <= 0 then
-		return nil -- (this hit's had its bites: what's left standing is a wall)
+		last = { car = car.Name, speed = speed, into = into, parts = 0, bites = 0, paid = false }
 	end
-	-- (The body's box: how wide it is, and its middle's height, where the bite's centred.)
-	local box, size = car:GetBoundingBox()
-	local dir = if vel.Magnitude > 0.1 then vel.Unit else Vector3.zAxis
-	local pos = Vector3.new(at.X, box.Position.Y, at.Z) - dir * K.Back
-	h.bites += 1
-	local ok, n = pcall(Demolish.blast, pos, by, {
-		bite = true,
-		radius = size.X / 2 + lerp(K.Reach, h.k),
-		cap = h.left,
-		force = lerp(K.Force, h.k),
-	})
-	if not ok then
-		warn("[Career/Ram] a bite failed:", n)
-		return nil
-	end
-	n = if typeof(n) == "number" then n else 0
-	h.left -= n
 	local l = last
-	if l then
-		l.parts += n
-		l.bites = h.bites
+	if h.bites < K.Bites and h.left > 0 then
+		-- (The body's box: how wide it is, and its middle's height, where the bite's centred.)
+		local box, size = car:GetBoundingBox()
+		local dir = if speed > 0.1 then vel.Unit else Vector3.zAxis
+		local pos = Vector3.new(at.X, box.Position.Y, at.Z) - dir * K.Back
+		h.bites += 1
+		local ok, n = pcall(Demolish.blast, pos, by, {
+			bite = true,
+			radius = size.X / 2 + lerp(K.Reach, h.k),
+			cap = h.left,
+			force = lerp(K.Force, h.k),
+		})
+		if not ok then
+			warn("[Career/Ram] a bite failed:", n)
+			n = 0
+		end
+		n = if typeof(n) == "number" then n else 0
+		h.left -= n
+		if l then
+			l.parts += n
+			l.bites = h.bites
+		end
 	end
-	-- (The part it met: loose, hidden, off its hinges or broken glass now, or still there.)
-	if part.Parent and part.Anchored and part.CanCollide then
-		return nil
-	end
+	-- (The part it met: loose, hidden, off its hinges or broken glass now, or still there. Through
+	-- it either way; one still there is a wall again when the car's gone.)
 	table.insert(passed, part)
+	if part.Parent and part.Anchored and part.CanCollide then
+		solidLater(part, car)
+	end
 	if h.paid then
 		return 0, 0, nil
 	end
 	h.paid = true
-	local wear = crashWear(into)
 	if l then
-		l.paid, l.after, l.hp = true, vel.Magnitude * (1 - K.WallSlow), wear
+		l.paid, l.after, l.hp = true, speed * (1 - K.WallSlow), K.WallWear
 	end
-	return K.WallSlow, wear, into, true -- (true: a wall. Fast enough to blow, the car still does)
+	-- (Heard and felt as the crash it is when it went in hard; a knock when it only clipped it.
+	-- true: a wall. A runaway going fast enough to blow still does: FreeCar's knock.)
+	return K.WallSlow, K.WallWear, if into >= K.WallFelt then into else nil, true
 end
 
 -- FreeCar's question (onKnock): `part`, solid, in the way of `car` going `vel` (flat), met `at`,

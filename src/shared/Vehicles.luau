@@ -195,20 +195,30 @@ Vehicles.Wreck = {
 		Mailbox = { slow = 0.1, hp = 1, perSpeed = 0.03 },
 		Sign = { slow = 0.1, hp = 1, perSpeed = 0.03 },
 		Bin = { slow = 0.06, hp = 0.5, perSpeed = 0.02 },
-		-- A building: Wall or more into it (what was a crash: Car.CrashSpeed, 10 mph) and the part
-		-- it met breaks (a bite out of it, Career/Demolish). WallSlow of the speed is gone, and a
-		-- crash's wear for how hard it went in. The bite, from Wall up to WallFast (37 mph): the
-		-- car's half width + Reach studs round where it met, Parts pieces at the most, flung Force
-		-- as hard as a fireball flings them, from Back studs behind the wall (so: inward).
-		Wall = 13,
+		-- A building: going Wall or more (6 mph, as the furniture) the part it met breaks (a bite out
+		-- of it, Career/Demolish) and the car's through, "like going through butter" (the lead,
+		-- 2026-12-13: in one side of a house and out the other). WallSlow of the speed is gone and
+		-- WallWear hp, a hit; WallFelt or more into the face it's heard and felt as a crash. The
+		-- bite, from Wall up to WallFast (37 mph): the car's half width + Reach studs round where it
+		-- met, Parts pieces at the most, flung Force as hard as a fireball flings them, from Back
+		-- studs behind the wall (so: inward). What a bite leaves standing in the way is passed
+		-- through too, and solid again Ghost s later, once the car's GhostClear studs clear of it.
+		-- (Till that day: 10 mph into the face, 55% of the speed and a crash's wear a wall, and a
+		-- piece that didn't give was a wall: it went in and stopped.)
+		Wall = 8,
 		WallFast = 50,
-		WallSlow = 0.55,
-		Reach = { 1.5, 4 },
-		Parts = { 6, 16 },
+		WallInto = 2, -- (studs/s against the face, at the least: under it the car's sliding along it)
+		WallSlow = 0.05,
+		WallWear = 1,
+		WallFelt = 13,
+		Reach = { 2.5, 4.5 },
+		Parts = { 18, 40 },
 		Force = { 0.45, 1.1 },
 		Back = 1.5,
-		Again = 0.25, -- s before the same car bites again (grinding along a wall, it chews steadily)
-		Bites = 3, -- of Demolish's a hit, at the most: the pieces are shared out between them
+		Again = 0.2, -- s before the same car bites again (grinding along a wall, it chews steadily)
+		Bites = 4, -- of Demolish's a hit, at the most: the pieces are shared out between them
+		Ghost = 3,
+		GhostClear = 12,
 		-- A fuel pump (Career/Pumps): Pump or more (8 mph) and it goes up, there and then.
 		Pump = 10.7,
 		-- Car against car (FreeCar's own, at Car.CrashSpeed closing or more): both take a crash's
