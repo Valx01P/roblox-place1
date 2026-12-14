@@ -615,6 +615,7 @@ local function build(at: CFrame, opts: { guns: boolean? }?): Craft
 		pass = nil,
 	}
 end
+Helicopter.build = build -- (the body, for Career/Chopper: the station's own helicopter, on its roof)
 
 -- Flight ---------------------------------------------------------------------------------------------
 

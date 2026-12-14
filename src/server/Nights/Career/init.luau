@@ -21,6 +21,7 @@
 --                building's wall broken in (Demolish's bite), a pump set off, a police car hurt
 --   Parked       cars on driveways to steal (lockpick or a bat through the glass, Hotwiring), the chop spot
 --   BaseCars     base camp's parked cars, live Career cars (shot, burnt, blown up; new at 7 AM), the truck's show
+--   Chopper      the station's helicopter, parked on its helipad (Neighborhood/PoliceStation's STATION_ROOF)
 --   Hacker       the Hacking perk: stolen cards run for cash, the card skimmer, the town's ATM (client Career/Hacker)
 --   Demolish     a fireball's blast tearing a house apart (loose debris, settled, put back at 7 AM)
 --   Oxygen       100% oxygen: the mask, 45 s of flight, fire from the fingertips (client Career/Oxygen)
@@ -88,6 +89,7 @@ local PARTS = {
 	"Ram", -- (what a car's driven into: after Demolish, whose bite it takes and whose morning comes first, and Pumps)
 	"Parked", -- (cars on driveways to steal, the chop spot: after Wrecks and Storage)
 	"BaseCars", -- (base camp's parked cars, live, the truck's show: after Wrecks, whose hp they get, and Grenades)
+	"Chopper", -- (the station's helicopter, on its roof: after Cops, whose station it is)
 	"Hacker", -- (cards run for cash, the skimmer, the ATM: after Loot, whose cards it counts, and Cops)
 	"Monsters",
 	"Creatures",

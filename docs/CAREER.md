@@ -5325,3 +5325,60 @@ switch.
   after the second 0. Not tried: a guard (one round kills him, so his bar is only the empty
   one for a moment), the teacher, a creature healing while its bar is up, a second player's
   view. `HP_BARS = false`: none of these bars; the cars keep theirs.
+- **The police station has a ready room, a stair to its roof and a helipad with a helicopter on
+  it** (`STATION_ROOF = true`, `Career/Neighborhood/PoliceStation.luau`; the helicopter is
+  `Career/Chopper.luau`, a new part). The owner: "great, now it'd also be cool if the police
+  station had some more room in the back with stairs that go up to the room, and there's a
+  helicopter on the roof, and somewhere in the police station there's a key to it, so you can
+  rob the helicopter and fly it around, if you crash it into a building tho it explodes, once
+  you steal the helicopter for the first time, it now becomes an available starter vehicle for
+  your missions like the car and it'll be next to it, like the brown car i mean that we drive
+  at spawn and it'll be in the base camp also, but not rideable there". This bullet is the
+  first of four: the room, the stair, the roof and the helicopter standing on it. (Read as:
+  the stair goes from the new room up to the roof.) Behind the locker room the building grows
+  a ready room, 26 by 13 studs under the same 12-stud ceiling, through a 4.6-stud arch at the
+  end of the aisle between the locker room's benches (READY ROOM over it). In it: a briefing
+  table and four chairs under a whiteboard with the duty roster, a key board (ten pegs, tags
+  on seven), a sofa and a coffee table under the east window, three flight helmets on a shelf
+  over two filing cabinets, a rack and boxes under the stair. Two more windows, the blue band
+  and the parapet carried on round it. The stair is concrete, 16 steps of 0.8 up and 1.1
+  along, 3 wide, along the back wall from the north-west corner (HELIPAD on the wall at its
+  foot), a steel stringer and a balustrade on its open side (an unseen wall behind the rail,
+  so nobody steps off the side) and a handrail on the wall. It goes up through the roof into
+  a brick stair housing whose roof slopes up with it (2.2 studs over the roof at the low end,
+  8.4 over the landing). The roof door is in the housing's south wall: it opens freely from
+  the stair's side and is locked from the roof's (the house key's lock, as the station's
+  back door: a lockpick, a torch, an axe). On the roof, 13.8 over the ground: the helipad
+  behind the hall's higher roof, 24 by 24 and 0.3 high, a yellow ring 19 across, a white H,
+  eight green edge lights (the four corners lit), two floods on 7-stud masts, a windsock at
+  the back corner by the lot, two yellow lines from the roof door to the pad, two condensers
+  and two vent stacks on the west side, and a fifth camera on the housing that minds the pad.
+  The station's helicopter stands on the pad from the heist's start, nose to the lot, shut
+  down: the police helicopter's body (`Helicopter.build`, now exported; nothing else in that
+  file changed), with its own name, no police tag, its searchlight's loose parts gone, its
+  lights out, and unseen solid boxes on the cabin, the boom, the fin and the skids, so you
+  can't walk through it. The roof is the station to the police and the cameras (two more
+  boxes in `house.inside`, 12 studs of air over the roof, without the tag the client reads as
+  "indoors"); with the switch on the roof's parapets are solid, where they were only looks.
+  Nothing existing moved: the eight posts, the four cameras, every door and every loot spot
+  are where they were (the new furniture draws on the building's random numbers after every
+  old room has), and the back wall's lamp slid 14 studs east to the middle of what is left of
+  that wall. Counted in the agent's window at town seed 845029: with the switch off the
+  station is 813 parts, 25 lights, 33 prompts, 1051 descendants and the same hash of every
+  part's name, size, place, colour and material as on master; with it on, 1156 parts, 35
+  lights, 38 prompts, 1454 descendants (the town 28493 parts and 401 lights, from 28150 and
+  391), and the helicopter another 50 parts. Seen there: the test player walked from the
+  locker room's aisle through the arch, across the room, up the 16 steps to the landing,
+  opened the roof door with one press of E from inside and walked out across the roof onto
+  the pad; tried from the roof's side in a fresh heist the door was locked (a 2 s hold of E
+  did nothing; a 5 s hold picked it, the lockpick's 4 s); standing on the pad, the police debug line read "station
+  alarm up, you're inside, past the lobby", one camera of the station's five was seeing
+  someone and a car was called; the eight officers stood at their posts in the next heist;
+  back at base the pad is empty, and the next town has one helicopter on its pad again.
+  Debug: `night career chopper state` (where it stands) and `night career chopper roof` (puts
+  you on the roof by the pad). Not tried: whether officers find their way up the stair after
+  someone on the roof (they have no route for it, so expect them to gather under it and
+  shoot when they can see you), a car driven through the new walls, a fireball taking the
+  stair housing apart, a second player. `false`: no room, no stair, nothing on the roof, no
+  helicopter, the parapets looks only and the lamp back where it was: the station part for
+  part as it was.

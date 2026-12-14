@@ -18,6 +18,14 @@
 --     nose-out toward the street (out.PoliceStation).
 --   • 4 cameras, 8 officer posts (two behind the front desk, the waiting bay, the desk's gate,
 --     the offices, the corridor, the chief's office, the cell block), no guards.
+--   • STATION_ROOF: behind the locker room the ready room, 26 × 13 (an arch from the locker
+--     room's aisle; a briefing table under a whiteboard, the key board, a sofa, the flight
+--     helmets), a concrete stair along its back wall up through the roof into a brick stair
+--     housing, and the roof door out of that; on the roof the helipad (24 × 24, a ring and an H,
+--     edge lights, two floods, a windsock) with the station's helicopter on it (Career/Chopper
+--     parks it there: house.heli.pad), a fifth camera on the housing minding the pad. The roof
+--     is the station's to Cops and Cameras (two more of house.inside's boxes, not the client's
+--     "indoors").
 -- Plot frame (LandmarkKit): local -Z faces the street. Layout is for the minimum plot, 120 × 90:
 -- the building on the left (x -56..4), the lot on the right (x 8..58).
 
@@ -61,6 +69,28 @@ local BAYS = 5
 local STATION_LOBBY_SAFE = true
 local DESK_BACK = -3.2 -- the front desk's back edge (its top's), and the gate's line
 local LOBBY_STEP = 6 -- studs out from the front wall (a camera minds whoever's within 5 of the building)
+-- The roof's the helicopter's (2026-12-14, the owner: "great, now it'd also be cool if the police
+-- station had some more room in the back with stairs that go up to the room, and there's a
+-- helicopter on the roof"). Behind the locker room the building grows a ready room (an arch from
+-- the locker room's aisle); a stair along its back wall goes up through the roof into a brick
+-- housing with the roof door in it, and on the roof, behind the hall's, is the helipad. The
+-- parapets are solid with it on (people walk this roof now, and a helicopter can clip one); the
+-- back wall's lamp moves along to the middle of what's left of that wall. The record says where
+-- the pad is (house.heli), and the roof counts as the station (house.inside).
+-- `false`: no back room, no stair, nothing on the roof and no house.heli: the station is part
+-- for part what it was.
+local STATION_ROOF = true
+local AX1, AZ1 = -30, 43 -- the ready room's east and back walls' centre lines (its west wall is the building's, BX0)
+local STEPS, RUN = 16, 1.1 -- the stair: 16 steps of 0.8 up, 1.1 along
+local STAIR_X0 = -52.4 -- its foot (it climbs east, along the back wall)
+local STAIR_X1 = STAIR_X0 + STEPS * RUN -- its head: the landing from here to the east wall
+local STAIR_Z0, STAIR_Z1 = 39.6, AZ1 - IN
+local WELL_X0 = STAIR_X0 + 6 * RUN -- the hole in the roof starts over the seventh step (7 studs under the slab before it)
+local HUT_X0, HUT_Z0 = WELL_X0 - 0.8, STAIR_Z0 - 0.8 -- the stair housing's outside faces (its others are the room's)
+local HUT_KNEE = -35.4 -- its roof slopes up from the low end to here, then runs level over the landing
+local HUT_LOW, HUT_H = 2.2, 8.4 -- its walls' height over the roof: the low end, the landing's
+local PAD_X, PAD_Z, PAD, PAD_T = -13, 17.2, 24, 0.3 -- the helipad: its middle, its side, how far it stands off the roof
+local ROOF_AIR = 12 -- studs over the roof that are still the station (Cops, Cameras)
 
 local function V(x: number, z: number): Vector2
 	return Vector2.new(x, z)
@@ -138,6 +168,605 @@ local function plant(b: Kit.B, parent: Instance, x: number, z: number)
 			{ Name = "Leaves", Shape = Enum.PartType.Ball }
 		)
 	end
+end
+
+-- The ready room behind the locker room, the stair up its back wall and the stair's housing on
+-- the roof (STATION_ROOF). Called last: its furniture draws on the building's rng after every
+-- other room's, so those stay as they were.
+local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number, roofWhite: Color3)
+	local shell, inner = b.shell, b.interior
+	local steel = Color3.fromRGB(70, 72, 76)
+	local x0, x1 = BX0, AX1
+	local ix0, ix1 = x0 + IN, x1 - IN -- (the room's own faces)
+	local iz0 = BZ1 + IN -- (its south wall: the old back wall's brick)
+	local rise = (roofY - FLOOR) / STEPS
+	local slope = rise / RUN
+	-- The height of the line through the steps' noses, at x.
+	local function nose(x: number): number
+		return FLOOR + rise + (x - STAIR_X0) * slope
+	end
+
+	-- Floor, walls, roof. ----------------------------------------------------------------------------
+	Kit.paint(b, x0 - 2, BZ1 + 3, x1 + 2, math.min(AZ1 + 3, b.size.Y / 2), M.Concrete)
+	Kit.box(b, shell, x0 - IN, x1 + IN, -0.8, FLOOR - 0.2, iz0, AZ1 + IN, K.Concrete, M.Concrete, {
+		Name = "AnnexFoundation",
+	})
+	Kit.box(b, shell, x0 - IN, x1 + IN, FLOOR - 0.2, FLOOR, iz0, AZ1 + IN, K.Lino, M.Slate, { Name = "Floor" })
+	local function wall(a: Vector2, bb: Vector2, out: number, ops: { Kit.Op })
+		Kit.wall(b, {
+			a = a,
+			b = bb,
+			y0 = FLOOR,
+			h = H,
+			floor = 0,
+			ext = true,
+			out = out,
+			color = brick,
+			mat = M.Brick,
+			inColor = plaster,
+			ops = ops,
+		})
+	end
+	wall(V(x0, iz0), V(x0, AZ1), -1, { { c = 36.6, w = 4, kind = "window", bottom = 2.6, top = 8 } })
+	wall(V(x1, iz0), V(x1, AZ1), 1, { { c = 35, w = 4, kind = "window", bottom = 2.6, top = 8 } })
+	wall(V(x0, AZ1), V(x1, AZ1), 1, {})
+	Kit.slab(b, shell, x0 - IN, x1 + IN, iz0, AZ1 + IN, roofY, 0.8, roofWhite, M.SmoothPlastic, {
+		{ x0 = WELL_X0, x1 = STAIR_X1, z0 = STAIR_Z0, z1 = STAIR_Z1 },
+	}, { Name = "Roof" })
+	-- Its parapet (the west one from the old back corner; the back and east ones as far as the
+	-- stair housing, whose walls stand on their lines) and the blue band on round it.
+	for _, r in
+		{
+			{ x0 - IN, x0, BZ1, AZ1 },
+			{ x0 - IN, HUT_X0, AZ1, AZ1 + IN },
+			{ x1, x1 + IN, iz0, HUT_Z0 },
+		}
+	do
+		Kit.box(b, shell, r[1], r[2], roofY, roofY + 1.8, r[3], r[4], K.Concrete, M.Concrete, {
+			Name = "Parapet",
+			CastShadow = false,
+		})
+	end
+	for _, r in
+		{
+			{ x0 - IN, x0, BZ1 + 0.1, AZ1 },
+			{ x0 - IN, x1 + IN, AZ1, AZ1 + IN },
+			{ x1, x1 + IN, iz0 + 0.1, AZ1 },
+		}
+	do
+		Kit.dbox(
+			b,
+			shell,
+			r[1] - 0.05,
+			r[2] + 0.05,
+			FLOOR + 9.2,
+			FLOOR + 9.8,
+			r[3] - 0.05,
+			r[4] + 0.05,
+			K.PoliceBlue,
+			M.SmoothPlastic
+		)
+	end
+
+	-- The stair: concrete steps along the back wall, a steel stringer down their open side with a
+	-- balustrade on it (and an unseen wall behind that: nobody steps off the side), a handrail on
+	-- the wall.
+	Kit.stairs(
+		b,
+		shell,
+		{ x0 = STAIR_X0, x1 = STAIR_X1, z0 = STAIR_Z0, z1 = STAIR_Z1 },
+		FLOOR,
+		roofY,
+		"+x",
+		STEPS,
+		K.Concrete,
+		M.Concrete
+	)
+	for i = 1, STEPS do
+		local xa = STAIR_X0 + (i - 1) * RUN
+		local top = FLOOR + rise * i
+		local edge = i == 1 or i == STEPS -- (the first and the last are marked)
+		Kit.dbox(
+			b,
+			shell,
+			xa - 0.03,
+			xa + 0.22,
+			top - 0.1,
+			top + 0.03,
+			STAIR_Z0 + 0.02,
+			STAIR_Z1,
+			if edge then C.Yellow else K.DarkAlu,
+			M.Metal,
+			{ Name = "Nosing" }
+		)
+	end
+	local sz = STAIR_Z0 - 0.125
+	Parts.beam(
+		shell,
+		Kit.pos(b, STAIR_X0, FLOOR - 0.4, sz),
+		Kit.pos(b, STAIR_X1, roofY - 0.4, sz),
+		0.25,
+		2,
+		steel,
+		M.Metal,
+		{ Name = "Stringer" }
+	)
+	local rz = STAIR_Z0 + 0.1
+	local railEnd = STAIR_X0 + (FLOOR + H - 3.4 - FLOOR - rise) / slope -- where the top rail meets the ceiling
+	local midEnd = STAIR_X0 + (FLOOR + H - 1.7 - FLOOR - rise) / slope
+	for k = 0, 4 do
+		local x = STAIR_X0 + 0.2 + k * 2 * RUN
+		Kit.dbox(b, shell, x - 0.1, x + 0.1, nose(x) - 0.8, nose(x) + 3.4, rz - 0.1, rz + 0.1, steel, M.Metal, {
+			Name = "RailPost",
+		})
+	end
+	for _, r in { { 3.4, railEnd, 0.22 }, { 1.7, midEnd, 0.14 } } do
+		Parts.beam(
+			shell,
+			Kit.pos(b, STAIR_X0 + 0.1, nose(STAIR_X0 + 0.1) + r[1], rz),
+			Kit.pos(b, r[2], nose(r[2]) + r[1], rz),
+			r[3],
+			r[3],
+			steel,
+			M.Metal,
+			{ Name = "Rail", CanCollide = false, CastShadow = false }
+		)
+	end
+	Parts.beam(
+		shell,
+		Kit.pos(b, STAIR_X0, nose(STAIR_X0) + 1.7, rz),
+		Kit.pos(b, STAIR_X1, nose(STAIR_X1) + 1.7, rz),
+		0.2,
+		2.8,
+		steel,
+		M.Metal,
+		{ Name = "StairGuard", Transparency = 1, CanQuery = false, CastShadow = false }
+	)
+	local hz = STAIR_Z1 - 0.3
+	Parts.beam(
+		shell,
+		Kit.pos(b, STAIR_X0 + 0.1, nose(STAIR_X0 + 0.1) + 3.2, hz),
+		Kit.pos(b, STAIR_X1 - 0.4, nose(STAIR_X1 - 0.4) + 3.2, hz),
+		0.2,
+		0.2,
+		steel,
+		M.Metal,
+		{ Name = "Handrail", CanCollide = false, CastShadow = false }
+	)
+	for k = 0, 5 do
+		local x = STAIR_X0 + 0.6 + k * 3 * RUN
+		Kit.dbox(b, shell, x - 0.07, x + 0.07, nose(x) + 3.02, nose(x) + 3.16, hz, STAIR_Z1, steel, M.Metal, {
+			Name = "Bracket",
+		})
+	end
+
+	-- The stair housing on the roof: brick, its roof sloping up with the stair to level off over
+	-- the landing; the roof door in its south wall, locked from the roof's side.
+	local low, high = roofY + HUT_LOW, roofY + HUT_H
+	local run = HUT_KNEE - HUT_X0
+	local turned = CFrame.Angles(0, math.pi / 2, 0) -- (a wedge's high edge to the east)
+	for _, z in { { HUT_Z0, STAIR_Z0 }, { STAIR_Z1, AZ1 + IN } } do
+		Kit.box(b, shell, HUT_X0, HUT_KNEE, roofY, low, z[1], z[2], brick, M.Brick, { Name = "Wall" })
+		Parts.wedge(
+			shell,
+			Vector3.new(z[2] - z[1], HUT_H - HUT_LOW, run),
+			b.frame * CFrame.new((HUT_X0 + HUT_KNEE) / 2, (low + high) / 2, (z[1] + z[2]) / 2) * turned,
+			brick,
+			M.Brick,
+			{ Name = "Wall" }
+		)
+	end
+	Kit.box(b, shell, HUT_KNEE, x1 + IN, roofY, high, STAIR_Z1, AZ1 + IN, brick, M.Brick, { Name = "Wall" })
+	Kit.box(b, shell, ix1, x1 + IN, roofY, high, STAIR_Z0, STAIR_Z1, brick, M.Brick, { Name = "Wall" })
+	Kit.box(b, shell, HUT_X0, WELL_X0, roofY, low, STAIR_Z0, STAIR_Z1, brick, M.Brick, { Name = "Wall" })
+	local doorX = (STAIR_X1 + ix1) / 2
+	Kit.wall(b, {
+		a = V(HUT_KNEE, (HUT_Z0 + STAIR_Z0) / 2),
+		b = V(x1 + IN, (HUT_Z0 + STAIR_Z0) / 2),
+		y0 = roofY,
+		h = HUT_H,
+		floor = 1,
+		t = STAIR_Z0 - HUT_Z0,
+		color = brick,
+		mat = M.Brick,
+		ops = {
+			{
+				c = doorX,
+				w = 3.6,
+				kind = "door",
+				label = "Roof door",
+				key = Kit.KEY,
+				swing = -1,
+				inside = 1,
+				leaf = Color3.fromRGB(110, 114, 118),
+				leafMaterial = M.Metal,
+			},
+		},
+	})
+	local lid = Color3.fromRGB(58, 60, 64)
+	Kit.box(b, shell, HUT_KNEE, x1 + IN + 0.4, high, high + 0.4, HUT_Z0 - 0.4, AZ1 + IN + 0.4, lid, M.Metal, {
+		Name = "HutRoof",
+	})
+	local angle = math.atan2(HUT_H - HUT_LOW, run)
+	local len = math.sqrt(run * run + (HUT_H - HUT_LOW) ^ 2) + 0.9 -- (0.6 over the low wall, 0.3 under the level part)
+	local along = Vector3.new(math.cos(angle), math.sin(angle), 0)
+	local mid = Vector3.new((HUT_X0 + HUT_KNEE) / 2, (low + high) / 2, (HUT_Z0 + AZ1 + IN) / 2)
+		- along * 0.15
+		+ Vector3.new(-along.Y, along.X, 0) * 0.2
+	Parts.part(
+		shell,
+		Vector3.new(len, 0.4, AZ1 + IN - HUT_Z0 + 0.8),
+		b.frame * CFrame.new(mid) * CFrame.Angles(0, 0, angle),
+		lid,
+		M.Metal,
+		{ Name = "HutRoof" }
+	)
+	-- (a lamp inside over the landing; one outside by the door, on the roof's side)
+	Kit.bulb(b, shell, doorX, high - 1.1, STAIR_Z1 - 0.35, 16, 0.9, {
+		size = Vector3.new(0.8, 0.5, 0.5),
+		glow = K.Cold,
+		color = K.Cold,
+		name = "LandingLamp",
+	})
+	Kit.wallPack(b, shell, Vector3.new(HUT_KNEE - 1.4, roofY + 6.3, HUT_Z0 - 0.4), Vector3.new(0, 0, -1), 30, 1.2)
+
+	-- The room. Where the arch comes in the floor's clear to the stair's foot (north-west); the
+	-- briefing table stands before the whiteboard, the sofa under the east window.
+	local loot: { CFrame } = {}
+	local big: { CFrame } = {}
+	local alu, paper = K.Alu, Color3.fromRGB(226, 226, 220)
+	-- The whiteboard, on the old back wall's brick: a framed board, its tray, a sketch of the
+	-- town's roads on it with the station ringed, three sheets pinned beside that.
+	local wx0, wx1, wy0, wy1 = -44.8, -38.4, FLOOR + 3.1, FLOOR + 7.1
+	Kit.dbox(b, inner, wx0, wx1, wy0, wy1, iz0, iz0 + 0.1, Color3.fromRGB(236, 238, 236), M.SmoothPlastic, {
+		Name = "Whiteboard",
+	})
+	for _, r in
+		{
+			{ wx0 - 0.15, wx1 + 0.15, wy1, wy1 + 0.15 },
+			{ wx0 - 0.15, wx1 + 0.15, wy0 - 0.15, wy0 },
+			{ wx0 - 0.15, wx0, wy0, wy1 },
+			{ wx1, wx1 + 0.15, wy0, wy1 },
+		}
+	do
+		Kit.dbox(b, inner, r[1], r[2], r[3], r[4], iz0, iz0 + 0.16, alu, M.Metal)
+	end
+	Kit.dbox(b, inner, wx0 + 0.6, wx1 - 0.6, wy0 - 0.25, wy0 - 0.15, iz0, iz0 + 0.45, alu, M.Metal)
+	-- (the duty roster drawn on it: a ruled table under a blue heading, a magnet in most squares)
+	local ink = Color3.fromRGB(96, 104, 120)
+	local tx0, ty1 = wx0 + 0.4, wy1 - 0.75 -- (the table's left edge, and its first rule)
+	Kit.dbox(b, inner, tx0, tx0 + 4, ty1, ty1 + 0.4, iz0 + 0.1, iz0 + 0.12, K.PoliceBlue, M.SmoothPlastic)
+	for k = 0, 5 do
+		local y = ty1 - k * 0.56
+		Kit.dbox(b, inner, tx0, tx0 + 4, y - 0.02, y + 0.02, iz0 + 0.1, iz0 + 0.115, ink, M.SmoothPlastic)
+	end
+	for j = 0, 4 do
+		local x = tx0 + j
+		Kit.dbox(b, inner, x - 0.02, x + 0.02, ty1 - 2.8, ty1, iz0 + 0.1, iz0 + 0.115, ink, M.SmoothPlastic)
+	end
+	local magnets = {
+		Color3.fromRGB(190, 52, 46),
+		Color3.fromRGB(52, 96, 170),
+		Color3.fromRGB(64, 150, 84),
+		Color3.fromRGB(214, 176, 60),
+	}
+	for k = 0, 4 do
+		for j = 0, 3 do
+			if (j * 3 + k * 5) % 7 ~= 0 then
+				local x, y = tx0 + j + 0.5, ty1 - k * 0.56 - 0.28
+				Kit.dbox(
+					b,
+					inner,
+					x - 0.3,
+					x + 0.3,
+					y - 0.11,
+					y + 0.11,
+					iz0 + 0.1,
+					iz0 + 0.14,
+					magnets[(j + k * 2) % #magnets + 1],
+					M.SmoothPlastic,
+					{ Name = "Magnet" }
+				)
+			end
+		end
+	end
+	for i = 0, 2 do
+		local y = wy0 + 0.5 + i * 1.1
+		Kit.dbox(b, inner, wx1 - 1.5, wx1 - 0.4, y, y + 0.9, iz0 + 0.1, iz0 + 0.13, paper, M.SmoothPlastic)
+	end
+	-- The key board beside it: a row of pegs over a row of pegs, a tag on most of them.
+	local kx0, kx1, ky = -36.6, -33, FLOOR + 3.9
+	Kit.dbox(b, inner, kx0, kx1, ky, ky + 2.3, iz0, iz0 + 0.12, C.DarkWood, M.Wood, { Name = "KeyBoard" })
+	lettering(
+		Kit.dbox(b, inner, kx0 + 0.9, kx1 - 0.9, ky + 2.4, ky + 3, iz0, iz0 + 0.08, K.PoliceBlue, M.SmoothPlastic),
+		Enum.NormalId.Back,
+		"KEYS"
+	)
+	local tags = { C.Yellow, Color3.fromRGB(170, 60, 52), Color3.fromRGB(70, 110, 160), paper }
+	for row = 0, 1 do
+		for i = 0, 4 do
+			local x, y = kx0 + 0.5 + i * 0.65, ky + 1.8 - row * 1
+			Kit.dbox(b, inner, x - 0.04, x + 0.04, y - 0.04, y + 0.04, iz0 + 0.12, iz0 + 0.3, C.Yellow, M.Metal, {
+				Name = "Peg",
+			})
+			if (i + row * 2) % 3 ~= 1 then
+				Kit.dbox(
+					b,
+					inner,
+					x - 0.13,
+					x + 0.13,
+					y - 0.55,
+					y - 0.08,
+					iz0 + 0.2,
+					iz0 + 0.24,
+					tags[(i + row) % #tags + 1],
+					M.SmoothPlastic,
+					{ Name = "KeyTag" }
+				)
+			end
+		end
+	end
+	Kit.add(loot, Kit.piece(b, inner, "diningtable", (wx0 + wx1) / 2, FLOOR, 35.4, 0).loot, 2)
+	Kit.add(loot, Kit.piece(b, inner, "sofa", ix1 - 1.6, FLOOR, 35, math.pi / 2).loot)
+	Kit.add(loot, Kit.piece(b, inner, "coffeetable", ix1 - 5.4, FLOOR, 35, math.pi / 2).loot, 1)
+	-- The flight helmets on a shelf over two filing cabinets, by the west window.
+	for _, z in { 31.45, 33.5 } do
+		Kit.piece(b, inner, "filing", ix0 + 1, FLOOR, z, -math.pi / 2, { w = 2, d = 2, h = 4.4 })
+	end
+	Kit.dbox(b, inner, ix0, ix0 + 1.3, FLOOR + 5.7, FLOOR + 5.85, 30.7, 34.4, C.Steel, M.Metal, { Name = "Shelf" })
+	for _, z in { 31.2, 33.9 } do
+		Kit.dbox(b, inner, ix0, ix0 + 1.1, FLOOR + 5.2, FLOOR + 5.7, z - 0.05, z + 0.05, C.Steel, M.Metal)
+	end
+	for i = 0, 2 do
+		local z = 31.4 + i * 1.15
+		Kit.dbox(
+			b,
+			inner,
+			ix0 + 0.15,
+			ix0 + 1.15,
+			FLOOR + 5.85,
+			FLOOR + 6.85,
+			z - 0.5,
+			z + 0.5,
+			Color3.fromRGB(226, 228, 226),
+			M.SmoothPlastic,
+			{ Name = "Helmet", Shape = Enum.PartType.Ball }
+		)
+		Kit.dbox(b, inner, ix0 + 0.95, ix0 + 1.2, FLOOR + 6.2, FLOOR + 6.55, z - 0.36, z + 0.36, C.Black, M.Glass, {
+			Name = "Visor",
+		})
+	end
+	-- Under the stair's high end: a rack, and boxes in the nook under the landing.
+	do
+		local s = Kit.piece(b, inner, "shelfrack", -37.8, FLOOR, STAIR_Z1 - 1, 0, { w = 6 })
+		Kit.add(loot, s.loot)
+		Kit.add(big, s.big)
+	end
+	Kit.add(loot, Kit.piece(b, inner, "boxes", ix1 - 2, FLOOR, 41.2, 0.3).loot)
+	Kit.room(b, "ready room", 0, loot, nil, big)
+	-- Signs: over the arch on the locker room's side, and at the stair's foot.
+	lettering(
+		Kit.dbox(
+			b,
+			inner,
+			-50.2,
+			-45.8,
+			FLOOR + 8.4,
+			FLOOR + 9.3,
+			BZ1 - IN - 0.08,
+			BZ1 - IN,
+			K.PoliceBlue,
+			M.SmoothPlastic
+		),
+		Enum.NormalId.Front,
+		"READY ROOM"
+	)
+	lettering(
+		Kit.dbox(b, inner, ix0, ix0 + 0.08, FLOOR + 6.4, FLOOR + 7.3, 39.2, 42.3, K.PoliceBlue, M.SmoothPlastic),
+		Enum.NormalId.Right,
+		"HELIPAD"
+	)
+	local cold = { panel = Vector3.new(4, 0.15, 1.2), color = K.Cold, brightness = 1.05 }
+	for _, x in { -49, -37 } do
+		Kit.ceiling(b, inner, x, FLOOR + H, 35, 18, cold)
+	end
+
+	-- Indoors: the room (from the old back wall's inside face: the arch is in it) and the stair
+	-- housing over the landing.
+	Kit.inside(b, ix0, ix1, FLOOR, FLOOR + H, BZ1 - IN, AZ1 - IN, 0)
+	Kit.inside(b, -40, ix1, FLOOR + H, roofY + HUT_H, STAIR_Z0, STAIR_Z1, 1)
+end
+
+-- The roof (STATION_ROOF): the helipad behind the hall's roof, its lights and its windsock, the
+-- way to it painted from the roof door, the plant on the west side, a camera on the stair
+-- housing, and the record: house.heli = { pad = on the pad, facing the way a helicopter's nose
+-- points (east, over the lot), roof = a place to stand between the door and the pad }.
+local function roofWorks(b: Kit.B, roofY: number)
+	local shell = b.shell
+	local house = b.house
+	local top = roofY + PAD_T
+	local x0, x1 = PAD_X - PAD / 2, PAD_X + PAD / 2
+	local z0, z1 = PAD_Z - PAD / 2, PAD_Z + PAD / 2
+	local steel = Color3.fromRGB(70, 72, 76)
+	local deck = Color3.fromRGB(62, 66, 70)
+	local white, yellow = Color3.fromRGB(226, 228, 222), Color3.fromRGB(214, 176, 60)
+	local green = Color3.fromRGB(110, 255, 150)
+	local flat = { Name = "PadMark", CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }
+	Kit.box(b, shell, x0, x1, roofY, top, z0, z1, deck, M.Concrete, { Name = "Helipad" })
+	for _, r in
+		{
+			{ x0 + 0.5, x1 - 0.5, z0 + 0.5, z0 + 0.9 },
+			{ x0 + 0.5, x1 - 0.5, z1 - 0.9, z1 - 0.5 },
+			{ x0 + 0.5, x0 + 0.9, z0 + 0.9, z1 - 0.9 },
+			{ x1 - 0.9, x1 - 0.5, z0 + 0.9, z1 - 0.9 },
+		}
+	do
+		Kit.dbox(b, shell, r[1], r[2], top, top + 0.03, r[3], r[4], white, M.SmoothPlastic, flat)
+	end
+	Parts.disc(shell, Kit.pos(b, PAD_X, top + 0.02, PAD_Z), 19, 0.04, yellow, M.SmoothPlastic, flat)
+	Parts.disc(shell, Kit.pos(b, PAD_X, top + 0.04, PAD_Z), 17.4, 0.04, deck, M.Concrete, flat)
+	-- (the H: its legs along the way the helicopter stands)
+	for _, r in
+		{
+			{ PAD_X - 3.6, PAD_X + 3.6, PAD_Z - 3, PAD_Z - 1.8 },
+			{ PAD_X - 3.6, PAD_X + 3.6, PAD_Z + 1.8, PAD_Z + 3 },
+			{ PAD_X - 0.6, PAD_X + 0.6, PAD_Z - 1.8, PAD_Z + 1.8 },
+		}
+	do
+		Kit.dbox(b, shell, r[1], r[2], top + 0.06, top + 0.1, r[3], r[4], white, M.SmoothPlastic, flat)
+	end
+	-- Edge lights: a green stud at each corner (lit) and at the middle of each side.
+	for ix = 0, 2 do
+		for iz = 0, 2 do
+			if ix ~= 1 or iz ~= 1 then
+				local x, z = x0 + 0.25 + ix * (PAD - 0.5) / 2, z0 + 0.25 + iz * (PAD - 0.5) / 2
+				if ix ~= 1 and iz ~= 1 then
+					Kit.bulb(b, shell, x, top + 0.15, z, 9, 0.7, {
+						size = Vector3.new(0.5, 0.5, 0.5),
+						glow = green,
+						color = green,
+						ball = true,
+						name = "PadLight",
+					})
+				else
+					Kit.dbox(b, shell, x - 0.25, x + 0.25, top - 0.1, top + 0.4, z - 0.25, z + 0.25, green, M.Neon, {
+						Name = "PadLight",
+						Shape = Enum.PartType.Ball,
+					})
+				end
+			end
+		end
+	end
+	-- Two floods on masts at the pad's west corners, on the helicopter.
+	for _, z in { z0 + 0.6, z1 - 0.6 } do
+		Parts.post(shell, Kit.pos(b, x0 - 1.4, roofY, z), 7.2, 0.32, steel, M.Metal, { Name = "FloodMast" })
+		Kit.dbox(b, shell, x0 - 1.9, x0 - 0.9, roofY, roofY + 0.2, z - 0.5, z + 0.5, steel, M.Metal)
+		local at, aim = Vector3.new(x0 - 1.2, roofY + 7.3, z), Vector3.new(PAD_X, roofY + 3, PAD_Z)
+		Kit.spot(b, shell, at, aim, 48, 70, 1.5, {
+			head = Vector3.new(0.9, 0.55, 0.2),
+			color = K.Cold,
+			headColor = Color3.fromRGB(176, 186, 204),
+		})
+		-- (its housing, behind the lens)
+		Parts.deco(
+			shell,
+			Vector3.new(1.3, 0.9, 0.6),
+			CFrame.lookAt(Kit.pos(b, at.X, at.Y, at.Z), Kit.pos(b, aim.X, aim.Y, aim.Z)) * CFrame.new(0, 0, 0.36),
+			steel,
+			M.Metal,
+			{ Name = "FloodHousing" }
+		)
+	end
+	-- The windsock, at the roof's back corner by the lot: a mast, a hoop, the sock in four bands.
+	do
+		local wx, wz = BX1 - 1.8, BZ1 - 2
+		Parts.post(shell, Kit.pos(b, wx, roofY, wz), 9, 0.3, steel, M.Metal, { Name = "WindsockMast" })
+		local from = Kit.pos(b, wx, roofY + 8.6, wz)
+		local dir = b.frame:VectorToWorldSpace(Vector3.new(0.5, -0.32, -0.8).Unit)
+		local orange = Color3.fromRGB(226, 110, 40)
+		local at = 0.2
+		for i = 1, 4 do
+			local l, d = 1.15, 1.5 - i * 0.24
+			local c = from + dir * (at + l / 2)
+			Parts.deco(
+				shell,
+				Vector3.new(l, d, d),
+				CFrame.lookAt(c, c + dir) * CFrame.Angles(0, math.pi / 2, 0),
+				if i % 2 == 1 then orange else white,
+				M.Fabric,
+				{ Name = "Windsock", Shape = Enum.PartType.Cylinder }
+			)
+			at += l
+		end
+	end
+	-- The way from the roof door to the pad: two yellow lines, round one corner.
+	do
+		local dx = (STAIR_X1 + AX1 - IN) / 2
+		local y0, y1 = roofY, roofY + 0.03
+		local zc = PAD_Z + 6 -- (the walk's middle, where it turns for the pad)
+		for _, r in
+			{
+				{ dx - 1.6, dx - 1.35, zc - 1.6, HUT_Z0 - 0.6 },
+				{ dx + 1.35, dx + 1.6, zc + 1.6, HUT_Z0 - 0.6 },
+				{ dx - 1.6, x0, zc - 1.6, zc - 1.35 },
+				{ dx + 1.35, x0, zc + 1.35, zc + 1.6 },
+			}
+		do
+			Kit.dbox(b, shell, r[1], r[2], y0, y1, r[3], r[4], yellow, M.SmoothPlastic, flat)
+		end
+	end
+	-- The plant, on the west side: two condensers on rails (a fan under a guard on each, a grille
+	-- on its side), and a pair of vent stacks.
+	local grey = Color3.fromRGB(150, 154, 156)
+	for _, z in { 9.5, 17 } do
+		local cx = -50
+		for _, s in { -1.6, 1.6 } do
+			Kit.dbox(b, shell, cx - 2.4, cx + 2.4, roofY, roofY + 0.4, z + s - 0.2, z + s + 0.2, steel, M.Metal)
+		end
+		Kit.box(b, shell, cx - 2.6, cx + 2.6, roofY + 0.4, roofY + 3.8, z - 2.2, z + 2.2, grey, M.Metal, {
+			Name = "Condenser",
+		})
+		Parts.disc(shell, Kit.pos(b, cx, roofY + 3.84, z), 3.6, 0.08, C.Black, M.Metal, flat)
+		Parts.disc(shell, Kit.pos(b, cx, roofY + 3.9, z), 1, 0.12, steel, M.Metal, flat)
+		for _, a in { 0, math.pi / 2 } do
+			Parts.deco(
+				shell,
+				Vector3.new(3.7, 0.08, 0.12),
+				Kit.cf(b, cx, roofY + 3.95, z, a),
+				steel,
+				M.Metal,
+				{ Name = "FanGuard" }
+			)
+		end
+		for i = 0, 5 do
+			local y = roofY + 1 + i * 0.42
+			Kit.dbox(b, shell, cx + 2.6, cx + 2.66, y, y + 0.22, z - 1.8, z + 1.8, steel, M.Metal, { Name = "Grille" })
+		end
+	end
+	for _, p in { { -52, 25 }, { -49.6, 26.2 } } do
+		Kit.column(b, shell, p[1], roofY, p[2], 2.4, 0.8, grey, M.Metal)
+		Parts.disc(shell, Kit.pos(b, p[1], roofY + 2.5, p[2]), 1.3, 0.2, steel, M.Metal, flat)
+	end
+
+	-- A camera on the stair housing, on the pad.
+	Kit.camera(
+		b,
+		Vector3.new(HUT_KNEE - 3.6, roofY + 5.6, HUT_Z0 - 1),
+		Vector3.new(PAD_X, roofY, PAD_Z),
+		Vector3.new(0, 0, -1)
+	)
+	-- The roof is the station (Career/Cops' houseAt, Cameras): the air over the old building and
+	-- over the back room, ROOF_AIR up. The server's boxes only: no "CareerInside" tag, so the
+	-- client doesn't take a roof for a room.
+	for _, r in { { BX0 - IN, BX1 + IN, BZ0 - IN, BZ1 + IN }, { BX0 - IN, AX1 + IN, BZ1 + IN, AZ1 + IN } } do
+		local box = Kit.box(
+			b,
+			b.insideFolder,
+			r[1],
+			r[2],
+			roofY,
+			roofY + ROOF_AIR,
+			r[3],
+			r[4],
+			Color3.new(1, 1, 1),
+			M.SmoothPlastic,
+			{
+				Name = "RoofInside",
+				Transparency = 1,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+				CastShadow = false,
+			}
+		)
+		box:SetAttribute("HouseId", b.id)
+		box:SetAttribute("Floor", 1)
+		table.insert(house.inside, box)
+	end
+	house.heli = {
+		pad = Kit.cf(b, PAD_X, top, PAD_Z, -math.pi / 2),
+		roof = Kit.facing(b, x0 - 5, roofY, PAD_Z + 6, PAD_X, PAD_Z),
+	}
 end
 
 -- The station's record, plus its lot: { bays = { CFrame }, exit = CFrame }.
@@ -267,12 +896,29 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		}
 	do
 		local front = r[3] == BZ0 - IN
+		-- (STATION_ROOF: the back wall's stop at the ready room, whose own carry them on round it.)
+		local annex = STATION_ROOF and r[3] == BZ1
 		-- The parapet (in front it stops either side of the hall, whose own wall stands there).
-		for _, s in if front then { { r[1], hx0 }, { hx1, r[2] } } else { { r[1], r[2] } } do
-			Kit.dbox(b, shell, s[1], s[2], roofY, roofY + 1.8, r[3], r[4], K.Concrete, M.Concrete)
+		for _, s in
+			if front then { { r[1], hx0 }, { hx1, r[2] } } elseif annex then { { AX1, r[2] } } else { { r[1], r[2] } }
+		do
+			if STATION_ROOF then
+				-- (solid: people walk this roof now, and it's something to fly a helicopter into)
+				Kit.box(b, shell, s[1], s[2], roofY, roofY + 1.8, r[3], r[4], K.Concrete, M.Concrete, {
+					Name = "Parapet",
+					CastShadow = false,
+				})
+			else
+				Kit.dbox(b, shell, s[1], s[2], roofY, roofY + 1.8, r[3], r[4], K.Concrete, M.Concrete)
+			end
 		end
 		-- A thin blue band round the building (the only colour on it), broken by the lobby's glass.
-		for _, s in if front then { { r[1], gx0 }, { gx1, r[2] } } else { { r[1], r[2] } } do
+		for _, s in
+			if front
+				then { { r[1], gx0 }, { gx1, r[2] } }
+				elseif annex then { { AX1 + IN, r[2] } }
+				else { { r[1], r[2] } }
+		do
 			Kit.dbox(
 				b,
 				shell,
@@ -305,7 +951,8 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 			{ c = doorX, w = DOOR_W, kind = "door", style = "glass", doorKind = "Front", label = "Front door" },
 			win(-1, 4),
 		},
-		back = {},
+		-- (STATION_ROOF: an arch from the locker room's aisle into the ready room behind it)
+		back = if STATION_ROOF then { { c = -48, w = 4.6, kind = "arch" } } else {},
 		left = { win(-15), win(-6), win(27, 3, 5.6, 8.4) },
 		right = {
 			win(-9, 4),
@@ -892,7 +1539,9 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 	end
 	Kit.wallPack(b, shell, Vector3.new(BX1 + IN + 0.4, FLOOR + 8.4, BACK_Z - 1.2), Vector3.new(1, 0, 0), 30, 1.3)
 	Kit.wallPack(b, shell, Vector3.new(BX0 - IN - 0.4, FLOOR + 8.4, 6), Vector3.new(-1, 0, 0), 30, 1.2)
-	Kit.wallPack(b, shell, Vector3.new(-27, FLOOR + 8.4, BZ1 + IN + 0.4), Vector3.new(0, 0, 1), 30, 1.2)
+	-- (STATION_ROOF: the back wall's, at the middle of what the ready room leaves of that wall)
+	local backLamp = if STATION_ROOF then (AX1 + BX1) / 2 else -27
+	Kit.wallPack(b, shell, Vector3.new(backLamp, FLOOR + 8.4, BZ1 + IN + 0.4), Vector3.new(0, 0, 1), 30, 1.2)
 
 	-- Inside boxes, cameras, posts, corners. ----------------------------------------------------------------------------------
 	Kit.inside(b, BX0 + IN, BX1 - IN, FLOOR, FLOOR + H, BZ0 + IN, BZ1 - IN, 0)
@@ -939,6 +1588,11 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		}
 	do
 		Kit.corner(b, p[1], FLOOR, p[2])
+	end
+
+	if STATION_ROOF then
+		backRoom(b, brick, plaster, roofY, roofWhite)
+		roofWorks(b, roofY)
 	end
 
 	house.front = Kit.facing(b, doorX, 0.3, BZ0 - 6, doorX, BZ0)
