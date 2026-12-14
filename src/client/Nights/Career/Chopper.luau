@@ -459,6 +459,7 @@ local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
 groundParams.IgnoreWater = true
 local heightAt, height = 0, 0
+local yoursUntil = 0 -- (the panel says it's theirs till then: flown off the roof for the first time)
 local ground: number? = nil
 
 local function buildHud()
@@ -569,8 +570,9 @@ local function updateHud(model: Model?, idx: number, now: number)
 	hud.hull.Size = UDim2.fromScale(hp, 1)
 	hud.hull.BackgroundColor3 = if hp <= H.SmokeBelow then Theme.Colors.BatteryLow else Theme.Colors.Battery
 	local pilot = idx == 1
-	hud.status.Text = if v.speed < 1 and model:GetAttribute("Rotor") == true
-		then "Rotors running up"
+	hud.status.Text = if now < yoursUntil
+		then "Yours now: by the car next job"
+		elseif v.speed < 1 and model:GetAttribute("Rotor") == true then "Rotors running up"
 		elseif hp <= H.SmokeBelow then "Smoke from the engine"
 		elseif height >= H.Ceiling - 5 then "As high as it goes"
 		else ""
@@ -636,6 +638,12 @@ function Chopper.init(ctx: { [string]: any }?)
 	CollectionService:GetInstanceRemovedSignal(TAG):Connect(untrack)
 	player.CharacterAdded:Connect(function()
 		setInside(nil)
+	end)
+	-- (Theirs for good, the moment it's flown off the roof: the panel says so for a few seconds.)
+	player:GetAttributeChangedSignal(H.Attr):Connect(function()
+		if player:GetAttribute(H.Attr) == true and inside then
+			yoursUntil = os.clock() + 8
+		end
 	end)
 	RunService.Stepped:Connect(function()
 		local now = os.clock()

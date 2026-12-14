@@ -165,6 +165,7 @@ function Data.save(player: Player)
 	for _, gun in CareerShared.Guns do
 		key ..= if payload.Career.Kit[gun.id] == false then "|0" else "|1"
 	end
+	key ..= if payload.Career.Heli then "|H" else ""
 	if savedAs[player] == key then
 		return
 	end
@@ -456,6 +457,9 @@ end
 -- Counts = { Grenade = 3, ZipTie = 10 }, Kit = { Axe = false, Bat = false, Pistol = false },
 -- Lost = { Flashlight = true } } (tools owned, consumables' counts, what's left at base, the
 -- flashlight / bat lost on a job). A record from before the gear has only the levels: no gear.
+-- `Heli = true` (2026-12-14): they've flown the police station's helicopter off its roof, so it's
+-- a starter vehicle of theirs (Career/Chopper; the attribute Shared.Chopper.Attr). Only ever
+-- written as true: a record without it is one that hasn't.
 -- (What's dropped tonight, CareerOut_<Id>, is never saved: a save mid-job still has it yours.)
 function Data.loadCareer(player: Player, saved: any)
 	if type(saved) ~= "table" then
@@ -491,6 +495,9 @@ function Data.loadCareer(player: Player, saved: any)
 	end
 	for _, gun in CareerShared.Guns do -- (a gun's own "Bring tonight": the gun itself is Data's Gear)
 		player:SetAttribute(CareerShared.kitAttr(gun.id), if kit[gun.id] == false then false else nil)
+	end
+	if saved.Heli == true then -- (never taken back by a load: flown off while this was read, it's kept)
+		player:SetAttribute(CareerShared.Chopper.Attr, true)
 	end
 end
 
@@ -530,6 +537,9 @@ function Data.careerPayload(player: Player): { [string]: any }
 		if player:GetAttribute(CareerShared.kitAttr(gun.id)) == false then
 			out.Kit[gun.id] = false
 		end
+	end
+	if player:GetAttribute(CareerShared.Chopper.Attr) == true then
+		out.Heli = true
 	end
 	return out
 end

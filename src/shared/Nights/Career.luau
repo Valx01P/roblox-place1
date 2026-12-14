@@ -309,6 +309,7 @@ local CHOPPER = {
 	On = HELI_STEAL,
 	Key = "Key_CareerHeli", -- (the item: Items below; player attr Inv_Key_CareerHeli, as any key)
 	Tag = "CareerChopper", -- (one that can be flown: the client's rotors, sound and view; a weapon's target)
+	Attr = "CareerHeli", -- a player's attribute, saved (Data's Career record, `Heli`): they've flown it off the roof
 	Speed = 110, -- studs/s flat out, nose first (the car tops 90; the oxygen's flight is 110)
 	Back = 35, -- ...tail first
 	Climb = 45, -- studs/s straight up (Space)

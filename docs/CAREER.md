@@ -5448,3 +5448,41 @@ switch.
   a ping late), a police car ramming it, a grenade under it, the police helicopter's rounds
   on its riders. `false`: no key, no item, no doors, no seats, nothing to fly: the helicopter
   of the bullet above, standing on its pad.
+- **Stolen once, the helicopter is a starter vehicle (2026-12-14).** Switch `HELI_STEAL` in
+  `src/shared/Nights/Career.luau` again (the work is in `src/server/Nights/Career/Chopper.luau`;
+  the save is `src/server/Data.luau`). The owner: "once you steal the helicopter for the first
+  time, it now becomes an available starter vehicle for your missions like the car and it'll be
+  next to it, like the brown car i mean that we drive at spawn". **Whose it is**: the pilot's,
+  the first time the station's helicopter is 14 studs from where it stood on the pad (flat or
+  up) with them at the stick. Passengers on that flight do not get it. It is the player
+  attribute `CareerHeli`, saved as one new key in the Career record, `Heli = true`, written
+  only when it is true; a record without it loads as before and nothing in it is renamed or
+  dropped. The flight panel says "Yours now: by the car next job" for 8 s; there is no other
+  word about it. **Next to the car**: from the next heist on, if anyone in the crew has it
+  (one member is enough, and anyone in the crew may fly it), one stands 24 studs to the car's
+  left, nose the car's way, its rotor 3 studs clear of the car and 6 of the road. If that
+  ground is taken (not level, a road, or anything solid within the rotor's reach or along the
+  tail) seven other places round the car are tried in turn. No key, no lock, no alarm: "Fly"
+  at the pilot's door. **Two in a town**: the station's own is still on its roof every night,
+  locked, its key in the building and its alarm on it, and both can be in the air at once.
+  **Its hold**: a car's trunk (`Storage.attachCar`: 20 slots, "Load bag" with E and "Take
+  out" with G at a hatch under the boom behind the cabin, and "Unload car" at the truck). The
+  station's opens when its lock does. What is in the hold stays in a wreck's and can be taken
+  out of it. Seen in the agent's window: a fresh player's state read "not yours to start with
+  yet"; lifted 6 studs off the pad it was still not theirs, flown 48 studs off it was
+  (`CareerHeli` true, the panel's line); back at base and out again, a second helicopter stood
+  at 24 studs from the car in each of five towns (seeds 14, 11, 845029, 12, 20) with the
+  first still locked on the roof; walked up to it with no key in the hotbar, "Fly / Pilot's
+  door", one press of E, lift-off, 110 studs a second, and the station stayed quiet; a full
+  bag of 8 loaded into the hold with E at the hatch (the prompt read "Car trunk 0/20");
+  dived into open ground at 110: it went up, the test player had 55 of 100 left, the 8 things
+  were still in the wreck's hold; `chopper lock` and the next heist had none beside the car.
+  Debug: `night career chopper unlock` / `lock` (yours or not, from the next heist), and
+  `state` now says whose it is, what the next save will write (`Career.Heli`) and where each
+  of the two stands. Not tried: the save itself (a place opened from a file in Studio has no
+  data store, so every playtest began with it locked: the three lines in `Data.luau` were
+  read, not run against a store); a second player (a crewmate's unlock, a passenger not
+  getting it); "Unload car" with the hatch within 12 studs of the truck's back; a town where
+  the first place by the car is taken. Left as it reads: the hold's prompts and the "The
+  car's full" line say car, because they are the trunk's own. `false`: nothing beside the
+  car, nothing granted; a `Heli` already in a save is kept and written back untouched.

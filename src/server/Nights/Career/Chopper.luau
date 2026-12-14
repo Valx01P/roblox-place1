@@ -63,13 +63,25 @@
 --   The pilot out in the air (E): they fall as anyone does. The helicopter slows, comes straight
 --   down on its own (Drift) and lands on whatever is under it, softly; who's still aboard rides
 --   it down.
+--   Stolen once, it's a starter vehicle (the owner: "once you steal the helicopter for the first
+--   time, it now becomes an available starter vehicle for your missions like the car and it'll
+--   be next to it"). The pilot who first takes the station's off its roof (LEFT studs from where
+--   it stood, flat or up) has it for good: the player attribute Shared.Chopper.Attr, saved as
+--   `Heli` in Data's Career record. From the next heist on, if anyone in the crew has it, one
+--   stands beside the crew's car (besideCar: the first clear ground of BESIDE, nose the car's
+--   way): no key, no alarm, anyone in the crew flies it. The station's own is still on its
+--   roof, locked, its key in the building: two in a town, each as it is. Either one's hold is a
+--   car's trunk (Storage.attachCar: 20 slots, "Load bag" and "Take out" at the hatch behind the
+--   cabin, "Unload car" at the truck); the station's opens with its lock.
 --
 --   Chopper.model() -> Model?        the one on the pad (nil: none tonight)
---   Debug: `career chopper [state | roof | key | nokey | where | sit <seat> | hold f,t,u,secs |
---   hp <n> | boom]` (state: each helicopter and tonight's key; roof: puts you on the station's
---   roof, by the pad; key / nokey: the key on you / off you; where: puts you by tonight's key;
+--   Debug: `career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> |
+--   hold f,t,u,secs | hp <n> | boom]` (state: each helicopter and tonight's key; roof: puts you
+--   on the station's roof, by the pad; key / nokey: the key on you / off you; where: puts you by
+--   tonight's key; unlock / lock: the starter helicopter yours / not yours, from the next heist;
 --   sit: unlocks it and sits you in it; hold: the stick held for you that long, 1,0,0,5 is five
---   seconds flat out; hp: that much off it; boom: it goes up).
+--   seconds flat out; hp: that much off it; boom: it goes up). Of two, the one you're in, else
+--   the nearer.
 
 local CollectionService = game:GetService("CollectionService")
 local PhysicsService = game:GetService("PhysicsService")
@@ -95,6 +107,11 @@ local RIDER_GROUP = "FreeCarRider" -- (FreeCar's: a rider's body meets nothing)
 local INPUT_TIMEOUT = 2 -- seconds with no word from the pilot: nothing's held
 local FLARE = 12 -- studs over what's under it from where it sinks slower
 local BOARD_GRACE = 0.6 -- seconds a seat is given to take its rider before it's asked about them
+local LEFT = 14 -- studs from where it stood on the pad, flat or up: it's been flown off the roof
+local TRUNK = Vector3.new(0, -2.3, 7.4) -- its hold's hatch, body frame: under the boom, behind the cabin
+-- Where one stands beside the crew's car: studs to the car's left and ahead of it, the first
+-- that's clear (flat ground, no road, nothing solid within the rotor's reach or the tail's).
+local BESIDE = { { 24, 0 }, { 24, -12 }, { 26, 12 }, { 30, -24 }, { 36, 0 }, { 0, -38 }, { 24, -38 }, { -48, 0 } }
 local SLIP = 8 -- studs/s it slips off what its rotor or tail came down on, with nobody flying it
 local SLIP_FOR = 4 -- seconds of that before it's left where it is
 local EXIT_HOLD = 0.5 -- seconds someone put out of it is the server's to hold where they were put (release)
@@ -135,7 +152,10 @@ type Craft = {
 	doors: { BasePart },
 	prompts: { ProximityPrompt },
 	riders: { [number]: Player },
-	kind: string, -- "Roof": the station's, on its pad
+	kind: string, -- "Roof" (the station's, on its pad: its key, its alarm) | "Starter" (the crew's, by their car)
+	home: Vector3, -- where it stood when the heist began
+	left: boolean, -- flown off from there
+	hold: boolean, -- its hold's open (Storage.attachCar: a car's trunk)
 	state: string, -- "Whole" | "Wreck"
 	locked: boolean,
 	awake: boolean, -- (off its anchor: the sim has it)
@@ -170,6 +190,7 @@ local crafts: { Craft } = {}
 local byModel: { [Model]: Craft } = {}
 local riders: { [Player]: Rider } = {}
 local roofCraft: Craft? = nil
+local starterCraft: Craft? = nil -- the crew's own, beside their car (once one of them has flown the station's off)
 local key: Model? = nil -- tonight's, where it lies (nil: taken, or none)
 local keySpot: any = nil -- its place: the station's record of it ({ name, at, hang? })
 local night = 0
@@ -426,7 +447,7 @@ local function body(at: CFrame, kind: string): Craft
 	local craft = Helicopter.build(at * CFrame.new(0, SKID, 0))
 	local m: Model = craft.model
 	local root: BasePart = craft.root
-	m.Name = "StationHelicopter"
+	m.Name = if kind == "Starter" then "StarterHelicopter" else "StationHelicopter"
 	CollectionService:RemoveTag(m, Helicopter.TAG)
 	m:SetAttribute("Hp", nil)
 	m:SetAttribute("MaxHp", nil)
@@ -479,6 +500,9 @@ local function body(at: CFrame, kind: string): Craft
 		prompts = {},
 		riders = {},
 		kind = kind,
+		home = root.Position,
+		left = false,
+		hold = false,
 		state = "Whole",
 		locked = false,
 		awake = false,
@@ -562,6 +586,41 @@ local function add(c: Craft, parent: Instance)
 	table.insert(crafts, c)
 	byModel[c.model] = c
 	refilter()
+end
+
+-- Its hold: a car's trunk (Storage: 20 slots, "Load bag" and "Take out" at the hatch behind the
+-- cabin, and "Unload car" at the truck). Opened once: a locked one's stays shut.
+local function openHold(c: Craft)
+	if c.hold then
+		return
+	end
+	c.hold = true
+	local hatch = unseen("CareerTrunk", Vector3.new(0.4, 0.4, 0.4), c.root.CFrame * CFrame.new(TRUNK), c.model)
+	weld(c.root, hatch)
+	local Storage = sibling("Storage")
+	if Storage and typeof(Storage.attachCar) == "function" then
+		local ok, err = pcall(Storage.attachCar, c.model)
+		if not ok then
+			warn("[Chopper] no hold: " .. tostring(err))
+		end
+	end
+end
+
+-- Theirs to start a job with: they've flown one off the station's roof (saved: Data's Career
+-- record, `Heli`).
+local function owns(player: Player): boolean
+	return player:GetAttribute(H.Attr) == true
+end
+
+local function grant(player: Player, yes: boolean)
+	if owns(player) == yes then
+		return
+	end
+	player:SetAttribute(H.Attr, if yes then true else nil)
+	local Data = Game and Game.Data
+	if Data and typeof(Data.save) == "function" then
+		task.spawn(pcall, Data.save, player)
+	end
 end
 
 -- Awake and asleep -------------------------------------------------------------------------------------
@@ -791,6 +850,7 @@ function onDoor(c: Craft, player: Player, i: number)
 		Items.take(player, KEY) -- (it stays in the lock: open to anyone from here)
 		c.locked = false
 		sfx("Unlock", door.Position, { Volume = 0.7 })
+		openHold(c)
 		refreshPrompts(c)
 	end
 	if c.awake and (not c.landed or c.vel.Magnitude > 3) then
@@ -827,7 +887,7 @@ local function explode(c: Craft, at: Vector3, by: Player?)
 	m:SetAttribute("Wrecked", true)
 	m:SetAttribute("Hp", 0)
 	m:SetAttribute("Vehicle", nil)
-	m.Name = "StationHelicopterWreck"
+	m.Name = m.Name .. "Wreck"
 	c.hp = 0
 	refreshPrompts(c)
 	for _, d in m:GetDescendants() do
@@ -1143,6 +1203,14 @@ local function step(c: Craft, dt: number)
 		c.perched = false
 	end
 	c.top = math.max(c.top, c.vel.Magnitude)
+	-- Off the station's roof with someone at the stick: it's theirs to start a job with from now on.
+	if c.kind == "Roof" and not c.left and pilot and not c.landed then
+		local d = c.pos - c.home
+		if flat(d).Magnitude > LEFT or d.Y > LEFT then
+			c.left = true
+			grant(pilot, true)
+		end
+	end
 	-- Where it's drawn: leaning into its way and its turn.
 	local along = math.clamp(c.vel:Dot(look) / H.Speed, -1, 1)
 	local k = math.min(1, dt * 5)
@@ -1344,6 +1412,7 @@ local function remove()
 	table.clear(byModel)
 	table.clear(riders)
 	roofCraft = nil
+	starterCraft = nil
 	dropKey()
 	keySpot = nil
 	if STEAL and Game and Game.Items then
@@ -1408,32 +1477,120 @@ function Chopper.init(game_: any, out: any, context: any)
 	hook()
 end
 
--- A heist's start: the helicopter on the pad, and its key somewhere in the station.
+-- Is there room for one at `at` (its skids' frame, on the ground)? Level ground that isn't a road,
+-- and nothing solid a stud or more over it within the rotor's reach or along the tail.
+local function roomAt(at: CFrame): boolean
+	local level: number? = nil
+	for _, o in
+		{ Vector3.zero, Vector3.new(7, 0, 7), Vector3.new(-7, 0, 7), Vector3.new(7, 0, -7), Vector3.new(-7, 0, -7) }
+	do
+		local r = workspace:Raycast(at:PointToWorldSpace(o) + Vector3.new(0, 30, 0), Vector3.new(0, -60, 0), solid)
+		if not r then
+			return false
+		end
+		local roads = r.Instance:FindFirstAncestor("Roads")
+		if (roads and roads:IsA("Folder")) or math.abs(r.Position.Y - at.Position.Y) > 1.2 then
+			return false
+		end
+		level = r.Position.Y
+	end
+	if not level then
+		return false
+	end
+	local over = OverlapParams.new()
+	over.FilterType = Enum.RaycastFilterType.Exclude
+	over.FilterDescendantsInstances = solid.FilterDescendantsInstances
+	over.RespectCanCollide = true
+	for _, box in
+		{
+			{ CFrame.new(0, 8.5, 0.6), Vector3.new(36, 13, 36) }, -- the rotor's reach, from two studs off the ground up
+			{ CFrame.new(0, 8.5, 16), Vector3.new(6, 13, 16) }, -- the tail
+		}
+	do
+		for _, part in workspace:GetPartBoundsInBox(at * box[1], box[2], over) do
+			if part ~= workspace.Terrain and not passes(part) then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+-- Beside the crew's car: the first of BESIDE with room, nose the car's way (or the first, if
+-- none has: a town that crowded is rare, and it can still lift straight up).
+local function besideCar(): CFrame?
+	local car = ctx and ctx.car and ctx.car()
+	local m = car and car.Model
+	if not m or not m:IsA("Model") or not m.Parent then
+		return nil
+	end
+	local cf = m:GetPivot()
+	local look = flat(cf.LookVector)
+	if look.Magnitude < 0.1 then
+		return nil
+	end
+	look = look.Unit
+	local left = Vector3.new(look.Z, 0, -look.X)
+	local first: CFrame? = nil
+	refilter()
+	for _, o in BESIDE do
+		local p = cf.Position + left * o[1] + look * o[2]
+		local g = workspace:Raycast(p + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), earth)
+		if g then
+			local at = CFrame.lookAt(g.Position, g.Position + look)
+			first = first or at
+			if roomAt(at) then
+				return at
+			end
+		end
+	end
+	return first
+end
+
+-- A heist's start: the helicopter on the pad and its key somewhere in the station; and, once
+-- anyone in the crew has flown one off that roof, the crew's own beside their car: no key, no
+-- alarm, its hold open.
 function Chopper.start(out: any?)
 	remove()
 	night += 1
 	if type(out) == "table" then
 		map = out
 	end
-	local r = roof()
 	local top = ctx and ctx.root
-	if not r or not top then
+	if not top then
 		return
 	end
 	local parent = top:FindFirstChild("Heist") or top
-	local c = body(r.pad, "Roof")
-	if STEAL then
-		c.locked = true
-		fit(c)
-	end
-	add(c, parent)
-	roofCraft = c
-	if STEAL then
-		keySpot = pickSpot()
-		if keySpot then
-			layKey(keySpot, parent)
+	local r = roof()
+	if r then
+		local c = body(r.pad, "Roof")
+		if STEAL then
+			c.locked = true
+			fit(c)
 		end
-		if not conn then
+		add(c, parent)
+		roofCraft = c
+		if STEAL then
+			keySpot = pickSpot()
+			if keySpot then
+				layKey(keySpot, parent)
+			end
+		end
+	end
+	if STEAL then
+		local theirs = false
+		for _, p in (if Game and Game.Nights then Game.Nights.participants() else Players:GetPlayers()) do
+			theirs = theirs or owns(p)
+		end
+		local at = if theirs then besideCar() else nil
+		if at then
+			local c = body(at, "Starter")
+			fit(c)
+			add(c, parent)
+			openHold(c)
+			starterCraft = c
+		end
+		if #crafts > 0 and not conn then
 			conn = RunService.Heartbeat:Connect(heartbeat)
 		end
 	end
@@ -1519,7 +1676,7 @@ local function describe(c: Craft, r: any?): string
 end
 
 function Chopper.debug(d: { [string]: any })
-	-- career chopper [state | roof | key | nokey | where | sit <seat> | hold f,t,u,secs | hp <n> | boom]
+	-- career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom]
 	d.chopper = function(player: Player, arg: any): string
 		local words = {}
 		for w in string.gmatch(string.lower(tostring(arg or "state")), "[^%s,]+") do
@@ -1538,10 +1695,45 @@ function Chopper.debug(d: { [string]: any })
 			char:PivotTo(r.roof + Vector3.new(0, 3.2, 0))
 			return "on the station's roof, facing the pad"
 		end
-		if not r then
-			return "no helipad in this town (STATION_ROOF is off, or no station)"
-		elseif not c then
-			return "a pad, and nothing on it (no heist running)"
+		if what == "unlock" or what == "lock" then
+			if not STEAL then
+				return "HELI_STEAL is off"
+			end
+			grant(player, what == "unlock")
+			return if what == "unlock"
+				then "the helicopter's yours: beside the car from the next heist, and in base camp"
+				else "the helicopter's not yours any more: none beside the car from the next heist"
+		end
+		-- (The one they're in, else the nearer of the roof's and the crew's own.)
+		local mine = riders[player]
+		local crewOwn = starterCraft
+		if mine then
+			c = mine.craft
+		elseif crewOwn and char then
+			local at = char:GetPivot().Position
+			if not c or (crewOwn.root.Position - at).Magnitude < (c.root.Position - at).Magnitude then
+				c = crewOwn
+			end
+		end
+		local yours = ""
+		if STEAL then
+			-- (and what the next save's Career record says of it: Data.careerPayload)
+			local Data = Game and Game.Data
+			local ok, rec = pcall(function()
+				return Data.careerPayload(player)
+			end)
+			yours = string.format(
+				" · %s (the save's Career.Heli: %s)",
+				if owns(player) then "yours to start with" else "not yours to start with yet",
+				if ok and type(rec) == "table" then tostring(rec.Heli) else "?"
+			)
+		end
+		if not c then
+			return (
+				if not r
+					then "no helipad in this town (STATION_ROOF is off, or no station)"
+					else "a pad, and nothing on it (no heist running)"
+			) .. yours
 		end
 		if what == "state" then
 			local keyLine = "no key (HELI_STEAL is off)"
@@ -1555,7 +1747,20 @@ function Chopper.debug(d: { [string]: any })
 					)
 					else "no key tonight"
 			end
-			return describe(c, r) .. " · " .. keyLine
+			local other = if c == roofCraft then crewOwn else roofCraft
+			return (if c == crewOwn then "the crew's own, " else "")
+				.. describe(c, r)
+				.. " · "
+				.. keyLine
+				.. yours
+				.. (
+					if other
+						then " · and " .. (if other == crewOwn then "the crew's own: " else "the roof's: ") .. describe(
+							other,
+							r
+						)
+						else ""
+				)
 		end
 		if not STEAL then
 			return "HELI_STEAL is off: it only stands there"
@@ -1604,7 +1809,7 @@ function Chopper.debug(d: { [string]: any })
 			explode(c, c.root.Position, nil)
 			return "it goes up"
 		end
-		return "career chopper state | roof | key | nokey | where | sit <seat> | hold f,t,u,secs | hp <n> | boom"
+		return "career chopper state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom"
 	end
 end
 
