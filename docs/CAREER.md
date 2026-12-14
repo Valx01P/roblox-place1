@@ -4550,3 +4550,72 @@ switch.
   (`heist.rbxl`, `heist-test.rbxl`) has no wrong answer: all code is in git and the map is
   built by code. Both were saved, and `build/heist.rbxl` was then rebuilt from `master` (the
   copy Studio saved is kept beside it as `heist.saved-by-studio-20261214-0617.rbxl`).
+- **Lobby trucks: you walk in on your own feet** (`DOOR_TAKES_YOU = false`, `src/server/Tents.luau`).
+  The owner: "in the spawn when im walking in to the truck i get teleported inside of it the
+  first time, we dont want that". The door part across the opening used to take you from 3.6
+  studs out on the ramp and put you on a place inside the box. Now nothing moves you: you
+  are in the party when you stand in the box (the `inside` test, as before). A full or
+  friends-only truck still puts you back at the foot of the ramp, and SPACE / LEAVE still
+  put you out. Seen in my own test window: walked up Tent2's ramp and in, biggest step in
+  0.1 s was 1.76 studs (a walk), joined at z 1581.8 (3.4 studs past the door); out, back in
+  and out again, no jump either way. `true` is the old way.
+- **From the wheel, the outside is as bright as it is on foot** (`SEE_OUT_CLEAR = true`,
+  `src/client/Vehicles/FreeCar.luau`, `clearGlass`). The owner: "when i get in a car, the
+  outside gets a little darker, it's weird". Only parts of the material Glass were made
+  see-through for the driver, and that is the family car's windows alone: the pickups', the
+  SUV's, the minivan's and the sedan's are dark plastic or metal panes at transparency 0.5
+  to 0.6 (`glass`, `Glass`, `LF_door_glass`...), so the road was seen through a half-dark
+  pane; and what was cleared kept a fifth of its tint (0.8). Now every big pane named glass
+  or window (not a lamp's cover) and every big Glass part of the car you sit in is fully
+  clear on your own screen; everyone outside still sees the tint. Seen: in the bronze pickup
+  the five panes read `LocalTransparencyModifier` 0 before and 1 after, and the lamps and the
+  truck out of the windscreen are as bright as from the kerb. `false`: the old rule and 0.8.
+- **One sky over the whole town** (`ONE_SKY = true`, `src/client/Nights/Career/World.luau`).
+  The owner: "the lighting outside isn't always consistent, like it shouldn't be darker in
+  the horizon when im in a darker section or whether im in a lighter section or whether im
+  inside or outside, it should be consistent, like when im outside under a street lamp or
+  something, it looks really good, but when i walk to a dark section in the woods or
+  something, suddenly the horizon and sky become slightly darker as well, it's odd and
+  inconsistent". The woods had their own grade (exposure 0.22 against the street's 0.36, a
+  bluer tint, more far blur, about 0.6 of the fill light), and those are the whole screen's:
+  step off the road and the sky, the glow on the horizon and every house behind you dimmed
+  within a second. The woods now wear the street's grade whole, as a room has since the
+  night before (`INDOOR_OWN_LIGHT`); they keep only what stays round you (the glow at your
+  feet, the mist, the dust). The trees are dark because no lamp stands there. Measured in
+  the test window: in the woods exposure 0.220, ambient 42, outdoor 88 before; 0.360, 86,
+  140 after, the same numbers as on the street. Indoors was checked too: with
+  `Lighting.Ambient` at a room's 2.4 and at the street's 11.2 the two pictures of a house,
+  its yard and the sky from the road are the same, so going indoors never moved the outside.
+  The price: open ground in the woods is about 1.75 times as lit as it was (it now matches
+  an unlit yard on the street). `false`: the woods' own grade and its slower dawn.
+- **F steps the flashlight and the headlamp: high, medium, off** (`Config.LightSteps = true`,
+  `src/shared/Config.luau`; `Hotbar.lightKey`, `Avatar`, `Gun.setLight`). The owner: "i feel
+  like my flashlight is too bright inside sometimes, does it not have a toggle between high
+  and medium". Only the gun light stepped; the flashlight was on / off. Now F steps any
+  light you carry, and medium is the gun light's low for all three (`Config.GunLightLow`:
+  the plain bulb at half brightness and three quarters reach, whatever bulb you own; the
+  same `GunLightLow` attribute, so a light turned down stays down when you change hands). A
+  click with the flashlight in hand is still on / off at the setting it was left at; F from
+  off always comes back on high. Seen with the super bulb: high = near 2.25 / spill 2.28 /
+  throw 2.09 at 24 / 60 / 60 studs, a pale wall a metre off burnt out white; medium = 0.90 /
+  0.60 / 0.55 at 9 / 22 / 45, the same wall and the sofa beyond it both read. Not seen: the
+  headlamp's medium, another player's view of it. `false`: only the gun light steps.
+- **A guard's torch stops at walls** (`TORCH_SHADOWS = true`, `Career/Guards.luau`; the
+  officers' in `Career/Police.luau`, `torch`). The owner: "sometimes i see security guard
+  flash light going thru walls". The torch was a SpotLight without shadows, and those stop
+  at nothing. Tried with a still copy of a guard, a wall 9 studs ahead of his head and a
+  screen 8 studs behind it: without shadows the beam's disc was on both, with shadows on the
+  wall alone, and his own head and cap do not block it. Eleven such lights in a heist (nine
+  guards, two officers when called). `false`: through walls, as it was.
+- **No "to chat" bar** (`default.project.json`: `TextChatService.ChatVersion =
+  TextChatService`, `ChatWindowConfiguration` and `ChatInputBarConfiguration` off;
+  `HIDE_OLD_CHAT = true` in `src/client/Main.client.luau`). The owner: "there's like this to
+  chat display that looks bad on screen". A place built from files starts on Roblox's old
+  chat (`LegacyChatService`), and the old chat is a ScreenGui of its own in `PlayerGui`,
+  "Chat", with 'To chat click here or press "/" key': the client asked the core chat to hide
+  and this one came back by itself. The place now uses the current chat with its window and
+  bar off, so that ScreenGui is never made; for a place file saved before the change the
+  client switches it off and keeps it off. Seen in a new build: `ChatVersion`
+  `TextChatService`, no `PlayerGui.Chat`, the core input bar not visible. **A place file
+  built before this keeps the old chat version until it is rebuilt or Rojo syncs the
+  service**; the client-side switch covers it meanwhile.
