@@ -25,6 +25,31 @@
 --     Whole again: a new town's built after every heist; one that's kept gets every prop put back
 --     as it stood at 7 AM and at the next job's start (after Demolish, which may have moved the
 --     debris since).
+--   • A bin is the one that's loose (2026-12-13, the lead: "having garbage cans be movable would
+--     also be nice, like if you walk into them they move"). Every "Bin" in the town is taken as
+--     built (adopt: at init, and each new town): one piece (its biggest solid part is all of it
+--     that collides, the rest welded on and massless), BIN_PLASTIC light, and asleep: anchored,
+--     as it always was, so it costs nothing and can't drift, sink or be nudged. A body walking
+--     into it (its root's Touched: a player's, a resident's, an officer's, a creature's with a
+--     Humanoid) lets it go: unanchored, real physics, and it's shoved along, rocked or tipped
+--     over. Its physics are the pusher's client's (theirs till BIN_HOLD s after their last touch,
+--     then the next player's to touch it; the server's when nobody's: a resident's shove, a
+--     throw), so it moves under their feet at once and everybody sees it. BIN_REST s lain still
+--     with no player within BIN_KEEP studs (leaning on it, it must still give), or SETTLE s after
+--     its last touch, it's asleep again where it lies; fallen out of the world, back where it was
+--     built. Once it's been moved, paths go through it (a PathfindingModifier: nobody's walled in
+--     by one, they walk into it and it gives). It's never down: a car that meets one (wherever
+--     it's been shoved to, on its feet or not) throws it as it always did, at the same cost and
+--     with the same sound, and cars are through it till it's lain still; then it's a loose bin
+--     again. A blast's (Demolish's: no touches) is debris till the morning, as ever. Back where
+--     they were built, asleep, at 7 AM and at the next job's start.
+--   • A blow (2026-12-13, the lead: "it'd also be funny if we could smash mail boxes with like our
+--     bat or smash trash cans with our bat too"): the bat (server Items.batProp: the nearest one
+--     in front within its reach, nothing solid between, once nobody and no glass took the swing)
+--     or the axe (Career/Tools: the one its ray meets) on a mailbox or a bin, standing, on a job.
+--     It's thrown the way they swung as by a car going BLOW studs/s, with a car's crunch, and
+--     heard BLOW_NOISE studs off (Noise "Bonk", theirs). A mailbox is down for the night, as one
+--     a car took; a bin's a loose bin still, to hit again. Lamps and signs don't give to a blow.
 --   • A fuel pump (Career/Pumps, tag "CareerPump"): met at Knock.Pump or more it goes up there
 --     and then (Pumps.blow: the shot-out pump's blast, the forecourt after it), and the car,
 --     which it doesn't give way to, takes the blast as any car takes one (Career/Wrecks).
@@ -48,13 +73,16 @@
 --     more cost; then nothing for Knock.Again s from the first (a car grinding on into a house
 --     chews it a bite at a time). A building's piece that's loose already (in the air, coming
 --     down) is no wall to a car at all.
---   Debug: `night prop` (how many of each kind, whole and down, and the nearest) · `night prop
---   break` (the nearest one standing goes down, thrown the way you face; on a job) · `night ram`
---   (the last wall a car broke: how fast, how many pieces, how fast it came out) · `night ram hp
---   [percent]` (the nearest car you're not in: that much hp left, 5 if not said) · `night ram
---   pump` (the nearest whole pump, as if a car had hit it; on a job).
+--   Ram.blowable(part) -> boolean · Ram.blow(part, by, from, look) -> boolean   (the axe's)
+--   Debug: `night prop` (how many of each kind, whole and down, the bins let go, and the nearest)
+--   · `night prop break` (the nearest one standing goes down, thrown the way you face; on a job;
+--   a bin's thrown, and a bin still) · `night ram` (the last wall a car broke: how fast, how many
+--   pieces, how fast it came out) · `night ram hp [percent]` (the nearest car you're not in: that
+--   much hp left, 5 if not said) · `night ram pump` (the nearest whole pump, as if a car had hit
+--   it; on a job).
 
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -94,6 +122,22 @@ local CRUNCH: { [string]: { { any } } } = {
 	Sign = { { "CareerClank", 0.9, 0.7 } },
 	Bin = { { "Locker", 0.6, 1.25 } },
 }
+-- A bin's plastic: density, friction, elasticity (and their weights). An empty wheelie bin: a
+-- yard's weighs about 3, a fifth of whoever walks into it (the template's own plastic made it
+-- 18, more than they do), so a shove moves it and it moves nobody; grippy enough to rock and go
+-- over rather than skate, and to stop when it's let be; next to no bounce.
+local BIN_PLASTIC = PhysicalProperties.new(0.12, 0.5, 0.15, 1, 1)
+local BIN_REST = 0.5 -- seconds lain still before it's asleep (anchored where it lies)
+local BIN_KEEP = 8 -- studs: not asleep with a player this near
+local BIN_HOLD = 0.5 -- seconds its physics stay its pusher's after their last touch (two at it: no tug of war)
+local BIN_WALK = 2 -- studs/s: a body going this fast (or meaning to walk) is on its way, not standing by
+-- Walked into, asleep: { sound, volume, speed }, and not within that many seconds of its last touch.
+local BIN_BUMP: { any } = { "PropBump", 0.4, 1.3, 2 }
+-- A blow on a mailbox or a bin (the bat's, the axe's): thrown as by a car going BLOW studs/s the
+-- way they swung, heard BLOW_NOISE studs off (the bat on a friend is 55, the axe into a door 90).
+local BLOW = 36
+local BLOW_NOISE = 60
+local BLOWN = { Mailbox = true, Bin = true }
 
 type Saved = {
 	cf: CFrame,
@@ -118,6 +162,21 @@ type Prop = {
 	heads: { BasePart }?, -- its lamp heads, off `lit` while it's down
 	lit: { BasePart }?, -- (out.StreetLights as it was then: the list they go back on)
 }
+-- A bin (header): never down, so none of a Prop's states. Loose: let go, in `rolling` till it's
+-- asleep again.
+type Bin = {
+	model: Model,
+	root: BasePart, -- all of it that collides, and what's touched; the rest is welded to it
+	parts: { BasePart },
+	home: CFrame, -- where the root stood, as built
+	loose: boolean,
+	t0: number, -- when it was last touched or thrown
+	still: number?, -- since when it's lain still
+	owner: Player?, -- whose client has its physics (nil: the server)
+	ownedAt: number, -- when they last touched it (the server: when it threw it)
+	thru: boolean, -- cars are through it (thrown: till it's lain still)
+	pass: Instance?, -- its PathfindingModifier (from the first time it's let go till it's home)
+}
 -- One hit on a building, a car: when its first bite was, how hard (0 at Knock.Wall .. 1 at
 -- WallFast), the pieces left of it, the bites taken, and whether the car's paid for it.
 type Hit = { t: number, k: number, left: number, bites: number, paid: boolean }
@@ -132,6 +191,8 @@ local rng = Random.new()
 local props: { [Model]: Prop } = {}
 local propOf: { [BasePart]: Prop } = {}
 local loose: { Prop } = {} -- in the air, oldest first
+local bins: { [Model]: Bin } = {}
+local rolling: { Bin } = {} -- let go, not yet asleep again
 local passed: { BasePart } = {} -- a building's parts cars were let through (till it's put back)
 local hits: { [Model]: Hit } = setmetatable({}, { __mode = "k" }) :: any
 local carAt: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any -- (hitCar: when it last hit one)
@@ -193,9 +254,10 @@ local function know(model: Model): Prop?
 	local parts: { BasePart } = {}
 	local main: BasePart? = nil
 	local best = -1
+	local bin = bins[model] -- (let go, it's a bin still, wherever it's got to)
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
-			if not d.Anchored then
+			if not d.Anchored and not bin then
 				return nil -- (torn loose already: Demolish's)
 			end
 			table.insert(parts, d)
@@ -206,6 +268,9 @@ local function know(model: Model): Prop?
 		elseif d.Name == "DemolishWeld" then
 			return nil
 		end
+	end
+	if bin then
+		main = bin.root
 	end
 	if not main then
 		return nil
@@ -226,9 +291,13 @@ local function know(model: Model): Prop?
 	return p
 end
 
--- Standing where it was built (not one a blast has moved, or put down somewhere else).
+-- Standing where it was built (not one a blast has moved, or put down somewhere else). A bin:
+-- wherever it's been shoved to, on its feet or not, asleep or not (no touches: a blast's debris).
 local function standing(p: Prop): boolean
 	local m = p.main
+	if bins[p.model] then
+		return m.Parent ~= nil and m.CanTouch
+	end
 	return p.state == "whole"
 		and m.Parent ~= nil
 		and m.Anchored
@@ -240,6 +309,8 @@ local function forget()
 	table.clear(props)
 	table.clear(propOf)
 	table.clear(loose)
+	table.clear(bins)
+	table.clear(rolling)
 	table.clear(passed)
 	table.clear(lit)
 	table.clear(plain)
@@ -254,6 +325,200 @@ local function scan()
 		if m:IsA("Model") and m:IsDescendantOf(workspace) then
 			know(m)
 		end
+	end
+end
+
+-- Bins -----------------------------------------------------------------------------------------------
+
+-- The body `part` is of (a Model with a Humanoid: a player's, a resident's, a creature's), if it's
+-- on its way somewhere: walking, or thrown. (Not one standing by: its sway would wake a bin it
+-- stands against over and over.)
+local function walker(part: Instance): Model?
+	local m = part:FindFirstAncestorWhichIsA("Model")
+	while m do
+		local h = m:FindFirstChildOfClass("Humanoid")
+		if h then
+			local r = h.RootPart
+			local going = h.MoveDirection.Magnitude > 0.1
+				or (r ~= nil and r.AssemblyLinearVelocity.Magnitude > BIN_WALK)
+			return if going then m else nil
+		end
+		m = m:FindFirstAncestorWhichIsA("Model")
+	end
+	return nil
+end
+
+-- A player within `reach` of `pos`?
+local function playerNear(pos: Vector3, reach: number): boolean
+	for _, player in Players:GetPlayers() do
+		local c = player.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if r and r:IsA("BasePart") and (r.Position - pos).Magnitude < reach then
+			return true
+		end
+	end
+	return false
+end
+
+-- Cars through `b` (it's been thrown), or meeting it again (it's lain still).
+local function carsThrough(b: Bin, on: boolean)
+	if b.thru ~= on then
+		b.thru = on
+		if FreeCar and typeof(FreeCar.through) == "function" then
+			pcall(FreeCar.through, b.model, on)
+		end
+	end
+end
+
+-- `b`'s physics are `who`'s client's from now (nil: the server's). Only of one let go.
+local function own(b: Bin, who: Player?)
+	b.owner, b.ownedAt = who, os.clock()
+	pcall(function()
+		b.root:SetNetworkOwner(who)
+	end)
+end
+
+-- `b` let go where it is: real physics till it's asleep again (step). And no wall to anybody's
+-- path from here on, wherever it ends up.
+local function letGo(b: Bin)
+	b.t0 = os.clock()
+	if b.loose then
+		return
+	end
+	b.loose = true
+	b.still = nil
+	table.insert(rolling, b)
+	for _, part in b.parts do
+		part.Anchored = false
+	end
+	if not b.pass then
+		local pass = Instance.new("PathfindingModifier")
+		pass.Name = "BinPass"
+		pass.PassThrough = true
+		pass.Parent = b.root
+		b.pass = pass
+	end
+end
+
+-- Asleep where it lies: anchored (nothing to simulate, nothing nudges it) till the next touch, the
+-- server's again, and a wall to cars.
+local function rest(b: Bin)
+	local i = table.find(rolling, b)
+	if i then
+		table.remove(rolling, i)
+	end
+	b.loose, b.still, b.owner = false, nil, nil
+	carsThrough(b, false)
+	for _, part in b.parts do
+		if part.Parent then
+			part.AssemblyLinearVelocity = Vector3.zero
+			part.AssemblyAngularVelocity = Vector3.zero
+			part.Anchored = true
+		end
+	end
+end
+
+-- Asleep where it was built (a job's start, 7 AM; one that's fallen out of the world).
+local function sendHome(b: Bin)
+	rest(b)
+	local root = b.root
+	if root.Parent and root.CFrame ~= b.home then
+		-- (Where each part goes, then there: whichever way a weld between two anchored parts takes it.)
+		local move = b.home * root.CFrame:Inverse()
+		local to: { CFrame } = {}
+		for i, part in b.parts do
+			to[i] = move * part.CFrame
+		end
+		for i, part in b.parts do
+			part.CFrame = to[i]
+		end
+	end
+	if b.pass then
+		b.pass:Destroy()
+		b.pass = nil
+	end
+end
+
+-- Something's touched `b`: a body walking into it lets it go, a player's to push.
+local function touched(b: Bin, hit: BasePart)
+	local body = walker(hit)
+	if not body then
+		return
+	end
+	local now = os.clock()
+	local who = Players:GetPlayerFromCharacter(body)
+	local woken = not b.loose
+	local bump = woken and now - b.t0 > BIN_BUMP[4]
+	letGo(b)
+	if bump then
+		Net.Event:FireAllClients("Sfx", BIN_BUMP[1], b.root.Position, {
+			Volume = BIN_BUMP[2],
+			PlaybackSpeed = BIN_BUMP[3] * rng:NextNumber(0.94, 1.06),
+			RollOffMaxDistance = 60,
+		})
+	end
+	if who then
+		if b.owner == who then
+			b.ownedAt = now
+		elseif woken or now - b.ownedAt > BIN_HOLD then
+			own(b, who)
+		end
+	elseif woken then
+		own(b, nil)
+	end
+end
+
+-- Every bin in the town, taken as built (a new town's: the old one's went with it): one loose
+-- piece of light plastic, asleep where it stands.
+local function adopt()
+	for _, m in CollectionService:GetTagged(TAG) do
+		if not m:IsA("Model") or m:GetAttribute("Prop") ~= "Bin" or bins[m] or not m:IsDescendantOf(workspace) then
+			continue
+		end
+		-- (Its biggest solid part, as know()'s `main`.)
+		local parts: { BasePart } = {}
+		local root: BasePart? = nil
+		local best = -1
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(parts, d)
+				local vol = d.Size.X * d.Size.Y * d.Size.Z * (if d.CanCollide then 1 else 0.001)
+				if vol > best then
+					root, best = d, vol
+				end
+			end
+		end
+		if not root then
+			continue
+		end
+		for _, part in parts do
+			if part ~= root then
+				part.CanCollide = false
+				part.Massless = true
+				local w = Instance.new("WeldConstraint")
+				w.Name = "BinWeld"
+				w.Part0 = root
+				w.Part1 = part
+				w.Parent = part
+			end
+		end
+		root.Massless = false
+		root.CustomPhysicalProperties = BIN_PLASTIC
+		root.CanTouch = true
+		local b: Bin = {
+			model = m,
+			root = root,
+			parts = parts,
+			home = root.CFrame,
+			loose = false,
+			t0 = 0,
+			ownedAt = 0,
+			thru = false,
+		}
+		bins[m] = b
+		root.Touched:Connect(function(hit: BasePart)
+			touched(b, hit)
+		end)
 	end
 end
 
@@ -285,11 +550,46 @@ local function resting(p: Prop, now: number, speed: number): boolean
 		and m.AssemblyAngularVelocity.Magnitude < speed
 end
 
+-- `p`, let go, thrown by something going `vel` (flat) that was at `from`: ahead of it and off to
+-- the side it's on, up, and over the way that's going. Heard `at`.
+local function throw(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
+	local main = p.main
+	local flat = Vector3.new(vel.X, 0, vel.Z)
+	local speed = flat.Magnitude
+	local dir = if speed > 0.1 then flat.Unit else Vector3.zAxis
+	local right = dir:Cross(Vector3.yAxis)
+	local side = math.clamp((main.Position - from):Dot(right) / 3, -1, 1)
+	local f = FLING[p.kind] or FLING.Sign
+	local k = rng:NextNumber(0.85, 1.15)
+	local v = dir * math.min(speed * f.carry * k, MAX_FLING) + right * (side * math.min(speed, 40) * 0.3)
+	main.AssemblyLinearVelocity = v + Vector3.new(0, f.up + math.min(speed, 60) * f.upPer, 0)
+	-- (About up × dir: its top goes the car's way. And a little about itself.)
+	main.AssemblyAngularVelocity = right * -(f.spin * k) + Vector3.new(0, rng:NextNumber(-1, 1) * f.spin * 0.4, 0)
+	for _, s in CRUNCH[p.kind] or CRUNCH.Sign do
+		Net.Event:FireAllClients("Sfx", s[1], at, {
+			Volume = s[2] * math.clamp(0.6 + speed / 60, 0.6, 1.2),
+			PlaybackSpeed = s[3] * rng:NextNumber(0.94, 1.06),
+			RollOffMinDistance = 12,
+			RollOffMaxDistance = 220,
+		})
+	end
+end
+
 -- `p` goes down: hit `at` by something going `vel` (flat), which was at `from`. Its light's out, it's
 -- one loose piece, and it's thrown.
 local function knockDown(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
 	local model = p.model
 	local main = p.main
+	local bin = bins[model]
+	if bin then
+		-- (A bin's never down: let go if it wasn't, the server's to throw, and a loose bin still
+		-- where it lands. Cars are through it till it's lain still.)
+		letGo(bin)
+		own(bin, nil)
+		carsThrough(bin, true)
+		throw(p, vel, at, from)
+		return
+	end
 	local saved: { [BasePart]: Saved } = {}
 	local lights: { [Light]: boolean } = {}
 	local heads: { BasePart } = {}
@@ -356,26 +656,7 @@ local function knockDown(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
 	if FreeCar and typeof(FreeCar.through) == "function" then
 		pcall(FreeCar.through, model, true)
 	end
-	-- Ahead of what hit it and off to the side it stood on, up, and over the way that's going.
-	local flat = Vector3.new(vel.X, 0, vel.Z)
-	local speed = flat.Magnitude
-	local dir = if speed > 0.1 then flat.Unit else Vector3.zAxis
-	local right = dir:Cross(Vector3.yAxis)
-	local side = math.clamp((p.home.Position - from):Dot(right) / 3, -1, 1)
-	local f = FLING[p.kind] or FLING.Sign
-	local k = rng:NextNumber(0.85, 1.15)
-	local v = dir * math.min(speed * f.carry * k, MAX_FLING) + right * (side * math.min(speed, 40) * 0.3)
-	main.AssemblyLinearVelocity = v + Vector3.new(0, f.up + math.min(speed, 60) * f.upPer, 0)
-	-- (About up × dir: its top goes the car's way. And a little about itself.)
-	main.AssemblyAngularVelocity = right * -(f.spin * k) + Vector3.new(0, rng:NextNumber(-1, 1) * f.spin * 0.4, 0)
-	for _, s in CRUNCH[p.kind] or CRUNCH.Sign do
-		Net.Event:FireAllClients("Sfx", s[1], at, {
-			Volume = s[2] * math.clamp(0.6 + speed / 60, 0.6, 1.2),
-			PlaybackSpeed = s[3] * rng:NextNumber(0.94, 1.06),
-			RollOffMinDistance = 12,
-			RollOffMaxDistance = 220,
-		})
-	end
+	throw(p, vel, at, from)
 	table.insert(loose, p)
 	local now = os.clock()
 	while #loose > LOOSE_MAX do
@@ -386,7 +667,7 @@ end
 
 local function step(dt: number)
 	acc += dt
-	if acc < TICK or #loose == 0 then
+	if acc < TICK or (#loose == 0 and #rolling == 0) then
 		return
 	end
 	acc = 0
@@ -404,10 +685,37 @@ local function step(dt: number)
 			settle(p, false)
 		end
 	end
+	-- The bins let go: asleep again once they've lain still (or been let be SETTLE s) with no
+	-- player by.
+	for i = #rolling, 1, -1 do
+		local b = rolling[i]
+		local m = b.root
+		if not m.Parent or not m.CanTouch then
+			-- (Gone with its town, or a blast's debris now: Demolish's till the morning.)
+			table.remove(rolling, i)
+			b.loose = false
+		elseif m.Position.Y < floor then
+			sendHome(b) -- (out of the world)
+		elseif
+			now - b.t0 <= SETTLE
+			and (m.AssemblyLinearVelocity.Magnitude >= REST_SPEED or m.AssemblyAngularVelocity.Magnitude >= REST_SPEED)
+		then
+			b.still = nil
+		else
+			local since = b.still or now
+			b.still = since
+			if now - since >= BIN_REST then
+				carsThrough(b, false)
+				if not playerNear(m.Position, BIN_KEEP) then
+					rest(b)
+				end
+			end
+		end
+	end
 end
 
--- Every prop back as it stood and lit (a town that's kept), and cars meet what they were let
--- through again.
+-- Every prop back as it stood and lit (a town that's kept), every bin where it was built, and
+-- cars meet what they were let through again.
 local function restore()
 	for _, p in props do
 		local saved = p.saved
@@ -456,6 +764,12 @@ local function restore()
 		end
 	end
 	table.clear(loose)
+	for _, b in bins do
+		if b.model.Parent then
+			sendHome(b)
+		end
+	end
+	table.clear(rolling)
 	for _, part in passed do
 		if part.Parent and FreeCar and typeof(FreeCar.through) == "function" then
 			pcall(FreeCar.through, part, false)
@@ -701,6 +1015,73 @@ local function onKnock(
 	return ramWall(part, car, vel, at, into, by)
 end
 
+-- Blows ----------------------------------------------------------------------------------------------
+
+-- The mailbox or the bin `part` is of, if a blow would take it: standing, on a job.
+local function blowProp(part: Instance): Prop?
+	if not heist() or not part:IsA("BasePart") then
+		return nil
+	end
+	local p = propOf[part]
+	if not p then
+		local model = tagged(part, TAG)
+		p = if model then know(model) else nil
+	end
+	return if p and BLOWN[p.kind] and standing(p) then p else nil
+end
+
+-- The blow lands on `p`, swung from `from` the way `look` goes: thrown that way, and heard. `by`'s
+-- doing.
+local function blow(p: Prop, by: Player?, from: Vector3, look: Vector3)
+	local flat = Vector3.new(look.X, 0, look.Z)
+	flat = if flat.Magnitude > 0.1 then flat.Unit else Vector3.zAxis
+	local at = p.main.Position
+	knockDown(p, flat * BLOW, at, from)
+	if Game and Game.Noise then
+		Game.Noise.emit(at, BLOW_NOISE, "Bonk", by)
+	end
+end
+
+-- The bat's (server Items.batProp): the nearest mailbox or bin in front of `eye` (`look`, flat),
+-- within `reach` on the flat, with nothing solid before it. True if one took the blow.
+local function batProp(player: Player, eye: Vector3, look: Vector3, reach: number): boolean
+	local items = Game and Game.Items
+	if not heist() or not items or typeof(items.clearReach) ~= "function" then
+		return false
+	end
+	local best: Prop?, bestD = nil, reach
+	for _, p in props do
+		if BLOWN[p.kind] and standing(p) then
+			local off = p.main.Position - eye
+			local flat = Vector3.new(off.X, 0, off.Z)
+			local d = flat.Magnitude
+			if d < bestD and math.abs(off.Y) < 5 and (d < 0.1 or look:Dot(flat.Unit) > 0.35) then
+				best, bestD = p, d
+			end
+		end
+	end
+	if not best or not items.clearReach(player, eye, best.model, best.main.Position) then
+		return false
+	end
+	blow(best, player, eye, look)
+	return true
+end
+
+-- The axe's (Career/Tools, of what its ray met): a mailbox or a bin's, standing, on a job?
+function Ram.blowable(part: Instance): boolean
+	return blowProp(part) ~= nil
+end
+
+-- ...and the blow on it, swung from `from` the way `look` goes. True if it took it.
+function Ram.blow(part: Instance, by: Player?, from: Vector3, look: Vector3): boolean
+	local p = blowProp(part)
+	if not p then
+		return false
+	end
+	blow(p, by, from, look)
+	return true
+end
+
 -- Hooks ----------------------------------------------------------------------------------------------
 
 function Ram.init(game_: any, out_: any?, ctx_: any?)
@@ -712,6 +1093,12 @@ function Ram.init(game_: any, out_: any?, ctx_: any?)
 	out = out_
 	ctx = ctx_
 	RunService.Heartbeat:Connect(step)
+	adopt()
+	-- The bat at a mailbox or a bin (server Items: once nobody and no glass has taken the swing).
+	local items = Game and Game.Items
+	if items then
+		items.batProp = batProp
+	end
 	local ok, fc = pcall(require, ServerScriptService.Server.Vehicles.FreeCar)
 	if not ok or typeof(fc) ~= "table" or typeof(fc.onKnock) ~= "function" then
 		warn("[Career/Ram] no FreeCar.onKnock: cars break nothing")
@@ -732,10 +1119,11 @@ function Ram.clear()
 	restore()
 end
 
--- A new town: the old one's props went with it.
+-- A new town: the old one's props went with it, and its bins are taken as built.
 function Ram.rebuild(_out: any?)
 	forget()
 	town.houses, town.marks = nil, nil
+	adopt()
 end
 
 -- Studio helpers -------------------------------------------------------------------------------------
@@ -745,8 +1133,9 @@ function Ram.debug(d: { [string]: any })
 		local c = player.Character
 		return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
 	end
-	-- `night prop`: every kind's count, standing and down, and the nearest · `night prop break`:
-	-- the nearest one standing goes down as if a car doing 30 studs/s had come from behind you.
+	-- `night prop`: every kind's count, standing and down, the bins let go, and the nearest ·
+	-- `night prop break`: the nearest one standing goes down as if a car doing 30 studs/s had come
+	-- from behind you (a bin's thrown, and a bin still).
 	d.prop = function(player: Player, arg: any): string
 		local r = rootOf(player)
 		if not r then
@@ -795,7 +1184,7 @@ function Ram.debug(d: { [string]: any })
 			local flat = Vector3.new(look.X, 0, look.Z)
 			flat = if flat.Magnitude > 0.1 then flat.Unit else Vector3.zAxis
 			knockDown(near, flat * 30, near.main.Position, r.Position)
-			did = "down · "
+			did = if bins[near.model] then "thrown · " else "down · "
 		end
 		local names = {}
 		for kind in kinds do
@@ -808,12 +1197,13 @@ function Ram.debug(d: { [string]: any })
 			table.insert(rows, string.format("%s %d standing, %d down", kind, c.whole, c.down))
 		end
 		return string.format(
-			"%s%d props: %s · %d in the air (%d at most)%s",
+			"%s%d props: %s · %d in the air (%d at most) · %d bins let go%s",
 			did,
 			total,
 			table.concat(rows, " · "),
 			#loose,
 			LOOSE_MAX,
+			#rolling,
 			if near then string.format(" · nearest: a %s, %.0f studs off, %s", near.kind, nearD, near.state) else ""
 		)
 	end

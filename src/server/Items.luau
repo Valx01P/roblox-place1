@@ -610,6 +610,9 @@ end
 
 -- A night's glass (Career's panes: Handling sets it): fn(pane, player, push, at) -> broke?
 Items.batGlass = nil :: ((BasePart, Player, Vector3, Vector3) -> boolean)?
+-- A night's street furniture (Career's mailboxes and bins: Ram sets it): fn(player, eye, look,
+-- reach) -> took the blow? (`look` flat.)
+Items.batProp = nil :: ((Player, Vector3, Vector3, number) -> boolean)?
 
 -- `look` is flat (who's in front of you); `aim` the camera's own, pitch and all (what you aimed at:
 -- a pane above your head).
@@ -749,6 +752,13 @@ local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 				if ok and broke ~= nil then
 					return
 				end
+			end
+		end
+		-- A mailbox or a bin in front of you (a night's: Items.batProp): it takes the blow, and flies.
+		if not victim and inRound and Items.batProp then
+			local ok, took = pcall(Items.batProp, player, eye, look, Config.BatRange)
+			if ok and took == true then
+				return
 			end
 		end
 		-- A car (one that wears: Career's): the bat dents it; past its hp, or on a dead engine, it

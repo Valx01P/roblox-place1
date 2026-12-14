@@ -23,7 +23,8 @@
 --     (a locked parked one: the glass in, open, the alarm). As a weapon it's the bat, a beat
 --     slower: creatures, the teacher (killable in Career) and police officers take 2; residents,
 --     guests and guards are knocked out, never killed; a friend is knocked flat. Glass breaks (a
---     storefront's pane at the second blow: Handling.strikeWindow); a safe only rings. A blow that
+--     storefront's pane at the second blow: Handling.strikeWindow); a safe only rings. A mailbox
+--     or a bin on a job takes it as the bat's (Career/Ram.blow: thrown, and heard). A blow that
 --     meets none of those but plain building (a wall, a roof's edge, a fence, furniture), on a job,
 --     knocks a bite out of it where the edge lands (2026-12-13; Career/Demolish, opts.bite: what's
 --     within AXE_BITE_RADIUS, AXE_BITE_PARTS parts at the most, put back at 7 AM as all it
@@ -1878,6 +1879,7 @@ local function swingAxe(player: Player, look: Vector3)
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { player.Character :: Instance }
 		local hit = workspace:Raycast(head.Position, look * AXE_REACH, params)
+		local Ram = sibling("Ram")
 		if hit then
 			local d = (hit.Position - head.Position).Magnitude
 			local inst = hit.Instance
@@ -1911,6 +1913,8 @@ local function swingAxe(player: Player, look: Vector3)
 				and not Seated.vehicle(player.Character) -- (not the one you're sitting in)
 			then
 				consider(inst, d, "car")
+			elseif Ram and typeof(Ram.blowable) == "function" and Ram.blowable(inst) then
+				consider(inst, d, "prop") -- (a mailbox or a bin, standing: Career/Ram)
 			end
 		end
 		-- (A body only in the open: nothing solid between your eyes and it, server Items.clearReach.)
@@ -1975,6 +1979,9 @@ local function swingAxe(player: Player, look: Vector3)
 			-- open and its alarm goes, Parked.forceIn.)
 			sfx("Slap", hit and hit.Position or from, { PlaybackSpeed = 0.45, Volume = 0.8 })
 			pcall(Game.Gun.carHit, best, AXE_CAR, player)
+		elseif what == "prop" then
+			-- (As the bat's blow: a mailbox goes flying, down for the night; a bin's a bin still.)
+			Ram.blow(best, player, from, look)
 		elseif what == "minion" then
 			Game.Minions.damage(best, from, AXE_DAMAGE, player, { source = "Axe" })
 			noise(from, Config.Noise.Slap * 0.6, "Bonk", player)
