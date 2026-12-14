@@ -193,6 +193,11 @@
 -- lands through a wall, and it doesn't stand "at" someone the other side of one. A wander picks
 -- somewhere with no wall in the way.
 --
+-- No piling up (CROWD, 2026-12-14; see the block by Minions.spawn): live ones don't collide with
+-- each other (their own collision group), one standing in another at whoever it's after steps
+-- out of it and waits its turn, and one up on its target steps back off them.
+--   Game.Minions.crowd(on?) -> string   the switch, live (Studio: GigglesDebug crowd [on|off])
+--
 -- Going to look (a noise, Minions.investigate, a shriek, a hit from somewhere it can't see into):
 -- the night's Minions.lookFrom(model, pos, radius?) may move the spot (Career: a spot outside,
 -- short of the wall, for somewhere indoors), say how long it looks about once there, or say it
@@ -324,7 +329,8 @@ type Minion = {
 	braveUntil: number,
 	steerOpts: { [string]: any },
 	steer: string, -- how its last step went (debug): straight | path | car | fire | boxed | sidestep |
-	-- "wall stop" | "wall slide" | "wall push" (server/Clearance had the last word)
+	-- "wall stop" | "wall slide" | "wall push" (server/Clearance had the last word) | "crowd step" |
+	-- "crowd wait" | "crowd off them" (CROWD: out of another one, giving them room, off its target)
 	-- Stuck (STALL): seconds it's been walking and getting nowhere, from where and when it was last
 	-- checked, its last moveTo; a sidestep under way, how many this time, the next no sooner than;
 	-- paths (no straight runs) till pathUntil.
@@ -336,6 +342,10 @@ type Minion = {
 	unsticks: number,
 	nextUnstick: number,
 	pathUntil: number,
+	-- No piling up (CROWD): which it is of all that were ever spawned (of two standing in each
+	-- other, the later one moves); it stepped out of one, and doesn't close in again till then.
+	serial: number,
+	crowdUntil: number,
 }
 type Roam = { player: Player, at: Vector3, untilT: number, nextAt: number, cfg: { [string]: any } }
 type Feud = { foe: any, untilT: number } -- (foe: the summoned Minion it's on, till then)
@@ -611,6 +621,177 @@ function Minions.spawnOnce(id: string, kind: string, cf: CFrame): Model?
 	return Minions.spawn(kind, cf)
 end
 
+-- No piling up (2026-12-14) -----------------------------------------------------------------------
+-- Seen in the playtests: a pack at someone climbed itself. One stood at them, the next walked into
+-- its back, was shoved up it, found it underfoot and stood on it, and so on: creatures on each
+-- other's heads and on the player's, up a house's wall and onto its roof (feet in the roof slab,
+-- heads in a ceiling). Four things, all of them off with CROWD.on = false (as it was until
+-- 2026-12-14; live in Studio: GigglesDebug `crowd on|off`):
+--   - Live ones don't collide with each other: every part of one is in the collision group
+--     CROWD.group, which doesn't collide with itself and meets every other group exactly as Default
+--     does (squared with whatever groups there are every CROWD.sync seconds: Items' "Ragdoll", the
+--     car's riders). Nothing underfoot to stand on, nothing to be shoved up by. Players, cars, walls,
+--     rounds and bodies meet them as ever. (Limp, a body's in "Ragdoll" as before: goLimp.)
+--   - At whoever it's after (a chase within CROWD.near of its reach, so held off them by a wall
+--     too; a summoned one's hold, a wild one's fighting one back), one that's standing in older
+--     ones (nearer than CROWD.gap of their two radii) steps out of them, CROWD.step studs at
+--     CROWD.speed, and stays out CROWD.wait seconds before it closes in again; one that was
+--     straight behind steps back and to a side, so it comes in beside them next. Without it they'd
+--     all end up in the one spot. The first there keep their places; the rest stand round and
+--     behind, trying again. Not through a wall.
+--     A step never takes it in on its target (nearer than it holds off them: along past them
+--     instead, or it stays put).
+--   - Closing in with a clear run (within CROWD.brake of its reach), a chase makes for a spot
+--     CROWD.short of its reach short of them, not for their middle: it stops there by itself
+--     instead of a stride later, in their legs.
+--   - One that finds itself up on whoever it's after (its feet CROWD.head over theirs, as near
+--     across as its own radius + CROWD.over: off a ledge, or shoved there) steps CROWD.off studs
+--     back off them.
+local CROWD = {
+	on = true, -- the switch
+	group = "Minion", -- their collision group
+	sync = 5, -- seconds between squaring it with Default
+	gap = 0.65, -- of two's radii together: nearer than that, one's standing in the other
+	step = 2.5, -- studs a step out of them...
+	speed = 9, -- ...at this walk speed at most
+	wait = 1.5, -- seconds it then gives them before closing in again
+	near = 2, -- studs past its reach of its target: from there in, it minds who it's standing in
+	brake = 6, -- studs past its reach: from there in, it makes for its standing spot...
+	short = 0.55, -- ...this share of its reach short of them (it holds at 0.7)
+	head = 1.5, -- studs its feet are over its target's: it's up on them...
+	over = 1, -- ...if it's this near across, past its own radius
+	off = 6, -- studs back it steps off them
+}
+local serials = 0
+local crowdAt = -math.huge
+
+-- CROWD.group, registered and squared with Default. False: it couldn't be (they stay in Default).
+local function crowdSync(): boolean
+	crowdAt = os.clock()
+	return (
+		pcall(function()
+			if not PhysicsService:IsCollisionGroupRegistered(CROWD.group) then
+				PhysicsService:RegisterCollisionGroup(CROWD.group)
+			end
+			for _, g in PhysicsService:GetRegisteredCollisionGroups() do
+				local with = if g.name == CROWD.group
+					then false
+					else PhysicsService:CollisionGroupsAreCollidable("Default", g.name)
+				if PhysicsService:CollisionGroupsAreCollidable(CROWD.group, g.name) ~= with then
+					PhysicsService:CollisionGroupSetCollidable(CROWD.group, g.name, with)
+				end
+			end
+		end)
+	)
+end
+
+local function crowdParts(model: Model, group: string)
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.CollisionGroup = group
+		end
+	end
+end
+
+-- A new one joins (and whatever's put on it later, while it's on its feet).
+local function crowdJoin(model: Model)
+	serials += 1
+	if CROWD.on and crowdSync() then
+		crowdParts(model, CROWD.group)
+	end
+	model.DescendantAdded:Connect(function(p)
+		if CROWD.on and p:IsA("BasePart") and byModel[model] then
+			p.CollisionGroup = CROWD.group
+		end
+	end)
+end
+
+-- The switch, live: every one on its feet changes over. No argument: which it is.
+function Minions.crowd(on: boolean?): string
+	if on ~= nil and on ~= CROWD.on then
+		CROWD.on = on
+		local group = if on and crowdSync() then CROWD.group else "Default"
+		for _, m in live do
+			crowdParts(m.model, group)
+		end
+	end
+	return "creatures don't pile up: " .. (if CROWD.on then "on" else "off")
+end
+
+-- At `at` (whoever it's after: `whom`, if that's a creature; it holds `hold` studs off them) and
+-- standing in older ones: where to step to, out of them; and whether it's to stay where it is
+-- rather than close in (it just stepped out of someone, or has within CROWD.wait: it gives them
+-- room before it tries again).
+local function crowdStep(m: Minion, at: Vector3, t: number, hold: number, whom: Minion?): (Vector3?, boolean)
+	if not CROWD.on then
+		return nil, false
+	end
+	local here = m.root.Position
+	local push = Vector3.zero
+	local any = false
+	for _, o in live do
+		if o.serial < m.serial and o ~= whom then
+			local off = here - o.root.Position
+			if math.abs(off.Y) < 6 then
+				local across = Vector3.new(off.X, 0, off.Z)
+				local depth = (m.radius + o.radius) * CROWD.gap - across.Magnitude
+				if depth > 0 then
+					any = true
+					if across.Magnitude > 0.05 then
+						push += across.Unit * depth
+					end
+				end
+			end
+		end
+	end
+	if not any then
+		return nil, t < m.crowdUntil
+	end
+	m.crowdUntil = t + CROWD.wait
+	-- (Straight back from its target, it's behind one, between two or dead on one: off to a side as
+	-- well, its own side by its number, so its next try comes in beside them.)
+	local out = Vector3.new(here.X - at.X, 0, here.Z - at.Z)
+	local back = if out.Magnitude > 0.5 then out.Unit else -flatUnit(m.root.CFrame.LookVector, Vector3.zAxis)
+	local way = if push.Magnitude > 0.05 then push.Unit else back
+	if way:Dot(back) > 0.8 then
+		way = (back + Vector3.new(-back.Z, 0, back.X) * (if m.serial % 2 == 0 then 1 else -1)).Unit
+	end
+	local to = here + way * CROWD.step
+	-- (Never in on its target: nearer than `hold`, the step's along past them, or it stays put.)
+	local toOff = Vector3.new(to.X - at.X, 0, to.Z - at.Z).Magnitude
+	if toOff < hold and toOff < out.Magnitude then
+		local along = way - back * way:Dot(back)
+		if along.Magnitude < 0.3 then
+			return nil, true
+		end
+		to = here + along.Unit * CROWD.step
+	end
+	if Clearance.blocked(here, to) then
+		return nil, true
+	end
+	m.humanoid.WalkSpeed = math.min(m.humanoid.WalkSpeed, CROWD.speed)
+	return to, true
+end
+
+-- Standing on `r` (whoever it's after: their legs, their shoulders, their head)? Where to step
+-- off to: back from them.
+local function crowdOn(m: Minion, r: BasePart): Vector3?
+	local here = m.root.Position
+	local at = r.Position
+	local out = Vector3.new(here.X - at.X, 0, here.Z - at.Z)
+	-- (Their feet: a survivor's root is 3 studs over them. Not a giant, a def with `rise`: it
+	-- stands over them, not on them, and at a run its own feet are a stud or two off this sum.)
+	if
+		d(m.def, "rise", 0) > 0
+		or here.Y - m.footOff < at.Y - 3 + CROWD.head
+		or out.Magnitude > m.radius + CROWD.over
+	then
+		return nil
+	end
+	local back = if out.Magnitude > 0.3 then out.Unit else -flatUnit(m.root.CFrame.LookVector, Vector3.zAxis)
+	return here + back * CROWD.off
+end
+
 function Minions.spawn(kind: string, cf: CFrame): Model?
 	local def = defs[kind]
 	if not def then
@@ -726,9 +907,12 @@ function Minions.spawn(kind: string, cf: CFrame): Model?
 		unsticks = 0,
 		nextUnstick = 0,
 		pathUntil = 0,
+		serial = serials,
+		crowdUntil = 0,
 	}
 	table.insert(live, m)
 	byModel[model] = m
+	crowdJoin(model)
 	return model
 end
 
@@ -2061,6 +2245,21 @@ local function face(m: Minion, at: Vector3)
 	end
 end
 
+-- No piling up (CROWD): at `at` and in another one, it steps out of them, or stands and waits its
+-- turn. True: that's its move this tick.
+local function crowdHold(m: Minion, at: Vector3, t: number, hold: number, whom: Minion?): boolean
+	local aside, wait = crowdStep(m, at, t, hold, whom)
+	if aside then
+		m.humanoid:MoveTo(aside)
+		m.steer = "crowd step"
+	elseif wait then
+		m.humanoid:MoveTo(m.root.Position)
+		face(m, at)
+		m.steer = "crowd wait"
+	end
+	return aside ~= nil or wait
+end
+
 local function bite(m: Minion, player: Player, t: number)
 	m.lastBite = t
 	lunge(m, t)
@@ -3347,8 +3546,10 @@ local function allyStep(m: Minion, t: number)
 		-- (Never through a wall: it goes on round. server/Clearance.)
 		if dist < d(def, "reach", 3.2) and not Clearance.blocked(here, pr.Position - low) then
 			a.moved, a.best = t, nil
-			m.humanoid:MoveTo(here)
-			face(m, pr.Position)
+			if not crowdHold(m, pr.Position, t, 2, pm) then -- (standing in another one: CROWD)
+				m.humanoid:MoveTo(here)
+				face(m, pr.Position)
+			end
 			if t - m.lastBite > d(def, "biteCooldown", 1.1) then
 				m.lastBite = t
 				lunge(m, t)
@@ -3580,8 +3781,10 @@ local function feudStep(m: Minion, t: number): boolean
 	setState(m, "Chase")
 	m.humanoid.WalkSpeed = d(def, "speed", 15)
 	if offTo(m, at) < d(def, "reach", 3.2) and not Clearance.blocked(here, at) then
-		m.humanoid:MoveTo(here)
-		face(m, at)
+		if not crowdHold(m, at, t, 2, o) then -- (standing in another one: CROWD)
+			m.humanoid:MoveTo(here)
+			face(m, at)
+		end
 		if t - m.lastBite > d(def, "biteCooldown", 1.1) then
 			m.lastBite = t
 			lunge(m, t)
@@ -3832,12 +4035,35 @@ local function step(m: Minion, t: number)
 		if dist < reach and not walled and t - m.lastBite > d(def, "biteCooldown", 1.1) then
 			bite(m, target, t)
 		end
-		if dist < reach * 0.7 and not walled then
+		-- (Up on them, off a ledge or shoved there: back off them it steps. Not while they're down:
+		-- their middle's on the ground then. CROWD.)
+		local down = if CROWD.on and not target:GetAttribute("Ragdoll") then crowdOn(m, r) else nil
+		if down then
+			m.humanoid:MoveTo(down)
+			m.steer = "crowd off them"
+			return
+		end
+		-- (At them, or as near as a wall lets it get, and standing in another one: out of them it
+		-- steps, and waits its turn. CROWD.)
+		if dist < reach + CROWD.near and crowdHold(m, r.Position, t, reach * 0.7) then
+			return
+		elseif dist < reach * 0.7 and not walled then
 			-- Close enough: face them and hold, instead of shoving into their legs.
 			m.humanoid:MoveTo(m.root.Position)
 			face(m, r.Position)
 		else
-			moveTo(m, r.Position, t, true)
+			-- (CROWD: with a clear run in, it makes for where it'll stand, short of them, not for
+			-- their middle: at a run it was a stride into their legs before it knew to stop, and
+			-- shoved them along or stepped up onto them.)
+			local to = r.Position
+			if CROWD.on and not walled and dist < reach + CROWD.brake then
+				local here = m.root.Position
+				local out = Vector3.new(here.X - to.X, 0, here.Z - to.Z)
+				if out.Magnitude > 0.5 and workspace:Raycast(here, to - here, rayParams) == nil then
+					to += out.Unit * (reach * CROWD.short)
+				end
+			end
+			moveTo(m, to, t, true)
 		end
 		return
 	end
@@ -4000,6 +4226,9 @@ function Minions.init(game_)
 			rayParams.FilterDescendantsInstances = filter
 			table.clear(coverNow)
 			tagged = nil
+			if CROWD.on and t - crowdAt > CROWD.sync then
+				crowdSync() -- (a group registered since: theirs meets it as Default does)
+			end
 			for _, m in table.clone(live) do
 				-- (Killed or knocked flat earlier this tick, by another one's bite (Fighting back): it's
 				-- a body now, out of `live`. Not stepped, or it would be walked and read "Chase" again.)

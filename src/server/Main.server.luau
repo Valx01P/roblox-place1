@@ -390,6 +390,10 @@ if RunService:IsStudio() then
 				Clearance.ON = a == "on"
 			end
 			return "creatures keep out of walls: " .. (if Clearance.ON then "on" else "off")
+		elseif cmd == "crowd" then
+			-- crowd [on|off]: server/Minions' CROWD switch (creatures don't pile up on each other or on
+			-- whoever they're after), to look at a pack with it and without. No argument: which it is.
+			return Game.Minions.crowd(if a == "on" then true elseif a == "off" then false else nil)
 		elseif cmd == "floating" then
 			-- list mid-air part groups under workspace.Map[a] (a night folder) or a given Instance
 			local Audit = require(Server.Audit)
