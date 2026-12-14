@@ -28,6 +28,20 @@
 --   slows you (gun.Slow), firing more (gun.FireSlow): Controls.weight.
 --   The fire staff (.Bolt): "Use", the kick, and Gun.onBolt (client Career/Arms: the bolt you
 --   see at once; everyone else's from the server's "CareerBolt").
+--   The AK-47's recoil shoves you (AK_KICK; 2026-12-14, the owner: "if the ak47 had recoil so if
+--   you shot it, you get pushed back a bit, so in theory you could shoot at the ground kind of to
+--   move up in the air"). Every round you fire pushes your body the opposite way to the shot,
+--   AK_KICK studs/s (a change of speed: your weight doesn't come into it), here on your own
+--   client, which simulates your body. About eight and a half rounds a second (Config.Guns.Rifle's
+--   Cooldown 0.11, at 60 frames a second) is 255 studs/s² of push against the world's 196 of
+--   gravity: aimed more than about 50° below level the up share beats your weight and holding the
+--   trigger climbs (measured: 28 studs up in a second aimed as far down as the camera goes, 80°;
+--   15 at 60°; a hop at 45°). The push never takes you past
+--   AK_KICK_TOP studs/s the way it pushes. With your feet on the ground only AK_KICK_GROUND of its
+--   level share gets through (a level burst slides you back a little; in the air it's all of it)
+--   and none of a push down into the ground. On foot only: not in a seat (no shot from one),
+--   not on the scooter, not knocked flat, down or in something's grip. Nothing softens the
+--   landing: server Career/Body takes a fall's health as from any drop.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -42,6 +56,13 @@ local Controls = require(script.Parent.Controls)
 local Flame = require(script.Parent.Flame)
 
 local Gun = {}
+
+-- The AK-47's recoil shoves the shooter (the header): studs/s of push a round, against the aim.
+-- 0: no shove at all, as it was till 2026-12-14.
+local AK_KICK = 30
+local AK_KICK_TOP = 40 -- studs/s: no round pushes you past this along its push
+local AK_KICK_GROUND = 0.6 -- of its level share, with your feet on the ground
+
 -- The fire staff's click (gun, muzzle, origin, look): client Career/Arms draws your bolt.
 Gun.onBolt = nil :: ((any, Vector3, Vector3, Vector3) -> ())?
 
@@ -446,6 +467,43 @@ local function kick(gun)
 	kickRoll = math.rad((gun.Kick or 0) * 0.3)
 end
 
+-- A round of the AK-47 leaving along `look`: you're shoved the other way (AK_KICK, the header).
+local function shove(id: string, c: Model, h: Humanoid, look: Vector3)
+	if AK_KICK <= 0 or id ~= "Rifle" then
+		return
+	end
+	local root = c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if
+		not root
+		or root.Anchored
+		or h.Health <= 0
+		or h.SeatPart
+		or h.Sit
+		or h.PlatformStand
+		or player:GetAttribute("Ragdoll")
+		or player:GetAttribute("CareerDowned")
+		or player:GetAttribute("CareerScooter") == true -- (on the scooter: client Career/Scooter has the body)
+		or player:GetAttribute("Grabbed")
+	then
+		return
+	end
+	local push = -look * AK_KICK
+	if h.FloorMaterial ~= Enum.Material.Air then
+		-- (Feet planted: most of a level push is held, and there's nothing to be pushed down into.)
+		push = Vector3.new(push.X * AK_KICK_GROUND, math.max(push.Y, 0), push.Z * AK_KICK_GROUND)
+	end
+	local size = push.Magnitude
+	if size < 0.01 then
+		return
+	end
+	local dir = push / size
+	local v = root.AssemblyLinearVelocity
+	local add = math.clamp(AK_KICK_TOP - v:Dot(dir), 0, size)
+	if add > 0 then
+		root.AssemblyLinearVelocity = v + dir * add
+	end
+end
+
 -- Out of rounds: a dry click (not every tick of a held trigger), and the offer of a box; a belt
 -- gun's is full again next job, so there's nothing to buy. `quiet`: no offer (anything but a
 -- fresh click: E is the buy confirm's "yes", and a held trigger shouldn't open a panel).
@@ -632,6 +690,7 @@ function Gun.fire(id: string, quiet: boolean?)
 	shot(gun, nil, { Volume = 0.55, PlaybackSpeed = (0.97 + math.random() * 0.06) * (gun.Pitch or 1) })
 	flash(muzzleOf(player, id) or (cam.CFrame.Position + look * 1.5), look, bigGun(id))
 	kick(gun)
+	shove(id, c, h, look)
 end
 
 -- (shooter, gun id, from, to?, what, normal?, victimName?, part?) from server/Gun. `what`: "Dry",
