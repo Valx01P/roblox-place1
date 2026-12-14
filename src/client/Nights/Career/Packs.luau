@@ -173,11 +173,15 @@ end
 
 -- Your own flight ------------------------------------------------------------------------------------
 
--- The pack on your back (its gear id), if there's one.
+-- The pack on your back (its gear id), if there's one; with none there (server Career/Packs'
+-- WORN_ONLY_ON: a pack is on your back only while it's on), the one the server says J means.
 local function wearing(): string?
 	local c = player.Character
 	local m = c and c:FindFirstChild(WORN)
 	local id = m and m:GetAttribute("Pack")
+	if typeof(id) ~= "string" then
+		id = player:GetAttribute("CareerPackPick")
+	end
 	return if typeof(id) == "string" and Shared.Packs[id] then id else nil
 end
 

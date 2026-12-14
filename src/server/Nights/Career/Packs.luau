@@ -82,6 +82,13 @@ local AT = "CareerPackAt" -- ...and the server time it was switched on (Shared.p
 local DENIED = "CareerPackDenied" -- ...and a count of the switches refused (the square's blink)
 local BOOST = "CareerPackBoost" -- ...true while a jetpack's rockets are lit (everyone's flames: client Career/Packs)
 local FUEL = "CareerPackFuel" -- ...and the seconds of burn in its tank, as of the last light or cut (the wearer's bar)
+local PICK = "CareerPackPick" -- ...and the pack J switches on, while none's on your back to say it (WORN_ONLY_ON)
+-- 2026-12-14, the owner: "for some reason, my character has the jetpack on by default even when
+-- not actually equipped, but its on the avatar, weird". A pack is on your back only while it's
+-- switched on: its square or J puts it there and starts it, and off takes it off again. (PICK
+-- tells your client which pack J means while there's none on you to see.) false: the pack you
+-- bring rides on your back the whole job, on or off, as it did.
+local WORN_ONLY_ON = true
 local TICK = 0.1
 local DRESS_EVERY = 0.5 -- s between looks at what's on everyone's back
 local TOGGLE_GAP = 0.3 -- s between one player's switches
@@ -119,6 +126,7 @@ local inited = false
 local worn: { [Player]: Worn } = {}
 local on: { [Player]: Flight } = {}
 local choice: { [Player]: string } = {} -- (the pack last switched on: the one worn when two are brought)
+local pending: { [Player]: string } = {} -- (the pack being switched on this moment: WORN_ONLY_ON's dress)
 local anywhere: { [Player]: boolean } = {} -- (`career pack fly`: a test flight out of a heist)
 local lastAct: { [Player]: number } = {}
 local lastWhat: { [Player]: string } = {}
@@ -247,10 +255,18 @@ local function undress(p: Player)
 	w.model:Destroy()
 end
 
--- What's on `p`'s back made what it should be: the pack they bring, built to the body they have.
+-- What's on `p`'s back made what it should be: the pack they bring (WORN_ONLY_ON: the one that's
+-- on, or being switched on), built to the body they have.
 local function dress(p: Player)
 	local c, h = bodyOf(p)
 	local want = if c and inCareer() then wearing(p) else nil
+	if WORN_ONLY_ON then
+		if p:GetAttribute(PICK) ~= want then
+			p:SetAttribute(PICK, want)
+		end
+		local f = on[p]
+		want = if not want then nil elseif f then f.id else pending[p]
+	end
 	local w = worn[p]
 	if
 		w
@@ -353,6 +369,9 @@ local function switchOff(p: Player, why: string)
 	if f.root.Parent then
 		sfx("CareerLever", f.root, { Volume = 0.28, PlaybackSpeed = 0.9, RollOffMaxDistance = 40 })
 	end
+	if WORN_ONLY_ON then
+		undress(p) -- (off your back with the switch)
+	end
 end
 
 local function switchOffAll(why: string)
@@ -383,7 +402,9 @@ local function switchOn(p: Player, id: string): (boolean, string)
 		switchOff(p, "the other pack")
 	end
 	choice[p] = id
+	pending[p] = id
 	dress(p)
+	pending[p] = nil
 	local w = worn[p]
 	if not w or w.id ~= id then
 		return false, "no back to wear it on"
@@ -853,6 +874,7 @@ function Packs.init(game_: any, _out: any?, context: any?)
 		switchOff(p, "gone")
 		undress(p)
 		choice[p], anywhere[p], lastAct[p], lastWhat[p], denied[p] = nil, nil, nil, nil, nil
+		pending[p] = nil
 		crashLog[p] = nil
 		tank[p] = nil
 	end)
