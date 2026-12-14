@@ -89,6 +89,14 @@
 --     give) stops it as a wall does, bounce and bang, but takes nothing off it and can't blow it
 --     (FreeCar.onSoft). Glass, a pump, a car and a rich lot's brick wall are never soft. What
 --     happens to the thing hit is as it was.
+--   • And it's heard at half (2026-12-14, the owner: "the car crash shound effect should be like
+--     cut by half when we hit like a pole or sign or mailbox or something light, obv if we go into
+--     a building than that's different"; Shared.Vehicles' QUIET_LIGHT_CRASH, read as
+--     Wreck.LightCrash, a share of the volume; off, the share is 1). A car into any of the same
+--     list (isSoft): the thing's own crunch as it goes down (CRUNCH), a fence's or a little
+--     thing's splintering (Demolish's bite, opts.volume), and the car's own crash or knock
+--     (FreeCar: onKnock's fifth answer, and what it's stopped by, onSoft). The bat's and the axe's
+--     blow on a mailbox or a bin, a building's wall and everything else: as loud as ever.
 --   Ram.blowable(part) -> boolean · Ram.blow(part, by, from, look) -> boolean   (the axe's)
 --   Debug: `night prop` (how many of each kind, whole and down, the bins let go, and the nearest)
 --   · `night prop break` (the nearest one standing goes down, thrown the way you face; on a job;
@@ -644,8 +652,9 @@ local function resting(p: Prop, now: number, speed: number): boolean
 end
 
 -- `p`, let go, thrown by something going `vel` (flat) that was at `from`: ahead of it and off to
--- the side it's on, up, and over the way that's going. Heard `at`.
-local function throw(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
+-- the side it's on, up, and over the way that's going. Heard `at`, at `vol` of its crunch (1: a
+-- blow's; a car's: Wreck.LightCrash, the header).
+local function throw(p: Prop, vel: Vector3, at: Vector3, from: Vector3, vol: number)
 	local main = p.main
 	local flat = Vector3.new(vel.X, 0, vel.Z)
 	local speed = flat.Magnitude
@@ -660,7 +669,7 @@ local function throw(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
 	main.AssemblyAngularVelocity = right * -(f.spin * k) + Vector3.new(0, rng:NextNumber(-1, 1) * f.spin * 0.4, 0)
 	for _, s in CRUNCH[p.kind] or CRUNCH.Sign do
 		Net.Event:FireAllClients("Sfx", s[1], at, {
-			Volume = s[2] * math.clamp(0.6 + speed / 60, 0.6, 1.2),
+			Volume = s[2] * math.clamp(0.6 + speed / 60, 0.6, 1.2) * vol,
 			PlaybackSpeed = s[3] * rng:NextNumber(0.94, 1.06),
 			RollOffMinDistance = 12,
 			RollOffMaxDistance = 220,
@@ -669,8 +678,8 @@ local function throw(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
 end
 
 -- `p` goes down: hit `at` by something going `vel` (flat), which was at `from`. Its light's out, it's
--- one loose piece, and it's thrown.
-local function knockDown(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
+-- one loose piece, and it's thrown. `vol`: how loud, of its crunch (throw; nil: all of it).
+local function knockDown(p: Prop, vel: Vector3, at: Vector3, from: Vector3, vol: number?)
 	local model = p.model
 	local main = p.main
 	local bin = bins[model]
@@ -680,7 +689,7 @@ local function knockDown(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
 		letGo(bin)
 		own(bin, nil)
 		carsThrough(bin, true)
-		throw(p, vel, at, from)
+		throw(p, vel, at, from, vol or 1)
 		return
 	end
 	local saved: { [BasePart]: Saved } = {}
@@ -749,7 +758,7 @@ local function knockDown(p: Prop, vel: Vector3, at: Vector3, from: Vector3)
 	if FreeCar and typeof(FreeCar.through) == "function" then
 		pcall(FreeCar.through, model, true)
 	end
-	throw(p, vel, at, from)
+	throw(p, vel, at, from, vol or 1)
 	table.insert(loose, p)
 	local now = os.clock()
 	while #loose > LOOSE_MAX do
@@ -966,7 +975,7 @@ local function ramWall(
 	at: Vector3,
 	into: number,
 	by: Player?
-): (number?, number?, number?, boolean?)
+): (number?, number?, number?, boolean?, boolean?)
 	local Demolish = sibling("Demolish")
 	if not Demolish or typeof(Demolish.blast) ~= "function" then
 		return nil
@@ -990,6 +999,9 @@ local function ramWall(
 		last = { car = car.Name, speed = speed, into = into, parts = 0, bites = 0, paid = false, hp = 0 }
 	end
 	local l = last
+	-- (Something light, a fence, a hedge, a little thing on the lot: heard at Wreck.LightCrash of
+	-- what a wall is, its splintering and the car's crash both.)
+	local light = isSoft(part)
 	if h.bites < K.Bites and h.left > 0 then
 		-- (The body's box: how wide it is, and its middle's height, where the bite's centred.)
 		local box, size = car:GetBoundingBox()
@@ -1001,6 +1013,7 @@ local function ramWall(
 			radius = size.X / 2 + lerp(K.Reach, h.k),
 			cap = h.left,
 			force = lerp(K.Force, h.k),
+			volume = if light then Vehicles.Wreck.LightCrash else nil,
 		})
 		if not ok then
 			warn("[Career/Ram] a bite failed:", n)
@@ -1021,7 +1034,7 @@ local function ramWall(
 	end
 	-- (The hit's wear: once, and not for a fence or a little thing on the lot.)
 	local wear = 0
-	if not h.wear and (Vehicles.Wreck.SoftWear or not isSoft(part)) then
+	if not h.wear and (Vehicles.Wreck.SoftWear or not light) then
 		h.wear = true
 		wear = K.WallWear
 		if l then
@@ -1037,7 +1050,7 @@ local function ramWall(
 	end
 	-- (Heard and felt as the crash it is when it went in hard; a knock when it only clipped it.
 	-- true: a wall. A runaway going fast enough to blow still does: FreeCar's knock.)
-	return K.WallSlow, wear, if into >= K.WallFelt then into else nil, true
+	return K.WallSlow, wear, if into >= K.WallFelt then into else nil, true, light
 end
 
 -- FreeCar's question (onKnock): `part`, solid, in the way of `car` going `vel` (flat), met `at`,
@@ -1049,7 +1062,7 @@ local function onKnock(
 	at: Vector3,
 	into: number,
 	by: Player?
-): (number?, number?, number?, boolean?)
+): (number?, number?, number?, boolean?, boolean?)
 	if plain[part] then
 		return nil
 	end
@@ -1068,11 +1081,12 @@ local function onKnock(
 			if speed < K.Speed or not heist() then
 				return nil
 			end
-			knockDown(p, vel, at, car:GetPivot().Position)
+			knockDown(p, vel, at, car:GetPivot().Position, Vehicles.Wreck.LightCrash)
 			local cost = K[p.kind]
-			-- (Its share of the speed, and no wear; Vehicles.Wreck.SoftWear on: the wear too.)
+			-- (Its share of the speed, and no wear; Vehicles.Wreck.SoftWear on: the wear too. Light:
+			-- the car's crash, a lamp post's, or its knock is heard at Wreck.LightCrash.)
 			local wear = if Vehicles.Wreck.SoftWear then cost.hp + speed * cost.perSpeed else 0
-			return cost.slow, wear, if p.kind == "Lamp" then speed * 0.6 else nil
+			return cost.slow, wear, if p.kind == "Lamp" then speed * 0.6 else nil, nil, true
 		end
 		-- (One a blast has thrown about: a building's loose piece, or what's left of one, below.)
 	end

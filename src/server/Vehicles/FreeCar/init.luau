@@ -59,7 +59,8 @@ local bigHitHandlers: { (Model, Model) -> () } = {}
 -- FreeCar.onKnock(fn): something solid in a moving car's way that a night says gives (Career/Ram:
 -- street furniture knocked down, a building's wall broken in). world.knock, further down, has what
 -- it costs the car.
-local knockHandlers: { (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?) } = {}
+local knockHandlers: { (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?, boolean?, boolean?) } =
+	{}
 -- FreeCar.onSoft(fn(part) -> boolean): something solid a night says is soft (Career/Ram: a fence,
 -- a lamp post, a little thing in a yard). It's a wall still, the car stops against it with a
 -- crash's bounce and sound, but it takes nothing off the car and can't blow it. Asked only with
@@ -413,21 +414,30 @@ end
 -- nil is the terrain). Only what Sim takes for a wall: a face that looks up is ground to it.
 -- stepCar reads them once Sim's done: a crash or a scrape against nothing but soft things costs
 -- the car nothing, and a creature it ran into throws it (creatures). With Wreck.SoftWear on
--- nothing's soft: the old rules.
+-- nothing's soft: the old rules. And how it's heard (Wreck.LightCrash under 1, whatever SoftWear
+-- says): c.metLight, a night's soft thing, a fence or a lamp post; c.metHeavy, anything else. A
+-- crash into nothing but light things is heard at that share of a crash.
 local function met(inst: BasePart?, n: Vector3, terrain: boolean)
 	local c = world.by
 	if not c or n.Y >= (if terrain then 0.8 else 0.72) then
 		return
 	end
-	if inst and not Vehicles.Wreck.SoftWear then
+	local wears = Vehicles.Wreck.SoftWear
+	if inst and not wears then
 		local by = creatureOf(inst)
 		if by then
-			c.metSoft, c.metBy = true, by
+			c.metSoft, c.metBy, c.metHeavy = true, by, true
 			return
-		elseif isSoft(inst) then
+		end
+	end
+	if inst and (not wears or Vehicles.Wreck.LightCrash < 1) and isSoft(inst) then
+		c.metLight = true
+		if not wears then
 			c.metSoft = true
 			return
 		end
+	else
+		c.metHeavy = true
 	end
 	c.metHard = true
 end
@@ -1388,7 +1398,8 @@ end
 -- street furniture, a building's wall). Then the car's through it from here on, with `slow` of its
 -- speed gone and `hp` off it, and Sim never hears of it: it's no crash, so nothing that gives can
 -- blow the car. `felt`: the speed it's heard and felt as a crash at (nil: a knock; and nothing at
--- all for what cost nothing). c.knockV: what it came out of it going (stepCar: a real wall right
+-- all for what cost nothing). `light` (the handler's fifth): something light, heard at
+-- Wreck.LightCrash of that. c.knockV: what it came out of it going (stepCar: a real wall right
 -- behind it was hit at that, not at what it went in at).
 function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
 	local c = world.by
@@ -1406,7 +1417,7 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
 	local into = if n.Y < 0.72 and flatN.Magnitude > 1e-3 then math.max(0, -v:Dot(flatN.Unit)) else 0
 	local driver = driverOf(c)
 	for _, fn in knockHandlers do
-		local ok, slow, hp, felt, wall = pcall(fn, inst, c.model, v, at, into, driver)
+		local ok, slow, hp, felt, wall, light = pcall(fn, inst, c.model, v, at, into, driver)
 		if not ok then
 			if not c.knockWarned then
 				c.knockWarned = true
@@ -1429,16 +1440,18 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3): boolean
 				hurt(c, hp)
 			end
 			local now = os.clock()
+			-- (How loud, of what it was: something light at Wreck.LightCrash. nil: all of it.)
+			local vol = if light == true and WR.LightCrash < 1 then WR.LightCrash else nil
 			if typeof(felt) == "number" and felt > 0 then
 				if now - (c.impactT or 0) >= IMPACT_GAP then
 					c.impactT = now
-					fire("Crash", c, at, felt)
+					fire("Crash", c, at, felt, vol)
 					noise(c, N.Crash, driver, "Crash")
 					callback(c.opts.onCrash, c.api, felt)
 				end
 			elseif (k > 0 or (typeof(hp) == "number" and hp > 0)) and now - c.scrapeT > 0.4 then
 				c.scrapeT = now
-				fire("Scrape", c, speed)
+				fire("Scrape", c, speed, vol)
 				noise(c, N.Scrape, driver)
 			end
 			return true
@@ -1812,6 +1825,7 @@ local function stepCar(c: any, dt: number)
 	-- (What gives to it this step is its doing: world.knock. And what it came out of that going is
 	-- what anything solid behind it was hit at.)
 	world.by, c.knockV, c.metSoft, c.metHard, c.metBy = c, nil, false, false, nil
+	c.metLight, c.metHeavy = false, false
 	Sim.step(s, si, world, dt)
 	world.by = nil
 	if c.knockV then
@@ -1828,6 +1842,9 @@ local function stepCar(c: any, dt: number)
 	-- creature's doing, and costs it nothing either. Wreck.SoftWear off.)
 	local thrown = not WR.SoftWear and (c.thrownT or 0) > now
 	local soft = thrown or (c.metSoft and not c.metHard)
+	-- (Stopped by nothing but what's light, a lamp post off a job, the field's fence: heard at
+	-- Wreck.LightCrash of what a wall's heard at. nil: all of it.)
+	local vol = if c.metLight and not c.metHeavy and WR.LightCrash < 1 then WR.LightCrash else nil
 	if s.crash > 0 then
 		if not soft and blows(c, preSpeed, s.crash) then
 			local n = s.crashN
@@ -1836,7 +1853,7 @@ local function stepCar(c: any, dt: number)
 			explode(c, front, preSpeed, n)
 			return
 		end
-		fire("Crash", c, c.rig.Root.Position, s.crash)
+		fire("Crash", c, c.rig.Root.Position, s.crash, vol)
 		noise(c, N.Crash, driver, "Crash")
 		callback(c.opts.onCrash, c.api, s.crash)
 		if not soft then
@@ -1844,7 +1861,7 @@ local function stepCar(c: any, dt: number)
 		end
 	elseif s.scrape > 3 and now - c.scrapeT > 0.4 then
 		c.scrapeT = now
-		fire("Scrape", c, s.scrape)
+		fire("Scrape", c, s.scrape, vol)
 		if s.scrape > 6 then
 			noise(c, N.Scrape, driver)
 			if not soft then
@@ -2568,9 +2585,17 @@ end
 -- jumped out of it). nil: a wall, as ever (the crash rules). `slow` (0..0.95 of its speed gone):
 -- it gave, the car's through that part from here on, `hp` off it, heard as a crash at `felt`
 -- studs/s (nil: a knock). `wall` true: a building's, which a car going fast enough to blow still
--- blows against, broken or not. The first to answer has it. The night does the breaking, and
--- tells FreeCar.through what else of it is no wall any more.
-type Knock = (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?, boolean?)
+-- blows against, broken or not. `light` true: something light (a lamp post, a fence), heard at
+-- Shared.Vehicles.Wreck.LightCrash of what it would be. The first to answer has it. The night
+-- does the breaking, and tells FreeCar.through what else of it is no wall any more.
+type Knock = (
+	BasePart,
+	Model,
+	Vector3,
+	Vector3,
+	number,
+	Player?
+) -> (number?, number?, number?, boolean?, boolean?)
 function FreeCar.onKnock(fn: Knock)
 	table.insert(knockHandlers, fn)
 end

@@ -16,6 +16,17 @@ end
 -- into a fence as into any wall, and into the big one at 40 mph the car goes up).
 local SOFT_WEAR = false
 
+-- A car into something light is heard at half what it was (2026-12-14, the owner: "the car crash
+-- shound effect should be like cut by half when we hit like a pole or sign or mailbox or something
+-- light, obv if we go into a building than that's different and we'd probably want the full sound
+-- effect"). Light is what takes nothing off a car, Career/Ram's list (its isSoft): street furniture
+-- (a lamp post, a sign, a mailbox, a bin), a fence, a hedge, the little things on a lot. Read as
+-- Vehicles.Wreck.LightCrash, a share of the volume, by server Vehicles/FreeCar and the client's
+-- (the car's own crash and knock), and by Career/Ram (the thing's own crunch as it goes down, a
+-- fence's splintering). A building's wall, a tree, a rock, a car: as loud as ever. false: all of
+-- it as loud as it was (the share is 1).
+local QUIET_LIGHT_CRASH = true
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
@@ -182,6 +193,7 @@ Vehicles.SpeedUnit = "MPH"
 -- solid, at least HeadOn of it head on, and it goes up instead.
 Vehicles.Wreck = {
 	SoftWear = SOFT_WEAR, -- (the switch at the top of this file)
+	LightCrash = if QUIET_LIGHT_CRASH then 0.5 else 1, -- (the switch at the top of this file)
 	CrashFree = 9,
 	CrashMult = 1.15, -- (20 studs/s into a wall ≈ 13; 35 ≈ 30)
 	Body = 2, -- a person or a creature run down: Body + speed × BodyPerSpeed

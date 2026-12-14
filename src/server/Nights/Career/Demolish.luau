@@ -32,7 +32,8 @@
 --     plain building, Career/Tools): the same, small (the caller's radius and cap), and no blast.
 --     The loot round it stays where it is (only what stood on a piece that went falls with it),
 --     the splintering's heard BITE_CRACK apart at the most, and nothing rumbles down. opts.force:
---     how hard the pieces are flung, a share of a fireball's (1).
+--     how hard the pieces are flung, a share of a fireball's (1). opts.volume: how loud the
+--     splintering is, a share of what it would be (Career/Ram: a car through a fence, half).
 --   • A wall to pieces (WALLS_SHATTER, 2026-12-14): a standing wall panel a blast or a bite takes
 --     isn't flung whole: it's hidden and its chunks are thrown through to the far side, come down
 --     and lie there as rubble that's no longer solid (see the switch). SHATTER.walls a blast.
@@ -47,8 +48,8 @@
 --     isn't rebuilt is whole again; the town's rebuild (Session, after every heist) builds a new
 --     one anyway, and rebuild(out) forgets the old one's index. A blast after the job's over does
 --     nothing.
---   Demolish.blast(pos, by?, { radius?, cap?, force?, bite?, boards? }) -> parts loosened (boards:
---   a bite that takes boards off too, the fire bolt's) · Demolish.stats()
+--   Demolish.blast(pos, by?, { radius?, cap?, force?, bite?, boards?, volume? }) -> parts loosened
+--   (boards: a bite that takes boards off too, the fire bolt's) · Demolish.stats()
 --   Debug: `career demolish` (a blast at the wall in front of you) · `career debris [clear]`.
 
 local CollectionService = game:GetService("CollectionService")
@@ -1081,6 +1082,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	local cap = if opts and typeof(opts.cap) == "number" then opts.cap else PER_BLAST
 	local force = if opts and typeof(opts.force) == "number" then math.clamp(opts.force, 0, 2) else 1
 	local bite = opts ~= nil and opts.bite == true
+	local volume = if opts and typeof(opts.volume) == "number" then math.clamp(opts.volume, 0, 1) else 1
 	refreshList()
 	local cands: { { u: Unit, d: number } } = {}
 	local hit: { Building } = {}
@@ -1149,7 +1151,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 		if not bite or now - crackAt >= BITE_CRACK then
 			crackAt = now
 			sfx("CareerDoorBreak", pos, {
-				Volume = math.clamp(0.6 + n / 60, 0.6, 1.3),
+				Volume = math.clamp(0.6 + n / 60, 0.6, 1.3) * volume,
 				PlaybackSpeed = rng:NextNumber(0.78, 0.92),
 				RollOffMinDistance = 14,
 				RollOffMaxDistance = 320,

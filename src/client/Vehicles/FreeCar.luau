@@ -975,13 +975,16 @@ local function onEvent(sub: string, model: Model?, a: any, b: any, d: any)
 	local v = views[model]
 	if sub == "Crash" then
 		local speed = tonumber(b) or 20
-		oneShot("Crash", if typeof(a) == "Vector3" then a else root, math.clamp(speed / 40, 0.4, 1.3), 1, 350)
+		-- (`d`: a share of the volume, into something light: Shared.Vehicles.Wreck.LightCrash.)
+		local vol = math.clamp(speed / 40, 0.4, 1.3) * (if typeof(d) == "number" then d else 1)
+		oneShot("Crash", if typeof(a) == "Vector3" then a else root, vol, 1, 350)
 		if mine then
 			jolt(math.clamp(speed / 35, 0.3, 1.2))
 		end
 	elseif sub == "Scrape" then
 		local s = tonumber(a) or 4
-		oneShot("Bump", root, math.clamp(s / 20, 0.2, 0.8), 0.9 + math.random() * 0.2)
+		local vol = math.clamp(s / 20, 0.2, 0.8) * (if typeof(b) == "number" then b else 1) -- (`b`: as a crash's `d`)
+		oneShot("Bump", root, vol, 0.9 + math.random() * 0.2)
 		if mine then
 			jolt(math.clamp(s / 60, 0.05, 0.25))
 		end
