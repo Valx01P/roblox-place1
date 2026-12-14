@@ -1502,4 +1502,223 @@ function Layout.lights(plan: Plan)
 	plan.parked = parked
 end
 
+-- Edge lines ------------------------------------------------------------------------------------------
+-- The white line along both edges of every carriageway, as straight strips (Neighborhood/init
+-- lays them when its EDGE_LINES_EVERYWHERE is on): the outline of all the roads taken together,
+-- EDGE_IN inside the asphalt's edge (where County Road 9's lines always ran).
+--   • Where roads meet, each line stops at the corner and the next one turns it: none crosses a
+--     mouth, and the far side of a T runs straight on.
+--   • A bend: the two strips meet at the mitre. A corner too sharp for one (past MITRE_MAX: Main
+--     Street into Rail Street or Hollow Lane) is rounded like its asphalt, in short chords, and
+--     so is the end of a road that just stops (Main Street's, when neither leaves it).
+--   • A turning circle: a ring round an asphalt one, open where its stem comes in, and the
+--     stem's lines turn into it; at a gravel one they stop at its rim. County Road 9's run on
+--     out of the box.
+--   • Driveways, the landmarks' aprons and the lay-by lie off the carriageway: the line runs
+--     past them unbroken.
+-- A strip runs on through every node its line crosses straight (a long strip, not many short).
+
+export type EdgeStrip = { a: Vector2, b: Vector2 }
+-- A road leaving a node along `d`. `gap[1]`: the angle round to the next arm on its (-d.Y, d.X)
+-- side (`next`); `gap[-1]`: to the one on its other side. A full turn: there is no other arm.
+type EdgeArm = { d: Vector2, ang: number, gap: { [number]: number }, next: EdgeArm? }
+type EdgeNode = { p: Vector2, arms: { EdgeArm }, court: Court?, reach: { [number]: number }? }
+type EdgeSeg = { a: EdgeNode, b: EdgeNode, d: Vector2, out: EdgeArm, back: EdgeArm }
+
+local EDGE_IN = 0.8 -- the asphalt's edge → the line's middle
+local EDGE_W = 0.4
+local MITRE_MAX = math.rad(30) -- (an outside mitre this sharp still lies on the asphalt)
+local ARC_SAG = 0.5 -- the furthest a chord lies inside its curve
+Layout.EDGE_W = EDGE_W
+
+function Layout.edgeLines(plan: Plan): { EdgeStrip }
+	local out: { EdgeStrip } = {}
+	local off, half = ROAD_HALF - EDGE_IN, EDGE_W / 2
+	local turn = 2 * math.pi
+	local function perp(d: Vector2): Vector2
+		return V2(-d.Y, d.X)
+	end
+	local function outside(p: Vector2): boolean
+		return math.max(math.abs(p.X), math.abs(p.Y)) > REGION - 1
+	end
+	-- How far past a corner each of its two strips runs, so that they close up on the outside
+	-- (they turn by the angle between `u` and `v`: a right angle at most).
+	local function lap(u: Vector2, v: Vector2): number
+		local c = math.clamp(u:Dot(v), 0, 1)
+		return half * math.sqrt((1 - c) / (1 + c))
+	end
+	-- A curve about `c` as chords, from the strip that arrives along `before` round to the one
+	-- that leaves along `after`. Returns its first and last chords' directions.
+	local function curve(
+		c: Vector2,
+		r: number,
+		from: number,
+		sweep: number,
+		before: Vector2,
+		after: Vector2
+	): (Vector2, Vector2)
+		local n = math.max(1, math.ceil(math.abs(sweep) / (2 * math.acos(1 - ARC_SAG / r))))
+		local pts: { Vector2 } = {}
+		for k = 0, n do
+			local t = from + sweep * k / n
+			pts[k + 1] = c + V2(math.cos(t), math.sin(t)) * r
+		end
+		local dirs: { Vector2 } = {}
+		for k = 1, n do
+			dirs[k] = (pts[k + 1] - pts[k]).Unit
+		end
+		for k = 1, n do
+			local d = dirs[k]
+			table.insert(out, {
+				a = pts[k] - d * lap(dirs[k - 1] or before, d),
+				b = pts[k + 1] + d * lap(d, dirs[k + 1] or after),
+			})
+		end
+		return dirs[1], dirs[n]
+	end
+
+	-- Every road as a chain of nodes: its own points, and wherever another road ends along it
+	-- (Quarry Road, on the county road). Roads that share a point share its node.
+	local nodes: { EdgeNode } = {}
+	local function nodeAt(p: Vector2): EdgeNode
+		for _, n in nodes do
+			if (n.p - p).Magnitude < 1 then
+				return n
+			end
+		end
+		local n: EdgeNode = { p = p, arms = {} }
+		table.insert(nodes, n)
+		return n
+	end
+	local function armOf(n: EdgeNode, d: Vector2): EdgeArm
+		local arm: EdgeArm = { d = d, ang = math.atan2(d.Y, d.X), gap = { [1] = turn, [-1] = turn } }
+		table.insert(n.arms, arm)
+		return arm
+	end
+	local roads: { { EdgeSeg } } = {}
+	for _, r: Road in plan.roads do
+		local pts = table.clone(r.points)
+		for _, o: Road in plan.roads do
+			for _, e in { o.points[1], o.points[#o.points] } do
+				for i = 1, #pts - 1 do
+					local a, b = pts[i], pts[i + 1]
+					if o ~= r and segDist(e, a, b) < 1 and (e - a).Magnitude >= 1 and (e - b).Magnitude >= 1 then
+						local ab = b - a
+						table.insert(pts, i + 1, a + ab * ((e - a):Dot(ab) / ab:Dot(ab)))
+						break
+					end
+				end
+			end
+		end
+		local chain: { EdgeNode } = {}
+		for i, p in pts do
+			chain[i] = nodeAt(p)
+		end
+		if r.court then
+			chain[#chain].court = r.court
+		end
+		local segs: { EdgeSeg } = {}
+		for i = 1, #chain - 1 do
+			local a, b = chain[i], chain[i + 1]
+			if a ~= b then
+				local d = (b.p - a.p).Unit
+				table.insert(segs, { a = a, b = b, d = d, out = armOf(a, d), back = armOf(b, -d) })
+			end
+		end
+		table.insert(roads, segs)
+	end
+	for _, n in nodes do
+		table.sort(n.arms, function(x: EdgeArm, y: EdgeArm): boolean
+			return x.ang < y.ang
+		end)
+		for i, arm in n.arms do
+			local nxt = n.arms[i % #n.arms + 1]
+			local gap = (nxt.ang - arm.ang) % turn
+			if gap < 1e-6 then
+				gap = turn -- (its only arm: a road's end)
+			end
+			arm.gap[1], nxt.gap[-1], arm.next = gap, gap, nxt
+		end
+	end
+
+	-- The turning circles: the stem's two lines run on to meet the circle (an asphalt one's
+	-- ring, EDGE_IN inside its rim; a gravel one's rim, where the paint stops).
+	for _, n in nodes do
+		local ct = n.court
+		if ct and #n.arms == 1 then
+			local into = -n.arms[1].d
+			local r = if ct.gravel then ct.r else ct.r - EDGE_IN
+			local reach: { [number]: number } = {}
+			local hit: { [number]: Vector2 } = {}
+			local met = true
+			for _, side in { 1, -1 } do
+				local o = n.p + perp(into) * (side * off)
+				local v = o - ct.c
+				local b = v:Dot(into)
+				local disc = b * b - v:Dot(v) + r * r
+				met = met and disc > 0
+				reach[side] = if disc > 0 then math.max(0, -b - math.sqrt(disc)) else 0
+				hit[side] = o + into * reach[side]
+			end
+			n.reach = reach
+			if met and not ct.gravel then
+				-- (Round the far side, from the stem's one line to its other.)
+				local a1, a2 = hit[1] - ct.c, hit[-1] - ct.c
+				local from = math.atan2(a1.Y, a1.X)
+				local mouth = (math.atan2(a2.Y, a2.X) - from) % turn
+				local first, last = curve(ct.c, r, from, mouth - turn, into, -into)
+				reach[1] += lap(into, first)
+				reach[-1] += lap(into, -last)
+			end
+		end
+	end
+
+	-- How far short of its node a strip stops (below 0: how far past it), on the `side` of
+	-- `arm` given (as `gap`'s).
+	local function cut(n: EdgeNode, arm: EdgeArm, side: number): number
+		local reach = n.reach
+		if reach then
+			return -reach[-side]
+		end
+		local gap = arm.gap[side]
+		if gap - math.pi > MITRE_MAX or outside(n.p) then
+			return 0 -- (a round corner, below; or the road runs on out of the box)
+		end
+		return (off - (if gap < math.pi then half else -half)) / math.tan(gap / 2)
+	end
+	for _, segs in roads do
+		for _, side in { 1, -1 } do
+			local from: Vector2? = nil
+			for i, s in segs do
+				local n = perp(s.d) * (side * off)
+				local start = from or s.a.p + n + s.d * cut(s.a, s.out, side)
+				local nxt = segs[i + 1]
+				local straight = math.abs(s.back.gap[-side] - math.pi) < 1e-4
+				if nxt and nxt.a == s.b and straight and nxt.d:Dot(s.d) > 1 - 1e-6 then
+					from = start -- (straight on: the same strip)
+				else
+					local stop = s.b.p + n - s.d * cut(s.b, s.back, -side)
+					if (stop - start):Dot(s.d) > 0.05 then
+						table.insert(out, { a = start, b = stop })
+					end
+					from = nil
+				end
+			end
+		end
+	end
+
+	-- The round corners: a bend too sharp to mitre, and the end of a road that just stops.
+	for _, n in nodes do
+		if not n.reach and not outside(n.p) then
+			for _, arm in n.arms do
+				local sweep = arm.gap[1] - math.pi
+				if sweep > MITRE_MAX then
+					curve(n.p, off, arm.ang + math.pi / 2, sweep, -arm.d, (arm.next :: EdgeArm).d)
+				end
+			end
+		end
+	end
+	return out
+end
+
 return Layout

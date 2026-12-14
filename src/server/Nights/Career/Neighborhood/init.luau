@@ -53,6 +53,11 @@ local inRect = Layout.inRect
 -- so a rebuild's terrain fill leaves it alone.
 local BASE_CORNER = 580
 
+-- White edge lines down both sides of every road in town (2026-12-13: a look to try; the strips
+-- are planned by Layout.edgeLines). `false` gives exactly the roads as they were before: County
+-- Road 9's edge lines only, from past the lay-by on.
+local EDGE_LINES_EVERYWHERE = true
+
 -- Street lamps: one shadowless sodium cone each (the 4.5 / 125° was tuned live 2026-12-11; the
 -- range now reaches the cone's edge at full strength, since local lights don't fall off before
 -- 0.75 × range). Corner lamps throw wider for the junctions; the park's are lower and gentler.
@@ -516,8 +521,9 @@ local function lines(town: Town, parent: Instance, r: Layout.Road)
 				s += 14
 			end
 		end
-		-- (County Road 9's white edge lines, out of town: from the lay-by's stretch on.)
-		if r.edges and i > 1 then
+		-- (County Road 9's white edge lines, out of town: from the lay-by's stretch on. Every
+		-- road's are `edgeLines`, below, when EDGE_LINES_EVERYWHERE is on.)
+		if r.edges and i > 1 and not EDGE_LINES_EVERYWHERE then
 			local n = V2(-dir.Y, dir.X)
 			for _, side in { -1, 1 } do
 				local m = (a + b) / 2 + n * side * (ROAD_HALF - 0.8)
@@ -531,6 +537,24 @@ local function lines(town: Town, parent: Instance, r: Layout.Road)
 				)
 			end
 		end
+	end
+end
+
+-- EDGE_LINES_EVERYWHERE: the white line down both edges of every road, in the strips Layout
+-- plans (they stop at a junction's corners, turn the bends and ring the asphalt turning circles).
+-- The same parts as County Road 9's always were: no collision, no shadow.
+local function edgeLines(town: Town, parent: Instance)
+	local y = town.G + 0.03
+	for _, s in Layout.edgeLines(town.plan) do
+		local mid = (s.a + s.b) / 2
+		deco(
+			parent,
+			Vector3.new(Layout.EDGE_W, 0.06, (s.b - s.a).Magnitude),
+			CFrame.lookAt(W(mid.X, y, mid.Y), W(s.b.X, y, s.b.Y)),
+			C.White,
+			M.SmoothPlastic,
+			{ Name = "EdgeLine" }
+		)
 	end
 end
 
@@ -2484,6 +2508,9 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 	local lightsF = Parts.folder("StreetLights", folder)
 	for _, r in plan.roads do
 		lines(town, roadsF, r)
+	end
+	if EDGE_LINES_EVERYWHERE then
+		edgeLines(town, roadsF)
 	end
 	for _, s in plan.signs do
 		sign(town, roadsF, s)
