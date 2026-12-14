@@ -2427,6 +2427,11 @@ local function caughtAtIt(p: Player, at: Vector3): boolean
 end
 
 local function interested(o: Officer, p: Player, at: Vector3): boolean
+	-- (POLICE_TIERS, HEAVY_NO_ARREST: someone who's down is nothing to tier 3 and up. They don't
+	-- cuff, and nobody shoots the downed. Career/CopTiers.)
+	if o.tac and p:GetAttribute("CareerDowned") and Cops.Tiers.noCuffs(o) then
+		return false
+	end
 	-- (Someone going by on the road or in a car, at no crime, whom no call named and no car's out
 	-- hunting: he lets them pass, whatever he's out for. The lead, 2026-12-13: "if you're on the
 	-- road you shouldnt get the cops called on your if you're driving or walking or scootering
@@ -4450,6 +4455,24 @@ local function officerTick(o: Officer, t: number, dt: number)
 					fire(o, p)
 				end
 			end)
+			return
+		end
+		-- (POLICE_TIERS, HEAVY_NO_ARREST: tier 3 and up never cuff, arrest or pull anyone out of a
+		-- car. Whoever's up they shoot at, from their own places (a car that stands still too: at the
+		-- body in the seat); someone down they leave where they lie, and with nobody else to go
+		-- after it's back to the truck and away. Career/CopTiers.)
+		if o.tac and Cops.Tiers.noCuffs(o) then
+			dropCuff(o)
+			if p:GetAttribute("CareerDowned") then
+				o.target = nil
+				setState(o, if o.post then "Return" else "Walk")
+				if not u.station and not busyWithOther(u, p) then
+					wrapUp(u)
+				end
+				return
+			end
+			local to, pace = Cops.Tiers.advance(o, p, r, goal, t)
+			moveTo(o, to, pace, t)
 			return
 		end
 		-- The cuffs (never through a car door, but a car that stands still is no shelter:

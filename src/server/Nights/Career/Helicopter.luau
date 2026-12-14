@@ -514,7 +514,8 @@ local function wantedList(): { Player }
 		return list
 	end
 	for _, p in K.survivors() do
-		if K.wanted[p] and K.hot(p) and K.isAlive(p) and K.rootOf(p) then
+		-- (K.spared: someone down, whom the heavy tiers leave where they lie. CopTiers' HEAVY_NO_ARREST.)
+		if K.wanted[p] and K.hot(p) and K.isAlive(p) and K.rootOf(p) and not (K.spared and K.spared(p)) then
 			table.insert(list, p)
 		end
 	end

@@ -97,6 +97,7 @@
 --                                       and whether it lands (HIT_GRACE; `dry`: counted, never felt)
 --   CopTiers.fallen(officer) · lost(vehicle, n)   an officer died / n went up with their car
 --   CopTiers.tier() -> number           the tier the next car out is
+--   CopTiers.noCuffs(o) -> boolean      his tier never cuffs or arrests (HEAVY_NO_ARREST)
 --   CopTiers.blast(pos, opts?)          a blast of the police's own, harmless to them
 --   CopTiers.ownBlast(pos) -> boolean   was the blast just heard at `pos` theirs?
 --   CopTiers.debug(d)                   career tier [n] | tierstats [reset] | dry [on|off] | killcop [gun] |
@@ -228,6 +229,18 @@ local ELITE_FLANK_SIDE = 110 -- ...and how far round he must be to hold (their F
 local PLASMA = true
 local PLASMA_DAMAGE = 2 -- × the plain grenade's share (0.35 of a player's max health at its middle: 0.7)
 local PLASMA_RADIUS = 2 -- × its radius (a player's reach of it 12 studs: 24)
+-- 2026-12-14, the owner: "also cops level 3 and above dont try and arrest you, they shoot to kill"
+-- and, asked what they do with someone who's down: "well they leave you downed, i just meant that
+-- they dont arrest you, cops level 1 and 2 should try to arrest and cuff you if they get close
+-- enough". Tier NO_ARREST_FROM and up never cuff, arrest or pull anyone out of a car (Cops' Pursue
+-- asks noCuffs): whoever's on their feet, or sat in a car, they shoot at, from as close as
+-- NO_ARREST_NEAR studs (Cops holds fire inside 5: that close is cuffing distance); someone who's
+-- down they leave where they lie, no cuffs and no more rounds, and once nobody they came for is
+-- up the unit goes back to its truck and away. Tiers 1 and 2 cuff as ever. false: every tier
+-- cuffs whoever it gets close to, as before.
+local HEAVY_NO_ARREST = true
+local NO_ARREST_FROM = 3 -- the lowest tier that never cuffs
+local NO_ARREST_NEAR = 2 -- studs: nearer than this even they don't fire (the muzzle's past them)
 -- A tier's first unit out, said on the game's notify bar ("The police are sending their heavy
 -- unit."): off. 2026-12-14, the owner: "i dont want that text popup ... or any in general of that
 -- style". Their truck, their plate and their guns say it. true: the line's back.
@@ -931,6 +944,11 @@ function CopTiers.shrugs(o: any?): boolean
 	return o ~= nil and o.tac ~= nil and o.tac.armor == true and o.state ~= "Dead" and o.hp > 0
 end
 
+-- HEAVY_NO_ARREST: does this officer's tier never cuff (Cops' Pursue and `interested`)?
+function CopTiers.noCuffs(o: any): boolean
+	return HEAVY_NO_ARREST and o.tac ~= nil and (o.tac.tier or 1) >= NO_ARREST_FROM
+end
+
 -- Fighting --------------------------------------------------------------------------------------------
 
 -- Every round an officer fires (Cops' fire): counted, and whether it lands. One that would land
@@ -1109,7 +1127,12 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 	if w.kind == "lance" then
 		return Prism.lance(o, p, r, d, t) -- (the Prism unit's melee officer: his whole tick, however close)
 	end
-	if not K.wanted[p] or p:GetAttribute("CareerDowned") or d <= 5 or t - o.lastSeenAt >= 0.4 then
+	if
+		not K.wanted[p]
+		or p:GetAttribute("CareerDowned")
+		or d <= (if CopTiers.noCuffs(o) then NO_ARREST_NEAR else 5)
+		or t - o.lastSeenAt >= 0.4
+	then
 		return false
 	end
 	-- (The Prism unit fires on the move: his shot's begun, and his tick goes on to where he's heading.)
@@ -1570,6 +1593,11 @@ function CopTiers.bind(kit: any)
 	K = kit
 	kit.tier = CopTiers.tier
 	kit.blast = CopTiers.blast
+	-- (HEAVY_NO_ARREST: someone down whom the tier that's out leaves where they lie. Nobody's sent
+	-- for them and the helicopter doesn't keep them wanted: Career/Helicopter's wantedList.)
+	kit.spared = function(p: Player): boolean
+		return HEAVY_NO_ARREST and p:GetAttribute("CareerDowned") == true and CopTiers.tier() >= NO_ARREST_FROM
+	end
 	Helicopter.bind(kit) -- (the helicopter that comes with tier 3: Career/Helicopter)
 	Tesla.bind({ K = kit, wall = wall, used = used, try = try, fighting = fighting }) -- (the elite's Tesla gun)
 	Prism.bind({ -- (the fifth tier: Career/Prism)
