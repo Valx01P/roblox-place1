@@ -12,7 +12,8 @@
 --   Who's worth that, and who isn't, is one rule for everyone in town (the lead, 2026-12-13;
 --   "Witnesses" below, kit.notice): it's by sight alone; nobody minds someone going by on the road
 --   or in a car, a guest at the party, or a customer at the gas station (open all night), till
---   they hit someone there or fire on its ground; out on the lawn, or only glimpsed, it's a look
+--   they hit someone there or fire on its ground, or walk out of the shop with its goods unpaid
+--   for (Shoplifting: the clerk calls); out on the lawn, or only glimpsed, it's a look
 --   and "What was that?" and never a call; a crime in their sight is a cry and a call wherever
 --   it is. Each of the two lines once, then not again from that person for LINE_COOLDOWN (the
 --   cry at once, though, from someone knocked down who's up again): the voice only, what they do
@@ -688,8 +689,9 @@ end
 --   for a look (never a call); anywhere else: nobody's;
 --   at the party, or at a shop that's open (OPEN: the gas station): a guest, a customer,
 --   nobody's, wherever in it they go and whatever's in their hands, until they hit someone there
---   or fire on its ground (kit.crime): from then on that place is a house like any other to
---   them. A crime in sight is one there too: at the party only violence, at the shop any.
+--   or fire on its ground (kit.crime), or carry a shop's goods out of its door (Shoplifting,
+--   2026-12-14): from then on that place is a house like any other to them. A crime in sight is
+--   one there too: at the party only violence, at the shop any.
 -- Theirs and plain to see (within PLAIN of the watcher's sight range; a shot or a blast, as far
 -- as they can be seen): "Help!", and all that follows. Theirs but only glimpsed, or only on the
 -- lawn: a look and "What was that?".
@@ -758,8 +760,11 @@ end
 type Crime = { at: number, why: string, hurtAt: number, hurtWhy: string }
 local crimes: { [Player]: Crime } = {}
 -- ...and the open places (the party, an OPEN shop) that are done with them: whoever hits one of
--- its people, or fires on its ground, is no guest or customer there for the rest of the night.
+-- its people, or fires on its ground, or leaves a shop with its goods (Shoplifting), is no guest
+-- or customer there for the rest of the night.
 local trouble: { [Player]: { [any]: boolean } } = {}
+-- ...and the open shops each has unpaid goods of on them, still inside (Shoplifting).
+local lifted: { [Player]: { [any]: boolean } } = {}
 
 -- `p` did something for anyone watching to see (a noise of theirs: CRIME_NOISE; a blow, a round
 -- or a rock on someone: Residents' and Guards' own hooks). They're at it for CRIME_FRESH.
@@ -1038,6 +1043,7 @@ end
 function kit.forget()
 	table.clear(crimes)
 	table.clear(trouble)
+	table.clear(lifted)
 	table.clear(spoke.what)
 	table.clear(spoke.help)
 end
@@ -2054,6 +2060,86 @@ local function threatClose(r: Person, here: { Player }, reach: number): Player?
 	return nil
 end
 
+-- Shoplifting ----------------------------------------------------------------------------------------
+-- (2026-12-14, the owner: "when i steal from the gas station and walkout the door, they should
+-- call the cops".) A shop that's open (OPEN) lets a customer go where they like with whatever's
+-- in their hands; what it minds is its goods going out of the door unpaid for. Whoever takes
+-- loot off its floor (Loot.onTaken: into the bag or into their arms) has it on them (`lifted`).
+-- The moment they're out of the building with it, whoever of the shop is on their feet in there
+-- and about their night (the clerk: not out cold, tied, or hiding already) shouts after them and
+-- takes out the phone, as for anyone seen at a crime (`alarm`: the dial can be stopped as ever),
+-- and the shop is done with them for the night (`trouble`: in there again they're an intruder).
+-- The bell on the door tells the clerk: it doesn't take eyes on it. Nobody up to hear it: they
+-- got away with it, and they're a customer still.
+-- SHOP_MINDS_THEFT = false: as before, a customer whatever they carry out.
+local SHOP_MINDS_THEFT = true
+local THIEF = { "Hey! You didn't pay for that!", "Stop! Thief!", "Hey! Get back here!" }
+-- Studs from the shop's front door: next seen outside it further off than this, it wasn't on
+-- their own feet they left (arrested, the heist over): nothing.
+local LIFT_NEAR = 80
+
+-- Loot's hook: `p` took something that lay at `at`.
+local function lootTaken(p: Player, at: Vector3)
+	if not SHOP_MINDS_THEFT then
+		return
+	end
+	for _, house in (map and map.Houses) or {} do
+		if OPEN[house.kind] and kit.inHouse(house, at) and not kit.troubleAt(house, p) then
+			local set = lifted[p]
+			if not set then
+				set = {}
+				lifted[p] = set
+			end
+			set[house] = true
+		end
+	end
+end
+
+-- Out of the door with it, at `at`.
+local function walkedOut(house: any, p: Player, at: Vector3, t: number)
+	local home = homeFor(house)
+	local heard = false
+	for _, r in (home and home.people) or {} do
+		if (r.state == "Calm" or r.state == "Return") and kit.inHouse(house, r.root.Position) then
+			if not heard then
+				heard = true
+				kit.crime(p, "walked out without paying", false)
+				local done = trouble[p]
+				if not done then
+					done = {}
+					trouble[p] = done
+				end
+				done[house] = true
+			end
+			-- (Their own line for it, and no "Help!" on top of it: `alarm`'s comes later, into the phone.)
+			r.nextLine = t + 3
+			kit.say(r.head or r.root, THIEF[rng:NextInteger(1, #THIEF)], r.voice)
+			alarm(r, p, at, true)
+		end
+	end
+end
+
+-- Each tick: whoever has a shop's goods on them and has just left its building.
+local function shopTick(t: number)
+	for p, set in lifted do
+		local pr = if p.Parent then kit.rootOf(p) else nil
+		for house in set do
+			if not pr then
+				set[house] = nil
+			elseif not kit.inHouse(house, pr.Position) then
+				set[house] = nil
+				local off = kit.nearHouse(house, pr.Position)
+				if off <= LIFT_NEAR or off == math.huge then -- (huge: a shop with no front given)
+					walkedOut(house, p, pr.Position, t)
+				end
+			end
+		end
+		if next(set) == nil then
+			lifted[p] = nil
+		end
+	end
+end
+
 local function personTick(r: Person, t: number, here: { Player }, look: boolean, watch: { Player })
 	local st = r.state
 	if st == "Dead" then
@@ -2755,6 +2841,21 @@ function Residents.debug(d: { [string]: any })
 			Residents.spawn()
 			return "residents spawning: " .. tostring(#homes) .. " buildings"
 		end
+		if a == "lifted" then
+			-- (Shoplifting: who has an open shop's goods on them, still inside it.)
+			local out: { string } = {}
+			for p, set in lifted do
+				for house in set do
+					table.insert(out, p.Name .. " has goods of " .. tostring(house.id))
+				end
+			end
+			for p, set in trouble do
+				for house in set do
+					table.insert(out, tostring(house.id) .. " is done with " .. p.Name)
+				end
+			end
+			return if #out > 0 then table.concat(out, " · ") else "nobody has a shop's goods on them"
+		end
 		if a == "scare" or a == "calm" then
 			local r = player and kit.rootOf(player)
 			r = r or (player and player.Character and player.Character.PrimaryPart)
@@ -2845,7 +2946,7 @@ function Residents.debug(d: { [string]: any })
 						then ""
 						elseif
 							kit.troubleAt(best, player)
-						then " (open, but you've been violent here: a house like any other)"
+						then " (open, but it's done with you (violence here, or its goods carried out): a house like any other)"
 						else " (open to you: only hitting someone or firing here ends that)",
 					if bestD == -3
 						then "inside it"
@@ -3024,7 +3125,13 @@ function Residents.init(a: any, b: any?)
 		lastSwing[p] = nil
 		crimes[p] = nil
 		trouble[p] = nil
+		lifted[p] = nil
 	end)
+	-- (What leaves an open shop unpaid for: Shoplifting.)
+	local loot = kit.part("Loot")
+	if loot and type(loot.onTaken) == "function" then
+		loot.onTaken(lootTaken)
+	end
 	local acc = 0
 	local look = false
 	local empty: { Player } = {}
@@ -3036,6 +3143,10 @@ function Residents.init(a: any, b: any?)
 		acc = 0
 		look = not look
 		local t = os.clock()
+		local shopOk, shopErr = pcall(shopTick, t)
+		if not shopOk then
+			warn("[Residents]", shopErr)
+		end
 		-- Who's in which building ("in their home": what they do about you), and who's near enough
 		-- to be seen from it (through the windows: sight's clear line looks past the glass).
 		local inside: { [Home]: { Player } } = {}

@@ -1912,6 +1912,18 @@ local function refreshPrompt(prompt: ProximityPrompt, model: Model)
 	prompt.HoldDuration = 0 -- (a press: grabbing is instant)
 end
 
+-- Told of every piece of loot someone takes on a job, into the bag or into their hands
+-- (Loot.onTaken; Residents: an open shop minds what's carried out of it unpaid for).
+local takenHooks: { (Player, Vector3) -> () } = {}
+local function taken(player: Player, at: Vector3)
+	if phase() ~= "Heist" then
+		return
+	end
+	for _, fn in takenHooks do
+		task.spawn(fn, player, at)
+	end
+end
+
 local function onTake(player: Player, model: Model)
 	if model:GetAttribute("GearId") ~= nil then
 		-- Dropped gear (a flashlight, a bat, a gun, a tool): back into an inventory (Storage).
@@ -1946,7 +1958,10 @@ local function onTake(player: Player, model: Model)
 			end
 			notify(player, "Too big for the bag. Carry it.")
 		end
-		Handling.grab(player, model)
+		local lay = model:GetPivot().Position
+		if Handling.grab(player, model) then
+			taken(player, lay)
+		end
 		return
 	end
 	if not Storage.addToBag(player, Loot.entryOf(model)) then
@@ -1954,7 +1969,9 @@ local function onTake(player: Player, model: Model)
 		-- and i press e on an object, i just grab and hold it until i press e again to throw it or
 		-- click and such". FULL_BAG_HOLDS false: only the line, as before.)
 		local full = string.format("Your bag's full (%d/%d).", #Storage.bagOf(player), Storage.bagSize(player))
+		local lay = model:GetPivot().Position
 		if FULL_BAG_HOLDS and Handling.grab(player, model) then
+			taken(player, lay)
 			notify(player, full .. " Carry it.")
 		else
 			notify(player, full)
@@ -1963,6 +1980,7 @@ local function onTake(player: Player, model: Model)
 	end
 	local at = model:GetPivot().Position
 	model:Destroy()
+	taken(player, at)
 	-- (No zip, 2026-12-13, the owner: "i dont like hearing that zip noise everytime i put money in
 	-- my bag". A hand closing on it, quietly, as when it's picked up: Handling's grab.)
 	Net.Event:FireAllClients("Sfx", "CareerGrab", at, { Volume = 0.3, PlaybackSpeed = rng:NextNumber(0.95, 1.12) })
@@ -1995,6 +2013,11 @@ export type Entry = {
 	owner: number?,
 	lent: boolean?,
 }
+
+-- fn(player, where it lay): each piece of loot taken on a job, bagged or picked up to carry.
+function Loot.onTaken(fn: (Player, Vector3) -> ())
+	table.insert(takenHooks, fn)
+end
 
 function Loot.kind(id: string): Kind?
 	return byId[id]
