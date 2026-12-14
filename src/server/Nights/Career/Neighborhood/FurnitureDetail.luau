@@ -41,6 +41,13 @@ local FABRICS = {
 	Color3.fromRGB(116, 78, 74),
 	Color3.fromRGB(86, 92, 104),
 }
+local BLANKETS = {
+	Color3.fromRGB(138, 74, 70),
+	Color3.fromRGB(80, 98, 130),
+	Color3.fromRGB(180, 170, 150),
+	Color3.fromRGB(96, 120, 96),
+	Color3.fromRGB(150, 128, 160),
+}
 local BOOKS = {
 	Color3.fromRGB(120, 60, 50),
 	Color3.fromRGB(60, 80, 110),
@@ -459,6 +466,116 @@ function D.diningtable(p, cf, rng, o)
 	local s = spots()
 	table.insert(s.loot, at(cf, -w / 4, 2.68, 0))
 	table.insert(s.loot, at(cf, w / 4, 2.68, 0))
+	return s
+end
+
+-- The bedroom ------------------------------------------------------------------------------------------------
+
+-- A frame on legs, the mattress, a headboard and a low footboard, pillows, the blanket and a
+-- folded one at its head. (The game shows the stocked Creator Store bed for a double, its loot
+-- spot read off the fitted model; a single is this one, whose colours then come from a stream of
+-- its own: see Furniture's B.bed.)
+function D.bed(p, cf, rng, o)
+	local w = o.w or 5
+	local s = spots()
+	local stocked = Parts.template("Career/Bed") ~= nil
+	if stocked and w >= 4.5 then
+		local bed = Parts.fit("Bed", p, cf, Vector3.new(w + 0.2, 3.8, 7.2))
+		if bed then
+			local spot = Parts.bedSpot(bed, cf)
+			if spot then
+				table.insert(s.loot, spot)
+			end
+			return s
+		end
+	end
+	if stocked then
+		rng = Parts.own(cf)
+	end
+	table.insert(s.loot, at(cf, 0, 2.0, -1.4))
+	local wood = Parts.jitter(rng, C.Wood, 0.2)
+	local blanket = Parts.pick(rng, BLANKETS)
+	local linen = pale(C.Mattress, 0.3)
+	local m = Parts.model("Bed", p)
+	m.PrimaryPart = solid(m, cf, 0, 0.75, -0.1, w - 0.1, 0.5, 6.6, wood, M.Wood, "Frame")
+	legs(m, cf, w / 2 - 0.25, 3.1, 0.5, 0.3, dark(wood, 0.2), M.Wood)
+	solid(m, cf, 0, 1.45, -0.1, w - 0.2, 0.9, 6.6, C.Mattress, SMOOTH, "Mattress")
+	solid(m, cf, 0, 1.9, 3.3, w + 0.2, 3.8, 0.4, wood, M.Wood, "Headboard")
+	slim(m, cf, 0, 1.05, -3.4, w + 0.1, 2.1, 0.2, wood, M.Wood, "Footboard")
+	for _, x in if w >= 4.5 then { -w / 4, w / 4 } else { 0 } do
+		trim(m, cf, x, 2.1, 2.4, if w >= 4.5 then 2 else w - 1.4, 0.42, 1.1, linen, SMOOTH, "Pillow")
+	end
+	-- (the blanket hangs down both sides; the sheet is turned back over it at the head)
+	trim(m, cf, 0, 1.66, -1.2, w + 0.1, 0.7, 4.4, blanket, SMOOTH, "Blanket")
+	trim(m, cf, 0, 1.7, 1.3, w + 0.12, 0.72, 0.8, linen, SMOOTH, "Sheet")
+	return s
+end
+
+-- Two drawers with their knobs under an overhanging top.
+function D.nightstand(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.Wood, 0.2)
+	local m = Parts.model("Nightstand", p)
+	m.PrimaryPart = solid(m, cf, 0, 1.025, 0.03, 1.7, 2.05, 1.5, wood, M.Wood, "Body")
+	solid(m, cf, 0, 2.125, 0, 1.8, 0.15, 1.6, dark(wood, 0.12), M.Wood, "Top")
+	for _, y in { 0.62, 1.52 } do
+		trim(m, cf, 0, y, -0.745, 1.45, 0.82, 0.05, pale(wood, 0.08), M.Wood, "Drawer")
+		rod(m, at(cf, 0, y, -0.8), 0.14, 0.08, "z", BRASS, M.Metal, false, { Name = "Knob" })
+	end
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, 2.2, 0))
+	return s
+end
+
+-- Three wide drawers, a pull on each, under an overhanging top.
+function D.dresser(p, cf, rng, o)
+	local w = o.w or 5
+	local wood = Parts.jitter(rng, C.DarkWood, 0.25)
+	local m = Parts.model("Dresser", p)
+	m.PrimaryPart = solid(m, cf, 0, 1.625, 0.03, w - 0.1, 3.25, 1.7, wood, M.Wood, "Body")
+	solid(m, cf, 0, 3.325, 0, w, 0.15, 1.8, pale(wood, 0.1), M.Wood, "Top")
+	for _, y in { 0.62, 1.66, 2.7 } do
+		trim(m, cf, 0, y, -0.845, w - 0.4, 0.96, 0.05, pale(wood, 0.07), M.Wood, "Drawer")
+		rod(m, at(cf, 0, y + 0.12, -0.9), 0.1, w * 0.3, "x", BRASS, M.Metal, false, { Name = "Handle" })
+	end
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 4, 3.4, 0))
+	table.insert(s.loot, at(cf, w / 4, 3.4, 0))
+	return s
+end
+
+-- Two tall doors over a drawer, a pull on each, under a cornice.
+function D.wardrobe(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.Wood, 0.25)
+	local face = pale(wood, 0.07)
+	local m = Parts.model("Wardrobe", p)
+	m.PrimaryPart = solid(m, cf, 0, 3.375, 0.03, 3.9, 6.75, 1.9, wood, M.Wood, "Body")
+	solid(m, cf, 0, 6.875, 0, 4, 0.25, 2.04, dark(wood, 0.15), M.Wood, "Cornice")
+	for _, x in { -0.95, 0.95 } do
+		trim(m, cf, x, 4.05, -0.945, 1.8, 5, 0.05, face, M.Wood, "Door")
+		rod(m, at(cf, x * 0.2, 3.9, -1), 0.1, 0.9, "y", BRASS, M.Metal, false, { Name = "Handle" })
+	end
+	trim(m, cf, 0, 0.8, -0.945, 3.7, 1.2, 0.05, face, M.Wood, "Drawer")
+	rod(m, at(cf, 0, 0.95, -1), 0.1, 1.3, "x", BRASS, M.Metal, false, { Name = "Handle" })
+	return spots()
+end
+
+-- A top on a pedestal of two drawers and a panel leg, a panel across the back; its chair.
+-- (The footprint is 3.8 deep: the desk against the wall at the back, its chair in front.)
+function D.desk(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.PaleWood, 0.25)
+	local m = Parts.model("Desk", p)
+	m.PrimaryPart = solid(m, cf, 0, 2.6, 0.8, 4.6, 0.2, 2.2, wood, M.Wood, "Top")
+	solid(m, cf, -1.55, 1.25, 0.8, 1.3, 2.5, 2, wood, M.Wood, "Pedestal")
+	for _, y in { 0.75, 1.85 } do
+		trim(m, cf, -1.55, y, -0.225, 1.1, 1, 0.05, dark(wood, 0.12), M.Wood, "Drawer")
+		rod(m, at(cf, -1.55, y, -0.28), 0.13, 0.08, "z", BRASS, M.Metal, false, { Name = "Knob" })
+	end
+	solid(m, cf, 2.15, 1.25, 0.8, 0.2, 2.5, 2, wood, M.Wood, "Leg")
+	slim(m, cf, 0.575, 1.7, 1.75, 2.95, 1.5, 0.1, dark(wood, 0.1), M.Wood, "Panel")
+	chair(p, at(cf, 0.4, 0, -0.75) * CFrame.Angles(0, math.pi + 0.3, 0), wood)
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.1, 2.7, 0.9))
+	table.insert(s.loot, at(cf, 1.1, 2.7, 0.9))
 	return s
 end
 
