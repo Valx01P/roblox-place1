@@ -4895,3 +4895,81 @@ switch.
   crash and 3 to 7 hp. A knocked-out guard behind the tail held the car 3 of 3 (0.7 to 1.5
   studs in 4 s); after, backed over 3 of 3 (about 38 studs). Under 9 studs/s someone standing
   is a wall still. `false`: a bystander is a wall at any speed, a knocked-out one too.
+- **The rotor pack: a propeller on your back that flies you** (`ROTOR_PACK = true`,
+  `src/shared/Nights/Career.luau`, `PACKS.RotorPack`; server `Career/Packs.luau` and
+  `Career/PackLooks.luau`, client `Career/Packs.luau` and `Career/Flight.luau`; 2026-12-14). The
+  owner: "also another cool thing the player might buy, like the scooter, is a backpack with a
+  helicopter propeller and you can use it to fly like the pure oxygen (minus the fireballs), and
+  also a jetpack, which would be like the upgraded version and lets you sprint in the sky with
+  rocket bursts, you can also crash into homes like you're driving a car with it and whatever
+  else", and "give that to us by default for testing". The Whirligig rotor pack is gear like the
+  scooter: $3,000 in the store's GEAR list, the line under the scooter's; bought once, saved in
+  the same generic store as every tool (no new key in `Data.luau`), the bring box, droppable,
+  lost on a job like any tool; testers are handed it by the existing `Data.testUnlock`. It is
+  worn on your back, built in code from shaped parts (a harness, a yellow motor box, a mast,
+  three blades with orange tips that hang folded down your back when it is off), and it never
+  goes into your hands: its hotbar square is a switch (the label reads ROTOR ON with a green
+  edge while it runs), and J or a pad's d-pad left does the same. On a job only. Switched on,
+  the blades swing out and 1.4 s later your feet leave the ground; then it is the oxygen's
+  flight with its own numbers and no fire: 90 studs/s (68 mph) where you look, 45 up (Space)
+  and down (C), 0.8 s to full speed, the oxygen's ceiling, for as long as you like. Set down
+  and you walk with it idling; a jump takes you up again. Switched off in the air you fall,
+  and that fall counts. It goes off by itself in a seat, hidden, grabbed, downed, cuffed, at
+  the computer, on 100% oxygen, dead, or out of the heist. A refused switch says nothing: a
+  dull click and the square blinks red. The flight itself (`Career/Flight.luau`) is now one
+  piece of code that the oxygen and the packs both use; the oxygen flies as it did.
+  **The blades turn slowly.** The owner: "dude i should be able to see the propeller blades
+  spinning, i dont want to see a blur, its funnier if they spin and its slow or something
+  looking". Three solid blades, no disc and no blur: 1.4 turns a second in the air (`Turns`),
+  0.5 on your feet (`IdleTurns`), 2.6 s from still up to speed and 4 s back down (`RotorUp`,
+  `RotorDown`), with a chop you can count. Every client turns them (a `Motor6D`, as the
+  scooter's wheels), and the wearer sees them in first person too.
+  **Guns work in the air.** The owner: "with both the jetpack and helicopter backpack, you
+  should be able to hold a gun and shoot from the air as well". Nothing in the gun code looked
+  at the ground, so nothing there changed; the pack leaves your hands alone and the square
+  never takes the place of what you hold.
+  **It goes through buildings** (`PACKS_RAM = true`, the same file; `PACK_CRASH`). The owner:
+  "actually, make it so you can bust thru buildings with the propeller backpack also LOL".
+  Going 70 studs/s (53 mph, `Ram`) or more, a little under flat out, what your body is about
+  to meet is asked of the car's own rules through one small entry point (`Ram.knock` in
+  `Career/Ram.luau`; `Career/Demolish.luau` is untouched): a building's wall, pitched roof or
+  door breaks with Demolish's bite, sized to your body and not to the blades; lamps, mailboxes,
+  signs, bins, barrels, crates, fences, hedges and the little things in a yard go down; a pane
+  breaks; a person or another player is knocked flat and thrown on, and a creature takes the
+  scooter's blow (never Bigfoot or the Flesh King). A wall costs you a fifth of your speed,
+  0.3 s carried on wobbling, and 2 hp at 90 studs/s (never the last hp); light things a tenth
+  (a lamp post the car's 40%) and no hp; somebody a fifth and 0.15 s. Two walls close together
+  leave you under 70, so the third thing stops you until you are back up to speed. What the
+  car's rules call a wall still (a tree, a rock, a safe) stops you for nothing, and so does a
+  floor, a flat roof or a footing. What the bite leaves standing or throws loose in your way,
+  and the body of whoever you knocked, let you through for 0.6 s on your own screen only, the
+  way a car simply drives through them.
+  Seen by the agent in the test window: the square and J switch it on and off; 1.4 s to
+  lift-off; 45 studs/s up and 90 flat out inside a second; a landing from flight cost nothing
+  and a switch-off 32 studs up cost 13 hp; the rotor measured at 1.38 turns a second in the
+  air, with pictures a second and a half apart showing the blades at different angles, still
+  turning after the switch-off and folded down the back a few seconds later. Shots from a hover, counted by the server: pistol
+  and rifle, first and third person, at the ground and at a roof edge level with the player,
+  all ended within 0.02 studs of the crosshair; cultists below were hit 3 times in 4 with the
+  pistol and killed with the rifle; the gun light, the bat, the axe, the flamethrower, the fire
+  staff and a grenade all worked with the pack still on. Flown at 90 into the walls of six
+  houses: through each, a hole a body wide and more, 2 hp; a street lamp down and 40% of the
+  speed gone; a yard fence down for a tenth; a cultist floored at 74; three residents knocked
+  flat, each just inside the wall they stood behind. Nosed up to a wall at 21 studs/s and
+  held against it: stopped, nothing broke. The store shows the line at $3,000 with the pack's
+  own picture, and the order took the balance from $10,000 to $7,000. The oxygen, after the
+  move to the shared flight: lift-off, 110 studs/s, 55 up and down, a fireball. Shot by a
+  guard in the air the player flew on; killed or cuffed, the pack went off. Not tried: a
+  second player's view of the blades or of a crash, the sounds by ear, a reload with a gun
+  that is not the tester's endless one, touch and a gamepad, a real server's latency (a slow
+  connection will feel a wall's leftovers as a bump), a dive through a roof, a mailbox, a bin
+  or a pane. Known edges: indoors at under 70 the furniture stops you, as it would on foot; a
+  shot fired at full speed starts from where the server has your head, a rule the guns
+  already had; your own crash's rubble stays walk-through on your own screen. `ROTOR_PACK =
+  false`: no gear line, nothing handed to testers, no square, nothing on a back, and J does
+  nothing (seen: a clean start, no errors). `PACKS_RAM = false`: a pack breaks nothing and
+  knocks nobody; whatever you fly into stops you (seen: 90 studs/s into a wall, stopped,
+  nothing broken, no hp lost). Debug: `night career pack [rotor]` (yours, and brought), `pack
+  take`, `pack on [rotor]` and `pack off` (as the square does), `pack fly [rotor]` (on now,
+  anywhere in a session), `pack info` (the numbers, why it last went off, and the last six
+  things you flew into with what each cost).

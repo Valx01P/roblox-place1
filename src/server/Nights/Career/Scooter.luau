@@ -277,6 +277,10 @@ local function blocked(p: Player, h: Humanoid, root: BasePart): string?
 	if typeof(oxygen) == "function" and oxygen(p) then
 		return "on oxygen"
 	end
+	-- (...or a pack that's switched on: Shared.packOn. Start one on the scooter and you're off it.)
+	if Shared.packOn(p) then
+		return "flying"
+	end
 	return nil
 end
 
@@ -1269,6 +1273,14 @@ end
 -- Is `player` on one (other parts may ask: server Career/Scooter.riding)?
 function Scooter.riding(player: Player): boolean
 	return rides[player] ~= nil
+end
+
+-- A flyer's body into a creature (Career/Packs): the scooter's blow, by the scooter's rules
+-- (SCOOTER_KNOCKS, UNFAZED: knockCreature above), from `from` going `speed`.
+function Scooter.knockCreature(p: Player, from: Vector3, part: Instance, speed: number)
+	if SCOOTER_KNOCKS and inited then
+		knockCreature(p, { root = { Position = from } } :: any, part, speed)
+	end
 end
 
 -- Studio -------------------------------------------------------------------------------------------

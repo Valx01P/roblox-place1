@@ -72,6 +72,7 @@ type Hurt = { hum: Humanoid, hp: number, hurtAt: number }
 local Game: any = nil
 local gs = Net.gameState()
 local falls: { [Player]: Fall } = {}
+local flew: { [Player]: boolean } = {} -- (a pack had them at the last look: Shared.packFlying)
 local hurts: { [Player]: Hurt } = {}
 local regen: any = nil
 for _, u in Shared.Upgrades do
@@ -136,8 +137,9 @@ local function canFall(p: Player, h: Humanoid, root: BasePart): boolean
 		and not p:GetAttribute("Crawling")
 		and not p:GetAttribute("InCutscene")
 		and not p:GetAttribute("Grabbed")
-		-- (100% oxygen: flying, not falling. Worn off up there, the fall counts from where it went.)
-		and not Shared.oxygenActive(p)
+		-- (100% oxygen, or a pack that's switched on: flying, not falling. Worn off or switched off
+		-- up there, the fall counts from where it went. Shared.flying; the oxygen alone till 2026-12-14.)
+		and not Shared.flying(p)
 end
 
 -- Health a drop of `storeys` takes (the tonic's share off).
@@ -182,6 +184,9 @@ local function fallStep(p: Player, now: number, dt: number)
 	local _, h, root = bodyOf(p)
 	if not h or not root or not canFall(p, h, root) then
 		falls[p] = nil
+		-- (Held up by a pack: switched off up there, what follows is a fall from its first moment,
+		-- with no GRACE: that would forgive any drop under 55 studs and kill at the next stud.)
+		flew[p] = if h and root and Shared.packFlying(p) then true else nil
 		return
 	end
 	local pos = root.Position
@@ -190,7 +195,16 @@ local function fallStep(p: Player, now: number, dt: number)
 	local f = falls[p]
 	if not f or f.root ~= root then
 		-- (A new body, or back on their own feet: from here, after a moment to settle.)
-		falls[p] = { root = root, air = false, peak = pos.Y, vmax = 0, last = pos, speed = speed, calm = now + GRACE }
+		falls[p] = {
+			root = root,
+			air = false,
+			peak = pos.Y,
+			vmax = 0,
+			last = pos,
+			speed = speed,
+			calm = if flew[p] then now else now + GRACE,
+		}
+		flew[p] = nil
 		return
 	end
 	local moved = (pos - f.last).Magnitude
@@ -478,6 +492,7 @@ function Body.init(game_: any, _out: any?, _ctx: any?)
 	end)
 	Players.PlayerRemoving:Connect(function(p)
 		falls[p] = nil
+		flew[p] = nil
 		hurts[p] = nil
 		lampPhase[p] = nil
 	end)

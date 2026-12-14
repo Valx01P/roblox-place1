@@ -137,6 +137,7 @@ function Items.equip(player: Player, item: any)
 			typeof(item) ~= "string"
 			or not Config.Items[item]
 			or Config.Items[item].Perk -- (a perk's nothing to hold)
+			or Config.Items[item].Toggle -- (nor a pack on your back: its square's a switch, Career/Packs)
 			or not Items.has(player, item)
 		)
 	then

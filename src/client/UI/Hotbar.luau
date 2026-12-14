@@ -39,6 +39,9 @@
 -- The light: F or L, always. With a gun that has the gun light in hand it steps that light
 -- full → low → off (stepGunLight); with anything else it's the flashlight / the headlamp, on and
 -- off, as ever.
+-- A square that's a switch (2026-12-14: Config.Items[...].Toggle, Career's flying packs, worn on
+-- your back): its key or a click on it presses the switch (Hotbar.addSwitch) and nothing changes
+-- hands, so a gun stays out; the bumpers step past it; lit green with its OnName while it's on.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -75,6 +78,18 @@ local function intercepted(repeated: boolean): boolean
 		end
 	end
 	return false
+end
+-- A square that's a switch, never in your hands (Config.Items[...].Toggle): Hotbar.addSwitch(item,
+-- press, isOn): `press()` on its key or a click on it, `isOn()` lights it. Hotbar.blink(item): its
+-- square blinks red for BLINK seconds (a press that was refused: no words on the screen for it).
+local switches: { [string]: { press: () -> (), isOn: () -> boolean } } = {}
+local blinks: { [string]: number } = {}
+local BLINK = 0.45
+function Hotbar.addSwitch(item: string, press: () -> (), isOn: () -> boolean)
+	switches[item] = { press = press, isOn = isOn }
+end
+function Hotbar.blink(item: string)
+	blinks[item] = os.clock()
 end
 -- Career's heavy carry: both hands on it (player attribute CarryingHeavy, server Career/Handling),
 -- the number keys, the bumpers, F (unless the headlamp's on your head: CareerHeadlamp) and any
@@ -119,6 +134,8 @@ local CHIP_W = 52 -- the page chip at the bar's end
 local TROLL_STROKE = Color3.fromRGB(110, 50, 110)
 local TROLL_TEXT = Color3.fromRGB(255, 160, 210)
 local GOLD = Color3.fromRGB(255, 196, 90)
+local SWITCH_ON = Color3.fromRGB(120, 214, 150) -- (a switch square that's on: not the gold of "in your hands")
+local SWITCH_NO = Color3.fromRGB(226, 84, 70) -- (...and its blink when a press is refused)
 
 local trollById: { [string]: any } = {}
 for _, troll in Config.Shop do
@@ -442,7 +459,13 @@ end
 -- something to buy asks (and the next step carries on from it). Between the last square and the
 -- first there's one more stop: empty hands (Hotbar.putAway).
 local function cycle(step: number)
-	local list = layout()
+	local list = {}
+	for _, item in (layout()) do
+		local info = Config.Items[item]
+		if not (info and info.Toggle) then -- (a switch is nothing to hold: stepped past)
+			table.insert(list, item)
+		end
+	end
 	if #list == 0 or handsFull() then
 		return
 	end
@@ -467,6 +490,15 @@ end
 local function pick(index: number)
 	local list = layout()
 	local item = list[paging(list) + index]
+	local info = item and Config.Items[item]
+	if info and info.Toggle then
+		-- (A switch: pressed, with whatever's in your hands still in them, both of them full or not.)
+		local sw = switches[item]
+		if sw and has(item) and canAct() and not deps.Controls.inScene() then
+			sw.press()
+		end
+		return
+	end
 	if not item or handsFull() then
 		return
 	elseif has(item) then
@@ -740,6 +772,8 @@ local function refresh()
 		s.badge.Text = ""
 		s.shade.Visible = false
 		local owned = item ~= nil and has(item)
+		local sw = item and switches[item]
+		local lit = sw ~= nil and owned and sw.isOn() -- (a switch square that's on)
 		local forSale = (troll ~= nil or gun ~= nil or perk ~= nil) and not owned
 		local picture = item and Config.IconImages[item]
 		-- (No picture: the item's own model in its place, if there's one to show. UI/ItemView.)
@@ -783,6 +817,8 @@ local function refresh()
 				label = string.format("%s x%d", info.Name, count)
 			elseif item == "Flashlight" then
 				label = if deps.Avatar.isLightOn() then "LIGHT ON" else "LIGHT"
+			elseif lit and info.OnName then
+				label = info.OnName
 			end
 			s.name.Text = label
 		else
@@ -794,13 +830,24 @@ local function refresh()
 		end
 		local on = item ~= nil and item == equipped
 		local idle = if troll then TROLL_STROKE else C.Stroke
-		s.stroke.Color = if on then GOLD elseif item ~= nil and item == offered then C.Muted else idle
-		s.stroke.Thickness = if on then 3 else 2
-		s.button.BackgroundColor3 = if on then C.PanelLight else C.Panel
+		local blinkAt = item and blinks[item]
+		local no = blinkAt ~= nil and os.clock() - blinkAt < BLINK
+		s.stroke.Color = if no
+			then SWITCH_NO
+			elseif on then GOLD
+			elseif lit then SWITCH_ON
+			elseif item ~= nil and item == offered then C.Muted
+			else idle
+		s.stroke.Thickness = if on or lit or no then 3 else 2
+		s.button.BackgroundColor3 = if on or lit then C.PanelLight else C.Panel
 		s.button.BackgroundTransparency = if owned then 0.15 else 0.55
-		s.name.TextColor3 = if on then C.Text elseif troll and owned then TROLL_TEXT else C.Muted
+		s.name.TextColor3 = if on
+			then C.Text
+			elseif lit then SWITCH_ON
+			elseif troll and owned then TROLL_TEXT
+			else C.Muted
 		s.badge.TextColor3 = if owned then TROLL_TEXT else C.Muted
-		s.key.TextColor3 = if on then GOLD else C.Muted
+		s.key.TextColor3 = if on then GOLD elseif lit then SWITCH_ON else C.Muted
 		s.scale.Scale = if on then 1.08 else 1
 	end
 end

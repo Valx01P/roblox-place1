@@ -666,7 +666,7 @@ local function picture(holder: Frame, opts: CardOpts, size: number, textSize: nu
 		})
 		ItemView.set(view, opts.model)
 	else
-		Theme.label({
+		local label = Theme.label({
 			Size = UDim2.fromScale(1, 1),
 			Font = Theme.Title,
 			TextSize = textSize,
@@ -675,6 +675,20 @@ local function picture(holder: Frame, opts: CardOpts, size: number, textSize: nu
 			Text = string.upper(opts.name),
 			Parent = holder,
 		})
+		if opts.model then
+			-- (Its still copy may not be here yet: the server's parts publish theirs as the night's
+			-- built, and the store's laid out before that. Its name stands in until it is.)
+			task.spawn(function()
+				local t0 = os.clock()
+				while os.clock() - t0 < 60 and not ItemView.has(opts.model) do
+					task.wait(0.5)
+				end
+				if label.Parent and ItemView.has(opts.model) then
+					label:Destroy()
+					picture(holder, opts, size, textSize)
+				end
+			end)
+		end
 	end
 end
 
@@ -1345,6 +1359,7 @@ local function buildShop()
 			name = g.name,
 			desc = g.desc,
 			icon = Config.IconImages["Career" .. g.id] or (g.hotbar and Config.IconImages[g.hotbar]),
+			model = g.id, -- (no picture: the thing itself, where there's a still copy of it: the flying packs)
 			check = g.kind == "tool" or g.kind == "basic",
 		}
 		card(gear, i, opts, function(c)

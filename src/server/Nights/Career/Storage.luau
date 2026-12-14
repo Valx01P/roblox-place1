@@ -642,6 +642,12 @@ function Storage.gearModel(e: { [string]: any }): (Model, BasePart)
 	local item = Shared.itemOf(gid)
 	local owner = Players:GetPlayerByUserId(tonumber(e.owner) or 0)
 	local tpl = if item then heldTemplate(item, owner) else nil
+	if not tpl then
+		-- (Never in a hand: a pack worn on the back. Its still copy: Career/Packs' publish.)
+		local stills = ReplicatedStorage:FindFirstChild("ItemModels")
+		local still = stills and stills:FindFirstChild(gid)
+		tpl = if still and still:IsA("Model") then still else nil
+	end
 	if tpl then
 		local m, h = fromHeld(tpl)
 		if m and h then

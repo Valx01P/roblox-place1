@@ -20,6 +20,28 @@ end
 -- B, the touch buttons) spin, whip and flip in the air and Space in the air only spins.
 local SCOOTER_TRICKS_SIMPLE = true
 
+-- The rotor pack (2026-12-14, the owner: "also another cool thing the player might buy, like the
+-- scooter, is a backpack with a helicopter propeller and you can use it to fly like the pure oxygen
+-- (minus the fireballs), and also a jetpack, which would be like the upgraded version and lets you
+-- sprint in the sky with rocket bursts, you can also crash into homes like you're driving a car
+-- with it and whatever else", then "give that to us by default for testing", and of both packs
+-- "with both the jetpack and helicopter backpack, you should be able to hold a gun and shoot from
+-- the air as well"). A pack is gear like the scooter (a tool: bought once, saved, the bring toggle,
+-- droppable, lost on a job like any tool), worn on your back, never in your hands: its hotbar
+-- square (or J, a pad's d-pad left) switches it on and off, and what's in your hands stays there
+-- (PACKS, packOn and flying below; server Career/Packs and PackLooks, client Career/Packs and
+-- Flight). One switch a pack. `false`: that pack doesn't exist: no gear entry (so nothing in the
+-- store, nothing a tester is handed, nothing on a back), no hotbar square, no flight.
+local ROTOR_PACK = true
+-- And a pack goes through what a car goes through (2026-12-14, the owner: "actually, make it so you
+-- can bust thru buildings with the propeller backpack also LOL"). Flown at its Ram studs/s or more
+-- into a building, the part you met breaks as it does for a car (server Career/Ram's answers, by
+-- way of Ram.knock: Demolish's bite), and so do the things a car knocks down: lamps, mailboxes,
+-- signs, bins, barrels, crates, fences, a pane; a person or a creature in the way is knocked flat.
+-- What it costs you is PACK_CRASH below. `false`: a pack breaks nothing and knocks nobody: whatever
+-- you fly into stops you, as the oxygen's flight always has.
+local PACKS_RAM = true
+
 -- A (phase 2): the gear sold at the base computer (server Career/Upgrades, client Career/Session).
 -- An order is one of the thing, into your kit; it's yours till it's lost on a job, then you order
 -- another. Saved with the upgrade levels (server Data's Career record).
@@ -352,6 +374,165 @@ end
 local function oxygenActive(player: Instance): boolean
 	local untilT = player:GetAttribute("CareerOxygenUntil")
 	return typeof(untilT) == "number" and untilT > workspace:GetServerTimeNow()
+end
+
+-- The packs you fly with (the switches and the owner's words are at the top). Each is a GEAR entry
+-- (below: added only while its switch is on) and these numbers. The flight is the oxygen's own
+-- (client Career/Flight: the one kernel both use), with the pack's numbers in place of OXYGEN's,
+-- no time limit, no fire, and whatever you hold still in your hands.
+--   Player attribute CareerPack = the gear id of the pack that's switched on (nil: none is; the
+--   server writes it, Career/Packs), CareerPackAt = the server time it was. On, SpinUp later you're
+--   up: Space rises (and takes you up off the ground), C sinks, forward goes where you look; set
+--   down on your feet and you walk with it idling, a jump takes you up again. Off in the air, you
+--   fall (server Career/Body counts that one, and any fall that ends before SpinUp is up).
+local PACKS: { [string]: any } = {}
+local PACK_ORDER: { string } = {} -- (the lesser first: the one worn when two are brought is the last)
+if ROTOR_PACK then
+	PACKS.RotorPack = {
+		id = "RotorPack",
+		item = "CareerRotorPack", -- (its hotbar square: Items below)
+		-- (The oxygen's 110 / 55 less a fifth: a rotor on a mast, not a body on fire.)
+		Speed = 90, -- studs/s flat out, along your look (up and down too)
+		Rise = 45, -- studs/s straight up or down (Space / C)
+		Ramp = 0.8, -- seconds to full speed (the oxygen's 0.55: a rotor's lazier)
+		Ceiling = OXYGEN.Ceiling, -- studs over the ground under you (the oxygen's)
+		Lean = 26, -- degrees the body tips into it flat out, seen from outside (the oxygen's 68: you hang from this one)
+		LeanFP = 10, -- ...in first person
+		SpinUp = 1.4, -- seconds from the switch to your feet leaving the ground: the blades out and starting round
+		Noise = 60, -- studs the motor's heard from, by what listens (server Noise, kind "Scooter": a motor's)
+		-- The rotor, as everyone sees it (client Career/Packs turns it; server Career/PackLooks is
+		-- its blades). The owner, 2026-12-14: "dude i should be able to see the propeller blades
+		-- spinning, i dont want to see a blur, its funnier if they spin and its slow or something
+		-- looking". So: slow enough to follow one blade round with your eye, no blur, and plainly
+		-- too little to lift anybody.
+		Turns = 1.4, -- turns a second, in the air (three blades: 4.2 going by a second, a chop you can count)
+		IdleTurns = 0.5, -- ...on your feet with it running
+		RotorUp = 2.6, -- seconds from still to Turns: lazy (it has you off the ground well before it's there)
+		RotorDown = 4, -- ...and from Turns back to still, once it's off
+		-- Going this fast or faster, what you fly into gives (PACKS_RAM; PACK_CRASH below). A little
+		-- under flat out, so simply flying into a wall goes through it, and drifting up to one,
+		-- hovering against it or setting off beside it doesn't (0.6 s and some 22 studs from a
+		-- standstill to get there).
+		Ram = if PACKS_RAM then 70 else nil,
+	}
+	table.insert(PACK_ORDER, "RotorPack")
+end
+
+-- A pack into something at its Ram or more (PACKS_RAM, the top): how the flyer's client looks for it,
+-- what the server will take its word for, and what it costs the flyer. The breaking itself is the
+-- car's (server Career/Ram, Shared.Vehicles.Wreck.Knock: how big the bite, how the pieces fly).
+local PACK_CRASH = {
+	Look = 0.16, -- seconds ahead along your way the client looks for something solid...
+	Reach = 3.5, -- ...and this many studs past that (your own body, the blades)
+	Sweep = Vector3.new(3.2, 5, 0.5), -- studs: the body swept ahead (wide, tall, thin)
+	-- Your body as Career/Ram measures a car's (studs: across, tall, deep): a bite reaches its
+	-- half width + Knock.Reach round where you met the wall, so the hole is a flyer's, not a car's
+	-- (5.7 studs round at the most; the blades' whole sweep would take the eaves off with it).
+	Body = Vector3.new(2.4, 5, 1.2),
+	Gap = 0.05, -- seconds between two of your client's words on it
+	Late = 0.4, -- seconds after you were last going that fast that it still asks (the wall stopped you before the server's word came)
+	Slack = 14, -- studs/s your client's speed may run past the best the server saw in the last second
+	Far = 26, -- studs from your body, at the most, to what your client says it met (and a share of your speed)
+	-- What it costs you, by what gave. `slow`: that share of your speed is gone. `stagger`: seconds
+	-- carried on the way you were going, wobbling, whatever you hold. `hurt`: hp a 100 studs/s you
+	-- were going (the rotor pack's 90: 2; it never kills, it stops at 1 hp).
+	Wall = { slow = 0.2, stagger = 0.3, hurt = 2.5 }, -- a building's wall, a roof, a door
+	Light = { slow = 0.1, stagger = 0, hurt = 0 }, -- a fence, a hedge, a sign, a bin, a pane... (a lamp post: the car's own 0.4 of your speed)
+	Person = { slow = 0.2, stagger = 0.15, hurt = 0 }, -- somebody, or a creature
+	Wobble = 16, -- degrees your body's thrown about at a stagger's start (it dies away over it)
+	-- Who you fly into (as the scooter's rider: server Career/Scooter). A person or a player is
+	-- knocked flat and thrown on at this share of your speed (and up); a creature takes the
+	-- scooter's blow and is floored (never the big one).
+	Throw = 0.6,
+	ThrowMax = 80, -- studs/s, at the most
+	-- What the car's rules let a car through, your body's let through too, on your own screen (a
+	-- car's steered by code and ignores it; a body would be stopped dead): whoever you knocked, and
+	-- what a wall's bite left standing in your way for Ahead studs on (at the most ThroughMax
+	-- pieces a hit). Solid again Through seconds later, once you're clear of it. Never a slab: a
+	-- floor, a flat roof, a footing (SlabThick studs tall at the most, SlabWide across both ways
+	-- at the least) is left be, and stops you for nothing.
+	Through = 0.6,
+	ThroughTries = 8,
+	ThroughMax = 30,
+	Ahead = 12,
+	SlabThick = 4,
+	SlabWide = 6,
+	Noise = 60, -- studs a wall's crash is heard from, by what listens (server Noise, "Crash")
+}
+
+-- The pack `player` has switched on (its gear id), nil with none on or one this build doesn't have.
+local function packOn(player: Instance): string?
+	local on = player:GetAttribute("CareerPack")
+	return if typeof(on) == "string" and PACKS[on] then on else nil
+end
+
+-- ...and it has them: on, and past its SpinUp (the rotor's up to speed).
+local function packFlying(player: Instance): boolean
+	local on = packOn(player)
+	if not on then
+		return false
+	end
+	local at = player:GetAttribute("CareerPackAt")
+	return typeof(at) ~= "number" or workspace:GetServerTimeNow() >= at + PACKS[on].SpinUp
+end
+
+-- Up in the air by something of theirs, the oxygen or a pack: flying, not falling (server
+-- Career/Body).
+local function flying(player: Instance): boolean
+	return oxygenActive(player) or packFlying(player)
+end
+
+-- ...and what each is as gear and on the hotbar. The GEAR entry goes in after `after` (the store
+-- lists GEAR in order: the packs follow the scooter); the hotbar's entry and its place in the
+-- order are added to the tables this module returns (packItems, packOrder: the foot of the file).
+-- `Toggle`: a square that's a switch (UI/Hotbar: picked, it's switched, never put in your hands;
+-- server Items.equip won't hold it).
+local PACK_ITEMS: { [string]: any } = {}
+local function addPack(after: string, gear: any, item: any)
+	local at = #GEAR
+	for i, g in GEAR do
+		if g.id == after then
+			at = i
+		end
+	end
+	table.insert(GEAR, at + 1, gear)
+	item.Attr = "CareerTool_" .. gear.id
+	item.Kit = "CareerKit_" .. gear.id
+	item.Only = "Career"
+	item.Toggle = true
+	PACK_ITEMS[gear.hotbar] = item
+end
+if PACKS.RotorPack then
+	addPack("Scooter", {
+		-- (Worn, never held: server Career/Packs builds it on your back and switches it, client
+		-- Career/Packs flies it.)
+		id = "RotorPack",
+		kind = "tool",
+		hotbar = PACKS.RotorPack.item,
+		name = "Whirligig rotor pack",
+		desc = "A little motor and three long blades on a mast, worn on your back. Its square (or J) "
+			.. "starts it and, slowly, you're up: fly where you look, Space up, C down, for as long "
+			.. "as you like. Your hands stay free, and flat out it goes through a wall.",
+		price = 3000,
+	}, {
+		Icon = "🚁",
+		Name = "ROTOR PACK",
+		OnName = "ROTOR ON", -- (its square's label while it's on: UI/Hotbar)
+		Hint = "Its square, or J: on and off · fly where you look · Space up · C down",
+	})
+end
+local function packItems(items: { [string]: any }): { [string]: any }
+	for hotbar, item in PACK_ITEMS do
+		items[hotbar] = item
+	end
+	return items
+end
+local function packOrder(order: { string }): { string }
+	local at = table.find(order, "CareerScooter") or #order -- (beside the scooter's square)
+	for i, gid in PACK_ORDER do
+		table.insert(order, at + i, PACKS[gid].item)
+	end
+	return order
 end
 
 -- The nitrogen's three minutes (server Career/Handling takes it; client Controls, Carry and server
@@ -959,7 +1140,7 @@ return {
 	-- Only = this night's own: in reach only in a Career round (Config.itemInReach: never on Night
 	-- 1, never in the lobby); Kit = the bring toggle (left at base: not in reach). Pictures:
 	-- Config.IconImages[<item id>].
-	Items = {
+	Items = packItems({
 		CareerAxe = {
 			Icon = "🪓",
 			Name = "AXE",
@@ -1058,8 +1239,8 @@ return {
 			Use = true,
 			Cooldown = 1, -- (server Career/Hacker: one card at a time)
 		},
-	},
-	ItemOrder = {
+	}),
+	ItemOrder = packOrder({
 		"CareerAxe",
 		"CareerGrenade",
 		"CareerSmokeBomb",
@@ -1070,7 +1251,7 @@ return {
 		"CareerSpellBook",
 		"CareerScooter",
 		"CareerSkimmer",
-	},
+	}),
 
 	-- A (phase 2): the gear catalogue (GEAR above) and its helpers. Pure: attributes only.
 	Gear = GEAR,
@@ -1115,6 +1296,14 @@ return {
 	-- 100% oxygen (OXYGEN, oxygenActive above).
 	Oxygen = OXYGEN,
 	oxygenActive = oxygenActive,
+	-- The flying packs (PACKS above): their numbers by gear id, the lesser first in PackOrder, the
+	-- one that's on, and "up by the oxygen or a pack".
+	Packs = PACKS,
+	PackOrder = PACK_ORDER,
+	PackCrash = PACK_CRASH,
+	packOn = packOn,
+	packFlying = packFlying,
+	flying = flying,
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
@@ -1244,5 +1433,8 @@ return {
 		CareerDial911 = id(118759737341530), -- 9-1-1 on a phone's keypad, then the ringback (our own: assets/sounds/Dial911.wav) · a resident calling the police (client People)
 		CareerKeyBeep = id(9119717523), -- Switch Click On Or Off Toggle Button 2, pitched right up, quiet · a key, the reader's chirp (Click's)
 		CareerCashFeed = id(9118047781), -- Ratchet Wrench Gear Winding 3, pitched up · the ATM's dispenser feeding notes out (Crank's)
+		-- The flying packs (ids already in the game)
+		CareerPackMotor = id(6989262222), -- Diesel Generator, quiet · the rotor pack's little motor chugging, looped on the wearer (GeneratorRun's)
+		CareerPackChop = id(123796710194563), -- Whoosh Swinging Sound, pitched down · one rotor blade going by, once for each (Swing's)
 	},
 }

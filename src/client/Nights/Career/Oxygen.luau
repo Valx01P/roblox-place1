@@ -4,7 +4,9 @@
 -- flies you while it's on:
 --   • Up: Shared.Oxygen.Breath after the breath your feet leave the ground. Later in the dose, back
 --     on the ground: a jump (Space, A) takes you up again, as does going off a roof.
---   • Flying: a LinearVelocity and an AlignOrientation on your root, PlatformStand on. Forward goes
+--   • Flying (client Career/Flight, the kernel the packs fly by too, since 2026-12-14: the code
+--     below this point of the list moved there whole, and SPEC is the oxygen's numbers for it):
+--     a LinearVelocity and an AlignOrientation on your root, PlatformStand on. Forward goes
 --     where the camera looks (up and down too), back and the sides by the camera; Space / A rises
 --     and C / Ctrl / B sinks (touch: Up and Down buttons). Speed studs/s flat out, Ramp s to get
 --     there; let go and you hang there, drifting a little. No higher than Ceiling over the ground
@@ -26,7 +28,6 @@
 -- Inert until the server gives you a dose: Career only.
 
 local CollectionService = game:GetService("CollectionService")
-local ContextActionService = game:GetService("ContextActionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -37,7 +38,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Flame = require(script.Parent.Parent.Parent.Flame)
-local FreeLook = require(script.Parent.Parent.Parent.FreeLook)
+local Flight = require(script.Parent.Flight)
 
 local Oxygen = {}
 
@@ -47,9 +48,20 @@ local gs = Net.gameState()
 local ctx: any = nil
 local inited = false
 
-local ACT_UP = "CareerOxygenUp"
-local ACT_DOWN = "CareerOxygenDown"
-local PRIORITY = 3000 -- (over the jump and the crouch: sunk while you fly)
+-- The oxygen's flight, to client Career/Flight: its names on your root and in ContextActionService,
+-- and its numbers.
+local SPEC: Flight.Spec = {
+	Name = "CareerOxygenFly",
+	Up = "CareerOxygenUp",
+	Down = "CareerOxygenDown",
+	Speed = O.Speed,
+	Rise = O.Rise,
+	Ramp = O.Ramp,
+	Ceiling = O.Ceiling,
+	Lean = 68, -- degrees, flat out, third person
+	LeanFP = 18, -- ...first person
+	Wind = "CareerOxygenWind",
+}
 local BLOCKED = {
 	"Ragdoll",
 	"CareerDowned",
@@ -61,54 +73,22 @@ local BLOCKED = {
 	"AtComputer",
 	"Crawling",
 }
-local LIFT = 0.8 -- s rising off the ground at the breath's end
-local LIFT_SPEED = 9
-local REARM = 1 -- s on the ground before going off a roof takes you up again
-local OFF_EDGE = 4 -- studs of drop under you that count as off a roof
-local LAND_HOLD = 0.2 -- s at your feet, no input, before you're down
-local DECEL = 1.4 -- × the ramp's rate when slowing
-local LEAN_TP = 68 -- degrees, flat out, third person
-local LEAN_FP = 18 -- ...first person
-local TURN = 18 -- AlignOrientation responsiveness
-local EDGE = 60 -- studs in from the town's box where it pushes you back
-local BOX = {
-	x0 = Shared.Origin.X - 1000,
-	x1 = Shared.Origin.X + 1000,
-	z0 = Shared.Origin.Z - 1000,
-	z1 = Shared.Origin.Z + 1000,
-}
-local DESCENT_MIN, DESCENT_MAX = 6, 95 -- studs/s the last seconds bring you down at
-local SOFT = 12 -- studs over your feet: the last of it slow
-local FIRST_PERSON = 1.6 -- studs from the head: the camera's in it
 local WINDOW_TAG = "CareerWindow" -- (a fireball goes through the glass: the server breaks each pane)
 local GREY = Color3.fromRGB(38, 38, 40)
 local QUIET = Color3.fromRGB(220, 212, 196)
 
 -- State --------------------------------------------------------------------------------------------
 
-local flying = false
-local att: Attachment? = nil
-local lv: LinearVelocity? = nil
-local ao: AlignOrientation? = nil
-local vel = Vector3.zero
-local vertical = { up = false, down = false }
-local liftUntil = 0
 local pendingLift = false
-local jumpAt = -99
-local landedAt = -99
-local groundedFor = 0
-local yaw = Vector3.new(0, 0, -1)
 local held = false -- (the click held down: it keeps firing)
 local lastFire = -99
 local hinted = false
-local wind: Sound? = nil
 local nextBreath = 0
 local panted = false
 local edges: ScreenGui? = nil
 local edgeFrames: { Frame } = {}
 local fog: Frame? = nil
 local grade: ColorCorrectionEffect? = nil
-local lastDrop = 0 -- (the root's height over the ground, this frame's: fly's)
 local maskHidden = false
 
 local rayParams = RaycastParams.new()
@@ -165,44 +145,8 @@ local function armed(): boolean
 	return h ~= nil and r ~= nil and h.Health > 0 and not r.Anchored and h.SeatPart == nil and not h.Sit
 end
 
-local controls: any = nil
-local function moveVector(): Vector3
-	if controls == nil then
-		controls = false
-		local ok, module = pcall(function()
-			local pm = player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 5)
-			return pm and (require(pm :: ModuleScript) :: any):GetControls()
-		end)
-		if ok and module then
-			controls = module
-		end
-	end
-	if controls then
-		local ok, v = pcall(function()
-			return controls:GetMoveVector()
-		end)
-		if ok and typeof(v) == "Vector3" then
-			return v
-		end
-	end
-	return Vector3.zero
-end
-
--- Studs from the root down to whatever's under it (the world's, not you), and how high the root
--- stands over your feet.
-local function heights(c: Model, h: Humanoid, r: BasePart): (number, number)
-	rayParams.FilterDescendantsInstances = { c }
-	local hit = workspace:Raycast(r.Position, Vector3.new(0, -2000, 0), rayParams)
-	local drop = if hit then r.Position.Y - hit.Position.Y else r.Position.Y - 2
-	local stand = if h.RigType == Enum.HumanoidRigType.R15 then h.HipHeight + r.Size.Y / 2 else 3
-	return drop, stand
-end
-
-local function firstPerson(c: Model): boolean
-	local cam = workspace.CurrentCamera
-	local head = c:FindFirstChild("Head") :: BasePart?
-	return cam ~= nil and head ~= nil and (cam.CFrame.Position - head.Position).Magnitude < FIRST_PERSON
-end
+local heights = Flight.heights
+local firstPerson = Flight.firstPerson
 
 -- The screen: grey edges, the mask's fog ------------------------------------------------------------
 
@@ -306,39 +250,6 @@ end
 
 -- Flight ------------------------------------------------------------------------------------------------
 
-local function bind()
-	local function onUp(_: string, state: Enum.UserInputState): Enum.ContextActionResult
-		vertical.up = state == Enum.UserInputState.Begin or state == Enum.UserInputState.Change
-		return Enum.ContextActionResult.Sink
-	end
-	local function onDown(_: string, state: Enum.UserInputState): Enum.ContextActionResult
-		vertical.down = state == Enum.UserInputState.Begin or state == Enum.UserInputState.Change
-		return Enum.ContextActionResult.Sink
-	end
-	ContextActionService:BindActionAtPriority(ACT_UP, onUp, true, PRIORITY, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
-	ContextActionService:BindActionAtPriority(
-		ACT_DOWN,
-		onDown,
-		true,
-		PRIORITY,
-		Enum.KeyCode.C,
-		Enum.KeyCode.LeftControl,
-		Enum.KeyCode.ButtonB
-	)
-	pcall(function()
-		ContextActionService:SetTitle(ACT_UP, "Up")
-		ContextActionService:SetTitle(ACT_DOWN, "Down")
-		ContextActionService:SetPosition(ACT_UP, UDim2.new(1, -130, 1, -310)) -- (over Run)
-		ContextActionService:SetPosition(ACT_DOWN, UDim2.new(1, -250, 1, -310)) -- (over Crouch)
-	end)
-end
-
-local function unbind()
-	ContextActionService:UnbindAction(ACT_UP)
-	ContextActionService:UnbindAction(ACT_DOWN)
-	vertical.up, vertical.down = false, false
-end
-
 local function hint()
 	if hinted then
 		return
@@ -362,192 +273,29 @@ local function hint()
 	pcall(HUD.notify, text, QUIET)
 end
 
+local function flying(): boolean
+	return Flight.is(SPEC)
+end
+
 local function engage(lift: boolean)
-	local c, h, r = bodyOf()
-	if flying or not c or not h or not r then
+	if flying() then
 		return
 	end
-	flying = true
-	local a = Instance.new("Attachment")
-	a.Name = "CareerOxygenFly"
-	a.Parent = r
-	local v = Instance.new("LinearVelocity")
-	v.Name = "CareerOxygenFly"
-	v.Attachment0 = a
-	v.RelativeTo = Enum.ActuatorRelativeTo.World
-	v.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-	v.MaxForce = math.max(r.AssemblyMass, 1) * (workspace.Gravity + 600)
-	local start = r.AssemblyLinearVelocity
-	vel = if lift then Vector3.zero else Vector3.new(start.X, math.max(start.Y, -20), start.Z)
-	v.VectorVelocity = vel
-	v.Parent = r
-	local o = Instance.new("AlignOrientation")
-	o.Name = "CareerOxygenFly"
-	o.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	o.Attachment0 = a
-	o.Responsiveness = TURN
-	o.MaxTorque = math.max(r.AssemblyMass, 1) * 4000
-	local look = r.CFrame.LookVector
-	local flat = Vector3.new(look.X, 0, look.Z)
-	yaw = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
-	o.CFrame = CFrame.lookAt(Vector3.zero, yaw)
-	o.Parent = r
-	att, lv, ao = a, v, o
-	h.PlatformStand = true
-	liftUntil = if lift then os.clock() + LIFT else 0
-	groundedFor = 0
-	bind()
-	local A = audio()
-	if A and typeof(A.loop) == "function" and not wind then
-		local ok, s = pcall(A.loop, "CareerOxygenWind", { Volume = 0, PlaybackSpeed = 0.3 })
-		wind = if ok then s else nil
+	if Flight.engage(SPEC, lift) then
+		hint()
 	end
-	hint()
 end
 
 local function disengage()
-	if not flying then
+	if not flying() then
 		return
 	end
-	flying = false
 	held = false
-	for _, x in { lv, ao, att } :: { Instance? } do
-		if x then
-			x:Destroy()
-		end
-	end
-	att, lv, ao = nil, nil, nil
-	unbind()
-	if wind then
-		wind:Destroy()
-		wind = nil
-	end
-	landedAt = os.clock()
-	local c, h, r = bodyOf()
-	if c and h and r and h.Health > 0 then
-		h.PlatformStand = false
-		-- (Not in a seat: a car boarded mid-flight, the scooter. A state change would pop you out.)
-		local seated = h.SeatPart ~= nil or h.Sit or player:GetAttribute("Riding") ~= nil
-		if
-			not seated
-			and not player:GetAttribute("Ragdoll")
-			and not player:GetAttribute("CareerDowned")
-			and not r.Anchored
-		then
-			local drop, stand = heights(c, h, r)
-			pcall(function()
-				h:ChangeState(
-					if drop <= stand + 1 then Enum.HumanoidStateType.GettingUp else Enum.HumanoidStateType.Freefall
-				)
-			end)
-		end
-	end
-end
-
--- Toward `target` from `from` by at most `step`.
-local function toward(from: Vector3, target: Vector3, step: number): Vector3
-	local d = target - from
-	local m = d.Magnitude
-	return if m <= step then target else from + d / m * step
+	Flight.disengage()
 end
 
 local function fly(dt: number)
-	local c, h, r = bodyOf()
-	local cam = workspace.CurrentCamera
-	local v, o = lv, ao
-	if not c or not h or not r or not cam or not v or not o or not v.Parent then
-		disengage()
-		return
-	end
-	local t = os.clock()
-	local left = (untilT() or now()) - now()
-	local drop, stand = heights(c, h, r)
-	lastDrop = drop
-	local above = drop - stand -- (feet over the ground)
-	v.MaxForce = math.max(r.AssemblyMass, 1) * (workspace.Gravity + 600) -- (loot picked up on the way)
-	local mv = moveVector()
-	local look = cam.CFrame.LookVector
-	local by = FreeLook.frame() or cam.CFrame -- (free look: the look at the press)
-	local dir = by.LookVector * -mv.Z + by.RightVector * mv.X
-	if dir.Magnitude > 1 then
-		dir = dir.Unit
-	end
-	local warnFor = math.max(O.Warn, drop / 70 + 1.5)
-	local ending = left < warnFor
-	if ending then
-		dir *= 0.6
-	end
-	local vert = (if vertical.up then 1 else 0) - (if vertical.down then 1 else 0)
-	local target = dir * O.Speed + Vector3.new(0, vert * O.Rise, 0)
-	if target.Magnitude > O.Speed then
-		target = target.Unit * O.Speed
-	end
-	local input = dir.Magnitude > 0.08 or vert ~= 0
-	if t < liftUntil then
-		target = Vector3.new(target.X, math.max(target.Y, LIFT_SPEED), target.Z)
-		input = true
-	elseif not input then
-		-- (hanging in the air: a slow drift, a little bob)
-		target = Vector3.new(math.noise(t * 0.25, 1.7) * 2.4, math.sin(t * 1.4) * 0.5, math.noise(t * 0.25, 8.3) * 2.4)
-	end
-	-- The last seconds: down to the ground, whatever you do.
-	if ending then
-		local need = math.clamp(math.max(above, 0) / math.max(left - 2, 0.3), DESCENT_MIN, DESCENT_MAX)
-		if above < SOFT then
-			need = math.min(need, math.max(3, above * 0.9))
-		end
-		target = Vector3.new(target.X, -need, target.Z)
-	end
-	-- Not over the ceiling; slow toward the ground; the town's edges push back.
-	if above > O.Ceiling - 30 and target.Y > 0 then
-		target = Vector3.new(target.X, target.Y * math.clamp((O.Ceiling - above) / 30, 0, 1), target.Z)
-	end
-	if above > O.Ceiling then
-		target = Vector3.new(target.X, math.min(target.Y, -(above - O.Ceiling) * 2), target.Z)
-	end
-	if above < 6 and target.Y < 0 then
-		target = Vector3.new(target.X, math.max(target.Y, -math.max(3, above * 2.5)), target.Z)
-	end
-	local p = r.Position
-	local push = Vector3.new(
-		math.max(0, BOX.x0 + EDGE - p.X) - math.max(0, p.X - (BOX.x1 - EDGE)),
-		0,
-		math.max(0, BOX.z0 + EDGE - p.Z) - math.max(0, p.Z - (BOX.z1 - EDGE))
-	)
-	if push.Magnitude > 0 then
-		target += push * 1.5
-	end
-	-- Ramp toward it (faster to slow down than to speed up).
-	local rate = O.Speed / math.max(O.Ramp, 0.05)
-	if target.Magnitude < vel.Magnitude then
-		rate *= DECEL
-	end
-	vel = toward(vel, target, rate * dt)
-	v.VectorVelocity = vel
-	-- Facing where the camera looks (flat), leaning into the way you go.
-	local flat = Vector3.new(look.X, 0, look.Z)
-	if flat.Magnitude > 0.05 then
-		yaw = flat.Unit
-	end
-	local base = CFrame.lookAt(Vector3.zero, yaw)
-	local hv = Vector3.new(vel.X, 0, vel.Z)
-	local fwd = math.clamp(hv:Dot(yaw) / O.Speed, -1, 1)
-	local side = math.clamp(hv:Dot(base.RightVector) / O.Speed, -1, 1)
-	local fp = firstPerson(c)
-	local lean = math.rad(if fp then LEAN_FP else LEAN_TP)
-	o.CFrame = base * CFrame.Angles(-fwd * lean, 0, -side * lean * 0.35)
-	-- The wind past you.
-	if wind then
-		local k = math.clamp(vel.Magnitude / O.Speed, 0, 1)
-		wind.Volume = 0.32 * k
-		wind.PlaybackSpeed = 0.3 + 0.25 * k
-	end
-	-- Down: at your feet, nothing held (the last seconds: whatever's held), not lifting off.
-	local settled = above <= 0.6 and vel.Y <= 0.5 and t >= liftUntil and (ending or not input)
-	groundedFor = if settled then groundedFor + dt else 0
-	if groundedFor >= LAND_HOLD then
-		disengage()
-	end
+	Flight.step(dt, { left = (untilT() or now()) - now(), warn = O.Warn })
 end
 
 -- Fire from the fingertips ------------------------------------------------------------------------------
@@ -562,7 +310,7 @@ local function fingertip(c: Model): Vector3?
 end
 
 local function canFire(): boolean
-	if not flying then
+	if not flying() then
 		return false
 	end
 	local hotbar = ctx and ctx.Hotbar
@@ -660,8 +408,8 @@ local function breathing(c: Model?)
 	end
 	local n = now()
 	local left = u - n
-	local drop = lastDrop
-	if not flying then
+	local drop = Flight.drop()
+	if not flying() then
 		local _, h, r = bodyOf()
 		drop = if c and h and r then heights(c, h, r) else 0
 	end
@@ -708,29 +456,24 @@ end
 
 local function step(dt: number)
 	local c, h, r = bodyOf()
-	if flying then
+	if flying() then
 		if not armed() then
 			disengage()
 		else
 			fly(dt)
-			if flying and stillHeld() and canFire() then
+			if flying() and stillHeld() and canFire() then
 				shoot(O.Cooldown)
 			end
 		end
 	elseif c and h and r and armed() then
-		local t = os.clock()
-		local drop, stand = heights(c, h, r)
-		if pendingLift then
-			pendingLift = false
-			engage(drop <= stand + 1.5)
-		elseif t - jumpAt < 0.35 then
-			jumpAt = -99
-			engage(true)
-		elseif drop > stand + OFF_EDGE and t - landedAt > REARM and h.FloorMaterial == Enum.Material.Air then
-			engage(false)
+		-- (A fresh breath: up off the ground. Later in the dose: a jump, or off a roof.)
+		local lift = Flight.takeoff(c, h, r, pendingLift)
+		pendingLift = false
+		if lift ~= nil then
+			engage(lift)
 		end
 	end
-	if not flying then
+	if not flying() then
 		held = false
 	end
 	breathing(c)
@@ -744,6 +487,7 @@ function Oxygen.init(c: any)
 	end
 	inited = true
 	ctx = c
+	Flight.init(c)
 	player:GetAttributeChangedSignal("CareerOxygenAt"):Connect(function()
 		-- (a fresh breath: up you go once it's taken)
 		pendingLift = typeof(player:GetAttribute("CareerOxygenAt")) == "number"
@@ -753,22 +497,10 @@ function Oxygen.init(c: any)
 	player:GetAttributeChangedSignal("CareerOxygenUntil"):Connect(function()
 		panted = false
 	end)
-	UserInputService.JumpRequest:Connect(function()
-		jumpAt = os.clock()
-	end)
 	player.CharacterAdded:Connect(function()
-		-- (a new body: the old one's constraints went with it)
-		flying = false
-		att, lv, ao = nil, nil, nil
-		vel = Vector3.zero
-		unbind()
-		if wind then
-			wind:Destroy()
-			wind = nil
-		end
+		-- (a new body: Flight let go of the old one's constraints with it)
 		held = false
 		pendingLift = false
-		landedAt = os.clock()
 	end)
 	RunService.RenderStepped:Connect(function(dt)
 		local ok, err = pcall(step, dt)

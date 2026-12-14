@@ -1677,6 +1677,12 @@ function Ram.blow(part: Instance, by: Player?, from: Vector3, look: Vector3): bo
 	return true
 end
 
+-- A flyer's body asked as a car's is (Career/Packs: a pack flown into `part` at speed). The same
+-- question and the same answers as FreeCar's (onKnock above), `body` in the car's place.
+function Ram.knock(part: BasePart, body: Model, vel: Vector3, at: Vector3, into: number, by: Player?)
+	return onKnock(part, body, vel, at, into, by, false)
+end
+
 -- Hooks ----------------------------------------------------------------------------------------------
 
 function Ram.init(game_: any, out_: any?, ctx_: any?)

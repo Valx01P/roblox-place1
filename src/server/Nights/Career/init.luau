@@ -25,6 +25,7 @@
 --   Demolish     a fireball's blast tearing a house apart (loose debris, settled, put back at 7 AM)
 --   Oxygen       100% oxygen: the mask, 45 s of flight, fire from the fingertips (client Career/Oxygen)
 --   Scooter      the electric scooter: built under your feet, crashes, bails, its headlight (client Career/Scooter)
+--   Packs        the flying packs, worn on your back and switched on and off (PackLooks: what they look like; client Career/Packs)
 --   Body         fall damage, the body upgrades' effects (Recovery, Conditioning), the headlamp
 --
 -- The parts are loaded defensively, in that order (PARTS): a missing or broken one is skipped
@@ -92,6 +93,7 @@ local PARTS = {
 	"Creatures",
 	"SpellBook", -- (the spell book's creeps, on the crew's side: after Monsters and Creatures)
 	"Scooter", -- (the electric scooter: ridden, crashed, folded away; before Body, which still hurts falls)
+	"Packs", -- (the flying packs: worn, switched on and off; after Scooter, which folds under one, before Body)
 	"Body", -- (falls, Recovery, Conditioning, the headlamp: after everything that hurts or moves you)
 }
 local mods: { [string]: any } = { Upgrades = Upgrades }
