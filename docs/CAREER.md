@@ -4076,3 +4076,29 @@ switch.
   not open yet; the daemon fell back to the first window listed, which was the owner's, and
   stopped their playtest. A named window that is not open is now refused, and so are the calls
   after it. `tools/studio/README.md` has the note.
+- **A locked door opens from the side it guards** (`server Search`, the `inside` option of
+  `Search.door`; `Neighborhood/Houses` and `LandmarkKit` name the side). The owner: "if we're on
+  the inside of a house, the entrace to the house or room we're should be openable ... any
+  door, either from a house, a room, etc". A house's outer door guards indoors; a room's door
+  guards the room (the study, a shop's back room and office, the station's staff door and
+  evidence room, the mansion's study, vault and service gate, each flat of the apartments).
+  Standing more than 0.6 studs to that side of the hinge, E unlocks it with the lock's click
+  and opens it; it stays unlocked. The lockpick and blowtorch prompts, which normally step
+  over "Open" on a locked door, stand aside on that side (`client Career/Carry`, `onInside`).
+  A cell door names no side: nobody lets themselves out of a cell. Seen live: a house's front
+  door from outside stays locked and from inside opens; 75 doors in the town, 36 locked, every
+  locked one has a side. Not tried: an inner door of a shop (the sides were set by reading
+  each plan), the blowtorch prompt on a steel door.
+- **Indoors keeps the outside's colours** (`client Career/World`, `INDOOR_OWN_LIGHT = false`).
+  The owner: "i still dont like that effect of when my camera view is in something considered
+  inside, then the colors of the outside view change". A room used to have a grade of its own
+  (exposure, tint, saturation, fog), so the yard through a window changed as the camera
+  crossed a doorway. Now a room wears the grade of the street or the woods it stands in, and
+  only its own dim fill differs (`INDOOR_AMBIENT`, the light on surfaces the sky cannot reach)
+  with the indoor dust and eye settings. Read live six studs either side of one door: the
+  sky's fill, exposure, fog, haze, tint, saturation and contrast are the same; the fill is the
+  one value that moves. `true` is the room's own grade as before.
+- **The party yard's fire pit has a flame** (`Neighborhood/init`, `partyYard`). The owner: "the
+  party house campfire has no flame". It was embers and a light. Three logs lean together over
+  them and a `Fire` burns on an upright part of its own (on the embers, a disc lying on its
+  side, the flame would lie sideways). Seen live.
