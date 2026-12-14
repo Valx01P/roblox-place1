@@ -101,6 +101,11 @@ local LOW = { least = 0.8, most = 80 } -- studs high at the least, studs² at th
 local CLEAN = Vehicles.Wreck.Knock.CleanBreak == true
 local CHAR = Color3.fromRGB(30, 26, 22)
 local DARK = Color3.fromRGB(38, 36, 34) -- a dead lamp's lens (as Career/Ram's)
+-- A lamp that comes off a building goes dark (2026-12-14, the owner: "i just see blinding lights
+-- after i rammed thru a house and went in, just blinding circles of light"): lightsOut below, and
+-- a lit panel's chunks (shatter). false: one that falls stays lit and neon where it lies, as it
+-- did.
+local LAMPS_OUT = true
 local TICK = 0.25
 -- 2026-12-14, the lead: "when im in a house and i have an axe, or a flame wand or pure oxygen, i
 -- expect when im inside, i can break walls betweens rooms to move quickly". A wall between two
@@ -591,6 +596,9 @@ end
 -- on `u` (after save(p): the morning puts them back as they were). One hidden lit the room from
 -- nowhere.
 local function lightsOut(u: Unit, p: BasePart)
+	if not LAMPS_OUT then
+		return
+	end
 	for _, d in p:GetDescendants() do
 		if d:IsA("Light") then
 			u.lights = u.lights or {}
@@ -778,7 +786,7 @@ local function crumble(
 	local na = math.clamp(math.round(s[a] / SHATTER.cell), 1, SHATTER.most)
 	local nb = math.clamp(math.round(s[b] / SHATTER.cell), 1, SHATTER.most)
 	-- (A lit panel's chunks: dark glass, as lightsOut leaves the lamp that falls whole.)
-	local neon = w.Material == Enum.Material.Neon
+	local neon = LAMPS_OUT and w.Material == Enum.Material.Neon
 	local color = if neon then DARK elseif NO_CHAR[w.Material] then w.Color else w.Color:Lerp(CHAR, 0.3)
 	local folder = rubbleFolder()
 	local now = os.clock()
