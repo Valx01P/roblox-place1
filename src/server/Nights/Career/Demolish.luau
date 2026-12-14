@@ -33,6 +33,9 @@
 --     The loot round it stays where it is (only what stood on a piece that went falls with it),
 --     the splintering's heard BITE_CRACK apart at the most, and nothing rumbles down. opts.force:
 --     how hard the pieces are flung, a share of a fireball's (1).
+--   • A wall to pieces (WALLS_SHATTER, 2026-12-14): a standing wall panel a blast or a bite takes
+--     isn't flung whole: it's hidden and its chunks are thrown through to the far side, come down
+--     and lie there as rubble that's no longer solid (see the switch). SHATTER.walls a blast.
 --   • A cave-in (2026-12-13, the lead: "houses aren't being destroyed to the degree they could
 --     be": a roof stood on air where its walls had gone, an upper floor over nothing). After
 --     anything comes loose, the building's looked over every CAVE.every for what still stands with
@@ -86,6 +89,30 @@ local FLAT = 3 -- studs: ...as flat as this
 local FLAT_AREA = 30 -- studs²: ...and this wide
 local CHAR = Color3.fromRGB(30, 26, 22)
 local TICK = 0.25
+-- 2026-12-14, the lead: "when im in a house and i have an axe, or a flame wand or pure oxygen, i
+-- expect when im inside, i can break walls betweens rooms to move quickly". A wall between two
+-- rooms came loose whole, went two studs and was anchored again where it stopped, upright and
+-- solid: no way through. With WALLS_SHATTER a standing wall panel (one plain block, thin, upright)
+-- that a blast or a bite takes goes to pieces instead: the wall itself is hidden (till the
+-- morning, like anything hidden) and chunks of it are thrown into the room behind, come down and
+-- are left lying as rubble, anchored and no longer solid: you walk over and through it.
+-- And after a bite (the axe, the staff, a car), whatever panel the cave-in then drops (the ceiling
+-- that stood on that wall) goes to pieces the same way, let fall: it came down whole across the
+-- way just cut. After a fireball's blast the cave-in is as it was: whole slabs, solid.
+-- false: a wall goes as one slab, as it did.
+local WALLS_SHATTER = true
+local SHATTER = {
+	thin = 1.6, -- studs: a panel is this thin at the most...
+	least = 3.5, -- ...and this long and this high at the least
+	cell = 2.6, -- studs: a chunk's side, about
+	most = 6, -- chunks along a side at the most
+	walls = 3, -- panels one blast shatters at the most, nearest first (the rest go whole)
+	speed = 12, -- studs/s: how fast the chunks are thrown at the least...
+	more = 16, -- ...and this much faster at a fireball's force (1)
+	rest = 1.5, -- seconds in before a chunk at rest is laid (anchored where it lies, not solid)...
+	life = 7, -- ...and any chunk at all is by now
+	cap = 260, -- chunks left lying about; past it the oldest go
+}
 local NO_CHAR = {
 	[Enum.Material.Glass] = true,
 	[Enum.Material.Neon] = true,
@@ -145,7 +172,16 @@ type Unit = {
 	count: number, -- parts in the air while loose
 }
 -- (lo, hi: the box round what last came loose in it, where the cave-in looks next.)
-type Building = { model: Instance, cf: CFrame, size: Vector3, units: { Unit }?, lo: Vector3?, hi: Vector3? }
+-- (smash: what last came loose in it was a bite's, so what the cave-in drops there goes to pieces.)
+type Building = {
+	model: Instance,
+	cf: CFrame,
+	size: Vector3,
+	units: { Unit }?,
+	lo: Vector3?,
+	hi: Vector3?,
+	smash: boolean?,
+}
 
 local ctx: any = nil
 local out: any = nil
@@ -161,6 +197,9 @@ local unitOf: { [BasePart]: Unit } = {} -- (every indexed part's piece: what sti
 local caving: { [Building]: number } = {} -- (passes left)
 local blasts = 0
 local crackAt = 0 -- (when a blast was last heard: BITE_CRACK)
+-- (WALLS_SHATTER: a wall's chunks still coming down, with when they were thrown; and the ones laid.)
+local chunks: { { p: BasePart, t0: number } } = {}
+local rubble: { BasePart } = {}
 local acc = 0
 
 local function heist(): boolean
@@ -498,9 +537,157 @@ local function resting(u: Unit, now: number, speed: number, spin: number): boole
 		and m.AssemblyAngularVelocity.Magnitude < spin
 end
 
+-- Walls to pieces (WALLS_SHATTER) ---------------------------------------------------------------------------
+
+local function rubbleFolder(): Instance
+	local root = ctx and ctx.root
+	local parent: Instance = if typeof(root) == "Instance" and root.Parent then root else workspace
+	local f = parent:FindFirstChild("CareerRubble")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "CareerRubble"
+		f.Parent = parent
+	end
+	return f
+end
+
+-- Every chunk gone (the morning, a new town).
+local function clearRubble()
+	for _, c in chunks do
+		c.p:Destroy()
+	end
+	for _, p in rubble do
+		p:Destroy()
+	end
+	table.clear(chunks)
+	table.clear(rubble)
+end
+
+-- A chunk come down: anchored where it lies and no longer solid (nothing a fallen wall leaves
+-- stands in the way). Past SHATTER.cap of them the oldest go.
+local function lay(p: BasePart)
+	p.AssemblyLinearVelocity = Vector3.zero
+	p.AssemblyAngularVelocity = Vector3.zero
+	p.Anchored = true
+	p.CanCollide = false
+	table.insert(rubble, p)
+	while #rubble > SHATTER.cap do
+		local old = table.remove(rubble, 1)
+		if old then
+			old:Destroy()
+		end
+	end
+end
+
+-- The axis (1, 2 or 3: X, Y, Z) a standing wall panel is thin along, or nil for anything else: one
+-- plain block, SHATTER.thin through at the most, SHATTER.least long and high, on its edge (`lying`:
+-- or lying flat, a floor or a ceiling: the cave-in's).
+local function panelAxis(u: Unit, alive: { BasePart }, lying: boolean?): number?
+	local w = u.main
+	if u.kind ~= "piece" or #alive ~= 1 or not w:IsA("Part") or w.Shape ~= Enum.PartType.Block then
+		return nil
+	end
+	local s = { w.Size.X, w.Size.Y, w.Size.Z }
+	local thin = 1
+	for i = 2, 3 do
+		if s[i] < s[thin] then
+			thin = i
+		end
+	end
+	local a, b = thin % 3 + 1, (thin + 1) % 3 + 1
+	if s[thin] > SHATTER.thin or s[a] < SHATTER.least or s[b] < SHATTER.least then
+		return nil
+	end
+	local cf = w.CFrame
+	local axis = if thin == 1 then cf.RightVector elseif thin == 2 then cf.UpVector else cf.LookVector
+	return if lying or math.abs(axis.Y) < 0.35 then thin else nil
+end
+
+-- The wall `u` (a panel, thin along `thin`) to pieces: hidden, and its chunks thrown through to
+-- the far side of it from `pos` (from `by`, struck edge on), `force` as hard as a fireball throws
+-- them; `drop`: let fall where they are instead (the cave-in's). Returns the chunks.
+local function shatter(u: Unit, thin: number, pos: Vector3, by: Player?, force: number, drop: boolean?): number
+	local w = u.main
+	local cf, size = w.CFrame, w.Size
+	local s = { size.X, size.Y, size.Z }
+	local a, b = thin % 3 + 1, (thin + 1) % 3 + 1
+	local na = math.clamp(math.round(s[a] / SHATTER.cell), 1, SHATTER.most)
+	local nb = math.clamp(math.round(s[b] / SHATTER.cell), 1, SHATTER.most)
+	local axis = if thin == 1 then cf.RightVector elseif thin == 2 then cf.UpVector else cf.LookVector
+	-- (which way is through: off the side the blow came from)
+	local side = (cf.Position - pos):Dot(axis)
+	if math.abs(side) < 0.05 then
+		local root = by and by.Character and by.Character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			side = (cf.Position - root.Position):Dot(axis)
+		end
+	end
+	local through = if side < 0 then -axis else axis
+	through = Vector3.new(through.X, 0, through.Z)
+	through = if through.Magnitude > 0.1 then through.Unit else axis
+	local color = if NO_CHAR[w.Material] then w.Color else w.Color:Lerp(CHAR, 0.3)
+	local folder = rubbleFolder()
+	local now = os.clock()
+	local made = 0
+	for i = 1, na do
+		for j = 1, nb do
+			local off, dim = { 0, 0, 0 }, { 0, 0, 0 }
+			dim[thin] = s[thin]
+			dim[a] = s[a] / na * 0.96
+			dim[b] = s[b] / nb * 0.96
+			off[a] = -s[a] / 2 + (i - 0.5) * s[a] / na
+			off[b] = -s[b] / 2 + (j - 0.5) * s[b] / nb
+			local c = Instance.new("Part")
+			c.Name = "Rubble"
+			c.Size = Vector3.new(dim[1], dim[2], dim[3])
+			c.CFrame = cf * CFrame.new(off[1], off[2], off[3])
+			c.Material = w.Material
+			c.MaterialVariant = w.MaterialVariant
+			c.Color = color
+			c.Transparency = w.Transparency
+			c.Reflectance = w.Reflectance
+			c.TopSurface = Enum.SurfaceType.Smooth
+			c.BottomSurface = Enum.SurfaceType.Smooth
+			c.CanTouch = false
+			c.CanQuery = false -- (no aim, bullet or reach stops on rubble)
+			c.Parent = folder
+			pcall(function()
+				c:SetNetworkOwner(nil)
+			end)
+			local out_ = c.Position - pos
+			out_ = Vector3.new(out_.X, 0, out_.Z)
+			local spread = if out_.Magnitude > 0.1 then out_.Unit * 0.3 else Vector3.zero
+			if drop then
+				c.AssemblyLinearVelocity =
+					Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-4, -1), rng:NextNumber(-3, 3))
+			else
+				local dir = (through + spread + Vector3.new(0, rng:NextNumber(0.1, 0.4), 0)).Unit
+				c.AssemblyLinearVelocity = dir * (SHATTER.speed + SHATTER.more * force) * rng:NextNumber(0.75, 1.25)
+			end
+			c.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), rng:NextNumber(-1, 1))
+				* 6
+			table.insert(chunks, { p = c, t0 = now })
+			made += 1
+		end
+	end
+	hideParts(u, { w })
+	u.state = "gone"
+	return made
+end
+
 -- Off it goes: from `pos` (the blast), `d` studs off, within `radius`, flung `force` as hard as a
--- fireball flings it. Returns the parts in the air.
-local function loosen(u: Unit, pos: Vector3, radius: number, d: number, by: Player?, force: number): number
+-- fireball flings it. Returns the parts in the air. `smash` (WALLS_SHATTER): "throw", a standing
+-- wall panel goes to pieces, thrown through; "drop", any panel does, let fall (the cave-in after a
+-- bite). Either counts as the one part it was.
+local function loosen(
+	u: Unit,
+	pos: Vector3,
+	radius: number,
+	d: number,
+	by: Player?,
+	force: number,
+	smash: string?
+): number
 	local alive: { BasePart } = {}
 	for _, p in u.parts do
 		if p.Parent then
@@ -537,6 +724,13 @@ local function loosen(u: Unit, pos: Vector3, radius: number, d: number, by: Play
 		hideParts(u, alive)
 		u.state = "gone"
 		return 0
+	end
+	if smash and WALLS_SHATTER then
+		local thin = panelAxis(u, alive, smash == "drop")
+		if thin then
+			shatter(u, thin, pos, by, force, smash == "drop")
+			return 1
+		end
 	end
 	u.saved = u.saved or {}
 	local saved = u.saved :: { [BasePart]: Saved }
@@ -820,7 +1014,7 @@ local function cavePass(b: Building, by: Player?): number
 		else
 			-- (Dropped: pushed down from just over it, a little off its middle so it turns.)
 			local over = c + Vector3.new(rng:NextNumber(-1.5, 1.5), 8, rng:NextNumber(-1.5, 1.5))
-			loud += loosen(u, over, 16, 8, by, CAVE.force)
+			loud += loosen(u, over, 16, 8, by, CAVE.force, if b.smash then "drop" else nil)
 			for _, p in u.parts do
 				went[p] = true
 			end
@@ -843,7 +1037,8 @@ end
 -- Something's come loose in `b` within `radius` of `pos`: it's looked over there for what hangs,
 -- pass after pass, till nothing does or CAVE.passes are done (hit again meanwhile: counted from
 -- there).
-local function cave(b: Building, by: Player?, pos: Vector3, radius: number)
+local function cave(b: Building, by: Player?, pos: Vector3, radius: number, bite: boolean)
+	b.smash = bite -- (a way cut through: what comes down behind it mustn't block it. See WALLS_SHATTER)
 	local r = Vector3.new(radius + 6, radius + 6, radius + 6)
 	disturbed(b, pos - r, pos + r + Vector3.new(0, 30, 0))
 	local running = caving[b] ~= nil
@@ -914,7 +1109,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 			pcall(Tools.blowBoards, pos, radius, by)
 		end
 	end
-	local n, doors, loud = 0, 0, 0
+	local n, doors, loud, smashed = 0, 0, 0, 0
 	local went: { [Instance]: boolean } = {} -- (every part torn loose: what loot stood on)
 	for _, c in cands do
 		local u = c.u
@@ -927,7 +1122,10 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 				loud += 1
 			end
 		elseif n < cap then
-			local k = loosen(u, pos, radius, c.d, by, force)
+			local k = loosen(u, pos, radius, c.d, by, force, if smashed < SHATTER.walls then "throw" else nil)
+			if u.state == "gone" and k == 1 then
+				smashed += 1 -- (a wall gone to pieces)
+			end
 			if k > 0 then
 				n += k
 				for _, p in u.parts do
@@ -940,7 +1138,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	trim()
 	if n > 0 or doors > 0 then
 		for _, b in hit do
-			cave(b, by, pos, radius) -- (and what that leaves hanging)
+			cave(b, by, pos, radius, bite) -- (and what that leaves hanging)
 		end
 	end
 	if n > 0 or doors > 0 then
@@ -973,12 +1171,30 @@ end
 
 local function step(dt: number)
 	acc += dt
-	if acc < TICK or #loose == 0 then
+	if acc < TICK or (#loose == 0 and #chunks == 0) then
 		return
 	end
 	acc = 0
 	local now = os.clock()
 	local floor = groundY() - 80
+	for i = #chunks, 1, -1 do
+		local c = chunks[i]
+		local p, age = c.p, now - c.t0
+		if not p.Parent or p.Position.Y < floor then
+			p:Destroy()
+			table.remove(chunks, i)
+		elseif
+			age > SHATTER.life
+			or (
+				age > SHATTER.rest
+				and p.AssemblyLinearVelocity.Magnitude < REST_SPEED
+				and p.AssemblyAngularVelocity.Magnitude < 1
+			)
+		then
+			table.remove(chunks, i)
+			lay(p)
+		end
+	end
 	for i = #loose, 1, -1 do
 		local u = loose[i]
 		local m = u.main
@@ -1033,6 +1249,7 @@ local function restore()
 	table.clear(touched)
 	table.clear(loose)
 	looseParts = 0
+	clearRubble()
 end
 
 -- Hooks ---------------------------------------------------------------------------------------------------
@@ -1070,6 +1287,7 @@ function Demolish.rebuild(_out: any?)
 	table.clear(touched)
 	table.clear(loose)
 	looseParts = 0
+	clearRubble()
 	table.clear(buildings)
 	table.clear(unitOf)
 	table.clear(caving)
@@ -1144,14 +1362,16 @@ function Demolish.debug(d: { [string]: any })
 		end
 		local inAir, settled, moved, indexed = Demolish.stats()
 		return string.format(
-			"debris: %d parts in the air (cap %d), %d pieces come down, %d moved this job, %d blasts · %d of %d buildings indexed",
+			"debris: %d parts in the air (cap %d), %d pieces come down, %d moved this job, %d blasts · %d of %d buildings indexed · wall chunks: %d coming down, %d lying",
 			inAir,
 			LOOSE_MAX,
 			settled,
 			moved,
 			blasts,
 			indexed,
-			#buildings
+			#buildings,
+			#chunks,
+			#rubble
 		)
 	end
 end
