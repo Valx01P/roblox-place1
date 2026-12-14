@@ -62,6 +62,25 @@ local BACK_OUT = true
 -- the window as they were.
 local CLEAN_BREAK = true
 
+-- A person in a car's way is run down, not a wall (2026-12-14; found testing the clean break
+-- above, and the same on the street). A player in a car's way always was: the car's through them,
+-- they're knocked flat, and it costs the car Wreck.Body + speed × BodyPerSpeed (3 or 4 hp) and a
+-- tenth of its speed. A night's bystander (a resident, a clerk, someone on the pavement) was
+-- knocked flat or killed the same way, but their body was a wall to the car first: it stopped
+-- dead against the homeowner in the room it had just broken into (5 rams of 22), took a crash's
+-- wear for it (14 to 50 hp seen, at 17 to 53 studs/s) on top of the 3 or 4, and at 40 mph, which
+-- CAR_QUICK's car is doing in 1.6 s, it went up on them like on a wall (seen at 58 studs/s,
+-- against a guard on a lawn). Read as Vehicles.Wreck.RunDown by server Vehicles/FreeCar
+-- (isIgnorable): a bystander on their feet is no wall to a car going over 9 studs/s (7 mph: what
+-- knocks them flat), so the car goes on through and they're run down by the rule that was
+-- always there. Slower, they're a wall still. And one who's down, knocked out where a car left
+-- them, is driven over at any speed till they get up, as a dead one always was: lying against the
+-- car that had run them down, they held it where it stood (seen in Studio: a homeowner lying at
+-- the tail of a car that had gone through the house, which backed 1.6 studs in 6 s on the pedal;
+-- a knocked-out guard laid behind the tail at a floor's height held it 3 times of 3, 0.7 to 1.5
+-- studs in 4 s, and is backed over now, 38 studs in the same 4 s, 3 of 3). false: as it was.
+local RUN_DOWN = true
+
 -- A quicker car (2026-12-14, the owner: "i feel like the car should accelerate and reach top speed
 -- at least twice as fast, right now its so slow, i can barely reach 40mph with it haha", "like i
 -- should be able to reach 60mph in the car"). It topped out at 62 studs/s, 46 on the speedo, and
@@ -251,6 +270,7 @@ Vehicles.SpeedUnit = "MPH"
 -- solid, at least HeadOn of it head on, and it goes up instead.
 Vehicles.Wreck = {
 	SoftWear = SOFT_WEAR, -- (the switch at the top of this file)
+	RunDown = RUN_DOWN, -- (the switch at the top of this file)
 	LightCrash = if QUIET_LIGHT_CRASH then 0.5 else 1, -- (the switch at the top of this file)
 	CrashFree = 9,
 	CrashMult = 1.15, -- (20 studs/s into a wall ≈ 13; 35 ≈ 30)

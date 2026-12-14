@@ -52,6 +52,7 @@ local FLOOR_STEP = 0.5 -- studs over a wheel: ground this much higher is a step 
 local FLOOR_DROP = 0.8 -- studs under a wheel: ground this much lower, or none, and a floor's looked for over the probe...
 local FLOOR_OVER = 2.4 -- ...this far up from its top
 local KILL_SPEED = 26 -- studs/s: a person hit this fast is killed, slower only knocked flat
+local RUN_SPEED = 9 -- studs/s: over this a car knocks a person flat (pedestrians), and runs a bystander down (isIgnorable)
 local HURL_COOLDOWN = 2.5
 local HURL_SOFT = 3 -- s after a creature throws a car: nothing it lands on or into takes anything off it
 -- FreeCar.onSmash(fn(part, carModel, speed, driver?)): a night that has breakable glass (Career's
@@ -286,6 +287,8 @@ local downForNow: { [BasePart]: boolean } = setmetatable({}, { __mode = "k" }) :
 -- and ground to the wheels still.
 local overFloor: { [BasePart]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
+local world = {}
+
 local function isIgnorable(part: BasePart): boolean
 	local known = ignorable[part]
 	if known ~= nil then
@@ -312,6 +315,19 @@ local function isIgnorable(part: BasePart): boolean
 		-- are something to hit, and they throw the car: hurl.)
 		local runDown = kind ~= nil and not BIG[kind]
 		local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+		-- (A night's bystander on their feet, in the way of the car being stepped, and it's going
+		-- fast enough to knock them flat: run down, as a player is (pedestrians), not a wall.
+		-- Wreck.RunDown. Asked again every time: slower, they're a wall. And one who's down, knocked
+		-- out where the car left them (BystanderDown, till they get up): a body on the road, driven
+		-- over at any speed, to the wheels as to the body. Seen in Studio: the homeowner it had run
+		-- down lay against its tail, and it couldn't back off the lawn, 6 s on the pedal.)
+		if model ~= nil and not dead and Vehicles.Wreck.RunDown and model:GetAttribute("Bystander") ~= nil then
+			local c = (world :: any).by
+			if model:GetAttribute("BystanderDown") == true or (c and c.sim.vel.Magnitude > RUN_SPEED) then
+				downForNow[part] = true
+				return true
+			end
+		end
 		local through = dead or runDown or (model ~= nil and model:GetAttribute("CarIgnore") == true)
 		if through then
 			v = true
@@ -399,8 +415,6 @@ local function cast(origin: Vector3, dir: Vector3, params: RaycastParams): Rayca
 	end
 	return nil
 end
-
-local world = {}
 
 -- The creature `part` is the body of, alive: one of Minions' (the big one is the only kind that's
 -- something to hit: isIgnorable), or a night's monster.
