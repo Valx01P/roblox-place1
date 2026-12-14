@@ -1190,7 +1190,7 @@ combinations. (z < 0 is north.)
 | Apartments (70 × 50) | W1 Main St at x -410, south side · W2 Mill Rd at x -20, south side · W3 Rail St at z 160, west side |
 | Shop (80 × 60) | S1 Main St at x -430, north side · S2 County Rd 9 at x 480 · S3 Mill Rd at x 140, north side |
 | Abandoned (90 × 70) | A1 Hollow Lane's end · A2 Quarry Road's end · A3 Rail Street's long end |
-| GasStation (70 × 50) | G1 County Rd 9 at x 340, south side · G2 Main St at x -340, north side · G3 Mill Rd at x -20, north side |
+| GasStation (76 × 54) | G1 County Rd 9 at x 340, south side · G2 Main St at x -340, north side · G3 Mill Rd at x -20, north side |
 | Park (190 × 178) | K1 the loop's north block (x ±95, z -204..-26) · K2 its south block (z 6..186) |
 
 **Plots** (`out.Plots`, also the `plots` argument): `Mansion`, `Police`, `Apartments`, `Shop`,
@@ -1835,7 +1835,7 @@ somewhere in town too, probably would have pretty bad loot there".
   - No loot, no people, no `out.Houses` entry. Creatures may cross it like any open ground.
   - Nothing floats. It's within the part budget: prefer CreatorStore models when present
     (`Fountain`, `ParkBench`), else your own build.
-- **A gas station (L builds, T reserves the plot), every town.** A plot of about 70 × 50 on a
+- **A gas station (L builds, T reserves the plot), every town.** A plot of about 76 × 54 (it was 70 × 50 until 2026-12-13) on a
   through road:
   - pumps under a lit canopy, a small shop (`kind = "GasStation"`, tier 0.4), shelves of
     snacks, a counter with a register, a back room;
@@ -2023,15 +2023,16 @@ behind its lot, like the jewelry store.
   downlights.
 - Also outside: the price sign on its pylon (blank lit panels), an air machine, 3 parking bays,
   a dumpster, an ice chest and a propane cage.
-- The 30 × 18 shop has an unlocked glass Front door. Inside: three snack gondolas, drinks coolers
+- The 36 × 22 shop (30 × 18 until 2026-12-13) has an unlocked glass Front door. Inside: four snack
+  gondolas, two banks of drinks coolers
   (solid glass doors with CanQuery off), a coffee counter, and the counter with the register, a
   gift-card stand and the stock rack behind it.
 - Behind a locked staff door: the back room (racks, desk, CCTV screen, boxes, a mop sink) and the
   locked back door out to the side walk.
 - The clerk: `house.posts = { clerk }`. The same spot is also the "shop counter" room's one
   `people` spot. Residents takes one clerk from the posts.
-- Rooms and loot spots: "shop aisles" 17, "shop counter" 5, "back room" 7 (29 in all).
-- 4 windows, 3 doors, 1 camera, no routes, 4 corners, no safe. About 300 parts and 12 lights.
+- Rooms and loot spots: "shop aisles" 25, "shop counter" 5, "back room" 9 (39 in all).
+- 5 windows, 3 doors, 1 camera, no routes, 4 corners, no safe. 365 parts and 14 lights.
 - Creator Store, optional: `Career/GasPump`, `CashRegister`, `OfficeDesk`, and the plain
   `TrashCan` and `FireExtinguisher`.
 
@@ -3942,3 +3943,37 @@ punches though".
   of 3", then "out cold"; two punches broke the gas station's front window; one punch took the
   big one from 28.0 to 27.8 and provoked it. **Not seen:** the punch's arm on screen, guards,
   officers, a second player, and the 8 s window running out.
+
+## A bigger gas station, and garages that fit their cars (agent; seen live)
+
+The owner: "making the gas station a bit bigger would be nice"; "for some of the garage homes,
+the garage is way too small for the car".
+
+- **The shop is 36 × 22 outside** (was 30 × 18): the sales floor is 35.2 × 14.35 inside (was
+  29.2 × 11.35, one and a half times the floor) and the back room 35.2 × 6.35. Four gondolas,
+  two banks of coolers, a third stock rack in the back room and a fifth window. The front door,
+  the counter, the clerk's post and the staff door are 6 studs further right. The rooms keep
+  their names and meaning; loot spots went from 29 to 39 (aisles 25, counter 5, back room 9).
+- **Its plot is 76 × 54** (`Layout`'s `SIZES.GasStation`, was 70 × 50). The forecourt is
+  unchanged and is measured from the plot's left edge. With the station on County Road 9 the
+  house lot beside it takes a farmhouse where a ranch no longer fits (about one town in
+  fifteen); the number of houses does not change.
+- **A ranch home's garage is 22 × 36 with 12.2-high walls** (was 22 × 24 and 9): 21.4 × 35.4
+  inside, with a doorway 21.4 × 10.8 (was 7.2 high, and 5.8 under the rolled-up door), sized
+  for the pickups (10.6 wide, 9.6 tall, 26.6 long). Before, the door was lower than the SUV,
+  the minivan and the pickups, and the garage was shorter inside than a pickup. The door is now
+  run back under the ceiling. Only ranch homes have garages.
+- **The parked car stands in the garage** (`Career/Parked` `spotCF`, `house.garageBay`). It
+  used to stand mid-driveway, 11 studs in front of the door, where a pickup's nose went through
+  the head of the doorway. The bench, the shelves and the loot keep 2.5 studs off the biggest
+  car's footprint. The garage's roof, gable ends, ceiling and door carry `CarIgnore`, because
+  FreeCar finds the ground under a new car from 40 studs up; `Parked` first checks that a new
+  car would land on the slab, and otherwise uses the driveway as before.
+- Measured offline by the agent over 220 built towns (every car kind inside all 356 garages,
+  every loot spot reachable, all three of the station's doors walkable).
+- **Seen live:** in a test build that parked a car at every house (a change to the count that
+  was not committed), both garage homes had a bronze pickup inside, square, on its tyres, clear
+  of the walls and under the doorway's head; the shop's floor measured 38 studs clear end to
+  end past the clerk, with the counter, the camera and the gondolas in place. **Not seen:**
+  driving a car out of a garage and back in, the staff door and back room, the ATM's place on
+  the new wall, and the station at its other two sites.
