@@ -4284,3 +4284,28 @@ switch.
   lesson from this change: `Enum.Material.CorrugatedMetal` does not exist, the compile check
   passes it, and every house stopped building after its walls; the test script now prints any
   "failed:" line from the console after a rebuild.
+- **Creatures keep their bodies out of walls** (`server/Clearance`, new; `Clearance.ON`, and
+  `tools/studio/dbg.py walls on|off` flips it in a running game). The owner: "i can see
+  monsters and their arms clipping through houses while they see me, not good", then "i still
+  see too mch of monsters and their arms clipping thru the wall". An enemy collides at its root
+  and torso only, so its arms and legs went a stud and more through a 0.8 wall whenever it
+  walked up to one or bit beside one. Every walker now has a measured body (its reach walking
+  and its longer reach in a bite) and once a step its box is kept clear of each wall's
+  footprint: it slides along, backs off, keeps to the middle of a doorway. A bite's swing
+  plays at the share of its reach that fits where it stands; nothing bites, grabs or mauls
+  through a wall; spawn spots keep clear of buildings. A porch post is not a wall. Seen live
+  on master: 28 creatures brought onto the test player stood against a house's window, 215
+  samples of every body part against every Shell, Windows and Doors part: nothing through a
+  wall, the glass or a door. Still wrong, and there before this change: a pack that converges
+  climbs on itself and some end on the roof with feet or a head half a stud into the roof or a
+  ceiling; limbs pass through thin bars (a 0.4 rail outside the apartments, porch railings).
+- **They lose whoever goes indoors** (`Career/Creatures`, `INDOORS = true`; `false`: they came
+  to the wall or the front door as before). The owner: "for some reason monsters are able to
+  see me from inside a house, that shouldnt work, and even if i was, they should lose
+  insterest when i am". A quiet noise made indoors is not heard from outside; a loud one, a
+  lure or a hit from in there brings a creature to a spot `STANDOFF = 5` studs off the
+  building, where it looks about `LINGER = 6` seconds and goes home; a chase ends the same way
+  the moment its prey is indoors, the teacher's too. An open door or a broken window changes
+  none of it. Seen live on master: a mob chasing and biting the test player outside; the
+  player put inside the house; within the next 14 seconds none of them had the player as its
+  target and all were walking off.
