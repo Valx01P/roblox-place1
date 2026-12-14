@@ -15,6 +15,9 @@
 --     at base anyone carries it.
 --   • Models are small part builds (a TV is a body, glass, a neck and a foot), or the sanitized
 --     Creator Store model when ServerStorage.CreatorStore has one (the globe, the teddy...).
+--     Those are the old looks. A kind with a new look (Career/LootLooks: a generated mesh or a
+--     better build, docs/LOOT-MODELS.md) wears that instead, while Shared.CareerLooks says so:
+--     its switch off, or the kind listed there, and it's the old look again.
 --   • spawnHeist(out) fills Neighborhood's room spots (a weighted pick by the room's name, so
 --     the kitchen has the microwave), and puts the throwable rocks down at out.Rocks.
 --   • Phase 2: 60-odd kinds. Each belongs to some kinds of building (`places`: the tech shop's
@@ -36,6 +39,7 @@ local Seated = require(ReplicatedStorage.Shared.Seated)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Storage = require(script.Parent.Storage)
 local Handling = require(script.Parent.Handling)
+local LootLooks = require(script.Parent.LootLooks)
 
 local Loot = {}
 
@@ -1811,7 +1815,7 @@ local function buildIconModels()
 	f.Name = "CareerLootModels"
 	for i, kind in CATALOGUE do
 		local ok, m = pcall(function(): Model?
-			return (fromStore(kind)) or (fromParts(kind))
+			return (LootLooks.build(kind.id)) or (fromStore(kind)) or (fromParts(kind))
 		end)
 		if ok and m then
 			m.Name = kind.id
@@ -1984,10 +1988,12 @@ function Loot.kind(id: string): Kind?
 	return byId[id]
 end
 
--- Which look a kind wears: "store" (a Creator Store model) or "parts" (its build here).
-function Loot.lookOf(id: string): string
+-- Which look a kind wears: "mesh" or "build" (its new look, Career/LootLooks), else "store" (a
+-- Creator Store model) or "parts" (its build here). `old`: which of the old two it would be.
+function Loot.lookOf(id: string, old: boolean?): string
 	local kind = byId[id]
-	return if kind and kind.store and template(kind.store) then "store" else "parts"
+	local new = if old then nil else LootLooks.kindOf(id)
+	return new or (if kind and kind.store and template(kind.store) then "store" else "parts")
 end
 
 -- What a loot model is, as a bag / car / truck entry.
@@ -2024,11 +2030,12 @@ end
 -- A loot model with its base centre on `cf` (front -Z). `item`: a LootId, or an entry
 -- { id, value?, name? } (a value given is kept; otherwise one's rolled, × opts.tier). opts.heist:
 -- into the heist's folder (cleared at 7 am), else the base camp's; default by CareerPhase.
--- opts.house: a house id.
+-- opts.house: a house id. opts.look = "old": its old look, whatever Shared.CareerLooks says (the
+-- gallery's before-and-after).
 function Loot.spawnAt(
 	item: any,
 	cf: CFrame,
-	opts: { heist: boolean?, house: string?, parent: Instance?, tier: number? }?
+	opts: { heist: boolean?, house: string?, parent: Instance?, tier: number?, look: string? }?
 ): Model
 	local id = if typeof(item) == "table" then tostring(item.id) else tostring(item)
 	-- (dropped gear, Storage's entry: its own look, never a catalogue kind)
@@ -2038,7 +2045,13 @@ function Loot.spawnAt(
 	if gear then
 		model, handle = Storage.gearModel(gear)
 	elseif kind then
-		local m, h = fromStore(kind)
+		local m: Model?, h: BasePart? = nil, nil
+		if not (opts and opts.look == "old") then
+			m, h = LootLooks.build(kind.id)
+		end
+		if not (m and h) then
+			m, h = fromStore(kind)
+		end
 		if m and h then
 			model, handle = m, h
 		else
