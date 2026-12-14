@@ -98,6 +98,8 @@ local FLOOR_GAP = 7 -- studs of height that are a floor apart, where a building'
 local FLOOR_SIGHT = 0.6 -- of a sight range: how far anyone sees onto another floor (by a true line)
 local LINE_COOLDOWN = 120 -- once someone's said a line ("What was that?", "Help!"), not that line again for this long
 local WHAT_HOME_GAP = 30 -- ...and "What was that?" from nobody else in that building for this long (no chorus)
+local HELP_CROWD = 3 -- "Help!" from this many of one building's people at a time: the rest of a crowd run without a word...
+local HELP_CROWD_GAP = 10 -- ...this many seconds from the first of them (a party's seventeen guests were a wall of it)
 local WALL_MARGIN = 1.6 -- where anyone stands or crouches, their middle is this far off any wall
 local CALM_AFTER = 45 -- a fright lasts this long after they last saw you
 local WALK = 7
@@ -805,29 +807,30 @@ end
 -- (Handling's CarryingHeavy: a job's big loot, as the police's "caught at it"), wanted for hurting
 -- an officer (Cops.isWanted), or wanted on the HUD (the police are after them now). Not a gun
 -- merely held, a bag on their back or a tool in their hand: with what's out there at night
--- everyone goes armed, and passing by is passing by.
-function kit.criminal(p: Player): (string?, boolean)
+-- everyone goes armed, and passing by is passing by. The third result: it's something they did
+-- just now (true), not something they are (carrying, wanted).
+function kit.criminal(p: Player): (string?, boolean, boolean)
 	local c = crimes[p]
 	if c then
 		local t = os.clock()
 		if t - c.hurtAt <= CRIME_FRESH then
-			return c.hurtWhy, true
+			return c.hurtWhy, true, true
 		elseif t - c.at <= CRIME_FRESH then
-			return c.why, false
+			return c.why, false, true
 		end
 	end
 	if p:GetAttribute("CarryingHeavy") == true then
-		return "carrying something heavy", false
+		return "carrying something heavy", false, false
 	end
 	local cops = kit.part("Cops")
 	if cops and type(cops.isWanted) == "function" and cops.isWanted(p) == true then
-		return "wanted (hurt an officer)", false
+		return "wanted (hurt an officer)", false, false
 	end
 	local wantedUntil = p:GetAttribute("CareerWantedUntil")
 	if typeof(wantedUntil) == "number" and wantedUntil > workspace:GetServerTimeNow() then
-		return "wanted (the police are after them)", false
+		return "wanted (the police are after them)", false, false
 	end
-	return nil, false
+	return nil, false, false
 end
 
 -- Going by: at no crime, and on the road, in a car out of doors, or a customer at a shop that's
@@ -851,13 +854,15 @@ end
 -- (worth a look, never a call) or nil (nobody's business); then why, and whether it's violence.
 -- The rule's in the section's head.
 function kit.suspicion(p: Player, pos: Vector3, house: any, guarded: boolean?, unit: any?): (string?, string, boolean)
-	local crime, violent = kit.criminal(p)
+	local crime, violent, doing = kit.criminal(p)
 	local kind = house.kind
 	if (kind == "Party" or OPEN[kind]) and not kit.troubleAt(house, p) then
-		-- (Open to them: a guest, a customer, wherever in it they go and whatever they hold.
-		-- Violence in sight is still violence; and the shop minds any crime in its sight as a
-		-- house would, where the party doesn't care what leaves with whom.)
-		if crime and (violent or kind ~= "Party") then
+		-- (Open to them: a guest, a customer, wherever in it they go, whatever they hold or
+		-- carry and whoever is after them. Violence in sight is still violence; and the shop
+		-- minds its glass and its locks being broken in front of it, where the party doesn't
+		-- care. The lead, 2026-12-13: nobody there cries out or calls "unless you get
+		-- aggressive and start hitting them or shooting around the area".)
+		if crime and (violent or (kind ~= "Party" and doing)) then
 			return "alarm", crime, violent
 		end
 		return nil, if kind == "Party" then "a guest at the party" else "a customer", false
@@ -969,6 +974,10 @@ local spoke: { [string]: { [any]: number } } = {
 	what = setmetatable({}, { __mode = "k" }) :: any,
 	help = setmetatable({}, { __mode = "k" }) :: any,
 }
+-- (The cries of one building going on now: { at: when the first was, n: how many since }.)
+local cries: { [any]: { at: number, n: number } } = setmetatable({}, { __mode = "k" }) :: any
+-- (Up again after a knock: their cry is theirs whatever the crowd's doing, kit.cameRound.)
+local roused: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 function kit.maySay(who: any, what: string, house: any, t: number): boolean
 	local last = spoke[what]
 	if t - (last[who] or -math.huge) < LINE_COOLDOWN then
@@ -979,7 +988,21 @@ function kit.maySay(who: any, what: string, house: any, t: number): boolean
 			return false
 		end
 		last[house] = t
+	elseif house ~= nil and not roused[who] then
+		-- (A crowd's "Help!": HELP_CROWD voices, and the others' is lost in theirs. It counts
+		-- as said, so they don't take it up one after another as the first ones stop.)
+		local c = cries[house]
+		if not c or t - c.at >= HELP_CROWD_GAP then
+			c = { at = t, n = 0 }
+			cries[house] = c
+		end
+		if c.n >= HELP_CROWD then
+			last[who] = t
+			return false
+		end
+		c.n += 1
 	end
+	roused[who] = nil
 	last[who] = t
 	return true
 end
@@ -988,6 +1011,7 @@ end
 -- try and call 911 again"). The question keeps its wait.
 function kit.cameRound(who: any)
 	spoke.help[who] = nil
+	roused[who] = true
 end
 
 -- Seconds till `who` may say each line again (0: now): "What was that?", then "Help!".
