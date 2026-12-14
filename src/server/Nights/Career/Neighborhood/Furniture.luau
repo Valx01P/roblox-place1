@@ -18,18 +18,23 @@
 
 local CollectionService = game:GetService("CollectionService")
 
+local Detail = require(script.Parent.FurnitureDetail)
 local Parts = require(script.Parent.Parts)
 local SafeLook = require(script.Parent.Parent.SafeLook)
 
 local Furniture = {}
 
 -- THE SWITCH for the detailed builds (2026-12-14). The owner: "ideally if you can, you'd also
--- make things like sinks and toilets look more detailed too, even though they are destroyable".
--- true: the plumbing is built in detail (the toilet, the vanity and its mirror, the tub, the
--- kitchen counter's sink, the gas station's mop sink, the cells' steel toilets), still out of
--- plain parts that break like the rest. false: every piece is built exactly as it was before
--- that day. The old builds are kept, each one under its builder's `if not DETAILED_FIXTURES`.
--- Other files read it as `Furniture.detailed` (GasStation's mop sink).
+-- make things like sinks and toilets look more detailed too, even though they are destroyable",
+-- then: "but yeah, just try to make every object inside a house, furniture or otherwise, more
+-- detailed and polised, and whatever other overly simple and blockey assets", and of the
+-- abandoned house's cellar: "also improve the model of the lamp down there and whatever other
+-- assets".
+-- true: the furniture and the fittings are built in detail, by Neighborhood/FurnitureDetail (the
+-- plumbing, the kitchen, the living room, the bedrooms, the basement), still out of plain parts
+-- that break like the rest. false: every piece is built exactly as it was before that day, by
+-- the builders below, which are untouched.
+-- Other files read it as `Furniture.detailed` (the landmarks' own fittings, the cellar).
 local DETAILED_FIXTURES = true
 Furniture.detailed = DETAILED_FIXTURES
 
@@ -74,42 +79,6 @@ end
 
 local function spots(): Spots
 	return { loot = {}, big = {} }
-end
-
--- Detailed pieces (DETAILED_FIXTURES) -----------------------------------------------------------------
--- A detailed piece is one Model with its body as the PrimaryPart. Career/Demolish takes a
--- furniture Model as one rigid piece (welded to that part), so the taps, lids and knobs go with
--- the body they are on: nothing small is left hanging where the piece stood, and the morning
--- puts all of it back. (The old builds are loose parts in the room's folder, each its own piece.)
--- Names: nothing here is called "Inside" (Demolish never moves that) or holds one of Albedo's
--- skip words (Hole, Pit, Gap, Slot...), so every colour goes through Map/Albedo like the rest.
-local SMOOTH = M.SmoothPlastic
-local CHROME = Color3.fromRGB(214, 218, 222) -- taps, handles, levers (Metal reads darker than its colour)
-local DRAIN = Color3.fromRGB(74, 76, 80)
-local SEAT = Color3.fromRGB(178, 180, 178) -- a toilet's seat and lid: a shade off the porcelain
-local BOWL = Color3.fromRGB(136, 144, 150) -- the shade inside a bowl or a basin
-local WATER = Color3.fromRGB(80, 114, 134)
-
--- A cylinder `len` long and `d` across, centred on `cf`, its axis along the piece's "x", "y" or
--- "z". `solid`: it collides and casts a shadow (Parts.part); otherwise a detail (Parts.deco).
-local function rod(
-	m: Instance,
-	cf: CFrame,
-	d: number,
-	len: number,
-	axis: string,
-	color: Color3,
-	material: Enum.Material?,
-	solid: boolean?,
-	props: { [string]: any }?
-): Part
-	local turn = if axis == "y"
-		then CFrame.Angles(0, 0, math.rad(90))
-		elseif axis == "z" then CFrame.Angles(0, math.rad(90), 0)
-		else CFrame.identity
-	local p = (if solid then part else deco)(m, Vector3.new(len, d, d), cf * turn, color, material, props)
-	p.Shape = Enum.PartType.Cylinder
-	return p
 end
 
 -- Pieces -------------------------------------------------------------------------------------------
@@ -209,46 +178,7 @@ function B.floorlamp(p, cf, _rng, o)
 	return spots()
 end
 
--- The kitchen counter, detailed: the worktop is four slabs round a steel sink sunk into it (two
--- bowls, a drain, a swan-neck tap with its lever), on the cabinet. The sink is where the old one
--- was (the same end, the same 2 studs of worktop), so the loot spots are the old ones, on the
--- long slab. `o.old`: the abandoned house's (dull steel, a stained bowl).
-local function counter(p: Instance, cf: CFrame, rng: Random, o: { [string]: any }): Spots
-	local len = o.w or 10
-	local cab = Parts.jitter(rng, o.cabinet or C.Cabinet, 0.08)
-	local steel = if o.old then Color3.fromRGB(112, 108, 100) else CHROME
-	local m = Parts.model("Counter", p)
-	m.PrimaryPart = part(m, Vector3.new(len, 2.8, 2.2), at(cf, 0, 1.4, 0.1), cab, M.Wood, { Name = "Cabinet" })
-	local sx = len / 2 - 1.8
-	local x0, x1 = -len / 2 - 0.05, len / 2 + 0.05
-	local a, b = sx - 1, sx + 1
-	local top = { Name = "Worktop" }
-	part(m, Vector3.new(a - x0, 0.3, 2.5), at(cf, (x0 + a) / 2, 2.95, 0), C.Counter, M.Marble, top)
-	part(m, Vector3.new(x1 - b, 0.3, 2.5), at(cf, (x1 + b) / 2, 2.95, 0), C.Counter, M.Marble, top)
-	part(m, Vector3.new(2, 0.3, 0.5), at(cf, sx, 2.95, -1), C.Counter, M.Marble, top)
-	part(m, Vector3.new(2, 0.3, 0.8), at(cf, sx, 2.95, 0.85), C.Counter, M.Marble, top)
-	local basin = if o.old then Color3.fromRGB(96, 92, 84) else C.Steel
-	deco(m, Vector3.new(2, 0.05, 1.2), at(cf, sx, 2.825, -0.15), basin, M.Metal, { Name = "Basin" })
-	deco(m, Vector3.new(0.1, 0.2, 1.2), at(cf, sx + 0.2, 2.95, -0.15), basin, M.Metal, { Name = "Basin" })
-	rod(m, at(cf, sx - 0.45, 2.86, -0.15), 0.28, 0.02, "y", DRAIN, M.Metal, false, { Name = "Drain" })
-	rod(m, at(cf, sx, 3.55, 0.82), 0.16, 0.9, "y", steel, M.Metal, false, { Name = "Tap" })
-	rod(m, at(cf, sx, 3.94, 0.5), 0.13, 0.76, "z", steel, M.Metal, false, { Name = "Tap" })
-	deco(m, Vector3.new(0.42, 0.08, 0.1), at(cf, sx + 0.3, 3.22, 0.82), steel, M.Metal, { Name = "Tap" })
-	-- (the wall cabinets over it: their own piece, on the wall, as they were)
-	deco(p, Vector3.new(len, 2.4, 1.2), at(cf, 0, 7.3, 0.6), cab, M.Wood)
-	local s = spots()
-	local x = -len / 2 + 1.4
-	while x < sx - 2 do
-		table.insert(s.loot, at(cf, x, 3.1, -0.1))
-		x += 2.6
-	end
-	return s
-end
-
 function B.counter(p, cf, rng, o)
-	if DETAILED_FIXTURES then
-		return counter(p, cf, rng, o)
-	end
 	local len = o.w or 10
 	local m = grp("Counter", p)
 	local cab = Parts.jitter(rng, o.cabinet or C.Cabinet, 0.08)
@@ -389,81 +319,14 @@ function B.desk(p, cf, rng, _o)
 	return s
 end
 
--- The tub, detailed: hollow (a floor and four walls: you can step into it), a panel on its front,
--- a drain and an overflow, and at one end a spout between two taps.
-local function tub(p: Instance, cf: CFrame): Spots
-	local m = Parts.model("Tub", p)
-	local white = C.Porcelain
-	m.PrimaryPart = part(m, Vector3.new(6, 0.55, 2.8), at(cf, 0, 0.275, 0), white, SMOOTH, { Name = "Base" })
-	for _, z in { -1.25, 1.25 } do
-		part(m, Vector3.new(6, 1.45, 0.3), at(cf, 0, 1.275, z), white, SMOOTH, { Name = "Rim" })
-	end
-	for _, x in { -2.825, 2.825 } do
-		part(m, Vector3.new(0.35, 1.45, 2.2), at(cf, x, 1.275, 0), white, SMOOTH, { Name = "Rim" })
-	end
-	deco(m, Vector3.new(5.5, 1.5, 0.05), at(cf, 0, 0.95, -1.425), white:Lerp(Color3.new(), 0.12), SMOOTH, {
-		Name = "Panel",
-	})
-	rod(m, at(cf, 2.1, 0.56, 0), 0.3, 0.02, "y", DRAIN, M.Metal, false, { Name = "Drain" })
-	rod(m, at(cf, 2.635, 1.5, 0), 0.26, 0.03, "x", CHROME, M.Metal, false, { Name = "Overflow" })
-	rod(m, at(cf, 2.82, 2.2, 0), 0.2, 0.4, "y", CHROME, M.Metal, false, { Name = "Tap" })
-	rod(m, at(cf, 2.55, 2.33, 0), 0.15, 0.6, "x", CHROME, M.Metal, false, { Name = "Tap" })
-	for _, z in { -0.6, 0.6 } do
-		rod(m, at(cf, 2.82, 2.09, z), 0.24, 0.18, "y", CHROME, M.Metal, false, { Name = "Tap" })
-	end
-	return spots()
-end
-
 function B.tub(p, cf, _rng, _o)
-	if DETAILED_FIXTURES then
-		return tub(p, cf)
-	end
 	local m = grp("Tub", p)
 	part(m, Vector3.new(6, 2, 2.8), at(cf, 0, 1, 0), C.Porcelain, M.SmoothPlastic)
 	deco(m, Vector3.new(5.3, 0.06, 2.1), at(cf, 0, 2.02, 0), Color3.fromRGB(190, 196, 196), M.SmoothPlastic)
 	return spots()
 end
 
--- The toilet, detailed: a foot, the bowl on it (round at the front, a deck at the back), the seat
--- down and the lid up against the tank, water in the bowl, the tank on the deck with its own lid
--- and a flush lever. `o.cell`: a police cell's (steel, no seat or lid, a push button).
-local function toilet(p: Instance, cf: CFrame, o: { [string]: any }): Spots
-	local cell = o.cell == true
-	local body = if cell then C.Steel else C.Porcelain
-	local mat = if cell then M.Metal else SMOOTH
-	local m = Parts.model("Toilet", p)
-	part(m, Vector3.new(0.85, 0.7, 1.6), at(cf, 0, 0.35, 0.05), body, mat, { Name = "Foot" })
-	m.PrimaryPart = part(m, Vector3.new(1.4, 0.75, 1.8), at(cf, 0, 1.075, 0.35), body, mat, { Name = "Bowl" })
-	rod(m, at(cf, 0, 1.075, -0.55), 1.4, 0.75, "y", body, mat, true, { Name = "Bowl" })
-	local rim = 1.45 -- (the bowl's top)
-	if not cell then
-		deco(m, Vector3.new(1.46, 0.08, 0.95), at(cf, 0, 1.49, -0.075), SEAT, SMOOTH, { Name = "Seat" })
-		rod(m, at(cf, 0, 1.49, -0.55), 1.46, 0.08, "y", SEAT, SMOOTH, false, { Name = "Seat" })
-		rim = 1.53
-		deco(m, Vector3.new(1.3, 0.6, 0.07), at(cf, 0, 1.83, 0.475), SEAT, SMOOTH, { Name = "Lid" })
-		rod(m, at(cf, 0, 2.13, 0.475), 1.3, 0.07, "z", SEAT, SMOOTH, false, { Name = "Lid" })
-	end
-	-- (the bowl's own shade and the water in it, flat on the rim: from above, the way down)
-	rod(m, at(cf, 0, rim + 0.01, -0.5), 1.04, 0.02, "y", if cell then DRAIN else BOWL, mat, false, { Name = "Well" })
-	rod(m, at(cf, 0, rim + 0.03, -0.5), 0.62, 0.02, "y", WATER, SMOOTH, false, {
-		Name = "Water",
-		Transparency = 0.15,
-		Reflectance = 0.12,
-	})
-	part(m, Vector3.new(1.7, 1.2, 0.7), at(cf, 0, 2.05, 0.9), body, mat, { Name = "Tank" })
-	if cell then
-		rod(m, at(cf, 0, 2.2, 0.52), 0.24, 0.08, "z", CHROME, M.Metal, false, { Name = "Button" })
-	else
-		deco(m, Vector3.new(1.8, 0.13, 0.8), at(cf, 0, 2.715, 0.9), body, mat, { Name = "TankLid" })
-		deco(m, Vector3.new(0.26, 0.08, 0.12), at(cf, -0.7, 2.44, 0.5), CHROME, M.Metal, { Name = "Lever" })
-	end
-	return spots()
-end
-
-function B.toilet(p, cf, _rng, o)
-	if DETAILED_FIXTURES then
-		return toilet(p, cf, o)
-	end
+function B.toilet(p, cf, _rng, _o)
 	local m = grp("Toilet", p)
 	part(m, Vector3.new(1.5, 1.4, 1.8), at(cf, 0, 0.7, -0.3), C.Porcelain, M.SmoothPlastic)
 	part(m, Vector3.new(1.8, 1.6, 0.7), at(cf, 0, 1.9, 0.9), C.Porcelain, M.SmoothPlastic)
@@ -471,47 +334,7 @@ function B.toilet(p, cf, _rng, o)
 	return spots()
 end
 
--- The vanity, detailed: a cabinet with two doors and their knobs, a thick ceramic top in four
--- slabs round a basin sunk into it (its floor, a drain), a tap with a spout between two handles,
--- and the mirror in a frame on the wall over it (its own piece: it stays on the wall when the
--- cabinet goes). The loot spot is the old one, on the wide slab beside the basin.
-local function vanity(p: Instance, cf: CFrame, rng: Random): Spots
-	local wood = Parts.jitter(rng, C.Cabinet, 0.1)
-	local m = Parts.model("Vanity", p)
-	m.PrimaryPart = part(m, Vector3.new(3, 2.35, 1.8), at(cf, 0, 1.175, 0), wood, M.Wood, { Name = "Cabinet" })
-	local top = { Name = "Top" }
-	part(m, Vector3.new(0.4, 0.5, 1.9), at(cf, -1.35, 2.6, 0), C.Porcelain, SMOOTH, top)
-	part(m, Vector3.new(1.3, 0.5, 1.9), at(cf, 0.9, 2.6, 0), C.Porcelain, SMOOTH, top)
-	part(m, Vector3.new(1.4, 0.5, 0.35), at(cf, -0.45, 2.6, -0.775), C.Porcelain, SMOOTH, top)
-	part(m, Vector3.new(1.4, 0.5, 0.65), at(cf, -0.45, 2.6, 0.625), C.Porcelain, SMOOTH, top)
-	deco(m, Vector3.new(1.4, 0.06, 0.9), at(cf, -0.45, 2.38, -0.15), BOWL, SMOOTH, { Name = "Basin" })
-	rod(m, at(cf, -0.45, 2.42, -0.15), 0.22, 0.02, "y", DRAIN, M.Metal, false, { Name = "Drain" })
-	rod(m, at(cf, -0.45, 3.1, 0.62), 0.16, 0.5, "y", CHROME, M.Metal, false, { Name = "Tap" })
-	rod(m, at(cf, -0.45, 3.29, 0.36), 0.12, 0.62, "z", CHROME, M.Metal, false, { Name = "Tap" })
-	for _, x in { -0.87, -0.03 } do
-		rod(m, at(cf, x, 2.94, 0.62), 0.2, 0.18, "y", CHROME, M.Metal, false, { Name = "Tap" })
-	end
-	local door = wood:Lerp(Color3.new(), 0.12)
-	for _, x in { -0.74, 0.74 } do
-		deco(m, Vector3.new(1.4, 1.95, 0.05), at(cf, x, 1.2, -0.925), door, M.Wood, { Name = "Door" })
-	end
-	for _, x in { -0.16, 0.16 } do
-		rod(m, at(cf, x, 1.6, -0.98), 0.13, 0.08, "z", CHROME, M.Metal, false, { Name = "Knob" })
-	end
-	local mm = Parts.model("Mirror", p)
-	mm.PrimaryPart = deco(mm, Vector3.new(2.64, 2.84, 0.05), at(cf, 0, 4.8, 0.915), door, M.Wood, { Name = "Frame" })
-	deco(mm, Vector3.new(2.4, 2.6, 0.08), at(cf, 0, 4.8, 0.86), Color3.fromRGB(170, 184, 190), M.Glass, {
-		Reflectance = 0.25,
-	})
-	local s = spots()
-	table.insert(s.loot, at(cf, 1, 2.85, 0.2))
-	return s
-end
-
 function B.vanity(p, cf, rng, _o)
-	if DETAILED_FIXTURES then
-		return vanity(p, cf, rng)
-	end
 	local m = grp("Vanity", p)
 	local wood = Parts.jitter(rng, C.Cabinet, 0.1)
 	part(m, Vector3.new(3, 2.7, 1.8), at(cf, 0, 1.35, 0), wood, M.Wood)
@@ -523,28 +346,6 @@ function B.vanity(p, cf, rng, _o)
 	local s = spots()
 	table.insert(s.loot, at(cf, 1, 2.85, 0.2))
 	return s
-end
-
--- A mop sink (the gas station's back room; built only with DETAILED_FIXTURES on: the station
--- keeps its old plain block for when it's off): a low floor basin, hollow, with a drain, and a
--- service tap on the wall over it. 2.4 wide, 1.4 deep, its back to the wall.
-function B.mopsink(p, cf, _rng, _o)
-	local m = Parts.model("MopSink", p)
-	local c = C.Porcelain:Lerp(Color3.fromRGB(150, 140, 120), 0.3) -- (well used)
-	m.PrimaryPart = part(m, Vector3.new(2.4, 0.3, 1.4), at(cf, 0, 0.15, 0), c, SMOOTH, { Name = "Base" })
-	for _, z in { -0.61, 0.61 } do
-		part(m, Vector3.new(2.4, 0.7, 0.18), at(cf, 0, 0.65, z), c, SMOOTH, { Name = "Rim" })
-	end
-	for _, x in { -1.11, 1.11 } do
-		part(m, Vector3.new(0.18, 0.7, 1.04), at(cf, x, 0.65, 0), c, SMOOTH, { Name = "Rim" })
-	end
-	rod(m, at(cf, 0, 0.31, 0), 0.3, 0.02, "y", DRAIN, M.Metal, false, { Name = "Drain" })
-	rod(m, at(cf, 0, 3, 0.58), 0.16, 0.9, "x", CHROME, M.Metal, false, { Name = "Tap" })
-	rod(m, at(cf, 0, 2.94, 0.3), 0.13, 0.6, "z", CHROME, M.Metal, false, { Name = "Tap" })
-	for _, x in { -0.5, 0.5 } do
-		rod(m, at(cf, x, 3.16, 0.58), 0.22, 0.14, "y", CHROME, M.Metal, false, { Name = "Tap" })
-	end
-	return spots()
 end
 
 function B.workbench(p, cf, rng, o)
@@ -812,6 +613,13 @@ function B.buffet(p, cf, rng, o)
 end
 
 Furniture.builders = B
+
+-- (THE SWITCH, above: the detailed builds take the places of the ones here, name for name)
+if DETAILED_FIXTURES then
+	for kind, build in Detail do
+		B[kind] = build
+	end
+end
 
 -- Room layouts ----------------------------------------------------------------------------------------
 
