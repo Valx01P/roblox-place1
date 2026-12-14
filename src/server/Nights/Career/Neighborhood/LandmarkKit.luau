@@ -33,6 +33,17 @@ local part, deco = Parts.part, Parts.deco
 Kit.GROUP = "Career" -- Search group (Search.reset("Career") shuts and relocks every door)
 Kit.EXT_T = 0.8 -- exterior walls: an outer skin and an inner face, 0.4 each (as Houses)
 Kit.INT_T = 0.5 -- interior walls
+-- The openings' trim (2026-12-14, the same pass as Houses' FACADE; the owner asked for a look
+-- over the whole game "to ensure it looks good and not too blocky or simplistic"). A window in
+-- an outside wall was a pane between a sill and a head; a door, a leaf under a head. With
+-- Kit.FACADE a window in an outside wall has casings down its sides and its sash's bars over the
+-- glass (the pane's own children: hidden while Handling marks it "Broken"); a wooden or steel
+-- door in an outside wall has casings under its head; a wooden door in an inside wall has a
+-- frame through the wall. All of it trim: nothing collides with it, no ray stops on it.
+-- false: every landmark's walls exactly as they were.
+Kit.FACADE = true
+local LAP = 0.04 -- a casing laps this far into its opening (its edge is never flush with the wall's end)
+local CASING = 0.4 -- a window's casing, across
 Kit.KEY = "Key_CareerHouse"
 Kit.KEY_EVIDENCE = "Key_CareerEvidence"
 Kit.KEY_VAULT = "Key_CareerVault"
@@ -314,6 +325,18 @@ local function localPoint(alongX: boolean, line: number, s: number, y: number, o
 	return Vector3.new(line + out, y, s)
 end
 
+-- The wall either side of an opening (Kit.FACADE): how much there is to the next opening or the
+-- wall's end, and whether a window hard by shares the post between them.
+type Sides = {
+	ext: boolean, -- in an outside wall
+	roomL: number,
+	roomR: number,
+	shareL: boolean, -- the window before this one owns the post between them
+	shareR: boolean, -- this window owns the post between it and the next
+	t: number, -- the wall's thickness
+	h: number, -- the wall's height
+}
+
 local function windowPane(
 	b: B,
 	alongX: boolean,
@@ -325,7 +348,8 @@ local function windowPane(
 	bottom: number,
 	top: number,
 	floor: number,
-	op: Op
+	op: Op,
+	sides: Sides?
 )
 	local frame = b.frame
 	local w = s1 - s0
@@ -357,6 +381,57 @@ local function windowPane(
 	elseif op.sill ~= false then
 		deco(b.shell, Vector3.new(w + 0.8, 0.3, 0.7), at(mid, y0 + bottom - 0.15, outward * 0.55), b.trim, M.Concrete)
 		deco(b.shell, Vector3.new(w + 0.8, 0.45, 0.35), at(mid, y0 + top + 0.22, outward * 0.5), b.trim, M.Concrete)
+		if Kit.FACADE and sides and sides.ext then
+			local cy = y0 + bottom + h / 2
+			-- Casings down both sides, between the sill and the head, as wide as there's wall for.
+			-- Two windows hard by each other share one post: the first one's.
+			local function casing(wide: number, s: number)
+				deco(
+					b.shell,
+					Vector3.new(wide, h, 0.3),
+					at(s, cy, outward * 0.5),
+					b.trim,
+					M.Concrete,
+					{ Name = "Casing" }
+				)
+			end
+			if not sides.shareL and sides.roomL > 0.15 then
+				local wide = math.min(CASING, sides.roomL)
+				casing(wide + LAP, s0 - wide / 2 + LAP / 2)
+			end
+			if sides.shareR then
+				casing(sides.roomR + LAP * 2, s1 + sides.roomR / 2)
+			elseif sides.roomR > 0.15 then
+				local wide = math.min(CASING, sides.roomR)
+				casing(wide + LAP, s1 + wide / 2 - LAP / 2)
+			end
+			-- The sash: a rail across the glass (two in a tall window) and an upright every 3.5 or
+			-- so in one wider than that. The pane's own children: gone with the glass (Handling
+			-- marks a pane "Broken" when it's broken or cut out, and clears the mark in the morning).
+			local bars: { BasePart } = {}
+			local rails = if h > 7 then 2 else 1
+			for i = 1, rails do
+				local y = y0 + bottom + h * i / (rails + 1)
+				table.insert(
+					bars,
+					deco(pane, Vector3.new(w, 0.2, 0.3), at(mid, y, 0), b.trim, M.SmoothPlastic, { Name = "Sash" })
+				)
+			end
+			local ups = if w > 3.5 then math.max(1, math.floor(w / 3.5 + 0.5) - 1) else 0
+			for i = 1, ups do
+				local sx = s0 + w * i / (ups + 1)
+				table.insert(
+					bars,
+					deco(pane, Vector3.new(0.14, h, 0.28), at(sx, cy, 0), b.trim, M.SmoothPlastic, { Name = "Sash" })
+				)
+			end
+			pane:GetAttributeChangedSignal("Broken"):Connect(function()
+				local gone = pane:GetAttribute("Broken") == true
+				for _, bar in bars do
+					bar.Transparency = if gone then 1 else 0
+				end
+			end)
+		end
 	end
 end
 
@@ -393,7 +468,8 @@ local function doorLeaf(
 	s1: number,
 	y0: number,
 	top: number,
-	op: Op
+	op: Op,
+	sides: Sides?
 ): (Model, any)
 	local frame = b.frame
 	local along = if alongX then Vector3.xAxis else Vector3.zAxis
@@ -531,6 +607,57 @@ local function doorLeaf(
 			M.Concrete
 		)
 	end
+	if Kit.FACADE and sides and (style == "wood" or (style == "steel" and outward ~= 0)) then
+		local function post(s: number, wide: number, deep: number, out: number, color: Color3, material: Enum.Material)
+			deco(
+				b.shell,
+				Vector3.new(wide, top, deep),
+				frame * CFrame.new(localPoint(alongX, line, s, y0 + top / 2, out)) * rot,
+				color,
+				material,
+				{ Name = "Casing" }
+			)
+		end
+		if outward ~= 0 then
+			-- Outside: casings under the head trim, as wide as there's wall for.
+			local side = 0.45
+			if sides.roomL > 0.15 then
+				local wide = math.min(side, sides.roomL)
+				post(s0 - wide / 2 + LAP / 2, wide + LAP, 0.3, outward * 0.5, b.trim, M.Concrete)
+			end
+			if sides.roomR > 0.15 then
+				local wide = math.min(side, sides.roomR)
+				post(s1 + wide / 2 - LAP / 2, wide + LAP, 0.3, outward * 0.5, b.trim, M.Concrete)
+			end
+		else
+			-- Inside: a frame through the wall, proud of both its faces, a shade off the leaf's.
+			local wide = 0.3
+			local deep = sides.t + 0.14
+			local _, _, value = leafColor:ToHSV()
+			local color = if value < 0.45
+				then leafColor:Lerp(Color3.new(1, 1, 1), 0.12)
+				else leafColor:Lerp(Color3.new(), 0.25)
+			local l, r = sides.roomL > wide - LAP, sides.roomR > wide - LAP
+			if l then
+				post(s0 - wide / 2 + LAP, wide, deep, 0, color, M.Wood)
+			end
+			if r then
+				post(s1 + wide / 2 - LAP, wide, deep, 0, color, M.Wood)
+			end
+			if top < sides.h - wide then
+				local a = if l then s0 - wide + LAP else s0
+				local z = if r then s1 + wide - LAP else s1
+				deco(
+					b.shell,
+					Vector3.new(z - a, wide, deep),
+					frame * CFrame.new(localPoint(alongX, line, (a + z) / 2, y0 + top + wide / 2 - LAP, 0)) * rot,
+					color,
+					M.Wood,
+					{ Name = "Casing" }
+				)
+			end
+		end
+	end
 	return m, state
 end
 
@@ -616,11 +743,40 @@ function Kit.wall(b: B, w: WallSpec): { Model }
 		b.openings[w.floor] = list
 	end
 	local doors: { Model } = {}
-	for _, op in ops do
+	-- (Kit.FACADE: a window with trim of its own, whose casing a neighbour leaves room for.)
+	local function trimmed(o: Op?): boolean
+		return o ~= nil and o.kind == "window" and o.sill ~= false
+	end
+	for i, op in ops do
 		local dims = OPEN[op.kind] or OPEN.arch
 		local bottom = op.bottom or dims.bottom
 		local top = math.min(op.top or dims.top, h)
 		local a0, a1 = op.c - op.w / 2, op.c + op.w / 2
+		local before, after = ops[i - 1], ops[i + 1]
+		local roomL = if before then a0 - (before.c + before.w / 2) else a0 - s0
+		local roomR = if after then (after.c - after.w / 2) - a1 else s1 - a1
+		local sides: Sides = {
+			ext = ext,
+			roomL = roomL,
+			roomR = roomR,
+			shareL = false,
+			shareR = false,
+			t = t,
+			h = h,
+		}
+		if op.kind == "window" then
+			-- Two trimmed windows closer than two casings: one post, the first one's.
+			sides.shareL = trimmed(before) and roomL < CASING * 2 + 0.05
+			sides.shareR = trimmed(after) and roomR < CASING * 2 + 0.05
+		elseif op.kind == "door" then
+			-- A door leaves a window beside it its casing.
+			if trimmed(before) then
+				sides.roomL = roomL - CASING - 0.02
+			end
+			if trimmed(after) then
+				sides.roomR = roomR - CASING - 0.02
+			end
+		end
 		table.insert(spans, { a0 = a0, a1 = a1, y0 = bottom, y1 = top })
 		for _, y in { bottom, top } do
 			if y > 0.01 and y < h - 0.01 and not table.find(cuts, y) then
@@ -644,9 +800,22 @@ function Kit.wall(b: B, w: WallSpec): { Model }
 			bottom = bottom,
 		})
 		if op.kind == "window" or op.kind == "store" then
-			windowPane(b, alongX, line, if outward == 0 then 1 else outward, a0, a1, w.y0, bottom, top, w.floor, op)
+			windowPane(
+				b,
+				alongX,
+				line,
+				if outward == 0 then 1 else outward,
+				a0,
+				a1,
+				w.y0,
+				bottom,
+				top,
+				w.floor,
+				op,
+				sides
+			)
 		elseif op.kind == "door" then
-			local m = doorLeaf(b, alongX, line, outward, a0, a1, w.y0, top, op)
+			local m = doorLeaf(b, alongX, line, outward, a0, a1, w.y0, top, op, sides)
 			table.insert(doors, m)
 		elseif op.kind == "gap" and op.sill ~= false and outward ~= 0 then
 			gapTrim(b, alongX, line, outward, a0, a1, w.y0, bottom, top)
