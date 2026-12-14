@@ -167,6 +167,10 @@
 --   Game.Minions.command(model, prey) · commandAll(owner, prey) -> number
 --   Game.Minions.dismiss(model, by?) -> boolean · dismissAll(owner?) -> number
 --   Game.Minions.summoned(owner?) -> { [Model]: BasePart } · summonerOf(model) -> Player?
+--   Game.Minions.threats() -> { [Model]: BasePart }   the wild ones after someone now, or fighting
+--       a summoned one back: what a night may list in opts.preys for its summoned ones to fight.
+--       A summoned one's bite on one is Minions.damage(wild, from, n, nil, { attacker = its model }),
+--       and the wild one turns on it (Fighting back, by Minions.damage). 2026-12-14.
 --
 -- Getting round things (moveTo, every way it walks: chases, noises, trails, heel): each leg, a
 -- straight run or a path's next waypoint, goes round a parked car in the way and keeps out of fire
@@ -304,6 +308,7 @@ type Minion = {
 	stuckFor: Player?,
 	noPath: boolean, -- its last path came back empty (no way there)
 	ally: Ally?, -- summoned: on its summoner's side (see Summoned)
+	feud: Feud?, -- a wild one a summoned one has bitten: it's fighting that one back (Fighting back)
 	-- Getting round things (see the header): its path agent's radius, its feet below its root;
 	-- the way round it last went (1 | -1) and what round (a car, "fire"), kept to only till
 	-- sideUntil (a sidestep's other way); fire it's going round in a chase: the nearest it's got
@@ -333,6 +338,8 @@ type Minion = {
 	pathUntil: number,
 }
 type Roam = { player: Player, at: Vector3, untilT: number, nextAt: number, cfg: { [string]: any } }
+type Feud = { foe: any, untilT: number } -- (foe: the summoned Minion it's on, till then)
+
 type Ally = {
 	owner: Player,
 	opts: { [string]: any }, -- preys, bite, onDismiss?, onJump? (see Summoned)
@@ -421,6 +428,18 @@ local function offTo(m: any, to: Vector3): number
 	local rise = d(m.def, "rise", 0)
 	if rise > 0 and off.Y < 0 then
 		off = Vector3.new(off.X, math.min(0, off.Y + rise), off.Z)
+	end
+	return off.Magnitude
+end
+
+-- ...and the other way up: how far a creature `o` is from `m`'s root, for one that's after it (a
+-- summoned one, Fighting back). `o` a giant, its `rise` of the climb up to its root isn't counted
+-- either: they're at its legs.
+local function offUp(m: any, o: any): number
+	local off = o.root.Position - m.root.Position
+	local rise = d(o.def, "rise", 0)
+	if rise > 0 and off.Y > 0 then
+		off = Vector3.new(off.X, math.max(0, off.Y - rise), off.Z)
 	end
 	return off.Magnitude
 end
@@ -1533,6 +1552,17 @@ end
 -- whoever did it, and so do its summoner's others close by with nobody to go for. (Whoever their
 -- summoner sent them at still comes first: allyStep.)
 local ANSWER_PACK = 40
+-- Fighting back (2026-12-14: Career's spell book, "they should defend me from and fight other
+-- monsters"). A summoned one that bites a wild one (opts.attacker = its model) has a fight on its
+-- hands: the wild one turns on it, ahead of whoever it was after, runs it down and bites it with
+-- its own bite (a hit for every FEUD.per of its damage: a cave creep's 11 is one, the big one's
+-- 24 two), for FEUD.time seconds after the last bite it took from one of them. The one it's on is
+-- the first to bite it, or a nearer one that bites it later. It lets that one go past its own
+-- leash, FEUD.far from it, or indoors where the night says it can't follow (Minions.shelter).
+-- It comes after its `hold` in the tick: a night's own states (a charge, a call, a gnome being
+-- watched) go first. Nothing starts one but a summoned one's bite, so with none about (or the
+-- night's own switch off) nothing here ever runs.
+local FEUD = { time = 6, far = 45, per = 12 }
 local function allyAnswer(m: Minion, attacker: Model)
 	local a = m.ally
 	if not a or not attacker.Parent then
@@ -1576,6 +1606,21 @@ function Minions.damage(model: Model, from: Vector3, amount: number?, by: Player
 		return false -- (it throws the car instead: server/Vehicles/FreeCar)
 	end
 	local t = os.clock()
+	-- (A summoned one's bite: the wild one fights it back. See Fighting back.)
+	local biter = if not m.ally and opts and typeof(opts.attacker) == "Instance" then byModel[opts.attacker] else nil
+	if biter and biter.ally then
+		local f = m.feud
+		local here = m.root.Position
+		if
+			not f
+			or byModel[f.foe.model] ~= f.foe
+			or (biter.root.Position - here).Magnitude < (f.foe.root.Position - here).Magnitude - 2
+		then
+			m.feud = { foe = biter, untilT = t + FEUD.time }
+		else
+			f.untilT = t + FEUD.time
+		end
+	end
 	m.health -= amount or 1
 	if m.health > 0 and m.health < 1e-6 then
 		m.health = 0 -- (five punches of 0.2 are a blow of 1: no crumb of a float left standing)
@@ -3131,7 +3176,8 @@ end
 --   they're out of preys() (down, dead, tied: the night's call), it's back at heel. One it can't
 --   get any nearer for ALLY.stuck seconds it lets be for ALLY.skip.
 --   Hits: a survivor's dismisses it (Minions.damage; opts.onDismiss(model, by) first, then it's
---   gone); anyone else's hurt it and stagger it as any minion's, never turning it on anyone.
+--   gone); anyone else's hurt it and stagger it as any minion's, never turning it on a player
+--   (one with opts.attacker, an officer's round or a wild one's bite, it goes for: allyAnswer).
 local ALLY = {
 	sight = 40,
 	reach = 70,
@@ -3294,9 +3340,12 @@ local function allyStep(m: Minion, t: number)
 	if prey and pr then
 		setState(m, "Chase")
 		m.humanoid.WalkSpeed = d(def, "speed", 15)
-		local dist = (pr.Position - here).Magnitude
+		-- (A creature, and a giant at that: to its legs, not up to its root. offUp.)
+		local pm = byModel[prey]
+		local dist = if pm then offUp(m, pm) else (pr.Position - here).Magnitude
+		local low = if pm then Vector3.new(0, d(pm.def, "rise", 0), 0) else Vector3.zero
 		-- (Never through a wall: it goes on round. server/Clearance.)
-		if dist < d(def, "reach", 3.2) and not Clearance.blocked(here, pr.Position) then
+		if dist < d(def, "reach", 3.2) and not Clearance.blocked(here, pr.Position - low) then
 			a.moved, a.best = t, nil
 			m.humanoid:MoveTo(here)
 			face(m, pr.Position)
@@ -3327,7 +3376,7 @@ local function allyStep(m: Minion, t: number)
 			return
 		end
 		-- (Just short of them: the clear-run ray in moveTo would otherwise stop on their body.)
-		moveTo(m, pr.Position + flatUnit(here - pr.Position, Vector3.zAxis) * 2, t, true)
+		moveTo(m, pr.Position - low + flatUnit(here - pr.Position, Vector3.zAxis) * 2, t, true)
 		return
 	end
 	-- At heel.
@@ -3450,6 +3499,25 @@ function Minions.summoned(owner: Player?): { [Model]: BasePart }
 	return out
 end
 
+-- The wild ones that are a threat right now: after someone (chasing them, or a stalker trailing
+-- them), or fighting a summoned one back. model → root. Not one that's leaving, playing dead or
+-- knocked flat, and never one that's after nobody: a calm one is let be. (Career's spell book:
+-- what its summoned ones go for, besides people.)
+function Minions.threats(): { [Model]: BasePart }
+	local out = {}
+	for _, m in live do
+		if m.ally or m.leaving or not m.model.Parent or m.humanoid.Health <= 0 then
+			continue
+		end
+		local s = m.stalk
+		local after = m.target or (s and s.target)
+		if m.feud or (after and after.Parent and Game.Survivors.isAlive(after)) then
+			out[m.model] = m.root
+		end
+	end
+	return out
+end
+
 function Minions.summonerOf(model: Model): Player?
 	local m = byModel[model]
 	return if m and m.ally then m.ally.owner else nil
@@ -3483,6 +3551,49 @@ local function governAll()
 			end
 		end
 	end
+end
+
+-- Fighting a summoned one back (see Fighting back, by Minions.damage): true while it is.
+local function feudStep(m: Minion, t: number): boolean
+	local f = m.feud :: Feud
+	local o = f.foe
+	local def = m.def
+	local here = m.root.Position
+	local cfg = stalkOf(def)
+	local homeLeash = d(def, "leash", 90)
+	local leash = if cfg then (cfg.leash or homeLeash * 2.5) else homeLeash
+	local over = t > f.untilT
+		or byModel[o.model] ~= o
+		or not o.ally
+		or o.humanoid.Health <= 0
+		or (o.root.Position - here).Magnitude > FEUD.far
+		or (here - m.home).Magnitude > leash
+	if not over and Minions.shelter then
+		local ok, inside = pcall(Minions.shelter, o.root.Position, here)
+		over = ok and inside == true
+	end
+	if over then
+		m.feud = nil
+		return false
+	end
+	local at = o.root.Position
+	setState(m, "Chase")
+	m.humanoid.WalkSpeed = d(def, "speed", 15)
+	if offTo(m, at) < d(def, "reach", 3.2) and not Clearance.blocked(here, at) then
+		m.humanoid:MoveTo(here)
+		face(m, at)
+		if t - m.lastBite > d(def, "biteCooldown", 1.1) then
+			m.lastBite = t
+			lunge(m, t)
+			sfx(def, "Bite", here)
+			local hits = math.max(1, math.floor(d(def, "damage", 12) / FEUD.per + 0.5))
+			Minions.damage(o.model, here, hits, nil, { attacker = m.model, source = "Bite" })
+		end
+		return true
+	end
+	-- (Just short of it: the clear-run ray in moveTo would otherwise stop on its body.)
+	moveTo(m, at + flatUnit(here - at, Vector3.zAxis) * 2, t, true)
+	return true
 end
 
 local function step(m: Minion, t: number)
@@ -3542,6 +3653,10 @@ local function step(m: Minion, t: number)
 		return
 	end
 	cues(m, t)
+	-- A summoned one's been at it: it fights that one back first (Fighting back).
+	if m.feud and feudStep(m, t) then
+		return
+	end
 	-- Whoever it was after is up out of its reach: it paces about below them, then goes.
 	if m.roam and roamStep(m, t) then
 		return
@@ -3886,6 +4001,11 @@ function Minions.init(game_)
 			table.clear(coverNow)
 			tagged = nil
 			for _, m in table.clone(live) do
+				-- (Killed or knocked flat earlier this tick, by another one's bite (Fighting back): it's
+				-- a body now, out of `live`. Not stepped, or it would be walked and read "Chase" again.)
+				if byModel[m.model] ~= m then
+					continue
+				end
 				local ok, err = pcall(step, m, t)
 				if not ok then
 					warn("[Minions] step error:", err)

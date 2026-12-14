@@ -12,12 +12,20 @@
 -- body. The police's and the guards' rounds (server Career/Cops, Guards: they shoot at them on
 -- sight) kill them as any creep, and those leave a body; let be 8 s, a wounded one heals back up
 -- (Minions' regen, as the creatures').
+--   They defend you (DEFEND, 2026-12-14): any creature out here that's after one of the crew
+-- (chasing them, or a stalker trailing them) they go for as they go for people, the nearest they
+-- can see, and bite (FIGHT.bite a bite, a bat's blow). The creature turns on the one biting it
+-- (Minions' Fighting back) and bites back with its own bite, three of a cave creep's kill one, one
+-- of the bigger one's does; either can die, and theirs leaves a body. One that's after nobody they
+-- let be: the big one wandering, the cultists staring, anything that hasn't noticed you. Never
+-- each other, never a player, whoever's they are. The teacher isn't a Minions creature: not him.
 --   They go when you die, respawn, leave, are taken far off (the cells), and at 7 AM (clear/stop).
 -- Player attr CareerSummons = how many of yours are up (the client reads it).
 --
 -- Studio: `night career summon [n]` (n of yours, no cooldown; heist only) · `career summons`
--- (who's up, and after whom) · `career summons dismiss` (all of them) · `career summons sic` (yours
--- at the nearest person) · `career spellbook` (the book: yours, brought) · `career spellbook take`.
+-- (who's up and after whom, whether DEFEND is on and how many creatures are after someone now) ·
+-- `career summons dismiss` (all of them) · `career summons sic` (yours at the nearest person or
+-- creature they may go for) · `career spellbook` (the book: yours, brought) · `career spellbook take`.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -42,6 +50,18 @@ local RISE = 0.35 -- seconds from the ash to it standing in it
 local SEND_RANGE = 160 -- a click on someone this far off at most (the client aims 150)
 local SEND_MARK = 60 -- seconds someone you sent them at stays fair game (even tied up)
 local FAR_JUMP = 150 -- studs in a quarter second: you were taken somewhere (they don't follow)
+-- Defending their summoner (2026-12-14). The owner: "also when i summon my monsters from my
+-- spellbook, they should defend me from and fight other monsters that werent summoned by the
+-- spellbook".
+-- The switch. true: they fight the creatures that are after any of the crew, and those fight them
+-- back (see the header). false: as it was until 2026-12-14: they go for people only, and they and
+-- the creatures let each other be (nothing bites a creature, so nothing turns on them).
+local DEFEND = true
+local FIGHT = {
+	bite = 1, -- what one bite takes off a creature: a bat's blow (a cave creep has 3, the big one 28)
+	flinch = 0.35, -- ...with this share of a blow's knock and stagger (a punch's is about that): a
+	-- pack of them doesn't pin a creature where it stands, it gets its own bites in
+}
 local QUIET = Color3.fromRGB(214, 206, 186)
 local ASH = "rbxasset://textures/particles/smoke_main.dds"
 
@@ -206,16 +226,39 @@ local function preys(): { [Model]: BasePart }
 			out[model] = r
 		end
 	end
+	-- (DEFEND: and whatever's after one of the crew, or fighting one of theirs back.)
+	if DEFEND and Game and Game.Minions and Game.Minions.threats then
+		for model, r in Game.Minions.threats() do
+			out[model] = r
+		end
+	end
 	preyCache = out
 	return out
 end
 
 -- A bite: as a round from nobody in particular (residents die of it; guards and the police count
 -- it as a hit, the way server Career/Residents, Guards and Cops take Bystanders.shot).
-local function bite(model: Model, prey: Model, _owner: Player)
+local function bite(model: Model, prey: Model, owner: Player)
 	local B = Game and Game.Bystanders
 	local root = model.PrimaryPart
 	local pr = prey.PrimaryPart
+	-- A creature (DEFEND): a blow, from the one that bit it (so it's that one it turns on, not a
+	-- player). The blow that finishes it is its summoner's kill, as a kill of their own would be.
+	local left = if Game and Game.Minions then Game.Minions.healthOf(prey) else nil
+	if left ~= nil then
+		if DEFEND and root then
+			local by = if left <= FIGHT.bite then owner else nil
+			Game.Minions.damage(
+				prey,
+				root.Position,
+				FIGHT.bite,
+				by,
+				{ source = "Summon", attacker = model, flinch = FIGHT.flinch }
+			)
+			preyAt = -1
+		end
+		return
+	end
 	if not B or not root or not pr or B.isDead(prey) then
 		return
 	end
@@ -645,10 +688,20 @@ function SpellBook.debug(d: { [string]: any })
 			)
 		end
 		table.sort(lines)
-		if #lines == 0 then
-			return "none up"
+		-- (DEFEND: what they'd fight right now, wherever it is.)
+		local threats = 0
+		if DEFEND and Game.Minions.threats then
+			for _ in Game.Minions.threats() do
+				threats += 1
+			end
 		end
-		return string.format("%d up:\n%s", #lines, table.concat(lines, "\n"))
+		local defend = if DEFEND
+			then string.format("defend on, %d creatures after someone now", threats)
+			else "defend off"
+		if #lines == 0 then
+			return "none up · " .. defend
+		end
+		return string.format("%d up · %s:\n%s", #lines, defend, table.concat(lines, "\n"))
 	end
 	d.spellbook = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or ""))
