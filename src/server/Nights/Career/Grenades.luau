@@ -92,8 +92,10 @@ local Game: any = nil
 local root: Instance? = nil
 local gs = Net.gameState()
 local live: { [BasePart]: boolean } = {}
-type Cloud = { pos: Vector3, t0: number, radius: number, time: number, part: BasePart, can: BasePart? }
+type Cloud = { pos: Vector3, t0: number, radius: number, time: number, part: BasePart, can: BasePart?, own: boolean? }
 local clouds: { Cloud } = {}
+-- (Grenades.spareOfficers: where a blast in the next half second leaves officers be.)
+local sparedAt: { { pos: Vector3, r: number, t: number } } = {}
 local lastThrow: { [Player]: number } = {}
 local lastSaid: { [Player]: number } = {}
 local explodeFns: { (Vector3, Player?) -> () } = {}
@@ -195,6 +197,16 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	if Cops and typeof(Cops.alert) == "function" and not police then
 		task.spawn(pcall, Cops.alert, pos, by)
 	end
+	-- (Grenades.spareOfficers: a police car going up is no blast to the officers outside it.)
+	local officersSpared = false
+	for i = #sparedAt, 1, -1 do
+		local s = sparedAt[i]
+		if os.clock() - s.t > 0.5 then
+			table.remove(sparedAt, i)
+		elseif (pos - s.pos).Magnitude <= s.r then
+			officersSpared = true
+		end
+	end
 	local ignore = ignoreList()
 	-- Creatures (and whatever else takes a minion's blows).
 	local hurt: { [Model]: boolean } = {}
@@ -246,7 +258,7 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	if B and not police then
 		for model, r in B.shootable() do
 			local d = (r.Position - pos).Magnitude
-			if d <= radius then
+			if d <= radius and not (officersSpared and model:GetAttribute("Officer")) then
 				local eff = if occluded(pos, r.Position, ignore) then d * 1.6 else d
 				local away = awayFlat(r.Position - pos)
 				local push = away * (44 * (1 - d / (radius + 2))) + Vector3.new(0, 30, 0)
@@ -388,7 +400,15 @@ local function smokeAt(at: Vector3, by: Player?, can: BasePart?)
 	part:SetAttribute("Start", workspace:GetServerTimeNow())
 	part.Parent = root or workspace
 	CollectionService:AddTag(part, SMOKE_TAG)
-	local c: Cloud = { pos = center, t0 = now, radius = SMOKE_RADIUS, time = SMOKE_TIME, part = part, can = can }
+	local c: Cloud = {
+		pos = center,
+		t0 = now,
+		radius = SMOKE_RADIUS,
+		time = SMOKE_TIME,
+		part = part,
+		can = can,
+		own = by == nil, -- (thrown by nobody: an officer's can. Career/CopTiers' smoke)
+	}
 	table.insert(clouds, c)
 	local key = "smoke" .. tostring(math.floor(now * 1000))
 	Net.Event:FireAllClients("SfxStart", key, "CareerSmokeHiss", can or at, {
@@ -425,8 +445,17 @@ function Grenades.inSmoke(pos: Vector3): boolean
 	return false
 end
 
+-- A blast at `pos`, or within `r` of it, in the next half second leaves every officer be: none
+-- killed, none knocked flat (2026-12-14, Career/CopTiers' POLICE_NO_SELF_HARM: a police car going
+-- up among them). Everyone and everything else takes it as ever.
+function Grenades.spareOfficers(pos: Vector3, r: number)
+	table.insert(sparedAt, { pos = pos, r = r, t = os.clock() })
+end
+
 -- The line from `a` to `b` goes through a cloud (or either end's in one): nobody sees along it.
-function Grenades.smokeBetween(a: Vector3, b: Vector3): boolean
+-- `pass` (2026-12-14, Career/CopTiers' POLICE_NO_SELF_HARM): a cloud that's nobody's, an officer's
+-- own can, isn't counted: the police's aim isn't spoiled by the police's smoke.
+function Grenades.smokeBetween(a: Vector3, b: Vector3, pass: boolean?): boolean
 	if #clouds == 0 or typeof(a) ~= "Vector3" or typeof(b) ~= "Vector3" then
 		return false
 	end
@@ -435,7 +464,7 @@ function Grenades.smokeBetween(a: Vector3, b: Vector3): boolean
 	local len = d.Magnitude
 	for _, c in clouds do
 		local r = cloudRadius(c, now)
-		if r > 0 then
+		if r > 0 and not (pass and c.own) then
 			-- (the nearest point of the segment to the cloud's middle)
 			local t = if len > 0.01 then math.clamp((c.pos - a):Dot(d) / (len * len), 0, 1) else 0
 			if ((a + d * t) - c.pos).Magnitude <= r then

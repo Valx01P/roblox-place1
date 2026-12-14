@@ -253,6 +253,20 @@ local FLAME_SUITS = true
 local SUIT_FROM = 3 -- the lowest tier that wears one
 local SUIT_SHARE = 0.25 -- of fire's damage that gets through it
 local SUIT_LINE = "Fire barely touches them. Those suits don't burn."
+-- 2026-12-14, the owner: "also no cops can hurt each other or push each other over with their
+-- attacks, grenade blasts, and so on". Nothing of the police's hurts, burns, holds, knocks down,
+-- pushes or blinds an officer, or hurts a police car. Most of it was so already (the header's No
+-- friendly fire: their blasts, their fire, the Tesla's bolts, the Prism unit's rays, bolts and
+-- lance look for players only, and a police blast pushes nobody but players). What this adds:
+--   their own smoke doesn't spoil their aim: Wounds cuts a round's chance to a fifth through a
+--   cloud, and a cloud from an officer's can is no longer counted for an officer's round (the
+--   crew's cans still blind them);
+--   a police car that goes up, whoever blew it, is the police's own blast to the officers
+--   standing round it and the police cars beside it, within WRECK_SPARE studs: none killed,
+--   none knocked flat, no car hurt (the crew sat in it go with it, as before).
+-- A player's own grenades, rounds, fire and cars do to them what they did. false: as before.
+local POLICE_NO_SELF_HARM = true
+local WRECK_SPARE = 14 -- studs
 -- A tier's first unit out, said on the game's notify bar ("The police are sending their heavy
 -- unit."): off. 2026-12-14, the owner: "i dont want that text popup ... or any in general of that
 -- style". Their truck, their plate and their guns say it. true: the line's back.
@@ -440,7 +454,7 @@ local forced: number? = nil -- (career tier n: the tier held there)
 local reserve: { [number]: number } = {} -- a tier's own trucks still to come
 local told: { [number]: boolean } = {} -- (a tier's first unit out: the crew's told once)
 local specs: { [string]: any } = {}
-local ownBlasts: { { pos: Vector3, t: number } } = {}
+local ownBlasts: { { pos: Vector3, t: number, r: number? } } = {}
 local landedAt: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
 local suitTold: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- (FLAME_SUITS: told once a heist)
 -- A unit's own state as one (the front it fights along): unit → { bearing, at }.
@@ -1402,11 +1416,31 @@ function CopTiers.ownBlast(pos: Vector3): boolean
 		local b = ownBlasts[i]
 		if t - b.t > 2 then
 			table.remove(ownBlasts, i)
-		elseif (b.pos - pos).Magnitude < 1 then
+		elseif (b.pos - pos).Magnitude < (b.r or 1) then
 			return true
 		end
 	end
 	return false
+end
+
+-- POLICE_NO_SELF_HARM: is an officer's own smoke no hindrance to an officer's aim (Cops' fire)?
+function CopTiers.ownSmoke(): boolean
+	return POLICE_NO_SELF_HARM
+end
+
+-- POLICE_NO_SELF_HARM: a police car's about to go up at `pos` (Cops' blowUp). Its blast, in the
+-- next half second and within WRECK_SPARE of there, is the police's own: no officer on foot
+-- killed or knocked down by it (Grenades.spareOfficers), and no blast to Cops (ownBlast: no
+-- fallback kill, no police car hurt, nobody sent to look).
+function CopTiers.wreck(pos: Vector3)
+	if not POLICE_NO_SELF_HARM then
+		return
+	end
+	table.insert(ownBlasts, { pos = pos, t = os.clock() - 1.5, r = WRECK_SPARE }) -- (half a second of it: ownBlast forgets at 2)
+	local G = K and K.sibling("Grenades")
+	if G and typeof(G.spareOfficers) == "function" then
+		G.spareOfficers(pos, WRECK_SPARE)
+	end
 end
 
 -- A blast of the police's own at `pos` (their grenades): Grenades.explode with opts.police, noted
@@ -1643,7 +1677,9 @@ function CopTiers.bind(kit: any)
 		-- (A round's chance on `p` from `from`: the patrolman's, as every officer's.)
 		chance = function(from: Vector3, p: Player): number
 			local W = kit.sibling("Wounds")
-			return if W and typeof(W.hitChance) == "function" then W.hitChance(from, p, HIT) else 0.3
+			return if W and typeof(W.hitChance) == "function"
+				then W.hitChance(from, p, HIT, POLICE_NO_SELF_HARM)
+				else 0.3
 		end,
 		pinned = function(): boolean
 			return pinned ~= nil
@@ -1915,8 +1951,10 @@ function CopTiers.debug(d: { [string]: any })
 			return "no officer and no police car out (career tier 2, and wait for the car)"
 		end
 		local hp, carHp = 0, 0
+		local stood: { [any]: Vector3 } = {}
 		for _, o in list do
 			hp += o.hp
+			stood[o] = o.root.Position
 		end
 		for _, c in cars do
 			carHp += c.hp()
@@ -1945,9 +1983,12 @@ function CopTiers.debug(d: { [string]: any })
 			at(c.at(), nil)
 		end
 		task.wait(4) -- (the fallback's beat, a fire patch's ticks, a car's cooking, a glob's fall)
-		local hpAfter, carAfter, down, dead = 0, 0, 0, 0
+		local hpAfter, carAfter, down, dead, moved = 0, 0, 0, 0, 0
 		for _, o in list do
 			hpAfter += math.max(o.hp, 0)
+			if o.model.Parent and stood[o] then
+				moved = math.max(moved, (o.root.Position - stood[o]).Magnitude)
+			end
 			if o.state == "Dead" then
 				dead += 1
 			elseif o.model.Parent and Bystanders.isDown(o.model) then
@@ -1958,7 +1999,7 @@ function CopTiers.debug(d: { [string]: any })
 			carAfter += c.hp()
 		end
 		return string.format(
-			"%s: %d officers and %d police cars each took a blast%s · officers' hp %g → %g (%d dead, %d knocked down) · cars' hp %g → %g",
+			"%s: %d officers and %d police cars each took a blast%s · officers' hp %g → %g (%d dead, %d knocked down, the one moved furthest %.1f studs in the 4 s) · cars' hp %g → %g",
 			if control then "CONTROL, a blast that's nobody's" else "the police's own",
 			#list,
 			#cars,
@@ -1967,9 +2008,33 @@ function CopTiers.debug(d: { [string]: any })
 			hpAfter,
 			dead,
 			down,
+			moved,
 			carHp,
 			carAfter
 		)
+	end
+	-- psmoke [chance]: one of the police's own smoke cans at your feet (a cloud that's nobody's):
+	-- for the bench, to see what their own smoke does to their aim. chance: what it does, said.
+	d.psmoke = function(player: Player, arg: any): string
+		local r = K.rootOf(player)
+		local G = K.sibling("Grenades")
+		if not r or not G or typeof(G.toss) ~= "function" then
+			return "no character"
+		end
+		local W = K.sibling("Wounds")
+		if string.lower(tostring(arg or "")) == "chance" then
+			-- (What a police round's chance on you is from 30 studs in front, the police's own clouds
+			-- counted and not: the two differ only while one of their clouds is between.)
+			local from = r.Position + r.CFrame.LookVector * 30
+			return string.format(
+				"a police round's chance on you from 30 studs: %.3f with their own smoke counted, %.3f with it let through (POLICE_NO_SELF_HARM %s)",
+				W.hitChance(from, player, HIT, false),
+				W.hitChance(from, player, HIT, true),
+				tostring(POLICE_NO_SELF_HARM)
+			)
+		end
+		G.toss(r.Position + Vector3.new(0, 1, 0), Vector3.new(0, 2, 0), { kind = "SmokeBomb" })
+		return "a police smoke can at your feet"
 	end
 	d.killcop = function(player: Player, arg: any): string
 		local a = tostring(arg or "")
@@ -2173,7 +2238,7 @@ function CopTiers.debug(d: { [string]: any })
 	end
 	local sub = d._career
 	if type(sub) == "table" then
-		sub.tesla, sub.nade, sub.prism = d.tesla, d.nade, d.prism
+		sub.tesla, sub.nade, sub.prism, sub.psmoke = d.tesla, d.nade, d.prism, d.psmoke
 	end
 end
 

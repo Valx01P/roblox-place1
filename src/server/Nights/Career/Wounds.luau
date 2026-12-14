@@ -432,7 +432,7 @@ end
 -- (C, phase 2d) Smoke in the way: either end in a cloud, or the line between through one. Grenades
 -- is looked up late (a plain require of Wounds mustn't pull it in at load).
 local smokeMod: any = nil
-local function smokeBetween(a: Vector3, b: Vector3): boolean
+local function smokeBetween(a: Vector3, b: Vector3, pass: boolean?): boolean
 	if smokeMod == nil then
 		local mod = script.Parent:FindFirstChild("Grenades")
 		local ok, m = pcall(function()
@@ -443,13 +443,15 @@ local function smokeBetween(a: Vector3, b: Vector3): boolean
 	if not smokeMod or typeof(smokeMod.smokeBetween) ~= "function" then
 		return false
 	end
-	local ok, res = pcall(smokeMod.smokeBetween, a, b)
+	local ok, res = pcall(smokeMod.smokeBetween, a, b, pass)
 	return ok and res == true
 end
 
 -- Public -------------------------------------------------------------------------------------------------
 
-function Wounds.hitChance(from: Vector3, player: Player, shooter: string?): number
+-- `ownSmoke` (2026-12-14, Career/CopTiers' POLICE_NO_SELF_HARM): the shooter's an officer, whose
+-- aim an officer's own smoke can doesn't spoil (Grenades.smokeBetween's `pass`).
+function Wounds.hitChance(from: Vector3, player: Player, shooter: string?, ownSmoke: boolean?): number
 	local r = rootOf(player)
 	if not r then
 		return 0
@@ -465,7 +467,7 @@ function Wounds.hitChance(from: Vector3, player: Player, shooter: string?): numb
 	if player:GetAttribute("Sprinting") and not (h and h.SeatPart) then
 		p *= SPRINT_MULT
 	end
-	if smokeBetween(from, r.Position) then
+	if smokeBetween(from, r.Position, ownSmoke) then
 		p *= SMOKE_MULT -- (a smoke bomb's cloud: Career/Grenades)
 	end
 	return p

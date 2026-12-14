@@ -3229,7 +3229,9 @@ local function fire(o: Officer, target: Player)
 	-- (Wounds' chance: about 0.3 a round, more up close, less far off or at a sprint; none off for
 	-- a car. The sightline is ours: the car itself doesn't stop it.)
 	-- (spec.share: a burst's rounds each roll a share of it, Career/CopTiers.)
-	local p = (if Wounds then Wounds.hitChance(from, target, spec.shooter) else 0.3) * (spec.share or 1)
+	-- (POLICE_NO_SELF_HARM: the police's own smoke doesn't spoil their aim. Career/CopTiers.)
+	local ownSmoke = Cops.Tiers.ON and Cops.Tiers.ownSmoke()
+	local p = (if Wounds then Wounds.hitChance(from, target, spec.shooter, ownSmoke) else 0.3) * (spec.share or 1)
 	local hit = lineClear(from, aim) and rng:NextNumber() < p
 	local to = aim
 	if not hit then
@@ -4006,6 +4008,11 @@ blowUp = function(v: Vehicle, by: Player?)
 			m:SetAttribute(k, nil)
 		end
 		table.insert(stolenCars, fc) -- (gone at the heist's end with the stolen ones)
+		if Cops.Tiers.ON then
+			-- (POLICE_NO_SELF_HARM: its blast is the police's own to the officers and the police
+			-- cars round it. Career/CopTiers.)
+			Cops.Tiers.wreck(pivot.Position)
+		end
 		fc.damage(math.huge, true, by)
 	else
 		warn("[Cops] the police car wouldn't go up as a FreeCar: " .. tostring(fc))
