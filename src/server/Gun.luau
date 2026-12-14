@@ -1468,7 +1468,8 @@ end
 -- anything else back up to full. On and off stay the light's own switch (FlashlightOn: Survivors'
 -- "Flashlight", which is also the headlamp's "off till I say").
 function Gun.setLight(player: Player, mode: any)
-	if Config.ownsPerk(player, "GunLight") then
+	-- (Config.LightSteps, 2026-12-14: the flashlight and the headlamp step too, so anyone may)
+	if Config.LightSteps or Config.ownsPerk(player, "GunLight") then
 		player:SetAttribute("GunLightLow", if mode == "Low" then true else nil)
 	end
 end

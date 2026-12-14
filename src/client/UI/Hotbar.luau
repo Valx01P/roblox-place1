@@ -347,8 +347,9 @@ local function stepGunLight()
 	end
 end
 
--- F: the flashlight from anywhere. In hand already: toggle it. A gun with the gun light in hand:
--- step that light (stepGunLight). Under the headlamp, whatever you hold: toggle it. Holding
+-- F: the flashlight from anywhere. In hand already: step it, high → medium → off (toggle it,
+-- without Config.LightSteps). A gun with the gun light in hand:
+-- step that light (stepGunLight). Under the headlamp, whatever you hold: the same. Holding
 -- something else: switch to the flashlight and switch it on (Hotbar.equip relights it once it's
 -- back in hand).
 function Hotbar.lightKey()
@@ -364,7 +365,13 @@ function Hotbar.lightKey()
 		return
 	end
 	if Config.lightSource(player, Hotbar.equipped()) then
-		deps.Controls.toggleFlashlight()
+		-- (Config.LightSteps, 2026-12-14: the flashlight in hand and the headlamp step as the gun
+		-- light does: high → medium → off. Before: on / off.)
+		if Config.LightSteps then
+			stepGunLight()
+		else
+			deps.Controls.toggleFlashlight()
+		end
 		return
 	end
 	lightMemory = true

@@ -30,7 +30,9 @@
 --            when bought and on by itself on every job (Career/Body) till F switches it off.
 --            (With a gun that has the gun light in hand, F steps that light full → low → off
 --            instead, client UI/Hotbar; its off is this same switch, so the headlamp stays off
---            with it till F again. Low is the gun light's alone: GunLightLow, server/Gun.setLight.)
+--            with it till F again. Low was the gun light's alone until 2026-12-14; with
+--            Config.LightSteps F steps the headlamp and the flashlight too: GunLightLow,
+--            server/Gun.setLight.)
 --   Heavy    CareerHeavy = the level (1-2): the heavy carry reads it
 --   Locksmith  the level itself (CareerLocksmith, 1-2; Shared.pickTime): the lockpick's hold on a
 --            door or a parked car is half at 1, none at 2 (server Career/Tools and Career/Parked

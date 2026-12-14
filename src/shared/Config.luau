@@ -757,6 +757,15 @@ Config.SuperLight = { Range = 2, Angle = 1.3, Brightness = 1.9, Near = 1.25 }
 -- never the super one, at this share of its brightness and reach (client/Avatar, for you and for
 -- everyone watching), and the super bulb's extra reach is off with it (Config.lightReach).
 Config.GunLightLow = { Brightness = 0.5, Range = 0.75 }
+-- 2026-12-14, the owner: "i feel like my flashlight is too bright inside sometimes, does it not
+-- have a toggle between high and medium". It didn't: only the gun light stepped. Now F steps
+-- whatever light you carry (the flashlight in your hand, the headlamp, the gun light) high →
+-- medium → off, and medium is the setting above for all three: the plain bulb at half its
+-- brightness and three quarters of its reach, whatever bulb you own. One setting for the three
+-- (the same "GunLightLow" attribute, kept under its old name), so a light turned down stays
+-- down when you change what's in your hands. A click with the flashlight in hand is still on /
+-- off, at the setting it was left at. false: only the gun light steps, as it did.
+Config.LightSteps = true
 
 function Config.ownsPerk(player: Instance, id: string): boolean
 	return player:GetAttribute(Config.gearAttr(id)) == true
@@ -771,7 +780,11 @@ end
 -- Is the light in their hands (default: whatever they hold) a gun light turned down low?
 function Config.gunLightLow(player: Instance, item: string?): boolean
 	local held = item or player:GetAttribute("Equipped") or "Flashlight"
-	return player:GetAttribute("GunLightLow") == true and Config.gunLight(player, held)
+	if player:GetAttribute("GunLightLow") ~= true then
+		return false
+	end
+	-- (Config.LightSteps: any light they carry, not the gun light alone)
+	return if Config.LightSteps then Config.lightSource(player, held) else Config.gunLight(player, held)
 end
 
 -- Does their light shine from Career's headlamp (the Headlamp upgrade: "CareerHeadlamp", set only
@@ -906,7 +919,13 @@ Config.IconImages = {
 -- yet yours, the ones to buy dim with a price (UI/Hotbar). `Equipped` (player attribute) names
 -- the item in your hands, or Config.Hands (below) with nothing in them.
 Config.Items = {
-	Flashlight = { Icon = "🔦", Name = "LIGHT", Hint = "Click / F: light on/off · Hold B: wind it up" },
+	Flashlight = {
+		Icon = "🔦",
+		Name = "LIGHT",
+		Hint = if Config.LightSteps
+			then "Click: light on/off · F: high, medium, off · Hold B: wind it up"
+			else "Click / F: light on/off · Hold B: wind it up",
+	},
 	Bat = { Icon = "🏏", Name = "BAT", Hint = "Click: swing" },
 	Cutters = { Icon = "✂️", Name = "CUTTERS", Hint = "Bring them to the chained gate" },
 	Fuse = { Icon = "⚡", Name = "FUSE", Hint = "Slot them into the boiler room fuse box" },

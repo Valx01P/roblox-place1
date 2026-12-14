@@ -1076,22 +1076,50 @@ local function lights(rig: Rig, dt: number)
 	local held = on and not isLocal and lamp == nil and not onHead
 	local lampOn = on and not isLocal and lamp ~= nil
 	-- (The gun light turned down low, Config.GunLightLow: dimmer, shorter, and never the super bulb.
-	-- Yours as you set it, before the server's said so.)
-	local low = gunLit and (if isLocal then Avatar.isGunLightLow() else p:GetAttribute("GunLightLow") == true)
+	-- Yours as you set it, before the server's said so.
+	-- With Config.LightSteps the flashlight in hand and the headlamp turn down the same way.)
+	local low = (gunLit or Config.LightSteps)
+		and (if isLocal then Avatar.isGunLightLow() else p:GetAttribute("GunLightLow") == true)
 	local lowDim = if low then Config.GunLightLow.Brightness else 1
 	local lowReach = if low then Config.GunLightLow.Range else 1
 	if isLocal then
 		viewLight(rig, on, strength * lowDim, dt, onHead, low)
 	end
 	local super = Config.ownsPerk(p, "SuperLight")
-	drive(rig.beam, held, super, strength)
-	drive(rig.spill, held, super, strength)
+	-- (`low` is false for these two unless Config.LightSteps: then lowDim and lowReach are 1.)
+	local lowHeld = low and not gunLit
+	drive(
+		rig.beam,
+		held,
+		super and not lowHeld,
+		strength * (if lowHeld then lowDim else 1),
+		if lowHeld then lowReach else 1
+	)
+	drive(
+		rig.spill,
+		held,
+		super and not lowHeld,
+		strength * (if lowHeld then lowDim else 1),
+		if lowHeld then lowReach else 1
+	)
 	drive(rig.glow, held, false, strength)
 	local hl = rig.headlamp
 	if hl then
 		local headOn = on and not isLocal and onHead
-		drive(hl.beam, headOn, super, strength)
-		drive(hl.spill, headOn, super, strength)
+		drive(
+			hl.beam,
+			headOn,
+			super and not lowHeld,
+			strength * (if lowHeld then lowDim else 1),
+			if lowHeld then lowReach else 1
+		)
+		drive(
+			hl.spill,
+			headOn,
+			super and not lowHeld,
+			strength * (if lowHeld then lowDim else 1),
+			if lowHeld then lowReach else 1
+		)
 		local mat = if on and onHead then Enum.Material.Neon else Enum.Material.Glass
 		if hl.lens and hl.lens.Material ~= mat then
 			hl.lens.Material = mat

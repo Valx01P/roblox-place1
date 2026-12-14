@@ -1141,7 +1141,9 @@ function HUD.init(
 					or not Config.lightSource(player, held)
 					or player:GetAttribute("FreeCarSeat") == 1 -- (driving: the headlights, not your torch)
 				then ""
-				elseif held == "Flashlight" then "Click / F: flashlight on"
+				elseif held == "Flashlight" then (if Config.LightSteps
+					then "Click / F: flashlight on · F again: medium"
+					else "Click / F: flashlight on")
 				elseif Config.headlamp(player, held) then "F: headlamp on"
 				else "F: gun light on"
 		end
