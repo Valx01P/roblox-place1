@@ -34,9 +34,38 @@ checks pass.
 | `976e1f6` | the second batch (`LootLooks/Showpieces`) |
 | `27965b3` | the glint (client `Career/Glint`) |
 
+(Those five were rebased after the table was written. On `master` and `loot2` they are
+`64782d5`, `01a40bc`, `3414ffd`, `cb07cd7` and `0578d9f`, in the same order. If a hash here has
+moved again, find the commit by its subject: `git log --oneline --grep LootLooks`.)
+
 The templates in `assets/CreatorStore.rbxm` can stay either way: a template no pack lists is
 never used. The store as it was before them is
 `backup/creatorstore/CreatorStore.before-loot-20261213-2018.rbxm`.
+
+### Round two (2026-12-14)
+
+The owner: "as far as the loot models, get rid of the old ones, dont mix them with the new ones
+you just made". Every kind that was still on an old look got a new one, and the weak ones from
+round one were redone. The same switch covers all of it. Checked on 2026-12-14 in the gallery:
+with `NEW_LOOT_MODELS = false` the plates read 82 `parts` and 7 `store`, nothing new; with
+`Phone` and `SilverTeaSet` in `Looks.OLD` those two were old and the rest new.
+
+| Commit | What it added |
+|---|---|
+| `cc63286` | the templates and prompts for all of round two (`assets/`), and the store as it was before in `backup/creatorstore/CreatorStore.before-loot-20261214-0218.rbxm` |
+| `b70f143` | `Kit.rod` and `Kit.egg` (`Heirlooms` and `Framed` use them: revert those two first) |
+| `79307d4` | `LootLooks/Household` |
+| `10f90d4` | `LootLooks/Heirlooms` |
+| `becc750` | `LootLooks/Shops` |
+| `a94938a` | `LootLooks/Flat` |
+| `3d4a7b2` | `LootLooks/Framed`: the frames' backs (no flicker), the screens' backs |
+| `19c277b` | `LootLooks/Small`: the phone, the tablet, the smartwatch and the earbuds again |
+
+The hashes are as on branch `loot2`. Each of the six look commits (the four packs, `Framed`,
+`Small`) can go alone: the tree without each was built and passed the four checks on
+2026-12-14. The first commit also holds new rolls of four round-one templates (the gold bar,
+the luxury watch, the purse, the moka pot): to get those four back as they were, take them
+from the backup named in that row.
 
 ## Seeing all of it: the gallery
 
@@ -75,9 +104,26 @@ there is none. The looks come in packs, the modules in `src/server/Nights/Career
 | `Framed` | TV, Monitor, Painting, FineArt, OldPortrait, Mirror | |
 | `Small` | Phone, Tablet, Smartwatch, Earbuds | Cash, Wallet, LooseCash, Lamp, Laptop, Purse, Snacks, MokaPot, Watch, Camera, Pearls, Ring, Headphones, Console, Sneakers, EvidenceBox |
 | `Showpieces` | | Guitar, GamingPC, Statue, RareVase, CashBag, PartySpeaker, DJDeck, Gramophone, GoldBar, CashStack, Diamonds, JewelryBox, LuxWatch, GoldChain |
+| `Household` | CoinJar | Perfume, Drill, Toaster, Toolbox, Speaker, RecordPlayer, Microwave, Vase, Globe, Teddy, Basketball, Extinguisher, OldBooks, Cooler, RockingHorse |
+| `Heirlooms` | SilverTeaSet | CrystalBowl, Candelabra, OldRadio, MirrorBall, AntiqueClock, OldJewelryBox, CashTin, PocketWatch, Bracelet, Earrings |
+| `Shops` | | Drone, VRHeadset, GraphicsCard, Handbag, DesignerJacket, Heels, Sunglasses, EnergyDrinks, Batteries, MotorOil, Till |
+| `Flat` | DebitCard, GoldCard, PlatinumCard, BlackCard, GiftCards, BurnerPhone, BoxedPhone, Silverware, Dress | |
 
-That is 41 of the 89 kinds. The other 48 still wear their old looks (41 part builds, 7 Creator
-Store models).
+That is 88 of the 89 kinds: 66 generated meshes and 22 code builds. No kind wears a Creator
+Store model any more (the seven that did were all replaced: none held up beside the new ones on
+the dark sheet).
+
+The one kind left is the projector. It keeps its old part build because the owner named it,
+with the headphones and the camera, as one of the good ones, and the word was to leave those
+three exactly as they were (2026-12-14). Its plate in the gallery still reads `parts`. A
+generated projector is in the store as `Projector`: add `"Projector"` to `Shops`' `meshes` to
+put it on.
+
+The owner's bar for a good one is the headphones and the camera: each is one generated mesh of
+about 2,500 triangles with its own texture, a shape you know from across a room (the band and
+two cups; the body, the lens barrel and the grip) and small true details up close (the cushions'
+seams, the lens rings, the dials). A code build meets it with the same two things: a silhouette
+no box has, and the details a hand would find on the real thing (keys, ports, hinges, lenses).
 
 The safes that stand in buildings are `Career/SafeLook` (below). A model keeps the contract in
 `Career/Loot`'s header whichever way it is made: `LootLooks.build(id)` returns the model with
@@ -124,8 +170,14 @@ export STUDIO_ID=<that id>
 6. List the id in a pack's `meshes` (a new pack file for a new batch, so the batch is its own
    commit), rebuild, and look at it in the gallery and in a house.
 
-`loot_gen.py drop <Id>` takes a template out of the store; `shot --kept <Id>` photographs
-templates instead of candidates.
+`loot_gen.py drop <Id>` takes a template out of the store (not the candidate: a new roll
+replaces that); `shot --kept <Id>` photographs templates instead of candidates.
+
+`turn` is measured from the mesh as it was generated, not from where the last `fix` left it, and
+without one the tool lays the mesh whichever way fills its box best. Before setting it, read the
+candidate's size in `loot_gen.py list`: the booth's picture is wide-angle, and a thing near its
+edge looks turned when it is not (the register and the luxury watch were both "fixed" a quarter
+turn the wrong way from that picture, then put back).
 
 ### Rules
 
@@ -136,7 +188,7 @@ templates instead of candidates.
 - **Size**: the kind's box in studs, `[wide, tall, deep]`, front -Z. Use the old build's
   footprint so it fits the same shelves, hands and bag icon.
 - **Triangles**: 1,000 to 3,000 for small things (`tris` is the generator's limit); up to about
-  5,000 for a showpiece carried in both hands. The 30 kept run from 254 (the gold bar) to 4,928
+  5,000 for a showpiece carried in both hands. The 67 kept run from 582 (the cash) to 4,928
   (the statue).
 - **Collision** is a box unless `collision` says `Hull` (the guitar). Render fidelity is
   Automatic. Small parts cast no shadow.
@@ -146,9 +198,33 @@ templates instead of candidates.
 
 Write a function in a pack that returns the model and its first part, put together with
 `Kit.box`, `Kit.ycyl`, `Kit.zcyl` and `Kit.ball` (base centre at the origin, front -Z), and add
-it to the pack's `builds`. Pictures on a flat face are a SurfaceGui of plain frames (`Framed`:
-the landscape, the still life, the portrait, the mirror's and the screens' reflections); they
-draw in a playtest but not in an Edit-mode picture or a bag icon's viewport.
+it to the pack's `builds`. Two more since round two: `Kit.rod(m, a, b, d, ...)`, a round bar
+from one point to another (a spout, a handle's loop, a picture's wire), and `Kit.egg`, a ball
+squashed to any three sizes (a teapot's belly, a lid). Pictures on a flat face are a SurfaceGui
+of plain frames (`Framed`: the landscape, the still life, the portrait, the mirror's and the
+screens' reflections); they draw in a playtest but not in an Edit-mode picture or a bag icon's
+viewport.
+
+- **A lit screen** (`Small`: the phone, the tablet, the smartwatch) is a SurfaceGui on the top
+  face of a thin part, `LightInfluence = 0` so it is lit by itself. On a top face the gui's x
+  runs from +Z to -Z and its y from -X to +X; `Small`'s helpers (`tile`, `dot`, `ring`,
+  `shade`, `digits`, `apps`) take places as the owner sees them and turn them. A bag icon draws
+  no gui, so the part under it wears the wallpaper's colour (`screenOn`'s `tint`) and the icon
+  shows a lit screen all the same.
+- **No two faces in one plane.** Two faces that share a plane flicker as the camera moves
+  (z-fighting). End a part inside its neighbour, not flush with it, and keep faces that overlap
+  and look the same way at least 0.02 studs apart on anything big (0.002 is enough on a phone).
+  The picture frames had their backing board's back flush with the rails' backs, and the owner
+  saw it: "the back of the old painting is kind of buggy looking". The board now sits in a
+  rebate, its back 0.04 short of the rails' and its edges inside them.
+- **Parts**: about 20 to 45 for something small, up to about 75 for a set on a tray (the tea
+  set is 72). The 22 builds are 713 parts between them, 32 each on average; a job has a
+  hundred or so built models out (113 of the 483 pieces of loot in the one counted below).
+- **Looks that misled**: `Fabric` on a small coloured part reads as blotches (plain
+  `SmoothPlastic` for felt and straps); `Neon` glows through a dark room (a phone's flash is
+  plain plastic); `Reflectance` darkens a part in a dark room more than it shines, so polished
+  silver is a pale colour with a little reflectance (0.2), not grey with a lot; a pale ball with
+  a dark dot on it is an eye (the earbuds' rubber tips went).
 
 ## The safes
 
@@ -202,7 +278,14 @@ python3 tools/studio/dbg.py night career grenade boom    # a real grenade 10 stu
 Take it (E), look at its bag icon, carry a size L one (click) and put it down (R), set it in the
 sell crate and pull the lever. The debug loadout owns the super flashlight, which is far
 brighter than a new player's: for a fair picture set the player's `Gear_SuperLight` attribute
-false for that playtest.
+false for that playtest. A size L one needs the Heavy lifting upgrade on a job:
+`dbg.py night carry 2` gives it for the playtest.
+
+Run on 2026-12-14 after round two, in a town of 18 houses: 483 pieces of loot of 81 kinds, 367
+of them generated meshes, 113 code builds and 2 projectors (old, as above); nothing else old.
+Eight kinds were taken with E and their bag icons drawn; a television (L) was carried and put
+down on the job and a painting (L) at the base; a drone, a register, a phone and the painting
+were sold from the crate for their values. The console had no error from any of it.
 
 ## Tried and rejected
 
@@ -225,12 +308,39 @@ false for that playtest.
 - **Studio's camera after a picture.** A Client call through the bridge puts the camera's type
   back to what it was when the call began, so a script that sets it back itself is undone.
   `loot_gallery.py` restores it half a second after its last call returns.
+- **Generating glass.** A coin jar came out opaque white twice, coins and all. It is a code
+  build with real `Glass` round the coins.
+- **Generating a set on a tray.** The silver tea set was rolled three times: a pewter pot with
+  no tray, a pot and a bowl with no creamer on a warped plate, then the tray standing on its
+  edge. It is a code build (and the owner had said of the first, kept for an hour, "the silve
+  tea set model sucks").
+- **Generating clothes.** The dress was refused outright ("Moderation failed") and was not
+  asked for again in other words: it is a code build on a hanger. The designer jacket took four
+  rolls and is still a shell with a hollow hem from low down; it reads from above, where it is
+  met.
+- **Generating a mirror ball or chrome.** Silver comes out grey paint. `material` Metal and a
+  little `reflectance` in the prompt file help; the texture's own colour cannot be tinted
+  (`Color` does nothing to a textured MeshPart).
+- **A gold bar of 254 triangles.** It was a yellow brick. Round two's has a stamped panel and
+  bevels in 896.
+- **A flush backing board, Fabric felt, a Neon flash, grey silver, eyes on the earbuds.** See
+  the rules under "Adding a code build".
+- **`open` once made two windows.** One `open -g -a RobloxStudio build/loot2.rbxl` started two
+  Studio processes on the same file; the bridge then refused calls until the second was closed
+  by its pid. After opening, count the lines of `pgrep -f 'localPlaceFile.*<file>'`.
 
 ## What is left
 
-48 kinds on their old looks. About 30 suit the generator (the toaster, the drill, the toolbox,
-the candelabra, the tea set, the vase, the cooler, the microwave and so on): five or six
-batches of six at about two minutes each; four of the thirty kept so far needed a second roll. The
-flat ones want code builds: the four bank cards, the gift cards, the burner phone and the boxed
-phone (the phone's slab again), the silverware. Seven are Creator Store models already (the
-globe, the teddy, the rocking horse and others) and can stay.
+- **The projector** is the only kind on its old look (three parts), by the owner's word. The
+  generated one is waiting in the store (above).
+- **Good enough, not good.** These read for what they are but sit under the bar: the pearls,
+  the moka pot, the toaster, the basketball (more gold than orange), the mirror ball, the
+  bracelet, the earrings, the snacks, the motor oil, the microwave, the crystal bowl, the
+  evidence box, the designer jacket, the dress, the earbuds, and the television and the monitor
+  (fine from the front, plain slabs from the side). A new roll or a few more parts each.
+- **Bag icons of the code builds with screens** show the screen as one flat colour (no gui in
+  a viewport).
+
+Round two ran 59 generations: one was refused (the dress) and 58 came back. 41 of those are in
+the store: 36 kinds new to the generator, four round-one kinds rolled again, and the
+projector's, unworn. The other 17 lost to a later roll or to a code build.
