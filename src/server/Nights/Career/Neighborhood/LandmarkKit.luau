@@ -1485,6 +1485,51 @@ function Kit.carve(b: B, x0: number, x1: number, y0: number, y1: number, z0: num
 	end)
 end
 
+-- A dry hole for a room under the ground (2026-12-14). Smooth terrain can't keep a square edge:
+-- it rounds off, and stands up to a voxel (4 studs) inside the faces of a hole dug with
+-- Kit.carve. A cellar dug exactly to its walls had earth over most of its floor and banked up to
+-- its ceiling along the walls. Kit.pit digs the hole `pack` wider than the room's outer box
+-- (x0..x1, z0..z1; y0 = the underside of its floor) on each side and under it, up to `top`, and
+-- packs the gap with stone up to just over the ground: the earth rounds off inside the stone,
+-- unseen, and where the packing passes the building's own wall it shows as a stone footing at
+-- the ground (the ground dips a little along it, as it does at any hole's edge).
+--   pack: studs on each side and under ({ x0, x1, z0, z1, y }); 4.4 holds a voxel's worth behind
+--   a 0.8 wall. The packing's top is 0.1 over the ground (`ground`, 0 by default): under
+--   Demolish's "a basement's", so no blast ever moves it.
+function Kit.pit(
+	b: B,
+	parent: Instance,
+	x0: number,
+	x1: number,
+	y0: number,
+	top: number,
+	z0: number,
+	z1: number,
+	pack: { x0: number, x1: number, z0: number, z1: number, y: number },
+	color: Color3,
+	material: Enum.Material?,
+	ground: number?
+)
+	local px0, px1, pz0, pz1 = x0 - pack.x0, x1 + pack.x1, z0 - pack.z0, z1 + pack.z1
+	local py = y0 - pack.y
+	Kit.carve(b, px0, px1, py, top, pz0, pz1)
+	local g = (ground or 0) + 0.1
+	local props = { Name = "Packing" }
+	Kit.box(b, parent, px0, px1, py, y0, pz0, pz1, color, material, props)
+	if pack.x0 > 0 then
+		Kit.box(b, parent, px0, x0, y0, g, pz0, pz1, color, material, props)
+	end
+	if pack.x1 > 0 then
+		Kit.box(b, parent, x1, px1, y0, g, pz0, pz1, color, material, props)
+	end
+	if pack.z0 > 0 then
+		Kit.box(b, parent, x0, x1, y0, g, pz0, z0, color, material, props)
+	end
+	if pack.z1 > 0 then
+		Kit.box(b, parent, x0, x1, y0, g, z1, pz1, color, material, props)
+	end
+end
+
 -- Misc -------------------------------------------------------------------------------------------------
 
 -- A hedge (a clipped box) from local (x0, z0) to (x1, z1), h tall.

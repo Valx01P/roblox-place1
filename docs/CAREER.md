@@ -4347,3 +4347,46 @@ switch.
   flashlight where they lay; a speaker taken with E. Cost: about 3,400 parts of loot in a
   town where the old looks were a few parts a piece. Not seen: throwing or carrying the new
   ones on master (the agent carried a TV and a painting on its branch), a second player.
+- **Detailed furniture and fittings** (agent; `Neighborhood/FurnitureDetail`, new; one switch,
+  `DETAILED_FIXTURES` at the top of `Neighborhood/Furniture`, read elsewhere as
+  `Furniture.detailed`; `false` brings back every old build). The owner: "just try to make
+  every object inside a house, furniture or otherwise, more detailed and polised", and of the
+  cultists' cellar "also improve the model of the lamp down there and whatever other assets".
+  `FurnitureDetail` holds a detailed build of each of `Furniture`'s pieces (bathroom: toilet,
+  tub, vanity with its mirror, mop sink; kitchen: counter with wall cabinets, stove, table,
+  chairs; living room: armchair, coffee table, TV stand, bookshelf, end table, floor lamp, rug;
+  bedroom: bed, nightstand, dresser, wardrobe, desk; the rest: workbench with a pegboard, shelf
+  rack, hutch, washer and dryer, boxes, heater, pool table, buffet), a first set of landmark
+  fittings (filing cabinets, benches and cell bunks in the police station and the jewelry
+  store) and the abandoned house's cellar (an oil lantern with the old light, a cot, a bucket,
+  a shackle on the wall, the boiler, the cell door's ironwork). Footprints, loot spots and
+  draws from each room's dice are the old ones. Each piece is one Model with its body as
+  primary part, so Demolish takes it as one rigid piece; wall-hung things (mirror, wall
+  cabinets, pegboard) are their own Models. All plain parts, no new lights. Cost: the town at
+  seed 4242 went from 15,185 to 19,456 parts (+28%), about 0.1 to 0.2 s more to build.
+  Not done: the safe, speaker and DJ table (store models); the jewelry store's counter and
+  cases; the police front desk, lockers and vending machine; the gas station's shelves and
+  counters; the mansion's and the abandoned house's upstairs pieces; the tech shop and the
+  boutique. Outdoors the agent noted rocks (flat tilted boxes), hedges (one long box), the
+  base camp generator (a yellow box), drums and hay bales (single cylinders).
+- **Loot rests on the bed, not over it** (agent; not behind the switch). The owner: "i saw
+  like a floating cooler on a bed". A store bed's loot spot was a fixed height over a model
+  that is lower: `Parts.bedSpot` now reads the fitted mattress and puts the spot on it, clear
+  of the pillows and the duvet; single beds are the built bed (the store bed is only fitted
+  at 4.5 wide or more); loot on the store DJ table sits on its top (`Parts.topAt`). Seen live
+  by the agent: a bottle standing on the sheet; 577 pieces in a town, none floating over a
+  detailed piece.
+- **The cellar is dry** (`Neighborhood/Abandoned`, `CELLAR_DRY = true`, `CELLAR_PACK = 4.4`;
+  `false`: the hole as it was; the builder is `Kit.pit` in `LandmarkKit`). Found by the
+  furniture agent: the cultists' cellar was half full of earth, the cot and the bucket under
+  it. Smooth terrain cannot keep a square edge: it rounds off and stands up to a voxel (4
+  studs) inside the faces of a hole, and the hole was dug exactly to the cellar's walls.
+  Measured in a live town before: terrain under 170 of 198 rays dropped from the ceiling, up
+  to 7.8 studs over the floor. Digging wider alone fixes the inside but leaves a ditch along
+  the house's east and back walls (the cellar's walls are a stud inside them). So the hole is
+  dug 4.4 wider and deeper and the gap is packed with the foundation's stone up to just over
+  the ground: the earth rounds off inside the stone, and outside the east and the back wall
+  the packing's top shows as a stone footing about 3 studs wide. Its top is 0.1 over the
+  ground, under Demolish's "a basement's", so no blast moves it. After: 0 of 198 rays, 0 of
+  168 along the walls. The ground still dips a stud or two beside the footing, as it did
+  beside the wall before. Not looked at: the mansion's basement, dug the same old way.

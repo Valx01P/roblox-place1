@@ -48,6 +48,13 @@ local HALL = 5 -- the hall's walls at x = ±5
 local IN = 0.4 -- an outside wall's inner face, from its line
 local IW = 0.25 -- half an inside wall
 local CX0, CX1, CZ0, CZ1 = 5, 22, -12, 15 -- the cellar (under the east wing)
+-- The cellar's hole (2026-12-14). Dug exactly to the cellar's walls (Kit.carve), the earth rounded
+-- back in: it lay over most of the floor and stood up to 8 studs high along the walls, the cell's
+-- cot and bucket under it. With CELLAR_DRY the hole is CELLAR_PACK wider and deeper and the gap is
+-- packed with the foundation's stone (Kit.pit): outside the east and the back wall the packing's
+-- top shows as a stone footing at the ground. false: the hole as it was.
+local CELLAR_DRY = true
+local CELLAR_PACK = 4.4
 local MS = { x0 = -HALL + IW, x1 = -0.75, z0 = -5, z1 = 13 } -- the main stair, rising +Z
 local MS_STEPS = 13
 local MS_GONE = { [6] = true, [7] = true, [8] = true }
@@ -432,7 +439,18 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 
 	-- Terrain: bare dirt round the house; the cellar dug out. ---------------------------------------
 	Kit.paint(b, HX0 - 2, HZ0 - 8, HX1 + 2, HZ1 + 4, M.Ground)
-	Kit.carve(b, CX0 - IN, CX1 + IN, CELLAR - 1.2, 2.4, CZ0 - IN, CZ1 + IN)
+	if CELLAR_DRY then
+		-- (In front the packing stops 0.1 short of the foundation's face: nothing of it shows there.)
+		Kit.pit(b, cellar, CX0 - IN, CX1 + IN, CELLAR - 0.6, 2.4, CZ0 - IN, CZ1 + IN, {
+			x0 = CELLAR_PACK,
+			x1 = CELLAR_PACK,
+			z0 = math.min(CELLAR_PACK, (CZ0 - IN) - (HZ0 - 0.4)),
+			z1 = CELLAR_PACK,
+			y = CELLAR_PACK,
+		}, STONE, M.Cobblestone)
+	else
+		Kit.carve(b, CX0 - IN, CX1 + IN, CELLAR - 1.2, 2.4, CZ0 - IN, CZ1 + IN)
+	end
 
 	-- The shell. ------------------------------------------------------------------------------------
 	-- Openings: every one a gap. The ground floor's and the front's get boards; the rest of the
