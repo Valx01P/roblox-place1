@@ -698,4 +698,244 @@ function D.mopsink(p, cf, _rng, _o)
 	return spots()
 end
 
+-- The rest ---------------------------------------------------------------------------------------------------
+
+-- A top on four legs with an apron and a shelf, a vise at one end; on the wall over it a
+-- pegboard (its own piece) with a level, a hand saw and a coil of cord.
+function D.workbench(p, cf, rng, o)
+	local w = o.w or 8
+	local wood = Parts.jitter(rng, C.PaleWood, 0.2)
+	local frame = dark(wood, 0.18)
+	local m = Parts.model("Workbench", p)
+	m.PrimaryPart = solid(m, cf, 0, 3.05, 0, w, 0.3, 2.6, wood, M.WoodPlanks, "Top")
+	legs(m, cf, w / 2 - 0.35, 1, 2.9, 0.4, frame, M.Wood)
+	solid(m, cf, 0, 0.8, 0, w - 0.8, 0.2, 2.2, wood, M.WoodPlanks, "Shelf")
+	slim(m, cf, 0, 2.7, -1.05, w - 1.1, 0.4, 0.15, frame, M.Wood, "Apron")
+	trim(m, cf, w / 2 - 0.45, 3.42, -0.95, 0.6, 0.44, 0.9, Color3.fromRGB(70, 84, 110), M.Metal, "Vise")
+	rod(m, at(cf, w / 2 - 0.45, 3.42, -1.5), 0.08, 0.8, "x", C.Steel, M.Metal, false, { Name = "Vise" })
+	local b = Parts.model("Pegboard", p)
+	b.PrimaryPart = trim(b, cf, 0, 5, 1.2, w, 3, 0.15, Color3.fromRGB(150, 128, 96), M.Wood, "Board")
+	trim(b, cf, -w / 4, 5.7, 1.09, 2.4, 0.26, 0.08, C.Yellow, SMOOTH, "Level")
+	trim(b, cf, 0.9, 4.9, 1.1, 1.9, 0.5, 0.04, C.Steel, M.Metal, "Saw")
+	trim(b, cf, 2.05, 4.95, 1.08, 0.55, 0.62, 0.1, C.Wood, M.Wood, "Saw")
+	rod(b, at(cf, w / 4 + 1.1, 5.5, 1.08), 1, 0.12, "z", Color3.fromRGB(196, 110, 50), SMOOTH, false, {
+		Name = "Cord",
+	})
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 3, 3.2, -0.1))
+	table.insert(s.loot, at(cf, 0, 3.2, -0.1))
+	table.insert(s.loot, at(cf, w / 3, 3.2, -0.1))
+	table.insert(s.big, at(cf, 0, 0.9, -0.1))
+	return s
+end
+
+-- A steel rack: four posts, three shelves, a paint can and a bucket where no loot goes.
+function D.shelfrack(p, cf, _rng, o)
+	local w = o.w or 6
+	local m = Parts.model("ShelfRack", p)
+	for _, x in { -(w / 2 - 0.1), w / 2 - 0.1 } do
+		for _, z in { -0.9, 0.9 } do
+			slim(m, cf, x, 3.5, z, 0.2, 7, 0.2, C.Steel, M.Metal, "Post")
+		end
+	end
+	for i, y in { 0.3, 2.6, 4.9 } do
+		local shelf = solid(m, cf, 0, y, 0, w - 0.1, 0.2, 2, C.Steel, M.DiamondPlate, "Shelf")
+		if i == 2 then
+			m.PrimaryPart = shelf
+		end
+	end
+	local r = Parts.own(cf)
+	local paint = { Color3.fromRGB(206, 204, 196), Color3.fromRGB(120, 136, 150), Color3.fromRGB(150, 96, 76) }
+	rod(
+		m,
+		at(cf, w / 4 + r:NextNumber(-0.3, 0.3), 3.1, 0.25),
+		0.75,
+		0.8,
+		"y",
+		paint[r:NextInteger(1, 3)],
+		M.Metal,
+		false,
+		{
+			Name = "Can",
+		}
+	)
+	rod(
+		m,
+		at(cf, -w / 4 + r:NextNumber(-0.3, 0.3), 5.45, 0.1),
+		1,
+		0.9,
+		"y",
+		Color3.fromRGB(70, 96, 130),
+		SMOOTH,
+		false,
+		{
+			Name = "Bucket",
+		}
+	)
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 4, 2.7, 0))
+	table.insert(s.loot, at(cf, w / 4, 5.0, 0))
+	table.insert(s.big, at(cf, 0, 0.4, 0))
+	return s
+end
+
+-- A sideboard (two doors, a top) under a glazed cabinet (two panes, a post between, a cornice).
+function D.hutch(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.DarkWood, 0.2)
+	local face = pale(wood, 0.07)
+	local m = Parts.model("Hutch", p)
+	m.PrimaryPart = solid(m, cf, 0, 1.425, 0, 5, 2.85, 2, wood, M.Wood, "Base")
+	solid(m, cf, 0, 2.925, -0.02, 5.1, 0.15, 2.04, pale(wood, 0.1), M.Wood, "Top")
+	solid(m, cf, 0, 4.65, 0.45, 5, 3.3, 1.1, wood, M.Wood, "Upper")
+	solid(m, cf, 0, 6.4, 0.4, 5.1, 0.2, 1.24, dark(wood, 0.15), M.Wood, "Cornice")
+	for _, x in { -1.2, 1.2 } do
+		trim(m, cf, x, 1.35, -1.025, 2.2, 2.2, 0.05, face, M.Wood, "Door")
+		rod(m, at(cf, x * 0.14, 1.7, -1.08), 0.13, 0.08, "z", BRASS, M.Metal, false, { Name = "Knob" })
+		deco(m, Vector3.new(2, 2.7, 0.05), at(cf, x * 0.925, 4.65, -0.12), Color3.fromRGB(150, 168, 178), M.Glass, {
+			Name = "Pane",
+			Transparency = 0.4,
+		})
+	end
+	trim(m, cf, 0, 4.65, -0.125, 0.22, 3.1, 0.07, face, M.Wood, "Mullion")
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.3, 3.0, -0.5))
+	table.insert(s.loot, at(cf, 1.3, 3.0, -0.5))
+	return s
+end
+
+-- A washer and a dryer, each its own piece: a round door with its window, a control strip with
+-- a dial and a display.
+function D.washer(p, cf, _rng, _o)
+	for i, x in { -1.6, 1.6 } do
+		local side = if i == 1 then 1 else -1
+		local m = Parts.model(if i == 1 then "Washer" else "Dryer", p)
+		m.PrimaryPart = solid(m, cf, x, 1.6, 0, 3, 3.2, 2.6, C.Appliance, SMOOTH, "Body")
+		trim(m, cf, x, 2.85, -1.32, 2.9, 0.5, 0.05, Color3.fromRGB(168, 170, 172), SMOOTH, "Panel")
+		rod(m, at(cf, x, 1.4, -1.33), 1.9, 0.07, "z", Color3.fromRGB(176, 178, 180), SMOOTH, false, { Name = "Door" })
+		rod(m, at(cf, x, 1.4, -1.36), 1.4, 0.07, "z", Color3.fromRGB(96, 108, 116), M.Glass, false, { Name = "Window" })
+		rod(m, at(cf, x + side * 0.95, 2.85, -1.38), 0.32, 0.1, "z", CHROME, M.Metal, false, { Name = "Dial" })
+		trim(m, cf, x - side * 0.6, 2.85, -1.35, 1.1, 0.24, 0.03, Color3.fromRGB(56, 62, 68), SMOOTH, "Display")
+	end
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.6, 3.2, 0))
+	return s
+end
+
+-- A stack of two taped boxes, a label on the top one (basements).
+function D.boxes(p, cf, rng, _o)
+	local c = Parts.jitter(rng, C.Cardboard, 0.15)
+	local dx = rng:NextNumber(-0.3, 0.3)
+	local yaw = rng:NextNumber(-0.25, 0.25)
+	local c2 = Parts.jitter(rng, C.Cardboard, 0.15)
+	local tape = Color3.fromRGB(198, 178, 134)
+	local m = Parts.model("Boxes", p)
+	m.PrimaryPart = solid(m, cf, 0, 0.9, 0, 3, 1.8, 2.4, c, M.Cardboard, "Box")
+	trim(m, cf, 0, 0.9, -1.21, 0.4, 1.8, 0.03, tape, SMOOTH, "Tape")
+	local up = at(cf, dx, 2.5, 0) * CFrame.Angles(0, yaw, 0)
+	part(m, Vector3.new(2.2, 1.4, 1.8), up, c2, M.Cardboard, { Name = "Box" })
+	deco(m, Vector3.new(0.4, 0.02, 1.82), up * CFrame.new(0, 0.7, 0), tape, SMOOTH, { Name = "Tape" })
+	deco(m, Vector3.new(0.75, 0.5, 0.02), up * CFrame.new(-0.5, -0.1, -0.91), Color3.fromRGB(214, 210, 198), SMOOTH, {
+		Name = "Label",
+	})
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, 3.2, 0))
+	return s
+end
+
+-- A water heater (basements): the tank on a base, a seam round it, the two pipes out of its top,
+-- the gas control with its knob, a label.
+function D.heater(p, cf, _rng, _o)
+	local m = Parts.model("Heater", p)
+	local tank = Color3.fromRGB(196, 194, 186)
+	m.PrimaryPart = rod(m, at(cf, 0, 2.65, 0), 2.2, 4.7, "y", tank, M.Metal, true, { Name = "Tank" })
+	rod(m, at(cf, 0, 0.15, 0), 2, 0.3, "y", C.Black, M.Metal, true, { Name = "Base", CastShadow = false })
+	rod(m, at(cf, 0, 5.06, 0), 2.26, 0.12, "y", C.Steel, M.Metal, false, { Name = "Cap" })
+	rod(m, at(cf, 0, 1.5, 0), 2.26, 0.08, "y", C.Steel, M.Metal, false, { Name = "Band" })
+	rod(m, at(cf, -0.55, 5.65, 0), 0.24, 1.1, "y", Color3.fromRGB(160, 104, 70), M.Metal, false, { Name = "Pipe" })
+	rod(m, at(cf, 0.55, 5.65, 0), 0.24, 1.1, "y", C.Steel, M.Metal, false, { Name = "Pipe" })
+	trim(m, cf, 0, 0.95, -1.14, 0.7, 0.55, 0.22, Color3.fromRGB(70, 72, 76), SMOOTH, "Control")
+	rod(m, at(cf, 0, 0.95, -1.28), 0.24, 0.08, "z", Color3.fromRGB(170, 60, 50), SMOOTH, false, { Name = "Knob" })
+	trim(m, cf, 0, 3.3, -1.1, 0.9, 0.7, 0.03, Color3.fromRGB(206, 190, 120), SMOOTH, "Label")
+	return spots()
+end
+
+-- A slate bed in its rails on four legs, the felt, six pockets; a cue and three balls left on it.
+function D.pooltable(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.DarkWood, 0.15)
+	local under = dark(wood, 0.2)
+	local m = Parts.model("PoolTable", p)
+	m.PrimaryPart = solid(m, cf, 0, 2.5, 0, 8, 0.6, 4.4, wood, M.Wood, "Bed")
+	trim(m, cf, 0, 2.82, 0, 7.2, 0.05, 3.6, C.Felt, M.Fabric, "Felt")
+	for _, z in { -2, 2 } do
+		slim(m, cf, 0, 2.93, z, 8, 0.26, 0.4, wood, M.Wood, "Rail")
+	end
+	for _, x in { -3.8, 3.8 } do
+		slim(m, cf, x, 2.93, 0, 0.4, 0.26, 3.6, wood, M.Wood, "Rail")
+	end
+	for _, x in { -3.5, 0, 3.5 } do
+		for _, z in { -1.72, 1.72 } do
+			rod(
+				m,
+				at(cf, x, 2.865, z),
+				0.5,
+				0.04,
+				"y",
+				Color3.fromRGB(20, 20, 22),
+				SMOOTH,
+				false,
+				{ Name = "PocketHole" }
+			)
+		end
+	end
+	solid(m, cf, 0, 1.85, 0, 7, 0.7, 3.6, under, M.Wood, "Apron")
+	legs(m, cf, 3, 1.4, 1.5, 0.7, under, M.Wood)
+	rod(m, at(cf, 1.3, 2.9, 0.7) * CFrame.Angles(0, math.rad(18), 0), 0.09, 4.4, "x", C.PaleWood, M.Wood, false, {
+		Name = "Cue",
+	})
+	for _, b in
+		{
+			{ 2.3, -0.5, Color3.fromRGB(226, 224, 214) },
+			{ 1.4, -1, Color3.fromRGB(170, 44, 40) },
+			{ 2.8, -0.1, Color3.fromRGB(206, 170, 60) },
+		}
+	do
+		deco(m, Vector3.new(0.3, 0.3, 0.3), at(cf, b[1], 2.995, b[2]), b[3], SMOOTH, {
+			Name = "Ball",
+			Shape = Enum.PartType.Ball,
+		})
+	end
+	local s = spots()
+	table.insert(s.loot, at(cf, -2.4, 2.85, 0))
+	return s
+end
+
+-- A long table against the wall under a cloth, with cups, a stack of plates and a plastic bowl
+-- (the party).
+function D.buffet(p, cf, rng, o)
+	local w = o.w or 6
+	local wood = Parts.jitter(rng, C.PaleWood, 0.2)
+	local cloth = Color3.fromRGB(206, 202, 190)
+	local m = Parts.model("Buffet", p)
+	m.PrimaryPart = solid(m, cf, 0, 2.6, 0, w, 0.2, 2.2, wood, M.Wood, "Top")
+	legs(m, cf, w / 2 - 0.3, 0.85, 2.5, 0.26, dark(wood, 0.15), M.Wood)
+	trim(m, cf, 0, 2.71, 0, w + 0.1, 0.02, 2.3, cloth, SMOOTH, "Cloth")
+	trim(m, cf, 0, 2.2, -1.14, w + 0.1, 1.04, 0.03, cloth, SMOOTH, "Cloth")
+	for i = 1, 3 do
+		deco(
+			m,
+			Vector3.new(0.9, 0.45, 0.45),
+			at(cf, -w / 2 + i * w / 4, 3.15, rng:NextNumber(-0.4, 0.4)) * CFrame.Angles(0, 0, math.rad(90)),
+			Color3.fromRGB(170, 44, 40),
+			SMOOTH,
+			{ Shape = Enum.PartType.Cylinder, Name = "Cup" }
+		)
+	end
+	rod(m, at(cf, -0.75, 2.82, -0.6), 0.7, 0.2, "y", Color3.fromRGB(214, 212, 204), SMOOTH, false, { Name = "Plates" })
+	rod(m, at(cf, 0.75, 2.86, -0.6), 0.85, 0.28, "y", Color3.fromRGB(70, 96, 130), SMOOTH, false, { Name = "Bowl" })
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 3, 2.72, 0.2))
+	table.insert(s.loot, at(cf, w / 3, 2.72, 0.2))
+	return s
+end
+
 return D
