@@ -1160,7 +1160,8 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				FLOOR,
 				1.45,
 				math.pi,
-				{ w = 7.5, cabinet = Color3.fromRGB(150, 144, 126) }
+				-- (old = true: Furniture's detailed sink gone dull; the old build doesn't read it)
+				{ w = 7.5, cabinet = Color3.fromRGB(150, 144, 126), old = true }
 			).loot,
 			1
 		)

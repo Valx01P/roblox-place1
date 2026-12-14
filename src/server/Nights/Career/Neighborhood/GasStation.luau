@@ -23,6 +23,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local Furniture = require(script.Parent.Furniture)
 
 local GasStation = {}
 
@@ -649,9 +650,27 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		M.Neon
 	)
 	Kit.add(backLoot, Kit.piece(b, inner, "boxes", 19.6 + gx, FLOOR, backIn - 1.3, 0).loot)
-	Kit.box(b, inner, 21.4 + gx, 23.8 + gx, FLOOR, FLOOR + 1.0, backIn - 1.4, backIn, C.Porcelain, M.SmoothPlastic, {
-		Name = "MopSink",
-	})
+	-- (the mop sink: Furniture's detailed one, a hollow basin with a tap on the wall, or with
+	-- Furniture's switch off the plain block it was)
+	if Furniture.detailed then
+		Kit.piece(b, inner, "mopsink", 22.6 + gx, FLOOR, backIn - 0.7, 0)
+	else
+		Kit.box(
+			b,
+			inner,
+			21.4 + gx,
+			23.8 + gx,
+			FLOOR,
+			FLOOR + 1.0,
+			backIn - 1.4,
+			backIn,
+			C.Porcelain,
+			M.SmoothPlastic,
+			{
+				Name = "MopSink",
+			}
+		)
+	end
 	Parts.store("FireExtinguisher", inner, Kit.cf(b, SX1 - IN - 0.5, FLOOR, PART_Z + IW + 0.5, math.pi / 2), 2.0)
 	for _, x in { 7, 25 } do -- (was one, at 12)
 		Kit.ceiling(

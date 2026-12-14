@@ -415,7 +415,8 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		Kit.box(b, inner, x0 + 0.6, x0 + 6.4, FLOOR + 1.8, FLOOR + 2.1, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
 		Kit.box(b, inner, x0 + 0.6, x0 + 0.9, FLOOR, FLOOR + 1.8, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
 		Kit.box(b, inner, x0 + 6.1, x0 + 6.4, FLOOR, FLOOR + 1.8, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
-		Kit.piece(b, inner, "toilet", x1 - 1.1, FLOOR, BZ1 - IN - 1.3, 0)
+		-- (cell = true: Furniture's detailed toilet in steel, no seat or lid; the old build takes no options)
+		Kit.piece(b, inner, "toilet", x1 - 1.1, FLOOR, BZ1 - IN - 1.3, 0, { cell = true })
 	end
 	Kit.room(b, "cell block", 0)
 
