@@ -62,8 +62,9 @@
 --     is, cars through it, at no cost (FreeCar asks that slowly only with Vehicles' BACK_OUT on;
 --     off, a slow car is stopped by one, unhurt, as a bin always stopped it). And ploughed: while
 --     one a car threw or shoved is in that car's body (it lands a stud or two on and the car
---     runs it down; the car's body is carried by rigid aligns and pushes nothing), it's carried
---     along and out by the side it's nearer (PLOUGH), and it's not a wall again till it's out.
+--     runs it down; the car's body, carried by rigid aligns, pushed nothing, and under
+--     Shared.Vehicles' CAR_QUICK spring it's not to be counted on), it's carried along and out by
+--     the side it's nearer (PLOUGH), and it's not a wall again till it's out.
 --   • A blow (2026-12-13, the lead: "it'd also be funny if we could smash mail boxes with like our
 --     bat or smash trash cans with our bat too"): the bat (server Items.batProp: the nearest one
 --     in front within its reach, nothing solid between, once nobody and no glass took the swing)

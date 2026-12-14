@@ -598,7 +598,7 @@ function Sim.step(s: { [string]: any }, input: { [string]: any }, world: World, 
 				braking = true
 				accel = T.Brake * throttle
 			elseif engine then
-				accel = T.Accel * throttle * math.max(0, 1 - (math.max(vF, 0) / cap) ^ 2)
+				accel = T.Accel * throttle * math.max(0, 1 - (math.max(vF, 0) / cap) ^ (T.AccelFade or 2))
 			end
 		elseif throttle < -0.05 then
 			if vF > 0.5 then

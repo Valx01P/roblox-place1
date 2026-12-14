@@ -14,7 +14,9 @@
 --     lamps, a faint glow on the gauges; each lens lit (Neon) only while one of its lamps is.
 --     Kits stack several lens parts on one lamp (tail + brake + indicator): they're merged.
 --   • rigid AlignPosition + AlignOrientation on the Root (enabled while it moves: the server drives
---     it and owns its physics, so every client sees it glide, like Night 1's wagon)
+--     it and owns its physics, so every client sees it glide, like Night 1's wagon). The position's
+--     is a stiff spring instead while Shared.Vehicles.Car.Follow says so (a rigid one can't carry
+--     the body past about 72 studs/s: build's note)
 -- Rig.analyze reads a model without changing it (the Lune harness runs it on the real template).
 
 local Rig = {}
@@ -842,7 +844,16 @@ function Rig.build(template: Model, at: CFrame, data: any, adopt: boolean?): Bui
 	align.Name = "FreeCarPosition"
 	align.Mode = Enum.PositionAlignmentMode.OneAttachment
 	align.Attachment0 = att
-	align.RigidityEnabled = true
+	-- (data.Car.Follow, Shared.Vehicles' CAR_QUICK: not rigid, a spring this responsive. A rigid
+	-- AlignPosition carries the body no faster than about 72 studs/s: seen in Studio 2026-12-14,
+	-- the sim at 86 and the body at 72, falling behind it and coasting on after it had stopped.
+	-- A car that topped 62 never met that; one that tops 90 would. This one keeps up, a stud
+	-- behind at 90, and the body has a real velocity. nil: rigid, as it was.)
+	local follow = data.Car.Follow
+	align.RigidityEnabled = follow == nil
+	if follow then
+		align.Responsiveness = follow
+	end
 	align.MaxForce = math.huge
 	align.MaxVelocity = math.huge
 	align.Position = rcf.Position

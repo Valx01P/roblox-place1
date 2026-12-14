@@ -39,15 +39,38 @@ local QUIET_LIGHT_CRASH = true
 -- false: as it was (asked at 6 mph or more only, and never of a ledge).
 local BACK_OUT = true
 
+-- A quicker car (2026-12-14, the owner: "i feel like the car should accelerate and reach top speed
+-- at least twice as fast, right now its so slow, i can barely reach 40mph with it haha", "like i
+-- should be able to reach 60mph in the car"). It topped out at 62 studs/s, 46 on the speedo, and
+-- took 4.7 s and 155 studs of clear road to pass 40 mph, 6.7 s to be within a twentieth of its top
+-- (Studio, a standing start on the long road). Now: 90 studs/s flat out (67 mph), off the line
+-- twice as hard (Accel 35 for 17) and held longer (AccelFade: the pull fades with the fourth power
+-- of the speed, not its square), so 40 mph comes in about 1.6 s, 60 in about 2.8 and a twentieth
+-- off its top in half the time it took (3.3 s); and brakes to match (65 for 40: from flat out it
+-- stops in 62 studs, where it took 48 from its old top; from 62 studs/s it now takes 30).
+-- Steering, reverse, the handbrake and every speed the game reads off a car (what blows it at 40
+-- mph, what breaks a wall, what knocks someone down) are as they were, in studs/s.
+-- And what carries the car's body is a stiff spring, not a rigid align (Car.Follow, FreeCar/Rig):
+-- a rigid one moves a body no faster than about 72 studs/s, 54 on the speedo, whatever the sim
+-- says (seen in Studio: the sim at 86, the body at 72 and falling behind). So the body has a real
+-- velocity now, and shoves what's loose in its way.
+-- false: the old numbers, 62 / 17 / square / 40, and the rigid align.
+local CAR_QUICK = true
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
 Vehicles.Car = {
-	MaxSpeed = 62, -- top speed on asphalt (FreeCar.spawn opts.maxSpeed)
+	-- (MaxSpeed, Accel, AccelFade, Brake: the switch at the top of this file, CAR_QUICK.)
+	MaxSpeed = if CAR_QUICK then 90 else 62, -- top speed on asphalt (FreeCar.spawn opts.maxSpeed)
 	ReverseSpeed = 15,
-	Accel = 17, -- from rest; it fades toward the surface's top speed
+	Accel = if CAR_QUICK then 35 else 17, -- from rest; it fades toward the surface's top speed...
+	AccelFade = if CAR_QUICK then 4 else 2, -- ...by 1 - (speed / top) ^ this (reverse: the square)
 	ReverseAccel = 10,
-	Brake = 40, -- S while rolling forward (or W while rolling back)
+	Brake = if CAR_QUICK then 65 else 40, -- S while rolling forward (or W while rolling back)
+	-- What carries the body to where the sim has the car (FreeCar/Rig's AlignPosition): a spring
+	-- this responsive, since a rigid one tops out at about 72 studs/s. nil: rigid, as it was.
+	Follow = if CAR_QUICK then 200 else nil,
 	Handbrake = 19, -- LEFT SHIFT (pad A): locks the back wheels, slows and lets the tail slide
 	Coast = 3.5, -- rolling friction with nothing pressed (plus the surface's own drag)
 	EngineBrake = 2.5, -- extra when the engine's running and you lift off
@@ -91,7 +114,7 @@ Vehicles.Car = {
 		TumblePerSpeed = 0.03,
 		TumbleMax = 2.2,
 		HurtSpeed = 45, -- past this the road takes skin: HurtPerSpeed of your max health a stud/s over,
-		HurtPerSpeed = 0.006, -- HurtMax at most, never your last health (flat out, 62: a tenth)
+		HurtPerSpeed = 0.006, -- HurtMax at most, never your last health (at 62: a tenth; from 65, HurtMax)
 		HurtMax = 0.12,
 		Clear = 1.5, -- s your own car can't knock you down, landing beside it
 		-- A car left at explode speed or more goes up on what it hits next at this much of that speed
