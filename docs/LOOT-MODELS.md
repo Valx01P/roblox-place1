@@ -52,16 +52,16 @@ with `NEW_LOOT_MODELS = false` the plates read 82 `parts` and 7 `store`, nothing
 
 | Commit | What it added |
 |---|---|
-| `cc63286` | the templates and prompts for all of round two (`assets/`), and the store as it was before in `backup/creatorstore/CreatorStore.before-loot-20261214-0218.rbxm` |
-| `b70f143` | `Kit.rod` and `Kit.egg` (`Heirlooms` and `Framed` use them: revert those two first) |
-| `79307d4` | `LootLooks/Household` |
-| `10f90d4` | `LootLooks/Heirlooms` |
-| `becc750` | `LootLooks/Shops` |
-| `a94938a` | `LootLooks/Flat` |
-| `3d4a7b2` | `LootLooks/Framed`: the frames' backs (no flicker), the screens' backs |
-| `19c277b` | `LootLooks/Small`: the phone, the tablet, the smartwatch and the earbuds again |
+| `b4969cf` | the templates and prompts for all of round two (`assets/`), and the store as it was before in `backup/creatorstore/CreatorStore.before-loot-20261214-0218.rbxm` |
+| `1a8ab54` | `Kit.rod` and `Kit.egg` (`Heirlooms` and `Framed` use them: revert those two first) |
+| `8dc07e0` | `LootLooks/Household` |
+| `ab19af0` | `LootLooks/Heirlooms` |
+| `bcc3e94` | `LootLooks/Shops` |
+| `ef04af8` | `LootLooks/Flat` |
+| `ab0b8e3` | `LootLooks/Framed`: the frames' backs (no flicker), the screens' backs |
+| `b687cd1` | `LootLooks/Small`: the phone, the tablet, the smartwatch and the earbuds again |
 
-The hashes are as on branch `loot2`. Each of the six look commits (the four packs, `Framed`,
+The hashes are as on `master` (cherry-picked from the agent's branch on 2026-12-14). Each of the six look commits (the four packs, `Framed`,
 `Small`) can go alone: the tree without each was built and passed the four checks on
 2026-12-14. The first commit also holds new rolls of four round-one templates (the gold bar,
 the luxury watch, the purse, the moka pot): to get those four back as they were, take them

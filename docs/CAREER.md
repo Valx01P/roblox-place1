@@ -4323,3 +4323,27 @@ switch.
   trim: nothing collides with it, no ray or touch finds it, it casts no shadow. About 75
   parts a truck. Seen live: the base truck from the side, the front and behind, and the
   lobby's four from the lot.
+- **Loot looks, round two** (agent; `Career/LootLooks`, the same switch as round one:
+  `Looks.NEW_LOOT_MODELS` in `shared/CareerLooks`, and `Looks.OLD` to put single kinds back).
+  The owner, play-testing: "the silve tea set model sucks, redo that"; "the back of the old
+  painting is kind of buggy looking, like there's some clipping going on", "between the frame
+  and the wooden back of it"; "the camera drone model is another really bad one lol, a lot of
+  them are just too simple looking"; "the cash register, phone and tablet models could also be
+  better", "as well as the graphics card, and speaker models". 88 of the 89 kinds now wear a
+  new look: 66 generated meshes and 22 builds of parts (713 parts between them), none a
+  Creator Store model. The tea set is a build of 72 parts (tray, pot with spout and handle,
+  sugar bowl, cream jug) after three generated ones failed; the frames' backing boards sit in
+  a rebate 0.04 short of the rails, which ends the flicker on the painting, the fine art, the
+  old portrait and the mirror; the drone, the till, the graphics card and the speaker are
+  meshes; the phone, the tablet, the smartwatch and the earbuds are rebuilt with lit screens,
+  lenses, keys and ports. **The projector is the one left on its old three parts**, because
+  the owner named it with the headphones and the camera as "very good"; a generated one is in
+  the store, and adding `"Projector"` to `meshes` in `LootLooks/Shops` puts it on. The whole
+  account, kind by kind, with what was tried and thrown away, is `docs/LOOT-MODELS.md`. 59
+  generations were started on the owner's Roblox account, one was refused by moderation (the
+  dress: its prompt was dropped, not reworded, and the dress is a build) and 41 are kept.
+  Seen live on master: a town of 17 houses with 474 pieces of 80 kinds, only the two
+  projectors on an old look; the tea set, the drone, the till, a phone and a speaker by
+  flashlight where they lay; a speaker taken with E. Cost: about 3,400 parts of loot in a
+  town where the old looks were a few parts a piece. Not seen: throwing or carrying the new
+  ones on master (the agent carried a TV and a painting on its branch), a second player.
