@@ -131,7 +131,13 @@ end
 -- sky; more density, fog over the houses across the road.)
 local SKY_FOG = Color3.new(0.42, 0.36, 0.33)
 local SKY_DECAY = Color3.new(0.3, 0.24, 0.2)
-local SKY_HAZE = 0.5 -- (on top of the place's own 1.7)
+-- 2026-12-14, the owner: "the sky could be a bit darker, like actually night, maybe some stars a
+-- little", then "actually, wait i do see the stars, but the dark part of the sky could start a
+-- little earlier": the glow is the same colour but a lower band, so the black with the stars in
+-- it starts nearer the roofs. Only the haze: the fog in the distance (FAR_FOG) and the light on
+-- the ground are as they were. SKY_LOW = false puts the band back where it was.
+local SKY_LOW = true
+local SKY_HAZE = if SKY_LOW then 0.28 else 0.5 -- (on top of the place's own 1.7)
 
 -- Two things from the owner on 2026-12-14, each one number to undo:
 --   "you could make the light on the ground just a bit more" / "the ground and trees could use

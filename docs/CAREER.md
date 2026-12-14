@@ -4449,3 +4449,13 @@ switch.
   200,000 characters or more needs the script editor's own call, which it uses). In that
   window the creatures' meshes and animations no longer load ("User is not authorized to
   access Asset"), so creature work after 04:14 is proven by state and numbers, not by eye.
+- **The dark part of the night sky starts lower** (the owner, 2026-12-14: "the sky could be a
+  bit darker, like actually night, maybe some stars a little", then "actually, wait i do see
+  the stars, but the dark part of the sky could start a little earlier"). The town's glow
+  (2026-12-13, `SKY_FOG`) is the same colour but a lower band: `SKY_LOW = true` in
+  `client/Nights/Career/World` takes the haze the three night grades add from 0.5 to 0.28
+  (the air's haze 2.20 to 1.98). The haze is a touchy number, tried from one spot looking over
+  the town: at 2.20 the glow fills two thirds of the sky you see ahead; 2.05, half; 1.98, the
+  lowest third, black with the stars above it; 1.90, a strip over the roofs; 1.60 and under,
+  a line on the horizon. Nothing else moved: the far fog (`FAR_FOG`), the light on the ground
+  (`GROUND_LIGHT`), the star count, the dawn. `SKY_LOW = false` is the old sky exactly.
