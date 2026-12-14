@@ -137,6 +137,7 @@ local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
+local HpBar = require(Server.HpBar)
 local Police = require(script.Parent.Police)
 local Armed = require(script.Parent.Armed)
 
@@ -3086,6 +3087,7 @@ local function hurt(o: Officer, dmg: number, by: Player?, from: Vector3, impulse
 	if o.member then
 		o.member.hp = math.max(0, o.hp)
 	end
+	HpBar.set(o.model, o.hp, o.spec.hp) -- (the bar over him: client HealthBars)
 	local u = o.unit
 	u.searchUntil = math.max(u.searchUntil, t + 30)
 	-- (Whoever's to answer for it, slate.culprit: an old fire of someone arrested since hurts him

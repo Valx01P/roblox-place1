@@ -25,6 +25,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Clearance = require(script.Parent.Clearance)
+local HpBar = require(script.Parent.HpBar)
 local Regen = require(script.Parent.Regen)
 local Steer = require(script.Parent.Steer)
 local TeacherRig = require(script.Parent.TeacherRig)
@@ -1377,6 +1378,7 @@ local function create()
 		health = h
 		hurtAt = t -- (its regen waits again from now)
 		model:SetAttribute("Health", math.floor(h * 10 + 0.5) / 10)
+		HpBar.set(model, h, fullHealth) -- (the bar over it: client HealthBars)
 		if h <= 0 then
 			die(by, from)
 			return true, true
@@ -1424,6 +1426,7 @@ local function create()
 		if healed ~= h then
 			health = healed
 			model:SetAttribute("Health", math.floor(healed * 10 + 0.5) / 10)
+			HpBar.mend(model, healed, fullHealth)
 		end
 	end
 

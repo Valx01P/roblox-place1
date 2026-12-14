@@ -51,6 +51,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 
 local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
+local HpBar = require(Server.HpBar)
 local Residents = require(script.Parent.Residents)
 local Armed = require(script.Parent.Armed)
 local kit = Residents.kit
@@ -1175,6 +1176,7 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 			if me.state == "Out" or me.state == "Tied" then
 				me.hp = 0
 			end
+			HpBar.set(me.model, me.hp, HP) -- (the bar over him: client HealthBars)
 			kit.crime(by, "shot a guard", true, me.site.house) -- (whoever sees them next has seen who did it)
 			if by and me.hp > 0 then
 				-- (Shot and still alive: he knows who, and so does the site. Killed, only whoever

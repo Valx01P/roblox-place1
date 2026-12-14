@@ -226,6 +226,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
 
 local Clearance = require(script.Parent.Clearance)
+local HpBar = require(script.Parent.HpBar)
 local Regen = require(script.Parent.Regen)
 local Steer = require(script.Parent.Steer)
 
@@ -1609,6 +1610,7 @@ local function rise(m: Minion, cfg: { [string]: any }, joints: { any }, parts: {
 		end)
 		m.humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 		m.health = math.max(1, math.ceil(d(m.def, "health", 2) * (cfg.health or 0.5)))
+		HpBar.mend(model, m.health, d(m.def, "health", 2))
 		m.hurtAt = os.clock() -- (up hurt: def.regen's wait starts over)
 		m.hurtUntil, m.poiseUntil = 0, 0
 		m.target, m.heard, m.roam, m.door = nil, nil, nil, nil
@@ -1912,6 +1914,7 @@ function Minions.damage(model: Model, from: Vector3, amount: number?, by: Player
 	if m.health > 0 and m.health < 1e-6 then
 		m.health = 0 -- (five punches of 0.2 are a blow of 1: no crumb of a float left standing)
 	end
+	HpBar.set(m.model, m.health, d(def, "health", 2)) -- (the bar over it: client HealthBars)
 	m.hurtAt = t -- (def.regen waits again from now)
 	endFinisher(m, true) -- (a hit breaks a kill animation off its victim: a friend's, or their own)
 	m.door = nil -- (and draws it off a door it's at)
@@ -3970,7 +3973,11 @@ local function step(m: Minion, t: number)
 	local def = m.def
 	-- Let be a while, it heals (def.regen: server/Regen).
 	if def.regen then
-		m.health = Regen.step(def.regen, m.health, d(def, "health", 2), m.hurtAt, t, math.min(t - m.healT, 0.3))
+		local was = m.health
+		m.health = Regen.step(def.regen, was, d(def, "health", 2), m.hurtAt, t, math.min(t - m.healT, 0.3))
+		if m.health ~= was then
+			HpBar.mend(m.model, m.health, d(def, "health", 2))
+		end
 	end
 	m.healT = t
 	if m.finisher then
