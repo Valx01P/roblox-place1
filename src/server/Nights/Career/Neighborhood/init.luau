@@ -1367,7 +1367,11 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 
 	-- A parked car on the driveway of some. (The spot either way: Career/Parked may put a real one
 	-- there, on a driveway nothing's on.)
-	house.drive = frame * CFrame.new(dx, gy, -d / 2 - 9)
+	-- (A garage home whose garage has no bay for it, the small garage: 3.2 further down the drive,
+	-- so the longest car, 13.3 from its middle to its nose, stops short of the garage's doorway
+	-- instead of two studs through its head.)
+	local driveZ = if lot.garage and not house.garageBay then -d / 2 - 12.2 else -d / 2 - 9
+	house.drive = frame * CFrame.new(dx, gy, driveZ)
 	house.driveTaken = lot.car == true
 	if lot.car then
 		local cf = frame * CFrame.new(dx, gy, -d / 2 - 9) * CFrame.Angles(0, rng:NextNumber(-0.08, 0.08), 0)

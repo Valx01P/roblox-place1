@@ -1135,11 +1135,16 @@ end
 -- 22 × 24 with 9-high walls and a doorway 7.2 high (5.8 under the rolled-up door); the biggest car
 -- Career/Parked leaves at a garage home, a pickup, is 10.6 wide, 9.7 tall and 26.6 long. Now that
 -- one stands in the bay with GARAGE_WALK clear on both sides and past its nose, and the doorway is
--- over a stud taller than it. To undo: the old values.
-local GARAGE_W = 22 -- across (as it was: the lot's width and the driveway's line hang off it, Layout)
-local GARAGE_D = 36 -- front to back (was 24)
-local GARAGE_H = 12.2 -- its walls (was 9)
-local GARAGE_HEAD = 1.2 -- the wall over the doorway (was 1.6): the doorway is 10.8 high over the slab
+-- over a stud taller than it.
+-- The day after, having seen it, the owner: "for the big garage house, revert the garage size".
+-- So GARAGE_BIG is false: the garage as it was before (22 × 24, 9-high walls, the doorway 7.4
+-- high with the door a roll in its head) and no bay, since no car fits it: Career/Parked stands
+-- the car on the driveway in front of it again. true is the big one, car inside.
+local GARAGE_BIG = false
+local GARAGE_W = 22 -- across (the lot's width and the driveway's line hang off it, Layout)
+local GARAGE_D = if GARAGE_BIG then 36 else 24 -- front to back
+local GARAGE_H = if GARAGE_BIG then 12.2 else 9 -- its walls
+local GARAGE_HEAD = if GARAGE_BIG then 1.2 else 1.6 -- the wall over the doorway (big: the doorway is 10.8 high)
 local GARAGE_CAR_W, GARAGE_CAR_L = 10.6, 26.6 -- the biggest car's footprint (the pickups')
 local GARAGE_BAY_Z = 16.6 -- the front wall's line → the bay's middle: a pickup's tail 3 inside the door
 local GARAGE_WALK = 2.5 -- kept clear all round the biggest car: no bench, shelf or loot nearer
@@ -1199,28 +1204,40 @@ local function garage(ctx: Ctx)
 	farPiece(wz0, wz1, OPEN.window.top, h)
 	local on = ctx.rng:NextNumber() < 0.7
 	window(ctx, false, far, side, wz0, wz1, gy, OPEN.window, 0, on)
-	-- The door, up: run back on its tracks under the ceiling, clear of the doorway. (It was a
-	-- 1.4-high roll hanging 1.4 below the head of the doorway.)
+	-- The door, up. Big: run back on its tracks under the ceiling, clear of the doorway. Else, as
+	-- it was: a 1.4-high roll hanging 1.4 below the head of the doorway.
 	local roofFrom = #ctx.shell:GetChildren()
-	deco(
-		ctx.shell,
-		Vector3.new(gw - 1.6, 0.3, 9),
-		frame * CFrame.new(cx, gy + h - 0.75, gz0 + 5),
-		Color3.fromRGB(190, 186, 176),
-		M.Metal
-	)
+	if GARAGE_BIG then
+		deco(
+			ctx.shell,
+			Vector3.new(gw - 1.6, 0.3, 9),
+			frame * CFrame.new(cx, gy + h - 0.75, gz0 + 5),
+			Color3.fromRGB(190, 186, 176),
+			M.Metal
+		)
+	else
+		deco(
+			ctx.shell,
+			Vector3.new(gw - 1.6, 1.4, 0.3),
+			frame * CFrame.new(cx, gy + h - 2.3, gz0 + 0.7),
+			Color3.fromRGB(190, 186, 176),
+			M.Metal
+		)
+	end
 	gable(ctx, frame * CFrame.new(cx, 0, cz) * CFrame.Angles(0, math.pi / 2, 0), gd, gw, gy + h, 4, 1)
 	slab(ctx, gx0, gx1, gz0, gz1, gy + h, 0.3, paint, M.SmoothPlastic)
 	-- A car is put down in the bay from above: FreeCar looks for the ground under a new car from 40
 	-- studs up (Sim's first probe; a respawn's from 30), so over the bay everything is CarIgnore
 	-- (the roof, its gable ends, the ceiling, the door): it comes down through them onto the slab
 	-- instead of on the roof. (No car reaches them any other way.)
-	local shellParts = ctx.shell:GetChildren()
-	for i = roofFrom + 1, #shellParts do
-		shellParts[i]:SetAttribute("CarIgnore", true)
+	if GARAGE_BIG then
+		local shellParts = ctx.shell:GetChildren()
+		for i = roofFrom + 1, #shellParts do
+			shellParts[i]:SetAttribute("CarIgnore", true)
+		end
 	end
 	insideBox(ctx, frame * CFrame.new(cx, gy + h / 2, cz), Vector3.new(gw - 0.6, h - 0.4, gd - 0.6), 0)
-	ceilingLight(ctx, cx, gy + h - 0.3, cz, 26, on) -- (range was 20: the room's bigger)
+	ceilingLight(ctx, cx, gy + h - 0.3, cz, if GARAGE_BIG then 26 else 20, on) -- (26: the room's bigger)
 	local room: Furniture.Room =
 		{ name = "garage", kind = "garage", x0 = gx0, x1 = gx1, z0 = gz0, z1 = gz1, y = gy + 0.2, floor = 0 }
 	local openings = {
@@ -1232,14 +1249,18 @@ local function garage(ctx: Ctx)
 	local bayZ = gz0 + GARAGE_BAY_Z
 	local bx, bz = GARAGE_CAR_W / 2 + GARAGE_WALK - 0.3, GARAGE_CAR_L / 2 + GARAGE_WALK - 0.3
 	local bay = { x0 = cx - bx, x1 = cx + bx, z0 = bayZ - bz, z1 = bayZ + bz }
-	local f = Furniture.furnish(ctx.furniture, frame, room, openings :: any, { bay }, ctx.rng)
+	local f =
+		Furniture.furnish(ctx.furniture, frame, room, openings :: any, if GARAGE_BIG then { bay } else nil, ctx.rng)
 	table.insert(ctx.house.rooms, { name = "garage", loot = f.loot, big = f.big, people = {}, floor = 0 })
 	for _, p in f.corners do
 		table.insert(ctx.house.corners, p)
 	end
 	ctx.house.garage = { x0 = gx0, x1 = gx1, z0 = gz0, z1 = gz1 }
 	-- Where a car stands in it: the bay's middle on the slab, the frame's axes (as `drive`'s).
-	ctx.house.garageBay = frame * CFrame.new(cx, gy + 0.2, bayZ)
+	-- (Only the big garage has one: with none, Career/Parked uses the driveway.)
+	if GARAGE_BIG then
+		ctx.house.garageBay = frame * CFrame.new(cx, gy + 0.2, bayZ)
+	end
 	solid(ctx, gx0 - SILL, gx1 + SILL, gz0 - 0.3, gz1 + 0.3)
 end
 
