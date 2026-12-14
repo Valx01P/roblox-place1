@@ -56,10 +56,12 @@ local BACK_OUT = true
 -- Read as Vehicles.Wreck.Knock.CleanBreak by Career/Ram (the punch, the floor, the window, the
 -- shop front, loot) and Career/Demolish (what's a piece: a store's bed, a wall's low band on a
 -- building that stands off the grid, a long low table); server Vehicles/FreeCar does the floor
--- when Ram asks it to (onFloor), and reads it once itself (smashAhead): a house's own window, met
+-- when Ram asks it to (onFloor), and reads it twice itself. smashAhead: a house's own window, met
 -- at 40 mph or more, no longer blows a car with someone at the wheel, which it did on its way out
--- of a house it had gone through (a storefront's pane still does). false: the bite, the floor and
--- the window as they were.
+-- of a house it had gone through (a storefront's pane still does). stepCar: a wheel going up
+-- something in a building the car broke into, the floor or a fallen piece lying on it, is no hard
+-- landing (it cost what a drop does, 5 to 16 hp a time). false: the bite, the floor, the window
+-- and the landing as they were.
 local CLEAN_BREAK = true
 
 -- A person in a car's way is run down, not a wall (2026-12-14; found testing the clean break

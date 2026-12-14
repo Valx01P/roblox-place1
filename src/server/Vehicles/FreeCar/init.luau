@@ -2028,8 +2028,12 @@ local function stepCar(c: any, dt: number)
 		fire("Land", c, s.land)
 		-- (A wheel going up a building's floor: the ground under it rose a stud in a step, which
 		-- Sim reports as it does a touchdown. 2026-12-14, seen in Studio: 14 and 21 hp, an axle
-		-- each, for driving up into a house. Heard, and nothing off the car.)
-		if not thrown and not (c.floorUp and not wasAir) then
+		-- each, for driving up into a house. Heard, and nothing off the car. Nor for whatever else
+		-- a wheel goes up in a building the car broke into (breached), which isn't the floor to
+		-- world.ground: a fallen jamb lying along the slab's edge, met before the slab was, 5 and
+		-- 11 hp backing out over it. Out of the air, a landing's a landing.)
+		local rose = not wasAir and (c.floorUp or (WR.Knock.CleanBreak and breached(c)))
+		if not thrown and not rose then
 			hurt(c, math.max(0, s.land - WR.LandFree) * WR.LandMult)
 		end
 	end

@@ -170,7 +170,9 @@
 --          foundation, a ground floor's slab, a porch, a garage's floor). The car's body rides
 --          over its edge and a wheel climbs it, Knock.FloorLift more than it climbs anything
 --          else, and from as far down again as the wheel is under the town's ground (the ground
---          dips to a basement house's wall); and going up it is no hard landing. It used to be
+--          dips to a basement house's wall); and going up it is no hard landing, nor is going
+--          up anything else in a building the car's broken into (FreeCar's `inside`: a fallen
+--          jamb along the slab's edge cost 16 hp backing out over it). It used to be
 --          passed, like anything Demolish leaves: the car went in through the foundation and
 --          stood in the room sunk to its sills, or, at a house with a basement, fell into it.
 --       3. A house's window in the way goes with the wall round it (onKnock: it was a wall, and
