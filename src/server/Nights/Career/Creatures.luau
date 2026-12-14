@@ -1684,12 +1684,18 @@ do
 	-- funny player monologue, like the last one mustve been a baby or something haha".
 	-- The switch. true: the first one killed for good in a heist (its second wind spent), a second
 	-- roars out of the trees BIGGER.beat seconds on, once a heist: twice the size, twice the health
-	-- and the damage, not passive (it comes for whoever killed the first, and anyone it finds), and
-	-- with it shades in waves of BIGGER.wave, quicker than any out here, till it's dead. false: as
+	-- and the damage, and with it (once it's provoked: BIGGER.passive) shades in waves of
+	-- BIGGER.wave, quicker than any out here, till it's dead. false: as
 	-- it was until 2026-12-14 (the first one's death is the end of it).
 	local BIGGER_ONE = true
 	local BIGGER = {
-		passive = false, -- true: it wanders, as the first does, till one of the crew hurts it
+		-- 2026-12-14, later the same day, the owner: "big foot shouldnt be spawning enemies unless
+		-- he's provoked, same for murphy". The first one and the teacher already call nothing
+		-- till they're hurt (watched: 90 s beside the first, 0 of its own up). This one came for
+		-- whoever killed the first and brought its waves at once. Now it roars out of the trees
+		-- and wanders, as the first does, and its shades come only when one of the crew has hurt
+		-- it. false: it comes for them and calls from the start, as it did that morning.
+		passive = true, -- true: it wanders, as the first does, till one of the crew hurts it
 		size = 2, -- x the first's body (9.8 studs tall: 19.6), its reach and its charge's width with it
 		health = 2, -- x the first's 28: 56 bat hits. It has no second wind: down is dead
 		damage = 2, -- x its bite (24: 48) and its charge's blow (30: 60): two of either kill
