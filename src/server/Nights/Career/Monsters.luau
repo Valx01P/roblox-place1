@@ -489,6 +489,7 @@ local function cull(t: number)
 			and not info.house
 			and not info.fixed
 			and info.key ~= "Bigfoot"
+			and info.key ~= "Bigger" -- (the one that comes when the first's killed)
 			and info.key ~= "Cultist"
 			and t - info.at > LINGER
 			and st ~= "Dead"
@@ -1216,6 +1217,8 @@ function Monsters.describe(): string
 			"Bigfoot",
 			"BigGrinner", -- (what the big one calls: grinners...
 			"BigShade", -- ...and shades)
+			"Bigger", -- (the bigger one, and its shades)
+			"BiggerShade",
 			"Cultist",
 			"Brute",
 			"Summoned",
@@ -1270,6 +1273,8 @@ local KEYS = {
 	gnome = "Gnome",
 	gnomes = "Gnome",
 	bigfoot = "Bigfoot",
+	bigger = "Bigger",
+	biggerbigfoot = "Bigger",
 	shade = "Shade",
 	mask = "Shade",
 	skinwalker = "Skinwalker",
@@ -1307,7 +1312,7 @@ function Monsters.debug(dbg: { [string]: any })
 		local key = KEYS[raw]
 		local r = Game.Survivors.root(player)
 		if not key or not r then
-			return "career spawn creep|grinner|called|hall|gnome|cultist|bigfoot|king|pack|shade|shadekin|walker|encounter"
+			return "career spawn creep|grinner|called|hall|gnome|cultist|bigfoot|bigger|king|pack|shade|shadekin|walker|encounter"
 		end
 		local look = r.CFrame.LookVector
 		local ahead = Creatures.spotNear(r.Position, look, 30, 14, nil, true) or (r.Position + look * 30)
@@ -1319,6 +1324,11 @@ function Monsters.debug(dbg: { [string]: any })
 			local m = Creatures.bigfoot(player, 45, true)
 			bigfoot.done = bigfoot.done or m ~= nil
 			return if m then "the big one's in the trees" else "nowhere to put it"
+		end
+		-- (The bigger one, straight out, as `night bigfoot bigger`: Creatures' BIGGER_ONE.)
+		if key == "Bigger" then
+			local m = Creatures.bigger(player, 60, true)
+			return if m then "the bigger one's out of the trees" else "nowhere to put it"
 		end
 		-- (The fixtures: as `king here`, `shade here`, `walker here`.)
 		if key == "Brute" then

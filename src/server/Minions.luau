@@ -16,6 +16,10 @@
 --     sightRange = nil,    -- function(player, range): number, the night's own say on that range
 --     hearing = 0.5,       -- reacts to noises within (radius * hearing)
 --     reach = 3.2, damage = 12, biteCooldown = 1.1,
+--     rise = nil,          -- a body so tall its root is this far above a standing player's: that
+--                          -- much of the height between them isn't counted in how far off whoever
+--                          -- it's after is (its reach, where it stops short of them), and its
+--                          -- path starts down at its feet
 --     knock = 0,           -- 0..1 chance a bite knocks you down for a second
 --     stagger = 0.55,      -- seconds a hit stops it in its tracks
 --     poise = nil,         -- seconds after a stagger in which further hits DON'T stop it (nil = every
@@ -408,6 +412,17 @@ local rollDrop: (spec: any) -> number? -- (defined with Inspecting the dead)
 local function d(def: Def, key: string, default: any): any
 	local v = def[key]
 	return if v == nil then default else v
+end
+
+-- How far `to` is from its root. (A def's `rise`: a giant's root is far over anyone's head, so
+-- that much of the drop down to them isn't counted: it's how far off they are across the ground.)
+local function offTo(m: any, to: Vector3): number
+	local off = to - m.root.Position
+	local rise = d(m.def, "rise", 0)
+	if rise > 0 and off.Y < 0 then
+		off = Vector3.new(off.X, math.min(0, off.Y + rise), off.Z)
+	end
+	return off.Magnitude
 end
 
 local function stalkOf(def: Def): { [string]: any }?
@@ -1946,9 +1961,10 @@ local function moveTo(m: Minion, goal: Vector3, t: number, chase: boolean?): Vec
 		if t >= m.nextPath then
 			m.nextPath = t + 1.2
 			local path = m.path
+			local from = here - Vector3.new(0, d(m.def, "rise", 0), 0)
 			task.spawn(function()
 				local ok = pcall(function()
-					path:ComputeAsync(here, goal)
+					path:ComputeAsync(from, goal)
 				end)
 				if ok and path.Status == Enum.PathStatus.Success then
 					m.waypoints = path:GetWaypoints()
@@ -3004,6 +3020,11 @@ function Minions.roaming(model: Model): boolean
 	return m ~= nil and m.roam ~= nil
 end
 
+-- Its second wind's spent, without a death: its next one is for good. (Debug: a kill at once.)
+function Minions.spendWind(model: Model)
+	windUsed[model] = true
+end
+
 -- Its health left (bat hits) and its full health, or nil when it isn't in the fight (dead, or
 -- playing dead).
 function Minions.healthOf(model: Model): (number?, number?)
@@ -3058,10 +3079,20 @@ function Minions.steerReport(from: Vector3?): { string }
 	for _, m in live do
 		local dd = if from then (m.root.Position - from).Magnitude else 0
 		local gap = Clearance.gap(m.model) -- (a building's wall within 8 studs of its reach: how far)
+		-- (Where it's off to with nobody to chase: what it heard, home, or looking about.)
+		local going = if m.heard
+			then string.format(
+				", to look %.0fst off%s%s",
+				flat(m.heard - m.root.Position).Magnitude,
+				if m.heard == m.home then " (home)" else "",
+				if m.linger then " (then looks about)" else ""
+			)
+			elseif m.lookAbout then ", looking about"
+			else ""
 		table.insert(rows, {
 			d = dd,
 			s = string.format(
-				"%s %s %.0fst: %s%s, stuck %.1fs (%d sidesteps)%s%s",
+				"%s %s %.0fst: %s%s, stuck %.1fs (%d sidesteps)%s%s%s%s%s",
 				m.kind,
 				m.state,
 				dd,
@@ -3070,7 +3101,10 @@ function Minions.steerReport(from: Vector3?): { string }
 				m.stall,
 				m.unsticks,
 				if m.side then string.format(", side %d", m.side) else "",
-				if gap then string.format(", wall %.1f", gap) else ""
+				if gap then string.format(", wall %.1f", gap) else "",
+				going,
+				if m.returning then ", going home" else "",
+				if m.noPath then ", no path" else ""
 			),
 		})
 	end
@@ -3665,7 +3699,7 @@ local function step(m: Minion, t: number)
 		end
 		setState(m, "Chase")
 		m.humanoid.WalkSpeed = d(def, "speed", 15)
-		local dist = (r.Position - m.root.Position).Magnitude
+		local dist = offTo(m, r.Position)
 		local reach = d(def, "reach", 3.2)
 		-- (Before going on blind: right under someone on a roof, the roof's edge hides them.)
 		local unreach = unreachOf(def)
@@ -3699,7 +3733,7 @@ local function step(m: Minion, t: number)
 		local at = moveTo(m, m.heard, t) -- (beside it, if that's in a parked car or a fire)
 		-- (There, or it's been LOOK_GIVE_UP seconds getting to somewhere it was sent to look about.)
 		local linger = m.linger
-		local off = (m.root.Position - at).Magnitude
+		local off = offTo(m, at)
 		if m.heardFor ~= m.heard then
 			m.heardFor, m.heardNear, m.heardNearAt = m.heard, off, t
 		elseif off < m.heardNear - 1 then

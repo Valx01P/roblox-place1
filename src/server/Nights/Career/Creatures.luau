@@ -18,6 +18,9 @@
 --   Gnome    lawn gnomes at the yards' dark edges that only move while nobody's looking at them
 --            (the old Night 4 gnomes)
 --   Dog      woods dogs, a pair now and then (a minor kind: Night 4's, copied in phase 1)
+--   Bigger, BiggerShade   the bigger one (2026-12-14, BIGGER_ONE in the big one's block): what
+--            comes when the first one's killed for good, once a heist, twice its size, health and
+--            damage and not passive, and the quick shades it brings in waves of six.
 --   Bigfoot  the big one, after the crew has killed a grinner tonight, once a night (a copy of
 --            Night1/Bigfoot's brain: its charge, the rear-up in a torch beam, its calls, its
 --            second wind and its kill, Career/Bigfoot.KILL). Career's own since 2026-12-13: twice
@@ -75,7 +78,9 @@
 --   Creatures.provokeNearest(player) · Creatures.wounds() (Career/Wounds, if it's there)
 --   Creatures.carHit(model, car)    the big one driven into: it rears up and roars
 --   Creatures.debug(d)              (Career/init's hook) night bigfoot [down | call | shoot [n] |
---                                   provoke | calm]
+--                                   provoke | calm | kill | bigger [dist]]
+--   Creatures.bigger(who, dist?, debug?) -> Model?        the bigger one (BIGGER_ONE), out of the
+--                                   trees for `who`: what the first one's death brings, once a heist
 --   Creatures.tracked()  { [Model]: Info } · Creatures.alive(filter?) · Creatures.newNight()
 --   Creatures.wildSpot / streetSpot / yardSpot / spotNear, refuge, houseAt, hidden, ground
 
@@ -104,6 +109,8 @@ local K = {
 	Bigfoot = "CareerBigfoot",
 	BigGrinner = "CareerBigGrinner", -- (what it calls: grinners...
 	BigShade = "CareerBigShade", -- ...and shades)
+	Bigger = "CareerBiggerBigfoot", -- (the one that comes when the first's killed: BIGGER_ONE)
+	BiggerShade = "CareerBiggerShade", -- (its shades)
 	Brute = "CareerBrute", -- (the king)
 	Summoned = "CareerKingGrinner", -- (what it calls)
 	Shade = "CareerShade", -- (an original)
@@ -138,7 +145,7 @@ local defined = false
 local rng = Random.new()
 
 -- (fixed: one of the night's fixtures, the king, an original shade, a walker: not an encounter.
--- by: what brought it out, "King" | "Shade" | "Bigfoot". debug: put out by a debug command, or
+-- by: what brought it out, "King" | "Shade" | "Bigfoot" | "Bigger". debug: put out by a debug command, or
 -- brought out by one that was: the base camp, the hour and the ceiling don't hold it. born: where
 -- it was put.)
 type Info = {
@@ -1617,7 +1624,9 @@ end
 --     a fresh hurt) in SEEK_TIME, as long as it goes on looking for anyone it has lost, it lets be
 --     too. With none left it's calm again, where it stands (its home from then), till the next
 --     blow. It never walks off for good after a kill now (`stays`): it goes back to wandering.
---   Debug: night bigfoot [down | call | shoot [n] | provoke | calm] (Big.debug).
+--   Debug: night bigfoot [down | call | shoot [n] | provoke | calm | kill | bigger] (Big.debug).
+-- The bigger one (2026-12-14): BIGGER_ONE and BIGGER, under PASSIVE in its block, and "The bigger
+-- one" further down. The first one's is the def and the brain it runs on.
 
 -- (Career/Bigfoot and Career/Creeps, this folder's: what was read from Night 1's modules of those
 -- names until the horror game was split out, 2026-12-13. The same tables, the same def.)
@@ -1668,6 +1677,49 @@ do
 	-- false: as it was until 2026-12-13 (it comes looking for whoever it came out near, goes for
 	-- anyone it sees, and calls all night).
 	local PASSIVE = true
+	-- The bigger one (2026-12-14). The owner: "something else that might be fun if you kill the big
+	-- foot in the night, then one twice the size with twice the stats of the original appears, and
+	-- it spawns like armies of the shadow creepers or whatever that are super fast, im talking 6+,
+	-- so you can unlock him spawned on the map when you kill the first, and there might be some
+	-- funny player monologue, like the last one mustve been a baby or something haha".
+	-- The switch. true: the first one killed for good in a heist (its second wind spent), a second
+	-- roars out of the trees BIGGER.beat seconds on, once a heist: twice the size, twice the health
+	-- and the damage, not passive (it comes for whoever killed the first, and anyone it finds), and
+	-- with it shades in waves of BIGGER.wave, quicker than any out here, till it's dead. false: as
+	-- it was until 2026-12-14 (the first one's death is the end of it).
+	local BIGGER_ONE = true
+	local BIGGER = {
+		passive = false, -- true: it wanders, as the first does, till one of the crew hurts it
+		size = 2, -- x the first's body (9.8 studs tall: 19.6), its reach and its charge's width with it
+		health = 2, -- x the first's 28: 56 bat hits. It has no second wind: down is dead
+		damage = 2, -- x its bite (24: 48) and its charge's blow (30: 60): two of either kill
+		speed = 17, -- its chase. Yours: a walk is 12, a run 20. The first's is 13.5 (28 enraged)
+		charge = 34, -- its charge (the first's: 30, and 40 enraged)
+		reach = 1.7, -- x the first's bite reach (5.2: 8.8), across the ground...
+		rise = 8.6, -- ...its root being this far over a standing player's (measured: 11.6 studs up,
+		-- theirs 3; the first's is 2.8 over): Minions takes it off the drop down to them (a def's `rise`)
+		beat = 6, -- seconds from the first one's death to its roar
+		dist = 110, -- how far from whoever killed the first it comes out of the trees (the first: 80)...
+		clear = 60, -- ...and how clear of everyone
+		seek = 180, -- seconds it goes on looking for one of the crew it can't see (the first: 45)
+		wave = 6, -- shades a wave, all at once...
+		cap = 12, -- ...and of its own up at once: two waves. (What the first could already have up
+		-- enraged, so nothing new for the engine: a dozen walkers a tick, one wall query each.)
+		spare = 12, -- seconds it stands where it is after a life's lost beside it (time to get up and go)
+		first = 2.5, -- seconds after it's out to its first wave
+		gap = { 20, 28 }, -- seconds between waves after that (none till a wave's worth are gone)
+		shade = 1.25, -- its shades' pace, x the quickest grinner's (26: 32.5; an original shade's
+		-- is 26, your run 20, 24.5 in the best shoes)
+		reward = 2, -- x the first's reward and what's on its body (where a kill pays: Career's don't)
+		-- What whoever's near thinks as it comes out (one of these, by chance).
+		lines = {
+			"...The last one must have been a baby.",
+			"Oh. So that was the SMALL one.",
+			"Great. The little one had a parent.",
+			"I'd like to take back killing the baby.",
+		},
+		dead = "Both of them. Nobody is ever going to believe this.",
+	}
 	local BIG_TUNE = (N1Bigfoot and N1Bigfoot.TUNE and N1Bigfoot.TUNE.Medium)
 		or { health = 14, bite = 24, charge = 30, speed = 30, rear = 2.6, immune = 6, gap = { 6, 9 }, cap = 6 }
 	local REAR_ANIM = (N1Bigfoot and N1Bigfoot.REAR_ANIM) or "rbxassetid://507770677"
@@ -1747,6 +1799,8 @@ do
 	local THOUGHT_RAGE = "That only made it angry. It's fast now. Too fast to run from."
 
 	local bigDef: { [string]: any } = {}
+	local biggerDef: { [string]: any } = {}
+	local bigger = { done = false, night = 0 } -- (it's been out this heist; which heist this is)
 
 	type Brain = {
 		phase: string, -- "Free" | "Call" | "Windup" | "Charge" | "Recover" | "Rear" | "Rage"
@@ -1771,6 +1825,7 @@ do
 		nextCall: number,
 		down: boolean,
 		enraged: boolean, -- up from its second wind (the model's BigfootEnraged): for good
+		bigger: boolean, -- the bigger one (BIGGER's numbers, BIGGER.passive, its shades)
 		-- PASSIVE: who has hurt it, and when it last had each (os.clock: after them, or hurt by
 		-- them); whether it was calm (no foes) at its last think; and its own wander while it is.
 		foes: { [Player]: number },
@@ -1783,15 +1838,20 @@ do
 	local calledOnce = false
 	local lastWarn = 0
 
-	-- May it go for `p`? Anyone, unless it's PASSIVE: then only one of its foes.
+	-- Does it let everyone be till they hurt it? The first: PASSIVE. The bigger one: BIGGER.passive.
+	local function passive(b: Brain?): boolean
+		return if b and b.bigger then BIGGER.passive else PASSIVE
+	end
+
+	-- May it go for `p`? Anyone, unless it's passive: then only one of its foes.
 	local function fair(b: Brain?, p: Player): boolean
-		return not PASSIVE or (b ~= nil and b.foes[p] ~= nil)
+		return not passive(b) or (b ~= nil and b.foes[p] ~= nil)
 	end
 
 	-- The nearest on foot (`any`: or not) within `range` of `pos` that it may go for (PASSIVE: of
 	-- its foes; no `b`: of anyone, as when it isn't).
 	local function nearestFair(b: Brain?, pos: Vector3, range: number, any: boolean?): (Player?, BasePart?)
-		if not PASSIVE or not b then
+		if not passive(b) or not b then
 			local p, r = nearest(pos, range, any)
 			return p, r
 		end
@@ -1894,7 +1954,9 @@ do
 		if not h or h.Health <= 0 then
 			return
 		end
-		local dmg = BIG_TUNE.charge
+		local b = brains[root.Parent :: Model]
+		local def = if b and b.bigger then biggerDef else bigDef
+		local dmg = BIG_TUNE.charge * (if b and b.bigger then BIGGER.damage else 1)
 		if h.Health - dmg <= 0 and Game.Minions.finisher(root.Parent :: Model, p, true) then
 			return
 		end
@@ -1902,9 +1964,9 @@ do
 		sfx("N1BigfootThud", root.Position, { Volume = 1, PlaybackSpeed = 0.75 })
 		Net.Event:FireClient(p, "Bitten", root.Position, dmg)
 		if h.Health - dmg <= 0 then
-			Net.Event:FireClient(p, "Card", bigDef.killTitle, bigDef.killText, 3)
-			Net.Event:FireAllClients("Feed", p.DisplayName .. " " .. bigDef.feedText .. ".")
-			p:SetAttribute("DeathCause", bigDef.resultText)
+			Net.Event:FireClient(p, "Card", def.killTitle, def.killText, 3)
+			Net.Event:FireAllClients("Feed", p.DisplayName .. " " .. def.feedText .. ".")
+			p:SetAttribute("DeathCause", def.resultText)
 			Game.Minions.leftForDead(root.Parent :: Model, p)
 		else
 			knockDown(p, root, 52, 1.5)
@@ -1932,8 +1994,25 @@ do
 
 	-- How many of its own may be up at once (enraged: OWN.rageCalls times as many).
 	local function callCap(b: Brain): number
+		if b.bigger then
+			return BIGGER.cap
+		end
 		local cap = math.min(CALL_CAP_MAX, BIG_TUNE.cap + (participants() - 1) * CALL_PER_PLAYER)
 		return if b.enraged then math.floor(cap * OWN.rageCalls) else cap
+	end
+
+	-- How many of its own are up: the first's (and what it called), or the bigger one's shades.
+	local function ownUp(b: Brain): number
+		if not b.bigger then
+			return (calledAlive())
+		end
+		local n = 0
+		for c, info in tracked do
+			if info.by == "Bigger" and c.Parent and c:GetAttribute("MinionState") ~= "Dead" then
+				n += 1
+			end
+		end
+		return n
 	end
 
 	local function mayCall(): boolean
@@ -1949,19 +2028,26 @@ do
 	local function letOut(at: Vector3, n: number, dbg: boolean?, b: Brain)
 		local grinners = math.clamp(math.floor(n * OWN.mix + rng:NextNumber()), 0, n)
 		local group: { Model } = {}
-		for i, key in { "BigGrinner", "BigShade" } do
-			local count = if i == 1 then grinners else n - grinners
-			if count > 0 then
-				for _, c in Creatures.group(key, at, count, 5, nil, { by = "Bigfoot", debug = dbg }) do
-					table.insert(group, c)
+		if b.bigger then
+			-- (The bigger one's: shades, all of them, and they're its own: by "Bigger".)
+			group = Creatures.group("BiggerShade", at, n, 8, nil, { by = "Bigger", debug = dbg })
+		else
+			for i, key in { "BigGrinner", "BigShade" } do
+				local count = if i == 1 then grinners else n - grinners
+				if count > 0 then
+					for _, c in Creatures.group(key, at, count, 5, nil, { by = "Bigfoot", debug = dbg }) do
+						table.insert(group, c)
+					end
 				end
 			end
 		end
 		if #group == 0 then
 			return
 		end
-		for _, c in group do
-			table.insert(called, c)
+		if not b.bigger then
+			for _, c in group do
+				table.insert(called, c)
+			end
 		end
 		sfx("StalkCrash" .. rng:NextInteger(1, 3), at, {
 			Volume = 1.1,
@@ -1999,14 +2085,15 @@ do
 	-- ceiling (never past its own cap). Returns whether it did, and how many are on their way.
 	local function call(m: Model, b: Brain, t: number, root: BasePart, force: boolean?): (boolean, number)
 		local dbg = debugOne(m)
-		if not (force or dbg) and not mayCall() then
+		-- (The bigger one's waves aren't the director's to hold: they're what it is.)
+		if not (force or dbg or b.bigger) and not mayCall() then
 			b.nextCall = t + 10 -- (dawn's coming: nothing new comes out now)
 			return false, 0
 		end
 		local cap = callCap(b)
-		local up = calledAlive()
-		if up >= cap then
-			b.nextCall = t + 6
+		local up = ownUp(b)
+		if up >= cap or (b.bigger and cap - up < BIGGER.wave) then
+			b.nextCall = t + 6 -- (the bigger one: a whole wave or none)
 			return false, 0
 		end
 		-- (PASSIVE: it calls with one of its foes in earshot, not for anyone else. Debug's: anyone.)
@@ -2026,9 +2113,12 @@ do
 		n = math.min(if b.enraged then math.floor(n * OWN.rageCalls) else n, cap - up)
 		local fighting = m:GetAttribute("MinionState") == "Chase"
 		local g = if fighting then CALL_GAP_FIGHT else CALL_GAP
+		if b.bigger then
+			n, g = BIGGER.wave, BIGGER.gap
+		end
 		b.nextCall = t + CALL_TIME + rand(g[1], g[2])
 		roar(m, b, t, root)
-		if not calledOnce then
+		if not calledOnce and not b.bigger then
 			calledOnce = true
 			local pos = root.Position
 			task.delay(2.5, function()
@@ -2115,6 +2205,10 @@ do
 		end)
 	end
 
+	local function chargeSpeed(b: Brain): number
+		return if b.bigger then BIGGER.charge elseif b.enraged then OWN.rageCharge else BIG_TUNE.speed
+	end
+
 	local function charge(m: Model, b: Brain, t: number, root: BasePart, h: Humanoid)
 		setPhase(m, b, "Charge", t, CHARGE_TIME)
 		local look = flat(root.CFrame.LookVector)
@@ -2123,7 +2217,7 @@ do
 		b.lastPos = root.Position
 		b.hit = {}
 		sfx("N1BigfootCharge", root.Position, { Volume = 1.3, PlaybackSpeed = 0.75 })
-		drive(m, h, if b.enraged then OWN.rageCharge else BIG_TUNE.speed, b.from + b.dir * 90)
+		drive(m, h, chargeSpeed(b), b.from + b.dir * 90)
 	end
 
 	local function recover(m: Model, b: Brain, t: number, dur: number, root: BasePart)
@@ -2142,8 +2236,8 @@ do
 				local r = rootOf(p)
 				if
 					r
-					and flatDist(r.Position, pos) < HIT_RADIUS
-					and math.abs(r.Position.Y - pos.Y) < 7
+					and flatDist(r.Position, pos) < HIT_RADIUS * (if b.bigger then BIGGER.size else 1)
+					and math.abs(r.Position.Y - pos.Y) < 7 * (if b.bigger then BIGGER.size else 1)
 					and not Clearance.blocked(pos, r.Position) -- (never through a wall)
 				then
 					b.hit[p] = true
@@ -2160,7 +2254,7 @@ do
 			return true
 		end
 		-- (Enraged it covers more ground a tick: it looks that much further ahead for a lit house.)
-		local speed = if b.enraged then OWN.rageCharge else BIG_TUNE.speed
+		local speed = chargeSpeed(b)
 		if
 			flatDist(pos, b.from) >= CHARGE_DIST
 			or t >= b.until_
@@ -2201,6 +2295,7 @@ do
 				nextCall = t + rand(CALL_FIRST[1], CALL_FIRST[2]),
 				down = false,
 				enraged = false,
+				bigger = false,
 				foes = {},
 				calm = true,
 				wanderTo = nil,
@@ -2224,7 +2319,7 @@ do
 	-- time, it comes for them at once, roaring (Minions.engage: on its feet, whatever it had heard
 	-- or was walking back to), and its next call isn't far off.
 	local function provoke(m: Model, b: Brain, by: Player)
-		if not PASSIVE or not by.Parent or not Game.Survivors.isAlive(by) then
+		if not passive(b) or not by.Parent or not Game.Survivors.isAlive(by) then
 			return
 		end
 		local t = os.clock()
@@ -2323,11 +2418,12 @@ do
 		b.lastT = t
 		refreshRays()
 		-- (Its def's, set for this one as Minions comes to it: how far it sees, how fast it comes.)
-		bigDef.sight = if litNear(root.Position) then SIGHT_LIT else SIGHT_DARK
-		bigDef.speed = if b.enraged then OWN.rageSpeed else OWN.speed
+		local def = if b.bigger then biggerDef else bigDef
+		def.sight = if litNear(root.Position) then SIGHT_LIT else SIGHT_DARK
+		def.speed = if b.bigger then BIGGER.speed elseif b.enraged then OWN.rageSpeed else OWN.speed
 		-- (PASSIVE: who it's still after. Calm, what's left below is its warnings: a torch in its
 		-- eyes still rears it and it still roars; then it wanders. Held all the while.)
-		local calm = PASSIVE and settle(m, b, root, t)
+		local calm = passive(b) and settle(m, b, root, t)
 
 		-- A torch in its eyes: it rears up, whatever it was doing.
 		if b.phase ~= "Rear" and t >= b.immuneUntil then
@@ -2418,13 +2514,29 @@ do
 			-- Following the one it came for, the one it lost or the one who hurt it (as if it heard
 			-- them), until it sees someone.
 			local who = b.seekWho
+			if not who and b.bigger and t >= b.nextSeek then
+				-- (The bigger one's never done with the crew: whoever's nearest on foot, out of doors.)
+				b.nextSeek = t + SEEK_EVERY
+				local bestD = math.huge
+				for _, q in survivors() do
+					local qr = onFoot(q) and rootOf(q)
+					local d = if qr and not refuge(qr.Position) then flatDist(qr.Position, root.Position) else nil
+					if d and d < bestD then
+						who, bestD = q, d
+					end
+				end
+				b.seekWho, b.seekUntil = who, t + BIGGER.seek
+				if who then
+					b.nextSeek = 0
+				end
+			end
 			if who and t >= b.seekUntil then
 				b.seekWho = nil
 			elseif who and t >= b.nextSeek then
 				b.nextSeek = t + SEEK_EVERY
 				follow(m, b, root)
 				local wr = onFoot(who) and rootOf(who)
-				if wr and flatDist(wr.Position, b.home) < BIG_LEASH and not refuge(wr.Position) then
+				if wr and (b.bigger or flatDist(wr.Position, b.home) < BIG_LEASH) and not refuge(wr.Position) then
 					Game.Minions.investigate(m, wr.Position)
 				else
 					b.seekWho = nil -- (hidden, in the car, somewhere safe, or too far: it stops)
@@ -2433,14 +2545,14 @@ do
 			return false
 		end
 		-- (Out of its sight, they aren't rid of it: it goes on looking for them, SEEK_TIME from now.)
-		b.seekWho, b.seekUntil = p, t + SEEK_TIME
+		b.seekWho, b.seekUntil = p, t + (if b.bigger then BIGGER.seek else SEEK_TIME)
 		if r and refuge(r.Position) then
 			Game.Minions.forget(m, p, GIVE_UP)
 			return false
 		end
 		if riding(p) then
 			-- Never anyone in a car: it stands and watches them go.
-			if r and (r.Position - root.Position).Magnitude < (bigDef.sight or SIGHT_DARK) * 1.6 + 2 then
+			if r and (r.Position - root.Position).Magnitude < (def.sight or SIGHT_DARK) * 1.6 + 2 then
 				if clearLine(root.Position, r.Position) then
 					turn(root, r.Position, TURN_RATE * 0.5 * dt)
 				end
@@ -2551,7 +2663,13 @@ do
 			end
 			local r = rootOf(p)
 			local ph = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-			if r and ph and ph.Health > 0 and (r.Position - root.Position).Magnitude < (bigDef.reach or 5) + 2 then
+			local reach = (if b.bigger then biggerDef else bigDef).reach or 5
+			-- (The bigger one's root is BIGGER.rise over their head: across the ground, as Minions' bite.)
+			local off = if r then r.Position - root.Position else Vector3.zero
+			if b.bigger and off.Y < 0 then
+				off = V3(off.X, math.min(0, off.Y + BIGGER.rise), off.Z)
+			end
+			if r and ph and ph.Health > 0 and off.Magnitude < reach + 2 then
 				knockDown(p, root, 34, 1.1)
 			end
 		end)
@@ -2706,7 +2824,7 @@ do
 				onFall = bigFallen,
 				onRise = bigRising,
 			},
-			onDeath = function(m: Model)
+			onDeath = function(m: Model, killer: Player?)
 				brains[m] = nil
 				local root = m.PrimaryPart
 				if root then
@@ -2715,9 +2833,208 @@ do
 						thinkNear(pos, 160, THOUGHT_DEAD)
 					end)
 				end
+				-- (Dead for good: the bigger one's on its way. BIGGER_ONE.)
+				Big.firstDied(m, killer)
 			end,
 		}
 		return bigDef
+	end
+
+	-- The bigger one (BIGGER_ONE, BIGGER: the top of this block) ----------------------------------------
+	-- The first one's def with its own numbers, on the same brain (`think`, with Brain.bigger): the
+	-- same body at BIGGER.size (EnemyRig scales its reach for the walls with it), no second wind,
+	-- not passive (BIGGER.passive), and what it calls is shades only, a wave at a time. Its alias is
+	-- the first's, "Bigfoot": a car throws itself off it and a scooter does it nothing, as the first.
+	function defs.Bigger(): { [string]: any }
+		local first = bigDef
+		local spec = EnemyRig.SPECS.Bigfoot
+		local k = BIGGER.size
+		local def = table.clone(first)
+		def.alias = "Bigfoot"
+		def.carProof = true
+		def.build = EnemyRig.builder("Bigfoot", {
+			scale = spec.scale * k,
+			root = if spec.root then spec.root * k else nil,
+		})
+		def.onSpawn = function(m: Model)
+			brainOf(m).bigger = true
+			first.onSpawn(m)
+		end
+		def.health = first.health * BIGGER.health
+		def.speed = BIGGER.speed
+		def.wander = 6
+		def.reach = first.reach * BIGGER.reach
+		def.rise = BIGGER.rise
+		-- (It's after the crew wherever they are: `think` has it follow them. Nothing else it hears
+		-- pulls it off them: an engine left running by the road had it standing by the car, 2026-12-14.)
+		def.hearing = 0
+		def.damage = first.damage * BIGGER.damage
+		def.poise = first.poise * 2
+		def.secondWind = nil
+		def.stays = true -- (there till it's dead or the heist's over, whoever it's killed: Big.lifeLost)
+		def.reward = first.reward * BIGGER.reward
+		def.drops = {}
+		for name, roll in first.drops do
+			def.drops[name] = { roll[1], roll[2] * BIGGER.reward, roll[3] * BIGGER.reward }
+		end
+		def.voice = 0.6
+		def.warn = table.clone(first.warn)
+		def.warn.range = 170
+		def.warn.near = 30
+		def.warn.step = { "N1BigfootThud" }
+		def.warn.pitch = 0.5
+		def.warn.volume = 1.4
+		def.agent = { AgentRadius = 1.8 * k, AgentHeight = 9.5 * k, AgentCanJump = false }
+		-- (Its kill: the first's holds, as far off the ground and out in front as its arms are.)
+		local kill = first.finisher
+		if type(kill) == "table" then
+			local big = table.clone(kill)
+			big.reach = (kill.reach or 3.6) * k
+			if type(kill.lift) == "number" then
+				big.lift = kill.lift * k
+			end
+			if type(kill.sequence) == "table" then
+				big.sequence = {}
+				for i, key in kill.sequence do
+					local c = table.clone(key)
+					if typeof(c.to) == "CFrame" then
+						local at = c.to.Position
+						c.to = (c.to - at) + V3(at.X * k, if at.Y > 2 then at.Y * k else at.Y, at.Z * k)
+					end
+					big.sequence[i] = c
+				end
+			end
+			def.finisher = big
+		end
+		def.inspect = {
+			"Twice the size of the other one. That one really was a baby.",
+			"I'm not telling anyone about this. Nobody would believe the first one.",
+		}
+		def.killTitle = "THE LAST ONE WAS A BABY"
+		def.killText = if BIGGER.passive
+			then "It would have let you walk by. You hit it first."
+			else "You killed the small one. This one came to see who did."
+		def.feedText = "was torn apart by the bigger one"
+		def.resultText = "Torn apart by the bigger one"
+		def.onDeath = function(m: Model, _killer: Player?)
+			brains[m] = nil
+			local root = m.PrimaryPart
+			local pos = if root then root.Position else nil
+			-- Its shades go with it: off into the dark, and gone (as the king's pack at its death).
+			for c, info in tracked do
+				if info.by == "Bigger" and c.Parent and c:GetAttribute("MinionState") ~= "Dead" then
+					pcall(Game.Minions.leave, c, pos)
+				end
+			end
+			if pos then
+				task.delay(2.5, function()
+					thinkNear(pos, 200, BIGGER.dead)
+				end)
+			end
+		end
+		biggerDef = def
+		return def
+	end
+
+	-- One of the bigger one's shades: one of the first's (defs.BigShade: it brings nobody, it never
+	-- comes straight), quicker than anything else out here (BIGGER.shade).
+	function defs.BiggerShade(): { [string]: any }
+		local def = defs.BigShade()
+		local q = Creatures.QUICK
+		def.speed = math.max(q.called, q.summoned) * BIGGER.shade
+		if type(def.stalk.speed) == "number" then
+			def.stalk.speed *= BIGGER.shade
+		end
+		def.stalk.perTarget = BIGGER.cap -- (every one of them, on one of you)
+		def.inspect = {
+			"It was quicker than the others. It came with the big one.",
+			"Nothing under the mask. There never is.",
+		}
+		def.killText = "There were too many of them, and they were too quick."
+		def.feedText = "was taken by the bigger one's shades"
+		def.resultText = "Taken by the bigger one's shades"
+		return def
+	end
+
+	-- The bigger one, out of the trees BIGGER.dist from `who` (away from the town, out of their
+	-- sight where it can be): a roar lower and louder than the first's, trees going over, and what
+	-- whoever's near makes of it (BIGGER.lines). It comes for `who` and whoever's with them
+	-- (BIGGER.passive: it doesn't; it wanders where it's put), and its first wave isn't far behind.
+	-- (`dbg`: a debug spawn, in the base camp too.)
+	function Creatures.bigger(who: Player, dist: number?, dbg: boolean?): Model?
+		local r = rootOf(who)
+		if not r then
+			return nil
+		end
+		local centre = V3(4000, 0, 0)
+		local houses = (map and map.Houses) or {}
+		if #houses > 0 then
+			local sum = Vector3.zero
+			for _, h in houses do
+				sum += if typeof(h.front) == "CFrame" then h.front.Position else Vector3.zero
+			end
+			centre = sum / #houses
+		end
+		local away = flat(r.Position - centre)
+		local base = dist or BIGGER.dist
+		local box = BIG_BOX * BIGGER.size
+		for _, k in { 1, 1.3, 0.75, 0.5 } do
+			local at = spotNear(r.Position, away, base * k, math.min(BIGGER.clear, base * k * 0.6), box, dbg)
+			if at then
+				local m = Creatures.spawnOne("Bigger", at, r.Position, { debug = dbg })
+				if m then
+					local t = os.clock()
+					local b = brainOf(m)
+					b.bigger = true
+					b.home = at
+					b.nextCall = t + BIGGER.first
+					if not BIGGER.passive then
+						b.seekWho = who
+						b.seekUntil = t + BIGGER.seek
+						b.nextSeek = t + 2.5
+					end
+					farSfx("N1BigfootRoar", at + V3(0, 14, 0), 2.4, 0.45)
+					sfx("N1BigfootThud", at, { Volume = 2, PlaybackSpeed = 0.45, RollOffMaxDistance = 400 })
+					for i, wait in { 0.5, 1.1, 1.6 } do
+						task.delay(wait, function()
+							farSfx("N1TreeCrack", at + V3(0, 4, 0), 1.3, 0.9 - i * 0.12)
+						end)
+					end
+					local line = BIGGER.lines[rng:NextInteger(1, #BIGGER.lines)]
+					task.delay(3, function()
+						thinkNear(at, 600, line)
+					end)
+				end
+				return m
+			end
+		end
+		return nil
+	end
+
+	-- The first one's dead for good (its def's onDeath): BIGGER.beat seconds on the bigger one comes
+	-- for whoever killed it (else whoever's nearest where it fell), once a heist. Nowhere to put it:
+	-- again in a while, a few times. (A debug one's death brings a debug one: the base camp too.)
+	function Big.firstDied(m: Model, killer: Player?)
+		if not BIGGER_ONE or bigger.done then
+			return
+		end
+		bigger.done = true
+		local night = bigger.night
+		local dbg = debugOne(m)
+		local root = m.PrimaryPart
+		local fell = if root then root.Position else Vector3.zero
+		task.spawn(function()
+			for _ = 1, 4 do
+				task.wait(BIGGER.beat)
+				if night ~= bigger.night or not Game then
+					return
+				end
+				local who = if killer and killer.Parent and rootOf(killer) then killer else (nearest(fell, 1e5, true))
+				if who and Creatures.bigger(who, nil, dbg) then
+					return
+				end
+			end
+		end)
 	end
 
 	-- The big one, in the trees about `dist` (ARRIVE_DIST) from `who`, away from the town, out of
@@ -2814,7 +3131,7 @@ do
 	-- Between them it's Minions' own run at you, and inside WEAVE.close it just comes (a hold
 	-- doesn't bite). Cheap: no rays of its own. A cut or a burst is Minions.walk from its hold, the
 	-- one moveTo its chase would have made that tick, to somewhere else.
-	type Weave = { move: string?, until_: number, next: number, side: number, angle: number }
+	type Weave = { move: string?, until_: number, next: number, side: number, angle: number, pace: number }
 	local weaves: { [Model]: Weave } = {}
 
 	local function weave(model: Model, t: number): boolean
@@ -2832,6 +3149,8 @@ do
 				next = t + rand(WEAVE.first[1], WEAVE.first[2]),
 				side = if rng:NextNumber() < 0.5 then 1 else -1,
 				angle = 0,
+				-- (The bigger one's are that much quicker in their cuts and bursts too.)
+				pace = if tracked[model] and tracked[model].key == "BiggerShade" then BIGGER.shade else 1,
 			}
 			weaves[model] = w
 		end
@@ -2871,9 +3190,9 @@ do
 				w.move = nil -- (never a cut in at a lit house's door, or the truck's: it runs on)
 				return false
 			end
-			Game.Minions.walk(model, goal, quickest() * WEAVE.cutSpeed)
+			Game.Minions.walk(model, goal, quickest() * w.pace * WEAVE.cutSpeed)
 		elseif w.move == "burst" then
-			Game.Minions.walk(model, pr.Position, quickest() * WEAVE.burstSpeed)
+			Game.Minions.walk(model, pr.Position, quickest() * w.pace * WEAVE.burstSpeed)
 		else
 			task.defer(face, root, pr.Position)
 		end
@@ -2951,20 +3270,25 @@ do
 		local who = targetOf(m)
 		local hp, full = Game.Minions.healthOf(m)
 		local up, shades = calledAlive()
-		local held = not debugOne(m) and not mayCall()
+		if b.bigger then
+			up = ownUp(b)
+			shades = up
+		end
+		local held = not debugOne(m) and not b.bigger and not mayCall()
 		local grudges = {}
 		for p, at in b.foes do
 			table.insert(grudges, string.format("%s %ds", p.Name, math.max(0, math.ceil(at + SEEK_TIME - t))))
 		end
 		table.sort(grudges)
-		local passive = PASSIVE and #grudges == 0
-		local mood = if not PASSIVE
+		local quiet = passive(b) and #grudges == 0
+		local mood = if not passive(b)
 			then ""
-			elseif passive then "PASSIVE (after nobody): "
+			elseif quiet then "PASSIVE (after nobody): "
 			else string.format("PROVOKED (foes: %s): ", table.concat(grudges, ", "))
 		return string.format(
-			"big one: %s%s, phase %s, %s, %.0f studs off · hp %s/%.0f · enraged %s (chase %.1f, charge %.0f)"
+			"%s: %s%s, phase %s, %s, %.0f studs off · hp %s/%.0f · enraged %s (chase %.1f, charge %.0f)"
 				.. " · %d/%d of its own up (%d grinners, %d shades) · next %s %s%s",
+			if b.bigger then "the BIGGER one" else "big one",
 			mood,
 			if b.down
 				then string.format(
@@ -2979,15 +3303,15 @@ do
 			if hp then string.format("%.1f", hp) else "-",
 			full or BIG_TUNE.health * OWN.health,
 			if b.enraged then "YES" else "no",
-			if b.enraged then OWN.rageSpeed else OWN.speed,
-			if b.enraged then OWN.rageCharge else BIG_TUNE.speed,
+			if b.bigger then BIGGER.speed elseif b.enraged then OWN.rageSpeed else OWN.speed,
+			chargeSpeed(b),
 			up,
 			callCap(b),
 			up - shades,
 			shades,
-			if passive then "roar (nothing answers)" else "call",
+			if quiet then "roar (nothing answers)" else "call",
 			if b.down then "-" elseif t >= b.nextCall then "now" else string.format("in %ds", math.ceil(b.nextCall - t)),
-			if held and not passive then " (held: not the heist, 06:00 on, or the night's full)" else ""
+			if held and not quiet then " (held: not the heist, 06:00 on, or the night's full)" else ""
 		)
 	end
 
@@ -3000,16 +3324,47 @@ do
 	-- default), what used to send it running one time in five; then what it's doing half a second
 	-- on. PASSIVE, down and shoot are yours: they make you its foe, as a real blow does. provoke:
 	-- you're its foe with no blow landed (it comes for you). calm: it lets everyone be, now.
+	-- The bigger one (BIGGER_ONE): kill: the one nearest you dies for good, now, its second wind
+	-- spent (the first's death brings the bigger one BIGGER.beat seconds on, once a heist; the
+	-- bigger one's sends its shades off). bigger [dist]: the bigger one comes out of the trees for
+	-- you now, whatever's been out this heist (a debug spawn: the base camp too).
 	function Big.debug(player: Player, arg: any, extra: any): string
 		local r = rootOf(player)
 		if not r then
 			return "no body"
 		end
 		local what, count = string.match(string.lower(tostring(arg or "")), "^(%a*)%s*(%d*)")
+		if what == "bigger" then
+			local big = Creatures.bigger(player, tonumber(count) or tonumber(extra), true)
+			return if big
+				then string.format(
+					"the bigger one's out of the trees (%s) · first wave in %.1fs",
+					if BIGGER_ONE then "BIGGER_ONE on" else "BIGGER_ONE is off: only this command brings it",
+					BIGGER.first
+				)
+				else "nowhere to put it"
+		end
 		local m, b = nearestBig(r.Position)
 		local root = m and m.PrimaryPart
 		if not m or not b or not root then
 			return "big one: not out (night spawn bigfoot)"
+		end
+		if what == "kill" then
+			if b.down then
+				return "it's playing dead (nothing lands): again once it's up · " .. report(m, b, r.Position)
+			end
+			local was = b.bigger
+			local due = not was and BIGGER_ONE and not bigger.done
+			Game.Minions.spendWind(m)
+			Game.Minions.damage(m, r.Position, 99999, player)
+			if brains[m] == b then
+				return "it's still up (getting up: nothing lands) · " .. report(m, b, r.Position)
+			end
+			return if was
+				then "the bigger one's dead: its shades go"
+				elseif due then string.format("the first one's dead, for good: the bigger one in %ds", BIGGER.beat)
+				elseif BIGGER_ONE then "the first one's dead, for good (the bigger one's been out this heist already)"
+				else "the first one's dead, for good (BIGGER_ONE is off: nothing comes)"
 		end
 		-- (Playing dead, or heaving itself up: out of the fight, nothing lands on it.)
 		local out = if b.down then "playing dead" elseif Game.Minions.healthOf(m) == nil then "getting up" else nil
@@ -3055,8 +3410,8 @@ do
 			task.wait(0.5) -- (its stagger's over: what it does about it)
 			return string.format("%d rounds into it · %s", fired, report(m, b, r.Position))
 		elseif what == "provoke" or what == "calm" then
-			if not PASSIVE then
-				return "PASSIVE is off: it goes for anyone it sees · " .. report(m, b, r.Position)
+			if not passive(b) then
+				return "it isn't passive: it goes for anyone it sees · " .. report(m, b, r.Position)
 			elseif out then
 				return string.format("it's %s: again in a moment · %s", out, report(m, b, r.Position))
 			end
@@ -3077,14 +3432,26 @@ do
 
 	-- A life gone (Creatures.onPlayerDied): PASSIVE, whoever that was is no foe of its any more,
 	-- whatever killed them and however soon they're up again. (Its next think lets go of them.)
-	function Big.lifeLost(player: Player)
-		if not PASSIVE then
-			return
-		end
-		for _, b in brains do
-			b.foes[player] = nil
-			if b.seekWho == player then
-				b.seekWho = nil
+	function Big.lifeLost(player: Player, at: Vector3?)
+		local t = os.clock()
+		for m, b in brains do
+			if passive(b) then
+				b.foes[player] = nil
+				if b.seekWho == player then
+					b.seekWho = nil
+				end
+			elseif b.bigger then
+				-- The bigger one stays all night, whoever it's killed. A life lost beside it: it
+				-- stands where it is BIGGER.spare seconds and isn't looking for them, so whoever
+				-- that was has time to get up and go (as the king gives them).
+				local root = m.PrimaryPart
+				if root and at and flatDist(root.Position, at) < 90 then
+					if b.seekWho == player then
+						b.seekWho = nil
+					end
+					b.graceUntil = math.max(b.graceUntil or 0, t + BIGGER.spare)
+					b.nextSeek = math.max(b.nextSeek, t + BIGGER.spare)
+				end
 			end
 		end
 	end
@@ -3095,6 +3462,8 @@ do
 		table.clear(called)
 		table.clear(weaves)
 		calledOnce = false
+		bigger.done = false
+		bigger.night += 1 -- (one on its way from last heist's kill doesn't come out in this one)
 	end
 
 	-- The base camp's trial (Creatures.baseTrial): where it arrives, and where what it calls comes out.
@@ -5346,6 +5715,7 @@ local function define()
 	local gnome = defs.Gnome()
 	local dog = defs.Dog()
 	local big, bigGrinner, bigShade = defs.Bigfoot(), defs.BigGrinner(), defs.BigShade()
+	local bigger, biggerShade = defs.Bigger(), defs.BiggerShade() -- (after the first's: copies of them)
 	local king, summoned = defs.Brute(), defs.Summoned()
 	local shade, shadeKin = defs.Shade(), defs.ShadeKin()
 	local skinwalker = defs.Skinwalker()
@@ -5362,6 +5732,8 @@ local function define()
 			big,
 			bigGrinner,
 			bigShade,
+			bigger,
+			biggerShade,
 			king,
 			summoned,
 			shade,
@@ -5382,6 +5754,8 @@ local function define()
 	M.define(K.Bigfoot, big)
 	M.define(K.BigGrinner, bigGrinner)
 	M.define(K.BigShade, bigShade)
+	M.define(K.Bigger, bigger)
+	M.define(K.BiggerShade, biggerShade)
 	M.define(K.Brute, king)
 	M.define(K.Summoned, summoned)
 	M.define(K.Shade, shade)
@@ -5406,7 +5780,7 @@ end
 local DONE_RADIUS = 45
 local NEXT_PREY = 28
 function Creatures.onPlayerDied(player: Player, position: Vector3?)
-	Big.lifeLost(player) -- (the big one, passive: it's done with them)
+	Big.lifeLost(player, position) -- (the big one, passive: it's done with them; the bigger one waits)
 	local dp = Game and Game.Survivors and Game.Survivors.deathPositions
 	local at = position or (dp and dp[player])
 	if not at then
