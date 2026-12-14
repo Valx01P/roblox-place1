@@ -4540,3 +4540,13 @@ switch.
   placed in the world. Seen: 0 held models before, 22 after, in the lobby; the folded scooter
   hangs from the fist, its front wheel up past the hand in first person. Not seen: the same
   in a signed-in window (there the avatar's arrival rebuilds them as it always did).
+- **Seen by eye once the owner signed Studio in again** (2026-12-14 about 06:20; a new test
+  window, no asset failures in its console). What had only been measured while signed out:
+  loot on the store sofas sits on the seat (a candelabra and sunglasses in the mansion, a
+  teddy in a house), nothing floats; the bigger Bigfoot stands twice the height of the heist
+  truck with its shades round the player on the ground; eight summons rose and fought the
+  shades at its feet, bodies of both left on the road, and nobody stood on anybody; a
+  signed-in character has its 22 held models too. The save question Studio asked on closing
+  (`heist.rbxl`, `heist-test.rbxl`) has no wrong answer: all code is in git and the map is
+  built by code. Both were saved, and `build/heist.rbxl` was then rebuilt from `master` (the
+  copy Studio saved is kept beside it as `heist.saved-by-studio-20261214-0617.rbxl`).
