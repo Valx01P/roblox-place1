@@ -83,6 +83,9 @@ local SIGHT_DARK = 10 -- crouched, light off
 local EDGE_SIGHT = 1.25 -- on edge (EDGE), they look this much farther
 local NOTICE = 8 -- this close they notice you whichever way they face
 local WATCH_OUT = 30 -- studs from a house's front: someone outside can be seen through its windows
+-- The states they look scared in (Bystanders.setMood: the face). Any other, calm; out cold and dead
+-- are Bystanders' own.
+local SCARED = { Flee = true, Cower = true, Frozen = true, Down = true, Tied = true }
 local HELP_GAP = 5 -- after a "Help!" their voice rests this long (the cry itself: once a LINE_COOLDOWN)
 local FROZEN_GAP = 7 -- ...and this long with their hands up, a gun on them
 local TIP_GAP = 4 -- someone who can see you tells the police on the scene where, this often
@@ -3072,6 +3075,8 @@ function Residents.init(a: any, b: any?)
 				if not ok then
 					warn("[Residents]", err)
 				end
+				-- (The face for it: Bystanders draws only on a change. Out cold and dead are its own.)
+				Bystanders.setMood(r.model, if SCARED[r.state] then "scared" else "calm")
 			end
 		end
 	end)

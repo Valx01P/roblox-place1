@@ -32,6 +32,7 @@
 --                                    -- face whoever walks up (still bonkable, shootable, animated)
 --       onShot = (player?, from, impulse) -> boolean,  -- a bullet hit them (server/Gun): true =
 --                                    -- handled here (else it's a bonk, as before)
+--       mood = "calm" | "stern" | "scared",   -- the face they start with (Faces; setMood changes it)
 --       quiet = true,                -- a bonk is a dull thud: no "BONK!" pop, no slap, no feed line
 --                                    -- (the default for every "Career..." group: serious tone)
 --     }
@@ -44,6 +45,8 @@
 --   Bystanders.punched(model) -> (count, secondsLeft)   the punches on them that still count
 --                                        (model attribute Punches too, while there are any)
 --   Bystanders.say(model, text, seconds?)
+--   Bystanders.setMood(model, mood)   the face they wear: "calm" | "stern" | "scared" (see Faces;
+--                                        opts.mood at spawn, else stern for guards and officers)
 --   Bystanders.setPose(model, pose, seat?) · setHome(model, pos, wander?) · setLines(model, lines)
 --   Bystanders.walkTo(model, pos)
 --   Bystanders.roots() -> { [Model]: BasePart }   (cars check these)
@@ -160,6 +163,8 @@ type B = {
 	bubble: BillboardGui?,
 	bubbleToken: number,
 	rng: Random,
+	mood: string, -- (the face asked for: Bystanders.setMood)
+	face: string?, -- (the one drawn now)
 	joints: { [string]: Instance }?, -- (by name, found once: hold's)
 	holds: { [string]: Hold }, -- (every weld made, kept for the next time)
 	held: { [string]: Hold }, -- (the ones on now)
@@ -219,6 +224,158 @@ local function strip(m: Instance)
 	end
 end
 
+-- Faces -----------------------------------------------------------------------------------------------
+-- (2026-12-14, the owner: "the npcs eyes are way too high above their head, it looks goofy, is
+-- there any way we can have better npc faces".) The head these bodies come with has its face in
+-- its texture: two dots a third of the way down, right under the hair, and a line at the chin.
+-- So that texture comes off (`template`) and a face is drawn on the front of the head, the way
+-- the dead's crosses always were: nothing to upload, and it's lit as the head is. Eyes just above
+-- the middle, with whites, a coloured iris and a lid; brows; the shadow under a nose; a mouth.
+-- Each body has its own (model attribute FaceSeed: the eyes' colour, the brows' colour and set,
+-- the mouth's), and it changes with what they're going through:
+--   calm     as they are
+--   stern    brows down at the middle, eyes narrowed (guards and officers: STERN)
+--   scared   eyes wide, brows up at the middle, mouth open (Bystanders.setMood; knocked over)
+--   out      eyes shut (knocked out)
+--   dead     crosses and the tongue out (deadFace)
+-- DRAWN_FACES = false: the head's own face again, and the dead's crosses over it as before.
+local DRAWN_FACES = true
+local FACE_EYE = { dx = 0.17, y = 0.47 }
+local FACE_MOUTH_Y = 0.775
+local FACE_FAR = 140 -- studs past which a face isn't drawn (it's a couple of pixels by then)
+local FACE_INK = Color3.fromRGB(34, 26, 24)
+-- (Whites well short of white: a torch on them and the bloom made a pure white glow.)
+local FACE_WHITE = Color3.fromRGB(198, 194, 188)
+local FACE_GLINT = Color3.fromRGB(226, 224, 220)
+local FACE_LIPS = Color3.fromRGB(96, 44, 42)
+local FACE_OPEN = Color3.fromRGB(58, 22, 24)
+local FACE_TONGUE = Color3.fromRGB(196, 92, 104) -- (the old one glowed under a torch)
+local FACE_IRIS = { -- (brown twice: most of them)
+	Color3.fromRGB(86, 54, 34),
+	Color3.fromRGB(58, 38, 26),
+	Color3.fromRGB(86, 54, 34),
+	Color3.fromRGB(112, 88, 48),
+	Color3.fromRGB(64, 104, 146),
+	Color3.fromRGB(70, 108, 76),
+	Color3.fromRGB(96, 106, 114),
+}
+local FACE_BROW = { Color3.fromRGB(48, 34, 26), Color3.fromRGB(70, 48, 32), Color3.fromRGB(30, 24, 22) }
+local FACE_MOUTHS = { 0, 0, 9, 14, -8 } -- (degrees the corners turn up; 0: a straight line)
+local STERN = { CareerGuards = true, CareerCops = true } -- (groups whose calm is stern)
+
+local function drawFace(model: Model, mood: string)
+	local head = model:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") then
+		return
+	end
+	for _, name in { "Face", "DeadFace" } do
+		local old = head:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	-- (Theirs, the same in every mood: drawn from the seed in one order.)
+	local rng = Random.new(tonumber(model:GetAttribute("FaceSeed")) or 1)
+	local iris = FACE_IRIS[rng:NextInteger(1, #FACE_IRIS)]
+	local brow = FACE_BROW[rng:NextInteger(1, #FACE_BROW)]
+	local set = rng:NextNumber(-3, 5)
+	local curve = FACE_MOUTHS[rng:NextInteger(1, #FACE_MOUTHS)]
+	for _, d in model:GetChildren() do
+		-- (Hair dyed here, `template`'s hairColor: brows of it, darker.)
+		local handle = if d:IsA("Accessory") then d:FindFirstChild("Handle") else nil
+		if handle and handle:IsA("MeshPart") and handle.TextureID == "" then
+			brow = handle.Color:Lerp(Color3.new(0, 0, 0), 0.4)
+			break
+		end
+	end
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = if mood == "dead" then "DeadFace" else "Face"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 200
+	gui.LightInfluence = 1
+	gui.MaxDistance = FACE_FAR
+	-- (Scale throughout: whatever the head's size.)
+	local function mark(x: number, y: number, w: number, h: number, color: Color3, turn: number, z: number)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(x, y)
+		f.Size = UDim2.fromScale(w, h)
+		f.Rotation = turn
+		f.BackgroundColor3 = color
+		f.BorderSizePixel = 0
+		f.ZIndex = z
+		f.Parent = gui
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = f
+	end
+	local wide, shut, dead, stern = mood == "scared", mood == "out", mood == "dead", mood == "stern"
+	local ey = FACE_EYE.y
+	for _, side in { -1, 1 } do
+		local x = 0.5 + side * FACE_EYE.dx
+		if dead then
+			mark(x, ey, 0.15, 0.042, FACE_INK, 45, 2)
+			mark(x, ey, 0.15, 0.042, FACE_INK, -45, 2)
+		elseif shut then
+			mark(x, ey + 0.012, 0.16, 0.028, FACE_INK, side * 4, 2)
+		else
+			local eh = if wide then 0.125 elseif stern then 0.074 else 0.086
+			local ir = if wide then 0.062 elseif stern then 0.072 else 0.078
+			mark(x, ey - 0.012, 0.165, eh + 0.006, FACE_INK, 0, 1) -- (the upper lid's line)
+			mark(x, ey, 0.15, eh, FACE_WHITE, 0, 2)
+			mark(x, ey, ir, ir, iris, 0, 3)
+			mark(x, ey, ir * 0.46, ir * 0.46, FACE_INK, 0, 4)
+			mark(x - 0.014, ey - 0.016, 0.016, 0.016, FACE_GLINT, 0, 5)
+		end
+		-- (Turned so the end at the middle of the face goes up: worried. Down: stern.)
+		local tilt = if wide then 13 elseif stern then -9 else set
+		local by = if wide then 0.305 elseif stern then 0.357 elseif shut or dead then 0.355 else 0.345
+		mark(x, by, 0.19, 0.036, brow, side * tilt, 2)
+	end
+	mark(0.5, 0.635, 0.075, 0.024, head.Color:Lerp(Color3.new(0.1, 0.03, 0.02), 0.3), 0, 1) -- (under the nose)
+	local my = FACE_MOUTH_Y
+	if wide then
+		mark(0.5, my, 0.11, 0.1, FACE_OPEN, 0, 2)
+	elseif dead then
+		mark(0.5, my, 0.26, 0.034, FACE_INK, 0, 2)
+		mark(0.6, my + 0.058, 0.095, 0.125, FACE_TONGUE, -14, 3)
+	else
+		local turn = if shut then 0 elseif stern then math.min(curve, 0) - 5 else curve
+		if turn == 0 then
+			mark(0.5, my, 0.2, 0.03, FACE_LIPS, 0, 2)
+		else
+			local r = math.rad(turn)
+			mark(0.5, my, 0.15, 0.03, FACE_LIPS, 0, 2)
+			for _, side in { -1, 1 } do
+				local x = 0.5 + side * (0.07 + 0.03 * math.cos(r))
+				mark(x, my - 0.03 * math.sin(r), 0.075, 0.03, FACE_LIPS, side * -turn, 2)
+			end
+		end
+	end
+	gui.Parent = head
+end
+
+-- The face for how they are now: out cold, knocked over (it hurt), or the mood asked for.
+local function showFace(b: B)
+	if not DRAWN_FACES or b.dead then
+		return
+	end
+	local want = if not b.down then b.mood elseif b.out then "out" else "scared"
+	if want ~= b.face then
+		b.face = want
+		drawFace(b.model, want)
+	end
+end
+
+function Bystanders.setMood(model: Model, mood: string)
+	local b = list[model]
+	if b and b.mood ~= mood then
+		b.mood = mood
+		showFace(b)
+	end
+end
+
 -- An R15 body in these clothes (cached per look). Yields the first time.
 local function template(look: Look): Model?
 	local key = keyOf(look)
@@ -258,6 +415,18 @@ local function template(look: Look): Model?
 	end
 	local model = m :: Model
 	strip(model)
+	if DRAWN_FACES then
+		-- (The head's own face off: drawFace draws theirs, at spawn.)
+		local head = model:FindFirstChild("Head")
+		if head and head:IsA("MeshPart") then
+			head.TextureID = ""
+		end
+		for _, d in if head then head:GetChildren() else {} do
+			if d:IsA("Decal") then
+				d.Transparency = 1 -- (a classic head's)
+			end
+		end
+	end
 	if look.sleeves then
 		-- Long sleeves: the arm's colour shows wherever a classic shirt doesn't cover it, so the
 		-- upper and lower arms take the sleeves' and only the hands are skin. (BodyColors would put
@@ -618,6 +787,10 @@ local function deadFace(model: Model)
 	if not head or not head:IsA("BasePart") or head:FindFirstChild("DeadFace") then
 		return
 	end
+	if DRAWN_FACES then
+		drawFace(model, "dead") -- (their own brows and nose still; the crosses where their eyes are)
+		return
+	end
 	for _, d in head:GetChildren() do
 		if d:IsA("Decal") then
 			d.Transparency = 1 -- (a classic head's face)
@@ -818,6 +991,7 @@ local function getUp(b: B, by: Player?, token: number)
 	b.down = false
 	b.out = false
 	m:SetAttribute("BystanderDown", nil)
+	showFace(b)
 	-- (Sitting ones don't sit back down: they stand there and complain.)
 	if b.pose == "sit" then
 		b.pose = "stand"
@@ -847,6 +1021,7 @@ local function fall(b: B, from: Vector3, impulse: Vector3?, push: number)
 	b.downToken += 1
 	b.moveUntil = 0
 	model:SetAttribute("BystanderDown", true)
+	showFace(b)
 	unseat(b)
 	stopAll(b)
 	letGo(b) -- (the joints as they always are, for the sockets)
@@ -939,6 +1114,7 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 	else
 		fall(b, from, impulse, if soft then 7 else 9)
 	end
+	showFace(b) -- (out now, if they were only knocked over)
 	if b.quiet then
 		smack(b, not soft, impulse == nil) -- (no impulse: the bat, Items' swing)
 	else
@@ -1149,6 +1325,7 @@ function Bystanders.spawn(cf: CFrame, opts: { [string]: any }): Model?
 	h.UseJumpPower = true
 	h.JumpPower = 0
 	model:SetAttribute("Bystander", opts.name or "Someone")
+	model:SetAttribute("FaceSeed", math.random(1, 1000000))
 	model:SetAttribute("Floating", true) -- (the nothing-floats check skips people)
 	if opts.dress then
 		pcall(opts.dress, model)
@@ -1196,11 +1373,17 @@ function Bystanders.spawn(cf: CFrame, opts: { [string]: any }): Model?
 		bubble = nil,
 		bubbleToken = 0,
 		rng = Random.new(),
+		mood = if type(opts.mood) == "string"
+			then opts.mood
+			elseif STERN[tostring(opts.group or "")] then "stern"
+			else "calm",
+		face = nil,
 		joints = nil,
 		holds = {},
 		held = {},
 	}
 	list[model] = b
+	showFace(b)
 	h.Running:Connect(function(speed)
 		if b.down or b.pose == "sit" then
 			return
