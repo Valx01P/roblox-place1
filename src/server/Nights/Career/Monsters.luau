@@ -948,7 +948,10 @@ local function tick(a: any, t: number): boolean
 		local tr = target and rootOf(target)
 		local house = tr and Creatures.houseAt(tr.Position)
 		if house and typeof(house.front) == "CFrame" then
-			a.investigate(house.front.Position)
+			-- (Creatures' Indoors: to a spot outside, short of the wall, not to the door itself.)
+			local body = a.parts()
+			local at = if body and tr then Creatures.lookFrom(body, tr.Position) else nil
+			a.investigate(if typeof(at) == "Vector3" then at else house.front.Position)
 			return true
 		end
 	end
@@ -959,16 +962,23 @@ local function tick(a: any, t: number): boolean
 	return false
 end
 
-local function onHear(pos: Vector3, _radius: number, _kind: string): boolean
+local function onHear(pos: Vector3, radius: number, _kind: string): boolean
 	if parked or not api then
 		return true
 	end
 	local house = Creatures.houseAt(pos)
 	if house then
-		-- (A sound from inside: he comes to the door, no further.)
+		-- (A sound from inside: he comes to look from outside, no further. Creatures' Indoors: a
+		-- quiet one he doesn't hear through the wall at all, and it's a spot short of the wall, not
+		-- the door.)
 		local st = api.state()
+		local model = api.parts()
+		local at = if model then Creatures.lookFrom(model, pos, radius) else nil
+		if at == false then
+			return true
+		end
 		if typeof(house.front) == "CFrame" and (st == "Patrol" or st == "Search" or st == "Investigate") then
-			api.investigate(house.front.Position)
+			api.investigate(if typeof(at) == "Vector3" then at else house.front.Position)
 		end
 		return true
 	end

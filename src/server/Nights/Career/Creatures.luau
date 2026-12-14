@@ -87,6 +87,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 local Server = script.Parent.Parent.Parent
+local Clearance = require(Server.Clearance)
 local EnemyRig = require(Server.EnemyRig)
 local Steer = require(Server.Steer)
 
@@ -123,6 +124,10 @@ local REGEN = true -- (Minions' def.regen: server/Regen's 8 s after the last hur
 local TRUCK_SAFE = 12
 local CREEP_BOX = V3(2.6, 6.5, 2.6) -- (room to stand, for a spawn)
 local BIG_BOX = V3(4, 10, 4)
+-- ...and no building's wall this close to where one's put out (its arms' reach and a step: one put
+-- out a stud off a wall stood with a hand through it; server/Clearance). A big body's, and the rest.
+local CREEP_ROOM = 5.5
+local BIG_ROOM = 8
 
 -- State --------------------------------------------------------------------------------------------
 
@@ -270,11 +275,33 @@ local function clearLine(a: Vector3, b: Vector3): boolean
 	return workspace:Raycast(a, b - a, rayParams) == nil
 end
 
--- The ground under `p` (from 60 above), or nil: water, too steep, nothing.
+-- The buildings' walls (server/Clearance; `walls`, at setup): each house's Shell, Windows and Doors
+-- folders, and the flat box round them (a house record -> { x0, x1, z0, z1 }).
+local WALL_FOLDERS = { "Shell", "Windows", "Doors" }
+local wallRoots: { [Instance]: boolean } = {}
+local rects: { [any]: { x0: number, x1: number, z0: number, z1: number } } = {}
+
+-- Part of a building (a roof, a porch, a wall)?
+local function onBuilding(inst: Instance): boolean
+	local at: Instance? = inst
+	for _ = 1, 5 do
+		if not at then
+			break
+		end
+		if wallRoots[at] then
+			return true
+		end
+		at = at.Parent
+	end
+	return false
+end
+
+-- The ground under `p` (from 60 above), or nil: water, too steep, nothing, or a building (the ray
+-- lands on its roof or its porch: one put out there stood on the roof, 2026-12-14).
 function Creatures.ground(p: Vector3): Vector3?
 	refreshRays()
 	local hit = workspace:Raycast(p + V3(0, 60, 0), V3(0, -160, 0), rayParams)
-	if not hit or hit.Material == Enum.Material.Water or hit.Normal.Y < 0.7 then
+	if not hit or hit.Material == Enum.Material.Water or hit.Normal.Y < 0.7 or onBuilding(hit.Instance) then
 		return nil
 	end
 	return hit.Position
@@ -291,7 +318,10 @@ local function roomFor(feet: Vector3, size: Vector3): boolean
 	table.insert(list, workspace.Terrain)
 	overlap.FilterDescendantsInstances = list
 	local box = CFrame.new(feet + V3(0, size.Y / 2 + 0.4, 0))
-	return #workspace:GetPartBoundsInBox(box, size, overlap) == 0
+	if #workspace:GetPartBoundsInBox(box, size, overlap) > 0 then
+		return false
+	end
+	return Clearance.room(feet, if size.X > 3 then BIG_ROOM else CREEP_ROOM, size.Y)
 end
 
 -- Houses: inside one (its `inside` boxes), the abandoned one too with `any`.
@@ -388,6 +418,129 @@ function Creatures.refuge(pos: Vector3): boolean
 	return typeof(truck) == "CFrame" and (truck.Position - pos).Magnitude < TRUCK_SAFE
 end
 local refuge = Creatures.refuge
+
+-- Indoors (2026-12-14) -------------------------------------------------------------------------------
+-- The owner: "also for some reason monsters are able to see me from inside a house, that shouldnt
+-- work, and even if i was, they should lose insterest when i am".
+-- Nobody indoors was seen from outside before this either (Creatures.sheltered, outdoorSight). What
+-- still brought one to the wall, to stand at it facing whoever was in there, was the rest: a noise
+-- from in there, a lure to where someone was (an encounter that comes looking, the teacher's call),
+-- a chase that ended at the door, a hit from inside. With INDOORS:
+--   - a noise made indoors quieter than INDOOR_LOUD (footsteps, a sprint, a search, a door, a slap)
+--     isn't heard outside that building at all;
+--   - anything louder (a shot, a blast, fire), a lure, or a hit from in there brings it to a spot
+--     outside: STANDOFF studs and its own reach off the building, on its own side of it, never to
+--     the wall. It looks about there for LINGER seconds, then walks back home (Minions' Going to
+--     look). A hit from in there still provokes what it provokes (the big one, a shade's kin, the
+--     cult): it just can't be answered through the wall;
+--   - a chase that ends because whoever it was after got indoors (or into the truck's back) ends
+--     the same way: to that spot, LINGER seconds, home. It lets them be GIVE_UP seconds, as before.
+-- An open door, an open or broken window, a hole in the wall change none of it: indoors is out of
+-- sight from outside, whatever's open (and the outdoor kinds never came into a lit house: the
+-- thresholds, below). What's in the same building sees and hears as ever: the abandoned house's
+-- own in theirs, a spell book's summons at their summoner's heel.
+-- INDOORS = false: as it was until 2026-12-14 (they came to the wall itself, or to the front door).
+local INDOORS = true
+local LINGER = 6 -- seconds one looks about outside, where it lost someone or came to look
+local STANDOFF = 5 -- studs off the building (its porch and eaves too) it stops, and its own reach
+local INDOOR_LOUD = 60 -- a noise indoors under this radius isn't heard from outside
+local CHASE_NEAR = 60 -- a chase lost indoors: it comes to look only from this close (else it just stops)
+
+-- A spot outside `shelter` (a house's record, or "truck") for one stood at `from` to look at `pos`
+-- in there from: where its way there meets the building's box, `keep` studs out; already nearer
+-- than that, straight back out the short way.
+local function outside(shelter: any, from: Vector3, pos: Vector3, keep: number): Vector3?
+	if shelter == "truck" then
+		local truck = map and map.TruckSpot
+		if typeof(truck) ~= "CFrame" then
+			return nil
+		end
+		local c = truck.Position
+		local away = flat(from - c)
+		local dir = if away.Magnitude > 0.5 then away.Unit else -flat(truck.LookVector).Unit
+		local r = TRUCK_SAFE + keep
+		return V3(c.X + dir.X * r, from.Y, c.Z + dir.Z * r)
+	end
+	local z = rects[shelter]
+	if not z then
+		return nil
+	end
+	local x0, x1, z0, z1 = z.x0 - keep, z.x1 + keep, z.z0 - keep, z.z1 + keep
+	local x, y = from.X, from.Z
+	if x > x0 and x < x1 and y > z0 and y < z1 then
+		local a, b, c, d = x - x0, x1 - x, y - z0, z1 - y
+		local least = math.min(a, b, c, d)
+		if least == a then
+			x = x0
+		elseif least == b then
+			x = x1
+		elseif least == c then
+			y = z0
+		else
+			y = z1
+		end
+	else
+		local dx, dy = pos.X - x, pos.Z - y
+		local t = 0
+		if dx > 0.01 then
+			t = math.max(t, (x0 - x) / dx)
+		elseif dx < -0.01 then
+			t = math.max(t, (x1 - x) / dx)
+		end
+		if dy > 0.01 then
+			t = math.max(t, (z0 - y) / dy)
+		elseif dy < -0.01 then
+			t = math.max(t, (z1 - y) / dy)
+		end
+		t = math.clamp(t, 0, 1)
+		x, y = x + dx * t, y + dy * t
+	end
+	return V3(x, from.Y, y)
+end
+
+local function keepOff(model: Model): number
+	local body = Clearance.body(model)
+	return STANDOFF + (if body then body.far else 3)
+end
+
+-- Minions.lookFrom and the teacher's (Career/init, Career/Monsters): `model` is about to go and
+-- look at `pos` (a noise of `radius`; nil: a lure, a scream, a hit). nil: as asked. false: it
+-- doesn't go. Else where it goes instead, and how long it looks about there.
+function Creatures.lookFrom(model: Model, pos: Vector3, radius: number?): (any, number?)
+	if not INDOORS then
+		return nil
+	end
+	local root = model.PrimaryPart
+	local s = shelterOf(pos)
+	if not s or not root then
+		return nil
+	end
+	local info = tracked[model]
+	if (info and info.house) or shelterOf(root.Position) == s then
+		return nil -- (the old house's own, or in there with whoever that was)
+	end
+	if radius and radius < INDOOR_LOUD then
+		return false
+	end
+	local at = outside(s, root.Position, pos, keepOff(model))
+	if not at then
+		return nil
+	end
+	return at, LINGER
+end
+
+-- Whoever `model` was chasing is in a refuge now, at `pos`: it comes to look from outside, then
+-- goes home (Minions.lookAbout). Only one that was really on them, close by: one trailing them
+-- through the trees just stops.
+local function lostIndoors(model: Model, root: BasePart, pos: Vector3)
+	if flatDist(root.Position, pos) > CHASE_NEAR then
+		return
+	end
+	local at = outside(shelterOf(pos) or "truck", root.Position, pos, keepOff(model))
+	if at then
+		Game.Minions.lookAbout(model, at, LINGER)
+	end
+end
 
 -- The base camp (2026-12-13): nothing out here comes into the world there by itself. Not an
 -- encounter, not one of the night's fixtures, not what one of them brings out. It's one check, so a
@@ -596,6 +749,7 @@ function Creatures.yardSpot(near: Vector3?, minD: number?, maxD: number?, clear:
 				and not refuge(g)
 				and not inBase(g)
 				and not lampNear(g, 18)
+				and Clearance.room(g, CREEP_ROOM, CREEP_BOX.Y) -- (not up against the house next door)
 				and hidden(g, c)
 			then
 				return g
@@ -748,7 +902,11 @@ local function threshold(model: Model): boolean
 	end
 	local p, pr = targetOf(model)
 	if p and pr and refuge(pr.Position) then
+		local chasing = model:GetAttribute("MinionState") == "Chase"
 		Game.Minions.forget(model, p, GIVE_UP)
+		if INDOORS and chasing then
+			lostIndoors(model, root, pr.Position)
+		end
 	end
 	local house = houseAt(root.Position)
 	if house then
@@ -1982,7 +2140,12 @@ do
 			-- (PASSIVE: only one of its foes. It runs past anyone else in its way.)
 			if not b.hit[p] and onFoot(p) and fair(b, p) then
 				local r = rootOf(p)
-				if r and flatDist(r.Position, pos) < HIT_RADIUS and math.abs(r.Position.Y - pos.Y) < 7 then
+				if
+					r
+					and flatDist(r.Position, pos) < HIT_RADIUS
+					and math.abs(r.Position.Y - pos.Y) < 7
+					and not Clearance.blocked(pos, r.Position) -- (never through a wall)
+				then
 					b.hit[p] = true
 					maul(p, root)
 					recover(m, b, t, HIT_RECOVER, root)
@@ -5286,6 +5449,48 @@ function Creatures.onPlayerDied(player: Player, position: Vector3?)
 	end)
 end
 
+-- The town's walls, for server/Clearance (every way a creature walks keeps its body off them): each
+-- building's Shell (walls, roof), Windows and Doors, and the flat box round them. Their parts are
+-- read as they stand each time (a window broken, a wall knocked through: Clearance only counts what
+-- still collides), so this is once a town.
+local function walls()
+	local list: { Instance } = {}
+	local zones = {}
+	table.clear(wallRoots)
+	table.clear(rects)
+	for _, house in (map and map.Houses) or {} do
+		local model = if type(house) == "table" then house.model else nil
+		if typeof(model) ~= "Instance" then
+			continue
+		end
+		local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+		for _, name in WALL_FOLDERS do
+			local f = model:FindFirstChild(name)
+			if not f then
+				continue
+			end
+			table.insert(list, f)
+			wallRoots[f] = true
+			for _, part in f:GetDescendants() do
+				if part:IsA("BasePart") then
+					local cf, half = part.CFrame, part.Size / 2
+					local rt, up, lk = cf.RightVector, cf.UpVector, cf.LookVector
+					local ex = math.abs(rt.X) * half.X + math.abs(up.X) * half.Y + math.abs(lk.X) * half.Z
+					local ez = math.abs(rt.Z) * half.X + math.abs(up.Z) * half.Y + math.abs(lk.Z) * half.Z
+					x0, x1 = math.min(x0, cf.X - ex), math.max(x1, cf.X + ex)
+					z0, z1 = math.min(z0, cf.Z - ez), math.max(z1, cf.Z + ez)
+				end
+			end
+		end
+		if x1 > x0 then
+			local zone = { x0 = x0, x1 = x1, z0 = z0, z1 = z1 }
+			rects[house] = zone
+			table.insert(zones, zone)
+		end
+	end
+	Clearance.set(list, zones)
+end
+
 function Creatures.setup(game_: any, map_: any, hooks_: { [string]: any }?)
 	Game = game_
 	map = map_ or map
@@ -5293,6 +5498,10 @@ function Creatures.setup(game_: any, map_: any, hooks_: { [string]: any }?)
 	if not defined then
 		defined = true
 		define()
+	end
+	local ok, err = pcall(walls)
+	if not ok then
+		warn("[Career/Creatures] walls:", err)
 	end
 end
 

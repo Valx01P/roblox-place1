@@ -298,6 +298,16 @@ function Night.build(game_, root: Folder)
 			game_.Monster.shelter = shelter
 		end
 	end
+	-- Where one goes to look at somewhere indoors from, and whether it heard that at all
+	-- (Creatures.lookFrom: a spot outside, short of the wall; 2026-12-14).
+	if C and typeof(C.lookFrom) == "function" and game_.Minions then
+		game_.Minions.lookFrom = function(model: Model, pos: Vector3, radius: number?): (any, number?)
+			if gs:GetAttribute("Mode") ~= "Career" then
+				return nil
+			end
+			return C.lookFrom(model, pos, radius)
+		end
+	end
 	print(
 		string.format(
 			"[Career] neighborhood %.2fs, base %.2fs · parts: %s",

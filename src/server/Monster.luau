@@ -24,6 +24,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Clearance = require(script.Parent.Clearance)
 local Regen = require(script.Parent.Regen)
 local Steer = require(script.Parent.Steer)
 local TeacherRig = require(script.Parent.TeacherRig)
@@ -1205,6 +1206,12 @@ local function create()
 		then
 			return
 		end
+		-- (Beside a wall his grab and strike play at the share of their reach that fits there:
+		-- server/Clearance, TeacherRig.)
+		if model then
+			local body = Clearance.body(model)
+			model:SetAttribute("BiteFit", if body then Clearance.lunge(root, body) else 1)
+		end
 		setState("Kill")
 		target = nil
 		setGoal(nil)
@@ -1696,7 +1703,13 @@ local function create()
 				-- Reach is measured across the floor (with some height either way): a tall body's
 				-- root sits well above yours, and one that ends up on top of you still has you.
 				local off = if r then r.Position - root.Position else nil
-				if off and flat(off).Magnitude < Config.Monster.KillDistance and math.abs(off.Y) < 8 then
+				-- (Never through a wall: server/Clearance.)
+				if
+					off
+					and flat(off).Magnitude < Config.Monster.KillDistance
+					and math.abs(off.Y) < 8
+					and not Clearance.blocked(root.Position, (r :: BasePart).Position)
+				then
 					kill(p)
 					return
 				end
@@ -2570,6 +2583,17 @@ function Monster.init(game_)
 				local ok, err = pcall(inst.step)
 				if not ok then
 					warn("[Monster] step error:", err)
+				end
+				-- Walls (server/Clearance, as Minions' walkers): he stops short of one by his own
+				-- reach, and steps off one he's too near.
+				if Clearance.active() then
+					local model, humanoid, root = inst.parts()
+					if model and humanoid and root and model.Parent and humanoid.Health > 0 and not root.Anchored then
+						local body = Clearance.body(model)
+						if body then
+							Clearance.govern(model, humanoid, root, body)
+						end
+					end
 				end
 			end
 		end

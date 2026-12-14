@@ -382,6 +382,14 @@ if RunService:IsStudio() then
 				return string.format("%d patches lit (%s)", lit, Steer.report())
 			end
 			return { Steer = Steer.report(), Minions = Game.Minions.steerReport(r and r.Position) }
+		elseif cmd == "walls" then
+			-- walls [on|off]: server/Clearance's switch (creatures kept out of walls), to look at a
+			-- pack at a wall with it and without. No argument: which it is.
+			local Clearance = require(Server.Clearance)
+			if a == "on" or a == "off" then
+				Clearance.ON = a == "on"
+			end
+			return "creatures keep out of walls: " .. (if Clearance.ON then "on" else "off")
 		elseif cmd == "floating" then
 			-- list mid-air part groups under workspace.Map[a] (a night folder) or a given Instance
 			local Audit = require(Server.Audit)

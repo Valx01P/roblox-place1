@@ -30,21 +30,98 @@ export type Spec = {
 	root: Vector3?, -- R15: HumanoidRootPart X/Z at this scale (narrower than the shoulders; Y stays
 	-- the template's, which sets how high the body stands)
 	hover: number?, -- Bat: body height above the ground
+	reach: Vector3?, -- R15: (to a side, ahead, behind) of the root's middle, animated (see SPECS)
+	lunge: Vector2?, -- R15: (to a side, ahead) in its attack
 }
 
 -- How big each one stands in the game. (5.6 studs tall as generated; the teacher is 8.4.)
+-- `reach` and `lunge` (2026-12-14, server/Clearance: what keeps a body's arms out of walls): how
+-- far the body gets from its root's middle at this scale. reach: to either side, ahead and behind,
+-- over its idle, walk and run. lunge: to a side and ahead in its attack (it throws the arms out:
+-- a hall creep's 2 studs to a side become 6.4) and stood looking about. Measured live from the
+-- limbs' boxes (so a little over) while each one walked, ran and bit.
 EnemyRig.SPECS = {
-	CaveCreep = { scale = 1.2, kind = "R15", root = Vector3.new(2, 0, 1.2) }, -- 6.7 tall, a lost miner
-	CaveCreepPale = { scale = 1.25, kind = "R15", root = Vector3.new(2, 0, 1.2) }, -- 7.0 tall
-	Cultist = { scale = 1.1, kind = "R15", root = Vector3.new(2, 0, 1.2) }, -- 6.2 tall
-	Bigfoot = { scale = 1.75, kind = "R15", root = Vector3.new(3.4, 0, 2) }, -- 9.8 tall
-	ForestCreep = { scale = 1.4, kind = "R15", root = Vector3.new(1.8, 0, 1.1) }, -- 7.8 tall, all limbs
-	HallCreep = { scale = 1.45, kind = "R15", root = Vector3.new(1.8, 0, 1.1) }, -- 8.1 tall
-	Gnome = { scale = 0.45, kind = "R15", root = Vector3.new(1.2, 0, 1) }, -- 2.5 tall
+	-- 6.7 tall, a lost miner
+	CaveCreep = {
+		scale = 1.2,
+		kind = "R15",
+		root = Vector3.new(2, 0, 1.2),
+		reach = Vector3.new(1.9, 2.8, 1.9),
+		lunge = Vector2.new(4.5, 3.8),
+	},
+	-- 7.0 tall
+	CaveCreepPale = {
+		scale = 1.25,
+		kind = "R15",
+		root = Vector3.new(2, 0, 1.2),
+		reach = Vector3.new(2.5, 2.95, 1.95),
+		lunge = Vector2.new(4.95, 4),
+	},
+	-- 6.2 tall
+	Cultist = {
+		scale = 1.1,
+		kind = "R15",
+		root = Vector3.new(2, 0, 1.2),
+		reach = Vector3.new(2, 2.7, 2.1),
+		lunge = Vector2.new(3.6, 2.7),
+	},
+	-- 9.8 tall
+	Bigfoot = {
+		scale = 1.75,
+		kind = "R15",
+		root = Vector3.new(3.4, 0, 2),
+		reach = Vector3.new(6, 5.2, 3.85), -- (4.5 to a side walking; 6 reared up, 7.2 calling)
+		lunge = Vector2.new(8.2, 6.6),
+	},
+	-- 7.8 tall, all limbs
+	ForestCreep = {
+		scale = 1.4,
+		kind = "R15",
+		root = Vector3.new(1.8, 0, 1.1),
+		reach = Vector3.new(1.85, 2.7, 3.25),
+		lunge = Vector2.new(5, 4.1),
+	},
+	-- 8.1 tall
+	HallCreep = {
+		scale = 1.45,
+		kind = "R15",
+		root = Vector3.new(1.8, 0, 1.1),
+		reach = Vector3.new(2.1, 3.75, 2.5),
+		lunge = Vector2.new(6.4, 5),
+	},
+	-- 2.5 tall
+	Gnome = {
+		scale = 0.45,
+		kind = "R15",
+		root = Vector3.new(1.2, 0, 1),
+		reach = Vector3.new(1.25, 1.5, 0.95),
+		lunge = Vector2.new(1.6, 1.45),
+	},
 	GhostKid = { scale = 0.6, kind = "R15", root = Vector3.new(1.3, 0, 0.9) }, -- 3.4 tall
-	FleshKing = { scale = 1.7, kind = "R15", root = Vector3.new(3.2, 0, 2) }, -- 9.5 tall, covered in faces
-	Shade = { scale = 1.25, kind = "R15", root = Vector3.new(1.8, 0, 1.1) }, -- 7.0 tall, black, a white mask
-	Skinwalker = { scale = 1.3, kind = "R15", root = Vector3.new(1.8, 0, 1.1) }, -- 7.3 tall, pale, grinning
+	-- 9.5 tall, covered in faces
+	FleshKing = {
+		scale = 1.7,
+		kind = "R15",
+		root = Vector3.new(3.2, 0, 2),
+		reach = Vector3.new(4.9, 4.8, 2.7),
+		lunge = Vector2.new(7.8, 6.35),
+	},
+	-- 7.0 tall, black, a white mask
+	Shade = {
+		scale = 1.25,
+		kind = "R15",
+		root = Vector3.new(1.8, 0, 1.1),
+		reach = Vector3.new(2.25, 2.6, 2.95),
+		lunge = Vector2.new(4.2, 3.6),
+	},
+	-- 7.3 tall, pale, grinning
+	Skinwalker = {
+		scale = 1.3,
+		kind = "R15",
+		root = Vector3.new(1.8, 0, 1.1),
+		reach = Vector3.new(2.85, 3.3, 3),
+		lunge = Vector2.new(5.15, 4.05),
+	},
 	Rat = { scale = 0.14, kind = "Rat" }, -- ~2.6 long nose to tail tip
 	Bat = { scale = 0.28, kind = "Bat", hover = 4.2 }, -- ~3.3 wingspan, flies at head height
 } :: { [string]: Spec }
@@ -334,6 +411,20 @@ function EnemyRig.build(name: string, at: CFrame, opts: { [string]: any }?): Mod
 		m = buildPieces(name, tpl, at, s)
 	end
 	m:SetAttribute("Enemy", name)
+	-- Its reach (server/Clearance.body reads these), at the size it's built: a scale of its own
+	-- (Career's bigger big one) reaches that much further.
+	local base = EnemyRig.SPECS[name]
+	if s.reach and s.kind == "R15" then
+		local k = if base and base.scale > 0 then s.scale / base.scale else 1
+		m:SetAttribute("ReachSide", s.reach.X * k)
+		m:SetAttribute("ReachAhead", s.reach.Y * k)
+		m:SetAttribute("ReachBehind", s.reach.Z * k)
+		m:SetAttribute("ReachTall", 5.6 * s.scale)
+		if s.lunge then
+			m:SetAttribute("LungeSide", s.lunge.X * k)
+			m:SetAttribute("LungeAhead", s.lunge.Y * k)
+		end
+	end
 	return m
 end
 
@@ -400,10 +491,24 @@ function EnemyRig.animate(m: Model, opts: { [string]: any }?)
 			t:AdjustSpeed(speed)
 		end
 	end
+	-- How much of the lunge fits where it stands (Minions' BiteFit, server/Clearance: 1 with no wall
+	-- near): the swing plays at that weight, over whatever its legs are doing, so its arms stop
+	-- short of the wall; none of it fits, and there's no swing (the bite lands all the same).
+	local function swing(a: AnimationTrack, fade: number, speed: number)
+		local fit = m:GetAttribute("BiteFit")
+		local weight = if typeof(fit) == "number" then math.clamp(fit, 0, 1) else 1
+		if weight <= 0 then
+			if a.IsPlaying then
+				a:Stop(0.15)
+			end
+			return
+		end
+		a:Play(fade, weight, speed)
+	end
 	m:GetAttributeChangedSignal("BiteAt"):Connect(function()
 		local a = tracks.attack
 		if a and not frozen and m:GetAttribute("MinionState") ~= "Dead" then
-			a:Play(0.1, 1, 1.7)
+			swing(a, 0.1, 1.7)
 		end
 	end)
 	-- A finisher (server/Minions.finisher, KillAt/KillDur): a slow wind-up, then the two blows
@@ -427,7 +532,7 @@ function EnemyRig.animate(m: Model, opts: { [string]: any }?)
 		for _, when in { 0.5, 0.82 } do
 			task.delay(math.max(0, dur * when - 0.3), function()
 				if m:GetAttribute("KillAt") == at then
-					a:Play(0.08, 1, 1.4)
+					swing(a, 0.08, 1.4)
 				end
 			end)
 		end
@@ -437,7 +542,7 @@ function EnemyRig.animate(m: Model, opts: { [string]: any }?)
 		local a = tracks.attack
 		local beat = m:GetAttribute("KillBeat")
 		if a and typeof(beat) == "string" and (string.find(beat, "^slam") or string.find(beat, "^strike")) then
-			a:Play(0.05, 1, 1.8)
+			swing(a, 0.05, 1.8)
 		end
 	end)
 	local nextLook = os.clock() + 4 + math.random() * 6
@@ -477,7 +582,12 @@ function EnemyRig.animate(m: Model, opts: { [string]: any }?)
 					play("run", math.clamp(speed / runNatural, 0.6, 1.8))
 				elseif speed > 0.6 then
 					play("walk", math.clamp(speed / walkNatural, 0.5, 1.8))
-				elseif o.lookIdle and tracks.look and (current == "look" or t > nextLook) then
+				elseif
+					o.lookIdle
+					and tracks.look
+					and (current == "look" or t > nextLook)
+					and not m:GetAttribute("NearWall") -- (its arms come out to look: not beside a wall, server/Clearance)
+				then
 					if current ~= "look" then
 						nextLook = t + 9 + math.random() * 8
 						play("look", 1)

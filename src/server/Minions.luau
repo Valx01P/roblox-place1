@@ -177,6 +177,20 @@
 -- round the other way, again each time it's still stuck. Never while it's at whoever it's after
 -- or right under someone up out of its reach (Out of reach has that).
 --   Game.Minions.steerReport() -> { string }   how each one's getting about (Studio: GigglesDebug steer)
+--
+-- Walls (server/Clearance, 2026-12-14): only a body's root and torso collide, so one that walked up
+-- to a wall stood with its arms and legs through it. Once a tick, after everything that walks them
+-- has had its say (a def's hold, a night's own deferred walks), every live one is governed: it stops
+-- short of a wall by its own reach, slides along one, and steps off one it's too near. No bite
+-- lands through a wall, and it doesn't stand "at" someone the other side of one. A wander picks
+-- somewhere with no wall in the way.
+--
+-- Going to look (a noise, Minions.investigate, a shriek, a hit from somewhere it can't see into):
+-- the night's Minions.lookFrom(model, pos, radius?) may move the spot (Career: a spot outside,
+-- short of the wall, for somewhere indoors), say how long it looks about once there, or say it
+-- doesn't go at all (false: a quiet noise the other side of a wall). Looking about, it shuffles
+-- round the spot for those seconds, then walks back home.
+--   Game.Minions.lookAbout(model, at, seconds) -> boolean   it goes to `at`, looks about, goes home
 
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -190,6 +204,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
 
+local Clearance = require(script.Parent.Clearance)
 local Regen = require(script.Parent.Regen)
 local Steer = require(script.Parent.Steer)
 
@@ -197,6 +212,10 @@ local Minions = {}
 -- A night's shelter (Career: the truck's back, a house): fn(playerPos, fromPos) -> true when the
 -- player is somewhere it can't see into from where it is (sees() says no).
 Minions.shelter = nil :: ((Vector3, Vector3) -> boolean)?
+-- A night's say on somewhere one is about to go and look (see Going to look): fn(model, pos,
+-- radius?) -> at, seconds. `radius`: a noise's (nil: a lure, a scream, a hit). at: a Vector3 (it
+-- goes there instead), false (it doesn't go), nil (as asked). seconds: how long it looks about there.
+Minions.lookFrom = nil :: ((Model, Vector3, number?) -> (any, number?))?
 
 type Def = { [string]: any }
 type Stalk = {
@@ -253,6 +272,15 @@ type Minion = {
 	waypoints: { PathWaypoint },
 	wp: number,
 	heard: Vector3?,
+	heardAt: number, -- (os.clock) when it set off to look
+	heardFor: Vector3?, -- (the `heard` the next two are about)
+	heardNear: number, -- the nearest it's got to it, and when it last got nearer
+	heardNearAt: number,
+	linger: number?, -- seconds it looks about once it's at `heard` (Going to look)
+	lookAbout: { at: Vector3, untilT: number, nextT: number }?, -- looking about there, till then
+	body: Clearance.Body?, -- its reach (server/Clearance), once it's been asked for
+	lungeFit: number, -- how much of its lunge fit at its last bite (0..1), swinging till lungeUntil
+	lungeUntil: number,
 	alerted: { [Player]: boolean },
 	returning: boolean, -- strayed past its leash: walking home, ignoring everyone
 	finisher: { player: Player, untilT: number, tween: Tween? }?, -- mid kill animation (Minions.finisher)
@@ -286,7 +314,8 @@ type Minion = {
 	fireSeen: number,
 	braveUntil: number,
 	steerOpts: { [string]: any },
-	steer: string, -- how its last step went (debug): straight | path | car | fire | boxed | sidestep
+	steer: string, -- how its last step went (debug): straight | path | car | fire | boxed | sidestep |
+	-- "wall stop" | "wall slide" | "wall push" (server/Clearance had the last word)
 	-- Stuck (STALL): seconds it's been walking and getting nowhere, from where and when it was last
 	-- checked, its last moveTo; a sidestep under way, how many this time, the next no sooner than;
 	-- paths (no straight runs) till pathUntil.
@@ -487,6 +516,45 @@ local function setState(m: Minion, s: string, after: Player?)
 	m.model:SetAttribute("TargetId", if who then who.UserId else 0)
 end
 
+-- Its body lunges (BiteAt: EnemyRig's attack, a night's own client animation), as much of it as
+-- fits where it stands (BiteFit, server/Clearance.lunge: 1 out in the open). It's governed at that
+-- reach while the swing lasts.
+local LUNGE_TIME = 3.6 -- (EnemyRig's attack: 5.97 s, played at 1.7)
+local function lunge(m: Minion, t: number)
+	local body = m.body or Clearance.body(m.model)
+	m.body = body
+	local fit = if body then Clearance.lunge(m.root, body) else 1
+	fit = if fit < Clearance.LUNGE_MIN then 0 else math.floor(fit * 20 + 0.5) / 20
+	m.lungeFit = fit
+	m.lungeUntil = t + LUNGE_TIME
+	if m.model:GetAttribute("BiteFit") ~= fit then
+		m.model:SetAttribute("BiteFit", fit)
+	end
+	m.model:SetAttribute("BiteAt", t)
+end
+
+-- Going to look (see the header): it sets off for `pos`, or for where the night says to look at
+-- that from. False: the night says it doesn't go (it didn't hear that).
+local function goLook(m: Minion, pos: Vector3, radius: number?): boolean
+	local at, linger = pos, nil :: number?
+	if Minions.lookFrom then
+		local ok, to, secs = pcall(Minions.lookFrom, m.model, pos, radius)
+		if not ok then
+			warn("[Minions] lookFrom error:", to)
+		elseif to == false then
+			return false
+		elseif typeof(to) == "Vector3" then
+			at = to
+			linger = if typeof(secs) == "number" then secs else nil
+		end
+	end
+	m.heard = at
+	m.heardAt = os.clock()
+	m.linger = linger
+	m.lookAbout = nil
+	return true
+end
+
 function Minions.define(kind: string, def: Def)
 	defs[kind] = def
 	local agent = { AgentRadius = 1, AgentHeight = 3, AgentCanJump = false, WaypointSpacing = 4 }
@@ -568,6 +636,14 @@ function Minions.spawn(kind: string, cf: CFrame): Model?
 		waypoints = {},
 		wp = 0,
 		heard = nil,
+		heardAt = 0,
+		heardNear = math.huge,
+		heardNearAt = 0,
+		linger = nil,
+		lookAbout = nil,
+		body = nil,
+		lungeFit = 0,
+		lungeUntil = 0,
 		alerted = {},
 		returning = false,
 		stalk = if stalkOf(def)
@@ -930,6 +1006,11 @@ function Minions.finisher(model: Model, player: Player, force: boolean?): boolea
 		fin.tween = grab
 		grab:Play()
 	end
+	-- (Its blows are EnemyRig's attack too: as much of the swing as fits here. server/Clearance.)
+	local body = m.body or Clearance.body(m.model)
+	m.body = body
+	local fit = if body then Clearance.lunge(m.root, body) else 1
+	m.model:SetAttribute("BiteFit", if fit < Clearance.LUNGE_MIN then 0 else fit)
 	m.model:SetAttribute("KillDur", dur)
 	m.model:SetAttribute("KillAt", t)
 	scream({ m.model }, m.def)
@@ -1516,25 +1597,48 @@ function Minions.damage(model: Model, from: Vector3, amount: number?, by: Player
 		m.poiseUntil = t + stagger + (poise or 0)
 		setState(m, "Hurt")
 	end
-	m.target = by or m.target
-	m.roam = nil -- (no more pacing about: whoever hit it has its attention)
-	if by then
-		m.ignore[by] = nil
+	-- Hit from somewhere it can't see into (a night's shelter: through a house's window, say): it
+	-- doesn't know who. It isn't on them; it goes to look where that came from (Going to look).
+	local br = by and Game.Survivors.root(by)
+	local unseen = false
+	if br and not m.ally and Minions.shelter then
+		local ok, inside = pcall(Minions.shelter, br.Position, m.root.Position)
+		unseen = ok and inside == true
 	end
-	local s = m.stalk
-	if s and by then
-		-- Hit it and it's yours: no more creeping about.
-		s.target = by
-		s.lostAt = nil
-		s.cooldown[by] = nil
-		local r = Game.Survivors.root(by)
-		s.lastSeen = if r then r.Position else from
+	m.roam = nil -- (no more pacing about: whoever hit it has its attention)
+	if not unseen then
+		m.target = by or m.target
+		if by then
+			m.ignore[by] = nil
+		end
+		local s = m.stalk
+		if s and by then
+			-- Hit it and it's yours: no more creeping about.
+			s.target = by
+			s.lostAt = nil
+			s.cooldown[by] = nil
+			s.lastSeen = if br then br.Position else from
+		end
 	end
 	-- The night's say last (Night 1's grinner may bolt from a bullet instead).
 	if def.onHurt then
 		local ok, err = pcall(def.onHurt, model, by, opts)
 		if not ok then
 			warn("[Minions] onHurt error:", err)
+		end
+	end
+	if unseen and br and m.humanoid.Health > 0 and not m.leaving then
+		-- (Whatever its onHurt set it on, Minions.engage say: not through a wall.)
+		if m.target == by then
+			m.target = nil
+		end
+		local s = m.stalk
+		if s and s.target == by then
+			s.target = nil
+		end
+		if not m.target and not (s and s.target) then
+			m.returning = false
+			goLook(m, br.Position)
 		end
 	end
 	return false
@@ -1898,7 +2002,7 @@ end
 
 local function bite(m: Minion, player: Player, t: number)
 	m.lastBite = t
-	m.model:SetAttribute("BiteAt", t)
+	lunge(m, t)
 	if t - (lastBitten[player] or 0) < BITE_GAP then
 		return
 	end
@@ -2535,7 +2639,7 @@ local function knock(m: Minion, dr: Door, how: string, t: number)
 		})
 	end
 	if how == "bang" or how == "thump" then
-		m.model:SetAttribute("BiteAt", t) -- (its body lunges at the door: EnemyRig's attack)
+		lunge(m, t) -- (its body lunges at the door: EnemyRig's attack)
 	end
 end
 
@@ -2671,7 +2775,23 @@ function Minions.investigate(model: Model, pos: Vector3): boolean
 	if m.stalk and m.stalk.target then
 		return false
 	end
-	m.heard = pos
+	return goLook(m, pos)
+end
+
+-- It goes to `at` now (as Minions.investigate, but there and nowhere else: no say from lookFrom),
+-- looks about there for `seconds`, then walks back home. A night's own "it lost them here".
+function Minions.lookAbout(model: Model, at: Vector3, seconds: number): boolean
+	local m = byModel[model]
+	if not m or m.ally or m.humanoid.Health <= 0 or m.leaving or m.finisher or m.target or m.returning then
+		return false
+	end
+	if m.stalk and m.stalk.target then
+		return false
+	end
+	m.heard = at
+	m.heardAt = os.clock()
+	m.linger = seconds
+	m.lookAbout = nil
 	return true
 end
 
@@ -2929,17 +3049,19 @@ function Minions.describe(model: Model): string?
 end
 
 -- How each one's getting about (Studio: GigglesDebug steer), nearest `from` first: its kind, state,
--- distance, how its last step went (straight | path | car | fire | boxed | sidestep, "brave":
--- charging through fire), seconds it's been getting nowhere and the sidesteps that took.
+-- distance, how its last step went (straight | path | car | fire | boxed | sidestep | wall stop |
+-- wall slide | wall push: server/Clearance; "brave": charging through fire), seconds it's been
+-- getting nowhere and the sidesteps that took, and how far its root is from a building's wall.
 function Minions.steerReport(from: Vector3?): { string }
 	local t = os.clock()
 	local rows: { { d: number, s: string } } = {}
 	for _, m in live do
 		local dd = if from then (m.root.Position - from).Magnitude else 0
+		local gap = Clearance.gap(m.model) -- (a building's wall within 8 studs of its reach: how far)
 		table.insert(rows, {
 			d = dd,
 			s = string.format(
-				"%s %s %.0fst: %s%s, stuck %.1fs (%d sidesteps)%s",
+				"%s %s %.0fst: %s%s, stuck %.1fs (%d sidesteps)%s%s",
 				m.kind,
 				m.state,
 				dd,
@@ -2947,7 +3069,8 @@ function Minions.steerReport(from: Vector3?): { string }
 				if t < m.braveUntil then " (brave)" else "",
 				m.stall,
 				m.unsticks,
-				if m.side then string.format(", side %d", m.side) else ""
+				if m.side then string.format(", side %d", m.side) else "",
+				if gap then string.format(", wall %.1f", gap) else ""
 			),
 		})
 	end
@@ -3138,13 +3261,14 @@ local function allyStep(m: Minion, t: number)
 		setState(m, "Chase")
 		m.humanoid.WalkSpeed = d(def, "speed", 15)
 		local dist = (pr.Position - here).Magnitude
-		if dist < d(def, "reach", 3.2) then
+		-- (Never through a wall: it goes on round. server/Clearance.)
+		if dist < d(def, "reach", 3.2) and not Clearance.blocked(here, pr.Position) then
 			a.moved, a.best = t, nil
 			m.humanoid:MoveTo(here)
 			face(m, pr.Position)
 			if t - m.lastBite > d(def, "biteCooldown", 1.1) then
 				m.lastBite = t
-				m.model:SetAttribute("BiteAt", t)
+				lunge(m, t)
 				sfx(def, "Bite", here)
 				local fn = a.opts.bite
 				if type(fn) == "function" then
@@ -3298,6 +3422,34 @@ function Minions.summonerOf(model: Model): Player?
 end
 
 -- The tick ------------------------------------------------------------------------------------
+
+local LOOK_GIVE_UP = 25 -- seconds on its way to look about somewhere: it looks about where it's got to
+local LOOK_HOME = 24 -- done looking about this far from home, it walks back (nearer: it wanders back)
+-- On its way to something heard (or back home) and no nearer for this long (it's the other side of
+-- a wall it has no way round, upstairs, fenced off): it lets it go, where it used to run at the wall
+-- until something else took its mind off it.
+local LOOK_STALL = 8
+
+-- Walls (see the header; server/Clearance): once a tick, after every walk asked of them this tick.
+local governing = false
+local function governAll()
+	governing = false
+	local t = os.clock()
+	for _, m in live do
+		if m.model.Parent and m.humanoid.Health > 0 and not m.finisher then
+			local body = m.body or Clearance.body(m.model)
+			m.body = body
+			if body then
+				-- (Mid-swing: at its lunge's reach, what of it fit.)
+				local share = if t < m.lungeUntil then m.lungeFit else 0
+				local how = Clearance.govern(m.model, m.humanoid, m.root, body, share)
+				if how then
+					m.steer = "wall " .. how
+				end
+			end
+		end
+	end
+end
 
 local function step(m: Minion, t: number)
 	if not m.model.Parent or m.humanoid.Health <= 0 then
@@ -3524,10 +3676,14 @@ local function step(m: Minion, t: number)
 			moveTo(m, blind, t) -- (where it last saw you)
 			return
 		end
-		if dist < reach and t - m.lastBite > d(def, "biteCooldown", 1.1) then
+		m.lookAbout = nil
+		-- (Within reach, but a wall between them: no bite through it, and it isn't "at" them: it goes
+		-- on round, by its path. server/Clearance.)
+		local walled = dist < reach and Clearance.blocked(m.root.Position, r.Position)
+		if dist < reach and not walled and t - m.lastBite > d(def, "biteCooldown", 1.1) then
 			bite(m, target, t)
 		end
-		if dist < reach * 0.7 then
+		if dist < reach * 0.7 and not walled then
 			-- Close enough: face them and hold, instead of shoving into their legs.
 			m.humanoid:MoveTo(m.root.Position)
 			face(m, r.Position)
@@ -3541,18 +3697,65 @@ local function step(m: Minion, t: number)
 	if m.heard then
 		m.humanoid.WalkSpeed = d(def, "speed", 15) * 0.6
 		local at = moveTo(m, m.heard, t) -- (beside it, if that's in a parked car or a fire)
-		if (m.root.Position - at).Magnitude < 4 then
+		-- (There, or it's been LOOK_GIVE_UP seconds getting to somewhere it was sent to look about.)
+		local linger = m.linger
+		local off = (m.root.Position - at).Magnitude
+		if m.heardFor ~= m.heard then
+			m.heardFor, m.heardNear, m.heardNearAt = m.heard, off, t
+		elseif off < m.heardNear - 1 then
+			m.heardNear, m.heardNearAt = off, t
+		end
+		local noNearer = t - m.heardNearAt > LOOK_STALL
+		if off < 4 or (linger and t - m.heardAt > LOOK_GIVE_UP) or noNearer then
 			m.heard = nil
-			m.nextWander = t + 2
+			m.heardFor = nil
+			if noNearer then
+				m.returning = false -- (no way home either: it's as it was before it went)
+			end
+			m.linger = nil
+			m.nextWander = t + (linger or 2)
+			if linger then
+				m.lookAbout = { at = m.root.Position, untilT = t + linger, nextT = t + 0.4 + math.random() * 0.6 }
+			end
+		end
+		return
+	end
+	-- Looking about where it came to look (see Going to look): a few steps this way and that, then
+	-- back to where it was.
+	local la = m.lookAbout
+	if la then
+		if t >= la.untilT then
+			m.lookAbout = nil
+			if (m.root.Position - m.home).Magnitude > LOOK_HOME then
+				m.heard = m.home
+				m.heardAt = t
+			end
+		elseif t >= la.nextT then
+			la.nextT = t + 1.1 + math.random() * 1.3
+			m.humanoid.WalkSpeed = d(def, "wander", 5)
+			local a = math.random() * math.pi * 2
+			local rad = 1.5 + math.random() * 2
+			m.humanoid:MoveTo(
+				Steer.outside(la.at + Vector3.new(math.cos(a) * rad, 0, math.sin(a) * rad), steerOpts(m, t))
+			)
 		end
 		return
 	end
 	if t >= m.nextWander then
 		m.nextWander = t + 3 + math.random() * 5
 		m.humanoid.WalkSpeed = d(def, "wander", 5)
-		local a = math.random() * math.pi * 2
-		local rad = 4 + math.random() * 14
-		m.humanoid:MoveTo(Steer.outside(m.home + Vector3.new(math.cos(a) * rad, 0, math.sin(a) * rad), steerOpts(m, t)))
+		-- (Somewhere with no wall in the way, if a few tries find one: it doesn't walk at a house.)
+		local here = m.root.Position
+		local to = here
+		for _ = 1, 3 do
+			local a = math.random() * math.pi * 2
+			local rad = 4 + math.random() * 14
+			to = m.home + Vector3.new(math.cos(a) * rad, 0, math.sin(a) * rad)
+			if not Clearance.blocked(here, Vector3.new(to.X, here.Y, to.Z)) then
+				break
+			end
+		end
+		m.humanoid:MoveTo(Steer.outside(to, steerOpts(m, t)))
 	end
 end
 
@@ -3595,7 +3798,7 @@ local function answerShriek(at: Vector3)
 		return a.dist < b.dist
 	end)
 	for i = 1, math.min(ANSWER_MAX, #near) do
-		near[i].m.heard = at
+		goLook(near[i].m, at)
 	end
 end
 
@@ -3628,7 +3831,7 @@ function Minions.init(game_)
 				and not (m.stalk and m.stalk.target)
 				and (position - m.root.Position).Magnitude < radius * d(m.def, "hearing", 0.5)
 			then
-				m.heard = position
+				goLook(m, position, radius)
 			end
 		end
 	end)
@@ -3654,6 +3857,11 @@ function Minions.init(game_)
 					warn("[Minions] step error:", err)
 					remove(m)
 				end
+			end
+			-- (Deferred: behind the walks a def's hold deferred this tick, Career's `steer` say.)
+			if Clearance.active() and not governing then
+				governing = true
+				task.defer(governAll)
 			end
 		end
 	end)

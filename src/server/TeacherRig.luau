@@ -49,6 +49,15 @@ local RUN_FROM = 14 -- faster than this, he runs
 TeacherRig.ROOT_UP = 4.99 -- HumanoidRootPart centre above the ground
 TeacherRig.HEAD_UP = 7.58 -- head centre above the ground
 TeacherRig.HEIGHT = 8.4
+-- How far his body reaches from his root's middle at SCALE, in studs: to each side, ahead and
+-- behind over his idle, walk and run (measured live, 2026-12-14: 2.5, 3.1 and 3.3; server/Clearance
+-- keeps him that far off a wall, so no arm of his shows through one), how tall he stands, and how
+-- far to a side and ahead his arms go in the kill (the grab 3.6 and 2.7, the strike 4.6 and 4.2:
+-- beside a wall they play at the share of that which fits, the BiteFit server/Monster sets).
+local REACH = Vector3.new(2.6, 3.2, 3.3)
+local REACH_TALL = 8.5
+local LUNGE = Vector2.new(4.6, 4.25)
+local LUNGE_MIN = 0.3 -- (less of it than this fits: it isn't played. Clearance.LUNGE_MIN)
 
 -- States he runs in (once he's going fast enough); stopped in LOOK_STATES he looks around.
 local RUN_STATES = { Chase = true, Hunt = true, Flee = true, Pursue = true }
@@ -178,6 +187,14 @@ local function make(name: string, at: CFrame, scale: number): Model
 	m:SetAttribute("StepLength", 2.2 * hs)
 	m:SetAttribute("RunStepLength", 3.8 * hs)
 	m:SetAttribute("RunFrom", RUN_FROM) -- (fallback; animate() publishes the real Gait)
+	-- How far he reaches from his root's middle (server/Clearance: he keeps that far off a wall).
+	local k = scale / TeacherRig.SCALE
+	m:SetAttribute("ReachSide", REACH.X * k)
+	m:SetAttribute("ReachAhead", REACH.Y * k)
+	m:SetAttribute("ReachBehind", REACH.Z * k)
+	m:SetAttribute("ReachTall", REACH_TALL * k)
+	m:SetAttribute("LungeSide", LUNGE.X * k)
+	m:SetAttribute("LungeAhead", LUNGE.Y * k)
 	m:PivotTo(at)
 	return m
 end
@@ -277,6 +294,11 @@ function TeacherRig.animate(m: Model)
 	local ATTACK_FROM = 0.45 -- clip time to start the attack: its lunge is ~0.45 s later at 1.6x
 	local lastState: string? = nil
 	local killStart = 0
+	-- (How much of his reach fits beside the wall he's at: 1 out in the open.)
+	local function fit(): number
+		local f = m:GetAttribute("BiteFit")
+		return if type(f) == "number" then math.clamp(f, 0, 1) else 1
+	end
 	local function strike()
 		local a, g = tracks.attack, tracks.grab
 		local wait = math.max(0, 0.9 - (os.clock() - killStart))
@@ -284,8 +306,11 @@ function TeacherRig.animate(m: Model)
 			if m:GetAttribute("State") ~= "Kill" or not a then
 				return
 			end
-			a:Play(0.15, 1, 1.6)
-			a.TimePosition = ATTACK_FROM
+			local w = fit()
+			if w >= LUNGE_MIN then
+				a:Play(0.15, w, 1.6)
+				a.TimePosition = ATTACK_FROM
+			end
 			if g and g.IsPlaying then
 				g:Stop(0.2)
 			end
@@ -300,8 +325,9 @@ function TeacherRig.animate(m: Model)
 		if state == "Kill" and lastState ~= "Kill" then
 			killStart = os.clock()
 			local g = tracks.grab
-			if g then
-				g:Play(0.1, 1, 1.8)
+			local w = fit()
+			if g and w >= LUNGE_MIN then
+				g:Play(0.1, w, 1.8)
 			end
 			if m:GetAttribute("KillPhase") == "Attack" then
 				strike()
@@ -583,7 +609,8 @@ function TeacherRig.animate(m: Model)
 		local still = if gait == "idle" or gait == "look" then s < 1.2 else s < 0.5
 		local chasing = RUN_STATES[state] == true
 		if still then
-			gait = if LOOK_STATES[state] then "look" else "idle"
+			-- (Beside a wall he doesn't throw his arms out to look about: server/Clearance's NearWall.)
+			gait = if LOOK_STATES[state] and not m:GetAttribute("NearWall") then "look" else "idle"
 		elseif chasing then
 			-- Running, unless he's barely moving (a tight corner, a doorway).
 			gait = if s > (if gait == "run" then 5 else 8) then "run" else "walk"
