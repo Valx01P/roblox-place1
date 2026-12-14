@@ -4503,3 +4503,29 @@ switch.
   Nothing to fix in the game; the earlier report of a box of snacks 4.84 studs over a hall
   floor is the same thing on a tall shelf. To look for real floaters, cast from above the
   piece, or sign in so the meshes draw.
+- **Creatures don't pile up** (`CROWD.on = true` in `server/Minions`, commit `0950c1b`; live
+  in Studio: `crowd on|off`). A pack chasing someone used to climb itself: one stood at them,
+  the next walked into its back and was shoved up it, and so on, until there were creatures
+  on each other's heads, on the player's, up a wall and on a roof with their feet in the
+  slab (the arms through a roof the owner saw). Now live creatures are in a collision group
+  of their own, "Minion", which meets everything as Default does except another creature,
+  so one cannot be a step for the next; one standing inside an older one steps out and waits
+  its turn (never nearer its target, never through a wall); one up on its target steps off;
+  closing in, it makes for a spot short of the target, not their feet. Giants are left out of
+  the step-off rule; a body keeps its Ragdoll group and one that gets up is back in "Minion".
+  Proven by numbers in the test window (seed 172799, the same pack of 7, the switch thrown
+  live in one playtest; no pictures, the creatures' meshes don't draw there): in the open,
+  off = feet up to 30.3 studs over the floor, somebody off the floor in 302 of 307 samples,
+  a tower of four on the player's head; on = highest 1.5, nobody off the floor, nobody on the
+  player, the seven in a ring 2.7 to 3.7 studs out. At a house wall: off = up to 17.2 studs,
+  3 samples standing on the roof; on = highest 1.2, none. Bites still land (6 chasers: 61
+  bites in 20 s), the wall rule still holds (9 creatures, 220 samples each: nothing through),
+  the summons still fight (8 killed 6 in 5.3 s), the bigger Bigfoot and 12 shades put nobody
+  on the player's head. One cost: against a wall two creatures overlap a little more often
+  than before (pairs within 0.8 studs: 0.41 a sample, 0.14 before), in the open far less
+  (0.02 against 1.16). Not replayed: the very roof it was first seen on (House_H12).
+- **The scooter's knock still works after the night's creature changes** (checked with
+  `crowd` on and off): a cave creep met at 40 studs/s goes down for about 2.5 s, gets up and
+  chases again, 2 of 3 health left, and the rider is thrown; a Bigfoot met at 40 to 49 is
+  unmoved and unhurt, the rider thrown all the same. A test note: W drives along the camera,
+  not the way the character faces, so a creature lined up by the character's facing is missed.
