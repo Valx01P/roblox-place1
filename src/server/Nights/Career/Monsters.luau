@@ -265,6 +265,7 @@ local function outside(p: Player): BasePart?
 		or p:GetAttribute("CareerCuffing")
 		or riding(p)
 		or Creatures.refuge(r.Position)
+		or Creatures.shunned(p) -- (the police after them: Creatures' Keeping clear of the police)
 	then
 		return nil
 	end
@@ -439,6 +440,9 @@ local function encounter(t: number, key: string?, force: boolean?): number
 	local who, r = pickWho()
 	if not who or not r then
 		return 0
+	end
+	if not force and Creatures.shunned(who) then
+		return 0 -- (nobody else to come out near: nothing comes out at a police chase)
 	end
 	local k = kills
 	local kind = key or pickKind()

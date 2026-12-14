@@ -204,6 +204,14 @@
 -- doesn't go at all (false: a quiet noise the other side of a wall). Looking about, it shuffles
 -- round the spot for those seconds, then walks back home.
 --   Game.Minions.lookAbout(model, at, seconds) -> boolean   it goes to `at`, looks about, goes home
+--
+-- Keeping clear (2026-12-14; the block by Minions.spared, and shunStep): a night can say someone
+-- is in the middle of something nothing out here wants any part of (Career: the police after
+-- them). Nothing goes for them, whatever was after them lets go, and everything near runs.
+--   Game.Minions.spared = function(player): boolean       the night's say, asked as it's needed
+--   Game.Minions.scare(key, pos?, radius?, seconds?)      a place of the night's own they run from
+--   Game.Minions.shunAt(pos) -> Vector3?                  the middle of what `pos` is too near to
+--   Game.Minions.shunning() -> number, number             how many are running; how many places
 
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -229,6 +237,32 @@ Minions.shelter = nil :: ((Vector3, Vector3) -> boolean)?
 -- radius?) -> at, seconds. `radius`: a noise's (nil: a lure, a scream, a hit). at: a Vector3 (it
 -- goes there instead), false (it doesn't go), nil (as asked). seconds: how long it looks about there.
 Minions.lookFrom = nil :: ((Model, Vector3, number?) -> (any, number?))?
+-- Keeping clear (2026-12-14, the owner: "if you're being chases or engaged with cops, monsters
+-- shouldn't bother you or attack you, if anything they should be running away or avoiding the
+-- commotion going on"). A night's say on who nothing goes for: fn(player) -> true while they're
+-- in the middle of something like that (Career: the police after them, Creatures.shunned). Then:
+--   nothing picks them out: not by sight, not on their trail, not as who it gets up at (Second
+--   wind), not by a night's Minions.engage; whatever was after them lets go of them
+--   (Minions.forget, SHUN.forget seconds: a moment's grace once it's over); a bite already on
+--   its way does nothing, and no finisher starts on them;
+--   everything within SHUN.radius of them (flat) runs from them at its own `speed`, till it's
+--   SHUN.clear from them, and where it got to is its home from then (it doesn't wander back
+--   in). Whoever else it was after it drops as it goes. A noise from in there, a lure to in
+--   there: nothing comes to look.
+-- Not the summoned (they're their owner's). Not one a def's `hold` has this tick (frozen, dormant,
+-- a night's own brain: that asks Minions.shunAt itself), nor one leaving, stunned or mid-finisher.
+-- nil (no night says): none of this, as it was.
+Minions.spared = nil :: ((Player) -> boolean)?
+local SHUN = {
+	radius = 70, -- nearer than this to the middle of it, it runs
+	clear = 95, -- ...till it's this far off
+	run = 40, -- (it makes for a spot this far on, straight away from it)
+	forget = 8, -- seconds it lets them be from when it let go (so: after the last time they were spared)
+	scare = 1.5, -- a Minions.scare lasts this long unless it's asked again
+}
+-- The middles of it this tick: every spared survivor, and the night's own (Minions.scare).
+local shunSpots: { { at: Vector3, radius: number } } = {}
+local scares: { [any]: { at: Vector3, radius: number, untilT: number } } = {}
 
 type Def = { [string]: any }
 type Stalk = {
@@ -306,6 +340,7 @@ type Minion = {
 	walkTo: Vector3?, -- its hold asked for a walk this tick (Minions.walk), at walkSpeed
 	walkSpeed: number,
 	ignore: { [Player]: number }, -- lets them be till then (Minions.forget; see Out of reach)
+	shun: boolean?, -- running from the middle of something (Keeping clear), out to SHUN.clear
 	roam: Roam?, -- pacing about below someone it couldn't get to, before it goes (Out of reach)
 	stuck: number, -- seconds it's got no nearer whoever it's after while they're out of its reach
 	stuckT: number,
@@ -476,6 +511,65 @@ local function flatUnit(v: Vector3, fallback: Vector3): Vector3
 	return if f.Magnitude > 0.05 then f.Unit else fallback
 end
 
+-- Keeping clear: does the night say nothing goes for `p` (Minions.spared)? A hook that errors: no.
+local function spared(p: Player?): boolean
+	local f = Minions.spared
+	if not f or not p then
+		return false
+	end
+	local ok, yes = pcall(f, p)
+	return ok and yes == true
+end
+
+-- The middle of what `pos` is too near to (the nearest, flat), or nil. `grow`: each one's radius
+-- times this (one already running keeps on out to SHUN.clear).
+local function shunAt(pos: Vector3, grow: number?): Vector3?
+	local best, bestD = nil, math.huge
+	for _, spot in shunSpots do
+		local dist = flat(spot.at - pos).Magnitude
+		if dist < spot.radius * (grow or 1) and dist < bestD then
+			best, bestD = spot.at, dist
+		end
+	end
+	return best
+end
+
+function Minions.shunAt(pos: Vector3): Vector3?
+	return shunAt(pos)
+end
+
+-- A place of the night's own everything keeps clear of, as of someone spared: `radius` (default
+-- SHUN.radius) round `pos`, for `seconds` (default SHUN.scare; ask again to keep it up, with where
+-- it is now). `key`: whose it is (one each). No `pos`: gone.
+function Minions.scare(key: any, pos: Vector3?, radius: number?, seconds: number?)
+	if key == nil then
+		return
+	end
+	scares[key] = if pos
+		then { at = pos, radius = radius or SHUN.radius, untilT = os.clock() + (seconds or SHUN.scare) }
+		else nil
+end
+
+-- Every tick: where it's all going on.
+local function shunSync(t: number)
+	table.clear(shunSpots)
+	if Minions.spared then
+		for _, p in Game.Survivors.alivePlayers() do
+			local r = spared(p) and Game.Survivors.root(p)
+			if r then
+				table.insert(shunSpots, { at = r.Position, radius = SHUN.radius })
+			end
+		end
+	end
+	for key, place in scares do
+		if t >= place.untilT then
+			scares[key] = nil
+		else
+			table.insert(shunSpots, place)
+		end
+	end
+end
+
 local function flatSpeed(part: BasePart): number
 	return flat(part.AssemblyLinearVelocity).Magnitude
 end
@@ -580,6 +674,9 @@ end
 -- Going to look (see the header): it sets off for `pos`, or for where the night says to look at
 -- that from. False: the night says it doesn't go (it didn't hear that).
 local function goLook(m: Minion, pos: Vector3, radius: number?): boolean
+	if shunAt(pos) then
+		return false -- (Keeping clear: that's in the middle of it)
+	end
 	local at, linger = pos, nil :: number?
 	if Minions.lookFrom then
 		local ok, to, secs = pcall(Minions.lookFrom, m.model, pos, radius)
@@ -932,6 +1029,8 @@ function Minions.clear()
 	for _, m in table.clone(live) do
 		endFinisher(m, false)
 	end
+	table.clear(scares) -- (Keeping clear: the night's own places)
+	table.clear(shunSpots)
 	table.clear(finishing)
 	table.clear(fightHinted)
 	table.clear(spawnedIds)
@@ -1182,6 +1281,7 @@ function Minions.finisher(model: Model, player: Player, force: boolean?): boolea
 		not h
 		or not vr
 		or h.Health <= 0
+		or spared(player) -- (Keeping clear)
 		or finishing[player]
 		or player:GetAttribute("Grabbed")
 		or player:GetAttribute("Hidden")
@@ -1445,6 +1545,9 @@ local windUsed: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 -- May it pick `p` out by itself (def.prey; no such hook: anyone)? A hook that errors says yes.
 local function isPrey(m: Minion, p: Player): boolean
+	if spared(p) then
+		return false -- (Keeping clear)
+	end
 	local prey = m.def.prey
 	if not prey then
 		return true
@@ -1992,6 +2095,7 @@ local function sees(m: Minion, player: Player, range: number): boolean
 		or player:GetAttribute("InCutscene")
 		or player:GetAttribute("CareerCuffing") -- (Career: being arrested, nothing else goes for them)
 		or seated(player)
+		or spared(player) -- (Keeping clear: the night says nothing goes for them)
 	then
 		return false
 	end
@@ -2276,6 +2380,7 @@ local function bite(m: Minion, player: Player, t: number)
 		or player:GetAttribute("Hidden")
 		or player:GetAttribute("InCutscene")
 		or player:GetAttribute("CareerCuffing")
+		or spared(player) -- (Keeping clear)
 	then
 		return
 	end
@@ -2572,6 +2677,7 @@ local function pickTrail(m: Minion, cfg: { [string]: any }, s: Stalk, t: number)
 				and not sheltered(cfg, p, r.Position)
 				and trailers(p, m) < sc(cfg, "perTarget")
 				and not ignores(m, p, t)
+				and not spared(p) -- (Keeping clear)
 			then
 				best, bestD = p, dist
 			end
@@ -3000,6 +3106,9 @@ function Minions.engage(model: Model, player: Player, quiet: boolean?)
 	if not m or m.ally or m.humanoid.Health <= 0 or m.leaving or m.finisher then
 		return
 	end
+	if spared(player) then
+		return -- (Keeping clear: nothing's set on them, the night's own call or not)
+	end
 	local t = os.clock()
 	m.target = player
 	m.returning = false
@@ -3108,6 +3217,60 @@ function Minions.forget(model: Model, player: Player, seconds: number?)
 	if not m.target then
 		setState(m, if s and s.target then "Stalk" else "Idle", s and s.target)
 	end
+end
+
+-- Keeping clear (the block by Minions.spared) -----------------------------------------------------
+-- Whoever it's after (or trailing) that the night says is spared, it lets go of. In the middle of
+-- it, it runs: true while it does (that's its tick). Out past SHUN.clear it's done, and where it
+-- stands is its home.
+local function shunStep(m: Minion, t: number): boolean
+	local s = m.stalk
+	if m.target and spared(m.target) then
+		Minions.forget(m.model, m.target, SHUN.forget)
+	end
+	if s and s.target and spared(s.target) then
+		Minions.forget(m.model, s.target, SHUN.forget)
+	end
+	local here = m.root.Position
+	local from = shunAt(here, if m.shun then SHUN.clear / SHUN.radius else 1)
+	if not from then
+		if m.shun then
+			m.shun = nil
+			m.home = here
+			m.returning = false
+			m.nextWander = t + 2 + math.random() * 3
+		end
+		return false
+	end
+	if not m.shun then
+		m.shun = true
+		m.door = nil
+		m.roam = nil
+		m.feud = nil
+		m.heard = nil
+		m.lookAbout = nil
+		m.returning = false
+	end
+	m.target = nil
+	if s and s.target then
+		s.target = nil
+		resetStalk(s)
+	end
+	setState(m, "Idle")
+	m.humanoid.WalkSpeed = d(m.def, "speed", 15)
+	moveTo(m, here + flatUnit(here - from, m.root.CFrame.LookVector) * SHUN.run, t)
+	return true
+end
+
+-- How many are running from something now, and how many places there are to run from.
+function Minions.shunning(): (number, number)
+	local n = 0
+	for _, m in live do
+		if m.shun then
+			n += 1
+		end
+	end
+	return n, #shunSpots
 end
 
 -- Out of reach ----------------------------------------------------------------------------------
@@ -3856,6 +4019,10 @@ local function step(m: Minion, t: number)
 		return
 	end
 	cues(m, t)
+	-- Keeping clear: off whoever the night says to let be, and out of the middle of it.
+	if (#shunSpots > 0 or m.shun) and shunStep(m, t) then
+		return
+	end
 	-- A summoned one's been at it: it fights that one back first (Fighting back).
 	if m.feud and feudStep(m, t) then
 		return
@@ -4198,6 +4365,9 @@ function Minions.init(game_)
 		elseif kind == "Phone" then
 			return
 		end
+		if shunAt(position) then
+			return -- (Keeping clear: nothing comes to look at what's going on in there)
+		end
 		for _, m in live do
 			if
 				not m.ally
@@ -4229,6 +4399,7 @@ function Minions.init(game_)
 			if CROWD.on and t - crowdAt > CROWD.sync then
 				crowdSync() -- (a group registered since: theirs meets it as Default does)
 			end
+			shunSync(t)
 			for _, m in table.clone(live) do
 				-- (Killed or knocked flat earlier this tick, by another one's bite (Fighting back): it's
 				-- a body now, out of `live`. Not stepped, or it would be walked and read "Chase" again.)

@@ -79,6 +79,9 @@
 --   Creatures.carHit(model, car)    the big one driven into: it rears up and roars
 --   Creatures.debug(d)              (Career/init's hook) night bigfoot [down | call | shoot [n] |
 --                                   provoke | calm | kill | bigger [dist]]
+--                                   night career shun [on | off]   (Keeping clear of the police)
+--   Creatures.shunned(player) -> boolean                  the police are after them: nothing out
+--                                   here goes for them (MONSTERS_SHUN_POLICE, by `onFoot`)
 --   Creatures.bigger(who, dist?, debug?) -> Model?        the bigger one (BIGGER_ONE), out of the
 --                                   trees for `who`: what the first one's death brings, once a heist
 --   Creatures.tracked()  { [Model]: Info } · Creatures.alive(filter?) · Creatures.newNight()
@@ -228,11 +231,41 @@ local function riding(p: Player): boolean
 	return h ~= nil and h.SeatPart ~= nil
 end
 
+-- Keeping clear of the police (2026-12-14, the owner: "also like i said before, if you're being
+-- chases or engaged with cops, monsters shouldn't bother you or attack you, if anything they
+-- should be running away or avoiding the commotion going on"). While the police are after someone
+-- (the HUD's Wanted: Cops' CareerWantedUntil, its WANTED_TIME seconds on from an officer's last
+-- sight of them), nothing out here goes for them, and what's near runs from them:
+--   server/Minions' Keeping clear (Creatures.setup hands it `shunned`): every kind's sight, trail,
+--   bite and call, and the run, out of 70 studs of them to 95;
+--   `onFoot` below, for what this file's own brains pick by themselves: the big one's charge, who
+--   it seeks and a torch in its eyes, the king's packs, the walkers' sprint;
+--   the big one lets them be (no longer a foe: the chase over, it isn't after them) and ambles off
+--   out of the middle of it; the cultists after them go back to their walk; they don't stare;
+--   Monsters' `outside`: an encounter comes out near someone else or not at all, and the teacher
+--   (server/Monster's `spared`) doesn't see, hear or take them.
+-- The one switch for all of it. false: as it was.
+local MONSTERS_SHUN_POLICE = true
+local shunForced: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- (debug: career shun on)
+
+local function shunned(p: Player): boolean
+	if not MONSTERS_SHUN_POLICE then
+		return false
+	end
+	if shunForced[p] then
+		return true
+	end
+	local till = p:GetAttribute("CareerWantedUntil")
+	return typeof(till) == "number" and till > workspace:GetServerTimeNow()
+end
+Creatures.shunned = shunned
+
 local function onFoot(p: Player): boolean
 	return Game.Survivors.isAlive(p)
 		and not p:GetAttribute("Hidden")
 		and not p:GetAttribute("CareerCuffing") -- (a cop's arresting them: nothing else goes for them)
 		and not riding(p)
+		and not shunned(p) -- (the police after them: Keeping clear of the police)
 end
 
 -- Who it's after (or trailing), and where they are.
@@ -2357,10 +2390,13 @@ do
 	local function settle(m: Model, b: Brain, root: BasePart, t: number): boolean
 		local after = targetOf(m)
 		for p, at in b.foes do
-			if p == after then
-				b.foes[p] = t
-			elseif not p.Parent or not Game.Survivors.isAlive(p) or t - at > SEEK_TIME then
+			-- (shunned: the police after them, Keeping clear of the police. Before `after`: it's
+			-- no foe of its even while Minions still has it on them.)
+			local done = shunned(p) or not p.Parent or not Game.Survivors.isAlive(p)
+			if done or (p ~= after and t - at > SEEK_TIME) then
 				letBe(m, b, p)
+			elseif p == after then
+				b.foes[p] = t
 			end
 		end
 		local tid = m:GetAttribute("TargetId")
@@ -2395,9 +2431,22 @@ do
 			roar(m, b, t, root)
 			return true
 		end
+		-- (Keeping clear of the police: out of the middle of it, at its own pace, and where it's
+		-- going is its home.)
+		local from = Game.Minions.shunAt(root.Position)
 		local house = houseAt(root.Position)
 		if house and typeof(house.front) == "CFrame" then
 			b.wanderTo = house.front.Position - house.front.LookVector * 8
+		elseif from then
+			local off = flat(root.Position - from)
+			local to = root.Position
+				+ (if off.Magnitude > 0.5 then off.Unit else flat(root.CFrame.LookVector).Unit) * 45
+			if not refuge(to) then
+				b.home = to
+				Game.Minions.rehome(m, to)
+				b.wanderTo = to
+				b.nextWander = t + rand(3, 8)
+			end
 		elseif t >= b.nextWander then
 			b.nextWander = t + rand(3, 8)
 			local a = rng:NextNumber(0, math.pi * 2)
@@ -2406,7 +2455,7 @@ do
 		end
 		local to = b.wanderTo
 		if to and flatDist(to, root.Position) > 3 then
-			Game.Minions.walk(m, to)
+			Game.Minions.walk(m, to, if from then OWN.speed else nil)
 		else
 			b.wanderTo = nil
 		end
@@ -3843,7 +3892,7 @@ local function nearestTo(g: Cult, within: number): (Player?, number)
 	end
 	for _, p in survivors() do
 		local r = rootOf(p)
-		if r and not p:GetAttribute("Hidden") and not p:GetAttribute("CareerCuffing") then
+		if r and not p:GetAttribute("Hidden") and not p:GetAttribute("CareerCuffing") and not shunned(p) then
 			local d = (r.Position - c).Magnitude
 			if d < bestD then
 				best, bestD = p, d
@@ -4024,8 +4073,8 @@ local function cultUpdate(g: Cult, t: number)
 	if g.mode == "hostile" then
 		local p = g.target
 		local pr = p and p.Parent and Game.Survivors.isAlive(p) and rootOf(p) or nil
-		if not p or not pr or taking[p] then
-			calm(g)
+		if not p or not pr or taking[p] or shunned(p) then
+			calm(g) -- (shunned: the police after them, Keeping clear of the police)
 			return
 		end
 		if seenBy(g, p, CULT_SEE) and not refuge(pr.Position) then
@@ -5879,6 +5928,15 @@ function Creatures.setup(game_: any, map_: any, hooks_: { [string]: any }?)
 		defined = true
 		define()
 	end
+	-- (Keeping clear of the police: the creatures' engine and the teacher's ask this.)
+	if MONSTERS_SHUN_POLICE then
+		if Game.Minions then
+			Game.Minions.spared = shunned
+		end
+		if Game.Monster then
+			Game.Monster.spared = shunned
+		end
+	end
 	local ok, err = pcall(walls)
 	if not ok then
 		warn("[Career/Creatures] walls:", err)
@@ -6661,6 +6719,42 @@ end
 --   in its block)
 function Creatures.debug(d: { [string]: any })
 	d.bigfoot = Big.debug
+	-- Keeping clear of the police. No argument: the switch, who nothing goes for now (and why),
+	-- how many are running and from how many places. on / off: as if the police were after you
+	-- (till off), with no police.
+	d.shun = function(player: Player, what: any): string
+		local arg = string.lower(tostring(what or ""))
+		if arg == "on" or arg == "off" then
+			shunForced[player] = if arg == "on" then true else nil
+		end
+		local who = {}
+		for _, p in survivors() do
+			if shunned(p) then
+				local till = p:GetAttribute("CareerWantedUntil")
+				local left = if typeof(till) == "number" then till - workspace:GetServerTimeNow() else 0
+				table.insert(
+					who,
+					string.format(
+						"%s (%s)",
+						p.Name,
+						if shunForced[p] then "debug" else string.format("wanted %ds", math.ceil(left))
+					)
+				)
+			end
+		end
+		local running, places = 0, 0
+		if Game.Minions and Game.Minions.shunning then
+			running, places = Game.Minions.shunning()
+		end
+		return string.format(
+			"MONSTERS_SHUN_POLICE %s · let be: %s · %d running from %d place%s",
+			tostring(MONSTERS_SHUN_POLICE),
+			if #who > 0 then table.concat(who, ", ") else "nobody",
+			running,
+			places,
+			if places == 1 then "" else "s"
+		)
+	end
 end
 
 function Creatures.tracked(): { [Model]: Info }

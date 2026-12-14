@@ -4687,3 +4687,34 @@ switch.
   out 10 s later (hitting him had already made the shop done with you, as violence there
   always has). Not tried: goods put back before leaving (they still count as taken).
   `false`: a customer whatever they carry out, as before.
+- **With the police after you, nothing else out there is** (`MONSTERS_SHUN_POLICE = true`,
+  `Career/Creatures.luau`, "Keeping clear of the police"; the engine's half is "Keeping clear"
+  in `src/server/Minions.luau`). The owner: "if you're being chases or engaged with cops,
+  monsters shouldn't bother you or attack you, if anything they should be running away or
+  avoiding the commotion going on". "The police after you" is the HUD's Wanted: from an
+  officer's sight of you until 30 s after his last (`CareerWantedUntil`). While it lasts:
+  no creature picks you out (by sight, on your trail, as who it gets up at, or by a call:
+  the big one's, the king's packs, a shade's kin), whatever was after you lets go, a bite
+  already on its way does nothing and no kill animation starts; everything within 70 studs
+  of you runs from you at its chase speed until it is 95 off, and where it got to is its
+  home from then, so it does not wander back in; nothing comes to look at a noise made in
+  there; no encounter comes out near you (near a crewmate who is not wanted, or not at all);
+  the big one and the bigger one let you be (no longer a foe: when the chase is over they
+  are not after you) and amble out of the middle of it; cultists after you go back to their
+  walk; the teacher neither sees, hears nor takes you. It is over when the Wanted is, and
+  whatever was after you leaves you 8 s more. Hitting one while you are wanted does not set
+  it on you: it keeps running, and the big ones are not your foe for it afterwards. Not
+  covered: a creature held by its own rule that tick (a gnome
+  frozen under your eyes, what is dormant in the abandoned house) stays as it is, and
+  guards are not police. For another part: `Game.Minions.scare(key, pos, radius?, seconds?)`
+  makes any place one they run from (the top police tier's "monsters run when these cops
+  are near"), `Game.Minions.shunAt(pos)` asks. Debug: `night career shun [on|off]`.
+  Seen in the test window: two creeps on the test player (Chase, 3 studs) dropped it and ran
+  to 95 studs with the debug line on, came back at it with the line off, ran again with it
+  on; then by the game's own path, officers called to a house saw the player inside it
+  (Wanted 30 s), and a creep 5 studs off ran to 95 without ever going for it while a cultist
+  70 studs off ran too; the big one, provoked, stayed after the player until the line went
+  on, was "after nobody" 4 s later and walked from 30 studs to 105; the teacher, provoked
+  and chasing, went back to his patrol. Not tried: a crewmate who is not wanted standing in
+  the middle of it (everything near runs from the wanted one all the same), the king's packs,
+  the walkers. `false`: as it was.

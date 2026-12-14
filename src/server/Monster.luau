@@ -33,6 +33,18 @@ local Monster = {}
 -- A night's shelter (Career: the truck's back, a house): fn(playerPos, fromPos) -> true when the
 -- player is somewhere he can't see into from where he is (canSee says no).
 Monster.shelter = nil :: ((Vector3, Vector3) -> boolean)?
+-- A night's say on who he lets be (Career: the police after them, Creatures.shunned; server/Minions
+-- has the same hook for the creatures): fn(player) -> true while he doesn't see, hear or take them,
+-- and loses whoever he was after. nil: nobody, as it was.
+Monster.spared = nil :: ((Player) -> boolean)?
+local function spared(player: Player): boolean
+	local f = Monster.spared
+	if not f then
+		return false
+	end
+	local ok, yes = pcall(f, player)
+	return ok and yes == true
+end
 
 local Game
 
@@ -156,6 +168,7 @@ local function grabbable(player: Player): boolean
 		and not player:GetAttribute("InCutscene")
 		and not player:GetAttribute("Grabbed")
 		and not player:GetAttribute("CareerCuffing") -- (Career: a cop's arresting them)
+		and not spared(player) -- (the night says he lets them be)
 		and now() >= (safeUntil[player] or 0)
 end
 
@@ -424,6 +437,7 @@ local function create()
 			or player:GetAttribute("Hidden")
 			or player:GetAttribute("Grabbed")
 			or player:GetAttribute("CareerCuffing") -- (Career: being arrested; he loses interest)
+			or spared(player) -- (the night says he lets them be)
 		then
 			return false
 		end
@@ -464,6 +478,7 @@ local function create()
 			or player:GetAttribute("Hidden")
 			or player:GetAttribute("InBush")
 			or player:GetAttribute("CareerCuffing")
+			or spared(player)
 		then
 			return false
 		end
@@ -1841,6 +1856,7 @@ local function create()
 				t - lastSeenAt > mode.MonsterLoseTime
 				or target:GetAttribute("Hidden")
 				or target:GetAttribute("CareerCuffing")
+				or spared(target) -- (the night says he lets them be: at once, not after the lose time)
 			then
 				-- Lost you. (Pacing: you, and whoever's with you, get a breather.)
 				rest({ target }, if tr then tr.Position else lastKnown)
