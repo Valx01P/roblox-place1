@@ -4493,3 +4493,13 @@ switch.
   times. Worth knowing: summoning is cheap, so a player with the book can grind the bigger
   one down; halving `FIGHT.bite` doubles every fight. `night career summons` says whether
   DEFEND is on and how many creatures are after someone.
+- **Loot that looks like it floats in a signed-out Studio window is on a sofa that didn't
+  draw** (a lesson, 2026-12-14). After the login lapse the store's furniture meshes stopped
+  drawing in the test window, as the creatures' had (the leather sofa is one mesh,
+  `rbxassetid://17314322896`): a smartwatch hung in the air beside an armchair. Measured in
+  a town of 472 loot: 24 read as 1.30 studs over the floor with a ray cast down from the
+  piece, and all 24 sit inside a store sofa's box at its seat height (the sofa's collision
+  is a box, and a ray that starts inside a box does not meet it, so the ray finds the floor).
+  Nothing to fix in the game; the earlier report of a box of snacks 4.84 studs over a hall
+  floor is the same thing on a tall shelf. To look for real floaters, cast from above the
+  piece, or sign in so the meshes draw.
