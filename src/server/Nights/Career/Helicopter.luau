@@ -24,7 +24,8 @@
 -- A player's weapons bring it down (server/Gun's carTarget, as a police car takes them: HELI_HP of
 -- them; a round is its gun's Damage × Vehicles.Wreck.GunMult, a fire bolt 10, a glob of napalm 8,
 -- the flamethrower 2 a tick). It smokes from half, and at nothing spins down (HELI_FALL seconds)
--- and goes up where it lands: a blast and a fire that are the police's own (CopTiers.blast,
+-- and goes up where it lands (HELI_CRASH_CLEAR: open ground, picked as it's hit, the nearest
+-- with room for it): a blast and a fire that are the police's own (CopTiers.blast,
 -- Flame's opts.police: they hurt a player who's under it, no officer and no car of theirs, and
 -- tell nobody where anyone is), and the wreck left there. From then the police know only what
 -- their own eyes tell them, and the wanted time runs out as it always did. Another is called
@@ -87,6 +88,16 @@ local HELI_AGAIN = 150 -- seconds after one's shot down before the next is calle
 local HELI_MAX = 3 -- a night
 local HELI_LEAVE = 45 -- seconds with nobody wanted before it flies off
 local HELI_FALL = 3.4 -- seconds from the last hit to the ground
+-- 2026-12-14, the owner: "ideally when the helicopter crashes, it crashes on the ground, not falls
+-- on an object". Where it comes down is picked before it falls: the nearest open ground to where
+-- it was hit (the terrain itself: a street, a yard, a field; never a roof, a car, a tree, a fence
+-- or water) with room for the wreck, and it's steered there, over what's between rather than
+-- through it. false: ahead of it a way, onto whatever is under that (as it was before this).
+local HELI_CRASH_CLEAR = true
+local HELI_CRASH_SEEK = 98 -- studs round where it was hit that it looks, nearest first (none: as with false)
+local HELI_CRASH_ROOM = 13 -- studs round the spot that must be ground and nothing else (the wreck's half-length)
+local HELI_CRASH_SLOPE = 3 -- studs that ground may rise or fall across it
+local HELI_CRASH_GLIDE = 45 -- studs/s it makes toward a spot further off (that much longer in the air)
 
 local TAG = "CareerPoliceHeli"
 local BLACK = Color3.fromRGB(22, 24, 30)
@@ -130,6 +141,7 @@ local sent, down = 0, 0
 local callAt: number? = nil
 local againAt = 0
 local arrivedIn: number? = nil -- (the last one's seconds from the call to on station: career heli)
+local lastWreck: string? = nil -- (where the last one came to rest, and on what: career heli)
 local calledAt = 0
 local conn: RBXScriptConnection? = nil
 local night = 0
@@ -706,6 +718,80 @@ local function fly(c: Craft, to: Vector3, heading: Vector3, bank: number)
 	end
 end
 
+-- Open ground (HELI_CRASH_CLEAR). What a ray straight down finds at `at`, from `top`: the ground
+-- there if it's the terrain itself (and not water), else nil (a roof, a car, a branch, a fence).
+local function groundAt(at: Vector3, top: number, params: RaycastParams): Vector3?
+	local hit = workspace:Raycast(Vector3.new(at.X, top, at.Z), Vector3.new(0, -(top + 400), 0), params)
+	if hit and hit.Instance == workspace.Terrain and hit.Material ~= Enum.Material.Water then
+		return hit.Position
+	end
+	return nil
+end
+
+-- Room for the wreck at `at`: the ground itself all round it (HELI_CRASH_ROOM, about level), and
+-- nothing solid standing on it or anyone in it. The spot on the ground, or nil.
+local function wreckRoom(at: Vector3, top: number, params: RaycastParams, overlap: OverlapParams): Vector3?
+	local mid = groundAt(at, top, params)
+	if not mid then
+		return nil
+	end
+	for _, radius in { HELI_CRASH_ROOM, HELI_CRASH_ROOM * 0.5 } do
+		for i = 0, 7 do
+			local a = i * math.pi / 4 + radius
+			local g = groundAt(mid + Vector3.new(math.cos(a), 0, math.sin(a)) * radius, top, params)
+			if not g or math.abs(g.Y - mid.Y) > HELI_CRASH_SLOPE then
+				return nil
+			end
+		end
+	end
+	local box = Vector3.new(HELI_CRASH_ROOM * 2, 16, HELI_CRASH_ROOM * 2)
+	for _, part in workspace:GetPartBoundsInBox(CFrame.new(mid + Vector3.new(0, 9, 0)), box, overlap) do
+		if
+			part.CanCollide
+			or part:FindFirstAncestorOfClass("Model") ~= nil and part.Parent:FindFirstChildOfClass("Humanoid")
+		then
+			return nil
+		end
+	end
+	return mid
+end
+
+-- Where it comes down: the nearest open ground to `first` (where it would have fallen anyway),
+-- in rings out to HELI_CRASH_SEEK. Nil: none (a town with no room in it), and it falls as it used to.
+local function crashSpot(c: Craft, first: Vector3): Vector3?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { c.model, home() }
+	params.RespectCanCollide = true
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.FilterDescendantsInstances = { c.model, home() }
+	local top = c.root.Position.Y + 10
+	local here = wreckRoom(first, top, params, overlap)
+	if here then
+		return here
+	end
+	for ring = 1, math.floor(HELI_CRASH_SEEK / 14) do
+		local radius = ring * 14
+		local n = 6 + ring * 2
+		local best, bestD = nil, math.huge
+		for i = 1, n do
+			local a = (i + ring * 0.5) * math.pi * 2 / n
+			local spot = wreckRoom(first + Vector3.new(math.cos(a), 0, math.sin(a)) * radius, top, params, overlap)
+			if spot then
+				local d = flat(spot - c.root.Position).Magnitude -- (of a ring's, the least way to go)
+				if d < bestD then
+					best, bestD = spot, d
+				end
+			end
+		end
+		if best then
+			return best
+		end
+	end
+	return nil
+end
+
 -- Down: the last hit, by `by`.
 local function shotDown(c: Craft, by: Player?, t: number)
 	if c.state == "Fall" then
@@ -740,7 +826,16 @@ local function shotDown(c: Craft, by: Player?, t: number)
 	params.RespectCanCollide = true
 	local hit = workspace:Raycast(pos + ahead, Vector3.new(0, -400, 0), params)
 	local land = if hit then hit.Position else pos + ahead - Vector3.new(0, HELI_HEIGHT, 0)
-	c.fall = { from = pos, to = land + Vector3.new(0, 4.2, 0), yaw = c.root.CFrame.LookVector }
+	c.fall = { from = pos, to = land + Vector3.new(0, 4.2, 0), yaw = c.root.CFrame.LookVector, time = HELI_FALL }
+	if HELI_CRASH_CLEAR then
+		-- (Open ground, picked now: it's steered there, and a spot further off takes longer to reach.)
+		local spot = crashSpot(c, pos + ahead)
+		if spot then
+			c.fall.to = spot + Vector3.new(0, 4.2, 0)
+			c.fall.steer = true
+			c.fall.time = math.max(HELI_FALL, flat(spot - pos).Magnitude / HELI_CRASH_GLIDE)
+		end
+	end
 	c.move.MaxVelocity = 400
 	c.move.Responsiveness = 30
 	c.turn.MaxAngularVelocity = 12
@@ -751,19 +846,27 @@ end
 
 -- On the ground: the blast, the fire, the wreck.
 local function crash(c: Craft)
-	local at = c.root.Position - Vector3.new(0, 3, 0)
 	c.state = "Wreck"
 	c.move.Enabled = false
 	c.turn.Enabled = false
 	c.root.Anchored = true
 	c.root.AssemblyLinearVelocity = Vector3.zero
 	c.root.AssemblyAngularVelocity = Vector3.zero
+	if HELI_CRASH_CLEAR and c.fall then
+		-- (On the spot it was bound for, skids in the dirt: not where the last tick had got it to,
+		-- a few studs short and still in the air.)
+		c.root.CFrame = CFrame.new(c.fall.to) * c.root.CFrame.Rotation
+	end
+	local at = c.root.Position - Vector3.new(0, 3, 0)
 	for _, d in c.model:GetDescendants() do
 		if d:IsA("BasePart") then
 			if d.Material == Enum.Material.Neon then
 				d.Material = Enum.Material.SmoothPlastic
 			end
 			d.Color = d.Color:Lerp(Color3.fromRGB(12, 12, 12), 0.75)
+			if HELI_CRASH_CLEAR and d.Name == "Disc" then
+				d.Transparency = 1 -- (the blur of blades that have stopped)
+			end
 		elseif d:IsA("PointLight") or d:IsA("SurfaceGui") then
 			d.Enabled = false
 		elseif d:IsA("Sound") then
@@ -773,6 +876,35 @@ local function crash(c: Craft)
 		end
 	end
 	CollectionService:RemoveTag(c.model, TAG) -- (a wreck takes no more)
+	do
+		-- (For career heli: what's under its middle, and what else it's come down on or against.)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { c.model, home() }
+		params.RespectCanCollide = true
+		local under = workspace:Raycast(c.root.Position + Vector3.new(0, 2, 0), Vector3.new(0, -40, 0), params)
+		local overlap = OverlapParams.new()
+		overlap.FilterType = Enum.RaycastFilterType.Exclude
+		overlap.FilterDescendantsInstances = { c.model, home() }
+		local touching = 0
+		for _, part in workspace:GetPartBoundsInBox(c.root.CFrame, Vector3.new(9, 9, 14), overlap) do
+			if part.CanCollide then
+				touching += 1
+			end
+		end
+		lastWreck = string.format(
+			"the last wreck is at %.0f, %.0f, %.0f on %s, %d solid things in its hull's box, %.0f studs from where it was hit",
+			c.root.Position.X,
+			c.root.Position.Y,
+			c.root.Position.Z,
+			if not under
+				then "nothing"
+				elseif under.Instance == workspace.Terrain then "the ground (" .. under.Material.Name .. ")"
+				else under.Instance:GetFullName(),
+			touching,
+			if c.fall then flat(c.root.Position - c.fall.from).Magnitude else 0
+		)
+	end
 	c.model.Name = "PoliceHelicopterWreck"
 	if craft == c then
 		craft = nil
@@ -826,9 +958,16 @@ local function tick(t: number, dt: number)
 	end
 	if c.state == "Fall" then
 		local f = c.fall
-		local k = math.clamp((t - c.since) / HELI_FALL, 0, 1)
+		local k = math.clamp((t - c.since) / f.time, 0, 1)
 		local spin = (t - c.since) * (3 + 5 * k)
-		c.move.Position = f.from:Lerp(f.to, k * k) -- (slow, then fast: it drops)
+		if f.steer then
+			-- (Across first, down last: over the roofs between it and its spot, not through them.)
+			local across = 1 - (1 - k) * (1 - k)
+			local to = f.from:Lerp(f.to, across)
+			c.move.Position = Vector3.new(to.X, f.from.Y + (f.to.Y - f.from.Y) * k * k, to.Z)
+		else
+			c.move.Position = f.from:Lerp(f.to, k * k) -- (slow, then fast: it drops)
+		end
 		c.turn.CFrame = CFrame.lookAt(Vector3.zero, flat(f.yaw))
 			* CFrame.Angles(0, spin, 0)
 			* CFrame.Angles(math.rad(14 * k), 0, math.rad(24 * k))
@@ -963,6 +1102,7 @@ function Helicopter.clear()
 	againAt = 0
 	sent, down = 0, 0
 	arrivedIn = nil
+	lastWreck = nil
 	if K then
 		setLit(nil)
 	end
@@ -1110,7 +1250,7 @@ function Helicopter.debug(d: { [string]: any })
 				elseif t < againAt then string.format("the next can be called in %.0f s", againAt - t)
 				else "none called",
 			if arrivedIn then string.format(" · the last was on station %.0f s after its call", arrivedIn) else ""
-		)
+		) .. (if lastWreck then " · " .. lastWreck else "")
 	end
 end
 
