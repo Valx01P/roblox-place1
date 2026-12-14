@@ -2365,6 +2365,16 @@ end
 -- [unlock]` (the locked ones, nearest first), `career boards [open|close]`, `career axe` (the
 -- axe's bite out of the building in front of you).
 local function testSafe(at: CFrame): Model
+	-- (the new look, Career/SafeLook, unless Shared.CareerLooks says the old one: then as before)
+	local SafeLook = sibling("SafeLook")
+	local new = SafeLook and SafeLook.build(debrisFolder().Parent, at, Vector3.new(3, 3.6, 2.6), 0.4, "home")
+	if new then
+		new.Name = "TestSafe"
+		new:SetAttribute("HouseId", "Debug")
+		new:SetAttribute("Kind", "Rich")
+		CollectionService:AddTag(new, SAFE_TAG)
+		return new
+	end
 	local m = Instance.new("Model")
 	m.Name = "TestSafe"
 	local body = Instance.new("Part")

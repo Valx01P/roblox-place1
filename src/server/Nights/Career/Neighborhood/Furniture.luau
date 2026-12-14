@@ -19,6 +19,7 @@
 local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
+local SafeLook = require(script.Parent.Parent.SafeLook)
 
 local Furniture = {}
 
@@ -413,7 +414,8 @@ end
 function B.safe(p, cf, _rng, _o)
 	local s = spots()
 	local w, h, d = 3, 3.6, 2.6
-	local m = Parts.fit("Safe", p, cf, Vector3.new(w, h, d))
+	-- (the new look, Career/SafeLook, unless Shared.CareerLooks says the old one: then as before)
+	local m = SafeLook.build(p, cf, Vector3.new(w, h, d), 0.4, "home") or Parts.fit("Safe", p, cf, Vector3.new(w, h, d))
 	if m then
 		local body = m:FindFirstChild("Body", true)
 		local door = m:FindFirstChild("Door", true)

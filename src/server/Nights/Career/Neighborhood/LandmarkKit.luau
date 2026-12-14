@@ -21,6 +21,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Furniture = require(script.Parent.Furniture)
+local SafeLook = require(script.Parent.Parent.SafeLook)
 local Search = require(script.Parent.Parent.Parent.Parent.Search)
 
 local Kit = {}
@@ -1306,7 +1307,9 @@ function Kit.safe(b: B, parent: Instance, x: number, y: number, z: number, yaw: 
 	local body: BasePart
 	local door: BasePart
 	local m: Model
-	local fitted = Kit.store("Safe", parent, base, Vector3.new(W, H, D))
+	-- (the new look, Career/SafeLook, unless Shared.CareerLooks says the old one: then as before)
+	local fitted = SafeLook.build(parent, base, Vector3.new(W, H, D), plinth, if k > 1 then "black" else "steel", true)
+		or Kit.store("Safe", parent, base, Vector3.new(W, H, D))
 	local fb = fitted and fitted:FindFirstChild("Body", true)
 	local fd = fitted and fitted:FindFirstChild("Door", true)
 	if fitted and fb and fb:IsA("BasePart") and fd and fd:IsA("BasePart") then
