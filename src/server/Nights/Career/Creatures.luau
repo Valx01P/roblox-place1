@@ -3175,7 +3175,7 @@ local function cultBite(model: Model, p: Player): boolean
 	if not h or h.Health <= 0 then
 		return true
 	end
-	sfx("N1CreepSlash", root, { Volume = 0.95, PlaybackSpeed = rand(1.05, 1.2), RollOffMaxDistance = 60 })
+	-- (No slash sound: the lead asked twice for them to make no sound at all. 2026-12-13)
 	local W = Creatures.wounds()
 	if W and type(W.cut) == "function" then
 		local ok, cut = pcall(W.cut, p, root.Position)
@@ -3450,7 +3450,8 @@ function defs.Cultist(): { [string]: any }
 		leash = 600, -- (their own leash: CULT_GIVE_UP_DIST from where it started)
 		-- (No voice, no sounds of their own: the call when one sees you, the grunt when it's hit, the
 		-- gasp when it dies and the cloth rip of its cut were on all night with this many of them
-		-- about, and the lead had heard enough: 2026-12-13. They come in silence.)
+		-- about, and the lead had heard enough: 2026-12-13. The slash in cultBite went the same day,
+		-- the last sound they made. They come in silence.)
 		inspect = {
 			"Black robe, rope belt. Barefoot, out here.",
 			"A mark burned into his palm.",
