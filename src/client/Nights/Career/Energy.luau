@@ -39,6 +39,15 @@
 --   "field", officer, from, seconds   a Prism officer's field stopped a hit: a pale shell round
 --                                  him that fades over `seconds`, a ripple on it toward `from`
 --                                  (where it was struck from), a short ring
+-- The Prism unit's rocket launcher (server Career/Launchers), 2026-12-14, the owner: "one person
+-- with a rocket launcher, this one tries to stay far away and aim carefully":
+--   "aim" with look "rocket"       a red line from his launcher's sight to that body's chest, a red
+--                                  glint on them, the lens brightening and a tone that rises the
+--                                  whole time: he's about to fire
+--   "aimEnd", officer              ...called off: the line's gone
+--   "shot" with look "rocket"      the rocket: a dark body nose first along its path, its motor lit
+--                                  behind it, a thin grey smoke trail, a hiss. Its blast is a
+--                                  grenade's own (client Career/Throw), bigger.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -75,6 +84,9 @@ local SPECTRUM = {
 local BEAM_LIFE = 0.2 -- seconds a laser's beams are seen
 local FIELD = Color3.fromRGB(190, 150, 255) -- a Prism officer's field: its shell...
 local FIELD_RIM = Color3.fromRGB(235, 215, 255) -- ...and the ripple where it was struck
+local LASER = Color3.fromRGB(255, 60, 50) -- the rocket launcher's sight line
+local MOTOR = Color3.fromRGB(255, 190, 110) -- a rocket's motor
+local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 
 -- State ----------------------------------------------------------------------------------------------
 
@@ -85,6 +97,8 @@ local stunRun = 0
 -- What of the police's is in the air (the server's "shot"): id → { ball, from, vel, gravity, t0, life }.
 local flying: { [number]: any } = {}
 local flyingBound = false
+-- An officer's sight line while he aims ("aim"): officer → what to take down when it's over.
+local aims: { [Instance]: { Instance } } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Lightning ----------------------------------------------------------------------------------------------
 
@@ -503,32 +517,82 @@ local function aimLine(officer: any, seconds: any, character: any, look: any)
 	if not (chest and chest:IsA("BasePart")) then
 		return
 	end
+	local rocket = look == "rocket"
 	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
 	a.Parent, b.Parent = core, chest
 	local line = Instance.new("Beam")
 	line.Attachment0, line.Attachment1 = a, b
-	line.Color = ColorSequence.new(if look == "prism" then PRISM else ARC)
-	line.Width0, line.Width1 = 0.05, 0.05
-	line.Transparency = NumberSequence.new(0.35)
+	line.Color = ColorSequence.new(if rocket then LASER elseif look == "prism" then PRISM else ARC)
+	line.Width0, line.Width1 = if rocket then 0.09 else 0.05, if rocket then 0.09 else 0.05
+	line.Transparency = NumberSequence.new(if rocket then 0.15 else 0.35)
 	line.LightEmission = 1
 	line.LightInfluence = 0
-	line.Brightness = 2
+	line.Brightness = if rocket then 3 else 2
 	line.FaceCamera = true
 	line.Segments = 1
 	line.Parent = core
-	Debris:AddItem(line, seconds)
-	Debris:AddItem(a, seconds)
-	Debris:AddItem(b, seconds)
+	local made: { Instance } = { line, a, b }
+	if rocket then
+		-- (The glint on them, and the lens it comes from, brighter as he settles.)
+		local glint = Instance.new("ParticleEmitter")
+		glint.Texture = SPARKLE
+		glint.Color = ColorSequence.new(LASER)
+		glint.LightEmission = 1
+		glint.LightInfluence = 0
+		glint.Size = NumberSequence.new(0.7)
+		glint.Lifetime = NumberRange.new(0.12)
+		glint.Speed = NumberRange.new(0)
+		glint.Rate = 30
+		glint.LockedToPart = true
+		glint.Parent = b
+		local lens = Instance.new("PointLight")
+		lens.Color = LASER
+		lens.Brightness = 1
+		lens.Range = 6
+		lens.Shadows = false
+		lens.Parent = core
+		TweenService:Create(lens, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Brightness = 8,
+			Range = 14,
+		}):Play()
+		table.insert(made, glint)
+		table.insert(made, lens)
+	end
 	if Audio then
-		local s = Audio.playAt("TeslaHum", core, { Volume = 0.35, PlaybackSpeed = 3, RollOffMaxDistance = 110 })
+		local s = Audio.playAt("TeslaHum", core, {
+			Volume = if rocket then 0.5 else 0.35,
+			PlaybackSpeed = if rocket then 1.3 else 3,
+			RollOffMaxDistance = if rocket then 170 else 110,
+		})
 		if s then
-			TweenService:Create(s, TweenInfo.new(seconds), { PlaybackSpeed = 4.6 }):Play()
-			task.delay(seconds, function()
-				if s.Parent then
-					s:Stop()
-					s:Destroy()
-				end
-			end)
+			TweenService:Create(s, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				PlaybackSpeed = if rocket then 4.2 else 4.6,
+			}):Play()
+			table.insert(made, s)
+		end
+	end
+	aims[officer] = made
+	task.delay(seconds, function()
+		if aims[officer] == made then
+			aims[officer] = nil
+		end
+		for _, x in made do
+			if x.Parent then
+				x:Destroy()
+			end
+		end
+	end)
+end
+
+-- ...called off before its time.
+local function aimEnd(officer: any)
+	local made = typeof(officer) == "Instance" and aims[officer]
+	if made then
+		aims[officer] = nil
+		for _, x in made do
+			if x.Parent then
+				x:Destroy()
+			end
 		end
 	end
 end
@@ -668,7 +732,13 @@ local function fly()
 			flying[id] = nil
 		else
 			any = true
-			s.ball.CFrame = CFrame.new(s.from + s.vel * k - Vector3.new(0, 0.5 * s.gravity * k * k, 0))
+			local at = s.from + s.vel * k - Vector3.new(0, 0.5 * s.gravity * k * k, 0)
+			if s.nose then
+				-- (Nose first, the way it's going now.)
+				s.ball.CFrame = CFrame.lookAt(at, at + s.vel - Vector3.new(0, s.gravity * k, 0))
+			else
+				s.ball.CFrame = CFrame.new(at)
+			end
 		end
 	end
 	if not any then
@@ -677,8 +747,77 @@ local function fly()
 	end
 end
 
-local function shot(id: any, from: any, vel: any, gravity: any, life: any, _look: any)
+-- A rocket: the body (its front is -Z), the motor's light behind it, its smoke.
+local function rocketBody(from: Vector3, vel: Vector3): Part
+	local body = Instance.new("Part")
+	body.Name = "EnergyShot"
+	body.Material = Enum.Material.Metal
+	body.Color = Color3.fromRGB(64, 70, 52)
+	body.Size = Vector3.new(0.45, 0.45, 1.9)
+	body.Anchored = true
+	body.CanCollide = false
+	body.CanQuery = false
+	body.CanTouch = false
+	body.CastShadow = false
+	body.CFrame = CFrame.lookAt(from, from + vel)
+	local tail = Instance.new("Attachment")
+	tail.Position = Vector3.new(0, 0, 1.05)
+	tail.Parent = body
+	local glow = Instance.new("PointLight")
+	glow.Color = MOTOR
+	glow.Brightness = 6
+	glow.Range = 22
+	glow.Shadows = false
+	glow.Parent = tail
+	local flame = Instance.new("ParticleEmitter")
+	flame.Texture = SPARKLE
+	flame.Color = ColorSequence.new(Color3.fromRGB(255, 245, 220), MOTOR)
+	flame.LightEmission = 1
+	flame.LightInfluence = 0
+	flame.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 0.2) })
+	flame.Lifetime = NumberRange.new(0.06, 0.12)
+	flame.Speed = NumberRange.new(10, 16)
+	flame.EmissionDirection = Enum.NormalId.Back
+	flame.SpreadAngle = Vector2.new(8, 8)
+	flame.Rate = 90
+	flame.Parent = tail
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Texture = SMOKE
+	smoke.Color = ColorSequence.new(Color3.fromRGB(205, 205, 205), Color3.fromRGB(120, 120, 124))
+	smoke.LightEmission = 0.1
+	smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 2.2) })
+	smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) })
+	smoke.Lifetime = NumberRange.new(0.9, 1.4)
+	smoke.Speed = NumberRange.new(0.5, 1.5)
+	smoke.SpreadAngle = Vector2.new(180, 180)
+	smoke.Rate = 120
+	smoke.Parent = tail
+	body.Parent = workspace
+	if Audio then
+		Audio.playAt("Swing", from, { Volume = 1, PlaybackSpeed = 0.55, RollOffMaxDistance = 260 })
+		Audio.loopAt("FlameLoop", body, { Volume = 0.7, PlaybackSpeed = 1.7, RollOffMaxDistance = 220 })
+	end
+	return body
+end
+
+local function shot(id: any, from: any, vel: any, gravity: any, life: any, look: any)
 	if type(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(vel) ~= "Vector3" then
+		return
+	end
+	if look == "rocket" then
+		flying[id] = {
+			ball = rocketBody(from, vel),
+			from = from,
+			vel = vel,
+			gravity = if type(gravity) == "number" then gravity else 0,
+			t0 = os.clock(),
+			life = if type(life) == "number" then life else 2,
+			nose = true,
+		}
+		if not flyingBound then
+			flyingBound = true
+			RunService:BindToRenderStep("CareerEnergyShots", Enum.RenderPriority.Last.Value, fly)
+		end
 		return
 	end
 	local ball = Instance.new("Part")
@@ -731,7 +870,20 @@ local function shotEnd(id: any, _pos: any)
 	local s = flying[id]
 	if s then
 		flying[id] = nil
-		s.ball:Destroy()
+		if s.nose then
+			-- (A rocket: the body's gone, its smoke hangs where it flew a moment longer.)
+			s.ball.Transparency = 1
+			for _, d in s.ball:GetDescendants() do
+				if d:IsA("ParticleEmitter") or d:IsA("PointLight") then
+					d.Enabled = false
+				elseif d:IsA("Sound") then
+					d:Stop()
+				end
+			end
+			Debris:AddItem(s.ball, 1.6)
+		else
+			s.ball:Destroy()
+		end
 	end
 end
 
@@ -911,6 +1063,8 @@ function Energy.init(ctx)
 				plasma(a, b)
 			elseif what == "aim" then
 				aimLine(a, b, c, d)
+			elseif what == "aimEnd" then
+				aimEnd(a)
 			elseif what == "prism" then
 				prism(a, b, c, d, e)
 			elseif what == "shot" then

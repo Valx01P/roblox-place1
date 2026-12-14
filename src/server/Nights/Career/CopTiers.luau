@@ -46,6 +46,8 @@
 --                  plasma caster), one of them a fast melee officer with an electric lance that
 --                  holds you where you stand, the Tesla gun or the napalm, and a minigun. Nobody
 --                  in the unit stands to fire: each keeps going round you on a ring of his own.
+--                  A unit may have a sixth officer with a rocket launcher, who stands far off
+--                  and aims (Career/Launchers: its own file, switch and numbers).
 -- Escalation and reset (TIER_RESET). The response is one thing for the whole crew, not a player's
 -- own: every unit called out, from the first one called to the last one gone.
 --   Up       the tier is what the officers dead since the tiers last started over make it (the
@@ -133,7 +135,8 @@
 --                                       dry [on|off] | killcop [gun] |
 --                                       bench [studs|off] | ff [control] | squad | track [secs] |
 --                                       throwback [n] | fear | nade [plain|plasma] [studs] |
---                                       tesla ... (Career/Tesla) | prism ... (Career/Prism)
+--                                       tesla ... (Career/Tesla) | prism ... (Career/Prism) |
+--                                       rocket ... (Career/Launchers)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -149,6 +152,7 @@ local Armed = require(script.Parent.Armed)
 local Helicopter = require(script.Parent.Helicopter)
 local Tesla = require(script.Parent.Tesla)
 local Prism = require(script.Parent.Prism)
+local Launchers = require(script.Parent.Launchers)
 
 local CopTiers = {}
 
@@ -423,6 +427,9 @@ local GUNS: { [string]: any } = {
 GUNS.Tesla = Tesla.GUN -- (Career/Tesla's own row: kind "arc")
 for name, row in Prism.GUNS do
 	GUNS[name] = row -- (Career/Prism's own: kinds "scatter", "fan", "lance")
+end
+for name, row in Launchers.GUNS do
+	GUNS[name] = row -- (Career/Launchers' own: kind "rocket")
 end
 
 local TIERS: { [number]: any } = {
@@ -796,6 +803,22 @@ function CopTiers.crew(v: any): { any }
 		end
 		table.insert(out, m)
 	end
+	if tier >= 5 then
+		-- (The officers more a Prism unit may have: Career/Launchers, by chance.)
+		for _, seat in Launchers.seats(v.id or 0) do
+			table.insert(out, {
+				look = looks[rng:NextInteger(1, #looks)],
+				hp = T.hp,
+				dead = false,
+				tier = tier,
+				kind = T.kind,
+				gun = seat.gun,
+				role = seat.role,
+				side = seat.side,
+				launcher = seat.launcher,
+			})
+		end
+	end
 	return out
 end
 
@@ -833,7 +856,7 @@ function CopTiers.spec(member: any?, kind: string): any
 			tier = tier,
 			armor = T.armor == true,
 			scale = T.scale or 1,
-			sight = T.sight or 1,
+			sight = G.sight or T.sight or 1, -- (a gun with a sight of its own: the rocket launcher's)
 			elite = T.elite == true,
 			lives = T.lives or 1,
 			prism = T.prism == true,
@@ -887,6 +910,9 @@ function CopTiers.recruit(o: any): any
 	}
 	if spec.prism then
 		Prism.recruit(tac, m) -- (his ring, and that nothing he fires stops him: tac.mobile)
+	end
+	if m.launcher then
+		Launchers.recruit(tac, m) -- (the one who stands far off: Career/Launchers)
 	end
 	return tac
 end
@@ -1304,6 +1330,9 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 	if w.kind == "lance" then
 		return Prism.lance(o, p, r, d, t) -- (the Prism unit's melee officer: his whole tick, however close)
 	end
+	if w.kind == "rocket" then
+		return Launchers.fight(o, p, r, d, t) -- (the one with the launcher: his aim is his whole tick)
+	end
 	if
 		not K.wanted[p]
 		or p:GetAttribute("CareerDowned")
@@ -1457,6 +1486,9 @@ function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: num
 	end
 	if not tac.role or not K.wanted[p] or p:GetAttribute("CareerDowned") then
 		return goal, pace
+	end
+	if tac.launcher then
+		return Launchers.advance(o, p, r, goal, t) -- (far off, and standing: Career/Launchers)
 	end
 	if tac.prism then
 		return Prism.advance(o, p, r, goal, t) -- (the Prism unit: round them, each on his own ring)
@@ -1990,12 +2022,13 @@ function CopTiers.bind(kit: any)
 	end
 	Helicopter.bind(kit) -- (the helicopter that comes with tier 3: Career/Helicopter)
 	Tesla.bind({ K = kit, wall = wall, used = used, try = try, fighting = fighting }) -- (the elite's Tesla gun)
-	Prism.bind({ -- (the fifth tier: Career/Prism)
+	local theirs = { -- (the fifth tier: Career/Prism, and Career/Launchers)
 		K = kit,
 		wall = wall,
 		used = used,
 		try = try,
 		fighting = fighting,
+		blast = CopTiers.blast,
 		-- (A round's chance on `p` from `from`: the patrolman's, as every officer's.)
 		chance = function(from: Vector3, p: Player): number
 			local W = kit.sibling("Wounds")
@@ -2009,7 +2042,9 @@ function CopTiers.bind(kit: any)
 		counts = function(): { [string]: number }
 			return bench.used
 		end,
-	})
+	}
+	Prism.bind(theirs)
+	Launchers.bind(theirs)
 end
 
 function CopTiers.clear()
@@ -2038,6 +2073,7 @@ function CopTiers.clear()
 	bench.t0, bench.dry = os.clock(), false
 	Helicopter.clear()
 	Prism.clear()
+	Launchers.clear()
 	if eliteConn then
 		eliteConn:Disconnect()
 		eliteConn = nil
@@ -2179,6 +2215,7 @@ function CopTiers.debug(d: { [string]: any })
 	Helicopter.debug(d) -- (career heli)
 	Tesla.debug(d) -- (career tesla)
 	Prism.debug(d) -- (career prism)
+	Launchers.debug(d) -- (career rocket)
 	-- (Cops' career police, and after it the tiers' own state.)
 	local police = d.police
 	if typeof(police) == "function" then
@@ -2623,7 +2660,7 @@ function CopTiers.debug(d: { [string]: any })
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.tesla, sub.nade, sub.prism, sub.psmoke = d.tesla, d.nade, d.prism, d.psmoke
-		sub.earn = d.earn
+		sub.earn, sub.rocket = d.earn, d.rocket
 	end
 end
 
