@@ -28,6 +28,7 @@ local Parts = require(script.Parts)
 local Houses = require(script.Houses)
 local Furniture = require(script.Furniture)
 local Layout = require(script.Layout)
+local Field = require(script.Field)
 local Nature = require(script.Parent.Parent.Parent.Map.Nature)
 local Search = require(script.Parent.Parent.Parent.Search)
 
@@ -60,6 +61,13 @@ local EDGE_LINES_EVERYWHERE = true
 -- Two bands of twine round each hay bale in the field (2026-12-14, the look pass: a bale was one
 -- plain cylinder). `false`: the bales as they were.
 local BALE_TWINE = true
+-- The field by the lay-by filled in (2026-12-14, the owner: "another thing, part of the map like
+-- next to the truck, there's like a big empty field dude"): a farm track through the fence's gap,
+-- a lean-to and its yard, a power line, windrows of bales, a hedgerow down the far sides, and
+-- clumps of trees on the bare lawn north of the road (Neighborhood/Field.luau has the list).
+-- `false`: the field exactly as it was (the rows, the fence along the road, nine bales). Field
+-- draws from dice of its own, so nothing else in the town moves either way.
+local FIELD_FILLED = true
 
 -- Street lamps: one shadowless sodium cone each (the 4.5 / 125° was tuned live 2026-12-11; the
 -- range now reaches the cone's edge at full strength, since local lights don't fall off before
@@ -76,6 +84,7 @@ type Town = {
 	streetLights: { BasePart }, -- (out.StreetLights)
 	rocks: { CFrame }, -- (out.Rocks)
 	keepOut: { Rect }, -- the lots, the plots, the park (local AABBs): the woods keep out of them
+	seed: number, -- (the field's own dice are seeded from it: Neighborhood/Field)
 }
 
 local function V2(x: number, z: number): Vector2
@@ -459,6 +468,9 @@ local function terrain(town: Town, rng: Random, pk: ParkPlan, keepBase: boolean)
 		end
 		return if hash(x, z) < 0.3 then M.Mud else M.LeafyGrass
 	end)
+	if FIELD_FILLED then
+		Field.ground(paint, hash, PAVED) -- (the farm track and the yard's trodden ground)
+	end
 	paint(RAILS.x0, RAILS.z - 5, RAILS.x1, RAILS.z + 5, function(x, z, cur)
 		if math.abs(z - RAILS.z) <= 4 and not PAVED[cur] then
 			return if hash(x, z) < 0.7 then M.Pebble else M.Ground
@@ -2117,6 +2129,9 @@ local function extras(town: Town, parent: Instance, rng: Random)
 	for _ = 1, 9 do
 		local x = rng:NextNumber(FIELD.x0 + 15, FIELD.x1 - 15)
 		local zz = rng:NextNumber(FIELD.z0 + 20, FIELD.z1 - 15)
+		if FIELD_FILLED then
+			x, zz = Field.baleSpot(x, zz) -- (off the track, out of the yard: the same dice either way)
+		end
 		local bale = part(
 			f,
 			Vector3.new(6, 5, 5),
@@ -2145,6 +2160,43 @@ local function extras(town: Town, parent: Instance, rng: Random)
 					}
 				)
 			end
+		end
+	end
+	if FIELD_FILLED then
+		-- Where nothing of the field's may stand: off the map's edge, base camp, the lay-by and the
+		-- way in and out of it, the roads and their shoulders, the rails, every lot and plot.
+		local function blocked(x: number, pz: number, margin: number): boolean
+			if not inRect(PLAY, x, pz, -6) or inRect(BASE, x, pz, 40) or inRect(LAYBY, x, pz, 14 + margin) then
+				return true
+			end
+			if Layout.roadDist(plan, x, pz) < ROAD_HALF + SHOULDER + margin then
+				return true
+			end
+			if x > RAILS.x0 and x < RAILS.x1 and math.abs(pz - RAILS.z) < 6 + margin then
+				return true
+			end
+			for _, r in town.keepOut do
+				if inRect(r, x, pz, margin) then
+					return true
+				end
+			end
+			return false
+		end
+		local ok, parts, trees, lights = pcall(Field.build, parent, {
+			O = O,
+			seed = town.seed,
+			fence = f,
+			twine = BALE_TWINE,
+			groundAt = function(x: number, zz: number): number
+				return groundAt(town, x, zz)
+			end,
+			blocked = blocked,
+			oldCar = oldCar,
+		})
+		if ok then
+			print(string.format("[Career] the field: %d parts, %d trees, %d light", parts, trees, lights))
+		else
+			warn("[Career] the field failed: " .. tostring(parts))
 		end
 	end
 	-- The old rail line: rusted rails on rotting ties, no trains; cut where a road crosses it
@@ -2541,7 +2593,7 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 	local plan = Layout.plan(rng, Houses.TEMPLATE_SIZE, function(template: string): boolean
 		return Houses.basementRect(template) ~= nil
 	end)
-	local town: Town = { plan = plan, G = 2, streetLights = {}, rocks = {}, keepOut = planRects(plan) }
+	local town: Town = { plan = plan, G = 2, streetLights = {}, rocks = {}, keepOut = planRects(plan), seed = seed }
 
 	table.clear(out)
 	out.Seed = seed
