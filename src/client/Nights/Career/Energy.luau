@@ -1,0 +1,397 @@
+-- ModuleScript → Client.Nights.Career.Energy
+-- The police's energy weapons, client side: what they look and sound like (server Career/Tesla
+-- says what they do). 2026-12-14, the owner: "some tesla gun that shoots lighting ... it randomly
+-- makes electrical bolts in multiple directions ... and it can stun you as well as do damage".
+-- Everything here is drawn from the server's "CareerEnergy" events and none of it matters to the
+-- game: with this file gone the bolts still land, unseen.
+--   "charge", officer, seconds     his gun's core flares and whines and the ground round him
+--                                  turns blue, further out as it builds: it's about to go
+--   "arc", from, bolts             a shot's bolts ({ { corner, ... }, ... }: straight runs between
+--                                  the server's corners). Drawn as lightning: every run broken
+--                                  into short jags, forks thrown off some of them, a white core
+--                                  in a wide blue glow, twice in a fifth of a second (it jumps),
+--                                  sparks where one ends on something. Camera-facing ribbons
+--                                  (Beams), no parts: thin and bright from any side.
+--   "stun", seconds                you're held: the screen flashes blue-white and keeps a faint
+--                                  pulse and a hum till you're let go, and the view shudders. No
+--                                  words (the owner: "i dont want that text popup ... or any in
+--                                  general of that style").
+--   "shock", character, seconds    sparks crawl over that body, lit blue: who's held, for everyone.
+
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+
+local Energy = {}
+
+-- Tunables ---------------------------------------------------------------------------------------------
+
+local ARC = Color3.fromRGB(205, 235, 255) -- a bolt's core
+local ARC_GLOW = Color3.fromRGB(95, 140, 255) -- ...and the glow round it
+local JAG = 2.8 -- studs between a bolt's corners as drawn
+local SWAY = 0.5 -- of JAG: how far a corner sits off the straight run
+local FORK = 0.16 -- chance a corner throws a fork
+local LIFE = 0.2 -- seconds a shot's bolts are seen (drawn twice in that)
+local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
+
+-- State ----------------------------------------------------------------------------------------------
+
+local Audio: any = nil
+local rng = Random.new()
+local gui: ScreenGui? = nil
+local stunRun = 0
+
+-- Lightning ----------------------------------------------------------------------------------------------
+
+local function host(at: Vector3, life: number): Part
+	local p = Instance.new("Part")
+	p.Name = "EnergyFx"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Transparency = 1
+	p.Size = Vector3.one
+	p.CFrame = CFrame.new(at)
+	p.Parent = workspace
+	Debris:AddItem(p, life)
+	return p
+end
+
+local function pin(h: Part, at: Vector3): Attachment
+	local a = Instance.new("Attachment")
+	a.Position = at - h.Position
+	a.Parent = h
+	return a
+end
+
+local function ribbon(h: Part, a: Attachment, b: Attachment, color: Color3, w0: number, w1: number, clear: number): Beam
+	local beam = Instance.new("Beam")
+	beam.Attachment0 = a
+	beam.Attachment1 = b
+	beam.Color = ColorSequence.new(color)
+	beam.Width0 = w0
+	beam.Width1 = w1
+	beam.Transparency = NumberSequence.new(clear)
+	beam.LightEmission = 1
+	beam.LightInfluence = 0
+	beam.Brightness = 3
+	beam.FaceCamera = true
+	beam.Segments = 1
+	beam.Parent = h
+	return beam
+end
+
+-- A unit vector square to `dir`, any way round it.
+local function across(dir: Vector3): Vector3
+	local side = dir:Cross(Vector3.yAxis)
+	side = if side.Magnitude > 0.05 then side.Unit else Vector3.xAxis
+	local up = side:Cross(dir).Unit
+	local a = rng:NextNumber(0, math.pi * 2)
+	return side * math.cos(a) + up * math.sin(a)
+end
+
+-- One jagged run from `a` to `b` on host `h`: its corners every `jag` studs, each off the line; a
+-- core and (wide) a glow. Returns the corners.
+local function run(h: Part, a: Vector3, b: Vector3, jag: number, width: number, glow: boolean): { Vector3 }
+	local len = (b - a).Magnitude
+	local n = math.max(1, math.ceil(len / jag))
+	local dir = if len > 0.01 then (b - a).Unit else Vector3.zAxis
+	local corners = { a }
+	for i = 1, n - 1 do
+		table.insert(corners, a + (b - a) * (i / n) + across(dir) * rng:NextNumber(-1, 1) * jag * SWAY)
+	end
+	table.insert(corners, b)
+	local last = pin(h, a)
+	for i = 2, #corners do
+		local at = pin(h, corners[i])
+		ribbon(h, last, at, ARC, width, width, 0)
+		if glow then
+			ribbon(h, last, at, ARC_GLOW, width * 4, width * 4, 0.8)
+		end
+		last = at
+	end
+	return corners
+end
+
+-- A bolt along the server's corners, with its forks.
+local function lightning(h: Part, points: { Vector3 })
+	for i = 1, #points - 1 do
+		local corners = run(h, points[i], points[i + 1], JAG, 0.13, true)
+		for j = 2, #corners - 1 do
+			if rng:NextNumber() < FORK then
+				-- (A fork: off to one side and on, a few studs, thinner, with a jag or two of its own.)
+				local along = (corners[j + 1] - corners[j - 1]).Unit
+				local out = (along + across(along) * rng:NextNumber(0.5, 1.1)).Unit
+				local tip = corners[j] + out * rng:NextNumber(3, 9)
+				run(h, corners[j], tip, 1.6, 0.06, false)
+			end
+		end
+	end
+end
+
+local function sparks(h: Part, at: Vector3, n: number)
+	local a = pin(h, at)
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = SPARKLE
+	e.Color = ColorSequence.new(ARC)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 0) })
+	e.Lifetime = NumberRange.new(0.12, 0.3)
+	e.Speed = NumberRange.new(6, 18)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Drag = 4
+	e.Rate = 0
+	e.Parent = a
+	e:Emit(n)
+end
+
+local function arc(from: any, bolts: any, hold: any)
+	if typeof(from) ~= "Vector3" or type(bolts) ~= "table" then
+		return
+	end
+	local function draw(life: number, clear: boolean)
+		local h = host(from, life)
+		for _, points in bolts do
+			if type(points) == "table" and #points >= 2 then
+				lightning(h, points)
+				if clear then
+					sparks(h, points[#points], 7)
+				end
+			end
+		end
+		return h
+	end
+	if type(hold) == "number" then
+		draw(hold, true) -- (debug, career tesla show: one strike left standing, to be looked at)
+		return
+	end
+	local first = draw(LIFE * 0.5, true)
+	local flash = Instance.new("PointLight")
+	flash.Color = ARC_GLOW
+	flash.Brightness = 7
+	flash.Range = 30
+	flash.Shadows = false
+	flash.Parent = first
+	task.delay(LIFE * 0.45, function()
+		-- (The same bolts, struck again along a new path: lightning's flicker.)
+		local second = draw(LIFE * 0.6, false)
+		task.delay(LIFE * 0.35, function()
+			for _, d in second:GetDescendants() do
+				if d:IsA("Beam") then
+					d.Brightness = 1.2
+					d.Width0 *= 0.6
+					d.Width1 *= 0.6
+				end
+			end
+		end)
+	end)
+	if Audio then
+		Audio.playAt("TeslaCrack", from, {
+			Volume = 0.9,
+			PlaybackSpeed = rng:NextNumber(1.5, 2.0),
+			RollOffMaxDistance = 240,
+		})
+		Audio.playAt("Thunder", from, { Volume = 0.22, PlaybackSpeed = 2.6, RollOffMaxDistance = 240 })
+	end
+end
+
+-- His gun's core (Armed's part-built Tesla gun: Gun.Core), flaring for `seconds`.
+local function charge(officer: any, seconds: any)
+	if typeof(officer) ~= "Instance" or type(seconds) ~= "number" then
+		return
+	end
+	local gun = officer:FindFirstChild("Gun")
+	local core = gun and gun:FindFirstChild("Core")
+	if not (core and core:IsA("BasePart")) then
+		return
+	end
+	-- (The area round him turns blue as it builds: the owner, "how the electric tesla gun has its
+	-- area turn blue".)
+	local light = Instance.new("PointLight")
+	light.Color = ARC_GLOW
+	light.Brightness = 0
+	light.Range = 10
+	light.Shadows = false
+	light.Parent = core
+	TweenService:Create(light, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Brightness = 5,
+		Range = 34,
+	}):Play()
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = SPARKLE
+	e.Color = ColorSequence.new(ARC)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 0) })
+	e.Lifetime = NumberRange.new(0.1, 0.22)
+	e.Speed = NumberRange.new(2, 6)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Rate = 45
+	e.Parent = core
+	Debris:AddItem(light, seconds + 0.15)
+	Debris:AddItem(e, seconds + 0.05)
+	if Audio then
+		local s = Audio.playAt("TeslaHum", core, { Volume = 0.55, PlaybackSpeed = 1.6, RollOffMaxDistance = 120 })
+		if s then
+			TweenService:Create(s, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				PlaybackSpeed = 3.4,
+			}):Play()
+			task.delay(seconds + 0.05, function()
+				if s.Parent then
+					s:Stop()
+					s:Destroy()
+				end
+			end)
+		end
+	end
+end
+
+-- Held -------------------------------------------------------------------------------------------------
+
+local function screen(): ScreenGui
+	if gui and gui.Parent then
+		return gui
+	end
+	local g = Instance.new("ScreenGui")
+	g.Name = "CareerEnergyFx"
+	g.IgnoreGuiInset = true
+	g.ResetOnSpawn = false
+	g.DisplayOrder = 40
+	g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	gui = g
+	return g
+end
+
+-- You're held for `seconds`: the flash, the pulse and hum till it's over, the shudder.
+local function stun(seconds: any)
+	if type(seconds) ~= "number" then
+		return
+	end
+	stunRun += 1
+	local mine = stunRun
+	local g = screen()
+	local wash = Instance.new("Frame")
+	wash.Name = "Stun"
+	wash.Size = UDim2.fromScale(1, 1)
+	wash.BorderSizePixel = 0
+	wash.BackgroundColor3 = ARC
+	wash.BackgroundTransparency = 0.3
+	wash.Active = false
+	wash.Parent = g
+	TweenService:Create(wash, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 0.86,
+		BackgroundColor3 = ARC_GLOW,
+	}):Play()
+	local hum = nil
+	if Audio then
+		Audio.play("TeslaCrack", { Volume = 0.8, PlaybackSpeed = 2.2 })
+		hum = Audio.loop("TeslaHum", { Volume = 0.45, PlaybackSpeed = 2.4 })
+	end
+	local t0 = os.clock()
+	local name = "CareerEnergyStun" .. mine
+	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 2, function()
+		local t = os.clock() - t0
+		if t >= seconds or stunRun ~= mine then
+			RunService:UnbindFromRenderStep(name)
+			if hum and hum.Parent then
+				hum:Stop()
+				hum:Destroy()
+			end
+			TweenService:Create(wash, TweenInfo.new(0.18), { BackgroundTransparency = 1 }):Play()
+			Debris:AddItem(wash, 0.25)
+			return
+		end
+		if t > 0.3 then
+			wash.BackgroundTransparency = 0.86 + 0.06 * math.sin(t * 38)
+		end
+		-- (The shudder: a degree at the most, dying away.)
+		local k = math.rad(1.1) * (1 - t / seconds)
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam.CFrame *= CFrame.Angles(rng:NextNumber(-k, k), rng:NextNumber(-k, k), rng:NextNumber(-k, k) * 0.5)
+		end
+	end)
+end
+
+-- Sparks over a body for `seconds`: three short jags between its own parts, redrawn 14 times a
+-- second, and a blue light on it that flickers.
+local function shock(character: any, seconds: any)
+	if typeof(character) ~= "Instance" or type(seconds) ~= "number" then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not (root and root:IsA("BasePart")) then
+		return
+	end
+	local light = Instance.new("PointLight")
+	light.Color = ARC_GLOW
+	light.Range = 10
+	light.Brightness = 3
+	light.Shadows = false
+	light.Parent = root
+	Debris:AddItem(light, seconds + 0.1)
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < seconds and root.Parent do
+			local parts = {}
+			for _, d in character:GetChildren() do
+				if d:IsA("BasePart") and d ~= root then
+					table.insert(parts, d)
+				end
+			end
+			if #parts >= 2 then
+				local h = host(root.Position, 0.09)
+				for _ = 1, 3 do
+					local a = parts[rng:NextInteger(1, #parts)]
+					local b = parts[rng:NextInteger(1, #parts)]
+					if a ~= b then
+						local out = function(p: BasePart): Vector3
+							return p.Position
+								+ Vector3.new(
+									rng:NextNumber(-0.5, 0.5),
+									rng:NextNumber(-0.5, 0.5),
+									rng:NextNumber(-0.5, 0.5)
+								)
+						end
+						run(h, out(a), out(b), 0.8, 0.045, false)
+					end
+				end
+			end
+			light.Brightness = rng:NextNumber(1.5, 5)
+			task.wait(0.07)
+		end
+	end)
+end
+
+-- Init ------------------------------------------------------------------------------------------------
+
+function Energy.init(ctx)
+	Audio = ctx.Audio
+	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any)
+		if kind ~= "CareerEnergy" then
+			return
+		end
+		local ok, err = pcall(function()
+			if what == "arc" then
+				arc(a, b, c)
+			elseif what == "charge" then
+				charge(a, b)
+			elseif what == "stun" then
+				stun(a)
+			elseif what == "shock" then
+				shock(a, b)
+			end
+		end)
+		if not ok then
+			warn("[Career Energy]", what, err)
+		end
+	end)
+end
+
+return Energy

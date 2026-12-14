@@ -37,7 +37,9 @@
 --                  further behind. Everything out in the night keeps clear of them: within
 --                  ELITE_FEAR studs of one a creature drops whoever it was after and runs
 --                  (server/Minions' Keeping clear: Minions.scare, one place an officer, wanted
---                  player or not). Their first unit brings another helicopter with it.
+--                  player or not). Their first unit brings another helicopter with it. One
+--                  of the four carries the Tesla gun in place of the second minigun
+--                  (Career/Tesla: its own file, switch and numbers; no lower tier has one).
 -- What a tier changes is its weapons and how it fights, never its aim: every officer of every
 -- tier rolls Wounds' hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT
 -- rolled 0.36 before this), a burst's or a volley's rounds each roll a share of that (GUNS'
@@ -107,6 +109,7 @@ local Bystanders = require(Server.Bystanders)
 local Police = require(script.Parent.Police)
 local Armed = require(script.Parent.Armed)
 local Helicopter = require(script.Parent.Helicopter)
+local Tesla = require(script.Parent.Tesla)
 
 local CopTiers = {}
 
@@ -316,6 +319,8 @@ local GUNS: { [string]: any } = {
 		nade = { gap = 9, jitter = 4, near = 14, far = 48, scatter = 3.5, fuse = 2.5, share = 0.35 },
 	},
 }
+
+GUNS.Tesla = Tesla.GUN -- (Career/Tesla's own row: kind "arc")
 
 local TIERS: { [number]: any } = {
 	{
@@ -586,6 +591,9 @@ function CopTiers.crew(v: any): { any }
 		if tier >= 3 then
 			local seat = superSeat(i, (v.id or 0) % 2 == 0)
 			m.gun, m.role, m.side, m.slot, m.close = seat.gun, seat.role, seat.side, seat.slot, seat.close
+			if tier >= 4 and i == 2 and Tesla.ON then
+				m.gun = "Tesla" -- (the elite's second man: the Tesla gun for his minigun, from the same place)
+			end
 		else
 			m.gun = gunFor(tier, i, T.crew)
 		end
@@ -1074,6 +1082,11 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 			return false
 		end
 		lob(o, p, r, w, t)
+	elseif w.kind == "arc" then
+		if d >= w.reach then
+			return false
+		end
+		Tesla.fire(o, p, r, t)
 	else
 		return false
 	end
@@ -1489,6 +1502,7 @@ function CopTiers.bind(kit: any)
 	kit.tier = CopTiers.tier
 	kit.blast = CopTiers.blast
 	Helicopter.bind(kit) -- (the helicopter that comes with tier 3: Career/Helicopter)
+	Tesla.bind({ K = kit, wall = wall, used = used, try = try, fighting = fighting }) -- (the elite's Tesla gun)
 end
 
 function CopTiers.clear()
@@ -1637,6 +1651,7 @@ function CopTiers.debug(d: { [string]: any })
 		return
 	end
 	Helicopter.debug(d) -- (career heli)
+	Tesla.debug(d) -- (career tesla)
 	d.tier = function(player: Player, arg: any): string
 		local n = tonumber(arg)
 		local sent = ""
@@ -1969,6 +1984,11 @@ function CopTiers.debug(d: { [string]: any })
 			end
 		end
 		return table.concat(lines, "\n")
+	end
+	-- (The ones Cops' own list of copies doesn't name: into `night career <cmd>` from here.)
+	local sub = d._career
+	if type(sub) == "table" then
+		sub.tesla = d.tesla
 	end
 end
 

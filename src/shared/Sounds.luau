@@ -37,6 +37,11 @@ local Sounds = {
 	FlameCrackle = id(4772620521), -- Steam Hiss (pitched ~0.35, quiet) · a burning patch, looped
 	MinigunSpin = id(4227579935), -- Fluorescent Light Hum (loop), pitched up · STAND-IN: the minigun's motor winding up (TODO a real spin-up)
 	AmmoBox = id(9113577601), -- Box Of Bullets 8 (ProSoundEffects) · picking up a box of rounds, 1.2 s
+	-- The police's Tesla gun (client Career/Energy). STAND-INS, the game has no electric sound yet
+	-- (TODO a real arc crack and a coil whine): a branch cracking, pitched up, is the bolt; the
+	-- fluorescent hum, pitched up and rising, is the coil charging and the hum of being held.
+	TeslaCrack = id(9119231607), -- Small Branch Break Cracks Snaps 1, 0.9 s (pitched 1.5 to 2.2)
+	TeslaHum = id(4227579935), -- Fluorescent Light Hum (loop), pitched 1.6 to 3.4
 
 	-- Objectives / interaction
 	Generator = id(136132917853307), -- Generator start up (pull-cord attempt)

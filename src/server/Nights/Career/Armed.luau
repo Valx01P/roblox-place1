@@ -20,8 +20,13 @@
 --   body that's been scaled up (Model:ScaleTo, Police's "Super" dress) wears its gun that much
 --   bigger and holds it that much further out: every length here is × the body's scale.
 --
+--   2026-12-14, the Tesla gun (Career/Tesla, the elite's): "Tesla", built here of parts (`built`:
+--   nobody else has one to copy): a short carbine with a copper coil for a barrel, three prongs
+--   past it and a lit core between them (Core: client Career/Energy flares it as it charges).
+--   Shouldered, as the rifle.
+--
 --   Armed.equip(model, gun, rest) -> boolean   gun "Pistol" | "Rifle" | "Minigun" | "Flamethrower" |
---                                    "NapalmLauncher"; rest { part = "LowerTorso", at = CFrame }:
+--                                    "NapalmLauncher" | "Tesla"; rest { part = "LowerTorso", at = CFrame }:
 --                                    where its grip frame (barrel -Z, top +Y) sits when it's
 --                                    away, in that body part's space (at the body's scale 1)
 --   Armed.aim(model, on, at?)       drawn and aimed (at: a point to pitch it at; else as it was),
@@ -44,7 +49,10 @@ local LENGTH: { [string]: number } = {
 	Minigun = 3.7,
 	Flamethrower = 3.4,
 	NapalmLauncher = 3.3,
+	Tesla = 3.3,
 }
+-- The ones only `built` makes (no store model, none of the players'): its own length, at k = 1.
+local BUILT: { [string]: number } = { Tesla = 3.05 }
 -- Where the right hand holds a store model: this share of its length in from its back end, this
 -- far under the bore (a pistol's grip is at the back; a rifle's pistol grip a third along).
 local GRIP_BACK: { [string]: number } = { Pistol = 0.2, Rifle = 0.34, NapalmLauncher = 0.3 }
@@ -57,9 +65,11 @@ local HOLD: { [string]: CFrame } = {
 	Minigun = CFrame.new(0.75, -2.15, -0.45), -- at the right hip, the left hand on its front grip
 	Flamethrower = CFrame.new(0.7, -2.0, -0.5), -- at the hip, as the minigun
 	NapalmLauncher = CFrame.new(0.32, -0.9, -0.8), -- shouldered, as the rifle
+	Tesla = CFrame.new(0.3, -0.95, -0.95), -- shouldered, as the rifle
 }
 -- (The long ones: the left hand under them, along toward the muzzle. A pistol's is cupped.)
-local LONG: { [string]: number } = { Rifle = 0.3, Minigun = 0.46, Flamethrower = 0.5, NapalmLauncher = 0.5 }
+local LONG: { [string]: number } =
+	{ Rifle = 0.3, Minigun = 0.46, Flamethrower = 0.5, NapalmLauncher = 0.5, Tesla = 0.32 }
 -- The elbows go this way (aim space: +X right, +Y up): down and out, as client/Avatar's.
 local POLE_RIGHT = Vector3.new(0.6, -1, 0)
 local POLE_LEFT = Vector3.new(-0.3, -1, 0)
@@ -72,6 +82,8 @@ local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0)
 local BLACK = Color3.fromRGB(30, 30, 33)
 local STEEL = Color3.fromRGB(52, 54, 58)
 local DARK = Color3.fromRGB(40, 41, 45)
+local COPPER = Color3.fromRGB(176, 104, 56)
+local ARC = Color3.fromRGB(170, 225, 255) -- (the Tesla gun's lit parts: client Career/Energy's bolt colour)
 local METAL = Enum.Material.Metal
 local POLYMER = Enum.Material.SmoothPlastic
 local ALONG = CFrame.Angles(0, math.rad(90), 0) -- a cylinder's axis (local X) down the barrel
@@ -221,7 +233,67 @@ local function built(kind: string, k: number): (Model, BasePart, Vector3)
 		return p
 	end
 	local tip: Vector3
-	if kind == "Rifle" then
+	if kind == "Tesla" then
+		part(
+			"Grip",
+			Vector3.new(0.13, 0.44, 0.2),
+			CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+			BLACK,
+			POLYMER
+		)
+		part("Receiver", Vector3.new(0.2, 0.3, 0.95), CFrame.new(0, 0.2, -0.2), STEEL, METAL)
+		part("Cell", Vector3.new(0.17, 0.32, 0.36), CFrame.new(0, -0.1, -0.46), DARK, METAL)
+		part("CellGlow", Vector3.new(0.18, 0.05, 0.24), CFrame.new(0, -0.1, -0.46), ARC, Enum.Material.Neon)
+		part("Guard", Vector3.new(0.035, 0.03, 0.2), CFrame.new(0, 0.02, -0.14), BLACK, POLYMER)
+		part("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.08, -0.1), DARK, METAL)
+		part("Stock", Vector3.new(0.13, 0.28, 0.72), CFrame.new(0, 0.14, 0.62), BLACK, POLYMER)
+		part("ButtPad", Vector3.new(0.14, 0.36, 0.06), CFrame.new(0, 0.12, 1.02), DARK, Enum.Material.Rubber)
+		-- (The coil: a copper core in four dark rings, then the prongs and the lit core between them.)
+		part(
+			"Coil",
+			Vector3.new(0.78, 0.22, 0.22),
+			CFrame.new(0, 0.22, -1.06) * ALONG,
+			COPPER,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		for i = 0, 3 do
+			part(
+				"Ring",
+				Vector3.new(0.05, 0.31, 0.31),
+				CFrame.new(0, 0.22, -0.78 - i * 0.19) * ALONG,
+				DARK,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+		end
+		for i = 0, 2 do
+			local a = math.rad(90 + i * 120)
+			part(
+				"Prong",
+				Vector3.new(0.6, 0.045, 0.045),
+				CFrame.new(math.cos(a) * 0.12, 0.22 + math.sin(a) * 0.12, -1.74) * ALONG,
+				STEEL,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+		end
+		local core = part(
+			"Core",
+			Vector3.new(0.17, 0.17, 0.17),
+			CFrame.new(0, 0.22, -1.6),
+			ARC,
+			Enum.Material.Neon,
+			Enum.PartType.Ball
+		)
+		local glow = Instance.new("PointLight")
+		glow.Color = ARC
+		glow.Brightness = 0.8
+		glow.Range = 5
+		glow.Shadows = false
+		glow.Parent = core
+		tip = Vector3.new(0, 0.22, -2.0) * k
+	elseif kind == "Rifle" then
 		part(
 			"Grip",
 			Vector3.new(0.13, 0.44, 0.2),
@@ -445,7 +517,12 @@ function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFram
 	-- (A scaled-up body, Police's "Super": its gun, and everything measured off it, that much bigger.)
 	local k = model:GetScale()
 	local length = (LENGTH[kind] or LENGTH.Pistol) * k
-	local m, handle, tip = fromStore(kind, length)
+	local m, handle, tip = nil, nil, nil
+	if BUILT[kind] then
+		m, handle, tip = built(kind, length / BUILT[kind]) -- (the Tesla gun: there's no other)
+	else
+		m, handle, tip = fromStore(kind, length)
+	end
 	if not (m and handle and tip) and kind ~= "Pistol" and kind ~= "Rifle" then
 		m, handle, tip = replica(kind, length) -- (the players' own part-built one: server/Gun)
 	end
