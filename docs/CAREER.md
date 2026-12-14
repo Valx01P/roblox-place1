@@ -4718,3 +4718,66 @@ switch.
   and chasing, went back to his patrol. Not tried: a crewmate who is not wanted standing in
   the middle of it (everything near runs from the wanted one all the same), the king's packs,
   the walkers. `false`: as it was.
+- **The scooter has one trick key** (`SCOOTER_TRICKS_SIMPLE = true`, `src/shared/Nights/Career.luau`;
+  the rule is client `Career/Scooter.luau`, `TRICKS_SIMPLE`, `FLIP_DROP = 3`). The owner: "for
+  the skate board tricks, there shouldn't be all these other commands, its just you press space
+  while you're already up and you do that one trick, no back flips maybe you could make it so
+  you automatically do a backflip if you're jumping from a platform above a certain distance
+  off the ground". Space in the air is the spin. A jump that started 3 studs or more above the
+  ground under it gives a backflip on the first Space and the spin on the next. Q, Z and R do
+  nothing in the air; the shop's line and the hotbar hint say so. Measured in the agent's test
+  window: a flat jump tops out at 7.5 to 7.7 studs; a kerb is 0.65 up, a porch floor 1.4, the
+  truck's box floor 3.6, a car roof 5.6, a porch roof 10.4, the truck's roof 12.3. Seen there:
+  16 flat jumps all spun; off a car roof and the truck's roof, flip then spin; off a 2.8-stud
+  platform a spin, off a 3.2-stud one a flip then a spin. Not tried: a pad, touch, the tonic's
+  jump, a hillside, another player's view. `false`: Q / Z / R and the old hint.
+- **The field by the lay-by is a farm's** (`FIELD_FILLED = true`,
+  `Career/Neighborhood/init.luau`; built by `Neighborhood/Field.luau`). The owner: "part of the
+  map like next to the truck, there's like a big empty field dude". About 600 parts, 70 to 75
+  trees and one light, by the seed: a farm track, a lean-to and its yard, a power line,
+  windrows of bales, a hedgerow, and trees on the lawn north of the road. The field is world x
+  4420..4700, z 40..320 (with its verge and the north lawn, x 4400..4720, z −110..345). Checked
+  by the agent: nothing floating, buried or on the road; a car through the fence keeps all its
+  hp, into a bale 75%, a pole 76%, the lean-to 73%. Not done: the base camp's own lawn by the
+  truck. `false`: the town part for part as it was.
+- **The SWAT car takes twice the wear** (`SWAT_TOUGH = 2`, `Career/Cops.luau`). The owner: "the
+  swat police cars should need to take double the hits they currently do to die". The armored
+  SUV's hp is 500 where it was 250, through the one place every kind of wear reads it; a
+  cruiser's is 100 as it was. Counted by the agent: 63 pistol rounds where it took 32, 5 near
+  grenades where it took 3 (the last hit overshoots, so not quite double); a cruiser 13 and 1,
+  as before. One stolen keeps it. Not tried: rams, fire, the bat. `1`: 250.
+- **An officer pulls you out of a car that stands still** (`PULL_FROM_STILL_CAR = true`,
+  `Career/Cops.luau`). The owner: "when im in the car, if im at 0mph, police should be able to
+  grab and pull me out of the car, they only cant if its in movement". Once the car has been
+  under 1 stud/s for 1 s, an officer who is after you, sees you and has reached the car (7
+  studs from you, or 2.5 from its body) has you out: on your feet 2.4 studs from him on his
+  side, clear of the car and of walls, his cuffs on at once. A car that is moving is safe, and
+  with his cuffs already on, a seat only shakes him off at 9 studs/s or more. Only the police,
+  and only once they are after you: someone sitting in a car at no crime is still let pass.
+  Seen by the agent: pulled 1.2 to 2.7 s after the car stopped from the driver's side, either
+  bumper, the passenger side, between two cars and along a wall, the arrest about 2.5 s on;
+  never in 60 s of fast circles nor in 60 s of crawling with stops under half a second; switch
+  off, an officer at the door for 25 s did nothing. Not tried: a second player, a car boxed in
+  on all four sides. `false`: never out of a car.
+- **The police station's lobby is the public's** (`STATION_LOBBY_SAFE = true`,
+  `Career/Neighborhood/PoliceStation.luau`; `house.lobby`, read by `Career/Cops.luau` and
+  `Career/Cameras.luau`). The owner: "you should be able to go into the police station without
+  being attacked, only if you pass the lobby door and go deeper in do they attack you, or if
+  you get hostile", and "if i steal inside the lobby they should get aggro". The hall has no
+  inner door of its own, so the line is the front desk's back edge and its gate, marked with a
+  STAFF ONLY blade and a yellow line on the floor. This side of it, someone who has done
+  nothing is a visitor: the officers at their posts, a crew on a call and the station's
+  cameras let them be. Past it, as before. Not a visitor: anyone the station's alarm went up
+  on (until they are arrested or lose a life), and anyone at a crime by the town's witness
+  rule (a shot, something broken, a lock cut or pried, someone hit in the last 10 s, something
+  heavy in their arms, wanted, chased). Taking anything that lies in the lobby is the alarm
+  (`Loot.onTaken`, the hook the gas station uses). A weapon only drawn is still nothing, as
+  decided on 2026-12-13. The agent's choice, open to the owner: the alarm being up does not by
+  itself end visits (a calm crewmate, or the same player back from an arrest, is a visitor
+  again). Seen by the agent: 73 s calm in the hall with four officers looking on, nothing;
+  through the gate, cuffs and the alarm in a tenth of a second; one shot, pursued at once.
+  Seen by the lead on the merged tree: "you're a visitor in its lobby" with three officers at
+  the desk; the jewelry box taken off the desk, all eight officers after the player and the
+  HUD's Wanted within 1.5 s, arrested about 4 s later. Known edge: your own loot dropped
+  there and picked up again counts as a theft. Not tried: a torch, an axe or a car through the
+  glass; two players. `false`: no line, no sign, and anyone inside is chased.
