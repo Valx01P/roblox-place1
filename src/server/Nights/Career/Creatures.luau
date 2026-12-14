@@ -3175,7 +3175,7 @@ local function cultBite(model: Model, p: Player): boolean
 	if not h or h.Health <= 0 then
 		return true
 	end
-	-- (No slash sound: the lead asked twice for them to make no sound at all. 2026-12-13)
+	sfx("N1CreepSlash", root, { Volume = 0.95, PlaybackSpeed = rand(1.05, 1.2), RollOffMaxDistance = 60 })
 	local W = Creatures.wounds()
 	if W and type(W.cut) == "function" then
 		local ok, cut = pcall(W.cut, p, root.Position)
@@ -3450,8 +3450,8 @@ function defs.Cultist(): { [string]: any }
 		leash = 600, -- (their own leash: CULT_GIVE_UP_DIST from where it started)
 		-- (No voice, no sounds of their own: the call when one sees you, the grunt when it's hit, the
 		-- gasp when it dies and the cloth rip of its cut were on all night with this many of them
-		-- about, and the lead had heard enough: 2026-12-13. The slash in cultBite went the same day,
-		-- the last sound they made. They come in silence.)
+		-- about, and the lead had heard enough: 2026-12-13. They come in silence. (Their dagger's
+		-- slash in cultBite stays: it was taken out that day and put back, the lead's call.)
 		inspect = {
 			"Black robe, rope belt. Barefoot, out here.",
 			"A mark burned into his palm.",
@@ -4502,16 +4502,24 @@ do
 			stagger = 0.35,
 			poise = 1.2,
 			finisher = { reach = 2.6, time = 1.9 },
-			shriek = 120,
+			-- No voice (2026-12-13, the lead: "i think it was the pale man's sound effect, like the
+			-- all white creature, i think it says no when you get away maybe?", after asking twice
+			-- for "the sound effects the cultists make" to go: "its annoying"). It had three, all a
+			-- man's: a yell each time it saw someone (Alert "N1CaveDie", slowed, with a shriek of 120
+			-- that other things came to), and a grunt or a gasp every few seconds to anyone within
+			-- 95 studs, all night, as its far-off and close-by cues (the cultists' old grunt:
+			-- "CareerCultGrunt", and "CareerOxygenInhale"). All three are out: it sees you in
+			-- silence, and what's left to hear it by is its steps and a twig. Its strike, the blow
+			-- that lands on it and its death keep their sounds.
+			shriek = 0,
 			drops = { ammo = { 0.6, 2, 5 }, coins = { 0.7, 3, 6 } },
 			leash = SKIN.leash,
-			-- Not leaves: a person's sounds, from wherever it's walking.
 			warn = {
 				range = 95,
 				near = 14,
-				rustle = { "CareerCultGrunt", "CareerOxygenInhale" },
+				rustle = {},
 				step = { "StalkStep1", "StalkStep2", "StalkStep3", "StalkStep4" },
-				brush = { "Rattle", "CareerCultGrunt" },
+				brush = { "Rattle" },
 				crack = { "CareerTwig", "StalkCrack2" },
 				run = { "StalkCrash1", "StalkCrash2" },
 				crackChance = 0.2,
@@ -4519,7 +4527,7 @@ do
 				volume = 0.75,
 			},
 			voice = 0.72,
-			sounds = { Alert = "N1CaveDie", Bite = "N1GrinBite", Hit = "N1CaveHit", Die = "N1GrinDie" },
+			sounds = { Bite = "N1GrinBite", Hit = "N1CaveHit", Die = "N1GrinDie" },
 			inspect = {
 				"It looks like a man. Almost. The grin goes back too far.",
 				"It only stood there and looked. Until I got close.",
