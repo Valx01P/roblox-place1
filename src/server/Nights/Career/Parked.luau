@@ -4,12 +4,12 @@
 -- on (Neighborhood's house.drive / driveTaken; never the party house's), nose in or backed in,
 -- locked, keys gone. They're Career FreeCars like the job's: they wear, crash, burn and blow up
 -- (Career/Wrecks), and each has a trunk (Storage.attachCar).
---   • In: a Lockpick on the driver's door ("Pick the lock", hold PICK_TIME s; silent, a ratchet
---     only you hear: Tools' tool-prompt contract, so it shows only to whoever brought a pick and
---     steps over the door's own prompt). Or force: any weapon of a player's on a locked one (a
---     bat, a round, a blast) puts the glass in and it's open, and the alarm goes: the horn and
---     the lights for ALARM_TIME s, Noise every ALARM_GAP s (residents hear it), and a neighbour
---     calls it in after ALARM_CALL s (Cops.dispatch(house, "alarm")).
+--   • In: a Lockpick on the driver's door ("Pick the lock", hold PICK_TIME s; silent, soft ticks
+--     only you hear, as at a door: Tools.pickStart. Tools' tool-prompt contract, so it shows only
+--     to whoever brought a pick and steps over the door's own prompt). Or force: any weapon of a
+--     player's on a locked one (a bat, a round, a blast) puts the glass in and it's open, and the
+--     alarm goes: the horn and the lights for ALARM_TIME s, Noise every ALARM_GAP s (residents
+--     hear it), and a neighbour calls it in after ALARM_CALL s (Cops.dispatch(house, "alarm")).
 --   • Starting it: no keys. Without Hotwiring (Shared upgrade "Hotwire") W only gets "No keys";
 --     with it, W puts you under the dash for its `seconds` and it turns over (stay in the seat).
 --     Once wired it starts like any car.
@@ -276,6 +276,16 @@ local function forceIn(e: Entry, by: Player?)
 	alarm(e, by)
 end
 
+-- The pick at work on a car's lock, in the picker's own ears only: the same sound as a door's
+-- (Career/Tools: soft ticks while it's worked, one low click as it gives). `fn`: "pickStart"
+-- (player, where, the hold's seconds) | "pickStop" (player) | "pickGave" (player, where).
+local function pickSfx(fn: string, player: Player, at: Vector3?, seconds: number?)
+	local Tools = sibling("Tools")
+	if Tools and typeof(Tools[fn]) == "function" then
+		Tools[fn](player, at, seconds, 1.7) -- (pickStart's pitch: a shade under a house door's)
+	end
+end
+
 local function pickPrompt(e: Entry, door: BasePart)
 	local p = Instance.new("ProximityPrompt")
 	p.Name = "LockpickPrompt"
@@ -294,24 +304,17 @@ local function pickPrompt(e: Entry, door: BasePart)
 	p.Parent = door
 	CollectionService:AddTag(p, TOOL_TAG)
 	table.insert(e.picks, p)
-	local key = "carpick" .. e.token .. "_" .. tostring(door:GetAttribute("Seat"))
 	p.PromptButtonHoldBegan:Connect(function(player)
 		holdStart[player] = os.clock()
 		if e.car.isLocked() and hasGear(player, "Lockpick") then
-			Net.Event:FireClient(player, "SfxStart", key, "CareerPick", door.Position, {
-				Volume = 0.22,
-				PlaybackSpeed = 1.3,
-				Looped = true,
-				MaxTime = PICK_TIME + 1,
-				RollOffMaxDistance = 25,
-			})
+			pickSfx("pickStart", player, door.Position, PICK_TIME)
 		end
 	end)
 	p.PromptButtonHoldEnded:Connect(function(player)
-		Net.Event:FireClient(player, "SfxStop", key)
+		pickSfx("pickStop", player)
 	end)
 	p.Triggered:Connect(function(player)
-		Net.Event:FireClient(player, "SfxStop", key)
+		pickSfx("pickStop", player)
 		local t0 = holdStart[player]
 		holdStart[player] = nil
 		local r = rootOf(player)
@@ -328,7 +331,7 @@ local function pickPrompt(e: Entry, door: BasePart)
 			return
 		end
 		unlocked(e)
-		Net.Event:FireClient(player, "Sfx", "Unlock", door.Position, { Volume = 0.35, RollOffMaxDistance = 30 })
+		pickSfx("pickGave", player, door.Position)
 	end)
 end
 

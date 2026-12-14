@@ -8,8 +8,9 @@
 --     out their Key_Career* keys, so the tools are the way in. The cultists' cell (CareerCell,
 --     M's) gets nothing.
 --   • Lockpick (an ability, no slot): hold E 2 s on a locked door ("Pick the lock"), 4 s on a
---     metal one, never on a vault. Silent: no Noise, a faint click only you hear. The door's then
---     unlocked; E opens it as usual.
+--     metal one, never on a vault. Silent: no Noise, and in your own ears only a soft tick as each
+--     pin sets and one low click as it gives (Tools.pickStart / pickStop / pickGave; a parked
+--     car's lock, Career/Parked, sounds the same). The door's then unlocked; E opens it as usual.
 --   • Blowtorch on a metal door: hold E 8 s ("Cut the lock", "You need a BLOWTORCH." without it),
 --     Noise "Torch" 70 every second; a vault's 15 s and 90 (the mansion's guards come). The lock's
 --     cut out and the door swings open. Sparks at the lock (model attr TorchAt, client Throw).
@@ -230,6 +231,46 @@ local function held(player: Player, seconds: number): boolean
 	local t0 = holdStart[player]
 	holdStart[player] = nil
 	return t0 ~= nil and os.clock() - t0 >= seconds * 0.8
+end
+
+-- A lock being worked with the pick (a door's: addDoor; a parked car's: Career/Parked), in the
+-- picker's own ears only, as ever (picking is silent to everything else): a soft tick as each pin
+-- sets, a beat apart, till the hold ends, then one low click as the cylinder turns. Both are
+-- "Click", the flashlight's switch: 0.4 s, small and dry. (Till 2026-12-13 it was CareerPick, a
+-- ratchet's one-second burst looped fast, and at the end "Unlock": 1.9 s of a key pushed into a
+-- lock, the bolt and the keys' jingle. The owner: "when i unlock a door it sounds so violent".)
+local PICK_TICK_GAP = { 0.4, 0.65 } -- seconds from one tick to the next
+local picking: { [Player]: number } = {} -- (whose ticks are going: when that hold began)
+
+-- `seconds`: the hold (the ticks stop by themselves just past it, should its end never come).
+-- `pitch`: the ticks' PlaybackSpeed, 1.9 unless given (lower: a heavier lock).
+function Tools.pickStart(player: Player, at: Vector3, seconds: number, pitch: number?)
+	local t0 = os.clock()
+	picking[player] = t0
+	task.spawn(function()
+		task.wait(0.15)
+		while picking[player] == t0 and player.Parent and os.clock() - t0 < seconds + 0.5 do
+			Net.Event:FireClient(player, "Sfx", "Click", at, {
+				Volume = rng:NextNumber(0.12, 0.17),
+				PlaybackSpeed = (pitch or 1.9) + rng:NextNumber(-0.2, 0.2),
+				RollOffMaxDistance = 20,
+			})
+			task.wait(rng:NextNumber(PICK_TICK_GAP[1], PICK_TICK_GAP[2]))
+		end
+		if picking[player] == t0 then
+			picking[player] = nil
+		end
+	end)
+end
+
+function Tools.pickStop(player: Player)
+	picking[player] = nil
+end
+
+-- It gives: the ticks stop, and the one low click.
+function Tools.pickGave(player: Player, at: Vector3)
+	picking[player] = nil
+	Net.Event:FireClient(player, "Sfx", "Click", at, { Volume = 0.22, PlaybackSpeed = 0.7, RollOffMaxDistance = 20 })
 end
 
 local function forced(what: string, model: Instance, house: any?, by: Player?, how: string)
@@ -916,24 +957,18 @@ local function addDoor(house: any?, model: Instance, state: any)
 	for _, p in partsOf(model) do
 		doorByPart[p] = e
 	end
-	-- (a faint ratchet in your own ears only: picking is silent to everything else)
-	local key = "pick" .. #doors
+	-- (soft ticks in your own ears only, a steel door's a little lower: picking is silent to
+	-- everything else. Tools.pickStart, above.)
 	pick.PromptButtonHoldBegan:Connect(function(player)
 		if state.locked and grade ~= "vault" and Storage.hasGear(player, "Lockpick") then
-			Net.Event:FireClient(player, "SfxStart", key, "CareerPick", leaf.Position, {
-				Volume = 0.22,
-				PlaybackSpeed = if grade == "metal" then 1.15 else 1.4,
-				Looped = true,
-				MaxTime = pickTime + 1,
-				RollOffMaxDistance = 25,
-			})
+			Tools.pickStart(player, leaf.Position, pickTime, if grade == "metal" then 1.5 else nil)
 		end
 	end)
 	pick.PromptButtonHoldEnded:Connect(function(player)
-		Net.Event:FireClient(player, "SfxStop", key)
+		Tools.pickStop(player)
 	end)
 	pick.Triggered:Connect(function(player)
-		Net.Event:FireClient(player, "SfxStop", key)
+		Tools.pickStop(player)
 		if
 			not held(player, pickTime)
 			or not state.locked
@@ -951,7 +986,7 @@ local function addDoor(house: any?, model: Instance, state: any)
 			e.torch:SetAttribute("On", false)
 		end
 		model:SetAttribute("Picked", true)
-		Net.Event:FireClient(player, "Sfx", "Unlock", leaf.Position, { Volume = 0.35, RollOffMaxDistance = 30 })
+		Tools.pickGave(player, leaf.Position)
 		forced("door", model, house, player, "pick")
 	end)
 	-- With the axe in your hands a door's prompts are the axe's: its own E (or a click on the
@@ -2274,6 +2309,7 @@ function Tools.init(game_: any, out_: any, ctx: any)
 	end)
 	Players.PlayerRemoving:Connect(function(p)
 		holdStart[p] = nil
+		picking[p] = nil
 		chopping[p] = nil
 		lastSwing[p] = nil
 		lastLine[p] = nil

@@ -1029,7 +1029,7 @@ return {
 		-- C (phase 2: tools, safes, doors, grenades). All ids already used elsewhere in the game.
 		CareerAxeDoor = id(1837829565), -- HIT-Door Slam 02 (APM) · the axe into a door (N1DoorBang's)
 		CareerDoorBreak = id(9126239755), -- Wood Crack Thick Splintering Bursts Creaking (ProSoundEffects) · it gives
-		CareerPick = id(9116785204), -- Metal Ratchet Small Ratchet Clicks 13 (ProSoundEffects) · a lockpick, faint
+		CareerPick = id(9116785204), -- Metal Ratchet Small Ratchet Clicks 13 (ProSoundEffects) · hotwiring, slowed (a lockpick too till 2026-12-13: now soft Clicks, server Career/Tools.pickStart)
 		CareerTorch = id(4772620521), -- Steam Hiss (pitched up) · a blowtorch at a safe (FlameLoop's)
 		CareerSafeOpen = id(9116580704), -- Metal Desk Drawer 4 (ProSoundEffects) · a safe door swings
 		CareerSafeBlown = id(9116546593), -- Metal Crash 4 (ProSoundEffects) · a safe door blown off
