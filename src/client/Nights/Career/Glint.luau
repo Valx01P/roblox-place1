@@ -26,13 +26,18 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Glint = {}
 
 local TAG = "CareerLoot"
-local RANGE = 32 -- studs from the camera
+-- The owner, 2026-12-14: "i like how stealable loot sparkles, if we can increase that a bit more
+-- that'd be nice". MORE turns the whole thing up: each item glints MORE times as often, half
+-- again as many take turns and show at once, and the star and its reach grow by half of it.
+-- 1 = as it was the day before (every 2 to 6 s, 8 taking turns, 4 at once, 0.6 studs, 32 studs).
+local MORE = 1.5
+local RANGE = 32 * (1 + (MORE - 1) / 2) -- studs from the camera
 local NEAR = 7 -- nothing nearer than this (about a prompt's reach: UI/Glow's outline is on by then)
-local MAX = 8 -- items taking turns at once
-local POOL = 4 -- twinkles on screen at once
+local MAX = math.floor(8 * MORE + 0.5) -- items taking turns at once
+local POOL = math.floor(4 * MORE + 0.5) -- twinkles on screen at once
 local PICK_EVERY = 0.3 -- seconds between picks of what's near
 local LIFE = 0.55 -- seconds a twinkle lasts
-local SIZE = 0.6 -- studs across at its fullest, at NEAR (it grows with the distance: SPREAD)
+local SIZE = 0.6 * (1 + (MORE - 1) / 2) -- studs across at its fullest, at NEAR (it grows with the distance: SPREAD)
 local SPREAD = 0.045 -- studs wider for each stud further off (so it stays about as big on the screen)
 local PEAK = 0.1 -- its transparency at its fullest (0 = solid)
 local COLOR = Color3.fromRGB(255, 246, 222)
@@ -86,10 +91,10 @@ local function newSpark(): Spark
 	return { gui = gui, rays = rays, t0 = 0, busy = false, size = SIZE }
 end
 
--- How long until `m` glints again: 2 to 6 seconds, sooner for what's worth more.
+-- How long until `m` glints again: 2 to 6 seconds over MORE, sooner for what's worth more.
 local function pause(m: Model): number
 	local value = tonumber(m:GetAttribute("Value")) or 0
-	return math.clamp(6 - value / 120, 2, 6) * rng:NextNumber(0.7, 1.3)
+	return math.clamp(6 - value / 120, 2, 6) * rng:NextNumber(0.7, 1.3) / MORE
 end
 
 local function on(): boolean
