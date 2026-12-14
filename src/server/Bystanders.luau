@@ -592,11 +592,78 @@ local function sfx(name: string, at: Vector3, props: { [string]: any })
 	Net.Event:FireAllClients("Sfx", name, at, props)
 end
 
+-- Dead, not knocked out: crosses for eyes and the tongue out at the side of the mouth (2026-12-13,
+-- the owner: "when they're dead, their eyes will become x's, so players can distinguish that
+-- difference instead of just thinking they're knocked out, maybe ... their tongue out on the
+-- side of their mouth"). Drawn on the front of the head: no picture to upload, and it's lit as
+-- the head is. These bodies' heads are the animated kind, with eyes and a mouth of their own in
+-- the head's texture (and its FaceControls did nothing set from here, tried that day), so a patch
+-- of the head's own colour goes over each first. The places are that head's: its eyes a tenth
+-- of its width either side of the middle, a third of the way down; its mouth four fifths down.
+local DEAD_INK = Color3.fromRGB(22, 20, 22)
+local DEAD_TONGUE = Color3.fromRGB(226, 104, 118)
+local DEAD_EYE = { dx = 0.1, y = 0.317 }
+local DEAD_MOUTH_Y = 0.79
+local function deadFace(model: Model)
+	local head = model:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") or head:FindFirstChild("DeadFace") then
+		return
+	end
+	for _, d in head:GetChildren() do
+		if d:IsA("Decal") then
+			d.Transparency = 1 -- (a classic head's face)
+		end
+	end
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "DeadFace"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 160
+	gui.LightInfluence = 1
+	-- (Scale throughout: whatever the head's size.)
+	local function mark(x: number, y: number, w: number, h: number, color: Color3, turn: number, round: number?)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(x, y)
+		f.Size = UDim2.fromScale(w, h)
+		f.Rotation = turn
+		f.BackgroundColor3 = color
+		f.BorderSizePixel = 0
+		f.Parent = gui
+		if round then
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(round, 0)
+			corner.Parent = f
+		end
+	end
+	local skin = head.Color
+	for _, side in { -1, 1 } do
+		local x = 0.5 + side * DEAD_EYE.dx
+		mark(x, DEAD_EYE.y, 0.13, 0.19, skin, 0, 0.5)
+		mark(x, DEAD_EYE.y, 0.145, 0.05, DEAD_INK, 45)
+		mark(x, DEAD_EYE.y, 0.145, 0.05, DEAD_INK, -45)
+	end
+	mark(0.5, DEAD_MOUTH_Y, 0.38, 0.11, skin, 0, 0.4)
+	mark(0.5, DEAD_MOUTH_Y, 0.3, 0.04, DEAD_INK, 0, 0.5)
+	mark(0.62, DEAD_MOUTH_Y + 0.065, 0.105, 0.14, DEAD_TONGUE, -14, 0.5)
+	gui.Parent = head
+end
+
 -- A blow landing on someone (quiet: the serious tone): a heavy body impact with a low thump under
--- it, then the body meeting the floor. Knocked out, it's heavier.
-local function smack(b: B, out: boolean)
+-- it, then the body meeting the floor. Knocked out, it's heavier. The bat (`bat`) has its own
+-- crack on top (2026-12-13, the owner: "when we hit an npc with our bat it should make like a
+-- more smack sound effect"): the hand slap, pitched down.
+local function smack(b: B, out: boolean, bat: boolean?)
 	local torso = b.model:FindFirstChild("UpperTorso") :: BasePart?
 	local at = (torso or b.root).Position
+	if bat then
+		sfx("Slap", at, {
+			Volume = if out then 1.15 else 0.95,
+			PlaybackSpeed = if out then 0.66 else 0.76,
+			RollOffMinDistance = 6,
+			RollOffMaxDistance = 90,
+		})
+	end
 	sfx("N1RatHit", at, { -- (Body Impact 1)
 		Volume = if out then 1.25 else 1,
 		PlaybackSpeed = if out then 0.7 else 0.82,
@@ -864,7 +931,7 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 		fall(b, from, impulse, if soft then 7 else 9)
 	end
 	if b.quiet then
-		smack(b, not soft)
+		smack(b, not soft, impulse == nil) -- (no impulse: the bat, Items' swing)
 	else
 		Net.Event:FireAllClients("BonkFx", b.root.Position, if by then by.DisplayName else "Someone", b.name)
 	end
@@ -914,6 +981,7 @@ function Bystanders.kill(model: Model, from: Vector3, by: Player?, impulse: Vect
 	list[model] = nil
 	deadBodies[model] = b.group
 	model:SetAttribute("BystanderDead", true)
+	deadFace(model)
 	-- Settled: anchored where it lies, so it never twitches or slides off later. Not while it's
 	-- still moving or lying on something that can (a car, someone, a loose part): it'd hang in
 	-- the air when that went. Asked again a few times; never settled, it stays loose.

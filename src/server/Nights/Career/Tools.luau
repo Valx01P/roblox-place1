@@ -1669,7 +1669,11 @@ end
 
 -- The axe ----------------------------------------------------------------------------------------
 
--- Officers take the axe as wounds (their onShot counts them: K's Cops); anyone else is knocked out.
+-- Officers take the axe as wounds (their onShot counts them: K's Cops). Anyone else it kills
+-- (2026-12-13, the owner: "if we hit them with our axe it should be like a kill instead, not a
+-- knockout"; until then it knocked them out): the kill a bullet is, so the night's hooks see who
+-- did it (the witnesses, the police, the count), and it finishes someone already knocked out. A
+-- guard's partners see the blow first (Guards' onBonk), as with the tonic's bat (server/Items).
 local function hitPerson(model: Model, from: Vector3, by: Player, push: Vector3)
 	local B = Game and Game.Bystanders
 	if not B then
@@ -1681,7 +1685,18 @@ local function hitPerson(model: Model, from: Vector3, by: Player, push: Vector3)
 				break
 			end
 		end
-	elseif B.bonk(model, from, by, push) then
+		return
+	end
+	local body = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local at = if body then body.Position else from
+	local blow = model:GetAttribute("Guard") ~= nil and B.bonk(model, from, by, push)
+	local killed = B.kill(model, from, by, push)
+	if killed and not blow then
+		-- (The blow's own sound: a bonk plays it, a kill alone falls silent.)
+		sfx("N1RatHit", at, { Volume = 1.25, PlaybackSpeed = 0.7, RollOffMinDistance = 6, RollOffMaxDistance = 90 })
+		sfx("CareerThud", at, { Volume = 1, PlaybackSpeed = 0.58, RollOffMinDistance = 5, RollOffMaxDistance = 70 })
+	end
+	if killed or blow then
 		noise(from, Config.Noise.Slap, "Bonk", by)
 	end
 end
