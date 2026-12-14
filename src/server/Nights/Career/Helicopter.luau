@@ -24,6 +24,7 @@
 --   the one in its light is lit (attr CareerSpotlit: to an officer's eyes as one with a torch on,
 --   Cops' sightRange).
 --   It never attacks: nothing it does in the air hurts anyone (its wreck coming down can).
+--   (The plain one, that is. The gunship, below, is the one that fires.)
 -- A player's weapons bring it down (server/Gun's carTarget, as a police car takes them: HELI_HP of
 -- them; a round is its gun's Damage × Vehicles.Wreck.GunMult, a fire bolt 10, a glob of napalm 8,
 -- the flamethrower 2 a tick). It smokes from half, and at nothing spins down (HELI_FALL seconds)
@@ -36,12 +37,36 @@
 -- still being hunted (lose them in that time and none comes until they're seen again): HELI_MAX
 -- in a night. With nobody being hunted for HELI_LEAVE seconds it flies off (and comes back the
 -- same way).
+-- The gunship (HELI_GUNSHIP). 2026-12-14, the owner: "at level 5 the helicopter appears, but maybe
+-- it also tries shooting at you, so maybe the police copter on the roof is one of the gun
+-- variants". From tier GUNSHIP_TIER the helicopter that comes is armed: a stub wing each side
+-- with a gun pod under it. It's the spotter in everything above, and it fires at whoever its
+-- light is on. A plain one in the air when the response gets there turns away, and the gunship is
+-- called GUNSHIP_RELIEF seconds later (not counted as one shot down).
+--   A pass: every GUNSHIP_GAP (+ up to GUNSHIP_JITTER) seconds on station, the first one
+--   GUNSHIP_FIRST seconds after it arrives. First the tell, GUNSHIP_TELL seconds: two red sight
+--   lines from its pods to the ground where they stand NOW, that patch lit red and tightening,
+--   its searchlight gone red, a tone that climbs (client Career/Energy's "gunTell"; no text). The
+--   mark doesn't follow them.
+--   Then GUNSHIP_BOLTS red bolts, GUNSHIP_EACH seconds apart, walked along GUNSHIP_LINE studs of
+--   ground through the mark, away from the helicopter. A bolt ends on the first solid thing in its
+--   way (a roof, a car, a tree: nothing passes through), and burns GUNSHIP_SHARE of their max
+--   health off a player on foot within GUNSHIP_NEAR studs of where it ended, at their feet's
+--   height. Nobody else and nothing else is touched: no officer, no police car, no bystander, no
+--   glass. "accuracy however doesnt improve among cops": someone who keeps walking is out from
+--   under it before the first bolt (a walk is 12 studs a second: 19 studs in the tell).
+--   It holds its fire, and looks again GUNSHIP_LOOK seconds later, at someone in a seat or with
+--   anything between its pods and them.
+-- HELI_GUNSHIP = false: the helicopter at every tier is the plain one, which never fires.
 -- The body is built here from parts (no store asset): the hull, canopy and cowl ellipsoids
 -- (SpecialMesh spheres, as LootLooks' Kit), the boom, skids and mast cylinders. The clients spin
 -- its rotors and swing its lamp (client Career/Helicopter): `Rotor`, `TailRotor` and `Lamp` hang
 -- off the body on Motor6Ds for that; `LightHead` (the shadow-casting SpotLight: a light reaches
 -- 60 studs, so it rides down the beam to within reach of the ground) and `Spot` (the beam's far
 -- end) are loose parts the clients place every frame, and this file ten times a second.
+-- build(at, opts): opts.guns adds the gunship's pods, `GunPodL` and `GunPodR`, the model's own
+-- children, each with an Attachment `Muzzle` at its barrels' end that looks the way the body
+-- does. build(at) is the plain one, as it always was.
 -- Its sound is a stand-in: the generator's diesel loop pitched up, and the light hum for a
 -- turbine's whine. (A real rotor loop would be better: the lead's to pick.)
 --
@@ -53,7 +78,8 @@
 --   Helicopter.downed() -> number    shot down tonight
 --   Helicopter.hurry(seconds)        the next is called that soon at the latest
 --   Helicopter.model() -> Model?     the one in the air (or falling)
---   Helicopter.debug(d)              career heli [call | here | hit <n> | shoot <gun> | down | off]
+--   Helicopter.debug(d)              career heli [call | here | hit <n> | shoot <gun> | down | off |
+--                                    gunship | gunhere | pass]
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -108,6 +134,21 @@ local HELI_CRASH_SEEK = 98 -- studs round where it was hit that it looks, neares
 local HELI_CRASH_ROOM = 13 -- studs round the spot that must be ground and nothing else (the wreck's half-length)
 local HELI_CRASH_SLOPE = 3 -- studs that ground may rise or fall across it
 local HELI_CRASH_GLIDE = 45 -- studs/s it makes toward a spot further off (that much longer in the air)
+-- 2026-12-14: the gunship (the header). false: the helicopter never fires, at any tier.
+local HELI_GUNSHIP = true
+local GUNSHIP_TIER = 5 -- the response's tier from which the helicopter that comes is armed
+local GUNSHIP_RELIEF = 4 -- seconds after a plain one turns away that the gunship's called
+local GUNSHIP_FIRST = 6 -- seconds on station before its first pass
+local GUNSHIP_GAP = 9 -- seconds from one burst's end to the next tell...
+local GUNSHIP_JITTER = 4 -- ...and up to this many more
+local GUNSHIP_LOOK = 1.5 -- seconds before it looks again at someone it can't fire on (a roof, a seat)
+local GUNSHIP_TELL = 1.6 -- seconds its sights are on the ground before the burst
+local GUNSHIP_BOLTS = 10 -- a burst
+local GUNSHIP_EACH = 0.12 -- seconds between them
+local GUNSHIP_LINE = 16 -- studs of ground the burst walks, the mark at its middle
+local GUNSHIP_SPREAD = 0.7 -- studs a bolt may fall off that line
+local GUNSHIP_NEAR = 3 -- studs from where a bolt ends that it burns a player on foot
+local GUNSHIP_SHARE = 0.04 -- of their max health, a bolt
 
 local TAG = "CareerPoliceHeli"
 local BLACK = Color3.fromRGB(22, 24, 30)
@@ -116,6 +157,7 @@ local CHARCOAL = Color3.fromRGB(34, 36, 38)
 local STEEL = Color3.fromRGB(70, 74, 80)
 local GLASS = Color3.fromRGB(28, 40, 52)
 local BEAM = Color3.fromRGB(226, 236, 255)
+local GUN_RED = Color3.fromRGB(255, 36, 30) -- (the gunship's lenses: the laser guns' red)
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds" -- (built in)
 local FIRE = "rbxasset://textures/particles/fire_main.dds"
 
@@ -141,6 +183,10 @@ type Craft = {
 	since: number,
 	by: Player?, -- (who brought it down)
 	fall: any?,
+	guns: boolean, -- (the gunship)
+	pods: { Attachment }, -- (its muzzles)
+	nextPass: number,
+	pass: any?, -- (the pass it's on: { mark, along, at, n })
 }
 
 local K: any = nil
@@ -156,6 +202,9 @@ local calledAt = 0
 local conn: RBXScriptConnection? = nil
 local night = 0
 local rng = Random.new()
+local leaving: { Craft } = {} -- (plain ones relieved by the gunship, on their way out)
+local relieving = false -- (...and the gunship called in one's place isn't up yet)
+local fired = { passes = 0, bolts = 0, caught = 0, hp = 0, held = 0 } -- (career heli: the gunship's)
 
 Helicopter.ON = HELICOPTER
 Helicopter.TIER = HELI_TIER
@@ -176,8 +225,8 @@ end
 local ALONG_Z = CFrame.Angles(0, math.rad(90), 0) -- (a cylinder's axis is its X: this lays it fore and aft)
 local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- (...and this stands it up)
 
--- Forward is the body's -Z; every offset below is in its frame.
-local function build(at: CFrame): Craft
+-- Forward is the body's -Z; every offset below is in its frame. opts.guns: the gunship's pods.
+local function build(at: CFrame, opts: { guns: boolean? }?): Craft
 	local m = Instance.new("Model")
 	m.Name = "PoliceHelicopter"
 	local root = Instance.new("Part")
@@ -356,6 +405,57 @@ local function build(at: CFrame): Craft
 	a0.Name = "A0"
 	a0.Position = Vector3.new(0, 0, -1)
 	a0.Parent = lamp
+	-- The gunship's (opts.guns): a stub wing each side, a gun pod slung under its end. The pods are
+	-- the model's own children, their frames the body's: a pod's Muzzle looks where the nose does.
+	local pods: { Attachment } = {}
+	if opts and opts.guns then
+		for _, side in { -1, 1 } do
+			add("Pylon", Vector3.new(3.4, 0.36, 2.2), CFrame.new(side * 4.9, -1.1, -0.6), STEEL, metal)
+			local pod = round(
+				add(
+					if side < 0 then "GunPodL" else "GunPodR",
+					Vector3.new(1.7, 1.7, 5.4),
+					CFrame.new(side * 6.3, -1.75, -0.6),
+					BLACK
+				)
+			)
+			add("PodBand", Vector3.new(0.6, 1.56, 1.56), CFrame.new(0, 0, 0.7) * ALONG_Z, WHITE, nil, cyl, pod)
+			for i = 0, 2 do
+				local a = math.rad(90 + i * 120)
+				add(
+					"PodBarrel",
+					Vector3.new(2.2, 0.24, 0.24),
+					CFrame.new(math.cos(a) * 0.3, math.sin(a) * 0.3, -3) * ALONG_Z,
+					STEEL,
+					metal,
+					cyl,
+					pod
+				)
+			end
+			local eye = add(
+				"PodLens",
+				Vector3.new(0.12, 0.7, 0.7),
+				CFrame.new(0, 0, -2.55) * ALONG_Z,
+				GUN_RED,
+				Enum.Material.Neon,
+				cyl,
+				pod
+			)
+			eye.CastShadow = false
+			local glint = Instance.new("PointLight")
+			glint.Color = GUN_RED
+			glint.Range = 8
+			glint.Brightness = 1.2
+			glint.Shadows = false
+			glint.Parent = eye
+			local muzzle = Instance.new("Attachment")
+			muzzle.Name = "Muzzle"
+			muzzle.Position = Vector3.new(0, 0, -4.15)
+			muzzle.Parent = pod
+			table.insert(pods, muzzle)
+		end
+		m:SetAttribute("Gunship", true)
+	end
 	-- Its lights: red to port, green to starboard, a white strobe on the fin, a red beacon below.
 	local function light(name: string, where: Vector3, color: Color3)
 		local p = round(add(name, Vector3.new(0.5, 0.5, 0.5), CFrame.new(where), color, Enum.Material.Neon))
@@ -509,6 +609,10 @@ local function build(at: CFrame): Craft
 		since = 0,
 		by = nil,
 		fall = nil,
+		guns = #pods > 0,
+		pods = pods,
+		nextPass = 0,
+		pass = nil,
 	}
 end
 
@@ -574,11 +678,14 @@ local function remove(c: Craft)
 	c.model:Destroy()
 end
 
--- One into the air, over `near` (HELI_FROM off, from a way at random), on its way in.
-local function launch(t: number, show: CFrame?)
+-- One into the air, over `near` (HELI_FROM off, from a way at random), on its way in. From
+-- GUNSHIP_TIER it's the gunship (`armed`: career heli's, whatever the tier).
+local function launch(t: number, show: CFrame?, armed: boolean?)
 	if craft then
 		return
 	end
+	relieving = false
+	local guns = HELI_GUNSHIP and (if armed ~= nil then armed else K.tier() >= GUNSHIP_TIER)
 	local list = wantedList()
 	local first = list[1]
 	local r = first and K.rootOf(first)
@@ -586,7 +693,7 @@ local function launch(t: number, show: CFrame?)
 	local a = rng:NextNumber(0, math.pi * 2)
 	local from = over + Vector3.new(math.cos(a), 0, math.sin(a)) * HELI_FROM + Vector3.new(0, HELI_HEIGHT + 25, 0)
 	local at = show or CFrame.lookAt(from, Vector3.new(over.X, from.Y, over.Z))
-	local c = build(at)
+	local c = build(at, if guns then { guns = true } else nil)
 	c.model.Parent = home()
 	pcall(function()
 		c.root:SetNetworkOwner(nil)
@@ -716,6 +823,104 @@ local function know(c: Craft, t: number)
 	elseif litAt and lit and t >= c.nextSend then
 		c.nextSend = t + HELI_SEND
 		K.dispatch(litAt, "backup", lit)
+	end
+end
+
+-- The gunship's guns -----------------------------------------------------------------------------------
+
+local gunParams = RaycastParams.new()
+gunParams.FilterType = Enum.RaycastFilterType.Exclude
+gunParams.IgnoreWater = true
+
+-- Where a bolt from `from` toward `to` ends: on the first solid thing in its way that's nobody's
+-- body and nothing of the helicopter's (a roof, a car, a tree, the ground just past `to`).
+local function boltEnd(from: Vector3, to: Vector3): Vector3
+	local list = table.clone(K.bodies())
+	table.insert(list, home())
+	gunParams.FilterDescendantsInstances = list
+	local off = to - from
+	if off.Magnitude < 0.1 then
+		return to
+	end
+	local r = workspace:Raycast(from, off.Unit * (off.Magnitude + 6), gunParams)
+	return if r then r.Position else to
+end
+
+-- A bolt that ended at `at`: what it takes off each player on foot beside it. True: someone was.
+local function burn(at: Vector3): boolean
+	local any = false
+	for _, p in K.survivors() do
+		local r = K.rootOf(p)
+		local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		if
+			not r
+			or not h
+			or h.Health <= 0
+			or h.SeatPart
+			or p:GetAttribute("CareerDowned")
+			or not K.isAlive(p)
+			or flat(at - r.Position).Magnitude > GUNSHIP_NEAR
+			or math.abs(at.Y - (r.Position.Y - 3)) > 4
+		then
+			continue
+		end
+		local amount = h.MaxHealth * GUNSHIP_SHARE
+		if amount >= h.Health then
+			p:SetAttribute("DeathCause", "Shot from the police helicopter")
+		end
+		h:TakeDamage(amount)
+		fired.caught += 1
+		fired.hp += amount
+		any = true
+	end
+	return any
+end
+
+-- Its fire at the one in its light (the header's pass): the tell, then the burst.
+local function gunship(c: Craft, t: number, who: Player?, r: BasePart?)
+	local p = c.pass
+	if not p then
+		if not who or not r or t < c.nextPass then
+			return
+		end
+		local h = who.Character and who.Character:FindFirstChildOfClass("Humanoid")
+		local from = c.pods[1].WorldPosition
+		if not h or h.SeatPart or (boltEnd(from, r.Position) - r.Position).Magnitude > 6 then
+			-- (In a seat, or something over them: it holds its fire.)
+			c.nextPass = t + GUNSHIP_LOOK
+			fired.held += 1
+			return
+		end
+		local mark = boltEnd(r.Position, r.Position - Vector3.new(0, 4, 0)) -- (the ground they stand on)
+		local along = flat(mark - c.root.Position)
+		along = if along.Magnitude > 1 then along.Unit else flat(c.root.CFrame.LookVector).Unit
+		c.pass = { mark = mark, along = along, at = t + GUNSHIP_TELL, n = 0 }
+		fired.passes += 1
+		Net.Event:FireAllClients(
+			"CareerEnergy",
+			"gunTell",
+			c.model,
+			mark,
+			GUNSHIP_TELL,
+			GUNSHIP_NEAR,
+			GUNSHIP_BOLTS * GUNSHIP_EACH
+		)
+		return
+	end
+	while p.n < GUNSHIP_BOLTS and t >= p.at + p.n * GUNSHIP_EACH do
+		p.n += 1
+		local k = (p.n - (GUNSHIP_BOLTS + 1) / 2) / GUNSHIP_BOLTS
+		local to = p.mark
+			+ p.along * (k * GUNSHIP_LINE)
+			+ Vector3.new(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1)) * GUNSHIP_SPREAD
+		local from = c.pods[p.n % #c.pods + 1].WorldPosition
+		local at = boltEnd(from, to)
+		fired.bolts += 1
+		Net.Event:FireAllClients("CareerEnergy", "gunBolt", from, at, burn(at))
+	end
+	if p.n >= GUNSHIP_BOLTS then
+		c.pass = nil
+		c.nextPass = t + GUNSHIP_GAP + rng:NextNumber(0, GUNSHIP_JITTER)
 	end
 end
 
@@ -978,7 +1183,32 @@ local function tick(t: number, dt: number)
 		callAt = nil
 		launch(t)
 	end
+	for i = #leaving, 1, -1 do
+		local gone = leaving[i]
+		if t - gone.since > 14 or not gone.model.Parent then
+			gone.model:Destroy()
+			table.remove(leaving, i)
+		end
+	end
 	local c = craft
+	-- (The response has got to the gunship's tier with a plain one up: it turns away, and the
+	-- gunship's called in its place.)
+	if
+		c
+		and HELI_GUNSHIP
+		and not c.guns
+		and (c.state == "In" or c.state == "On")
+		and K.tier() >= GUNSHIP_TIER
+		and not (K.quiet and K.quiet())
+	then
+		depart(c, t)
+		table.insert(leaving, c)
+		craft = nil
+		callAt = t + GUNSHIP_RELIEF
+		calledAt = t
+		relieving = true
+		return
+	end
 	if not c then
 		-- (Another, when there's cause: the header.)
 		-- (K.quiet: CopTiers' TIER_RESET, tier 5 beaten and nobody's called again: nothing's sent.)
@@ -1061,6 +1291,7 @@ local function tick(t: number, dt: number)
 	end
 	if c.state == "In" and gap.Magnitude < 40 then
 		c.state = "On"
+		c.nextPass = t + GUNSHIP_FIRST
 		arrivedIn = t - calledAt
 		say("A police helicopter is over you. They know where you are until it's brought down.")
 	end
@@ -1069,6 +1300,9 @@ local function tick(t: number, dt: number)
 		if t >= c.nextKnow then
 			c.nextKnow = t + HELI_KNOW
 			know(c, t)
+		end
+		if c.guns then
+			gunship(c, t, who, r)
 		end
 	end
 	shine(c, if r then r.Position - Vector3.new(0, 2.5, 0) else nil)
@@ -1132,6 +1366,7 @@ end
 -- called isn't sent.
 function Helicopter.dismiss()
 	callAt = nil
+	relieving = false
 	local c = craft
 	if c and K and (c.state == "In" or c.state == "On") then
 		depart(c, K.now())
@@ -1146,7 +1381,8 @@ end
 -- Over someone or on its way in to them: nobody's lost the police while it is.
 function Helicopter.hunting(): boolean
 	local c = craft
-	return c ~= nil and (c.state == "In" or c.state == "On") and #wantedList() > 0
+	-- (relieving: the gunship's on its way in the plain one's place.)
+	return ((c ~= nil and (c.state == "In" or c.state == "On")) or (relieving and callAt ~= nil)) and #wantedList() > 0
 end
 
 function Helicopter.bind(kit: any)
@@ -1170,6 +1406,11 @@ function Helicopter.clear()
 	sent, down = 0, 0
 	arrivedIn = nil
 	lastWreck = nil
+	table.clear(leaving)
+	relieving = false
+	for k in fired do
+		fired[k] = 0
+	end
 	if K then
 		setLit(nil)
 	end
@@ -1214,6 +1455,9 @@ end
 --               took, and how long that is of the gun's fire
 --   down        all it has left off it: it goes down
 --   off         gone, and none called
+--   gunship     the gunship called now, whatever the tier (HELI_GUNSHIP)
+--   gunhere     the gunship hung 26 studs in front of you, to look at
+--   pass        the gunship that's up starts a pass now, at whoever its light is on
 function Helicopter.debug(d: { [string]: any })
 	if not HELICOPTER then
 		return
@@ -1225,14 +1469,16 @@ function Helicopter.debug(d: { [string]: any })
 		local a = string.lower(tostring(arg or ""))
 		local t = K.now()
 		local c = craft
-		if a == "call" then
+		if a == "call" or a == "gunship" then
 			if c then
 				return "one's up already"
+			elseif a == "gunship" and not HELI_GUNSHIP then
+				return "HELI_GUNSHIP is off"
 			end
 			calledAt = t
-			launch(t)
+			launch(t, nil, if a == "gunship" then true else nil)
 			return "called: in the air " .. HELI_FROM .. " studs off"
-		elseif a == "here" then
+		elseif a == "here" or a == "gunhere" then
 			local r = K.rootOf(player)
 			if not r then
 				return "no character"
@@ -1241,9 +1487,15 @@ function Helicopter.debug(d: { [string]: any })
 				remove(c)
 			end
 			local at = r.Position + flat(r.CFrame.LookVector).Unit * 26 + Vector3.new(0, 9, 0)
-			launch(t, CFrame.lookAt(at, at + r.CFrame.RightVector))
+			launch(t, CFrame.lookAt(at, at + r.CFrame.RightVector), a == "gunhere")
 			sent -= 1
 			return "one hung in front of you"
+		elseif a == "pass" then
+			if not c or not c.guns or c.state ~= "On" then
+				return "no gunship on station"
+			end
+			c.nextPass = t
+			return "a pass now, if its light's on someone it can fire on"
 		elseif a == "off" then
 			if c then
 				remove(c)
@@ -1297,7 +1549,8 @@ function Helicopter.debug(d: { [string]: any })
 		if c then
 			local r = K.rootOf(player)
 			where = string.format(
-				"%s, hp %g / %d, %.0f studs up%s, its light on %s",
+				"%s%s, hp %g / %d, %.0f studs up%s, its light on %s",
+				if c.guns then "gunship " else "",
 				c.state,
 				c.hp,
 				HELI_HP,
@@ -1317,7 +1570,16 @@ function Helicopter.debug(d: { [string]: any })
 				elseif t < againAt then string.format("the next can be called in %.0f s", againAt - t)
 				else "none called",
 			if arrivedIn then string.format(" · the last was on station %.0f s after its call", arrivedIn) else ""
-		) .. (if lastWreck then " · " .. lastWreck else "")
+		) .. (if lastWreck then " · " .. lastWreck else "") .. (if fired.passes + fired.held > 0
+			then string.format(
+				" · gunship: %d passes, %d bolts, %d caught someone, %.1f hp taken, held its fire %d times",
+				fired.passes,
+				fired.bolts,
+				fired.caught,
+				fired.hp,
+				fired.held
+			)
+			else "")
 	end
 end
 

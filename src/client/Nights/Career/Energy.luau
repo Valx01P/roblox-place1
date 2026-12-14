@@ -65,6 +65,15 @@
 --                                  sparks, embers that hang, thunder; your screen washed green
 --                                  if you're near
 -- (The green fire after it is the server's own parts: server Career/Launchers.)
+-- The gunship's (server Career/Helicopter), 2026-12-14, the owner: "at level 5 the helicopter
+-- appears, but maybe it also tries shooting at you":
+--   "gunTell", heli, mark, seconds, reach, firing  its sights: a red line from each pod's Muzzle
+--                                  to `mark` on the ground, that patch lit red, a disc that
+--                                  tightens to `reach` studs and a tone that climbs the whole
+--                                  `seconds`: its burst falls there next. Its searchlight is red
+--                                  from now until the burst (`firing` seconds more) is over
+--   "gunBolt", from, to, hit       one of its bolts: a red beam from the pod to where it ended, a
+--                                  red flash and sparks there (more where it burned someone)
 -- The laser guns' (server Career/Lasers), 2026-12-14, the owner: "can set you on fire very briefly":
 --   "alight", character, seconds   that body's alight that long: small flames up off its chest
 --                                  and legs, an amber light on it, a hiss. (The bolts themselves
@@ -219,11 +228,11 @@ local function lightning(h: Part, points: { Vector3 })
 	end
 end
 
-local function sparks(h: Part, at: Vector3, n: number)
+local function sparks(h: Part, at: Vector3, n: number, color: Color3?)
 	local a = pin(h, at)
 	local e = Instance.new("ParticleEmitter")
 	e.Texture = SPARKLE
-	e.Color = ColorSequence.new(ARC)
+	e.Color = ColorSequence.new(color or ARC)
 	e.LightEmission = 1
 	e.LightInfluence = 0
 	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 0) })
@@ -1268,6 +1277,103 @@ local function flare(officer: any, seconds: any, look: any)
 	end
 end
 
+-- The gunship's sights, `seconds` before its burst: where it's about to fall.
+local function gunTell(heli: any, mark: any, seconds: any, reach: any, firing: any)
+	if typeof(heli) ~= "Instance" or typeof(mark) ~= "Vector3" or type(seconds) ~= "number" then
+		return
+	end
+	local near = if type(reach) == "number" then reach else 3
+	local h = host(mark, seconds + 0.2)
+	local at = pin(h, mark + Vector3.new(0, 0.5, 0))
+	for _, name in { "GunPodL", "GunPodR" } do
+		local pod = heli:FindFirstChild(name)
+		local muzzle = pod and pod:FindFirstChild("Muzzle")
+		if muzzle and muzzle:IsA("Attachment") then
+			ribbon(h, muzzle, at, LASER, 0.16, 0.3, 0.2).Brightness = 1.5
+		end
+	end
+	-- (Its searchlight, red for the pass: the light they're standing in says so before the lines do.)
+	local was: { [Instance]: any } = {}
+	for _, d in heli:GetDescendants() do
+		if d:IsA("SpotLight") or (d:IsA("Beam") and d.Name == "Shaft") then
+			was[d] = d.Color
+			d.Color = if d:IsA("SpotLight") then LASER else ColorSequence.new(LASER)
+		end
+	end
+	task.delay(seconds + (if type(firing) == "number" then firing else 1.2) + 0.2, function()
+		for d, color in was do
+			if d.Parent then
+				(d :: any).Color = color
+			end
+		end
+	end)
+	local disc = Instance.new("Part")
+	disc.Name = "EnergyFx"
+	disc.Anchored = true
+	disc.CanCollide = false
+	disc.CanQuery = false
+	disc.CanTouch = false
+	disc.CastShadow = false
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Material = Enum.Material.Neon
+	disc.Color = LASER
+	disc.Transparency = 0.7
+	disc.Size = Vector3.new(0.1, near * 5, near * 5)
+	disc.CFrame = CFrame.new(mark + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	disc.Parent = workspace
+	Debris:AddItem(disc, seconds + 0.2)
+	local steady = TweenInfo.new(seconds, Enum.EasingStyle.Linear)
+	TweenService:Create(disc, steady, { Size = Vector3.new(0.1, near * 2, near * 2), Transparency = 0.15 }):Play()
+	local glow = Instance.new("PointLight")
+	glow.Color = LASER
+	glow.Brightness = 3
+	glow.Range = near * 5
+	glow.Shadows = false
+	glow.Parent = at
+	TweenService:Create(glow, steady, { Brightness = 12 }):Play()
+	if Audio then
+		local s = Audio.playAt("TeslaHum", mark, { Volume = 0.6, PlaybackSpeed = 1.5, RollOffMaxDistance = 150 })
+		if s then
+			TweenService:Create(s, steady, { PlaybackSpeed = 4.4 }):Play()
+			Debris:AddItem(s, seconds + 0.1)
+		end
+	end
+end
+
+-- One of the gunship's bolts, from its pod to where it ended.
+local function gunBolt(from: any, to: any, hit: any)
+	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
+		return
+	end
+	local h = host(to, 0.6)
+	local a, b = pin(h, from), pin(h, to)
+	ribbon(h, a, b, Color3.fromRGB(255, 110, 96), 0.2, 0.2, 0).Brightness = 1.6
+	ribbon(h, a, b, LASER, 0.9, 0.9, 0.55).Brightness = 1.2
+	local flash = Instance.new("PointLight")
+	flash.Color = LASER
+	flash.Brightness = 7
+	flash.Range = if hit then 20 else 13
+	flash.Shadows = false
+	flash.Parent = b
+	sparks(h, to + Vector3.new(0, 0.3, 0), if hit then 18 else 8, LASER)
+	task.delay(0.1, function()
+		for _, d in h:GetDescendants() do
+			if d:IsA("Beam") or d:IsA("PointLight") then
+				d:Destroy()
+			end
+		end
+	end)
+	if Audio then
+		Audio.playAt("TeslaCrack", to, {
+			Volume = if hit then 0.8 else 0.5,
+			PlaybackSpeed = rng:NextNumber(2.5, 3),
+			PlaybackRegionsEnabled = true,
+			PlaybackRegion = NumberRange.new(0, 0.3),
+			RollOffMaxDistance = 220,
+		})
+	end
+end
+
 -- The lance's strike: a short arc from its head to `to`.
 local function zap(from: any, to: any, hit: any)
 	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
@@ -1415,6 +1521,10 @@ function Energy.init(ctx)
 				flare(a, b, c)
 			elseif what == "zap" then
 				zap(a, b, c)
+			elseif what == "gunTell" then
+				gunTell(a, b, c, d, e)
+			elseif what == "gunBolt" then
+				gunBolt(a, b, c)
 			elseif what == "field" then
 				field(a, b, c)
 			end
