@@ -16,6 +16,10 @@
 --       on every blade (its C0 holds the blade folded down round the mast; its Transform swings it
 --       out level), Lamp (the status light), and the model's attributes Blades (how many), Fold
 --       (degrees a blade's joint swings from folded to level) and Reach (a blade's, studs).
+--     the jetpack: an Attachment Jet under each rocket's nozzle (its +Y the way the exhaust goes)
+--       holding the ParticleEmitters Pilot (the small flame it flies on), Burn and Smoke (the
+--       rockets lit) and the PointLight Glow, all off as built; the nozzles' Throat discs (lit
+--       with them); Lamp.
 --   The rotor's blades are solid, shaped and few, made to be watched going round (2026-12-14, the
 --   owner: "dude i should be able to see the propeller blades spinning, i dont want to see a blur,
 --   its funnier if they spin and its slow or something looking"): no blur disc, nothing that
@@ -40,6 +44,12 @@ PackLooks.NAMES = {
 	Rotor = "Rotor",
 	Fold = "BladeFold",
 	Lamp = "Lamp",
+	Jet = "Jet",
+	Pilot = "Pilot",
+	Burn = "Burn",
+	Smoke = "Smoke",
+	Glow = "Glow",
+	Throat = "Throat",
 }
 -- The rotor: how many blades, and the degrees one hangs down from level when it's folded (its
 -- Motor6D's C0), at the most; the client's Transform takes it back out. (Not straight down: they
@@ -76,6 +86,14 @@ local TIP = Color3.fromRGB(232, 98, 30)
 local LAMP_OFF = Color3.fromRGB(96, 34, 28)
 local RED = Color3.fromRGB(176, 40, 34)
 local AMBER = Color3.fromRGB(222, 150, 40)
+
+local ROCKET = Color3.fromRGB(190, 40, 32) -- a firework's red
+local ROCKET_DARK = Color3.fromRGB(128, 26, 22)
+local CREAM = Color3.fromRGB(236, 232, 218)
+local SOOT = Color3.fromRGB(46, 44, 44)
+local THROAT_OFF = Color3.fromRGB(70, 44, 36)
+local FIRE_TEX = "rbxasset://textures/particles/fire_main.dds" -- (the engine's own)
+local SMOKE_TEX = "rbxasset://textures/particles/smoke_main.dds"
 
 local UP = CFrame.Angles(0, 0, math.rad(90)) -- a cylinder stood on end (its X along Y)
 
@@ -498,8 +516,218 @@ local function rotorPack(fit: Fit?): (Model, BasePart)
 	return k.model, k.mount
 end
 
+-- The jetpack ----------------------------------------------------------------------------------------
+
+-- What comes out of a nozzle, all off as built (client Career/Packs lights them): the small blue
+-- flame it flies on, the long orange one and its smoke when the rockets are lit, the light they
+-- throw. On the Attachment `at`, down its +Y. `s`: the pack's scale.
+local function exhaust(at: Attachment, s: number)
+	local N = PackLooks.NAMES
+	local function emitter(name: string, texture: string): ParticleEmitter
+		local e = Instance.new("ParticleEmitter")
+		e.Name = name
+		e.Texture = texture
+		e.Enabled = false
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Rotation = NumberRange.new(0, 360)
+		e.LightInfluence = 0
+		e.Parent = at
+		return e
+	end
+	local pilot = emitter(N.Pilot, FIRE_TEX)
+	pilot.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(150, 200, 255)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 190, 90)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 110, 40)),
+	})
+	pilot.LightEmission = 1
+	pilot.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.34 * s),
+		NumberSequenceKeypoint.new(1, 0.06 * s),
+	})
+	pilot.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	pilot.Lifetime = NumberRange.new(0.12, 0.2)
+	pilot.Speed = NumberRange.new(6, 9)
+	pilot.SpreadAngle = Vector2.new(6, 6)
+	pilot.Rate = 46
+	pilot.LockedToPart = true -- (a flame on its nozzle, however fast the nozzle's going)
+	local burn = emitter(N.Burn, FIRE_TEX)
+	burn.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 244, 200)),
+		ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 170, 60)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(210, 60, 24)),
+	})
+	burn.LightEmission = 0.9
+	burn.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.5 * s),
+		NumberSequenceKeypoint.new(0.3, 1.25 * s),
+		NumberSequenceKeypoint.new(1, 0.25 * s),
+	})
+	burn.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0.7, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	burn.Lifetime = NumberRange.new(0.28, 0.46)
+	burn.Speed = NumberRange.new(15, 21)
+	burn.SpreadAngle = Vector2.new(9, 9)
+	burn.RotSpeed = NumberRange.new(-120, 120)
+	burn.Rate = 95
+	burn.LockedToPart = true -- (...and the long one: five to nine studs of it behind the nozzle at any speed)
+	local smoke = emitter(N.Smoke, SMOKE_TEX)
+	smoke.Color = ColorSequence.new(Color3.fromRGB(178, 174, 168), Color3.fromRGB(96, 94, 92))
+	smoke.LightEmission = 0
+	smoke.LightInfluence = 1
+	smoke.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.7 * s),
+		NumberSequenceKeypoint.new(1, 3.6 * s),
+	})
+	smoke.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.5),
+		NumberSequenceKeypoint.new(0.6, 0.78),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	smoke.Lifetime = NumberRange.new(1, 1.7)
+	smoke.Speed = NumberRange.new(10, 16)
+	smoke.Drag = 2.2
+	smoke.SpreadAngle = Vector2.new(14, 14)
+	smoke.RotSpeed = NumberRange.new(-50, 50)
+	smoke.Acceleration = Vector3.new(0, 2, 0)
+	smoke.Rate = 70 -- (left behind where it was made: a trail, a puff every few studs at full speed)
+	local glow = Instance.new("PointLight")
+	glow.Name = N.Glow
+	glow.Color = Color3.fromRGB(255, 168, 80)
+	glow.Brightness = 2.4
+	glow.Range = 18
+	glow.Shadows = false
+	glow.Enabled = false
+	glow.Parent = at
+end
+
+-- Two fat red rockets side by side on a back plate, each a firework's shape (a domed top and a
+-- pointed cream nose, a white band, two stub fins, a flared black nozzle under it), the bare
+-- alloy fuel tank between them with its gauge and valve, and the pipes across. No arms: your
+-- hands stay free.
+local function jetPack(fit: Fit?): (Model, BasePart)
+	local k = kit("Jetpack", fit)
+	local f = k.fit
+	local s = k.s
+	local N = PackLooks.NAMES
+	local V = Vector3.new
+	harness(k)
+
+	local rx = math.clamp(f.width / 2 - 0.5, 0.36, 0.52) -- a rocket's middle, out from the spine
+	local dia = math.min(0.56, rx * 2 - 0.04) -- (the two never meet)
+	local rz = 0.2 + dia / 2
+	local top, bot = math.min(0.55, f.height / 2 - 0.2), -math.max(0.95, f.waist)
+	local mid, tall = (top + bot) / 2, top - bot
+	-- (the plate they're bolted to, its carry handle, the two brackets a side)
+	box(k, "Plate", V(rx * 2 + dia * 0.7, tall * 0.86, 0.1), V(0, mid, 0.15), FRAME, METAL)
+	tube(k, "Handle", 0.07, V(-rx * 0.6, top + 0.1, 0.24), V(rx * 0.6, top + 0.1, 0.24), FRAME, METAL)
+	for _, side in { -1, 1 } do
+		local x = side * rx
+		tube(
+			k,
+			"HandleLeg",
+			0.07,
+			V(side * rx * 0.6, top + 0.1, 0.24),
+			V(side * rx * 0.6, top - 0.1, 0.2),
+			FRAME,
+			METAL
+		)
+		for _, y in { top - 0.25, bot + 0.3 } do
+			box(k, "Bracket", V(dia + 0.06, 0.09, 0.16), V(x, y, 0.22), STEEL, METAL)
+		end
+		-- The rocket: the body, the dome and the nose, the bands.
+		post(k, "Rocket", dia, tall, V(x, mid, rz), ROCKET, SMOOTH)
+		ball(k, "Dome", dia, V(x, top, rz), ROCKET, SMOOTH)
+		post(k, "NoseBase", dia * 0.74, 0.16, V(x, top + dia * 0.3, rz), CREAM, SMOOTH)
+		post(k, "NoseMid", dia * 0.5, 0.16, V(x, top + dia * 0.3 + 0.14, rz), CREAM, SMOOTH)
+		ball(k, "NoseTip", dia * 0.36, V(x, top + dia * 0.3 + 0.24, rz), TIP, SMOOTH)
+		post(k, "Band", dia + 0.02, 0.13, V(x, top - 0.28, rz), CREAM, SMOOTH)
+		post(k, "BandLow", dia + 0.02, 0.07, V(x, bot + 0.2, rz), ROCKET_DARK, SMOOTH)
+		post(k, "Skirt", dia + 0.03, 0.08, V(x, bot + 0.02, rz), FRAME, METAL)
+		-- (a row of rivets down its back, the stencil plate)
+		for i = 0, 3 do
+			ball(k, "Rivet", 0.05, V(x, bot + 0.42 + i * (tall - 0.9) / 3, rz + dia / 2), ALLOY, METAL)
+		end
+		box(k, "Stencil", V(0.2, 0.1, 0.012), V(x, top - 0.52, rz + dia / 2 - 0.004), CREAM, SMOOTH)
+		-- The two stub fins: one out to the side, one straight back, swept.
+		k.part(
+			"Fin",
+			V(0.3, 0.44, 0.035),
+			CFrame.new(x + side * (dia / 2 + 0.1), bot + 0.24, rz) * CFrame.Angles(0, 0, side * math.rad(-16)),
+			CREAM,
+			SMOOTH
+		)
+		k.part(
+			"Fin",
+			V(0.035, 0.44, 0.3),
+			CFrame.new(x, bot + 0.24, rz + dia / 2 + 0.1) * CFrame.Angles(math.rad(16), 0, 0),
+			CREAM,
+			SMOOTH
+		)
+		-- The nozzle: a neck, and a bell that flares in three steps; the throat inside it.
+		post(k, "Neck", dia * 0.46, 0.14, V(x, bot - 0.07, rz), STEEL, METAL)
+		for i = 1, 3 do
+			post(k, "Bell", dia * (0.46 + i * 0.13), 0.085, V(x, bot - 0.1 - i * 0.08, rz), SOOT, METAL)
+		end
+		local throat = post(k, N.Throat, dia * 0.6, 0.02, V(x, bot - 0.385, rz), THROAT_OFF, SMOOTH)
+		throat.CastShadow = false
+		local jet = Instance.new("Attachment")
+		jet.Name = N.Jet
+		-- (down, and a little out behind: its +Y is the way the exhaust goes)
+		jet.CFrame = CFrame.new(V(x, bot - 0.4, rz) * s) * CFrame.Angles(math.rad(168), 0, 0)
+		jet.Parent = k.mount
+		exhaust(jet, s)
+		-- (the feed pipe over from the tank)
+		tube(
+			k,
+			"Feed",
+			0.06,
+			V(side * 0.1, top - 0.02, rz + 0.04),
+			V(x - side * dia * 0.3, top + 0.02, rz),
+			STEEL,
+			METAL
+		)
+	end
+	-- The tank between them: bare alloy, a ball at each end, the valve on top, the gauge and the
+	-- status light on its back.
+	local td = math.min(0.36, rx * 2 - dia + 0.2)
+	local tz = rz + dia / 2 - td / 2 + 0.03
+	local tTop, tBot = top - 0.22, bot + 0.38
+	post(k, "Tank", td, tTop - tBot, V(0, (tTop + tBot) / 2, tz), ALLOY, METAL)
+	ball(k, "TankTop", td, V(0, tTop, tz), ALLOY, METAL)
+	ball(k, "TankEnd", td, V(0, tBot, tz), ALLOY, METAL)
+	post(k, "Valve", 0.1, 0.12, V(0, tTop + td / 2 + 0.03, tz), STEEL, METAL)
+	box(k, "ValveWheel", V(0.2, 0.03, 0.2), V(0, tTop + td / 2 + 0.1, tz), RED, SMOOTH)
+	k.part(
+		"Gauge",
+		V(0.03, 0.2, 0.2),
+		CFrame.new(0, (tTop + tBot) / 2 + 0.12, tz + td / 2) * CFrame.Angles(0, math.rad(90), 0),
+		CREAM,
+		SMOOTH,
+		CYL
+	)
+	k.part(
+		"Needle",
+		V(0.02, 0.09, 0.012),
+		CFrame.new(0.02, (tTop + tBot) / 2 + 0.14, tz + td / 2 + 0.018) * CFrame.Angles(0, 0, math.rad(-35)),
+		RED,
+		SMOOTH
+	)
+	box(k, "TankStrap", V(td + 0.03, 0.07, td + 0.03), V(0, (tTop + tBot) / 2 - 0.16, tz), FRAME, SMOOTH)
+	local lamp = ball(k, N.Lamp, 0.1, V(0, (tTop + tBot) / 2 - 0.3, tz + td / 2), LAMP_OFF, SMOOTH)
+	lamp.CastShadow = false
+	return k.model, k.mount
+end
+
 local BUILDERS: { [string]: (fit: Fit?) -> (Model, BasePart) } = {
 	RotorPack = rotorPack,
+	Jetpack = jetPack,
 }
 
 -- Contract -------------------------------------------------------------------------------------------

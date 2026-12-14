@@ -4962,8 +4962,12 @@ switch.
   guard in the air the player flew on; killed or cuffed, the pack went off. Not tried: a
   second player's view of the blades or of a crash, the sounds by ear, a reload with a gun
   that is not the tester's endless one, touch and a gamepad, a real server's latency (a slow
-  connection will feel a wall's leftovers as a bump), a dive through a roof, a mailbox, a bin
-  or a pane. Known edges: indoors at under 70 the furniture stops you, as it would on foot; a
+  connection will feel a wall's leftovers as a bump), a dive through a roof or a pane. Tried
+  later the same day, with the jetpack's commit: a mailbox stopped the flyer dead (its post
+  gave, its box did not), and low along a street the look-ahead saw the road before the
+  mailbox; both are fixed for both packs (the jetpack's entry below), and after it the rotor
+  pack went through a bin and then a mailbox at 90 studs/s, nosing down, for a tenth each and
+  no stop. Known edges: indoors at under 70 the furniture stops you, as it would on foot; a
   shot fired at full speed starts from where the server has your head, a rule the guns
   already had; your own crash's rubble stays walk-through on your own screen. `ROTOR_PACK =
   false`: no gear line, nothing handed to testers, no square, nothing on a back, and J does
@@ -4973,3 +4977,91 @@ switch.
   take`, `pack on [rotor]` and `pack off` (as the square does), `pack fly [rotor]` (on now,
   anywhere in a session), `pack info` (the numbers, why it last went off, and the last six
   things you flew into with what each cost).
+- **The jetpack: two rockets on your back, and Sprint in the air lights them** (`JETPACK = true`,
+  `src/shared/Nights/Career.luau`, `PACKS.Jetpack`; the rotor pack's four files, server
+  `Career/Packs.luau` and `Career/PackLooks.luau`, client `Career/Packs.luau` and
+  `Career/Flight.luau`; 2026-12-14). The owner: "and also a jetpack, which would be like the
+  upgraded version and lets you sprint in the sky with rocket bursts, you can also crash into
+  homes like you're driving a car with it and whatever else", then "give that to us by default for
+  testing" and "with both the jetpack and helicopter backpack, you should be able to hold a gun
+  and shoot from the air as well". The Bottle Rocket jetpack is the rotor pack's upgrade and is
+  the same kind of thing: gear in the store's GEAR list, the line under the rotor pack's, $6,500
+  (the scooter is $750, the rotor pack $3,000); bought once, saved in the same generic store as
+  every tool (no new key in `Data.luau`), the bring box, lost on a job like any tool; testers are
+  handed it by the existing `Data.testUnlock`. It is worn on your back, built in code from shaped
+  parts (two red rockets with cream noses, bands and fins, flared nozzles, an alloy tank with a
+  gauge between them), and its hotbar square is a switch (JET ON with a green edge while it runs);
+  J or a pad's d-pad left does the same. With both packs brought the jetpack is the one on your
+  back and the one J switches; each square switches its own pack and puts that one on your back.
+  On a job only. Switched on, a small blue pilot flame burns under each rocket and 0.6 s later
+  your feet leave the ground; then it is the oxygen's flight at the oxygen's own speeds and no
+  fire: 110 studs/s (83 mph) where you look, 55 up (Space) and down (C), 0.55 s to full speed, the
+  oxygen's ceiling, for as long as you like, with whatever you hold still in your hands. Set down
+  and you walk with it idling; switched off in the air you fall, and that fall counts. It goes off
+  by itself in the same cases as the rotor pack.
+  **The air sprint.** Hold Sprint while it is flying you (Shift, a pad's left stick pressed, the
+  Run button on touch) and the rockets light: 180 studs/s (135 mph, `Boost`) where you look,
+  forward held or not, reached in 0.3 s, with long orange flames, smoke, a glow, the nozzles'
+  throats lit, a hiss that becomes a roar and a thump as they catch. A full tank burns for 3 s
+  (`Fuel`). Let go, or run dry, and they are out and you are back to 110. The tank starts to fill
+  0.8 s after a burn and takes 6 s from empty (`RefillWait`, `Refill`); a new burn needs 0.5 s of
+  fuel in it (`FuelMin`), so Sprint held on a dry tank fires half-second bursts about 2.3 s apart.
+  The tank that counts is the server's (player attributes `CareerPackBoost` and `CareerPackFuel`;
+  the wearer's client counts along for the feel and is put right by it), and switching the pack
+  off and on again fills nothing. A small amber bar at the top of the speed panel is the tank, red
+  when there is too little in it for a burn; the panel reads Rockets while they burn and its hint
+  line says "Shift: rockets". No text pops up. Lit, it is heard from 130 studs (80 unlit). On your
+  feet with the pack idling, Sprint is the ordinary sprint. You can shoot during a burn.
+  **It goes through things as the rotor pack does** (`PACKS_RAM`, the same rules, the same costs,
+  the same one entry point `Ram.knock`; nothing more was changed in `Career/Ram.luau`, and
+  `Career/Demolish.luau` is untouched): going 85 studs/s (64 mph, `Ram`) or more. A wall is a
+  fifth of your speed, 0.3 s carried on and 2.5 hp for each 100 studs/s, rounded down (2 hp unlit,
+  4 hp lit, never the last hp), so unlit one wall leaves you at 88 and still going through whoever
+  stands behind it, and lit 180 becomes 144, then 115, then 92: three things in a row before the
+  fourth stops you. Lamps, mailboxes, signs, bins, fences and people are as for the rotor pack.
+  Two things changed for both packs with this commit. A lamp, a mailbox or a bin that goes down
+  now lets you through whole: before, its post gave and its box stopped you dead. And the
+  look-ahead looks past the ground or a ceiling met at a glance (`PACK_CRASH.Skim = 0.4`: nosing
+  down 24 degrees at the most) and remembers for half a second what it has looked past: before,
+  low along a street it saw the road, the kerb and the knocked mailbox's pieces first and never
+  got to the bin behind them.
+  Seen by the agent in the test window. A tester starts a job owning and bringing both packs with
+  the jetpack on their back, squares 8 ROTOR PACK and 9 JETPACK. Timed: 55 studs/s up; 110 flat
+  out inside 0.55 s; with Sprint from a standstill 180 inside 0.3 s; a full tank burned for 3.0 to
+  3.1 s and the speed was back to 110 within 0.4 s; the tank filled at half a second of fuel a
+  second, dry to full in about 6 s after the 0.8 s wait; Sprint held for 9 s gave a 3 s burn and
+  then half-second burns about 2.3 s apart; on foot with the pack idling Sprint gave the ordinary
+  20 studs/s and no rockets. Pictures show the pack from behind and from the side, the pilot
+  flames, and the long flames and smoke with the panel at 135 MPH, Rockets, and the bar part used.
+  Flown unlit at 110 into a house: the wall for 2 hp and down to 88, then the homeowner behind it
+  knocked flat at 88. Lit: through a roof space at 180 (144 after the roof, 115 after the chimney,
+  out the far side, 7 hp in all); through a wall at 180, the homeowner at 144 and a refrigerator
+  at 115, out the far side at 92; an officer knocked flat. A street lamp went down for 40% of the
+  speed, full speed again 0.3 s later; a mailbox and a bin for a tenth each and no stop, unlit at
+  110 and lit at 180, low along the street; a sign and a yard fence the same, unlit. Four pistol
+  shots fired at 180 studs/s with the rockets lit each ended within 0.02 studs of the crosshair's
+  line. Switched off 54 studs up: hit the ground at 126 studs/s and went down (Fell). In the
+  store, without the tester's ownership: the line "Bottle Rocket jetpack $6,500 · Yours till it's
+  lost" under the rotor pack with the pack's own picture, and the order took the balance from
+  $10,000 to $3,500. No console errors from the packs in any run.
+  Not tried: a second player's view of the flames or of a burn (one client only), the sounds by
+  ear, touch and a gamepad (they come through the game's own Sprint binding; not pressed), a real
+  server's latency (the wearer's own count of the tank against the server's, and a wall's
+  leftovers felt as a bump), a creature or a pane at rocket speed, a purchase kept from one
+  session to the next (the test place saves nothing). Known edges: the server takes a crash at no
+  more than the best speed it saw of you in the last second plus 14, so something hit in the first
+  half second of a burn counts at less than 180 (seen: a lamp at 110, an officer at 112); a fence
+  and the wall behind it within 0.2 s are one hit by the car's own rule, so the wall is free
+  (seen: a whole house crossed at 110 for one kitchen worktop); the low footing under a house is a
+  slab and stops you, so go in above the floor (seen); a wall met slower than 85 stops you and
+  costs nothing.
+  `JETPACK = false`: no gear line, nothing handed to testers, no square, nothing on a back, no
+  rockets; the rotor pack is as it was, and Sprint held does nothing to it (seen: a clean start,
+  no jetpack attribute or instance anywhere, the rotor pack flown at 90 through a bin and a
+  mailbox). `ROTOR_PACK = false` with the jetpack on leaves the jetpack alone in the list, the
+  line under the scooter's (seen: a clean start). `PACKS_RAM = false`: the jetpack breaks nothing
+  either (seen: 180 studs/s into a wall, stopped, nothing broken, no hp lost). Debug, beside the
+  rotor pack's: `night career pack [jet]`, `pack on jet`, `pack fly jet`, `pack fuel [seconds]`
+  (the tank of the jetpack that is on, full by default), and `pack info` now gives the rockets'
+  numbers, whether they are lit, the fuel and how many times they were lit this flight. From
+  `tools/studio/dbg.py` the words after `pack` go in quotes as one argument: `pack "fuel 0"`.

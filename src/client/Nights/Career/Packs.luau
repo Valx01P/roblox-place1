@@ -18,7 +18,18 @@
 --     slow, stagger): that share of your speed gone, and for the stagger you're carried on the way
 --     you were going, wobbling, whatever you hold. What doesn't give stops you, as ever. The
 --     chunks a wall goes to don't (on your own client they don't collide while a pack's on).
---   • A small panel while it's on (bottom right, the scooter's place): your speed and the keys.
+--     The sweep looks past what won't stop you: the ground or a ceiling met at a glance
+--     (PackCrash.Skim: low along a street the next thing is the mailbox, not the road), what's
+--     down, loose or let through already.
+--   • The rockets (a jetpack's: Shared's Boost and Fuel). Sprint held while it's flying you (Shift,
+--     a pad's left stick pressed; on touch the Run button) lights them: you go Boost flat out
+--     where you look, forward held or not, and the tank runs down; let go, or dry, and they're
+--     out, and it fills again. Held on a dry tank they catch again as soon as there's FuelMin in
+--     it: bursts. The server's told ("Drive" { career = "Pack", act = "boost", on }) and keeps the
+--     tank that counts (player attrs CareerPackBoost, CareerPackFuel); yours here is for the feel
+--     and the bar, and is put right by its.
+--   • A small panel while it's on (bottom right, the scooter's place): your speed and the keys,
+--     and a jetpack's tank as a bar.
 --   • Everyone's packs (the model CareerPackWorn in a character), on every client, the wearer's
 --     own included: the blades swing out and the rotor turns (its Motor6D's Transform, as client
 --     Career/Scooter turns everyone's wheels), slowly: Shared's Turns a second in the air,
@@ -28,6 +39,10 @@
 --     propeller blades spinning, i dont want to see a blur, its funnier if they spin and its slow
 --     or something looking"). The status light; near the ground, a little dust; the small motor
 --     chugging and a soft chop as each blade goes by (one you can count), heard from where it is.
+--     A jetpack has no rotor: a small blue pilot flame under each rocket while it's on, and with
+--     player attr CareerPackBoost the long orange flames, the smoke and the light, the nozzles'
+--     throats glowing, a hiss that becomes a roar and a thump as they catch (server
+--     Career/PackLooks built the emitters, off; they're only switched here).
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -52,6 +67,8 @@ local inited = false
 local WORN = "CareerPackWorn" -- (server Career/Packs: the model in a character)
 local ON = "CareerPack"
 local DENIED = "CareerPackDenied"
+local BOOST = "CareerPackBoost" -- (a jetpack's rockets are lit: the server's word, everyone's flames)
+local FUEL = "CareerPackFuel" -- (...and its tank, seconds of burn, at each light and cut)
 local KEY = Enum.KeyCode.J -- the switch's own key...
 local PAD = Enum.KeyCode.DPadLeft -- ...and a pad's
 local BLOCKED = {
@@ -78,6 +95,10 @@ local CHOP_FROM = 0.2 -- turns a second: slower than this, a blade going by make
 local DUST_UNDER = 12 -- studs over the ground: nearer, it lifts a little dust off it
 local LAMP_ON = Color3.fromRGB(120, 230, 140)
 local LAMP_OFF = Color3.fromRGB(96, 34, 28)
+local THROAT_ON = Color3.fromRGB(255, 150, 60) -- a nozzle's throat, the pack on
+local THROAT_OFF = Color3.fromRGB(70, 44, 36)
+local FUEL_OK = Color3.fromRGB(240, 170, 60) -- the tank's bar
+local FUEL_LOW = Color3.fromRGB(214, 70, 50) -- ...with less in it than a burn needs
 local SMOKE_TEX = "rbxasset://textures/particles/smoke_main.dds" -- (the engine's own)
 
 -- Each pack's flight, to client Career/Flight.
@@ -97,11 +118,17 @@ for id, P in Shared.Packs do
 	}
 end
 
+type Jet = { pilot: ParticleEmitter?, burn: ParticleEmitter?, smoke: ParticleEmitter?, glow: PointLight? }
 type View = {
 	model: Model,
 	char: Model,
 	id: string,
 	mount: BasePart,
+	jets: { Jet }, -- (a jetpack's nozzles)
+	throats: { BasePart },
+	flame: string?, -- "pilot" | "lit" | nil: what the nozzles are doing, as last set
+	roar: Sound?, -- (a jetpack's loop)
+	roarK: number, -- 0 a hiss .. 1 a roar
 	rotor: Motor6D?,
 	folds: { Motor6D },
 	blades: number, -- how many (a chop for each, and where they come to rest)
@@ -125,6 +152,10 @@ local crashAt = 0 -- (when your client last told the server of something in your
 local fastAt = 0 -- (when you were last going your pack's Ram or more)
 local staggerFrom, staggerUntil = 0, 0 -- (a crash's stagger: carried on, wobbling)
 local word: Flight.Step = {} -- (this frame's word to Flight.step)
+local boostHeld = false -- (Sprint, held while a jetpack's flying you)
+local boosting = false -- (the rockets, as your own client has them)
+local fuel = 0 -- (seconds of burn in the tank, as your own client counts it)
+local burnEnd = -99 -- (when they last went out)
 local lastPressed: string? = nil -- (the square pressed last: the one that blinks if it's refused)
 local hud: { [string]: any } = {}
 
@@ -290,6 +321,12 @@ end
 -- header's "Into things"). One word a Gap; the server's the judge of what gives.
 local crashParams = RaycastParams.new()
 crashParams.FilterType = Enum.RaycastFilterType.Exclude
+-- (What it has looked past, kept for PASSED_FOR seconds: the ground, what's down or thrown, what
+-- lets you through. Found again every frame, a kerb, a lawn and a knocked mailbox's three pieces
+-- would use up the frame's sweeps before the bin behind them was ever seen.)
+local PASSED_FOR, PASSED_MAX, SWEEPS = 0.5, 60, 8
+local passed: { Instance } = {}
+local passedAt = 0
 local function crashStep(P: any, c: Model, r: BasePart)
 	local ram = P.Ram
 	local now = os.clock()
@@ -314,16 +351,29 @@ local function crashStep(P: any, c: Model, r: BasePart)
 	local dir = way.Unit
 	local box = CFrame.lookAt(r.Position, r.Position + dir)
 	local reach = dir * (math.max(speed, ram) * CRASH.Look + CRASH.Reach)
-	local ignore: { Instance } = { c }
-	for _ = 1, 5 do
+	if passed[1] ~= c or now - passedAt > PASSED_FOR or #passed > PASSED_MAX then
+		passed = { c }
+		passedAt = now
+	end
+	local ignore = passed
+	for _ = 1, SWEEPS do
 		crashParams.FilterDescendantsInstances = ignore
 		local res = workspace:Blockcast(box, CRASH.Sweep, reach, crashParams)
 		local part = res and res.Instance
-		if not res or not part or not part:IsA("BasePart") or part:IsA("Terrain") then
+		if not res or not part or not part:IsA("BasePart") then
 			return
 		end
+		-- (The ground you skim, nosing down a little, or a ceiling you fly along: a road, its kerb
+		-- and painted lines, a lawn. Met on its flat face at a glance it won't stop you, and the
+		-- server has nothing to say of it, so it's looked past: the next thing in your way is the
+		-- mailbox, not the road.)
+		local n = res.Normal
+		local skim = math.abs(n.Y) > 0.7 and -n:Dot(dir) < CRASH.Skim
+		if part:IsA("Terrain") and not skim then
+			return -- (a hillside: nobody's to ask about)
+		end
 		local kind, who = whoOf(part)
-		if kind == "none" or (kind == nil and (not part.CanCollide or isLoose(part))) then
+		if kind == "none" or (kind == nil and (skim or not part.CanCollide or isLoose(part))) then
 			table.insert(ignore, who or part)
 		else
 			crashAt = now
@@ -405,16 +455,49 @@ local function onCrash(slow: any, stagger: any, who: any, through: any)
 	end
 end
 
--- This frame's word to Flight.step: staggered, you're carried on and thrown about (it dies away).
-local function stepWord(): Flight.Step?
+-- A jetpack's rockets, this frame (the header): lit or not, and the tank. `flying`: it has you in
+-- the air. True while they burn.
+local function boostStep(P: any, dt: number, flying: boolean): boolean
 	local now = os.clock()
-	if now >= staggerUntil then
+	local C = ctx and ctx.Controls
+	local held = boostHeld or (C ~= nil and typeof(C.isSprinting) == "function" and C.isSprinting() == true)
+	local want = held and flying
+	local was = boosting
+	if boosting and (not want or fuel <= 0) then
+		boosting = false
+		burnEnd = now
+	elseif not boosting and want and fuel >= P.FuelMin then
+		boosting = true
+	end
+	if boosting ~= was then
+		Net.Request:FireServer("Drive", { career = "Pack", act = "boost", on = boosting })
+	end
+	if boosting then
+		fuel = math.max(0, fuel - dt)
+	elseif fuel < P.Fuel and now - burnEnd >= P.RefillWait then
+		fuel = math.min(P.Fuel, fuel + dt * P.Fuel / P.Refill)
+	end
+	return boosting
+end
+
+-- This frame's word to Flight.step: the rockets lit, you go their speed where you look; staggered,
+-- you're carried on and thrown about (it dies away).
+local function stepWord(P: any, lit: boolean): Flight.Step?
+	local now = os.clock()
+	local staggered = now < staggerUntil
+	if not staggered and not lit then
 		return nil
 	end
-	local k = (staggerUntil - now) / math.max(staggerUntil - staggerFrom, 0.05)
-	local a = math.rad(CRASH.Wobble) * k
-	word.coast = true
-	word.tilt = CFrame.Angles(math.sin(now * 31) * a * 0.6, 0, math.sin(now * 23 + 1) * a)
+	word.coast, word.tilt, word.speed, word.ramp, word.lean, word.thrust = nil, nil, nil, nil, nil, nil
+	if lit then
+		word.speed, word.ramp, word.lean, word.thrust = P.Boost, P.BoostRamp, P.BoostLean, true
+	end
+	if staggered then
+		local k = (staggerUntil - now) / math.max(staggerUntil - staggerFrom, 0.05)
+		local a = math.rad(CRASH.Wobble) * k
+		word.coast = true
+		word.tilt = CFrame.Angles(math.sin(now * 31) * a * 0.6, 0, math.sin(now * 23 + 1) * a)
+	end
 	return word
 end
 
@@ -422,13 +505,21 @@ local function fly(dt: number)
 	local on = Shared.packOn(player)
 	local want = if on then SPECS[on] else nil
 	local have = flyingSpec()
+	local P = if on then Shared.Packs[on] else nil
+	local lit = false
+	if P and P.Boost then
+		lit = boostStep(P, dt, have ~= nil and have == want)
+	elseif boosting then
+		boosting = false -- (the pack's off: the server put them out with it)
+		burnEnd = os.clock()
+	end
 	if have then
 		if have ~= want or not armed() then
 			Flight.disengage()
-		elseif Flight.step(dt, stepWord()) and on then
+		elseif Flight.step(dt, stepWord(P, lit)) and on then
 			local c, _, r = bodyOf()
 			if c and r then
-				crashStep(Shared.Packs[on], c, r)
+				crashStep(P, c, r)
 			end
 		end
 		return
@@ -491,6 +582,16 @@ local function hintText(): string
 	return "W where you look · Space up · C down · J off"
 end
 
+-- ...of a pack with rockets.
+local function hintBoost(): string
+	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
+		return "A up · B down · left stick pressed: rockets · d-pad left: off"
+	elseif Theme.isTouch() then
+		return "Up · Down · Run: rockets · its square: off"
+	end
+	return "Space up · C down · Shift: rockets · J off"
+end
+
 local function buildHud()
 	local gui = Theme.screen("CareerPackHUD", 6)
 	local touch = Theme.isTouch()
@@ -533,6 +634,23 @@ local function buildHud()
 		Text = "",
 		Parent = panel,
 	})
+	-- (a jetpack's tank: a thin bar over the pack's state, hidden for a pack with no rockets)
+	local tankBar = Instance.new("Frame")
+	tankBar.Name = "Tank"
+	tankBar.AnchorPoint = Vector2.new(1, 0)
+	tankBar.Position = UDim2.new(1, -14, 0, 12)
+	tankBar.Size = UDim2.fromOffset(96, 6)
+	tankBar.BackgroundColor3 = Color3.fromRGB(58, 58, 62)
+	tankBar.BorderSizePixel = 0
+	tankBar.Visible = false
+	tankBar.Parent = panel
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = FUEL_OK
+	fill.BorderSizePixel = 0
+	fill.Parent = tankBar
+	hud.tank, hud.fill = tankBar, fill
 	hud.hint = Theme.label({
 		Name = "Hint",
 		Position = UDim2.fromOffset(14, 58),
@@ -558,11 +676,21 @@ local function updateHud()
 	local _, _, r = bodyOf()
 	local speed = if flyingSpec() and r then r.AssemblyLinearVelocity.Magnitude else 0
 	hud.speed.Text = tostring(math.floor(speed * Vehicles.SpeedScale + 0.5))
-	local name = if flyingSpec() then "Flying" elseif Shared.packFlying(player) then "Idling" else "Starting"
+	local P = Shared.Packs[on]
+	local name = if boosting
+		then "Rockets"
+		elseif flyingSpec() then "Flying"
+		elseif Shared.packFlying(player) then "Idling"
+		else "Starting"
 	if hud.name.Text ~= name then
 		hud.name.Text = name
 	end
-	local hint = hintText()
+	hud.tank.Visible = P.Boost ~= nil
+	if P.Boost then
+		hud.fill.Size = UDim2.fromScale(math.clamp(fuel / P.Fuel, 0, 1), 1)
+		hud.fill.BackgroundColor3 = if fuel < P.FuelMin and not boosting then FUEL_LOW else FUEL_OK
+	end
+	local hint = if P.Boost then hintBoost() else hintText()
 	if hud.hint.Text ~= hint then
 		hud.hint.Text = hint
 	end
@@ -576,7 +704,7 @@ local function drop(p: Player)
 		return
 	end
 	views[p] = nil
-	for _, x in { v.dustAt, v.motor } :: { Instance? } do
+	for _, x in { v.dustAt, v.motor, v.roar } :: { Instance? } do
 		if x then
 			x:Destroy()
 		end
@@ -610,6 +738,9 @@ local function bind(model: Model, char: Model): View?
 		id = id,
 		mount = mount,
 		folds = {},
+		jets = {},
+		throats = {},
+		roarK = 0,
 		blades = math.max(1, math.floor(tonumber(model:GetAttribute("Blades")) or 1)),
 		rate = 0,
 		angle = 0,
@@ -626,6 +757,17 @@ local function bind(model: Model, char: Model): View?
 			end
 		elseif d:IsA("BasePart") and d.Name == "Lamp" then
 			v.lamp = d
+		elseif d:IsA("BasePart") and d.Name == "Throat" then
+			table.insert(v.throats, d)
+		elseif d:IsA("Attachment") and d.Name == "Jet" then
+			local pilot, burn, smoke = d:FindFirstChild("Pilot"), d:FindFirstChild("Burn"), d:FindFirstChild("Smoke")
+			local glow = d:FindFirstChild("Glow")
+			table.insert(v.jets, {
+				pilot = if pilot and pilot:IsA("ParticleEmitter") then pilot else nil,
+				burn = if burn and burn:IsA("ParticleEmitter") then burn else nil,
+				smoke = if smoke and smoke:IsA("ParticleEmitter") then smoke else nil,
+				glow = if glow and glow:IsA("PointLight") then glow else nil,
+			})
 		end
 	end
 	return v
@@ -711,8 +853,101 @@ local function chop(v: View, own: boolean, k: number)
 	end
 end
 
+-- A jetpack's rockets, heard: one loop on the pack, a hiss on the pilot flames and a roar lit.
+local function roarFor(v: View, near: boolean, own: boolean, on: boolean, lit: boolean, dt: number)
+	local A = ctx and ctx.Audio
+	if not near or not on or not A or typeof(A.loopAt) ~= "function" then
+		if v.roar then
+			v.roar:Destroy()
+			v.roar = nil
+		end
+		v.roarK = 0
+		return
+	end
+	if not v.roar then
+		local ok, s = pcall(A.loopAt, "CareerPackJet", v.mount, {
+			Volume = 0,
+			PlaybackSpeed = 1.3,
+			RollOffMinDistance = 10,
+			RollOffMaxDistance = 200,
+		})
+		v.roar = if ok then s else nil
+	end
+	local to = if lit then 1 else 0
+	v.roarK += math.clamp(to - v.roarK, -dt / 0.35, dt / 0.12) -- (up in a snap, down a little slower)
+	if v.roar then
+		local k = v.roarK
+		v.roar.Volume = (if own then 0.07 else 0.12) + (if own then 0.3 else 0.5) * k
+		v.roar.PlaybackSpeed = 1.3 - 0.78 * k
+	end
+end
+
+-- A jetpack, as everyone sees it: the pilot flames while it's on, the rockets while they're lit.
+local function jetStep(v: View, p: Player, dt: number, camPos: Vector3)
+	local hum = v.char:FindFirstChildOfClass("Humanoid")
+	local on = p:GetAttribute(ON) == v.id and hum ~= nil and hum.Health > 0
+	local lit = on and p:GetAttribute(BOOST) == true
+	local flame = if lit then "lit" elseif on and Shared.packFlying(p) then "pilot" else nil
+	local near = (v.mount.Position - camPos).Magnitude < EARSHOT
+	if flame ~= v.flame then
+		local was = v.flame
+		v.flame = flame
+		for _, j in v.jets do
+			if j.pilot then
+				j.pilot.Enabled = flame == "pilot"
+			end
+			if j.burn then
+				j.burn.Enabled = flame == "lit"
+			end
+			if j.smoke then
+				j.smoke.Enabled = flame == "lit"
+			end
+			if j.glow then
+				j.glow.Enabled = flame ~= nil
+				j.glow.Brightness = if flame == "lit" then 2.4 else 0.7
+				j.glow.Range = if flame == "lit" then 18 else 7
+			end
+		end
+		for _, t in v.throats do
+			t.Color = if flame then THROAT_ON else THROAT_OFF
+			t.Material = if flame then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		end
+		-- (the rockets catching: a thump)
+		local A = ctx and ctx.Audio
+		if flame == "lit" and was ~= "lit" and near and A and typeof(A.playAt) == "function" then
+			pcall(A.playAt, "CareerPackBurst", v.mount, {
+				Volume = if p == player then 0.3 else 0.5,
+				PlaybackSpeed = 1.7,
+				RollOffMinDistance = 12,
+				RollOffMaxDistance = 220,
+			})
+		end
+	end
+	if v.lamp and v.lampOn ~= on then
+		v.lampOn = on
+		v.lamp.Color = if on then LAMP_ON else LAMP_OFF
+		v.lamp.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	end
+	-- (Low over the ground with the rockets lit: the dust they kick up.)
+	local lift = 0
+	local under: RaycastResult? = nil
+	if lit and near then
+		rayParams.FilterDescendantsInstances = { v.char }
+		under = workspace:Raycast(v.mount.Position, Vector3.new(0, -(DUST_UNDER + 8), 0), rayParams)
+		if under and under.Material ~= Enum.Material.Water then
+			lift = math.clamp(1 - (v.mount.Position.Y - under.Position.Y - 4) / DUST_UNDER, 0, 1) * 1.6
+		end
+	end
+	dustFor(v, if under then under.Position else nil, lift)
+	roarFor(v, near, p == player, flame ~= nil, lit, dt)
+end
+
 local function viewStep(v: View, p: Player, dt: number, camPos: Vector3)
 	local P = Shared.Packs[v.id]
+	if not P.Turns then
+		jetStep(v, p, dt, camPos) -- (no rotor: rockets)
+		return
+	end
 	local hum = v.char:FindFirstChildOfClass("Humanoid")
 	local on = p:GetAttribute(ON) == v.id and hum ~= nil and hum.Health > 0
 	-- (Off the ground: nothing under the pack within a body's height or so. Seen the same from
@@ -832,6 +1067,20 @@ function Packs.init(c: any)
 	player.CharacterAdded:Connect(function()
 		pendingLift = false -- (a new body: Flight let go of the old one's constraints with it)
 		staggerUntil = 0
+		boostHeld = false
+	end)
+	-- (The tank that counts is the server's: yours is put right by it at every light and cut.)
+	player:GetAttributeChangedSignal(FUEL):Connect(function()
+		local now = player:GetAttribute(FUEL)
+		if typeof(now) == "number" and (math.abs(now - fuel) > 0.3 or not Shared.packFlying(player)) then
+			fuel = now
+		end
+	end)
+	player:GetAttributeChangedSignal(BOOST):Connect(function()
+		if boosting and player:GetAttribute(BOOST) ~= true and fuel < 0.3 then
+			boosting = false -- (dry by the server's count a moment before yours)
+			burnEnd = os.clock()
+		end
 	end)
 	Net.Event.OnClientEvent:Connect(function(kind: string, slow: any, stagger: any, who: any, through: any)
 		if kind == "PackCrash" then
@@ -874,6 +1123,29 @@ function Packs.init(c: any)
 			end)
 		end
 	end
+	-- Sprint, while a jetpack's flying you: the rockets (and no run started under them: its press
+	-- is kept from Controls; a release always goes on to it).
+	ContextActionService:BindActionAtPriority(
+		"CareerPackBoost",
+		function(_, state)
+			if state ~= Enum.UserInputState.Begin then
+				boostHeld = false
+				return Enum.ContextActionResult.Pass
+			end
+			local on = Shared.packOn(player)
+			local P = if on then Shared.Packs[on] else nil
+			if not P or not P.Boost or not flyingSpec() then
+				return Enum.ContextActionResult.Pass
+			end
+			boostHeld = true
+			return Enum.ContextActionResult.Sink
+		end,
+		false,
+		Enum.ContextActionPriority.High.Value,
+		Enum.KeyCode.LeftShift,
+		Enum.KeyCode.RightShift,
+		Enum.KeyCode.ButtonL3
+	)
 	ContextActionService:BindAction("CareerPackKey", function(_, state)
 		if state ~= Enum.UserInputState.Begin or not canPress() or not wearing() then
 			return Enum.ContextActionResult.Pass

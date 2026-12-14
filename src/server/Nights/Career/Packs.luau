@@ -49,10 +49,20 @@
 -- threw loose). Your own client lets your body through them for a moment (PackCrash.Through);
 -- nobody else's game is touched.
 --
--- Studio: `night career pack [rotor]` (every pack, or that one, yours and brought) · `career pack
--- take` · `career pack on [rotor]` / `off` (as the square does) · `career pack fly [rotor]` (on
--- now, anywhere in a career session: a test) · `career pack info` (and the last thing you flew
--- into: what, how fast, what it cost).
+--   The rockets (a jetpack's: Shared's Boost, Fuel, Refill). Its wearer's client says when Sprint
+-- is held in the air ("Drive" { career = "Pack", act = "boost", on }); lit, player attr
+-- CareerPackBoost is true (everyone's client lights the flames by it) and the tank runs down here,
+-- a second a second; dry, or let go, they're out, and RefillWait later it fills. CareerPackFuel is
+-- the tank at each light and cut, for the wearer's bar. A switch off and on again fills nothing:
+-- the tank's kept. The noise carries to BoostNoise; a crash's speed is taken up to Boost only
+-- while they're lit.
+--
+-- Studio: `night career pack [rotor|jet]` (every pack, or that one, yours and brought) · `career
+-- pack take` · `career pack on [rotor|jet]` / `off` (as the square does) · `career pack fly
+-- [rotor|jet]` (on now, anywhere in a career session: a test) · `career pack fuel [seconds]` (the
+-- tank of the jetpack that's on) · `career pack info` (the numbers, the rockets and the tank, and
+-- the last things you flew into: what, how fast, what it cost). From tools/studio/dbg.py the words
+-- after `pack` are one argument: `dbg.py night career pack "fuel 0"`, `... pack "fly jet"`.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -70,6 +80,8 @@ local WORN = "CareerPackWorn" -- (the model in your character: client Career/Pac
 local ON = "CareerPack" -- player attr: the gear id of the pack that's on (Shared.packOn)
 local AT = "CareerPackAt" -- ...and the server time it was switched on (Shared.packFlying)
 local DENIED = "CareerPackDenied" -- ...and a count of the switches refused (the square's blink)
+local BOOST = "CareerPackBoost" -- ...true while a jetpack's rockets are lit (everyone's flames: client Career/Packs)
+local FUEL = "CareerPackFuel" -- ...and the seconds of burn in its tank, as of the last light or cut (the wearer's bar)
 local TICK = 0.1
 local DRESS_EVERY = 0.5 -- s between looks at what's on everyone's back
 local TOGGLE_GAP = 0.3 -- s between one player's switches
@@ -93,6 +105,10 @@ type Flight = {
 	noiseAt: number,
 	ramAt: number, -- (when the client last said it flew into something)
 	body: Model, -- (what Career/Ram takes for the car: PackCrash.Body, put where you are at each crash)
+	boost: boolean, -- a jetpack's rockets are lit
+	fuel: number, -- seconds of burn in its tank (a pack with no Boost: 0)
+	boostEnd: number, -- when they last went out
+	burns: number, -- times they were lit, this flight
 	crashes: number, -- things that gave to it, this flight
 	let: number, -- ...and the standing pieces its client was told to let it through
 }
@@ -106,6 +122,7 @@ local choice: { [Player]: string } = {} -- (the pack last switched on: the one w
 local anywhere: { [Player]: boolean } = {} -- (`career pack fly`: a test flight out of a heist)
 local lastAct: { [Player]: number } = {}
 local lastWhat: { [Player]: string } = {}
+local tank: { [Player]: { fuel: number, at: number } } = {} -- (a jetpack's fuel as it was switched off: no fill by the switch)
 local crashLog: { [Player]: { string } } = {} -- (the last CRASH_LOG things each flew into: `career pack info`)
 local denied: { [Player]: number } = {}
 local siblings: { [string]: any } = {}
@@ -324,9 +341,14 @@ local function switchOff(p: Player, why: string)
 	on[p] = nil
 	anywhere[p] = nil
 	lastWhat[p] = "off: " .. why
+	if Shared.Packs[f.id].Boost then
+		tank[p] = { fuel = f.fuel, at = os.clock() }
+	end
 	if p.Parent then
 		p:SetAttribute(ON, nil)
 		p:SetAttribute(AT, nil)
+		p:SetAttribute(BOOST, nil)
+		p:SetAttribute(FUEL, nil)
 	end
 	if f.root.Parent then
 		sfx("CareerLever", f.root, { Volume = 0.28, PlaybackSpeed = 0.9, RollOffMaxDistance = 40 })
@@ -366,6 +388,16 @@ local function switchOn(p: Player, id: string): (boolean, string)
 	if not w or w.id ~= id then
 		return false, "no back to wear it on"
 	end
+	local P = Shared.Packs[id]
+	local fuel = 0
+	if P.Boost then
+		local left = tank[p]
+		fuel = P.Fuel
+		if left then
+			local filled = math.max(0, os.clock() - left.at - P.RefillWait) * P.Fuel / P.Refill
+			fuel = math.min(P.Fuel, left.fuel + filled)
+		end
+	end
 	on[p] = {
 		id = id,
 		char = c,
@@ -378,11 +410,16 @@ local function switchOn(p: Player, id: string): (boolean, string)
 		noiseAt = 0,
 		ramAt = 0,
 		body = bodyFor(p),
+		boost = false,
+		fuel = fuel,
+		boostEnd = -99,
+		burns = 0,
 		crashes = 0,
 		let = 0,
 	}
 	lastWhat[p] = "on"
 	p:SetAttribute(AT, workspace:GetServerTimeNow())
+	p:SetAttribute(FUEL, if P.Boost then math.floor(fuel * 100 + 0.5) / 100 else nil)
 	p:SetAttribute(ON, id)
 	sfx("CareerLever", root, { Volume = 0.3, PlaybackSpeed = 1.2, RollOffMaxDistance = 40 })
 	return true, "on"
@@ -415,6 +452,37 @@ local function toggle(p: Player, id: string?): (boolean, string)
 		deny(p, why)
 	end
 	return ok, why
+end
+
+-- The rockets (a jetpack's: shared Nights/Career's Boost and Fuel) --------------------------------
+
+-- Lit, or out. The tank's here (the keeper runs it down and fills it); the wearer's client keeps
+-- its own count for the bar and is put right by FUEL at every light and cut.
+local function setBoost(p: Player, f: Flight, lit: boolean)
+	if f.boost == lit then
+		return
+	end
+	f.boost = lit
+	if lit then
+		f.burns += 1
+	else
+		f.boostEnd = os.clock()
+	end
+	p:SetAttribute(FUEL, math.floor(f.fuel * 100 + 0.5) / 100)
+	p:SetAttribute(BOOST, if lit then true else nil)
+end
+
+-- The wearer's client: Sprint held in the air (`lit`), or let go.
+local function onBoost(p: Player, lit: boolean)
+	local f = on[p]
+	local P = f and Shared.Packs[f.id]
+	if not f or not P or not P.Boost then
+		return
+	elseif not lit then
+		setBoost(p, f, false)
+	elseif Shared.packFlying(p) and f.fuel >= P.FuelMin * 0.8 then -- (a little give: its client's count runs a tick ahead)
+		setBoost(p, f, true)
+	end
 end
 
 -- Into things (the header) -------------------------------------------------------------------------
@@ -467,10 +535,12 @@ end
 
 -- What Career/Ram lets a car through, a flyer's client is told to let its body through (a car's
 -- is steered by code and simply ignores it; a body on real physics would be stopped dead by it).
--- `part`, if Ram's answer left it there; and, of a building (`wall`), whatever else of the
--- town's buildings is in the body's way for PackCrash.Ahead studs on: the bite's leavings, a
--- strip of the wall, the lining behind it, what's in the room, standing or thrown loose (a
--- wardrobe in the air is as good as a wall). Never a slab, nor a pane (broken, or a wall).
+-- `part`, if Ram's answer left it there, with the rest of the prop it's a piece of (a lamp, a
+-- mailbox, a bin goes down as one welded piece: its box would stop you though its post gave);
+-- and, of a building (`wall`), whatever else of the town's buildings is in the body's way for
+-- PackCrash.Ahead studs on: the bite's leavings, a strip of the wall, the lining behind it,
+-- what's in the room, standing or thrown loose (a wardrobe in the air is as good as a wall).
+-- Never a slab, nor a pane (broken, or a wall).
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Exclude
 overlap.MaxParts = 80
@@ -492,6 +562,16 @@ local function standing(f: Flight, part: BasePart, at: Vector3, dir: Vector3, wa
 		end
 	end
 	take(part)
+	local node = part.Parent
+	while node and node ~= workspace do
+		if node:IsA("Model") and CollectionService:HasTag(node, "CareerBreakProp") then
+			for _, d in node:GetDescendants() do
+				take(d)
+			end
+			break
+		end
+		node = node.Parent
+	end
 	if wall then
 		local root = f.root.Position
 		local from = root + dir * math.max((at - root):Dot(dir), 0)
@@ -620,7 +700,9 @@ local function onRam(p: Player, value: any)
 	f.ramAt = t
 	-- (No faster than the server saw of you, about; no farther off than a body could have met.)
 	local root = f.root
-	local speed = math.min(vel.Magnitude, f.peak + C.Slack)
+	local P = Shared.Packs[f.id]
+	local top = if P.Boost and (f.boost or t - f.boostEnd < 0.6) then P.Boost else P.Speed -- (rockets lit, or only just out)
+	local speed = math.min(vel.Magnitude, f.peak + C.Slack, top + C.Slack)
 	if speed < ram or (at - root.Position).Magnitude > C.Far + speed * 0.25 then
 		return
 	end
@@ -689,6 +771,8 @@ function Packs.onRequest(player: Player, value: any): boolean?
 		if not ok then
 			warn("[Career/Packs] ram:", err)
 		end
+	elseif act == "boost" then
+		onBoost(player, value.on == true)
 	elseif act == "toggle" then
 		if t - (lastAct[player] or -99) < TOGGLE_GAP then
 			return true
@@ -725,10 +809,23 @@ local function keep(f: Flight, p: Player, t: number, dt: number)
 	f.speed = s
 	f.peak = math.max(s, f.peak - dt * PEAK_FALL)
 	f.best = math.max(f.best, s)
+	local P = Shared.Packs[f.id]
+	if P.Boost then
+		-- (The tank: down a second a second lit, and out when it's dry; up again RefillWait after.)
+		if f.boost then
+			f.fuel = math.max(0, f.fuel - dt)
+			if f.fuel <= 0 or not Shared.packFlying(p) then
+				setBoost(p, f, false)
+			end
+		elseif f.fuel < P.Fuel and os.clock() - f.boostEnd >= P.RefillWait then
+			f.fuel = math.min(P.Fuel, f.fuel + dt * P.Fuel / P.Refill)
+		end
+	end
 	if t >= f.noiseAt then
 		f.noiseAt = t + NOISE_EVERY
 		local up = Shared.packFlying(p) and (h :: Humanoid).FloorMaterial == Enum.Material.Air
-		noise(body.Position, Shared.Packs[f.id].Noise * (if up then 1 else IDLE), "Scooter", p)
+		local far = if f.boost then P.BoostNoise else P.Noise * (if up then 1 else IDLE)
+		noise(body.Position, far, "Scooter", p)
 	end
 end
 
@@ -757,6 +854,7 @@ function Packs.init(game_: any, _out: any?, context: any?)
 		undress(p)
 		choice[p], anywhere[p], lastAct[p], lastWhat[p], denied[p] = nil, nil, nil, nil, nil
 		crashLog[p] = nil
+		tank[p] = nil
 	end)
 	local acc, dressAt = 0, 0
 	RunService.Heartbeat:Connect(function(dt)
@@ -849,6 +947,21 @@ local function info(p: Player): string
 					then string.format("through things at %d studs/s (%d mph) or more", P.Ram, mph(P.Ram))
 					else "breaks nothing"
 			)
+				.. (
+					if P.Boost
+						then string.format(
+							" · rockets (Sprint held): %d studs/s (%d mph), %.2f s to get there, a tank of %.1f s, %.1f s to fill from dry (after %.1f s), %.1f s of it for a new burn, noise %d",
+							P.Boost,
+							mph(P.Boost),
+							P.BoostRamp,
+							P.Fuel,
+							P.Refill,
+							P.RefillWait,
+							P.FuelMin,
+							P.BoostNoise
+						)
+						else ""
+				)
 		)
 	end
 	local w = worn[p]
@@ -869,6 +982,17 @@ local function info(p: Player): string
 				mph(f.best),
 				tostring(Shared.flying(p))
 			)
+				.. (
+					if Shared.Packs[f.id].Boost
+						then string.format(
+							" · rockets %s, %.2f s of fuel, lit %d time%s this flight",
+							if f.boost then "LIT" else "out",
+							f.fuel,
+							f.burns,
+							if f.burns == 1 then "" else "s"
+						)
+						else ""
+				)
 		)
 	else
 		table.insert(lines, "off" .. (if allowed(p) then "" else " (not allowed here: a heist, or `career pack fly`)"))
@@ -883,9 +1007,14 @@ local function info(p: Player): string
 			if f then string.format(" · %d this flight, %d standing pieces let through", f.crashes, f.let) else ""
 		)
 	)
+	local rockets = false
+	for _, id in Shared.PackOrder do
+		rockets = rockets or Shared.Packs[id].Boost ~= nil
+	end
 	table.insert(
 		lines,
 		"keys: its hotbar square, or J (pad: d-pad left) on and off · W where you look · Space up · C down"
+			.. (if rockets then " · a jetpack: Sprint held, the rockets" else "")
 	)
 	return table.concat(lines, "\n")
 end
@@ -925,6 +1054,16 @@ function Packs.debug(d: { [string]: any })
 			end
 			switchOff(player, "off")
 			return "off"
+		elseif what == "fuel" then
+			-- (`career pack fuel [seconds]`: the tank of the jetpack that's on, full by default)
+			local f = on[player]
+			local P = f and Shared.Packs[f.id]
+			if not f or not P or not P.Boost then
+				return "no jetpack on"
+			end
+			f.fuel = math.clamp(tonumber(rest) or P.Fuel, 0, P.Fuel)
+			player:SetAttribute(FUEL, f.fuel + 0.0001 * math.random(1, 9)) -- (always a change: its client takes it)
+			return string.format("fuel %.2f s of %.1f", f.fuel, P.Fuel)
 		elseif what == "on" or what == "fly" then
 			local id = named or wearing(player) or Shared.PackOrder[#Shared.PackOrder]
 			if what == "fly" then

@@ -33,6 +33,12 @@ local SCOOTER_TRICKS_SIMPLE = true
 -- Flight). One switch a pack. `false`: that pack doesn't exist: no gear entry (so nothing in the
 -- store, nothing a tester is handed, nothing on a back), no hotbar square, no flight.
 local ROTOR_PACK = true
+-- The jetpack (the same words of the owner's: "and also a jetpack, which would be like the upgraded
+-- version and lets you sprint in the sky with rocket bursts, you can also crash into homes like
+-- you're driving a car with it and whatever else"). Everything the rotor pack does, faster, and
+-- Sprint held in the air lights its two rockets for as long as the tank lasts (PACKS.Jetpack's
+-- Boost and Fuel). `false`: no jetpack, as above.
+local JETPACK = true
 -- And a pack goes through what a car goes through (2026-12-14, the owner: "actually, make it so you
 -- can bust thru buildings with the propeller backpack also LOL"). Flown at its Ram studs/s or more
 -- into a building, the part you met breaks as it does for a car (server Career/Ram's answers, by
@@ -385,6 +391,9 @@ end
 --   up: Space rises (and takes you up off the ground), C sinks, forward goes where you look; set
 --   down on your feet and you walk with it idling, a jump takes you up again. Off in the air, you
 --   fall (server Career/Body counts that one, and any fall that ends before SpinUp is up).
+--   A pack with rockets (Boost): player attribute CareerPackBoost = true while they're lit (the
+--   server's word: every client lights the flames by it), CareerPackFuel = the seconds of burn in
+--   its tank at each light and cut (its wearer's bar counts on from it).
 local PACKS: { [string]: any } = {}
 local PACK_ORDER: { string } = {} -- (the lesser first: the one worn when two are brought is the last)
 if ROTOR_PACK then
@@ -417,6 +426,34 @@ if ROTOR_PACK then
 	}
 	table.insert(PACK_ORDER, "RotorPack")
 end
+if JETPACK then
+	PACKS.Jetpack = {
+		id = "Jetpack",
+		item = "CareerJetpack",
+		-- (The oxygen's own speeds: what the rotor pack is a fifth short of.)
+		Speed = 110, -- studs/s flat out, the rockets not lit
+		Rise = 55,
+		Ramp = 0.55,
+		Ceiling = OXYGEN.Ceiling,
+		Lean = 34, -- degrees, seen from outside (you hang from the rotor pack; this one pushes)
+		LeanFP = 10,
+		SpinUp = 0.6, -- seconds from the switch to your feet leaving the ground: the pilot flames catch
+		Noise = 80, -- studs it's heard from, by what listens, the rockets not lit
+		Ram = if PACKS_RAM then 85 else nil, -- (as the rotor pack's: a little under flat out)
+		-- The air sprint: Sprint (Shift, a pad's left stick pressed, the Run button) held in the
+		-- air lights the rockets. While they burn you go Boost flat out, where you look (forward
+		-- needn't be held), and the tank runs down; let go, or run dry, and you're back to Speed.
+		Boost = 180, -- studs/s flat out, the rockets lit (135 mph)
+		BoostRamp = 0.3, -- seconds to get there: a kick
+		BoostLean = 62, -- degrees: laid out along your way
+		Fuel = 3, -- seconds of burn in a full tank
+		Refill = 6, -- seconds from empty to full, the rockets out
+		RefillWait = 0.8, -- seconds after a burn before it starts to fill
+		FuelMin = 0.5, -- seconds of fuel a new burn needs (dry, you wait this much of a fill)
+		BoostNoise = 130, -- studs the rockets are heard from, by what listens
+	}
+	table.insert(PACK_ORDER, "Jetpack")
+end
 
 -- A pack into something at its Ram or more (PACKS_RAM, the top): how the flyer's client looks for it,
 -- what the server will take its word for, and what it costs the flyer. The breaking itself is the
@@ -429,6 +466,9 @@ local PACK_CRASH = {
 	-- half width + Knock.Reach round where you met the wall, so the hole is a flyer's, not a car's
 	-- (5.7 studs round at the most; the blades' whole sweep would take the eaves off with it).
 	Body = Vector3.new(2.4, 5, 1.2),
+	-- A flat face (the ground, a ceiling) met at a glance: looked past. The share of your speed
+	-- that's into it, at the most (0.4: nosing down 24 degrees). Steeper, it's a crash like any.
+	Skim = 0.4,
 	Gap = 0.05, -- seconds between two of your client's words on it
 	Late = 0.4, -- seconds after you were last going that fast that it still asks (the wall stopped you before the server's word came)
 	Slack = 14, -- studs/s your client's speed may run past the best the server saw in the last second
@@ -519,6 +559,24 @@ if PACKS.RotorPack then
 		Name = "ROTOR PACK",
 		OnName = "ROTOR ON", -- (its square's label while it's on: UI/Hotbar)
 		Hint = "Its square, or J: on and off · fly where you look · Space up · C down",
+	})
+end
+if PACKS.Jetpack then
+	addPack(if PACKS.RotorPack then "RotorPack" else "Scooter", {
+		id = "Jetpack",
+		kind = "tool",
+		hotbar = PACKS.Jetpack.item,
+		name = "Bottle Rocket jetpack",
+		desc = "Two red rockets and a tank between them, worn on your back. Its square (or J) lights "
+			.. "the pilot flames and you're up: fly where you look, Space up, C down. Hold Sprint "
+			.. "and the rockets fire for as long as the tank lasts. Your hands stay free, and it "
+			.. "goes through a house like a car.",
+		price = 6500,
+	}, {
+		Icon = "🚀",
+		Name = "JETPACK",
+		OnName = "JET ON",
+		Hint = "Its square, or J: on and off · fly where you look · Space up · C down · Sprint: rockets",
 	})
 end
 local function packItems(items: { [string]: any }): { [string]: any }
@@ -1436,5 +1494,7 @@ return {
 		-- The flying packs (ids already in the game)
 		CareerPackMotor = id(6989262222), -- Diesel Generator, quiet · the rotor pack's little motor chugging, looped on the wearer (GeneratorRun's)
 		CareerPackChop = id(123796710194563), -- Whoosh Swinging Sound, pitched down · one rotor blade going by, once for each (Swing's)
+		CareerPackJet = id(4772620521), -- Steam Hiss, pitched down and up · the jetpack's rockets, looped on the wearer: a hiss on the pilot flames, a roar lit (FlameLoop's)
+		CareerPackBurst = id(9125484367), -- Deep Hits Big Reverberant Booms Rumbling, pitched up, quiet · the rockets catching (CareerBlast's)
 	},
 }
