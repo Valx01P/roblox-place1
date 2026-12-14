@@ -1135,6 +1135,15 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 	return true
 end
 
+-- How long the next knock-down keeps them down, from now on (their spawn's downTime otherwise).
+-- 2026-12-14, Career/CopTiers: an elite officer's moment on the ground between his two lives.
+function Bystanders.setDownTime(model: Model, seconds: number)
+	local b = list[model]
+	if b and typeof(seconds) == "number" and seconds > 0 then
+		b.downTime = seconds
+	end
+end
+
 -- A punch (server/Items' bare hands; Config.Punch has `need` and `window`): a blow, but a light
 -- one. The `need`th to land on them, each within `window` seconds of the one before, is the bat's
 -- blow that knocks out (the bonk above, without a first blow that only knocks them over), and

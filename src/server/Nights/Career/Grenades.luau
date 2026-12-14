@@ -770,11 +770,13 @@ end
 -- 2026-12-14 (Career/CopTiers: the police's own grenades and smoke): one thrown by nobody from
 -- `from`, leaving at `vel`. opts.kind: "SmokeBomb" for the can (it goes off where it first lands,
 -- as a player's does); else a grenade, going off opts.fuse seconds on (default Fuse), when
--- opts.blast(at) is called in place of Grenades.explode (the thrower's own blast). The ball.
+-- opts.blast(at) is called in place of Grenades.explode (the thrower's own blast). opts.by: a
+-- player it's thrown for, theirs in every way (career throwback). The ball.
 function Grenades.toss(from: Vector3, vel: Vector3, opts: { [string]: any }?): BasePart
 	local o = opts or {}
 	local kind = if o.kind == "SmokeBomb" then "SmokeBomb" else nil
-	return throwFrom(nil, from, Vector3.zAxis, kind, Vector3.zero, { vel = vel, fuse = o.fuse, blast = o.blast })
+	local by = if typeof(o.by) == "Instance" and o.by:IsA("Player") then o.by else nil
+	return throwFrom(by, from, Vector3.zAxis, kind, Vector3.zero, { vel = vel, fuse = o.fuse, blast = o.blast })
 end
 
 -- Every grenade, can and bottle in the air or rolling now (the ball → true). A grenade's attrs:

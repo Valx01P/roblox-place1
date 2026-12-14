@@ -3104,6 +3104,10 @@ local function hurt(o: Officer, dmg: number, by: Player?, from: Vector3, impulse
 		end
 	end)
 	if o.hp <= 0 then
+		-- (POLICE_TIERS: an elite officer's second life: down a moment, not dead. Career/CopTiers.)
+		if plated and Cops.Tiers.revive(o, by, from, impulse) then
+			return
+		end
 		died(o, by, from, impulse)
 	elseif (cause == "Gun" or cause == "Flame") and not plated then
 		o.holdUntil = t + 0.35 -- (the hit stops him a moment)
@@ -6037,7 +6041,8 @@ function Cops.debug(d: { [string]: any })
 		pcall(Wounds.debug, d)
 	end
 	-- (Career/CopTiers' own: tier [n] | tierstats [reset] | dry [on|off] | bench [studs|off] | ff [control] |
-	-- killcop [gun] [head] | squad | track [secs] | heli [call|here|hit n|shoot gun|down|off].)
+	-- killcop [gun] [head] | squad | track [secs] | heli [call|here|hit n|shoot gun|down|off] |
+	-- throwback [n] | fear.)
 	Cops.Tiers.debug(d)
 	local sub = d._career
 	if type(sub) == "table" then
@@ -6048,6 +6053,7 @@ function Cops.debug(d: { [string]: any })
 		sub.wound, sub.down, sub.armor = d.wound, d.down, d.armor
 		sub.tier, sub.tierstats, sub.dry, sub.bench, sub.ff = d.tier, d.tierstats, d.dry, d.bench, d.ff
 		sub.squad, sub.track, sub.killcop, sub.heli = d.squad, d.track, d.killcop, d.heli
+		sub.throwback, sub.fear = d.throwback, d.fear
 	end
 end
 

@@ -47,6 +47,7 @@
 --   Helicopter.start() · clear()     a heist's start / end
 --   Helicopter.up() -> boolean       on station: the police know where the wanted are
 --   Helicopter.downed() -> number    shot down tonight
+--   Helicopter.hurry(seconds)        the next is called that soon at the latest
 --   Helicopter.model() -> Model?     the one in the air (or falling)
 --   Helicopter.debug(d)              career heli [call | here | hit <n> | shoot <gun> | down | off]
 
@@ -88,6 +89,10 @@ local HELI_AGAIN = 150 -- seconds after one's shot down before the next is calle
 local HELI_MAX = 3 -- a night
 local HELI_LEAVE = 45 -- seconds with nobody wanted before it flies off
 local HELI_FALL = 3.4 -- seconds from the last hit to the ground
+-- Its coming, its being hit and its going down, said on the game's notify bar: off. 2026-12-14,
+-- the owner: "i dont want that text popup ... or any in general of that style". Its rotors, its
+-- light on you and its fall say it. true: the three lines are back (as they were till this).
+local HELI_ANNOUNCE = false
 -- 2026-12-14, the owner: "ideally when the helicopter crashes, it crashes on the ground, not falls
 -- on an object". Where it comes down is picked before it falls: the nearest open ground to where
 -- it was hit (the terrain itself: a street, a yard, a field; never a roof, a car, a tree, a fence
@@ -152,6 +157,12 @@ Helicopter.TAG = TAG
 
 local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function say(text: string)
+	if HELI_ANNOUNCE and K then
+		K.notify(text)
+	end
 end
 
 -- The body -------------------------------------------------------------------------------------------
@@ -841,7 +852,7 @@ local function shotDown(c: Craft, by: Player?, t: number)
 	c.turn.MaxAngularVelocity = 12
 	c.turn.Responsiveness = 30
 	Net.Event:FireAllClients("Sfx", "CareerClank", pos, { Volume = 1, PlaybackSpeed = 0.5, RollOffMaxDistance = 400 })
-	K.notify("The police helicopter is hit and going down.")
+	say("The police helicopter is hit and going down.")
 end
 
 -- On the ground: the blast, the fire, the wreck.
@@ -921,7 +932,7 @@ local function crash(c: Craft)
 	if F and typeof(F.patch) == "function" then
 		pcall(F.patch, at, nil, { life = 25, hurt = true, police = true })
 	end
-	K.notify("The police helicopter is down. They've lost you from the air.")
+	say("The police helicopter is down. They've lost you from the air.")
 	local token = night
 	task.delay(30, function()
 		if token ~= night or not c.model.Parent then
@@ -1025,7 +1036,7 @@ local function tick(t: number, dt: number)
 	if c.state == "In" and gap.Magnitude < 40 then
 		c.state = "On"
 		arrivedIn = t - calledAt
-		K.notify("A police helicopter is over you. They know where you are until it's brought down.")
+		say("A police helicopter is over you. They know where you are until it's brought down.")
 	end
 	if c.state == "On" then
 		setLit(who)
@@ -1075,6 +1086,14 @@ end
 
 function Helicopter.downed(): number
 	return down
+end
+
+-- The next one's called `seconds` from now at the latest (CopTiers: the elite's first unit comes
+-- with one over it), whatever's left of HELI_AGAIN.
+function Helicopter.hurry(seconds: number)
+	if K then
+		againAt = math.min(againAt, K.now() + seconds)
+	end
 end
 
 function Helicopter.model(): Model?

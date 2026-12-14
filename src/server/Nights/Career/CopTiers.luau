@@ -22,6 +22,22 @@
 --                  units are out at once; SUPER_RESERVE more SUVs than Cops' pool come with them.
 --                  With them comes the police helicopter (Career/Helicopter: its own file,
 --                  switch and numbers): while it flies the police know where the wanted are.
+--   4  Elite       once ELITE_AFTER Super SWAT (or heavier) officers have died tonight AND a
+--                  helicopter has been shot down (ELITE_TIER). An SUV of four with the Super
+--                  SWAT's weapons, in gunmetal plate lit the nitrogen's pale blue (Police's
+--                  "Elite" dress). Fast, as if on the nitrogen (ELITE_PURSUE: quicker than
+--                  anyone runs, not than a player who's on it themselves). Two lives:
+--                  the first time one is killed he goes down ELITE_DOWN seconds, venting cold and
+--                  glowing, and nothing hurts him; then he's up with ELITE_HP2 of plate. More
+--                  defences: plate that takes less of a blast and of fire, a sidestep when a
+--                  round lands on him, and a grenade that comes to rest near one may be thrown
+--                  back (ELITE_THROWBACK; he turns to it, the pin clicks, and it comes back lit
+--                  red). A unit throws smoke between itself and the one it's after, to come on
+--                  unseen. It works out its places round where they're GOING, and comes in from
+--                  further behind. Everything out in the night keeps clear of them: within
+--                  ELITE_FEAR studs of one a creature drops whoever it was after and runs
+--                  (server/Minions' Keeping clear: Minions.scare, one place an officer, wanted
+--                  player or not). Their first unit brings another helicopter with it.
 -- What a tier changes is its weapons and how it fights, never its aim: every officer of every
 -- tier rolls Wounds' hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT
 -- rolled 0.36 before this), a burst's or a volley's rounds each roll a share of that (GUNS'
@@ -35,6 +51,8 @@
 -- four 0.44 to 0.55 (a minigun 0.20, the grenadier's rifle 0.15) and a grenade every ten seconds
 -- or so, 17 hp off whoever is still standing there. Left to place themselves round that player
 -- they land 0.39 and burn and blast 4.9 hp a second off him: nobody is meant to stand there.
+-- An elite truck's four, the same bench: 0.40 to 0.49 (a minigun 0.15 to 0.2, the grenadier's
+-- rifle 0.15 to 0.2): the Super SWAT's guns at the same aim.
 -- No friendly fire: nothing of the police's hurts the police (officers, their cars).
 --   Rounds never could: an officer's shot is a roll against the one he's shooting at, and the
 --   line it's drawn along looks past every officer, car seat and body (Cops' lineClear).
@@ -60,6 +78,8 @@
 --   CopTiers.sight(o, p, range) -> number   how far he sees `p` (Cops' sees)
 --   CopTiers.armor(o, dmg, by, cause) -> number   what a hit takes off a plated officer (Cops' hurt)
 --   CopTiers.shrugs(o?) -> boolean      a kill another part dealt him is a knock-down instead (plate)
+--   CopTiers.revive(o, by, from, impulse?) -> boolean   his plate's gone: an elite's second life
+--                                       (true: he's down a moment and not dead; Cops' hurt)
 --   CopTiers.fight(o, p, root, dist, t) -> boolean   his weapon's own way of firing (a burst, a
 --                                       volley, the stream, a glob, a grenade): true when it took
 --                                       his tick; false: Cops' single shot
@@ -72,9 +92,12 @@
 --   CopTiers.blast(pos, opts?)          a blast of the police's own, harmless to them
 --   CopTiers.ownBlast(pos) -> boolean   was the blast just heard at `pos` theirs?
 --   CopTiers.debug(d)                   career tier [n] | tierstats [reset] | dry [on|off] | killcop [gun] |
---                                       bench [studs|off] | ff [control] | squad | track [secs]
+--                                       bench [studs|off] | ff [control] | squad | track [secs] |
+--                                       throwback [n] | fear
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -135,6 +158,59 @@ local NADE_SHORT = 3 -- studs short of them a grenade's thrown to land (it rolls
 local ARMOR_BLAST = 8
 local ARMOR_BLAST_FAR = 3
 local ARMOR_BLAST_NEAR = 8 -- studs from the blast that's "close" (Grenades' kill radius is 7)
+-- 2026-12-14, the owner: "if you manage all that, the most advanced troops will essentially be
+-- super soldiers on like the nitrogen, and they'll have two lives if you kill them, so they're
+-- fast and have a helicopter on you, they also throw smoke bombs around you so you can see them
+-- when they attack you, they're very dangerous ... the final most advanced cops have access to
+-- all the same weapons as the previous ones, their main difference is how advanced they are in
+-- their combat techniques and outsmarting the player, they also have more defences, as they know
+-- you're going to try and attack them, if you throw a grenade at them they can throw it back,
+-- any monsters in the area will run when these cops are near, because of how dangerous they are".
+-- (The smoke is read as cover for their attack: "so you can't see them". Lead, 2026-12-14.)
+local ELITE_TIER = true -- false: the response stops at the Super SWAT, as it did before the elite
+local ELITE_AFTER = 4 -- Super SWAT (or heavier) officers dead tonight, and a helicopter shot down, before the elite roll out
+local ELITE_CREW = 4 -- officers an SUV, armed as the Super SWAT's four
+local ELITE_HP = 14 -- points of plate (the Super SWAT's 12)
+local ELITE_LIVES = 2 -- "they'll have two lives if you kill them"
+local ELITE_HP2 = 10 -- ...the plate he gets up with
+local ELITE_DOWN = 4 -- seconds on the ground between the two, venting (the tell); nothing hurts him till he's up
+local ELITE_SCALE = 1.12 -- (leaner than the Super SWAT's 1.18: quick, not jacked)
+local ELITE_PURSUE = 25 -- "on like the nitrogen": SWAT's 14 × the nitrogen's 1.8 (a sprint is 20; a player on it runs 36)
+local ELITE_HUNT = 22
+local ELITE_SIGHT = 1.5 -- (as the Super SWAT)
+local ELITE_RESERVE = 2 -- SUVs of the tier's own, beyond Cops' pool
+local ELITE_HELI = 20 -- seconds from their first unit's call to the next helicopter's (Helicopter.hurry)
+-- "they also have more defences": plate that takes ELITE_BLAST of a grenade close by (the Super
+-- SWAT's 8) and ELITE_BLAST_FAR further out (their 3), ELITE_FIRE of what fire takes off anyone;
+-- and a round that lands on him sends him ELITE_DODGE studs to one side.
+local ELITE_BLAST = 5
+local ELITE_BLAST_FAR = 2
+local ELITE_FIRE = 0.5
+local ELITE_DODGE = 7
+local ELITE_DODGE_GAP = 3 -- seconds between sidesteps, at the least
+-- "if you throw a grenade at them they can throw it back".
+local ELITE_THROWBACK = 0.5 -- chance, for a player's grenade that comes within ELITE_CATCH of one on his feet (one roll a grenade)
+local ELITE_CATCH = 9 -- studs
+local ELITE_CATCH_TIME = 0.45 -- seconds he takes over it (the tell: he turns to it, the pin clicks)
+local ELITE_CATCH_FUSE = 0.9 -- seconds of fuse it must have left for him to try
+local ELITE_RETURN_FUSE = 1.1 -- ...and the least it has as it leaves his hand
+local ELITE_RETURN_SHARE = 0.5 -- of a player's max health at its middle (their own grenade's 0.7; a police one's 0.35)
+-- "they also throw smoke bombs around you".
+local ELITE_SMOKE_GAP = 22 -- seconds between a unit's cans
+local ELITE_SMOKE_AT = 10 -- studs from the one they're after it lands, on the unit's side of them
+local ELITE_SMOKE_FAR = 75 -- (thrown from no further off than this)
+-- "any monsters in the area will run when these cops are near".
+local ELITE_FEAR = 60 -- studs from an elite officer (Minions' own for someone the police are after: 70); it runs out to × 95/70 of it
+local ELITE_FEAR_EVERY = 1 -- seconds between askings (one Minions.scare an officer, with where he is now)
+local ELITE_FEAR_HOLD = 1.5 -- seconds an asking lasts: this long after his last (he's dead, or gone) it's over
+-- Outsmarting: where they're going, not where they are; and in from further behind.
+local ELITE_LEAD = 1.2 -- seconds ahead of someone on the move that his place in the unit is worked out for
+local ELITE_FLANK_IN = 150 -- degrees round from the front a flanker comes in from (the Super SWAT's FLANK_IN, 115)
+local ELITE_FLANK_SIDE = 110 -- ...and how far round he must be to hold (their FLANK_SIDE, 80)
+-- A tier's first unit out, said on the game's notify bar ("The police are sending their heavy
+-- unit."): off. 2026-12-14, the owner: "i dont want that text popup ... or any in general of that
+-- style". Their truck, their plate and their guns say it. true: the line's back.
+local TIER_ANNOUNCE = false
 
 -- Tactics (tier 3 and up). The unit's front is the way from the one they're after to where its
 -- miniguns stand (`bearing`); every place below is an angle off that, round them.
@@ -276,8 +352,25 @@ local TIERS: { [number]: any } = {
 		sight = SUPER_SIGHT,
 		reserve = SUPER_RESERVE,
 	},
+	{
+		name = "Elite",
+		kind = "Elite",
+		crew = ELITE_CREW,
+		hp = ELITE_HP,
+		pursue = ELITE_PURSUE,
+		hunt = ELITE_HUNT,
+		downTime = 1.2,
+		creeps = "Swat",
+		armor = true,
+		scale = ELITE_SCALE,
+		sight = ELITE_SIGHT,
+		reserve = ELITE_RESERVE,
+		elite = true,
+		lives = ELITE_LIVES,
+	},
 }
-local TIER_OF: { [string]: number } = { Patrol = 1, Station = 1, Tactical = 2, Super = 3 }
+local TOP = if ELITE_TIER then 4 else 3 -- the highest tier the night can reach
+local TIER_OF: { [string]: number } = { Patrol = 1, Station = 1, Tactical = 2, Super = 3, Elite = 4 }
 -- Where a rifle hangs on a patrolman (no vest under it: closer in than Cops' SLING on the tactical one).
 local SLING_SHIRT =
 	CFrame.fromMatrix(Vector3.new(0.48, -0.36, -0.7), Vector3.new(0, 0, -1), Vector3.new(0.643, 0.766, 0))
@@ -306,6 +399,7 @@ local bench = {
 	used = {} :: { [string]: number }, -- (the rest: sprays, the ticks of them that caught someone, globs, grenades)
 	dry = false,
 }
+local eliteConn: RBXScriptConnection? = nil -- (the elite's own loop: start)
 local pinned: number? = nil -- (career bench: every officer stands where it put him)
 local keepAt = 0 -- (...and when it next says the one they're after is still wanted)
 local warnedAt = 0
@@ -360,10 +454,18 @@ end
 -- The tiers -------------------------------------------------------------------------------------------
 
 -- The tier the next car out is: 1 till an officer's died tonight, then 2 (Cops' `killed`); 3 once
--- SUPER_AFTER of tier 2 and up have.
+-- SUPER_AFTER of tier 2 and up have; 4 once ELITE_AFTER of tier 3 and up have and a helicopter's
+-- been shot down (with no helicopters, HELICOPTER false, the officers alone).
 function CopTiers.tier(): number
 	if forced then
 		return forced
+	end
+	if
+		ELITE_TIER
+		and (kills[3] or 0) + (kills[4] or 0) >= ELITE_AFTER
+		and (not Helicopter.ON or Helicopter.downed() >= 1)
+	then
+		return 4
 	end
 	if (kills[2] or 0) + (kills[3] or 0) + (kills[4] or 0) >= SUPER_AFTER then
 		return 3
@@ -428,7 +530,16 @@ function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?): 
 	end
 	if not told[tier] then
 		told[tier] = true
-		K.notify("The police are sending their heavy unit.")
+		if TIER_ANNOUNCE then
+			K.notify(
+				if tier >= 4
+					then "The police are sending their elite unit."
+					else "The police are sending their heavy unit."
+			)
+		end
+		if tier >= 4 then
+			Helicopter.hurry(ELITE_HELI) -- (the elite come with one over them)
+		end
 	end
 	return v
 end
@@ -518,6 +629,8 @@ function CopTiers.spec(member: any?, kind: string): any
 			armor = T.armor == true,
 			scale = T.scale or 1,
 			sight = T.sight or 1,
+			elite = T.elite == true,
+			lives = T.lives or 1,
 		}
 		specs[key] = s
 	end
@@ -563,6 +676,8 @@ function CopTiers.recruit(o: any): any
 		close = m.close or FLANK_CLOSE,
 		round = false, -- (a flanker: he's got round them, and turns in)
 		nextNade = if nade then K.now() + rng:NextNumber(3, 7) else math.huge,
+		elite = spec.elite == true,
+		lives = if m.lives ~= nil then m.lives else (spec.lives or 1) - 1, -- (the ones to spare: his crew seat keeps count)
 	}
 end
 
@@ -583,6 +698,122 @@ function CopTiers.sight(o: any, _p: Player, range: number): number
 	return range * (o.spec.sight or 1)
 end
 
+-- The elite's defences -----------------------------------------------------------------------------------
+
+-- A round's landed on him: ELITE_DODGE studs to one side of the line it came down, where there's
+-- floor and nothing in the way (advance takes him there before anything else).
+local function sidestep(o: any, by: Player, t: number)
+	local tac = o.tac
+	local r = K.rootOf(by)
+	if not r or t < (tac.nextDodge or 0) or pinned or Bystanders.isDown(o.model) then
+		return
+	end
+	tac.nextDodge = t + ELITE_DODGE_GAP + rng:NextNumber(0, 1.5)
+	local me = o.root.Position
+	local line = flat(me - r.Position)
+	if line.Magnitude < 1 then
+		return
+	end
+	local side = turned(line.Unit, if rng:NextNumber() < 0.5 then 90 else -90)
+	for _, way in { side, -side } do
+		local to = K.ground(me + way * ELITE_DODGE)
+		if math.abs(to.Y - (me.Y - 3 * (o.spec.scale or 1))) < 3 and wall(me, to + Vector3.new(0, 3, 0)) == nil then
+			tac.dodge, tac.dodgeUntil = to, t + 0.8
+			used("sidesteps")
+			return
+		end
+	end
+end
+
+-- The tell of his second life: the nitrogen venting off him for `secs` (a hiss, cold mist, a pale
+-- light that quickens), where he lies.
+local function vent(o: any, secs: number)
+	local torso = o.model:FindFirstChild("UpperTorso")
+	if not torso or not torso:IsA("BasePart") then
+		return
+	end
+	local light = Instance.new("PointLight")
+	light.Name = "SecondLife"
+	light.Color = Color3.fromRGB(150, 215, 255)
+	light.Range = 16
+	light.Brightness = 1
+	light.Shadows = false
+	light.Parent = torso
+	local mist = Instance.new("ParticleEmitter")
+	mist.Name = "SecondLife"
+	mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	mist.Color = ColorSequence.new(Color3.fromRGB(205, 235, 255))
+	mist.LightEmission = 0.5
+	mist.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 4.5) })
+	mist.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
+	mist.Lifetime = NumberRange.new(0.9, 1.5)
+	mist.Rate = 26
+	mist.Speed = NumberRange.new(2, 5)
+	mist.SpreadAngle = Vector2.new(180, 180)
+	mist.Rotation = NumberRange.new(0, 360)
+	mist.Parent = torso
+	Net.Event:FireAllClients(
+		"SfxStart",
+		"secondlife" .. tostring(math.floor(os.clock() * 1000)),
+		"CareerSmokeHiss",
+		torso,
+		{
+			Volume = 0.7,
+			PlaybackSpeed = 1.7,
+			Looped = true,
+			MaxTime = secs,
+			RollOffMaxDistance = 90,
+		}
+	)
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < secs and light.Parent do
+			local k = (os.clock() - t0) / secs
+			-- (A pulse that quickens and brightens to the moment he's up.)
+			light.Brightness = 1 + 5 * k * (0.5 + 0.5 * math.sin((os.clock() - t0) * (6 + 14 * k)))
+			task.wait(0.08)
+		end
+		mist.Enabled = false
+		light:Destroy()
+		task.delay(2, function()
+			mist:Destroy()
+		end)
+	end)
+end
+
+-- His plate's gone (Cops' hurt, before it calls him dead). An elite with a life to spare isn't:
+-- he's down ELITE_DOWN seconds (knocked flat; nothing hurts him meanwhile: armor), venting, and
+-- up again with ELITE_HP2. True when it took.
+function CopTiers.revive(o: any, _by: Player?, from: Vector3, impulse: Vector3?): boolean
+	local tac = o.tac
+	if not tac or (tac.lives or 0) <= 0 or not o.model.Parent then
+		return false
+	end
+	local t = K.now()
+	tac.lives -= 1
+	o.hp = ELITE_HP2
+	if o.member then
+		o.member.hp, o.member.lives = o.hp, tac.lives
+	end
+	tac.cover, tac.post, tac.dodge = nil, nil, nil
+	used("second lives")
+	local down = Bystanders.isDown(o.model)
+	-- (Down already, say by the blast that did it: he's up when that knock's done; else flat for all of it.)
+	tac.reviveUntil = t + (if down then math.min(ELITE_DOWN, 2) else ELITE_DOWN)
+	if not down then
+		local away = flat(o.root.Position - from)
+		local push = impulse
+			or ((if away.Magnitude > 0.5 then away.Unit else Vector3.zAxis) * 12 + Vector3.new(0, 6, 0))
+		try("a second life's fall", function()
+			Bystanders.setDownTime(o.model, ELITE_DOWN)
+			Bystanders.bonk(o.model, from, nil, push)
+			Bystanders.setDownTime(o.model, o.spec.downTime or 1.2)
+		end)
+	end
+	vent(o, tac.reviveUntil - t)
+	return true
+end
+
 -- Plate ----------------------------------------------------------------------------------------------
 
 -- What a hit takes off a plated officer (Cops' hurt, which has `dmg` for anyone else: all he has
@@ -593,6 +824,10 @@ end
 function CopTiers.armor(o: any, dmg: number, by: Player?, cause: string): number
 	local tac = o.tac
 	local t = K.now()
+	if tac.reviveUntil and t < tac.reviveUntil then
+		tac.head = nil
+		return 0 -- (an elite down between his two lives: nothing reaches him till he's up)
+	end
 	local out = dmg
 	local b = K.lastBlast()
 	local near = b ~= nil and t - b.t < 0.7 and (o.root.Position - b.pos).Magnitude < 20
@@ -602,7 +837,11 @@ function CopTiers.armor(o: any, dmg: number, by: Player?, cause: string): number
 		else
 			tac.blastAt = t
 			local close = b ~= nil and (o.root.Position - b.pos).Magnitude <= ARMOR_BLAST_NEAR
-			out = if close then ARMOR_BLAST else ARMOR_BLAST_FAR
+			if tac.elite then
+				out = if close then ELITE_BLAST else ELITE_BLAST_FAR
+			else
+				out = if close then ARMOR_BLAST else ARMOR_BLAST_FAR
+			end
 		end
 	elseif cause == "Gun" then
 		out = 1
@@ -620,6 +859,13 @@ function CopTiers.armor(o: any, dmg: number, by: Player?, cause: string): number
 					out = gun.BoltDamage or gun.GlobDamage or 1 -- (the fire staff's bolt, a glob)
 				end
 			end
+		end
+	end
+	if tac.elite then
+		if cause == "Flame" then
+			out *= ELITE_FIRE
+		elseif cause == "Gun" and out > 0 and by then
+			sidestep(o, by, t)
 		end
 	end
 	tac.head = nil
@@ -929,10 +1175,30 @@ function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: num
 	end
 	local tac, spec = o.tac, o.spec
 	local pace = if r then spec.pursue else spec.hunt
+	local me = o.root.Position
+	if tac.dodge then
+		-- (An elite's sidestep, sidestep above: there first.)
+		if t < tac.dodgeUntil and flat(tac.dodge - me).Magnitude > 1 then
+			return tac.dodge, spec.pursue
+		end
+		tac.dodge = nil
+	end
 	if not tac.role or not K.wanted[p] or p:GetAttribute("CareerDowned") then
 		return goal, pace
 	end
-	local me = o.root.Position
+	if tac.elite then
+		-- (Outsmarting: his place is worked out round where they're going. In sight, ELITE_LEAD
+		-- seconds on at the speed they're making; lost, on from where they were last seen the way
+		-- they were heading, unless the helicopter's saying where they are.)
+		if r then
+			tac.vel = flat(r.AssemblyLinearVelocity)
+			if tac.vel.Magnitude > 8 then
+				goal += tac.vel * ELITE_LEAD
+			end
+		elseif tac.vel and tac.vel.Magnitude > 8 and not Helicopter.up() then
+			goal += tac.vel * math.clamp(t - o.lastSeenAt, 0, 3)
+		end
+	end
 	-- (Behind cover between volleys, then back out to where he fired from.)
 	if tac.cover then
 		if t < tac.coverUntil and r then
@@ -979,10 +1245,17 @@ function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: num
 	if not tac.round then
 		return K.ground(goal + turned(front, side * FLANK_OUT) * math.clamp(d, close, FLANK_WIDE)), pace
 	end
-	if seen and d <= close + 3 and d >= close - FLANK_GIVE and round > FLANK_SIDE then
+	-- (The elite come in from further behind, and hold only once they're there.)
+	local inFrom = if tac.elite then ELITE_FLANK_IN else FLANK_IN
+	if
+		seen
+		and d <= close + 3
+		and d >= close - FLANK_GIVE
+		and round > (if tac.elite then ELITE_FLANK_SIDE else FLANK_SIDE)
+	then
 		return hold(o, r, t) -- (at their side or behind it, in reach)
 	elseif d < FLANK_WIDE + 20 and (r or d > close + 3) then
-		return K.ground(goal + turned(front, side * FLANK_IN) * close), pace
+		return K.ground(goal + turned(front, side * inFrom) * close), pace
 	end
 	return goal, pace
 end
@@ -1017,6 +1290,198 @@ function CopTiers.blast(pos: Vector3, opts: { [string]: any }?)
 	try("a police blast", G.explode, pos, nil, o)
 end
 
+-- The elite's own loop ------------------------------------------------------------------------------------
+-- Five times a second while any elite officer is on his feet (nothing otherwise): a grenade to
+-- throw back, a can of smoke to put between them and the one they're after, and (once a second)
+-- the creatures near them sent running.
+
+-- A throw from `from` that comes down on `to`, `air` seconds on (the world's own gravity).
+local function arc(from: Vector3, to: Vector3, air: number): Vector3
+	local off = to - from
+	return flat(off) / air + Vector3.new(0, (off.Y + 0.5 * workspace.Gravity * air * air) / air, 0)
+end
+
+local function hand(o: any): Vector3
+	return (o.head or o.root).Position + o.root.CFrame.LookVector * 1.4 + Vector3.new(0, 0.8, 0)
+end
+
+-- "if you throw a grenade at them they can throw it back": he turns to it and the pin clicks (the
+-- tell, ELITE_CATCH_TIME), then it's in the air again, lit red, at whoever threw it: the police's
+-- own blast from here on (no officer's hurt by it), ELITE_RETURN_SHARE to a player.
+local function throwBack(o: any, ball: BasePart, G: any, t: number)
+	local id = ball:GetAttribute("Thrower")
+	local thrower = if typeof(id) == "number" then Players:GetPlayerByUserId(id) else nil
+	o.tac.busyUntil = t + ELITE_CATCH_TIME + 0.6
+	o.holdUntil = math.max(o.holdUntil, t + ELITE_CATCH_TIME + 0.3)
+	K.stand(o)
+	K.face(o, ball.Position)
+	Net.Event:FireAllClients(
+		"Sfx",
+		"CareerPin",
+		o.root.Position,
+		{ Volume = 0.9, PlaybackSpeed = 0.8, RollOffMaxDistance = 80 }
+	)
+	task.delay(ELITE_CATCH_TIME, function()
+		if not ball.Parent or not K.canTask(o) or Bystanders.isDown(o.model) then
+			return -- (it went off, or he was put down first)
+		end
+		local left = (tonumber(ball:GetAttribute("Blows")) or 0) - os.clock()
+		if left < 0.15 or (ball.Position - o.root.Position).Magnitude > ELITE_CATCH + 4 then
+			return -- (too late, or it's rolled out of his reach)
+		end
+		ball:Destroy() -- (its own fuse goes with it: Grenades' loop)
+		local r = thrower and K.rootOf(thrower)
+		local from = hand(o)
+		local to = if r then r.Position - Vector3.new(0, 2, 0) else from + o.root.CFrame.LookVector * 30
+		K.face(o, to)
+		local air = math.clamp(flat(to - from).Magnitude / 40, 0.5, 0.9)
+		used("grenades thrown back")
+		local back = try("a grenade thrown back", G.toss, from, arc(from, to, air), {
+			fuse = math.max(left, ELITE_RETURN_FUSE),
+			blast = function(at: Vector3)
+				CopTiers.blast(at, { share = ELITE_RETURN_SHARE })
+			end,
+		})
+		if typeof(back) == "Instance" then
+			back:SetAttribute("Returned", true)
+			local glow = Instance.new("PointLight")
+			glow.Color = Color3.fromRGB(255, 70, 40)
+			glow.Range = 9
+			glow.Brightness = 3
+			glow.Parent = back
+		end
+	end)
+end
+
+-- Every player's grenade in the air or rolling, once each: in an elite's reach with fuse to spare,
+-- ELITE_THROWBACK that he throws it back.
+local function catch(list: { any }, t: number)
+	local G = K.sibling("Grenades")
+	if not G or typeof(G.thrown) ~= "function" or typeof(G.toss) ~= "function" then
+		return
+	end
+	for ball in G.thrown() do
+		local id = ball:GetAttribute("Thrower")
+		if
+			ball:GetAttribute("Kind") ~= "Grenade"
+			or id == 0
+			or id == nil
+			or ball:GetAttribute("Tried")
+			or (tonumber(ball:GetAttribute("Blows")) or 0) - os.clock() < ELITE_CATCH_FUSE
+		then
+			continue
+		end
+		for _, o in list do
+			if t >= (o.tac.busyUntil or 0) and (ball.Position - o.root.Position).Magnitude < ELITE_CATCH then
+				ball:SetAttribute("Tried", true)
+				used("grenades in an elite's reach")
+				if rng:NextNumber() < ELITE_THROWBACK then
+					throwBack(o, ball, G, t)
+				end
+				break
+			end
+		end
+	end
+end
+
+-- "they also throw smoke bombs around you": a unit after someone on their feet puts a can
+-- ELITE_SMOKE_AT studs from them, on its own side of them (its grenadier, or whoever's nearest):
+-- the cloud stands between, and they come on through it and round it. One every ELITE_SMOKE_GAP.
+local function smoke(list: { any }, t: number)
+	local G = K.sibling("Grenades")
+	if not G or typeof(G.toss) ~= "function" then
+		return
+	end
+	local done: { [any]: boolean } = {}
+	for _, o in list do
+		local u = o.unit
+		local sq = squads[u]
+		if done[u] or not sq or t < (sq.smokeAt or 0) then
+			continue
+		end
+		local p = o.target
+		local r = p and K.wanted[p] and not p:GetAttribute("CareerDowned") and K.rootOf(p)
+		if not r or (o.state ~= "Pursue" and o.state ~= "Hunt") then
+			continue
+		end
+		-- (Its thrower: the one whose part it is, if he can; else this one.)
+		local thrower = o
+		for _, other in list do
+			if other.unit == u and other.tac.role == "flank" and other.tac.side < 0 and other.target == p then
+				thrower = other
+			end
+		end
+		local d = flat(thrower.root.Position - r.Position).Magnitude
+		if d < ELITE_SMOKE_AT + 6 or d > ELITE_SMOKE_FAR or t < thrower.holdUntil then
+			continue
+		end
+		done[u] = true
+		if typeof(G.inSmoke) == "function" and G.inSmoke(r.Position) then
+			sq.smokeAt = t + 4 -- (they're in one still)
+			continue
+		end
+		sq.smokeAt = t + ELITE_SMOKE_GAP + rng:NextNumber(0, 6)
+		local front = frontOf(u, r.Position, t)
+		local to = K.ground(r.Position + front * ELITE_SMOKE_AT)
+		local from = hand(thrower)
+		thrower.holdUntil = math.max(thrower.holdUntil, t + 0.5)
+		K.stand(thrower)
+		K.face(thrower, to)
+		used("smoke cans")
+		try("a smoke can's throw", G.toss, from, arc(from, to, math.clamp(d / 32, 0.7, 1.2)), { kind = "SmokeBomb" })
+	end
+end
+
+-- "any monsters in the area will run when these cops are near": the engine's own Keeping clear
+-- (server/Minions, 2026-12-14: what someone the police are after has round them by Creatures'
+-- MONSTERS_SHUN_POLICE). Every elite officer out of his truck is one more place of the night's
+-- that everything keeps clear of, wanted player or not: within ELITE_FEAR of him a creature drops
+-- whoever it was after and runs. Asked again every ELITE_FEAR_EVERY with where he is now; ask no
+-- more (he's dead, back in the truck, the heist's over) and it lapses ELITE_FEAR_HOLD on. One
+-- who's down for his second life still counts: he's still there. Returns how many it asked for.
+local function scare(): number
+	local G = K.game()
+	local M = G and G.Minions
+	if not (M and typeof(M.scare) == "function") then
+		return 0
+	end
+	local asked = 0
+	for _, o in K.officers do
+		if o.tac and o.tac.elite and K.canTask(o) and not o.post then
+			M.scare(o.model, o.root.Position, ELITE_FEAR, ELITE_FEAR_HOLD)
+			asked += 1
+		end
+	end
+	return asked
+end
+
+local function elites(): { any }
+	local list = {}
+	for _, o in K.officers do
+		if o.tac and o.tac.elite and K.canTask(o) and not o.post and not Bystanders.isDown(o.model) then
+			table.insert(list, o)
+		end
+	end
+	return list
+end
+
+local scareAt = 0
+local function eliteTick()
+	local t = K.now()
+	if t >= scareAt then
+		scareAt = t + ELITE_FEAR_EVERY
+		scare()
+	end
+	local list = elites()
+	if #list == 0 then
+		return
+	end
+	catch(list, t)
+	if not pinned then
+		smoke(list, t)
+	end
+end
+
 -- A heist ---------------------------------------------------------------------------------------------
 
 function CopTiers.bind(kit: any)
@@ -1044,11 +1509,25 @@ function CopTiers.clear()
 	table.clear(bench.used)
 	bench.t0, bench.dry = os.clock(), false
 	Helicopter.clear()
+	if eliteConn then
+		eliteConn:Disconnect()
+		eliteConn = nil
+	end
 end
 
 function CopTiers.start()
 	CopTiers.clear()
 	Helicopter.start()
+	if ELITE_TIER and K then
+		local acc = 0
+		eliteConn = RunService.Heartbeat:Connect(function(dt: number)
+			acc += dt
+			if acc >= 0.2 then
+				acc = 0
+				try("the elite's loop", eliteTick)
+			end
+		end)
+	end
 end
 
 -- Debug -----------------------------------------------------------------------------------------------
@@ -1106,7 +1585,7 @@ local function squadText(player: Player): string
 			table.insert(
 				rows,
 				string.format(
-					"#%d %s %s%s hp%g %s %.0f studs %+.0f° (seen %.1fs ago, fires in %.1fs)",
+					"#%d %s %s%s hp%g%s %s %.0f studs %+.0f° (seen %.1fs ago, fires in %.1fs)",
 					o.unit.id,
 					o.spec.weapon,
 					o.tac.role,
@@ -1115,6 +1594,10 @@ local function squadText(player: Player): string
 						elseif o.tac.cover then " (in cover)"
 						else "",
 					o.hp,
+					if (o.tac.lives or 0) > 0
+						then " +1 life"
+						elseif o.tac.reviveUntil and K.now() < o.tac.reviveUntil then " (down for his second)"
+						else "",
 					o.state,
 					off.Magnitude,
 					degreesTo(front, off),
@@ -1158,7 +1641,7 @@ function CopTiers.debug(d: { [string]: any })
 		local n = tonumber(arg)
 		local sent = ""
 		if n then
-			n = math.clamp(math.floor(n), 1, #TIERS)
+			n = math.clamp(math.floor(n), 1, TOP)
 			forced = n
 			K.setKilled(if n >= 2 then math.max(K.killed(), 1) else 0)
 			local r = K.rootOf(player) or (player.Character and player.Character.PrimaryPart)
@@ -1173,7 +1656,7 @@ function CopTiers.debug(d: { [string]: any })
 		local T = TIERS[CopTiers.tier()]
 		local dead = {}
 		for i, k in kills do
-			if i <= #TIERS then
+			if i <= TOP then
 				table.insert(dead, string.format("tier %d: %d", i, k))
 			end
 		end
@@ -1350,11 +1833,16 @@ function CopTiers.debug(d: { [string]: any })
 		local o = best
 		local was = o.hp
 		local rounds = 0
+		local second = false -- (an elite: these rounds put him down for his second life, and stop there)
 		while o.state ~= "Dead" and rounds < 600 do
 			rounds += 1
 			o.tac.as = gun
 			Bystanders.shot(o.model, r.Position, player, nil, head)
 			o.tac.as = nil
+			if o.tac.reviveUntil and K.now() < o.tac.reviveUntil then
+				second = true
+				break
+			end
 		end
 		local pulls = math.ceil(rounds / (gun.Pellets or 1))
 		local secs = (gun.SpinUp or 0) + (pulls - 1) * (gun.Cooldown or 0.2)
@@ -1368,12 +1856,108 @@ function CopTiers.debug(d: { [string]: any })
 			if (gun.Pellets or 1) > 1 then "pellets" else "rounds",
 			gun.Id or tostring(id),
 			if head then ", to the head" else "",
-			if o.state == "Dead" then " killed him" else " and he's still up",
+			if o.state == "Dead"
+				then " killed him"
+				elseif second then string.format(
+					" put him down for his second life (up in %.1f s)",
+					o.tac.reviveUntil - K.now()
+				)
+				else " and he's still up",
 			secs
 		)
 	end
 	d.squad = function(player: Player): string
 		return squadText(player)
+	end
+	-- throwback [n]: n (2) of your own grenades, one after another, landed at the feet of the
+	-- nearest elite officer on his feet (his plate and lives put back each time): how many came
+	-- within reach, and how many came back. (Stand well off him, and mind the ones that do.)
+	d.throwback = function(player: Player, arg: any): string
+		local r = K.rootOf(player)
+		local G = K.sibling("Grenades")
+		if not r or not G then
+			return "no character"
+		end
+		local n = math.clamp(tonumber(arg) or 2, 1, 10)
+		local a0, b0 = bench.used["grenades in an elite's reach"] or 0, bench.used["grenades thrown back"] or 0
+		local thrown = 0
+		for _ = 1, n do
+			local best, bestD = nil, math.huge
+			for _, o in elites() do
+				local dist = (o.root.Position - r.Position).Magnitude
+				if dist < bestD then
+					best, bestD = o, dist
+				end
+			end
+			if not best then
+				break
+			end
+			local o = best
+			o.hp, o.tac.lives = o.spec.hp, (o.spec.lives or 1) - 1
+			if o.member then
+				o.member.hp, o.member.lives = o.hp, o.tac.lives
+			end
+			local from = r.Position + Vector3.new(0, 2.5, 0) + flat(o.root.Position - r.Position).Unit * 2
+			local to = o.root.Position - Vector3.new(0, 2.5 * (o.spec.scale or 1), 0)
+			to += flat(from - to).Unit * 3 -- (short of him: it rolls on)
+			G.toss(from, arc(from, to, 0.8), { by = player })
+			thrown += 1
+			task.wait(4.6) -- (its fuse, and one that comes back)
+		end
+		return string.format(
+			"%d of your grenades thrown at an elite officer: %d came within his reach, %d came back",
+			thrown,
+			(bench.used["grenades in an elite's reach"] or 0) - a0,
+			(bench.used["grenades thrown back"] or 0) - b0
+		)
+	end
+	-- fear: the elite officers the night is keeping clear of, the creatures out now and how far
+	-- each is from the nearest of them, and how many are running from how many places (Minions'
+	-- own count: that's every place, a wanted player's too).
+	d.fear = function(_player: Player): string
+		local list = {}
+		for _, o in K.officers do
+			if o.tac and o.tac.elite and K.canTask(o) and not o.post then
+				table.insert(list, o)
+			end
+		end
+		local G = K.game()
+		local M = G and G.Minions
+		local running, places = 0, 0
+		if M and typeof(M.shunning) == "function" then
+			running, places = M.shunning()
+		end
+		local folder = workspace:FindFirstChild("Minions")
+		local rows = {}
+		local near = 0
+		for _, m in (if folder then folder:GetChildren() else {}) do
+			local root = if m:IsA("Model") then m.PrimaryPart else nil
+			if root and m:GetAttribute("MinionState") ~= "Dead" then
+				local best = math.huge
+				for _, o in list do
+					best = math.min(best, flat(root.Position - o.root.Position).Magnitude)
+				end
+				if best < ELITE_FEAR then
+					near += 1
+				end
+				table.insert(rows, string.format("%s %.0f", m.Name, best))
+			end
+		end
+		table.sort(rows, function(x, y)
+			return (tonumber(string.match(x, "(%d+)$")) or 0) < (tonumber(string.match(y, "(%d+)$")) or 0)
+		end)
+		return string.format(
+			"%d elite out (Minions.scare %s) · %d creatures out, %d within %d studs of one · %d running from %d place%s · studs (flat) from the nearest elite: %s",
+			#list,
+			if M and typeof(M.scare) == "function" then "there" else "MISSING",
+			#rows,
+			near,
+			ELITE_FEAR,
+			running,
+			places,
+			if places == 1 then "" else "s",
+			if #rows > 0 then table.concat(rows, ", ") else "-"
+		)
 	end
 	d.track = function(player: Player, arg: any): string
 		local secs = math.clamp(tonumber(arg) or 12, 1, 40)
