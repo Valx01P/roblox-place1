@@ -88,4 +88,36 @@ function Kit.ball(
 	return Kit.box(m, d, d, d, px, py, pz, c, mat, { sh = "Ball", rf = rf })
 end
 
+-- A round rod from a to b, d thick (a spout, a handle, a cable).
+function Kit.rod(m: Model, a: Vector3, b: Vector3, d: number, c: Color3, mat: Enum.Material?, rf: number?): Part
+	local p = Kit.box(m, (b - a).Magnitude, d, d, 0, 0, 0, c, mat, { sh = "Cyl", rf = rf })
+	local mid = (a + b) / 2
+	local dir = (b - a).Unit
+	-- (a cylinder's length runs along its own X)
+	p.CFrame = if math.abs(dir.Y) > 0.999
+		then CFrame.new(mid) * CFrame.Angles(0, 0, math.rad(90))
+		else CFrame.lookAt(mid, b) * CFrame.Angles(0, math.rad(90), 0)
+	return p
+end
+
+-- An ellipsoid (a pot's belly, a dome): a box of that size wearing a sphere mesh.
+function Kit.egg(
+	m: Model,
+	sx: number,
+	sy: number,
+	sz: number,
+	px: number,
+	py: number,
+	pz: number,
+	c: Color3,
+	mat: Enum.Material?,
+	rf: number?
+): Part
+	local p = Kit.box(m, sx, sy, sz, px, py, pz, c, mat, { rf = rf })
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = p
+	return p
+end
+
 return Kit
