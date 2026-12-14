@@ -210,6 +210,16 @@ local ELITE_FEAR_HOLD = 1.5 -- seconds an asking lasts: this long after his last
 local ELITE_LEAD = 1.2 -- seconds ahead of someone on the move that his place in the unit is worked out for
 local ELITE_FLANK_IN = 150 -- degrees round from the front a flanker comes in from (the Super SWAT's FLANK_IN, 115)
 local ELITE_FLANK_SIDE = 110 -- ...and how far round he must be to hold (their FLANK_SIDE, 80)
+-- 2026-12-14, the owner: "they can throw plasma grenades as well that are like regular grenades,
+-- but twice as strong and twice the effective range". The grenadiers of the top tiers (4 and up:
+-- nobody lower) throw these in place of the plain one: the same throw, fuse and roll, lit green
+-- (Grenades' toss.look), and a blast with both numbers taken from the plain police grenade's own:
+-- its share of a player's health (GUNS.Grenadier.nade.share) × PLASMA_DAMAGE, and every radius of
+-- Grenades' blast × PLASMA_RADIUS. The police's own blast, as theirs all are: no officer or police
+-- car is hurt by it. false: they throw the plain grenade, as before.
+local PLASMA = true
+local PLASMA_DAMAGE = 2 -- × the plain grenade's share (0.35 of a player's max health at its middle: 0.7)
+local PLASMA_RADIUS = 2 -- × its radius (a player's reach of it 12 studs: 24)
 -- A tier's first unit out, said on the game's notify bar ("The police are sending their heavy
 -- unit."): off. 2026-12-14, the owner: "i dont want that text popup ... or any in general of that
 -- style". Their truck, their plate and their guns say it. true: the line's back.
@@ -1030,10 +1040,19 @@ local function throw(o: any, r: BasePart, nade: any, t: number)
 	local air = math.clamp(flat(off).Magnitude / 32, 0.7, 1.1)
 	local vel = flat(off) / air + Vector3.new(0, (off.Y + 0.5 * workspace.Gravity * air * air) / air, 0)
 	used("grenades")
+	local plasma = PLASMA and (o.tac.tier or 1) >= 4
+	if plasma then
+		used("plasma grenades")
+	end
 	try("a grenade's throw", G.toss, from, vel, {
 		fuse = nade.fuse,
+		look = if plasma then "plasma" else nil,
 		blast = function(at: Vector3)
-			CopTiers.blast(at, { share = nade.share })
+			if plasma then
+				CopTiers.blast(at, { share = nade.share * PLASMA_DAMAGE, scale = PLASMA_RADIUS, look = "plasma" })
+			else
+				CopTiers.blast(at, { share = nade.share })
+			end
 		end,
 	})
 end
@@ -1301,6 +1320,10 @@ function CopTiers.blast(pos: Vector3, opts: { [string]: any }?)
 	local o = if opts then table.clone(opts) else {}
 	o.police = true
 	try("a police blast", G.explode, pos, nil, o)
+	if o.look == "plasma" then
+		-- (A plasma grenade's: the same blast, and its own green burst over it. Client Career/Energy.)
+		Net.Event:FireAllClients("CareerEnergy", "plasma", pos, (G.PlayerRadius or 12) * (o.scale or 1))
+	end
 end
 
 -- The elite's own loop ------------------------------------------------------------------------------------
@@ -1986,9 +2009,42 @@ function CopTiers.debug(d: { [string]: any })
 		return table.concat(lines, "\n")
 	end
 	-- (The ones Cops' own list of copies doesn't name: into `night career <cmd>` from here.)
+	-- nade [plain|plasma] [studs]: the police grenade's blast (the plain one, or the top tiers'
+	-- plasma one) `studs` (0) in front of you: what it took of your health, and how far it reaches.
+	d.nade = function(player: Player, arg: any): string
+		local r = K.rootOf(player)
+		local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if not r or not h then
+			return "no character"
+		end
+		local a = string.lower(tostring(arg or ""))
+		local plasma = string.find(a, "plasma", 1, true) ~= nil
+		local dist = math.clamp(tonumber(string.match(a, "(%d+%.?%d*)")) or 0, 0, 80)
+		local look = flat(r.CFrame.LookVector)
+		local at = K.ground(r.Position + (if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis) * dist)
+			+ Vector3.new(0, 1, 0)
+		local share = GUNS.Grenadier.nade.share
+		local G = K.sibling("Grenades")
+		local reach = (G and G.PlayerRadius) or 12
+		local before = h.Health
+		if plasma then
+			CopTiers.blast(at, { share = share * PLASMA_DAMAGE, scale = PLASMA_RADIUS, look = "plasma" })
+			reach *= PLASMA_RADIUS
+		else
+			CopTiers.blast(at, { share = share })
+		end
+		task.wait(0.15)
+		return string.format(
+			"a %s police grenade %.0f studs from you (it reaches a player %.0f): took %.1f%% of your health",
+			if plasma then "plasma" else "plain",
+			(at - r.Position).Magnitude,
+			reach,
+			(before - h.Health) / h.MaxHealth * 100
+		)
+	end
 	local sub = d._career
 	if type(sub) == "table" then
-		sub.tesla = d.tesla
+		sub.tesla, sub.nade = d.tesla, d.nade
 	end
 end
 

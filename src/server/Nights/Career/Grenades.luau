@@ -409,6 +409,8 @@ local function smokeAt(at: Vector3, by: Player?, can: BasePart?)
 end
 
 -- Inside a cloud now (any of them).
+Grenades.PlayerRadius = PLAYER_RADIUS -- (how far a blast reaches a player, at scale 1: for Career/CopTiers)
+
 function Grenades.inSmoke(pos: Vector3): boolean
 	if #clouds == 0 or typeof(pos) ~= "Vector3" then
 		return false
@@ -632,6 +634,33 @@ end
 
 -- (toss: Grenades.toss's, the police's own: nobody's (`player` nil), leaving at toss.vel, going off
 -- after toss.fuse, and toss.blast(at) in place of Grenades.explode when it does.)
+-- 2026-12-14, the police's plasma grenade (Career/CopTiers' PLASMA; toss.look "plasma"): the same
+-- ball, lit. A green core that glows through the dark, a light on the ground under it and a tail
+-- of sparks: told from a plain one at a glance, in the air and where it lies.
+local PLASMA_GREEN = Color3.fromRGB(110, 255, 150)
+local function plasmaLook(ball: BasePart)
+	ball.Material = Enum.Material.Neon
+	ball.Color = PLASMA_GREEN
+	ball:SetAttribute("Look", "Plasma")
+	local light = Instance.new("PointLight")
+	light.Color = PLASMA_GREEN
+	light.Brightness = 3
+	light.Range = 14
+	light.Shadows = false
+	light.Parent = ball
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	e.Color = ColorSequence.new(PLASMA_GREEN)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0) })
+	e.Lifetime = NumberRange.new(0.25, 0.5)
+	e.Speed = NumberRange.new(0, 1.5)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Rate = 40
+	e.Parent = ball
+end
+
 local function throwFrom(
 	player: Player?,
 	start: Vector3,
@@ -646,6 +675,9 @@ local function throwFrom(
 	ball.CFrame = CFrame.new(start) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
 	ball:SetAttribute("Thrower", if player then player.UserId else 0)
 	ball:SetAttribute("Kind", kind or "Grenade")
+	if toss and toss.look == "plasma" and not smoke and not molotov then
+		plasmaLook(ball)
+	end
 	ball.Parent = root or workspace
 	pcall(function()
 		ball:SetNetworkOwner(nil)
@@ -776,7 +808,14 @@ function Grenades.toss(from: Vector3, vel: Vector3, opts: { [string]: any }?): B
 	local o = opts or {}
 	local kind = if o.kind == "SmokeBomb" then "SmokeBomb" else nil
 	local by = if typeof(o.by) == "Instance" and o.by:IsA("Player") then o.by else nil
-	return throwFrom(by, from, Vector3.zAxis, kind, Vector3.zero, { vel = vel, fuse = o.fuse, blast = o.blast })
+	return throwFrom(
+		by,
+		from,
+		Vector3.zAxis,
+		kind,
+		Vector3.zero,
+		{ vel = vel, fuse = o.fuse, blast = o.blast, look = o.look } -- (look "plasma": the lit ball)
+	)
 end
 
 -- Every grenade, can and bottle in the air or rolling now (the ball → true). A grenade's attrs:

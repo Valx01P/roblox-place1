@@ -17,6 +17,9 @@
 --                                  words (the owner: "i dont want that text popup ... or any in
 --                                  general of that style").
 --   "shock", character, seconds    sparks crawl over that body, lit blue: who's held, for everyone.
+--   "plasma", pos, radius          a plasma grenade's burst, over the blast every grenade has
+--                                  (client Career/Throw's): a green flash, a shell of sparks out
+--                                  to its reach, green arcs through it, embers that hang a moment.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -36,6 +39,8 @@ local JAG = 2.8 -- studs between a bolt's corners as drawn
 local SWAY = 0.5 -- of JAG: how far a corner sits off the straight run
 local FORK = 0.16 -- chance a corner throws a fork
 local LIFE = 0.2 -- seconds a shot's bolts are seen (drawn twice in that)
+local PLASMA = Color3.fromRGB(110, 255, 150) -- the plasma grenade's green (server Grenades' ball)
+local PLASMA_CORE = Color3.fromRGB(225, 255, 235)
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 
 -- State ----------------------------------------------------------------------------------------------
@@ -97,7 +102,16 @@ end
 
 -- One jagged run from `a` to `b` on host `h`: its corners every `jag` studs, each off the line; a
 -- core and (wide) a glow. Returns the corners.
-local function run(h: Part, a: Vector3, b: Vector3, jag: number, width: number, glow: boolean): { Vector3 }
+local function run(
+	h: Part,
+	a: Vector3,
+	b: Vector3,
+	jag: number,
+	width: number,
+	glow: boolean,
+	core: Color3?,
+	halo: Color3?
+): { Vector3 }
 	local len = (b - a).Magnitude
 	local n = math.max(1, math.ceil(len / jag))
 	local dir = if len > 0.01 then (b - a).Unit else Vector3.zAxis
@@ -109,9 +123,9 @@ local function run(h: Part, a: Vector3, b: Vector3, jag: number, width: number, 
 	local last = pin(h, a)
 	for i = 2, #corners do
 		local at = pin(h, corners[i])
-		ribbon(h, last, at, ARC, width, width, 0)
+		ribbon(h, last, at, core or ARC, width, width, 0)
 		if glow then
-			ribbon(h, last, at, ARC_GLOW, width * 4, width * 4, 0.8)
+			ribbon(h, last, at, halo or ARC_GLOW, width * 4, width * 4, 0.8)
 		end
 		last = at
 	end
@@ -199,6 +213,72 @@ local function arc(from: any, bolts: any, hold: any)
 		})
 		Audio.playAt("Thunder", from, { Volume = 0.22, PlaybackSpeed = 2.6, RollOffMaxDistance = 240 })
 	end
+end
+
+-- A plasma grenade's burst at `pos`, out to `radius`.
+local function plasma(pos: any, radius: any)
+	if typeof(pos) ~= "Vector3" or type(radius) ~= "number" then
+		return
+	end
+	local h = host(pos, 2.2)
+	local flash = Instance.new("PointLight")
+	flash.Color = PLASMA
+	flash.Brightness = 14
+	flash.Range = math.min(60, radius * 2.2)
+	flash.Shadows = false
+	flash.Parent = h
+	TweenService:Create(flash, TweenInfo.new(1.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Brightness = 0,
+	}):Play()
+	-- (The shell: a green skin of light that swells out to its reach and thins to nothing.)
+	local shell = Instance.new("Part")
+	shell.Name = "PlasmaShell"
+	shell.Shape = Enum.PartType.Ball
+	shell.Material = Enum.Material.ForceField
+	shell.Color = PLASMA
+	shell.Anchored = true
+	shell.CanCollide = false
+	shell.CanQuery = false
+	shell.CanTouch = false
+	shell.CastShadow = false
+	shell.Size = Vector3.one * 3
+	shell.CFrame = CFrame.new(pos)
+	shell.Parent = h
+	TweenService:Create(shell, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.one * radius * 2,
+		Transparency = 1,
+	}):Play()
+	local a = pin(h, pos)
+	local function puff(n: number, speed: NumberRange, life: NumberRange, size: number, drag: number)
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = SPARKLE
+		e.Color = ColorSequence.new(PLASMA)
+		e.LightEmission = 0.55
+		e.LightInfluence = 0
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, 0) })
+		e.Lifetime = life
+		e.Speed = speed
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Drag = drag
+		e.Rate = 0
+		e.Parent = a
+		e:Emit(n)
+	end
+	-- (The shell: out to its reach in a third of a second. Then the embers.)
+	puff(70, NumberRange.new(radius * 2.6, radius * 3.2), NumberRange.new(0.28, 0.36), 2.2, 0)
+	puff(40, NumberRange.new(3, 12), NumberRange.new(1.0, 2.0), 1.3, 2)
+	for _ = 1, 7 do
+		local way = rng:NextUnitVector()
+		way = Vector3.new(way.X, math.abs(way.Y) * 0.5, way.Z).Unit
+		run(h, pos, pos + way * radius * rng:NextNumber(0.45, 0.9), 2.4, 0.12, true, PLASMA_CORE, PLASMA)
+	end
+	task.delay(0.16, function()
+		for _, d in h:GetDescendants() do
+			if d:IsA("Beam") then
+				d:Destroy()
+			end
+		end
+	end)
 end
 
 -- His gun's core (Armed's part-built Tesla gun: Gun.Core), flaring for `seconds`.
@@ -386,6 +466,8 @@ function Energy.init(ctx)
 				stun(a)
 			elseif what == "shock" then
 				shock(a, b)
+			elseif what == "plasma" then
+				plasma(a, b)
 			end
 		end)
 		if not ok then
