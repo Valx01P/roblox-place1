@@ -11,6 +11,13 @@
 --   their feet) that's it at once; the last one standing going down takes the downed with them.
 --   A round into someone already down finishes them. Death goes through Round's lives as any
 --   death, with DeathCause.
+--   In a car (CAR_TAKES_BULLETS; 2026-12-14, the owner: "when you're in a car, you take no damage
+--   from gun shots, instead your car will take the damage for you and just lose a bit of hp"): a
+--   round at anyone seated in one, the driver or a passenger, is the car's. CAR_BULLET_HP comes
+--   off it as wear and they take nothing: no plate spent, no wound, a clank off the bodywork. Out
+--   of hp its engine's done (FreeCar's wreck: it rolls to a stop and never starts again; rounds
+--   don't blow it), and a car with nothing left to give shields nobody: from then on, as once
+--   they're out of it, a round is theirs. The scooter's no car: its rider is shot as anyone on foot.
 --   Revive: a teammate with a medkit holds E REVIVE_HOLD s on the downed body ("Patch up"; the
 --   prompt's Needs = CareerMedkit, so without one it says so at once). One medkit
 --   (Game.CareerGear.spend(p, "Medkit")): back up, still wounded, REVIVED of max health.
@@ -23,13 +30,14 @@
 -- same table once init has run (Career/Cops runs it if init.luau doesn't load Wounds itself).
 --   Wounds.hitChance(from, player, shooter?) -> number   shooter "Police" | "Swat" | "Guard"
 --   Wounds.roll(from, player, shooter?) -> boolean
---   Wounds.shot(player, from?, cause?) -> string   "Armor" | "Shrugged" | "Wounded" | "Downed" | "Dead" | "None"
---     ("Shrugged": on the nitrogen, Shared.Tonic.Shrug of the rounds that land do nothing.)
+--   Wounds.shot(player, from?, cause?) -> string   "Armor" | "Shrugged" | "Wounded" | "Downed" | "Dead" | "None" | "Car"
+--     ("Shrugged": on the nitrogen, Shared.Tonic.Shrug of the rounds that land do nothing. "Car":
+--     the car they're sat in took it.)
 --   Wounds.cut(player, from?) -> boolean   a blade (cultists): no plate; true if it wounded them
 --   Wounds.heal(player, frac?)              every wound and down off (Monsters' cell: no death)
 --   Wounds.isDowned(player) · Wounds.isWounded(player)
 --   Wounds.init(Game, out?, ctx?) · start() · clear() / stop() · onPlayerDied · onPlayerRespawned
---   Wounds.debug(d)                career wound | down [test] | armor <n>
+--   Wounds.debug(d)                career wound | down [test] | armor <n> | shoot [n]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -44,6 +52,12 @@ local Wounds = {}
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
+-- In a car the car takes the round, not whoever's sat in it (the header). false: as it was till
+-- 2026-12-14, a round reaches the seated body exactly as it does on foot.
+local CAR_TAKES_BULLETS = true
+-- Hp off the car a round (of Wrecks' 100): what a player's AK round takes off one (its Damage 1 ×
+-- Vehicles.Wreck.GunMult), so a whole car is 25 rounds landed, about 80 fired at it.
+local CAR_BULLET_HP = 4
 local BASE: { [string]: number } = { Police = 0.30, Swat = 0.36, Guard = 0.30 } -- a round's chance to land
 local CLOSE_RANGE = 15
 local CLOSE_MULT = 1.3
@@ -461,7 +475,36 @@ function Wounds.roll(from: Vector3, player: Player, shooter: string?): boolean
 	return math.random() < Wounds.hitChance(from, player, shooter)
 end
 
--- A round landed (the shooter's own roll and sightline): armor, then a wound, then down.
+-- A round at someone sat in a car (FreeCar's riders: the driver and the passengers; the scooter's
+-- no FreeCar). True if the car took it: one with hp left to give, CAR_BULLET_HP off it as wear
+-- (FreeCar's hurt, a crash's kind: at nothing its engine's done, and it never goes up of it).
+local function carTook(player: Player): boolean
+	local fc = G().FreeCar
+	local car = fc and fc.carOf and fc.carOf(player)
+	if not car then
+		return false
+	end
+	local ok, at = pcall(function(): Vector3?
+		local left = car.hp()
+		if typeof(left) ~= "number" or left <= 0 or car.isWrecked() then
+			return nil -- (it doesn't wear, or it's a dead one: nothing to take it with)
+		end
+		car.damage(CAR_BULLET_HP)
+		return car.position()
+	end)
+	if not ok or typeof(at) ~= "Vector3" then
+		return false
+	end
+	Net.Event:FireAllClients("Sfx", "CareerClank", at, {
+		Volume = 0.55,
+		PlaybackSpeed = 1.5 + math.random() * 0.4,
+		RollOffMaxDistance = 90,
+	})
+	return true
+end
+
+-- A round landed (the shooter's own roll and sightline): armor, then a wound, then down. In a car,
+-- the car's (carTook).
 function Wounds.shot(player: Player, from: Vector3?, cause: string?): string
 	local h = humanoid(player)
 	if
@@ -472,6 +515,9 @@ function Wounds.shot(player: Player, from: Vector3?, cause: string?): string
 		or player:GetAttribute("InCutscene")
 	then
 		return "None"
+	end
+	if CAR_TAKES_BULLETS and carTook(player) then
+		return "Car"
 	end
 	ensureLoop()
 	local why = cause or "Shot"
@@ -600,6 +646,42 @@ function Wounds.debug(d: { [string]: any })
 		local n = math.clamp(math.floor(tonumber(arg) or 1), 0, 9)
 		player:SetAttribute("CareerArmor", if n > 0 then n else nil)
 		return "plates: " .. n
+	end
+	-- `career shoot [n]`: n rounds (1) land on you as a guard's would (Wounds.shot, no roll), from
+	-- 30 studs in front of you: what each did, and your health and your car's hp after.
+	d.shoot = function(player: Player, arg: any): string
+		local n = math.clamp(math.floor(tonumber(arg) or 1), 1, 200)
+		local root = rootOf(player)
+		local from = if root then root.Position + root.CFrame.LookVector * 30 else nil
+		local did: { [string]: number } = {}
+		for _ = 1, n do
+			local what = Wounds.shot(player, from, "Shot by a guard")
+			did[what] = (did[what] or 0) + 1
+		end
+		local list = {}
+		for what, count in did do
+			table.insert(list, what .. " ×" .. count)
+		end
+		table.sort(list)
+		local h = humanoid(player)
+		local fc = G().FreeCar
+		local car = fc and fc.carOf and fc.carOf(player)
+		local hp = if car then car.hp() else nil
+		return string.format(
+			"%d rounds: %s · health %.0f / %.0f · %s",
+			n,
+			table.concat(list, ", "),
+			if h then h.Health else 0,
+			if h then h.MaxHealth else 0,
+			if not car
+				then "on foot"
+				elseif hp then string.format(
+					"car hp %.0f%%%s",
+					hp * 100,
+					if car.isWrecked() then ", engine dead" else ""
+				)
+				else "in a car that doesn't wear"
+		)
 	end
 end
 
