@@ -541,7 +541,9 @@ local function torch(m: Model, range: number, angle: number)
 		s.Angle = angle
 		s.Brightness = 1.8
 		s.Color = Color3.fromRGB(255, 244, 222)
-		s.Shadows = false
+		-- (2026-12-14: an officer's torch stops at walls, as a guard's does: Guards' TORCH_SHADOWS.
+		-- false here: through walls, as it was.)
+		s.Shadows = true
 		s.Parent = head
 	end
 end

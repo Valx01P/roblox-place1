@@ -87,6 +87,7 @@ local DAMAGE = 10 -- (only without K's Wounds)
 local LOSE = 6
 local SEARCH_TIME = 10
 local PAUSE = { 2, 5 }
+local TORCH_SHADOWS = true -- (his torch stops at walls: see where it is built)
 local THROWN_KO = 40 -- studs/s: a rock this fast to the head puts him down
 local GROUP = "CareerGuards"
 -- The holstered pistol's turn (Career/Armed's grip frame: barrel -Z, top +Y): barrel down, the top of
@@ -395,7 +396,12 @@ local function uniform(m: Model)
 		torch.Angle = 32
 		torch.Brightness = 1.6
 		torch.Color = Color3.fromRGB(255, 244, 222)
-		torch.Shadows = false
+		-- 2026-12-14, the owner: "sometimes i see security guard flash light going thru walls". A
+		-- light without shadows stops at nothing: tried with a still copy of a guard, a wall 9
+		-- studs ahead of him and a screen 8 studs behind it, the beam's disc was on both. With
+		-- shadows it is on the wall alone, and his own head and cap don't block it (the light
+		-- starts at the head's middle). TORCH_SHADOWS = false: through walls, as it was.
+		torch.Shadows = TORCH_SHADOWS
 		torch.Parent = head
 	end
 end
