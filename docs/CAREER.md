@@ -5077,3 +5077,150 @@ switch.
   second, 180 for about 3 s, 110 again. No errors in the console. Not tried by the lead: a
   gun in the air, the store's lines, the jetpack through a wall, a lamp or a person in the
   way (the agent's, above).
+- **The police come in tiers** (`POLICE_TIERS = true`, `Career/CopTiers.luau`, a helper of
+  `Career/Cops`; built by an agent, the first twelve commits merged by the lead on
+  2026-12-14). The owner: "swat police all have rifles some have automatic rifles, regular
+  cops only have pistols, some might have a rifle, and then super swat police who are jacked
+  and even more armored will have miniguns and some will have flame throwers, napalm, and
+  grenades they throw at you, they dont deal any damage to each other … accuracy however
+  doesnt improve among cops, as we dont want players to get killed too fast". The response
+  climbs as the crew keeps beating it (the rules for it starting over are the next batch's,
+  `TIER_RESET`, not merged yet):
+  1. **Patrol**: a cruiser of two, pistols, one in four a rifle (`PATROL_RIFLE = 0.25`), 3 hp.
+  2. **SWAT**: once any officer has died. An SUV of four, every one a rifle, two of them
+     automatic and fired in bursts of three (`SWAT_AUTO = 0.5`), 10 hp.
+  3. **Super SWAT**: once four SWAT officers have died (`SUPER_AFTER = 4`). An SUV of four,
+     bigger than anyone (×1.18) in full plate, 12 points of it that a round takes its gun's
+     own damage off (six pistol rounds, twelve of the AK's; a grenade close by 8). Two
+     miniguns (a volley of 14 after a wind-up that is heard), a flamethrower or every other
+     truck a napalm launcher, a grenadier with an automatic rifle. 16 studs/s after you (SWAT
+     14, a sprint 20), sight ×1.5. They fight as a unit: the miniguns pin from the front 30
+     studs off and step behind cover between volleys, the other two go round one each side.
+     At most two such units out at once (`HEAVY_OUT = 2`). The helicopter comes with them.
+  4. **Elite** (`ELITE_TIER = true`): once four Super SWAT officers have died and a
+     helicopter has been shot down. The Super SWAT's weapons in gunmetal plate lit pale blue,
+     14 points; 25 studs/s (quicker than a sprint, not than a player on the nitrogen's 36);
+     two lives (down 4 s venting cold, then up with 10 more); a sidestep of 7 studs when a
+     round lands; half the crew's grenades that come to rest within 9 studs of one are thrown
+     back, lit red, after a 0.45 s tell; a smoke can between them and you every 22 s to come
+     in under; places worked out for where you are going, 1.2 s ahead; and every creature
+     within 60 studs of one drops whoever it was after and runs (`Minions.scare`).
+  5. **Prism** (`PRISM_TIER = true`, `Career/Prism.luau`): once four elite officers have
+     died. See below.
+  What a tier changes is its weapons and how it fights, never its aim: every officer of every
+  tier rolls the patrolman's chance (0.30 a round at someone standing still; SWAT rolled 0.36
+  before), a burst's or a volley's rounds each roll a share of it, and once a police round
+  has landed on someone no other can for half a second (`HIT_GRACE`). The agent's bench (30
+  studs off a player who stands still): a patrol pair lands 0.43 rounds a second, a SWAT
+  truck's four 0.76, a Super SWAT truck's four 0.44 to 0.55 with a grenade every ten seconds
+  or so, an elite truck's four 0.40 to 0.49. A tier's first unit is not announced on the
+  notify bar (`TIER_ANNOUNCE = false`: the owner wants no popups of that style). Seen by the
+  lead, as a smoke test only: the merged tree starts a heist, `career tier` reads tier 1,
+  `career tier 5` brought the five-officer unit in about 40 s with no errors in the console,
+  and it killed a standing test player in about half a minute; the weapons one by one and
+  the pace against a player who moves are the agent's own. Debug: `night career tier [n]`
+  (force a tier and send its unit at you), `tierstats`, `squad`, `killcop`, `bench`, `ff`,
+  `fear`, `throwback`, `nade`. `POLICE_TIERS = false`: the police exactly as they were (two
+  patrolmen with pistols, then SUVs of four with rifles).
+- **The police helicopter** (`HELICOPTER = true`, `Career/Helicopter.luau` and client
+  `Career/Helicopter.luau`). The owner: "they also have a police helicopter that will shine a
+  light on you, so your location is always revealed unless you take it down, even if you're
+  in a car or something … the helicopter just reveals your location, they dont attack you".
+  Called once the response reaches tier 3 with someone wanted: in the air 10 s later from 520
+  studs off, it circles 55 studs over the wanted (30 round them), its searchlight on one of
+  them, 12 s each of several. While it is on station the wanted time cannot run out, every
+  officer after you walks to where you are and not where he last saw you, a unit too far off
+  drives nearer, and another car is sent every 25 s if nobody is on their way; it is still an
+  officer's own eyes that let him fire, and it never attacks. The crew's weapons bring it
+  down as they do a police car (`HELI_HP = 300`: about seventy-five of the AK's rounds, thirty
+  fire bolts; it is high and moving, so count on twice that); it smokes from half, spins down
+  3.4 s and goes up where it lands, a blast and fire that hurt a player under it and no
+  officer. Another is called 150 s after one goes down, three a night at the most; with
+  nobody wanted for 45 s it flies off. The body is built from parts (no store asset); its
+  sound is a stand-in (the generator's loop pitched up), a real rotor loop being the owner's
+  to pick. Not announced on the notify bar (`HELI_ANNOUNCE = false`). Debug: `night career
+  heli [call|here|hit <n>|shoot <gun>|down|off]`. `false`: none comes.
+- **Shot down, it comes down on open ground** (`HELI_CRASH_CLEAR = true`,
+  `Career/Helicopter.luau`). The owner: "ideally when the helicopter crashes, it crashes on
+  the ground, not falls on an object". Where it lands is picked as it is hit: the nearest
+  open ground within 98 studs (a street, a yard, a field; never a roof, a car, a tree, a
+  fence or water) with 13 studs clear round the spot and no more than 3 of slope, and it is
+  steered there over what is between. `false`: a way ahead of it, onto whatever is there.
+- **The elite's Tesla gun** (`TESLA = true`, `Career/Tesla.luau`; bolts drawn by client
+  `Career/Energy`). The owner: "some tesla gun that shoots lighting, and only the most
+  advanced cops have access to this as well, and it randomly makes electrical bolts in
+  multiple directions, making it wildely unpredictable, and hard to dodge, and long
+  reaching, and it can stun you as well as do damage". One officer of an elite truck carries
+  it in place of the second minigun; no lower tier has one. A shot every 5 to 7 s from up to
+  70 studs: the coil whines and flares 0.8 s (the tell), then five bolts leave at once, each
+  anywhere within 40 degrees either side of his aim, turning 22 degrees at two knees on its
+  way out to 100 studs or the first wall. A bolt that passes within 3 studs of you with
+  nothing solid between takes 6% of your health and holds you 0.8 s where you stand (no
+  steps, no jump), once a shot however many touch you, and no hold starts within 3 s of the
+  last one's end. The hold is shown, not said: the screen flashes blue-white and hums, and
+  sparks crawl over the body. It passes officers, police cars and creatures. `false`: nobody
+  carries one.
+- **Plasma grenades for the top tiers** (`PLASMA = true`, `Career/CopTiers.luau`). The owner:
+  "they can throw plasma grenades as well that are like regular grenades, but twice as strong
+  and twice the effective range". The grenadiers of tiers 4 and 5 throw these in place of the
+  plain one: the same throw, fuse and roll, lit green, the blast's share of your health twice
+  the police grenade's (0.7 of it at its middle for 0.35) and every radius twice (24 studs'
+  reach for 12). No officer or police car is hurt by it. `false`: the plain grenade.
+- **Tier 5, the Prism unit** (`PRISM_TIER = true`, `Career/Prism.luau`). The owner: "there
+  should be a tier 5 police as well, these guys have crazy scattering laser and plasma
+  weapons, as well as other energy weapons, diffused, defracted, and these guys dont stay
+  still waiting to get shot, they actively move around you firing, and at least one of them
+  will be a melee attacker who is fast and has some electric lance … these are the most elite
+  and high hp ones". An SUV of five in pale plate lit magenta, 20 points of it (the most of
+  any tier), the elite's defences, one life. By seat: the prism laser (a sight line on you
+  0.5 s, then a beam that breaks half way into six rays fanned 22 degrees either side, each
+  rolling 0.6 of the patrolman's chance for 5% of your health); the plasma caster (three
+  green bolts at 55 studs/s that you can step out of, 7% at the middle of a 6-stud burst,
+  and the plasma grenades); the electric lance (he runs you down at 30 studs/s, the head
+  flares 0.4 s, then 8% and a 1.2 s hold, and off round you 5 to 7 s before the next); the
+  Tesla gun or every other truck the napalm; a minigun. Nobody stands to fire: each runs a
+  ring of his own round you (14 to 32 studs by weapon) at 17 studs/s, changing sides every 4
+  to 9 s. The agent's bench (30 studs, 90 s, a standing player): the minigun 0.19 rounds
+  landed a second, 25 of 150 rays landed, 20 of 20 caster volleys caught, 11 Tesla touches.
+  The rocket launcher, the plasma bomb launcher and the laser minigun asked for since are the
+  next batch's. `false`: the response stops at the elite.
+- **Tiers 3 and up never cuff or arrest** (`HEAVY_NO_ARREST = true`, `Career/CopTiers.luau`,
+  `noCuffs`). The owner: "cops level 3 and above dont try and arrest you, they shoot to
+  kill", and asked about the downed: "well they leave you downed, i just meant that they
+  dont arrest you, cops level 1 and 2 should try to arrest and cuff you if they get close
+  enough". A tier 3+ officer skips the cuffs and the pull from a still car, fires from as
+  close as 2 studs, and drops a target who is down: no cuffs and no more rounds; with nobody
+  they came for on their feet the unit goes back to its truck and away. Tiers 1 and 2 cuff
+  as ever. Seen by the agent: a Super SWAT truck on a standing player, then the player put
+  down: all four heading back within 4 s, no round after, the truck gone by 28 s, the player
+  bled out un-cuffed; a tier 1 patrol arrested a standing player 4 s after it arrived.
+  `false`: every tier cuffs.
+- **The Prism unit's field** (`PRISM_FIELD = true`, `Career/Prism.luau`, `FIELD_CHANCE =
+  0.5`). The owner: "the level 5 cops have like energy force fields, so when you attack them
+  with any attack they have a 50% chance to take any damage … we might see a glow of the
+  shield, like it was just activated for a second". One roll a hit (a blast is one hit):
+  half are stopped whole and nothing comes off his plate. A stopped hit shows a pale shell
+  round him for a second with a ripple toward where it came from and a ring of sound, no
+  words; one that gets through shows nothing. Stopped, not sent back; it stops the damage,
+  not the fall. The agent's count: 202 hits rolled, 101 stopped; to kill one, every round a
+  hit, 25 of the pistol's (10 without the field), about 40 of the rifle's (20). `false`: no
+  field.
+- **Flame-retardant suits from tier 3** (`FLAME_SUITS = true`, `Career/CopTiers.luau`,
+  `SUIT_SHARE = 0.25`). The owner: "cops at level 3 and above have flame retardant suits so
+  if you hit them with fire attacks maybe it could mention that". Fire on a tier 3+ officer
+  (the flamethrower, the napalm, a molotov's ground, the fire staff's bolt) takes a quarter
+  of what it took, and the first time your fire reaches one in a heist you are told once on
+  the thought line, not the notify bar: "Fire barely touches them. Those suits don't burn."
+  Tiers 1 and 2 burn as they did. The agent's count, 5 s of the flamethrower across a Super
+  SWAT truck's officers: suits off 12 to 9 each, on 12 to 11.25. Open to the owner: the
+  quarter, or none at all. `false`: fire on them as before.
+- **Nothing of the police's hurts, moves or blinds the police** (`POLICE_NO_SELF_HARM =
+  true`, `Career/CopTiers.luau`). The owner: "no cops can hurt each other or push each other
+  over with their attacks, grenade blasts, and so on". Their blasts, fire, bolts, rays and
+  lance already looked for players only. Added: a cloud from an officer's own can no longer
+  cuts an officer's round to a fifth (the crew's cans still do), and a police car that goes
+  up is the police's own blast to the officers and police cars within 14 studs of it. The
+  crew's own attacks do what they did. The agent's count (`career ff`: a police blast at
+  each one's feet, 3 s of fire, a stream, a glob, on 12 officers and 5 cars): hp 80 to 80,
+  none dead or knocked down, none moved, cars 900 to 900; their truck blown up with four
+  elite 7 studs off, all on their feet. `false`: as before.
