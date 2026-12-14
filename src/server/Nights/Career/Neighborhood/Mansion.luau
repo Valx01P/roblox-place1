@@ -34,6 +34,11 @@ local HX0, HX1, HZ0, HZ1 = -42, 42, -14, 30 -- the house's outside walls
 local HALL = 12 -- hall walls at x = ±12
 local WING_Z = 8 -- front rooms / back rooms in the wings
 local BX0, BX1, BZ0, BZ1 = -22, 22, -4, 26 -- the basement
+-- The basement's hole (2026-12-14, as the abandoned house's cellar: Kit.pit). Dug exactly to the
+-- basement's walls, the earth rounded back in along them and over the floor. With BASEMENT_DRY
+-- the hole is BASEMENT_PACK wider and deeper and the gap is packed with stone. false: as it was.
+local BASEMENT_DRY = true
+local BASEMENT_PACK = 4.4
 local VAULT_Z = 12 -- basement: the cellar behind this wall, the vault (and two rooms) in front
 local IN = 0.4
 local IW = 0.25
@@ -141,7 +146,19 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.paint(b, -7, -WZ - 1, 7, -42, M.Concrete)
 	Kit.paint(b, -24, -42, 24, -24, M.Concrete)
 	Kit.paint(b, -21, 40, 21, 64, M.Concrete)
-	Kit.carve(b, BX0 - IN, BX1 + IN, BFLOOR - 1.2, 2, BZ0 - IN, BZ1 + IN)
+	if BASEMENT_DRY then
+		-- (All of the packing is out of sight: under the house's foundation slab, and at the back
+		-- under the terrace's paving.)
+		Kit.pit(b, grounds, BX0 - IN, BX1 + IN, BFLOOR - 1, 2, BZ0 - IN, BZ1 + IN, {
+			x0 = BASEMENT_PACK,
+			x1 = BASEMENT_PACK,
+			z0 = BASEMENT_PACK,
+			z1 = BASEMENT_PACK,
+			y = BASEMENT_PACK,
+		}, K.Stone, M.Concrete)
+	else
+		Kit.carve(b, BX0 - IN, BX1 + IN, BFLOOR - 1.2, 2, BZ0 - IN, BZ1 + IN)
+	end
 	Kit.carve(b, -16, 16, -4.6, 2, 44, 60)
 
 	-- The estate wall, its pillars, the gates. ------------------------------------------------------
