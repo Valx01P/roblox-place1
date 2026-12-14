@@ -48,6 +48,20 @@ place's owner has approved in Studio: Assistant Settings → MCP Permissions.
 - **Keys in a playtest**: `studio.py user_keyboard_input '{"datamodel_type":"Client","actions":[{"action":"keyDown","key_code":"W"},{"action":"wait","wait_time_ms":4000},{"action":"keyUp","key_code":"W"}]}'`.
   `VirtualInputManager` is closed to scripts there; for the hotbar and the mouse button use the
   game's own hook, `dbg.py night career hotbarkey page|1..0|use|e|light|hold<N>`.
+- **A playtest that leaves the owner's Studio window alone**: build the place and open it as a
+  local file, `open -a RobloxStudio "$PWD/build/heist.rbxl"`. That is a second Studio process
+  (`ps -axo pid,command | grep localPlaceFile` shows it). The daemon keeps talking to the window
+  it found first: `studio.py list_roblox_studios '{}'` lists them and
+  `studio.py __studio__ '{"name":"heist"}'` switches to the one whose name holds that text.
+  Then `studio.py start_stop_play '{"is_start":true}'`, wait for `[Server] running` in
+  `studio.py get_console_output '{}'`, and use `dbg.py` and `studio.py shot` as usual. A local
+  file has no saves, so the player starts fresh every time. When done: stop Play, close that
+  process by its pid (`kill -INT <pid>`; it ignores a plain `kill`), and switch the daemon back
+  (`studio.py __studio__ '{}'` takes the first window). Done this way on 2026-12-13 for both
+  games after the split.
+- **Walking the player in a playtest**: from the Client,
+  `game.Players.LocalPlayer.Character.Humanoid:MoveTo(point)` walks them there (up a ramp
+  too); nothing of the game's is required. The debug hook's `tp` jumps them instead.
 - **Aiming the first-person view**: from the Client, `workspace.CurrentCamera.CFrame =
   CFrame.lookAt(cam.CFrame.Position, target)`; it stays where you put it.
 - **Rojo and `PrimaryPart`**: when Rojo rebuilds a model from `assets/CreatorStore.rbxm` it can
