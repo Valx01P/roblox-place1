@@ -122,6 +122,15 @@ local function sees(c: Cam, p: Player): Vector3?
 	if house and kit.suspicion(p, pr.Position, house, house.kind ~= "Police") ~= "alarm" then
 		return nil
 	end
+	-- (The station's lobby is the public's, 2026-12-14: a visitor there is none of its camera's
+	-- business either. K's Cops.visiting, false wherever the station has no public floor:
+	-- Neighborhood/PoliceStation's STATION_LOBBY_SAFE.)
+	if house and house.kind == "Police" then
+		local cops = kit.part("Cops")
+		if cops and type(cops.visiting) == "function" and cops.visiting(p, pr.Position) == true then
+			return nil
+		end
+	end
 	-- (C, phase 2d: a smoke bomb's cloud in the way, or round either end, blinds it)
 	local smoke = kit.part("Grenades")
 	if smoke and type(smoke.smokeBetween) == "function" then

@@ -28,6 +28,10 @@
 -- or opened, glass, an axe, a torch, a shot or a blast on the grounds, or a camera (Cops.alarm /
 -- Cops.alert). Then they call one of the station's cars out too. They keep to the house's leash
 -- unless they're after someone wanted.
+--   Its lobby is the public's (the house's `lobby`, Neighborhood/PoliceStation's
+--   STATION_LOBBY_SAFE): someone this side of the front desk who's at no crime, and on whom the
+--   alarm hasn't gone up, is a visitor, left be by every officer and camera; taking something
+--   there is the alarm (slate.visiting, slate.lifted).
 --   Seeing you: line of sight within SIGHT (about four body lengths), in front of them (or right
 --   beside them), a little farther with your light (or your headlights) on, much less crouched in
 --   the dark; in a car as well. They come after you on foot at PURSUE (a sprint is 20), keep you in
@@ -103,6 +107,7 @@
 --                                            (also Cops.cameraAlert, the name P's Cameras call)
 --   Cops.hurt(model, damage, by?, from?, cause?) -> boolean   another part's blow on an officer
 --   Cops.isOfficer(model) · Cops.isWanted(player) · Cops.lastKnown(player) -> Vector3?
+--   Cops.visiting(player, pos) -> boolean    a visitor in the station's lobby, left be
 --   Cops.active() -> number (units out) · Cops.pool() -> { row } (a vehicle each)
 --   Cops.clear()                             heist over: every unit, car and body gone
 --   Cops.onPlayerDied(player) · Cops.onPlayerRespawned(player)   (cuffs off; Wounds' when ownWounds)
@@ -360,6 +365,7 @@ type Station = {
 	alarmed: boolean,
 	called: boolean,
 	evidence: { { door: Instance, state: any, locked: boolean, open: boolean, tripped: boolean } },
+	lobby: { cf: CFrame, size: Vector3 }?, -- (its public floor, when the house says: slate.visiting)
 }
 
 local Game: any = nil
@@ -2337,6 +2343,54 @@ function slate.passing(p: Player, at: Vector3): boolean
 	return ok and yes == true
 end
 
+-- The station's lobby is the public's (2026-12-14, the owner: "also you should be able to go into
+-- the police station without being attacked, only if you pass the lobby door and go deeper in do
+-- they attack you, or if you get hostile"). Till then anyone an officer saw inside the station was
+-- his, and the station's alarm with it. Now someone on its public floor (the house's `lobby`,
+-- Neighborhood/PoliceStation's STATION_LOBBY_SAFE: the hall this side of the front desk, and the
+-- doorstep before its glass) who's done nothing is a visitor: no officer minds them, the posted
+-- ones or a crew out on a call, and no camera of the station's reports them (Cops.alarm, and
+-- Cameras asks Cops.visiting). Past the desk's line (its gate, the staff door behind it) they're
+-- inside the station as before. Who's no visitor, wherever they stand:
+--   whoever the station's alarm went up on (slate.barred, till the police have had them: an arrest
+--   or a life lost wipes it with the rest, `forget`): seen past the desk, a shot, a blast, glass,
+--   an axe or a torch of theirs on the grounds (Cops.alert, the Noise bus), the evidence door
+--   (watchStation), an officer hurt, a camera's report, and something taken in the lobby
+--   (slate.lifted);
+--   and whoever's at a crime as anyone in town would see it (Residents' kit.criminal, the
+--   witnesses' one rule): they fired, broke something, cut or pried a lock or hit someone in the
+--   last moments, they've something heavy in their arms, they're wanted (an officer hurt), or the
+--   police are after them already (the HUD's wanted). A gun or a tool merely in their hand isn't
+--   one (the lead, 2026-12-13: everyone goes armed at night).
+-- The alarm being up is no bar by itself: it's whoever raised it they're after, and a crewmate
+-- stood quietly in the lobby (or the same one back after their arrest) is a visitor still.
+-- No `lobby` on the house: nobody's ever a visitor, and all of it is as it was.
+slate.barred = {} -- [Player] = true: the station's alarm went up on them (alarm), no visitor now
+function slate.inLobby(at: Vector3): boolean
+	local st = station
+	local l = st and st.lobby
+	if not l then
+		return false
+	end
+	local rel = l.cf:PointToObjectSpace(at)
+	local h = l.size / 2
+	return math.abs(rel.X) <= h.X and math.abs(rel.Z) <= h.Z and rel.Y >= -h.Y - 2 and rel.Y <= h.Y + 1
+end
+
+function slate.visiting(p: Player, at: Vector3): boolean
+	if wanted[p] or slate.barred[p] or not slate.inLobby(at) then
+		return false
+	end
+	local residents = sibling("Residents")
+	local fn = residents and type(residents.kit) == "table" and residents.kit.criminal
+	if type(fn) == "function" then
+		local ok, why = pcall(fn, p)
+		return ok and why == nil
+	end
+	-- (Residents can't say: what Cops knows of it itself.)
+	return p:GetAttribute("CarryingHeavy") ~= true and (heat[p] or 0) <= serverNow()
+end
+
 -- Seen at it: in a house (not one's own: there are none) or carrying something heavy.
 local function caughtAtIt(p: Player, at: Vector3): boolean
 	return houseAt(at) ~= nil or p:GetAttribute("CarryingHeavy") == true
@@ -2347,8 +2401,9 @@ local function interested(o: Officer, p: Player, at: Vector3): boolean
 	-- hunting: he lets them pass, whatever he's out for. The lead, 2026-12-13: "if you're on the
 	-- road you shouldnt get the cops called on your if you're driving or walking or scootering
 	-- by". Once he's after them they're wanted on the HUD, which is no longer going by.)
+	-- (And a visitor in the station's lobby the same: slate.visiting.)
 	local u = o.unit
-	if not wanted[p] and not u.suspects[p] and u.hunting ~= p and slate.passing(p, at) then
+	if not wanted[p] and not u.suspects[p] and u.hunting ~= p and (slate.passing(p, at) or slate.visiting(p, at)) then
 		return false
 	end
 	if cleared[p] and not wanted[p] then
@@ -2888,6 +2943,9 @@ local function alarm(pos: Vector3, who: Player?)
 		return
 	end
 	local by = if who and isAlive(who) then who else nil -- (nobody arrested or dead since)
+	if by then
+		slate.barred[by] = true -- (no visitor in its lobby from here: slate.visiting)
+	end
 	local first = not st.alarmed
 	st.alarmed = true
 	for _, o in st.unit.officers do
@@ -2916,6 +2974,25 @@ local function alarm(pos: Vector3, who: Player?)
 			end)
 		end
 	end
+end
+
+-- Something taken in the station's lobby (2026-12-14, the owner: "also for the police station, if
+-- i steal inside the lobby they should get aggro"): Loot's onTaken, for whatever lay on the
+-- public floor inside (or was reached from it) and went into a bag or into someone's arms. The
+-- station's alarm, there and then, on whoever took it: every posted officer turns to the spot,
+-- whoever sees them is after them, they're no visitor any more (slate.barred) and a car's called
+-- out (alarm). Past the desk a theft's as it was (being there is already theirs to answer for).
+function slate.lifted(p: Player, at: Vector3)
+	local st = station
+	local r = rootOf(p)
+	if not st or not st.lobby or not r or not isAlive(p) or typeof(at) ~= "Vector3" then
+		return
+	end
+	if houseAt(at) ~= st.house or not (slate.inLobby(at) or slate.inLobby(r.Position)) then
+		return
+	end
+	crime(p, "took something in the station's lobby")
+	alarm(at, p)
 end
 
 -- Down for good: the body stays, the crew's one short, and the next car out is the strong kind.
@@ -4928,6 +5005,7 @@ local function stationOf(): Station?
 			})
 		end
 	end
+	local lb = house.lobby
 	return {
 		house = house,
 		bays = bays,
@@ -4937,6 +5015,11 @@ local function stationOf(): Station?
 		alarmed = false,
 		called = false,
 		evidence = evidence,
+		lobby = if type(lb) == "table"
+				and typeof(lb.cf) == "CFrame"
+				and typeof(lb.size) == "Vector3"
+			then { cf = lb.cf, size = lb.size }
+			else nil,
 	}
 end
 
@@ -5077,6 +5160,10 @@ function Cops.alarm(house: any, pos: Vector3, who: Player?)
 	if slate.gone(who) then
 		return
 	end
+	-- (A visitor in the station's lobby is nobody's to report: slate.visiting.)
+	if typeof(who) == "Instance" and who:IsA("Player") and slate.visiting(who, pos) then
+		return
+	end
 	local player = if slate.named(who, pos, house) then who else nil
 	crime(player, "seen by a camera or a guard")
 	local st = station
@@ -5109,6 +5196,15 @@ function Cops.hurt(model: Model, damage: number, by: Player?, from: Vector3?, ca
 	end
 	hurt(o, damage, by, from or o.root.Position, nil, cause or "Hit")
 	return true
+end
+
+-- Whether `player` at `pos` is a visitor in the station's public lobby, left be (slate.visiting;
+-- P's Cameras ask, so the lobby's camera doesn't chirp at one).
+function Cops.visiting(player: Player, pos: Vector3): boolean
+	return typeof(player) == "Instance"
+		and player:IsA("Player")
+		and typeof(pos) == "Vector3"
+		and slate.visiting(player, pos)
 end
 
 function Cops.isOfficer(model: Instance): boolean
@@ -5356,6 +5452,7 @@ local function forget(player: Player)
 	slate.grace[player] = now() + RESPAWN_GRACE
 	slate.at[player] = now()
 	slate.loud[player], slate.why[player] = nil, nil -- (what they fired before doesn't count now)
+	slate.barred[player] = nil -- (and the station's lobby is theirs to walk into again)
 	for _, o in officers do
 		if o.bonkedBy == player then
 			o.bonkedBy = nil -- (he gets up to his rounds, not after the new face)
@@ -5529,9 +5626,21 @@ function Cops.debug(d: { [string]: any })
 		end
 		local wiped = slate.at[player]
 		local heatLeft = (heat[player] or 0) - serverNow()
+		-- (The station: its alarm, and what you are to it where you stand: slate.visiting.)
+		local stn = station
+		local where = if not stn
+			then "none"
+			else (if stn.alarmed then "alarm up" else "quiet") .. (if not stn.lobby
+				then ""
+				elseif r and slate.visiting(player, r.Position) then ", you're a visitor in its lobby"
+				elseif r and slate.inLobby(r.Position) then ", you're in its lobby and no visitor"
+					.. (if slate.barred[player] then " (its alarm went up on you)" else "")
+				elseif r and houseAt(r.Position) == stn.house then ", you're inside, past the lobby"
+				else ", you're not in it")
 		return string.format(
 			"%s · cleared %s%s · grace %.0fs · wanted %s · HUD wanted %s · last known %s · put on you by: %s"
-				.. " · fired %s · officers after you %d%s · units for you %d%s · units out %d (%d on the way)",
+				.. " · fired %s · officers after you %d%s · units for you %d%s · units out %d (%d on the way)"
+				.. " · station %s",
 			if isAlive(player) then "alive" else "not alive",
 			tostring(cleared[player] == true),
 			if wiped then string.format(" (slate wiped %.0fs ago)", t - wiped) else "",
@@ -5549,7 +5658,8 @@ function Cops.debug(d: { [string]: any })
 			#mine,
 			if #mine > 0 then " [" .. table.concat(mine, ", ") .. "]" else "",
 			out,
-			coming
+			coming,
+			where
 		)
 	end
 	-- career arrest [hot]: the cuffs, now, by the nearest officer on his feet (or nobody's, with none
@@ -5915,6 +6025,16 @@ function Cops.init(a: any, b: any?)
 			end
 		end)
 	end
+	-- (Loot's onTaken, when it has one: what's lifted in the station's lobby, slate.lifted.)
+	local loot = sibling("Loot")
+	if loot and type(loot.onTaken) == "function" then
+		loot.onTaken(function(p: Player, at: Vector3)
+			local ok, err = pcall(slate.lifted, p, at)
+			if not ok then
+				warn("[Cops] lobby:", err)
+			end
+		end)
+	end
 	if Game.Noise then
 		Game.Noise.listen(function(pos: Vector3, radius: number, kind: string, source: Player?)
 			local ok, err = pcall(function()
@@ -5949,6 +6069,7 @@ function Cops.init(a: any, b: any?)
 		cleared[p] = nil
 		known[p] = nil
 		slate.grace[p], slate.loud[p], slate.at[p], slate.why[p] = nil, nil, nil, nil
+		slate.barred[p] = nil
 		heat[p] = nil
 		seenAt[p] = nil
 	end)

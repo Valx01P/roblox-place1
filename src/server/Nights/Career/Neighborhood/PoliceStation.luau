@@ -5,7 +5,8 @@
 --     12 everywhere else). Its glass front: two floor-to-ceiling storefront panes, 11 wide each
 --     and edge to edge (CareerWindow + CarSmash, a car fits through), the glass door at their
 --     east end, no pier between: ram a car in or blow it out. Across the hall the front desk, a
---     long counter with a gate at its east end, the crest on the wall behind it; west of the
+--     long counter with a gate at its east end (STAFF ONLY over it: the public's floor ends at
+--     the desk, STATION_LOBBY_SAFE), the crest on the wall behind it; west of the
 --     glass the waiting bay (two rows of seats, a vending machine, a water cooler, the wanted
 --     board), out of a car's way in. Either side of the hall: the offices (four desks) and the
 --     chief's office. A corridor across the middle (a locked staff door from behind the desk; a
@@ -47,6 +48,19 @@ local GLASS_X1 = LOBBY_X1 - 0.7
 local GLASS_X0 = GLASS_X1 - DOOR_W - 2 * PANE_W
 local BAY_W = 9.6
 local BAYS = 5
+-- The lobby's the public's (2026-12-14, the owner: "also you should be able to go into the police
+-- station without being attacked, only if you pass the lobby door and go deeper in do they attack
+-- you, or if you get hostile"). The hall has no door of its own further in but the staff door
+-- behind the desk, locked; the line the public keeps to is the front desk's: the counter, and the
+-- gate at its east end. So the station's record says where its public floor is (house.lobby: the
+-- hall from the glass to the desk's back edge, DESK_BACK, wall to wall, and LOBBY_STEP of the
+-- plaza before the glass: the doorstep), Career/Cops and Cameras leave a visitor there be (Cops'
+-- `visiting`: at no crime, and the station's alarm not gone up on them), and the gate says where
+-- it ends: STAFF ONLY on a blade over it and a line on the floor under it.
+-- `false`: no house.lobby, no blade and no line: anyone inside is the officers', as it was.
+local STATION_LOBBY_SAFE = true
+local DESK_BACK = -3.2 -- the front desk's back edge (its top's), and the gate's line
+local LOBBY_STEP = 6 -- studs out from the front wall (a camera minds whoever's within 5 of the building)
 
 local function V(x: number, z: number): Vector2
 	return Vector2.new(x, z)
@@ -603,6 +617,48 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		plant(b, inner, GLASS_X0 - 1, BZ0 + IN + 1)
 		plant(b, inner, x0 + 1, -6.6)
 		plant(b, inner, x1 - 1, -8.2)
+		if STATION_LOBBY_SAFE then
+			-- The gate's line: a blade out from the east wall over it, lettered on the hall's side,
+			-- and a yellow line across the floor from the counter's end to the wall.
+			lettering(
+				Kit.dbox(
+					b,
+					inner,
+					x1 - 4.6,
+					x1,
+					FLOOR + 7.1,
+					FLOOR + 8.2,
+					DESK_BACK - 0.1,
+					DESK_BACK,
+					K.PoliceBlue,
+					M.SmoothPlastic,
+					{ Name = "StaffOnly" }
+				),
+				Enum.NormalId.Front,
+				"STAFF ONLY"
+			)
+			Kit.dbox(
+				b,
+				inner,
+				deskX,
+				x1,
+				FLOOR + 0.04,
+				FLOOR + 0.07,
+				DESK_BACK - 0.3,
+				DESK_BACK,
+				C.Yellow,
+				M.SmoothPlastic,
+				{
+					Name = "StaffLine",
+				}
+			)
+			-- (The public floor, for Career/Cops: a box, its Y the hall's height.)
+			local z0 = BZ0 - IN - LOBBY_STEP
+			house.lobby = {
+				cf = Kit.cf(b, HALL_X, FLOOR + HALL_H / 2, (z0 + DESK_BACK) / 2),
+				size = Vector3.new(LOBBY_X1 - LOBBY_X0, HALL_H, DESK_BACK - z0),
+			}
+		end
 	end
 	Kit.room(b, "lobby", 0, lobbyLoot)
 	-- The offices: four desks along the side walls (an aisle down the middle from the arch), a
