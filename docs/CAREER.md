@@ -5224,3 +5224,20 @@ switch.
   each one's feet, 3 s of fire, a stream, a glob, on 12 officers and 5 cars): hp 80 to 80,
   none dead or knocked down, none moved, cars 900 to 900; their truck blown up with four
   elite 7 studs off, all on their feet. `false`: as before.
+- **The police helicopter at half the volume** (`HELI_LOUD = 0.5`, beside its two sound loops
+  in `Career/Helicopter.luau`'s `build`). The owner: "make the helicopter less noisy, like 50%
+  less noisy". Read as the police helicopter (the rotor pack's motor is far quieter, 0.16 to
+  your own ears, and is untouched). Its rotor loop goes 1.6 to 0.8 and its turbine 0.35 to
+  0.175; how far it carries is as it was. Seen in the test window: one called with `career
+  heli here`, its two sounds reading 0.800 and 0.175. `1`: as loud as it was.
+- **A flying pack is on your back only while it is switched on** (`WORN_ONLY_ON = true`,
+  server `Career/Packs.luau`). The owner: "for some reason, my character has the jetpack on
+  by default even when not actually equipped, but its on the avatar, weird". It was by
+  design (the pack you bring rode on your back the whole job, the jetpack when you bring
+  both); now its square or J puts it on your back and starts it, and off takes it off again.
+  With none on you to see, the player attribute `CareerPackPick` tells your client which
+  pack J means (the one you last switched on, else the better one), as before. Seen in the
+  test window, the tester's kit: nothing on the back at the heist's start; J: the jetpack on
+  the back and lifting off; J: off and gone; the rotor pack switched on and off the same
+  way, and J after that the rotor pack again. `false`: the pack you bring is on your back
+  the whole job, on or off.
