@@ -1016,12 +1016,25 @@ local function burnBarrel(parent: Instance, x: number, z: number, rng: Random)
 		)
 	end
 	local embers = drum(m, "Embers", x, 2.7, z, 0.26, 1.7, Color3.fromRGB(220, 80, 24), M.Neon, DECO)
+	-- The flame has an upright part of its own. A `Fire` burns along its part's +Y, and the embers
+	-- are a drum (a cylinder turned so its +X is up), so on them the flame lay over on its side
+	-- (the owner, 2026-12-13: "sideways blowing in the wind").
+	local flame = part(
+		m,
+		"Flame",
+		Vector3.new(1.2, 0.2, 1.2),
+		lot(x, 2.86, z),
+		Color3.fromRGB(220, 80, 24),
+		M.Neon,
+		with(DECO, { Transparency = 1 })
+	)
+	flame:SetAttribute("Floating", true)
 	Build.new("Fire", {
 		Size = 3.5,
 		Heat = 8,
 		Color = Color3.fromRGB(255, 130, 40),
 		SecondaryColor = Color3.fromRGB(255, 60, 20),
-		Parent = embers,
+		Parent = flame,
 	})
 	local light = Build.new("PointLight", {
 		Name = "FireLight",

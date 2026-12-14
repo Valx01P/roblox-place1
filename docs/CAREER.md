@@ -3615,6 +3615,13 @@ has been seen live in Studio yet.**
   calls. Not yet seen: more than one player, a save from before the split loading, the
   results card's way back to the lobby, and whether the "Lobby" colour grade (tuned for a
   campfire in the woods) wants retuning for the lot.
+- **The burn barrel's flame stands up** (the owner, the same day: "it'd be great if that barrel
+  could have the fire stand up normally and not look like its sideways blowing in the wind").
+  A `Fire` burns along its part's +Y. It sat on the embers, a drum (a cylinder turned so its +X
+  is up), so it burned sideways. It now has an upright, invisible part of its own (`Flame`) at
+  the embers' top. The light and the sparks stay on the embers (the sparks already emitted
+  along +X). Moved over in the owner's running game through the bridge to show it; not looked
+  at by an agent, since the owner had left for base camp.
 
 ## Saved data
 
