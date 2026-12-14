@@ -73,6 +73,10 @@
 --   roof, locked, its key in the building: two in a town, each as it is. Either one's hold is a
 --   car's trunk (Storage.attachCar: 20 slots, "Load bag" and "Take out" at the hatch behind the
 --   cabin, "Unload car" at the truck); the station's opens with its lock.
+--   And in base camp (the owner: "it'll be in the base camp also, but not rideable there"):
+--   once anyone at base has it, the same body stands in the parking row between the sedan and
+--   the muscle car (showAtBase). A thing to look at and walk round: no seats, doors, prompts or
+--   tag, not one of `crafts`, so nothing flies it, hurts it or blows it up.
 --
 --   Chopper.model() -> Model?        the one on the pad (nil: none tonight)
 --   Debug: `career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> |
@@ -190,6 +194,7 @@ local crafts: { Craft } = {}
 local byModel: { [Model]: Craft } = {}
 local riders: { [Player]: Rider } = {}
 local roofCraft: Craft? = nil
+local baseCraft: Craft? = nil -- the one that only stands in base camp (showAtBase)
 local starterCraft: Craft? = nil -- the crew's own, beside their car (once one of them has flown the station's off)
 local key: Model? = nil -- tonight's, where it lies (nil: taken, or none)
 local keySpot: any = nil -- its place: the station's record of it ({ name, at, hang? })
@@ -447,7 +452,10 @@ local function body(at: CFrame, kind: string): Craft
 	local craft = Helicopter.build(at * CFrame.new(0, SKID, 0))
 	local m: Model = craft.model
 	local root: BasePart = craft.root
-	m.Name = if kind == "Starter" then "StarterHelicopter" else "StationHelicopter"
+	m.Name = if kind == "Starter"
+		then "StarterHelicopter"
+		elseif kind == "Base" then "BaseHelicopter"
+		else "StationHelicopter"
 	CollectionService:RemoveTag(m, Helicopter.TAG)
 	m:SetAttribute("Hp", nil)
 	m:SetAttribute("MaxHp", nil)
@@ -483,7 +491,7 @@ local function body(at: CFrame, kind: string): Craft
 		p.CanCollide = true
 		-- (Not flown: a round finds the body it can see, not this. One that's flown is a thing a car
 		-- must stop for, and a car's sim looks for what answers a ray.)
-		p.CanQuery = STEAL
+		p.CanQuery = STEAL and kind ~= "Base"
 		weld(root, p)
 		table.insert(solids, p)
 	end
@@ -612,11 +620,14 @@ local function owns(player: Player): boolean
 	return player:GetAttribute(H.Attr) == true
 end
 
+local showAtBase: () -> () -- (below: the one that only stands in base camp)
+
 local function grant(player: Player, yes: boolean)
 	if owns(player) == yes then
 		return
 	end
 	player:SetAttribute(H.Attr, if yes then true else nil)
+	task.defer(showAtBase)
 	local Data = Game and Game.Data
 	if Data and typeof(Data.save) == "function" then
 		task.spawn(pcall, Data.save, player)
@@ -1596,6 +1607,57 @@ function Chopper.start(out: any?)
 	end
 end
 
+-- In base camp, once anyone there has it (the owner: "it'll be in the base camp also, but not
+-- rideable there"): the same body in the parking row between the sedan and the muscle car, nose
+-- to the fence as they are. Only a thing to look at and walk round: no seats, no doors, no
+-- prompt, no tag, never in `crafts` (so it's never stepped, hurt, shot at or blown up, and
+-- nothing about it can hurt anyone); it stands there, anchored, till nobody at base has it.
+local function baseSpot(): CFrame
+	local at, look = Vector3.new(4779, 2.4, 744), Vector3.new(0, 0, -1)
+	local ok, cars = pcall(function()
+		return require(script.Parent.Base).parkedCars()
+	end)
+	if ok and type(cars) == "table" then
+		local a, b
+		for _, c in cars do
+			if c.kind == "Sedan" then
+				a = c.cf
+			elseif c.kind == "MuscleCar" then
+				b = c.cf
+			end
+		end
+		if a and b then
+			-- (Five studs the muscle car's way of the middle: the row's lamp post is on the sedan's side.)
+			local mid = a.Position:Lerp(b.Position, 0.5)
+			local along = flat(b.Position - a.Position).Unit
+			look = flat(a.LookVector).Unit
+			at = mid + along * 5 - look * 4.4
+		end
+	end
+	return CFrame.lookAt(at, at + look)
+end
+
+function showAtBase()
+	local top = ctx and ctx.root
+	local theirs = false
+	if STEAL and top then
+		for _, p in (if Game and Game.Nights then Game.Nights.participants() else Players:GetPlayers()) do
+			theirs = theirs or owns(p)
+		end
+	end
+	local c = baseCraft
+	if c and (not theirs or not c.model.Parent) then
+		c.model:Destroy()
+		baseCraft = nil
+		c = nil
+	end
+	if theirs and not c and top then
+		local made = body(baseSpot(), "Base")
+		made.model.Parent = top
+		baseCraft = made
+	end
+end
+
 function Chopper.clear()
 	night += 1
 	remove()
@@ -1603,11 +1665,26 @@ function Chopper.clear()
 		conn:Disconnect()
 		conn = nil
 	end
+	showAtBase() -- (back from a job: whoever came by it tonight sees it in the yard)
 end
 
 function Chopper.rebuild(out: any)
 	Chopper.clear()
 	map = out
+end
+
+-- A session's start (at base) and its end.
+function Chopper.reset(_difficulty: any?)
+	showAtBase()
+	task.delay(5, showAtBase) -- (and once the crew's all counted in)
+end
+
+function Chopper.stop()
+	local c = baseCraft
+	baseCraft = nil
+	if c then
+		c.model:Destroy()
+	end
 end
 
 function Chopper.onPlayerDied(player: Player)
@@ -1726,7 +1803,9 @@ function Chopper.debug(d: { [string]: any })
 				" · %s (the save's Career.Heli: %s)",
 				if owns(player) then "yours to start with" else "not yours to start with yet",
 				if ok and type(rec) == "table" then tostring(rec.Heli) else "?"
-			)
+			) .. (if baseCraft and baseCraft.model.Parent
+				then " · one stands in base camp, to look at"
+				else " · none in base camp")
 		end
 		if not c then
 			return (

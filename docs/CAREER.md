@@ -5486,3 +5486,23 @@ switch.
   the first place by the car is taken. Left as it reads: the hold's prompts and the "The
   car's full" line say car, because they are the trunk's own. `false`: nothing beside the
   car, nothing granted; a `Heli` already in a save is kept and written back untouched.
+- **And it stands in base camp, to look at (2026-12-14).** Switch `HELI_STEAL` in
+  `src/shared/Nights/Career.luau` again (`showAtBase` in `src/server/Nights/Career/Chopper.luau`).
+  The owner: "it'll be in the base camp also, but not rideable there". Once anyone at base has
+  the helicopter (the bullet above), the same body stands in the yard's parking row, in the
+  open lane between the sedan and the muscle car, nose to the fence as the cars are, 5 studs
+  the muscle car's way of the middle so its rotor clears the row's lamp post. It is put there
+  the moment someone comes by it, when the crew is back from a job and at a session's start,
+  and taken away when nobody at base has it. It is scenery: 50 anchored parts, solid to walk
+  into, with no seat, no door, no prompt, no tag, no sound, no light and no health, and it is
+  not one of the helicopters the game steps, so nothing flies it, shoots it down or blows it
+  up, and it can hurt nobody (the yard's rule: nothing new there that can). Seen in the
+  agent's window: `chopper unlock` at base and it stood there at once, between the two cars,
+  by day; standing at its pilot's door there was no prompt in reach and E did nothing; four
+  pistol rounds into it from 7 studs changed nothing; out on a job and back and it was still
+  there (with the starter one by the car and the station's on its roof meanwhile); `chopper
+  lock` and it was gone. Not tried: a grenade or a burning base car beside it (it has
+  nothing that answers either), a second player, a session's very first seconds for a saved
+  unlock (Studio has no saves; it is put up again 5 s into a session for that). For the
+  owner: it stands in the lane in front of the yard's gate, which never opens; the other
+  roomy place is the yellow box in front of the garage doors. `false`: nothing in the yard.
