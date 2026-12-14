@@ -3721,8 +3721,10 @@ says what was seen live and what was not.
   you get away maybe?". The slash is back as it was. The pale man (the skinwalker) had a slowed
   male yell when he first saw you (`Alert = "N1CaveDie"`, with `shriek = 120`) and the cult's
   grunt and an inhale among the sounds he makes in the brush: those are out. He keeps the
-  rattle in the brush, his bite, his hit and his death. Not heard live: the yell was found by
-  reading his definition, not by the recorder.
+  rattle in the brush, his bite, his hit and his death. The yell was found by reading his
+  definition. Afterwards the recorder ran for 45 s beside one that walked up and stared: no
+  voice from him. He did not charge in that time, so the moment he first goes for you was not
+  heard.
 
 ## Second batch, the same evening (lead + agents)
 
@@ -3745,8 +3747,9 @@ otherwise.
   `EDGE_LINES_EVERYWHERE`, `Layout.edgeLines`, `EDGE_IN = 0.8`). The owner asked for them and
   may not keep them: set `EDGE_LINES_EVERYWHERE = false` and the roads are exactly as before
   (compared part for part over 200 towns). A town gets 63 to 117 strips. Seen live from above
-  at one crossing: the lines stop at each corner and nothing runs across a road's mouth. Curves,
-  the ring and the dead ends were not looked at.
+  at one crossing (the lines stop at each corner and nothing runs across a road's mouth) and at
+  a dead end (one line wraps the end of the road, its corners cut). A ring and a curved road
+  were not looked at.
 - **Bins move, and the bat and the axe smash mailboxes and bins** (agent; `server Career/Ram`,
   `Items.batProp`, the axe's "prop" target in `Tools.swingAxe`). A bin is anchored until a
   walking body touches it, then it is loose (about mass 3, owned by that player's client) and
@@ -3869,6 +3872,9 @@ passers-by, the police (`server Career/Residents`, the `kit.*` functions from `k
   homeowner cried "Help!" and another resident asked the question, and after leaving for 40 s
   and coming back both timers had kept counting (60 s left) while two others each used their
   own line once; the bat on a party guest scattered the party and the read-out named the
-  player violent there. **Not seen:** the floors rule, the lawn, guards off their plot, a shot
-  in one house and its neighbours, the three-voice limit (added after that session), and the
-  police passing a player on the road.
+  player violent there. In a second session, with every line an NPC was told to say logged on
+  the client: 6 s among the guests with the bat out and 6 s beside the clerk with the pistol out,
+  nothing said; the bat on a guest, three "Help!" in 0.3 s and a fourth 2 s later (the one who
+  was hit, up again); a shot in the gas station and the read-out named the player violent
+  there. **Not seen:** the floors rule, the lawn, guards off their plot, a shot in one house and
+  its neighbours, and the police passing a player on the road.
