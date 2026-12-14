@@ -47,7 +47,8 @@ place's owner has approved in Studio: Assistant Settings → MCP Permissions.
 
 - **Keys in a playtest**: `studio.py user_keyboard_input '{"datamodel_type":"Client","actions":[{"action":"keyDown","key_code":"W"},{"action":"wait","wait_time_ms":4000},{"action":"keyUp","key_code":"W"}]}'`.
   `VirtualInputManager` is closed to scripts there; for the hotbar and the mouse button use the
-  game's own hook, `dbg.py night career hotbarkey page|1..0|use|e|light|hold<N>`.
+  game's own hook, `dbg.py night career hotbarkey page|1..0|away|use|e|light|hold<N>`
+  (a square's own key again, or `away`, puts the item away: empty hands).
 - **A playtest that leaves the owner's Studio window alone**: build the place and open it as a
   local file, `open -a RobloxStudio "$PWD/build/heist.rbxl"`. That is a second Studio process
   (`ps -axo pid,command | grep localPlaceFile` shows it). The daemon keeps talking to the window

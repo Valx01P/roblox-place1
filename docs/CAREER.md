@@ -3878,3 +3878,67 @@ passers-by, the police (`server Career/Residents`, the `kit.*` functions from `k
   was hit, up again); a shot in the gas station and the read-out named the player violent
   there. **Not seen:** the floors rule, the lawn, guards off their plot, a shot in one house and
   its neighbours, and the police passing a player on the road.
+
+## The teacher and the big one are passive (agent; seen live)
+
+The owner: "maybe bigfoot doesnt agro on you, he just wanders, and if you're dumb enough to
+attack him first then he agros and fights, same with murphy" (Murphy is the teacher). Both now
+let everyone be until one of the crew hurts them (`server Career/Monsters` `PASSIVE`, `FORGET`;
+`server Career/Creatures` `PASSIVE` at the top of the big one's block; `server/Monster` profile
+field `passive`, off by default; `server/Minions` optional def hook `prey`).
+
+- **Passive.** The teacher patrols and the big one ambles round its ground. Neither chases,
+  catches, bites, comes to a noise or hunts by sight. The teacher calls no grinners, and the
+  big one's roar (every 45 to 90 s) brings nothing. The big one still rears at a torch or a car.
+- **Provoked** by any damage from a player (a punch, the bat, the axe, bullets, fire, blasts).
+  That player is its foe: the fight is the old one, but only foes are attacked, and anyone else
+  who hits it becomes a foe too. The teacher calls grinners and the big one calls creeps again,
+  onto the nearest foe; what they call is as dangerous to anyone as before.
+- **A car that rams either is still thrown, but a ram is not an attack**, because the car never
+  hurts them. A crash that blows the car up is one, since that blast belongs to the driver.
+- **It ends** when the foe is dead or gone, at once, or after a while out of touch: 45 s for
+  the big one (`SEEK_TIME`), 30 s unseen, unheard and unhurt for the teacher (`FORGET`, not
+  counted while he is stunned or down). Then it is passive again.
+- The big one's kill card reads "It would have let you walk by. You hit it first." It no
+  longer leaves for good after a kill.
+- Debug: `night career teacher` and `night bigfoot` show PASSIVE or PROVOKED and the foes;
+  `night career teacher provoke|calm|go|hit` and `night bigfoot provoke|calm|shoot <n>`.
+- **Seen live:** put 25 studs in front of the teacher, he walked on (77, then 115 studs off) and
+  the player was untouched; one debug blow and he was PROVOKED, killed the player within 4 s
+  and was PASSIVE again. Beside the big one for 18 s at 13 to 21 studs, it roared, nothing came
+  and the player was untouched; five rounds into it and it was PROVOKED and on the player. A
+  single punch provoked it too. **Not seen:** the time-outs running out, a second player left
+  alone, and a car ramming either.
+
+## Bare hands (agent; seen live)
+
+The owner: "if i have a light on 1, and i click 1 again, it should unequip it, so now im bare
+handed, and i can knock people out bare handed but it takes 3 hits, instead of the 1 a bat could
+do, you can break windows bare handed also, monsters and other enemies take little damage from
+punches though".
+
+- **Putting an item away.** The key of the square you are on (or a click or tap on it; on a
+  pad, a stop between the last square and the first) puts the item away: the attribute
+  `Equipped` becomes `Config.Hands` ("Hands"), which is not an item and has no square. The
+  hand's light goes out with the item and comes back with it; the headlamp is not touched; F
+  takes the flashlight out as from anything else. Not while both hands hold something heavy.
+  With no flashlight in reach the hands are empty, not holding a flashlight that is not there.
+- **The punch** (`Config.Punch`): the click, 0.3 s apart (0.45 s with the button held), a
+  reach of 5.5 studs (the bat's is 7.5).
+- **People.** The third punch within 8 s of the one before is the bat's knockout
+  (`Bystanders.punch` into `Bystanders.bonk`): out cold for 15 s. The first two make them flinch
+  and count as a blow to everyone watching, so residents cry out, guards fight and officers
+  come after you. An officer loses nothing to a flinch and one bat blow's worth to every third
+  punch. A friend is laid flat on the third.
+- **Creatures and the killable teacher** take a fifth of the bat's damage with a quarter of
+  its knock, and turn on whoever did it.
+- **Windows** break as under the bat: a house window on one punch, a storefront cracked by
+  the first and broken by the second.
+- Mailboxes, bins, cars, bodies, doors, safes and boards take nothing.
+- Debug: `night career hotbarkey away`, `night career hands [put | punch]`, and the model
+  attribute `Punches`.
+- **Seen live:** key 1 with the flashlight out emptied the hands and key 1 again took it out;
+  the same with the bat on 2; three clicks at a resident 3 studs off read "punched 1 of 3", "2
+  of 3", then "out cold"; two punches broke the gas station's front window; one punch took the
+  big one from 28.0 to 27.8 and provoked it. **Not seen:** the punch's arm on screen, guards,
+  officers, a second player, and the 8 s window running out.
