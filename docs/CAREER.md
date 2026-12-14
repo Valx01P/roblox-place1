@@ -4102,3 +4102,47 @@ switch.
   party house campfire has no flame". It was embers and a light. Three logs lean together over
   them and a `Fire` burns on an upright part of its own (on the embers, a disc lying on its
   side, the flame would lie sideways). Seen live.
+- **Guards shoot on sight** (`server Career/Guards`, `SHOOT_ON_SIGHT = true`). The owner: "i
+  changed my mind, security guards should try and shoot you once they realize you're on the
+  property, on sight". Whoever a guard sees plainly on the property he guards (in the building
+  or on its plot) he fights at once, armed or not; a glimpse from too far to be sure is still
+  "What was that?" and a walk over, and off the property he is nobody's business as before.
+  He still radios it in after four seconds of having you in sight, now while shooting (before,
+  only while watching). `false` is the day before: the pistol for a weapon out close to him or
+  violence, and anyone else on the property watched and called in. Seen live in the jewelry
+  store: two guards on patrol, the test player let into view, one in "Fight" on them within a
+  second and a half and the other on his way; the player was dead about four seconds later.
+- **No "E" on loot through a wall** (`shared Nights/Career`, `walled`, `WALLS_STOP_HANDS =
+  true`; `client Career/Carry`, the server's `Career/Loot` take and `Career/Handling` grab).
+  The owner: "when im outside a house, i'm able to take loot or at least see the e to do so
+  from outside the house, which shouldn't work, i mean, maybe if the window was open, but it's
+  not". One rule on the screen and on the server: a line from your head to the thing's middle,
+  and only a building's own shell stops it (what the builders put in a House_ or Landmark_
+  model's Shell, Windows, Doors, Boards and Cellar folders), and of that only what is solid: a
+  broken pane and a door off its hinges do not collide, an open door has swung clear.
+  Furniture, people, other loot, cars and yard things never count, nor a stair's rail or step.
+  On the screen the loot's prompt is out of reach while it is walled (looked at five times a
+  second for loot within 12 studs), so there is no "E"; the server refuses the take and the
+  grab the same way. A shop's display case counts too: what lies under a whole lid is behind
+  glass from every side, so the lid has to be broken or cut first (it was takeable through the
+  glass before). `false` is the day before, with the grab's old first-thing-on-the-line check.
+  Seen live: outside a house window, loot 3.6 studs away, reach 0 and E does nothing; inside,
+  reach 6 and E bags it; the same pane made not solid, as a broken one is, reach 6 from
+  outside; a jewelry case, every item under the whole lid reach 0, and 6 once that lid is not
+  solid. Not tried: a real broken pane, a shut inner door, an upstairs floor from below.
+- **A click takes what the "E" is on** (`client Career/Carry`, `GRAB_ON_PROMPT = true`). The
+  owner: "if you see it says e on an object to pick it up, then you can also grab it at that
+  point, you dont have to be hovering directly on top of it, as long as it says e you're good
+  to go". What the aim dot is on still comes first; with nothing under it, the click picks up
+  the loot whose "Take" is on screen, and the hint under the dot says so. Furniture in the way
+  no longer stops the server's grab (only a building does, the rule above). Seen live: the dot
+  on the window, the "E" on a coin jar beside it, the hint "Click · pick up", the click put the
+  jar in hand. `false` is the day before.
+- **A full bag carries it, and E throws** (`server Career/Loot`, `FULL_BAG_HOLDS = true`;
+  `client Career/Carry`, `E_THROWS = true`). The owner: "if my inventory is full and i press e
+  on an object, i just grab and hold it until i press e again to throw it or click and such".
+  E on loot with a full bag puts it in your hands, with the bag-full line and "Carry it."
+  Holding anything, E throws it as the click does, unless E has something else to do just
+  then: a prompt in reach (a door, more loot) gets the press first, and the press that picked
+  the thing up never throws it. The hint reads "Click / E · throw". Seen live on open ground
+  with a bag at 8/8: E picked a radio up into the hands, E again threw it four studs.
