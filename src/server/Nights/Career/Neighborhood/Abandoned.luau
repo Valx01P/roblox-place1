@@ -1501,10 +1501,17 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			M.Cobblestone,
 			{ Name = "Wall" }
 		)
-		-- Joists and a pipe under the ceiling.
+		-- Joists and a pipe under the ceiling. (The joist over the cellar stair stops at the stair's
+		-- opening, on a header across to the wall: it used to run on through the stairwell, a beam
+		-- at head height down the middle of the climb. The owner: "there's a wooden beam above
+		-- where the basement stairs lead up to, which looks odd". 2026-12-13)
+		local headerZ = CS.z0 - 0.6
 		for x = CX0 + 2.5, CX1 - 1, 4 do
-			Kit.dbox(b, cellar, x - 0.3, x + 0.3, CEIL0 - 0.7, CEIL0, CZ0 + IN, CZ1 - IN, OLD_WOOD, M.Wood)
+			local overStair = x + 0.3 > CS.x0 and x - 0.3 < CS.x1
+			local z1 = if overStair then headerZ else CZ1 - IN
+			Kit.dbox(b, cellar, x - 0.3, x + 0.3, CEIL0 - 0.7, CEIL0, CZ0 + IN, z1, OLD_WOOD, M.Wood)
 		end
+		Kit.dbox(b, cellar, CS.x0 - 1.7, CX1 - IN, CEIL0 - 0.7, CEIL0, headerZ, CS.z0, OLD_WOOD, M.Wood)
 		Kit.dbox(
 			b,
 			cellar,
