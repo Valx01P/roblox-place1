@@ -1984,6 +1984,12 @@ function Loot.kind(id: string): Kind?
 	return byId[id]
 end
 
+-- Which look a kind wears: "store" (a Creator Store model) or "parts" (its build here).
+function Loot.lookOf(id: string): string
+	local kind = byId[id]
+	return if kind and kind.store and template(kind.store) then "store" else "parts"
+end
+
 -- What a loot model is, as a bag / car / truck entry.
 function Loot.entryOf(model: Model): Entry
 	local e: Entry = {
@@ -2311,8 +2317,12 @@ function Loot.init(game_: any, a: any, ctx: any)
 	end)
 end
 
--- Studio helpers (Night.debug): `night loot [id|list|rock]` (in front of you), `night bag [fill|clear|Id,Id,...]`.
+-- Studio helpers (Night.debug): `night loot [id|list|rock]` (in front of you), `night bag [fill|clear|Id,Id,...]`,
+-- `night gallery [lit|dark|old] [Id,Id,...] | go | clear` (every kind at once: Career/LootGallery).
 function Loot.debug(d: { [string]: any })
+	d.gallery = function(player: Player, what: any, arg: any)
+		return require(script.Parent.LootGallery).run(Loot, player, what, arg)
+	end
 	d.loot = function(player: Player, what: any)
 		if what == "list" then
 			local rows = {}
