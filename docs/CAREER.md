@@ -4470,3 +4470,26 @@ switch.
   dice of their own, so `false` is the old hedge exactly. Seen live in the park and in a rich
   yard; not driven through. Fences stay posts and rails: a car and a blast knock those apart
   piece by piece, and trim on them would be left standing in the air.
+- **Spell book summons defend their summoner** (the owner, 2026-12-14: "also when i summon my
+  monsters from my spellbook, they should defend me from and fight other monsters that werent
+  summoned by the spellbook"; `DEFEND = true` in `Career/SpellBook`, commit `fe6395e`). The
+  summoned ones now also go for any wild creature that is after one of the crew (chasing, or
+  a stalker trailing) or that is fighting one of theirs back (`Minions.threats()`). A bite
+  takes `FIGHT.bite` (1, a bat's blow) off it with `FIGHT.flinch` (0.35) of a blow's knock;
+  the bite that finishes it is the summoner's kill (so killing the Bigfoot this way brings the
+  bigger one). The creature turns on the one biting it ahead of whoever it was after and
+  bites back with its own bite, a hit per 12 of its damage (`FEUD` in `Minions`: until 6 s
+  after the last bite, 45 studs, its leash, or indoors). One that is after nobody they let
+  be; never a player, never each other. `false` is as it was: they go for people only and
+  nothing bites a creature. Two bugs fixed on the way: a creature killed by another's bite was
+  stepped once more in the same tick (its body read "Chase"), and summons could not reach the
+  bigger Bigfoot (its root is 11 studs up: they bite at its legs).
+  Proven by state and numbers in the test window (seed 172799; the creatures' meshes do not
+  load there since the login lapse, so not by eye): calm creeps at 24 studs, the passive
+  Bigfoot at 7 and ten staring cultists got 0 bites; 2 summons killed 4 chasing creeps in
+  8.3 s and lost one; 6 killed a hall creep and a grinner in 2.9 s; 10 took the first Bigfoot
+  through its second wind in 14.3 s, then the bigger one in 19 s losing 6; alone with the
+  player they bit nobody; with the switch off 6 stood at heel while the player was bitten 42
+  times. Worth knowing: summoning is cheap, so a player with the book can grind the bigger
+  one down; halving `FIGHT.bite` doubles every fight. `night career summons` says whether
+  DEFEND is on and how many creatures are after someone.
