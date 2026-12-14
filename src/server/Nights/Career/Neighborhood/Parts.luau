@@ -316,6 +316,101 @@ function Parts.fit(name: string, parent: Instance, cf: CFrame, box: Vector3): Mo
 	return m
 end
 
+-- Where things rest on a fitted store model. (Read from the fitted parts' boxes, in the piece's
+-- frame `cf`: x across, y up from the floor, z out from the wall. A ray is no use here: a store
+-- mesh's collision is its box, and a bed frame's box is the whole bed, as tall as the headboard.)
+type Box = { part: BasePart, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number }
+local function boxesIn(m: Model, cf: CFrame): { Box }
+	local out: { Box } = {}
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency < 0.95 then
+			local rel = cf:ToObjectSpace(d.CFrame)
+			local s = d.Size / 2
+			local rx, ry, rz = rel.XVector, rel.YVector, rel.ZVector
+			local ex = math.abs(rx.X) * s.X + math.abs(ry.X) * s.Y + math.abs(rz.X) * s.Z
+			local ey = math.abs(rx.Y) * s.X + math.abs(ry.Y) * s.Y + math.abs(rz.Y) * s.Z
+			local ez = math.abs(rx.Z) * s.X + math.abs(ry.Z) * s.Y + math.abs(rz.Z) * s.Z
+			table.insert(out, {
+				part = d,
+				x0 = rel.X - ex,
+				x1 = rel.X + ex,
+				y0 = rel.Y - ey,
+				y1 = rel.Y + ey,
+				z0 = rel.Z - ez,
+				z1 = rel.Z + ez,
+			})
+		end
+	end
+	return out
+end
+
+-- The top of whatever part of `m` is over the piece's point (x, z): how high a thing set down
+-- there stands (for models of plain parts, like the DJ table). Nil when nothing is under it.
+function Parts.topAt(m: Model, cf: CFrame, x: number, z: number): number?
+	local top: number? = nil
+	for _, b in boxesIn(m, cf) do
+		if x >= b.x0 and x <= b.x1 and z >= b.z0 and z <= b.z1 and (not top or b.y1 > top) then
+			top = b.y1
+		end
+	end
+	return top
+end
+
+-- Where a thing rests on a fitted store bed: on its mattress, in the stretch between the pillows
+-- and the turned-back blanket (the first stretch down from the head with nothing on it but the
+-- sheet), over the mattress's own middle. The height is the mattress's top and a sheet's
+-- thickness: the sheet and the blanket are cloth meshes whose boxes stand 0.3 to 0.5 over where
+-- they really lie, so their tops would leave a thing hanging. Nil without a mattress.
+-- (2026-12-14: the spot used to be the built bed's, 2 studs up and 1.4 toward the foot, whatever
+-- the store bed's size: "i saw like a floating cooler on a bed".)
+function Parts.bedSpot(m: Model, cf: CFrame): CFrame?
+	local list = boxesIn(m, cf)
+	local base: Box? = nil
+	local height = 0
+	for _, b in list do
+		height = math.max(height, b.y1)
+		if string.find(string.lower(b.part.Name), "mattress", 1, true) then
+			base = b
+		end
+	end
+	if not base then
+		return nil
+	end
+	local x = (base.x0 + base.x1) / 2
+	local len = base.z1 - base.z0
+	local best, first, last = math.huge, 0, 0
+	for i = 4, 16 do
+		local z = base.z1 - len * i / 20
+		local over = 0 -- how far the highest thing lying there stands over the mattress
+		for _, b in list do
+			-- (not the frame: its box is the whole bed)
+			if
+				b ~= base
+				and b.y1 - b.y0 < height * 0.7
+				and x > b.x0
+				and x < b.x1
+				and z > b.z0 - 0.15
+				and z < b.z1 + 0.15
+			then
+				over = math.max(over, b.y1 - base.y1)
+			end
+		end
+		if over < best - 0.02 then
+			best, first, last = over, z, z
+		elseif over < best + 0.02 and last == base.z1 - len * (i - 1) / 20 then
+			last = z
+		end
+	end
+	return cf * CFrame.new(x, base.y1 + 0.05, (first + last) / 2)
+end
+
+-- A random stream of a piece's own, from where it stands: what varies a piece without a draw
+-- from the room's stream (which the layout shares: one draw more and every piece after moves).
+function Parts.own(cf: CFrame): Random
+	local p = cf.Position
+	return Random.new(math.floor(p.X * 31 + p.Y * 17 + p.Z * 13) % 2147483647)
+end
+
 -- Sets a placed model down on what's under it: its lowest visible part (a pivot isn't a model's
 -- bottom, and an invisible box can hang below the mesh) onto the highest of five rays down, through
 -- its middle and near each corner of its box, from a little above that bottom (so a rail or a shelf

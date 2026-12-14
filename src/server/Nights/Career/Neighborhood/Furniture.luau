@@ -253,12 +253,27 @@ function B.diningtable(p, cf, rng, o)
 	return s
 end
 
+-- (2026-12-14, with or without THE SWITCH: two fixes to the store bed. Its loot spot is read off
+-- the fitted model, Parts.bedSpot: it was the built bed's, in the air over a lower, shorter bed.
+-- And a single takes the built bed: the store bed is fitted whole, so in a single's width it came
+-- out child-size, 3.6 by 4 studs in a footprint of 3.4 by 7. Where the store bed stood, the built
+-- one draws its colours from a stream of its own, so the room's stream is where it was.)
 function B.bed(p, cf, rng, o)
 	local w = o.w or 5
-	if Parts.fit("Bed", p, cf, Vector3.new(w + 0.2, 3.8, 7.2)) then
-		local s = spots()
-		table.insert(s.loot, at(cf, 0, 2.0, -1.4))
-		return s
+	local stocked = Parts.template("Career/Bed") ~= nil
+	if stocked and w >= 4.5 then
+		local bed = Parts.fit("Bed", p, cf, Vector3.new(w + 0.2, 3.8, 7.2))
+		if bed then
+			local s = spots()
+			local spot = Parts.bedSpot(bed, cf)
+			if spot then
+				table.insert(s.loot, spot)
+			end
+			return s
+		end
+	end
+	if stocked then
+		rng = Parts.own(cf)
 	end
 	local m = grp("Bed", p)
 	local wood = Parts.jitter(rng, C.Wood, 0.2)
@@ -523,8 +538,11 @@ end
 
 function B.djtable(p, cf, rng, _o)
 	local s = spots()
-	if Parts.fit("DJTable", p, cf, Vector3.new(5, 3.4, 2.6)) then
-		table.insert(s.loot, at(cf, 1.6, 3.2, 0.3))
+	local store = Parts.fit("DJTable", p, cf, Vector3.new(5, 3.4, 2.6))
+	if store then
+		-- (2026-12-14: on the store table's own top, behind its decks. The spot was 3.2 up over a
+		-- deck: the fitted table is 2 studs tall, so a thing there hung a stud in the air.)
+		table.insert(s.loot, at(cf, 0, Parts.topAt(store, cf, 0, 0.85) or 3.2, 0.85))
 		return s
 	end
 	local m = grp("DJTable", p)
