@@ -1280,6 +1280,67 @@ local function zoomTo(distance: number)
 	end)
 end
 
+-- Knocked flat by a blast, you see yourself from outside till you're up (2026-12-14, the owner:
+-- "if you get knocked down by a blast, it should put you in third person while you're in that
+-- limp state, and then once you're out of it, put you back in your regular camera view before
+-- the blast"). Limp is the Ragdoll attribute (server/Items' ragdoll, and Career/Wounds while
+-- you're down); a blast's is one within LIMP_BLAST_GAP seconds of the server's BlastAt
+-- (Career/Grenades: a grenade, a car or a pump going up). The zoom you had is kept (first
+-- person, or however far back you were) and you're pulled out to LIMP_ZOOM; limp, the wheel
+-- can't bring you nearer than LIMP_MIN, and V does nothing. On your feet again, the zoom you had.
+-- Not in a seat, not spectating; a respawn or anything else that takes the camera
+-- (Avatar.setFirstPerson) forgets it. LIMP_THIRD = false: the view stays where it is, as it was.
+-- LIMP_BLAST_ONLY = false: any knock-down does it (a bat, a car, a bite), not only a blast's.
+local LIMP_THIRD = true
+local LIMP_BLAST_ONLY = true
+local LIMP_ZOOM = 11
+local LIMP_MIN = 6
+local LIMP_BLAST_GAP = 1.5
+local limpFrom: number? = nil -- (limp and pulled out: the zoom to go back to)
+
+local function limpView()
+	if not LIMP_THIRD then
+		return
+	end
+	if player:GetAttribute("Ragdoll") ~= true then
+		-- Up again: back to the view they had.
+		local back = limpFrom
+		limpFrom = nil
+		if back and not freeCamera then
+			zoomTo(back)
+		end
+		return
+	end
+	if limpFrom or freeCamera then
+		return
+	end
+	if LIMP_BLAST_ONLY then
+		local at = player:GetAttribute("BlastAt")
+		if typeof(at) ~= "number" or math.abs(workspace:GetServerTimeNow() - at) > LIMP_BLAST_GAP then
+			return
+		end
+	end
+	local cam = workspace.CurrentCamera
+	local c = player.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if not cam or cam.CameraType ~= Enum.CameraType.Custom or not h or h.SeatPart then
+		return
+	end
+	local dist = (cam.CFrame.Position - cam.Focus.Position).Magnitude
+	limpFrom = if dist < 1.6 then ZOOM_MIN else math.clamp(dist, ZOOM_MIN, ZOOM_MAX)
+	-- (As zoomTo, but it reopens no nearer than LIMP_MIN while they're limp.)
+	player.CameraMode = Enum.CameraMode.Classic
+	zoomToken += 1
+	local myToken = zoomToken
+	local out = math.max(dist, LIMP_ZOOM)
+	setRange(out, out)
+	task.delay(0.15, function()
+		if myToken == zoomToken and limpFrom and not freeCamera then
+			setRange(LIMP_MIN, math.max(ZOOM_MAX, out))
+		end
+	end)
+end
+
 -- Is the local camera currently in first person (zoomed fully in)?
 function Avatar.isFirstPerson(): boolean
 	local cam = workspace.CurrentCamera
@@ -1291,6 +1352,7 @@ end
 
 -- Spectate/escape call this with false; returning to play snaps back to first person.
 function Avatar.setFirstPerson(on: boolean)
+	limpFrom = nil -- (the camera's taken, or handed back in first person: no going back to before a blast)
 	if on then
 		freeCamera = false
 		zoomTo(ZOOM_MIN)
@@ -1494,6 +1556,9 @@ function Avatar.toggleView(): boolean
 	if seatLocked then
 		return false
 	end
+	if limpFrom then
+		return true -- (knocked flat by a blast: third person till they're up, limpView)
+	end
 	local third = Avatar.isFirstPerson()
 	zoomTo(if third then THIRD_PERSON_ZOOM else ZOOM_MIN)
 	return third
@@ -1505,6 +1570,7 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 	Avatar.setFirstPerson(true)
 	player.CharacterAdded:Connect(function()
 		-- every spawn (lobby, round start) begins in first person, looking at the ground ahead
+		limpFrom = nil
 		if not freeCamera then
 			task.defer(zoomTo, ZOOM_MIN)
 		end
@@ -1520,6 +1586,9 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 	player:GetAttributeChangedSignal("GunLightLow"):Connect(function()
 		predictedLow = nil
 	end)
+	-- (Knocked flat by a blast: limpView. BlastAt too: it can land a moment after Ragdoll does.)
+	player:GetAttributeChangedSignal("Ragdoll"):Connect(limpView)
+	player:GetAttributeChangedSignal("BlastAt"):Connect(limpView)
 
 	RunService.Stepped:Connect(function(_, dt)
 		for model, rig in rigs do

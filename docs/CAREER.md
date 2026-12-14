@@ -4789,3 +4789,19 @@ switch.
   line was and growing upward, in the order the shop lists them. Seen in the test window with
   seven kinds in the pouch: seven rows from Grenades down to 100% Oxygen, clear of the lives
   and the hotbar. `false`: the one line across, as it was.
+- **Knocked flat by a blast, you see yourself from outside till you are up** (`LIMP_THIRD =
+  true`, `src/client/Avatar.luau`, `limpView`). The owner: "if you get knocked down by a blast,
+  it should put you in third person while you're in that limp state, and then once you're out
+  of it, put you back in your regular camera view before the blast". Limp is the `Ragdoll`
+  attribute; a blast's is one within 1.5 s of the server's `BlastAt` (a grenade, a car or a
+  pump going up). The zoom you had is kept, first person or however far back you were, and
+  the camera pulls out to 11 studs; while limp the wheel brings it no nearer than 6 and V does
+  nothing; on your feet again it goes back to the zoom you had. Not in a seat, not while
+  spectating, and a respawn forgets it. `LIMP_BLAST_ONLY = true` keeps it to blasts: a bat, a
+  car or a bite that knocks you down leaves the view as it is (`false`: any knock-down). Seen
+  in the test window with a debug grenade 10 studs off: from first person the camera's
+  distance went 0.5, 11.0 while limp, 0.5 again 1.6 s later; from third person at 8 it went
+  8.0, 11.0, 8.0; the picture shows the player face down from behind. Not tried: a blast that
+  puts you down for good (the view should stay out until you are helped up), a knock-down that
+  is not a blast's, the police's own blasts (not merged yet). `LIMP_THIRD = false`: the view
+  stays where it is, as it was.
