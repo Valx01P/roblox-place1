@@ -62,6 +62,10 @@
 --     stays = nil,         -- true: it never walks off for good. Minions.leave does nothing to it
 --                          -- (its own kill left for dead, Out of reach's `leave`, a night's own
 --                          -- call): Career's king and its walker in the park, there all night
+--     prey = nil,          -- function(model, player): boolean. false: it never picks this one out by
+--                          -- itself: not by sight (a kind that doesn't stalk), and not as who it
+--                          -- gets up at (Second wind). A hit still sets it on whoever did it, and so
+--                          -- does Minions.engage. Career's big one: only whoever has hurt it
 --   })
 --   Game.Minions.spawn("Crawler", cframe) -> Model
 --   Game.Minions.clear()   -- Round also clears them at every round start/end
@@ -1140,6 +1144,16 @@ end
 -- onFall(model, killer) as it goes down, onRise(model) as it starts to get up.
 local windUsed: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
+-- May it pick `p` out by itself (def.prey; no such hook: anyone)? A hook that errors says yes.
+local function isPrey(m: Minion, p: Player): boolean
+	local prey = m.def.prey
+	if not prey then
+		return true
+	end
+	local ok, yes = pcall(prey, m.model, p)
+	return not ok or yes ~= false
+end
+
 local function rise(m: Minion, cfg: { [string]: any }, joints: { any }, parts: { [BasePart]: { any } })
 	local model = m.model
 	local body = bodies[model]
@@ -1163,7 +1177,7 @@ local function rise(m: Minion, cfg: { [string]: any }, joints: { any }, parts: {
 	local nearest, nearD = nil, math.huge
 	for _, p in Game.Survivors.alivePlayers() do
 		local r = Game.Survivors.root(p)
-		if r and (r.Position - here).Magnitude < nearD then
+		if r and (r.Position - here).Magnitude < nearD and isPrey(m, p) then
 			nearest, nearD = p, (r.Position - here).Magnitude
 			face = flatUnit(r.Position - here, face)
 		end
@@ -3395,7 +3409,7 @@ local function step(m: Minion, t: number)
 			local best, bestD = nil, math.huge
 			for _, p in Game.Survivors.alivePlayers() do
 				local r = Game.Survivors.root(p)
-				if r and not ignores(m, p, t) and sees(m, p, acquireRange(m, p, r, sight)) then
+				if r and not ignores(m, p, t) and isPrey(m, p) and sees(m, p, acquireRange(m, p, r, sight)) then
 					local dist = (r.Position - m.root.Position).Magnitude
 					if dist < bestD then
 						best, bestD = p, dist

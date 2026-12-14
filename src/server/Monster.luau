@@ -8,6 +8,8 @@
 -- on a night whose profile says `killable` (Career): see Killable below.
 -- With profile.pacing, an encounter's end buys the survivors involved a breather before the
 -- pressure builds again (see Pacing below and Config.Monster.Pacing).
+-- With profile.passive (Career's teacher; off everywhere else) all of that is only for whoever
+-- has hurt it: till someone does it walks its rounds, after nobody (see the Profile's `passive`).
 -- Walking (a straight run or a path's next waypoint) he goes round a parked car in the way
 -- (server/Steer); fire on the ground he walks through (it doesn't catch him: Flame's patches are
 -- the creatures'). Stuck with a fresh path, he steps aside and goes round the other way.
@@ -82,6 +84,16 @@ export type Profile = {
 	-- only while it's up (not stunned, down or dead).
 	killable: { health: number, burn: number?, regen: (boolean | { [string]: number })? }?,
 	onDeath: ((model: Model, by: Player?) -> ())?,
+	-- Passive (Career's teacher since 2026-12-13; nil or false everywhere else: it hunts as above).
+	-- true, or { forget = seconds }: it's after nobody until someone hurts it. Till then it walks its
+	-- rounds and that's all: it makes nobody out, catches nobody who stands in its way and comes to
+	-- no noise or call (M.hear, M.hunt). Whoever hurts it (M.damage with a player, M.shot, M.burn; a
+	-- bat that only draws it: startChase) is its foe from then: it sees, chases and catches them as
+	-- ever, and hears again. A foe that's killed or gone it lets be at once; one it hasn't seen (or
+	-- heard running: chaseByEar) or been hurt by in `forget` seconds (default 30; time it spends
+	-- stunned or down isn't counted) it lets be too. With none left it's passive again, till the
+	-- next blow. M.foes / M.provoke / M.calm are for a night's own code and its debug.
+	passive: (boolean | { forget: number? })?,
 	-- Its ground (N1: the walled schoolyard), which it never leaves. Points outside are dropped
 	-- from its rounds, a noise or call from beyond brings it to the edge to look (only from
 	-- within `hearOutside` studs of it), and a chase ends once you're `margin` studs outside.
@@ -196,6 +208,9 @@ local function create()
 
 	local profile: Profile? = nil
 	local seenHide: { [Player]: any } = {}
+	-- Passive (profile.passive): who has hurt it, and when it last had each (os.clock: hurt by them,
+	-- saw them, heard them run). Empty: it's after nobody. Not passive: always empty, never read.
+	local foes: { [Player]: number } = {}
 
 	local waypoints: { PathWaypoint } = {}
 	local wpIndex = 0
@@ -881,10 +896,62 @@ local function create()
 		local wasChasing = state == "Chase"
 		target = player
 		lastSeenAt = now()
+		if profile and profile.passive then
+			foes[player] = lastSeenAt -- (passive: whoever it's after is a foe; nothing else sets it on anyone)
+		end
 		setState("Chase")
 		publishTarget()
 		if not wasChasing and now() - lastVoice > 2.5 then
 			M.say("Chase")
+		end
+	end
+
+	-- Passive (profile.passive) -----------------------------------------------------------------------
+
+	-- May it go for `p` (make them out, chase, catch)? Anyone, unless it's passive: then only a foe.
+	local function fair(p: Player): boolean
+		return not (profile and profile.passive) or foes[p] ~= nil
+	end
+
+	-- `p` hurt it: passive, they're its foe from now (or still: it has them fresh again).
+	local function provoke(p: Player?)
+		if p and profile and profile.passive and state ~= "Dead" and Game.Survivors.isAlive(p) then
+			foes[p] = now()
+		end
+	end
+
+	-- It lets `p` be: no foe any more. After them, it goes back to its rounds (as when whoever it's
+	-- chasing dies); looking for them, that plays out, after nobody.
+	local function letBe(p: Player)
+		foes[p] = nil
+		if target == p then
+			if state == "Chase" then
+				rest({ p }, lastKnown)
+				startPatrol()
+			else
+				target = nil
+				publishTarget()
+			end
+		end
+	end
+
+	-- Passive, every step: a foe that's dead or gone it lets be, and one it hasn't had in `forget`
+	-- seconds (profile.passive.forget, default 30). Reeling or down it loses nobody: the time counts
+	-- from when it's up.
+	local function settle(t: number)
+		local pv = profile and profile.passive
+		if not pv then
+			return
+		end
+		local forget = (type(pv) == "table" and tonumber(pv.forget)) or 30
+		local held = state == "Stunned"
+		for p, at in foes do
+			local gone = not p.Parent or not Game.Survivors.isAlive(p)
+			if gone or (not held and t - at > forget) then
+				letBe(p)
+			elseif held then
+				foes[p] = t
+			end
 		end
 	end
 
@@ -895,6 +962,7 @@ local function create()
 		local prof = profile
 		local vr = Game.Survivors.root(player)
 		rest({ player }, if vr then vr.Position else nil) -- (whoever saw it happen gets a moment)
+		foes[player] = nil -- (passive: that's the end of it with them, a life to spare or not)
 		player:SetAttribute("Status", "Dead")
 		player:SetAttribute(
 			"DeathCause",
@@ -1282,6 +1350,7 @@ local function create()
 		if t < pausedUntil or (Game.Round and Game.Round.phase ~= "Playing") then
 			return false, false
 		end
+		provoke(by) -- (passive: whoever hurts it is its foe, whatever they did it with)
 		h = math.max(0, h - amount)
 		health = h
 		hurtAt = t -- (its regen waits again from now)
@@ -1363,6 +1432,9 @@ local function create()
 		if kind == "Phone" then
 			return
 		end
+		if profile and profile.passive and next(foes) == nil then
+			return -- (passive, and after nobody: it comes to no noise)
+		end
 		if profile and profile.onHear and profile.onHear(position, radius, kind) then
 			return
 		end
@@ -1397,6 +1469,9 @@ local function create()
 	function M.hunt(position: Vector3, voice: string?)
 		if not root or state == "Dead" then
 			return
+		end
+		if profile and profile.passive and next(foes) == nil then
+			return -- (passive, and after nobody: it comes to no call either)
 		end
 		enraged = true
 		target = nil
@@ -1516,6 +1591,7 @@ local function create()
 			end
 		end
 		table.clear(awareness)
+		table.clear(foes)
 		model, humanoid, root, head = nil, nil, nil, nil
 		state = "Inactive"
 		target = nil
@@ -1574,6 +1650,7 @@ local function create()
 			return
 		end
 		local t = now()
+		settle(t) -- (passive: who it's still after)
 		-- Held still for a cutscene, or the night's over (the results card is up): nobody gets
 		-- caught after the end.
 		if t < pausedUntil or (Game.Round and Game.Round.phase == "Results") then
@@ -1612,9 +1689,9 @@ local function create()
 		end
 
 		-- Catch anyone within reach (not someone frozen for a cutscene it walks through, nor
-		-- someone another monster's already got hold of or who just tore free).
+		-- someone another monster's already got hold of or who just tore free; passive: only a foe).
 		for _, p in Game.Survivors.alivePlayers() do
-			if grabbable(p) then
+			if grabbable(p) and fair(p) then
 				local r = Game.Survivors.root(p)
 				-- Reach is measured across the floor (with some height either way): a tall body's
 				-- root sits well above yours, and one that ends up on top of you still has you.
@@ -1637,7 +1714,11 @@ local function create()
 		for _, p in Game.Survivors.alivePlayers() do
 			local r = Game.Survivors.root(p)
 			local a = awareness[p] or 0
-			if r and canSee(p) then
+			-- (Passive: it only makes out a foe, and one in its sight is a foe still.)
+			if r and fair(p) and canSee(p) then
+				if foes[p] then
+					foes[p] = t
+				end
 				local dist = (r.Position - root.Position).Magnitude
 				if (state == "Chase" and p == target) or dist < Config.Monster.CloseSenseDistance then
 					a = 1
@@ -1736,6 +1817,9 @@ local function create()
 				-- the dark (and can't lose you within 2 s of hearing you).
 				lastKnown = tr.Position
 				lastSeenAt = math.max(lastSeenAt, t - mode.MonsterLoseTime + 2)
+				if foes[target] then
+					foes[target] = t -- (passive: heard, it hasn't lost them)
+				end
 				if t - lastPathTime > Config.Monster.RepathInterval * 2 then
 					setGoal(tr.Position, true)
 				end
@@ -1809,7 +1893,7 @@ local function create()
 				local best, bestD = nil, math.huge
 				for _, p in alive do
 					local r = Game.Survivors.root(p)
-					if r and not p:GetAttribute("Hidden") and not resting(p, t) then
+					if r and not p:GetAttribute("Hidden") and not resting(p, t) and fair(p) then
 						local d = (r.Position - root.Position).Magnitude
 						if d < bestD then
 							best, bestD = r.Position, d
@@ -1928,6 +2012,7 @@ local function create()
 		then
 			return "None"
 		end
+		provoke(shooter) -- (passive: a round in it, killable or not, and the shooter's its foe)
 		-- Killable (profile.killable): the round hurts it too, its gun's minion damage (HeadDamage on
 		-- the head), down or not. The rest (flinch, stun, Down) as on any night.
 		if health and gun then
@@ -2060,6 +2145,7 @@ local function create()
 		end
 		local br = by and Game.Survivors.root(by)
 		immuneUntil = 0
+		provoke(by) -- (passive: as if they'd shot it, so they're its foe)
 		stun(by, if br then br.Position else nil, seconds)
 		return "Stunned"
 	end
@@ -2089,6 +2175,7 @@ local function create()
 		end
 		local B = Config.Monster.Burn
 		burnBy = by or burnBy -- (killable: whose fire it is, while it burns)
+		provoke(by) -- (passive: and its foe)
 		-- (Each lick is one of server/Flame's, at most TeacherGap apart a burner.)
 		table.insert(burnLicks, t)
 		for i = #burnLicks, 1, -1 do
@@ -2135,6 +2222,7 @@ local function create()
 		end
 		local br = by and Game.Survivors.root(by)
 		downImmuneUntil = 0
+		provoke(by) -- (passive: as if they'd shot it, so they're its foe)
 		stun(by, if br then br.Position else nil, seconds or Config.Monster.Down.Time, "Down")
 		return "Downed"
 	end
@@ -2238,6 +2326,44 @@ local function create()
 
 	function M.isDead(): boolean
 		return state == "Dead"
+	end
+
+	-- Passive (profile.passive; a night's own code and its debug). M.foes(): who it's after, and
+	-- the seconds each has left before it lets them be if it doesn't see them or get hurt by them
+	-- again (empty: it's after nobody, or it isn't passive). M.provoke(player): they're its foe now,
+	-- as if they'd hurt it, and from its own states it comes for them (false: it isn't passive, it
+	-- isn't out, or they aren't alive). M.calm(player?): it lets them (nil: everyone) be, now.
+	function M.foes(): { [Player]: number }
+		local pv = profile and profile.passive
+		local forget = (type(pv) == "table" and tonumber(pv.forget)) or 30
+		local t = now()
+		local out = {}
+		for p, at in foes do
+			out[p] = math.max(0, forget - (t - at))
+		end
+		return out
+	end
+
+	function M.provoke(player: Player): boolean
+		if not model or state == "Inactive" then
+			return false
+		end
+		provoke(player)
+		if not foes[player] then
+			return false
+		end
+		if SHARED_STATES[state] then
+			startChase(player)
+		end
+		return true
+	end
+
+	function M.calm(player: Player?)
+		for p in foes do
+			if not player or p == player then
+				letBe(p)
+			end
+		end
 	end
 
 	return M
@@ -2422,6 +2548,9 @@ for _, name in
 		"debugGrab",
 		"pacingReport",
 		"isDead",
+		"foes",
+		"provoke",
+		"calm",
 	}
 do
 	(Monster :: any)[name] = function(...)

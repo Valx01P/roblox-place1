@@ -22,6 +22,12 @@
 --   or down), and so do the creatures (Creatures); people never do. He never goes into a lit
 --   house: a chase that ends with you inside one ends at its front door, a sound from in there
 --   brings him only to the door, and he can't see in.
+--   Both are passive since 2026-12-13 (the owner: "maybe bigfoot doesnt agro on you, he just
+--   wanders, and if you're dumb enough to attack him first then he agros and fights, same with
+--   murphy"). Each comes out as above and is after nobody: it walks about, and that's all. What
+--   it does to anyone (the chase, the catch, the charge, the calls) is for whoever has hurt it,
+--   till they're dead or gone or it has lost them a while; then it's passive again. The teacher's
+--   switch is PASSIVE, below (Monster's profile.passive); the big one's is its block's in Creatures.
 --   The cultists: 2–3 groups of 3–5 from the heist's start, on the sidewalks and the dark edges,
 --   not part of the encounters (and not in the cap). They only stare, unless you hit one: then
 --   the group cuts you, and takes you to the abandoned house's cell instead of killing you.
@@ -49,7 +55,8 @@
 --                                                  and his waiting spot taken from the new one
 --   Monsters.bodyCount() -> number                 people killed this heist
 --   Monsters.describe() -> string
---   Monsters.debug(d)   career creatures | spawn <Kind> | kills <n> | teacher hp|hit|kill|call |
+--   Monsters.debug(d)   career creatures | spawn <Kind> | kills <n> |
+--                       teacher hp|hit|kill|call|provoke|calm|go |
 --                       hp [radius] | cultists [provoke] | cell open|take|wake | monsters |
 --                       king [here|go|call|kill] | shade [here|go|hit] | walker [here|park|go] |
 --                       pace [radius] | basecamp [n]
@@ -121,6 +128,15 @@ local BIGFOOT_AFTER = { 20, 40 } -- seconds after the grinner's down
 local BIGFOOT_GIVE_UP = 180 -- (nobody out on foot all that while: the next grinner may bring it)
 
 -- The teacher.
+-- The switch (2026-12-13; the owner: "... if you're dumb enough to attack him first then he agros
+-- and fights, same with murphy"). true: he's after nobody until one of the crew hurts him
+-- (Monster's profile.passive): he walks his rounds, makes nobody out, catches nobody, comes to no
+-- noise and calls nothing out of the trees. Whoever hurts him he's after as he always was, and
+-- then he calls. false: he hunts whoever he finds, as he did until then.
+local PASSIVE = true
+-- A foe he hasn't seen, heard running or been hurt by in this many seconds he lets be (one that's
+-- killed or gone, at once; the time he's stunned or down isn't counted). None left: passive again.
+local FORGET = 30
 local ROLL_EVERY = 20
 local ROLL_BASE = 0.006 -- (a chance each roll: about one night in five with nobody dead)
 local ROLL_PER_KILL = 0.004
@@ -255,10 +271,11 @@ local function outside(p: Player): BasePart?
 	return r
 end
 
-local function nearestSurvivor(pos: Vector3, range: number): (Player?, BasePart?)
+-- (`among`: only one of these, keyed by player. The teacher's foes, while he's PASSIVE.)
+local function nearestSurvivor(pos: Vector3, range: number, among: { [Player]: any }?): (Player?, BasePart?)
 	local best, bestR, bestD = nil, nil, range
 	for _, p in survivors() do
-		local r = outside(p)
+		local r = if among == nil or among[p] ~= nil then outside(p) else nil
 		if r then
 			local d = (r.Position - pos).Magnitude
 			if d < bestD then
@@ -681,7 +698,39 @@ local function wakeSpot(near: Vector3?): Vector3?
 		or Creatures.wildSpot(nil, 0, math.huge, 130, box)
 end
 
--- Out of the trees somewhere near one of the crew (out of their sight), and off toward them.
+-- PASSIVE: who he's after (Monster's foes: each with the seconds it has left), or nil when he
+-- isn't passive (anyone will do). `atPeace`: passive, and after nobody.
+local function foes(): { [Player]: number }?
+	if not PASSIVE then
+		return nil
+	end
+	return if api and api.foes then api.foes() else {}
+end
+
+local function atPeace(): boolean
+	local f = foes()
+	return f ~= nil and next(f) == nil
+end
+
+-- For the debug lines: PASSIVE (he's after nobody), or PROVOKED and by whom, each with the seconds
+-- he'd take to let them be if he lost them now.
+local function mood(): string
+	local f = foes()
+	if not f then
+		return "hunts anyone (PASSIVE is off)"
+	end
+	local list = {}
+	for p, left in f do
+		table.insert(list, string.format("%s %ds", p.Name, math.ceil(left)))
+	end
+	table.sort(list)
+	return if #list == 0
+		then "PASSIVE (after nobody)"
+		else string.format("PROVOKED (foes: %s)", table.concat(list, ", "))
+end
+
+-- Out of the trees somewhere near one of the crew (out of their sight), and off toward them
+-- (PASSIVE: he doesn't go toward anyone; he starts his rounds from there).
 local function wake(): boolean
 	local _, _, root = api.parts()
 	if not root then
@@ -705,7 +754,7 @@ local function wake(): boolean
 	end)
 	parked = false
 	api.startPatrol()
-	if near then
+	if near and not PASSIVE then
 		api.investigate(at:Lerp(near, 0.7))
 	end
 	return true
@@ -758,7 +807,8 @@ local function growl(head: BasePart?, speed: number, volume: number, far: number
 end
 
 -- He stands, throws his head back and calls, low; a moment later grinners come out of the trees
--- behind him, and go to where whoever's nearest was standing.
+-- behind him, and go to where whoever's nearest was standing (PASSIVE: the nearest of his foes;
+-- `tick` doesn't have him call at all while he's after nobody).
 local function startCall(a: any, t: number, root: BasePart): boolean
 	teacher.nextCall = t + rand(CALL_GAP)
 	if teacher.dead or dawn() then
@@ -768,7 +818,7 @@ local function startCall(a: any, t: number, root: BasePart): boolean
 	if room <= 0 then
 		return false
 	end
-	local who, r = nearestSurvivor(root.Position, 170)
+	local who, r = nearestSurvivor(root.Position, 170, foes())
 	if not who or not r then
 		return false
 	end
@@ -801,8 +851,10 @@ local function startCall(a: any, t: number, root: BasePart): boolean
 	return true
 end
 
+-- His beat's over: he goes to look where whoever's nearest stands (PASSIVE: the nearest of his
+-- foes; after nobody, back to his rounds. A car driven into him gets the swing and no more).
 local function afterBeat(a: any, root: BasePart)
-	local _, r = nearestSurvivor(root.Position, 150)
+	local _, r = nearestSurvivor(root.Position, 150, foes())
 	if r then
 		a.investigate(r.Position)
 	else
@@ -879,10 +931,13 @@ local function tick(a: any, t: number): boolean
 			return true
 		end
 	end
+	-- (PASSIVE and after nobody, he calls nothing out. His timer isn't put off meanwhile: hurt, he
+	-- calls as soon as he's looking for whoever did it.)
 	if
 		not teacher.leaving
 		and t >= teacher.nextCall
 		and (st == "Patrol" or st == "Search" or st == "Investigate")
+		and not atPeace()
 		and startCall(a, t, root)
 	then
 		return true
@@ -1025,6 +1080,7 @@ function Monsters.profile(): { [string]: any }
 		end,
 		tick = tick,
 		onHear = onHear,
+		passive = if PASSIVE then { forget = FORGET } else nil,
 		killable = KILLABLE,
 		onDeath = onTeacherDeath,
 		stunStates = { Calling = true, Slash = true },
@@ -1182,7 +1238,7 @@ function Monsters.describe(): string
 		st,
 		if hp then string.format(" %.1f/%d", hp, KILLABLE.health) else "",
 		if teacher.dead then " (dead)" elseif teacher.out then " (out)" elseif teacher.shown then " (been)" else "",
-		if teacher.out then string.format(", %d of his up", calledUp()) else "",
+		if teacher.out then string.format(", %s, %d of his up", mood(), calledUp()) else "",
 		Creatures.cultReport(),
 		Creatures.houseReport(),
 		Creatures.fixedReport()
@@ -1551,11 +1607,17 @@ function Monsters.debug(dbg: { [string]: any })
 		end
 		return string.format("%d killed: an encounter every ~%ds", kills, math.floor(interval(kills)))
 	end
-	-- career teacher hp | hit | kill | call. hit: 10 off him (watch him heal it back with hp). call:
-	-- out he comes, near you (else, already out, he calls now).
+	-- career teacher hp | hit | kill | call | provoke | calm | go. No argument (hp): his state, his
+	-- mood (PASSIVE, after nobody; or PROVOKED and by whom, each with the seconds he'd take to let
+	-- them be), how far off he is, his health, how long he's out. hit: 10 off him, from you: a real
+	-- blow, so PASSIVE it sets him on you (watch him heal it back with hp). call: out he comes, near
+	-- you (else, already out, he calls now: not while he's after nobody). provoke: he's after you
+	-- with no blow landed. calm: he lets everyone be, now. go: you're put 25 studs in front of him,
+	-- where he's looking.
 	dbg.teacher = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or "hp"))
 		local model = api and (api.parts())
+		local troot = model and model.PrimaryPart
 		if what == "kill" or what == "hit" then
 			if not model or parked or teacher.dead then
 				return "he isn't out (career teacher call)"
@@ -1565,7 +1627,7 @@ function Monsters.debug(dbg: { [string]: any })
 				return "dead"
 			end
 			return if took
-				then string.format("hp %.1f/%d", Game.Monster.health(model) or 0, KILLABLE.health)
+				then string.format("hp %.1f/%d · %s", Game.Monster.health(model) or 0, KILLABLE.health, mood())
 				else "didn't take it (stunned? paused?)"
 		elseif what == "call" then
 			if teacher.dead then
@@ -1573,16 +1635,45 @@ function Monsters.debug(dbg: { [string]: any })
 			end
 			local t = os.clock()
 			if teacher.out and not parked then
+				if atPeace() then
+					return "he's passive: he calls nothing out till someone hurts him (career teacher provoke)"
+				end
 				teacher.nextCall = 0
 				return "he calls them"
 			end
 			summon(t, 240, player)
 			return "he's coming out, near you"
+		elseif what == "provoke" or what == "calm" or what == "go" then
+			if not api or not troot or parked or teacher.dead then
+				return "he isn't out (career teacher call)"
+			end
+			if what == "go" then
+				local ahead = troot.CFrame.LookVector
+				local at = Creatures.spotNear(troot.Position, ahead, 25, 0, nil, true) or (troot.Position + ahead * 25)
+				putPlayer(player, at, troot.Position)
+				return string.format("you're 25 studs in front of him · teacher %s · %s", api.state(), mood())
+			elseif not PASSIVE then
+				return "PASSIVE is off: he hunts whoever he finds"
+			elseif what == "provoke" then
+				local did = api.provoke(player)
+				return string.format(
+					"%s · teacher %s · %s",
+					if did then "he's after you" else "he won't: you're not alive out here",
+					api.state(),
+					mood()
+				)
+			end
+			api.calm()
+			return string.format("he lets everyone be · teacher %s · %s", api.state(), mood())
 		end
 		local hp = Game.Monster.health and Game.Monster.health(model)
+		local pr = Game.Survivors.root(player)
+		local off = if pr and troot and not parked then (troot.Position - pr.Position).Magnitude else nil
 		return string.format(
-			"teacher %s · hp %s/%d · %s",
+			"teacher %s · %s · %s · hp %s/%d · %s",
 			if api then api.state() else "?",
+			mood(),
+			if off then string.format("%.0f studs off", off) else "away",
 			if hp then string.format("%.1f", hp) else "-",
 			KILLABLE.health,
 			if teacher.dead
