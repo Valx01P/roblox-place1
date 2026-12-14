@@ -31,6 +31,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Build = require(script.Parent.Build)
 local Nature = require(script.Parent.Nature)
+local TruckLook = require(script.Parent.TruckLook)
 
 local TruckLobby = {}
 
@@ -538,6 +539,7 @@ local function buildTruck(parent: Instance, index: number, at: CFrame, rng: Rand
 	truckChassis(put)
 	truckCab(put)
 	local header = truckBox(put)
+	TruckLook.detail(put) -- (the outside's detail, the crew's own truck's too; TruckLook.ON = false: none)
 	local occupied = truckInside(put, rng)
 	truckRamp(put, m, at)
 	local sign = baySign(put, index)

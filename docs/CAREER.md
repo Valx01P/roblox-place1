@@ -4309,3 +4309,17 @@ switch.
   none of it. Seen live on master: a mob chasing and biting the test player outside; the
   player put inside the house; within the next 14 seconds none of them had the player as its
   target and all were walking off.
+- **The crew's trucks look like a firm's trucks** (`Map/TruckLook`, new; `TruckLook.ON = true`,
+  `false`: the trucks exactly as they were; `TruckLook.NAME` is the lettering, `""` for none).
+  Same pass as the house fronts. The box truck, at base and four times in the lobby, was a
+  white box on a cab. `TruckLook.detail(put)` is called by both builders (`Career/Base` and
+  `Map/TruckLobby`) with their own part maker, so the pieces belong to the truck's model: down
+  each side the panel seams, a rust and a navy stripe, the firm's name, amber markers along
+  the sill, an under-run rail on two hangers, a rim and hub cap on each outer wheel, the cab
+  door's seams, a step and a fender; behind, red and amber lamps on the posts and three red
+  markers over the door; in front, grille bars, a visor, indicators, a plate; on top a wind
+  deflector on two stays and an upright exhaust behind the cab. The name is the depot's own,
+  LATE SHIFT SUPPLY (its sign board and the fence's site already read that). All of it is
+  trim: nothing collides with it, no ray or touch finds it, it casts no shadow. About 75
+  parts a truck. Seen live: the base truck from the side, the front and behind, and the
+  lobby's four from the lot.

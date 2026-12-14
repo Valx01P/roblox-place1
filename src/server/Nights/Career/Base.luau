@@ -29,6 +29,7 @@ local TweenService = game:GetService("TweenService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Nature = require(script.Parent.Parent.Parent.Map.Nature)
+local TruckLook = require(script.Parent.Parent.Parent.Map.TruckLook)
 local Parts = require(script.Parent.Neighborhood.Parts)
 
 local Base = {}
@@ -528,6 +529,9 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 			{ CanCollide = false }
 		)
 	end
+
+	-- Its outside detail (Map/TruckLook, the lobby's trucks' too; TruckLook.ON = false: none).
+	TruckLook.detail(tp)
 
 	-- For part C (loot): the cargo box's inside and the back's prompt holder.
 	local zone = ghost(m, "LoadZone", Vector3.new(8.6, 7.4, 15.6), at * CFrame.new(0, 7.4, 2.9))
