@@ -73,33 +73,33 @@ local function inHouse(p: Vector3): boolean
 	return false
 end
 
--- "Indoor" | "Street" | "Woods" | nil (outside the Career box).
+-- "Indoor" | "Street" | "Woods" | nil (outside the Career box), and what's out of doors there
+-- ("Street" | "Woods": the ground a house stands on, for a room's view of the outside).
 local cacheP: Vector3? = nil
 local cacheZ: string? = nil
-local function zoneOf(p: Vector3): string?
+local cacheOut: string? = nil
+local function zoneOf(p: Vector3): (string?, string?)
 	if p == cacheP then
-		return cacheZ
+		return cacheZ, cacheOut
 	end
 	local z: string? = nil
+	local out: string? = nil
 	if p.X > REGION.x0 and p.X < REGION.x1 and p.Z > REGION.z0 and p.Z < REGION.z1 and p.Y < 400 then
-		if inHouse(p) then
-			z = "Indoor"
+		out = "Woods"
+		if base and inRect(base :: Rect, p) then
+			out = "Street"
 		else
-			z = "Woods"
-			if base and inRect(base :: Rect, p) then
-				z = "Street"
-			else
-				for _, r in core do
-					if inRect(r, p) then
-						z = "Street"
-						break
-					end
+			for _, r in core do
+				if inRect(r, p) then
+					out = "Street"
+					break
 				end
 			end
 		end
+		z = if inHouse(p) then "Indoor" else out
 	end
-	cacheP, cacheZ = p, z
-	return z
+	cacheP, cacheZ, cacheOut = p, z, out
+	return z, out
 end
 
 -- Grades ------------------------------------------------------------------------------------------------
@@ -228,9 +228,33 @@ local DAWN = {
 	baseContrast = 0.12,
 }
 
+-- A room's grade. The owner, 2026-12-14: "i still dont like that effect of when my camera view
+-- is in something considered inside, then the colors of the outside view change" (the truck's
+-- box was the same complaint the day before: Session's TRUCK_OWN_LIGHT). INDOOR set its own
+-- tint, exposure, contrast, outdoor light and air, and all of those are the whole screen's: step
+-- through a door and the street outside the window went warm and dark. So a room now wears the
+-- grade of the ground it stands on, street or woods, dawn and all, and keeps only what stays
+-- inside: its fill light (INDOOR_AMBIENT: Lighting.Ambient reaches nothing under the sky, and a
+-- house with its lights off is still dark), the glow round you, the dust and the floor mist.
+-- INDOOR_OWN_LIGHT = true: INDOOR whole, as it was.
+local INDOOR_OWN_LIGHT = false
+local INDOOR_AMBIENT = 2.4 -- (INDOOR's 2.9, less for the street's exposure: 0.36 against 0.06)
+local function indoors(outside: { [string]: any }): { [string]: any }
+	if INDOOR_OWN_LIGHT then
+		return INDOOR
+	end
+	local g = table.clone(outside)
+	g.ambient = INDOOR_AMBIENT
+	g.eyes = INDOOR.eyes
+	g.fogRate = INDOOR.fogRate
+	g.dustRate = INDOOR.dustRate
+	return g
+end
+
 local dawnK = -1
 local function register()
 	local k = math.max(dawnK, 0)
+	local street, woods = lerpGrade(STREET, DAWN, k), lerpGrade(WOODS, DAWN, k * 0.8)
 	Areas.register({
 		name = "CareerStreet",
 		contains = function(p: Vector3): boolean
@@ -239,7 +263,7 @@ local function register()
 		woods = 0.55,
 		reverb = Enum.ReverbType.Plain,
 		priority = 2,
-		grade = lerpGrade(STREET, DAWN, k),
+		grade = street,
 	})
 	Areas.register({
 		name = "CareerWoods",
@@ -249,18 +273,22 @@ local function register()
 		woods = 1,
 		reverb = Enum.ReverbType.Forest,
 		priority = 2,
-		grade = lerpGrade(WOODS, DAWN, k * 0.8),
+		grade = woods,
 	})
-	Areas.register({
-		name = "CareerIndoor",
-		contains = function(p: Vector3): boolean
-			return zoneOf(p) == "Indoor"
-		end,
-		woods = 0.12,
-		reverb = Enum.ReverbType.LivingRoom,
-		priority = 5,
-		grade = INDOOR,
-	})
+	-- (Indoors, by what's outside the walls: a room on the street, a room in the woods.)
+	for name, outside in { CareerIndoor = "Street", CareerIndoorWoods = "Woods" } do
+		Areas.register({
+			name = name,
+			contains = function(p: Vector3): boolean
+				local z, out = zoneOf(p)
+				return z == "Indoor" and out == outside
+			end,
+			woods = 0.12,
+			reverb = Enum.ReverbType.LivingRoom,
+			priority = 5,
+			grade = indoors(if outside == "Street" then street else woods),
+		})
+	end
 end
 
 -- Heist clock (game minutes since midnight; the heist runs 23:00 → 07:00): dawn from 05:30.
