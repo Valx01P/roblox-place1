@@ -4,7 +4,9 @@
 Shortcuts:
   studio.py lua <Edit|Server|Client> <file.luau | ->     run Luau (file, or stdin with -)
   studio.py shot <out.png> [x y z  lx ly lz]             screenshot
-Env: STUDIO_TIMEOUT (seconds, default 180), STUDIO_IMG (where an image result is written)
+Env: STUDIO_TIMEOUT (seconds, default 180), STUDIO_IMG (where an image result is written),
+     STUDIO_ID (a Studio window's id from list_roblox_studios: this call goes to that window,
+     whatever window the daemon is on; two sessions can then each drive their own window)
 """
 import base64, json, os, socket, sys
 
@@ -43,6 +45,9 @@ def main():
         if raw.startswith("@"):
             raw = open(raw[1:]).read()
         tool, args = a[0], json.loads(raw)
+    sid = os.environ.get("STUDIO_ID")
+    if sid and tool not in ("list_roblox_studios", "__studio__") and "studio_id" not in args:
+        args["studio_id"] = sid
     r = call(tool, args, timeout)
     if "error" in r:
         print("ERR:", json.dumps(r["error"])[:4000]); sys.exit(4)

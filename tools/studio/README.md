@@ -59,6 +59,11 @@ place's owner has approved in Studio: Assistant Settings → MCP Permissions.
   process by its pid (`kill -INT <pid>`; it ignores a plain `kill`), and switch the daemon back
   (`studio.py __studio__ '{}'` takes the first window). Done this way on 2026-12-13 for both
   games after the split.
+- **Two sessions, two windows**: set `STUDIO_ID=<id from list_roblox_studios>` on a call
+  (`STUDIO_ID=... python3 tools/studio/studio.py ...`, `dbg.py` too) and it goes to that
+  window whatever window the daemon is on, so one session can generate meshes in its own window
+  while another runs a playtest in a second. Don't call `__studio__` from the session that uses
+  `STUDIO_ID`: it moves the daemon's default for everyone.
 - **Walking the player in a playtest**: from the Client,
   `game.Players.LocalPlayer.Character.Humanoid:MoveTo(point)` walks them there (up a ramp
   too); nothing of the game's is required. The debug hook's `tp` jumps them instead.
