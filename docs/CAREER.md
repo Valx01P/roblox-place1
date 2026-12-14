@@ -4390,3 +4390,62 @@ switch.
   ground, under Demolish's "a basement's", so no blast moves it. After: 0 of 198 rays, 0 of
   168 along the walls. The ground still dips a stud or two beside the footing, as it did
   beside the wall before. Not looked at: the mansion's basement, dug the same old way.
+- **Kill the Bigfoot and a bigger one comes** (agent; `Career/Creatures`, `BIGGER_ONE = true`
+  under `PASSIVE` in the big one's block; `false`: nothing follows the first; `BIGGER.passive`
+  makes it wait to be hurt). The owner: "something else that might be fun if you kill the big
+  foot in the night, then one twice the size with twice the stats of the original appears, and
+  it spawns like armies of the shadow creepers or whatever that are super fast, im talking 6+
+  ... and there might be some funny player monologue, like the last one mustve been a baby or
+  something haha". The first one killed for good in a heist, a second roars out of the trees
+  six seconds on, once a heist: 19.6 studs tall (the first is 9.8), 56 health, a 48 bite and a
+  60 charge, chase 17, and it comes for whoever killed the first, not passive. With it come
+  shades in waves of six at walk speed 32.5 (a player's run is 20), twelve up at most; they go
+  when it dies. Whoever is near thinks one of four lines as it comes out ("...The last one
+  must have been a baby.", "Great. The little one had a parent."), and one on its death
+  ("Both of them. Nobody is ever going to believe this."). Debug: `night career bigfoot kill`,
+  `bigfoot bigger [dist]`, `spawn bigger`. Seen live by the agent, in numbers (see the lesson
+  below: creature bodies did not draw): both ways of killing the first bring it; six shades
+  three seconds after, a second wave to twelve; it walks to the player, bites, charges at 34
+  and its kill runs whole; its death clears its shades in 2.5 s; with the switch off nothing
+  came in 16 s. It ignores engine noise (the heist car's idling engine kept calling it to the
+  car). Not done: no ground shake as it arrives (it roars, thuds and cracks trees); a player
+  flat against a house wall is out of both Bigfoots' bite, since their bodies keep their
+  arms' reach off walls (the charge and the shades still reach). Career pays nothing for any
+  kill, so there is no reward to see.
+- **The big buildings' windows and doors have their trim** (`Neighborhood/LandmarkKit`,
+  `Kit.FACADE = true`; `false`: every landmark's walls as they were). The same treatment as
+  the houses' fronts, for the apartments, the police station, the mansion and the shops: a
+  window in an outside wall has casings down its sides between its sill and head (two windows
+  hard by each other share one post) and its sash's bars over the glass (a rail, two in a tall
+  window, and an upright every 3.5 studs or so; the pane's own children, hidden while Handling
+  marks it `Broken`); a wooden or steel door in an outside wall has casings under its head; a
+  wooden door in an inside wall has a frame through the wall, a shade off its leaf.
+  Storefront glass, glass doors, cell bars and vault doors are as they were. All trim: nothing
+  collides with it, no ray stops on it. About 520 parts over the six landmarks of a town
+  (apartments 134 casings and 97 bars, mansion 85 and 103, police 30 and 15). Seen live: the
+  apartments', the police station's and the mansion's fronts; an inside door of a flat; a
+  police window's bars gone with the `Broken` mark and back when it is cleared.
+- **The mansion's basement is dry too** (`Neighborhood/Mansion`, `BASEMENT_DRY = true`,
+  `BASEMENT_PACK = 4.4`; `false`: as it was). Dug the cellar's old way, exactly to its walls.
+  The packing is all out of sight, under the foundation slab and the terrace's paving.
+  Measured live after: terrain under 0 of 580 rays from the ceiling, 0 of 288 along the walls,
+  the ground behind the terrace level. There is no measurement from before; a picture of a tea
+  set taken in that basement earlier the same night shows earth lying along its wall.
+- **Three plain things outdoors** (each its own switch and commit). Woodland rocks
+  (`Map/Nature`, `ROCK_FACETS = true`): a lone rock was one tilted box, a slab in the grass;
+  three more boxes of the same stone now turn through its middle at odd angles, drawn with
+  dice of their own so `false` is the old rock exactly (32 rocks in a town, 96 more parts).
+  Base camp's generator (`Career/Base`, `GENERATOR_DETAIL = true`): the yellow box has louvres
+  across its back, a radiator grille, two service doors with hinges and handles, three gauges,
+  a stop button and switches on its panel, a silencer under the exhaust and a rain cap on it,
+  a fuel cap, lifting eyes and fork pockets (about 55 parts, all trim). Hay bales
+  (`Neighborhood/init`, `BALE_TWINE = true`): two bands of twine round each. All three seen
+  live. Left as they are: hedges (one long leafy box), fences (posts and rails).
+- **Studio's login lapsed during the night, and what that changes** (a lesson, 2026-12-14
+  about 04:14). Every new Studio launch stopped at Roblox's "Login to continue in Studio"
+  dialog; windows already open kept working. Nobody but the owner signs in, so the one test
+  window still open was kept and shared, and changed code went into it without a relaunch
+  (`tools/studio/hotload.py`: it sets each script's source in the edit view; a script of
+  200,000 characters or more needs the script editor's own call, which it uses). In that
+  window the creatures' meshes and animations no longer load ("User is not authorized to
+  access Asset"), so creature work after 04:14 is proven by state and numbers, not by eye.
