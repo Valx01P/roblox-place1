@@ -2614,6 +2614,186 @@ function slate.breakFree(p: Player)
 	end
 end
 
+-- Out of a car that stands still (2026-12-14, the owner: "also when im in the car, if im at 0mph,
+-- police should be able to grab and pull me out of the car, they only cant if its in movement").
+-- Till then a seat was safe from the cuffs for good: he walked up, stood at the door and waited
+-- (and shot, if you were wanted). Now, once the car you sit in has stood still for PULL_AFTER
+-- (under PULL_STILL studs/s: the speedo's 0; a hard brake or a nudge on a wall is over sooner), the
+-- officer who's after you, sees you and has reached the car (within PULL_REACH of you, or PULL_AT
+-- of its body: a bumper's as good as a door) with nothing else between has you out: out of the
+-- seat (FreeCar's eject) and on your feet by the car on his side (slate.pullSpot), his cuffs on
+-- you from that moment, the struggle and all (slate.grab). The car stays as it was, the engine as
+-- you left it. One that's moving is as safe as it ever was, at any speed from PULL_STILL up, and
+-- so is a seat that's no FreeCar's (a stool). A passenger the same as the driver: whoever he's
+-- after.
+--   With his cuffs already on you, a seat doesn't shake him off till the car's really rolling
+--   (PULL_HELD): get back in and he has you out again at once, the cuffs still closing. (Else the
+--   door you were pulled from, an arm's length off, undid every pull.)
+-- Guards never cuff anyone, in a car or out (Career/Guards: they shoot, at the seated too, and
+-- radio it in), so the rule is the police's alone.
+-- `false`: never out of a car, as it was (slate.pull says no, and nothing else reads these).
+local PULL_FROM_STILL_CAR = true
+local PULL_STILL = 1 -- studs/s (0.76 mph): under this the car's standing still
+local PULL_AFTER = 1 -- seconds it has to have stood still (the Heartbeat keeps count: slate.stood)
+local PULL_REACH = 7 -- studs from them: where he stops for someone in a car, the door in reach
+local PULL_AT = 2.5 -- ...or this near the car's body (its bounding box), whichever end of it he came to
+local PULL_NEAR = 16 -- (studs from them he has to be for any of it to be looked at)
+local PULL_HELD = 9 -- studs/s: his cuffs on them already, under this a seat's no way out (FreeCar's Standing)
+local PULL_STAND = 2.4 -- studs from him they're stood (inside CUFF_REACH)
+local PULL_HOLD = 0.5 -- seconds their body is the server's once they're out (see slate.pull)
+slate.still = {} -- [Player] = { car, t0 }: the FreeCar they sit in and now() it came to rest
+
+-- How long the car they sit in has stood still (0: it's moving, or they're in no FreeCar), and the
+-- car. Asked every tick for everyone (the Heartbeat), so the count is the car's, whoever's looking.
+function slate.stood(p: Player, t: number): (number, any)
+	local F = if seated(p) then freeCar() else nil
+	local car = if F and typeof(F.carOf) == "function" then F.carOf(p) else nil
+	if not car or car.speed() >= PULL_STILL then
+		slate.still[p] = nil
+		return 0, car
+	end
+	local rec = slate.still[p]
+	if not rec or rec.car ~= car then
+		rec = { car = car, t0 = t }
+		slate.still[p] = rec
+	end
+	return t - rec.t0, car
+end
+
+-- Where someone he pulls out of `car` is stood: PULL_STAND from him, toward the car first (by the
+-- door) and then round him either way, on ground level with his own, clear of the car's body, of
+-- anything solid and of other cars, and with nothing between him and it. Nil: no room by him.
+function slate.pullSpot(o: Officer, car: any): CFrame?
+	local model = car.Model
+	if typeof(model) ~= "Instance" or not model:IsA("Model") then
+		return nil
+	end
+	local F = freeCar()
+	local from = o.root.Position
+	local box, size = model:GetBoundingBox()
+	local to = flat(box.Position - from)
+	local base = if to.Magnitude > 0.1 then math.atan2(to.Z, to.X) else 0
+	-- (People are no wall: the car's own body is the box below. The police's cars count.)
+	local skip: { Instance } = { model }
+	for _, pl in Players:GetPlayers() do
+		if pl.Character then
+			table.insert(skip, pl.Character)
+		end
+	end
+	for m in officers do
+		table.insert(skip, m)
+	end
+	local room = OverlapParams.new()
+	room.FilterType = Enum.RaycastFilterType.Exclude
+	room.FilterDescendantsInstances = skip
+	walkParams.FilterDescendantsInstances = skip
+	for _, turn in { 0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, math.pi } do
+		local a = base + turn
+		local at = from + Vector3.new(math.cos(a), 0, math.sin(a)) * PULL_STAND
+		local g = ground(at)
+		local rel = box:PointToObjectSpace(Vector3.new(g.X, box.Position.Y, g.Z))
+		if
+			math.abs(g.Y - (from.Y - 3)) > 2.5 -- (a ledge, a roof, the car's own)
+			or (math.abs(rel.X) < size.X / 2 + 0.8 and math.abs(rel.Z) < size.Z / 2 + 0.8)
+		then
+			continue
+		end
+		local chest = g + Vector3.new(0, 3.1, 0)
+		if workspace:Raycast(from, chest - from, walkParams) then
+			continue -- (a wall, a fence, a window between him and it)
+		end
+		local solid = false
+		for _, part in
+			workspace:GetPartBoundsInBox(CFrame.new(g + Vector3.new(0, 3.3, 0)), Vector3.new(2.2, 4.4, 2.2), room)
+		do
+			-- (A car whose engine's running has no solid part to it, FreeCar moves it by hand: its
+			-- body's no place to stand all the same.)
+			if part.CanCollide or (F and typeof(F.carAt) == "function" and F.carAt(part) ~= nil) then
+				solid = true
+				break
+			end
+		end
+		if not solid then
+			return CFrame.lookAt(chest, Vector3.new(from.X, chest.Y, from.Z))
+		end
+	end
+	return nil
+end
+
+-- He has them out: true once they're out of the seat. `d`: how far he is from them (flat). `held`:
+-- his cuffs are on them already (no waiting, and up to PULL_HELD). Out by him where there's room
+-- (slate.pullSpot), else by their own door as anyone gets out (FreeCar's own spot: he's after them
+-- on foot from there).
+function slate.pull(o: Officer, p: Player, t: number, d: number, held: boolean): boolean
+	if
+		not PULL_FROM_STILL_CAR
+		or d >= PULL_NEAR
+		or p:GetAttribute("Grabbed")
+		or (not held and t < (slate.loose[p] or 0))
+	then
+		return false
+	end
+	local still, car = slate.stood(p, t)
+	if
+		not car
+		or (if held then car.speed() >= PULL_HELD else still < PULL_AFTER)
+		or (typeof(car.isSinking) == "function" and car.isSinking())
+	then
+		return false
+	end
+	-- (He has to have reached it, and the door has to be his to open: nothing solid between him
+	-- and them but the car itself.)
+	local r = rootOf(p)
+	local model = car.Model
+	if not r or typeof(model) ~= "Instance" or not model:IsA("Model") then
+		return false
+	end
+	if d >= PULL_REACH then
+		local box, size = model:GetBoundingBox()
+		local rel = box:PointToObjectSpace(o.root.Position)
+		local dx = math.max(math.abs(rel.X) - size.X / 2, 0)
+		local dz = math.max(math.abs(rel.Z) - size.Z / 2, 0)
+		if dx * dx + dz * dz > PULL_AT * PULL_AT then
+			return false
+		end
+	end
+	local skip = table.clone(bodies())
+	table.insert(skip, model)
+	walkParams.FilterDescendantsInstances = skip
+	if workspace:Raycast(o.root.Position, r.Position - o.root.Position, walkParams) then
+		return false
+	end
+	local spot = slate.pullSpot(o, car)
+	if not pcall(car.eject, p, spot) or car.seatOf(p) ~= nil then
+		return false
+	end
+	slate.still[p] = nil
+	-- (FreeCar hands the body back to its player in the frame it moves it, and a client that hasn't
+	-- heard of the move yet has it back in the seat a moment later: seen live with a car whose
+	-- engine's running, 2026-12-14, an ordinary E out of one too. So for PULL_HOLD the body's the
+	-- server's, stood where it was put; then it's theirs again, put back there if it strayed.)
+	local c = p.Character
+	if c and not r.Anchored then
+		local at = c:GetPivot()
+		local night = token
+		pcall(r.SetNetworkOwner, r, nil)
+		task.delay(PULL_HOLD, function()
+			if token ~= night or p.Character ~= c or not r.Parent or r.Anchored or seated(p) then
+				return -- (arrested, gone, or in a seat again since)
+			end
+			if (r.Position - at.Position).Magnitude > 3 and isAlive(p) then
+				c:PivotTo(at)
+				r.AssemblyLinearVelocity = Vector3.zero
+			end
+			pcall(r.SetNetworkOwner, r, p)
+		end)
+	end
+	if not held and p.Parent then
+		Net.Event:FireClient(p, "Notify", "Pulled out of the car.", QUIET)
+	end
+	return true
+end
+
 -- { career = "Cuffs" }: one press against the cuffs (client Career/Cops, while its bar is up).
 -- Counted while they're struggling and no faster than CUFF_PRESS_RATE allows; the press that
 -- fills the bar tears them free there and then.
@@ -4123,12 +4303,19 @@ local function officerTick(o: Officer, t: number, dt: number)
 			end)
 			return
 		end
-		-- The cuffs (never through a car door; not on someone who's just torn free: slate.loose).
+		-- The cuffs (never through a car door, but a car that stands still is no shelter:
+		-- PULL_FROM_STILL_CAR; not on someone who's just torn free: slate.loose).
 		local inCar = seated(p)
 		local cuff = o.cuff
 		if cuff and cuff.player ~= p then
 			dropCuff(o)
 			cuff = nil
+		end
+		if inCar and math.abs(off.Y) < 4 and t - o.lastSeenAt < 0.5 and slate.pull(o, p, t, d, cuff ~= nil) then
+			inCar = false -- (out, and where slate.pull stood them)
+			off = r.Position - o.root.Position
+			d = flat(off).Magnitude
+			face(o, r.Position)
 		end
 		if
 			not cuff
@@ -5776,6 +5963,12 @@ function Cops.init(a: any, b: any?)
 		local okHeat, errHeat = pcall(coolOff) -- (with no unit out too: a wanted runs out all the same)
 		if not okHeat then
 			warn("[Cops] heat:", errHeat)
+		end
+		if PULL_FROM_STILL_CAR then
+			local tick = now()
+			for _, p in survivors() do
+				pcall(slate.stood, p, tick) -- (how long each one's car has stood still)
+			end
 		end
 		fireAcc += step
 		if fireAcc >= 0.5 then
