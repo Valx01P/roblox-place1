@@ -3144,6 +3144,17 @@ local cults: { [number]: Cult } = {}
 local cultOf: { [Model]: Cult } = {}
 local taking: { [Player]: boolean } = {}
 local cellTake: ((Player) -> CFrame?)? = nil -- (the cell, below: a spot in it, re-locked)
+-- Taken once and out of the old house since: never again (2026-12-14, the owner: "once cultists
+-- kidnap you the first time to the abandoned building, they wont for the rest of the game if you
+-- escaped the house, like exited and broke the boards covering the door"). For as long as they're
+-- in this server, heist after heist. Got out is: seen off the old house's grounds (oldHouseGrounds)
+-- at any slash after the cell; still on them, the cell again. What the second cut is then: a
+-- wound like a round's (Career/Wounds.shot: it puts them down), and the group walks off and
+-- leaves them bleeding. TAKE_ONCE false: the cell every time, as before.
+local TAKE_ONCE = true
+local CULT_KILL = "Cut down by the cultists"
+local celled: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- taken to the cell
+local freed: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- ...and out of the house since
 
 local function alive(m: Model): boolean
 	local h = m:FindFirstChildOfClass("Humanoid")
@@ -3386,6 +3397,7 @@ local function take(p: Player, g: Cult?)
 			if spot then
 				c:PivotTo(spot)
 				r.AssemblyLinearVelocity = Vector3.zero
+				celled[p] = true
 			end
 			if W and type(W.heal) == "function" then
 				pcall(W.heal, p, 0.6)
@@ -3400,6 +3412,22 @@ local function take(p: Player, g: Cult?)
 		end
 		taking[p] = nil
 	end)
+end
+
+-- Taken before and out of the old house since (TAKE_ONCE): they don't take this one again.
+local function gotOut(p: Player): boolean
+	if not TAKE_ONCE then
+		return false
+	end
+	if freed[p] then
+		return true
+	end
+	local r = rootOf(p)
+	if celled[p] and r and not oldHouseGrounds(r.Position, 0) then
+		freed[p] = true
+		return true
+	end
+	return false
 end
 
 -- Their slash (Minions' onBite): only ever at whoever they're after; a cut, or they take you.
@@ -3418,6 +3446,17 @@ local function cultBite(model: Model, p: Player): boolean
 	if W and type(W.cut) == "function" then
 		local ok, cut = pcall(W.cut, p, root.Position)
 		if ok and cut then
+			return true
+		end
+		if gotOut(p) and type(W.shot) == "function" then
+			-- (No cell a second time: the second cut puts them down, and the group leaves them
+			-- lying there. They don't finish anyone: bleeding out is Career/Wounds' own clock.)
+			if not p:GetAttribute("CareerDowned") then
+				pcall(W.shot, p, root.Position, CULT_KILL)
+			end
+			if p:GetAttribute("CareerDowned") then
+				calm(g, 60)
+			end
 			return true
 		end
 		take(p, g)
