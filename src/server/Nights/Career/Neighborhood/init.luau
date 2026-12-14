@@ -57,6 +57,9 @@ local BASE_CORNER = 580
 -- are planned by Layout.edgeLines). `false` gives exactly the roads as they were before: County
 -- Road 9's edge lines only, from past the lay-by on.
 local EDGE_LINES_EVERYWHERE = true
+-- Two bands of twine round each hay bale in the field (2026-12-14, the look pass: a bale was one
+-- plain cylinder). `false`: the bales as they were.
+local BALE_TWINE = true
 
 -- Street lamps: one shadowless sodium cone each (the 4.5 / 125° was tuned live 2026-12-11; the
 -- range now reaches the cone's edge at full strength, since local lights don't fall off before
@@ -2118,6 +2121,26 @@ local function extras(town: Town, parent: Instance, rng: Random)
 			{ Name = "HayBale", Shape = Enum.PartType.Cylinder }
 		)
 		bale.CastShadow = true
+		if BALE_TWINE then
+			-- Two bands of twine round it (trim; a cylinder's axis is its X, the bale's length).
+			for _, dx in { -1.5, 1.5 } do
+				part(
+					f,
+					Vector3.new(0.14, 5.08, 5.08),
+					bale.CFrame * CFrame.new(dx, 0, 0),
+					Color3.fromRGB(92, 70, 40),
+					M.SmoothPlastic,
+					{
+						Name = "Twine",
+						Shape = Enum.PartType.Cylinder,
+						CanCollide = false,
+						CanQuery = false,
+						CanTouch = false,
+						CastShadow = false,
+					}
+				)
+			end
+		end
 	end
 	-- The old rail line: rusted rails on rotting ties, no trains; cut where a road crosses it
 	-- (Rail Street's long run), with a crossing sign each side.
