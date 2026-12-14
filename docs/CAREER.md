@@ -4622,7 +4622,7 @@ switch.
 - **The bigger Bigfoot keeps to itself until it is hurt** (`BIGGER.passive = true`,
   `Career/Creatures.luau`). The owner: "big foot shouldnt be spawning enemies unless he's
   provoked, same for murphy". The first Bigfoot and the teacher already wandered and called
-  nothing (`PASSIVE` in `Career/Bigfoot.luau` and `Career/Monsters.luau`); the bigger one
+  nothing (`PASSIVE` in `Career/Creatures.luau` and in `Career/Monsters.luau`); the bigger one
   hunted from the start and called its shades as it went. Seen in the test window: the first
   one unprovoked for 90 s, "0/6 of its own up" throughout (it reared at the torch once); the
   bigger one for 50 s, "0/12 of its own up", then `night bigfoot provoke` and six shades were
@@ -4645,8 +4645,9 @@ switch.
   station's camera: perk 0, light and cone off; perk 1, both on, the five slices 19.8 / 18.9
   / 18.6 / 15.0 / 19.2 studs looking down the shop and 0.5 / 0.7 / 1.3 / 6.3 / 19.8 turned
   toward its own wall; from the lot behind the station, no red. The haze was too thin to
-  make out indoors (one tenth opaque at the lens), so with the perk it is twice that, and
-  three times while the camera has someone. `SCAN_NEEDS_PERK = false`: everyone sees both;
+  make out indoors (a tenth opaque at the lens), so with the perk it is a fifth, and two
+  fifths while the camera has someone; seen then from across the shop, a red fan from the
+  lens down to the counter and the shelf behind it. `SCAN_NEEDS_PERK = false`: everyone sees both;
   `CONE_STOPS = false`: the one card, through walls. The perk is not in
   `Config.TestCareerPerks`: a tester buys it or uses the debug line.
 - **People have faces: drawn, in the middle of the head, and they change** (`DRAWN_FACES =
@@ -4657,8 +4658,8 @@ switch.
   face is drawn on the front of the head the way the dead's crosses were (frames on a
   SurfaceGui: nothing uploaded, lit as the head is, not drawn past 140 studs): eyes just
   above the middle with whites, an iris and a lid, brows, the shadow under a nose, a mouth.
-  Each body has its own from a seed (seven eye colours, brows the colour of dyed hair or one
-  of three browns, their tilt, five mouths), and it changes: calm; stern for guards and
+  Each body has its own from a seed (six eye colours, brown the commonest; brows the colour
+  of dyed hair or one of three browns; their tilt; four mouths), and it changes: calm; stern for guards and
   officers (brows down, eyes narrowed); scared (eyes wide, brows up, mouth open) while a
   resident flees, cowers, is held up, tied or knocked over; eyes shut when knocked out;
   crosses and the tongue when dead. Seen in the test window, each by the game's own path: 71
