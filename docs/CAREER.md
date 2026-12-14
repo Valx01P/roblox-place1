@@ -3958,6 +3958,8 @@ the garage is way too small for the car".
   unchanged and is measured from the plot's left edge. With the station on County Road 9 the
   house lot beside it takes a farmhouse where a ranch no longer fits (about one town in
   fifteen); the number of houses does not change.
+- **Superseded on 2026-12-14** (the next two bullets): the owner asked for the old garage size
+  back. `GARAGE_BIG` in `Houses.luau` is now `false`; see "The next morning's notes" below.
 - **A ranch home's garage is 22 × 36 with 12.2-high walls** (was 22 × 24 and 9): 21.4 × 35.4
   inside, with a doorway 21.4 × 10.8 (was 7.2 high, and 5.8 under the rolled-up door), sized
   for the pickups (10.6 wide, 9.6 tall, 26.6 long). Before, the door was lower than the SUV,
@@ -4004,7 +4006,8 @@ if need be, so be prepared". The workflow, the gallery and what was rejected are
   that `Kit.carve` leaves inside it (it buried what spilled, with the old safe too).
 - **The glint** (`client Career/Glint`): loot 7 to 32 studs off, in front of the camera and
   lying still, shows a small four-pointed twinkle for half a second every 2 to 6 seconds, sooner
-  for dearer things. No text. Four pooled BillboardGuis, one pass every 0.3 s.
+  for dearer things. No text. Four pooled BillboardGuis, one pass every 0.3 s. (Turned up by
+  half on 2026-12-14: `MORE`, below.)
 - **Tools:** `tools/studio/loot_gallery.py` (every kind on labelled shelves, photographed as
   contact sheets) and `tools/studio/loot_gen.py` (generate or re-roll one kind). The store as it
   was is `backup/creatorstore/CreatorStore.before-loot-20261213-2018.rbxm`.
@@ -4020,3 +4023,56 @@ if need be, so be prepared". The workflow, the gallery and what was rejected are
   the generator, about 8 want code builds, 7 store models can stay); and the earth left on the
   mansion's vault floor and the abandoned cellar's outside the patch each safe clears. About 45
   generations (30 kept) are now assets on the owner's Roblox account.
+
+## The next morning's notes (lead, 2026-12-14)
+
+The owner kept playing and sent these one at a time. Each is its own commit and each has one
+switch.
+
+- **A bit more light on the ground and trees at night** (`client Career/World`,
+  `GROUND_LIGHT = 1.35`). The owner: "you could make the light on the ground just a bit more",
+  then "the ground and trees could use just a bit more light on them". It multiplies the
+  street's and the woods' ambient and outdoor fill; indoors is unchanged. The grass and the
+  pines are dark things to start with: at 1.25 it was hard to tell in a picture, at 1.5 the
+  house walls got it too. `1` is the night as it was. Seen live from the street and from a yard
+  away from the lamps, before and after.
+- **Fog in the distance at night** (same file, `FAR_FOG = 0.22`). The owner: "for the night you
+  can add some fog in the distance so players dont see too clearly too far away". It is added
+  to the air's density on the street, in the woods and indoors (so the view out of a window is
+  the one from the porch); the street's density goes from 0.22 to 0.44. Dawn still lifts it.
+  Seen live from the street: the houses across the road are clear, a house 250 studs off is a
+  grey shape, the far end of a 500-stud road is gone. At 0.30 nothing much changed; at 0.48 the
+  near houses misted over. `0` is the night as it was. Not looked at: the view from indoors,
+  and dawn.
+- **The scooter bounces off a wall by itself when you are mid-trick in the air** (`client
+  Career/Scooter`, `WALL_ON_TRICK = true`, `WALL_ON_PRESS = false`). The owner: "how the bounce
+  off walls should work is just, if we're doing a trick in mid air, then it will automatically
+  bounce you off the wall". A spin, whip or flip going in the air, or one that came round in
+  the last 0.25 s, with a wall in reach, is the kick; the kick's own spin or flip counts, so an
+  alley goes wall to wall. The day before's rule, a press of Space timed just before the wall,
+  is off: on the ground Space is only the jump again. Both switches are with the wall
+  constants; `false` / `true` is the day before. Seen live: head on mid-spin, flipped back at
+  0.6 of the pace and rode off; a 30-degree wall mid-spin, off it at 0.95 of the pace and rode
+  on; a jump with no trick and no jump at all both still crash. Not tried: wall to wall in an
+  alley, a real house wall, a car.
+- **The garage is its old size again** (`server Career/Neighborhood/Houses`,
+  `GARAGE_BIG = false`). The owner, having seen the big one: "for the big garage house, revert
+  the garage size". Only ranch homes have garages and they share one builder, so this is every
+  garage: 22 × 24 with 9-high walls, the door a roll in the head of the doorway, no bay. No car
+  fits it, so `Career/Parked` stands the car on the driveway as it did before 12-13. One thing
+  is not as it was: the driveway spot at a garage home is 3.2 studs further from the garage
+  (`Neighborhood/init`, `driveZ`), so the longest pickup's nose stops at the doorway instead of
+  two studs through it; its tail is then at the road's shoulder. `GARAGE_BIG = true` is the
+  big garage with the car inside. Seen live in a town with a car at every house (a test-only
+  setting, not committed): three garages, each 22 × 24, a sedan 3.7 studs clear of the doorway
+  and a pickup's nose level with it.
+- **More sparkle on loot** (`client Career/Glint`, `MORE = 1.5`). The owner: "i like how
+  stealable loot sparkles, if we can increase that a bit more that'd be nice". Each item glints
+  1.5 times as often (every 1.3 to 4 s), 12 take turns and 6 show at once (were 8 and 4), the
+  star is 0.75 studs at its nearest and reaches 40 studs (were 0.6 and 32). `1` is the day
+  before. Seen live in the gas station shop: 35 twinkles began in 12 seconds, six at once.
+- **The Studio bridge never swaps one window for another** (`tools/studio/studiod.py`). While
+  testing the above, the lead's test script sent "stop the playtest" for a test window that was
+  not open yet; the daemon fell back to the first window listed, which was the owner's, and
+  stopped their playtest. A named window that is not open is now refused, and so are the calls
+  after it. `tools/studio/README.md` has the note.
