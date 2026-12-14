@@ -902,9 +902,17 @@ function Nature.bush(parent: Instance, base: Vector3, rng: Random, hideable: boo
 	return m
 end
 
+-- A lone rock was one box, a little tilted: a flat slab lying in the grass. With ROCK_FACETS
+-- (2026-12-14, the owner's look over the game "to ensure it looks good and not too blocky or
+-- simplistic") three more boxes of the same stone are turned every which way through its middle,
+-- each a little smaller, so its outline is a boulder's: corners and faces at odd angles. They are
+-- drawn with dice of their own (seeded from where it lies): the caller's stay as they were, and
+-- false is the old rock exactly. The first box is still the one returned.
+local ROCK_FACETS = true
+
 function Nature.rock(parent: Instance, base: Vector3, rng: Random)
 	local size = 2 + rng:NextNumber() * 5
-	return Build.part({
+	local main = Build.part({
 		Name = "Rock",
 		Size = Vector3.new(size * (1 + rng:NextNumber()), size, size * (1 + rng:NextNumber())),
 		CFrame = CFrame.new(base + Vector3.new(0, size * 0.25, 0))
@@ -913,6 +921,29 @@ function Nature.rock(parent: Instance, base: Vector3, rng: Random)
 		Material = if rng:NextNumber() < 0.5 then Enum.Material.Slate else Enum.Material.Rock,
 		Parent = parent,
 	})
+	if ROCK_FACETS then
+		local own = Random.new(math.floor(base.X * 31 + base.Z * 17) % 1000003)
+		local s = main.Size
+		for _ = 1, 3 do
+			local k = 0.62 + own:NextNumber() * 0.26
+			Build.part({
+				Name = "Rock",
+				-- (taller for its width than the slab: it stands up through its top)
+				Size = Vector3.new(s.X * k, math.min(s.Y * (0.9 + own:NextNumber() * 0.5), s.X * k), s.Z * k),
+				CFrame = main.CFrame
+					* CFrame.new((own:NextNumber() - 0.5) * s.X * 0.3, s.Y * 0.08, (own:NextNumber() - 0.5) * s.Z * 0.3)
+					* CFrame.Angles(
+						(own:NextNumber() - 0.5) * 1.3,
+						own:NextNumber() * math.pi,
+						(own:NextNumber() - 0.5) * 1.3
+					),
+				Color = jitter(own, main.Color, 0.08),
+				Material = main.Material,
+				Parent = parent,
+			})
+		end
+	end
+	return main
 end
 
 -- A small outcrop: one big boulder with smaller ones leaning on it.
