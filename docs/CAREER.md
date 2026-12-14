@@ -4224,3 +4224,39 @@ switch.
   blocked by objects or furniture". The mailboxes hung across 1B's doorway and the bench stood
   across 1A's. Both are further up the lobby's side walls, past the doors; the bench is shorter
   and shallower so the foot of the stairs stays wide.
+- **The AK-47's recoil shoves you** (`client/Gun`, `AK_KICK = 30`; `0` is off). The owner: "if
+  the ak47 had recoil so if you shot it, you get pushed back a bit, so in theory you could
+  shoot at the ground kind of to move up in the air". Every round pushes the shooter 30
+  studs/s against the aim, on foot only (not seated, on the scooter, knocked flat, down or
+  grabbed), never past 40 studs/s the way it pushes (`AK_KICK_TOP`); with feet on the ground
+  0.6 of the level share gets through (`AK_KICK_GROUND`). Aimed more than about 50° below
+  level, holding the trigger climbs. Nothing softens the landing: a fall costs what any fall
+  costs (`Career/Body`). Seen live: aimed 80° down for a second, 28 studs up; level for a
+  second, 3.5 studs back and feet never off the ground. In the builder's own runs: 1.5 s
+  straight down, 41 studs up and 54 health on landing; 2 s, the fall kills.
+- **In a car, the car takes the bullets** (`server Career/Wounds`, `CAR_TAKES_BULLETS = true`;
+  `false` is as it was). The owner: "when you're in a car, you take no damage from gun shots,
+  instead your car will take the damage for you and just lose a bit of hp". A round at anyone
+  seated in a car, driver or passenger, takes 4 hp off the car (`CAR_BULLET_HP`, of its 100)
+  and hurts nobody: no plate spent, no wound, a clank off the bodywork. At 0 the engine is dead
+  for good (rounds never blow it up), and a dead car shields nobody: the next round is the
+  rider's. The scooter is no car. A cultist's blade is not a gunshot and still cuts someone
+  seated. `career shoot [n]` lands n rounds on you as a guard's would. Seen live: 5 rounds
+  seated, car 100% to 80%, health unchanged; 20 more, 0% and the engine dead; the next one
+  was the player's.
+- **What gives way to a car costs it nothing** (`shared/Vehicles`, `SOFT_WEAR = false`; `true`
+  is every number as it was). The owner: "if you hit a light pole or sign or male box or
+  trashcan with your car ... it should do no damage to the car", "fences included", "and
+  monsters too, no damage, and whatever other small objects you can run thru". No wear from:
+  lamp posts, signs, mailboxes and bins (they still go down and still cost their share of
+  speed); a fence, broken through on a job or run into where it stays a wall (it stops the
+  car, takes nothing off it and can't blow it up); a hedge; creatures run down; the body of
+  the big one or the teacher (the car is thrown, at any speed, and what it lands on in the
+  next 3 s costs nothing); the little things on a lot (one part under 8 studs the longest way
+  or no thicker than 1: a sofa, a mattress, bin bags, a gate pier, a sign's legs). Still
+  costs: a building's wall (1 hp a hit, paid at the first real wall behind a fence), glass, a
+  rich lot's brick wall, trees, rocks, other cars, pumps, people run down, fire and blasts.
+  Seen live on master with the walls that go to pieces: a street lamp at 45 studs/s, down and
+  the car's hp unchanged; a farmhouse's front wall at 10 studs/s, through it for 1 hp and 14
+  chunks lying. Known and not touched: a car the big one throws can fall through the ground
+  (it is put back at its last good spot), and a house's basement swallows a car driven in.
