@@ -5,10 +5,14 @@
 --   In view for SEE_TIME seconds: that building's guards are sent to where you were
 --   (Guards.alert). The police station has no guards: its camera tells the officers posted there
 --   (K's Cops.cameraAlert(house, pos, player), or Police.cameraAlert, else Cops.alert).
+--   It minds its own building's business and nobody else (Residents' kit.suspicion, the one
+--   witness rule): whoever's in the building or at its walls, on a guarded place's plot, or at a
+--   crime. Someone going by on the road or in a car it looks straight past.
 --   A red LED on it blinks (client People), solid while it has someone in view. No screen text.
 --   It breaks when shot, batted or axed (client People reports the hit; checked here), hit by a
 --   thrown thing, or caught in a blast: it droops, sparks, goes dark and sees nothing more. A
---   broken camera brings the guards to look, but only a shot makes them hostile (Guards hear it).
+--   broken camera brings the guards to look; they turn hostile only on seeing whoever fired a
+--   shot there (Guards).
 -- The sweep is a clock: angle = SweepAngle · sin(2π (serverTime − SweepT0) / SweepPeriod) about
 -- the world's up, the same sums on every client (which turn the head; the server never moves it).
 --
@@ -107,6 +111,12 @@ local function sees(c: Cam, p: Player): Vector3?
 		return nil
 	end
 	if off.Unit:Dot(viewDir(c)) < cosHalf then
+		return nil
+	end
+	-- (Its own building's business only: the header. The station's has no plot to guard, only
+	-- the building.)
+	local house = c.house
+	if house and kit.suspicion(p, pr.Position, house, house.kind ~= "Police") ~= "alarm" then
 		return nil
 	end
 	-- (C, phase 2d: a smoke bomb's cloud in the way, or round either end, blinds it)

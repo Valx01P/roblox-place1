@@ -8,27 +8,37 @@
 -- aimed while he fights (or shoots at a creep); his rounds start at its muzzle.
 -- They never go past the building's house.leash, and stand nowhere half in a wall (kit.roomy).
 --   Patrol: they walk their loop, stopping to look about at each point.
---   Something odd (a camera saw you, glass, a door being axed, a torch on a safe): they go and
---   look, then search there a while, then back to the loop.
---   Seeing you on the grounds (not fighting you): "Hey!", they come over and keep you in sight,
---   and after RADIO_AFTER seconds of it they radio it in (Cops.dispatch(house, "guard")) unless
---   you take them down first.
---   They fight whoever is on the grounds with a weapon out close to them (a gun within
---   ARMED_GUN, a bat or an axe within ARMED_MELEE), and whoever attacks anyone there (a guard, a
---   resident; any shot or blast set off on the grounds): the pistol comes out and they shoot,
---   hitscan like the police (K's Wounds: about a 30% hit, you survive one), at players in cars
---   too. They chase only as far as the leash, then shoot from its edge.
+--   They guard the property, not the street (the lead, 2026-12-13: "they're protecting the
+--   property if i get on it, not getting aggroed just because im near them"; Residents' kit.notice,
+--   the one witness rule): on it is in the building or on its plot (kit.onPlot), and whoever's
+--   off it, on the road or the next lot, however near, is nobody he shouts at, calls in or
+--   fights, unless he sees them at a crime. It's by sight alone.
+--   Something odd (a camera saw you; one of the few loud sounds on the property: glass, a shot,
+--   a blast, an alarm, an axe on a door; a glimpse of you on it, too far off to be sure): "What
+--   was that?" (once a while: kit.maySay), they go and look, then search there a while, then back
+--   to the loop.
+--   Seeing you plainly on the property (not fighting you): "Help!", they come over and keep you
+--   in sight, and after RADIO_AFTER seconds of it they radio it in (Cops.dispatch(house,
+--   "guard")) unless you take them down first.
+--   They fight whoever they see on the property with a weapon out close to them (a gun within
+--   ARMED_GUN, a bat or an axe within ARMED_MELEE) or at violence there (a shot, a blast, a
+--   blow), and whoever they see attack anyone of theirs (a guard, a resident), or who attacks
+--   them: the pistol comes out and they shoot, hitscan like the police (K's Wounds: about a 30%
+--   hit, you survive one), at players in cars too. They chase only as far as the leash, then
+--   shoot from its edge. A partner taken down out of their sight they know nothing of.
 --   Four hits of any gun kill one (the body stays all night). The bat takes two blows: the first
 --   knocks him over (STAGGER_TIME), a second within 25 s knocks him out cold for KO_TIME, limp
 --   where he fell (the axe, a car or a hard throw does it at once; zip ties hold him for good).
---   Up again he's after whoever did it. He sees you within SIGHT (kit.sightRange), whoever he's
---   fighting within FIGHT_SIGHT.
+--   Up again he's after whoever did it. He sees you within SIGHT (kit.sightRange), plainly
+--   within kit.PLAIN of that, whoever he's fighting within FIGHT_SIGHT; on another floor only by
+--   a true line (a stairwell, a balcony), and not as far (kit.FLOOR_SIGHT).
 -- No text over anyone's head: voices only (the clients' text-to-speech), and the radio's static.
 --
 --   Guards.init(Game, out) · Guards.start(out?) (heist start) · Guards.clear() / stop()
 --   Guards.alert(house, pos, player?, why?) -> number   send a building's guards to look (Cameras)
 --   Guards.attacked(house, by?, pos?)                   someone attacked the place: hostile to them
 --   Guards.has(house) -> boolean                        any guard there still on his feet
+--   Guards.view(player) -> string?                      the nearest guard, and what he makes of them
 --   Guards.debug(d)                                     night debug: guards [spawn|hostile|calm|aim|holster]
 
 local Players = game:GetService("Players")
@@ -83,8 +93,9 @@ local COUNTS: { [string]: { number } } = {
 }
 
 -- Everyone in a building (not the police, not a monster) has two lines and only these: seen
--- you, "Help!"; heard you, "What was that?". The radio call is its static, the fight and the
--- search are silent.
+-- you plainly, "Help!"; a glimpse of you or a loud noise, "What was that?". Each once, then not
+-- again from him for Residents' LINE_COOLDOWN (kit.maySay; "Help!" at once from one who's been
+-- knocked down and is up again). The radio call is its static, the fight and the search are silent.
 local HEY = { "Help!" }
 local WHAT = { "What was that?" }
 
@@ -160,9 +171,11 @@ type Guard = {
 	radioUntil: number,
 	bonkedBy: Player?,
 	drawn: boolean, -- (the pistol out: Career/Armed holds it up)
-	seen: Player?,
+	seen: Player?, -- (whoever he can plainly see that's his business: `sees`' "help")
 	seenPos: Vector3?,
 	seenD: number,
+	glimpse: Vector3?, -- (where someone too far off to be sure of is, with nobody plainly seen)
+	nextGlance: number, -- (the next time a glimpse sends him to look)
 	voice: { [string]: any },
 }
 
@@ -187,14 +200,6 @@ local function siteOf(house: any): Site?
 		end
 	end
 	return nil
-end
-
-local function onSite(site: Site, p: Vector3, margin: number?): boolean
-	if kit.onGrounds(site.house, p) then
-		return true
-	end
-	local l = site.leash
-	return l ~= nil and flat(p - l.center).Magnitude <= l.radius + (margin or 0)
 end
 
 -- Dressing up -----------------------------------------------------------------------------------------
@@ -420,7 +425,8 @@ end
 -- Voice ------------------------------------------------------------------------------------------------
 
 local function line(g: Guard, list: { string }, t: number, gap: number?)
-	if t < g.nextLine then
+	-- (Each line once, then not again from him for a while, whatever sets him off: kit.maySay.)
+	if t < g.nextLine or not kit.maySay(g, if list == WHAT then "what" else "help", g.site.house, t) then
 		return
 	end
 	g.nextLine = t + (gap or 6)
@@ -551,7 +557,9 @@ local function investigate(g: Guard, pos: Vector3, t: number)
 	if s == "Fight" or s == "Watch" or s == "Out" or s == "Down" or s == "Tied" or s == "Dead" then
 		return
 	end
-	line(g, WHAT, t, 5) -- (again at each new noise while he's looking: line keeps its own gap)
+	-- (The question once, then not for a while, from him or his partners: kit.maySay. He goes to
+	-- look every time.)
+	line(g, WHAT, t, 5)
 	g.goal = standAt(kit.clampLeash(g.site.leash, pos, 2))
 	g.searchUntil = t + SEARCH_TIME + 12 -- (the walk there, then a look round)
 	setState(g, "Investigate")
@@ -623,51 +631,83 @@ local function die(g: Guard)
 	byModel[g.model] = nil
 end
 
--- His partners saw that: they're after whoever did it.
+-- Whether guard `o`, on his feet, has the spot `at` in view within `reach` (a floor between:
+-- nearer, and only by a true line: kit.sightLine).
+local function inView(o: Guard, at: Vector3, reach: number): boolean
+	if o.state == "Dead" or o.state == "Out" or o.state == "Down" or o.state == "Tied" then
+		return false
+	end
+	local eye = (o.head or o.root).Position
+	local across = kit.floorsApart(o.site.house, eye, at)
+	if (eye - at).Magnitude >= (if across then reach * kit.FLOOR_SIGHT else reach) then
+		return false
+	end
+	return kit.sightLine(eye, at + Vector3.new(0, 1, 0), across, { o.model })
+end
+
+-- His partners who saw that are after whoever did it, and so is the site from then on. With
+-- nobody watching, nobody knows (the lead, 2026-12-13: "npcs can hear when i knock another one
+-- out ... this detection mechanic should be solely on sight").
 local function witness(g: Guard, by: Player?)
 	local at = g.root.Position
 	local site = g.site
-	if by then
-		site.hostile[by] = true
-	end
 	local t = os.clock()
 	for _, o in site.guards do
-		if o ~= g and o.state ~= "Dead" and o.state ~= "Out" and o.state ~= "Down" and o.state ~= "Tied" then
-			local eye = (o.head or o.root).Position
-			if (eye - at).Magnitude < WITNESS and kit.clearLine(eye, at + Vector3.new(0, 1, 0), { o.model }) then
-				if by then
-					local pr = kit.rootOf(by)
-					if pr and kit.clearLine(eye, pr.Position, { o.model }) then
-						fight(o, by, t)
-						o.lastSeenAt = t
-						o.lastSeenPos = pr.Position
-						continue
-					end
-				end
-				investigate(o, at, t)
+		if o == g or not inView(o, at, WITNESS) then
+			continue
+		end
+		if by then
+			site.hostile[by] = true
+			local pr = kit.rootOf(by)
+			if pr and kit.clearLine((o.head or o.root).Position, pr.Position, { o.model }) then
+				fight(o, by, t)
+				o.lastSeenAt = t
+				o.lastSeenPos = pr.Position
+				continue
 			end
 		end
+		investigate(o, at, t)
 	end
 end
 
 -- Seeing you ----------------------------------------------------------------------------------------
 
-local function sees(g: Guard, p: Player, pr: BasePart): boolean
+-- What he makes of `p`, if he can see them: "help" (his business and plain to see: kit.notice,
+-- as the property's guard; whoever the site's after, as far as he sees them), "what" (a glimpse:
+-- he goes to look) or nil (out of sight, or nobody's business: off the property, going by).
+local function sees(g: Guard, p: Player, pr: BasePart, hostile: boolean): string?
+	local at = pr.Position
 	local eye = (g.head or g.root).Position
-	local off = pr.Position - eye
+	local off = at - eye
 	local d = off.Magnitude
 	local base = if g.state == "Fight" and g.target == p then FIGHT_SIGHT else SIGHT
-	if d > kit.sightRange(p, pr.Position, base) then
-		return false
+	if d > base * 1.5 then
+		return nil -- (kit.sightRange's most: the rest is for someone who might be seen)
 	end
-	if d > CLOSE then
+	-- (A floor between them: not as far, only the way he faces, and only by a true line.)
+	local across = kit.floorsApart(g.site.house, eye, at)
+	if across then
+		base *= kit.FLOOR_SIGHT
+	end
+	local range = kit.sightRange(p, at, base)
+	if d > range then
+		return nil
+	end
+	if d > CLOSE or across then
 		local s = g.state
 		local fov = if s == "Fight" or s == "Watch" or s == "Search" or s == "Investigate" then FOV_ALERT else FOV
 		local look = flat(g.root.CFrame.LookVector)
 		local to = flat(off)
 		if look.Magnitude > 0.01 and to.Magnitude > 0.01 and look.Unit:Dot(to.Unit) < fov then
-			return false
+			return nil
 		end
+	end
+	-- (Whoever he's watching or after already he knows as far as he can see them.)
+	local what = if hostile
+		then "help"
+		else kit.notice(p, at, g.site.house, d <= range * kit.PLAIN or g.target == p, true)
+	if not what then
+		return nil
 	end
 	local head = p.Character and p.Character:FindFirstChild("Head") :: BasePart?
 	local car = kit.vehicleOf(p)
@@ -675,13 +715,17 @@ local function sees(g: Guard, p: Player, pr: BasePart): boolean
 	if car then
 		table.insert(extra, car)
 	end
-	return kit.clearLine(eye, if head then head.Position else pr.Position, extra)
+	return if kit.sightLine(eye, if head then head.Position else at, across, extra) then what else nil
 end
 
--- Who he can see that matters: anyone he's after first, else the nearest one on the grounds.
+-- Who he can see that matters: anyone he's after first, else the nearest one who's his business
+-- (kit.notice: on the property, or at a crime; never someone going by on the road or in a car,
+-- the lead's "when im driving my car ... it shouldnt be suspicious"); and, with nobody plainly
+-- seen, where the nearest glimpse of one is.
 local function perceive(g: Guard)
 	local site = g.site
 	local best, bestD, bestPos, bestHostile = nil, math.huge, nil, false
+	local glimpse, glimpseD = nil, math.huge
 	for _, p in kit.survivors() do
 		local pr = kit.rootOf(p)
 		if
@@ -694,23 +738,21 @@ local function perceive(g: Guard)
 			continue
 		end
 		local hostile = site.hostile[p] == true
-		if not hostile and not onSite(site, pr.Position) then
-			continue -- (out on the street: not his business)
-		end
-		-- (Nor is a car on the grounds: someone pulling in at the pumps or going by is no prowler
-		-- (the lead, 2026-12-13: "when im driving my car ... it shouldnt be suspicious"). In
-		-- through the wall is something else.)
-		if not hostile and p:GetAttribute("FreeCarSeat") ~= nil and not kit.inHouse(site.house, pr.Position) then
+		local what = sees(g, p, pr, hostile)
+		if not what then
 			continue
 		end
-		if sees(g, p, pr) then
-			local d = (pr.Position - g.root.Position).Magnitude
+		local d = (pr.Position - g.root.Position).Magnitude
+		if what == "help" then
 			if (hostile and not bestHostile) or (hostile == bestHostile and d < bestD) then
 				best, bestD, bestPos, bestHostile = p, d, pr.Position, hostile
 			end
+		elseif d < glimpseD then
+			glimpse, glimpseD = pr.Position, d
 		end
 	end
 	g.seen, g.seenPos, g.seenD = best, bestPos, bestD
+	g.glimpse = if best then nil else glimpse
 end
 
 -- Summoned creeps (server Career/SpellBook: Minions.summoned) ------------------------------------
@@ -847,7 +889,8 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 	end
 	local site = g.site
 	if st == "Out" or st == "Down" then
-		-- Up again: after whoever put him down.
+		-- Up again: after whoever put him down ("Help!" is his to shout at once: kit.cameRound).
+		kit.cameRound(g)
 		local by = g.bonkedBy
 		g.bonkedBy = nil
 		local pr = by and kit.rootOf(by)
@@ -879,7 +922,13 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 		elseif st ~= "Fight" then
 			local a = kit.armed(seen)
 			local d = g.seenD
-			if (a == "gun" and d <= ARMED_GUN) or ((a == "axe" or a == "bat") and d <= ARMED_MELEE) then
+			local _, violent = kit.criminal(seen)
+			-- (On his property, with a weapon out close to him or at violence: the pistol. Off it,
+			-- whatever he's seen them do, he keeps them in sight and calls it in.)
+			if
+				kit.onPlot(site.house, g.seenPos)
+				and (violent or (a == "gun" and d <= ARMED_GUN) or ((a == "axe" or a == "bat") and d <= ARMED_MELEE))
+			then
 				makeHostile(site, seen, g.seenPos)
 				fight(g, seen, t)
 			elseif st ~= "Watch" then
@@ -891,6 +940,12 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 				line(g, HEY, t, 5) -- (again, for as long as he's watching you)
 			end
 		end
+		st = g.state
+	elseif g.glimpse and t >= g.nextGlance then
+		-- (Someone on the property too far off to be sure of: the question, and he goes to look.
+		-- Near enough to see them plainly, it's the above.)
+		g.nextGlance = t + 1.5
+		investigate(g, g.glimpse, t)
 		st = g.state
 	end
 	-- Out past the grounds somehow (knocked flying, pushed): straight back.
@@ -1094,7 +1149,10 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 			if me.state == "Out" or me.state == "Tied" then
 				me.hp = 0
 			end
-			if by then
+			kit.crime(by, "shot a guard", true, me.site.house) -- (whoever sees them next has seen who did it)
+			if by and me.hp > 0 then
+				-- (Shot and still alive: he knows who, and so does the site. Killed, only whoever
+				-- saw it does: `witness`.)
 				makeHostile(me.site, by, from)
 				local pr = kit.rootOf(by)
 				if me.state ~= "Out" and me.state ~= "Down" and me.state ~= "Tied" and pr then
@@ -1124,6 +1182,7 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 			if not me or me.state == "Dead" then
 				return
 			end
+			kit.crime(by, "hit a guard", true, me.site.house)
 			if me.state ~= "Tied" then
 				me.bonkedBy = by
 				if out then
@@ -1170,6 +1229,8 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		seen = nil,
 		seenPos = nil,
 		seenD = math.huge,
+		glimpse = nil,
+		nextGlance = 0,
 		-- (A low voice each, a little different.)
 		voice = { Voice = "1", Pitch = rng:NextNumber(0.78, 0.9), Speed = rng:NextNumber(1.0, 1.1), Volume = 1.8 },
 	}
@@ -1188,7 +1249,8 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 			return
 		end
 		if by then
-			makeHostile(site, by, part.Position)
+			kit.crime(by, "threw something at a guard", true, me.site.house)
+			makeHostile(site, by, part.Position) -- (it hit him: he knows who)
 		end
 		if speed >= THROWN_KO then
 			Bystanders.bonk(model, part.Position, by, part.AssemblyLinearVelocity * 0.4)
@@ -1432,26 +1494,82 @@ function Guards.debug(d: { [string]: any })
 	end
 end
 
--- A noise on the grounds: a shot or a blast there makes whoever did it an enemy; anything loud
--- (glass, an axe on a door, a torch on a safe) brings them to look.
-local function heard(pos: Vector3, radius: number, kind: string, source: Player?)
+-- A noise on the property (kit.onTheirs: on its plot, or made by someone standing on it): one of
+-- the few sounds nobody could miss (kit.LOUD: glass, a shot, a blast, an alarm, an axe on a
+-- door, a crash) brings them to look. No sound makes anyone an enemy: that takes seeing who did
+-- it (guardTick), and what's off the property is somebody else's.
+-- (A shot or a blast anywhere in the leash, which runs over the road, made whoever fired it the
+-- site's enemy unseen; any noise of 25 studs' reach there, a sprint or a torch on a safe too,
+-- brought them over. The lead, 2026-12-13: "this detection mechanic should be solely on sight,
+-- maybe smashing a window can alert".)
+local function heard(pos: Vector3, _radius: number, kind: string, source: Player?)
+	if not kit.LOUD[kind] then
+		return
+	end
 	local t = os.clock()
 	for _, site in sites do
-		local near = onSite(site, pos, if kind == "Explosion" then 20 else 6)
-		if not near then
-			continue
-		end
-		if (kind == "Gunshot" or kind == "Explosion") and source then
-			makeHostile(site, source, pos)
-		elseif radius >= 25 and (kind ~= "Engine" or kit.inHouse(site.house, pos)) then
-			-- (Not a car running or pulling up outside, "Engine": that's a street at night, and the
-			-- lead's "when im driving my car ... it shouldnt be suspicious". One that hits
-			-- something is a "Crash", and one in the building is in the building.)
+		if kit.onTheirs(site.house, pos, source) then
 			for _, g in site.guards do
 				investigate(g, pos, t)
 			end
 		end
 	end
+end
+
+-- Residents' `career witness`: the nearest guard, and what he makes of `player` right now.
+function Guards.view(player: Player): string?
+	local pr = kit.rootOf(player)
+	if not pr then
+		return nil
+	end
+	local best, bestD = nil, math.huge
+	for _, site in sites do
+		for _, g in site.guards do
+			local dd = if g.root and g.root.Parent then (g.root.Position - pr.Position).Magnitude else math.huge
+			if g.state ~= "Dead" and dd < bestD then
+				best, bestD = g, dd
+			end
+		end
+	end
+	if not best then
+		return "guard: none"
+	end
+	local site = best.site
+	local hostile = site.hostile[player] == true
+	return string.format(
+		"guard: of %s, %s, %.0f studs · a floor between: %s · the site is after you: %s · sees you as: %s · may say %s",
+		tostring(site.house.id),
+		best.state,
+		bestD,
+		tostring(kit.floorsApart(site.house, (best.head or best.root).Position, pr.Position)),
+		tostring(hostile),
+		sees(best, player, pr, hostile) or "nothing",
+		kit.lineText(best)
+	)
+end
+
+-- Residents' `career lines`: every guard alive within `reach` of `pos`, and how long till he may
+-- say each of his two lines again.
+function Guards.lines(pos: Vector3, reach: number): { { d: number, text: string } }
+	local rows = {}
+	for _, site in sites do
+		for _, g in site.guards do
+			local dd = if g.root and g.root.Parent then (g.root.Position - pos).Magnitude else math.huge
+			if g.state ~= "Dead" and dd <= reach then
+				table.insert(rows, {
+					d = dd,
+					text = string.format(
+						"guard of %s, %s, %.0f studs · %s",
+						tostring(site.house.id),
+						g.state,
+						dd,
+						kit.lineText(g)
+					),
+				})
+			end
+		end
+	end
+	return rows
 end
 
 function Guards.init(a: any, b: any?)
@@ -1474,13 +1592,23 @@ function Guards.init(a: any, b: any?)
 			end
 		end)
 	end
-	-- Someone hurt a resident there (or on the grounds): the guards are after them.
+	-- Someone hurt a resident there (or on the property) where a guard could see it: the guards
+	-- are after them. Out of every guard's sight, none of them knows.
 	Residents.onAttacked(function(house: any, by: Player?, model: Model)
 		local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local at = if root then root.Position else nil
+		if not root then
+			return
+		end
+		local at = root.Position
 		for _, site in sites do
-			if site.house == house or (at and onSite(site, at)) then
-				makeHostile(site, by, at)
+			if site.house ~= house and not kit.onPlot(site.house, at) then
+				continue
+			end
+			for _, g in site.guards do
+				if inView(g, at, WITNESS) then
+					makeHostile(site, by, at)
+					break
+				end
 			end
 		end
 	end)

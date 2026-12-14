@@ -3,11 +3,20 @@
 -- hood homes, rich homes, apartments, the mansion's family, and the party's guests. They're
 -- server/Bystanders bodies, awake and about the place at their rooms' `people` spots. They don't
 -- fight.
---   Walk into their home where one can see you: a cry (a voice only, the clients' text-to-speech;
---   never any text over their heads), then they run to a corner of the house away from you
---   (house.corners), crouch there and dial 911 on their phone. DIAL_TIME seconds after the phone
---   comes out the call goes through: Cops.dispatch(house, "911"). One caller at a time per house
---   (a panicking party: two or three at once); the rest hide in corners.
+--   Come into their home, or right up to it (HOME_NEAR of its rooms: at a wall, a door, a window,
+--   on the porch), where one can plainly see you: a cry (a voice only, the clients'
+--   text-to-speech; never any text over their heads), then they run to a corner of the house away
+--   from you (house.corners), crouch there and dial 911 on their phone. DIAL_TIME seconds after
+--   the phone comes out the call goes through: Cops.dispatch(house, "911"). One caller at a time
+--   per house (a panicking party: two or three at once); the rest hide in corners.
+--   Who's worth that, and who isn't, is one rule for everyone in town (the lead, 2026-12-13;
+--   "Witnesses" below, kit.notice): it's by sight alone; nobody minds someone going by on the road
+--   or in a car, a guest at the party, or a customer at the gas station (open all night), till
+--   they hit someone there or fire on its ground; out on the lawn, or only glimpsed, it's a look
+--   and "What was that?" and never a call; a crime in their sight is a cry and a call wherever
+--   it is. Each of the two lines once, then not again from that person for LINE_COOLDOWN (the
+--   cry at once, though, from someone knocked down who's up again): the voice only, what they do
+--   doesn't wait on it.
 --   Stopping a call: knock them out (bat, axe, a thrown rock), kill them, zip-tie them (ZipTies),
 --   or stand over them with a gun or an axe: frozen in fear, hands up, the phone dropped.
 --   They never leave the house (plain homes: its `inside` boxes; the bigger places: house.leash).
@@ -18,18 +27,19 @@
 --   axe, a car or a hard throw does it at once): limp on the floor where they fell. On their feet
 --   again they cower, and if you're still there they dial again. Guns, grenades and run-overs
 --   kill them; the body stays all night.
---   A gunshot or an explosion near a house frightens everyone in it (someone dials); any other
---   loud noise puts them on edge (they look farther for a while).
---   Party guests (kind "Party") mind strangers as anyone does (2026-12-13; once only a gun or an
---   axe): the first guest to see you cries out and the whole party scatters (Residents.scatter;
---   Party cuts the music, and has its own triggers too). A guest knocked down in front of them
---   does it as well.
---   Whoever can see you also tells any police already out where you are (kit.point → K's
+--   Nobody hears a step, a sprint, a door, a blow or an engine. The few sounds nobody could miss
+--   (LOUD: glass, a shot, a blast, an alarm, an axe through a door, a crash), on their own
+--   property and nobody else's, put them on edge (they look farther for a while): they turn to
+--   it and one of them asks "What was that?". A sound is never a call.
+--   Party guests (kind "Party") take whoever walks in for one more guest, whatever they carry
+--   out. Violence in front of them is something else: the first guest to see it cries out and
+--   the whole party scatters (Residents.scatter; Party cuts the music, and has its own triggers
+--   too). A guest knocked down in front of them does it as well.
+--   Whoever can plainly see you also tells any police already out where you are (kit.point → K's
 --   Cops.alarm: the officers at that building come looking there), every TIP_GAP seconds.
--- Crouched in a dark corner they see you from much closer. They see out of their windows too: seen
--- from outside, through the glass, it's "Help!" and the phone just the same (the user's call).
--- Anything they hear (a step, glass, a thud, a door...) within its reach (half through the walls),
--- each one who's calm turns to it and asks "What was that?", on edge a while (they look farther).
+-- Crouched in a dark corner they see you from much closer. They see out of their windows too:
+-- at the house, seen from inside through the glass, it's "Help!" and the phone just the same.
+-- On another floor they see you only by a true line (a stairwell, a balcony), and not as far.
 --
 -- The rest of the people (Guards, Party, Cameras, ZipTies) share this file's kit: Residents.kit.
 --
@@ -44,7 +54,9 @@
 --   Residents.scatter(house, at?, by?, why?)   the whole house panics (the party's ruined)
 --   Residents.calmHouse(house)                 everyone there settles down again
 --   Residents.onScatter(fn(house, by?, why?)) · Residents.onAttacked(fn(house, by?, model, how))
---   Residents.debug(d)                         night debug: residents [spawn|scare|calm]
+--   Residents.debug(d)                         night debug: residents [spawn|scare|calm] ·
+--                                              witness [reset] (what the witness rules make of you)
+--                                              · lines [studs] (who near you may say what, when)
 
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -71,12 +83,21 @@ local SIGHT_DARK = 10 -- crouched, light off
 local EDGE_SIGHT = 1.25 -- on edge (EDGE), they look this much farther
 local NOTICE = 8 -- this close they notice you whichever way they face
 local WATCH_OUT = 30 -- studs from a house's front: someone outside can be seen through its windows
-local WHAT_GAP = 5 -- one "What was that?" a person this often (9 once: too few of them, lead 2026-12-13)
-local HELP_GAP = 5 -- ...and one "Help!", while they can see you or are on the phone
-local FROZEN_GAP = 7 -- ...and one with their hands up, a gun on them
+local HELP_GAP = 5 -- after a "Help!" their voice rests this long (the cry itself: once a LINE_COOLDOWN)
+local FROZEN_GAP = 7 -- ...and this long with their hands up, a gun on them
 local TIP_GAP = 4 -- someone who can see you tells the police on the scene where, this often
 local PARTY_EAR = 0.5 -- of a noise's reach, what a guest hears of it over the music
-local EDGE = 12 -- seconds on edge after a loud noise (sight x EDGE_SIGHT)
+local EDGE = 12 -- seconds on edge after a loud noise or a glimpse (sight x EDGE_SIGHT)
+-- Witnesses (the lead's rules of 2026-12-13: "Witnesses" below, kit.notice; Guards, Cameras, Party
+-- and Cops go by the same ones).
+local ROAD_VERGE = 5 -- studs past the carriageway's edge that are still the road: the pavement, the shoulder
+local HOME_NEAR = 5 -- studs out from a building's rooms that are at it ("a few feet of their home")
+local CRIME_FRESH = 10 -- seconds whoever fired, hit someone or broke something is still at it
+local PLAIN = 0.55 -- of a sight range: nearer they see you plainly ("Help!"), farther it's a glimpse
+local FLOOR_GAP = 7 -- studs of height that are a floor apart, where a building's rooms don't say
+local FLOOR_SIGHT = 0.6 -- of a sight range: how far anyone sees onto another floor (by a true line)
+local LINE_COOLDOWN = 120 -- once someone's said a line ("What was that?", "Help!"), not that line again for this long
+local WHAT_HOME_GAP = 30 -- ...and "What was that?" from nobody else in that building for this long (no chorus)
 local WALL_MARGIN = 1.6 -- where anyone stands or crouches, their middle is this far off any wall
 local CALM_AFTER = 45 -- a fright lasts this long after they last saw you
 local WALK = 7
@@ -91,20 +112,42 @@ local THROWN_KO = 28 -- studs/s: a thrown thing this fast knocks them out (slowe
 local THROWN_STARTLE = 10
 local GROUP = "CareerResidents"
 
--- The user's rule: heard but not seen, everyone says just "What was that?"; seeing you, just "Help!"
--- (then the phone). And more of both than there was (lead, 2026-12-13: "i dont hear enough npcs
--- saying help when they spot me and calling 911, or saying what was that"): "Help!" again every
--- HELP_GAP for as long as they can see you, as the phone comes out and as the call goes through;
--- "What was that?" every WHAT_GAP at whatever they hear, hiding or not.
--- And nobody's left out (lead, the same day: "without exception all the non cop or monster npcs
--- should say help when they see you and help the cops, and what was that if they hear you near
--- but dont see you yet"): a party's guests see a stranger as anyone does and hear over the music
--- what's close; hands up with a gun on them it's still "Help!" (FROZEN_GAP); and whoever sees you
--- points the police at you (TIP_GAP). Only a tied captive, and anyone out cold, says nothing:
--- that's what tying them is for.
+-- The user's rule: everyone has two lines and only these. Seeing you plainly, "Help!" (then the
+-- phone); and whoever sees you points the police at you (TIP_GAP). A glimpse of you, or one of
+-- the few loud sounds, "What was that?". Each line once, then not again from that person for
+-- LINE_COOLDOWN, whatever sets them off again (the lead, 2026-12-13: "if an npc says that, they
+-- cant say it again for let's say, 2 minutes"; "same with help, unless they got knocked out, and
+-- came back to life because maybe a bat knocked them out, then they can say help again
+-- immediately ... since they're going to try and call 911 again"): kit.maySay, kit.cameRound.
+-- It's the voice only: they run, hide and dial as before, without a word. Only a tied captive,
+-- and anyone out cold, says nothing at all: that's what tying them is for.
+-- (It was "what was that if they hear you near but dont see you yet", at every step and door; the
+-- lead since, the same day: "this detection mechanic should be solely on sight, maybe smashing a
+-- window can alert ... if you are far away or mid away they might say what was that, but if
+-- you're close and they easily see you they'll say help".)
 local HELP = { "Help!" }
 local WHAT = { "What was that?" }
 local PANIC = HELP -- (a party's guests too)
+-- The few sounds nobody could miss. Nobody hears anything else: a step, a sprint, a door, a blow,
+-- a body falling, an engine, a scooter, a torch's light, a lock being cut.
+local LOUD = { Glass = true, Gunshot = true, Flame = true, Explosion = true, CarAlarm = true, Axe = true, Crash = true }
+-- What a noise says of whoever made it (kit.crime), and whether that's violence.
+local CRIME_NOISE: { [string]: { why: string, violent: boolean } } = {
+	Gunshot = { why = "fired a gun", violent = true },
+	Flame = { why = "fired a flame", violent = true },
+	Explosion = { why = "set off a blast", violent = true },
+	Glass = { why = "broke glass", violent = false },
+	Axe = { why = "took an axe to something", violent = false },
+	Torch = { why = "cut into a lock", violent = false },
+	Pry = { why = "pried a door open", violent = false },
+}
+-- Why a house scattered (Residents.scatter): for what someone there saw the phones come out; for
+-- anything else (a shot or a blast heard, the speaker smashed: Party's) they only run and scream.
+local SAW = { violence = true, knockdown = true, fright = true, debug = true }
+-- Open all night: the whole of it and its forecourt are the public's (the lead, 2026-12-13:
+-- "ideally if you go in the gas station cops wont be called on you also, since it should be open
+-- at night"). The other shops are shut for the night: theirs is the common rule.
+local OPEN = { GasStation = true }
 
 -- Free Roblox-made catalog items (verified with MarketplaceService:GetProductInfo for Night 4's locals).
 local SHIRT = {
@@ -247,6 +290,7 @@ export type Person = {
 	spot: CFrame,
 	spotInside: boolean,
 	role: string, -- "resident" | "guest"
+	unit: any?, -- (a tenant's own apartment: kit.unitOf; nil where the whole building's theirs)
 	calmPose: string,
 	state: string, -- Calm | Return | Flee | Cower | Frozen | Down (a first blow) | Out | Tied | Dead
 	dialing: boolean,
@@ -262,7 +306,8 @@ export type Person = {
 	edgeUntil: number,
 	frozenUntil: number,
 	nextLine: number,
-	seen: Player?,
+	nextGlance: number, -- (the next time a glimpse or a noise turns their head: `wonder`)
+	seen: Player?, -- (whoever they can plainly see that's theirs to cry out at: `sees`' "help")
 	seenAt: Vector3?,
 	phone: BasePart?,
 	walker: Walker,
@@ -613,6 +658,366 @@ function kit.sightRange(p: Player, at: Vector3, base: number): number
 	end
 	return math.min(r, base * 1.5)
 end
+
+-- Witnesses: who's worth a look, a cry or a call ---------------------------------------------------------
+-- One rule for everyone in a building with eyes (residents, guests, guards, cameras), and for the
+-- police where it says so. The lead, 2026-12-13:
+--   "if you're on the road you shouldnt get the cops called on your if you're driving or walking
+--   or scootering by ... if you're shooting up some place and there's witnesses, then it'd make
+--   sense" · "this detection mechanic should be solely on sight" · "only if im on their property
+--   should they be concerned" · "i shouldnt be getting the cops called on me unless im shooting at
+--   someones home or im like with a few feet of their home" · a guard is "protecting the property
+--   if i get on it, not getting aggroed just because im near them" · "if you go inside the party
+--   house, no one should call the cops ... it's a party" · "if we're not on the same floor as an
+--   npc, how would they know we're nearby" · "obv for parties and the gas station, npcs wont say
+--   what was that when you're near or say help when they see you, unless you get aggressive and
+--   start hitting them or shooting around the area, then they'll say help and call 911".
+-- So, for someone in sight (kit.suspicion, then kit.notice):
+--   at a crime (kit.criminal: a shot, a blast, a blow, glass or a door broken just now; something
+--   heavy in their arms; wanted) they're everyone's business, wherever they are, the road too;
+--   in the building, or within HOME_NEAR of it: that household's and its guards' (in the
+--   apartment block: in a tenant's own apartment theirs, anywhere else in or at the block only
+--   a look);
+--   in a car out of doors, or on the road (its carriageway and ROAD_VERGE past it): nobody's;
+--   on the plot but not at the building: its guards' as if they were in it, a household's only
+--   for a look (never a call); anywhere else: nobody's;
+--   at the party, or at a shop that's open (OPEN: the gas station): a guest, a customer,
+--   nobody's, wherever in it they go and whatever's in their hands, until they hit someone there
+--   or fire on its ground (kit.crime): from then on that place is a house like any other to
+--   them. A crime in sight is one there too: at the party only violence, at the shop any.
+-- Theirs and plain to see (within PLAIN of the watcher's sight range; a shot or a blast, as far
+-- as they can be seen): "Help!", and all that follows. Theirs but only glimpsed, or only on the
+-- lawn: a look and "What was that?".
+
+-- On the road: within its carriageway and ROAD_VERGE of a centre line (the town's out.RoadDist:
+-- Neighborhood's; a turning circle counts whole). False with no town to ask.
+function kit.onRoad(p: Vector3): boolean
+	local dist = map and map.RoadDist
+	if type(dist) ~= "function" then
+		return false
+	end
+	local ok, d = pcall(dist, p)
+	return ok and type(d) == "number" and d <= (tonumber(map.RoadHalf) or 11) + ROAD_VERGE
+end
+
+-- On their property: in the building, or on its plot (house.plot: the lot or the landmark's plot,
+-- its yard, drive and car park); a map that gives no plot, on its grounds (kit.onGrounds).
+function kit.onPlot(house: any, p: Vector3): boolean
+	if kit.inHouse(house, p) then
+		return true
+	end
+	local plot = house.plot
+	if type(plot) == "table" and typeof(plot.cf) == "CFrame" and typeof(plot.size) == "Vector2" then
+		local l = plot.cf:PointToObjectSpace(p)
+		return math.abs(l.X) <= plot.size.X / 2 and math.abs(l.Z) <= plot.size.Y / 2
+	end
+	return kit.onGrounds(house, p)
+end
+
+-- At the building: in it, or within `margin` of its rooms on the flat (at a wall, a door, a
+-- window, on the porch; over it counts too).
+function kit.atBuilding(house: any, p: Vector3, margin: number): boolean
+	for _, box in house.inside or {} do
+		if typeof(box) == "Instance" and box:IsA("BasePart") and box.Parent then
+			local l = box.CFrame:PointToObjectSpace(p)
+			if math.abs(l.X) <= box.Size.X / 2 + margin and math.abs(l.Z) <= box.Size.Z / 2 + margin then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- A noise at `pos` of `source`'s making is `house`'s to mind: it's on their own ground, or
+-- whoever made it is (a shot from their lawn that lands down the street).
+function kit.onTheirs(house: any, pos: Vector3, source: Player?): boolean
+	if kit.onPlot(house, pos) then
+		return true
+	end
+	local sr = if typeof(source) == "Instance" and source:IsA("Player") then kit.rootOf(source) else nil
+	return sr ~= nil and kit.onPlot(house, sr.Position)
+end
+
+-- The open shop (OPEN) whose property `pos` is on, if any: its building or its forecourt.
+local function shopAt(pos: Vector3): any?
+	for _, house in (map and map.Houses) or {} do
+		if OPEN[house.kind] and kit.onPlot(house, pos) then
+			return house
+		end
+	end
+	return nil
+end
+
+-- Crimes: who did what just now. { at, why }: the last of anything; { hurtAt, hurtWhy }: the last
+-- violence (a shot, a blast, a blow).
+type Crime = { at: number, why: string, hurtAt: number, hurtWhy: string }
+local crimes: { [Player]: Crime } = {}
+-- ...and the open places (the party, an OPEN shop) that are done with them: whoever hits one of
+-- its people, or fires on its ground, is no guest or customer there for the rest of the night.
+local trouble: { [Player]: { [any]: boolean } } = {}
+
+-- `p` did something for anyone watching to see (a noise of theirs: CRIME_NOISE; a blow, a round
+-- or a rock on someone: Residents' and Guards' own hooks). They're at it for CRIME_FRESH.
+-- `where`, of violence: the house of whoever was hurt, or the spot it went off at.
+function kit.crime(p: Player?, why: string, violent: boolean?, where: any?)
+	if typeof(p) ~= "Instance" or not p:IsA("Player") then
+		return
+	end
+	local c = crimes[p]
+	if not c then
+		c = { at = -math.huge, why = "", hurtAt = -math.huge, hurtWhy = "" }
+		crimes[p] = c
+	end
+	local t = os.clock()
+	c.at, c.why = t, why
+	if not violent then
+		return
+	end
+	c.hurtAt, c.hurtWhy = t, why
+	local pr = kit.rootOf(p)
+	for _, house in (map and map.Houses) or {} do
+		if
+			(house.kind == "Party" or OPEN[house.kind])
+			and (
+				house == where
+				or (typeof(where) == "Vector3" and kit.onPlot(house, where))
+				or (pr ~= nil and kit.onPlot(house, pr.Position))
+			)
+		then
+			local at = trouble[p]
+			if not at then
+				at = {}
+				trouble[p] = at
+			end
+			at[house] = true
+		end
+	end
+end
+
+-- Whether `house` (an open place) is done with `p`: they've been violent there (kit.crime).
+function kit.troubleAt(house: any, p: Player): boolean
+	local at = trouble[p]
+	return at ~= nil and at[house] == true
+end
+
+-- Why `p` is a criminal to look at right now (nil: they aren't), and whether it's violence.
+-- What they did in the last CRIME_FRESH; else what they are: both hands on something heavy
+-- (Handling's CarryingHeavy: a job's big loot, as the police's "caught at it"), wanted for hurting
+-- an officer (Cops.isWanted), or wanted on the HUD (the police are after them now). Not a gun
+-- merely held, a bag on their back or a tool in their hand: with what's out there at night
+-- everyone goes armed, and passing by is passing by.
+function kit.criminal(p: Player): (string?, boolean)
+	local c = crimes[p]
+	if c then
+		local t = os.clock()
+		if t - c.hurtAt <= CRIME_FRESH then
+			return c.hurtWhy, true
+		elseif t - c.at <= CRIME_FRESH then
+			return c.why, false
+		end
+	end
+	if p:GetAttribute("CarryingHeavy") == true then
+		return "carrying something heavy", false
+	end
+	local cops = kit.part("Cops")
+	if cops and type(cops.isWanted) == "function" and cops.isWanted(p) == true then
+		return "wanted (hurt an officer)", false
+	end
+	local wantedUntil = p:GetAttribute("CareerWantedUntil")
+	if typeof(wantedUntil) == "number" and wantedUntil > workspace:GetServerTimeNow() then
+		return "wanted (the police are after them)", false
+	end
+	return nil, false
+end
+
+-- Going by: at no crime, and on the road, in a car out of doors, or a customer at a shop that's
+-- open (on its floor or its forecourt). Nobody minds them, the police neither (Cops'
+-- `interested`).
+function kit.passing(p: Player, pos: Vector3): boolean
+	if kit.criminal(p) ~= nil then
+		return false
+	end
+	local shop = shopAt(pos)
+	if shop then
+		return kit.suspicion(p, pos, shop) == nil
+	elseif Residents.houseAt(pos) ~= nil then
+		return false
+	end
+	return p:GetAttribute("FreeCarSeat") ~= nil or kit.onRoad(pos)
+end
+
+-- What `p` at `pos` is to the people of `house` (`guarded`: to its guards and cameras; `unit`:
+-- to a tenant of that apartment, kit.unitOf): "alarm" (theirs to cry out at and call in), "wary"
+-- (worth a look, never a call) or nil (nobody's business); then why, and whether it's violence.
+-- The rule's in the section's head.
+function kit.suspicion(p: Player, pos: Vector3, house: any, guarded: boolean?, unit: any?): (string?, string, boolean)
+	local crime, violent = kit.criminal(p)
+	local kind = house.kind
+	if (kind == "Party" or OPEN[kind]) and not kit.troubleAt(house, p) then
+		-- (Open to them: a guest, a customer, wherever in it they go and whatever they hold.
+		-- Violence in sight is still violence; and the shop minds any crime in its sight as a
+		-- house would, where the party doesn't care what leaves with whom.)
+		if crime and (violent or kind ~= "Party") then
+			return "alarm", crime, violent
+		end
+		return nil, if kind == "Party" then "a guest at the party" else "a customer", false
+	end
+	if crime then
+		return "alarm", crime, violent
+	elseif kit.inHouse(house, pos) then
+		if unit ~= nil and kit.unitOf(house, pos) ~= unit then
+			return "wary", "in the block, not in their apartment", false
+		end
+		return "alarm", "in the building", false
+	elseif p:GetAttribute("FreeCarSeat") ~= nil then
+		return nil, "in a car", false
+	elseif kit.onRoad(pos) then
+		return nil, "on the road", false
+	elseif kit.atBuilding(house, pos, HOME_NEAR) then
+		if unit ~= nil then
+			return "wary", "outside the block", false
+		end
+		return "alarm", "at the building", false
+	elseif kit.onPlot(house, pos) then
+		if guarded then
+			return "alarm", "on the property", false
+		end
+		return "wary", "on the lawn", false
+	end
+	return nil, "off the property", false
+end
+
+-- What someone of `house` who has `p` in sight at `pos` makes of them: "help" (the cry, and all
+-- that follows), "what" (a look, "What was that?") or nil. `plain`: within PLAIN of their sight
+-- range.
+function kit.notice(p: Player, pos: Vector3, house: any, plain: boolean, guarded: boolean?, unit: any?): string?
+	local s, _, violent = kit.suspicion(p, pos, house, guarded, unit)
+	if not s then
+		return nil
+	end
+	return if s == "alarm" and (plain or violent) then "help" else "what"
+end
+
+-- An attribute of the inside box of `house` that `p` is in: the one it's squarely in, before
+-- one it's only in kit.inBox's slack above or below (the slab between two storeys).
+local function boxAttr(house: any, p: Vector3, name: string): any
+	local loose: any = nil
+	for _, box in house.inside or {} do
+		if typeof(box) == "Instance" and box:IsA("BasePart") and box.Parent and kit.inBox(box, p) then
+			local v = box:GetAttribute(name)
+			if v ~= nil then
+				if math.abs(box.CFrame:PointToObjectSpace(p).Y) <= box.Size.Y / 2 then
+					return v
+				end
+				if loose == nil then
+					loose = v
+				end
+			end
+		end
+	end
+	return loose
+end
+
+-- Floors: the storey of a point in `house` (its inside boxes' Floor: -1 the basement, 0 the
+-- ground floor, 1 upstairs...), or nil out of its rooms.
+function kit.floorOf(house: any, p: Vector3): number?
+	local f = boxAttr(house, p, "Floor")
+	return if type(f) == "number" then f else nil
+end
+
+-- The part of `house` a point is in, where the building is in parts (the apartment block's
+-- inside boxes' Unit: "2A", and "core" for its halls and stairs); nil anywhere else. A tenant's
+-- home is their own apartment, not the block: kit.suspicion's `unit`.
+function kit.unitOf(house: any, p: Vector3): any?
+	return boxAttr(house, p, "Unit")
+end
+
+-- A floor between two points: by the building's own storeys where both are in its rooms, else
+-- by FLOOR_GAP of height (a yard under an upstairs window, a roof).
+function kit.floorsApart(house: any, a: Vector3, b: Vector3): boolean
+	local fa, fb = kit.floorOf(house, a), kit.floorOf(house, b)
+	if fa ~= nil and fb ~= nil then
+		return fa ~= fb
+	end
+	return math.abs(a.Y - b.Y) > FLOOR_GAP
+end
+
+-- A line of sight that minds the floors. On one floor, kit.clearLine. `across` (a floor between
+-- them: kit.floorsApart): only a true line, nothing at all in the way but people and window
+-- glass: down a stairwell, off a balcony, never through the slab.
+function kit.sightLine(a: Vector3, b: Vector3, across: boolean, extra: { Instance }?): boolean
+	if not across then
+		return kit.clearLine(a, b, extra)
+	end
+	refreshFilters()
+	local params = sightParams
+	if extra and #extra > 0 then
+		extraParams.FilterDescendantsInstances = kit.blockers(extra)
+		params = extraParams
+	end
+	return workspace:Raycast(a, b - a, params) == nil
+end
+
+-- The two lines: whether `who` (a person, a guard) of `house` may say `what` ("what": "What was
+-- that?"; "help": "Help!") now, and if so it's said. Not that line again from them for
+-- LINE_COOLDOWN, whatever sets them off: a second noise, a second sighting, calming down and
+-- taking fright again. It's kept by who they are, not by what they're doing. Nor the question
+-- from anyone else in that building for WHAT_HOME_GAP (a window going in set the whole household
+-- off, one after another). Only the voice: what they do about it (a look, going over, running,
+-- hiding, the phone) is the caller's, whatever this says.
+local spoke: { [string]: { [any]: number } } = {
+	what = setmetatable({}, { __mode = "k" }) :: any,
+	help = setmetatable({}, { __mode = "k" }) :: any,
+}
+function kit.maySay(who: any, what: string, house: any, t: number): boolean
+	local last = spoke[what]
+	if t - (last[who] or -math.huge) < LINE_COOLDOWN then
+		return false
+	end
+	if what == "what" then
+		if t - (last[house] or -math.huge) < WHAT_HOME_GAP then
+			return false
+		end
+		last[house] = t
+	end
+	last[who] = t
+	return true
+end
+
+-- Knocked down or out, and up again: they may cry "Help!" at once (the lead: "they're going to
+-- try and call 911 again"). The question keeps its wait.
+function kit.cameRound(who: any)
+	spoke.help[who] = nil
+end
+
+-- Seconds till `who` may say each line again (0: now): "What was that?", then "Help!".
+function kit.lineLeft(who: any): (number, number)
+	local t = os.clock()
+	return math.max(0, LINE_COOLDOWN - (t - (spoke.what[who] or -math.huge))),
+		math.max(0, LINE_COOLDOWN - (t - (spoke.help[who] or -math.huge)))
+end
+
+-- The same, to read (`career witness`, `career lines`).
+function kit.lineText(who: any): string
+	local what, help = kit.lineLeft(who)
+	return string.format(
+		'"What was that?" %s · "Help!" %s',
+		if what > 0 then string.format("in %.0f s", what) else "ready",
+		if help > 0 then string.format("in %.0f s", help) else "ready"
+	)
+end
+
+-- A new heist (and `career witness reset`): nobody's done anything, nobody's said anything.
+function kit.forget()
+	table.clear(crimes)
+	table.clear(trouble)
+	table.clear(spoke.what)
+	table.clear(spoke.help)
+end
+
+kit.PLAIN = PLAIN
+kit.FLOOR_SIGHT = FLOOR_SIGHT
+kit.LOUD = LOUD
 
 -- Room to stand: nobody stands, crouches or turns half inside a wall ---------------------------------
 
@@ -1131,37 +1536,48 @@ end
 
 -- Seeing you -----------------------------------------------------------------------------------------
 
-local function sees(r: Person, p: Player, t: number): boolean
+-- What `r` makes of `p`, if they can see them: "help" (theirs to cry out at, and plain to see),
+-- "what" (a glimpse, or only out on the lawn) or nil (out of sight, or nobody's business:
+-- kit.notice, which has the car going by, the road and the party); and where they are.
+local function sees(r: Person, p: Player, t: number): (string?, Vector3?)
 	local pr = kit.rootOf(p)
 	if not pr or p:GetAttribute("Hidden") or p:GetAttribute("InCutscene") or p:GetAttribute("Status") ~= "Alive" then
-		return false
+		return nil, nil
 	end
-	-- (In a car out on the street or the drive: a car going by is nobody's business (the lead,
-	-- 2026-12-13: "when im driving my car ... it shouldnt be suspicious"). One that's come in
-	-- through the wall is.)
-	if p:GetAttribute("FreeCarSeat") ~= nil and not kit.inHouse(r.home.house, pr.Position) then
-		return false
-	end
+	local house = r.home.house
+	local at = pr.Position
 	local eye = (r.head or r.root).Position
-	local off = pr.Position - eye
+	local off = at - eye
 	local d = off.Magnitude
-	local range = if p:GetAttribute("Crouching") and not p:GetAttribute("FlashlightOn") then SIGHT_DARK else SIGHT
-	if t < r.edgeUntil then
-		range *= EDGE_SIGHT
+	local base = if p:GetAttribute("Crouching") and not p:GetAttribute("FlashlightOn") then SIGHT_DARK else SIGHT
+	-- (A floor between them: not as far, only the way they face, and only by a true line.)
+	local across = kit.floorsApart(house, eye, at)
+	if across then
+		base *= FLOOR_SIGHT
 	end
-	if d > range then
-		return false
+	-- (On edge they glimpse farther; what's plain to see stays where it was.)
+	if d > (if t < r.edgeUntil then base * EDGE_SIGHT else base) then
+		return nil, nil
 	end
 	-- (Calm, they see what's in front of them; frightened, they watch every way.)
-	if d > NOTICE and (r.state == "Calm" or r.state == "Return") then
+	local calm = r.state == "Calm" or r.state == "Return"
+	if (d > NOTICE or across) and calm then
 		local look = flat(r.root.CFrame.LookVector)
 		local to = flat(off)
 		if look.Magnitude > 0.01 and to.Magnitude > 0.01 and look.Unit:Dot(to.Unit) < -0.15 then
-			return false
+			return nil, nil
 		end
 	end
+	-- (Whoever's frightened them already they know at any distance they can see.)
+	local what = kit.notice(p, at, house, d <= base * PLAIN or (r.intruder == p and not calm), false, r.unit)
+	if not what then
+		return nil, nil
+	end
 	local head = p.Character and p.Character:FindFirstChild("Head") :: BasePart?
-	return kit.clearLine(eye, if head then head.Position else pr.Position)
+	if not kit.sightLine(eye, if head then head.Position else at, across) then
+		return nil, nil
+	end
+	return what, at
 end
 
 -- The phone ----------------------------------------------------------------------------------------
@@ -1261,12 +1677,38 @@ end
 
 -- Fright ------------------------------------------------------------------------------------------
 
+-- Their voice: one of the two lines, if they've not said that one in the last LINE_COOLDOWN
+-- (kit.maySay: every "Help!" and "What was that?" of theirs comes through here). Asking again
+-- costs nothing: whoever calls this goes on with what they were doing, heard or not.
 local function line(r: Person, list: { string }, t: number, gap: number?)
-	if t < r.nextLine then
+	if t < r.nextLine or not kit.maySay(r, if list == WHAT then "what" else "help", r.home.house, t) then
 		return
 	end
 	r.nextLine = t + (gap or 4)
 	kit.say(r.head or r.root, list[rng:NextInteger(1, #list)], r.voice)
+end
+
+-- "What was that?": from them once a LINE_COOLDOWN at the most, and from their house once a
+-- WHAT_HOME_GAP (kit.maySay). Only the voice: what they do besides is the caller's.
+local function ask(r: Person, t: number)
+	line(r, WHAT, t, 4)
+end
+
+-- Something's there (a glimpse of someone, one of the few loud sounds): on edge, a look that way
+-- if they were about their evening, and the question. Never a cry, a corner or a call.
+local function wonder(r: Person, at: Vector3, t: number)
+	local st = r.state
+	if st == "Dead" or st == "Out" or st == "Down" or st == "Tied" or st == "Frozen" then
+		return
+	end
+	r.edgeUntil = t + EDGE
+	if (st == "Calm" or st == "Return") and t >= r.nextGlance then
+		r.nextGlance = t + 2 -- (a look, not a stare: they go on with their evening between)
+		kit.face(r.root, at)
+	end
+	if not r.seen then
+		ask(r, t)
+	end
 end
 
 local function releaseCorner(r: Person)
@@ -1387,8 +1829,8 @@ end
 
 local alarm: (Person, Player?, Vector3?, boolean) -> ()
 
--- They've seen you (or heard a shot: `p` nil): a cry, and off to a corner. `mayDial`: the first
--- to see you takes out the phone.
+-- They've seen you (or only heard a housemate's cry: `p` nil): a cry, and off to a corner.
+-- `mayDial`: the first to see you takes out the phone.
 alarm = function(r: Person, p: Player?, at: Vector3?, mayDial: boolean)
 	local t = os.clock()
 	local home = r.home
@@ -1403,9 +1845,11 @@ alarm = function(r: Person, p: Player?, at: Vector3?, mayDial: boolean)
 	if wasCalm then
 		Bystanders.setScripted(r.model, true)
 		Bystanders.setPose(r.model, "stand")
-		line(r, if p then HELP else WHAT, t, 3)
+	end
+	if p then
+		line(r, HELP, t, if wasCalm then 3 else HELP_GAP) -- (again, already hiding)
 	else
-		line(r, if p then HELP else WHAT, t, if p then HELP_GAP else WHAT_GAP) -- (again, already hiding)
+		ask(r, t) -- (they haven't seen anyone: the question, if nobody there has just asked it)
 	end
 	r.state = "Flee"
 	r.intruder = p or r.intruder
@@ -1423,13 +1867,15 @@ alarm = function(r: Person, p: Player?, at: Vector3?, mayDial: boolean)
 	if not wasCalm then
 		return
 	end
-	-- (The others in the house hear it, and hide too.)
+	-- (The others in the house hear the cry, and hide too: in the block, only whoever shares
+	-- the apartment. They haven't seen you: no "Help!" of their own and no word to the police
+	-- till they do.)
 	for _, o in home.people do
-		if o ~= r and (o.state == "Calm" or o.state == "Return") then
+		if o ~= r and o.unit == r.unit and (o.state == "Calm" or o.state == "Return") then
 			if (o.root.Position - r.root.Position).Magnitude < HEAR_CRY then
 				task.delay(rng:NextNumber(0.4, 1.1), function()
 					if o.state == "Calm" or o.state == "Return" then
-						alarm(o, p, at, false)
+						alarm(o, nil, at, false)
 					end
 				end)
 			end
@@ -1503,12 +1949,14 @@ local function die(r: Person)
 end
 
 local function attacked(house: any, by: Player?, model: Model, how: string)
+	kit.crime(by, "hurt someone", true, house) -- (whoever sees them next has seen who did it)
 	for _, fn in attackedHooks do
 		task.spawn(fn, house, by, model, how)
 	end
 end
 
--- Someone in the house saw that: a party scatters; anyone else is frightened.
+-- Someone in the house saw that (on another floor: only by a true line, and not as far): a
+-- party scatters; anyone else is frightened. Nobody who didn't see it knows.
 local function witness(home: Home, victim: Person, by: Player?)
 	local at = victim.root.Position
 	for _, o in home.people do
@@ -1516,7 +1964,9 @@ local function witness(home: Home, victim: Person, by: Player?)
 			continue
 		end
 		local eye = (o.head or o.root).Position
-		if (eye - at).Magnitude < WITNESS and kit.clearLine(eye, at + Vector3.new(0, 1, 0)) then
+		local across = kit.floorsApart(home.house, eye, at)
+		local reach = if across then WITNESS * FLOOR_SIGHT else WITNESS
+		if (eye - at).Magnitude < reach and kit.sightLine(eye, at + Vector3.new(0, 1, 0), across) then
 			if o.role == "guest" and not home.ruined then
 				Residents.scatter(home.house, at, by, "knockdown")
 				return
@@ -1524,7 +1974,13 @@ local function witness(home: Home, victim: Person, by: Player?)
 			if o.state == "Calm" or o.state == "Return" then
 				alarm(o, by, at, true)
 			else
-				o.calmAt = math.max(o.calmAt, os.clock() + CALM_AFTER)
+				-- (Hiding already, from a cry or a party's panic: now they've seen something.)
+				local t = os.clock()
+				o.calmAt = math.max(o.calmAt, t + CALM_AFTER)
+				o.intruder = by or o.intruder
+				if o.state ~= "Frozen" and canDial(o, t) then
+					startDial(o, t)
+				end
 			end
 		end
 	end
@@ -1593,6 +2049,9 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 		end
 		return
 	end
+	if st == "Down" or st == "Out" then
+		kit.cameRound(r) -- (up again: "Help!" is theirs to cry at once, whenever they last did)
+	end
 	if st == "Down" then
 		-- (Up from a first blow: a cry, and off to a corner; the phone again once it's back.)
 		r.state = "Return" -- (as if calm: alarm gives the cry and tells the housemates)
@@ -1610,31 +2069,34 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 	-- Who they can see (re-checked every other tick).
 	if look then
 		local seen, seenD, seenAt = nil, math.huge, nil
+		local glimpse, glimpseD = nil, math.huge
 		for _, p in watch do -- (in the house, or near it: through the windows)
-			if sees(r, p, t) then
-				local pr = kit.rootOf(p)
-				local d = if pr then (pr.Position - r.root.Position).Magnitude else math.huge
-				if d < seenD then
-					seen, seenD, seenAt = p, d, if pr then pr.Position else nil
+			local what, at = sees(r, p, t)
+			if what and at then
+				local d = (at - r.root.Position).Magnitude
+				if what == "help" then
+					if d < seenD then
+						seen, seenD, seenAt = p, d, at
+					end
+				elseif d < glimpseD then
+					glimpse, glimpseD = at, d
 				end
 			end
 		end
 		r.seen, r.seenAt = seen, seenAt
+		if glimpse and not seen then
+			wonder(r, glimpse, t) -- (too far to be sure, or only out on the lawn: a look, the question)
+		end
 	end
 	local seen = r.seen
 	if st == "Calm" or st == "Return" then
 		if seen then
 			if r.role == "guest" and not r.home.ruined then
-				-- (A stranger at the party is a stranger, armed or not: nobody's left out. The one
-				-- who saw you says so over the screams.)
-				local a = kit.armed(seen)
+				-- (Whoever walks in is one more guest: kit.suspicion. This is violence in their
+				-- sight, or someone who's been violent here already: the one who saw them says so
+				-- over the screams.)
 				tip(r, seen, r.seenAt, t)
-				Residents.scatter(
-					r.home.house,
-					r.seenAt,
-					seen,
-					if a == "gun" or a == "axe" then "weapon" else "stranger"
-				)
+				Residents.scatter(r.home.house, r.seenAt, seen, "violence")
 				r.nextLine = 0
 				line(r, HELP, t, HELP_GAP)
 			else
@@ -1705,56 +2167,38 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 	end
 end
 
--- A noise near a house: a gunshot or an explosion frightens everyone in it (someone dials);
--- anything loud puts them on edge.
+-- A noise. Whoever made it is at a crime for anyone who has them in sight (CRIME_NOISE). And one
+-- of the few sounds nobody could miss (LOUD), on a house's own property (kit.onTheirs), is heard
+-- by whoever of that house it reaches (each one in its reach, two thirds of it from outside the
+-- walls, half of that over a party's music): on edge, a look that way, the question from one of
+-- them (`wonder`). Never a cry, a corner or a call: that takes eyes. No other house hears it.
+-- (A shot within 50 studs of a house, a blast within 90, sent everyone in it to the corners and
+-- one of them to the phone; any noise at all in its reach plus 40 got the question. The lead,
+-- 2026-12-13: "this detection mechanic should be solely on sight, maybe smashing a window can
+-- alert" · "if im at one house and start shooting in it, the other houses shouldnt be able to
+-- hear that going on, like only if im on their property should they be concerned".)
 local function heard(pos: Vector3, radius: number, kind: string, source: Player?)
 	local t = os.clock()
 	if kind == "Gunshot" and source then
 		lastShot[source] = t
 	end
+	local crime = CRIME_NOISE[kind]
+	if crime then
+		kit.crime(source, crime.why, crime.violent, pos)
+	end
+	if not LOUD[kind] then
+		return
+	end
 	for _, home in homes do
+		if #home.people == 0 or not kit.onTheirs(home.house, pos, source) then
+			continue
+		end
 		local party = home.kind == "Party" and not home.ruined
-		local d = kit.nearHouse(home.house, pos)
-		local reach = if kind == "Explosion" then 90 elseif kind == "Gunshot" then 50 else 0
-		if d < reach then
-			if party then
-				continue -- (the party's own triggers: Party)
-			end
-			local first = true
-			for _, r in home.people do
-				r.edgeUntil = t + EDGE
-				if (r.state == "Flee" or r.state == "Cower") and not r.seen then
-					line(r, WHAT, t, WHAT_GAP + rng:NextNumber(0, 2)) -- (hiding, and another one)
-				end
-				if r.state == "Calm" or r.state == "Return" then
-					local dial = first
-					task.delay(rng:NextNumber(0.1, 0.7), function()
-						if r.state == "Calm" or r.state == "Return" then
-							alarm(r, nil, pos, dial)
-						end
-					end)
-					first = false
-				end
-			end
-		elseif d < radius + 40 and (kind ~= "Engine" or d == 0) then
-			-- (Not a car going by or pulling up outside, "Engine": nobody looks up at that. One that
-			-- hits something is a "Crash", and one in the house is in the house.)
-			-- (Anything else they could hear: each one in its reach, two thirds of it through the
-			-- walls. All of it and half of it once: few of them ever said a word. A party's guests
-			-- hear half of that over the music; someone hiding who can't see you asks too.)
-			local inside = d == 0
-			local ear = radius * (if inside then 1 else 0.65) * (if party then PARTY_EAR else 1)
-			for _, r in home.people do
-				if not r.root or not r.root.Parent or (r.root.Position - pos).Magnitude >= ear then
-					continue
-				end
-				if r.state == "Calm" or r.state == "Return" then
-					r.edgeUntil = t + EDGE
-					kit.face(r.root, pos)
-					line(r, WHAT, t, WHAT_GAP)
-				elseif (r.state == "Flee" or r.state == "Cower") and not r.seen then
-					line(r, WHAT, t, WHAT_GAP + rng:NextNumber(0, 2))
-				end
+		local inside = kit.inHouse(home.house, pos)
+		local ear = radius * (if inside then 1 else 0.65) * (if party then PARTY_EAR else 1)
+		for _, r in home.people do
+			if r.root and r.root.Parent and (r.root.Position - pos).Magnitude < ear then
+				wonder(r, pos, t)
 			end
 		end
 	end
@@ -1764,11 +2208,15 @@ end
 
 -- Everyone on their feet runs for a corner, a few of them scream, and two or three (a party; one
 -- anywhere else) dial at once, each one to be stopped. Party (and the guests' own eyes) call it.
+-- The phones, and "Help!", only for something one of them saw (`why` in SAW): for a shot or a
+-- blast they only heard, or the music cut, they run and scream, and whoever then sees who did it
+-- dials (personTick).
 function Residents.scatter(house: any, at: Vector3?, by: Player?, why: string?)
 	local home = homeFor(house)
 	if not home then
 		return
 	end
+	local saw = SAW[why or ""] == true
 	local t = os.clock()
 	home.ruined = true
 	home.scatteredAt = t
@@ -1807,7 +2255,7 @@ function Residents.scatter(house: any, at: Vector3?, by: Player?, why: string?)
 		r.nextLine = t + 2
 		refreshPose(r)
 		-- (The ones farthest from it get their phones out: they're not stopping to look.)
-		if home.callers < want and not r.dialing and t >= r.phoneBackAt then
+		if saw and home.callers < want and not r.dialing and t >= r.phoneBackAt then
 			startDial(r, t)
 		end
 		-- A few screams, staggered: real ones and the voices.
@@ -1826,7 +2274,7 @@ function Residents.scatter(house: any, at: Vector3?, by: Player?, why: string?)
 						RollOffMinDistance = 6,
 						RollOffMaxDistance = 130,
 					})
-				else
+				elseif saw and kit.maySay(r, "help", home.house, os.clock()) then
 					kit.say(head, PANIC[rng:NextInteger(1, #PANIC)], r.voice)
 				end
 			end)
@@ -2112,6 +2560,7 @@ local function spawnOne(home: Home, pick: Pick, mine: number)
 		spot = cf,
 		spotInside = kit.onGrounds(home.house, cf.Position),
 		role = pick.role,
+		unit = kit.unitOf(home.house, cf.Position + Vector3.new(0, 2, 0)),
 		calmPose = calmPose,
 		state = "Calm",
 		dialing = false,
@@ -2127,6 +2576,7 @@ local function spawnOne(home: Home, pick: Pick, mine: number)
 		edgeUntil = 0,
 		frozenUntil = 0,
 		nextLine = 0,
+		nextGlance = 0,
 		seen = nil,
 		seenAt = nil,
 		phone = if phone and phone:IsA("BasePart") then phone else nil,
@@ -2153,6 +2603,7 @@ local function spawnOne(home: Home, pick: Pick, mine: number)
 		if speed >= THROWN_KO then
 			Bystanders.bonk(model, part.Position, by, part.AssemblyLinearVelocity * 0.4)
 		elseif speed >= THROWN_STARTLE then
+			kit.crime(by, "threw something at someone", true, home.house)
 			cancelDial(r, true)
 			alarm(r, by, part.Position, false)
 		end
@@ -2162,6 +2613,7 @@ local function spawnOne(home: Home, pick: Pick, mine: number)
 			return r.state == "Out" or r.state == "Cower" or r.state == "Frozen"
 		end,
 		onTied = function(by: Player?)
+			kit.crime(by, "tied someone up", false)
 			cancelDial(r, r.dialing)
 			releaseCorner(r)
 			r.state = "Tied"
@@ -2206,6 +2658,7 @@ function Residents.clear()
 	live = false
 	table.clear(homes)
 	table.clear(byModel)
+	kit.forget() -- (a new heist: nobody's done anything, nobody's said anything)
 	Bystanders.clear(GROUP)
 	local f = workspace:FindFirstChild("CareerResidents")
 	if f then
@@ -2258,7 +2711,8 @@ end
 
 -- Night debug: `career residents` lists them; `career residents spawn` brings them in now;
 -- `career residents scare` frightens the house you're nearest; `career residents calm` settles it;
--- `career residents hear` makes a sprint's noise where you stand (what the people near hear).
+-- `career residents hear` makes a sprint's noise where you stand (nobody hears one any more:
+-- that they don't is the check).
 function Residents.debug(d: { [string]: any })
 	d.residents = function(player: Player?, arg: any): string
 		local a = string.lower(tostring(arg or ""))
@@ -2296,9 +2750,192 @@ function Residents.debug(d: { [string]: any })
 		end
 		return Residents.describe()
 	end
+	-- `career witness`: what the witness rules make of you where you stand: the road, a crime, the
+	-- nearest building and what you are to it, the nearest person (what they see of you, a floor
+	-- between, how long till they may say each line again) and the nearest guard (Guards.view).
+	-- `career witness reset`: nobody's said anything and nobody's done anything.
+	d.witness = function(player: Player?, arg: any): string
+		if string.lower(tostring(arg or "")) == "reset" then
+			kit.forget()
+			return "witness: every line said and every crime forgotten"
+		end
+		local pr = player and kit.rootOf(player)
+		if not player or not pr then
+			return "no body"
+		end
+		local pos = pr.Position
+		local t = os.clock()
+		local out: { string } = {}
+		local rd: number? = nil
+		if map and type(map.RoadDist) == "function" then
+			local ok, v = pcall(map.RoadDist, pos)
+			rd = if ok and type(v) == "number" then v else nil
+		end
+		table.insert(
+			out,
+			if rd
+				then string.format(
+					"road: %s (%.1f studs from a centre line; the road is %g)",
+					if kit.onRoad(pos) then "ON it" else "off it",
+					rd,
+					(tonumber(map.RoadHalf) or 11) + ROAD_VERGE
+				)
+				else "road: no town to ask"
+		)
+		local why, violent = kit.criminal(player)
+		table.insert(
+			out,
+			string.format(
+				"crime: %s%s · in a car: %s · going by (nobody minds, the police neither): %s",
+				why or "none",
+				if violent then " (violence)" else "",
+				tostring(player:GetAttribute("FreeCarSeat") ~= nil),
+				tostring(kit.passing(player, pos))
+			)
+		)
+		-- (The building they're in, else at, else on the plot of, else nearest the front door of.)
+		local best, bestD = nil, math.huge
+		for _, house in (map and map.Houses) or {} do
+			local dd = if kit.inHouse(house, pos)
+				then -3
+				elseif kit.atBuilding(house, pos, HOME_NEAR) then -2
+				elseif kit.onPlot(house, pos) then -1
+				else kit.nearHouse(house, pos)
+			if dd < bestD then
+				best, bestD = house, dd
+			end
+		end
+		if best then
+			local s1, w1 = kit.suspicion(player, pos, best, false)
+			local s2, w2 = kit.suspicion(player, pos, best, true)
+			table.insert(
+				out,
+				string.format(
+					"building: %s %s%s, you're %s · to its people: %s (%s) · to its guards and cameras: %s (%s)",
+					tostring(best.id),
+					tostring(best.kind),
+					if best.kind ~= "Party" and not OPEN[best.kind]
+						then ""
+						elseif
+							kit.troubleAt(best, player)
+						then " (open, but you've been violent here: a house like any other)"
+						else " (open to you: only hitting someone or firing here ends that)",
+					if bestD == -3
+						then "inside it"
+						elseif bestD == -2 then string.format("at it (within %g studs of its rooms)", HOME_NEAR)
+						elseif bestD == -1 then "on its plot"
+						else string.format("off its plot (%.0f studs from its front door)", bestD),
+					s1 or "nothing",
+					w1,
+					s2 or "nothing",
+					w2
+				)
+			)
+		end
+		local near, nearD = nil, math.huge
+		for _, home in homes do
+			for _, r in home.people do
+				if r.state ~= "Dead" and r.root and r.root.Parent then
+					local dd = (r.root.Position - pos).Magnitude
+					if dd < nearD then
+						near, nearD = r, dd
+					end
+				end
+			end
+		end
+		if near then
+			local house = near.home.house
+			local what = sees(near, player, t)
+			local f = house.front
+			local s3, w3 = kit.suspicion(player, pos, house, false, near.unit)
+			table.insert(
+				out,
+				string.format(
+					"person: %s of %s%s, %s, %.0f studs · to them you are: %s (%s) · a floor between: %s · watching for you: %s · sees you as: %s · may say %s",
+					near.role,
+					tostring(house.id),
+					if near.unit ~= nil then " apartment " .. tostring(near.unit) else "",
+					near.state,
+					nearD,
+					s3 or "nothing",
+					w3,
+					tostring(kit.floorsApart(house, (near.head or near.root).Position, pos)),
+					tostring(
+						kit.inHouse(house, pos) or (typeof(f) == "CFrame" and (f.Position - pos).Magnitude < WATCH_OUT)
+					),
+					what or "nothing",
+					kit.lineText(near)
+				)
+			)
+		end
+		local guards = kit.part("Guards")
+		if guards and type(guards.view) == "function" then
+			local ok, s = pcall(guards.view, player)
+			if ok and type(s) == "string" then
+				table.insert(out, s)
+			end
+		end
+		return table.concat(out, "\n")
+	end
+	-- `career lines [studs]`: everyone alive within that of you (60), nearest first, and how long
+	-- till each may say each of their two lines again (kit.maySay: LINE_COOLDOWN from when they
+	-- last said it; "ready": they've not said it, or it's run out, or they've come round since).
+	d.lines = function(player: Player?, arg: any): string
+		local pr = player and kit.rootOf(player)
+		if not pr then
+			return "no body"
+		end
+		local pos = pr.Position
+		local reach = tonumber(arg) or 60
+		local rows: { { d: number, text: string } } = {}
+		for _, home in homes do
+			for _, r in home.people do
+				local dd = if r.root and r.root.Parent then (r.root.Position - pos).Magnitude else math.huge
+				if r.state ~= "Dead" and dd <= reach then
+					table.insert(rows, {
+						d = dd,
+						text = string.format(
+							"%s of %s, %s, %.0f studs · %s",
+							r.role,
+							tostring(home.house.id),
+							r.state,
+							dd,
+							kit.lineText(r)
+						),
+					})
+				end
+			end
+		end
+		local guards = kit.part("Guards")
+		if guards and type(guards.lines) == "function" then
+			local ok, list = pcall(guards.lines, pos, reach)
+			if ok and type(list) == "table" then
+				for _, row in list do
+					table.insert(rows, row)
+				end
+			end
+		end
+		table.sort(rows, function(a, b)
+			return a.d < b.d
+		end)
+		local out = {
+			string.format(
+				"lines: %d within %g studs (a line said: not that one again for %g s)",
+				#rows,
+				reach,
+				LINE_COOLDOWN
+			),
+		}
+		for _, row in rows do
+			table.insert(out, row.text)
+		end
+		return table.concat(out, "\n")
+	end
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.residents = d.residents
+		sub.witness = d.witness
+		sub.lines = d.lines
 	end
 end
 
@@ -2358,6 +2995,8 @@ function Residents.init(a: any, b: any?)
 	Players.PlayerRemoving:Connect(function(p)
 		lastShot[p] = nil
 		lastSwing[p] = nil
+		crimes[p] = nil
+		trouble[p] = nil
 	end)
 	local acc = 0
 	local look = false

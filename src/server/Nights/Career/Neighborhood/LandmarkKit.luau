@@ -206,12 +206,17 @@ function Kit.new(parent: Instance, plot: Plot, spec: { [string]: any }): B
 	return b
 end
 
--- The finished record: a leash over the whole plot unless the building set one.
+-- The finished record: a leash over the whole plot unless the building set one, and the plot
+-- itself (a rectangle about `cf`, `size` across and deep: Residents' kit.onPlot, whose property a
+-- point is on; the leash is its circle, which runs out over the road).
 function Kit.finish(b: B): { [string]: any }
 	local house = b.house
 	if not house.leash then
 		local r = math.sqrt((b.size.X / 2) ^ 2 + (b.size.Y / 2) ^ 2) + 2
 		house.leash = { center = b.frame.Position, radius = r }
+	end
+	if not house.plot then
+		house.plot = { cf = b.frame, size = b.size }
 	end
 	return house
 end

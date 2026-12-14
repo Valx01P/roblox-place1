@@ -32,7 +32,9 @@
 --   beside them), a little farther with your light (or your headlights) on, much less crouched in
 --   the dark; in a car as well. They come after you on foot at PURSUE (a sprint is 20), keep you in
 --   sight to CHASE_SIGHT at most once they're after you, and lose you LOSE seconds after losing
---   sight (then they look where they last saw you).
+--   sight (then they look where they last saw you). Someone only going by on the road or in a
+--   car, at no crime, named by no call and hunted by no car, they let pass (slate.passing:
+--   Residents' kit.passing, the witness rule everyone in town goes by).
 --   Wanted, the HUD's: each sighting keeps you wanted WANTED_TIME s (player attrs CareerWantedUntil,
 --   the server time it runs out, and CareerSpottedAt on a fresh sighting: client Career/Heat). Till
 --   then they sweep round where they lost you; when it runs out they've lost you (back to the
@@ -2321,12 +2323,32 @@ function slate.others(pos: Vector3?, but: Player?, r: number): boolean
 	return false
 end
 
+-- Going by: on the road or in a car out of doors, and at no crime (Residents' kit.passing: the
+-- one witness rule, the same for everyone in town). False when Residents can't say.
+function slate.passing(p: Player, at: Vector3): boolean
+	local residents = sibling("Residents")
+	local fn = residents and type(residents.kit) == "table" and residents.kit.passing
+	if type(fn) ~= "function" then
+		return false
+	end
+	local ok, yes = pcall(fn, p, at)
+	return ok and yes == true
+end
+
 -- Seen at it: in a house (not one's own: there are none) or carrying something heavy.
 local function caughtAtIt(p: Player, at: Vector3): boolean
 	return houseAt(at) ~= nil or p:GetAttribute("CarryingHeavy") == true
 end
 
 local function interested(o: Officer, p: Player, at: Vector3): boolean
+	-- (Someone going by on the road or in a car, at no crime, whom no call named and no car's out
+	-- hunting: he lets them pass, whatever he's out for. The lead, 2026-12-13: "if you're on the
+	-- road you shouldnt get the cops called on your if you're driving or walking or scootering
+	-- by". Once he's after them they're wanted on the HUD, which is no longer going by.)
+	local u = o.unit
+	if not wanted[p] and not u.suspects[p] and u.hunting ~= p and slate.passing(p, at) then
+		return false
+	end
 	if cleared[p] and not wanted[p] then
 		if not caughtAtIt(p, at) then
 			return false -- (they've done their time: nothing on them now)

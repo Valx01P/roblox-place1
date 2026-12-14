@@ -1439,6 +1439,9 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		floors = house.floors,
 		basement = house.basement,
 		leash = leash,
+		-- (The whole lot, its yard and drive: a rectangle about `cf`, `size` across and deep.
+		-- Residents' kit.onPlot: whose property a point is on.)
+		plot = { cf = frame * CFrame.new((lx0 + lx1) / 2, gy, (edge + back) / 2), size = V2(lx1 - lx0, back - edge) },
 		corners = house.corners,
 		cameras = house.cameras,
 		guardRoutes = beats,
@@ -2557,6 +2560,12 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 		table.insert(extra, { at = V2(e.X, e.Z), link = 2 })
 	end
 	out.Road = roadGraph(town, extra)
+	-- How far a world point is from the nearest road's centre line (Layout.roadDist: a turning
+	-- circle counts whole), and the carriageway's half width. Residents' kit.onRoad: who's on the road.
+	out.RoadDist = function(p: Vector3): number
+		return Layout.roadDist(plan, p.X - O.X, p.Z - O.Z)
+	end
+	out.RoadHalf = ROAD_HALF
 	local pin = W(POLICE_IN.X, G, POLICE_IN.Y)
 	out.PoliceIn = CFrame.lookAt(pin, W(850, G, -40))
 	out.Plots = plots

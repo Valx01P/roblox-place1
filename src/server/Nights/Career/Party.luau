@@ -3,11 +3,17 @@
 -- "guest"): this file plays the party around them. Music comes from its speakers (tagged
 -- "CareerSpeaker": diegetic, positional and muffled through walls on each client, the only music
 -- in the game), and the guests on the dance floor dance while the rest stand about.
---   "You can ruin their fun." The party panics on a gunshot or an explosion nearby, glass broken
---   or a door axed close by, a speaker broken (shoot it, bat it, throw something at it), or a
---   guest seeing a gun or an axe, or a guest knocked down in view (Residents watch for those two).
---   Then the music cuts, there's screaming, the guests scatter to the corners, and two or three of
---   them dial 911 at once, each one to be stopped (Residents.scatter).
+--   Whoever walks in is one more guest, whatever they look at or carry out (the lead, 2026-12-13:
+--   "if you go inside the party house, no one should call the cops, as, well, come on, it's a
+--   party, they should all keep having a good time"; Residents' kit.suspicion), until they hit
+--   someone there or fire on its ground: from then on they're to it what they'd be to any house.
+--   "You can ruin their fun." The party panics on a gunshot or an explosion on its own property,
+--   a car through its wall, a speaker broken (shoot it, bat it, throw something at it), or a
+--   guest seeing violence: someone shooting, a blast's thrower, a guest knocked down in view
+--   (Residents watch for those). Then the music cuts, there's screaming and the guests scatter to
+--   the corners; and for what one of them saw, two or three of them dial 911 at once, each one to
+--   be stopped (Residents.scatter). For what they only heard, or the music cut, nobody dials
+--   until they see who did it.
 --   If nobody died, a speaker still works and nobody's inside any more, after RESUME_AFTER
 --   seconds they put the music back on and carry on.
 -- No speaker in the map: one is set up at the dance floor (CreatorStore.Career.PartySpeaker if
@@ -31,10 +37,6 @@ local Party = {}
 local TAG = "CareerSpeaker"
 local MUSIC = { "CareerParty1", "CareerParty2" }
 local RESUME_AFTER = 150
-local GUNSHOT_NEAR = 70
-local BLAST_NEAR = 120
-local GLASS_NEAR = 35
-local AXE_NEAR = 30
 local BREAK_THROWN = 14 -- studs/s
 local BLAST = 12
 -- The classic R15 emote dances (Roblox's own Animate set, as Bystanders' idle and walk).
@@ -424,18 +426,21 @@ local function bashTick(b: Bash, t: number)
 	end
 end
 
--- Things that end a party, by ear.
+-- Things that end a party, by ear: a shot or a blast on its own property (kit.onTheirs: another
+-- house's trouble isn't theirs), or a car come through the wall. The music cuts and they run and
+-- scream; nobody dials for a sound (Residents.scatter: only for what one of them saw).
+-- (It was a shot within 70 studs of the front door, a blast within 120, glass within 35 or an
+-- axe within 30, each with its two or three calls. The lead, 2026-12-13: "if im at one house and
+-- start shooting in it, the other houses shouldnt be able to hear that going on"; glass and an
+-- axe now turn a few heads: Residents' `heard`.)
 local function heard(pos: Vector3, _radius: number, kind: string, source: Player?)
 	for _, b in bashes do
 		if b.panicked then
 			continue
 		end
-		local d = kit.nearHouse(b.house, pos)
 		if
-			(kind == "Gunshot" and d < GUNSHOT_NEAR)
-			or (kind == "Explosion" and d < BLAST_NEAR)
-			or (kind == "Glass" and d < GLASS_NEAR)
-			or (kind == "Axe" and d < AXE_NEAR)
+			((kind == "Gunshot" or kind == "Explosion") and kit.onTheirs(b.house, pos, source))
+			or (kind == "Crash" and kit.inHouse(b.house, pos))
 		then
 			Party.panic(b.house, pos, source, kind)
 		end
@@ -532,7 +537,7 @@ function Party.init(a: any, bb: any?)
 			end
 		end)
 	end
-	-- The guests panicked on their own (a gun seen, someone knocked down): the music stops too.
+	-- The guests panicked on their own (a shooting seen, someone knocked down): the music stops too.
 	Residents.onScatter(function(house: any)
 		local b = bashOf(house)
 		if b and not b.panicked then
