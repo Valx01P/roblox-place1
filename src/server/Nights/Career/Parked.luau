@@ -2,7 +2,8 @@
 -- Cars to steal (docs/CAREER.md, "Parked cars"). Every heist two or three of the Creator Store cars
 -- (ServerStorage.CreatorStore.Cars, never the job's FamilyCar) stand on driveways nothing else is
 -- on (Neighborhood's house.drive / driveTaken; never the party house's), nose in or backed in,
--- locked, keys gone. They're Career FreeCars like the job's: they wear, crash, burn and blow up
+-- locked, keys gone. At a home with a garage the car stands in the garage instead (house.
+-- garageBay). They're Career FreeCars like the job's: they wear, crash, burn and blow up
 -- (Career/Wrecks), and each has a trunk (Storage.attachCar).
 --   • In: a Lockpick on the driver's door ("Pick the lock", hold PICK_TIME s, less with the
 --     Locksmith perk: Shared.pickTime; silent, soft ticks only you hear, as at a door: Tools.
@@ -38,6 +39,11 @@ local Parked = {}
 
 local GROUP = "Career" -- (Session's FreeCar group: Wrecks' wear and blasts)
 local COUNT_MIN, COUNT_MAX = 2, 3
+-- A car in a garage (house.garageBay): the ray that finds the slab starts this far over it, under
+-- the ceiling (a driveway's starts 12 up), and the car is set down from this far over the slab (a
+-- driveway's from 2.5, which would put a pickup's roof in the garage's ceiling).
+local GARAGE_RAY_UP = 4
+local GARAGE_DROP = 1
 local PICK_TIME = 6
 local PICK_REACH = 6
 local ALARM_TIME = 24
@@ -181,12 +187,12 @@ local function hotwireSeconds(): number
 end
 
 -- The floor straight down from `p` (nil over nothing), skipping `skip`.
-local function groundAt(p: Vector3, skip: { Instance }): Vector3?
+local function groundAt(p: Vector3, skip: { Instance }, up: number?): Vector3?
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = skip
 	params.RespectCanCollide = true
-	local hit = workspace:Raycast(p + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), params)
+	local hit = workspace:Raycast(p + Vector3.new(0, up or 12, 0), Vector3.new(0, -40, 0), params)
 	return hit and hit.Position
 end
 
@@ -513,17 +519,73 @@ local function spawnAt(kind: string, cf: CFrame, house: any?): Entry?
 	return e
 end
 
--- A driveway's car: nose up it to the house, or (now and then) backed in.
-local function driveCF(drive: CFrame, skip: { Instance }): CFrame?
+-- Where a car is put down on a spot (house.drive, or house.garageBay with `garage`): nose up it
+-- to the house, or (now and then) backed in. On a driveway a little askew; in a garage square to
+-- it, the ray for the slab cast from under the ceiling and the car set down from just over the
+-- slab.
+local function driveCF(drive: CFrame, skip: { Instance }, garage: boolean?): CFrame?
 	local at = drive.Position
-	local g = groundAt(at, skip)
-	if not g then
+	local g = groundAt(at, skip, if garage then GARAGE_RAY_UP else nil)
+	if not g or (garage and math.abs(g.Y - at.Y) > 1) then
 		return nil
 	end
 	local toHouse = -drive.LookVector -- (the spot's Z runs up the drive: the house is behind it)
 	local look = if rng:NextNumber() < 0.35 then -toHouse else toHouse
-	local p = g + Vector3.new(0, 2.5, 0)
-	return CFrame.lookAt(p, p + flat(look)) * CFrame.Angles(0, rng:NextNumber(-0.06, 0.06), 0)
+	local p = g + Vector3.new(0, if garage then GARAGE_DROP else 2.5, 0)
+	local yaw = if garage then 0 else rng:NextNumber(-0.06, 0.06)
+	return CFrame.lookAt(p, p + flat(look)) * CFrame.Angles(0, yaw, 0)
+end
+
+-- Would a new car at `bay` come to rest on the garage's slab? FreeCar looks for the ground under a
+-- new car from 40 studs up (Sim's first probe), through whatever is marked CarIgnore: Neighborhood
+-- marks a garage's roof and ceiling (Houses.garage). Anything else over the bay, and it would land
+-- on that: the centre and about where the wheels go are tried.
+local function landsOnSlab(bay: CFrame, skip: { Instance }): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	local list = table.clone(skip)
+	for _, off in
+		{
+			Vector3.new(0, 40, 0),
+			Vector3.new(4.5, 40, 9),
+			Vector3.new(-4.5, 40, 9),
+			Vector3.new(4.5, 40, -9),
+			Vector3.new(-4.5, 40, -9),
+		}
+	do
+		local landed = false
+		for _ = 1, 8 do
+			params.FilterDescendantsInstances = list
+			local hit = workspace:Raycast(bay * off, Vector3.new(0, -60, 0), params)
+			if not hit then
+				break
+			elseif math.abs(hit.Position.Y - bay.Position.Y) < 1 then
+				landed = true
+				break
+			elseif hit.Instance == workspace.Terrain or not hit.Instance:GetAttribute("CarIgnore") then
+				break
+			end
+			table.insert(list, hit.Instance)
+		end
+		if not landed then
+			return false
+		end
+	end
+	return true
+end
+
+-- Where a car goes at this house: in its garage if it has one (and a car can be put there),
+-- else on its driveway.
+local function spotCF(h: any, skip: { Instance }): CFrame?
+	local bay = h.garageBay
+	if typeof(bay) == "CFrame" and landsOnSlab(bay, skip) then
+		local cf = driveCF(bay, skip, true)
+		if cf then
+			return cf
+		end
+	end
+	return driveCF(h.drive, skip)
 end
 
 local function spawnParked(out: any)
@@ -545,7 +607,7 @@ local function spawnParked(out: any)
 		if #entries >= want then
 			break
 		end
-		local cf = driveCF(h.drive, skip)
+		local cf = spotCF(h, skip)
 		if not cf then
 			continue
 		end

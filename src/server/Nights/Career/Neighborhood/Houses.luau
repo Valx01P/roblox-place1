@@ -1131,17 +1131,31 @@ local function porch(ctx: Ctx)
 	ctx.house.front = CFrame.lookAt(spot.Position, spot.Position - frame.LookVector)
 end
 
--- The detached garage beside a ranch house (open front, workbench and shelves inside).
+-- The garage's size (the lead, 2026-12-13: "the garage is way too small for the car"). It was
+-- 22 × 24 with 9-high walls and a doorway 7.2 high (5.8 under the rolled-up door); the biggest car
+-- Career/Parked leaves at a garage home, a pickup, is 10.6 wide, 9.7 tall and 26.6 long. Now that
+-- one stands in the bay with GARAGE_WALK clear on both sides and past its nose, and the doorway is
+-- over a stud taller than it. To undo: the old values.
+local GARAGE_W = 22 -- across (as it was: the lot's width and the driveway's line hang off it, Layout)
+local GARAGE_D = 36 -- front to back (was 24)
+local GARAGE_H = 12.2 -- its walls (was 9)
+local GARAGE_HEAD = 1.2 -- the wall over the doorway (was 1.6): the doorway is 10.8 high over the slab
+local GARAGE_CAR_W, GARAGE_CAR_L = 10.6, 26.6 -- the biggest car's footprint (the pickups')
+local GARAGE_BAY_Z = 16.6 -- the front wall's line → the bay's middle: a pickup's tail 3 inside the door
+local GARAGE_WALK = 2.5 -- kept clear all round the biggest car: no bench, shelf or loot nearer
+
+-- The detached garage beside a ranch house (open front, workbench and shelves inside, a bay for
+-- one car down the middle: `house.garageBay`, where Career/Parked stands it).
 local function garage(ctx: Ctx)
 	local t, frame = ctx.t, ctx.frame
 	local side = if ctx.spec.mirror then -1 else 1
-	local gx0, gx1 = t.w / 2 + 6, t.w / 2 + 28
+	local gx0, gx1 = t.w / 2 + 6, t.w / 2 + 6 + GARAGE_W
 	if side < 0 then
-		gx0, gx1 = -t.w / 2 - 28, -t.w / 2 - 6
+		gx0, gx1 = -t.w / 2 - 6 - GARAGE_W, -t.w / 2 - 6
 	end
-	local gz0, gz1 = -t.d / 2 + 2, -t.d / 2 + 26
+	local gz0, gz1 = -t.d / 2 + 2, -t.d / 2 + 2 + GARAGE_D
 	local gy = -FL
-	local h = 9
+	local h = GARAGE_H
 	local gw, gd = gx1 - gx0, gz1 - gz0
 	local cx, cz = (gx0 + gx1) / 2, (gz0 + gz1) / 2
 	local siding, mat = ctx.spec.siding, ctx.spec.sidingMaterial or M.WoodPlanks
@@ -1158,7 +1172,13 @@ local function garage(ctx: Ctx)
 		part(ctx.shell, Vector3.new(gw, h, 0.6), frame * CFrame.new(cx, gy + h / 2, z), siding, mat)
 	end
 	wallZ(gz1)
-	part(ctx.shell, Vector3.new(gw, 1.6, 0.6), frame * CFrame.new(cx, gy + h - 0.8, gz0), siding, mat)
+	part(
+		ctx.shell,
+		Vector3.new(gw, GARAGE_HEAD, 0.6),
+		frame * CFrame.new(cx, gy + h - GARAGE_HEAD / 2, gz0),
+		siding,
+		mat
+	)
 	-- Side walls; the one away from the house has a window.
 	local far = if side > 0 then gx1 else gx0
 	local near = if side > 0 then gx0 else gx1
@@ -1179,30 +1199,47 @@ local function garage(ctx: Ctx)
 	farPiece(wz0, wz1, OPEN.window.top, h)
 	local on = ctx.rng:NextNumber() < 0.7
 	window(ctx, false, far, side, wz0, wz1, gy, OPEN.window, 0, on)
-	-- The roll-up door, up.
+	-- The door, up: run back on its tracks under the ceiling, clear of the doorway. (It was a
+	-- 1.4-high roll hanging 1.4 below the head of the doorway.)
+	local roofFrom = #ctx.shell:GetChildren()
 	deco(
 		ctx.shell,
-		Vector3.new(gw - 1.6, 1.4, 0.3),
-		frame * CFrame.new(cx, gy + h - 2.3, gz0 + 0.7),
+		Vector3.new(gw - 1.6, 0.3, 9),
+		frame * CFrame.new(cx, gy + h - 0.75, gz0 + 5),
 		Color3.fromRGB(190, 186, 176),
 		M.Metal
 	)
 	gable(ctx, frame * CFrame.new(cx, 0, cz) * CFrame.Angles(0, math.pi / 2, 0), gd, gw, gy + h, 4, 1)
 	slab(ctx, gx0, gx1, gz0, gz1, gy + h, 0.3, paint, M.SmoothPlastic)
+	-- A car is put down in the bay from above: FreeCar looks for the ground under a new car from 40
+	-- studs up (Sim's first probe; a respawn's from 30), so over the bay everything is CarIgnore
+	-- (the roof, its gable ends, the ceiling, the door): it comes down through them onto the slab
+	-- instead of on the roof. (No car reaches them any other way.)
+	local shellParts = ctx.shell:GetChildren()
+	for i = roofFrom + 1, #shellParts do
+		shellParts[i]:SetAttribute("CarIgnore", true)
+	end
 	insideBox(ctx, frame * CFrame.new(cx, gy + h / 2, cz), Vector3.new(gw - 0.6, h - 0.4, gd - 0.6), 0)
-	ceilingLight(ctx, cx, gy + h - 0.3, cz, 20, on)
+	ceilingLight(ctx, cx, gy + h - 0.3, cz, 26, on) -- (range was 20: the room's bigger)
 	local room: Furniture.Room =
 		{ name = "garage", kind = "garage", x0 = gx0, x1 = gx1, z0 = gz0, z1 = gz1, y = gy + 0.2, floor = 0 }
 	local openings = {
 		{ axis = "z", c = gz0, a0 = gx0 + 0.5, a1 = gx1 - 0.5, kind = "arch", bottom = 0 },
 		{ axis = "x", c = far, a0 = wz0, a1 = wz1, kind = "window", bottom = 2.6 },
 	}
-	local f = Furniture.furnish(ctx.furniture, frame, room, openings :: any, nil, ctx.rng)
+	-- The bay: the biggest car's footprint and the walking room round it (less the 0.3 the
+	-- furnisher keeps off a taken rect itself). Nothing is stood there and no loot lies there.
+	local bayZ = gz0 + GARAGE_BAY_Z
+	local bx, bz = GARAGE_CAR_W / 2 + GARAGE_WALK - 0.3, GARAGE_CAR_L / 2 + GARAGE_WALK - 0.3
+	local bay = { x0 = cx - bx, x1 = cx + bx, z0 = bayZ - bz, z1 = bayZ + bz }
+	local f = Furniture.furnish(ctx.furniture, frame, room, openings :: any, { bay }, ctx.rng)
 	table.insert(ctx.house.rooms, { name = "garage", loot = f.loot, big = f.big, people = {}, floor = 0 })
 	for _, p in f.corners do
 		table.insert(ctx.house.corners, p)
 	end
 	ctx.house.garage = { x0 = gx0, x1 = gx1, z0 = gz0, z1 = gz1 }
+	-- Where a car stands in it: the bay's middle on the slab, the frame's axes (as `drive`'s).
+	ctx.house.garageBay = frame * CFrame.new(cx, gy + 0.2, bayZ)
 	solid(ctx, gx0 - SILL, gx1 + SILL, gz0 - 0.3, gz1 + 0.3)
 end
 
@@ -1397,9 +1434,10 @@ end
 -- Builds one house in `frame`. Returns the house record (docs/CAREER.md `out.Houses[i]`, minus
 -- `curb`, `kind`, `tier`, `leash` and `guardRoutes`, which the neighborhood sets from the lot)
 -- plus `frame`, `doorStates` (Search.door states: :set(true) opens one), `footprint`
--- (frame-local x0..x1 × z0..z1, garage and deck included) and `solids` (frame-local rectangles:
+-- (frame-local x0..x1 × z0..z1, garage and deck included), `solids` (frame-local rectangles:
 -- the walls out to their sills, the porch and its step, the garage, the deck, the back doors'
--- steps; the yard's bushes are stood clear of them).
+-- steps; the yard's bushes are stood clear of them) and, with a garage, `garageBay` (where a car
+-- stands in it: the bay's middle on the slab, the frame's axes).
 function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [string]: any }
 	local rng = Random.new(spec.seed)
 	local t = TEMPLATES[spec.template](spec)

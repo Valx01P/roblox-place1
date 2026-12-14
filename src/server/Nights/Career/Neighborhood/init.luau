@@ -1454,6 +1454,7 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		porchLight = house.porchLight,
 		drive = house.drive, -- (frame-aligned, on the ground, mid-driveway: its Z runs up it)
 		driveTaken = house.driveTaken, -- (an old car's parked there already)
+		garageBay = house.garageBay, -- (a garage home's: the middle of its garage's bay, on the slab; the same axes)
 	})
 	house.model:SetAttribute("HouseKind", kind)
 
