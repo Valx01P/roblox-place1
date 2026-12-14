@@ -266,6 +266,10 @@ end
 -- behind (the Handle), the rails, a bead round the outside and one round the opening, a liner,
 -- a boss on each corner (`bosses`: 0 none, 1 the corners, 2 the rails' middles and a crest too).
 -- Returns the model, its Handle and the canvas in the opening.
+--
+-- No two faces share a plane: the board sits inside the rails' depth, its back 0.04 short of
+-- theirs (flush, the two flickered through each other all over the back), and the beads stand
+-- in from the rails' edges instead of ending on them.
 local function framed(
 	w: number,
 	h: number,
@@ -279,27 +283,37 @@ local function framed(
 	local m = Instance.new("Model")
 	local D = 0.22
 	local sheen = if mat == METAL then 0.12 else 0
-	local handle = box(m, w - 0.06, h - 0.06, 0.08, 0, h / 2, 0.07, rgb(64, 48, 36), WOOD)
+	-- (the board: its rim is buried in the rails, its back shows 0.04 inside theirs)
+	local board = rgb(64, 48, 36)
+	local handle = box(m, w - 0.06, h - 0.06, 0.04, 0, h / 2, 0.05, board, WOOD)
 	for _, s in { -1, 1 } do
 		box(m, w, fw, D, 0, h / 2 + s * (h / 2 - fw / 2), 0, gold, mat, { rf = sheen })
 		box(m, fw, h - 2 * fw, D, s * (w / 2 - fw / 2), h / 2, 0, gold, mat, { rf = sheen })
-		-- (the bead round the outside, standing proud)
-		box(m, w, 0.05, 0.05, 0, h / 2 + s * (h / 2 - 0.025), -D / 2 - 0.02, bead, mat, { rf = sheen * 2 })
-		box(m, 0.05, h - 0.1, 0.05, s * (w / 2 - 0.025), h / 2, -D / 2 - 0.02, bead, mat, { rf = sheen * 2 })
-		-- (the bead round the opening, and the liner set back inside it)
-		box(m, w - 2 * fw + 0.08, 0.04, 0.04, 0, h / 2 + s * (h / 2 - fw + 0.02), -D / 2 - 0.012, bead, mat, {
+		-- (the bead round the outside, standing proud, 0.02 in from the rails' edge)
+		box(m, w - 0.04, 0.05, 0.06, 0, h / 2 + s * (h / 2 - 0.045), -D / 2 - 0.02, bead, mat, { rf = sheen * 2 })
+		box(m, 0.05, h - 0.14, 0.06, s * (w / 2 - 0.045), h / 2, -D / 2 - 0.02, bead, mat, { rf = sheen * 2 })
+		-- (the bead round the opening, lapping 0.02 over its edge, and the liner set back inside it)
+		box(m, w - 2 * fw + 0.04, 0.04, 0.05, 0, h / 2 + s * (h / 2 - fw), -D / 2 - 0.01, bead, mat, {
 			rf = sheen * 2,
 		})
-		box(m, 0.04, h - 2 * fw, 0.04, s * (w / 2 - fw + 0.02), h / 2, -D / 2 - 0.012, bead, mat, { rf = sheen * 2 })
+		box(m, 0.04, h - 2 * fw - 0.04, 0.05, s * (w / 2 - fw), h / 2, -D / 2 - 0.01, bead, mat, { rf = sheen * 2 })
 		box(m, w - 2 * fw, 0.06, 0.1, 0, h / 2 + s * (h / 2 - fw - 0.03), -0.03, liner)
 		box(m, 0.06, h - 2 * fw - 0.12, 0.1, s * (w / 2 - fw - 0.03), h / 2, -0.03, liner)
 	end
-	local z = -D / 2 - 0.03
+	-- The back, inside the recess: a hanging wire between two screw eyes, and the dealer's label.
+	local brass = rgb(150, 124, 70)
+	local wy, wx = h * 0.7, w / 2 - fw - 0.14
+	for _, s in { -1, 1 } do
+		zcyl(m, 0.03, 0.06, s * wx, wy, 0.082, brass, METAL, 0.1)
+		Kit.rod(m, Vector3.new(s * wx, wy, 0.092), Vector3.new(0, wy + 0.1, 0.092), 0.016, rgb(96, 92, 86), METAL)
+	end
+	box(m, math.min(0.6, w * 0.3), 0.3, 0.03, 0, h * 0.34, 0.075, rgb(214, 204, 178))
+	local z = -D / 2 - 0.035 -- (a boss's face stands 0.025 in front of the beads')
 	if bosses >= 1 then
 		for _, sx in { -1, 1 } do
 			for _, sy in { -1, 1 } do
 				local x, y = sx * (w / 2 - fw / 2), h / 2 + sy * (h / 2 - fw / 2)
-				zcyl(m, 0.07, fw * 1.25, x, y, z, gold, mat, sheen)
+				zcyl(m, 0.08, fw * 1.25, x, y, z, gold, mat, sheen)
 				ball(m, fw * 0.62, x, y, z - 0.02, bead, mat, sheen * 2)
 			end
 		end
@@ -307,13 +321,13 @@ local function framed(
 	if bosses >= 2 then
 		for _, s in { -1, 1 } do
 			local y = h / 2 + s * (h / 2 - fw / 2)
-			zcyl(m, 0.06, fw * 1.05, 0, y, z, gold, mat, sheen)
+			zcyl(m, 0.08, fw * 1.05, 0, y, z, gold, mat, sheen)
 			ball(m, fw * 0.5, 0, y, z - 0.02, bead, mat, sheen * 2)
 			for _, t in { -1, 1 } do
 				ball(m, fw * 0.36, t * fw * 0.8, y, z, bead, mat, sheen * 2)
 			end
 			local x = s * (w / 2 - fw / 2)
-			zcyl(m, 0.06, fw * 1.05, x, h / 2, z, gold, mat, sheen)
+			zcyl(m, 0.08, fw * 1.05, x, h / 2, z, gold, mat, sheen)
 			ball(m, fw * 0.5, x, h / 2, z - 0.02, bead, mat, sheen * 2)
 			for _, t in { -1, 1 } do
 				ball(m, fw * 0.36, x, h / 2 + t * fw * 0.8, z, bead, mat, sheen * 2)
@@ -344,13 +358,27 @@ local function flatScreen(w: number, sh: number, leg: number, round: boolean): (
 	local stand = rgb(120, 122, 130)
 	local y = leg + sh / 2
 	local handle = box(m, w, sh, 0.1, 0, y, 0, case)
-	box(m, w * 0.62, sh * 0.6, 0.12, 0, y - sh * 0.05, 0.1, rgb(28, 28, 32))
-	local pane = box(m, w - 0.1, sh - 0.16, 0.02, 0, y + 0.03, -0.055, rgb(30, 34, 46), SMOOTH, { rf = 0.1 })
+	local pane = box(m, w - 0.1, sh - 0.16, 0.03, 0, y + 0.03, -0.055, rgb(30, 34, 46), SMOOTH, { rf = 0.1 })
 	pane.CastShadow = false
 	screen(pane)
-	-- (the strip under the screen, and its standby light)
-	box(m, w, 0.03, 0.03, 0, leg + 0.015, -0.045, rgb(170, 172, 180), METAL, { rf = 0.2 })
-	box(m, 0.045, 0.02, 0.02, w / 2 - 0.2, leg + 0.045, -0.062, rgb(255, 60, 50), NEON)
+	-- (the strip under the screen, in from the case's edges, and its standby light)
+	box(m, w - 0.06, 0.03, 0.04, 0, leg + 0.04, -0.055, rgb(170, 172, 180), METAL, { rf = 0.2 })
+	box(m, 0.045, 0.016, 0.04, w / 2 - 0.2, leg + 0.04, -0.078, rgb(255, 60, 50), NEON)
+	-- The back: the electronics' hump with its vent slots, a panel of sockets, a rating label and
+	-- the mains lead's plug.
+	local hw, hh = w * 0.62, sh * 0.6
+	local hy = y - sh * 0.05
+	box(m, hw, hh, 0.12, 0, hy, 0.1, rgb(28, 28, 32))
+	for i = 0, 4 do
+		box(m, hw * 0.5, 0.025, 0.04, -hw * 0.18, hy + hh * 0.36 - i * 0.07, 0.162, rgb(12, 12, 14))
+	end
+	box(m, 0.34, 0.24, 0.04, hw * 0.3, hy - hh * 0.2, 0.162, rgb(92, 94, 100), METAL)
+	for i = 0, 2 do
+		box(m, 0.07, 0.04, 0.04, hw * 0.3 - 0.1 + i * 0.1, hy - hh * 0.2 + 0.05, 0.182, rgb(14, 14, 16))
+		zcyl(m, 0.04, 0.045, hw * 0.3 - 0.1 + i * 0.1, hy - hh * 0.2 - 0.05, 0.182, rgb(196, 160, 60), METAL)
+	end
+	box(m, 0.3, 0.16, 0.04, hw * 0.3, hy + hh * 0.26, 0.162, rgb(206, 206, 200))
+	box(m, 0.12, 0.09, 0.07, -hw * 0.36, hy - hh * 0.34, 0.185, rgb(20, 20, 22))
 	if round then
 		box(m, 0.22, leg + sh * 0.3, 0.1, 0, (leg + sh * 0.3) / 2, 0.14, stand, METAL)
 		ycyl(m, 0.05, 0.95, 0, 0.025, 0.1, stand, METAL)
