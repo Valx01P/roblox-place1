@@ -121,6 +121,18 @@ local function lerpGrade(a: { [string]: any }, b: { [string]: any }, k: number):
 	return g
 end
 
+-- The sky over the town: its lamps light the haze, so the night sky is a dim glow with the tree
+-- line and the roofs dark against it, not black (2026-12-13, the owner: "the ground is dark as
+-- it is, but maybe we can make the sky a bit brighter at night, like think light pollution, this
+-- is a town after all, it would also make it easier to see"). Only the air's colour and haze:
+-- nothing here lights the ground. The street, the woods and indoors share it, so the sky doesn't
+-- change as you step off the road or look out of a window. (Tried in Studio that day from the
+-- street: 0.9 less haze and the glow was a thin band on the horizon; a warmer colour, an olive
+-- sky; more density, fog over the houses across the road.)
+local SKY_FOG = Color3.new(0.42, 0.36, 0.33)
+local SKY_DECAY = Color3.new(0.3, 0.24, 0.2)
+local SKY_HAZE = 0.5 -- (on top of the place's own 1.7)
+
 -- Under the street lights: a cool moonlit night you can see across the road in, the lamps warm.
 local STREET = {
 	tint = Color3.new(0.94, 0.95, 1),
@@ -128,11 +140,12 @@ local STREET = {
 	contrast = 0.06,
 	brightness = 0.01,
 	density = -0.2,
-	haze = -1.0,
-	fog = Color3.new(0.12, 0.13, 0.17),
-	decay = Color3.new(0.06, 0.065, 0.085),
+	haze = SKY_HAZE,
+	fog = SKY_FOG,
+	decay = SKY_DECAY,
 	-- (lifted twice on 2026-12-11 and a touch again on 12-12: the user wants the street and the
-	-- houses across it readable without a flashlight. Still night: the sky and the fog stay dark.)
+	-- houses across it readable without a flashlight. Still night. The sky and the fog stayed
+	-- dark until 2026-12-13: SKY_FOG above.)
 	ambient = 8.3,
 	outdoor = Vector3.new(4.8, 4.95, 5.4),
 	exposure = 0.36,
@@ -149,10 +162,10 @@ local WOODS = {
 	saturation = -0.12,
 	contrast = 0.06,
 	brightness = 0,
-	density = -0.1,
-	haze = -0.4,
-	fog = Color3.new(0.1, 0.115, 0.15),
-	decay = Color3.new(0.05, 0.06, 0.08),
+	density = -0.2, -- (the street's, with the sky's glow: at -0.1 that colour is a mist over the trees)
+	haze = SKY_HAZE,
+	fog = SKY_FOG,
+	decay = SKY_DECAY,
 	ambient = 4.1, -- (a touch lighter, 2026-12-12, as the street)
 	outdoor = Vector3.new(3.0, 3.1, 3.55),
 	exposure = 0.22,
@@ -170,9 +183,9 @@ local INDOOR = {
 	contrast = 0.06,
 	brightness = 0.005,
 	density = -0.3,
-	haze = -1.5,
-	fog = Color3.new(0.1, 0.09, 0.08),
-	decay = Color3.new(0.05, 0.045, 0.04),
+	haze = SKY_HAZE, -- (the sky through the windows: the town's)
+	fog = SKY_FOG,
+	decay = SKY_DECAY,
 	ambient = 2.9,
 	outdoor = Vector3.new(0.9, 0.9, 0.95),
 	exposure = 0.06,
