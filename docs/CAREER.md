@@ -5241,3 +5241,67 @@ switch.
   the back and lifting off; J: off and gone; the rotor pack switched on and off the same
   way, and J after that the rotor pack again. `false`: the pack you bring is on your back
   the whole job, on or off.
+- **The tiers start over when the crew gets away, and tier 5 beaten locks the night to tier
+  5** (`TIER_RESET = true`, `Career/CopTiers.luau`; second batch of the agent's commits,
+  merged by the lead 2026-12-14). The owner: "if they're killed, then there's no more cops
+  that spawn until you cause trouble again and someone calls 911, but then once you do that,
+  only the level 5 cops will be sent after you for the rest of the night … if you were at say
+  level 3, and then you ran away and evaded the cops, then the next time the cops are called
+  it will restart at 1, if you were being attacked by level 5 and somehow evaded them as well
+  and didnt beat them all, then you will also restart at level 1". The response is one thing
+  for the whole crew. Up: every officer killed calls backup at the tier the dead have made.
+  Evaded: with nobody on the HUD's Wanted, every unit that has had 30 s at its scene goes
+  home at once (`EVADE_LOOK`); when the last has left with an officer alive, the dead are
+  counted from nought and the next call brings a cruiser (the pool gets two cars more each
+  time). Tier 5 beaten: every officer of the response's tier 5 units dead (two such units at
+  the most, `LAST_STAND`) and none on its way: nobody is sent, not the backup, not a
+  helicopter, and for 20 s no call at all is answered; the next call and every one after it
+  that night is answered by tier 5, and nothing starts the tiers over again. Seen by the
+  lead on the merged tree: a tier 5 unit forced on a standing test player; with the player
+  down the unit went home and `career tier` read "evaded: the last of 1 units left, 7
+  officers home alive: the tiers start over", tier 1 again. Note that being shot down counts
+  as getting away (the Wanted is off someone who is down): open to the owner. Debug: `career
+  police` says the tier and why, the lock and the response; `career tier 0|lock|unlock`,
+  `career earn <n>`. `false`: the tier only ever climbs.
+- **Tier 5's rocket officer** (`PRISM_ROCKET = true`, `Career/Launchers.luau`). The owner:
+  "level 5 cops may also have one person with a rocket launcher, this one tries to stay far
+  away and aim carefully". Half the units bring one (`ROCKET_CHANCE = 0.5`), a sixth officer.
+  He holds 60 studs off, backs away when you come nearer than 45 and steps round for a clear
+  line. He stands 2.2 s with a red sight line on you, a glint on your chest and a rising
+  tone, no words; then the rocket leaves for where you stood at 55 studs/s, a thing in the
+  air you can run from; 9 s between. The blast is the police's own: 0.6 of your health at
+  its middle over 15 studs. Seen by the lead: forced on (`career rocket on`), one aim, one
+  rocket, which went off 10 studs from a standing test player. `false`: no unit has one.
+- **Tier 5's plasma bomb launcher** (`PRISM_BOMB = true`, `Career/Launchers.luau`). The
+  owner: "as they load up the gun the area around them starts to glow green … takes like 5
+  seconds for them to charge it, but when they do, it's a devastating explosion with a huge
+  aoe and it releases green plasma residual fires in the area it striked that linger for a
+  minute and can burn you twice as bad as regular fire … that's if the main blast didnt take
+  you out", and "the green glow around the office should start glowing and increasing the
+  area while it charges fully … a huge green electric like explosion, maybe if you could have
+  some green electrical bolts coming out also, and then green fire, maybe it could spread
+  slowly over two times the area of the blast". Four units in ten bring one (`BOMB_CHANCE =
+  0.4`), rolled apart from the rocket officer. The charge is 5 s: a green light and dome
+  round him that grow steadily, bolts off the gun's cell, a climbing tone, no words. A
+  knock-down, his death or 1.5 s out of his sight ends it; a hit that only takes plate does
+  not. The bomb is lobbed at where you stand as it leaves. The blast: 1.2 of your health at
+  the middle falling evenly to 0.15 at 32 studs, green shells, a ring and bolts; no officer,
+  police car or wall is hurt. Then green fire: from 1.5 s on it runs out over the blast's
+  ground, creeps on to twice its area (45 studs) by 27 s and is out 60 s after the blast,
+  burning a player on foot at twice the game's fire (20 hp/s). Seen by the lead: forced on
+  (`career bomb on`), one charge of 5.03 s, one bomb, 81% of a standing test player's health,
+  and the picture shows the player down in a field of green fire seen from outside (the
+  blast's third-person view works with it). `false`: no unit has one.
+- **Laser guns for the top tiers** (`LASER_MINIGUN`, `LASER_RIFLE`, `LASER_RED`, all `true`,
+  `Career/Lasers.luau`). The owner: "for cops level 5, instead of a mini gun cop, they might
+  have a laser mini gun, which does more damage and also can set you on fire very briefly,
+  cops level 4 might just have a regular laser auto rifle, but not a minigun laser", and "i
+  was thinking the laser rifle lasers would be red … and for the laser mini gun for the level
+  5 cops it would also be red". Half the tier 5 units' minigun officers carry the laser
+  minigun: it fires and lands exactly as often as the minigun (the same row), the round that
+  wounds takes 5% of your health more, and one time in three you are alight 1.5 s (15 hp).
+  Half the elite units' riflemen carry the laser auto rifle: the automatic rifle's row, 3%
+  more to the round that wounds, never a burn. Their bolts and lit parts are red (255, 36,
+  30); the prism laser's rays and the plasma are as they were. Debug: `career laser [on|off|
+  chance|hit|burn|rifleon|rifleoff]`. Each `false`: that gun is never carried; `LASER_RED =
+  false`: amber, as they first were.
