@@ -7,6 +7,15 @@ local function id(n: number): string
 	return "rbxassetid://" .. n
 end
 
+-- What gives way to a car, or is run down by it, takes nothing off the car (2026-12-14, the owner:
+-- "if you hit a light pole or sign or male box or trashcan with your car ... it should do no
+-- damage to the car", "fences included", "and monsters too, no damage, and whatever other small
+-- objects you can run thru"). Read as Vehicles.Wreck.SoftWear by server Vehicles/FreeCar and
+-- Career/Ram, which have the list. true: as it was till then, every number below as written
+-- (Knock[kind].hp and perSpeed, Knock.WallWear on a fence, Body and Hurl on a creature, a crash
+-- into a fence as into any wall, and into the big one at 40 mph the car goes up).
+local SOFT_WEAR = false
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
@@ -172,6 +181,7 @@ Vehicles.SpeedUnit = "MPH"
 -- hard it went in head on (studs/s). Going explodeSpeed or more (Career: 40 mph) into something
 -- solid, at least HeadOn of it head on, and it goes up instead.
 Vehicles.Wreck = {
+	SoftWear = SOFT_WEAR, -- (the switch at the top of this file)
 	CrashFree = 9,
 	CrashMult = 1.15, -- (20 studs/s into a wall ≈ 13; 35 ≈ 30)
 	Body = 2, -- a person or a creature run down: Body + speed × BodyPerSpeed

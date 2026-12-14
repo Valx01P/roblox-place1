@@ -17,8 +17,9 @@
 --     under REST_SPEED) or after SETTLE s; at most LOOSE_MAX props in the air at once (the oldest
 --     is settled early: anchored if it's about down, else hidden), and one fallen out of the
 --     world is hidden. Every car drives through what's down (FreeCar.through). The car pays
---     Knock[kind]: a share of its speed and a little wear, a lamp post much the most; it's never
---     a crash into something solid, so it can't blow the car.
+--     Knock[kind]: a share of its speed, a lamp post much the most, and no wear (2026-12-14, the
+--     owner: "it should do no damage to the car"; with Shared.Vehicles' SOFT_WEAR on, a little
+--     wear too, as it was); it's never a crash into something solid, so it can't blow the car.
 --     A lamp's light goes with it for the night: every Light in it off, its neon lens dark glass,
 --     its head off the town's list of lit spots (out.StreetLights) and marked Dead (client
 --     Career/World: no flicker, no buzz; nothing else ever switches a street lamp).
@@ -73,6 +74,21 @@
 --     more cost; then nothing for Knock.Again s from the first (a car grinding on into a house
 --     chews it a bite at a time). A building's piece that's loose already (in the air, coming
 --     down) is no wall to a car at all.
+--   • What takes no wear off the car (isSoft; 2026-12-14, the owner: "fences included", "and
+--     whatever other small objects you can run thru"; Shared.Vehicles' SOFT_WEAR on: as it was,
+--     all of it below costs what a wall costs). The street furniture above; a fence (isFence: a
+--     yard's rails, chain link and boards, the old house's split rails and gate, the field's, base
+--     camp's and the lobby's chain link); a hedge, anywhere; and the little things that stand in
+--     a yard or a landmark's grounds (isLittle: one part under LITTLE studs the longest way, or
+--     no thicker than THIN, a tree's trunk never: a sofa, a mattress, bin bags, a planter, an ice
+--     chest, a gate pier, a price sign and its legs). In a building's lot on a job the fence, the
+--     hedge and the little things break and are driven through as before, with the speed a hit
+--     costs and none of its wear: a hit's wear is paid at the first thing it meets that's none of
+--     them, the house's wall behind the fence. Any of them that's a wall to a car (the field's
+--     fence, the park's hedge and the chain link always; the rest off a job, or met too slowly to
+--     give) stops it as a wall does, bounce and bang, but takes nothing off it and can't blow it
+--     (FreeCar.onSoft). Glass, a pump, a car and a rich lot's brick wall are never soft. What
+--     happens to the thing hit is as it was.
 --   Ram.blowable(part) -> boolean · Ram.blow(part, by, from, look) -> boolean   (the axe's)
 --   Debug: `night prop` (how many of each kind, whole and down, the bins let go, and the nearest)
 --   · `night prop break` (the nearest one standing goes down, thrown the way you face; on a job;
@@ -138,6 +154,18 @@ local BIN_BUMP: { any } = { "PropBump", 0.4, 1.3, 2 }
 local BLOW = 36
 local BLOW_NOISE = 60
 local BLOWN = { Mailbox = true, Bin = true }
+-- A fence's parts, by the names the builders give them and what they're put in (Neighborhood's
+-- fence, chainlink and privacyFence in a house's Yard; its field's rails; Abandoned's FencePosts
+-- and gate in its Grounds). Base camp's and the lobby's chain link is one Model, "Fence".
+local FENCE_PART = { Post = true, Rail = true, Mesh = true, Boards = true }
+local FENCE_IN = { Yard = true, Field = true }
+local OLD_FENCE = { FencePost = true, Gate = true } -- (the old house's, in its Grounds)
+local OLD_RAIL = 0.31 -- (its split rails have no name: a wooden beam no thicker than this, either way)
+local LOT = { Yard = true, Grounds = true } -- what stands outside a building, on its lot
+local LITTLE = 8 -- studs, the longest way: a part of a lot's smaller than this is a little thing
+local THIN = 1 -- studs across, both ways: or one no thicker than this, however long (a sign's leg)
+local HEDGE = "Hedge" -- (a rich yard's, the park's, a landmark's: Neighborhood, LandmarkKit.hedge)
+local HARD = { Collider = true, Wall = true } -- never little: a tree's trunk, a brick wall's short run
 
 type Saved = {
 	cf: CFrame,
@@ -178,8 +206,9 @@ type Bin = {
 	pass: Instance?, -- its PathfindingModifier (from the first time it's let go till it's home)
 }
 -- One hit on a building, a car: when its first bite was, how hard (0 at Knock.Wall .. 1 at
--- WallFast), the pieces left of it, the bites taken, and whether the car's paid for it.
-type Hit = { t: number, k: number, left: number, bites: number, paid: boolean }
+-- WallFast), the pieces left of it, the bites taken, and whether the car's paid for it: its speed
+-- (`paid`, at the first thing met) and its wear (`wear`: at the first thing met that costs any).
+type Hit = { t: number, k: number, left: number, bites: number, paid: boolean, wear: boolean }
 
 local Game: any = nil
 local out: any = nil
@@ -228,6 +257,49 @@ end
 local function crashWear(into: number): number
 	local W = Vehicles.Wreck
 	return math.max(0, into - W.CrashFree) * W.CrashMult
+end
+
+-- A fence's part (FENCE_PART and the rest, above).
+local function isFence(part: BasePart): boolean
+	local holder = part.Parent
+	if not holder then
+		return false
+	end
+	local name, into = part.Name, holder.Name
+	if into == "Fence" or (FENCE_PART[name] and FENCE_IN[into]) then
+		return true
+	elseif into ~= "Grounds" or holder:FindFirstChild("FencePost") == nil then
+		return false
+	end
+	return OLD_FENCE[name] == true
+		or (
+			name == "Part"
+			and part.Material == Enum.Material.Wood
+			and part.Size.X <= OLD_RAIL
+			and part.Size.Y <= OLD_RAIL
+		)
+end
+
+-- A little thing on a building's lot: a part under LITTLE studs the longest way, or no thicker
+-- than THIN however long (a sign's leg, a flagpole), in its Yard or its Grounds (in a Model there
+-- or not: a sofa, a mattress, bin bags, a planter). Never a tree's trunk (Nature's "Collider"),
+-- however small the tree, nor a piece of a brick wall (HARD).
+local function isLittle(part: BasePart): boolean
+	local s = part.Size
+	local long, short = math.max(s.X, s.Y, s.Z), math.min(s.X, s.Y, s.Z)
+	if HARD[part.Name] or (long >= LITTLE and s.X + s.Y + s.Z - long - short > THIN) then
+		return false
+	end
+	local x = part.Parent
+	for _ = 1, 4 do
+		if not x or x == workspace then
+			return false
+		elseif LOT[x.Name] then
+			return true
+		end
+		x = x.Parent
+	end
+	return false
 end
 
 -- The Model tagged `tag` that `part` is in, if any.
@@ -303,6 +375,27 @@ local function standing(p: Prop): boolean
 		and m.Anchored
 		and (m.Position - p.home.Position).Magnitude < 0.1
 		and m.CFrame.UpVector:Dot(p.home.UpVector) > 0.999
+end
+
+-- Is `part` one of the things that take nothing off a car (the header; FreeCar.onSoft's, and
+-- ramWall's)? Street furniture, a fence, a hedge, a little thing on a lot. Never glass, a pump or
+-- a car, whatever their size. (Asked only with Vehicles.Wreck.SoftWear off.)
+local function isSoft(part: BasePart): boolean
+	if propOf[part] or tagged(part, TAG) then
+		return true
+	elseif
+		part:GetAttribute("CarSmash")
+		or CollectionService:HasTag(part, "CareerWindow")
+		or tagged(part, PUMP_TAG)
+		or tagged(part, COP_TAG)
+	then
+		return false
+	end
+	local Wrecks = sibling("Wrecks")
+	if Wrecks and typeof(Wrecks.oldCar) == "function" and (Wrecks.oldCar(part)) ~= nil then
+		return false
+	end
+	return isFence(part) or isLittle(part) or part.Name == HEDGE
 end
 
 local function forget()
@@ -845,7 +938,9 @@ end
 -- the bite took is debris; what it left standing in the car's way (the bite's had its share, or
 -- it's something Demolish leaves be: a floor's edge, a settled heap) is passed through all the
 -- same, and solid again once the car's clear of it (solidLater). It costs K.WallSlow of the speed
--- and K.WallWear hp a hit, once. What FreeCar's told (onKnock's): nil, it stays a wall (too slow).
+-- and K.WallWear hp a hit, once: the speed at the first thing met, the wear at the first that
+-- isn't a fence or a little thing on the lot (isSoft), so a hit that's all fence costs none. What
+-- FreeCar's told (onKnock's): nil, it stays a wall (too slow).
 local function solidLater(part: BasePart, car: Model)
 	local function check(tries: number)
 		if not part.Parent or not part.Anchored or not part.CanCollide then
@@ -890,9 +985,9 @@ local function ramWall(
 		end
 		-- A new hit: so many pieces, so far round and flung so hard, by how fast it's going.
 		local k = math.clamp((speed - K.Wall) / (K.WallFast - K.Wall), 0, 1)
-		h = { t = now, k = k, left = math.floor(lerp(K.Parts, k) + 0.5), bites = 0, paid = false }
+		h = { t = now, k = k, left = math.floor(lerp(K.Parts, k) + 0.5), bites = 0, paid = false, wear = false }
 		hits[car] = h
-		last = { car = car.Name, speed = speed, into = into, parts = 0, bites = 0, paid = false }
+		last = { car = car.Name, speed = speed, into = into, parts = 0, bites = 0, paid = false, hp = 0 }
 	end
 	local l = last
 	if h.bites < K.Bites and h.left > 0 then
@@ -924,16 +1019,25 @@ local function ramWall(
 	if part.Parent and part.Anchored and part.CanCollide then
 		solidLater(part, car)
 	end
+	-- (The hit's wear: once, and not for a fence or a little thing on the lot.)
+	local wear = 0
+	if not h.wear and (Vehicles.Wreck.SoftWear or not isSoft(part)) then
+		h.wear = true
+		wear = K.WallWear
+		if l then
+			l.hp = wear
+		end
+	end
 	if h.paid then
-		return 0, 0, nil
+		return 0, wear, nil
 	end
 	h.paid = true
 	if l then
-		l.paid, l.after, l.hp = true, speed * (1 - K.WallSlow), K.WallWear
+		l.paid, l.after = true, speed * (1 - K.WallSlow)
 	end
 	-- (Heard and felt as the crash it is when it went in hard; a knock when it only clipped it.
 	-- true: a wall. A runaway going fast enough to blow still does: FreeCar's knock.)
-	return K.WallSlow, K.WallWear, if into >= K.WallFelt then into else nil, true
+	return K.WallSlow, wear, if into >= K.WallFelt then into else nil, true
 end
 
 -- FreeCar's question (onKnock): `part`, solid, in the way of `car` going `vel` (flat), met `at`,
@@ -966,7 +1070,9 @@ local function onKnock(
 			end
 			knockDown(p, vel, at, car:GetPivot().Position)
 			local cost = K[p.kind]
-			return cost.slow, cost.hp + speed * cost.perSpeed, if p.kind == "Lamp" then speed * 0.6 else nil
+			-- (Its share of the speed, and no wear; Vehicles.Wreck.SoftWear on: the wear too.)
+			local wear = if Vehicles.Wreck.SoftWear then cost.hp + speed * cost.perSpeed else 0
+			return cost.slow, wear, if p.kind == "Lamp" then speed * 0.6 else nil
 		end
 		-- (One a blast has thrown about: a building's loose piece, or what's left of one, below.)
 	end
@@ -1106,6 +1212,11 @@ function Ram.init(game_: any, out_: any?, ctx_: any?)
 	end
 	FreeCar = fc
 	FreeCar.onKnock(onKnock)
+	-- (What's soft and still a wall to a car, a fence, a lamp post off a job: nothing off the car
+	-- for running into it.)
+	if typeof(fc.onSoft) == "function" then
+		fc.onSoft(isSoft)
+	end
 end
 
 -- A job's start: the town as built, and every prop in it taken as it stands.

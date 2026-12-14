@@ -50,6 +50,7 @@ local BIG = { Bigfoot = true }
 local SMASH_SPEED = 8 -- studs/s: faster than this, glass in the way (CarSmash / CareerWindow) breaks
 local KILL_SPEED = 26 -- studs/s: a person hit this fast is killed, slower only knocked flat
 local HURL_COOLDOWN = 2.5
+local HURL_SOFT = 3 -- s after a creature throws a car: nothing it lands on or into takes anything off it
 -- FreeCar.onSmash(fn(part, carModel, speed, driver?)): a night that has breakable glass (Career's
 -- Handling) breaks it; with nothing registered glass is just a wall. FreeCar.onBigHit(fn(model,
 -- carModel)): a night's monsters react to being driven into (a roar, a swing).
@@ -59,6 +60,11 @@ local bigHitHandlers: { (Model, Model) -> () } = {}
 -- street furniture knocked down, a building's wall broken in). world.knock, further down, has what
 -- it costs the car.
 local knockHandlers: { (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?) } = {}
+-- FreeCar.onSoft(fn(part) -> boolean): something solid a night says is soft (Career/Ram: a fence,
+-- a lamp post, a little thing in a yard). It's a wall still, the car stops against it with a
+-- crash's bounce and sound, but it takes nothing off the car and can't blow it. Asked only with
+-- Shared.Vehicles.Wreck.SoftWear off.
+local softHandlers: { (BasePart) -> boolean } = {}
 -- Wear and wrecks (opt-in: FreeCar.setDamage(group, cfg), or the spawn opts hp / explodeSpeed).
 -- FreeCar.onExplode(fn(car, pos, speed, dead, driver?)): a night's own part of a car going up.
 type DamageCfg = { hp: number?, explodeSpeed: number? }
@@ -371,6 +377,61 @@ end
 
 local world = {}
 
+-- The creature `part` is the body of, alive: one of Minions' (the big one is the only kind that's
+-- something to hit: isIgnorable), or a night's monster.
+local function creatureOf(part: BasePart): Model?
+	local x: Instance? = part.Parent
+	while x and x ~= workspace do
+		if x:IsA("Model") and x:GetAttribute("Minion") ~= nil then
+			return x
+		end
+		x = x.Parent
+	end
+	if Game and Game.Monster and Game.Monster.models then
+		for _, model in Game.Monster.models() do
+			if part:IsDescendantOf(model) then
+				return model
+			end
+		end
+	end
+	return nil
+end
+
+-- Is `inst` what a night says is soft (FreeCar.onSoft: a fence, a lamp post)?
+local function isSoft(inst: BasePart): boolean
+	for _, fn in softHandlers do
+		local ok, soft = pcall(fn, inst)
+		if ok and soft == true then
+			return true
+		end
+	end
+	return false
+end
+
+-- What the car being stepped (world.by) ran into this step that didn't give: something soft
+-- (c.metSoft: a creature's body, c.metBy, or a night's fence) or anything else (c.metHard: `inst`
+-- nil is the terrain). Only what Sim takes for a wall: a face that looks up is ground to it.
+-- stepCar reads them once Sim's done: a crash or a scrape against nothing but soft things costs
+-- the car nothing, and a creature it ran into throws it (creatures). With Wreck.SoftWear on
+-- nothing's soft: the old rules.
+local function met(inst: BasePart?, n: Vector3, terrain: boolean)
+	local c = world.by
+	if not c or n.Y >= (if terrain then 0.8 else 0.72) then
+		return
+	end
+	if inst and not Vehicles.Wreck.SoftWear then
+		local by = creatureOf(inst)
+		if by then
+			c.metSoft, c.metBy = true, by
+			return
+		elseif isSoft(inst) then
+			c.metSoft = true
+			return
+		end
+	end
+	c.metHard = true
+end
+
 function world.ground(origin: Vector3, length: number): (number?, Vector3?, string?)
 	local r = cast(origin, Vector3.new(0, -length, 0), groundParams)
 	if not r then
@@ -391,8 +452,10 @@ function world.sweep(cf: CFrame, size: Vector3, disp: Vector3, terrain: boolean)
 		end
 		local inst = r.Instance
 		if terrain or not inst:IsA("BasePart") then
+			met(nil, r.Normal, terrain)
 			return r.Distance, r.Normal
 		elseif not isIgnorable(inst) and not world.knock(inst, r.Position, r.Normal) then
+			met(inst, r.Normal, false)
 			return r.Distance, r.Normal -- (solid, and it doesn't give: world.knock, with the wear)
 		end
 		addIgnored(inst)
@@ -973,6 +1036,7 @@ local function hurl(c: any, by: Model, now: number)
 		return
 	end
 	c.hurlT = now + HURL_COOLDOWN
+	c.thrownT = now + HURL_SOFT
 	local s = c.sim
 	local away = s.pos - by:GetPivot().Position
 	away = Vector3.new(away.X, 0, away.Z)
@@ -1011,6 +1075,15 @@ end
 -- at explodeSpeed or more is something else: it goes up. Whoever's inside is thrown out of it,
 -- flung and badly hurt (dead only if they were hurt already); the shell is thrown on real physics (it rolls, it flips) and stays where it lands, a
 -- burnt-out wreck for the rest of the night. The night does the fire and the blast (onExplode).
+-- With Wreck.SoftWear off (Shared.Vehicles, 2026-12-14: "monsters too, no damage"; "fences
+-- included") two of those take nothing off the car and can't blow it: a creature of any kind (one
+-- run down still dies and still takes a tenth of the car's speed; Bigfoot and the teacher still
+-- throw the car and everyone in it, at any speed now, where at explodeSpeed or more it went up
+-- on them: their body's a crash that costs nothing, creatureOf, and so is whatever the car comes
+-- down on or into for HURL_SOFT s after the throw), and a crash or a scrape against nothing but
+-- what a night calls soft (onSoft: Career's fences, its street furniture and the little things in
+-- a yard, when they're a wall to it), which stops the car as any wall does. People run down,
+-- glass, every other landing, wall, rock, tree and car: as ever.
 
 local WR = Vehicles.Wreck
 local function crashDamage(hit: number): number
@@ -1088,6 +1161,13 @@ local function hurt(c: any, amount: number)
 	elseif c.hp / c.hpMax < WR.SmokeBelow and not c.smoking then
 		c.smoking = true
 		hoodSmoke(c, false)
+	end
+end
+
+-- The wear a creature costs (run down, or one that throws the car): none with Wreck.SoftWear off.
+local function creatureHurt(c: any, amount: number)
+	if WR.SoftWear then
+		hurt(c, amount)
 	end
 end
 
@@ -1386,8 +1466,9 @@ end
 
 -- Creatures in the car's path: knocked dead at speed (`BIG` kinds and the teacher throw it
 -- instead). They're driven through (isIgnorable), so this is what stops them; slower than that
--- they're kept out of its body (wayOut).
-local function creatures(c: any, now: number, speed: number)
+-- they're kept out of its body (wayOut). `struck`: one whose body the car ran into this step
+-- (c.metBy, Wreck.SoftWear off): in its path wherever the crash left the two of them.
+local function creatures(c: any, now: number, speed: number, struck: Model?)
 	local s = c.sim
 	local box = s.spec.box
 	local x0, x1, z0, z1 = box.min.X - 1.4, box.max.X + 1.4, box.min.Z - 1.4, box.max.Z + 1.4
@@ -1405,7 +1486,9 @@ local function creatures(c: any, now: number, speed: number)
 				continue
 			end
 			local root = (model :: Model).PrimaryPart
-			if not root or (root.Position - s.pos).Magnitude > 22 or not inBox(root.Position) then
+			if not root then
+				continue
+			elseif model ~= struck and ((root.Position - s.pos).Magnitude > 22 or not inBox(root.Position)) then
 				continue
 			end
 			-- (Summoned by someone in it: at their heel, so under the car. Theirs: left be.)
@@ -1439,18 +1522,19 @@ local function creatures(c: any, now: number, speed: number)
 			end
 			c.pedT[model] = now + 0.6
 			if BIG[kind] then
-				if blows(c, speed, speed) then
+				-- (Wreck.SoftWear off: a creature never blows the car. It's thrown, whatever the speed.)
+				if WR.SoftWear and blows(c, speed, speed) then
 					explode(c, root.Position, speed, nil)
 					return
 				elseif speed > 9 then
 					hurl(c, model, now)
-					hurt(c, WR.Hurl)
+					creatureHurt(c, WR.Hurl)
 				end
 			elseif speed > 9 then
 				Game.Minions.damage(model, s.pos, 999, driver, { source = "Car" })
 				fire("Thud", c, root.Position, speed)
 				impact(c, root.Position, speed)
-				hurt(c, WR.Body + speed * WR.BodyPerSpeed)
+				creatureHurt(c, WR.Body + speed * WR.BodyPerSpeed)
 				s.vel *= 0.9
 			end
 		end
@@ -1461,13 +1545,13 @@ local function creatures(c: any, now: number, speed: number)
 				continue -- (lying in the road: driven over)
 			end
 			local pos = model:GetPivot().Position
-			if (pos - s.pos).Magnitude < 22 and inBox(pos + Vector3.new(0, 2.5, 0)) then
-				if blows(c, speed, speed) then
+			if model == struck or ((pos - s.pos).Magnitude < 22 and inBox(pos + Vector3.new(0, 2.5, 0))) then
+				if WR.SoftWear and blows(c, speed, speed) then
 					explode(c, pos, speed, nil)
 					return
 				end
 				hurl(c, model, now)
-				hurt(c, WR.Hurl)
+				creatureHurt(c, WR.Hurl)
 			end
 		end
 	end
@@ -1727,7 +1811,7 @@ local function stepCar(c: any, dt: number)
 	local preSpeed = Vector3.new(s.vel.X, 0, s.vel.Z).Magnitude -- (before a crash takes it away)
 	-- (What gives to it this step is its doing: world.knock. And what it came out of that going is
 	-- what anything solid behind it was hit at.)
-	world.by, c.knockV = c, nil
+	world.by, c.knockV, c.metSoft, c.metHard, c.metBy = c, nil, false, false, nil
 	Sim.step(s, si, world, dt)
 	world.by = nil
 	if c.knockV then
@@ -1738,8 +1822,14 @@ local function stepCar(c: any, dt: number)
 		recoverLost(c)
 		return
 	end
+	-- (Nothing in its way this step but what's soft, a fence or a creature's body: it's stopped by
+	-- it as by any wall, heard and felt, but nothing comes off the car and it can't go up of it. And
+	-- one a creature's just thrown, nobody in it: whatever it comes down on or into is the
+	-- creature's doing, and costs it nothing either. Wreck.SoftWear off.)
+	local thrown = not WR.SoftWear and (c.thrownT or 0) > now
+	local soft = thrown or (c.metSoft and not c.metHard)
 	if s.crash > 0 then
-		if blows(c, preSpeed, s.crash) then
+		if not soft and blows(c, preSpeed, s.crash) then
 			local n = s.crashN
 			local box = s.spec.box
 			local front = Sim.pose(s):PointToWorldSpace(Vector3.new(0, box.max.Y * 0.5, box.min.Z))
@@ -1749,18 +1839,24 @@ local function stepCar(c: any, dt: number)
 		fire("Crash", c, c.rig.Root.Position, s.crash)
 		noise(c, N.Crash, driver, "Crash")
 		callback(c.opts.onCrash, c.api, s.crash)
-		hurt(c, crashDamage(s.crash))
+		if not soft then
+			hurt(c, crashDamage(s.crash))
+		end
 	elseif s.scrape > 3 and now - c.scrapeT > 0.4 then
 		c.scrapeT = now
 		fire("Scrape", c, s.scrape)
 		if s.scrape > 6 then
 			noise(c, N.Scrape, driver)
-			hurt(c, WR.Scrape)
+			if not soft then
+				hurt(c, WR.Scrape)
+			end
 		end
 	end
 	if s.land > T.LandSoft then
 		fire("Land", c, s.land)
-		hurt(c, math.max(0, s.land - WR.LandFree) * WR.LandMult)
+		if not thrown then
+			hurt(c, math.max(0, s.land - WR.LandFree) * WR.LandMult)
+		end
 	end
 	if s.splash > 2 and not s.deep then
 		fire("Splash", c, c.rig.Root.Position, s.splash, false)
@@ -1776,7 +1872,7 @@ local function stepCar(c: any, dt: number)
 	end
 	if not c.sinking then
 		pedestrians(c, now)
-		creatures(c, now, math.max(preSpeed, Vector3.new(s.vel.X, 0, s.vel.Z).Magnitude))
+		creatures(c, now, math.max(preSpeed, Vector3.new(s.vel.X, 0, s.vel.Z).Magnitude), c.metBy)
 	end
 end
 
@@ -2477,6 +2573,14 @@ end
 type Knock = (BasePart, Model, Vector3, Vector3, number, Player?) -> (number?, number?, number?, boolean?)
 function FreeCar.onKnock(fn: Knock)
 	table.insert(knockHandlers, fn)
+end
+
+-- Something solid a night says is soft (Career/Ram: a fence, a lamp post, a little thing in a
+-- yard): fn(part) -> boolean. A car that runs into nothing but soft things is stopped as by any
+-- wall, with a crash's bounce and sound, and takes no wear for it and never goes up of it. Asked
+-- only while Shared.Vehicles.Wreck.SoftWear is off; with it on nothing's soft.
+function FreeCar.onSoft(fn: (BasePart) -> boolean)
+	table.insert(softHandlers, fn)
 end
 
 -- Every part of `inst` (itself too) driven through by every car from now on (`on`), or back to
