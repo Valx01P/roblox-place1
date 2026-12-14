@@ -16,6 +16,8 @@ class Bridge:
         self.next_id = 100
         self.proc = None
         self.studio_id = None
+        self.want = None      # the window name last asked for with __studio__ (None: whichever is first)
+        self.missing = None   # that name, while no open window has it: calls are refused, not re-aimed
         self.needs_id = set()
         self.start()
 
@@ -58,6 +60,12 @@ class Bridge:
             return None
 
     def find_studio(self, want=None):
+        """The open window whose name holds `want`; with no `want`, the first one listed.
+
+        A named window that is not open gives None, never another window in its place. Until
+        2026-12-14 it fell back to the first window: a "stop the playtest" meant for a test
+        window that was not open yet went to the owner's own playtest and stopped it.
+        """
         end = time.time() + 25
         while time.time() < end:
             r = self.rpc("tools/call", {"name": "list_roblox_studios", "arguments": {}}, 15)
@@ -70,26 +78,37 @@ class Bridge:
                 for s in studios:
                     if want and want.lower() in s.get("name", "").lower():
                         pick = s
-                pick = pick or studios[0]
-                self.studio_id = pick["id"]
-                return pick
+                if not want:
+                    pick = studios[0]
+                if pick:
+                    self.studio_id = pick["id"]
+                    self.missing = None
+                    return pick
+                if want:
+                    break  # windows are open, none by that name: say so now
             time.sleep(1)
+        if want:
+            self.missing = want
         return None
 
     def call(self, tool, args, timeout):
         if self.proc.poll() is not None:
             self.start()
-        if tool in self.needs_id and "studio_id" not in args:
-            if not self.studio_id and not self.find_studio():
+        ours = tool in self.needs_id and "studio_id" not in args
+        if ours:
+            if self.missing and not self.find_studio(self.missing):
+                return {"error": {"message": "no Studio window named %r is open; nothing was sent (pick one with __studio__)" % self.missing}}
+            if not self.studio_id and not self.find_studio(self.want):
                 return {"error": {"message": "no Roblox Studio instance connected"}}
             args = dict(args, studio_id=self.studio_id)
         r = self.rpc("tools/call", {"name": tool, "arguments": args}, timeout)
         if r is None:
             return {"error": {"message": "timeout after %ss" % timeout}}
-        # a stale studio id (Studio restarted): look it up again once
+        # a stale studio id (Studio restarted): look the same window up again once. Only for the
+        # daemon's own window: a call that named its window (STUDIO_ID) is never sent to another.
         txt = json.dumps(r)
-        if tool in self.needs_id and ("studio" in txt.lower() and any(k in txt.lower() for k in ("not found", "no studio", "invalid studio", "is not connected"))):
-            if self.find_studio():
+        if ours and ("studio" in txt.lower() and any(k in txt.lower() for k in ("not found", "no studio", "invalid studio", "is not connected"))):
+            if self.find_studio(self.want):
                 args = dict(args, studio_id=self.studio_id)
                 r = self.rpc("tools/call", {"name": tool, "arguments": args}, timeout) or {"error": {"message": "timeout"}}
         return r
@@ -114,7 +133,13 @@ def serve():
             req = json.loads(buf)
             if req.get("tool") == "__studio__":
                 b.studio_id = None
-                res = {"result": {"content": [{"type": "text", "text": json.dumps(b.find_studio(req.get("args", {}).get("name")))}]}}
+                b.want = req.get("args", {}).get("name") or None
+                b.missing = None
+                pick = b.find_studio(b.want)
+                if pick is None and b.want:
+                    res = {"error": {"message": "no Studio window named %r is open; calls are refused until one is picked" % b.want}}
+                else:
+                    res = {"result": {"content": [{"type": "text", "text": json.dumps(pick)}]}}
             else:
                 res = b.call(req["tool"], req.get("args", {}), req.get("timeout", 180))
             c.sendall((json.dumps(res) + "\n").encode())

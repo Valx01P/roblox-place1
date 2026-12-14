@@ -73,6 +73,11 @@ there are no doubled templates to clear (step 6).
   (`ps -axo pid,command | grep localPlaceFile` shows it). The daemon keeps talking to the window
   it found first: `studio.py list_roblox_studios '{}'` lists them and
   `studio.py __studio__ '{"name":"heist"}'` switches to the one whose name holds that text.
+  A name no open window has is refused, and so is every call after it until a window is picked:
+  the daemon never sends a call to another window in its place. (Until 2026-12-14 it fell back to
+  the first window, and a "stop the playtest" meant for a test window that was not open yet
+  stopped the owner's own playtest. A script that stops, closes or reopens its own window should
+  still look its id up in `list_roblox_studios` and pass `STUDIO_ID` on every call.)
   Then `studio.py start_stop_play '{"is_start":true}'`, wait for `[Server] running` in
   `studio.py get_console_output '{}'`, and use `dbg.py` and `studio.py shot` as usual. A local
   file has no saves, so the player starts fresh every time. When done: stop Play, close that
