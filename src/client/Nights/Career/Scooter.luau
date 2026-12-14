@@ -23,11 +23,13 @@
 --     way at GRIND_MIN or more, and you ride it like a rail: drawn onto its line, the heading
 --     the rail's (the bar and the look let go), sparks under the deck, till it ends or you jump
 --     off (railUnder, railLine).
---     Space just before something solid and tall (a wall, a fence, a car: on the ground or in
---     the air, at WALL_MIN or more) is the kick off it instead of the hit: from the side the
---     heading's thrown back off it like a ball off a cushion, up and out with a spin; head on
---     it's a flip back the way you came. The press is kept WALL_EARLY, so a moment early is
---     fine, and a wall close alongside counts (wallFace, wallKick).
+--     Mid-trick in the air (a spin, a whip or a flip going, or just come round: WALL_TRICK_AFTER)
+--     and something solid and tall in reach (a wall, a fence, a car; at WALL_MIN or more): you
+--     bounce off it instead of hitting it, by yourself. From the side the heading's thrown back
+--     off it like a ball off a cushion, up and out with a spin; head on it's a flip back the way
+--     you came. A wall close alongside counts (wallFace, wallKick). That spin or flip is a trick
+--     too, so across an alley it goes wall to wall. (Until 2026-12-14 it took a press of Space
+--     timed just before the wall: WALL_ON_PRESS.)
 --     The road ahead is watched: a wall, a creature, a car head on at CRASH studs/s or more, a
 --     whole window at GLASS, a person at HIT: the server's told ("crash" / "hit") and you're
 --     thrown. A sudden dead stop against something the look-ahead missed counts as a crash too.
@@ -118,8 +120,15 @@ local GRIND_LONG = 5 -- ...studs along at the least...
 local GRIND_UP = 1.2 -- ...and standing this far proud of the ground either side of it
 local GRIND_ALONG = 0.35 -- (a cosine) how far the heading and the rail must agree: across it you hop over
 local GRIND_PULL = 14 -- /s the body's drawn onto its line
+-- What sets the kick off. The owner, 2026-12-14: "how the bounce off walls should work is just,
+-- if we're doing a trick in mid air, then it will automatically bounce you off the wall". So a
+-- trick going in the air is the trigger, and the timed press of Space (the day before's rule) is
+-- off. To have it as it was: WALL_ON_TRICK = false, WALL_ON_PRESS = true. Both true: either.
+local WALL_ON_TRICK = true
+local WALL_ON_PRESS = false
+local WALL_TRICK_AFTER = 0.25 -- s after a trick's come round that the air still counts as mid-trick
 local WALL_MIN = 14 -- studs/s: slower than this there's no kick
-local WALL_EARLY = 0.5 -- s a press of Space is kept, waiting for the wall to come into reach
+local WALL_EARLY = 0.5 -- s a press of Space is kept, waiting for the wall to come into reach (WALL_ON_PRESS)
 local WALL_REACH = 2.2 -- studs ahead it's kicked from, plus two frames' travel (probe's crash is 1.4)
 local WALL_SIDE = 2.8 -- studs to a wall alongside
 local WALL_HEAD_ON = 0.8 -- (a cosine) straighter at it than this: the flip back off it
@@ -492,6 +501,7 @@ local me = {
 	toldAt = 0, -- (the last speed report: DEBUG)
 	wallWant = -99, -- (os.clock() of the last press of Space: a kick off a wall is wanted, WALL_EARLY)
 	wallAt = -99, -- (the last kick)
+	trickEnd = -99, -- (os.clock() the last trick came round in the air: WALL_TRICK_AFTER)
 	wallTrick = nil :: { kind: string, dir: number, at: number }?, -- (its spin or flip, owed once in the air)
 	camOwed = 0, -- (rad the view still has to come round after a kick)
 	slip = 0, -- (rad the body's turned past the heading: a drift's tail)
@@ -1147,15 +1157,16 @@ local function bindControls()
 	-- The jump's own key again, in the air: the spin (2026-12-13, the owner's call: "press space
 	-- in mid air, then you do a trick, like how we do now with q"). On the ground, or with a trick
 	-- already going, the key's passed on: it's the jump's.
-	-- At something solid and tall, on the ground or off it: the kick off it instead (drive's
-	-- wallKick). The press is kept WALL_EARLY, so a moment early still counts; with the wall
-	-- already in reach the key's sunk here (the kick is its own jump).
+	-- With WALL_ON_PRESS, at something solid and tall, on the ground or off it: the kick off it
+	-- instead (drive's wallKick). The press is kept WALL_EARLY, so a moment early still counts;
+	-- with the wall already in reach the key's sunk here (the kick is its own jump). Without it
+	-- the spin this starts is what bounces you off a wall (WALL_ON_TRICK).
 	ContextActionService:BindActionAtPriority("ScooterAirTrick", function(_, state)
 		if state ~= Enum.UserInputState.Begin then
 			return Enum.ContextActionResult.Pass
 		end
 		local root = me.root
-		if me.active and root then
+		if WALL_ON_PRESS and me.active and root then
 			me.wallWant = os.clock()
 			if me.speed >= WALL_MIN and wallFace(root, headingOf(me.yaw), WALL_REACH + me.speed * 0.05) then
 				return sink()
@@ -1209,7 +1220,7 @@ local function startRide(c: Model, h: Humanoid, root: BasePart)
 	local v = root.AssemblyLinearVelocity
 	me.speed = math.clamp(Vector3.new(v.X, 0, v.Z):Dot(headingOf(me.yaw)), 0, TOP)
 	me.steer, me.yawRate, me.camTurn, me.slow = 0, 0, 0, 0
-	me.wallWant, me.wallAt, me.wallTrick, me.camOwed = -99, -99, nil, 0
+	me.wallWant, me.wallAt, me.wallTrick, me.camOwed, me.trickEnd = -99, -99, nil, 0, -99
 	me.slip, me.grinding = 0, false
 	me.softAt = nil
 	me.since = os.clock()
@@ -1443,7 +1454,8 @@ function wallFace(root: BasePart, heading: Vector3, reach: number): (Vector3?, n
 	return nil, 0
 end
 
--- Space was pressed (within WALL_EARLY) and there's a wall in reach: the kick off it. The heading
+-- Mid-trick in the air (WALL_ON_TRICK), or Space pressed within WALL_EARLY (WALL_ON_PRESS), and
+-- there's a wall in reach: the kick off it. The heading
 -- is thrown back off the wall and out from it, most of the pace kept, up WALL_POP with a spin the
 -- way it turned; straighter at it than WALL_HEAD_ON it's the flip back off it instead, slower and
 -- higher. The air time starts again (the float, the fall), so the next wall is another. Tried
@@ -1451,7 +1463,15 @@ end
 local function wallKick(hum: Humanoid, root: BasePart, heading: Vector3, dt: number): Vector3?
 	local t = os.clock()
 	local speed = me.speed
-	if speed < WALL_MIN or t - me.wallWant > WALL_EARLY or t - me.wallAt < WALL_GAP then
+	if speed < WALL_MIN or t - me.wallAt < WALL_GAP then
+		return nil
+	end
+	local tr = me.trick
+	local tricking = WALL_ON_TRICK
+		and me.airborne
+		and ((tr ~= nil and not tr.landing) or t - me.trickEnd <= WALL_TRICK_AFTER)
+	local pressed = WALL_ON_PRESS and t - me.wallWant <= WALL_EARLY
+	if not tricking and not pressed then
 		return nil
 	end
 	local n, headOn = wallFace(root, heading, speed * dt * 2 + WALL_REACH)
@@ -1651,6 +1671,9 @@ local function drive(dt: number)
 	local tr = me.trick
 	if tr and trickU(tr, os.clock()) >= 1 then
 		me.trick = nil -- (round: another can start)
+		if me.airborne and not tr.landing then
+			me.trickEnd = os.clock()
+		end
 	end
 	-- Throttle, brake, bar. (Keys read 1; a stick's forward travel reads all of it from FULL_STICK:
 	-- pushed up and to one side to steer, it was 0.7 of the throttle and 35 mph.)
@@ -1761,8 +1784,8 @@ local function drive(dt: number)
 	end
 	me.yawRate = if dt > 0 then (turnBy + chase) / dt else 0
 	local heading = headingOf(me.yaw)
-	-- Space at a wall: the kick off it (it turns the heading), then its spin or flip once the
-	-- wheels are off the ground.
+	-- Mid-trick at a wall: the kick off it (it turns the heading), then its spin or flip once
+	-- the wheels are off the ground.
 	heading = wallKick(hum, body, heading, dt) or heading
 	local owedTrick = me.wallTrick
 	if owedTrick then
