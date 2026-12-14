@@ -40,6 +40,8 @@
 --   Handcuffs: within CUFF_REACH an officer starts cuffing you (CUFF_TIME seconds while you stay
 --   close; never in a car). Get more than CUFF_BREAK away and it's broken off. Cuffed, you're
 --   caught: Round's lives, as with any death, and your bag drops (Storage.dropBag).
+--   On your feet you can fight them: the cuffs take CUFF_FIGHT seconds instead, and mashing Space
+--   enough in that time tears you free (the struggle, by syncCuffing: the numbers are there).
 --   A life lost (the cuffs, a round, anything) is a clean slate: not wanted, off the HUD, no
 --   last-known spot; every officer after them lets go and forgets where he last saw them; a car
 --   at a scene only for them packs up, and one still on its way for them alone is called off
@@ -101,9 +103,11 @@
 --   Cops.active() -> number (units out) · Cops.pool() -> { row } (a vehicle each)
 --   Cops.clear()                             heist over: every unit, car and body gone
 --   Cops.onPlayerDied(player) · Cops.onPlayerRespawned(player)   (cuffs off; Wounds' when ownWounds)
+--   Cops.onRequest(player, { career = "Cuffs" }) -> boolean?   a press against the cuffs (the struggle)
 --   Cops.debug(d)                            career call | cops | pool | wanted | swat | aim | copcar | police |
---                                            arrest [hot] | burn | cleared | backup (and Wounds' wound |
---                                            down | armor when init.luau doesn't load it)
+--                                            arrest [hot] | cuff [n | win | reset | state] | burn | cleared |
+--                                            backup (and Wounds' wound | down | armor when init.luau
+--                                            doesn't load it)
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -292,7 +296,7 @@ type Officer = {
 	lastSeenAt: number,
 	lastSeenPos: Vector3?,
 	sweep: Vector3?, -- (where he lost his wanted target: he looks round it till the wanted runs out)
-	cuff: { player: Player, t: number, started: boolean }?,
+	cuff: { player: Player, t: number, started: boolean, time: number }?, -- (time: seconds these take to close)
 	nextShot: number,
 	holdUntil: number,
 	progressAt: number,
@@ -2448,7 +2452,8 @@ end
 
 -- Player attr CareerCuffing while any officer has the cuffs on them: the monsters lose interest
 -- (Career/Monsters, Creatures, Monster: "if a cop is arresting you, a monster can't attack you").
-local function syncCuffing(p: Player)
+-- With nobody's cuffs on them their struggle (below) is over too. True while somebody's are.
+local function syncCuffing(p: Player): boolean
 	local on = false
 	for _, o in officers do
 		if o.cuff and o.cuff.player == p then
@@ -2456,16 +2461,150 @@ local function syncCuffing(p: Player)
 			break
 		end
 	end
-	p:SetAttribute("CareerCuffing", if on then true else nil)
+	if p.Parent then
+		p:SetAttribute("CareerCuffing", if on then true else nil)
+	end
+	if not on then
+		slate.tussle[p] = nil
+	end
+	return on
 end
 
+-- (Their screen is told once nobody has them: with another officer's cuffs still on, those and
+-- the struggle go on.)
 local function dropCuff(o: Officer)
 	local cuff = o.cuff
 	o.cuff = nil
-	if cuff and cuff.player.Parent then
+	if cuff and not syncCuffing(cuff.player) and cuff.player.Parent then
 		Net.Event:FireClient(cuff.player, "CareerCops", "cuff", nil)
-		syncCuffing(cuff.player)
 	end
+end
+
+-- The struggle (2026-12-13, the owner's call: "when getting handcuffed, you should be able to spam
+-- space to get away"). On someone on their feet the cuffs take CUFF_FIGHT seconds to close, not
+-- CUFF_TIME, and that's the time there is to mash Space (A on a gamepad, the button on touch:
+-- client Career/Cops) CUFF_MASH times. Do it and you've torn free: the cuffs are off, every officer
+-- on his feet within CUFF_CROWD of you stands off balance for CUFF_SHOVE, and none gets the cuffs
+-- on you again for CUFF_GRACE. Don't, and the arrest is the one it always was. Pulling away
+-- (CUFF_BREAK) still breaks it off too.
+--   It gets harder: CUFF_MASH_MORE presses more for each time you've torn free already this job,
+--   and CUFF_MASH_CROWD more for each other officer on his feet within CUFF_CROWD of you as it
+--   starts (CUFF_CROWD_MAX of them at most). With one officer that's 8, 10, 12, 14...: about 4, 5,
+--   6, 7 presses a second once you've seen it and begun, and few hands keep up past the fourth.
+--   Shot down (CareerDowned), or in something else's grip, there's nothing to fight with: the
+--   cuffs close in CUFF_TIME, as they did.
+--   The server counts ({ career = "Cuffs" }, one a press: Cops.onRequest), and no faster than
+--   hands go: CUFF_PRESS_BURST presses, and CUFF_PRESS_RATE more a second since the grab. So a
+--   macro is free no sooner than (presses - CUFF_PRESS_BURST) / CUFF_PRESS_RATE seconds in (half a
+--   second the first time, a second the fourth), and past about thirty presses not at all: 32 is
+--   what that lets through in CUFF_FIGHT. The count has no ceiling, so nobody tears free for ever.
+-- In `slate` (see there: no locals left in this file), all three cleared with it at a heist's end:
+--   tussle  their struggle while it's on: { need, presses, t0 (now() it started) }
+--   breaks  how many times they've torn free this job
+--   loose   now() till when no officer gets the cuffs on them (just torn free)
+local CUFF_FIGHT = 2.5 -- seconds the cuffs take on someone who can fight them (CUFF_TIME: someone who can't)
+local CUFF_MASH = 8 -- presses to tear free, the first time
+local CUFF_MASH_MORE = 2 -- more for each time they've torn free already this job
+local CUFF_MASH_CROWD = 2 -- more for each other officer close by...
+local CUFF_CROWD = 8 -- ...within this many studs, on his feet (and those are thrown off their stride with him)
+local CUFF_CROWD_MAX = 2 -- ...counting this many of them at most
+local CUFF_PRESS_RATE = 12 -- presses a second the server counts (the fastest hands manage about that)...
+local CUFF_PRESS_BURST = 2 -- ...and this many over, for presses the wire delivers bunched
+local CUFF_SHOVE = 1.5 -- seconds an officer they tore free of stands there before he's after them again
+local CUFF_GRACE = 2.5 -- seconds before any officer can start cuffing them again
+slate.tussle, slate.breaks, slate.loose = {}, {}, {}
+
+function slate.canFight(p: Player): boolean
+	return not p:GetAttribute("CareerDowned") and not p:GetAttribute("Grabbed")
+end
+
+-- Their struggle, while they've still something to fight with (shot down part-way, it's over: the
+-- cuffs go on closing as they were).
+function slate.fighting(p: Player): any
+	local fight = slate.tussle[p]
+	if fight and not slate.canFight(p) then
+		slate.tussle[p] = nil
+		return nil
+	end
+	return fight
+end
+
+-- An officer gets hold of them: his cuffs, and their struggle if they can fight and haven't one
+-- going (a second officer's cuffs are the same struggle: one bar, whoever's closing them).
+function slate.grab(o: Officer, p: Player, t: number): any
+	local fight = slate.tussle[p]
+	if not fight and slate.canFight(p) then
+		local r = rootOf(p)
+		local crowd = 0
+		for _, other in officers do
+			if
+				other ~= o
+				and r
+				and canTask(other)
+				and not Bystanders.isDown(other.model)
+				and (other.root.Position - r.Position).Magnitude <= CUFF_CROWD
+			then
+				crowd += 1
+			end
+		end
+		local need = CUFF_MASH
+			+ CUFF_MASH_MORE * (slate.breaks[p] or 0)
+			+ CUFF_MASH_CROWD * math.min(crowd, CUFF_CROWD_MAX)
+		fight = { need = need, presses = 0, t0 = t }
+		slate.tussle[p] = fight
+	end
+	local cuff = { player = p, t = 0, started = false, time = if fight then CUFF_FIGHT else CUFF_TIME }
+	o.cuff = cuff
+	p:SetAttribute("CareerCuffing", true)
+	return cuff
+end
+
+-- The bar's full: every officer's cuffs are off them, and those officers and any other on his feet
+-- within CUFF_CROWD stand where they are for CUFF_SHOVE (holdUntil: no chasing, no shooting, no
+-- cuffs). Nobody's hurt and nobody's wanted for it.
+function slate.breakFree(p: Player)
+	local t = now()
+	local r = rootOf(p)
+	slate.tussle[p] = nil
+	slate.breaks[p] = (slate.breaks[p] or 0) + 1
+	slate.loose[p] = t + CUFF_GRACE
+	for _, o in officers do
+		local had = o.cuff ~= nil and o.cuff.player == p
+		if had then
+			o.cuff = nil
+		end
+		local near = r ~= nil and (o.root.Position - r.Position).Magnitude <= CUFF_CROWD
+		if (had or near) and canTask(o) and not Bystanders.isDown(o.model) then
+			o.holdUntil = math.max(o.holdUntil, t + CUFF_SHOVE)
+			stand(o)
+		end
+	end
+	syncCuffing(p)
+	if p.Parent then
+		Net.Event:FireClient(p, "CareerCops", "cuff", nil)
+		Net.Event:FireClient(p, "Notify", "You tore free. Run.", QUIET)
+		Net.Event:FireAllClients("Feed", p.DisplayName .. " broke free of the cuffs.")
+	end
+	if r then
+		Net.Event:FireAllClients("Sfx", "PropBump", r.Position, { Volume = 0.6, PlaybackSpeed = 0.8 })
+	end
+end
+
+-- { career = "Cuffs" }: one press against the cuffs (client Career/Cops, while its bar is up).
+-- Counted while they're struggling and no faster than CUFF_PRESS_RATE allows; the press that
+-- fills the bar tears them free there and then.
+function Cops.onRequest(player: Player, value: any): boolean?
+	if typeof(value) ~= "table" or value.career ~= "Cuffs" then
+		return nil
+	end
+	local fight = slate.fighting(player)
+	if fight and fight.presses + 1 <= CUFF_PRESS_BURST + (now() - fight.t0) * CUFF_PRESS_RATE then
+		fight.presses += 1
+		if fight.presses >= fight.need then
+			slate.breakFree(player)
+		end
+	end
+	return true
 end
 
 -- Anyone else this unit's still after (a live suspect, or cuffs on somebody else)?
@@ -3949,17 +4088,22 @@ local function officerTick(o: Officer, t: number, dt: number)
 			end)
 			return
 		end
-		-- The cuffs (never through a car door).
+		-- The cuffs (never through a car door; not on someone who's just torn free: slate.loose).
 		local inCar = seated(p)
 		local cuff = o.cuff
 		if cuff and cuff.player ~= p then
 			dropCuff(o)
 			cuff = nil
 		end
-		if not cuff and d < CUFF_REACH and math.abs(off.Y) < 4 and not inCar and not p:GetAttribute("Grabbed") then
-			cuff = { player = p, t = 0, started = false }
-			o.cuff = cuff
-			p:SetAttribute("CareerCuffing", true)
+		if
+			not cuff
+			and d < CUFF_REACH
+			and math.abs(off.Y) < 4
+			and not inCar
+			and not p:GetAttribute("Grabbed")
+			and t >= (slate.loose[p] or 0)
+		then
+			cuff = slate.grab(o, p, t)
 		end
 		if cuff then
 			if d > CUFF_BREAK or inCar then
@@ -3972,8 +4116,19 @@ local function officerTick(o: Officer, t: number, dt: number)
 					cuff.started = true
 					Net.Event:FireAllClients("Sfx", "CareerCuff", r.Position, { Volume = 0.6, PlaybackSpeed = 1.25 })
 				end
-				Net.Event:FireClient(p, "CareerCops", "cuff", math.clamp(cuff.t / CUFF_TIME, 0, 1))
-				if cuff.t >= CUFF_TIME then
+				-- (How far the cuffs have closed and, while they're struggling, the bar: the presses it
+				-- takes, the ones counted, and how close together two can be and both count.)
+				local fight = slate.fighting(p)
+				Net.Event:FireClient(
+					p,
+					"CareerCops",
+					"cuff",
+					math.clamp(cuff.t / cuff.time, 0, 1),
+					fight and fight.need,
+					fight and fight.presses,
+					fight and 1 / CUFF_PRESS_RATE
+				)
+				if cuff.t >= cuff.time then
 					o.cuff = nil
 					syncCuffing(p)
 					arrest(o, p)
@@ -5070,6 +5225,7 @@ end
 -- cops lists the units; pool the night's vehicles; wanted [off] makes you wanted (or not);
 -- swat sends a strong unit to hunt you; aim [off] has every officer hold his gun up (or not);
 -- police says what they have on you; arrest [hot] cuffs you now and says it before and after;
+-- cuff [n|win|reset|state] has the nearest officer start cuffing you (the struggle, to mash out of);
 -- burn has an old fire of yours hurt the nearest officer; cleared [on|off] sets the slate.
 function Cops.debug(d: { [string]: any })
 	d.call = function(player: Player, id: any): string
@@ -5219,6 +5375,90 @@ function Cops.debug(d: { [string]: any })
 			before,
 			d.police(player)
 		)
+	end
+	-- career cuff [n | win | reset | state]: the nearest officer on his feet is stood in front of you
+	-- with the cuffs going on, now, whatever he had on you (none out: career call, and wait for the
+	-- car). Mash Space to tear free, or don't and be arrested. n: first as if you'd torn free n times
+	-- already this job (a longer bar: 3 is the fourth time). win: the bar filled as if you'd mashed
+	-- it (the escape, from here). reset: no escapes behind you and no grace. state: the struggle,
+	-- the escapes so far, what the next bar would take.
+	d.cuff = function(player: Player, arg: any): string
+		local a = string.lower(tostring(arg or ""))
+		local function state(): string
+			local fight = slate.tussle[player]
+			local by = 0
+			for _, o in officers do
+				if o.cuff and o.cuff.player == player then
+					by += 1
+				end
+			end
+			local breaks = slate.breaks[player] or 0
+			return string.format(
+				"cuffs on: %s (%d officer%s, CareerCuffing %s) · %s · torn free %d time%s this job"
+					.. " · the next bar: %d presses in %gs, one officer · no cuffs for another %.1fs",
+				if by > 0 then "yes" else "no",
+				by,
+				if by == 1 then "" else "s",
+				tostring(player:GetAttribute("CareerCuffing") == true),
+				if fight
+					then string.format("bar %d/%d, %.1fs in", fight.presses, fight.need, now() - fight.t0)
+					else "no struggle",
+				breaks,
+				if breaks == 1 then "" else "s",
+				CUFF_MASH + CUFF_MASH_MORE * breaks,
+				CUFF_FIGHT,
+				math.max(0, (slate.loose[player] or 0) - now())
+			)
+		end
+		if a == "state" then
+			return state()
+		elseif a == "reset" then
+			slate.breaks[player], slate.loose[player] = nil, nil
+			return state()
+		elseif a == "win" then
+			local fight = slate.fighting(player)
+			if not fight then
+				return "no struggle to win (career cuff first) · " .. state()
+			end
+			fight.presses = fight.need
+			slate.breakFree(player)
+			return "torn free · " .. state()
+		end
+		local r = rootOf(player)
+		if not r or not isAlive(player) then
+			return "not on your feet"
+		elseif seated(player) then
+			return "not in a car: get out first"
+		end
+		if tonumber(a) then
+			slate.breaks[player] = math.max(0, math.floor(tonumber(a) :: number))
+		end
+		-- (One of the station's keeps to its grounds: only for someone on them, or wanted.)
+		local best: Officer?, bestD = nil, math.huge
+		for _, o in officers do
+			if
+				canTask(o)
+				and not Bystanders.isDown(o.model)
+				and (not o.leash or wanted[player] or inLeash(o.leash, r.Position))
+			then
+				local dd = (o.root.Position - r.Position).Magnitude
+				if dd < bestD then
+					best, bestD = o, dd
+				end
+			end
+		end
+		if not best then
+			return "no officer on his feet to do it (career call, then again once the car's there) · " .. state()
+		end
+		local t = now()
+		local spot = r.Position + flatUnit(r.CFrame.LookVector) * 2.2
+		dropCuff(best)
+		best.root.CFrame = CFrame.lookAt(spot, Vector3.new(r.Position.X, spot.Y, r.Position.Z))
+		best.holdUntil = 0
+		slate.loose[player] = nil
+		pursue(best, player, r.Position, t)
+		slate.grab(best, player, t)
+		return string.format("an officer (he was %.0fst off) has the cuffs on you · %s", bestD, state())
 	end
 	-- career burn: the nearest officer on his feet takes a point of fire as from a patch of yours
 	-- under him (an old fire's hit: from his spot, not from your hands), and whether that was held
@@ -5381,6 +5621,7 @@ function Cops.debug(d: { [string]: any })
 		sub.call, sub.cops, sub.pool, sub.wanted, sub.swat = d.call, d.cops, d.pool, d.wanted, d.swat
 		sub.aim, sub.copcar, sub.backup = d.aim, d.copcar, d.backup
 		sub.police, sub.arrest, sub.burn, sub.cleared = d.police, d.arrest, d.burn, d.cleared
+		sub.cuff = d.cuff
 		sub.wound, sub.down, sub.armor = d.wound, d.down, d.armor
 	end
 end

@@ -12,15 +12,23 @@
 --   car (sound only).
 --   Cuffs ("cuff", 0..1 | nil): an officer has hold of you, the screen closes in, one quiet line
 --   ("Pull away."); arrested ("arrest"), the ratchet and black.
+--   On your feet you can fight them ("cuff", 0..1, need, counted, gap: server Cops' struggle):
+--   BREAK FREE and a bar, as when a monster has you (UI/Struggle's look and keys). Mash Space (A on
+--   a gamepad, the button on touch) to fill it before the line under it, the cuffs closing, runs
+--   out. Each press goes to the server to be counted ({ career = "Cuffs" }); it says when you're
+--   free ("cuff", nil, as for any other end).
 
 local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local CopsFx = {}
 
@@ -381,6 +389,121 @@ local cuffShade: Frame? = nil
 local cuffLine: TextLabel? = nil
 local cuffBar: Frame? = nil
 
+-- The struggle: BREAK FREE, the bar your presses fill and, under it, the line the closing cuffs
+-- run down. UI/Struggle's panel in everything you see and press, but drawn here: nothing holds
+-- you while the cuffs go on, so nothing of it takes a click or the camera (you can still run and
+-- swing), and the bar is the server's count, with your own presses on it at once.
+local MASH_ACTION = "CareerCuffsMash"
+local MASH_AFTER_ACTION = "CareerCuffsMashAfter"
+local MASH_PRIORITY = 3000 -- (over the jump, as UI/Struggle's: Space and A are the mash while it's up)
+local MASH_AFTER = 0.35 -- seconds Space stays the mash's once it's over (a press or two run on: no hop)
+local MASH_GAP = 1 / 12 -- (presses closer together than this don't count: the server sends its own)
+local CUFF_SILENCE = 0.8 -- seconds without a word about the cuffs (ten a second come): they're off
+
+local mashFrame: Frame? = nil
+local mashHint: TextLabel? = nil
+local mashFill: Frame? = nil
+local mashTime: Frame? = nil
+local mashTap: TextButton? = nil
+local mashOn = false
+local mashNeed, mashCount, mashGap, mashLast = 1, 0, MASH_GAP, 0
+local mashSeq = 0 -- (the latest end: its unbind is the one that counts)
+local cuffSeq = 0 -- (the latest word: CUFF_SILENCE runs from it)
+
+local function mashDraw()
+	local fill = mashFill
+	if fill then
+		fill.Size = UDim2.fromScale(math.clamp(mashCount / mashNeed, 0, 1), 1)
+	end
+end
+
+-- A press: off to be counted, and on the bar at once. One closer than mashGap to the last
+-- wouldn't count there, so it doesn't here (the bar never gets ahead of what the server will
+-- count). Past a full bar they still go: the server's the one that says you're free.
+local function mashPress()
+	local t = os.clock()
+	if not mashOn or t - mashLast < mashGap then
+		return
+	end
+	mashLast = t
+	mashCount = math.min(mashCount + 1, mashNeed)
+	Net.Request:FireServer("Drive", { career = "Cuffs" })
+	mashDraw()
+end
+
+local function mashKey(_: string, state: Enum.UserInputState): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin then
+		mashPress()
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function mashSink(): Enum.ContextActionResult
+	return Enum.ContextActionResult.Sink
+end
+
+-- The bar up (or kept up): `need` presses, `counted` of them the server's so far.
+local function mashOpen(need: number, counted: any, gap: any)
+	local frame, hint, tap = mashFrame, mashHint, mashTap
+	if not frame or not hint or not tap then
+		return
+	end
+	if not mashOn then
+		mashOn = true
+		mashCount, mashLast = 0, 0
+		local touch = Theme.isTouch()
+		hint.Text = if touch
+			then "TAP AS FAST AS YOU CAN"
+			elseif UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then "MASH Ⓐ"
+			else "MASH [SPACE]"
+		tap.Visible = touch
+		frame.Visible = true
+		ContextActionService:UnbindAction(MASH_AFTER_ACTION)
+		ContextActionService:BindActionAtPriority(
+			MASH_ACTION,
+			mashKey,
+			false,
+			MASH_PRIORITY,
+			Enum.KeyCode.Space,
+			Enum.KeyCode.ButtonA
+		)
+	end
+	mashNeed = math.max(1, need)
+	mashGap = if typeof(gap) == "number" then gap else MASH_GAP
+	if typeof(counted) == "number" then
+		mashCount = math.max(mashCount, math.min(counted, mashNeed))
+	end
+	mashDraw()
+end
+
+-- The bar down, the keys given back: Space a moment later (MASH_AFTER), so the last of the
+-- mashing isn't a jump.
+local function mashClose()
+	if not mashOn then
+		return
+	end
+	mashOn = false
+	if mashFrame then
+		mashFrame.Visible = false
+	end
+	ContextActionService:UnbindAction(MASH_ACTION)
+	mashSeq += 1
+	local mine = mashSeq
+	ContextActionService:BindActionAtPriority(
+		MASH_AFTER_ACTION,
+		mashSink,
+		false,
+		MASH_PRIORITY,
+		Enum.KeyCode.Space,
+		Enum.KeyCode.ButtonA
+	)
+	task.delay(MASH_AFTER, function()
+		if mashSeq == mine then
+			ContextActionService:UnbindAction(MASH_AFTER_ACTION)
+		end
+	end)
+end
+
 local function ensureCuffGui()
 	if cuffGui and cuffGui.Parent then
 		return
@@ -421,27 +544,143 @@ local function ensureCuffGui()
 	bar.BackgroundTransparency = 1
 	bar.BorderSizePixel = 0
 	bar.Parent = track_
+	-- The struggle's prompt, over the shade (UI/Struggle's own places, sizes and colours).
+	local mash = Theme.new("Frame", {
+		Name = "Mash",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 5,
+		Parent = g,
+	})
+	Theme.label({
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.56),
+		Size = UDim2.fromScale(0.8, 0.07),
+		Font = Theme.Title,
+		TextScaled = true,
+		TextColor3 = Color3.fromRGB(232, 224, 210),
+		TextStrokeTransparency = 0.3,
+		Text = "BREAK FREE!",
+		ZIndex = 6,
+		Parent = mash,
+	})
+	local hint = Theme.label({
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.67),
+		Size = UDim2.fromScale(0.6, 0.05),
+		Font = Theme.Bold,
+		TextScaled = true,
+		TextColor3 = Theme.Colors.Text,
+		TextStrokeTransparency = 0.4,
+		Text = "",
+		ZIndex = 6,
+		Parent = mash,
+	})
+	local back = Theme.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.78),
+		Size = UDim2.fromScale(0.42, 0.035),
+		BackgroundColor3 = Color3.fromRGB(20, 8, 8),
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		ZIndex = 6,
+		Parent = mash,
+	})
+	Theme.corner(back, 6)
+	Theme.stroke(back, Color3.fromRGB(120, 30, 28), 2)
+	local fill = Theme.new("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Color3.fromRGB(230, 60, 48),
+		BorderSizePixel = 0,
+		ZIndex = 7,
+		Parent = back,
+	})
+	Theme.corner(fill, 6)
+	-- How long there is: a thin line under the bar, running out as the cuffs close.
+	local timeBack = Theme.new("Frame", {
+		Position = UDim2.new(0, 0, 1, 6),
+		Size = UDim2.new(1, 0, 0, 4),
+		BackgroundTransparency = 1,
+		ZIndex = 6,
+		Parent = back,
+	})
+	local timeLine = Theme.new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(240, 220, 200),
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		ZIndex = 6,
+		Parent = timeBack,
+	})
+	local tap = Theme.new("TextButton", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.84, 0.58),
+		Size = UDim2.fromScale(0.22, 0.22),
+		BackgroundColor3 = Color3.fromRGB(150, 18, 16),
+		AutoButtonColor = true,
+		Font = Theme.Title,
+		TextScaled = true,
+		TextColor3 = Color3.fromRGB(255, 235, 225),
+		Text = "TAP!",
+		Visible = false,
+		ZIndex = 8,
+		Parent = mash,
+	})
+	Theme.new("UIAspectRatioConstraint", { AspectRatio = 1, Parent = tap })
+	Theme.corner(tap, 400)
+	tap.Activated:Connect(mashPress)
 	g.Parent = player:WaitForChild("PlayerGui")
 	cuffGui, cuffShade, cuffLine, cuffBar = g, shade, line, bar
+	mashFrame, mashHint, mashFill, mashTime, mashTap = mash, hint, fill, timeLine, tap
 end
 
-local function cuff(progress: any)
+-- progress: how far the cuffs have closed (nil: they're off). need: the presses it takes to break
+-- free, while there's a struggle (counted: the server's so far; gap: how close together two count).
+local function cuff(progress: any, need: any, counted: any, gap: any)
 	ensureCuffGui()
 	local shade, line, bar = cuffShade :: Frame, cuffLine :: TextLabel, cuffBar :: Frame
 	local track_ = bar.Parent :: Frame
+	cuffSeq += 1
 	if typeof(progress) ~= "number" then
+		mashClose()
 		TweenService:Create(shade, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
 		TweenService:Create(line, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
 		TweenService:Create(track_, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
 		TweenService:Create(bar, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
 		return
 	end
+	-- (No word for CUFF_SILENCE: they're off, whatever became of the message that said so. Nothing
+	-- stays on the screen, and Space is the jump again.)
+	local mine = cuffSeq
+	task.delay(CUFF_SILENCE, function()
+		if cuffSeq == mine then
+			cuff(nil)
+		end
+	end)
 	local k = math.clamp(progress, 0, 1)
 	shade.BackgroundTransparency = 1 - (0.15 + 0.35 * k)
-	line.TextTransparency = 0.1
-	track_.BackgroundTransparency = 0.7
-	bar.BackgroundTransparency = 0.1
-	bar.Size = UDim2.fromScale(k, 1)
+	if typeof(need) == "number" then
+		-- Something to fight with: the prompt has it all (the cuffs closing are its line).
+		local was = mashOn
+		mashOpen(need, counted, gap)
+		local left = UDim2.fromScale(1 - k, 1)
+		local timeLine = mashTime :: Frame
+		if was then
+			TweenService:Create(timeLine, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { Size = left }):Play()
+		else
+			timeLine.Size = left
+		end
+		line.TextTransparency = 1
+		track_.BackgroundTransparency = 1
+		bar.BackgroundTransparency = 1
+	else
+		mashClose()
+		line.TextTransparency = 0.1
+		track_.BackgroundTransparency = 0.7
+		bar.BackgroundTransparency = 0.1
+		bar.Size = UDim2.fromScale(k, 1)
+	end
 end
 
 local function arrested()
@@ -465,7 +704,7 @@ function CopsFx.init(ctx)
 			elseif what == "radio" then
 				radio(a)
 			elseif what == "cuff" then
-				cuff(a)
+				cuff(a, b, c, d)
 			elseif what == "arrest" then
 				arrested()
 			end
