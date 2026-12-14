@@ -5617,3 +5617,19 @@ switch.
   arc (70°), the heat (4 s on, 3 s off) and the lifted view (`View = 0.2`; 0 puts it back)
   are the numbers to try. `false`: no pods on any of them, no fire button, the pilot's view
   and a pad's triggers as they were; `Gun.resolve` and `Gun.mounted` stay, unused.
+- **The stolen helicopter's pods are the police gunship's own** (`PODS_AS_GUNSHIP = true`,
+  server `Career/Chopper.luau`; lead, 2026-12-14). The owner: "maybe the police copter on the
+  roof is one of the gun variants". The armed helicopter above was built with its own pods
+  under the belly, before the tier 5 gunship's body was on the same tree. Now its body is
+  asked for with the gunship's (`Helicopter.build(at, { guns = true })`: a stub wing each
+  side, the pod at its end, the red lens, unlit till it is flown), so the one you steal looks
+  like the one that hunts you; the pilot's guns read `GunPodL`, `GunPodR` and each `Muzzle`
+  as before, and every number of the guns is unchanged. Seen in the lead's window: the
+  station's helicopter with two pods of the gunship's size, two stub wings and none of the
+  belly's parts; two seconds of the trigger in the air gave 50 rounds (24.8 a second) as two
+  red streaks from the wings' pods, with the aim ring and the GUNS row on the panel; aimed at
+  an officer 88 degrees off the nose the rounds went to the arc's edge, 71.5 degrees; the
+  console was clean. Not tried: a hit on an officer, a car or the police helicopter from
+  these pods (the muzzles sit 2 studs further out each side than the belly's), a real click,
+  the starter helicopter and the one in base camp, a second player. `false`: the belly pods,
+  as they were first built.
