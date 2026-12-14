@@ -42,6 +42,14 @@ local BLAST = 12
 -- The classic R15 emote dances (Roblox's own Animate set, as Bystanders' idle and walk).
 local DANCES = { "rbxassetid://507771019", "rbxassetid://507776043", "rbxassetid://507777268" }
 local DANCE_SHARE = 0.55 -- guests off the dance floor who dance anyway
+-- You on the dance floor (2026-12-14, the owner: "when you're in the party house, you should be
+-- able to do some kind of party dance by pressing e to dance on the dance floor"): a "Dance"
+-- prompt over the floor while the party's on. E starts one of the guests' dances on you (an R6
+-- body gets the R6 set); E again, a step, a jump, leaving the floor or the party breaking up
+-- stops it. PLAYER_DANCE false: no prompt, as before.
+local PLAYER_DANCE = true
+local DANCES_R6 = { "rbxassetid://182435998", "rbxassetid://182491277", "rbxassetid://182491423" }
+local DANCE_GRACE = 0.6 -- seconds a dance holds before a step can end it (the E press, the last step in)
 
 type Speaker = { part: BasePart, broken: boolean, touch: RBXScriptConnection? }
 type Bash = {
@@ -53,6 +61,8 @@ type Bash = {
 	tracks: { [Model]: AnimationTrack },
 	dances: { [Model]: boolean },
 	faced: { [Model]: boolean },
+	dancers: { [Player]: { track: AnimationTrack, at: number } }, -- (players dancing: PLAYER_DANCE)
+	prompt: ProximityPrompt?,
 }
 
 local Game: any = nil
@@ -100,10 +110,22 @@ local function setMusic(b: Bash, on: boolean)
 	end
 end
 
+local function stopDancer(b: Bash, p: Player)
+	local d = b.dancers[p]
+	if d then
+		b.dancers[p] = nil
+		d.track:Stop(0.25)
+		d.track:Destroy()
+	end
+end
+
 local function stopDances(b: Bash)
 	for m, tr in b.tracks do
 		tr:Stop(0.25)
 		b.tracks[m] = nil
+	end
+	for p in b.dancers do
+		stopDancer(b, p)
 	end
 end
 
@@ -269,6 +291,119 @@ local function addSpeaker(b: Bash, part: BasePart)
 	end)
 end
 
+-- You dancing (PLAYER_DANCE) ------------------------------------------------------------------------
+
+local function floorOf(house: any): (Vector3?, Vector3?)
+	local f = house.partyFloor
+	if type(f) == "table" and typeof(f.center) == "Vector3" and typeof(f.size) == "Vector3" then
+		return f.center, f.size
+	end
+	return nil, nil
+end
+
+local function onDanceFloor(house: any, p: Vector3): boolean
+	local c, size = floorOf(house)
+	if not c or not size then
+		return false
+	end
+	local o = p - c
+	return math.abs(o.X) <= size.X / 2 + 1 and math.abs(o.Z) <= size.Z / 2 + 1 and math.abs(o.Y) <= 8
+end
+
+local function startDancer(b: Bash, p: Player)
+	local c = p.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if
+		not h
+		or not root
+		or h.Health <= 0
+		or b.panicked
+		or p:GetAttribute("Status") ~= "Alive"
+		or p:GetAttribute("Ragdoll")
+		or p:GetAttribute("CareerDowned")
+		or not onDanceFloor(b.house, root.Position)
+	then
+		return
+	end
+	local animator = h:FindFirstChildOfClass("Animator")
+	if not animator then
+		return
+	end
+	local set = if h.RigType == Enum.HumanoidRigType.R6 then DANCES_R6 else DANCES
+	local a = Instance.new("Animation")
+	a.AnimationId = set[rng:NextInteger(1, #set)]
+	local ok, track = pcall(function()
+		return (animator :: Animator):LoadAnimation(a)
+	end)
+	if not ok or not track then
+		return
+	end
+	track.Looped = true
+	track.Priority = Enum.AnimationPriority.Action
+	track:Play(0.3)
+	b.dancers[p] = { track = track, at = os.clock() }
+end
+
+-- A step, a jump, off the floor, down, gone: the dance is over.
+local function dancersTick(b: Bash, t: number)
+	for p, d in b.dancers do
+		local c = p.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local still = p.Parent ~= nil
+			and h ~= nil
+			and root ~= nil
+			and h.Health > 0
+			and not b.panicked
+			and not p:GetAttribute("Ragdoll")
+			and not p:GetAttribute("CareerDowned")
+			and onDanceFloor(b.house, root.Position)
+		if still and h and t - d.at > DANCE_GRACE then
+			still = h.MoveDirection.Magnitude < 0.1 and h.FloorMaterial ~= Enum.Material.Air
+		end
+		if not still then
+			stopDancer(b, p)
+		end
+	end
+end
+
+local function dancePrompt(b: Bash)
+	local c, size = floorOf(b.house)
+	if not PLAYER_DANCE or not c or not size then
+		return
+	end
+	local spot = Instance.new("Part")
+	spot.Name = "DanceFloorSpot"
+	spot.Anchored = true
+	spot.CanCollide = false
+	spot.CanQuery = false
+	spot.CanTouch = false
+	spot.Transparency = 1
+	spot.Size = Vector3.new(1, 1, 1)
+	spot.CFrame = CFrame.new(c + Vector3.new(0, 3, 0))
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "DancePrompt"
+	prompt.ActionText = "Dance"
+	prompt.ObjectText = "Dance floor"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.HoldDuration = 0
+	prompt.RequiresLineOfSight = false
+	prompt.MaxActivationDistance = math.max(size.X, size.Z) / 2 + 3
+	prompt.Enabled = not b.panicked
+	prompt.Parent = spot
+	prompt.Triggered:Connect(function(p: Player)
+		if b.dancers[p] then
+			stopDancer(b, p)
+		else
+			startDancer(b, p)
+		end
+	end)
+	spot.Parent = b.house.model or workspace
+	table.insert(built, spot)
+	b.prompt = prompt
+end
+
 -- Heist start / end -----------------------------------------------------------------------------------
 
 function Party.start(out: any?)
@@ -289,8 +424,11 @@ function Party.start(out: any?)
 			tracks = {},
 			dances = {},
 			faced = {},
+			dancers = {},
+			prompt = nil,
 		}
 		table.insert(bashes, b)
+		dancePrompt(b)
 		for _, sp in (if type(house.speakers) == "table" then house.speakers else {}) :: { any } do
 			if typeof(sp) == "Instance" and sp:IsA("BasePart") then
 				addSpeaker(b, sp)
@@ -373,6 +511,10 @@ end
 local function bashTick(b: Bash, t: number)
 	local people = Residents.peopleOf(b.house)
 	local music = not b.panicked and #b.speakers > 0
+	dancersTick(b, t)
+	if b.prompt and b.prompt.Enabled ~= music then
+		b.prompt.Enabled = music -- (no music, no dancing)
+	end
 	local dead = 0
 	for _, r in people do
 		local m = r.model
