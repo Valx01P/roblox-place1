@@ -4,10 +4,12 @@
 -- GameState.Tents, the "Tent" player attribute and the "TentSet" / "TentStart" / "TentLeave"
 -- requests (see CLAUDE.md). The rest of this header uses the code's word.
 --
--- The lobby's party tents (built by Map/Lobby). Walk up to the door (or right in) and you're in;
--- jump (SPACE: client/UI/Tents sends "TentLeave"), walk out or press LEAVE to go. Leaving puts
--- you out past the door, and that tent won't take you again until you've walked clear of its door
--- (else stepping out would put you straight back in). The first one in is the host, who picks:
+-- The lobby's party tents (built by Map/Lobby). Walk in and you're in (until 2026-12-14 the door
+-- took you from the ramp and put you on a place inside: DOOR_TAKES_YOU below);
+-- jump (SPACE: client/UI/Tents sends "TentLeave"), walk out or press LEAVE to go. Jumping or
+-- LEAVE puts you out past the door (with DOOR_TAKES_YOU, that tent won't take you again until
+-- you've walked clear of its door, else stepping out would put you straight back in). The first
+-- one in is the host, who picks:
 --   • the night (one for now, Career; with more, Night N+1 opens once someone in the tent has
 --     escaped Night N: Data.nightsBeaten),
 --   • the mode (Config.Modes: Easy 3 lives each, Medium 2, Hard 1),
@@ -55,6 +57,12 @@ local lastRefusal: { [Player]: number } = {}
 -- DOOR_CLEAR from it.
 local leftDoor: { [Player]: Tent } = {}
 
+-- 2026-12-14, the owner: "in the spawn when im walking in to the truck i get teleported inside of
+-- it the first time, we dont want that". The door used to take you from DOOR_REACH out and put
+-- you on a place inside the box. Off: you walk up the ramp and in on your own feet, and you're
+-- in the party when you're standing in the box (the `inside` test below, as before). A full or
+-- friends-only truck still puts you back out at the foot of the ramp. true is the old way.
+local DOOR_TAKES_YOU = false
 local DOOR_REACH = 3.6 -- studs out from the door (and across it) that count as walking up to it
 local DOOR_CLEAR = 8 -- ...and how far away from it you've to get before it takes you again
 local gs = Net.gameState()
@@ -589,7 +597,7 @@ function Tents.init(game_)
 					elseif typeof(why) == "string" then
 						refuse(p, here, why)
 					end
-				elseif door and not here and not cur and leftDoor[p] ~= door then
+				elseif DOOR_TAKES_YOU and door and not here and not cur and leftDoor[p] ~= door then
 					-- (leftDoor again: `door` was found before the leave() above, which is what
 					-- sets it. Without this, walking out of a pad put you straight back in on the
 					-- same tick, and only LEAVE got you out.)

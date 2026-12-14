@@ -550,7 +550,8 @@ local function buildTruck(parent: Instance, index: number, at: CFrame, rng: Rand
 	local function point(x: number, y: number, z: number): Vector3
 		return (base * CFrame.new(x, y, z)).Position
 	end
-	-- The door: the whole opening. Tents.atDoor takes you from 3.6 studs out in front of it and
+	-- The door: the whole opening. With Tents' DOOR_TAKES_YOU (off since 2026-12-14: you walk in
+	-- on your own feet), Tents.atDoor takes you from 3.6 studs out in front of it and
 	-- within 4 studs of its middle's height: anywhere on the top half of the ramp, but not from
 	-- the asphalt beside the ramp (your middle is 4.3 under the door's there), so nobody walking
 	-- by a truck's back corner is pulled in. Walk right in over the edge and you're in as well.
