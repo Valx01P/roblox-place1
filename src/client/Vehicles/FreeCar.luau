@@ -872,14 +872,41 @@ local tint: ColorCorrectionEffect? = nil
 
 -- From inside, the tinted glass (dark Glass at ~0.7) would black out a night road: see through it
 -- on this screen only (everyone outside still sees the tint).
+--
+-- 2026-12-14, the owner: "when i get in a car, the outside gets a little darker, it's weird".
+-- Two things did it. Only parts of the material Glass were cleared, and that is one car's
+-- windows (the family car's): the pickups', the SUV's, the minivan's and the sedan's are dark
+-- plastic or metal panes at 0.5 to 0.6 (named glass, Glass, LF_door_glass...), so from the wheel
+-- you looked at the road through a half-dark pane. And what was cleared kept a fifth of its
+-- tint. Now every window pane of the car you sit in is gone on your own screen: the street out
+-- of the windscreen is the street you see standing next to the car. SEE_OUT_CLEAR = false: the
+-- old rule and the old 0.8.
+local SEE_OUT_CLEAR = true
+local function isPane(d: BasePart): boolean
+	if math.max(d.Size.X, d.Size.Y, d.Size.Z) < 3 then
+		return false -- (the lenses and the dash glow flip between Glass and Neon: big glass only)
+	end
+	if d.Material == Enum.Material.Glass then
+		return true
+	end
+	if not SEE_OUT_CLEAR or d.Transparency < 0.2 or d.Transparency >= 1 then
+		return false
+	end
+	local name = string.lower(d.Name)
+	if not (string.find(name, "glass", 1, true) or string.find(name, "window", 1, true)) then
+		return false
+	end
+	-- (not a lamp's cover: light_glass, light_tail_glass, bumper_glass)
+	return not (string.find(name, "light", 1, true) or string.find(name, "bumper", 1, true))
+end
 local function clearGlass(model: Model?, on: boolean)
 	if not model then
 		return
 	end
+	local clear = if SEE_OUT_CLEAR then 1 else 0.8
 	for _, d in model:GetDescendants() do
-		-- (big glass only: the lenses and the dash glow flip between Glass and Neon)
-		if d:IsA("BasePart") and d.Material == Enum.Material.Glass and math.max(d.Size.X, d.Size.Y, d.Size.Z) >= 3 then
-			d.LocalTransparencyModifier = if on then 0.8 else 0
+		if d:IsA("BasePart") and isPane(d) then
+			d.LocalTransparencyModifier = if on then clear else 0
 		end
 	end
 end
