@@ -1256,6 +1256,36 @@ local function partyYard(
 	CollectionService:AddTag(flame, "FlameLight")
 	embers:SetAttribute("Radius", 2)
 	CollectionService:AddTag(embers, "GroundFire") -- (creatures keep out of it: server/Steer)
+	-- The fire itself (the owner, 2026-12-14: "the party house campfire has no flame"): it was
+	-- embers and a light. Three logs leant together over them, and a flame on an upright part of
+	-- its own: a `Fire` burns along its part's +Y and the embers are a disc, a cylinder whose +X
+	-- is up, so on them it would lie on its side (as the lobby's burn barrel's did).
+	for i = 0, 2 do
+		local a = i * math.pi * 2 / 3 + 0.4
+		deco(
+			yard,
+			Vector3.new(0.7, 3.2, 0.7),
+			pit
+				* CFrame.new(0, 1, 0)
+				* CFrame.Angles(0, a, 0)
+				* CFrame.new(0, 0, 0.75)
+				* CFrame.Angles(math.rad(-38), 0, 0),
+			Parts.jitter(rng, Color3.fromRGB(58, 40, 30), 0.15),
+			M.Wood,
+			{ Name = "Log" }
+		)
+	end
+	local fireBase =
+		deco(yard, Vector3.new(1.6, 0.2, 1.6), pit * CFrame.new(0, 0.8, 0), Color3.fromRGB(220, 80, 24), M.Neon, {
+			Name = "Flame",
+			Transparency = 1,
+		})
+	local fire = Instance.new("Fire")
+	fire.Size = 7
+	fire.Heat = 10
+	fire.Color = Color3.fromRGB(255, 130, 40)
+	fire.SecondaryColor = Color3.fromRGB(255, 60, 20)
+	fire.Parent = fireBase
 	for _, spot in lot.guestSpots or {} do
 		local p, t = spot.p, spot.along
 		oldCar(yard, CFrame.lookAt(W(p.X, ground, p.Y), W(p.X + t.X, ground, p.Y + t.Y)))
