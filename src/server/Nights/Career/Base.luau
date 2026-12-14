@@ -1298,7 +1298,11 @@ local function depot(parent: Instance)
 end
 
 -- The site's generator off the office's end wall: switched off, silent (base camp by day is
--- birdsong: client Career/World).
+-- birdsong: client Career/World). It was a yellow box on a skid with a panel and a pipe; with
+-- GENERATOR_DETAIL (2026-12-14, the look pass) it has its louvres, radiator grille, service
+-- doors, gauges and stop button, a silencer under the exhaust, a fuel cap and lifting eyes.
+-- false: the box as it was.
+local GENERATOR_DETAIL = true
 local function generator(parent: Instance)
 	local m = model("BaseGenerator", parent)
 	local at = CFrame.new(4740, TOP, 822)
@@ -1319,6 +1323,88 @@ local function generator(parent: Instance)
 		Name = "Exhaust",
 	})
 	slab(m, "Cable", 4744.2, 4746, TOP, TOP + 0.25, 822.4, 822.7, Color3.fromRGB(26, 26, 28), M.Rubber, DECO)
+	if not GENERATOR_DETAIL then
+		return
+	end
+	-- Its fittings (all trim: nothing collides with them, no ray stops on them). The body is
+	-- x ±3.9, y 0.5..4.7, z ±2 round `at`; the control panel is on the -Z face.
+	local yellow = Color3.fromRGB(168, 146, 64)
+	local shade = yellow:Lerp(Color3.new(), 0.3)
+	local dark = Color3.fromRGB(38, 40, 42)
+	local pale = Color3.fromRGB(214, 210, 196)
+	local function d(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?): Part
+		local p = part(m, size, at * cf, color, material, DECO)
+		p.Name = name
+		return p
+	end
+	local function disc(name: string, dia: number, thick: number, cf: CFrame, color: Color3, material: Enum.Material?)
+		-- (a cylinder's axis is its X: `cf` turns it to face the way it should)
+		d(name, Vector3.new(thick, dia, dia), cf, color, material).Shape = Enum.PartType.Cylinder
+	end
+	local faceZ = CFrame.Angles(0, math.pi / 2, 0) -- a disc flat on a Z face
+	local up = CFrame.Angles(0, 0, math.pi / 2) -- a disc flat on the top
+	-- A dark band round the foot, a lip under the roof, and the roof's cap.
+	d("Band", Vector3.new(7.84, 0.4, 4.04), CFrame.new(0, 0.75, 0), dark, M.Metal)
+	d("Lip", Vector3.new(7.84, 0.14, 4.04), CFrame.new(0, 4.45, 0), shade, M.Metal)
+	d("Cap", Vector3.new(8.1, 0.22, 4.3), CFrame.new(0, 4.81, 0), shade, M.Metal)
+	-- Louvres across the back: the intake.
+	for i = 0, 5 do
+		d("Louvre", Vector3.new(3.4, 0.16, 0.1), CFrame.new(1.7, 1.75 + i * 0.4, 2.03), dark, M.Metal)
+		d("Louvre", Vector3.new(3.4, 0.16, 0.1), CFrame.new(-1.9, 1.75 + i * 0.4, 2.03), dark, M.Metal)
+	end
+	-- The radiator's grille on the +X end.
+	d("Grille", Vector3.new(0.08, 3.1, 3.2), CFrame.new(3.92, 2.75, 0), dark, M.DiamondPlate)
+	for i = 0, 6 do
+		d("GrilleBar", Vector3.new(0.1, 0.1, 3.3), CFrame.new(3.98, 1.4 + i * 0.45, 0), STEEL, M.Metal)
+	end
+	-- Two service doors on the front: their seams, hinges and handles.
+	for _, x in { -0.45, 1.7, 3.84 } do
+		d("DoorSeam", Vector3.new(0.07, 3.5, 0.06), CFrame.new(x, 2.65, -2.02), shade, M.Metal)
+	end
+	for _, x in { 1.45, 1.95 } do
+		d("Handle", Vector3.new(0.12, 0.55, 0.14), CFrame.new(x, 2.65, -2.08), STEEL, M.Metal)
+	end
+	for _, x in { -0.3, 3.7 } do
+		for _, y in { 1.5, 3.8 } do
+			d("Hinge", Vector3.new(0.14, 0.4, 0.12), CFrame.new(x, y, -2.06), STEEL, M.Metal)
+		end
+	end
+	-- The control panel: three gauges, a stop button, two switches, a plate.
+	for i, x in { -2.55, -1.8, -1.05 } do
+		disc("Gauge", 0.46, 0.06, CFrame.new(x, 3.4, -2.12) * faceZ, pale, M.SmoothPlastic)
+		d("Needle", Vector3.new(0.04, 0.2, 0.03), CFrame.new(x, 3.42, -2.16) * CFrame.Angles(0, 0, 0.5 - i * 0.4), dark)
+	end
+	disc("Stop", 0.4, 0.16, CFrame.new(-2.55, 2.55, -2.16) * faceZ, Color3.fromRGB(150, 34, 30), M.SmoothPlastic)
+	for _, x in { -1.9, -1.5 } do
+		d("Switch", Vector3.new(0.16, 0.32, 0.12), CFrame.new(x, 2.55, -2.14), STEEL, M.Metal)
+	end
+	d("Plate", Vector3.new(1.0, 0.36, 0.04), CFrame.new(-1.2, 2.08, -2.11), pale, M.SmoothPlastic)
+	-- On the roof: the silencer the exhaust rises from, its rain cap, the fuel filler, lifting eyes.
+	local silencer = d(
+		"Silencer",
+		Vector3.new(2.8, 0.9, 0.9),
+		CFrame.new(1.1, 5.36, 0.8),
+		Color3.fromRGB(58, 52, 46),
+		M.CorrodedMetal
+	)
+	silencer.Shape = Enum.PartType.Cylinder
+	d(
+		"ExhaustCap",
+		Vector3.new(0.8, 0.08, 0.8),
+		CFrame.new(2.6, 7.0, 0.8) * CFrame.Angles(0, 0, 0.3),
+		Color3.fromRGB(46, 44, 42),
+		M.CorrodedMetal
+	)
+	disc("FuelCap", 0.55, 0.2, CFrame.new(-2.9, 5.0, -1.0) * up, dark, M.Metal)
+	for _, x in { -3.3, 3.3 } do
+		for _, z in { -1.6, 1.6 } do
+			d("LiftEye", Vector3.new(0.5, 0.42, 0.14), CFrame.new(x, 5.1, z), STEEL, M.Metal)
+		end
+	end
+	-- The skid's fork pockets.
+	for _, x in { -2.3, 2.3 } do
+		d("ForkPocket", Vector3.new(1.0, 0.3, 0.06), CFrame.new(x, 0.25, -2.31), dark, M.Metal)
+	end
 end
 
 local function exitSign(parent: Instance): ProximityPrompt
