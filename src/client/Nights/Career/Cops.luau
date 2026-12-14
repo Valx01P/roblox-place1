@@ -17,7 +17,10 @@
 --   laser auto rifle"): "LaserMinigun", and the elite's "LaserRifle" (bursts of three, as the AK's).
 --   No crack, flash or tracer: each round is a thin bright bolt of light from the gun to where it
 --   went, a white core in an amber glow, gone in a seventh of a second, a short hard tick for its
---   sound and a hot spot where it ends (brighter where it landed on someone).
+--   sound and a hot spot where it ends (brighter where it landed on someone). The owner, the same
+--   day: "the laser rifle lasers would be red ... the laser mini gun ... would also be red": the
+--   server names the colour (workspace's PoliceLaserColor, server Career/Lasers' LASER_RED) and the
+--   bolt is that all through, its core only a little paler; nothing named, the amber one as it was.
 --   Radio ("radio", part): a short, quiet burst of dispatch chatter from an officer's shoulder or a
 --   car (sound only).
 --   Cuffs ("cuff", 0..1 | nil): an officer has hold of you, the screen closes in, one quiet line
@@ -355,14 +358,20 @@ local function bolt(from: Vector3, to: Vector3, hit: boolean, color: Color3)
 	if len < 0.5 then
 		return
 	end
+	-- (The server's colour for them, when it names one: a red beam, red to its core.)
+	local named = workspace:GetAttribute("PoliceLaserColor")
+	local red = typeof(named) == "Color3"
+	if red then
+		color = named
+	end
 	local mid = CFrame.lookAt(from, to) * CFrame.new(0, 0, -len / 2)
 	local core = fxPart(mid, Vector3.new(0.06, 0.06, len))
 	core.Material = Enum.Material.Neon
-	core.Color = Color3.new(1, 0.96, 0.88)
+	core.Color = if red then color:Lerp(Color3.new(1, 1, 1), 0.35) else Color3.new(1, 0.96, 0.88)
 	local halo = fxPart(mid, Vector3.new(0.2, 0.2, len))
 	halo.Material = Enum.Material.Neon
 	halo.Color = color
-	halo.Transparency = 0.55
+	halo.Transparency = if red then 0.3 else 0.55
 	local spot = fxPart(CFrame.new(to), Vector3.one * (if hit then 0.9 else 0.45))
 	spot.Shape = Enum.PartType.Ball
 	spot.Material = Enum.Material.Neon

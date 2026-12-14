@@ -889,7 +889,11 @@ function CopTiers.arm(model: Model, _kind: string, spec: any): boolean
 	if spec.gun == "Pistol" or (spec.gun == "Rifle" and not spec.armor) then
 		return false
 	end
-	return Armed.equip(model, spec.gun, { part = "UpperTorso", at = SLING_PLATE })
+	local worn = Armed.equip(model, spec.gun, { part = "UpperTorso", at = SLING_PLATE })
+	if worn and spec.g and spec.g.laser then
+		Lasers.tint(model) -- (a laser gun's lit parts: Career/Lasers' colour)
+	end
+	return worn
 end
 
 -- Where a rifle sits put away, when it isn't where Cops puts that gun: a patrolman's, on his shirt.

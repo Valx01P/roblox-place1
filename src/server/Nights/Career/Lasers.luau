@@ -32,9 +32,16 @@
 --         you at 0.35 of your health, this one at 0.32). It never sets anyone alight.
 -- LASER_RIFLE = false: no unit ever has one (every such officer carries the automatic rifle).
 --
+-- Their light is red (LASER_RED). 2026-12-14, the owner: "i was thinking the laser rifle lasers would
+-- be red, for level 4 cops,like the beams, and for the laser mini gun for the level 5 cops it would
+-- also be red". The guns' lit parts (Lasers.tint, as CopTiers arms an officer) and the bolts the
+-- clients draw (workspace's PoliceLaserColor: client Career/Cops reads it) are LASER_COLOR.
+-- LASER_RED = false: both are the amber they first were (Armed's HEAT, client Cops' own colour).
+--
 --   Lasers.rows(GUNS)                 its guns' rows, added to CopTiers' GUNS
 --   Lasers.swap(gun, tier) -> gun     what a seat's officer carries in that gun's place (CopTiers.crew)
 --   Lasers.landed(o, p, result)       a round of his got to `p` (Cops' fire: Wounds.shot's answer)
+--   Lasers.tint(model)                an officer's laser gun, just put on him: its lit parts the laser's colour
 --   Lasers.bind(kit) · Lasers.clear()
 --   Lasers.debug(d)                   career laser [on | off | chance | hit | burn], and the rifle's:
 --                                     career laser [rifleon | rifleoff | riflechance | riflehit]
@@ -57,6 +64,9 @@ local LASER_BURN_TIME = 1.5 -- seconds alight (the game's fire's rate: 10 hp a s
 local LASER_RIFLE = true -- false: no elite unit's rifleman ever carries the laser rifle
 local LASER_RIFLE_CHANCE = 0.5 -- of a tier 4 unit's automatic rifle being the laser one
 local LASER_RIFLE_SEAR = 0.03 -- of a player's max health more, off the bolt that wounds them (no burn)
+
+local LASER_RED = true -- false: the laser guns' lit parts and bolts are amber, as they first were
+local LASER_COLOR = Color3.fromRGB(255, 36, 30) -- the red of both guns' beams, lenses and cells
 
 -- State ----------------------------------------------------------------------------------------------
 
@@ -203,8 +213,23 @@ function Lasers.landed(o: any, p: Player, result: any)
 	end
 end
 
+-- An officer's laser gun, as Armed built it (amber): its lit parts and its light the laser's red.
+function Lasers.tint(model: Model)
+	local gun = LASER_RED and model:FindFirstChild("Gun")
+	if not gun then
+		return
+	end
+	for _, d in gun:GetDescendants() do
+		if (d:IsA("BasePart") and d.Material == Enum.Material.Neon) or d:IsA("PointLight") then
+			(d :: any).Color = LASER_COLOR
+		end
+	end
+end
+
 function Lasers.bind(kit: any)
 	T = kit
+	-- (What the clients draw a laser gun's bolt in: client Career/Cops. Nothing set: its own amber.)
+	workspace:SetAttribute("PoliceLaserColor", if LASER_RED then LASER_COLOR else nil)
 end
 
 function Lasers.clear()
