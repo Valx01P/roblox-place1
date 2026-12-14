@@ -22,6 +22,7 @@
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local Furniture = require(script.Parent.Furniture)
 
 local PoliceStation = {}
 
@@ -412,9 +413,25 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		end
 		-- A steel bunk along the back wall and a toilet beside it.
 		local bz0, bz1 = BZ1 - IN - 2.8, BZ1 - IN
-		Kit.box(b, inner, x0 + 0.6, x0 + 6.4, FLOOR + 1.8, FLOOR + 2.1, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
-		Kit.box(b, inner, x0 + 0.6, x0 + 0.9, FLOOR, FLOOR + 1.8, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
-		Kit.box(b, inner, x0 + 6.1, x0 + 6.4, FLOOR, FLOOR + 1.8, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
+		if Furniture.detailed then -- (the same bunk with a mattress, a pillow and a blanket on it)
+			Kit.piece(b, inner, "bunk", x0 + 3.5, FLOOR, (bz0 + bz1) / 2, 0)
+		else
+			Kit.box(
+				b,
+				inner,
+				x0 + 0.6,
+				x0 + 6.4,
+				FLOOR + 1.8,
+				FLOOR + 2.1,
+				bz0,
+				bz1,
+				C.Steel,
+				M.Metal,
+				{ Name = "Bunk" }
+			)
+			Kit.box(b, inner, x0 + 0.6, x0 + 0.9, FLOOR, FLOOR + 1.8, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
+			Kit.box(b, inner, x0 + 6.1, x0 + 6.4, FLOOR, FLOOR + 1.8, bz0, bz1, C.Steel, M.Metal, { Name = "Bunk" })
+		end
 		-- (cell = true: Furniture's detailed toilet in steel, no seat or lid; the old build takes no options)
 		Kit.piece(b, inner, "toilet", x1 - 1.1, FLOOR, BZ1 - IN - 1.3, 0, { cell = true })
 	end
@@ -445,9 +462,13 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		end
 		table.insert(lobbyLoot, Kit.cf(b, -26, FLOOR + 3.6, -4.4, math.pi))
 		for _, x in { -37.4, -35.2 } do -- (the desk's files, on the wall behind its far end)
-			Kit.box(b, inner, x, x + 2, FLOOR, FLOOR + 4.4, wz - 2, wz, Color3.fromRGB(120, 124, 128), M.Metal, {
-				Name = "FilingCabinet",
-			})
+			if Furniture.detailed then -- (drawers and pulls on it)
+				Kit.piece(b, inner, "filing", x + 1, FLOOR, wz - 1, 0, { w = 2, d = 2, h = 4.4 })
+			else
+				Kit.box(b, inner, x, x + 2, FLOOR, FLOOR + 4.4, wz - 2, wz, Color3.fromRGB(120, 124, 128), M.Metal, {
+					Name = "FilingCabinet",
+				})
+			end
 		end
 		-- The crest on the wall behind the desk (a brass disc, a blue one, an eight-point star),
 		-- "POLICE" under it; the same crest flat in the floor, in the middle of the public side.
@@ -593,9 +614,25 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 			local s = Kit.piece(b, inner, "desk", wx - dir * 1.9, FLOOR, z, dir * math.pi / 2)
 			Kit.add(officeLoot, s.loot)
 		end
-		Kit.box(b, inner, wx - dir * 2, wx, FLOOR, FLOOR + 4.4, -11.5, -9.5, Color3.fromRGB(120, 124, 128), M.Metal, {
-			Name = "FilingCabinet",
-		})
+		if Furniture.detailed then
+			Kit.piece(b, inner, "filing", wx - dir, FLOOR, -10.5, dir * math.pi / 2, { w = 2, d = 2, h = 4.4 })
+		else
+			Kit.box(
+				b,
+				inner,
+				wx - dir * 2,
+				wx,
+				FLOOR,
+				FLOOR + 4.4,
+				-11.5,
+				-9.5,
+				Color3.fromRGB(120, 124, 128),
+				M.Metal,
+				{
+					Name = "FilingCabinet",
+				}
+			)
+		end
 	end
 	Kit.room(b, "offices", 0, officeLoot)
 	-- The chief's office: a desk under the east window, bookshelves, a sofa under the front one.
@@ -637,7 +674,11 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		end
 	end
 	for _, x in { -50.5, -45.5 } do
-		Kit.box(b, inner, x - 0.8, x + 0.8, FLOOR, FLOOR + 1.6, 15, 25, C.PaleWood, M.Wood, { Name = "Bench" })
+		if Furniture.detailed then -- (planks on steel legs; the seat is where the block's top was)
+			Kit.piece(b, inner, "bench", x, FLOOR, 20, math.pi / 2, { w = 10, d = 1.6, h = 1.6, steel = true })
+		else
+			Kit.box(b, inner, x - 0.8, x + 0.8, FLOOR, FLOOR + 1.6, 15, 25, C.PaleWood, M.Wood, { Name = "Bench" })
+		end
 		table.insert(lockerLoot, Kit.cf(b, x, FLOOR + 1.6, 17.5, rng:NextNumber(0, 6.28)))
 		table.insert(lockerLoot, Kit.cf(b, x, FLOOR + 1.6, 22.5, rng:NextNumber(0, 6.28)))
 	end

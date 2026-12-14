@@ -18,6 +18,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local Furniture = require(script.Parent.Furniture)
 
 local JewelryStore = {}
 
@@ -411,19 +412,32 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	table.insert(showLoot, Kit.cf(b, 14.8, FLOOR + 3.4, 8.8, math.pi))
 	-- An entrance mat, and a padded bench by the window to wait on.
 	Kit.dbox(b, inner, -3, 3, FLOOR, FLOOR + 0.04, BZ0 + IN, BZ0 + 4, Color3.fromRGB(40, 30, 34), M.Fabric)
-	Kit.box(
-		b,
-		inner,
-		-18.8,
-		-14.6,
-		FLOOR,
-		FLOOR + 1.6,
-		BZ0 + IN + 0.4,
-		BZ0 + IN + 2,
-		VELVET,
-		M.Fabric,
-		{ Name = "Bench" }
-	)
+	if Furniture.detailed then -- (a cushion on a dark frame, the seat where the block's top was)
+		Kit.piece(
+			b,
+			inner,
+			"bench",
+			-16.7,
+			FLOOR,
+			BZ0 + IN + 1.2,
+			math.pi,
+			{ w = 4.2, d = 1.6, h = 1.6, padded = VELVET }
+		)
+	else
+		Kit.box(
+			b,
+			inner,
+			-18.8,
+			-14.6,
+			FLOOR,
+			FLOOR + 1.6,
+			BZ0 + IN + 0.4,
+			BZ0 + IN + 2,
+			VELVET,
+			M.Fabric,
+			{ Name = "Bench" }
+		)
+	end
 	-- Warm ceiling lights over the cases.
 	for _, x in { -12, 0, 12 } do
 		for _, z in { -1, 7 } do
@@ -451,21 +465,25 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- A bench lamp, a loupe stand and a small press on the bench (decor).
 	Kit.dbox(b, inner, -5.2, -4.8, FLOOR + 3.2, FLOOR + 4.8, backIn - 0.6, backIn - 0.3, C.Steel, M.Metal)
 	Kit.dbox(b, inner, -5.4, -4.2, FLOOR + 4.6, FLOOR + 4.9, backIn - 1.4, backIn - 0.4, C.Steel, M.Metal)
-	Kit.box(
-		b,
-		inner,
-		-8.5,
-		-6.5,
-		FLOOR,
-		FLOOR + 4.6,
-		PART_Z + IW,
-		PART_Z + IW + 1.6,
-		Color3.fromRGB(120, 124, 128),
-		M.Metal,
-		{
-			Name = "Cabinet",
-		}
-	)
+	if Furniture.detailed then -- (drawers and pulls on it; its top, where the loot sits, is where it was)
+		Kit.piece(b, inner, "filing", -7.5, FLOOR, PART_Z + IW + 0.8, math.pi, { w = 2, d = 1.6, h = 4.6 })
+	else
+		Kit.box(
+			b,
+			inner,
+			-8.5,
+			-6.5,
+			FLOOR,
+			FLOOR + 4.6,
+			PART_Z + IW,
+			PART_Z + IW + 1.6,
+			Color3.fromRGB(120, 124, 128),
+			M.Metal,
+			{
+				Name = "Cabinet",
+			}
+		)
+	end
 	table.insert(stockLoot, Kit.cf(b, -7.5, FLOOR + 4.6, PART_Z + IW + 0.8))
 	Kit.ceiling(
 		b,
@@ -510,21 +528,25 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			M.Neon
 		)
 	end
-	Kit.box(
-		b,
-		inner,
-		18,
-		20,
-		FLOOR,
-		FLOOR + 4.5,
-		PART_Z + IW,
-		PART_Z + IW + 2,
-		Color3.fromRGB(120, 124, 128),
-		M.Metal,
-		{
-			Name = "FilingCabinet",
-		}
-	)
+	if Furniture.detailed then
+		Kit.piece(b, inner, "filing", 19, FLOOR, PART_Z + IW + 1, math.pi, { w = 2, d = 2, h = 4.5 })
+	else
+		Kit.box(
+			b,
+			inner,
+			18,
+			20,
+			FLOOR,
+			FLOOR + 4.5,
+			PART_Z + IW,
+			PART_Z + IW + 2,
+			Color3.fromRGB(120, 124, 128),
+			M.Metal,
+			{
+				Name = "FilingCabinet",
+			}
+		)
+	end
 	Kit.ceiling(b, inner, 13, FLOOR + H, 17.5, 16, { panel = Vector3.new(3, 0.15, 1.4), brightness = 1.0 })
 	Kit.room(b, "back office", 0, officeLoot)
 

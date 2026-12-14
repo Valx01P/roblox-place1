@@ -938,4 +938,63 @@ function D.buffet(p, cf, rng, o)
 	return s
 end
 
+-- The landmarks' own fittings, and the abandoned house's cellar -------------------------------------------
+-- (Pieces of this module only, asked for by name through LandmarkKit's `Kit.piece` where
+-- `Furniture.detailed` says so: each landmark keeps its old plain build for when the switch is off.
+-- None of these draws from the building's random stream.)
+
+-- A steel filing cabinet (`o.w` wide, `o.d` deep, `o.h` tall): four drawers and their pulls.
+function D.filing(p, cf, _rng, o)
+	local w, d, h = o.w or 2, o.d or 2, o.h or 4.4
+	local col = o.color or Color3.fromRGB(120, 124, 128)
+	local m = Parts.model("FilingCabinet", p)
+	m.PrimaryPart = solid(m, cf, 0, h / 2, 0, w, h, d, col, M.Metal, "Body")
+	local dh = (h - 0.2) / 4
+	for i = 1, 4 do
+		local y = 0.1 + dh * (i - 0.5)
+		trim(m, cf, 0, y, -d / 2 - 0.02, w - 0.16, dh - 0.1, 0.05, pale(col, 0.1), M.Metal, "Drawer")
+		trim(m, cf, 0, y + dh * 0.2, -d / 2 - 0.07, w * 0.4, 0.09, 0.08, CHROME, M.Metal, "Handle")
+	end
+	return spots()
+end
+
+-- A bench `o.w` long, its seat `o.h` up: planks on leg frames with a stretcher between them.
+-- `o.padded`: a cushion of that colour on a dark frame. `o.steel`: steel legs (a locker room's).
+function D.bench(p, cf, _rng, o)
+	local w, d, h = o.w or 6, o.d or 1.6, o.h or 1.6
+	local wood = o.color or C.PaleWood
+	local frame = if o.steel then C.Steel else dark(if o.padded then C.DarkWood else wood, 0.2)
+	local fm = if o.steel then M.Metal else M.Wood
+	local m = Parts.model("Bench", p)
+	local under = h - 0.2
+	if o.padded then
+		under = h - 0.7
+		m.PrimaryPart = solid(m, cf, 0, h - 0.5, 0, w, 0.4, d, C.DarkWood, M.Wood, "Seat")
+		slim(m, cf, 0, h - 0.15, 0, w - 0.1, 0.3, d - 0.1, o.padded, M.Fabric, "Cushion")
+	else
+		m.PrimaryPart = solid(m, cf, 0, h - 0.1, 0, w, 0.2, d, wood, M.WoodPlanks, "Seat")
+	end
+	local n = math.max(2, math.floor(w / 4 + 0.5) + 1)
+	for i = 1, n do
+		local x = -(w / 2 - 0.4) + (w - 0.8) * (i - 1) / (n - 1)
+		slim(m, cf, x, under / 2, 0, 0.25, under, d - 0.3, frame, fm, "Leg")
+	end
+	slim(m, cf, 0, under * 0.4, 0, w - 0.8, 0.2, 0.2, frame, fm, "Stretcher")
+	return spots()
+end
+
+-- A police cell's steel bunk (5.8 by 2.8, as it was) with a thin mattress, a pillow and a folded
+-- blanket on it.
+function D.bunk(p, cf, _rng, _o)
+	local m = Parts.model("Bunk", p)
+	m.PrimaryPart = solid(m, cf, 0, 1.95, 0, 5.8, 0.3, 2.8, C.Steel, M.Metal, "Bunk")
+	for _, x in { -2.75, 2.75 } do
+		solid(m, cf, x, 0.9, 0, 0.3, 1.8, 2.8, C.Steel, M.Metal, "Bunk")
+	end
+	trim(m, cf, 0, 2.2, 0, 5.4, 0.2, 2.5, Color3.fromRGB(96, 110, 104), SMOOTH, "Mattress")
+	trim(m, cf, -1.95, 2.42, 0, 1.1, 0.24, 1.8, Color3.fromRGB(176, 174, 164), SMOOTH, "Pillow")
+	trim(m, cf, 1.9, 2.41, 0, 1.3, 0.22, 2.1, Color3.fromRGB(104, 100, 92), M.Fabric, "Blanket")
+	return spots()
+end
+
 return D
