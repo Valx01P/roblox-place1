@@ -3563,8 +3563,7 @@ has been seen live in Studio yet.**
 - `Config.Nights = { "Career" }` and `Config.DefaultNight = "Career"`. The night is shown as
   "Night Shift" (was "Night 2") and its `Title` is "Night work"; both are placeholders.
 - `Map.build()` builds the lobby only and returns `Map.Lobby` (`Model`, `Center`, `Spawn`,
-  `SpawnCFrame`, `Tents`). `Server.Tents` reads `Tents`; `Map/Props` reads `Center`, `Model` and
-  each tent's `Base` and `Depth`.
+  `SpawnCFrame`, `Tents`). `Server.Tents` reads `Tents`.
 - A party pad opens Career on a fresh save: with one night there is no "Escape ... first" lock.
   If Career's module fails to load, or its map fails to build, there is no other night to fall
   back on: the pads say "Not open yet", `Round` warns `[Round] no night to start`, and everyone
@@ -3577,8 +3576,35 @@ has been seen live in Studio yet.**
 - **Players read "truck" where the code says "tent"**: the lobby's signs, the pad's panel and
   the notices. The identifiers are as they were: `Server.Tents`, the client's `UI/Tents`,
   `GameState.Tents`, the `Tent` attribute, the `TentSet` / `TentStart` / `TentLeave` requests
-  and the ids `Tent1` to `Tent4`. The lobby itself is still the campfire with canvas tents
-  until the truck lobby (`Map/TruckLobby`) is wired in.
+  and the ids `Tent1` to `Tent4`.
+- **The lobby is the truck lobby** (`src/server/Map/TruckLobby.luau`). The owner: "the lobby
+  for that one will be like a night time thing where you and your friends would enter inside
+  the back of a truck". It is a freight depot's back lot at night, at the old lobby's centre
+  (0, 2, 1600): a 92 x 94 asphalt slab inside a chain-link fence with a chained gate, the
+  depot's shuttered dock to the north, two sodium lamps, a burn barrel with three crates to
+  sit on, then earth, brush, conifers and low hills. Four box trucks stand nose to the depot
+  with their roll-up doors open and ramps down, facing the spawn. Each truck is a copy, part
+  for part, of the crew's own truck at base camp (`Career/Base.luau` `buildTruck`; `Map` may
+  not require a night's modules, so the look is copied, with coplanar faces offset). A truck's
+  cargo box is the party pad: walk up the ramp and you are in (five places to stand, as a
+  crew is up to five), the dome lamp comes on, the bay sign beside the ramp shows the truck
+  and who is in it, and START counts down over the back. LEAVE, or walking back down the
+  ramp, puts you out. About 950 parts, 14 lights (6 cast shadows: the two lot lamps and the
+  four dome lamps, which are off until someone is inside).
+- The campfire lobby (`Map/Lobby.luau`) and its dressing (`Map/Props.luau`) are gone with the
+  horror game; the truck lobby dresses itself.
+- **Walking out of a party pad works now.** In `server/Tents` the door check ran before the
+  leave that marks the door as just used, so walking out put you straight back in on the same
+  tick and only LEAVE got you out (true of the canvas tents too). The door now takes nobody
+  who has just left it until they are clear of it, as its header always said.
+- The results card and the notices say "back to the lobby" (were "back to camp", "the
+  campfire", "the main camp"), as base camp's own "Back to the lobby" plate already did.
+- Checked offline only: the real builder and the real `server/Tents` run under lune on a mock
+  of the Roblox API (about 5,800 assertions: every pad field, slots inside the box, the ramp
+  walkable at 24 degrees with no lip, the door clear, exits on the ground, the boundary
+  closed, nothing floating or z-fighting, a crew of five joining, a sixth refused, START
+  reaching `Round.startParty`). Not yet seen in Studio: its looks, the lighting, the "Lobby"
+  colour grade (tuned for a campfire in the woods), real build time.
 
 ## Saved data
 
@@ -3599,10 +3625,11 @@ Nothing was renamed or dropped in `src/server/Data.luau`. The payload is still `
   origin (nothing is built there); `Monologue` holds Night 1 and Night 4 lines no area triggers;
   the server half of vent crawling is still in `Survivors`; the project file still sets
   `SoundService.AmbientReverb = "Hallway"`.
-- "Camp" wording that players see is unchanged: "BASE CAMP", "back to camp", "main camp",
-  "CAMP NOTICES".
-- **`assets/CreatorStore.rbxm` was not pruned.** 24 top-level templates are named by no code
-  now (StudentDesk, SchoolChair, ChairStack, WasteBasket, WetFloorSign, JanitorCart, MopBucket,
+- "BASE CAMP" (the yard a job starts from) keeps its name.
+- **`assets/CreatorStore.rbxm` was not pruned.** With the campfire lobby gone its own
+  templates may be unused as well (`LobbyTent`, `PicnicTable`, `Cooler`, `CampChair`,
+  `LogBench`, `LogPile`, `BackpackB`: grep each name before deleting). 24 top-level templates
+  were already named by no code (StudentDesk, SchoolChair, ChairStack, WasteBasket, WetFloorSign, JanitorCart, MopBucket,
   Bookcase, Books, BookPile, LunchTray, MilkCarton, WaterFountain, BallRack, TVCart, ToyBlocks,
   OfficeChair, ToiletPaper, MusicStand, PaperTowelDispenser, Tent, CollapsedTent, Gravestone,
   GravestoneRIP: 411 instances, about 210 KB). Seven more are unused but generic (PortaPotty,

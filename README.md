@@ -35,7 +35,7 @@ saved player data.
 
 | Here | In Studio | What |
 |---|---|---|
-| `src/server/` | ServerScriptService → Server | The server. `Main.server.luau` starts everything; `Nights/Career/` is the game; `Map/` builds the lobby; `Round`, `Tents`, `Party`, `Data` and the rest are the engine. |
+| `src/server/` | ServerScriptService → Server | The server. `Main.server.luau` starts everything; `Nights/Career/` is the game; `Map/TruckLobby.luau` builds the lobby (a depot's back lot at night; a party gets into the back of a box truck); `Round`, `Tents`, `Party`, `Data` and the rest are the engine. |
 | `src/client/` | StarterPlayer → StarterPlayerScripts → Client | Each player's side. `Main.client.luau` starts it; `Nights/Career/` is the game's client; `UI/` is the screens. |
 | `src/shared/` | ReplicatedStorage → Shared | Modules both sides `require`: `Config`, `Net`, `Sounds`, `Nights/Career.luau` (the game's data). |
 | `assets/CreatorStore.rbxm` | ServerStorage → CreatorStore | Every model the code clones by name: the teacher, enemies, cars, trees, weapons and props. |

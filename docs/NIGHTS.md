@@ -28,8 +28,10 @@
 >   nights cut before it. The enemy kinds are still in `Minions`. The two data tables Career's
 >   creatures borrowed from Night 1 are now `Career/Bigfoot` (`KILL`, `TUNE`, `REAR_ANIM`) and
 >   `Career/Creeps` (`KIND`, `def`), and the `N1*` sound ids they play are in `Shared/Sounds`.
-> - **The lobby**: the notice per night, the smiling face on a beaten night's poster and the
->   omens (`client/LobbyOmens`) are gone. Players read TRUCK where the code says tent.
+> - **The lobby**: everything about the campfire, its canvas tents, the notice board and the
+>   omens (`Map/Lobby`, `Map/Props`, `client/LobbyOmens`). The lobby here is a freight depot's
+>   back lot at night with four box trucks (`Map/TruckLobby`); a party pad is a truck's cargo
+>   box. Players read TRUCK where the code says tent.
 > - **Testing in Studio**: `hide`, `potty`, `shed`, `outhouse`, `vent`, `basement` and `where`
 >   are gone from the debug hook. `start` with no night starts `Config.DefaultNight` (Career).
 

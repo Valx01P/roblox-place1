@@ -1,6 +1,7 @@
 -- ModuleScript → ServerScriptService.Server.Map
--- Builds the lobby at server start, into workspace.Map. The nights build their own maps into the
--- same folder afterwards (Server.Nights). The saved place's Workspace stays empty.
+-- Builds the lobby at server start, into workspace.Map: the depot's back lot at night, where a
+-- party gets into the back of a box truck (Map/TruckLobby). The nights build their own maps into
+-- the same folder afterwards (Server.Nights). The saved place's Workspace stays empty.
 --
 -- Until 2026-12-13 this also built the horror game's school and woods (Map/School, Woods, Camps,
 -- Hides, Landmarks), which moved to their own repository. What is left of them here is the
@@ -10,8 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Albedo = require(script.Albedo)
 local Build = require(script.Build)
-local Lobby = require(script.Lobby)
-local Props = require(script.Props)
+local Lobby = require(script.TruckLobby)
 
 local Map = {}
 
@@ -42,8 +42,8 @@ end
 
 -- The jumpscare troll's face (client UI/Scares): a still copy of the teacher, kept in
 -- ReplicatedStorage as "LobbyWatcher" (TeacherRig.statue), which a scared player's client clones
--- for itself. Map/Lobby made it until 2026-12-13, for its treeline omens too (they went with the
--- horror game). It is made here so the troll keeps its face whichever lobby gets built.
+-- for itself. The campfire lobby made it until 2026-12-13, for its treeline omens too (they went
+-- with the horror game). It is made here so the troll keeps its face.
 local function jumpscareFigure()
 	local old = ReplicatedStorage:FindFirstChild("LobbyWatcher")
 	if old then
@@ -61,8 +61,8 @@ local function jumpscareFigure()
 	end
 end
 
--- Returns Map, whose one field is Map.Lobby (Map/Lobby.build's table: Model, Center, Spawn,
--- SpawnCFrame, Tents). Server.Tents reads Lobby.Tents; Map/Props reads Center, Model and Tents.
+-- Returns Map, whose one field is Map.Lobby (Map/TruckLobby.build's table: Model, Center, Spawn,
+-- SpawnCFrame, Tents). Server.Tents reads Lobby.Tents: each truck's cargo box is a party pad.
 function Map.build()
 	local old = workspace:FindFirstChild("Map")
 	if old then
@@ -72,7 +72,6 @@ function Map.build()
 	local t0 = os.clock()
 	terrain()
 	Map.Lobby = Lobby.build(root)
-	Props.populate(Map)
 	jumpscareFigure()
 	-- Even out near-black and near-white paint so the flashlight lights every material alike
 	-- (this also covers the nights, which are built into this folder afterwards).

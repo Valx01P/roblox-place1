@@ -40,6 +40,9 @@ All four must pass before a commit.
   started with: stop it and press Play again to test a change.
 - **The whole map is built by code** when the server starts. `Workspace` stays empty in the
   saved place.
+- **The lobby** is `src/server/Map/TruckLobby.luau`: a freight depot's back lot at night with
+  four box trucks. A party forms by walking up a ramp into a truck's cargo box; the host presses
+  START and everyone inside leaves for base camp together.
 - **Trucks are called tents in the code.** The lobby's party pads read TRUCK to players, but
   the identifiers stay as they are: the `Tents` modules (`src/server/Tents.luau`,
   `src/client/UI/Tents.luau`), `GameState.Tents`, the `Tent` attribute, the `TentSet` /

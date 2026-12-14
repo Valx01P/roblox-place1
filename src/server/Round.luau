@@ -656,7 +656,7 @@ local function toMainCamp(list: { Player })
 		if not Game.Party.toLobby(list) then
 			for _, p in list do
 				if p.Parent == Players then
-					Net.Event:FireClient(p, "Notify", "Couldn't reach the main camp. Use a truck here.", WARM)
+					Net.Event:FireClient(p, "Notify", "Couldn't reach the main lobby. Use a truck here.", WARM)
 				end
 			end
 		end
@@ -695,7 +695,7 @@ function Round.leave(player: Player)
 	guarded("onPlayerLeft", night.onPlayerLeft, player)
 	handledDeath[player] = nil
 	backToLobby({ player }, true)
-	Net.Event:FireAllClients("Feed", player.DisplayName .. " headed back to camp.")
+	Net.Event:FireAllClients("Feed", player.DisplayName .. " headed back to the lobby.")
 	toMainCamp({ player })
 	if #participants() == 0 then
 		endSession()

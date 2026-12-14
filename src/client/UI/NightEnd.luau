@@ -101,7 +101,7 @@ local function refresh()
 	else
 		goButton.Text = buttonText("Play again", nightName .. ", once more")
 	end
-	campButton.Text = buttonText("Back to camp", "the campfire")
+	campButton.Text = buttonText("Back to the lobby", "the trucks")
 
 	-- Highlight: after a wipe your own pick is what happens to you; otherwise the group's.
 	local goLit = if decided and not failed then choice == "Next" else mine == goPick
@@ -124,10 +124,10 @@ local function refresh()
 
 	if decided then
 		if failed then
-			titleLabel.Text = if mine == "Retry" then "Going again" else "Back to camp"
+			titleLabel.Text = if mine == "Retry" then "Going again" else "Back to the lobby"
 		else
 			titleLabel.Text = if choice == "Lobby"
-				then "Back to camp"
+				then "Back to the lobby"
 				elseif option == "Next" then "On to " .. nightName
 				else "One more try"
 		end
@@ -136,14 +136,14 @@ local function refresh()
 	end
 	titleLabel.Text = "What now?"
 	if #list <= 1 then
-		note.Text = "No pick in time: back to camp."
+		note.Text = "No pick in time: back to the lobby."
 	elseif failed then
-		note.Text = "Everyone picks for themselves. No pick: back to camp."
+		note.Text = "Everyone picks for themselves. No pick: back to the lobby."
 	else
 		local host = Players:GetPlayerByUserId(gs:GetAttribute("EndHost") or 0)
 		note.Text = "Most votes wins"
 			.. (if host then " · a tie goes to " .. host.DisplayName else "")
-			.. " · no pick: back to camp."
+			.. " · no pick: back to the lobby."
 	end
 end
 

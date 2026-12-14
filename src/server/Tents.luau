@@ -589,7 +589,10 @@ function Tents.init(game_)
 					elseif typeof(why) == "string" then
 						refuse(p, here, why)
 					end
-				elseif door and not here and not cur then
+				elseif door and not here and not cur and leftDoor[p] ~= door then
+					-- (leftDoor again: `door` was found before the leave() above, which is what
+					-- sets it. Without this, walking out of a pad put you straight back in on the
+					-- same tick, and only LEAVE got you out.)
 					tryJoin(p, door)
 				end
 			end
