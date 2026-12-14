@@ -629,10 +629,34 @@ end
 
 -- Cameras (phase 2, P) --------------------------------------------------------------------------------
 
-type Cam = { part: BasePart, led: BasePart?, light: PointLight?, sparked: boolean }
+type Cam = {
+	part: BasePart,
+	led: BasePart?,
+	light: PointLight?,
+	scan: SpotLight?,
+	cone: Beam?,
+	sparked: boolean,
+}
 local cams: { [BasePart]: Cam } = {}
 local CAM_RANGE = 260
 local LED_ON, LED_DIM = Color3.fromRGB(255, 40, 32), Color3.fromRGB(70, 16, 14)
+-- The scan light (2026-12-14, the owner asked for security cameras that send the guards; the
+-- town had them, and nobody had noticed): a working camera throws a dim red cone where it looks,
+-- its own view (server Career/Cameras: CONE across, RANGE long), so the patch it watches sweeps
+-- over the ground and the walls and you can step round it; brighter while it has someone. Only
+-- on cameras within SCAN_NEAR of the view. CAMERA_SCAN false: the blinking LED alone, as before.
+local CAMERA_SCAN = true
+local SCAN_NEAR = 150
+local SCAN_ANGLE = 50
+local SCAN_RANGE = 45
+local SCAN_IDLE, SCAN_SEEN = 4, 9
+-- The cone in the air (the same day: a camera high on a wall, the mansion's at 14 studs, throws
+-- its light's pool 50 studs out, past the light's reach, so nothing showed on the lawn). A faint
+-- red haze the shape of its view, from the lens to RANGE out, always turned to the screen: you
+-- see where it's looking from anywhere, and it thickens while it has someone. SCAN_CONE false:
+-- the light alone. (How see-through it is, at the lens and at the far end: idle, then seeing.)
+local SCAN_CONE = true
+local CONE_IDLE, CONE_SEEN = { 0.9, 1 }, { 0.72, 0.97 }
 
 local function trackCamera(inst: Instance)
 	local part: BasePart? = nil
@@ -642,7 +666,7 @@ local function trackCamera(inst: Instance)
 		part = inst.PrimaryPart
 	end
 	if part and not cams[part] then
-		cams[part] = { part = part, led = nil, light = nil, sparked = false }
+		cams[part] = { part = part, led = nil, light = nil, scan = nil, cone = nil, sparked = false }
 	end
 end
 
@@ -697,6 +721,39 @@ local function ledOf(c: Cam): (BasePart, PointLight)
 	l.Shadows = false
 	l.Parent = p
 	c.led, c.light = p, l
+	if CAMERA_SCAN then
+		-- (On the LED: it rides the head's frame, out in front of the lens, so nothing of the
+		-- camera's own is in the cone's way. Its Front is the way the head looks.)
+		local scan = Instance.new("SpotLight")
+		scan.Name = "Scan"
+		scan.Face = Enum.NormalId.Front
+		scan.Color = LED_ON
+		scan.Angle = SCAN_ANGLE
+		scan.Range = SCAN_RANGE
+		scan.Brightness = 0
+		scan.Shadows = true
+		scan.Parent = p
+		c.scan = scan
+		if SCAN_CONE then
+			local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+			a1.Position = Vector3.new(0, 0, -SCAN_RANGE)
+			a0.Parent, a1.Parent = p, p
+			local cone = Instance.new("Beam")
+			cone.Name = "ScanCone"
+			cone.Attachment0, cone.Attachment1 = a0, a1
+			cone.FaceCamera = true
+			cone.Segments = 1
+			cone.Width0 = 0.3
+			cone.Width1 = 2 * SCAN_RANGE * math.tan(math.rad(SCAN_ANGLE / 2))
+			cone.Color = ColorSequence.new(LED_ON)
+			cone.LightEmission = 1
+			cone.LightInfluence = 0
+			cone.Transparency = NumberSequence.new(CONE_IDLE[1], CONE_IDLE[2])
+			cone.Enabled = false
+			cone.Parent = p
+			c.cone = cone
+		end
+	end
 	return p, l
 end
 
@@ -716,7 +773,7 @@ local function updateCameras()
 		if typeof(base) ~= "CFrame" or (base.Position - cam).Magnitude > CAM_RANGE then
 			if c.led then
 				c.led:Destroy()
-				c.led, c.light = nil, nil
+				c.led, c.light, c.scan, c.cone = nil, nil, nil, nil
 			end
 			continue
 		end
@@ -744,10 +801,26 @@ local function updateCameras()
 		end
 		local led, light = ledOf(c)
 		led.CFrame = cf * CFrame.new(part.Size.X * 0.32, part.Size.Y * 0.34, -part.Size.Z / 2 - 0.05)
-		local on = not broken and (part:GetAttribute("Spotting") == true or (t % 1.4) < 0.12)
+		local spotting = part:GetAttribute("Spotting") == true
+		local on = not broken and (spotting or (t % 1.4) < 0.12)
 		led.Color = if on then LED_ON else LED_DIM
 		led.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
 		light.Brightness = if on then 0.8 else 0
+		local scan = c.scan
+		if scan then
+			local near = not broken and (base.Position - cam).Magnitude <= SCAN_NEAR
+			scan.Enabled = near
+			scan.Brightness = if spotting then SCAN_SEEN else SCAN_IDLE
+			local cone = c.cone
+			if cone then
+				local tr = if spotting then CONE_SEEN else CONE_IDLE
+				cone.Enabled = near
+				if cone:GetAttribute("Seen") ~= spotting then
+					cone:SetAttribute("Seen", spotting)
+					cone.Transparency = NumberSequence.new(tr[1], tr[2])
+				end
+			end
+		end
 	end
 end
 

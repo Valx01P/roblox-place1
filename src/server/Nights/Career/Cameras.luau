@@ -38,6 +38,9 @@ local CONE = 50 -- degrees, all the way across
 local SEE_TIME = 1
 local REALERT = 3 -- (still in view: the guards hear where you are now, this often)
 local BREAK_THROWN = 16 -- studs/s
+-- Caught (2026-12-14): the camera chirps twice as it sends for the guards, and again each time it
+-- tells them where you are now, so you know which one has you. false: silent, as before.
+local CATCH_BEEP = true
 local BLAST = 12 -- an explosion this close breaks it
 
 type Cam = {
@@ -137,6 +140,20 @@ end
 
 -- Somebody's seen: the building's guards, or the station's officers.
 local function alert(c: Cam, p: Player, pos: Vector3)
+	if CATCH_BEEP then
+		for i = 0, 1 do
+			task.delay(i * 0.18, function()
+				if c.part.Parent and not c.broken then
+					kit.sfx("CareerKeyBeep", c.part, {
+						Volume = 1,
+						PlaybackSpeed = 1.5,
+						RollOffMinDistance = 10,
+						RollOffMaxDistance = 80,
+					})
+				end
+			end)
+		end
+	end
 	local house = c.house
 	if not house then
 		return
