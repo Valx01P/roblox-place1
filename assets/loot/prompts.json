@@ -1,0 +1,301 @@
+{
+	"_about": "Prompts for tools/studio/loot_gen.py (docs/LOOT-MODELS.md). size: [x wide, y tall, z deep] in studs, the box the model is fitted into (front -Z). tris: the generator's maxTriangles. The generator itself is given a cube as big as the longest side (it squashes things asked to fill a flat box); gen: [x, y, z] overrides that. Optional: turn ([rx, ry, rz] degrees: how to turn what the generator made so it sits right, front to -Z; without it the tool lays it whichever way fills the box best), material, reflectance, collision (Box by default; Hull for odd shapes). style is added to every prompt. Generic objects only: no brands, logos or real products. Not here, because the generator does them badly and they are built from parts in Career/LootLooks instead: Phone, Tablet, Smartwatch, Earbuds, TV, Monitor, Painting, FineArt, OldPortrait, Mirror, Safe.",
+	"style": "Single object for a video game, realistic proportions, clean readable shapes, no text, no letters, no logos, no brand marks.",
+	"kinds": {
+		"Cash": {
+			"prompt": "A thick banded stack of paper money: two bundles of green banknotes, each wrapped with a tan paper band, one bundle resting on the other at a slight angle.",
+			"size": [
+				1.0,
+				0.5,
+				0.6
+			],
+			"tris": 1500
+		},
+		"Wallet": {
+			"prompt": "A brown leather bifold wallet lying flat and closed, with stitched edges, and the edges of a few green banknotes sticking out of its top.",
+			"size": [
+				0.75,
+				0.5,
+				0.6
+			],
+			"tris": 1500
+		},
+		"LooseCash": {
+			"prompt": "A small loose pile of crumpled and folded green banknotes with a few silver coins lying on them.",
+			"size": [
+				0.8,
+				0.4,
+				0.6
+			],
+			"tris": 1500
+		},
+		"Lamp": {
+			"prompt": "A table lamp: a turned polished brass column on a round brass base, with a cream pleated fabric drum shade.",
+			"size": [
+				0.75,
+				1.55,
+				0.75
+			],
+			"tris": 2500
+		},
+		"Laptop": {
+			"prompt": "An open laptop computer: a thin silver aluminium body with a black keyboard and trackpad, the screen tilted back and switched off, dark and glossy.",
+			"size": [
+				1.3,
+				0.95,
+				1.0
+			],
+			"tris": 2000
+		},
+		"Purse": {
+			"prompt": "A small burgundy leather clutch purse standing upright, with a gold clasp and a short strap handle.",
+			"size": [
+				0.7,
+				0.5,
+				0.28
+			],
+			"tris": 1500
+		},
+		"Snacks": {
+			"prompt": "A crinkled foil bag of potato crisps standing upright, bright red with a plain yellow stripe, with a chocolate bar in a plain blue wrapper leaning against it.",
+			"size": [
+				0.8,
+				0.6,
+				0.55
+			],
+			"tris": 2000
+		},
+		"MokaPot": {
+			"prompt": "A stovetop espresso maker, a moka pot: an eight-sided polished aluminium body with a narrow waist, a hinged lid with a black knob and a black plastic handle.",
+			"size": [
+				0.55,
+				1.0,
+				0.4
+			],
+			"tris": 2000,
+			"material": "Metal"
+		},
+		"Watch": {
+			"prompt": "A gold wristwatch with a round white dial and a gold link bracelet, wrapped round a small plum velvet display cushion.",
+			"size": [
+				0.55,
+				0.4,
+				0.5
+			],
+			"tris": 2000
+		},
+		"Camera": {
+			"prompt": "A black digital camera with a large zoom lens, a hand grip, a viewfinder hump on top and a neck strap.",
+			"size": [
+				0.8,
+				0.58,
+				0.7
+			],
+			"tris": 2500
+		},
+		"Pearls": {
+			"prompt": "A pearl necklace: a loop of round cream pearls lying on a dark navy velvet jewellery tray.",
+			"size": [
+				0.85,
+				0.22,
+				0.65
+			],
+			"tris": 2500
+		},
+		"Ring": {
+			"prompt": "An open black velvet ring box holding a gold ring with a large sparkling white diamond.",
+			"size": [
+				0.42,
+				0.44,
+				0.42
+			],
+			"tris": 2000
+		},
+		"Headphones": {
+			"prompt": "A pair of over-ear headphones lying flat: a black padded headband and large black ear cups with soft leather cushions and silver trim.",
+			"size": [
+				0.95,
+				0.36,
+				0.8
+			],
+			"tris": 2500
+		},
+		"Console": {
+			"prompt": "A video game console: a flat matte black box with rounded edges and one thin glowing blue line along its front, with a black two-handed gamepad controller resting on top.",
+			"size": [
+				1.2,
+				0.5,
+				0.9
+			],
+			"tris": 2500
+		},
+		"Sneakers": {
+			"prompt": "A pair of plain high-top canvas sneakers standing side by side: red canvas uppers with completely blank unmarked sides, white rubber toe caps, white laces and thick white soles.",
+			"size": [
+				0.85,
+				0.5,
+				1.05
+			],
+			"tris": 2500
+		},
+		"EvidenceBox": {
+			"prompt": "A cardboard archive storage box with a lift-off lid and hand holes, sealed across the lid with red tape, a blank white label on its front.",
+			"size": [
+				1.4,
+				0.9,
+				1.0
+			],
+			"tris": 1500
+		},
+		"GoldBar": {
+			"prompt": "A solid gold bullion bar: a trapezoid ingot with bevelled edges, polished shiny gold, plain smooth faces.",
+			"size": [
+				0.9,
+				0.32,
+				0.45
+			],
+			"tris": 500,
+			"material": "Metal",
+			"reflectance": 0.12
+		},
+		"CashStack": {
+			"prompt": "A neat block of banded bundles of green banknotes, stacked three high and two wide, each bundle wrapped with a white paper band.",
+			"size": [
+				1.0,
+				1.0,
+				0.55
+			],
+			"tris": 1500
+		},
+		"Diamonds": {
+			"prompt": "A diamond necklace laid in a wide circle: a row of large sparkling white diamonds set in silver, with one big teardrop diamond at the front.",
+			"size": [
+				0.9,
+				0.3,
+				0.7
+			],
+			"tris": 2500
+		},
+		"JewelryBox": {
+			"prompt": "An open wooden jewellery box with a red velvet lining and a mirror inside its raised lid, filled with gold chains, rings and a string of pearls.",
+			"size": [
+				0.9,
+				0.8,
+				0.8
+			],
+			"tris": 2500
+		},
+		"LuxWatch": {
+			"prompt": "A luxury wristwatch with a dark blue dial and a silver steel case and bracelet, wrapped round a cream cushion inside an open black leather watch box.",
+			"size": [
+				0.62,
+				0.48,
+				0.62
+			],
+			"tris": 2500
+		},
+		"GoldChain": {
+			"prompt": "A heavy gold chain necklace with thick links, coiled in a loose pile.",
+			"size": [
+				0.9,
+				0.22,
+				0.7
+			],
+			"tris": 2500,
+			"material": "Metal",
+			"reflectance": 0.1
+		},
+		"Guitar": {
+			"prompt": "An acoustic guitar standing perfectly upright and straight, seen from the front: natural spruce top, dark rosewood sides and neck, a round sound hole with a rosette, six strings and tuning pegs.",
+			"size": [
+				1.35,
+				0.42,
+				3.6
+			],
+			"tris": 3000,
+			"collision": "Hull",
+			"turn": [
+				90,
+				0,
+				0
+			]
+		},
+		"GamingPC": {
+			"prompt": "A gaming desktop computer tower: a black case with a tempered glass side panel showing fans glowing blue and purple and components inside, and a mesh front.",
+			"size": [
+				1.0,
+				2.0,
+				2.0
+			],
+			"tris": 3000
+		},
+		"Statue": {
+			"prompt": "A bronze statue of a rearing horse on a small dark marble plinth.",
+			"size": [
+				1.6,
+				2.1,
+				0.8
+			],
+			"tris": 5000,
+			"collision": "Hull",
+			"turn": [
+				0,
+				90,
+				0
+			]
+		},
+		"RareVase": {
+			"prompt": "A tall antique Chinese porcelain vase: white with hand-painted cobalt blue dragons, clouds and floral bands, a narrow neck and a flared lip.",
+			"size": [
+				1.45,
+				3.2,
+				1.45
+			],
+			"tris": 3000,
+			"collision": "Hull"
+		},
+		"CashBag": {
+			"prompt": "A wide-open black canvas holdall heaped full of banded bundles of green banknotes: the money fills the whole open top of the bag and spills over its sides.",
+			"size": [
+				2.2,
+				2.0,
+				1.4
+			],
+			"tris": 4000,
+			"collision": "Hull",
+			"turn": [
+				0,
+				0,
+				0
+			]
+		},
+		"PartySpeaker": {
+			"prompt": "A tall party loudspeaker: a black cabinet with two large round speaker cones, a horn tweeter, a metal grille and carry handles.",
+			"size": [
+				1.4,
+				2.5,
+				1.25
+			],
+			"tris": 3000
+		},
+		"DJDeck": {
+			"prompt": "A DJ controller deck: a wide black console with two round jog wheels, a mixer section of faders and knobs in the middle and rows of small square pads.",
+			"size": [
+				2.4,
+				0.42,
+				1.2
+			],
+			"tris": 3000
+		},
+		"Gramophone": {
+			"prompt": "An antique wind-up gramophone: a square dark oak box with a crank handle, a turntable with a black record, and a large flared brass horn.",
+			"size": [
+				1.4,
+				1.9,
+				1.3
+			],
+			"tris": 5000,
+			"collision": "Hull"
+		}
+	}
+}

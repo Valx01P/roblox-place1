@@ -50,7 +50,7 @@ SETUP = """
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local cam = workspace.CurrentCamera
-shared.__lootShot = shared.__lootShot or { fov = cam.FieldOfView, hud = {} }
+shared.__lootShot = shared.__lootShot or { fov = cam.FieldOfView, type = cam.CameraType, hud = {} }
 local st = shared.__lootShot
 for _, g in Players.LocalPlayer.PlayerGui:GetChildren() do
 	if g:IsA("ScreenGui") and g.Enabled then
@@ -85,7 +85,12 @@ if st then
 	pcall(function() game:GetService("RunService"):UnbindFromRenderStep("LootGalleryCam") end)
 	local cam = workspace.CurrentCamera
 	cam.FieldOfView = st.fov
-	cam.CameraType = Enum.CameraType.Custom
+	-- (Studio puts the camera's type back as it was when this call began, pinned: so change it
+	-- once the call is over, or the view stays where the last picture was taken)
+	local was = st.type
+	task.delay(0.5, function()
+		cam.CameraType = was
+	end)
 	for _, g in st.hud do
 		g.Enabled = true
 	end
@@ -182,7 +187,10 @@ def main():
                 shots.append(path)
                 print("%s  %s" % (path, s["ids"]))
     finally:
-        lua("Client", RESTORE)
+        r = lua("Client", RESTORE)
+        time.sleep(1)
+        if r != "ok":
+            print("the camera wasn't put back: " + r)
         if "keep" not in flags:
             dbg("night", "gallery", "clear")
             if started:

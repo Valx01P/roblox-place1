@@ -13,6 +13,8 @@ automation and the enemy-model steps. They talk to Studio through its own MCP se
 | `rbxm_export.py <instance path> <out.rbxm>` | Saves an instance of the open place as a binary model file (Studio's SerializationService; the bytes come back in chunks). |
 | `prep_enemy.sh <Name> "<source>"` | `Workspace.<Name>Static_autosetup` → `ServerStorage.CreatorStore.Enemies.<Name>` (runs `assets/enemies/tools/prep_r15.lua`). |
 | `blender.py <command> ['<json>']` | One command to the Blender MCP add-on on localhost:9876 (`get_scene_info`; `blender.py code <file\|->` runs Python in the open Blender). |
+| `loot_gallery.py [--label NAME] [--old] [--only Id,...] [--keep]` | Photographs every kind of loot as labelled contact sheets, lit and by torch: `build/gallery/<label>/`. Needs `STUDIO_ID`. |
+| `loot_gen.py gen\|fix\|shot\|keep\|drop\|list\|export [Id ...]` | Loot models from Studio's mesh generator: prompts in `assets/loot/prompts.json`, templates in `ServerStorage.CreatorStore.Loot`. Edit mode, needs `STUDIO_ID`. |
 
 ## Adding or replacing an enemy body
 
@@ -42,6 +44,23 @@ the file's `ExplicitAutoJoints` flag. Reading the file with lune is fine.
 
 Uploading a local file through the MCP (`open_cloud_invoke` with `files`) only works from a folder the
 place's owner has approved in Studio: Assistant Settings → MCP Permissions.
+
+## Loot models
+
+The whole workflow is in `docs/LOOT-MODELS.md`. In short, with `STUDIO_ID` set to your own
+window (a place built with `rojo build` and opened as a local file, Rojo not connected):
+
+```sh
+python3 tools/studio/loot_gallery.py --label after      # every kind, lit and dark; --old for the old looks
+python3 tools/studio/loot_gen.py gen Toaster            # a candidate from its prompt (about a minute), with pictures
+python3 tools/studio/loot_gen.py fix Toaster            # after editing turn / material / size in the prompt file
+python3 tools/studio/loot_gen.py keep Toaster           # candidate → ServerStorage.CreatorStore.Loot.Toaster
+python3 tools/studio/loot_gen.py export                 # back up assets/CreatorStore.rbxm, then have Studio write it
+```
+
+Then list the id in a pack under `src/server/Nights/Career/LootLooks/`. `export` is step 5 of
+the enemy list above (the backup and `rbxm_export.py`) in one command; with Rojo not connected
+there are no doubled templates to clear (step 6).
 
 ## Notes from use
 
@@ -84,6 +103,10 @@ place's owner has approved in Studio: Assistant Settings → MCP Permissions.
   flight and the scooter stopped seeing W/A/S/D for the rest of that session. A second
   `Bystanders` or `Gun` on the Server has empty tables and proves nothing. Read instances and
   attributes only; for the game's own state use the hook (`dbg.py`), which runs inside the game.
+- **The camera after a Client call**: `studio.py lua Client` puts the camera's `CameraType` back
+  to what it was when the call began, so a script that restores it itself is undone and the
+  view stays where the last picture was taken. Restore it after the call has returned
+  (`task.delay(0.5, ...)`, as `loot_gallery.py` does).
 - **Before a commit**: `stylua src`, `selene src`, `lune run tools/check/compile.luau` (it
   compiles every script: selene can't see Luau's limit of 200 locals in one function, which
   stops a module loading at run time) and `rojo build default.project.json -o build/heist.rbxl`.
