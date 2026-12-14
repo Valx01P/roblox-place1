@@ -34,6 +34,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Parts = require(script.Parent.Neighborhood.Parts)
 
 local Parked = {}
 
@@ -802,18 +803,22 @@ local function buildChop(out: any)
 	light.Color = Color3.fromRGB(255, 226, 180)
 	light.Shadows = true
 	light.Parent = lens
-	-- Drums and a crate along the far edge.
+	-- Drums and a crate along the far edge. Loose, as a town's bins are (2026-12-14, the owner:
+	-- "ideally the barrels or crate near the truck as well as trash cans can be moved over, like so
+	-- if i hit them with my car it wont do any damage to my car either"): the tag and the kind are
+	-- Neighborhood/Parts.breakable's, and Career/Ram does the rest (its LOOSE_CLUTTER).
 	local props: { Model } = {}
 	for _, p in
 		{
-			{ "RustyDrum", CFrame.new(-7.6, 0, 7.2) },
-			{ "RustyBarrel", CFrame.new(-7.8, 0, 4.8) },
-			{ "Crate", CFrame.new(7.6, 0, 7.6) * CFrame.Angles(0, 0.3, 0) },
+			{ "RustyDrum", CFrame.new(-7.6, 0, 7.2), "Barrel" },
+			{ "RustyBarrel", CFrame.new(-7.8, 0, 4.8), "Barrel" },
+			{ "Crate", CFrame.new(7.6, 0, 7.6) * CFrame.Angles(0, 0.3, 0), "Crate" },
 		}
 	do
 		local prop = storeProp(p[1], m, at * p[2])
 		if prop then
 			table.insert(props, prop)
+			Parts.breakable(prop, p[3])
 		end
 	end
 	-- (The prompt's on each car: addChopPrompt.)

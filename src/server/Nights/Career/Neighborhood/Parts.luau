@@ -205,7 +205,8 @@ end
 
 -- Street furniture a car knocks down (Career/Ram): `m` holds the whole prop, built and standing
 -- where it stays. `kind`: "Lamp" | "Mailbox" | "Sign" | "Bin" (what it costs the car, how it
--- sounds). (Attr `Prop`, never `Kind`: that's a door's, to Search and Demolish.) What of it
+-- sounds), or "Barrel" | "Crate": a drum or a crate that's loose as a bin is (Ram's LOOSE_CLUTTER,
+-- 2026-12-14; with it off these two are scenery to Ram, as they were). (Attr `Prop`, never `Kind`: that's a door's, to Search and Demolish.) What of it
 -- collides is CarSolid: a car meets it however thin it is (FreeCar drives through small clutter,
 -- and a post it drove through would never be knocked down).
 Parts.PROP_TAG = "CareerBreakProp"

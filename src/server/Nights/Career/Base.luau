@@ -1468,8 +1468,10 @@ local function clutter(parent: Instance)
 			)
 		end
 	end
+	-- (The drums and the crates are loose, as a town's bins are: walked into, they move. Career/Ram's
+	-- LOOSE_CLUTTER, 2026-12-14; the plain drum below, for a library without one, stays put.)
 	local function drum(name: string, cf: CFrame)
-		if store(name, m, cf) then
+		if Parts.breakable(store(name, m, cf), "Barrel") then
 			return
 		end
 		part(
@@ -1491,9 +1493,9 @@ local function clutter(parent: Instance)
 	drum("RustyDrum", CFrame.new(4735.8, TOP, 828.6) * CFrame.Angles(0, 1.1, 0))
 	drum("RustyBarrel", CFrame.new(4734, TOP, 826.2))
 	-- Crates, one up on the other two (it settles onto them).
-	store("Crate", m, CFrame.new(4723.4, TOP, 816.4) * CFrame.Angles(0, 0.08, 0))
-	store("Crate", m, CFrame.new(4726.8, TOP, 816.8) * CFrame.Angles(0, -0.2, 0))
-	store("Crate", m, CFrame.new(4725.1, TOP + 6, 816.6) * CFrame.Angles(0, 0.45, 0))
+	Parts.breakable(store("Crate", m, CFrame.new(4723.4, TOP, 816.4) * CFrame.Angles(0, 0.08, 0)), "Crate")
+	Parts.breakable(store("Crate", m, CFrame.new(4726.8, TOP, 816.8) * CFrame.Angles(0, -0.2, 0)), "Crate")
+	Parts.breakable(store("Crate", m, CFrame.new(4725.1, TOP + 6, 816.6) * CFrame.Angles(0, 0.45, 0)), "Crate")
 	for i = 0, 3 do
 		part(
 			m,

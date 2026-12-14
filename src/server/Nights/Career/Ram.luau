@@ -44,6 +44,24 @@
 --     with the same sound, and cars are through it till it's lain still; then it's a loose bin
 --     again. A blast's (Demolish's: no touches) is debris till the morning, as ever. Back where
 --     they were built, asleep, at 7 AM and at the next job's start.
+--   • Drums, barrels and crates are loose the same way (LOOSE_CLUTTER, 2026-12-14, the owner:
+--     "ideally the barrels or crate near the truck as well as trash cans can be moved over, like
+--     so if i hit them with my car it wont do any damage to my car either"). The drum, the barrel
+--     and the crate by the truck's tarp on a job (Career/Parked), the lay-by's drum
+--     (Neighborhood's extras) and the drums and crates in base camp's yard (Base's clutter) are a
+--     "Barrel" or a "Crate" to Parts.breakable, and all a bin is: asleep as built, let go by a
+--     body walking into them and shoved along, thrown by a car on a job at Knock.Speed or more
+--     (Knock.Barrel / Knock.Crate: a share of its speed and, as a bin, no wear), cars through them
+--     till they've lain still, and home again at 7 AM and the next job's start. Their own weight
+--     (LOOSE_KIND), throw (FLING) and sound (CRUNCH). What's loose and stood on one that's let go
+--     (base camp's crate on two others) is let go with it. Not the bat's or the axe's to throw
+--     (BLOWN is as it was). They were scenery: anchored, and to a car a wall that cost it a
+--     crash's wear (and at 40 mph the car).
+--     And with LOOSE_CLUTTER what's loose, a bin too, is ploughed: while one a car threw is in
+--     that car's body (it lands a stud or two on and the car runs it down; the car's body is
+--     carried by rigid aligns and pushes nothing), it's carried along and out by the side it's
+--     nearer (PLOUGH), and it's not a wall again till it's out. (Under Knock.Speed a car's stopped
+--     by one, unhurt, as a bin always stopped it.)
 --   • A blow (2026-12-13, the lead: "it'd also be funny if we could smash mail boxes with like our
 --     bat or smash trash cans with our bat too"): the bat (server Items.batProp: the nearest one
 --     in front within its reach, nothing solid between, once nobody and no glass took the swing)
@@ -138,6 +156,8 @@ local FLING = {
 	Mailbox = { carry = 1.1, up = 11, upPer = 0.12, spin = 6 },
 	Sign = { carry = 1.0, up = 9, upPer = 0.1, spin = 5 },
 	Bin = { carry = 1.25, up = 13, upPer = 0.15, spin = 7 },
+	Barrel = { carry = 1.1, up = 9, upPer = 0.1, spin = 6 }, -- (a drum: it's bowled over and rolls)
+	Crate = { carry = 0.95, up = 7, upPer = 0.08, spin = 4 }, -- (heavier: shunted on, tumbling)
 }
 -- How it sounds, where it stood: { sound, volume, speed } each (sounds the game has).
 local CRUNCH: { [string]: { { any } } } = {
@@ -145,12 +165,34 @@ local CRUNCH: { [string]: { { any } } } = {
 	Mailbox = { { "CareerDoorBreak", 0.7, 1.3 }, { "CareerClank", 0.6, 0.8 } },
 	Sign = { { "CareerClank", 0.9, 0.7 } },
 	Bin = { { "Locker", 0.6, 1.25 } },
+	Barrel = { { "Locker", 0.7, 0.8 }, { "CareerClank", 0.5, 0.6 } },
+	Crate = { { "PropBump", 0.9, 0.75 }, { "CareerDoorBreak", 0.35, 1.5 } },
 }
 -- A bin's plastic: density, friction, elasticity (and their weights). An empty wheelie bin: a
 -- yard's weighs about 3, a fifth of whoever walks into it (the template's own plastic made it
 -- 18, more than they do), so a shove moves it and it moves nobody; grippy enough to rock and go
 -- over rather than skate, and to stop when it's let be; next to no bounce.
 local BIN_PLASTIC = PhysicalProperties.new(0.12, 0.5, 0.15, 1, 1)
+-- 2026-12-14, the owner: "ideally the barrels or crate near the truck as well as trash cans can be
+-- moved over, like so if i hit them with my car it wont do any damage to my car either". The
+-- drums, the barrel and the crates the builders call a "Barrel" or a "Crate" (the header) are loose
+-- as a bin is: walked into they move, a car throws them aside and takes nothing for it.
+-- false: they're nothing of this part's, whatever the builders call them: anchored scenery, and to
+-- a car a wall like any other (a crash's wear, and at 40 mph it goes up), as they were.
+local LOOSE_CLUTTER = true
+-- What's loose as a bin is, and what each is made of: density, friction, elasticity (as
+-- BIN_PLASTIC). An empty steel drum weighs about what a bin does (3); an empty crate about twice
+-- that, still less than half of whoever leans on it.
+local LOOSE_KIND: { [string]: PhysicalProperties } = {
+	Bin = BIN_PLASTIC,
+	Barrel = PhysicalProperties.new(0.3, 0.5, 0.2, 1, 1),
+	Crate = PhysicalProperties.new(0.22, 0.6, 0.1, 1, 1),
+}
+local CLUTTER = { Barrel = true, Crate = true } -- (LOOSE_CLUTTER's kinds)
+local PLOUGH = 12 -- studs/s out to the side, at the least, for what's loose and in a car's body (LOOSE_CLUTTER)
+local PLOUGH_PER = 0.6 -- ...and this much of the car's own speed, if that's more
+local PLOUGH_TRY = 0.9 -- seconds in there before it's tried the other way (something's beside the car)
+local PLOUGH_ROLL = 2 -- studs/s: a car slower than this is stopped (out by its nose or tail will do)
 local BIN_REST = 0.5 -- seconds lain still before it's asleep (anchored where it lies)
 local BIN_KEEP = 8 -- studs: not asleep with a player this near
 local BIN_HOLD = 0.5 -- seconds its physics stay its pusher's after their last touch (two at it: no tug of war)
@@ -212,6 +254,9 @@ type Bin = {
 	ownedAt: number, -- when they last touched it (the server: when it threw it)
 	thru: boolean, -- cars are through it (thrown: till it's lain still)
 	pass: Instance?, -- its PathfindingModifier (from the first time it's let go till it's home)
+	stood: boolean, -- it's been let go once (`home` is where it stood then: a prop set down late)
+	by: Model?, -- the car that last threw it (till it's asleep: plough)
+	inAt: number?, -- since when it's been in that car's body
 }
 -- One hit on a building, a car: when its first bite was, how hard (0 at Knock.Wall .. 1 at
 -- WallFast), the pieces left of it, the bites taken, and whether the car's paid for it: its speed
@@ -322,7 +367,20 @@ local function tagged(part: Instance, tag: string): Model?
 	return nil
 end
 
+-- The prop `part` is of (the Model the builders tagged), if it's one of this part's. A drum or a
+-- crate with LOOSE_CLUTTER off is not: scenery.
+local function isProp(model: Model): boolean
+	return LOOSE_CLUTTER or not CLUTTER[model:GetAttribute("Prop")]
+end
+
+local function propModel(part: Instance): Model?
+	local model = tagged(part, TAG)
+	return if model and isProp(model) then model else nil
+end
+
 -- Street furniture ---------------------------------------------------------------------------------
+
+local adoptOne: (m: Model) -> Bin? -- (Bins, below)
 
 -- What's known of `model` (a tagged prop): taken as it stands, so only of one that stands as built
 -- (start() takes them all, after everything's been put back).
@@ -334,7 +392,7 @@ local function know(model: Model): Prop?
 	local parts: { BasePart } = {}
 	local main: BasePart? = nil
 	local best = -1
-	local bin = bins[model] -- (let go, it's a bin still, wherever it's got to)
+	local bin = bins[model] or adoptOne(model) -- (let go, it's a bin still, wherever it's got to)
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			if not d.Anchored and not bin then
@@ -389,7 +447,7 @@ end
 -- ramWall's)? Street furniture, a fence, a hedge, a little thing on a lot. Never glass, a pump or
 -- a car, whatever their size. (Asked only with Vehicles.Wreck.SoftWear off.)
 local function isSoft(part: BasePart): boolean
-	if propOf[part] or tagged(part, TAG) then
+	if propOf[part] or propModel(part) then
 		return true
 	elseif
 		part:GetAttribute("CarSmash")
@@ -404,29 +462,6 @@ local function isSoft(part: BasePart): boolean
 		return false
 	end
 	return isFence(part) or isLittle(part) or part.Name == HEDGE
-end
-
-local function forget()
-	table.clear(props)
-	table.clear(propOf)
-	table.clear(loose)
-	table.clear(bins)
-	table.clear(rolling)
-	table.clear(passed)
-	table.clear(lit)
-	table.clear(plain)
-	last = nil
-end
-
--- Every prop out there, as it stands.
-local function scan()
-	table.clear(props)
-	table.clear(propOf)
-	for _, m in CollectionService:GetTagged(TAG) do
-		if m:IsA("Model") and m:IsDescendantOf(workspace) then
-			know(m)
-		end
-	end
 end
 
 -- Bins -----------------------------------------------------------------------------------------------
@@ -488,9 +523,24 @@ local function letGo(b: Bin)
 	end
 	b.loose = true
 	b.still = nil
+	if not b.stood then
+		b.stood = true
+		b.home = b.root.CFrame -- (as it stands: a prop set down after it was taken, Parked's by the tarp)
+	end
 	table.insert(rolling, b)
 	for _, part in b.parts do
 		part.Anchored = false
+	end
+	-- (Whatever's loose, asleep and stood on it comes down with it: base camp's crate on two others.)
+	for _, o in bins do
+		if not o.loose and o.root.Parent then
+			local d = o.root.Position - b.root.Position
+			local reach = (o.root.Size.Magnitude + b.root.Size.Magnitude) / 2
+			if d.Y > 0.5 and d.Magnitude < reach then
+				letGo(o)
+				own(o, nil)
+			end
+		end
 	end
 	if not b.pass then
 		local pass = Instance.new("PathfindingModifier")
@@ -508,7 +558,7 @@ local function rest(b: Bin)
 	if i then
 		table.remove(rolling, i)
 	end
-	b.loose, b.still, b.owner = false, nil, nil
+	b.loose, b.still, b.owner, b.by, b.inAt = false, nil, nil, nil, nil
 	carsThrough(b, false)
 	for _, part in b.parts do
 		if part.Parent then
@@ -569,57 +619,188 @@ local function touched(b: Bin, hit: BasePart)
 	end
 end
 
--- Every bin in the town, taken as built (a new town's: the old one's went with it): one loose
--- piece of light plastic, asleep where it stands.
+-- `car`'s body, flat: where it is and how big (its box is measured once: it doesn't change).
+local carBox: { [Model]: { size: Vector3, off: CFrame } } = setmetatable({}, { __mode = "k" }) :: any
+local carWas: { [Model]: { pos: Vector3, t: number, vel: Vector3 } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function boxOf(car: Model): (CFrame, Vector3)
+	local box = carBox[car]
+	local pivot = car:GetPivot()
+	if not box then
+		local cf, size = car:GetBoundingBox()
+		box = { size = size, off = pivot:ToObjectSpace(cf) }
+		carBox[car] = box
+	end
+	return pivot * box.off, box.size
+end
+
+-- Is `b` in `car`'s body (seen from above)? And where, in the body's own space, with how far it
+-- has to go to be out by a side (`dx`) and by the nose or the tail (`dz`).
+local function inCar(b: Bin, car: Model): (boolean, Vector3, number, number)
+	local cf, size = boxOf(car)
+	local rel = cf:PointToObjectSpace(b.root.Position)
+	local r = math.min(b.root.Size.X, b.root.Size.Z) / 2
+	local dx = size.X / 2 + r - math.abs(rel.X)
+	local dz = size.Z / 2 + r - math.abs(rel.Z)
+	return dx > 0.1 and dz > 0.1 and rel.Y < size.Y / 2 + b.root.Size.Y / 2, rel, dx, dz
+end
+
+-- What's loose and in the body of the car that threw it (LOOSE_CLUTTER, the header):
+-- carried along with the car and out by its nearer side, every frame it's in there.
+local function plough()
+	if not LOOSE_CLUTTER then
+		return
+	end
+	local now = os.clock()
+	for _, b in rolling do
+		local car = b.by
+		if not car then
+			continue
+		elseif not car.Parent or not b.root.Parent or not b.root.CanTouch then
+			b.by = nil
+			continue
+		end
+		-- (How fast the car's going: from where it was last frame.)
+		local pos = car:GetPivot().Position
+		local was = carWas[car]
+		if not was then
+			was = { pos = pos, t = now, vel = Vector3.zero }
+			carWas[car] = was
+		elseif now > was.t then
+			local dt = now - was.t
+			-- (A jump: it was put somewhere, not driven there.)
+			was.vel = if dt < 0.5 and (pos - was.pos).Magnitude < 12 then (pos - was.pos) / dt else Vector3.zero
+			was.pos, was.t = pos, now
+		end
+		local inside, rel, dx, dz = inCar(b, car)
+		if inside then
+			local cf = boxOf(car)
+			local flat = Vector3.new(was.vel.X, 0, was.vel.Z)
+			local dir: Vector3
+			if flat.Magnitude < PLOUGH_ROLL and dz < dx then
+				-- (A car that's stopped, and it's at its nose or its tail: out that way.)
+				dir = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z) * (if rel.Z <= 0 then 1 else -1)
+			else
+				-- (Out of a rolling car's way: aside. Something beside the car on that side, a wall,
+				-- the truck: the other way, turn about.)
+				local side = if rel.X >= 0 then 1 else -1
+				local since = b.inAt or now
+				b.inAt = since
+				if math.floor((now - since) / PLOUGH_TRY) % 2 == 1 then
+					side = -side
+				end
+				dir = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z) * side
+			end
+			if b.owner then
+				own(b, nil)
+			end
+			b.still = nil
+			b.root.AssemblyLinearVelocity = flat
+				+ dir * math.max(PLOUGH, flat.Magnitude * PLOUGH_PER)
+				+ Vector3.new(0, b.root.AssemblyLinearVelocity.Y, 0)
+		else
+			b.inAt = nil
+		end
+	end
+end
+
+-- A bin, taken as built: one loose piece of light plastic, asleep where it stands. And all that's
+-- loose as a bin is (LOOSE_KIND: a drum, a crate), of its own stuff. Nil for anything else.
+function adoptOne(m: Model): Bin?
+	local known = bins[m]
+	if known then
+		return known
+	end
+	local stuff = LOOSE_KIND[m:GetAttribute("Prop")]
+	if not stuff or not isProp(m) or not m:IsDescendantOf(workspace) then
+		return nil
+	end
+	-- (Its biggest solid part, as know()'s `main`.)
+	local parts: { BasePart } = {}
+	local root: BasePart? = nil
+	local best = -1
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			table.insert(parts, d)
+			local vol = d.Size.X * d.Size.Y * d.Size.Z * (if d.CanCollide then 1 else 0.001)
+			if vol > best then
+				root, best = d, vol
+			end
+		end
+	end
+	if not root then
+		return nil
+	end
+	for _, part in parts do
+		if part ~= root then
+			part.CanCollide = false
+			part.Massless = true
+			local w = Instance.new("WeldConstraint")
+			w.Name = "BinWeld"
+			w.Part0 = root
+			w.Part1 = part
+			w.Parent = part
+		end
+	end
+	root.Massless = false
+	root.CustomPhysicalProperties = stuff
+	root.CanTouch = true
+	local b: Bin = {
+		model = m,
+		root = root,
+		parts = parts,
+		home = root.CFrame,
+		loose = false,
+		t0 = 0,
+		ownedAt = 0,
+		thru = false,
+		stood = false,
+	}
+	bins[m] = b
+	root.Touched:Connect(function(hit: BasePart)
+		touched(b, hit)
+	end)
+	return b
+end
+
+-- Every bin out there, taken as built (a new town's: the old one's went with it; and what's
+-- loose besides, the header).
 local function adopt()
 	for _, m in CollectionService:GetTagged(TAG) do
-		if not m:IsA("Model") or m:GetAttribute("Prop") ~= "Bin" or bins[m] or not m:IsDescendantOf(workspace) then
-			continue
+		if m:IsA("Model") then
+			adoptOne(m)
 		end
-		-- (Its biggest solid part, as know()'s `main`.)
-		local parts: { BasePart } = {}
-		local root: BasePart? = nil
-		local best = -1
-		for _, d in m:GetDescendants() do
-			if d:IsA("BasePart") then
-				table.insert(parts, d)
-				local vol = d.Size.X * d.Size.Y * d.Size.Z * (if d.CanCollide then 1 else 0.001)
-				if vol > best then
-					root, best = d, vol
-				end
-			end
+	end
+end
+
+local function forget()
+	table.clear(props)
+	table.clear(propOf)
+	table.clear(loose)
+	-- (The old town's bins went with it. What's loose and still out there, base camp's drums and
+	-- crates, is kept, asleep where it was built: taken once.)
+	for m, b in bins do
+		if m:IsDescendantOf(workspace) then
+			sendHome(b)
+		else
+			bins[m] = nil
 		end
-		if not root then
-			continue
+	end
+	table.clear(rolling)
+	table.clear(passed)
+	table.clear(lit)
+	table.clear(plain)
+	last = nil
+end
+
+-- Every prop out there, as it stands.
+local function scan()
+	table.clear(props)
+	table.clear(propOf)
+	for _, m in CollectionService:GetTagged(TAG) do
+		if m:IsA("Model") and m:IsDescendantOf(workspace) and isProp(m) then
+			know(m)
 		end
-		for _, part in parts do
-			if part ~= root then
-				part.CanCollide = false
-				part.Massless = true
-				local w = Instance.new("WeldConstraint")
-				w.Name = "BinWeld"
-				w.Part0 = root
-				w.Part1 = part
-				w.Parent = part
-			end
-		end
-		root.Massless = false
-		root.CustomPhysicalProperties = BIN_PLASTIC
-		root.CanTouch = true
-		local b: Bin = {
-			model = m,
-			root = root,
-			parts = parts,
-			home = root.CFrame,
-			loose = false,
-			t0 = 0,
-			ownedAt = 0,
-			thru = false,
-		}
-		bins[m] = b
-		root.Touched:Connect(function(hit: BasePart)
-			touched(b, hit)
-		end)
 	end
 end
 
@@ -768,6 +949,7 @@ local function knockDown(p: Prop, vel: Vector3, at: Vector3, from: Vector3, vol:
 end
 
 local function step(dt: number)
+	plough()
 	acc += dt
 	if acc < TICK or (#loose == 0 and #rolling == 0) then
 		return
@@ -806,7 +988,9 @@ local function step(dt: number)
 		else
 			local since = b.still or now
 			b.still = since
-			if now - since >= BIN_REST then
+			if b.by and LOOSE_CLUTTER and b.by.Parent and (inCar(b, b.by)) then
+				b.still = nil -- (in the body of the car that threw it: plough's, and no wall yet)
+			elseif now - since >= BIN_REST then
 				carsThrough(b, false)
 				if not playerNear(m.Position, BIN_KEEP) then
 					rest(b)
@@ -1070,7 +1254,7 @@ local function onKnock(
 	local p = propOf[part]
 	local ours = p ~= nil
 	if not p then
-		local model = tagged(part, TAG)
+		local model = propModel(part)
 		ours = model ~= nil
 		p = if model then know(model) else nil
 	end
@@ -1082,6 +1266,10 @@ local function onKnock(
 				return nil
 			end
 			knockDown(p, vel, at, car:GetPivot().Position, Vehicles.Wreck.LightCrash)
+			local bin = bins[p.model]
+			if bin then
+				bin.by = car -- (plough)
+			end
 			local cost = K[p.kind]
 			-- (Its share of the speed, and no wear; Vehicles.Wreck.SoftWear on: the wear too. Light:
 			-- the car's crash, a lamp post's, or its knock is heard at Wreck.LightCrash.)
@@ -1144,7 +1332,7 @@ local function blowProp(part: Instance): Prop?
 	end
 	local p = propOf[part]
 	if not p then
-		local model = tagged(part, TAG)
+		local model = propModel(part)
 		p = if model then know(model) else nil
 	end
 	return if p and BLOWN[p.kind] and standing(p) then p else nil
@@ -1214,6 +1402,15 @@ function Ram.init(game_: any, out_: any?, ctx_: any?)
 	ctx = ctx_
 	RunService.Heartbeat:Connect(step)
 	adopt()
+	-- (What's loose and built later than the town, the drum and the crate by the truck's tarp at a
+	-- job's start: taken once it's standing out there.)
+	CollectionService:GetInstanceAddedSignal(TAG):Connect(function(m: Instance)
+		task.defer(function()
+			if m:IsA("Model") and m:IsDescendantOf(workspace) then
+				adoptOne(m)
+			end
+		end)
+	end)
 	-- The bat at a mailbox or a bin (server Items: once nobody and no glass has taken the swing).
 	local items = Game and Game.Items
 	if items then
@@ -1236,6 +1433,7 @@ end
 -- A job's start: the town as built, and every prop in it taken as it stands.
 function Ram.start(_out: any?)
 	restore()
+	adopt() -- (what's loose and has come since: nothing's taken twice)
 	scan()
 end
 
@@ -1271,7 +1469,7 @@ function Ram.debug(d: { [string]: any })
 		local near: Prop?, nearD = nil, math.huge
 		local total = 0
 		for _, m in CollectionService:GetTagged(TAG) do
-			if not m:IsA("Model") or not m:IsDescendantOf(workspace) then
+			if not m:IsA("Model") or not m:IsDescendantOf(workspace) or not isProp(m) then
 				continue
 			end
 			total += 1

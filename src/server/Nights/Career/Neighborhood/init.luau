@@ -2090,7 +2090,8 @@ local function extras(town: Town, parent: Instance, rng: Random)
 	local plan = town.plan
 	local G = town.G
 	-- (The lay-by's lamp is one of the plan's.)
-	storeProp("RustyDrum", parent, CFrame.new(W(LAYBY.x1 - 3, G, LAYBY.z0 + 4)), 3.2, 3)
+	-- (Loose, as a bin is: a car bowls it over, and it's walked into. Career/Ram's LOOSE_CLUTTER.)
+	Parts.breakable(storeProp("RustyDrum", parent, CFrame.new(W(LAYBY.x1 - 3, G, LAYBY.z0 + 4)), 3.2, 3), "Barrel")
 	-- The field: a split-rail fence along the road side (a gap for a farm track), hay bales.
 	local f = Parts.folder("Field", parent)
 	local z = FIELD.z0 - 2

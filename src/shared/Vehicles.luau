@@ -217,6 +217,9 @@ Vehicles.Wreck = {
 		Mailbox = { slow = 0.1, hp = 1, perSpeed = 0.03 },
 		Sign = { slow = 0.1, hp = 1, perSpeed = 0.03 },
 		Bin = { slow = 0.06, hp = 0.5, perSpeed = 0.02 },
+		-- (A drum and a crate, loose as a bin is: Career/Ram's LOOSE_CLUTTER.)
+		Barrel = { slow = 0.08, hp = 0.5, perSpeed = 0.02 },
+		Crate = { slow = 0.1, hp = 1, perSpeed = 0.03 },
 		-- A building: going Wall or more (6 mph, as the furniture) the part it met breaks (a bite out
 		-- of it, Career/Demolish) and the car's through, "like going through butter" (the lead,
 		-- 2026-12-13: in one side of a house and out the other). WallSlow of the speed is gone and
