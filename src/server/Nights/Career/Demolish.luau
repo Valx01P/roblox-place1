@@ -90,6 +90,7 @@ local GROUND_SLACK = 1.8 -- studs over the ground: a flat thing this low is the 
 local FLAT = 3 -- studs: ...as flat as this
 local FLAT_AREA = 30 -- studs²: ...and this wide
 local CHAR = Color3.fromRGB(30, 26, 22)
+local DARK = Color3.fromRGB(38, 36, 34) -- a dead lamp's lens (as Career/Ram's)
 local TICK = 0.25
 -- 2026-12-14, the lead: "when im in a house and i have an axe, or a flame wand or pure oxygen, i
 -- expect when im inside, i can break walls betweens rooms to move quickly". A wall between two
@@ -156,6 +157,7 @@ type Saved = {
 	collide: boolean,
 	touch: boolean,
 	color: Color3,
+	material: Enum.Material,
 	transparency: number,
 	query: boolean,
 }
@@ -170,6 +172,7 @@ type Unit = {
 	saved: { [BasePart]: Saved }?,
 	welds: { Instance }?,
 	prompts: { [ProximityPrompt]: boolean }?,
+	lights: { [Light]: boolean }?, -- (every Light it carried, and whether it was on: lightsOut)
 	t0: number,
 	count: number, -- parts in the air while loose
 }
@@ -469,9 +472,37 @@ local function save(p: BasePart): Saved
 		collide = p.CanCollide,
 		touch = p.CanTouch,
 		color = p.Color,
+		material = p.Material,
 		transparency = p.Transparency,
 		query = p.CanQuery,
 	}
+end
+
+-- A lamp that comes off the house goes dark (2026-12-14, the owner: "i just see blinding lights
+-- after i rammed thru a house and went in, just blinding circles of light ... maybe because the
+-- light source fell on the ceiling or something"). It did: a room's ceiling light (Houses'
+-- "Fixture", a neon disc with a PointLight) and the porch lamp came loose with what they hung
+-- from, fell, and were left lying in the rubble as they were built, lit: a glowing disc at knee
+-- height with its light beside your eyes (seen in Studio: the Fixture at y 13.3 before a car went
+-- through, 4.4 after, still Neon, its PointLight still on). So every Light on a part that comes
+-- off (loose, hidden or in pieces) is switched off and a Neon part is dull dark glass, both saved
+-- on `u` (after save(p): the morning puts them back as they were). One hidden lit the room from
+-- nowhere.
+local function lightsOut(u: Unit, p: BasePart)
+	for _, d in p:GetDescendants() do
+		if d:IsA("Light") then
+			u.lights = u.lights or {}
+			local list = u.lights :: { [Light]: boolean }
+			if list[d] == nil then
+				list[d] = d.Enabled
+			end
+			d.Enabled = false
+		end
+	end
+	if p.Material == Enum.Material.Neon then
+		p.Material = Enum.Material.Glass
+		p.Color = DARK
+	end
 end
 
 -- Every prompt on the piece off (saved for the morning).
@@ -504,6 +535,7 @@ local function hideParts(u: Unit, parts: { BasePart })
 			if not saved[p] then
 				saved[p] = save(p)
 			end
+			lightsOut(u, p)
 			p.Transparency = 1
 			p.CanCollide = false
 			p.CanTouch = false
@@ -627,7 +659,9 @@ local function shatter(u: Unit, thin: number, pos: Vector3, by: Player?, force: 
 	local through = if side < 0 then -axis else axis
 	through = Vector3.new(through.X, 0, through.Z)
 	through = if through.Magnitude > 0.1 then through.Unit else axis
-	local color = if NO_CHAR[w.Material] then w.Color else w.Color:Lerp(CHAR, 0.3)
+	-- (A lit panel's chunks: dark glass, as lightsOut leaves the lamp that falls whole.)
+	local neon = w.Material == Enum.Material.Neon
+	local color = if neon then DARK elseif NO_CHAR[w.Material] then w.Color else w.Color:Lerp(CHAR, 0.3)
 	local folder = rubbleFolder()
 	local now = os.clock()
 	local made = 0
@@ -643,7 +677,7 @@ local function shatter(u: Unit, thin: number, pos: Vector3, by: Player?, force: 
 			c.Name = "Rubble"
 			c.Size = Vector3.new(dim[1], dim[2], dim[3])
 			c.CFrame = cf * CFrame.new(off[1], off[2], off[3])
-			c.Material = w.Material
+			c.Material = if neon then Enum.Material.Glass else w.Material
 			c.MaterialVariant = w.MaterialVariant
 			c.Color = color
 			c.Transparency = w.Transparency
@@ -741,6 +775,7 @@ local function loosen(
 		if not saved[p] then
 			saved[p] = save(p)
 		end
+		lightsOut(u, p)
 		p.Anchored = false
 		p.CanTouch = false
 		if p == main then
@@ -1235,11 +1270,18 @@ local function restore()
 				p.CanCollide = s.collide
 				p.CanTouch = s.touch
 				p.Color = s.color
+				p.Material = s.material
 				p.Transparency = s.transparency
 				p.CanQuery = s.query
 			end
 		end
 		u.saved = nil
+		for light, on in u.lights or {} do
+			if light.Parent then
+				light.Enabled = on
+			end
+		end
+		u.lights = nil
 		for prompt, on in u.prompts or {} do
 			if prompt.Parent then
 				prompt.Enabled = on
