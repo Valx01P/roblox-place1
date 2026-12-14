@@ -585,6 +585,10 @@ local function fit(c: Craft)
 	m:SetAttribute("Vehicle", true) -- (Shared.Seated: sat in it, only what's in it is in reach, and the view may pull back)
 	m:SetAttribute("Rotor", false)
 	m:SetAttribute("Hp", 1)
+	-- (The game's health bars, client HealthBars: a model with the "HpBar" tag and a number
+	-- attribute of that name, the share of its health left, gets a bar over it as it drops.)
+	m:SetAttribute("HpBar", 1)
+	CollectionService:AddTag(m, "HpBar")
 	CollectionService:AddTag(m, TAG)
 	refreshPrompts(c)
 end
@@ -897,6 +901,7 @@ local function explode(c: Craft, at: Vector3, by: Player?)
 	m:SetAttribute("Rotor", false)
 	m:SetAttribute("Wrecked", true)
 	m:SetAttribute("Hp", 0)
+	m:SetAttribute("HpBar", 0)
 	m:SetAttribute("Vehicle", nil)
 	m.Name = m.Name .. "Wreck"
 	c.hp = 0
@@ -989,6 +994,7 @@ local function hurt(c: Craft, amount: number, by: Player?)
 	end
 	c.hp = math.max(0, c.hp - amount)
 	setAttr(c, "Hp", math.floor(c.hp / H.Hp * 100 + 0.5) / 100)
+	setAttr(c, "HpBar", c.hp / H.Hp)
 	if c.hp <= H.Hp * H.SmokeBelow then
 		local smoke = c.model:FindFirstChild("Smoke", true)
 		if smoke and smoke:IsA("ParticleEmitter") then

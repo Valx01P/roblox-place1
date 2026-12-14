@@ -5506,3 +5506,14 @@ switch.
   unlock (Studio has no saves; it is put up again 5 s into a session for that). For the
   owner: it stands in the lane in front of the yard's gate, which never opens; the other
   roomy place is the yellow box in front of the garage doors. `false`: nothing in the yard.
+- **The stolen helicopter publishes its health for the health bars (2026-12-14).** Under
+  `HELI_STEAL` (`src/shared/Nights/Career.luau`), in `fit`, `hurt` and `explode` of
+  `src/server/Nights/Career/Chopper.luau`. The owner, of the bars: "if i shoot at a helicopter,
+  it should have hp, just like a car so i can take it down". A helicopter that can be flown
+  (the station's and the crew's own, not the one in base camp) carries the tag `HpBar` and a
+  number attribute `HpBar`, the share of its 100 hp left, set whenever it loses any (a round,
+  a blast, a bump, a hard landing) and 0 when it goes up. It does not carry the car's `CarHP`
+  or the `FreeCar` tag, so the car's own bar is not the one it gets. The bar itself is the
+  client's `HealthBars`, which is not on this branch: nothing shows here. Seen in the agent's
+  window: 1 at the heist's start, 0.7 after 30 hp off it, 0 on the wreck. `false`: no tag, no
+  attribute.
