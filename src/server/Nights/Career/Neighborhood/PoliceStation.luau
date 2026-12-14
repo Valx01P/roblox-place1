@@ -580,7 +580,8 @@ end
 -- The roof (STATION_ROOF): the helipad behind the hall's roof, its lights and its windsock, the
 -- way to it painted from the roof door, the plant on the west side, a camera on the stair
 -- housing, and the record: house.heli = { pad = on the pad, facing the way a helicopter's nose
--- points (east, over the lot), roof = a place to stand between the door and the pad }.
+-- points (east, over the lot), roof = a place to stand between the door and the pad, keys = the
+-- places its key may lie }.
 local function roofWorks(b: Kit.B, roofY: number)
 	local shell = b.shell
 	local house = b.house
@@ -766,6 +767,26 @@ local function roofWorks(b: Kit.B, roofY: number)
 	house.heli = {
 		pad = Kit.cf(b, PAD_X, top, PAD_Z, -math.pi / 2),
 		roof = Kit.facing(b, x0 - 5, roofY, PAD_Z + 6, PAD_X, PAD_Z),
+		-- Where the helicopter's key may lie, all past the staff door (Career/Chopper lays it at one
+		-- of them, by the town's seed: its HELI_STEAL). `at`: on what it lies on, clear of that
+		-- room's loot spots; `hang`: on the key board's one bare peg, flat to the wall.
+		keys = {
+			{
+				name = "the key board in the ready room",
+				at = Kit.cf(b, -35.45, FLOOR + 5.7, BZ1 + IN + 0.22, 0), -- (the peg itself)
+				hang = true,
+			},
+			{
+				name = "a desk in the offices",
+				at = Kit.cf(b, BX0 + IN + 1.9, FLOOR, -6, -math.pi / 2) * CFrame.new(0, 2.7, 0.15),
+			},
+			{
+				name = "the chief's desk",
+				at = Kit.cf(b, BX1 - IN - 1.9, FLOOR, -9, math.pi / 2) * CFrame.new(0, 2.7, 0.15),
+			},
+			{ name = "the table in the evidence room", at = Kit.cf(b, -3.1, FLOOR + 3, 18.8, 0.5) },
+			{ name = "a bench in the locker room", at = Kit.cf(b, -45.5, FLOOR + 1.6, 20, 1.1) },
+		},
 	}
 end
 

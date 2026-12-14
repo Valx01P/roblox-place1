@@ -293,6 +293,46 @@ local function fireReach(from: Vector3, look: Vector3, range: number): number
 	return math.max(reach, 1)
 end
 
+-- The station's helicopter, stolen and flown (2026-12-14, the owner: "somewhere in the police
+-- station there's a key to it, so you can rob the helicopter and fly it around, if you crash it
+-- into a building tho it explodes, once you steal the helicopter for the first time, it now
+-- becomes an available starter vehicle for your missions like the car and it'll be next to it
+-- ... and it'll be in the base camp also, but not rideable there"). The one switch for all of it:
+-- the key and its place, the doors, the flight, the crash (server Career/Chopper, client
+-- Career/Chopper), the key on the hotbar (Items below), the unlock that's saved (server/Data's
+-- Career record: Heli), the one beside the crew's car and the one in base camp.
+-- `false`: the helicopter stands on the station's pad and that's all it does, as it did before
+-- this (Neighborhood/PoliceStation's STATION_ROOF): no key anywhere, no prompt on it, nothing
+-- saved, none by the car, none in base camp.
+local HELI_STEAL = true
+local CHOPPER = {
+	On = HELI_STEAL,
+	Key = "Key_CareerHeli", -- (the item: Items below; player attr Inv_Key_CareerHeli, as any key)
+	Tag = "CareerChopper", -- (one that can be flown: the client's rotors, sound and view; a weapon's target)
+	Speed = 110, -- studs/s flat out, nose first (the car tops 90; the oxygen's flight is 110)
+	Back = 35, -- ...tail first
+	Climb = 45, -- studs/s straight up (Space)
+	Sink = 35, -- ...and down (C / Ctrl); slower the last studs over whatever's under the skids
+	Turn = 1.6, -- rad/s (A / D): a full turn in four seconds
+	Ramp = 1.3, -- seconds to full speed; let go and it's stopped in about as long
+	Ceiling = OXYGEN.Ceiling, -- studs over the ground under it, as the oxygen's flight
+	Edge = 60, -- studs in from the town's box (TOWN) where it's pushed back, as the oxygen's flight
+	SpinUp = 3, -- seconds from the pilot sitting down to rotors that lift
+	SpinDown = 4, -- seconds they take to stop, landed and nobody at the stick
+	Hover = 4, -- studs it holds itself off whatever's under it, flying (C / Ctrl takes it down)
+	Drift = 12, -- studs/s it comes down on its own with nobody at the stick
+	Crash = 30, -- studs/s into a building (the speed straight at the wall): it goes up
+	GroundCrash = 45, -- ...along the ground as the skids touch, or into a hillside: it goes up
+	Bump = 10, -- studs/s: anything it meets slower than this costs it nothing
+	Wear = 1.2, -- hp a stud/s over Bump, for what doesn't blow it (a tree at full speed: 120)
+	Hp = 100, -- (a car's; a player's round is its gun's Damage × Vehicles.Wreck.GunMult, as on a car)
+	SmokeBelow = 0.5, -- of its hp: it smokes
+	Blast = 2.2, -- × a grenade's blast as it goes up (a car's)
+	Zoom = 46, -- studs behind it the view starts
+	ZoomMin = 18,
+	ZoomMax = 90,
+}
+
 -- A building in the way of a hand (2026-12-14, the owner: "when im outside a house, i'm able to
 -- take loot or at least see the e to do so from outside the house, which shouldn't work, i mean,
 -- maybe if the window was open, but it's not"): is one of the town's buildings on the line from
@@ -1297,6 +1337,17 @@ return {
 			Use = true,
 			Cooldown = 1, -- (server Career/Hacker: one card at a time)
 		},
+		-- The station helicopter's key (CHOPPER above; server Career/Chopper lays it somewhere past
+		-- the station's staff door each night and takes it back at 7 AM). Held as any key is: a
+		-- square on the hotbar while you have it, nothing to click.
+		Key_CareerHeli = if HELI_STEAL
+			then {
+				Icon = "🔑",
+				Name = "HELI KEY",
+				Hint = "The police helicopter's, up on the station's roof · E at its door",
+				Only = "Career",
+			}
+			else nil,
 	}),
 	ItemOrder = packOrder({
 		"CareerAxe",
@@ -1309,6 +1360,7 @@ return {
 		"CareerSpellBook",
 		"CareerScooter",
 		"CareerSkimmer",
+		if HELI_STEAL then "Key_CareerHeli" else nil,
 	}),
 
 	-- A (phase 2): the gear catalogue (GEAR above) and its helpers. Pure: attributes only.
@@ -1365,6 +1417,8 @@ return {
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
+	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
+	Town = TOWN, -- (the night's own ground: the box a flight is kept in)
 	walled = walled,
 
 	-- C (phase 2): a grenade's throw, the same on the client's aim arc (client Career/Throw) and the

@@ -5382,3 +5382,69 @@ switch.
   stair housing apart, a second player. `false`: no room, no stair, nothing on the roof, no
   helicopter, the parapets looks only and the lamp back where it was: the station part for
   part as it was.
+- **The station's helicopter has a key, and can be stolen and flown (2026-12-14).** Switch
+  `HELI_STEAL` in `src/shared/Nights/Career.luau` (its numbers are `Shared.Chopper` beside it;
+  the work is `src/server/Nights/Career/Chopper.luau` and `src/client/Nights/Career/Chopper.luau`).
+  The owner: "there's a helicopter on the roof, and somewhere in the police station there's a
+  key to it, so you can rob the helicopter and fly it around, if you crash it into a building
+  tho it explodes". **The key**: one a night, in one of five places past the staff line, picked
+  by the town's seed (`house.heli.keys` in `PoliceStation.luau`): the key board in the ready
+  room, a desk in the offices, the chief's desk, the table in the evidence room, a bench in the
+  locker room. A brass key on a steel ring with a blue fob; "Take" with E from 5 studs, never
+  through a wall (the loot's rule, on the server and on the screen). It is an item like any
+  other (`Key_CareerHeli`, HELI KEY on the hotbar, its hint on the hint line), so there is no
+  second inventory. Whoever holds it and leaves the game puts it back where it lay; the truck
+  takes it back at seven. **The doors**: four, a prompt each (reach 7). Locked, the pilot's
+  door and the others read "Try the door": without the key, the lock's rattle and the locked
+  car's line ("It's locked. It needs the helicopter key."); with it, the key stays in the lock
+  and the helicopter is open to the whole crew for the night: "Fly" at the pilot's door, "Get
+  in" at the co-pilot's and the two cabin doors. The first time someone takes the pilot's seat
+  the station's alarm goes up the way a camera raises it (`Cops.alarm`: the station hunts,
+  a car is called). **Flying**: the server flies it (one body the server owns, as the cars and
+  the police helicopter are, so everyone sees the same thing and what it hits is decided in one
+  place; the pilot's keys go up as `Drive` requests) and each screen spins the rotors, blurs the
+  disc, runs the engine's sound and blinks the lamps for itself. W / S nose first and tail first
+  (110 and 35 studs a second, 1.3 s to full speed), A / D turn (92 degrees a second; it turns
+  on the spot), SPACE up 45, C or CTRL down 35, E out; a pad's stick, triggers and X do the
+  same. The rotors take 3 s to run up before it will lift and 4 s to run down once it is landed
+  and empty. Let go and it stops and hangs where it is. Over anything under its skids it holds
+  4 studs off unless you press down, and the last 12 studs down are slowed, so a landing is
+  soft. The ceiling is the oxygen flight's (500 over the ground, slowing over the last 30) and
+  so are the town's edges (60 studs in from the town's box it is pushed back, 1.5 a stud). The
+  camera sits behind it as in a car, pulled out to 46 (18 to 90 on the wheel) and turning with
+  it; a small panel bottom right has the speed, the height, the hull and the keys. Riders are
+  seated as a car's are and get out with E (a passenger with SPACE too), put beside their own
+  door. **What it meets** (the cabin, the tail boom and the inner 20 by 20 of the rotor are
+  swept; the rotor's outer third and people, creatures and small loose things are flown
+  through): a building's own walls, roof, doors or panes at 30 studs a second or more and it
+  explodes; slower, or anything else solid (a tree, a pole, a fence, a car, a rock), it is
+  stopped and takes 1.2 hp for every stud a second over 10; the ground or a floor under the
+  skids at 45 or more along it and it explodes, 10 to 45 is half that wear, under 10 is a
+  landing. 100 hp, smoke from 50, and at 0 it goes up wherever it is. **Guns**: a player's
+  round does its car damage (the gun's Damage times 4, so 13 pistol rounds), a blast what it
+  does to a car; police rounds go for the people in it, as they do for anyone they can see.
+  **Going up**: everyone aboard is put out beside it, then the game's own explosion (2.2 of a
+  grenade's, a car's) with nobody spared, five patches of fire on the ground under it and the
+  wreck burning for a minute; it falls where it was and stays, charred, for the night. **Out
+  in the air**: E works there too and you fall, as from anything; the helicopter slows, sinks
+  at 12 studs a second and lands itself (slipping off a lamp post or a tree its rotor comes
+  down on). Seen in the agent's window: the key in each of its five places across six towns,
+  and taken from the bench with a real press of E; from behind the key board's wall, 2.6 studs off, no prompt;
+  the door without the key (the line, still locked) and with it; lift-off 3 s after sitting
+  down; 110 studs a second held level for 4 s with W; a half turn in 2 s; SPACE to 500 over
+  the ground and no higher; W held at the west edge left it 12 studs past the town's box and
+  letting go brought it back 60 inside; landings on a road, a lawn and the station's pad with
+  the hull at 100; a house wall at 20 a second: stopped, hull 88; the same wall at 92: the
+  explosion, the wall's window out, fire, the test player thrown clear with 56 of 100; a power
+  pole at 55: stopped, hull 46 and smoking; the ground at 30: hull down 12; thirteen pistol
+  rounds from 31 studs: smoke after the seventh, the explosion on the thirteenth; out at 77
+  studs up: the fall killed the test player and the helicopter landed itself in the station's
+  lot; the station's alarm with nobody seen by a camera ("station alarm up", one car called);
+  back at base no helicopter and no key, and a new one on the pad next heist. Debug, with the
+  two above: `night career chopper key` / `nokey` (give or take the key), `where` (to the
+  key), `sit <seat>`, `hold f,t,u,secs` (the stick held for you), `hp <n>`, `boom`. Not
+  tried: two players in it at once (seats 2 to 4 were only sat in alone), a pad or a phone,
+  a real network between the pilot and the server (Studio has none: expect the stick to feel
+  a ping late), a police car ramming it, a grenade under it, the police helicopter's rounds
+  on its riders. `false`: no key, no item, no doors, no seats, nothing to fly: the helicopter
+  of the bullet above, standing on its pad.
