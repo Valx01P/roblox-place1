@@ -20,6 +20,22 @@
 --   "plasma", pos, radius          a plasma grenade's burst, over the blast every grenade has
 --                                  (client Career/Throw's): a green flash, a shell of sparks out
 --                                  to its reach, green arcs through it, embers that hang a moment.
+-- The Prism unit's (server Career/Prism), 2026-12-14, the owner: "crazy scattering laser and plasma
+-- weapons, as well as other energy weapons, diffused, defracted":
+--   "aim", officer, seconds, character, look   a thin sight line from his gun to that body: the
+--                                  prism laser's tell (and a rising tone)
+--   "prism", from, split, ends, landed   the prism laser: a white-magenta beam to `split`, a flash
+--                                  there, and a ray on to each of `ends`, each its own colour of
+--                                  the spectrum; sparks where one landed. Straight, thin, gone in
+--                                  a fifth of a second.
+--   "shot", id, from, vel, gravity, life, look   something of theirs in the air (a plasma bolt): a
+--                                  lit ball with a tail, flown here along the server's own path
+--   "shotEnd", id, pos             ...and where it ended
+--   "burst", pos, radius, look     a bolt's burst: a small green flash, shell and sparks
+--   "flare", officer, seconds, look   his gun's lit part flares that long ("plasma": the caster's
+--                                  chamber before a volley; "lance": the lance's head, crackling,
+--                                  before a strike)
+--   "zap", from, to, hit           the lance's strike: a short arc from its head
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -42,6 +58,18 @@ local LIFE = 0.2 -- seconds a shot's bolts are seen (drawn twice in that)
 local PLASMA = Color3.fromRGB(110, 255, 150) -- the plasma grenade's green (server Grenades' ball)
 local PLASMA_CORE = Color3.fromRGB(225, 255, 235)
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
+local PRISM = Color3.fromRGB(255, 90, 215) -- the prism laser's beam, before it breaks
+local PRISM_CORE = Color3.fromRGB(255, 225, 250)
+-- ...and the rays it breaks into, across the spectrum.
+local SPECTRUM = {
+	Color3.fromRGB(255, 80, 95),
+	Color3.fromRGB(255, 170, 70),
+	Color3.fromRGB(255, 240, 110),
+	Color3.fromRGB(110, 255, 150),
+	Color3.fromRGB(90, 220, 255),
+	Color3.fromRGB(190, 110, 255),
+}
+local BEAM_LIFE = 0.2 -- seconds a laser's beams are seen
 
 -- State ----------------------------------------------------------------------------------------------
 
@@ -49,6 +77,9 @@ local Audio: any = nil
 local rng = Random.new()
 local gui: ScreenGui? = nil
 local stunRun = 0
+-- What of the police's is in the air (the server's "shot"): id → { ball, from, vel, gravity, t0, life }.
+local flying: { [number]: any } = {}
+local flyingBound = false
 
 -- Lightning ----------------------------------------------------------------------------------------------
 
@@ -449,11 +480,341 @@ local function shock(character: any, seconds: any)
 	end)
 end
 
+-- The Prism unit's -------------------------------------------------------------------------------------
+
+local function coreOf(officer: any): BasePart?
+	local gun = typeof(officer) == "Instance" and officer:FindFirstChild("Gun")
+	local core = gun and gun:FindFirstChild("Core")
+	return if core and core:IsA("BasePart") then core else nil
+end
+
+-- The sight line: his gun's core to that body's chest, for `seconds`.
+local function aimLine(officer: any, seconds: any, character: any, look: any)
+	local core = coreOf(officer)
+	if not core or type(seconds) ~= "number" or typeof(character) ~= "Instance" then
+		return
+	end
+	local chest = character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")
+	if not (chest and chest:IsA("BasePart")) then
+		return
+	end
+	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+	a.Parent, b.Parent = core, chest
+	local line = Instance.new("Beam")
+	line.Attachment0, line.Attachment1 = a, b
+	line.Color = ColorSequence.new(if look == "prism" then PRISM else ARC)
+	line.Width0, line.Width1 = 0.05, 0.05
+	line.Transparency = NumberSequence.new(0.35)
+	line.LightEmission = 1
+	line.LightInfluence = 0
+	line.Brightness = 2
+	line.FaceCamera = true
+	line.Segments = 1
+	line.Parent = core
+	Debris:AddItem(line, seconds)
+	Debris:AddItem(a, seconds)
+	Debris:AddItem(b, seconds)
+	if Audio then
+		local s = Audio.playAt("TeslaHum", core, { Volume = 0.35, PlaybackSpeed = 3, RollOffMaxDistance = 110 })
+		if s then
+			TweenService:Create(s, TweenInfo.new(seconds), { PlaybackSpeed = 4.6 }):Play()
+			task.delay(seconds, function()
+				if s.Parent then
+					s:Stop()
+					s:Destroy()
+				end
+			end)
+		end
+	end
+end
+
+local function dot(h: Part, at: Vector3, color: Color3, n: number, size: number)
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = SPARKLE
+	e.Color = ColorSequence.new(color)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, 0) })
+	e.Lifetime = NumberRange.new(0.12, 0.3)
+	e.Speed = NumberRange.new(4, 14)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Drag = 4
+	e.Rate = 0
+	e.Parent = pin(h, at)
+	e:Emit(n)
+end
+
+-- The prism laser's shot.
+local function prism(from: any, split: any, ends: any, landed: any, hold: any)
+	if typeof(from) ~= "Vector3" or typeof(split) ~= "Vector3" or type(ends) ~= "table" then
+		return
+	end
+	local h = host(split, if type(hold) == "number" then hold else BEAM_LIFE + 0.35)
+	local a, s = pin(h, from), pin(h, split)
+	ribbon(h, a, s, PRISM_CORE, 0.14, 0.14, 0)
+	ribbon(h, a, s, PRISM, 0.7, 0.7, 0.78)
+	local flash = Instance.new("PointLight")
+	flash.Color = PRISM
+	flash.Brightness = 6
+	flash.Range = 18
+	flash.Shadows = false
+	flash.Parent = s
+	dot(h, split, PRISM_CORE, 10, 0.5)
+	for i, to in ends do
+		if typeof(to) == "Vector3" then
+			local color = SPECTRUM[(i - 1) % #SPECTRUM + 1]
+			local e = pin(h, to)
+			ribbon(h, s, e, color, 0.1, 0.05, 0)
+			ribbon(h, s, e, color, 0.5, 0.25, 0.82)
+			if type(landed) == "table" and landed[i] then
+				dot(h, to, color, 8, 0.4)
+			end
+		end
+	end
+	if type(hold) == "number" then
+		return -- (debug, career prism show: one shot left standing, to be looked at)
+	end
+	task.delay(BEAM_LIFE * 0.5, function()
+		for _, d in h:GetDescendants() do
+			if d:IsA("Beam") then
+				d.Width0 *= 0.5
+				d.Width1 *= 0.5
+			end
+		end
+	end)
+	task.delay(BEAM_LIFE, function()
+		for _, d in h:GetDescendants() do
+			if d:IsA("Beam") or d:IsA("PointLight") then
+				d:Destroy()
+			end
+		end
+	end)
+	if Audio then
+		Audio.playAt("TeslaCrack", from, {
+			Volume = 0.55,
+			PlaybackSpeed = rng:NextNumber(3.0, 3.6),
+			RollOffMaxDistance = 200,
+		})
+	end
+end
+
+-- A small burst: a bolt's.
+local function burst(pos: any, radius: any, _look: any)
+	if typeof(pos) ~= "Vector3" or type(radius) ~= "number" then
+		return
+	end
+	local h = host(pos, 1.2)
+	local flash = Instance.new("PointLight")
+	flash.Color = PLASMA
+	flash.Brightness = 8
+	flash.Range = radius * 3
+	flash.Shadows = false
+	flash.Parent = h
+	TweenService:Create(flash, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Brightness = 0,
+	}):Play()
+	local shell = Instance.new("Part")
+	shell.Name = "PlasmaShell"
+	shell.Shape = Enum.PartType.Ball
+	shell.Material = Enum.Material.ForceField
+	shell.Color = PLASMA
+	shell.Anchored = true
+	shell.CanCollide = false
+	shell.CanQuery = false
+	shell.CanTouch = false
+	shell.CastShadow = false
+	shell.Size = Vector3.one * 1.5
+	shell.CFrame = CFrame.new(pos)
+	shell.Parent = h
+	TweenService:Create(shell, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.one * radius * 2,
+		Transparency = 1,
+	}):Play()
+	dot(h, pos, PLASMA, 22, 0.9)
+	for _ = 1, 3 do
+		local way = rng:NextUnitVector()
+		way = Vector3.new(way.X, math.abs(way.Y) * 0.6, way.Z).Unit
+		run(h, pos, pos + way * radius * rng:NextNumber(0.5, 0.9), 1.6, 0.08, true, PLASMA_CORE, PLASMA)
+	end
+	task.delay(0.14, function()
+		for _, d in h:GetDescendants() do
+			if d:IsA("Beam") then
+				d:Destroy()
+			end
+		end
+	end)
+	if Audio then
+		Audio.playAt(
+			"TeslaCrack",
+			pos,
+			{ Volume = 0.45, PlaybackSpeed = rng:NextNumber(0.9, 1.1), RollOffMaxDistance = 160 }
+		)
+	end
+end
+
+-- Something of theirs in the air: flown every frame along the path the server gave, while there is one.
+local function fly()
+	local t = os.clock()
+	local any = false
+	for id, s in flying do
+		local k = t - s.t0
+		if k > s.life + 0.4 or not s.ball.Parent then
+			s.ball:Destroy()
+			flying[id] = nil
+		else
+			any = true
+			s.ball.CFrame = CFrame.new(s.from + s.vel * k - Vector3.new(0, 0.5 * s.gravity * k * k, 0))
+		end
+	end
+	if not any then
+		flyingBound = false
+		RunService:UnbindFromRenderStep("CareerEnergyShots")
+	end
+end
+
+local function shot(id: any, from: any, vel: any, gravity: any, life: any, _look: any)
+	if type(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(vel) ~= "Vector3" then
+		return
+	end
+	local ball = Instance.new("Part")
+	ball.Name = "EnergyShot"
+	ball.Shape = Enum.PartType.Ball
+	ball.Material = Enum.Material.Neon
+	ball.Color = PLASMA
+	ball.Size = Vector3.one * 0.8
+	ball.Anchored = true
+	ball.CanCollide = false
+	ball.CanQuery = false
+	ball.CanTouch = false
+	ball.CastShadow = false
+	ball.CFrame = CFrame.new(from)
+	local glow = Instance.new("PointLight")
+	glow.Color = PLASMA
+	glow.Brightness = 3
+	glow.Range = 12
+	glow.Shadows = false
+	glow.Parent = ball
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.Position, a1.Position = Vector3.new(0, 0.3, 0), Vector3.new(0, -0.3, 0)
+	a0.Parent, a1.Parent = ball, ball
+	local tail = Instance.new("Trail")
+	tail.Attachment0, tail.Attachment1 = a0, a1
+	tail.Color = ColorSequence.new(PLASMA_CORE, PLASMA)
+	tail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
+	tail.Lifetime = 0.22
+	tail.LightEmission = 1
+	tail.LightInfluence = 0
+	tail.FaceCamera = true
+	tail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.1) })
+	tail.Parent = ball
+	ball.Parent = workspace
+	flying[id] = {
+		ball = ball,
+		from = from,
+		vel = vel,
+		gravity = if type(gravity) == "number" then gravity else 0,
+		t0 = os.clock(),
+		life = if type(life) == "number" then life else 2,
+	}
+	if not flyingBound then
+		flyingBound = true
+		RunService:BindToRenderStep("CareerEnergyShots", Enum.RenderPriority.Last.Value, fly)
+	end
+end
+
+local function shotEnd(id: any, _pos: any)
+	local s = flying[id]
+	if s then
+		flying[id] = nil
+		s.ball:Destroy()
+	end
+end
+
+-- His gun's lit part, flaring for `seconds`.
+local function flare(officer: any, seconds: any, look: any)
+	local core = coreOf(officer)
+	if not core or type(seconds) ~= "number" then
+		return
+	end
+	local color = if look == "plasma" then PLASMA else ARC
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Brightness = 1
+	light.Range = 8
+	light.Shadows = false
+	light.Parent = core
+	TweenService:Create(light, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Brightness = 7,
+		Range = 18,
+	}):Play()
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = SPARKLE
+	e.Color = ColorSequence.new(color)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+	e.Lifetime = NumberRange.new(0.1, 0.25)
+	e.Speed = NumberRange.new(2, 7)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Rate = 60
+	e.Parent = core
+	Debris:AddItem(light, seconds + 0.15)
+	Debris:AddItem(e, seconds + 0.05)
+	if Audio then
+		if look == "lance" then
+			Audio.playAt("TeslaCrack", core, { Volume = 0.5, PlaybackSpeed = 2.6, RollOffMaxDistance = 100 })
+		end
+		local s = Audio.playAt("TeslaHum", core, { Volume = 0.45, PlaybackSpeed = 2, RollOffMaxDistance = 110 })
+		if s then
+			TweenService:Create(s, TweenInfo.new(seconds), { PlaybackSpeed = 3.4 }):Play()
+			task.delay(seconds + 0.05, function()
+				if s.Parent then
+					s:Stop()
+					s:Destroy()
+				end
+			end)
+		end
+	end
+end
+
+-- The lance's strike: a short arc from its head to `to`.
+local function zap(from: any, to: any, hit: any)
+	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
+		return
+	end
+	local h = host(from, 0.5)
+	run(h, from, to, 0.9, 0.1, true)
+	run(h, from, to, 1.2, 0.05, false)
+	local flash = Instance.new("PointLight")
+	flash.Color = ARC_GLOW
+	flash.Brightness = 6
+	flash.Range = 16
+	flash.Shadows = false
+	flash.Parent = h
+	if hit then
+		sparks(h, to, 14)
+	end
+	task.delay(0.12, function()
+		for _, d in h:GetDescendants() do
+			if d:IsA("Beam") or d:IsA("PointLight") then
+				d:Destroy()
+			end
+		end
+	end)
+	if Audio then
+		Audio.playAt("TeslaCrack", from, {
+			Volume = if hit then 0.9 else 0.5,
+			PlaybackSpeed = rng:NextNumber(1.9, 2.3),
+			RollOffMaxDistance = 160,
+		})
+	end
+end
+
 -- Init ------------------------------------------------------------------------------------------------
 
 function Energy.init(ctx)
 	Audio = ctx.Audio
-	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any)
+	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any, e: any, f: any)
 		if kind ~= "CareerEnergy" then
 			return
 		end
@@ -468,6 +829,20 @@ function Energy.init(ctx)
 				shock(a, b)
 			elseif what == "plasma" then
 				plasma(a, b)
+			elseif what == "aim" then
+				aimLine(a, b, c, d)
+			elseif what == "prism" then
+				prism(a, b, c, d, e)
+			elseif what == "shot" then
+				shot(a, b, c, d, e, f)
+			elseif what == "shotEnd" then
+				shotEnd(a, b)
+			elseif what == "burst" then
+				burst(a, b, c)
+			elseif what == "flare" then
+				flare(a, b, c)
+			elseif what == "zap" then
+				zap(a, b, c)
 			end
 		end)
 		if not ok then

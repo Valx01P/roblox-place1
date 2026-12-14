@@ -25,8 +25,15 @@
 --   past it and a lit core between them (Core: client Career/Energy flares it as it charges).
 --   Shouldered, as the rifle.
 --
+--   2026-12-14, the Prism unit's (Career/Prism), built here the same way: "Scatter" (the prism
+--   laser: a long emitter with three lens rings and a cut crystal at its mouth), "Caster" (the
+--   plasma caster: a short wide bore over a lit green chamber, at the hip) and "Lance" (the
+--   electric lance: a long insulated shaft with a forked, lit head, at the hip, point forward).
+--   Each has a Core part: what client Career/Energy flares.
+--
 --   Armed.equip(model, gun, rest) -> boolean   gun "Pistol" | "Rifle" | "Minigun" | "Flamethrower" |
---                                    "NapalmLauncher" | "Tesla"; rest { part = "LowerTorso", at = CFrame }:
+--                                    "NapalmLauncher" | "Tesla" | "Scatter" | "Caster" | "Lance";
+--                                    rest { part = "LowerTorso", at = CFrame }:
 --                                    where its grip frame (barrel -Z, top +Y) sits when it's
 --                                    away, in that body part's space (at the body's scale 1)
 --   Armed.aim(model, on, at?)       drawn and aimed (at: a point to pitch it at; else as it was),
@@ -50,9 +57,12 @@ local LENGTH: { [string]: number } = {
 	Flamethrower = 3.4,
 	NapalmLauncher = 3.3,
 	Tesla = 3.3,
+	Scatter = 3.5,
+	Caster = 3.0,
+	Lance = 5.2,
 }
 -- The ones only `built` makes (no store model, none of the players'): its own length, at k = 1.
-local BUILT: { [string]: number } = { Tesla = 3.05 }
+local BUILT: { [string]: number } = { Tesla = 3.05, Scatter = 3.15, Caster = 2.5, Lance = 4.6 }
 -- Where the right hand holds a store model: this share of its length in from its back end, this
 -- far under the bore (a pistol's grip is at the back; a rifle's pistol grip a third along).
 local GRIP_BACK: { [string]: number } = { Pistol = 0.2, Rifle = 0.34, NapalmLauncher = 0.3 }
@@ -66,10 +76,21 @@ local HOLD: { [string]: CFrame } = {
 	Flamethrower = CFrame.new(0.7, -2.0, -0.5), -- at the hip, as the minigun
 	NapalmLauncher = CFrame.new(0.32, -0.9, -0.8), -- shouldered, as the rifle
 	Tesla = CFrame.new(0.3, -0.95, -0.95), -- shouldered, as the rifle
+	Scatter = CFrame.new(0.3, -0.95, -0.95), -- shouldered, as the rifle
+	Caster = CFrame.new(0.7, -2.0, -0.5), -- at the hip, as the flamethrower
+	Lance = CFrame.new(0.75, -2.05, -0.2), -- at the hip, its head out in front
 }
 -- (The long ones: the left hand under them, along toward the muzzle. A pistol's is cupped.)
-local LONG: { [string]: number } =
-	{ Rifle = 0.3, Minigun = 0.46, Flamethrower = 0.5, NapalmLauncher = 0.5, Tesla = 0.32 }
+local LONG: { [string]: number } = {
+	Rifle = 0.3,
+	Minigun = 0.46,
+	Flamethrower = 0.5,
+	NapalmLauncher = 0.5,
+	Tesla = 0.32,
+	Scatter = 0.32,
+	Caster = 0.5,
+	Lance = 0.3,
+}
 -- The elbows go this way (aim space: +X right, +Y up): down and out, as client/Avatar's.
 local POLE_RIGHT = Vector3.new(0.6, -1, 0)
 local POLE_LEFT = Vector3.new(-0.3, -1, 0)
@@ -84,6 +105,9 @@ local STEEL = Color3.fromRGB(52, 54, 58)
 local DARK = Color3.fromRGB(40, 41, 45)
 local COPPER = Color3.fromRGB(176, 104, 56)
 local ARC = Color3.fromRGB(170, 225, 255) -- (the Tesla gun's lit parts: client Career/Energy's bolt colour)
+local PRISM = Color3.fromRGB(255, 90, 215) -- (the prism laser's)
+local PLASMA = Color3.fromRGB(110, 255, 150) -- (the plasma caster's)
+local CERAMIC = Color3.fromRGB(206, 210, 222)
 local METAL = Enum.Material.Metal
 local POLYMER = Enum.Material.SmoothPlastic
 local ALONG = CFrame.Angles(0, math.rad(90), 0) -- a cylinder's axis (local X) down the barrel
@@ -293,6 +317,130 @@ local function built(kind: string, k: number): (Model, BasePart, Vector3)
 		glow.Shadows = false
 		glow.Parent = core
 		tip = Vector3.new(0, 0.22, -2.0) * k
+	elseif kind == "Scatter" or kind == "Caster" or kind == "Lance" then
+		-- (The Prism unit's three. A shared grip and body, then each one's own front end.)
+		local lit = if kind == "Scatter" then PRISM elseif kind == "Caster" then PLASMA else ARC
+		part(
+			"Grip",
+			Vector3.new(0.13, 0.44, 0.2),
+			CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+			BLACK,
+			POLYMER
+		)
+		local core: Part
+		if kind == "Scatter" then
+			part("Receiver", Vector3.new(0.19, 0.3, 1.0), CFrame.new(0, 0.2, -0.22), CERAMIC, POLYMER)
+			part("Stock", Vector3.new(0.13, 0.28, 0.72), CFrame.new(0, 0.14, 0.62), BLACK, POLYMER)
+			part("ButtPad", Vector3.new(0.14, 0.36, 0.06), CFrame.new(0, 0.12, 1.02), DARK, Enum.Material.Rubber)
+			part(
+				"Tube",
+				Vector3.new(1.1, 0.15, 0.15),
+				CFrame.new(0, 0.22, -1.25) * ALONG,
+				STEEL,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+			for i = 0, 2 do
+				part(
+					"Lens",
+					Vector3.new(0.05, 0.3 - i * 0.03, 0.3 - i * 0.03),
+					CFrame.new(0, 0.22, -0.95 - i * 0.32) * ALONG,
+					lit,
+					Enum.Material.Glass,
+					Enum.PartType.Cylinder
+				)
+			end
+			core = part(
+				"Core",
+				Vector3.new(0.2, 0.2, 0.2),
+				CFrame.new(0, 0.22, -1.95) * CFrame.Angles(math.rad(45), 0, math.rad(45)),
+				lit,
+				Enum.Material.Neon
+			)
+			tip = Vector3.new(0, 0.22, -2.1) * k
+		elseif kind == "Caster" then
+			part("Receiver", Vector3.new(0.26, 0.34, 0.9), CFrame.new(0, 0.2, -0.2), CERAMIC, POLYMER)
+			part("Stock", Vector3.new(0.13, 0.26, 0.5), CFrame.new(0, 0.14, 0.5), BLACK, POLYMER)
+			core = part(
+				"Core",
+				Vector3.new(0.5, 0.36, 0.36),
+				CFrame.new(0, 0.2, -0.85) * ALONG,
+				lit,
+				Enum.Material.Neon,
+				Enum.PartType.Cylinder
+			)
+			for i = 0, 1 do
+				part(
+					"Band",
+					Vector3.new(0.07, 0.42, 0.42),
+					CFrame.new(0, 0.2, -0.66 - i * 0.38) * ALONG,
+					DARK,
+					METAL,
+					Enum.PartType.Cylinder
+				)
+			end
+			part(
+				"Bore",
+				Vector3.new(0.5, 0.44, 0.44),
+				CFrame.new(0, 0.2, -1.4) * ALONG,
+				STEEL,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+			part("ForeGrip", Vector3.new(0.12, 0.34, 0.14), CFrame.new(0, -0.14, -0.95), BLACK, POLYMER)
+			tip = Vector3.new(0, 0.2, -1.68) * k
+		else
+			part(
+				"Shaft",
+				Vector3.new(3.4, 0.1, 0.1),
+				CFrame.new(0, 0.12, -1.3) * ALONG,
+				DARK,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+			part(
+				"Sleeve",
+				Vector3.new(1.0, 0.16, 0.16),
+				CFrame.new(0, 0.12, -0.1) * ALONG,
+				BLACK,
+				Enum.Material.Rubber,
+				Enum.PartType.Cylinder
+			)
+			part("Cell", Vector3.new(0.2, 0.24, 0.5), CFrame.new(0, 0.12, 0.62), CERAMIC, POLYMER)
+			part(
+				"Collar",
+				Vector3.new(0.14, 0.26, 0.26),
+				CFrame.new(0, 0.12, -2.95) * ALONG,
+				COPPER,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+			for _, x in { -0.1, 0.1 } do
+				part(
+					"Tine",
+					Vector3.new(0.7, 0.045, 0.045),
+					CFrame.new(x, 0.12, -3.35) * ALONG,
+					STEEL,
+					METAL,
+					Enum.PartType.Cylinder
+				)
+			end
+			core = part(
+				"Core",
+				Vector3.new(0.2, 0.2, 0.2),
+				CFrame.new(0, 0.12, -3.25),
+				lit,
+				Enum.Material.Neon,
+				Enum.PartType.Ball
+			)
+			tip = Vector3.new(0, 0.12, -3.7) * k
+		end
+		local glow = Instance.new("PointLight")
+		glow.Color = lit
+		glow.Brightness = 0.9
+		glow.Range = 6
+		glow.Shadows = false
+		glow.Parent = core
 	elseif kind == "Rifle" then
 		part(
 			"Grip",

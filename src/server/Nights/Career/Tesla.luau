@@ -214,8 +214,10 @@ function Tesla.fire(o: any, p: Player, r: BasePart, t: number)
 	local K = T.K
 	local w = Tesla.GUN
 	o.nextShot = t + TESLA_CHARGE + w.gap + rng:NextNumber(0, w.jitter)
-	o.holdUntil = t + TESLA_CHARGE + 0.4
-	K.stand(o)
+	if not (o.tac and o.tac.mobile) then -- (the Prism unit fires on the move: Career/Prism)
+		o.holdUntil = t + TESLA_CHARGE + 0.4
+		K.stand(o)
+	end
 	K.face(o, r.Position)
 	local aim = r.Position
 	K.muzzle(o, aim)

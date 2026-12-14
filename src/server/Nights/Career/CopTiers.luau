@@ -40,6 +40,12 @@
 --                  player or not). Their first unit brings another helicopter with it. One
 --                  of the four carries the Tesla gun in place of the second minigun
 --                  (Career/Tesla: its own file, switch and numbers; no lower tier has one).
+--   5  Prism       once Prism.AFTER elite (or heavier) officers have died tonight (Career/Prism:
+--                  its own file, switch and numbers). An SUV of five with the most plate of any
+--                  tier and energy weapons whose shots break up and fan out (a prism laser, a
+--                  plasma caster), one of them a fast melee officer with an electric lance that
+--                  holds you where you stand, the Tesla gun or the napalm, and a minigun. Nobody
+--                  in the unit stands to fire: each keeps going round you on a ring of his own.
 -- What a tier changes is its weapons and how it fights, never its aim: every officer of every
 -- tier rolls Wounds' hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT
 -- rolled 0.36 before this), a burst's or a volley's rounds each roll a share of that (GUNS'
@@ -95,7 +101,8 @@
 --   CopTiers.ownBlast(pos) -> boolean   was the blast just heard at `pos` theirs?
 --   CopTiers.debug(d)                   career tier [n] | tierstats [reset] | dry [on|off] | killcop [gun] |
 --                                       bench [studs|off] | ff [control] | squad | track [secs] |
---                                       throwback [n] | fear
+--                                       throwback [n] | fear | nade [plain|plasma] [studs] |
+--                                       tesla ... (Career/Tesla) | prism ... (Career/Prism)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -110,6 +117,7 @@ local Police = require(script.Parent.Police)
 local Armed = require(script.Parent.Armed)
 local Helicopter = require(script.Parent.Helicopter)
 local Tesla = require(script.Parent.Tesla)
+local Prism = require(script.Parent.Prism)
 
 local CopTiers = {}
 
@@ -331,6 +339,9 @@ local GUNS: { [string]: any } = {
 }
 
 GUNS.Tesla = Tesla.GUN -- (Career/Tesla's own row: kind "arc")
+for name, row in Prism.GUNS do
+	GUNS[name] = row -- (Career/Prism's own: kinds "scatter", "fan", "lance")
+end
 
 local TIERS: { [number]: any } = {
 	{
@@ -384,8 +395,10 @@ local TIERS: { [number]: any } = {
 		lives = ELITE_LIVES,
 	},
 }
-local TOP = if ELITE_TIER then 4 else 3 -- the highest tier the night can reach
-local TIER_OF: { [string]: number } = { Patrol = 1, Station = 1, Tactical = 2, Super = 3, Elite = 4 }
+TIERS[5] = Prism.ROW -- (Career/Prism's own row)
+-- The highest tier the night can reach (the Prism unit comes after the elite: with none, none).
+local TOP = if not ELITE_TIER then 3 elseif Prism.ON then 5 else 4
+local TIER_OF: { [string]: number } = { Patrol = 1, Station = 1, Tactical = 2, Super = 3, Elite = 4, Prism = 5 }
 -- Where a rifle hangs on a patrolman (no vest under it: closer in than Cops' SLING on the tactical one).
 local SLING_SHIRT =
 	CFrame.fromMatrix(Vector3.new(0.48, -0.36, -0.7), Vector3.new(0, 0, -1), Vector3.new(0.643, 0.766, 0))
@@ -397,7 +410,7 @@ local SLING_PLATE =
 
 local K: any = nil -- Cops' kit (bind)
 local rng = Random.new()
-local kills: { number } = { 0, 0, 0, 0 } -- officers dead tonight, by tier
+local kills: { number } = { 0, 0, 0, 0, 0 } -- officers dead tonight, by tier
 local forced: number? = nil -- (career tier n: the tier held there)
 local reserve: { [number]: number } = {} -- a tier's own trucks still to come
 local told: { [number]: boolean } = {} -- (a tier's first unit out: the crew's told once)
@@ -470,10 +483,14 @@ end
 
 -- The tier the next car out is: 1 till an officer's died tonight, then 2 (Cops' `killed`); 3 once
 -- SUPER_AFTER of tier 2 and up have; 4 once ELITE_AFTER of tier 3 and up have and a helicopter's
--- been shot down (with no helicopters, HELICOPTER false, the officers alone).
+-- been shot down (with no helicopters, HELICOPTER false, the officers alone); 5 once Prism.AFTER
+-- of tier 4 and up have.
 function CopTiers.tier(): number
 	if forced then
 		return forced
+	end
+	if Prism.ON and ELITE_TIER and (kills[4] or 0) + (kills[5] or 0) >= Prism.AFTER then
+		return 5
 	end
 	if
 		ELITE_TIER
@@ -598,7 +615,10 @@ function CopTiers.crew(v: any): { any }
 			tier = tier,
 			kind = T.kind,
 		}
-		if tier >= 3 then
+		if tier >= 5 then
+			local seat = Prism.seat(i, v.id or 0) -- (the Prism unit's own seats: Career/Prism)
+			m.gun, m.role, m.side, m.ring = seat.gun, seat.role, seat.side, seat.ring
+		elseif tier >= 3 then
 			local seat = superSeat(i, (v.id or 0) % 2 == 0)
 			m.gun, m.role, m.side, m.slot, m.close = seat.gun, seat.role, seat.side, seat.slot, seat.close
 			if tier >= 4 and i == 2 and Tesla.ON then
@@ -649,6 +669,7 @@ function CopTiers.spec(member: any?, kind: string): any
 			sight = T.sight or 1,
 			elite = T.elite == true,
 			lives = T.lives or 1,
+			prism = T.prism == true,
 		}
 		specs[key] = s
 	end
@@ -685,7 +706,7 @@ function CopTiers.recruit(o: any): any
 	local m = o.member or {}
 	local spec = o.spec
 	local nade = spec.g and spec.g.nade
-	return {
+	local tac: any = {
 		tier = spec.tier or 1,
 		armor = spec.armor == true,
 		role = m.role,
@@ -697,6 +718,10 @@ function CopTiers.recruit(o: any): any
 		elite = spec.elite == true,
 		lives = if m.lives ~= nil then m.lives else (spec.lives or 1) - 1, -- (the ones to spare: his crew seat keeps count)
 	}
+	if spec.prism then
+		Prism.recruit(tac, m) -- (his ring, and that nothing he fires stops him: tac.mobile)
+	end
+	return tac
 end
 
 -- An officer died (Cops' died), n went up with their car (Cops' blowUp): the night's count, by tier.
@@ -935,8 +960,10 @@ end
 local function volley(o: any, p: Player, r: BasePart, w: any, t: number)
 	local n, lead = w.burst, 0.3 + (w.spin or 0)
 	o.nextShot = t + w.gap + rng:NextNumber(0, w.jitter)
-	o.holdUntil = t + lead + (n - 1) * w.each + 0.1
-	K.stand(o)
+	if not o.tac.mobile then -- (the Prism unit fires on the move: Career/Prism)
+		o.holdUntil = t + lead + (n - 1) * w.each + 0.1
+		K.stand(o)
+	end
 	K.face(o, r.Position)
 	if w.spin then
 		K.muzzle(o, r.Position) -- (up and aimed while it winds)
@@ -1004,8 +1031,10 @@ end
 -- The napalm launcher: one glob onto where they stand, a few studs off.
 local function lob(o: any, _p: Player, r: BasePart, w: any, t: number)
 	o.nextShot = t + w.gap + rng:NextNumber(0, w.jitter)
-	o.holdUntil = t + 0.8
-	K.stand(o)
+	if not o.tac.mobile then
+		o.holdUntil = t + 0.8
+		K.stand(o)
+	end
 	K.face(o, r.Position)
 	local F = K.flame()
 	if not F or typeof(F.policeLob) ~= "function" then
@@ -1022,8 +1051,10 @@ end
 -- the air, then it rolls. The pin's click and the ball itself are the tell.
 local function throw(o: any, r: BasePart, nade: any, t: number)
 	o.tac.nextNade = t + nade.gap + rng:NextNumber(0, nade.jitter)
-	o.holdUntil = math.max(o.holdUntil, t + 0.6)
-	K.stand(o)
+	if not o.tac.mobile then
+		o.holdUntil = math.max(o.holdUntil, t + 0.6)
+		K.stand(o)
+	end
 	K.face(o, r.Position)
 	local G = K.sibling("Grenades")
 	if not G or typeof(G.toss) ~= "function" then
@@ -1075,13 +1106,18 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 	if not w or w.kind == "round" then
 		return false
 	end
+	if w.kind == "lance" then
+		return Prism.lance(o, p, r, d, t) -- (the Prism unit's melee officer: his whole tick, however close)
+	end
 	if not K.wanted[p] or p:GetAttribute("CareerDowned") or d <= 5 or t - o.lastSeenAt >= 0.4 then
 		return false
 	end
+	-- (The Prism unit fires on the move: his shot's begun, and his tick goes on to where he's heading.)
+	local mobile = o.tac.mobile == true
 	local nade = w.nade
 	if nade and t >= o.tac.nextNade and d >= nade.near and d <= nade.far then
 		throw(o, r, nade, t)
-		return true
+		return not mobile
 	end
 	if t < o.nextShot then
 		return false
@@ -1106,10 +1142,14 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 			return false
 		end
 		Tesla.fire(o, p, r, t)
+	elseif w.kind == "scatter" or w.kind == "fan" then
+		if not Prism.fire(o, p, r, d, t) then
+			return false
+		end
 	else
 		return false
 	end
-	return true
+	return not mobile
 end
 
 -- Tactics ---------------------------------------------------------------------------------------------
@@ -1217,6 +1257,9 @@ function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: num
 	end
 	if not tac.role or not K.wanted[p] or p:GetAttribute("CareerDowned") then
 		return goal, pace
+	end
+	if tac.prism then
+		return Prism.advance(o, p, r, goal, t) -- (the Prism unit: round them, each on his own ring)
 	end
 	if tac.elite then
 		-- (Outsmarting: his place is worked out round where they're going. In sight, ELITE_LEAD
@@ -1460,8 +1503,10 @@ local function smoke(list: { any }, t: number)
 		local front = frontOf(u, r.Position, t)
 		local to = K.ground(r.Position + front * ELITE_SMOKE_AT)
 		local from = hand(thrower)
-		thrower.holdUntil = math.max(thrower.holdUntil, t + 0.5)
-		K.stand(thrower)
+		if not thrower.tac.mobile then
+			thrower.holdUntil = math.max(thrower.holdUntil, t + 0.5)
+			K.stand(thrower)
+		end
 		K.face(thrower, to)
 		used("smoke cans")
 		try("a smoke can's throw", G.toss, from, arc(from, to, math.clamp(d / 32, 0.7, 1.2)), { kind = "SmokeBomb" })
@@ -1516,6 +1561,7 @@ local function eliteTick()
 	if not pinned then
 		smoke(list, t)
 	end
+	Prism.tick(list, t)
 end
 
 -- A heist ---------------------------------------------------------------------------------------------
@@ -1526,6 +1572,24 @@ function CopTiers.bind(kit: any)
 	kit.blast = CopTiers.blast
 	Helicopter.bind(kit) -- (the helicopter that comes with tier 3: Career/Helicopter)
 	Tesla.bind({ K = kit, wall = wall, used = used, try = try, fighting = fighting }) -- (the elite's Tesla gun)
+	Prism.bind({ -- (the fifth tier: Career/Prism)
+		K = kit,
+		wall = wall,
+		used = used,
+		try = try,
+		fighting = fighting,
+		-- (A round's chance on `p` from `from`: the patrolman's, as every officer's.)
+		chance = function(from: Vector3, p: Player): number
+			local W = kit.sibling("Wounds")
+			return if W and typeof(W.hitChance) == "function" then W.hitChance(from, p, HIT) else 0.3
+		end,
+		pinned = function(): boolean
+			return pinned ~= nil
+		end,
+		counts = function(): { [string]: number }
+			return bench.used
+		end,
+	})
 end
 
 function CopTiers.clear()
@@ -1546,6 +1610,7 @@ function CopTiers.clear()
 	table.clear(bench.used)
 	bench.t0, bench.dry = os.clock(), false
 	Helicopter.clear()
+	Prism.clear()
 	if eliteConn then
 		eliteConn:Disconnect()
 		eliteConn = nil
@@ -1675,6 +1740,7 @@ function CopTiers.debug(d: { [string]: any })
 	end
 	Helicopter.debug(d) -- (career heli)
 	Tesla.debug(d) -- (career tesla)
+	Prism.debug(d) -- (career prism)
 	d.tier = function(player: Player, arg: any): string
 		local n = tonumber(arg)
 		local sent = ""
@@ -2044,7 +2110,7 @@ function CopTiers.debug(d: { [string]: any })
 	end
 	local sub = d._career
 	if type(sub) == "table" then
-		sub.tesla, sub.nade = d.tesla, d.nade
+		sub.tesla, sub.nade, sub.prism = d.tesla, d.nade, d.prism
 	end
 end
 

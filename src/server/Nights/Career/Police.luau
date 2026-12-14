@@ -504,7 +504,7 @@ for i, skin in SKINS do
 end
 
 function Police.looks(kind: string): { any }
-	if kind == "Super" or kind == "Elite" then
+	if kind == "Super" or kind == "Elite" or kind == "Prism" then
 		return LOOKS.Super
 	end
 	return if kind == "Tactical" then LOOKS.Tactical else LOOKS.Patrol
@@ -632,19 +632,42 @@ end
 -- `elite` (the tier above, Career/CopTiers: "essentially ... super soldiers on like the
 -- nitrogen"): the same, in gunmetal, with the pale blue of the nitrogen in the visor's slit and
 -- in two canisters on the pack.
+-- `style` "Prism" (the tier above that, Career/Prism: "crazy scattering laser and plasma weapons
+-- ... diffused, defracted"): the same again in pale ceramic over black, the visor's slit and the
+-- pack's two cells lit magenta, and a cut crystal on the chest plate (PrismGlow parts).
 local GUNMETAL = Color3.fromRGB(58, 62, 70)
+local CERAMIC = Color3.fromRGB(206, 210, 222)
+local PRISM = Color3.fromRGB(255, 90, 215)
 local STRIP = Color3.fromRGB(120, 124, 130) -- (the name strip: grey, not white: a torch on white glares)
 local NITRO = Color3.fromRGB(150, 215, 255)
-local function super(m: Model, scale: number, elite: boolean)
-	local plate = if elite then GUNMETAL else CHARCOAL
+local function super(m: Model, scale: number, style: string)
+	local prism = style == "Prism"
+	local elite = style == "Elite" or prism
+	local plate = if prism then CERAMIC elseif elite then GUNMETAL else CHARCOAL
+	local lit = if prism then PRISM else NITRO
+	local litName = if prism then "PrismGlow" else "NitroGlow"
 	local metal, hard = Enum.Material.Metal, Enum.Material.SmoothPlastic
 	bit(m, "Head", Vector3.new(1.52, 1.14, 1.52), CFrame.new(0, 0.4, 0.03), BLACK, hard, Enum.PartType.Ball)
 	bit(m, "Head", Vector3.new(1.34, 0.66, 0.12), CFrame.new(0, 0.0, -0.66), GLASS, Enum.Material.Glass)
 	bit(m, "Head", Vector3.new(1.46, 0.34, 1.34), CFrame.new(0, -0.52, 0.08), BLACK, hard)
 	if elite then
-		local slit = bit(m, "Head", Vector3.new(1.0, 0.09, 0.05), CFrame.new(0, 0.12, -0.74), NITRO, Enum.Material.Neon)
+		local slit = bit(m, "Head", Vector3.new(1.0, 0.09, 0.05), CFrame.new(0, 0.12, -0.74), lit, Enum.Material.Neon)
 		if slit then
-			slit.Name = "NitroGlow" -- (CopTiers pulses these while he's down for his second life)
+			slit.Name = litName -- (NitroGlow: CopTiers pulses these while he's down for his second life)
+		end
+	end
+	if prism then
+		-- (The crystal: a cube stood on its corner in the middle of the chest plate.)
+		local gem = bit(
+			m,
+			"UpperTorso",
+			Vector3.new(0.34, 0.34, 0.12),
+			CFrame.new(0, 0.05, -0.97) * CFrame.Angles(0, 0, math.rad(45)),
+			lit,
+			Enum.Material.Neon
+		)
+		if gem then
+			gem.Name = litName
 		end
 	end
 	bit(m, "UpperTorso", Vector3.new(2.5, 1.86, 1.56), CFrame.new(0, 0.05, 0), BLACK, hard)
@@ -675,12 +698,12 @@ local function super(m: Model, scale: number, elite: boolean)
 				"UpperTorso",
 				Vector3.new(0.16, 0.54, 0.54),
 				CFrame.new(x, 0.42, 1.72) * across,
-				NITRO,
+				lit,
 				Enum.Material.Neon,
 				Enum.PartType.Cylinder
 			)
 			if band then
-				band.Name = "NitroGlow"
+				band.Name = litName
 			end
 		end
 	end
@@ -710,14 +733,14 @@ local function super(m: Model, scale: number, elite: boolean)
 	end
 end
 
--- kind "Super" / "Elite": `scale` times anyone else's size (Career/CopTiers' SUPER_SCALE).
+-- kind "Super" / "Elite" / "Prism": `scale` times anyone else's size (Career/CopTiers' SUPER_SCALE).
 function Police.dress(kind: string, scale: number?): (Model) -> ()
 	if kind == "Tactical" then
 		return tactical
 	end
-	if kind == "Super" or kind == "Elite" then
+	if kind == "Super" or kind == "Elite" or kind == "Prism" then
 		return function(m: Model)
-			super(m, scale or 1, kind == "Elite")
+			super(m, scale or 1, kind)
 		end
 	end
 	local lit = kind ~= "Station"
