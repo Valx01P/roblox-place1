@@ -13,6 +13,10 @@
 --   twentieth of a second on, a little off the first), so ten a second sound like the motor
 --   they are. Before a volley its motor winds up ("spin", part, seconds): the players' minigun's
 --   whir from his gun, rising, for that long. That whir is the tell: rounds follow it.
+--   2026-12-14, the laser guns (server Career/Lasers; the owner: "a laser mini gun"): "LaserMinigun".
+--   No crack, flash or tracer: each round is a thin bright bolt of light from the gun to where it
+--   went, a white core in an amber glow, gone in a seventh of a second, a short hard tick for its
+--   sound and a hot spot where it ends (brighter where it landed on someone).
 --   Radio ("radio", part): a short, quiet burst of dispatch chatter from an officer's shoulder or a
 --   car (sound only).
 --   Cuffs ("cuff", 0..1 | nil): an officer has hold of you, the screen closes in, one quiet line
@@ -52,6 +56,16 @@ local SHOT = {
 	-- (The players' minigun's own: the rifle's crack cut short, higher and quieter. twin: each
 	-- round drawn as two.)
 	Minigun = { sound = "RifleShot", stop = 0.3, volume = 0.3, speed = 1.2, twin = true },
+	-- (The laser minigun: `laser`, its bolts' colour. A stand-in for its sound: the Tesla gun's
+	-- crack, its first fifth of a second, pitched up to a tick.)
+	LaserMinigun = {
+		sound = "TeslaCrack",
+		stop = 0.2,
+		volume = 0.3,
+		speed = 3.2,
+		twin = true,
+		laser = Color3.fromRGB(255, 140, 50),
+	},
 }
 
 local function camPos(): Vector3
@@ -325,6 +339,55 @@ local function fxPart(cf: CFrame, size: Vector3): Part
 	return p
 end
 
+-- A laser gun's bolt: a thin white core in a glow of `color` from `from` to `to`, a light at the
+-- gun and a hot spot where it ends.
+local function bolt(from: Vector3, to: Vector3, hit: boolean, color: Color3)
+	local len = (to - from).Magnitude
+	if len < 0.5 then
+		return
+	end
+	local mid = CFrame.lookAt(from, to) * CFrame.new(0, 0, -len / 2)
+	local core = fxPart(mid, Vector3.new(0.06, 0.06, len))
+	core.Material = Enum.Material.Neon
+	core.Color = Color3.new(1, 0.96, 0.88)
+	local halo = fxPart(mid, Vector3.new(0.2, 0.2, len))
+	halo.Material = Enum.Material.Neon
+	halo.Color = color
+	halo.Transparency = 0.55
+	local spot = fxPart(CFrame.new(to), Vector3.one * (if hit then 0.9 else 0.45))
+	spot.Shape = Enum.PartType.Ball
+	spot.Material = Enum.Material.Neon
+	spot.Color = color
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = if hit then 14 else 8
+	light.Brightness = 3
+	light.Shadows = false
+	light.Parent = spot
+	local muzzle = fxPart(CFrame.new(from), Vector3.one * 0.3)
+	muzzle.Transparency = 1
+	local glint = Instance.new("PointLight")
+	glint.Color = color
+	glint.Range = 12
+	glint.Brightness = 3
+	glint.Shadows = false
+	glint.Parent = muzzle
+	local fade = TweenInfo.new(0.14)
+	TweenService:Create(core, fade, { Transparency = 1 }):Play()
+	TweenService:Create(halo, fade, { Transparency = 1 }):Play()
+	TweenService:Create(spot, TweenInfo.new(0.22), { Transparency = 1, Size = Vector3.one * 0.1 }):Play()
+	task.delay(0.07, function()
+		muzzle:Destroy()
+	end)
+	task.delay(0.16, function()
+		core:Destroy()
+		halo:Destroy()
+	end)
+	task.delay(0.24, function()
+		spot:Destroy()
+	end)
+end
+
 local function shot(from: any, to: any, hit: any, gun: any, twin: boolean?)
 	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
 		return
@@ -343,6 +406,10 @@ local function shot(from: any, to: any, hit: any, gun: any, twin: boolean?)
 		RollOffMinDistance = 20,
 		RollOffMaxDistance = 600,
 	}, g.stop + 3)
+	if g.laser then
+		bolt(from, to, hit == true, g.laser) -- (light, not a round: no flash, no tracer, nothing struck)
+		return
+	end
 	local len = (to - from).Magnitude
 	local down = if len > 0.01 then CFrame.lookAt(from, to) else CFrame.new(from) -- (down the shot)
 	local flashPart = fxPart(down, Vector3.new(0.4, 0.4, 0.4))

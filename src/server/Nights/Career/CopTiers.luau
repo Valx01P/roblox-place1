@@ -48,7 +48,8 @@
 --                  in the unit stands to fire: each keeps going round you on a ring of his own.
 --                  A unit may have a sixth officer with a rocket launcher, who stands far off
 --                  and aims, and another with a plasma bomb launcher, who stands off and charges
---                  it (Career/Launchers: its own file, switches and numbers).
+--                  it (Career/Launchers: its own file, switches and numbers). Its minigun may be
+--                  the laser one (Career/Lasers: its own file, switch and numbers).
 -- Escalation and reset (TIER_RESET). The response is one thing for the whole crew, not a player's
 -- own: every unit called out, from the first one called to the last one gone.
 --   Up       the tier is what the officers dead since the tiers last started over make it (the
@@ -137,7 +138,8 @@
 --                                       bench [studs|off] | ff [control] | squad | track [secs] |
 --                                       throwback [n] | fear | nade [plain|plasma] [studs] |
 --                                       tesla ... (Career/Tesla) | prism ... (Career/Prism) |
---                                       rocket ... | bomb ... (Career/Launchers)
+--                                       rocket ... | bomb ... (Career/Launchers) |
+--                                       laser ... (Career/Lasers)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -153,6 +155,7 @@ local Armed = require(script.Parent.Armed)
 local Helicopter = require(script.Parent.Helicopter)
 local Tesla = require(script.Parent.Tesla)
 local Prism = require(script.Parent.Prism)
+local Lasers = require(script.Parent.Lasers)
 local Launchers = require(script.Parent.Launchers)
 
 local CopTiers = {}
@@ -432,6 +435,7 @@ end
 for name, row in Launchers.GUNS do
 	GUNS[name] = row -- (Career/Launchers' own: kind "rocket", kind "bomb")
 end
+Lasers.rows(GUNS) -- (Career/Lasers' own: the minigun's row again, fired as light)
 
 local TIERS: { [number]: any } = {
 	{
@@ -793,6 +797,7 @@ function CopTiers.crew(v: any): { any }
 		if tier >= 5 then
 			local seat = Prism.seat(i, v.id or 0) -- (the Prism unit's own seats: Career/Prism)
 			m.gun, m.role, m.side, m.ring = seat.gun, seat.role, seat.side, seat.ring
+			m.gun = Lasers.swap(m.gun, tier) -- (its minigun may be the laser one: Career/Lasers)
 		elseif tier >= 3 then
 			local seat = superSeat(i, (v.id or 0) % 2 == 0)
 			m.gun, m.role, m.side, m.slot, m.close = seat.gun, seat.role, seat.side, seat.slot, seat.close
@@ -916,6 +921,12 @@ function CopTiers.recruit(o: any): any
 		Launchers.recruit(tac, m) -- (the one who stands far off: Career/Launchers)
 	end
 	return tac
+end
+
+-- A round of his got to `target` (Cops' fire; `result`: Wounds.shot's answer). A laser's bolt adds
+-- its own to it: Career/Lasers.
+function CopTiers.landed(o: any, target: Player, result: any)
+	Lasers.landed(o, target, result)
 end
 
 -- An officer died (Cops' died), n went up with their car (Cops' blowUp): the night's count, by tier.
@@ -2046,6 +2057,7 @@ function CopTiers.bind(kit: any)
 	}
 	Prism.bind(theirs)
 	Launchers.bind(theirs)
+	Lasers.bind(theirs)
 end
 
 function CopTiers.clear()
@@ -2075,6 +2087,7 @@ function CopTiers.clear()
 	Helicopter.clear()
 	Prism.clear()
 	Launchers.clear()
+	Lasers.clear()
 	if eliteConn then
 		eliteConn:Disconnect()
 		eliteConn = nil
@@ -2217,6 +2230,7 @@ function CopTiers.debug(d: { [string]: any })
 	Tesla.debug(d) -- (career tesla)
 	Prism.debug(d) -- (career prism)
 	Launchers.debug(d) -- (career rocket, career bomb)
+	Lasers.debug(d) -- (career laser)
 	-- (Cops' career police, and after it the tiers' own state.)
 	local police = d.police
 	if typeof(police) == "function" then
@@ -2661,7 +2675,7 @@ function CopTiers.debug(d: { [string]: any })
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.tesla, sub.nade, sub.prism, sub.psmoke = d.tesla, d.nade, d.prism, d.psmoke
-		sub.earn, sub.rocket, sub.bomb = d.earn, d.rocket, d.bomb
+		sub.earn, sub.rocket, sub.bomb, sub.laser = d.earn, d.rocket, d.bomb, d.laser
 	end
 end
 

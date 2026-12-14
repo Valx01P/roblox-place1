@@ -3258,6 +3258,9 @@ local function fire(o: Officer, target: Player)
 			ok, err = pcall(Wounds.shot, target, from, "Shot by the police")
 			if not ok then
 				warn("[Cops] Wounds.shot: " .. tostring(err))
+			elseif Cops.Tiers.ON then
+				-- (POLICE_TIERS: a laser gun's bolt adds its own to the round it is. Career/Lasers.)
+				Cops.Tiers.landed(o, target, err)
 			end
 		end
 		if not ok then

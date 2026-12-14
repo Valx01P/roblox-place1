@@ -37,9 +37,13 @@
 --   And its plasma bomb launcher, "Bomb": a short fat bore at the hip, a caged green cell behind
 --   it (its Core: what glows as it charges) and copper coils round the bore.
 --
+--   2026-12-14, the laser guns (Career/Lasers): "LaserMinigun", built here: four thin emitter rods
+--   round a hub, each with a lit lens at its end, clamped twice along their length, a finned body
+--   and a power cell where a minigun's drum would hang; at the hip, as the minigun.
+--
 --   Armed.equip(model, gun, rest) -> boolean   gun "Pistol" | "Rifle" | "Minigun" | "Flamethrower" |
 --                                    "NapalmLauncher" | "Tesla" | "Scatter" | "Caster" | "Lance" |
---                                    "Rocket" | "Bomb";
+--                                    "Rocket" | "Bomb" | "LaserMinigun";
 --                                    rest { part = "LowerTorso", at = CFrame }:
 --                                    where its grip frame (barrel -Z, top +Y) sits when it's
 --                                    away, in that body part's space (at the body's scale 1)
@@ -69,10 +73,11 @@ local LENGTH: { [string]: number } = {
 	Lance = 5.2,
 	Rocket = 4.1,
 	Bomb = 3.5,
+	LaserMinigun = 3.7,
 }
 -- The ones only `built` makes (no store model, none of the players'): its own length, at k = 1.
 local BUILT: { [string]: number } =
-	{ Tesla = 3.05, Scatter = 3.15, Caster = 2.5, Lance = 4.6, Rocket = 3.5, Bomb = 2.85 }
+	{ Tesla = 3.05, Scatter = 3.15, Caster = 2.5, Lance = 4.6, Rocket = 3.5, Bomb = 2.85, LaserMinigun = 3.05 }
 -- Where the right hand holds a store model: this share of its length in from its back end, this
 -- far under the bore (a pistol's grip is at the back; a rifle's pistol grip a third along).
 local GRIP_BACK: { [string]: number } = { Pistol = 0.2, Rifle = 0.34, NapalmLauncher = 0.3 }
@@ -91,6 +96,7 @@ local HOLD: { [string]: CFrame } = {
 	Lance = CFrame.new(0.75, -2.05, -0.2), -- at the hip, its head out in front
 	Rocket = CFrame.new(0.42, -0.72, -0.7), -- on the right shoulder, the tube beside his head
 	Bomb = CFrame.new(0.72, -2.0, -0.45), -- at the hip, as the caster
+	LaserMinigun = CFrame.new(0.75, -2.15, -0.45), -- at the hip, as the minigun
 }
 -- (The long ones: the left hand under them, along toward the muzzle. A pistol's is cupped.)
 local LONG: { [string]: number } = {
@@ -104,6 +110,7 @@ local LONG: { [string]: number } = {
 	Lance = 0.3,
 	Rocket = 0.42,
 	Bomb = 0.5,
+	LaserMinigun = 0.46,
 }
 -- The elbows go this way (aim space: +X right, +Y up): down and out, as client/Avatar's.
 local POLE_RIGHT = Vector3.new(0.6, -1, 0)
@@ -122,6 +129,7 @@ local ARC = Color3.fromRGB(170, 225, 255) -- (the Tesla gun's lit parts: client 
 local PRISM = Color3.fromRGB(255, 90, 215) -- (the prism laser's)
 local PLASMA = Color3.fromRGB(110, 255, 150) -- (the plasma caster's)
 local LASER = Color3.fromRGB(255, 60, 50) -- (a sight's red: the rocket launcher's)
+local HEAT = Color3.fromRGB(255, 140, 50) -- (the laser guns' lit parts: client Career/Cops' bolt colour)
 local OLIVE = Color3.fromRGB(64, 70, 52)
 local CERAMIC = Color3.fromRGB(206, 210, 222)
 local METAL = Enum.Material.Metal
@@ -519,6 +527,93 @@ local function built(kind: string, k: number): (Model, BasePart, Vector3)
 		glow.Shadows = false
 		glow.Parent = core
 		tip = Vector3.new(0, 0.36, -2.15) * k
+	elseif kind == "LaserMinigun" then
+		-- (The laser minigun: the finned body over the grip, the cell under it, four rods out front.)
+		part(
+			"Grip",
+			Vector3.new(0.13, 0.44, 0.2),
+			CFrame.new(0, -0.1, 0.08) * CFrame.Angles(math.rad(-18), 0, 0),
+			BLACK,
+			POLYMER
+		)
+		part("Body", Vector3.new(0.36, 0.38, 1.0), CFrame.new(0, 0.24, 0.2), CERAMIC, POLYMER)
+		for i = 0, 3 do
+			part("Fin", Vector3.new(0.42, 0.14, 0.05), CFrame.new(0, 0.46, -0.1 + i * 0.2), DARK, METAL)
+		end
+		part(
+			"Cell",
+			Vector3.new(0.4, 0.46, 0.46),
+			CFrame.new(0, -0.08, 0.5) * CFrame.Angles(0, 0, 0),
+			DARK,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		part(
+			"CellGlow",
+			Vector3.new(0.42, 0.2, 0.2),
+			CFrame.new(0, -0.08, 0.5),
+			HEAT,
+			Enum.Material.Neon,
+			Enum.PartType.Cylinder
+		)
+		part(
+			"Hub",
+			Vector3.new(0.34, 0.5, 0.5),
+			CFrame.new(0, 0.24, -0.46) * ALONG,
+			STEEL,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		for i = 0, 3 do
+			local a = math.rad(45 + i * 90)
+			local x, y = math.cos(a) * 0.15, 0.24 + math.sin(a) * 0.15
+			part(
+				"Rod",
+				Vector3.new(1.5, 0.075, 0.075),
+				CFrame.new(x, y, -1.38) * ALONG,
+				DARK,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+			part(
+				"Lens",
+				Vector3.new(0.11, 0.11, 0.11),
+				CFrame.new(x, y, -2.15),
+				HEAT,
+				Enum.Material.Neon,
+				Enum.PartType.Ball
+			)
+		end
+		for _, z in { -1.05, -1.75 } do
+			part(
+				"Clamp",
+				Vector3.new(0.06, 0.46, 0.46),
+				CFrame.new(0, 0.24, z) * ALONG,
+				COPPER,
+				METAL,
+				Enum.PartType.Cylinder
+			)
+		end
+		part("Carry", Vector3.new(0.07, 0.07, 0.62), CFrame.new(0, 0.6, -0.5), BLACK, POLYMER)
+		for _, z in { -0.76, -0.24 } do
+			part("CarryPost", Vector3.new(0.06, 0.16, 0.06), CFrame.new(0, 0.52, z), BLACK, POLYMER)
+		end
+		part("ForeGrip", Vector3.new(0.12, 0.34, 0.14), CFrame.new(0, -0.12, -0.95), BLACK, POLYMER)
+		local core = part(
+			"Core",
+			Vector3.new(0.16, 0.16, 0.16),
+			CFrame.new(0, 0.24, -2.12),
+			HEAT,
+			Enum.Material.Neon,
+			Enum.PartType.Ball
+		)
+		local glow = Instance.new("PointLight")
+		glow.Color = HEAT
+		glow.Brightness = 1
+		glow.Range = 6
+		glow.Shadows = false
+		glow.Parent = core
+		tip = Vector3.new(0, 0.24, -2.22) * k
 	elseif kind == "Bomb" then
 		-- (The plasma bomb launcher: the cell in its cage over the grip, the fat bore out in front.)
 		part(

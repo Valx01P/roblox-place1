@@ -65,6 +65,10 @@
 --                                  sparks, embers that hang, thunder; your screen washed green
 --                                  if you're near
 -- (The green fire after it is the server's own parts: server Career/Launchers.)
+-- The laser guns' (server Career/Lasers), 2026-12-14, the owner: "can set you on fire very briefly":
+--   "alight", character, seconds   that body's alight that long: small flames up off its chest
+--                                  and legs, an amber light on it, a hiss. (The bolts themselves
+--                                  are client Career/Cops': they're the gun's rounds.)
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -963,6 +967,75 @@ local function bomb(pos: any, radius: any)
 	end
 end
 
+-- A body alight for `seconds`: a laser's bolt set it burning.
+local function alightFx(character: any, seconds: any)
+	if typeof(character) ~= "Instance" or type(seconds) ~= "number" then
+		return
+	end
+	local made: { Instance } = {}
+	for _, name in { "UpperTorso", "LeftUpperLeg", "RightUpperLeg" } do
+		local part = character:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			local e = Instance.new("ParticleEmitter")
+			e.Name = "Alight"
+			e.Texture = "rbxasset://textures/particles/fire_main.dds"
+			e.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 236, 170)),
+				ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 150, 50)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 40, 16)),
+			})
+			e.LightEmission = 1
+			e.LightInfluence = 0
+			e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 0.3) })
+			e.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.3),
+				NumberSequenceKeypoint.new(0.2, 0.1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			e.Lifetime = NumberRange.new(0.35, 0.7)
+			e.Speed = NumberRange.new(0.3, 1.2)
+			e.SpreadAngle = Vector2.new(180, 180)
+			e.Acceleration = Vector3.new(0, 11, 0)
+			e.RotSpeed = NumberRange.new(-60, 60)
+			e.Rotation = NumberRange.new(0, 360)
+			e.Rate = if name == "UpperTorso" then 22 else 10
+			e.Parent = part
+			table.insert(made, e)
+			if name == "UpperTorso" then
+				local light = Instance.new("PointLight")
+				light.Color = MOTOR
+				light.Brightness = 3
+				light.Range = 14
+				light.Shadows = false
+				light.Parent = part
+				table.insert(made, light)
+				if Audio then
+					local s =
+						Audio.playAt("FlameLoop", part, { Volume = 0.5, PlaybackSpeed = 1.2, RollOffMaxDistance = 90 })
+					if s then
+						table.insert(made, s)
+					end
+				end
+			end
+		end
+	end
+	task.delay(seconds, function()
+		for _, x in made do
+			if x:IsA("ParticleEmitter") then
+				x.Enabled = false -- (what's in the air burns out)
+			elseif x.Parent then
+				x:Destroy()
+			end
+		end
+		task.wait(0.8)
+		for _, x in made do
+			if x.Parent then
+				x:Destroy()
+			end
+		end
+	end)
+end
+
 -- Something of theirs in the air: flown every frame along the path the server gave, while there is one.
 local function fly()
 	local t = os.clock()
@@ -1324,6 +1397,8 @@ function Energy.init(ctx)
 				plasma(a, b)
 			elseif what == "bomb" then
 				bomb(a, b)
+			elseif what == "alight" then
+				alightFx(a, b)
 			elseif what == "aim" then
 				aimLine(a, b, c, d)
 			elseif what == "aimEnd" then
