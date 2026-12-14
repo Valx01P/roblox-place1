@@ -779,8 +779,9 @@ function Config.headlamp(player: Instance, item: string?): boolean
 end
 
 -- Can `item` (default: whatever's in their hands) shine? The flashlight, a gun with the gun light,
--- or anything at all under the headlamp. (The flashlight only while it's on you: on a Career job
--- one left at base, dropped or lost leaves "Flashlight" in hand as empty hands, Config.itemInReach.)
+-- or anything at all under the headlamp, empty hands too (Config.Hands). (The flashlight only while
+-- it's on you: on a Career job one left at base, dropped or lost is out of reach, Config.itemInReach,
+-- and your hands are empty: server/Items.equip.)
 function Config.lightSource(player: Instance, item: string?): boolean
 	local held = item or player:GetAttribute("Equipped") or "Flashlight"
 	if held == "Flashlight" then
@@ -899,7 +900,7 @@ Config.IconImages = {
 -- them (Gear); carried items fill the slots after them in this order, as many as you carry (no
 -- empty squares, no limit). Past a divider: the trolls, any gun not yet yours and any perk not
 -- yet yours, the ones to buy dim with a price (UI/Hotbar). `Equipped` (player attribute) names
--- the item in your hands.
+-- the item in your hands, or Config.Hands (below) with nothing in them.
 Config.Items = {
 	Flashlight = { Icon = "🔦", Name = "LIGHT", Hint = "Click / F: light on/off · Hold B: wind it up" },
 	Bat = { Icon = "🏏", Name = "BAT", Hint = "Click: swing" },
@@ -966,6 +967,11 @@ for _, troll in Config.Shop do
 	}
 	table.insert(Config.ItemOrder, troll.Id)
 end
+-- Nothing in your hands: what `Equipped` says then. Not an item (no Config.Items entry, no square
+-- of its own): the key of the square you're on puts what you hold away (UI/Hotbar), and with
+-- nothing left to hold, not even a flashlight, your hands are empty by themselves (server/Items).
+-- No light from the hand then: only the headlamp's, if you wear one (Config.lightSource).
+Config.Hands = "Hands"
 Config.BatCooldown = 0.2 -- (spam it: every click swings)
 Config.BatHold = 0.36 -- (held down: the next swing as this one finishes)
 Config.BatRange = 7.5

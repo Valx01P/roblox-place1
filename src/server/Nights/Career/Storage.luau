@@ -378,7 +378,7 @@ local function inCareerRound(player: Player): boolean
 end
 
 -- The torch in your left hand shows only while you've a flashlight (or the headlamp): with none,
--- the "Flashlight" in your hands is empty hands. (Server-side, so everyone sees the same.)
+-- your hands are empty (syncHeld below: Config.Hands). (Server-side, so everyone sees the same.)
 local function hideTorch(player: Player, hide: boolean)
 	local fl = player.Character and player.Character:FindFirstChild("HeldFlashlight")
 	if not fl then
@@ -399,13 +399,15 @@ local function hideTorch(player: Player, hide: boolean)
 end
 
 -- Only what you have stays in your hands: an item out of reach now (dropped, left at base, given
--- up) goes back to the flashlight's slot; no flashlight (and no headlamp) means no light.
+-- up) goes back to the flashlight, and the flashlight itself, or anything with no flashlight to
+-- go back to, to empty hands (server Items.equip: Config.Hands). No flashlight (and no headlamp)
+-- means no light.
 local function syncHeld(player: Player)
 	local career = inCareerRound(player)
 	local items = K and K.Game and K.Game.Items
 	if career and items then
 		local held = player:GetAttribute("Equipped") or "Flashlight"
-		if held ~= "Flashlight" and typeof(items.has) == "function" and not items.has(player, held) then
+		if typeof(items.has) == "function" and not items.has(player, held) then
 			pcall(items.equip, player, "Flashlight")
 		end
 		if

@@ -16,7 +16,8 @@
 --   • It ends cleanly (the constraints gone, your legs back) when the dose does, on a new body,
 --     ragdolled, downed, in a cutscene, seated, held or hidden, or frozen in place. Worn off up
 --     there, you fall (server Career/Body counts that one).
---   • Fire from the fingertips: flying with the flashlight or the bat in hand, the hotbar's click
+--   • Fire from the fingertips: flying with the flashlight, the bat or nothing in hand (Config.Hands),
+--     the hotbar's click
 --     (mouse, R2, the touch Use button; UI/Hotbar.addIntercept, after Carry and the book) is a
 --     fireball from your left hand to the crosshair, as far off as that is (Range, the town's edge:
 --     Shared.fireReach), drawn here at once (client/Flame.fireball) and sent as a "Drive"
@@ -32,6 +33,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Flame = require(script.Parent.Parent.Parent.Flame)
@@ -565,7 +567,7 @@ local function canFire(): boolean
 	end
 	local hotbar = ctx and ctx.Hotbar
 	local item = if hotbar and typeof(hotbar.equipped) == "function" then hotbar.equipped() else "Flashlight"
-	return item == "Flashlight" or item == "Bat"
+	return item == "Flashlight" or item == "Bat" or item == Config.Hands
 end
 
 local function shoot(gap: number)

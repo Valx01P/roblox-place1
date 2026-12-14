@@ -5,6 +5,9 @@
 -- `Equipped` (player attribute) names the item in your hands; switching away from the
 -- flashlight stows it, so its light goes off. Every held prop is built once per character and
 -- each client shows only the equipped one (client/Avatar.luau), so switching is instant.
+-- Nothing in them is Config.Hands: the key of the square you're on puts what you hold away
+-- (UI/Hotbar asks: "Equip" with Config.Hands), and what's used up, dropped or left behind with no
+-- flashlight to go back to leaves them empty too (Items.equip).
 -- The bat knocks a friend into a real limp ragdoll for a moment (no damage, but it's loud).
 -- Career: on the nitrogen the bat kills people (Bystanders.kill) and hits creatures for
 -- Tonic.BatDamage; both hands on something heavy (CarryingHeavy) nothing's used or switched.
@@ -20,6 +23,8 @@ local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local Items = {}
+
+local HANDS = Config.Hands -- (`Equipped` with nothing in your hands)
 
 local Game
 local lastUse: { [Player]: number } = {}
@@ -53,6 +58,9 @@ Items.canAct = canAct
 
 -- (A night's own item, like Career's axe, only in a round of that night: Config.itemInReach.)
 function Items.has(player: Player, item: string): boolean
+	if item == HANDS then
+		return true -- (empty hands: nothing to have, and never out of reach)
+	end
 	local info = Config.Items[item]
 	if not info then
 		return false
@@ -117,14 +125,20 @@ function Items.equipped(player: Player): string
 	return player:GetAttribute("Equipped") or "Flashlight"
 end
 
+-- `item` into their hands, or Config.Hands: nothing in them. Anything that can't be held (not
+-- an item, a perk, not on them) is the flashlight instead, and with no flashlight on them either
+-- (a Career job: left at base, dropped, lost) empty hands.
 function Items.equip(player: Player, item: any)
 	if
-		typeof(item) ~= "string"
-		or not Config.Items[item]
-		or Config.Items[item].Perk -- (a perk's nothing to hold)
-		or not Items.has(player, item)
+		item ~= HANDS
+		and (
+			typeof(item) ~= "string"
+			or not Config.Items[item]
+			or Config.Items[item].Perk -- (a perk's nothing to hold)
+			or not Items.has(player, item)
+		)
 	then
-		item = "Flashlight"
+		item = if Items.has(player, "Flashlight") then "Flashlight" else HANDS
 	end
 	if player:GetAttribute("Equipped") == item then
 		return
@@ -876,7 +890,8 @@ useHandlers.Snack = function(player: Player)
 	end
 end
 
--- If the equipped item is used up or dropped, go back to the flashlight.
+-- If the equipped item is used up or dropped, go back to the flashlight (with none on you, to
+-- empty hands: Items.equip). Empty hands stay empty.
 local function watch(player: Player)
 	player:GetAttributeChangedSignal("Sprinting"):Connect(function()
 		lastRun[player] = os.clock()

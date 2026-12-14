@@ -19,6 +19,12 @@
 -- asks), R2 uses. Touch: tap a square, then the Use button.
 -- Switching away from the flashlight stows it (light off); coming back turns it back on if it
 -- was on. The server owns `Equipped`; this predicts it so swaps feel instant.
+-- Putting it away (2026-12-13, the owner: "if i have a light on 1, and i click 1 again, it should
+-- unequip it, so now im bare handed"): the key of the square you're on, or a click / tap on that
+-- square, leaves nothing in your hands (Hotbar.putAway: `Equipped` = Config.Hands, no square lit).
+-- Any square's key takes that item out as ever. The bumpers have a stop for it between the last
+-- square and the first (a pad has no square's key to press twice). F still brings the flashlight
+-- out and on from there, as from anything else; under the headlamp it's the headlamp's switch.
 -- A weapon in hand (Config.isWeapon: any gun, the bat, the axe), 2026-12-13:
 --   Tapped, it goes as fast as you tap, down to its Cooldown (Config.useGap); a tap a moment
 --   early waits its turn instead of being lost. Held down (the button, R2, the Use button), it
@@ -75,6 +81,7 @@ Hotbar.onHandsFull = nil :: (() -> ())?
 
 local player = Players.LocalPlayer
 local C = Theme.Colors
+local HANDS = Config.Hands -- (`Equipped` with nothing in your hands)
 local deps: any
 local predicted: string? = nil
 local predictedAt = 0
@@ -290,6 +297,26 @@ function Hotbar.equip(item: string)
 	end
 end
 
+-- Put what's in your hands away: nothing in them (Config.Hands; server/Items.equip). The light in
+-- your hand goes out with it (the headlamp's stays on) and is remembered, as on any switch away.
+function Hotbar.putAway()
+	local item = Hotbar.equipped()
+	if not canAct() or item == HANDS or player:GetAttribute("CarryingHeavy") == true then
+		return
+	end
+	if Config.lightSource(player, item) then
+		lightMemory = deps.Avatar.isLightOn()
+	end
+	if deps.Avatar.isLightOn() and not Config.lightSource(player, HANDS) then
+		deps.Avatar.setPredictedLight(false)
+	end
+	predicted = HANDS
+	predictedAt = os.clock()
+	deps.Avatar.setPredictedEquip(HANDS)
+	deps.Audio.play("Click", { Volume = 0.3, PlaybackSpeed = 0.5 })
+	Net.Request:FireServer("Equip", HANDS)
+end
+
 -- F with a gun that has the gun light in hand: full → low → off → full. Off and on are the
 -- light's own switch (Controls.toggleFlashlight: FlashlightOn, the battery, and with it the
 -- headlamp's "off till I say", so a light switched off here stays off whatever you hold next).
@@ -403,14 +430,21 @@ local function flipPage(): boolean
 end
 
 -- The bumpers step through every square with something in it: what you have goes in your hands,
--- something to buy asks (and the next step carries on from it).
+-- something to buy asks (and the next step carries on from it). Between the last square and the
+-- first there's one more stop: empty hands (Hotbar.putAway).
 local function cycle(step: number)
 	local list = layout()
 	if #list == 0 or handsFull() then
 		return
 	end
-	local current = table.find(list, deps.Confirm.showing() or Hotbar.equipped()) or 1
-	local item = list[((current - 1 + step) % #list) + 1]
+	local current = table.find(list, deps.Confirm.showing() or Hotbar.equipped()) or 0 -- (0: empty hands)
+	local at = (current + step) % (#list + 1)
+	if at == 0 then
+		deps.Confirm.close()
+		Hotbar.putAway()
+		return
+	end
+	local item = list[at]
 	if has(item) then
 		deps.Confirm.close()
 		Hotbar.equip(item)
@@ -419,8 +453,8 @@ local function cycle(step: number)
 	end
 end
 
--- The square at `index` of the page shown (keys 1-9, 0 / a tap): equip what's in it, or ask to
--- buy it.
+-- The square at `index` of the page shown (keys 1-9, 0 / a click or a tap on it): equip what's in
+-- it, or ask to buy it. The square you're on already: put it away (Hotbar.putAway).
 local function pick(index: number)
 	local list = layout()
 	local item = list[paging(list) + index]
@@ -428,7 +462,11 @@ local function pick(index: number)
 		return
 	elseif has(item) then
 		deps.Confirm.close()
-		Hotbar.equip(item)
+		if Hotbar.equipped() == item then
+			Hotbar.putAway()
+		else
+			Hotbar.equip(item)
+		end
 	else
 		offer(item, "pick")
 	end
@@ -626,14 +664,10 @@ local function makeSlot(index: number): Slot
 		ZIndex = 3,
 		Parent = b,
 	})
+	-- (The square you're on, again: put away, as its key does. Until 2026-12-13 a tap on it used
+	-- the item on a touch screen; that's the Use button's.)
 	b.Activated:Connect(function()
-		local list = layout()
-		local item = list[paging(list) + index]
-		if item and Hotbar.equipped() == item and Theme.isTouch() then
-			Hotbar.use() -- tap the held item again to use it on touch screens
-		else
-			pick(index)
-		end
+		pick(index)
 	end)
 	return {
 		button = b,
@@ -955,14 +989,16 @@ function Hotbar.init(dependencies)
 		pageLabel = string.upper(letter)
 	end
 	bind()
-	-- (a test's hand on it, from the server's debug `career hotbarkey`: "page", a square's key,
-	-- "use" (one click), "t" (VIEW_KEY), "f" / "light" (LIGHT_KEY), "r" (RELOAD_KEY), "hold3" (the
-	-- button down for 3 seconds))
+	-- (a test's hand on it, from the server's debug `career hotbarkey`: "page", a square's key
+	-- (twice: put away), "away" (put away whatever it is), "use" (one click), "t" (VIEW_KEY), "f" /
+	-- "light" (LIGHT_KEY), "r" (RELOAD_KEY), "hold3" (the button down for 3 seconds))
 	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
 		if kind ~= "HotbarKey" then
 			return
 		elseif a == "page" then
 			flipPage()
+		elseif a == "away" then
+			Hotbar.putAway()
 		elseif a == "use" then
 			attempt("click")
 		elseif a == "t" then

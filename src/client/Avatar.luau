@@ -849,8 +849,10 @@ local function pose(rig: Rig, dt: number)
 			rig.swingStart = os.clock()
 		end
 	end
+	-- (Nothing in your hands, Config.Hands: both arms are the body's own, down at your sides.)
+	local bare = item == Config.Hands
 	local holdLight = active and not limp and item == "Flashlight"
-	local holdRight = active and not limp and item ~= "Flashlight"
+	local holdRight = active and not limp and item ~= "Flashlight" and not bare
 	if holdLight then
 		-- Flashlight arm: aim along the look direction, angled slightly in toward the centre.
 		rig.leftPosed = true
