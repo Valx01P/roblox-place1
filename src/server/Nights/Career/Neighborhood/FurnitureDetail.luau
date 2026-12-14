@@ -32,8 +32,25 @@ local part, deco = Parts.part, Parts.deco
 type Spots = { loot: { CFrame }, big: { CFrame }, safe: Model?, speaker: BasePart? }
 type Builder = (parent: Instance, cf: CFrame, rng: Random, o: { [string]: any }) -> Spots
 
+-- (the same lists as Furniture's: a piece's colour is the one the old build would have drawn)
+local FABRICS = {
+	Color3.fromRGB(104, 110, 124),
+	Color3.fromRGB(124, 96, 76),
+	Color3.fromRGB(96, 112, 92),
+	Color3.fromRGB(128, 118, 100),
+	Color3.fromRGB(116, 78, 74),
+	Color3.fromRGB(86, 92, 104),
+}
+local BOOKS = {
+	Color3.fromRGB(120, 60, 50),
+	Color3.fromRGB(60, 80, 110),
+	Color3.fromRGB(150, 130, 90),
+	Color3.fromRGB(70, 100, 70),
+}
+
 local SMOOTH = M.SmoothPlastic
 local CHROME = Color3.fromRGB(214, 218, 222) -- taps, handles, levers (Metal reads darker than its colour)
+local BRASS = Color3.fromRGB(190, 160, 100) -- the knobs and pulls on wooden furniture
 local DRAIN = Color3.fromRGB(74, 76, 80)
 local SEAT = Color3.fromRGB(178, 180, 178) -- a toilet's seat and lid: a shade off the porcelain
 local BOWL = Color3.fromRGB(136, 144, 150) -- the shade inside a bowl or a basin
@@ -147,7 +164,170 @@ local function legs(
 	end
 end
 
+-- The colour `k` places after `c` in `list` (another book, never the same one).
+local function after(list: { Color3 }, c: Color3, k: number): Color3
+	local i = table.find(list, c) or 1
+	return list[(i + k - 1) % #list + 1]
+end
+
 local D: { [string]: Builder } = {}
+
+-- The living room ------------------------------------------------------------------------------------------
+
+-- A sofa or an armchair, `w` wide with `n` seats: a base on a dark plinth, a back, two arms with
+-- rolled tops, a seat cushion and a back cushion a seat. The seat is 1.3 up, as it was.
+local function seating(name: string, p: Instance, cf: CFrame, w: number, col: Color3, n: number): Model
+	local m = Parts.model(name, p)
+	local cushion = pale(col, 0.07)
+	slim(m, cf, 0, 0.15, 0.1, w - 0.5, 0.3, 2.4, C.DarkWood, M.Wood, "Plinth")
+	m.PrimaryPart = solid(m, cf, 0, 0.575, 0.05, w, 0.55, 3, dark(col, 0.14), M.Fabric, "Base")
+	solid(m, cf, 0, 2.05, 1.3, w, 2.4, 0.6, col, M.Fabric, "Back")
+	for _, x in { -(w / 2 - 0.3), w / 2 - 0.3 } do
+		solid(m, cf, x, 1.5, -0.2, 0.6, 1.3, 2.5, col, M.Fabric, "Arm")
+		rod(m, at(cf, x, 2.15, -0.2), 0.62, 2.5, "z", col, M.Fabric, false, { Name = "Arm" })
+	end
+	local span = w - 1.2
+	local cw = span / n
+	for i = 1, n do
+		local x = -span / 2 + cw * (i - 0.5)
+		slim(m, cf, x, 1.075, -0.3, cw - 0.06, 0.45, 2.3, cushion, M.Fabric, "Cushion")
+		deco(
+			m,
+			Vector3.new(cw - 0.1, 1.5, 0.45),
+			at(cf, x, 2.1, 0.78) * CFrame.Angles(math.rad(8), 0, 0),
+			cushion,
+			M.Fabric,
+			{ Name = "Cushion" }
+		)
+	end
+	return m
+end
+
+-- (The game shows the stocked Creator Store sofa when there is one: this is what stands in.)
+function D.sofa(p, cf, rng, o)
+	local w = o.w or 7
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 4, 1.3, -0.3))
+	table.insert(s.loot, at(cf, w / 4, 1.3, -0.3))
+	if Parts.fit("Sofa", p, cf, Vector3.new(w, 3.3, 3.2)) then
+		return s
+	end
+	seating("Sofa", p, cf, w, Parts.pick(rng, FABRICS), if w >= 6 then 3 else 2)
+	return s
+end
+
+function D.armchair(p, cf, rng, _o)
+	seating("Armchair", p, cf, 3.2, Parts.pick(rng, FABRICS), 1)
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, 1.3, -0.3))
+	return s
+end
+
+-- A top on four legs with a shelf under it.
+function D.coffeetable(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.Wood, 0.2)
+	local under = dark(wood, 0.25)
+	local m = Parts.model("CoffeeTable", p)
+	m.PrimaryPart = solid(m, cf, 0, 1.475, 0, 4.6, 0.25, 2.4, wood, M.Wood, "Top")
+	legs(m, cf, 2, 0.9, 1.35, 0.28, under, M.Wood)
+	slim(m, cf, 0, 0.5, 0, 3.9, 0.14, 1.7, under, M.Wood, "Shelf")
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.2, 1.6, 0))
+	table.insert(s.loot, at(cf, 1.2, 1.6, 0))
+	return s
+end
+
+-- A low cabinet: a top that overhangs, a door with its knob at each end, an open bay between.
+function D.tvstand(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.DarkWood, 0.2)
+	local m = Parts.model("TVStand", p)
+	m.PrimaryPart = solid(m, cf, 0, 1.025, 0.03, 5.1, 2.05, 1.7, wood, M.Wood, "Body")
+	solid(m, cf, 0, 2.125, 0, 5.2, 0.15, 1.8, pale(wood, 0.1), M.Wood, "Top")
+	for _, x in { -1.7, 1.7 } do
+		trim(m, cf, x, 1.05, -0.845, 1.5, 1.7, 0.05, pale(wood, 0.06), M.Wood, "Door")
+		rod(m, at(cf, x * 0.63, 1.3, -0.9), 0.13, 0.08, "z", BRASS, M.Metal, false, { Name = "Knob" })
+	end
+	trim(m, cf, 0, 1.05, -0.83, 1.7, 1.7, 0.03, dark(wood, 0.6), M.Wood, "Bay")
+	local s = spots()
+	table.insert(s.big, at(cf, 0, 2.2, 0.1))
+	return s
+end
+
+-- Uprights, three shelves and a cap, with books on them: two rows of spines down low, a row and
+-- one leaning book in the middle, a row on top. The loot spots are the clear ends of the shelves.
+function D.bookshelf(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.Wood, 0.25)
+	local a = Parts.pick(rng, BOOKS)
+	local b = Parts.pick(rng, BOOKS)
+	local m = Parts.model("Bookshelf", p)
+	m.PrimaryPart = solid(m, cf, 0, 3.4, 0.6, 4, 6.8, 0.2, dark(wood, 0.15), M.Wood, "Back")
+	for _, x in { -1.9, 1.9 } do
+		solid(m, cf, x, 3.4, 0, 0.2, 6.8, 1.4, wood, M.Wood, "Side")
+	end
+	for _, y in { 0.15, 2.45, 4.75 } do
+		solid(m, cf, 0, y, 0, 3.6, 0.2, 1.4, wood, M.Wood, "Shelf")
+	end
+	solid(m, cf, 0, 6.9, -0.03, 4.2, 0.2, 1.56, wood, M.Wood, "Cap")
+	trim(m, cf, -0.95, 1.05, 0.1, 1.5, 1.6, 1, a, SMOOTH, "Books")
+	trim(m, cf, 0.3, 0.9, 0.15, 1, 1.3, 0.9, after(BOOKS, a, 1), SMOOTH, "Books")
+	trim(m, cf, -1, 3.3, 0.1, 1.4, 1.5, 1, after(BOOKS, b, 2), SMOOTH, "Books")
+	deco(
+		m,
+		Vector3.new(0.26, 1.35, 0.9),
+		at(cf, -0.08, 3.21, 0.1) * CFrame.Angles(0, 0, math.rad(14)),
+		after(BOOKS, a, 3),
+		SMOOTH,
+		{ Name = "Books" }
+	)
+	trim(m, cf, -0.8, 5.6, 0.1, 1.8, 1.5, 1, b, SMOOTH, "Books")
+	local s = spots()
+	table.insert(s.loot, at(cf, 0.9, 2.55, -0.1))
+	table.insert(s.loot, at(cf, 0, 4.85, -0.1))
+	table.insert(s.loot, at(cf, 1.1, 0.25, -0.1))
+	return s
+end
+
+-- A round side table: a top on a stem, a wide foot.
+function D.endtable(p, cf, rng, _o)
+	local wood = Parts.jitter(rng, C.Wood, 0.2)
+	local under = dark(wood, 0.2)
+	local m = Parts.model("EndTable", p)
+	m.PrimaryPart = rod(m, at(cf, 0, 2.11, 0), 1.9, 0.18, "y", wood, M.Wood, true, { Name = "Top" })
+	rod(m, at(cf, 0, 1.93, 0), 0.8, 0.18, "y", under, M.Wood, false, { Name = "Collar" })
+	rod(m, at(cf, 0, 1, 0), 0.32, 1.7, "y", under, M.Wood, true, { Name = "Stem", CastShadow = false })
+	rod(m, at(cf, 0, 0.09, 0), 1.3, 0.18, "y", under, M.Wood, true, { Name = "Foot", CastShadow = false })
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, 2.2, 0))
+	return s
+end
+
+-- The old lamp (the same shade, holding the same light), with a stepped foot and the shade's rims.
+function D.floorlamp(p, cf, _rng, o)
+	local m = Parts.model("FloorLamp", p)
+	m.PrimaryPart = Parts.disc(m, at(cf, 0, 0.1, 0).Position, 1.2, 0.2, C.Black, M.Metal, { Name = "Base" })
+	rod(m, at(cf, 0, 0.3, 0), 0.5, 0.2, "y", C.Black, M.Metal, false, { Name = "Base" })
+	Parts.post(m, at(cf, 0, 0.2, 0).Position, 4.8, 0.2, C.Black, M.Metal, { Name = "Pole" })
+	local shade =
+		Parts.post(m, at(cf, 0, 4.6, 0).Position, 1.3, 1.5, Color3.fromRGB(226, 214, 190), M.Fabric, { Name = "Shade" })
+	shade.CastShadow = false
+	for _, y in { 4.63, 5.87 } do
+		rod(m, at(cf, 0, y, 0), 1.56, 0.07, "y", Color3.fromRGB(150, 134, 104), M.Fabric, false, { Name = "Rim" })
+	end
+	if o.lit ~= false then
+		Parts.pointLight(shade, 10, 0.55, C.Warm, false)
+	end
+	return spots()
+end
+
+-- A border, the field, a pale panel in the middle. Loose flat parts, like the old one.
+function D.rug(p, cf, rng, o)
+	local w, d = o.w or 7, o.d or 5
+	local col = Parts.jitter(rng, Parts.pick(rng, FABRICS), 0.2)
+	deco(p, Vector3.new(w, 0.05, d), at(cf, 0, 0.03, 0), dark(col, 0.3), M.Fabric, { Name = "Rug" })
+	deco(p, Vector3.new(w - 0.8, 0.02, d - 0.8), at(cf, 0, 0.062, 0), col, M.Fabric, { Name = "Rug" })
+	deco(p, Vector3.new(w - 2.4, 0.02, d - 2.4), at(cf, 0, 0.078, 0), pale(col, 0.2), M.Fabric, { Name = "Rug" })
+	return spots()
+end
 
 -- The kitchen ------------------------------------------------------------------------------------------------
 
