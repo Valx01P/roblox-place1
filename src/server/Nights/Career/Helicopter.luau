@@ -5,8 +5,11 @@
 -- you're in a car or something, so if players want to keep fighting the cops, they'll get their
 -- action, the helicopter just reveals your location, they dont attack you".
 --
--- It's called once the response reaches the Super SWAT (CopTiers.tier() >= 3) with someone
--- wanted: HELI_DELAY seconds later it's in the air HELI_FROM studs off, and flies in. Over the
+-- It's called once the response reaches the elite (CopTiers.tier() >= HELI_TIER) with someone
+-- wanted. 2026-12-14, the owner: "maybe, like level 4, the helicopter appears": HELI_TIER 4, where
+-- it first came with the Super SWAT (HELI_TIER = 3: as it did, and the elite's unlock again needs
+-- one shot down: CopTiers.tier). HELI_DELAY seconds later it's in the air HELI_FROM studs off,
+-- and flies in. Over the
 -- wanted it circles (HELI_ORBIT studs round them, HELI_HEIGHT up), its searchlight on one of them
 -- (each of several in turn, HELI_SWITCH seconds).
 -- While it's on station:
@@ -29,7 +32,7 @@
 -- Flame's opts.police: they hurt a player who's under it, no officer and no car of theirs, and
 -- tell nobody where anyone is), and the wreck left there. From then the police know only what
 -- their own eyes tell them, and the wanted time runs out as it always did. Another is called
--- HELI_AGAIN seconds after one goes down, if the response is still at tier 3 and someone is
+-- HELI_AGAIN seconds after one goes down, if the response is still at HELI_TIER and someone is
 -- still being hunted (lose them in that time and none comes until they're seen again): HELI_MAX
 -- in a night. With nobody being hunted for HELI_LEAVE seconds it flies off (and comes back the
 -- same way).
@@ -43,6 +46,7 @@
 -- turbine's whine. (A real rotor loop would be better: the lead's to pick.)
 --
 --   Helicopter.ON                    its switch (HELICOPTER), for CopTiers
+--   Helicopter.TIER                  the tier it first comes with (HELI_TIER)
 --   Helicopter.bind(kit)             Cops' helpers, as CopTiers has them
 --   Helicopter.start() · clear()     a heist's start / end
 --   Helicopter.up() -> boolean       on station: the police know where the wanted are
@@ -73,6 +77,7 @@ local HELICOPTER = true
 -- every round landing), thirty-eight of the pistol's (three magazines and more), a hundred and
 -- eighty-eight of the minigun's pellets (seven seconds), thirty fire bolts. It's 55 studs up and
 -- moving, so count on twice that.
+local HELI_TIER = 4 -- the response's tier it first comes with (3: with the Super SWAT, as it first did)
 local HELI_HP = 300
 local HELI_DELAY = 10 -- seconds from the call to its being in the air
 local HELI_FROM = 520 -- studs off it starts from (about six seconds' flight)
@@ -153,6 +158,7 @@ local night = 0
 local rng = Random.new()
 
 Helicopter.ON = HELICOPTER
+Helicopter.TIER = HELI_TIER
 Helicopter.TAG = TAG
 
 local function flat(v: Vector3): Vector3
@@ -981,7 +987,7 @@ local function tick(t: number, dt: number)
 			and not callAt
 			and down < HELI_MAX
 			and t >= againAt
-			and K.tier() >= 3
+			and K.tier() >= HELI_TIER
 			and not (K.quiet and K.quiet())
 			and #wantedList() > 0
 		then

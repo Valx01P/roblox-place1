@@ -20,10 +20,13 @@
 --                  rifle and grenades. They fight as a unit (Tactics, below): the miniguns pin
 --                  from the front, the other two go round the sides. At most HEAVY_OUT such
 --                  units are out at once; SUPER_RESERVE more SUVs than Cops' pool come with them.
---                  With them comes the police helicopter (Career/Helicopter: its own file,
---                  switch and numbers): while it flies the police know where the wanted are.
---   4  Elite       once ELITE_AFTER Super SWAT (or heavier) officers have died tonight AND a
---                  helicopter has been shot down (ELITE_TIER). An SUV of four with the Super
+--                  (The police helicopter first came with them. It comes with the elite now:
+--                  Helicopter.TIER.)
+--   4  Elite       once ELITE_AFTER Super SWAT (or heavier) officers have died tonight
+--                  (ELITE_TIER; and, only if the helicopter still comes at tier 3, a helicopter
+--                  has been shot down). With them comes the police helicopter (Career/Helicopter:
+--                  its own file, switch and numbers): while it flies the police know where the
+--                  wanted are. An SUV of four with the Super
 --                  SWAT's weapons, in gunmetal plate lit the nitrogen's pale blue (Police's
 --                  "Elite" dress). Fast, as if on the nitrogen (ELITE_PURSUE: quicker than
 --                  anyone runs, not than a player who's on it themselves). Two lives:
@@ -220,7 +223,8 @@ local ARMOR_BLAST_NEAR = 8 -- studs from the blast that's "close" (Grenades' kil
 -- any monsters in the area will run when these cops are near, because of how dangerous they are".
 -- (The smoke is read as cover for their attack: "so you can't see them". Lead, 2026-12-14.)
 local ELITE_TIER = true -- false: the response stops at the Super SWAT, as it did before the elite
-local ELITE_AFTER = 4 -- Super SWAT (or heavier) officers dead tonight, and a helicopter shot down, before the elite roll out
+-- (...and a helicopter shot down as well, where the helicopter comes at tier 3: Helicopter.TIER.)
+local ELITE_AFTER = 4 -- Super SWAT (or heavier) officers dead tonight before the elite roll out
 local ELITE_CREW = 4 -- officers an SUV, armed as the Super SWAT's four
 local ELITE_HP = 14 -- points of plate (the Super SWAT's 12)
 local ELITE_LIVES = 2 -- "they'll have two lives if you kill them"
@@ -596,9 +600,11 @@ end
 -- The tiers -------------------------------------------------------------------------------------------
 
 -- The tier the next car out is: 1 till an officer's died tonight, then 2 (Cops' `killed`); 3 once
--- SUPER_AFTER of tier 2 and up have; 4 once ELITE_AFTER of tier 3 and up have and a helicopter's
--- been shot down (with no helicopters, HELICOPTER false, or none left to send tonight, the
--- officers alone); 5 once Prism.AFTER of tier 4 and up have. TIER_RESET: the dead and the
+-- SUPER_AFTER of tier 2 and up have; 4 once ELITE_AFTER of tier 3 and up have (the helicopter
+-- comes with tier 4, Helicopter.TIER: there's none to shoot down first. Where it comes at tier 3,
+-- as it first did, one must have been shot down too; with no helicopters, HELICOPTER false, or
+-- none left to send tonight, the officers alone); 5 once Prism.AFTER of tier 4 and up have.
+-- TIER_RESET: the dead and the
 -- helicopters down are counted since the tiers last started over, and once tier 5 has been beaten
 -- it's the top one whatever they are.
 function CopTiers.tier(): number
@@ -614,7 +620,7 @@ function CopTiers.tier(): number
 	if
 		ELITE_TIER
 		and (kills[3] or 0) + (kills[4] or 0) >= ELITE_AFTER
-		and (not Helicopter.ON or Helicopter.downed() - resp.base >= 1 or Helicopter.left() == 0)
+		and (not Helicopter.ON or Helicopter.TIER > 3 or Helicopter.downed() - resp.base >= 1 or Helicopter.left() == 0)
 	then
 		return 4
 	end
@@ -1983,8 +1989,12 @@ local function tierText(): string
 	elseif tier >= 5 then
 		why = string.format("%d of tier 4 and up dead%s", (kills[4] or 0) + (kills[5] or 0), since)
 	elseif tier == 4 then
-		why =
-			string.format("%d of tier 3 and up dead%s, and a helicopter down", (kills[3] or 0) + (kills[4] or 0), since)
+		why = string.format(
+			"%d of tier 3 and up dead%s%s",
+			(kills[3] or 0) + (kills[4] or 0),
+			since,
+			if Helicopter.ON and Helicopter.TIER <= 3 then ", and a helicopter down" else ""
+		)
 	elseif tier == 3 then
 		why = string.format("%d of tier 2 and up dead%s", (kills[2] or 0) + (kills[3] or 0) + (kills[4] or 0), since)
 	elseif tier == 2 then
@@ -2039,7 +2049,7 @@ function CopTiers.bind(kit: any)
 	kit.quiet = function(): boolean
 		return TIER_RESET and resp.quiet
 	end
-	Helicopter.bind(kit) -- (the helicopter that comes with tier 3: Career/Helicopter)
+	Helicopter.bind(kit) -- (the helicopter that comes with the elite: Career/Helicopter)
 	Tesla.bind({ K = kit, wall = wall, used = used, try = try, fighting = fighting }) -- (the elite's Tesla gun)
 	local theirs = { -- (the fifth tier: Career/Prism, and Career/Launchers)
 		K = kit,
