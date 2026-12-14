@@ -997,4 +997,129 @@ function D.bunk(p, cf, _rng, _o)
 	return spots()
 end
 
+-- An oil lantern (the cellar's, on the key's table): a font, a burner, a glass chimney between
+-- two tubes, a cap and a wire handle. What other code knows it by is as Map/Nature's lantern has
+-- it: a Model "Lantern", its flame "Glow", in it the PointLight "LanternLight" (tagged
+-- "FlameLight", its Flicker attribute), the same colour, range and brightness, no halo.
+function D.lantern(p, cf, _rng, o)
+	local flame = o.color or Color3.fromRGB(255, 170, 80)
+	local metal = Color3.fromRGB(32, 30, 28)
+	local m = Parts.model("Lantern", p)
+	m.PrimaryPart =
+		rod(m, at(cf, 0, 0.05, 0), 0.95, 0.1, "y", metal, M.Metal, true, { Name = "Base", CastShadow = false })
+	rod(m, at(cf, 0, 0.2, 0), 0.72, 0.2, "y", metal, M.Metal, false, { Name = "Font" })
+	rod(m, at(cf, 0, 0.34, 0), 0.4, 0.08, "y", metal, M.Metal, false, { Name = "Burner" })
+	rod(m, at(cf, 0, 0.74, 0), 0.56, 0.72, "y", flame:Lerp(Color3.new(1, 1, 1), 0.5), M.Glass, false, {
+		Name = "Glass",
+		Transparency = 0.55,
+	})
+	local glow = deco(m, Vector3.new(0.2, 0.42, 0.2), at(cf, 0, 0.6, 0), flame, M.Neon, { Name = "Glow" })
+	rod(m, at(cf, 0, 1.16, 0), 0.95, 0.12, "y", metal, M.Metal, false, { Name = "Cap" })
+	rod(m, at(cf, 0, 1.31, 0), 0.4, 0.18, "y", metal, M.Metal, false, { Name = "Cap" })
+	for _, x in { -0.42, 0.42 } do
+		rod(m, at(cf, x, 0.7, 0), 0.07, 1, "y", metal, M.Metal, false, { Name = "Tube" })
+		deco(
+			m,
+			Vector3.new(0.05, 0.62, 0.05),
+			at(cf, x * 0.82, 1.5, 0) * CFrame.Angles(0, 0, math.rad(if x > 0 then 13 else -13)),
+			metal,
+			M.Metal,
+			{ Name = "Handle" }
+		)
+	end
+	trim(m, cf, 0, 1.8, 0, 0.6, 0.05, 0.05, metal, M.Metal, "Handle")
+	local light = Instance.new("PointLight")
+	light.Name = "LanternLight"
+	light.Color = flame
+	light.Range = o.range or 20
+	light.Brightness = o.brightness or 1.5
+	light.Shadows = true
+	light:SetAttribute("Flicker", o.flicker or 0.14)
+	light.Parent = glow
+	CollectionService:AddTag(light, "FlameLight")
+	return spots()
+end
+
+-- The cell's cot (2.4 by 6.2, its head at +Z, as it was): an iron frame with a rail at its head
+-- and its foot, a striped mattress, a pillow, a blanket thrown over the foot and down the side.
+function D.cot(p, cf, _rng, _o)
+	local iron = Color3.fromRGB(44, 42, 40)
+	local wool = Color3.fromRGB(80, 74, 66)
+	local m = Parts.model("Cot", p)
+	m.PrimaryPart = solid(m, cf, 0, 1.325, 0, 2.4, 0.25, 6.2, iron, M.Metal, "Cot")
+	for _, z in { -2.95, 2.95 } do
+		local top = if z > 0 then 2.7 else 2
+		for _, x in { -1.05, 1.05 } do
+			slim(m, cf, x, top / 2, z, 0.24, top, 0.24, iron, M.Metal, "Cot")
+		end
+		slim(m, cf, 0, top - 0.1, z, 2.1, 0.14, 0.14, iron, M.Metal, "Cot")
+	end
+	trim(m, cf, 0, 1.56, -0.05, 2.2, 0.22, 5.6, Color3.fromRGB(128, 118, 98), SMOOTH, "Mattress")
+	for _, x in { -0.5, 0.5 } do
+		trim(m, cf, x, 1.675, -0.05, 0.14, 0.02, 5.6, Color3.fromRGB(72, 68, 62), SMOOTH, "Stripe")
+	end
+	trim(m, cf, 0, 1.8, 2.15, 1.6, 0.28, 0.9, Color3.fromRGB(150, 142, 124), SMOOTH, "Pillow")
+	trim(m, cf, 0.1, 1.79, -1.9, 2.3, 0.24, 1.5, wool, M.Fabric, "Blanket")
+	trim(m, cf, 1.22, 1.3, -1.9, 0.06, 1, 1.4, wool, M.Fabric, "Blanket")
+	return spots()
+end
+
+-- A shackle on the wall (the piece's back): a plate with its ring, a chain down to the floor,
+-- the cuff lying open at its end.
+function D.shackle(p, cf, _rng, _o)
+	local iron = Color3.fromRGB(44, 42, 40)
+	local m = Parts.model("Shackle", p)
+	m.PrimaryPart = trim(m, cf, 0, 3.4, -0.05, 0.6, 0.6, 0.1, iron, M.CorrodedMetal, "Plate")
+	rod(m, at(cf, 0, 3.4, -0.16), 0.34, 0.12, "z", iron, M.Metal, false, { Name = "Ring" })
+	for i = 1, 6 do
+		deco(
+			m,
+			Vector3.new(0.07, 0.52, 0.22),
+			at(cf, 0, 3.15 - (i - 1) * 0.45, -0.2) * CFrame.Angles(0, if i % 2 == 0 then math.rad(90) else 0, 0),
+			iron,
+			M.Metal,
+			{ Name = "Link" }
+		)
+	end
+	deco(m, Vector3.new(0.5, 0.07, 0.22), at(cf, 0.2, 0.6, -0.3) * CFrame.Angles(0, 0, math.rad(-55)), iron, M.Metal, {
+		Name = "Link",
+	})
+	rod(m, at(cf, 0.5, 0.09, -0.5), 0.6, 0.16, "y", iron, M.CorrodedMetal, false, { Name = "Cuff" })
+	return spots()
+end
+
+-- The cell's bucket: its rim, the dark in it, the handle fallen across it.
+function D.bucket(p, cf, _rng, _o)
+	local col = Color3.fromRGB(78, 74, 68)
+	local m = Parts.model("Bucket", p)
+	m.PrimaryPart = rod(m, at(cf, 0, 0.6, 0), 1, 1.2, "y", col, M.CorrodedMetal, true, { Name = "Bucket" })
+	rod(m, at(cf, 0, 1.22, 0), 1.12, 0.08, "y", dark(col, 0.25), M.CorrodedMetal, false, { Name = "Rim" })
+	rod(m, at(cf, 0, 1.265, 0), 0.92, 0.02, "y", Color3.fromRGB(34, 32, 30), SMOOTH, false, { Name = "Dark" })
+	rod(m, at(cf, 0.15, 1.3, 0) * CFrame.Angles(0, 0.5, 0), 0.06, 1.14, "x", dark(col, 0.25), M.Metal, false, {
+		Name = "Handle",
+	})
+	return spots()
+end
+
+-- The cellar's boiler, cold for years (3.2 across, 6.2 tall, as it was; its flue is the house's):
+-- the shell on a base under a stepped dome, two riveted bands, a firebox door with its latch, a
+-- pressure gauge.
+function D.boiler(p, cf, _rng, _o)
+	local col = Color3.fromRGB(70, 66, 60)
+	local iron = Color3.fromRGB(44, 42, 40)
+	local m = Parts.model("Boiler", p)
+	m.PrimaryPart = rod(m, at(cf, 0, 3, 0), 3.2, 5.2, "y", col, M.CorrodedMetal, true, { Name = "Boiler" })
+	rod(m, at(cf, 0, 0.2, 0), 2.6, 0.4, "y", iron, M.CorrodedMetal, true, { Name = "Base", CastShadow = false })
+	rod(m, at(cf, 0, 5.8, 0), 2.7, 0.4, "y", col, M.CorrodedMetal, false, { Name = "Dome" })
+	rod(m, at(cf, 0, 6.1, 0), 1.6, 0.2, "y", col, M.CorrodedMetal, false, { Name = "Dome" })
+	for _, y in { 1.9, 4.3 } do
+		rod(m, at(cf, 0, y, 0), 3.28, 0.14, "y", iron, M.CorrodedMetal, false, { Name = "Band" })
+	end
+	trim(m, cf, 0, 1.2, -1.56, 1.1, 1, 0.14, iron, M.CorrodedMetal, "Door")
+	trim(m, cf, 0.38, 1.2, -1.66, 0.1, 0.5, 0.1, Color3.fromRGB(104, 100, 92), M.Metal, "Latch")
+	rod(m, at(cf, -0.7, 3.5, -1.45), 0.62, 0.1, "z", iron, M.Metal, false, { Name = "Gauge" })
+	rod(m, at(cf, -0.7, 3.5, -1.5), 0.5, 0.06, "z", Color3.fromRGB(176, 170, 150), SMOOTH, false, { Name = "Gauge" })
+	return spots()
+end
+
 return D

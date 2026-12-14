@@ -26,6 +26,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local Furniture = require(script.Parent.Furniture)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
 local Abandoned = {}
@@ -1530,7 +1531,13 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Kit.add(loot, Kit.piece(b, cellar, "workbench", 11.5, CELLAR, CZ1 - IN - 1.3, 0, { w = 6 }).loot, 2)
 		Kit.add(loot, Kit.piece(b, cellar, "boxes", 15, CELLAR, 2.6, 0.3).loot)
 		-- The boiler, cold for years; the safe against the east wall.
-		Kit.column(b, cellar, 20, CELLAR, -9.5, 6.2, 3.2, Color3.fromRGB(70, 66, 60), M.CorrodedMetal)
+		-- (Furniture's detailed boiler: a base, a dome, bands, a firebox door, a gauge; the flue is
+		-- the same either way)
+		if Furniture.detailed then
+			Kit.piece(b, cellar, "boiler", 20, CELLAR, -9.5, math.pi * 0.75) -- (its door turned to the room)
+		else
+			Kit.column(b, cellar, 20, CELLAR, -9.5, 6.2, 3.2, Color3.fromRGB(70, 66, 60), M.CorrodedMetal)
+		end
 		Parts.beam(
 			cellar,
 			Kit.pos(b, 20, CELLAR + 6.2, -9.5),
@@ -1622,66 +1629,127 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				Name = "Lock",
 			}
 		)
+		if Furniture.detailed then
+			-- Its ironwork (2026-12-14, details that go with the door: they are in its Model, and
+			-- nothing of them collides): two hinge barrels on the jamb side, a plate and a keyway
+			-- on each face of the lock, a pull on the outside.
+			local plate = Color3.fromRGB(96, 90, 80)
+			local lockX = hingeX - lw + 0.55
+			for _, y in { 1.3, 6.3 } do
+				Parts.deco(
+					door,
+					Vector3.new(0.7, 0.3, 0.3),
+					Kit.cf(b, hingeX + 0.02, CELLAR + y, z1) * CFrame.Angles(0, 0, math.rad(90)),
+					Color3.fromRGB(58, 54, 50),
+					M.CorrodedMetal,
+					{ Name = "Hinge", Shape = Enum.PartType.Cylinder }
+				)
+			end
+			for _, s in { -1, 1 } do
+				Parts.deco(
+					door,
+					Vector3.new(0.36, 0.56, 0.03),
+					Kit.cf(b, lockX, CELLAR + 3.65, z1 + s * 0.255),
+					plate,
+					M.Metal,
+					{ Name = "KeyPlate" }
+				)
+				Parts.deco(
+					door,
+					Vector3.new(0.08, 0.22, 0.03),
+					Kit.cf(b, lockX, CELLAR + 3.6, z1 + s * 0.262),
+					Color3.fromRGB(20, 18, 16),
+					M.SmoothPlastic,
+					{ Name = "Keyway" }
+				)
+			end
+			Parts.deco(
+				door,
+				Vector3.new(0.1, 0.9, 0.1),
+				Kit.cf(b, lockX, CELLAR + 4.85, z1 + 0.3),
+				plate,
+				M.Metal,
+				{ Name = "Pull" }
+			)
+			for _, y in { 4.45, 5.25 } do
+				Parts.deco(
+					door,
+					Vector3.new(0.1, 0.1, 0.3),
+					Kit.cf(b, lockX, CELLAR + y, z1 + 0.2),
+					plate,
+					M.Metal,
+					{ Name = "Pull" }
+				)
+			end
+		end
 		door.PrimaryPart = lock
 		door.WorldPivot = Kit.cf(b, hingeX, CELLAR, z1)
 		door:SetAttribute("HouseId", b.id)
 		CollectionService:AddTag(door, "CareerCell")
-		-- A cot, a bucket, straw.
-		for _, px in { CELL.x0 + 0.5, CELL.x0 + 2.6 } do
-			for _, pz in { CELL.z0 + 0.5, CELL.z0 + 6.4 } do
-				Kit.box(
-					b,
-					cellar,
-					px - 0.12,
-					px + 0.12,
-					CELLAR,
-					CELLAR + 1.2,
-					pz - 0.12,
-					pz + 0.12,
-					IRON,
-					M.Metal,
-					{ Name = "Cot" }
-				)
+		-- A cot, a bucket, straw. (Furniture's detailed ones: the cot with rails at its head and
+		-- foot, a striped mattress, a pillow and a blanket; the bucket with a rim and a handle; a
+		-- shackle on the wall between them. With the switch off, the plain ones they were.)
+		if Furniture.detailed then
+			Kit.piece(b, cellar, "cot", CELL.x0 + 1.55, CELLAR, CELL.z0 + 3.45, 0)
+			Kit.piece(b, cellar, "bucket", x1 - 1.1, CELLAR, CELL.z0 + 1, 0)
+			Kit.piece(b, cellar, "shackle", CELL.x0 + 4.6, CELLAR, CELL.z0, math.pi)
+		else
+			for _, px in { CELL.x0 + 0.5, CELL.x0 + 2.6 } do
+				for _, pz in { CELL.z0 + 0.5, CELL.z0 + 6.4 } do
+					Kit.box(
+						b,
+						cellar,
+						px - 0.12,
+						px + 0.12,
+						CELLAR,
+						CELLAR + 1.2,
+						pz - 0.12,
+						pz + 0.12,
+						IRON,
+						M.Metal,
+						{ Name = "Cot" }
+					)
+				end
 			end
+			Kit.box(
+				b,
+				cellar,
+				CELL.x0 + 0.35,
+				CELL.x0 + 2.75,
+				CELLAR + 1.2,
+				CELLAR + 1.45,
+				CELL.z0 + 0.35,
+				CELL.z0 + 6.55,
+				IRON,
+				M.Metal,
+				{ Name = "Cot" }
+			)
+			Kit.dbox(
+				b,
+				cellar,
+				CELL.x0 + 0.45,
+				CELL.x0 + 2.65,
+				CELLAR + 1.45,
+				CELLAR + 1.6,
+				CELL.z0 + 0.45,
+				CELL.z0 + 6.45,
+				Color3.fromRGB(110, 102, 86),
+				M.Fabric
+			)
+			Kit.dbox(
+				b,
+				cellar,
+				CELL.x0 + 0.6,
+				CELL.x0 + 2.5,
+				CELLAR + 1.6,
+				CELLAR + 1.85,
+				CELL.z0 + 4.6,
+				CELL.z0 + 6.2,
+				Color3.fromRGB(80, 74, 66),
+				M.Fabric
+			)
+			Kit.column(b, cellar, x1 - 1.1, CELLAR, CELL.z0 + 1, 1.3, 1.1, Color3.fromRGB(78, 74, 68), M.CorrodedMetal)
 		end
-		Kit.box(
-			b,
-			cellar,
-			CELL.x0 + 0.35,
-			CELL.x0 + 2.75,
-			CELLAR + 1.2,
-			CELLAR + 1.45,
-			CELL.z0 + 0.35,
-			CELL.z0 + 6.55,
-			IRON,
-			M.Metal,
-			{ Name = "Cot" }
-		)
-		Kit.dbox(
-			b,
-			cellar,
-			CELL.x0 + 0.45,
-			CELL.x0 + 2.65,
-			CELLAR + 1.45,
-			CELLAR + 1.6,
-			CELL.z0 + 0.45,
-			CELL.z0 + 6.45,
-			Color3.fromRGB(110, 102, 86),
-			M.Fabric
-		)
-		Kit.dbox(
-			b,
-			cellar,
-			CELL.x0 + 0.6,
-			CELL.x0 + 2.5,
-			CELLAR + 1.6,
-			CELLAR + 1.85,
-			CELL.z0 + 4.6,
-			CELL.z0 + 6.2,
-			Color3.fromRGB(80, 74, 66),
-			M.Fabric
-		)
-		Kit.column(b, cellar, x1 - 1.1, CELLAR, CELL.z0 + 1, 1.3, 1.1, Color3.fromRGB(78, 74, 68), M.CorrodedMetal)
 		for _ = 1, 6 do
 			local sx, sz = rng:NextNumber(CELL.x0 + 3, x1 - 0.8), rng:NextNumber(CELL.z0 + 0.8, z1 - 0.8)
 			Parts.deco(
@@ -1803,11 +1871,23 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		keyPart.CanCollide = false
 		keyPart:SetAttribute("HouseId", b.id)
 		keyPart:SetAttribute("Home", keyPart.CFrame)
-		pcall(Nature.lantern, cellar, Kit.cf(b, tx + 0.45, tableTop, tz + 0.45), Color3.fromRGB(255, 176, 96), 22, {
-			brightness = 0.8,
-			flicker = 0.12,
-			halo = false,
-		})
+		-- (Furniture's detailed oil lantern, or the map's plain one: the same place, the same
+		-- flame and light under the same names, either way)
+		local flame = Color3.fromRGB(255, 176, 96)
+		if Furniture.detailed then
+			Kit.piece(b, cellar, "lantern", tx + 0.45, tableTop, tz + 0.45, 0, {
+				color = flame,
+				range = 22,
+				brightness = 0.8,
+				flicker = 0.12,
+			})
+		else
+			pcall(Nature.lantern, cellar, Kit.cf(b, tx + 0.45, tableTop, tz + 0.45), flame, 22, {
+				brightness = 0.8,
+				flicker = 0.12,
+				halo = false,
+			})
+		end
 		b.lights += 1
 		house.cell = {
 			inside = {
