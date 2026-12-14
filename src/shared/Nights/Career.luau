@@ -250,6 +250,90 @@ local function fireReach(from: Vector3, look: Vector3, range: number): number
 	return math.max(reach, 1)
 end
 
+-- A building in the way of a hand (2026-12-14, the owner: "when im outside a house, i'm able to
+-- take loot or at least see the e to do so from outside the house, which shouldn't work, i mean,
+-- maybe if the window was open, but it's not"): is one of the town's buildings on the line from
+-- `a` to `b`? Only a building's own shell counts (what Neighborhood/Houses and LandmarkKit put in
+-- a House_ or Landmark_ model's Shell, Windows, Doors, Boards and Cellar folders: walls, floors,
+-- the roof, doors, panes), and of it only what's solid where the line crosses: a broken pane
+-- and a door off its hinges don't collide, an open door has swung clear of its doorway.
+-- Furniture, people, loot, cars and what's in a yard never count, nor a stair's rail or step or
+-- a light fitting. One rule for the loot's "E" on a player's screen (client Career/Carry), the
+-- server's take (Career/Loot) and the grab (Career/Handling). `ignore`: what the line starts in
+-- and ends at (the character, the thing). WALLS_STOP_HANDS false: never, the day before (the "E"
+-- showed and worked through a wall; the grab had its own check, kept in Handling).
+local WALLS_STOP_HANDS = true
+local WALL_FOLDERS = { Shell = true, Windows = true, Doors = true, Boards = true, Cellar = true }
+local WALL_NOT = { Rail = true, Step = true, Fixture = true }
+local WALL_HOPS = 10 -- things in the way that aren't the building, looked past, at the most
+local function isWall(part: Instance): boolean
+	if WALL_NOT[part.Name] then
+		return false
+	end
+	local x = part.Parent
+	while x and x ~= workspace do
+		if x:IsA("Folder") and WALL_FOLDERS[x.Name] then
+			local name = if x.Parent then x.Parent.Name else ""
+			return name:sub(1, 6) == "House_" or name:sub(1, 9) == "Landmark_"
+		end
+		x = x.Parent
+	end
+	return false
+end
+local underLid: (b: Vector3, ignore: { Instance }?) -> boolean
+local function walled(a: Vector3, b: Vector3, ignore: { Instance }?): boolean
+	if not WALLS_STOP_HANDS or (b - a).Magnitude < 0.05 then
+		return false
+	end
+	if underLid(b, ignore) then
+		return true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	params.IgnoreWater = true
+	if ignore then
+		params.FilterDescendantsInstances = ignore
+	end
+	for _ = 1, WALL_HOPS do
+		local hit = workspace:Raycast(a, b - a, params)
+		if not hit then
+			return false
+		end
+		if isWall(hit.Instance) then
+			return true
+		end
+		params:AddToFilter(hit.Instance)
+	end
+	return false
+end
+-- ...and a shop's display case (Neighborhood/JewelryStore, Boutique): what lies under a whole lid
+-- is behind glass from every side, not only from above (its side panes are the shop's fittings,
+-- looked past above). The lid is a pane with attr Case; broken or cut it doesn't collide.
+local CASE_UP = 2.5 -- studs above the thing that a lid is looked for
+function underLid(b: Vector3, ignore: { Instance }?): boolean
+	if not WALLS_STOP_HANDS then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	if ignore then
+		params.FilterDescendantsInstances = ignore
+	end
+	for _ = 1, 4 do
+		local hit = workspace:Raycast(b, Vector3.new(0, CASE_UP, 0), params)
+		if not hit then
+			return false
+		end
+		if hit.Instance:GetAttribute("Case") == true then
+			return true
+		end
+		params:AddToFilter(hit.Instance)
+	end
+	return false
+end
+
 local function oxygenActive(player: Instance): boolean
 	local untilT = player:GetAttribute("CareerOxygenUntil")
 	return typeof(untilT) == "number" and untilT > workspace:GetServerTimeNow()
@@ -1003,6 +1087,8 @@ return {
 	Oxygen = OXYGEN,
 	oxygenActive = oxygenActive,
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
+	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
+	walled = walled,
 
 	-- C (phase 2): a grenade's throw, the same on the client's aim arc (client Career/Throw) and the
 	-- server's projectile (server Career/Grenades). It leaves Forward studs in front of the head

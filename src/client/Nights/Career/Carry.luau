@@ -32,10 +32,12 @@ local CollectionService = game:GetService("CollectionService")
 local ContextActionService = game:GetService("ContextActionService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Reach = require(script.Parent.Parent.Parent.Reach)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
@@ -51,7 +53,23 @@ local PROMPT_TAG = "CareerBagPrompt"
 local TOOL_TAG = "CareerToolPrompt"
 local LOCKSMITH_ATTR = Shared.upgradeAttr("Locksmith") -- (the perk's level: the lockpick's hold follows it)
 local REACH = 9 -- studs, head to where the aim ray meets it
+-- A click picks up the loot the "E" is on, aimed square at it or not (2026-12-14, the owner: "if
+-- you see it says e on an object to pick it up, then you can also grab it at that point, you dont
+-- have to be hovering directly on top of it, as long as it says e you're good to go"). What the
+-- aim dot is on still comes first. false: only what the aim dot's on, the day before.
+local GRAB_ON_PROMPT = true
+-- Loot the other side of a wall has no "E" (Shared.walled, the server's rule too; its switch is
+-- there, WALLS_STOP_HANDS): loot within WALL_RANGE of your head is looked at every WALL_EVERY s.
+local TAKE_REACH = 6 -- (the "Take" prompt's own reach: server Career/Loot)
+local WALL_RANGE = 12
+local WALL_EVERY = 0.2
 local THROW_ACTION = "CareerThrow"
+-- E throws what you hold, as the click does (2026-12-14, the owner: "i just grab and hold it until
+-- i press e again to throw it or click and such"), unless E has something else to do just then:
+-- a prompt in reach (a door to open, more loot) or one a moment ago (client/Reach.busy: the press
+-- that picked it up never throws it). false: E is only the prompts' key, as before.
+local E_THROWS = true
+local THROW_KEY_ACTION = "CareerThrowKey"
 -- How far in front of the camera, and how low, by what it is.
 local HOLD = {
 	Rock = { 2.8, -0.75 },
@@ -80,6 +98,10 @@ local climbing = false
 local hint: TextLabel? = nil
 local fullUntil = 0
 local smashed: { [BasePart]: boolean } = {}
+local shownTake: { [ProximityPrompt]: boolean } = {} -- the loot "Take" prompts on screen now
+local loots: { [Instance]: boolean } = {}
+local walledOff: { [ProximityPrompt]: number } = {} -- a "Take" behind a wall → its own reach
+local wallT = 0
 local smashParams = RaycastParams.new()
 smashParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -176,14 +198,20 @@ local function aim(): Instance?
 	local origin = cam.CFrame.Position
 	local back = (origin - hd.Position).Magnitude -- (third person: the camera's behind you)
 	local hit = workspace:Raycast(origin, cam.CFrame.LookVector * (back + REACH + 3), params)
-	if not hit then
-		return nil
+	local obj = if hit then holdableOf(hit.Instance) else nil
+	if hit and obj and not obj:GetAttribute("HeldBy") and (hit.Position - hd.Position).Magnitude <= REACH then
+		return obj
 	end
-	local obj = holdableOf(hit.Instance)
-	if not obj or obj:GetAttribute("HeldBy") or (hit.Position - hd.Position).Magnitude > REACH then
-		return nil
+	-- (Not on anything: what the "E" is on, if that's loot. One "Take" shows at a time.)
+	if GRAB_ON_PROMPT then
+		for p in shownTake do
+			local on = if p.Parent and p.Enabled and p.MaxActivationDistance > 0 then holdableOf(p.Parent) else nil
+			if on and not on:GetAttribute("HeldBy") then
+				return on
+			end
+		end
 	end
-	return obj
+	return nil
 end
 
 -- Holding ------------------------------------------------------------------------------------------
@@ -192,6 +220,14 @@ local function throwInput(_, state: Enum.UserInputState)
 	if state == Enum.UserInputState.Begin then
 		Carry.drop() -- (the gentle one: the click throws)
 	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function throwKey(_, state: Enum.UserInputState)
+	if state ~= Enum.UserInputState.Begin or not held or Reach.busy(Enum.KeyCode.E) then
+		return Enum.ContextActionResult.Pass
+	end
+	Carry.throw()
 	return Enum.ContextActionResult.Sink
 end
 
@@ -218,11 +254,21 @@ local function startHolding(obj: Instance)
 	)
 	ContextActionService:SetTitle(THROW_ACTION, "Put down")
 	ContextActionService:SetPosition(THROW_ACTION, UDim2.new(1, -310, 1, -170))
+	if E_THROWS then
+		ContextActionService:BindActionAtPriority(
+			THROW_KEY_ACTION,
+			throwKey,
+			false,
+			Enum.ContextActionPriority.High.Value + 20,
+			Enum.KeyCode.E
+		)
+	end
 end
 
 local function stopHolding()
 	held = nil
 	ContextActionService:UnbindAction(THROW_ACTION)
+	ContextActionService:UnbindAction(THROW_KEY_ACTION)
 end
 
 function Carry.drop()
@@ -372,7 +418,11 @@ local function refreshHint()
 	if held and os.clock() < fullUntil then
 		label.Text = "Hands full"
 	elseif held then
-		label.Text = string.format("%s · throw     %s · put down", click, if touch() then "Put down" else "R")
+		label.Text = string.format(
+			"%s · throw     %s · put down",
+			if E_THROWS and not touch() then click .. " / E" else click,
+			if touch() then "Put down" else "R"
+		)
 	elseif aimed and not canLift(aimed) then
 		label.Text = "Too heavy to lift · Heavy lifting, at the base computer"
 	elseif aimed then
@@ -429,6 +479,8 @@ local function tonicSmash(dt: number)
 	end
 end
 
+local wallWatch: () -> () -- (below, with the prompts)
+
 local function frame(dt: number)
 	if not here() then
 		if held then
@@ -440,6 +492,11 @@ local function frame(dt: number)
 	end
 	steer()
 	tonicSmash(dt)
+	wallT += dt
+	if wallT >= WALL_EVERY then
+		wallT = 0
+		wallWatch()
+	end
 	aimed = if not held and not climbing and alive() then aim() else nil
 	if pending and os.clock() - pendingT > 1 then
 		pending = nil
@@ -674,7 +731,7 @@ local stashed: { [ProximityPrompt]: number } = {}
 
 local function stash(p: Instance?)
 	if p and p:IsA("ProximityPrompt") and stashed[p] == nil and away[p] == nil then
-		stashed[p] = p.MaxActivationDistance
+		stashed[p] = walledOff[p] or p.MaxActivationDistance -- (behind a wall it's at 0 already)
 		p.MaxActivationDistance = 0
 	end
 end
@@ -687,8 +744,8 @@ end
 local function setStash(on: boolean)
 	if not on then
 		for p, reach in stashed do
-			if p.Parent then
-				p.MaxActivationDistance = reach
+			if p.Parent and walledOff[p] == nil then
+				p.MaxActivationDistance = reach -- (one behind a wall stays out: wallWatch's)
 			end
 		end
 		table.clear(stashed)
@@ -710,6 +767,69 @@ local function onHandsChanged()
 	setStash(handsOff() and here())
 	fixPrompts()
 	fixTools()
+end
+
+-- Walls ------------------------------------------------------------------------------------------
+-- Loot with a building between it and your head (Shared.walled: a wall, a floor, a shut door, a
+-- whole pane; never furniture) has its "Take" out of reach on this screen: no "E" through the
+-- side of a house. Through a broken pane or an open door it's yours to reach for. The server
+-- refuses the same (Career/Loot's take, Career/Handling's grab). Seated, down or hidden nothing's
+-- held back here: those are client/Reach's and the hands-full stash's, and they keep a prompt's
+-- reach by what it reads at the time.
+
+local function takeOf(m: Instance): ProximityPrompt?
+	local h = m:IsA("Model") and m.PrimaryPart
+	local p = h and h:FindFirstChild("TakePrompt")
+	return if p and p:IsA("ProximityPrompt") then p else nil
+end
+
+local function wallOff(p: ProximityPrompt)
+	if walledOff[p] == nil then
+		walledOff[p] = stashed[p] or (if p.MaxActivationDistance > 0 then p.MaxActivationDistance else TAKE_REACH)
+	end
+	if p.MaxActivationDistance ~= 0 then
+		p.MaxActivationDistance = 0 -- (and again if anything put it back meanwhile)
+	end
+end
+
+local function wallOn(p: ProximityPrompt)
+	local reach = walledOff[p]
+	if reach ~= nil then
+		walledOff[p] = nil
+		if p.Parent and stashed[p] == nil then
+			p.MaxActivationDistance = reach
+		end
+	end
+end
+
+function wallWatch()
+	local hd = head()
+	local c = player.Character
+	if not hd or not c or not Shared.WallsStopHands or not alive() then
+		for p in walledOff do
+			wallOn(p)
+		end
+		return
+	end
+	local at = hd.Position
+	for m in loots do
+		local h = m:IsA("Model") and m.PrimaryPart
+		local p = if h then takeOf(m) else nil
+		if not h or not p then
+			continue
+		end
+		local near = (h.Position - at).Magnitude <= WALL_RANGE and m:GetAttribute("HeldBy") == nil
+		if near and Shared.walled(at, (m :: Model):GetBoundingBox().Position, { c, m }) then
+			wallOff(p)
+		else
+			wallOn(p)
+		end
+	end
+	for p in walledOff do
+		if not p.Parent then
+			walledOff[p] = nil
+		end
+	end
 end
 
 -- Init ---------------------------------------------------------------------------------------------
@@ -782,17 +902,32 @@ function Carry.init(ctx: any)
 	player:GetAttributeChangedSignal("CarryingHeavy"):Connect(onHandsChanged)
 	player:GetAttributeChangedSignal("Ragdoll"):Connect(onHandsChanged)
 	player:GetAttributeChangedSignal("CareerDowned"):Connect(onHandsChanged)
+	for _, m in CollectionService:GetTagged(LOOT_TAG) do
+		loots[m] = true
+	end
 	CollectionService:GetInstanceAddedSignal(LOOT_TAG):Connect(function(m)
+		loots[m] = true
 		if handsOff() and here() then
 			stashLoot(m)
 		end
 	end)
 	CollectionService:GetInstanceRemovedSignal(LOOT_TAG):Connect(function(m)
+		loots[m] = nil
 		local h = m:IsA("Model") and m.PrimaryPart
 		local take = h and h:FindFirstChild("TakePrompt")
 		if take and take:IsA("ProximityPrompt") then
 			stashed[take] = nil
+			walledOff[take] = nil
 		end
+	end)
+	-- The loot "Take" on screen now: a click takes what it's on (aim, GRAB_ON_PROMPT).
+	ProximityPromptService.PromptShown:Connect(function(p)
+		if p.Name == "TakePrompt" then
+			shownTake[p] = true
+		end
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(p)
+		shownTake[p] = nil
 	end)
 	-- Tool prompts: what you brought, and where you sit.
 	for _, p in CollectionService:GetTagged(TOOL_TAG) do

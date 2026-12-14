@@ -1885,6 +1885,8 @@ local function notify(player: Player, text: string)
 	Net.Event:FireClient(player, "Notify", text, Color3.fromRGB(220, 212, 196))
 end
 
+local FULL_BAG_HOLDS = true -- (E on loot with a full bag picks it up to carry: onTake)
+
 local function canUse(player: Player, inst: Instance): boolean
 	local s = player:GetAttribute("Status")
 	local c = player.Character
@@ -1913,12 +1915,14 @@ end
 local function onTake(player: Player, model: Model)
 	if model:GetAttribute("GearId") ~= nil then
 		-- Dropped gear (a flashlight, a bat, a gun, a tool): back into an inventory (Storage).
-		if model.Parent and canUse(player, model) then
+		if model.Parent and canUse(player, model) and not Handling.walled(player, model) then
 			Storage.pickUpGear(player, model)
 		end
 		return
 	end
-	if not model.Parent or not canUse(player, model) then
+	-- (Not through a wall, a shut door or a whole pane: Shared.walled. The "E" isn't on their
+	-- screen there either, client Career/Carry.)
+	if not model.Parent or not canUse(player, model) or Handling.walled(player, model) then
 		return
 	end
 	if model:GetAttribute("HeldBy") then
@@ -1946,7 +1950,15 @@ local function onTake(player: Player, model: Model)
 		return
 	end
 	if not Storage.addToBag(player, Loot.entryOf(model)) then
-		notify(player, string.format("Your bag's full (%d/%d).", #Storage.bagOf(player), Storage.bagSize(player)))
+		-- (A full bag: into your hands instead. 2026-12-14, the owner: "if my inventory is full
+		-- and i press e on an object, i just grab and hold it until i press e again to throw it or
+		-- click and such". FULL_BAG_HOLDS false: only the line, as before.)
+		local full = string.format("Your bag's full (%d/%d).", #Storage.bagOf(player), Storage.bagSize(player))
+		if FULL_BAG_HOLDS and Handling.grab(player, model) then
+			notify(player, full .. " Carry it.")
+		else
+			notify(player, full)
+		end
 		return
 	end
 	local at = model:GetPivot().Position

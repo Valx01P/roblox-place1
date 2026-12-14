@@ -522,6 +522,17 @@ local function restoreCollide(t: Thing)
 	end
 end
 
+-- Is one of the town's buildings between `player`'s head and `obj` (Shared.walled: a wall, a floor,
+-- a shut door, a whole pane)? The loot's "Take" asks (Career/Loot); the grab below does its own.
+function Handling.walled(player: Player, obj: Instance): boolean
+	local head = headOf(player)
+	if not head then
+		return false
+	end
+	local center = centerOf(obj)
+	return Shared.walled(head.Position, center, { player.Character :: Instance, obj })
+end
+
 -- Grab ---------------------------------------------------------------------------------------------
 
 -- `player` takes hold of `obj` (a holdable). `force`: skip the reach / sight checks (Storage's
@@ -564,14 +575,26 @@ function Handling.grab(player: Player, obj: Instance, force: boolean?): boolean
 		if (center - head.Position).Magnitude > REACH + size.Magnitude / 2 then
 			return false
 		end
-		-- (not through a wall)
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { player.Character :: Instance, obj }
-		params.RespectCanCollide = true
-		local hit = workspace:Raycast(head.Position, center - head.Position, params)
-		if hit and hit.Instance.Transparency < 0.5 and (hit.Position - center).Magnitude > size.Magnitude / 2 + 0.5 then
-			return false
+		if Shared.WallsStopHands then
+			-- (not through a building: the loot's "E" rule, Shared.walled. Furniture in the way
+			-- doesn't stop a hand: a click takes whatever the "E" is on, client Career/Carry.)
+			if Shared.walled(head.Position, center, { player.Character :: Instance, obj }) then
+				return false
+			end
+		else
+			-- (not through a wall: the first thing on the line, till 2026-12-14)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { player.Character :: Instance, obj }
+			params.RespectCanCollide = true
+			local hit = workspace:Raycast(head.Position, center - head.Position, params)
+			if
+				hit
+				and hit.Instance.Transparency < 0.5
+				and (hit.Position - center).Magnitude > size.Magnitude / 2 + 0.5
+			then
+				return false
+			end
 		end
 	end
 	local t = thingOf(obj)
