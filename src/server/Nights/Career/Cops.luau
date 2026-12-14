@@ -183,7 +183,8 @@ local SWAP_UNSEEN = 150 -- a bay's cruiser turns into the SUV only with nobody t
 -- Not a round's, though (2026-12-13): a bullet is the end of any officer, tactical ones too, the
 -- way it is of a resident or a guard. Only their cars (CAR_HP) and the creatures take more than one.
 -- The bat only staggers them: half a point a blow, six to put a patrolman down; on the tonic
--- TONIC_BAT a blow (three), never his life in one swing (tonicBlow).
+-- TONIC_BAT a blow (three), never his life in one swing (tonicBlow). Bare hands: every third punch
+-- is the bat's blow (onBonk: "punch"), eighteen to put a patrolman down, the nitrogen or not.
 local HURT: { [string]: number } = { Gun = 1, Flame = 1, Bat = 0.5, Axe = 2, Blast = 3, Car = 1, Hit = 1 }
 local TONIC_BAT = 1
 local RUNOVER_PER = 5
@@ -3092,15 +3093,19 @@ local function spawnOfficer(u: Unit, member: Member?, kind: string, cf: CFrame, 
 		return true
 	end
 	-- The bat, the axe or a car (he's down already): HP off, and he's after whoever did it.
-	local function onBonk(by: Player?)
+	-- Bare hands (`how` "punch": Bystanders.punch): the punch that knocks him down is the bat's
+	-- blow, HURT.Bat; the ones before it (`out` false) only make him flinch, nothing off, and he's
+	-- after whoever threw them all the same.
+	local function onBonk(by: Player?, _count: number?, out: boolean?, how: string?)
 		local me = o
 		if not me or me.state == "Dead" then
 			return
 		end
-		local cause = causeOf(by, "Bat")
+		local cause = if how == "punch" then "Punch" else causeOf(by, "Bat")
 		local dmg = if cause == "Car" and by
 			then runOver(by)
 			elseif cause == "Bat" and by and tonicOn(by) then TONIC_BAT
+			elseif cause == "Punch" then (if out == false then 0 else HURT.Bat)
 			else HURT[cause] or 1
 		me.bonkedBy = (slate.culprit(by, me.root.Position)) -- (not an old blast's of someone arrested since)
 		hurt(me, dmg, by, me.root.Position, nil, cause)

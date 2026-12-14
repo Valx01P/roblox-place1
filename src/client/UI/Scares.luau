@@ -322,6 +322,7 @@ local function slapped(impulse: Vector3, byName: string, kind: string?, duration
 		if kind == "Bat"
 			then "🏏 BONKED by " .. byName .. "!"
 			elseif kind == "Gun" then "🔫 SHOT by " .. byName .. "! Not a scratch."
+			elseif kind == "Punch" then "👊 KNOCKED DOWN by " .. byName .. "!" -- (bare hands, the third)
 			elseif kind == "Car" then "Knocked flat by " .. byName .. "."
 			elseif kind == "Thrown" then "Thrown from the car." -- (FreeCar's hurl: never who did it)
 			elseif kind == "Bail" then "You hit the road rolling." -- (FreeCar's bail: out of a moving car)
@@ -587,10 +588,15 @@ function Scares.onEvent(kind: string, a: any, b: any, c: any, d: any)
 			deps.HUD.feed(tostring(b) .. " slapped " .. tostring(c) .. "!")
 		end
 	elseif kind == "BonkFx" then
-		popText(a, "BONK!", Color3.fromRGB(255, 200, 80))
+		-- (`d` "Punch": laid flat by bare hands, not the bat: server/Items' punch.)
+		popText(a, if d == "Punch" then "POW!" else "BONK!", Color3.fromRGB(255, 200, 80))
 		deps.Audio.playAt("Slap", a, { Volume = 0.5, PlaybackSpeed = 0.55 })
 		if nearMe(a) then
-			deps.HUD.feed(tostring(b) .. " bonked " .. tostring(c) .. " with a bat!")
+			deps.HUD.feed(
+				if d == "Punch"
+					then tostring(b) .. " knocked " .. tostring(c) .. " down!"
+					else tostring(b) .. " bonked " .. tostring(c) .. " with a bat!"
+			)
 		end
 	elseif kind == "FartFx" then
 		-- (part, byName, inRound) — the Fart troll. In a round the monster heard it too.

@@ -972,6 +972,30 @@ end
 -- nothing left to hold, not even a flashlight, your hands are empty by themselves (server/Items).
 -- No light from the hand then: only the headlamp's, if you wear one (Config.lightSource).
 Config.Hands = "Hands"
+-- With nothing in them the click is a punch (2026-12-13, the owner: "i can knock people out bare
+-- handed but it takes 3 hits, instead of the 1 a bat could do, you can break windows bare handed
+-- also, monsters and other enemies take little damage from punches though"). Every number of it
+-- (server/Items `punch` lands it; UI/Hotbar and client/Avatar throw it):
+Config.Punch = {
+	Cooldown = 0.3, -- the least seconds between two punches (the bat's 0.2)
+	Hold = 0.45, -- ...and between two while the button stays down (the bat's 0.36)
+	Range = 5.5, -- studs it reaches (the bat's 7.5)
+	Land = 0.1, -- seconds from the click to the blow (the bat's 0.12)
+	Swing = 0.3, -- seconds the arm's jab takes (client/Avatar)
+	Whoosh = 0.14, -- the swing's whoosh, this loud (the bat's 0.3)
+	-- People (server/Bystanders.punch; a friend the same): this many punches on one of them knock
+	-- them out as one bat blow would, each within Window seconds of the one before or the count
+	-- starts again. The ones before only make them flinch.
+	KnockOut = 3,
+	Window = 8,
+	-- Creatures and the teacher: this share of the bat's damage (of its 1; of the nitrogen's 3)...
+	Damage = 0.2,
+	Flinch = 0.25, -- ...and of its knock and its stagger, along the ground: a flinch, never a throw
+	-- Glass: this many punches are one bat blow on a pane (a house window takes one blow, a
+	-- storefront's two).
+	Glass = 1,
+	Noise = 0.5, -- a punch that lands is this share as loud as the bat's blow (the one that knocks out: all of it)
+}
 Config.BatCooldown = 0.2 -- (spam it: every click swings)
 Config.BatHold = 0.36 -- (held down: the next swing as this one finishes)
 Config.BatRange = 7.5
@@ -979,7 +1003,8 @@ Config.BatForce = 48
 Config.BatRagdollTime = 1.6
 
 -- How fast what's in your hands goes ---------------------------------------------------------------
--- A weapon is a gun (anything in Config.Guns, whenever it was added), the bat, or a night's own
+-- A weapon is a gun (anything in Config.Guns, whenever it was added), the bat, your bare hands
+-- (Config.Hands: Config.Punch's Cooldown and Hold), or a night's own
 -- item that swings (Items .Swing: Career's axe; not a troll). Each can be tapped as fast as you
 -- like down to its Cooldown, and held down (the mouse button, R2, the touch Use button) it
 -- keeps going by itself every Hold seconds (UI/Hotbar). With no Hold of its own: its Cooldown if
@@ -1021,7 +1046,7 @@ end
 function Config.isWeapon(item: string?): boolean
 	if not item then
 		return false
-	elseif item == "Bat" or Config.Guns[item] then
+	elseif item == "Bat" or item == Config.Hands or Config.Guns[item] then
 		return true
 	end
 	local info = Config.Items[item]
@@ -1032,6 +1057,8 @@ end
 function Config.useGap(item: string): number
 	if item == "Bat" then
 		return Config.BatCooldown
+	elseif item == Config.Hands then
+		return Config.Punch.Cooldown
 	end
 	local gun = Config.Guns[item]
 	local info = Config.Items[item]
@@ -1047,7 +1074,10 @@ function Config.holdGap(item: string): number?
 	local gap = Config.useGap(item)
 	local gun = Config.Guns[item]
 	local info = Config.Items[item]
-	local hold = if item == "Bat" then Config.BatHold else (gun and gun.Hold) or (info and info.Hold)
+	local hold = if item == "Bat"
+		then Config.BatHold
+		elseif item == Config.Hands then Config.Punch.Hold
+		else (gun and gun.Hold) or (info and info.Hold)
 	if typeof(hold) == "number" then
 		return math.max(gap, hold)
 	elseif gun and gun.Auto then

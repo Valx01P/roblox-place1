@@ -1399,7 +1399,8 @@ function Minions.removeTarget(model: Model)
 end
 
 -- A bat (or anything else) hits it. Returns true if it died. `opts` says what did it (server/Gun:
--- { source = "Gun", gun = id }; a bat passes nothing), for the def's `onHurt`.
+-- { source = "Gun", gun = id }; a bat passes nothing; a punch { source = "Punch", flinch = share }),
+-- for the def's `onHurt`.
 -- A summoned one shot at (opts.attacker: an officer's or a guard's model, Cops / Guards): it goes for
 -- whoever did it, and so do its summoner's others close by with nobody to go for. (Whoever their
 -- summoner sent them at still comes first: allyStep.)
@@ -1448,6 +1449,9 @@ function Minions.damage(model: Model, from: Vector3, amount: number?, by: Player
 	end
 	local t = os.clock()
 	m.health -= amount or 1
+	if m.health > 0 and m.health < 1e-6 then
+		m.health = 0 -- (five punches of 0.2 are a blow of 1: no crumb of a float left standing)
+	end
 	m.hurtAt = t -- (def.regen waits again from now)
 	endFinisher(m, true) -- (a hit breaks a kill animation off its victim: a friend's, or their own)
 	m.door = nil -- (and draws it off a door it's at)
@@ -1456,14 +1460,17 @@ function Minions.damage(model: Model, from: Vector3, amount: number?, by: Player
 	local poise = def.poise
 	-- (opts.burn: fire's steady damage, server/Flame: no knock, no stagger, no thud each tick.
 	-- opts.rapid: one of a burst's knocks, server/Gun: the small knock along the ground, or one
-	-- every few frames would keep it in the air.)
+	-- every few frames would keep it in the air.
+	-- opts.flinch, a share 0..1: a punch, server/Items. It only flinches: that share of the knock,
+	-- along the ground, and of the stagger.)
 	local burn = opts ~= nil and opts.burn == true
 	local rapid = opts ~= nil and opts.rapid == true
+	local flinch = if opts ~= nil and typeof(opts.flinch) == "number" then math.clamp(opts.flinch, 0, 1) else nil
 	local staggers = not burn and (poise == nil or t >= m.poiseUntil)
 	if not burn then
 		local away = flatUnit(m.root.Position - from, Vector3.zAxis)
-		local kb = d(def, "knockback", 1) * (if staggers and not rapid then 1 else 0.3)
-		local lift = if rapid then math.min(m.root.AssemblyLinearVelocity.Y, 0) else 18 * kb
+		local kb = d(def, "knockback", 1) * (flinch or (if staggers and not rapid then 1 else 0.3))
+		local lift = if rapid or flinch then math.min(m.root.AssemblyLinearVelocity.Y, 0) else 18 * kb
 		m.root.AssemblyLinearVelocity = away * 38 * kb + Vector3.new(0, lift, 0)
 		sfx(def, "Hit", m.root.Position)
 	end
@@ -1472,7 +1479,7 @@ function Minions.damage(model: Model, from: Vector3, amount: number?, by: Player
 		return true
 	end
 	if staggers then
-		local stagger = d(def, "stagger", 0.55)
+		local stagger = d(def, "stagger", 0.55) * (flinch or 1)
 		m.hurtUntil = math.max(m.hurtUntil, t + stagger)
 		m.poiseUntil = t + stagger + (poise or 0)
 		setState(m, "Hurt")

@@ -1137,7 +1137,7 @@ function HUD.init(
 			-- (Nothing for a weapon in hand, 2026-12-13: picking one puts no words on the screen.)
 			local held = player:GetAttribute("Equipped") or "Flashlight"
 			windHint.Text = if player:GetAttribute("FlashlightOn")
-					or Config.isWeapon(held)
+					or (Config.isWeapon(held) and held ~= Config.Hands) -- (empty hands: the headlamp's hint still)
 					or not Config.lightSource(player, held)
 					or player:GetAttribute("FreeCarSeat") == 1 -- (driving: the headlights, not your torch)
 				then ""

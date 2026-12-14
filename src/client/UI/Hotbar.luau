@@ -25,7 +25,9 @@
 -- Any square's key takes that item out as ever. The bumpers have a stop for it between the last
 -- square and the first (a pad has no square's key to press twice). F still brings the flashlight
 -- out and on from there, as from anything else; under the headlamp it's the headlamp's switch.
--- A weapon in hand (Config.isWeapon: any gun, the bat, the axe), 2026-12-13:
+-- With nothing in them the click throws a punch (server/Items' `punch`, Config.Punch): tapped and
+-- held as any weapon is, below.
+-- A weapon in hand (Config.isWeapon: any gun, the bat, the axe, bare hands), 2026-12-13:
 --   Tapped, it goes as fast as you tap, down to its Cooldown (Config.useGap); a tap a moment
 --   early waits its turn instead of being lost. Held down (the button, R2, the Use button), it
 --   keeps going by itself every Config.holdGap. The server checks each one.
@@ -499,7 +501,8 @@ local function attempt(how: string)
 	if not fresh and not Config.isWeapon(item) then
 		return -- (only a weapon repeats)
 	end
-	if item == "Bat" or (info and info.Use) then
+	local bare = item == HANDS -- (empty hands: the click's a punch, server/Items')
+	if item == "Bat" or bare or (info and info.Use) then
 		-- (Not in the intro, a cutscene or on the results card: the server ignores those clicks, so
 		-- don't swing at nothing.)
 		if
@@ -512,8 +515,8 @@ local function attempt(how: string)
 			offer(item, "use") -- (that was the last one: the server's putting the light back)
 			return
 		end
-		-- The bat, a troll, or a night item with a server-side use (Items.registerUse): tapped, as
-		-- fast as its Cooldown; held down, a weapon's own slower pace.
+		-- The bat, a punch, a troll, or a night item with a server-side use (Items.registerUse):
+		-- tapped, as fast as its Cooldown; held down, a weapon's own slower pace.
 		local gap = Config.useGap(item)
 		if how == "hold" then
 			gap = Config.holdGap(item) or gap
@@ -535,8 +538,8 @@ local function attempt(how: string)
 			deps.Gun.fire(item, not fresh)
 			return
 		end
-		if item == "Bat" or info.Swing then
-			deps.Avatar.swing()
+		if item == "Bat" or bare or (info and info.Swing) then
+			deps.Avatar.swing() -- (bare-handed, the same counter: Avatar throws a punch on it)
 		end
 		local cam = workspace.CurrentCamera
 		Net.Request:FireServer("Use", cam and cam.CFrame.LookVector)

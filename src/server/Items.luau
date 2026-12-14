@@ -8,6 +8,8 @@
 -- Nothing in them is Config.Hands: the key of the square you're on puts what you hold away
 -- (UI/Hotbar asks: "Equip" with Config.Hands), and what's used up, dropped or left behind with no
 -- flashlight to go back to leaves them empty too (Items.equip).
+-- With nothing in them the click is a punch (`punch` below: three knock a person out, a creature
+-- takes a fifth of the bat's damage, a window breaks as under the bat; Config.Punch).
 -- The bat knocks a friend into a real limp ragdoll for a moment (no damage, but it's loud).
 -- Career: on the nitrogen the bat kills people (Bystanders.kill) and hits creatures for
 -- Tonic.BatDamage; both hands on something heavy (CarryingHeavy) nothing's used or switched.
@@ -628,6 +630,48 @@ Items.batGlass = nil :: ((BasePart, Player, Vector3, Vector3) -> boolean)?
 -- reach) -> took the blow? (`look` flat.)
 Items.batProp = nil :: ((Player, Vector3, Vector3, number) -> boolean)?
 
+-- Where a blow lands on `m` (a creature, a person): its root, else any part of it.
+local function partOf(m: Model?): BasePart?
+	if not m then
+		return nil
+	end
+	local p = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+	return if p and p:IsA("BasePart") then p else nil
+end
+
+-- The teacher within `range` in front of `r` (a killable one, Career's, is Minions' target first
+-- and takes the blow there): a blow by hand doesn't even make him flinch (only a gun staggers
+-- him: Monster's shot), but now he knows exactly where you are. True if the blow was his.
+local function shrugOff(player: Player, r: BasePart, eye: Vector3, look: Vector3, range: number): boolean
+	local hit = Game and Game.Monster and Game.Monster.nearest(r.Position)
+	if not hit then
+		return false
+	end
+	local _, _, mroot = hit.parts()
+	if not mroot then
+		return false
+	end
+	local offset = mroot.Position - r.Position
+	local flat = Vector3.new(offset.X, 0, offset.Z)
+	local facing = if flat.Magnitude > 0.1 then look:Dot(flat.Unit) else 1
+	if
+		offset.Magnitude >= range + 2.5
+		or facing <= 0.3
+		or not Items.clearReach(player, eye, mroot.Parent, mroot.Position)
+	then
+		return false
+	end
+	Net.Event:FireAllClients("Sfx", "Slap", mroot.Position, { PlaybackSpeed = 0.32, Volume = 0.55 })
+	Net.Event:FireClient(player, "Notify", "He didn't even flinch.", Color3.fromRGB(226, 220, 208))
+	-- Only from the shared AI's own states: a night's custom ones (Rising, Frozen...)
+	-- are scripted and mustn't be knocked out of their sequence.
+	local state = hit.state()
+	if state == "Patrol" or state == "Investigate" or state == "Search" or state == "Chase" or state == "Hunt" then
+		hit.startChase(player)
+	end
+	return true
+end
+
 -- `look` is flat (who's in front of you); `aim` the camera's own, pitch and all (what you aimed at:
 -- a pane above your head).
 local function swingBat(player: Player, look: Vector3, aim: Vector3?)
@@ -650,15 +694,6 @@ local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 		local eye = if head then head.Position else r.Position + Vector3.new(0, 1.5, 0)
 		local function reaches(model: Instance?, part: BasePart?): boolean
 			return model ~= nil and part ~= nil and Items.clearReach(player, eye, model, part.Position)
-		end
-		local function partOf(m: Model?): BasePart?
-			if not m then
-				return nil
-			end
-			local p = m:FindFirstChild("HumanoidRootPart")
-				or m.PrimaryPart
-				or m:FindFirstChildWhichIsA("BasePart", true)
-			return if p and p:IsA("BasePart") then p else nil
 		end
 		local victim = victimInFront(player, r, look, Config.BatRange)
 		if victim and not reaches(victim.Character, root(victim)) then
@@ -724,35 +759,8 @@ local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 		end
 		-- A bat doesn't even make him flinch (only a gun staggers him: Monster's shot), but now he knows
 		-- exactly where you are.
-		local hit = inRound and not victim and Game and Game.Monster and Game.Monster.nearest(r.Position)
-		if hit then
-			local _, _, mroot = hit.parts()
-			if mroot then
-				local offset = mroot.Position - r.Position
-				local flat = Vector3.new(offset.X, 0, offset.Z)
-				local facing = if flat.Magnitude > 0.1 then look:Dot(flat.Unit) else 1
-				if
-					offset.Magnitude < Config.BatRange + 2.5
-					and facing > 0.3
-					and Items.clearReach(player, eye, mroot.Parent, mroot.Position)
-				then
-					Net.Event:FireAllClients("Sfx", "Slap", mroot.Position, { PlaybackSpeed = 0.32, Volume = 0.55 })
-					Net.Event:FireClient(player, "Notify", "He didn't even flinch.", Color3.fromRGB(226, 220, 208))
-					-- Only from the shared AI's own states: a night's custom ones (Rising, Frozen...)
-					-- are scripted and mustn't be knocked out of their sequence.
-					local state = hit.state()
-					if
-						state == "Patrol"
-						or state == "Investigate"
-						or state == "Search"
-						or state == "Chase"
-						or state == "Hunt"
-					then
-						hit.startChase(player)
-					end
-					return
-				end
-			end
+		if inRound and not victim and shrugOff(player, r, eye, look, Config.BatRange) then
+			return
 		end
 		-- Glass in the way (nobody this side of it): the bat goes through it (a night's panes:
 		-- Items.batGlass; a storefront's takes two).
@@ -803,6 +811,219 @@ local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 	end)
 end
 
+-- Bare hands -------------------------------------------------------------------------------------
+-- Nothing in your hands (Config.Hands) and the click is a punch. Config.Punch has every number.
+--   • A person (server/Bystanders: a resident, a guest, a guard, an officer): Bystanders.punch.
+--     Punch.KnockOut punches, each within Punch.Window seconds of the one before, are the bat's
+--     blow that knocks out; the ones before only make them flinch, and are a blow all the same to
+--     whoever's watching (their onBonk, as the bat's). Never a kill, the nitrogen or not.
+--   • A friend: the same count, then flat as the bat lays them (Items.ragdoll).
+--   • A creature, the teacher (Minions.inFront / damage, the bat's own way in, so whatever being
+--     hurt sets off is set off): Punch.Damage of the bat's damage, and a flinch (Punch.Flinch of
+--     its knock and stagger), never a throw. One that can't be hurt shrugs it off, as the bat.
+--   • A window (Items.batGlass, as the bat: Punch.Glass punches are one bat blow on it).
+--   • Nothing else: a mailbox or a bin stays where it is (no Items.batProp), a car's not dented,
+--     a body's left lying; a door, a safe, boards take nothing.
+local PUNCH = Config.Punch
+-- Punches that count so far: on a pane (toward one bat blow), and on a friend (toward flat).
+local glassPunched: { [BasePart]: number } = setmetatable({}, { __mode = "k" }) :: any
+local friendPunched: { [Player]: { n: number, untilT: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- The hand's slap where a punch lands on something that isn't a Bystanders body (those have
+-- their own: Bystanders.punch).
+local function knuckles(at: Vector3)
+	Net.Event:FireAllClients(
+		"Sfx",
+		"Slap",
+		at,
+		{ Volume = 0.7, PlaybackSpeed = 1.05, RollOffMinDistance = 5, RollOffMaxDistance = 70 }
+	)
+end
+
+-- `look` flat, `aim` the camera's own: as swingBat's.
+local function punch(player: Player, look: Vector3, aim: Vector3?)
+	local myRoot = root(player)
+	if not myRoot then
+		return
+	end
+	player:SetAttribute("Swings", (player:GetAttribute("Swings") or 0) + 1)
+	-- (A miss is only this: a quiet whoosh, higher and shorter than the bat's.)
+	Net.Event:FireAllClients("Sfx", "Swing", myRoot.Position, { Volume = PUNCH.Whoosh, PlaybackSpeed = 1.4 })
+	task.delay(PUNCH.Land, function()
+		if not canAct(player) or Items.equipped(player) ~= HANDS or player:GetAttribute("Ragdoll") then
+			return
+		end
+		local r = root(player)
+		if not r then
+			return
+		end
+		local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
+		local eye = if head then head.Position else r.Position + Vector3.new(0, 1.5, 0)
+		local function reaches(model: Instance?, part: BasePart?): boolean
+			return model ~= nil and part ~= nil and Items.clearReach(player, eye, model, part.Position)
+		end
+		local range = PUNCH.Range
+		local victim = victimInFront(player, r, look, range)
+		if victim and not reaches(victim.Character, root(victim)) then
+			victim = nil -- (through a wall: no)
+		end
+		local vd = if victim then ((root(victim) :: BasePart).Position - r.Position).Magnitude else nil
+		local inRound = player:GetAttribute("Status") == "Alive"
+		local noise = Game and Game.Noise
+		-- A creature (the killable teacher among them): a little hurt, a flinch.
+		if inRound and Game and Game.Minions then
+			local minion, md = Game.Minions.inFront(r, look, range)
+			if minion and not reaches(minion, partOf(minion)) then
+				minion = nil
+			end
+			if minion and (not vd or md <= vd) then
+				local bat = if tonicBat(player) then CareerShared.Tonic.BatDamage else 1
+				local at = partOf(minion)
+				if at then
+					knuckles(at.Position)
+				end
+				Game.Minions.damage(
+					minion,
+					r.Position,
+					bat * PUNCH.Damage,
+					player,
+					{ source = "Punch", flinch = PUNCH.Flinch }
+				)
+				if noise then
+					noise.emit(r.Position, Config.Noise.Slap * 0.6 * PUNCH.Noise, "Bonk", player)
+				end
+				return
+			end
+		end
+		-- A person: a flinch, a flinch, and out.
+		if Game and Game.Bystanders and Game.Bystanders.punch then
+			local npc, nd = Game.Bystanders.inFront(r, look, range)
+			if npc and not reaches(npc, partOf(npc)) then
+				npc = nil
+			end
+			if npc and (not vd or nd <= vd) then
+				local landed, out = Game.Bystanders.punch(npc, r.Position, player, PUNCH.KnockOut, PUNCH.Window)
+				if landed and inRound and noise then
+					noise.emit(r.Position, Config.Noise.Slap * (if out then 1 else PUNCH.Noise), "Bonk", player)
+				end
+				return
+			end
+		end
+		if inRound and not victim and shrugOff(player, r, eye, look, range) then
+			return
+		end
+		-- Glass in the way (nobody this side of it): as the bat's blow on it, Punch.Glass punches a blow.
+		if not victim and inRound and Items.batGlass then
+			local pane, at = firstSolid(eye, (aim or look) * (range + 1))
+			if aim and not (pane and CollectionService:HasTag(pane, PANE_TAG)) then
+				pane, at = firstSolid(eye, look * (range + 1)) -- (or straight ahead)
+			end
+			if pane and at and CollectionService:HasTag(pane, PANE_TAG) then
+				local n = (glassPunched[pane] or 0) + 1
+				if n < PUNCH.Glass then
+					glassPunched[pane] = n
+					knuckles(at)
+					return
+				end
+				glassPunched[pane] = nil
+				local ok, broke = pcall(Items.batGlass, pane, player, look * 30, at)
+				if ok and broke ~= nil then
+					return
+				end
+			end
+		end
+		if not victim then
+			return
+		end
+		-- A friend: the count is theirs (whoever's punching), then flat as the bat lays them.
+		local vr = root(victim) :: BasePart
+		local t = os.clock()
+		local had = friendPunched[victim]
+		local n = (if had and t < had.untilT then had.n else 0) + 1
+		knuckles(vr.Position)
+		if n < PUNCH.KnockOut then
+			friendPunched[victim] = { n = n, untilT = t + PUNCH.Window }
+			if noise and inRound then
+				noise.emit(vr.Position, Config.Noise.Slap * PUNCH.Noise, "Bonk", player)
+			end
+			return
+		end
+		friendPunched[victim] = nil
+		local push = Vector3.new(vr.Position.X - r.Position.X, 0, vr.Position.Z - r.Position.Z)
+		push = if push.Magnitude > 0.1 then push.Unit else look
+		if
+			Items.ragdoll(
+				victim,
+				push * Config.BatForce + Vector3.new(0, 26, 0),
+				Config.BatRagdollTime,
+				player.DisplayName,
+				"Punch"
+			)
+		then
+			Net.Event:FireAllClients("BonkFx", vr.Position, player.DisplayName, victim.DisplayName, "Punch")
+			if noise and inRound then
+				noise.emit(vr.Position, Config.Noise.Slap, "Bonk", player)
+			end
+		end
+	end)
+end
+
+-- Studio (`night career hands [put|punch]`): what's in `player`'s hands, and how the nearest person
+-- stands: how far, the punches on them that still count, on their feet or not. `put`: empty hands
+-- now (as the square's own key again). `punch`: that person takes a punch from `player` wherever
+-- they're facing (Bystanders.punch itself: no reach, no aim), and the line says what it did.
+function Items.debugHands(player: Player, arg: any): string
+	local what = if typeof(arg) == "string" then string.lower(arg) else ""
+	if what == "put" then
+		Items.equip(player, HANDS)
+	end
+	local held = Items.equipped(player)
+	local line = string.format(
+		"in hand: %s%s · %g to knock out, %gs between · reach %g",
+		held,
+		if held == HANDS then " (nothing)" else "",
+		PUNCH.KnockOut,
+		PUNCH.Window,
+		PUNCH.Range
+	)
+	local r = root(player)
+	local B = Game and Game.Bystanders
+	if not r or not B or not B.punched then
+		return line
+	end
+	local best: Model?, bestD = nil, math.huge
+	for model, part in B.shootable() do
+		local d = (part.Position - r.Position).Magnitude
+		if d < bestD then
+			best, bestD = model, d
+		end
+	end
+	if not best then
+		return line .. " · nobody about"
+	end
+	local did = ""
+	if what == "punch" then
+		local landed, out = B.punch(best, r.Position, player, PUNCH.KnockOut, PUNCH.Window)
+		did = if out then " · that one knocked them out" elseif landed then " · it landed" else " · it didn't land"
+	end
+	local n, left = B.punched(best)
+	return string.format(
+		"%s · nearest: %s, %.1f studs, %s, punched %d of %g%s%s",
+		line,
+		tostring(best:GetAttribute("Bystander") or best.Name),
+		bestD,
+		if B.isDead(best)
+			then "dead"
+			elseif B.isStaggered(best) then "knocked over"
+			elseif B.isDown(best) then "out cold"
+			else "on their feet",
+		n,
+		PUNCH.KnockOut,
+		if n > 0 then string.format(" (%.1fs left)", left) else "",
+		did
+	)
+end
+
 -- `lookValue` is the client's camera look; `originValue` its camera position (only the guns
 -- use it, server/Gun).
 function Items.use(player: Player, lookValue: any, originValue: any)
@@ -811,9 +1032,10 @@ function Items.use(player: Player, lookValue: any, originValue: any)
 	end
 	local item = Items.equipped(player)
 	local t = os.clock()
-	if item == "Bat" then
-		-- (Config.BatCooldown less the network's slack, as the guns': a spammed swing isn't lost.)
-		if (lastUse[player] or 0) + Config.serverGap("Bat") > t then
+	if item == "Bat" or item == HANDS then
+		-- (Config.BatCooldown less the network's slack, as the guns': a spammed swing isn't lost.
+		-- Bare hands: Config.Punch.Cooldown, the same way.)
+		if (lastUse[player] or 0) + Config.serverGap(item) > t then
 			return
 		end
 		lastUse[player] = t
@@ -828,7 +1050,11 @@ function Items.use(player: Player, lookValue: any, originValue: any)
 		end
 		look = Vector3.new(look.X, 0, look.Z)
 		look = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
-		swingBat(player, look, aim)
+		if item == HANDS then
+			punch(player, look, aim)
+		else
+			swingBat(player, look, aim)
+		end
 	elseif item == "Slap" and Game and Game.Trolls then
 		Game.Trolls.use(player, "Slap", lookValue)
 	elseif Config.Guns[item] and Game and Game.Gun then
@@ -940,6 +1166,7 @@ function Items.init(game_)
 	Players.PlayerRemoving:Connect(function(p)
 		lastUse[p] = nil
 		ragdollUntil[p] = nil
+		friendPunched[p] = nil
 	end)
 end
 

@@ -21,7 +21,9 @@
 --   • Real crouching: legs fold, torso leans, hips drop (HipHeight) and you waddle when moving.
 --   • Hotbar items: only the equipped held prop shows (LocalTransparencyModifier); the bat and
 --     other right-hand items get their own arm pose, and the bat swings (local click, or the
---     replicated `Swings` counter for everyone else). A gun is held in both hands down the look
+--     replicated `Swings` counter for everyone else). With nothing in hand (Config.Hands) both
+--     arms hang as the avatar's own, and that same counter throws a punch with the right
+--     (Config.Punch.Swing seconds: cocked, out, back). A gun is held in both hands down the look
 --     (the rifle shouldered, the pistol at arm's length) and kicks up with each shot (Avatar.kick,
 --     from client/Gun). Ragdolled players are left limp.
 -- All poses are written to the joints' Transform in Stepped, after the Animator, so they layer
@@ -849,8 +851,10 @@ local function pose(rig: Rig, dt: number)
 			rig.swingStart = os.clock()
 		end
 	end
-	-- (Nothing in your hands, Config.Hands: both arms are the body's own, down at your sides.)
+	-- (Nothing in your hands, Config.Hands: both arms are the body's own, down at your sides. But
+	-- for a punch: the right arm's ours while it's thrown, `jab` 0..1 over Config.Punch.Swing.)
 	local bare = item == Config.Hands
+	local jab = if bare and active and not limp then (os.clock() - rig.swingStart) / Config.Punch.Swing else -1
 	local holdLight = active and not limp and item == "Flashlight"
 	local holdRight = active and not limp and item ~= "Flashlight" and not bare
 	if holdLight then
@@ -869,7 +873,38 @@ local function pose(rig: Rig, dt: number)
 			setT(rig, name, CFrame.identity)
 		end
 	end
-	if holdRight then
+	if jab >= 0 and jab < 1 then
+		-- A punch: the fist comes up beside the chest, elbow bent (cocked), drives straight out
+		-- down the look, a touch in toward the middle (out, as the server lands it: Punch.Land),
+		-- and drops back to your side. The same signs as the held arm's, below.
+		rig.rightPosed = true
+		local function ease(x: number): number
+			return 1 - (1 - x) * (1 - x)
+		end
+		local function mix(a: number, b: number, k: number): number
+			return a + (b - a) * k
+		end
+		local cYaw, cLift, cBend = -0.2, 0.45 + pitch * 0.5, 2.0
+		local oYaw, oLift, oBend = 0.3, 1.34 + pitch, 0.06
+		local yaw, lift, bend
+		if jab < 0.2 then
+			local k = ease(jab / 0.2)
+			yaw, lift, bend = mix(0, cYaw, k), mix(0, cLift, k), mix(0, cBend, k)
+		elseif jab < 0.45 then
+			local k = ease((jab - 0.2) / 0.25)
+			yaw, lift, bend = mix(cYaw, oYaw, k), mix(cLift, oLift, k), mix(cBend, oBend, k)
+		else
+			local k = ease((jab - 0.45) / 0.55)
+			yaw, lift, bend = mix(oYaw, 0, k), mix(oLift, 0, k), mix(oBend, 0, k)
+		end
+		if rig.isR6 then
+			setT(rig, "Right Shoulder", CFrame.Angles(0, 0, lift * 1.2) * CFrame.Angles(0, yaw, 0))
+		else
+			setT(rig, "RightShoulder", CFrame.Angles(0, yaw, 0) * CFrame.Angles(lift, 0, 0.15))
+			setT(rig, "RightElbow", CFrame.Angles(bend, 0, 0))
+			setT(rig, "RightWrist", CFrame.identity)
+		end
+	elseif holdRight then
 		rig.rightPosed = true
 		-- A gun: both arms on it (holdGun poses them), unless this rig can't.
 		local aimed = Config.Guns[item] ~= nil and holdGun(rig, item, pitch, viewEye(rig, pitch))

@@ -21,7 +21,9 @@
 --       within = (Vector3) -> boolean,   -- wander only to floor points this says yes to (a house's rooms)
 --       lines = { near = { ... }, bonk = { ... }, again = { ... } },  -- spoken in a bubble
 --       dress = (model) -> (),       -- weld on night-specific bits (caps, lanyards, sacks...)
---       onBonk = (player?, count, out: boolean) -> (),   -- out false: only staggered (`stagger`)
+--       onBonk = (player?, count, out: boolean, how: string?) -> (),   -- out false: only staggered
+--                                    -- (`stagger`), or a punch that only made them flinch; how
+--                                    -- "punch": bare hands (Bystanders.punch), else nil
 --       downTime = seconds,          -- how long a bonk keeps them down (default DOWN_TIME)
 --       stagger = seconds,           -- a bat blow (a bonk with no impulse: Items' swing) first only
 --                                    -- knocks them over this long; a second within STAGGER_WINDOW
@@ -36,6 +38,11 @@
 --   Bystanders.inFront(from, look, range) -> (Model?, distance)   standing ones (and staggered)
 --   Bystanders.bonk(model, from: Vector3, by: Player?, impulse: Vector3?) -> boolean   (a staggered
 --                                        one on the floor still: out)
+--   Bystanders.punch(model, from, by?, need, window) -> (landed, out)   bare hands (server/Items):
+--                                        the `need`th within `window` s of the one before is the
+--                                        bat's knockout; the ones before only make them flinch
+--   Bystanders.punched(model) -> (count, secondsLeft)   the punches on them that still count
+--                                        (model attribute Punches too, while there are any)
 --   Bystanders.say(model, text, seconds?)
 --   Bystanders.setPose(model, pose, seat?) · setHome(model, pos, wander?) · setLines(model, lines)
 --   Bystanders.walkTo(model, pos)
@@ -143,6 +150,8 @@ type B = {
 	downToken: number,
 	limp: Limp?,
 	bonks: number,
+	punches: number, -- (bare hands, Bystanders.punch: the ones that still count toward a knockout)
+	punchedUntil: number, -- (os.clock() till when they do)
 	nextMove: number,
 	moveUntil: number,
 	lastLine: number,
@@ -905,7 +914,7 @@ local function settleOut(b: B, token: number, tries: number)
 	end
 end
 
-function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vector3?): boolean
+function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vector3?, how: string?): boolean
 	local b = list[model]
 	if not b or not model.Parent then
 		return false
@@ -936,7 +945,7 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 		Net.Event:FireAllClients("BonkFx", b.root.Position, if by then by.DisplayName else "Someone", b.name)
 	end
 	if b.onBonk then
-		task.spawn(b.onBonk, by, b.bonks, not soft)
+		task.spawn(b.onBonk, by, b.bonks, not soft, how) -- (`how`: "punch" from Bystanders.punch)
 	end
 	local token = b.downToken
 	if soft then
@@ -948,6 +957,63 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 		end
 	end
 	return true
+end
+
+-- A punch (server/Items' bare hands; Config.Punch has `need` and `window`): a blow, but a light
+-- one. The `need`th to land on them, each within `window` seconds of the one before, is the bat's
+-- blow that knocks out (the bonk above, without a first blow that only knocks them over), and
+-- their onBonk is told as for that one, with how "punch". The punches before it only make them
+-- flinch: the hand's slap, a shove back, still on their feet. Each of those is a blow all the
+-- same to whoever watches for one: onBonk(by, count, false, "punch"), as for the bat's first, so
+-- the night's own code (the witnesses, the alarm, who they're after) sees an attack. Someone the
+-- bat has knocked over already is finished by the next punch, as by the bat's second.
+-- Returns (it landed, it knocked them out). Model attribute Punches: how many count so far.
+local FLINCH_PUSH = 8 -- studs/s a punch that doesn't knock out shoves them back
+function Bystanders.punch(model: Model, from: Vector3, by: Player?, need: number, window: number): (boolean, boolean)
+	local b = list[model]
+	if not b or not model.Parent or (b.down and (b.out or b.stagger == nil)) then
+		return false, false
+	end
+	local now = os.clock()
+	local n = (if now < b.punchedUntil then b.punches else 0) + 1
+	if n >= need or b.down then
+		b.punches, b.punchedUntil = 0, 0
+		model:SetAttribute("Punches", nil)
+		b.staggeredAt = now -- (as if the bat's first blow had landed: this one's the one that puts them out)
+		local hit = Bystanders.bonk(model, from, by, nil, "punch")
+		return hit, hit
+	end
+	b.punches, b.punchedUntil = n, now + window
+	model:SetAttribute("Punches", n)
+	b.bonks += 1
+	if not b.scripted then
+		b.humanoid:Move(Vector3.zero)
+		b.moveUntil = 0
+		b.nextMove = math.max(b.nextMove, now + 1.5)
+	end
+	local away = b.root.Position - from
+	away = Vector3.new(away.X, 0, away.Z)
+	away = if away.Magnitude > 0.1 then away.Unit else b.root.CFrame.LookVector * -1
+	b.root:ApplyImpulse(away * FLINCH_PUSH * b.root.AssemblyMass)
+	-- (The hand's slap as it is, lighter and sharper than the bat's crack, and a soft body impact.)
+	local torso = model:FindFirstChild("UpperTorso") :: BasePart?
+	local at = (torso or b.root).Position
+	sfx("Slap", at, { Volume = 0.7, PlaybackSpeed = 1.05, RollOffMinDistance = 5, RollOffMaxDistance = 70 })
+	sfx("N1RatHit", at, { Volume = 0.55, PlaybackSpeed = 1, RollOffMinDistance = 5, RollOffMaxDistance = 70 })
+	if b.onBonk then
+		task.spawn(b.onBonk, by, b.bonks, false, "punch")
+	end
+	return true, false
+end
+
+-- The punches on them that still count toward a knockout, and the seconds till they don't.
+function Bystanders.punched(model: Model): (number, number)
+	local b = list[model]
+	local left = if b then b.punchedUntil - os.clock() else 0
+	if not b or left <= 0 then
+		return 0, 0
+	end
+	return b.punches, left
 end
 
 -- Down for good (a night's own say: Career's residents and police take a bullet this way). The
@@ -1120,6 +1186,8 @@ function Bystanders.spawn(cf: CFrame, opts: { [string]: any }): Model?
 		downToken = 0,
 		limp = nil,
 		bonks = 0,
+		punches = 0,
+		punchedUntil = 0,
 		nextMove = os.clock() + 2 + math.random() * 4,
 		moveUntil = 0,
 		lastLine = -100,

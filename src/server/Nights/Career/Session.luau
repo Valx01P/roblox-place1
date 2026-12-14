@@ -1005,8 +1005,11 @@ end
 -- Studio: `night career phase Base|Heist`, `clock 6:40`, `sell`, `coins 500`, `town [seed]`,
 -- `shop [upgrades|gear|weapons|pranks]` (onto the stool, the store open at that section),
 -- `shopkey up|down|left|right|enter` (that key at the store), `hotbar [n]` (fill the hotbar to n
--- squares), `hotbarkey page|1..0|use|t|f|r|hold3|light` (the hotbar's page key, a square's number
--- key, one click, E, the button held 3 seconds, F).
+-- squares), `hotbarkey page|1..0|away|use|t|f|r|hold3|light` (the hotbar's page key, a square's
+-- number key (the square you're on: it's put away), whatever's in hand put away, one click, E, the
+-- button held 3 seconds, F), `hands [put|punch]` (what's in your hands and how the nearest person
+-- stands, the punches on them that count; `put`: empty hands; `punch`: they take one from you
+-- wherever you're facing: server/Items.debugHands).
 function Session.debug(player: Player, sub: string, arg: any): any
 	if sub == "town" then
 		return debugTown(arg)
@@ -1032,6 +1035,8 @@ function Session.debug(player: Player, sub: string, arg: any): any
 	elseif sub == "hotbarkey" then
 		Net.Event:FireClient(player, "HotbarKey", arg)
 		return "hotbarkey " .. tostring(arg)
+	elseif sub == "hands" then
+		return Game.Items.debugHands(player, arg)
 	elseif sub == "phase" then
 		local want = string.lower(tostring(arg or ""))
 		if want == "heist" and S.phase == "Base" then

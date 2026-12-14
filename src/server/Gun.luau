@@ -1527,6 +1527,7 @@ function Gun.rates(player: Player, seconds: number?): { [string]: any }
 		end
 	end
 	add("Bat")
+	add(Config.Hands) -- (a punch: Config.Punch)
 	for id in Config.Guns do
 		add(id)
 	end
