@@ -17,9 +17,11 @@
 --   a blast, an alarm, an axe on a door; a glimpse of you on it, too far off to be sure): "What
 --   was that?" (once a while: kit.maySay), they go and look, then search there a while, then back
 --   to the loop.
---   Seeing you plainly on the property (not fighting you): "Help!", they come over and keep you
---   in sight, and after RADIO_AFTER seconds of it they radio it in (Cops.dispatch(house,
---   "guard")) unless you take them down first.
+--   Seeing you plainly on the property: "Help!", the pistol comes out and they shoot (2026-12-14,
+--   SHOOT_ON_SIGHT: "security guards should try and shoot you once they realize you're on the
+--   property, on sight"), and after RADIO_AFTER seconds of it they radio it in
+--   (Cops.dispatch(house, "guard")) unless you take them down first. (Till then they only came
+--   over and kept you in sight, and shot at the armed and the violent: the next paragraph.)
 --   They fight whoever they see on the property with a weapon out close to them (a gun within
 --   ARMED_GUN, a bat or an axe within ARMED_MELEE) or at violence there (a shot, a blast, a
 --   blow), and whoever they see attack anyone of theirs (a guard, a resident), or who attacks
@@ -70,6 +72,12 @@ local FOV = 0.1 -- (dot with his facing: about 84 degrees either side)
 local FOV_ALERT = -0.35 -- (on edge: most of the way round)
 local CLOSE = 9 -- this close he notices you whichever way he faces
 local RADIO_AFTER = 4
+-- On sight (2026-12-14, the owner: "i changed my mind, security guards should try and shoot you
+-- once they realize you're on the property, on sight"): whoever he sees plainly on the property
+-- he fights, armed or not, and he still radios it in RADIO_AFTER seconds on. A glimpse is still
+-- a look first. false: the day before (the pistol only for a weapon out close to him or
+-- violence; anyone else on the property he kept in sight and called in).
+local SHOOT_ON_SIGHT = true
 local RADIO_GAP = 60
 local ARMED_GUN = 30
 local ARMED_MELEE = 10
@@ -927,7 +935,12 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 			-- whatever he's seen them do, he keeps them in sight and calls it in.)
 			if
 				kit.onPlot(site.house, g.seenPos)
-				and (violent or (a == "gun" and d <= ARMED_GUN) or ((a == "axe" or a == "bat") and d <= ARMED_MELEE))
+				and (
+					SHOOT_ON_SIGHT
+					or violent
+					or (a == "gun" and d <= ARMED_GUN)
+					or ((a == "axe" or a == "bat") and d <= ARMED_MELEE)
+				)
 			then
 				makeHostile(site, seen, g.seenPos)
 				fight(g, seen, t)
@@ -975,6 +988,13 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 			if t >= g.nextShot and d <= FIRE_RANGE then
 				g.nextShot = t + rng:NextNumber(FIRE_GAP[1], FIRE_GAP[2])
 				fire(g, target)
+			end
+			if SHOOT_ON_SIGHT then
+				-- (He calls it in as he did when he only watched: the static, the dispatch.)
+				g.watch += dt
+				if g.watch >= RADIO_AFTER and t - site.radioedAt > RADIO_GAP then
+					radio(g, t)
+				end
 			end
 		elseif t - g.lastSeenAt > LOSE then
 			-- Lost: a look round where you were, gun still out.
