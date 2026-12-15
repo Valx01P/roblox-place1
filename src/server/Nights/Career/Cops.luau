@@ -77,6 +77,9 @@
 --   a call or home, stops where it is for someone who killed an officer a moment ago, when its crew
 --   sees them from it, and they get out there (the hooks marked Cops.Intercept here). Off, a car
 --   under way sees nobody, as before.
+--   2026-12-15, COPS_ATTACK_MONSTERS (Career/CopMonsters, this file's helper): an officer on his
+--   feet shoots at any creature he sees, as he did only at the spell book's summoned creeps (the
+--   hooks marked Cops.VsMonsters here). Off, the police and the creatures ignore each other, as before.
 -- Officers are server/Bystanders bodies (scripted: this file moves them). Gun and Flame reach them
 -- through Bystanders' onShot; the bat, the axe and cars through its onBonk (which one is told by
 -- the attacker's equipped item, or the seat they're in). The bat only staggers them (HURT.Bat a
@@ -126,7 +129,8 @@
 --                                            arrest [hot] | cuff [n | win | reset | state] | burn | cleared |
 --                                            backup (and Wounds' wound | down | armor when init.luau
 --                                            doesn't load it; and Career/CopTiers' tier | tierstats |
---                                            dry | bench | ff; and Career/Intercept's intercept)
+--                                            dry | bench | ff; and Career/Intercept's intercept,
+--                                            Career/CopMonsters' copmonsters)
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -178,6 +182,13 @@ Cops.Tiers = require(script.Parent.CopTiers)
 -- is. Its hooks here: died and blowUp (who killed an officer), forget, slate.standDown, unitTick
 -- (a car that's driving), init, clear, debug. With the switch false none of them does anything.
 Cops.Intercept = require(script.Parent.Intercept)
+
+-- 2026-12-15: the police shoot at the creatures they see (Career/CopMonsters; the owner: "also i
+-- changed my mind , if any cops see a monster they should attack it"). Its switch,
+-- COPS_ATTACK_MONSTERS, and its numbers are at that file's top. A field, as Tiers is. Its hooks
+-- here: officerTick (after the summoned creeps' rule), fireAtCreep (the round, with its damage),
+-- init, clear, debug. With the switch false none of them does anything.
+Cops.VsMonsters = require(script.Parent.CopMonsters)
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
@@ -4303,12 +4314,16 @@ local function creepInSight(o: Officer): Model?
 	return best
 end
 
-local function fireAtCreep(o: Officer, model: Model)
+-- (COPS_ATTACK_MONSTERS, Career/CopMonsters: the same round at any creature. `damage`: what it
+-- takes off it, when not CREEP_DAMAGE; `reach`: how far a miss flies, for a gun with no range of
+-- its own. Returns whether it landed and whether that killed it.)
+local function fireAtCreep(o: Officer, model: Model, damage: number?, reach: number?): (boolean, boolean)
 	local r = model.PrimaryPart
 	if not r or o.state == "Dead" or not o.model.Parent or not model.Parent then
-		return
+		return false, false
 	end
 	local spec = o.spec
+	local far = (reach or spec.range) * 1.3
 	local aim = r.Position + Vector3.new(0, 0.5, 0)
 	local from = muzzle(o, aim)
 	local hit = lineClear(from, aim) and rng:NextNumber() < (CREEP_HIT[spec.creeps or spec.shooter] or 0.5)
@@ -4319,16 +4334,26 @@ local function fireAtCreep(o: Officer, model: Model)
 			* (1.5 + dist * 0.05)
 		local dir = (aim + spread - from).Unit
 		sightParams.FilterDescendantsInstances = bodies()
-		local ray = workspace:Raycast(from, dir * spec.range * 1.3, sightParams)
-		to = if ray then ray.Position else from + dir * spec.range * 1.3
+		local ray = workspace:Raycast(from, dir * far, sightParams)
+		to = if ray then ray.Position else from + dir * far
 	end
 	Net.Event:FireAllClients("CareerCops", "shot", from, to, hit, spec.sound or spec.gun)
 	if Game and Game.Noise then
 		Game.Noise.emit(from, 220, "Gunshot", nil)
 	end
+	local killedIt = false
 	if hit then
-		pcall(Game.Minions.damage, model, from, CREEP_DAMAGE, nil, { source = "Police", attacker = o.model })
+		local ok, dead = pcall(
+			Game.Minions.damage,
+			model,
+			from,
+			damage or CREEP_DAMAGE,
+			nil,
+			{ source = "Police", attacker = o.model }
+		)
+		killedIt = ok and dead == true
 	end
+	return hit, killedIt
 end
 
 -- True if he spent this tick on a creep.
@@ -4438,6 +4463,9 @@ local function officerTick(o: Officer, t: number, dt: number)
 	end
 	if creepFight(o, t) then
 		return -- (the spell book's creeps: see Summoned creeps)
+	end
+	if Cops.VsMonsters.ON and Cops.VsMonsters.fight(o, t) then
+		return -- (COPS_ATTACK_MONSTERS: a creature in his sights. Career/CopMonsters.)
 	end
 	local st = o.state
 	if (st == "Walk" or st == "Look" or st == "Post") and t >= o.nextRadio then
@@ -5501,6 +5529,7 @@ function Cops.clear()
 		Cops.Tiers.clear()
 	end
 	Cops.Intercept.clear()
+	Cops.VsMonsters.clear()
 	Bystanders.clear(GROUP)
 	if folder then
 		folder:Destroy()
@@ -6197,6 +6226,7 @@ function Cops.debug(d: { [string]: any })
 	-- throwback [n] | fear.)
 	Cops.Tiers.debug(d)
 	Cops.Intercept.debug(d) -- (Career/Intercept's own: intercept [on | off | kill [s] | forget | log])
+	Cops.VsMonsters.debug(d) -- (Career/CopMonsters' own: copmonsters [on | off | reset])
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.call, sub.cops, sub.pool, sub.wanted, sub.swat = d.call, d.cops, d.pool, d.wanted, d.swat
@@ -6344,6 +6374,23 @@ function Cops.init(a: any, b: any?)
 			etaOf = etaOf,
 			exitOf = exitOf,
 			fleet = fleet,
+		})
+	end
+	if Cops.VsMonsters.ON then
+		-- Career/CopMonsters works through these: this file's own helpers, by name.
+		Cops.VsMonsters.bind({
+			now = now,
+			rootOf = rootOf,
+			lineClear = lineClear,
+			face = face,
+			stand = stand,
+			dropCuff = dropCuff,
+			shoot = fireAtCreep,
+			isDown = Bystanders.isDown,
+			FOV = FOV,
+			game = function(): any
+				return Game
+			end,
 		})
 	end
 	-- A police car under a player's weapon (server/Gun: rounds, a fire bolt, a glob, the bat).
