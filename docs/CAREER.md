@@ -5699,3 +5699,58 @@ switch.
   script error. Not tried on the merged tree: the bomb launcher, the plasma grenade, the
   store, a second player. The console's only complaints were two store assets that fail to
   load (`203785492`, `1961206238`), which it also printed before these commits.
+- **Tiers 3 and 4 keep moving** (`HEAVY_MOBILE = true`, `Career/CopTiers.luau`; 2026-12-14).
+  The owner: "cops level 3 and above shouldnt just be standing by shooting you, they should
+  be moving around or have combat strategies as they know you're hostile and they want to
+  make it harder for themselves to get attacked by you or get killed as a group and they
+  ideally want to flank you and whatever else". What the Super SWAT and the elite now do:
+  the pinners (minigun, napalm) weave about their place, 13 degrees either side over 7 s and
+  5 studs nearer and further, and fire on the move; they still duck behind cover between
+  volleys (1.8 s) and come out where the weave has got to. A flanker who is round keeps
+  sweeping from your side to your back (160 degrees round) and back. No two of a unit come
+  within 9 studs of each other ("get killed as a group"). An officer with a player's live
+  grenade within 15 studs runs from it (the elite only once one of them has had his chance
+  to throw it back). At 35% of his plate an officer falls back 16 studs for 6 s, once, still
+  firing. One who has lost sight of you goes in to where you were and circles it (7 studs
+  off, 3 s) and does not wait at his place. One walking at something he cannot pass for
+  1.2 s steps 6 studs round it. Tiers 3 to 5 walk at once out of the truck, where they stood
+  2 to 3 s beside it. Not changed: the flamethrower stands for the 2.1 s of his spray; aim,
+  rate of fire and damage ("accuracy however doesnt improve among cops"); tier 5, which
+  already moved in rings, its launcher officers far off by the owner's word. Measured in the
+  agent's window over 90 s a run, the longest any pursuing officer stayed within 2 studs of
+  one spot: tier 3 against a standing player 52 to 74 s before and 2.9 s after, against a
+  walking one 11.0 and 2.2; tier 4 standing 11 to 44 s and 2.4, walking 8.8 and 2.0. A
+  minigun officer walked 129 to 162 studs in 90 s before and 631 to 654 after. Rounds landed
+  a second stayed where they were (tier 3: 0.43 to 0.49 before, 0.37 after; tier 4: 0.31 to
+  0.38 and 0.26). Two grenades at an officer's feet: "officers ran from them 26 ticks"; one
+  shot down to 4 of 12 was 17 studs off and 32 studs off 1.5 s later. Not seen live there:
+  the elite waiting for a thrown-back grenade before running. `false`: the tactics as they
+  were.
+- **`night career dry on` covers the gunship's bolts** (no switch: the debug hook only).
+  Police rounds counted, not felt, now includes them: in the agent's window 30 bolts, 12 on
+  the test player, no health lost; with it off the next pass's four took 4% each.
+- **Tiers 3 and 4 moving, on the merged tree (lead, 2026-12-14).** Both commits went onto
+  master without a conflict; the four checks passed (180 files). Seen in the lead's window
+  with a tier 3 unit after a standing test player, sampled every half second for 24 s: the
+  four officers walked 181, 157, 144 and 127 studs, and the longest any of them stayed
+  within 2 studs of one spot was 2.0 s (the others 0.5, 1.0 and 1.5); `tierstats` over 77 s
+  read 279 rounds, 16 landed (0.21 a second), "officers who stepped round something 2",
+  six sprays; the console had no script error. Not tried on the merged tree: tier 4, a
+  grenade at their feet, the fall-back, the switch off.
+- **How long a lone player on foot lasts against each tier (the agent's trials, for the
+  owner to weigh).** Walking a 16-stud circle (no sprint), 100 hp, timed from the unit's
+  first attack: tier 1: 1.1, 3.3 and 4.2 s; tier 2: 1.6 and 6.3 s; tier 3: 3.9, 4.0 and
+  8.6 s; tier 4: 2.5, 8.5 and 9.3 s; tier 5: 7.4, 9.2 and 10.4 s. Two or three trials each.
+  It is the wound rule that ends it, the same at every tier (`Wounds.luau`: the first police
+  round wounds to 35%, a lone player's second kills; `BASE.Police 0.30`), not anything a
+  tier adds; sprinting cuts a round's chance by 30%, which the walking test player did not
+  have. Nothing was tuned.
+- **Open ends from the police tiers, not acted on.** `Career/CopTiers.luau` has 195 of
+  Luau's 200 top-level locals: the next additions there need a table or a new module. Tiers
+  1 and 2 still stand 2 to 3 s beside their car after getting out (the humanoid's
+  `FallingDown` state). Under `POLICE_NO_SELF_HARM` a police car's wreck no longer kills the
+  officers round it. Never run live in the off position: `ELITE_TIER`, `TESLA`, `PLASMA`,
+  `PRISM_TIER`, `PRISM_FIELD`, `HEAVY_NO_ARREST`, `POLICE_NO_SELF_HARM`, `TIER_RESET`,
+  `PRISM_ROCKET`, `PRISM_BOMB`, `LASER_MINIGUN`, `LASER_RIFLE`, `LASER_RED`, `HELI_GUNSHIP`,
+  `HELI_TIER = 3`. The police's rotor loop, electric crack, coil whine, laser zap, rocket
+  motor, energy blast and gunship gun are stand-in sounds.
