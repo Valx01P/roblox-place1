@@ -1,5 +1,6 @@
 -- ModuleScript → ReplicatedStorage.Shared.Nights.Career
--- The game (shown as Night Shift): career mode, night heists. Pure data (no requires): merged
+-- The game (shown as Night Shift): career mode, night heists. Pure data (no requires but the
+-- prices, Shared.Economy, which requires nothing): merged
 -- into Config / Sounds at boot, plus the gear's attribute helpers (A, phase 2: they only read and
 -- write player attributes). The contract between its parts is docs/CAREER.md.
 --
@@ -8,6 +9,10 @@
 local function id(n: number): string
 	return "rbxassetid://" .. n
 end
+
+-- (The one require: Shared.Economy, plain numbers that require nothing: what the gear and the
+-- upgrades below cost now. Each row keeps the price it was written with: Economy.PRICES.)
+local Economy = require(script.Parent.Parent.Economy)
 
 -- The scooter's tricks, made simple (2026-12-14, the owner: "for the skate board tricks, there
 -- shouldn't be all these other commands, its just you press space while you're already up and you
@@ -1498,6 +1503,9 @@ if ARSENAL then
 		cap = ARSENAL_GRENADE.cap,
 	})
 end
+-- (Shared.Economy's prices over every row above, the packs' and the plasma grenades' too. With
+-- Economy.PRICES off nothing changes: each price is the one its row was written with.)
+Economy.gear(GEAR)
 local GEAR_BY_ID: { [string]: any } = {}
 for _, g in GEAR do
 	GEAR_BY_ID[g.id] = g
@@ -1835,6 +1843,8 @@ local UPGRADES = {
 		prices = { 280 },
 	},
 }
+
+Economy.upgrades(UPGRADES) -- (Shared.Economy's prices a level over the rows' own: Economy.PRICES)
 
 -- The player attribute an upgrade's level lives in: "Career<Id>", or its `attr` (Armor's).
 local function upgradeAttr(uid: string): string

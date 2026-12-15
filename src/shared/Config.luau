@@ -1,6 +1,9 @@
 -- ModuleScript → ReplicatedStorage.Shared.Config
 -- Every tunable number in the game lives here so balancing never means hunting through logic.
 
+-- (Plain numbers that require nothing: the economy's prices, laid over the game's own at the foot.)
+local Economy = require(script.Parent.Economy)
+
 local Config = {}
 
 Config.GameName = "Lights Out" -- working title (the Roblox listing carries the real name)
@@ -1308,6 +1311,15 @@ for _, night in Config.Nights do
 		end
 	end
 end
+
+-- The economy (Shared.Economy, 2026-12-14) ---------------------------------------------------------
+-- Its prices over the game's own, now that every gun is in (a night's too): each gun's and each
+-- gun light's Price, each prank's Packs. Every row keeps its old number as `Was`. Economy.PRICES
+-- off: nothing changes. (Career's gear and upgrades take theirs in Shared.Nights.Career, which
+-- can't require Config.)
+Economy.priced(Config.Gear, Economy.Prices.Guns)
+Economy.priced(Config.Perks, Economy.Prices.Perks)
+Economy.pranks(Config.Shop)
 
 function Config.getDifficulty(mode: string?)
 	return Config.Difficulty[mode or Config.DefaultNight] or Config.Difficulty[Config.DefaultNight]
