@@ -6488,3 +6488,65 @@ switch.
   unchanged (the agent sold the same load for the same three ways). Not tried: two players,
   the town brawl at 7 AM, selling by carrying each thing to the crate by hand. `false`
   (needs PHYSICAL): the haul is heaped behind the ramp at base, as before.
+- **The helicopter is steered by the view, as the rotor pack** (`LookFly = true` in the
+  `CHOPPER` table, `src/shared/Nights/Career.luau`; the server's and the client's
+  `Career/Chopper.luau`; agent, commits `d1d6848` and `0cf76d0`). The owner: "also i know
+  how to go higher on the airplane, but not lower, maybe make it like flying the helicopter
+  backpack". W flies along the line the view looks down: look below level and it comes
+  down that line, look above and it climbs, a look within 3 degrees of level flies level.
+  A and D slide it sideways (35 studs/s) and the nose follows the view; Space is up, C or
+  Left Ctrl down (they were before as well: the hint now says so), Left Alt held keeps the
+  line while the view looks elsewhere. Asked down near the ground it slows along the
+  ground too. The card's hint reads "W where you look · Space up · C down · E out". Seen
+  live by the lead with real keys: Space 3 s took it from 21 to 144 studs up; W with the
+  view level held 144 at 110 studs/s; W with the view 20 degrees down sank at 32 studs/s
+  while going 105 along; D slid it 51 studs with the nose unmoved; C set it down; the view
+  turned right round and W flew it back the other way. The agent flew the switch off with
+  real keys: W S fly, A D turn, the view steers nothing. Not tried: a gamepad, touch, a
+  second player in a seat, cargo in flight, the ceiling and the town's edge. `false`: W S
+  fly and A D turn, as before.
+- **The helicopter flies through the neighbourhood's unseen walls** (`passes`, the
+  server's `Career/Chopper.luau`; agent, commit `66e6d83`; no switch: drop the nine lines
+  to have the walls solid to it again). The four `Boundary` walls that keep people on foot
+  in are unseen and reach 70 studs up; the helicopter's own casts met them, so one came
+  down into a wall nobody can see and lost 76 of its 100. A flight is kept in by the
+  town's own box, which reaches past them, and over 70 studs it crossed them already. Seen
+  live by the lead: 45 studs up at 110 studs/s through where the west wall stands, nothing
+  taken off it. As before, a helicopter set down outside the walls leaves whoever gets out
+  outside them.
+- **People in the rooms of far buildings cast no shadow on your screen**
+  (`FAR_PEOPLE_CAST_NO_SHADOW = true`, `src/client/Nights/Career/Cull.luau`; agent,
+  commits `2aae034`, with the measuring tools in `5b62ce5` and `88662d6`: `night career
+  perf [seconds]`, `tools/perf/`). The owner: "also sometimes, the game is just a bit
+  laggy when we're inside buildings so if there's any clever optimizations we can make,
+  that'd be great, max players in a single game would be 4 of course". What was found
+  (seed 424242, standing still): in a room the shadow maps are most of what is drawn,
+  about 1,200 draw calls and 1.4 to 1.9 million triangles a frame against a few hundred
+  draw calls for the picture. About 70% of that is the building's own lamps, each drawing
+  its whole shadow map again every frame while anything moves within its reach (a resident
+  breathing two rooms away); a quarter is the moon's map, which covers everyone in town.
+  Scripts are small (under 1 ms a frame on each side). This change takes only the people
+  in the rooms of buildings over 110 studs from the camera out of the shadow maps, on this
+  client only, and puts them back inside 80; nobody is hidden and nothing goes to the
+  server. Seen live by the lead: at the truck 492 and 486 shadow draw calls with it held
+  off, 356 and 361 with it on (0.77 to 0.50 million triangles); in a room of the rich
+  house 1,260 and 1,295 off, 1,228 and 1,238 on, so indoors, where the owner feels it, it
+  does next to nothing. 70 people held shadowless, every one in a room of a far building,
+  none outdoors or near, all put back with the script's attribute `Off` set; the room's
+  picture is the same either way. Render time did not move. Not shipped because they
+  change the look: loot and small meshes casting no shadow indoors (the agent measured 35%
+  fewer shadow draw calls and half the triangles with every mesh within 120 studs not
+  casting), far buildings' lamps without shadows (their light would come through walls).
+  Not measurable here: a real frame rate and GPU time (a test window runs in the
+  background at 15 frames a second, among five other Studio windows on one Mac, which the
+  agent measured to add a quarter to a third to render time on their own). `false`: the
+  module does nothing.
+- **A heist crew is four** (`Config.MaxPartySize = 4` and `Config.NightPartySize = {
+  Career = 4 }`, `src/shared/Config.luau`; lead, commit `30a7ae3`). From the same sentence
+  of the owner's: "max players in a single game would be 4 of course". It was five since
+  2026-12-11 ("alone or with up to 4 friends"); put 5 back in both lines for that. Seen
+  live: each lobby truck holds `MaxPlayers = 4` and the lobby's line reads "Walk into a
+  truck to start a night (up to 4)". The trucks keep five places to stand. The agent's
+  `Players.MaxPlayers = 4` in the project file was left out: the lobby is the same place,
+  so it would hold four people in all, and a published place's limit is set in the Creator
+  Hub, not by the file. Not tried: a fifth player turned away (it takes five clients).
