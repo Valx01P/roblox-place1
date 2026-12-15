@@ -495,6 +495,7 @@ local DESC_SIZES = { Theme.ReadSize, 16, 15, 14, 13 } -- (a longer line than fit
 local STORE_ARM = 0.7 -- seconds after it opens before a key counts (it's still coming up)
 local ORDER_GAP = 0.45 -- seconds between Enter's orders (the server takes one every 0.4)
 local STORE_KEYS = "CareerStoreKeys"
+local TILL_BUTTON_W = 156 -- (Config.RobuxBuy: the till's two buttons, each this wide)
 local CHROME = Color3.fromRGB(32, 32, 36)
 local ADDRESS = Color3.fromRGB(24, 24, 27)
 local PAGE = Color3.fromRGB(17, 16, 18)
@@ -509,6 +510,7 @@ type Entry = {
 	row: TextButton,
 	page: Frame,
 	press: (byKey: boolean, pad: boolean?) -> (),
+	robux: () -> (), -- (its Robux button's click, Config.RobuxBuy: nothing while it isn't showing)
 }
 
 local storeGui: ScreenGui
@@ -722,6 +724,7 @@ type CardOpts = {
 	icon: string?, -- (Config.IconImages: else its own model, else the name stands in)
 	model: string?, -- (the item whose own model shows with no icon: UI/ItemView)
 	check: boolean?, -- (a "Bring tonight" box in the status's place)
+	buy: { kind: string, id: string }?, -- (the thing as an order names it: its Robux button, Config.RobuxBuy)
 }
 type CardParts = {
 	frame: GuiObject, -- (the row: hidden, the item's gone from the list)
@@ -978,10 +981,52 @@ local function card(
 		BackgroundColor3 = C.Panel,
 		Parent = till,
 	})
+	-- Config.RobuxBuy (2026-12-15, the owner: "there should be a button on the website to buy with
+	-- either robux or cash"): the thing's Robux button, at ORDER's right while the thing is on
+	-- Robux sale (Config.robuxOffer; the refresh below lays the two out). ORDER then reads the cash
+	-- price and this one the Robux price, green and marked, so which is which is plain. Its click
+	-- is the request "RobuxBuy" (server/Trolls.robuxBuy: Roblox's purchase prompt for that thing).
+	local robuxButton: TextButton? = nil
+	if Config.RobuxBuy and opts.buy then
+		robuxButton = Theme.robuxButton({
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -12, 0.5, 0),
+			Size = UDim2.fromOffset(TILL_BUTTON_W, 44),
+			Font = Theme.Title,
+			TextSize = 20,
+			Visible = false,
+			Parent = till,
+		})
+	end
+	local function robuxPress()
+		local buy = opts.buy
+		if robuxButton and robuxButton.Visible and buy then
+			click()
+			showToast("Robux order · " .. opts.name)
+			Net.Request:FireServer("RobuxBuy", buy.kind, buy.id)
+		end
+	end
 	-- ORDER, by the button or by Enter (`byKey`). With nothing to order (it's yours, maxed, full)
 	-- or not enough cash the button's dimmed or gone and a click does nothing; Enter says which,
 	-- where "Order placed" would go.
+	-- With its Robux button showing (Config.RobuxBuy): the cash button orders for cash, and short
+	-- of it says how short, the line Enter always gave (the store's own "not enough": the game's
+	-- line is drawn under this window) and nothing more; Enter and a pad's A order for cash when
+	-- there's enough, and press the Robux button when there isn't.
 	local function press(byKey: boolean, pad: boolean?)
+		if robuxButton and robuxButton.Visible then
+			local price = button:GetAttribute("Price")
+			local short_ = type(price) == "number" and coins() < price
+			if short_ and byKey then
+				robuxPress()
+			elseif short_ then
+				showToast(string.format("%s · %s short", opts.name, commas(math.max(0, price - coins()))))
+			else
+				click()
+				onOrder()
+			end
+			return
+		end
 		if button.Visible and button.Active and button:GetAttribute("Offer") == true and (pad or not byKey) then
 			-- (Short, and a pack covers it: the button reads GET CASH. Its click, or a pad's A, asks
 			-- for Roblox's purchase prompt, the order going with it. A keyboard key never does:
@@ -1005,6 +1050,9 @@ local function card(
 	button.MouseButton1Click:Connect(function()
 		press(false)
 	end)
+	if robuxButton then
+		robuxButton.MouseButton1Click:Connect(robuxPress)
+	end
 	local parts: CardParts = { frame = row, status = status, button = button, desc = desc }
 	if opts.check then
 		local box = Theme.new("TextButton", {
@@ -1048,8 +1096,15 @@ local function card(
 		parts.tick = tick
 	end
 
-	local entry: Entry =
-		{ section = shelf.Name, order = order, name = opts.name, row = row, page = page, press = press }
+	local entry: Entry = {
+		section = shelf.Name,
+		order = order,
+		name = opts.name,
+		row = row,
+		page = page,
+		press = press,
+		robux = robuxPress,
+	}
 	table.insert(entries, entry)
 	row.MouseButton1Click:Connect(function()
 		if picked[entry.section] ~= entry then
@@ -1075,7 +1130,42 @@ local function card(
 		local price = button:GetAttribute("Price")
 		local count = button:GetAttribute("Count")
 		local wallet = coins()
-		if type(price) == "number" then
+		-- (Config.RobuxBuy: is this thing on Robux sale, and for how much. Never without a cash price.)
+		local forRobux: number? = nil
+		if robuxButton and opts.buy and type(price) == "number" then
+			local _, shown = Config.robuxOffer(player, opts.buy.kind, opts.buy.id)
+			forRobux = shown
+		end
+		if robuxButton then
+			robuxButton.Visible = forRobux ~= nil
+		end
+		button.Size = UDim2.fromOffset(if forRobux then TILL_BUTTON_W else 170, 44)
+		button.Position = UDim2.new(1, if forRobux then -(12 + TILL_BUTTON_W + 8) else -12, 0.5, 0)
+		priceHead.Size = UDim2.fromOffset(if forRobux then 172 else 160, 14)
+		if type(price) == "number" and forRobux and robuxButton then
+			-- The two buttons, side by side: the cash price on ORDER's (dimmed when the wallet's
+			-- short, and still pressed: it says how short), the Robux price on the green one. The
+			-- key that orders sits on the one Enter presses now. How short you are goes up beside
+			-- PRICE: the buttons have taken its place.
+			local short_ = wallet < price
+			local key = orderKey()
+			local hint = if key ~= ""
+				then string.format('  <font size="13" color="%s">%s</font>', MUTED_HEX, key)
+				else ""
+			priceHead.Text = (if type(count) == "number" then string.format("PRICE FOR %d", count) else "PRICE")
+				.. (if short_ then " · " .. commas(price - wallet) .. " SHORT" else "")
+			priceText.Text = commas(price)
+			priceText.TextColor3 = OFF
+			priceText.Position = UDim2.fromOffset(14, 21)
+			short.Text = ""
+			button:SetAttribute("Offer", nil)
+			button.Visible = true
+			setButton(button, commas(price) .. (if short_ then "" else hint), not short_)
+			button.Active = true
+			robuxButton.Text = Theme.robuxText(forRobux, 13, if short_ then hint else "")
+			tag.Text = commas(price)
+			tag.TextColor3 = if short_ then MUTED else OFF
+		elseif type(price) == "number" then
 			priceHead.Text = if type(count) == "number" then string.format("PRICE FOR %d", count) else "PRICE"
 			priceText.Text = commas(price)
 			priceText.TextColor3 = OFF
@@ -1451,7 +1541,12 @@ local function buildShop()
 	-- Upgrades: a level at a time, kept for good.
 	local up = section(body, "UPGRADES")
 	for i, u in Shared.Upgrades do
-		local opts = { name = u.name, desc = u.desc, icon = Config.IconImages["Career" .. u.id] }
+		local opts = {
+			name = u.name,
+			desc = u.desc,
+			icon = Config.IconImages["Career" .. u.id],
+			buy = { kind = "Upgrade", id = u.id },
+		}
 		card(up, i, opts, function(c)
 			local lv = tonumber(player:GetAttribute(Shared.upgradeAttr(u.id))) or 0
 			local top = #u.prices
@@ -1476,6 +1571,7 @@ local function buildShop()
 			icon = Config.IconImages["Career" .. g.id] or (g.hotbar and Config.IconImages[g.hotbar]),
 			model = g.id, -- (no picture: the thing itself, where there's a still copy of it: the flying packs)
 			check = g.kind == "tool" or g.kind == "basic",
+			buy = { kind = "Gear", id = g.id },
 		}
 		card(gear, i, opts, function(c)
 			local owned = Shared.owns(player, g.id)
@@ -1536,6 +1632,7 @@ local function buildShop()
 			icon = Config.IconImages[gun.Id],
 			model = gun.Id,
 			check = true, -- (its "Bring tonight" box once it's yours)
+			buy = { kind = "Gun", id = gun.Id },
 		}
 		card(guns, i, opts, function(c)
 			local owned = player:GetAttribute(Config.gearAttr(gun.Id)) == true
@@ -1560,7 +1657,12 @@ local function buildShop()
 	for i, perk in Config.Perks do
 		local title = tostring(perk.Title or perk.Name)
 		title = string.upper(string.sub(title, 1, 1)) .. string.sub(title, 2)
-		local opts = { name = title, desc = perk.Description or "", icon = Config.IconImages[perk.Id] }
+		local opts = {
+			name = title,
+			desc = perk.Description or "",
+			icon = Config.IconImages[perk.Id],
+			buy = { kind = "Perk", id = perk.Id },
+		}
 		card(guns, 40 + i, opts, function(c)
 			local owned = player:GetAttribute(Config.gearAttr(perk.Id)) == true
 			c.status.Text = "Kept for good"
@@ -1576,6 +1678,7 @@ local function buildShop()
 		name = "Box of rounds",
 		desc = string.format("%d rounds for the pistol.", pack.Count),
 		icon = Config.IconImages.Ammo,
+		buy = { kind = "Ammo", id = "Pistol" },
 	}
 	if Config.Economy.AMMO then
 		-- Shared.Economy's AMMO (2026-12-14, the owner: "each gun you can buy ammo, dependent on the
@@ -1597,6 +1700,7 @@ local function buildShop()
 					gun.Cap
 				),
 				icon = Config.IconImages.Ammo,
+				buy = { kind = "Ammo", id = gun.Id },
 			}
 			card(guns, 50 + i, opts, function(c)
 				c.frame.Visible = player:GetAttribute(Config.gearAttr(gun.Id)) == true
@@ -1800,6 +1904,13 @@ local function storeKey(name: string)
 		local e = picked[shownSection]
 		if e and e.row.Visible then
 			e.press(false)
+		end
+	elseif name == "robux" then
+		-- (...and on its Robux button, Config.RobuxBuy: `career shopkey robux`)
+		refreshShop()
+		local e = picked[shownSection]
+		if e and e.row.Visible then
+			e.robux()
 		end
 	elseif name == "back" then
 		closeComputer()

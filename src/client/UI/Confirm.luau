@@ -13,6 +13,16 @@
 -- the price Roblox's own. Its click (or a pad's A) sends "GetCoins" with the request BUY would
 -- have sent: server/Trolls opens Roblox's purchase prompt and buys the thing when the cash lands.
 -- A keyboard key never does: Enter and E close the card as they always did on this one.
+-- Config.RobuxBuy (2026-12-15, the owner: "a button ... to buy with either robux or cash, if you
+-- press enter and have enough cash it buys it, otherwise gives you the buy with roblox option, but
+-- you could also just click a button to buy for the cash or with roblox"): a gun, a gun light or
+-- the pistol's rounds on Robux sale (Config.robuxOffer) has three buttons in the row: its cash
+-- price (BUY's place and look; dimmed when there isn't the cash, the card saying so), its price in
+-- Robux (green, marked), and NO. The cash one sends the usual request; the Robux one sends
+-- "RobuxBuy" (server/Trolls.robuxBuy: Roblox's purchase prompt for that thing). Enter, E and a
+-- pad's A press the cash one with enough cash and the Robux one without; the key's shown on the
+-- one it presses. The pack of cash above isn't offered then. A thing not on Robux sale: the card
+-- as it always was.
 -- The cursor is free while it's up (a visible Modal button). Enter / E buy, Escape / Backspace
 -- don't; gamepad A / B; or tap the buttons. Never in a cutscene, while hidden or over another
 -- panel. A press in its first moments doesn't count, one BUY sends one request, and a "no" to an
@@ -56,6 +66,8 @@ local PENDING = 2 -- just bought: not offered again while the server catches up
 local GOLD = Color3.fromRGB(220, 190, 120)
 local BUY_BACK = Color3.fromRGB(48, 38, 26)
 local MUTED_HEX = "#968c82" -- (Theme.Colors.Muted)
+local ROW_GAP = 8 -- (between the three buttons of a Config.RobuxBuy card)
+local NO_W = 70 -- (...and its NO)
 
 local trollById: { [string]: any } = {}
 for _, troll in Config.Shop do
@@ -71,6 +83,9 @@ type View = {
 	get: (() -> ())?, -- short, and a Robux pack covers it: its button's click ("GetCoins")
 	getText: string?, -- ..."GET $2,500"
 	getRobux: number?, -- ...and its price in Robux, small beside it
+	price: number?, -- Config.RobuxBuy, the thing on Robux sale: its cash price, on the cash button
+	robux: number?, -- ...its price in Robux, on the Robux button
+	buy: (() -> ())?, -- ...and that button's click ("RobuxBuy")
 	still: () -> boolean, -- false once there's nothing left to offer (bought, found more...)
 }
 type Offer = { id: string, how: string, view: View, onBought: (() -> ())? }
@@ -92,6 +107,7 @@ local question: TextLabel
 local detail: TextLabel
 local balance: TextLabel
 local buyButton: TextButton
+local robuxButton: TextButton
 local noButton: TextButton
 local cursor: TextButton
 
@@ -135,6 +151,20 @@ local function withOffer(view: View, price: number, action: string, a: any, b: a
 		view.getRobux = robux
 		view.get = function()
 			Net.Request:FireServer("GetCoins", action, a, b)
+		end
+	end
+	return view
+end
+
+-- Config.RobuxBuy: `view` with the thing's Robux button, if it's on Robux sale (Config.robuxOffer:
+-- `kind`, `id` as an order names it; `price`: its cash price). Nothing's added when it isn't.
+local function withRobux(view: View, kind: string, id: string, price: number): View
+	local _, shown = Config.robuxOffer(player, kind, id)
+	if shown then
+		view.price = price
+		view.robux = shown
+		view.buy = function()
+			Net.Request:FireServer("RobuxBuy", kind, id)
 		end
 	end
 	return view
@@ -212,15 +242,20 @@ local function viewFor(id: string, how: string): View?
 			return not Config.has(player, id)
 		end
 		if wallet < gun.Price then
-			return withOffer({
-				question = "Not enough cash.",
-				detail = string.format("The %s costs %s.", gun.Name, Config.money(gun.Price)),
-				picture = Config.IconImages[id],
-				model = id,
-				still = still,
-			}, gun.Price, "BuyGear", id, nil)
+			return withRobux(
+				withOffer({
+					question = "Not enough cash.",
+					detail = string.format("The %s costs %s.", gun.Name, Config.money(gun.Price)),
+					picture = Config.IconImages[id],
+					model = id,
+					still = still,
+				}, gun.Price, "BuyGear", id, nil),
+				"Gun",
+				id,
+				gun.Price
+			)
 		end
-		return {
+		return withRobux({
 			question = string.format("Buy the %s for %s?", gun.Name, Config.money(gun.Price)),
 			detail = gun.Description or "",
 			picture = Config.IconImages[id],
@@ -229,7 +264,7 @@ local function viewFor(id: string, how: string): View?
 				Net.Request:FireServer("BuyGear", id)
 			end,
 			still = still,
-		}
+		}, "Gun", id, gun.Price)
 	end
 	local perk = Config.PerkById[id]
 	if perk then
@@ -240,15 +275,20 @@ local function viewFor(id: string, how: string): View?
 			return not Config.ownsPerk(player, id)
 		end
 		if wallet < perk.Price then
-			return withOffer({
-				question = "Not enough cash.",
-				detail = string.format("The %s costs %s.", perk.Title, Config.money(perk.Price)),
-				picture = Config.IconImages[id],
-				model = id,
-				still = still,
-			}, perk.Price, "BuyPerk", id, nil)
+			return withRobux(
+				withOffer({
+					question = "Not enough cash.",
+					detail = string.format("The %s costs %s.", perk.Title, Config.money(perk.Price)),
+					picture = Config.IconImages[id],
+					model = id,
+					still = still,
+				}, perk.Price, "BuyPerk", id, nil),
+				"Perk",
+				id,
+				perk.Price
+			)
 		end
-		return {
+		return withRobux({
 			question = string.format("Buy the %s for %s?", perk.Name, Config.money(perk.Price)),
 			detail = perk.Description,
 			picture = Config.IconImages[id],
@@ -257,7 +297,7 @@ local function viewFor(id: string, how: string): View?
 				Net.Request:FireServer("BuyPerk", id)
 			end,
 			still = still,
-		}
+		}, "Perk", id, perk.Price)
 	end
 	if id == "Ammo" then
 		local pack = Config.AmmoPack
@@ -269,14 +309,19 @@ local function viewFor(id: string, how: string): View?
 			return rounds() == have
 		end
 		if wallet < pack.Price then
-			return withOffer({
-				question = "Not enough cash.",
-				detail = string.format("%d rounds cost %s.", pack.Count, Config.money(pack.Price)),
-				picture = Config.IconImages.Ammo,
-				still = still,
-			}, pack.Price, "BuyAmmo", nil, nil)
+			return withRobux(
+				withOffer({
+					question = "Not enough cash.",
+					detail = string.format("%d rounds cost %s.", pack.Count, Config.money(pack.Price)),
+					picture = Config.IconImages.Ammo,
+					still = still,
+				}, pack.Price, "BuyAmmo", nil, nil),
+				"Ammo",
+				"Pistol",
+				pack.Price
+			)
 		end
-		return {
+		return withRobux({
 			question = if have <= 0
 				then string.format("Out of rounds. Buy %d for %s?", pack.Count, Config.money(pack.Price))
 				else string.format("Buy %d rounds for %s?", pack.Count, Config.money(pack.Price)),
@@ -286,7 +331,7 @@ local function viewFor(id: string, how: string): View?
 				Net.Request:FireServer("BuyAmmo")
 			end,
 			still = still,
-		}
+		}, "Ammo", "Pistol", pack.Price)
 	end
 	return nil
 end
@@ -354,7 +399,32 @@ local function render(view: View)
 	local buttonY = cardH - PAD - BUTTON_H
 	buyButton.Position = UDim2.fromOffset(PAD, buttonY)
 	buyButton.Size = UDim2.fromOffset(half, BUTTON_H)
-	if view.send then
+	buyButton.TextTransparency = 0
+	buyButton.AutoButtonColor = true
+	robuxButton.Visible = false
+	if view.robux and view.buy then
+		-- (Config.RobuxBuy: the cash price, the Robux price, NO. The key's on the one it presses:
+		-- the cash button with enough cash, the Robux one without, the cash one then dimmed.)
+		local each = math.floor((W - PAD * 2 - ROW_GAP * 2 - NO_W) / 2)
+		local can = view.send ~= nil
+		buyButton.Visible = true
+		buyButton.Size = UDim2.fromOffset(each, BUTTON_H)
+		buyButton.Text = caption(Config.money(view.price or 0), if can then buyKey else "")
+		buyButton.TextTransparency = if can then 0 else 0.5
+		buyButton.AutoButtonColor = can
+		robuxButton.Visible = true
+		robuxButton.Position = UDim2.fromOffset(PAD + each + ROW_GAP, buttonY)
+		robuxButton.Size = UDim2.fromOffset(each, BUTTON_H)
+		robuxButton.Text = Theme.robuxText(
+			view.robux,
+			11,
+			if can or buyKey == "" then "" else string.format('  <font size="12">%s</font>', buyKey)
+		)
+		noButton.Text = caption("NO", noKey)
+		noButton.TextColor3 = C.Muted
+		noButton.Position = UDim2.fromOffset(PAD + (each + ROW_GAP) * 2, buttonY)
+		noButton.Size = UDim2.fromOffset(W - PAD * 2 - (each + ROW_GAP) * 2, BUTTON_H)
+	elseif view.send then
 		buyButton.Visible = true
 		buyButton.Text = caption("BUY", buyKey)
 		noButton.Text = caption("NO", noKey)
@@ -411,14 +481,34 @@ end
 -- BUY (yes) or NO / OK. `force` skips the moment after it opens when presses don't count.
 -- `pressed`: it was the button itself (a click, a tap, a pad's A), not a keyboard key: all the
 -- Robux offer's GET answers to.
-local function answer(yes: boolean, force: boolean?, pressed: boolean?)
+-- `how` (Config.RobuxBuy's card, a thing on Robux sale): "cash", the cash button's own click: it
+-- buys with enough cash, and without it does nothing (it's dimmed, and the card says "Not enough
+-- cash."); "robux", the Robux button's: the purchase prompt. With neither (a key, a pad's A): yes
+-- is the cash button with enough cash and the Robux one without.
+local function answer(yes: boolean, force: boolean?, pressed: boolean?, how: string?)
 	local o = current
 	if not o or (not force and os.clock() - openedAt < ARM) then
 		return
 	end
+	local robux = false
+	if o.view.buy then
+		if how == "robux" or (yes and how ~= "cash" and not o.view.send) then
+			robux = true
+		elseif how == "cash" and not o.view.send then
+			return
+		end
+	elseif how == "robux" then
+		return
+	end
 	Confirm.close()
 	local send = o.view.send
-	if yes and pressed and not send and o.view.get then
+	if robux and o.view.buy then
+		bought[o.id] = os.clock()
+		if deps.Audio then
+			deps.Audio.play("Click", { Volume = 0.35, PlaybackSpeed = 0.8 })
+		end
+		o.view.buy()
+	elseif yes and pressed and not send and o.view.get then
 		bought[o.id] = os.clock()
 		if deps.Audio then
 			deps.Audio.play("Click", { Volume = 0.35, PlaybackSpeed = 0.8 })
@@ -580,13 +670,28 @@ function Confirm.init(dependencies)
 		Text = "NO",
 		Parent = panel,
 	})
+	robuxButton = Theme.robuxButton({
+		Position = UDim2.fromOffset(PAD, cardH - PAD - BUTTON_H),
+		Size = UDim2.fromOffset((W - PAD * 2 - 10) / 2, BUTTON_H),
+		TextSize = 16,
+		Visible = false,
+		Parent = panel,
+	})
 	buyButton.Activated:Connect(function()
-		answer(true, false, true)
+		answer(true, false, true, "cash")
 	end)
-	-- (a test's hand on the card's first button, the server's debug `career hotbarkey confirm`)
+	robuxButton.Activated:Connect(function()
+		answer(true, false, true, "robux")
+	end)
+	-- (a test's hand on the card's first button, the server's debug `career hotbarkey confirm`;
+	-- `confirm-robux`: on its Robux button; `confirm-key`: Enter)
 	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
 		if kind == "HotbarKey" and a == "confirm" then
-			answer(true, true, true)
+			answer(true, true, true, "cash")
+		elseif kind == "HotbarKey" and a == "confirm-robux" then
+			answer(true, true, true, "robux")
+		elseif kind == "HotbarKey" and a == "confirm-key" then
+			answer(true, true, false)
 		end
 	end)
 	noButton.Activated:Connect(function()

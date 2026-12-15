@@ -12,8 +12,9 @@
 -- Charges live in "Troll_<Id>" attributes (server/Data saves them). Owned trolls are hotbar
 -- items (Config.Items, built from Config.Shop): equip one, click, and Items.use lands here.
 -- Everything is checked here: price, charges, range, line of sight, cooldowns, a spam limit.
--- Robux: the foot of this file (Trolls.getCoins, Trolls.processReceipt; hooked up once
--- Config.CoinPacks has real ids).
+-- Robux: the foot of this file (Trolls.robuxBuy: the store's Robux button, a thing for Robux,
+-- Config.RobuxBuy; Trolls.getCoins: a pack of cash, Config.RobuxOffers; Trolls.processReceipt, the
+-- one receipt handler for both; hooked up once a product has a real id).
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
@@ -351,6 +352,173 @@ local busy: { [string]: boolean } = {} -- (a PurchaseId being answered right now
 -- The requests an order may arrive as ("Drive": only the truck store's own kinds).
 local STORE_KINDS = { Upgrade = true, Gear = true, Gun = true, Perk = true, Ammo = true, Prank = true }
 
+-- Robux for the thing itself (Config.RobuxBuy, Config.RobuxProducts; 2026-12-15) ------------------
+-- The owner: "there should be a button on the website to buy with either robux or cash". The
+-- store's Robux button (the truck computer's till, the lobby's buy card) is the request
+-- "RobuxBuy", kind, id (Trolls.robuxBuy). The server works out the order itself (Config.
+-- robuxOrder: what that thing is for this player now, and its cash price), writes it into their
+-- record under the product's id (server/Data's `Orders`) and opens Roblox's purchase prompt for
+-- the product of that price. The receipt (Trolls.processReceipt, below) takes the order off the
+-- record and has the store deliver it for no cash (Career/Upgrades.gift); what can't be delivered
+-- any more is paid as its cash price, and a receipt with no order as that price's cash (Economy.
+-- robuxCash). The PurchaseId, the thing (or the cash) and the order's going are one change to
+-- the record, written by one save, and the answer is PurchaseGranted only when that save went
+-- through: the same rule as a pack of cash, by the same code.
+local LOBBY_KINDS = { Gun = true, Perk = true, Ammo = true } -- (what the lobby's buy card sells)
+local PROMPT_FOR = 120 -- seconds a purchase prompt is taken to be still open
+local RECEIPT_FOR = 30 -- seconds a bought prompt's receipt is waited for before its product's asked again
+local prompts: { [Player]: { key: string, at: number, stamp: number } } = {} -- (the prompt that's open)
+local awaiting: { [Player]: { [string]: number } } = {} -- (bought, the receipt on its way: by product)
+local deferred: { [string]: boolean } = {} -- (a PurchaseId waiting for a brawl's loan to end)
+Trolls.standIns = 0 -- (Studio: stand-in purchases made, for their PurchaseIds)
+
+-- Studio's stand-in purchases (Config.RobuxStudioStandIn): never on a live server.
+local function standIn(): boolean
+	return Config.RobuxStudioStandIn == true and RunService:IsStudio()
+end
+
+-- The row of Config.RobuxProducts a receipt is for. (Studio: a ProductId of -(1000 + N) is the
+-- row priced N Robux, so a stand-in purchase and `night career econ "robux pay N"` can send a
+-- receipt with no product made. Never outside Studio.)
+local function thingProduct(productId: any): any
+	if typeof(productId) ~= "number" then
+		return nil
+	end
+	if productId <= -1000 and RunService:IsStudio() then
+		return Config.robuxProduct(-productId - 1000)
+	end
+	for _, row in Config.RobuxProducts do
+		if row.ProductId ~= 0 and row.ProductId == productId then
+			return row
+		end
+	end
+	return nil
+end
+
+-- "RobuxBuy" (the store's Robux button, and Enter when there isn't the cash): `kind` and `id` name
+-- the thing, as an order at the store does ("Gun", "Pistol" · "Upgrade", "Speed" · "Gear", "Axe"
+-- · "Perk", "GunLight" · "Ammo", "Rifle"). Nothing else is taken from the client: what it is for
+-- them, what it costs and which product that is are worked out here. Refused, with nothing
+-- written and no prompt: off the store (a Career round sells only at the truck's computer; the
+-- lobby only what its card does), a thing they can't order, a price with no product on sale, a
+-- record that isn't kept, a brawl's loan, a prompt still open. `force` (Studio's debug only):
+-- wherever they stand. Returns what it did, for the debug hook.
+function Trolls.robuxBuy(player: Player, kind: any, id: any, force: boolean?): string
+	if not Config.RobuxBuy or not allow(player) then
+		return "off"
+	end
+	if not force then
+		if CareerShared.inRound(player) then
+			if not CareerShared.atStore(player) then
+				return "closed: not at the truck's computer"
+			end
+		elseif not LOBBY_KINDS[kind] then
+			return "closed: the lobby doesn't sell that"
+		end
+	end
+	if not Game.Data.keeps(player) then
+		notify(player, "Robux purchases are off while your save can't be read.", WARN)
+		return "refused: their record isn't kept"
+	elseif Game.Data.held(player) then
+		return "refused: on a brawl's loan"
+	end
+	local order, shown = Config.robuxOffer(player, kind, id)
+	local row = if order then Config.robuxProduct(order.Robux) else nil
+	if not order or not shown or not row then
+		return "not on Robux sale"
+	end
+	local fake = row.ProductId == 0
+	if fake and not standIn() then
+		return "not on Robux sale" -- (no product behind that price, and this isn't Studio's stand-in)
+	end
+	local productId = if fake then -(1000 + row.Robux) else row.ProductId
+	local key = tostring(productId)
+	local t = os.clock()
+	local open = prompts[player]
+	local due = awaiting[player] and awaiting[player][key]
+	if (open and t - open.at < PROMPT_FOR) or (due and t - due < RECEIPT_FOR) then
+		return "busy: a purchase is still open"
+	end
+	order.At = os.time()
+	Game.Data.setOrder(player, key, order)
+	task.spawn(pcall, Game.Data.save, player) -- (on the record now: the receipt may come in another session)
+	local what = string.format("%s %s for %d Robux (%s in cash)", order.Kind, order.Id, shown, Config.money(order.Cash))
+	if fake then
+		-- Studio's stand-in: no prompt and no Robux; the receipt is made here and handled by the
+		-- game's own handler, as Roblox's would be.
+		Trolls.standIns += 1
+		local receipt = {
+			PlayerId = player.UserId,
+			ProductId = productId,
+			PurchaseId = string.format("standin-%d-%d", os.time(), Trolls.standIns),
+			CurrencySpent = row.Robux,
+			PlaceIdWherePurchased = game.PlaceId,
+		}
+		notify(player, "Studio stand-in purchase: no Robux spent.", GOLD)
+		task.spawn(function()
+			local ok, answer = pcall(Trolls.processReceipt, receipt)
+			if not ok or answer ~= Enum.ProductPurchaseDecision.PurchaseGranted then
+				warn("[Trolls] stand-in purchase not granted:", what, answer)
+			end
+		end)
+		return "stand-in purchase · " .. what
+	end
+	prompts[player] = { key = key, at = t, stamp = order.At }
+	local ok, err = pcall(function()
+		MarketplaceService:PromptProductPurchase(player, row.ProductId)
+	end)
+	if not ok then
+		warn("[Trolls] the purchase prompt failed:", err)
+		prompts[player] = nil
+		Game.Data.setOrder(player, key, nil)
+		return "the prompt failed"
+	end
+	return "prompted · " .. what
+end
+
+-- A prompt for a thing was put away (PromptProductPurchaseFinished). Not bought: its order comes
+-- off the record. Bought: the receipt's on its way, and the order waits for it.
+local function promptClosed(player: Player, productId: any, bought: boolean)
+	local open = prompts[player]
+	if not open or open.key ~= tostring(productId) then
+		return
+	end
+	prompts[player] = nil
+	if bought then
+		local list = awaiting[player] or {}
+		awaiting[player] = list
+		list[open.key] = os.clock()
+		return
+	end
+	local order = Game.Data.order(player, open.key)
+	if order and order.At == open.stamp then
+		Game.Data.setOrder(player, open.key, nil)
+	end
+end
+
+-- A receipt for a thing, the player here and their record kept: the order under that product
+-- comes off the record and is delivered. Returns the cash paid in its place, in whole or in part
+-- (0: all of it was delivered). No yield in here: with the PurchaseId, it's one change to the record.
+local function deliverThing(player: Player, row: any, productId: number): number
+	local key = tostring(productId)
+	local order = Game.Data.order(player, key)
+	Game.Data.setOrder(player, key, nil)
+	if awaiting[player] then
+		awaiting[player][key] = nil
+	end
+	local owed
+	if order then
+		owed = Game.CareerShop.gift(player, order)
+	else
+		-- (No order on record: the save that carried it never went through, or it was replaced.)
+		owed = Config.Economy.robuxCash(row.Robux)
+	end
+	if owed > 0 then
+		Game.Data.addCoins(player, owed)
+	end
+	return owed
+end
+
 -- The pack a receipt is for. (Studio: a ProductId below zero is the pack at that place in
 -- Config.CoinPacks, so `night career econ "robux 2"` can send a receipt with no product made.)
 local function coinPack(productId: any): any
@@ -465,8 +633,10 @@ end
 function Trolls.processReceipt(receipt: any): Enum.ProductPurchaseDecision
 	local NOT_YET = Enum.ProductPurchaseDecision.NotProcessedYet
 	local pack = coinPack(receipt.ProductId)
-	if not pack then
-		return NOT_YET -- (not a pack of ours: never taken as paid)
+	-- (...or a thing's own product, Config.RobuxProducts: Trolls.robuxBuy)
+	local thing = if pack then nil else thingProduct(receipt.ProductId)
+	if not pack and not thing then
+		return NOT_YET -- (not a product of ours: never taken as paid)
 	end
 	local player = Players:GetPlayerByUserId(receipt.PlayerId)
 	if not player then
@@ -489,18 +659,60 @@ function Trolls.processReceipt(receipt: any): Enum.ProductPurchaseDecision
 	if busy[id] then
 		return NOT_YET -- (the same receipt, twice at once: the first call answers it)
 	end
-	busy[id] = true
 	local fresh = not Game.Data.purchased(player, id)
+	if thing and fresh then
+		local shop = Game.CareerShop
+		if not shop or typeof(shop.gift) ~= "function" then
+			return NOT_YET -- (the store isn't up yet, a server's first moments: Roblox sends it again)
+		end
+		if Game.Data.held(player) then
+			-- A town brawl's loan: a save writes their kit as it stood before it, so nothing given
+			-- now would be on the record. It's delivered when the loan ends, by this same handler;
+			-- sent again by Roblox after that, its id is in the record and it's simply granted.
+			if not deferred[id] then
+				deferred[id] = true
+				notify(player, "Your purchase is safe. It'll arrive when the brawl's over.", WARN)
+				task.spawn(function()
+					while player.Parent == Players and Game.Data.held(player) do
+						task.wait(1)
+					end
+					deferred[id] = nil
+					if player.Parent == Players then
+						pcall(Trolls.processReceipt, receipt)
+					end
+				end)
+			end
+			return NOT_YET
+		end
+	end
+	busy[id] = true
+	local owed = 0
 	if fresh then
-		-- (No yield between these two: the id and the cash are one change to the record.)
+		-- (No yield between these: the id and what it bought are one change to the record.)
 		Game.Data.markPurchase(player, id)
-		Game.Data.addCoins(player, pack.Coins)
+		if pack then
+			Game.Data.addCoins(player, pack.Coins)
+		else
+			local ok, result = pcall(deliverThing, player, thing, receipt.ProductId)
+			if ok then
+				owed = result
+			else
+				-- (Never left with nothing: the product's price in cash, as with no order on record.)
+				warn("[Trolls] a Robux order's delivery failed:", result)
+				owed = Config.Economy.robuxCash(thing.Robux)
+				Game.Data.addCoins(player, owed)
+			end
+		end
 	end
 	local ok, saved = pcall(Game.Data.commit, player)
 	busy[id] = nil
 	if fresh and player.Parent == Players then
-		notify(player, "+" .. Config.money(pack.Coins), GOLD)
-		placePending(player)
+		if pack then
+			notify(player, "+" .. Config.money(pack.Coins), GOLD)
+			placePending(player)
+		elseif owed > 0 then
+			notify(player, "+" .. Config.money(owed), GOLD) -- (cash in the thing's place)
+		end
 	end
 	if ok and saved == true then
 		return Enum.ProductPurchaseDecision.PurchaseGranted
@@ -532,12 +744,77 @@ function Trolls.debugRobux(player: Player): string
 		)
 	end
 	local p = pending[player]
+	-- (Config.RobuxBuy: each price's product, and the orders on their record waiting for a receipt.)
+	local products = {}
+	for _, row in Config.RobuxProducts do
+		local robux = state:GetAttribute("RobuxPrice_" .. row.Robux)
+		table.insert(
+			products,
+			string.format(
+				"%d: id %d %s",
+				row.Robux,
+				row.ProductId,
+				if typeof(robux) ~= "number"
+					then "not on sale"
+					elseif row.ProductId == 0 then "stand-in sale at " .. robux
+					else "on sale for " .. robux
+			)
+		)
+	end
+	local waiting = {}
+	local record = Game.Data.debugRecord(player)
+	for key, o in record.Orders or {} do
+		table.insert(
+			waiting,
+			string.format(
+				"%s = %s %s%s%s %s",
+				key,
+				o.Kind,
+				o.Id,
+				if o.Level then " level " .. o.Level else "",
+				if o.Count then " x" .. o.Count else "",
+				Config.money(o.Cash)
+			)
+		)
+	end
+	table.sort(waiting)
 	return string.format(
-		"RobuxOffers %s · ProcessReceipt %s | %s | pending: %s",
+		"RobuxOffers %s · ProcessReceipt %s | %s | pending: %s || RobuxBuy %s · stand-in %s | %s | orders on record: %s",
 		tostring(Config.RobuxOffers),
-		if Trolls.hooked then "hooked" else "not hooked (no pack has a product id)",
+		if Trolls.hooked then "hooked" else "not hooked (no product has an id)",
 		table.concat(packs, " · "),
-		if p then string.format("an order of %s, %d s old", Config.money(p.price), os.clock() - p.at) else "none"
+		if p then string.format("an order of %s, %d s old", Config.money(p.price), os.clock() - p.at) else "none",
+		tostring(Config.RobuxBuy),
+		tostring(standIn()),
+		table.concat(products, " · "),
+		if #waiting > 0 then table.concat(waiting, " · ") else "none"
+	)
+end
+
+-- Studio (`night career econ "robux order <Kind> <Id>"`): the order a purchase prompt would have
+-- written into their record, with no prompt and no receipt: a prompt opened and not yet answered.
+-- (`econ "robux pay <N>"` is then its receipt.) Wherever they stand; never outside Studio.
+function Trolls.debugOrder(player: Player, kind: any, id: any): string
+	if not RunService:IsStudio() then
+		return "Studio only"
+	end
+	local order, shown = Config.robuxOffer(player, kind, id)
+	local row = if order then Config.robuxProduct(order.Robux) else nil
+	if not order or not shown or not row then
+		return "not on Robux sale: nothing written"
+	end
+	local key = tostring(if row.ProductId == 0 then -(1000 + row.Robux) else row.ProductId)
+	order.At = os.time()
+	Game.Data.setOrder(player, key, order)
+	return string.format(
+		"on record under %s: %s %s%s%s · %s in cash · %d Robux",
+		key,
+		order.Kind,
+		order.Id,
+		if order.Level then " level " .. order.Level else "",
+		if order.Count then " x" .. order.Count else "",
+		Config.money(order.Cash),
+		shown
 	)
 end
 
@@ -570,18 +847,50 @@ function Trolls.init(game_)
 	for _, pack in Config.CoinPacks do
 		selling = selling or pack.ProductId ~= 0
 	end
+	for _, row in Config.RobuxProducts do -- (a thing's own product: Config.RobuxBuy)
+		selling = selling or row.ProductId ~= 0
+	end
 	if selling then
 		MarketplaceService.ProcessReceipt = Trolls.processReceipt
 		Trolls.hooked = true
 	end
 	-- A purchase prompt put away without buying: the order that was waiting for its cash is let go
 	-- (bought, the receipt's on its way and the order waits for it).
-	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId: number, _, bought: boolean)
+	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId: number, productId: any, bought: boolean)
 		local player = Players:GetPlayerByUserId(userId)
 		if player and not bought then
 			pending[player] = nil
 		end
+		if player then
+			promptClosed(player, productId, bought) -- (a thing's own prompt: Trolls.robuxBuy)
+		end
 	end)
+	-- Each thing's product (Config.RobuxProducts), on Robux sale once its price is read from Roblox:
+	-- GameState RobuxPrice_<the row's Robux> = what Roblox charges. In Studio, a row with no product
+	-- is on a stand-in sale at its own number (Config.RobuxStudioStandIn): never on a live server.
+	if Config.RobuxBuy then
+		for _, row in Config.RobuxProducts do
+			local attr = "RobuxPrice_" .. row.Robux
+			if row.ProductId ~= 0 then
+				task.spawn(function()
+					for attempt = 1, PRICE_TRIES do
+						local ok, info = pcall(function()
+							return MarketplaceService:GetProductInfo(row.ProductId, Enum.InfoType.Product)
+						end)
+						local robux = if ok and typeof(info) == "table" then info.PriceInRobux else nil
+						if typeof(robux) == "number" and robux > 0 then
+							Net.gameState():SetAttribute(attr, robux)
+							return
+						end
+						task.wait(attempt * 5)
+					end
+					warn("[Trolls] no price for the", row.Robux, "Robux product (", row.ProductId, "): not on sale")
+				end)
+			elseif standIn() then
+				Net.gameState():SetAttribute(attr, row.Robux)
+			end
+		end
+	end
 	-- Each pack's price, from Roblox: on offer once it's read (GameState CoinPack<i>).
 	if Config.RobuxOffers then
 		for i, pack in Config.CoinPacks do
@@ -610,6 +919,8 @@ function Trolls.init(game_)
 		scaredUntil[p] = nil
 		asking[p] = nil
 		pending[p] = nil
+		prompts[p] = nil
+		awaiting[p] = nil
 	end)
 end
 

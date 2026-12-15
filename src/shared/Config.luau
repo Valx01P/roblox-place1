@@ -944,7 +944,8 @@ Config.CoinPacks = {
 -- in Robux as Roblox gave it, and its place in Config.CoinPacks. Nil when nothing's on sale (no
 -- product id, the price not read yet, RobuxOffers off) or nothing covers it.
 function Config.coinOffer(short: number): (any?, number?, number?)
-	if not Config.RobuxOffers or short <= 0 then
+	-- (Config.RobuxBuy, below: each thing has its own Robux button, and no pack of cash is offered.)
+	if not Config.RobuxOffers or Config.RobuxBuy or short <= 0 then
 		return nil, nil, nil
 	end
 	local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
@@ -958,6 +959,65 @@ function Config.coinOffer(short: number): (any?, number?, number?)
 		end
 	end
 	return nil, nil, nil
+end
+
+-- Robux for the thing itself (2026-12-15, the owner: "there should be a button on the website to buy
+-- with either robux or cash, if you press enter and have enough cash it buys it, otherwise gives you
+-- the buy with roblox option, but you could also just click a button to buy for the cash or with
+-- roblox"). Every thing the store sells has two buttons, side by side, at the truck computer's till
+-- (client Career/Session) and on the lobby's buy card (client UI/Confirm): its cash price, and its
+-- price in Robux (Shared.Economy's ROBUX: a number a thing).
+--   the cash button    buys for cash as it always did; short, "Not enough cash." and nothing more
+--   the Robux button   opens Roblox's purchase prompt for that thing (the request "RobuxBuy", kind,
+--                      id: server/Trolls.robuxBuy)
+--   Enter, E on the card, a gamepad's A   with enough cash, the cash button; without, the Robux one
+-- The order is written into the player's saved record as the prompt opens (server/Data's `Orders`:
+-- the product's id to the thing and its cash price), so the receipt delivers it whenever it comes,
+-- in this session or the next: by the store's own granting code and for no cash (Career/Upgrades.
+-- gift). A thing that can't be delivered any more (it's theirs already, maxed, not sold) is paid
+-- out as its cash price; a receipt with no order on record as that price's cash (Economy.
+-- robuxCash: its floor in Shared.Economy's RobuxPoints).
+-- With this on, the pack of cash above is offered nowhere (its code stays; a pack's receipt is
+-- still honoured). `false`: the game as it was: one button, and the pack of cash where an order
+-- stops for lack of it.
+Config.RobuxBuy = true
+-- One Developer Product a PRICE, not a thing: every thing whose Robux price is 199 is bought with
+-- the 199 product, and the order on record says which thing it was. Seven prices, the owner's
+-- ("there should only be about 7 different prices", then "let's add a 12 tier, and push
+-- everything down a tier, so 3.99 will be the max price for anything"): Shared.Economy's
+-- RobuxPoints says which a thing costs.
+-- A thing is on Robux sale once the row for its price has a ProductId and Roblox has given that
+-- product's price (server/Trolls reads it with GetProductInfo and publishes it as the GameState
+-- attribute RobuxPrice_<Robux>): the price a player is shown is Roblox's, never the number here.
+-- Only the game's owner can make a product (Creator Hub -> the experience -> Monetization ->
+-- Developer Products): one for each row, priced at its `Robux`, its id pasted here. Every id is 0
+-- till then. (`night career econ "robux prices"` lists every thing's price in Robux and says which
+-- have no row or no product.)
+Config.RobuxProducts = {
+	{ Robux = 12, ProductId = 0 },
+	{ Robux = 24, ProductId = 0 },
+	{ Robux = 49, ProductId = 0 },
+	{ Robux = 99, ProductId = 0 },
+	{ Robux = 199, ProductId = 0 },
+	{ Robux = 299, ProductId = 0 },
+	{ Robux = 399, ProductId = 0 },
+}
+-- In Studio only (RunService:IsStudio() on the server), and only for a row with no ProductId: the
+-- Robux buttons show at the row's own `Robux`, and a click is a stand-in purchase: no prompt and no
+-- Robux, the order going straight through the real receipt code (server/Trolls.processReceipt), so
+-- the whole of it can be tried in test mode before any product exists. A live server never does
+-- this: there a thing with no product behind it has no Robux button, and the request is refused.
+-- `false`: Studio is as a live server is.
+Config.RobuxStudioStandIn = true
+
+-- The row of Config.RobuxProducts for a price in Robux, or nil.
+function Config.robuxProduct(robux: number): any
+	for _, row in Config.RobuxProducts do
+		if row.Robux == robux then
+			return row
+		end
+	end
+	return nil
 end
 
 -- Item pictures: assets/icons/<Id>.png uploaded as Images (ids also in assets/icons/asset_ids.json), keyed by item id
@@ -1469,6 +1529,122 @@ if Economy.AMMO then
 	end
 	Config.MaxAmmo = Config.Guns.Pistol.Cap
 	Config.AmmoPack = { Count = Config.Guns.Pistol.Box.Count, Price = Config.Guns.Pistol.Box.Price }
+end
+
+-- Robux orders (Config.RobuxBuy, above) ------------------------------------------------------------
+-- (Shared.Nights.Career's rows, for its upgrades and gear: it can't require Config, Config can it.)
+local Career: any = nil
+do
+	local mod = nightsFolder and nightsFolder:FindFirstChild("Career")
+	if mod and mod:IsA("ModuleScript") then
+		local ok, data = pcall(require, mod)
+		Career = if ok and typeof(data) == "table" then data else nil
+	end
+end
+
+-- What Robux would buy of a thing right now, for `player`: the same order the cash button places,
+-- as the record keeps it ({ Kind, Id, Level?, Count?, Cash, Robux }), or nil when there's nothing
+-- to order: it's theirs, maxed, locked or full, or it isn't sold where they are.
+--   "Upgrade", id   its next level (Level), at that level's price
+--   "Gear", id      a tool, the ability, the flashlight or the bat once lost; a consumable's pack,
+--                   or what's left under its cap for its share of the price (Count)
+--   "Gun", id       the gun, with the rounds it comes with
+--   "Perk", id      a gun light
+--   "Ammo", id      a box of that gun's rounds, or what's left under what it carries (Count); no
+--                   id: the pistol's
+-- `Cash` is what that order costs in cash, `Robux` its price in Robux by Shared.Economy (its
+-- RobuxPoints, from that cash price; what a player is shown is Config.robuxOffer's). Read from the
+-- player's replicated attributes, so the client's buttons and the server's answer are one rule.
+function Config.robuxOrder(player: Instance, kind: any, id: any): { [string]: any }?
+	local key: string? = if typeof(id) == "string" then id else nil
+	local cash: number? = nil
+	local level: number? = nil
+	local count: number? = nil
+	if kind == "Upgrade" and Career and key then
+		for _, u in Career.Upgrades do
+			if u.id == key then
+				local lv = tonumber(player:GetAttribute(Career.upgradeAttr(u.id))) or 0
+				cash, level = u.prices[lv + 1], lv + 1
+			end
+		end
+	elseif kind == "Gear" and Career and key then
+		local g = Career.GearById[key]
+		if not g then
+			return nil
+		end
+		local owned = Career.owns(player, g.id)
+		if not owned and Career.gearNeeds(player, g.id) then
+			return nil -- (sold only to the skilled: the store's LOCKED)
+		end
+		if g.kind == "consumable" then
+			-- (server Career/Upgrades.offer's sum: a pack, or what's left under the cap for its share)
+			local pack = g.pack or 1
+			local n = math.min(pack, (g.cap or math.huge) - Career.count(player, g.id))
+			if n > 0 then
+				cash, count = math.ceil(g.price * n / pack), n
+			end
+		elseif not owned then
+			cash = g.price
+		end
+	elseif kind == "Gun" and key then
+		local gun = Config.Guns[key]
+		local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
+		if
+			gun
+			and player:GetAttribute(Config.gearAttr(gun.Id)) ~= true
+			and Config.gearOnSale(player, gun.Id, state and state:GetAttribute("Mode"))
+		then
+			cash = gun.Price
+		end
+	elseif kind == "Perk" and key then
+		local perk = Config.PerkById[key]
+		if perk and player:GetAttribute(Config.gearAttr(perk.Id)) ~= true then
+			cash = perk.Price
+		end
+	elseif kind == "Ammo" then
+		local gun = Config.Guns[key or "Pistol"]
+		if not gun then
+			return nil
+		end
+		key = gun.Id
+		if Economy.AMMO then
+			local n, price = nil, nil
+			if player:GetAttribute(Config.gearAttr(gun.Id)) == true and typeof(gun.Box) == "table" then
+				n, price = Config.ammoOffer(player, gun)
+			end
+			if n and price then
+				cash, count = price, n
+			end
+		elseif gun.Id == "Pistol" then
+			local pack = Config.AmmoPack
+			local have = player:GetAttribute(Config.AmmoAttr)
+			if (if typeof(have) == "number" then have else 0) + pack.Count <= Config.MaxAmmo then
+				cash, count = pack.Price, pack.Count
+			end
+		end
+	end
+	if not key or typeof(cash) ~= "number" or cash <= 0 then
+		return nil
+	end
+	local robux = Economy.robux(kind, key, level, cash)
+	return { Kind = kind, Id = key, Level = level, Count = count, Cash = cash, Robux = robux }
+end
+
+-- The same, where it's on Robux sale: the order, and the price in Robux to show (the product's
+-- own, as Roblox gave it: GameState RobuxPrice_<Robux>, server/Trolls; in Studio with Config.
+-- RobuxStudioStandIn and no product, the row's own). Nil, nil with Config.RobuxBuy off, with
+-- nothing to order, and for a price with no product behind it.
+function Config.robuxOffer(player: Instance, kind: any, id: any): ({ [string]: any }?, number?)
+	if not Config.RobuxBuy then
+		return nil, nil
+	end
+	local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
+	local order = if state then Config.robuxOrder(player, kind, id) else nil
+	local shown = if order and state then state:GetAttribute("RobuxPrice_" .. order.Robux) else nil
+	if not order or typeof(shown) ~= "number" then
+		return nil, nil
+	end
+	return order, shown
 end
 
 function Config.getDifficulty(mode: string?)

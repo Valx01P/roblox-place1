@@ -56,6 +56,15 @@ local PURCHASES_KEPT = 60
 local purchases: { [Player]: { [string]: number } } = {}
 local purchaseRev: { [Player]: number } = {}
 local failCommits = 0 -- (Studio: Data.debugFailCommits)
+-- Robux orders waiting for their receipt (2026-12-15, Config.RobuxBuy; server/Trolls.robuxBuy): the
+-- thing a purchase prompt was opened for, in their record as `Orders` = { [the product's id, as a
+-- string] = { Kind, Id, Level?, Count?, Cash, Robux, At } } (Config.robuxOrder's, and when). Written
+-- as the prompt opens and taken out by the receipt that delivers it, so a receipt Roblox sends in a
+-- later session still knows what was bought. One order a product: a new prompt for the same product
+-- replaces it. `orderRev` counts the changes, as purchaseRev does.
+local ORDERS_KEPT = 40
+local orders: { [Player]: { [string]: { [string]: any } } } = {}
+local orderRev: { [Player]: number } = {}
 
 -- Gear that's really `player`'s: not what's lent for the night, nor what testUnlock put in their
 -- hands (the save's test of what to write).
@@ -144,6 +153,7 @@ function Data.load(player: Player)
 		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
 		Data.loadCareer(player, saved.Career)
 		Data.loadPurchases(player, saved.Purchases)
+		Data.loadOrders(player, saved.Orders)
 		if player:GetAttribute("Brightness") == nil then -- (unless they changed it while this loaded)
 			Data.setBrightness(player, saved.Brightness)
 		end
@@ -179,6 +189,7 @@ function Data.save(player: Player): boolean
 	payload.Brightness = Data.brightness(player)
 	payload.Career = rec.Career
 	payload.Purchases = purchases[player] -- (nil with none: a record that never bought has no key)
+	payload.Orders = orders[player] -- (nil with none waiting)
 	local key = string.format(
 		"%d|%d|%d|%d|%d",
 		payload.Coins,
@@ -219,6 +230,7 @@ function Data.save(player: Player): boolean
 		key ..= "|" .. tostring(n or "")
 	end
 	key ..= "|P" .. tostring(purchaseRev[player] or 0) -- (the receipts paid out)
+	key ..= "|O" .. tostring(orderRev[player] or 0) -- (the Robux orders waiting)
 	if savedAs[player] == key then
 		return true
 	end
@@ -303,6 +315,74 @@ function Data.loadPurchases(player: Player, saved: any)
 	purchaseRev[player] = nil
 end
 
+-- Robux orders (see `orders`, above). The order waiting under `key` (a product's id), or nil.
+function Data.order(player: Player, key: string): { [string]: any }?
+	local list = orders[player]
+	return if list then list[key] else nil
+end
+
+-- Put `order` under `key` (nil: take it out). In memory: the next save writes it.
+function Data.setOrder(player: Player, key: string, order: { [string]: any }?)
+	local list = orders[player]
+	if not list then
+		if not order then
+			return
+		end
+		list = {}
+		orders[player] = list
+	end
+	if list[key] == nil and order == nil then
+		return
+	end
+	list[key] = order
+	local keys = {}
+	for k in list do
+		table.insert(keys, k)
+	end
+	if #keys > ORDERS_KEPT then
+		table.sort(keys, function(a, b)
+			return (tonumber(list[a].At) or 0) > (tonumber(list[b].At) or 0)
+		end)
+		for i = ORDERS_KEPT + 1, #keys do
+			list[keys[i]] = nil
+		end
+	end
+	if next(list) == nil then
+		orders[player] = nil
+	end
+	orderRev[player] = (orderRev[player] or 0) + 1
+end
+
+-- The record's Orders as it was read. An entry that isn't an order (no kind, no id, no cash
+-- price) is dropped: the receipt then pays cash, as for any purchase with no order on record.
+function Data.loadOrders(player: Player, saved: any)
+	local list = nil
+	if type(saved) == "table" then
+		for key, o in saved do
+			if
+				type(key) == "string"
+				and type(o) == "table"
+				and type(o.Kind) == "string"
+				and type(o.Id) == "string"
+				and type(o.Cash) == "number"
+			then
+				list = list or {}
+				list[key] = {
+					Kind = o.Kind,
+					Id = o.Id,
+					Level = tonumber(o.Level),
+					Count = tonumber(o.Count),
+					Cash = o.Cash,
+					Robux = tonumber(o.Robux),
+					At = tonumber(o.At) or 0,
+				}
+			end
+		end
+	end
+	orders[player] = list
+	orderRev[player] = nil
+end
+
 -- Write the record now and say whether it's kept (Data.keeps' sense): a receipt is answered
 -- "granted" only on true. Studio with no data store: true, the session's memory being the record.
 function Data.commit(player: Player): boolean
@@ -355,6 +435,12 @@ end
 
 function Data.release(player: Player)
 	held[player] = nil
+end
+
+-- On a loan right now (Data.hold): a save writes the kit as it stood before it, so nothing given
+-- meanwhile is on the record till it ends. (server/Trolls: no Robux order is delivered into one.)
+function Data.held(player: Player): boolean
+	return held[player] ~= nil
 end
 
 function Data.coins(player: Player): number
@@ -763,6 +849,7 @@ function Data.debugRecord(player: Player): { [string]: any }
 		Brightness = Data.brightness(player),
 		Career = rec.Career,
 		Purchases = purchases[player],
+		Orders = orders[player],
 	}
 end
 
@@ -804,6 +891,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 	player:SetAttribute("CareerMoped", nil)
 	keptTrolls[player] = nil
 	Data.loadPurchases(player, if type(saved) == "table" then saved.Purchases else nil)
+	Data.loadOrders(player, if type(saved) == "table" then saved.Orders else nil)
 	Data.loadCareer(player, {}) -- (no tool, no pack, nothing lost, every box ticked)
 	if Config.BareStart then
 		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
@@ -871,6 +959,8 @@ function Data.init()
 		keptRounds[p] = nil
 		purchases[p] = nil
 		purchaseRev[p] = nil
+		orders[p] = nil
+		orderRev[p] = nil
 	end)
 	-- Every few minutes, whatever changed (a server crash then loses minutes, not a whole night).
 	task.spawn(function()

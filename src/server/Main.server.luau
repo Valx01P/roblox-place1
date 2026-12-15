@@ -69,6 +69,10 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b, c)
 		-- (the Robux offer on a refusal for lack of cash: `a`, `b`, `c` are the order that was
 		-- refused, as its own request: server/Trolls.getCoins)
 		Game.Trolls.getCoins(player, a, b, c)
+	elseif action == "RobuxBuy" then
+		-- (the store's Robux button, Config.RobuxBuy: `a`, `b` name the thing, kind and id; what it
+		-- costs is the server's to say: server/Trolls.robuxBuy)
+		Game.Trolls.robuxBuy(player, a, b)
 	elseif action == "GunLight" then
 		Game.Gun.setLight(player, a) -- (UI/Hotbar's light key with a lit gun in hand: "Low" | "Full")
 	elseif action == "Reload" then

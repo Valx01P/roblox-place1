@@ -243,6 +243,110 @@ Economy.Prices = { Guns = GUNS, Perks = PERKS, Pranks = PRANKS, Gear = GEAR, Upg
 -- (What a job pays, for the report and `night career econ prices`: the sums above.)
 Economy.Income = { New = 1500, Mid = 6000, Geared = 25000 }
 
+-- Robux prices (2026-12-15) -------------------------------------------------------------------------
+-- The owner: "well there should be a button on the website to buy with either robux or cash, if you
+-- press enter and have enough cash it buys it, otherwise gives you the buy with roblox option, but
+-- you could also just click a button to buy for the cash or with roblox, also the prices should be
+-- higher imo, like buying a pistol should 10k, and ak47, like 25k, an electric lance, maybe 30k,
+-- actually, just give me a list of all the weapons and ill tell you a price mapping that's fair,
+-- under the assumption that a good player could make like 25k a night, i'll give the robux
+-- equivalent also". Then, on the Robux: "as far as robux goes, there should only be about 7
+-- different prices, 999 robux, 499, 299,199,99,49, 24, so try and map those accordingly based on
+-- our min and max prices, so it's something fair, give me your suggested prices and i'll take a
+-- look", and: "actually, nothing should be 999 robux, 499 would be the most, instead add a 399
+-- one". And last, of the prices themselves: "actually, you're right, 4.99 is really expensive,
+-- let's add a 12 tier, and push everything down a tier, so 3.99 will be the max price for
+-- anything, so now really cheap things like you said, like a bat or whateer will only cost 12
+-- robux and whatnot". (The mapping below is the owner's: "yeh lowkey those are good prices lol",
+-- then moved down that one step. And the cheap things keep their button: "nah dont hide the
+-- cheap items at 24, some players like myself dont mind wasting a quarter LOL".)
+-- Every thing the store sells has a price in Robux of its own beside its cash price (Config.RobuxBuy:
+-- the store's two buttons), and it is one of seven: 12, 24, 49, 99, 199, 299, 399. Each of the
+-- seven is one Developer Product (Config.RobuxProducts).
+--
+-- RobuxPoints is the whole rule, one row a price: a thing costs the highest price whose `From` its
+-- cash price reaches (Economy.robuxFor). $100,000 and over is 399, the pistol at $10,000 is 24,
+-- and everything under $10,000 is 12. An upgrade's level is priced by that level's cash price, a
+-- consumable by its pack's, an order of rounds by what that order costs. The rule reads the cash
+-- price as it stands, so a cash price that changes moves its Robux price with it. To change the
+-- mapping, change the numbers here and nothing else.
+-- `Cash`: what a receipt for that price pays when there's no order on the player's record to say
+-- what was bought (server/Trolls.processReceipt; Economy.robuxCash): the price's own floor, and
+-- $5,000 for the 12.
+Economy.RobuxPoints = {
+	{ Robux = 399, From = 100000, Cash = 100000 },
+	{ Robux = 299, From = 80000, Cash = 80000 },
+	{ Robux = 199, From = 60000, Cash = 60000 },
+	{ Robux = 99, From = 40000, Cash = 40000 },
+	{ Robux = 49, From = 20000, Cash = 20000 },
+	{ Robux = 24, From = 10000, Cash = 10000 },
+	{ Robux = 12, From = 0, Cash = 5000 },
+}
+-- One thing priced apart from the rule: a number here is that thing's price in Robux, whatever
+-- RobuxPoints says. None yet. By the same ids as the cash tables above:
+--   Guns.Pistol = 24              that gun
+--   Perks.GunLight = 12           that gun light
+--   Gear.Axe = 12                 that tool; a consumable's is its pack's (and a part of one's)
+--   Upgrades.Lives = { 12, 12, 49, 199 }   a number a level (a level with none takes the rule)
+--   Ammo.Pistol = 12              an order of that gun's rounds
+-- Keep to the seven prices: any other number has no product behind it and isn't sold for Robux
+-- till Config.RobuxProducts has a row for it.
+local ROBUX: { [string]: { [string]: any } } = {
+	Guns = {},
+	Perks = {},
+	Gear = {},
+	Upgrades = {},
+	Ammo = {},
+}
+-- The store's order kinds ("Gun", "Perk", "Gear", "Upgrade", "Ammo") to ROBUX's tables.
+local ROBUX_KIND: { [string]: string } =
+	{ Gun = "Guns", Perk = "Perks", Gear = "Gear", Upgrade = "Upgrades", Ammo = "Ammo" }
+
+-- What a receipt for the `robux` product pays in cash with no order on record: that price's
+-- `Cash` (a price with no row of its own: the nearest row's under it, the lowest's at the least).
+function Economy.robuxCash(robux: number): number
+	local best, least = nil, nil
+	for _, point in Economy.RobuxPoints do
+		if point.Robux <= robux and (best == nil or point.Robux > best.Robux) then
+			best = point
+		end
+		if least == nil or point.Robux < least.Robux then
+			least = point
+		end
+	end
+	local point = best or least
+	return if point then point.Cash else 0
+end
+
+-- The rule: what a thing that costs `cash` dollars costs in Robux.
+function Economy.robuxFor(cash: number): number
+	local best, least = nil, nil
+	for _, point in Economy.RobuxPoints do
+		if cash >= point.From and (best == nil or point.Robux > best) then
+			best = point.Robux
+		end
+		if least == nil or point.Robux < least then
+			least = point.Robux
+		end
+	end
+	return best or least or 0
+end
+
+-- A thing's price in Robux, and whether it's the rule's (true) or a number written for the thing
+-- in ROBUX (false). `kind`: the store's order kind; `id`: the thing's (a gun's, for its rounds);
+-- `level`: an upgrade's level being bought; `cash`: what that order costs in cash now.
+function Economy.robux(kind: string, id: string, level: number?, cash: number): (number, boolean)
+	local list = ROBUX[ROBUX_KIND[kind] or ""]
+	local set: any = list and list[id]
+	if typeof(set) == "table" then
+		set = set[level or 1]
+	end
+	if typeof(set) == "number" and set > 0 then
+		return math.floor(set), false
+	end
+	return Economy.robuxFor(cash), true
+end
+
 -- Career's GEAR rows ({ id, price }): each keeps its old price as `was`.
 function Economy.gear(rows: { any })
 	for _, g in rows do

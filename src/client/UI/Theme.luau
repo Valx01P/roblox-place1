@@ -147,6 +147,36 @@ function Theme.button(props: { [string]: any }): TextButton
 	return b
 end
 
+-- The Robux button (Config.RobuxBuy, 2026-12-15: every thing sold has two buy buttons, its cash
+-- price and its price in Robux). One look wherever it stands (the truck computer's till, the
+-- lobby's buy card, anything else that sells for both), so which button is which reads at a
+-- glance: the cash one is the place's own button, this one is green and carries Roblox's own
+-- Robux sign (Theme.RobuxMark: a character every Roblox font draws) and the word.
+Theme.Colors.Robux = Color3.fromRGB(22, 96, 66)
+Theme.Colors.RobuxText = Color3.fromRGB(236, 250, 240)
+Theme.RobuxMark = utf8.char(0xE002)
+
+-- A Robux button: Theme.button's, in the Robux look. `props` override any of it.
+function Theme.robuxButton(props: { [string]: any }): TextButton
+	local all: { [string]: any } = {
+		Name = "Robux",
+		BackgroundColor3 = Theme.Colors.Robux,
+		TextColor3 = Theme.Colors.RobuxText,
+		RichText = true,
+		Text = "",
+	}
+	for k, v in props do
+		all[k] = v
+	end
+	return Theme.button(all)
+end
+
+-- What a Robux button says: the sign, the price, ROBUX small (`wordSize`), then `hint` (rich
+-- text: the key that presses it, where one does).
+function Theme.robuxText(robux: number, wordSize: number, hint: string?): string
+	return string.format('%s %d <font size="%d">ROBUX</font>%s', Theme.RobuxMark, robux, wordSize, hint or "")
+end
+
 function Theme.screen(name: string, order: number?): ScreenGui
 	local gui = Theme.new("ScreenGui", {
 		Name = name,
