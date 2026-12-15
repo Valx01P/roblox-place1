@@ -6340,3 +6340,57 @@ switch.
   safe opened live, two players, residents reacting in homes. Recommended, not built: a
   locked police armoury, dressing for the gas station's plain shelf slabs, money in drawers.
   Debug: `night career loot "audit [<id or kind>]"`. `false`: the old mix, to the dollar.
+- **Doors shove nobody** (`DOORS_NO_SHOVE = true`, `src/server/Motion.luau`, read by
+  `src/server/Search.luau` as `Motion.NO_SHOVE`; agent, commit `d992fb3`). The owner: "make
+  indoor rooms a big bigger so im not always pushed by inside doors when i open them". The
+  cause was not the rooms: every client swings the leaf itself, an anchored solid slab moving
+  through whoever stands in its arc. Now a hinged leaf (a door, a safe's door) collides with
+  nothing from the moment it moves and is solid again once it is at rest with nobody in it,
+  and a door opens away from whoever opens it when the far side is clear (63 of 68 doors
+  can; the rest open as built, through the opener). It can be seen, shot and hit throughout.
+  The agent measured 2.5 to 4.7 studs of shove before and 0.00 after on about fifty doors
+  and four safes. Seen live by the lead: a study door, a front door, the gas station's staff
+  door, the tech shop's stock room and two of the abandoned house's doors, each from both
+  sides, 0.00 opening and shutting; the study door the old way, 4.15. Not tried: a door
+  broken mid-swing then reset (offline test only), real network latency, two players. An
+  officer opening a door should pass its own position to `state.set(true, from)`. Debug:
+  `night career shove ["<house>:<n>" | list | off | on]` (`RoomCheck.luau`). `false`: every
+  hinge as it was.
+- **Two rooms a bit bigger** (`Kit.ROOMS_ROOMIER = true`,
+  `src/server/Nights/Career/Neighborhood/LandmarkKit.luau`, read by `GasStation.luau` and
+  `Apartments.luau`; commit `bea1825`). Every room of every building was measured wall to
+  wall (`night career rooms [tight]`); only two were tight. The gas station's back room goes
+  from 6.35 to 7.1 studs deep (the sales floor gives 0.75) and the flats' bathrooms from 6.5
+  to 7.5 wide (the bedroom gives 1). The flats' furniture is rolled from the block's own
+  fixed dice, so with the switch on what stands in the flats, and which upstairs flats are
+  locked, differ from before; nothing outside the block moves. Left, with reasons: the
+  police roof stair landing (4.8 by 3.4, the officers' stairwell), the mansion's cellar
+  table by the vault door, the abandoned house's landing rail. `false`: the same town, part
+  for part (checked by census on one seed).
+- **Mopeds** (`MOPEDS = true`, `src/shared/Nights/Career.luau`; the server's and client's
+  `Career/Moped.luau`, the look in `MopedLook.luau`, hooks in `FreeCar`, `Gun`, `Avatar`,
+  `Loot`, `Data`; agent, commits `bb5f09c` to `e3bb8d9`). The owner: "we should have like
+  mopeds in the game around houses sometimes, that you can steal, if you crash into a house
+  with it, it will do very minimal damage to the house, alternatively it is a heavy object,
+  so you can take it and sell it, or you can just drive it if you have the perk to unlock
+  it, and then you can ride it around sort of like a car and you can shoot from it, like do
+  drive bys while riding it". Two or three stand by houses in each town, beside a car or the
+  house. One is heavy loot (size L, $450; it needs Heavy lifting or the nitrogen, as every
+  large thing does) or, with the perk "Two wheels" (upgrade `Rider`, $3,000, given to
+  testers), a vehicle on the car's keys: 60 studs/s on the road, 39 off it, half a car's
+  noise. A wall never gives to it: the hit leaves a scuff, and at 22 studs/s or more throws
+  the rider (12 to 36% health, never the last). Guns fire from both seats. Ride a town's
+  moped 30 studs and it is yours (`Career.Moped = true`, a new saved key; none renamed or
+  dropped): from then one in your colour stands by the crew's car each job, and anyone in
+  the crew may ride that one. Seen live by the lead: two in the town; ridden by the debug
+  `ride` and pushed, the unlock set after 30 studs; into a house wall at 49 studs/s the
+  shell kept all 167 parts, the rider was thrown and lost 28%; into the park hedge at 50 it
+  cut through as a car does (the hedge change of this date) with the rider still on. The
+  agent's numbers cover speed, braking, shooting from the saddle (0 to 1.5 degrees off the
+  view), carry and sale as a new player, the perk and the save. Not tried: a second player
+  (a real passenger; how others see a rider's gun), a real data store across two sessions,
+  getting off at speed, gamepad and touch. Nothing makes taking one a crime yet. Known: the
+  shop card shows a name and no picture; the flashlight looks large in first person on the
+  saddle; a police officer killed a wanted test rider within seconds (not looked into).
+  Debug: `night career moped [state | houses | goto <n> | ride | push <studs/s> | …]`.
+  `false`: none of it runs (an unlock already saved is kept).
