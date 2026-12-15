@@ -6714,3 +6714,40 @@ switch.
   put the loot back in the column (BAG 7/8 $179); console clean. Not exercised: the
   click on an item's row (no mouse in the test harness), touch, a pad. `false`: the
   column is the loot's always.
+- **Footnote: giving our own models and scripts away on the Creator Store — looked into, then
+  shelved by the owner** (2026-12-15; nothing was uploaded or listed). The owner: "i wanna
+  give back to the community, so for all the assets we made and have in the game, like the
+  creeps, gnomes, etc, and whatever, murphy, bigfoot, etc, you can upload them and list them
+  for free in the creator store", "and whatever other nice scripts we made, like the flash
+  light lighting"; then, told what follows: "actually, yeah forget about the give away,
+  since this is a moderation risk, i'll do more research on my own to see if similar things
+  have been uploaded before i decide", "but let's keep it in the footnotes in case i do
+  decide and we come back to this". What was found, for when it comes back:
+  - *What is ours.* In `assets/CreatorStore.rbxm`: the 67 loot props, the Shade, the Cultist
+    and the napalm launcher (Roblox Studio's own mesh generator); the teacher, Bigfoot, the
+    gnome, the cave, pale cave, hall and forest creeps, the ghost kid, the bat, the rat, the
+    pistol and the rifle (Hunyuan3D 2.1, from images). Every mesh and texture in them is in
+    the owner's own inventory (read in Studio). Everything else in that file, the `Career`
+    props, the cars, the trees, the tool shed, carries another creator's asset id and is not
+    ours to list.
+  - *What gave the owner pause.* The Hunyuan3D 2.1 licence claims no rights in outputs but
+    says they must not be distributed in the EU, the UK or South Korea, and the Creator
+    Store is worldwide. The teacher is a realistic human figure: listable only if the face
+    is no real person's. Several creeps and the ghost kid are bare-bodied, which a public
+    listing's moderation may reject, at a cost to the account. The 70 Roblox-generated
+    models have none of these.
+  - *The route.* Studio's `AssetService:CreateAssetAsync` answers "not available yet" in
+    this Studio. The Studio bridge's `open_cloud_invoke` can upload a `.rbxm` (Open Cloud
+    Assets API, `POST /assets/v1/assets`, `model/x-rbxm`) and list it free
+    (`POST /cloud/v2/creator-store-products`, `published = true`, a USD base price of 0),
+    as the signed-in creator, once the owner grants it in Studio (Assistant Settings → MCP
+    Permissions): the scopes `asset:read`, `asset:write`, `creator-store-product:read`,
+    `creator-store-product:write`, and the folder the files are in. None was granted. The
+    store allows a verified account 200 models in 30 days, and bars scripts that load
+    remote code or are obfuscated.
+  - *What is kept.* Branch `give` (on GitHub, not merged): `tools/studio/give.py`
+    (`stage`, `check`, `upload`, `list`, `status`) and `assets/give/manifest.json` (82
+    models with store names and descriptions; the 12 Hunyuan ones marked to wait for the
+    owner). `stage` and `check` were run: 82 files written by Studio, each read back as one
+    root with no scripts, the props looked at in a grid. `upload` and `list` have never
+    run. A standalone flashlight kit was started and stopped before any of it was written.
