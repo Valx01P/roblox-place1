@@ -684,13 +684,17 @@ local function townBusy(): boolean
 	return ctx ~= nil and typeof(ctx.townBusy) == "function" and ctx.townBusy() == true
 end
 
-local function pick(player: Player, id: any)
+-- `target`: a brawl's count, when it comes with the start (the host's only: Brawl.choose).
+local function pick(player: Player, id: any, target: any?)
 	if S.phase ~= "Base" or S.departing or townBusy() or not Game.Survivors.isAlive(player) then
 		return
 	end
 	local info = heistInfo(id)
 	if not info then
 		return
+	end
+	if info.brawl and target ~= nil then
+		call("Brawl", "choose", player, target)
 	end
 	S.departing = true
 	S.heist = info.id
@@ -761,7 +765,7 @@ end
 -- if it was one of these.
 function Session.onRequest(player: Player, value: { [string]: any }): boolean
 	if value.career == "Pick" then
-		pick(player, value.id)
+		pick(player, value.id, value.target)
 		return true
 	elseif value.career == "LogOff" then
 		player:SetAttribute("AtComputer", nil)

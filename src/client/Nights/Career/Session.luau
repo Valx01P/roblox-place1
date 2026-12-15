@@ -279,6 +279,77 @@ local function list(parent: Instance, pad: number)
 	})
 end
 
+-- The town brawl's card (Shared.Brawl; PVP): the count the match goes to, FIRST TO n, over its
+-- button, with an arrow each side to step through Shared.Brawl.Targets. The arrows are the
+-- host's alone (GameState BrawlHost is their UserId): each press asks the server ("Drive"
+-- { career = "BrawlTarget", n }), and what's written is GameState BrawlTarget, the count as the
+-- server has it, so everyone at the board reads the same one. Nothing with Targets nil.
+-- (boardKeys: the card's arrows and button by name, for the server's debug `brawl press`.)
+local boardKeys: { [string]: () -> () } = {}
+
+local function brawlTarget(): number
+	local b = Shared.Brawl
+	return tonumber(gs:GetAttribute("BrawlTarget")) or (b and b.Kills) or 0
+end
+
+local function brawlCount(card: Frame, go: TextButton)
+	local counts: { number } = Shared.Brawl.Targets
+	go.AnchorPoint = Vector2.new(1, 1)
+	go.Position = UDim2.fromScale(1, 1)
+	local row = Theme.new("Frame", {
+		Name = "Count",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(140, 30),
+		BackgroundTransparency = 1,
+		Parent = card,
+	})
+	local label = Theme.label({
+		Size = UDim2.fromScale(1, 1),
+		Font = Theme.Title,
+		TextSize = 18,
+		Text = "",
+		Parent = row,
+	})
+	local less = quietButton(row, "<", { Name = "Less", Size = UDim2.fromOffset(26, 30) })
+	local more = quietButton(row, ">", {
+		Name = "More",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(26, 30),
+	})
+	local function mine(): boolean
+		return gs:GetAttribute("BrawlHost") == player.UserId
+	end
+	local function at(): number
+		return table.find(counts, brawlTarget()) or table.find(counts, Shared.Brawl.Kills) or 1
+	end
+	local function draw()
+		local i = at()
+		label.Text = string.format("FIRST TO %d", brawlTarget())
+		less.Visible = mine() and i > 1
+		more.Visible = mine() and i < #counts
+	end
+	local function step(by: number)
+		local to = counts[at() + by]
+		if to and mine() then
+			click()
+			send("Drive", { career = "BrawlTarget", n = to })
+		end
+	end
+	function boardKeys.less()
+		step(-1)
+	end
+	function boardKeys.more()
+		step(1)
+	end
+	less.MouseButton1Click:Connect(boardKeys.less)
+	more.MouseButton1Click:Connect(boardKeys.more)
+	gs:GetAttributeChangedSignal("BrawlTarget"):Connect(draw)
+	gs:GetAttributeChangedSignal("BrawlHost"):Connect(draw)
+	draw()
+end
+
 local function buildJobs()
 	local n = #Shared.Heists
 	jobsPanel = Theme.panel({
@@ -326,11 +397,19 @@ local function buildJobs()
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.fromScale(1, 0.5),
 		})
-		go.MouseButton1Click:Connect(function()
+		local counted = h.brawl == true and Shared.Brawl ~= nil and Shared.Brawl.Targets ~= nil
+		if counted then
+			brawlCount(card, go)
+		end
+		local function take()
 			click()
-			send("Drive", { career = "Pick", id = h.id })
+			send("Drive", { career = "Pick", id = h.id, target = if counted then brawlTarget() else nil })
 			closePanel()
-		end)
+		end
+		go.MouseButton1Click:Connect(take)
+		if h.brawl then
+			boardKeys.start = take
+		end
 	end
 	local close = quietButton(jobsPanel, "NOT NOW", { LayoutOrder = 99, Modal = true })
 	close.MouseButton1Click:Connect(function()
@@ -2176,6 +2255,11 @@ function Session.init(c)
 			end
 		elseif kind == "CareerShop" then
 			openComputer(a) -- (`a`: a section to open on, from the server's debug; nil from the prompt)
+		elseif kind == "CareerJobsKey" then
+			local press = boardKeys[string.lower(tostring(a))] -- (debug: the brawl card's, as if pressed)
+			if press then
+				press()
+			end
 		elseif kind == "CareerShopKey" then
 			storeKey(string.lower(tostring(a))) -- (debug: a key at the store, as if pressed)
 		end

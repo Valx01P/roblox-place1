@@ -59,8 +59,12 @@ local PACKS_RAM = true
 -- out (`spend` below). Every weapon takes its share of a rival's BRAWL.Health (BRAWL.Hit and
 -- BRAWL.Blast: the one table of them). At none you lie where you fell for BRAWL.Down seconds, then
 -- you're back somewhere out of every rival's sight. First to BRAWL.Kills, or 7 AM, and the truck
--- goes home; nobody earns or loses a thing. Server and client Career/Brawl; the rest of it is a
--- line or two in whatever fires each weapon. `false`: none of it exists: one card on the board,
+-- goes home; nobody earns or loses a thing. The host picks how long it runs (the owner: "also in
+-- the brawl mode, you should be able to choose best of how many wins"): it's a free-for-all on
+-- kills, so that's the count it goes to, one of BRAWL.Targets, on the card before the start
+-- (client Career/Session draws it, server Career/Brawl keeps it; saved nowhere). Server and
+-- client Career/Brawl; the rest of it is a line or two in whatever fires each weapon.
+-- `false`: none of it exists: one card on the board,
 -- the server's part not loaded and the client's returning at once, no attribute set, nothing on
 -- screen, and every one of those lines is passed over (Game.Brawl is nil).
 local PVP = true
@@ -68,7 +72,8 @@ local BRAWL = {
 	Id = "Brawl", -- the job's id (Heists below)
 	Attr = "Brawl", -- player attribute: true while you're a fighter in one
 	Health = 100, -- everyone's, whatever their Conditioning
-	Kills = 10, -- the first to this many ends it
+	Kills = 10, -- the first to this many ends it, unless the host picks another of...
+	Targets = { 3, 5, 10, 15, 20, 30 }, -- ...these on the card (nil: nothing to pick, always Kills)
 	Down = 5, -- seconds limp where you fell
 	Shield = 3, -- seconds nothing touches you once you're back, or until you attack
 	Sight = 60, -- studs: you don't come back where a rival this close can see the spot, if another's free
@@ -2265,7 +2270,9 @@ return {
 				id = BRAWL.Id,
 				name = "Town Brawl",
 				blurb = "The same town with nobody home. Just the crew, and every weapon there is.",
-				note = string.format("No end to the rounds. First to %d, or 7 AM.", BRAWL.Kills),
+				note = if BRAWL.Targets
+					then "No end to the rounds. First to the count, or 7 AM."
+					else string.format("No end to the rounds. First to %d, or 7 AM.", BRAWL.Kills),
 				button = "START THE BRAWL",
 				brawl = true,
 			}

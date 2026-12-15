@@ -34,8 +34,16 @@
 --   • The score: player attributes BrawlKills and BrawlDeaths (BrawlBackAt: the server time you're
 --     back, while you're down; BrawlSafe: protected), GameState BrawlTarget. Client Career/Brawl
 --     draws the board. A fighter's body carries the HpBar tag and attribute (client HealthBars).
---   • The end: a fighter at Shared.Brawl.Kills (ctx.brawlOver: Session's truck home), or 7 AM.
+--   • The end: a fighter at the count (ctx.brawlOver: Session's truck home), or 7 AM.
 --     Brawl.verdict is the fade's line. clear() takes everything above off again.
+--   • The count (the owner: "also in the brawl mode, you should be able to choose best of how
+--     many wins"): a free-for-all on kills, so what's chosen is the kills it goes to, one of
+--     Shared.Brawl.Targets (Kills to begin with). The host's alone to pick, on the card before
+--     the start (client Career/Session; "Drive" { career = "BrawlTarget", n }, and the number
+--     that comes with the start itself: Brawl.choose). Anything off the list is Kills. Kept here
+--     for the session, saved nowhere. GameState BrawlTarget is the count, for the card and the
+--     scoreboard; BrawlHost the UserId of whoever may change it (the party's host, Round.host;
+--     with them gone, the first of the session).
 --   • What a brawl passes over elsewhere, each by one line that asks Game.Brawl or reads GameState's
 --     CareerBrawl: a blow that knocks a crew member flat (Items' victimInFront, Tools' playerInFront,
 --     Packs, Scooter) and the pranks (Trolls.use), the police (Cops.dispatch / alert / alarm), a
@@ -97,6 +105,8 @@ local spots: { CFrame } = {}
 local usedAt: { [number]: number } = {}
 local ticking: RBXScriptConnection? = nil
 local rng = Random.new()
+local goal: number = B.Kills or 10 -- the kills this match goes to (the count: `choose`)
+local hooked = false
 
 -- Helpers --------------------------------------------------------------------------------------------
 
@@ -543,7 +553,7 @@ local function fall(f: Fighter, by: Fighter?)
 			CFrame.new(cf.Position - Vector3.new(0, 2.4, 0)) * cf.Rotation * CFrame.Angles(math.rad(90), 0, 0)
 		)
 	end
-	if by and by ~= f and by.kills >= B.Kills and not over then
+	if by and by ~= f and by.kills >= goal and not over then
 		over = true
 		if ctx and typeof(ctx.brawlOver) == "function" then
 			task.defer(ctx.brawlOver)
@@ -889,6 +899,39 @@ local function step(dt: number)
 	end
 end
 
+-- The count ------------------------------------------------------------------------------------------
+
+-- Whose it is to pick: the party's host while they're here, else the first of the session.
+local function host(): Player?
+	local id = Game and Game.Round and Game.Round.host
+	local p = if typeof(id) == "number" then Players:GetPlayerByUserId(id) else nil
+	if p then
+		return p
+	end
+	local ok, list = pcall(function()
+		return Game.Nights.participants()
+	end)
+	return if ok and typeof(list) == "table" then list[1] else nil
+end
+
+local function tell()
+	local h = host()
+	gs:SetAttribute("BrawlTarget", goal)
+	gs:SetAttribute("BrawlHost", if h then h.UserId else 0)
+end
+
+-- The host's pick: `n` if the card offers it, Shared.Brawl.Kills if it doesn't. False (and
+-- nothing changed) when it isn't theirs to make, a match is on, or there's nothing to pick.
+function Brawl.choose(player: Player, n: any): boolean
+	if on or not B.Targets or host() ~= player then
+		tell()
+		return false
+	end
+	goal = if typeof(n) == "number" and table.find(B.Targets, n) then n else B.Kills
+	tell()
+	return true
+end
+
 -- The part's hooks ----------------------------------------------------------------------------------
 
 function Brawl.init(game_: any, out_: any?, context: any?)
@@ -896,6 +939,17 @@ function Brawl.init(game_: any, out_: any?, context: any?)
 	ctx = context
 	map = out_
 	Game.Brawl = Brawl -- (every weapon's line asks here; nil with PVP off)
+	tell()
+	if not hooked then
+		hooked = true
+		-- (Whose the count is to change follows who's here.)
+		Players.PlayerAdded:Connect(function()
+			task.delay(1, tell)
+		end)
+		Players.PlayerRemoving:Connect(function()
+			task.delay(1, tell)
+		end)
+	end
 end
 
 -- A job's start. Session has set GameState's CareerBrawl if it's this one.
@@ -910,7 +964,7 @@ function Brawl.start(out: any?)
 	on, over = true, false
 	table.clear(usedAt)
 	spots = scout(map)
-	gs:SetAttribute("BrawlTarget", B.Kills)
+	tell()
 	pcall(Game.Monster.despawn) -- (the teacher, stood out there waiting for a job: not tonight)
 	for _, p in Game.Nights.participants() do
 		if Game.Survivors.isAlive(p) then
@@ -986,7 +1040,6 @@ function Brawl.clear()
 		ticking:Disconnect()
 		ticking = nil
 	end
-	local was = on
 	on, over = false, false
 	local list = {}
 	for _, f in fighters do
@@ -997,9 +1050,6 @@ function Brawl.clear()
 	end
 	table.clear(fighters)
 	table.clear(spots)
-	if was then
-		gs:SetAttribute("BrawlTarget", nil)
-	end
 end
 
 function Brawl.stop()
@@ -1008,6 +1058,17 @@ end
 
 function Brawl.reset(_difficulty: any?)
 	Brawl.clear()
+	goal = B.Kills -- (a new session: the count it starts at)
+	tell()
+end
+
+-- A "Drive" request with a `career` field (Career's onRequest): an arrow on the card.
+function Brawl.onRequest(player: Player, value: { [string]: any }): boolean
+	if value.career == "BrawlTarget" then
+		Brawl.choose(player, value.n)
+		return true
+	end
+	return false
 end
 
 -- Killed outright (something that isn't the brawl's): a fall like any other, nobody's kill.
@@ -1131,6 +1192,10 @@ end
 --                         stand-in (0: on it), yours
 --   hurt <n>              `n` off your own health, the nearest stand-in's doing (it has no weapon)
 --   score <n>             your kills set to n
+--   target [n]            the count: as the host's arrow on the card would ask for `n` (Brawl.choose),
+--                         then the count as it stands and whose it is to change
+--   press <less|more|start>  the card's own arrows and its button, pressed on your client (client
+--                         Career/Session's boardKeys: the request goes out as a click's does)
 --   kit                   the loan: how many attributes it holds for you, what a save would write
 --                         now (Data.record) and the kit on you
 function Brawl.debug(d: { [string]: any })
@@ -1169,7 +1234,8 @@ function Brawl.debug(d: { [string]: any })
 			return {
 				On = on,
 				Over = over,
-				Target = B.Kills,
+				Target = goal,
+				Host = gs:GetAttribute("BrawlHost"),
 				Spots = #spots,
 				Fighters = list,
 				Flag = gs:GetAttribute("CareerBrawl"),
@@ -1316,6 +1382,17 @@ function Brawl.debug(d: { [string]: any })
 			me.kills = math.max(0, math.floor(tonumber(a) or 0))
 			publish(me)
 			return "kills " .. me.kills
+		elseif cmd == "target" then
+			local took = if a ~= nil then Brawl.choose(player, tonumber(a)) else nil
+			return string.format(
+				"target %d · host %s%s",
+				goal,
+				tostring(gs:GetAttribute("BrawlHost")),
+				if took == nil then "" elseif took then " · taken" else " · refused"
+			)
+		elseif cmd == "press" then
+			Net.Event:FireClient(player, "CareerJobsKey", a)
+			return "press " .. tostring(a)
 		elseif cmd == "kit" then
 			local held = 0
 			for _ in (me and me.kit) or {} do
