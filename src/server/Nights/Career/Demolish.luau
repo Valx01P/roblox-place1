@@ -53,6 +53,9 @@
 --   speed, square? }, a car's own shape cut out of what's there, PUNCH below) · Demolish.stats() ·
 --   Demolish.fallen(part) -> boolean (a piece come off, flying or settled) ·
 --   Demolish.floor(part) -> boolean (a foundation, a slab, a porch)
+--   • 2026-12-14, the owner: "also the grenades should explode houses and stuff like furniture".
+--     Career/Grenades calls blast() for what a player throws or fires (the hand grenade, and
+--     Career/Arsenal's plasma grenade, rocket and plasma bomb): its GRENADES_DEMOLISH and WRECK.
 --   Debug: `career demolish` (a blast at the wall in front of you) · `career debris [clear]`.
 
 local CollectionService = game:GetService("CollectionService")

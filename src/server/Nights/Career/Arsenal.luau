@@ -904,7 +904,7 @@ local function rocket(player: Player, row: any, from: Vector3, look: Vector3, li
 			end
 			local Grenades = sibling("Grenades")
 			if Grenades then
-				Grenades.explode(at, player, { scale = row.BlastScale })
+				Grenades.explode(at, player, { scale = row.BlastScale, demolish = true })
 			end
 		end,
 	})
@@ -1135,6 +1135,7 @@ local function goOff(player: Player, row: any, pos: Vector3, hit: any, live: boo
 			scale = row.BlastRadius / (Grenades.PlayerRadius or 12),
 			share = row.BlastCentre,
 			edge = row.BlastEdge,
+			demolish = true,
 		})
 	end
 	local ok, err = pcall(greenFire, player, row, pos)
@@ -1352,7 +1353,7 @@ local function throw(player: Player, start: any, look: any): boolean
 				return
 			end
 			used("plasma grenades gone off")
-			Grenades.explode(at, player, { scale = NADE.Scale })
+			Grenades.explode(at, player, { scale = NADE.Scale, demolish = true })
 			Net.Event:FireAllClients("CareerEnergy", "plasma", at, (Grenades.PlayerRadius or 12) * NADE.Scale)
 		end,
 	})

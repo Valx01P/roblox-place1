@@ -37,7 +37,8 @@
 --     HouseId) to "Pry the boards": a creak, Noise "Pry" (60), and the planks drop to the floor.
 --     The axe chops them too ("Chop the boards", hold E 4 s, or three swings, each taking planks
 --     off), much louder (Noise "Axe" 110). A fireball or a fire bolt takes them off with the wall
---     (Tools.blowBoards, from Career/Demolish); a grenade doesn't. Panes behind boards stay shut
+--     (Tools.blowBoards, from Career/Demolish), and since 2026-12-14 so does a player's grenade,
+--     rocket or plasma bomb (Career/Grenades' GRENADES_DEMOLISH). Panes behind boards stay shut
 --     (Handling.setBoarded) until they're off.
 --   • Safes: models tagged "CareerSafe" (attr HouseId) or in house.safes; PrimaryPart "Body", a
 --     hinged part "Door", an optional "Interior" part the loot goes in. Tools.blowSafe (a

@@ -18,7 +18,10 @@
 --         it only kills someone already hurt), thrown flat
 --         ("Knocked flat by the blast."); "Caught in a blast" if it kills;
 --       windows within 16 break (outward from the blast); safes within 6 of a rich home or the
---         mansion are blown open (Career/Tools.blowSafe). Boards don't care.
+--         mansion are blown open (Career/Tools.blowSafe). Boards don't care, unless the wall
+--         they're on goes (below).
+--       the building (opts.demolish, GRENADES_DEMOLISH below; 2026-12-14): what a player throws
+--         or fires tears at the house it goes off in or against, Career/Demolish's way.
 --       Noise "Explosion" (320), and Cops.alert where it went off.
 --   Grenades.onExplode(fn(pos, by)) hears each one.
 --   2026-12-14, the police's own (Career/CopTiers): Grenades.toss(from, vel, opts) throws one that
@@ -73,6 +76,21 @@ local SMOKE_ARM = 0.3 -- (it can't go off in the hand: the first bounce after th
 local SMOKE_FLIGHT = 4 -- seconds: in the air this long (off a roof...), it goes off anyway
 local GREY = Color3.fromRGB(92, 96, 98)
 local RADIUS = G.Radius or 14 -- creatures' falloff, people knocked flat
+-- 2026-12-14, the owner: "also the grenades should explode houses and stuff like furniture". A
+-- blast from something a player throws or fires (opts.demolish: the hand grenade here, and
+-- Career/Arsenal's plasma grenade, rocket and plasma bomb) tears at the building it goes off in
+-- or against, Career/Demolish's way: walls to pieces, furniture flung, doors off their hinges,
+-- boards off with the wall they're on, what's left hanging coming down, and all of it back in the
+-- morning. WRECK.radius studs round a hand grenade and WRECK.parts parts at the most; a wider
+-- blast (opts.scale) that many times more of both, up to a fireball's (WRECK.reach, WRECK.most).
+-- Everyone's together tear WRECK.rate parts a second loose and WRECK.burst at once at the most
+-- (Career/Oxygen's own numbers for its fireballs: Demolish keeps 500 in the air), and a blast
+-- with less than WRECK.least left of that tears nothing.
+-- Not the police's (opts.police), nor a car, a pump or a helicopter going up: those are as they
+-- were (the fireball and the pump tear at buildings their own way).
+-- false: a blast breaks glass and safes and leaves the building standing, as it did.
+local GRENADES_DEMOLISH = true
+local WRECK = { radius = 10, parts = 70, reach = 20, most = 110, rate = 240, burst = 180, least = 8 }
 local KILL_RADIUS = RADIUS / 2 -- people dead
 local PLAYER_RADIUS = 12
 local BLAST_GRACE = 1.5 -- s after a blast caught you (or a car threw you) that the next can't: one
@@ -173,6 +191,28 @@ local function ignoreList(extra: { Instance }?): { Instance }
 	return list
 end
 
+-- The building a blast goes off in or against (GRENADES_DEMOLISH): torn at, Career/Demolish's way,
+-- `k` times a hand grenade's share of it. Returns the parts that came loose.
+local wreckLeft, wreckAt = WRECK.burst, os.clock()
+local function wreck(pos: Vector3, by: Player?, k: number): number
+	local t = os.clock()
+	wreckLeft = math.min(WRECK.burst, wreckLeft + (t - wreckAt) * WRECK.rate)
+	wreckAt = t
+	local cap = math.min(WRECK.parts * k, WRECK.most, math.floor(wreckLeft))
+	local Demolish = sibling("Demolish")
+	if cap < WRECK.least or not Demolish or typeof(Demolish.blast) ~= "function" then
+		return 0
+	end
+	local ok, n = pcall(Demolish.blast, pos, by, { radius = math.min(WRECK.radius * k, WRECK.reach), cap = cap })
+	if not ok then
+		warn("[Grenades] the demolition failed:", n)
+		return 0
+	end
+	n = if typeof(n) == "number" then n else 0
+	wreckLeft -= n
+	return n
+end
+
 -- The blast -----------------------------------------------------------------------------------------
 
 -- opts.scale: a bigger blast (a car going up: every radius × scale, creatures hit × scale too).
@@ -182,6 +222,7 @@ end
 -- creatures and glass, and to nobody and nothing else: no officer or any other person is killed
 -- or knocked down by it, the police aren't called to it, no safe is blown, and nothing that hears
 -- a blast to be hurt by it (a car, a pump: onExplode) is told, so no car goes up beside them.
+-- opts.demolish (GRENADES_DEMOLISH above): it tears at the building there too.
 function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	local police = opts ~= nil and opts.police == true
 	-- (opts.share: of a player's max health at the middle, when not PLAYER_SHARE: the police's own.)
@@ -351,6 +392,12 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	if Tools and typeof(Tools.safesNear) == "function" then
 		for _, safe in Tools.safesNear(pos, safeR) do
 			pcall(Tools.blowSafe, safe, by, pos)
+		end
+	end
+	if GRENADES_DEMOLISH and opts and opts.demolish == true then
+		local torn = wreck(pos, by, k)
+		if opts.report then
+			opts.report.Loosened = torn -- (the debug's)
 		end
 	end
 	for _, fn in explodeFns do
@@ -827,7 +874,7 @@ local function throwFrom(
 					warn("[Grenades] a tossed grenade's blast failed: " .. tostring(err))
 				end
 			elseif heist() then
-				Grenades.explode(at, player)
+				Grenades.explode(at, player, { demolish = true })
 			end
 		end
 	end)
@@ -1072,9 +1119,22 @@ function Grenades.init(game_: any, _out: any?, ctx: any?)
 end
 
 -- Studio helpers: `career grenade` (three more), `career grenade boom` (one goes off 10 studs in
--- front of you, yours), `career grenade <n>`.
+-- front of you, yours), `career grenade throw` (one thrown the way you're facing, the request's
+-- own path: for a session with no mouse to let go of), `career grenade <n>`.
 function Grenades.debug(d: { [string]: any })
 	d.grenade = function(player: Player, what: any)
+		if what == "throw" then
+			local head = headOf(player)
+			local c = player.Character
+			local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not head or not r then
+				return "no character"
+			end
+			local look = r.CFrame.LookVector
+			return if tryThrow(player, head.Position + look * (G.Forward or 1.6), look)
+				then "thrown"
+				else "not thrown (it has to be in your hand, on a job)"
+		end
 		if what == "boom" then
 			local c = player.Character
 			local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1082,8 +1142,9 @@ function Grenades.debug(d: { [string]: any })
 				return "no character"
 			end
 			local at = r.Position + flat(r.CFrame.LookVector).Unit * 10
-			Grenades.explode(at, player)
-			return "boom"
+			local report = {}
+			Grenades.explode(at, player, { demolish = true, report = report })
+			return string.format("boom · %d parts of a building torn loose", report.Loosened or 0)
 		end
 		local n = tonumber(what) or 3
 		local got = Storage.giveGear(player, GEAR, n)
