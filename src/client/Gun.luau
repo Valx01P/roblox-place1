@@ -161,7 +161,7 @@ function Gun.reload(id: string): boolean
 	local h = c and c:FindFirstChildOfClass("Humanoid")
 	if
 		not gun
-		or typeof(gun.Mag) ~= "number"
+		or not Config.reloadable(player, gun) -- (a magazine; not one only Shared.Economy gave an endless gun)
 		or not h
 		or h.Health <= 0
 		or not Config.has(player, id)
@@ -522,6 +522,15 @@ local function dry(gun, quiet: boolean?)
 	local fresh = t - dryAt > 3
 	dryAt = t
 	deps.Audio.play("GunDry", { Volume = 0.8 })
+	-- (Shared.Economy's AMMO: rounds are bought at the truck's computer, and the hotbar's count says
+	-- the rest: no line on the screen. Off a job, where there's no store, the pistol's box is still
+	-- offered. The lines below are the old ones: a belt was full again every job.)
+	if Config.Economy.AMMO then
+		if not gun.AmmoAttr and not CareerShared.inRound(player) and deps.Confirm and not quiet then
+			deps.Confirm.offer("Ammo", "use")
+		end
+		return
+	end
 	if gun.AmmoAttr then
 		if fresh then
 			deps.HUD.notify("The belt's empty. A full one every job.", BRASS)
@@ -653,6 +662,17 @@ function Gun.fire(id: string, quiet: boolean?)
 		end
 	end
 	Net.Request:FireServer("Use", look, origin)
+	-- (Shared.Economy's AMMO: the fire guns and the staff run dry too, and stop on the last of a
+	-- magazine. They never did: always endless before it.)
+	if (gun.Flame or gun.Bolt) and not Config.endless(player, gun) then
+		if rounds(gun) <= 0 then
+			dry(gun, quiet)
+			return
+		end
+		if mag then
+			spent.id, spent.left, spent.at = id, mag - 1, os.clock()
+		end
+	end
 	if gun.Flame then
 		if gun.Lob then
 			-- (The glob you see at once, from the nozzle along the arc the server flies: client/Flame.)
@@ -690,7 +710,9 @@ function Gun.fire(id: string, quiet: boolean?)
 	if gun.Arsenal then
 		local empty = not Config.endless(player, gun) and rounds(gun) <= 0
 		if mag and not empty then
-			spent.id, spent.left, spent.at = id, mag - 1, os.clock()
+			-- (a magazine Shared.Economy gave a spin-up gun empties a tick's worth at a time)
+			spent.id, spent.left, spent.at =
+				id, mag - (if gun.MagNew then math.max(1, gun.Pellets or 1) else 1), os.clock()
 		end
 		local fire = Gun.onArsenal
 		if fire then
@@ -706,7 +728,8 @@ function Gun.fire(id: string, quiet: boolean?)
 		return
 	end
 	if mag then
-		spent.id, spent.left, spent.at = id, mag - 1, os.clock()
+		-- (a magazine Shared.Economy gave a spin-up gun empties a tick's worth at a time)
+		spent.id, spent.left, spent.at = id, mag - (if gun.MagNew then math.max(1, gun.Pellets or 1) else 1), os.clock()
 	end
 	shot(gun, nil, { Volume = 0.55, PlaybackSpeed = (0.97 + math.random() * 0.06) * (gun.Pitch or 1) })
 	flash(muzzleOf(player, id) or (cam.CFrame.Position + look * 1.5), look, bigGun(id))

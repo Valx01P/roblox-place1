@@ -1541,15 +1541,50 @@ local function buildShop()
 		desc = string.format("%d rounds for the pistol.", pack.Count),
 		icon = Config.IconImages.Ammo,
 	}
-	card(guns, 50, ammo, function(c)
-		local have = tonumber(player:GetAttribute(Config.AmmoAttr)) or 0
-		c.status.Text = string.format("Have %d / %d", have, Config.MaxAmmo)
-		orderButton(c.button, if have + pack.Count <= Config.MaxAmmo then pack.Price else nil, "FULL")
-	end, function()
-		ordered("Box of rounds", function()
-			send("Drive", { career = "Ammo" })
+	if Config.Economy.AMMO then
+		-- Shared.Economy's AMMO (2026-12-14, the owner: "each gun you can buy ammo, dependent on the
+		-- fire rate of the gun"): a row of rounds for every gun, there once the gun is theirs. An
+		-- order is a box, or what's left under the most the gun carries for its share of the price
+		-- (Config.ammoOffer; server Career/Upgrades.buyAmmo agrees).
+		for i, gun in Config.Gear do
+			local box = gun.Box
+			if typeof(box) ~= "table" then
+				continue
+			end
+			local title = (gun.Title or gun.Name) .. " ammo"
+			local opts = {
+				name = title,
+				desc = string.format(
+					"A box: %d shots, about %d seconds of the trigger held. It carries %d.",
+					box.Count,
+					Config.Economy.BoxSeconds,
+					gun.Cap
+				),
+				icon = Config.IconImages.Ammo,
+			}
+			card(guns, 50 + i, opts, function(c)
+				c.frame.Visible = player:GetAttribute(Config.gearAttr(gun.Id)) == true
+				local have = tonumber(player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)) or 0
+				c.status.Text = string.format("Have %d / %d", have, gun.Cap)
+				local n, price = Config.ammoOffer(player, gun)
+				orderButton(c.button, price, "FULL", n)
+			end, function()
+				ordered(title, function()
+					send("Drive", { career = "Ammo", id = gun.Id })
+				end)
+			end)
+		end
+	else
+		card(guns, 50, ammo, function(c)
+			local have = tonumber(player:GetAttribute(Config.AmmoAttr)) or 0
+			c.status.Text = string.format("Have %d / %d", have, Config.MaxAmmo)
+			orderButton(c.button, if have + pack.Count <= Config.MaxAmmo then pack.Price else nil, "FULL")
+		end, function()
+			ordered("Box of rounds", function()
+				send("Drive", { career = "Ammo" })
+			end)
 		end)
-	end)
+	end
 
 	-- Pranks: the trolls a Career round can use (Config.trollAvailable: never another night's own,
 	-- like the Bigfoot), the same packs for the same price. The button orders the biggest pack you

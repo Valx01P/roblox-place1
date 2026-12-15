@@ -611,7 +611,8 @@ end
 local function reloadKey(): boolean
 	local item = Hotbar.equipped()
 	local gun = Config.Guns[item]
-	if not gun or typeof(gun.Mag) ~= "number" or not deps.Gun then
+	-- (Config.reloadable: a magazine; not one only Shared.Economy gave a gun that's endless in these hands)
+	if not gun or not Config.reloadable(player, gun) or not deps.Gun then
 		return false
 	end
 	if canAct() and not deps.Controls.inScene() and player:GetAttribute("CarryingHeavy") ~= true then

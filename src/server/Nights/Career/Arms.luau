@@ -386,13 +386,15 @@ end
 
 -- Hooks -------------------------------------------------------------------------------------------------
 
+-- (Gun.restock: with Shared.Economy's AMMO rounds are bought, and a job's start only makes sure of a
+-- magazine in each gun; without it, or with JOB_REFILL, every belt and cell full: Gun.fillBelts.)
 local function fillAll()
 	local G = Game and Game.Gun
 	if not G or typeof(G.fillBelts) ~= "function" then
 		return
 	end
 	for _, p in Players:GetPlayers() do
-		pcall(G.fillBelts, p)
+		pcall(if typeof(G.restock) == "function" then G.restock else G.fillBelts, p)
 	end
 end
 

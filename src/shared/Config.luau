@@ -1088,7 +1088,38 @@ function Config.endless(player: Instance, gun: any): boolean
 	elseif player:GetAttribute("TestAmmo") ~= true then
 		return false
 	end
+	-- (Economy.AMMO: every gun uses rounds now, so every gun in a tester's hands is endless, the
+	-- owner's "everything unlocked with infinite ammo": the minigun too, which kept to its belt
+	-- before. ARSENAL_ENDLESS off still holds the arsenal's guns to their cells.)
+	if Economy.AMMO then
+		return gun.Arsenal == nil or ARSENAL_ENDLESS
+	end
 	return not gun.AmmoAttr or (ARSENAL_ENDLESS and gun.Arsenal ~= nil)
+end
+
+-- Is `gun`'s magazine changed by R, or by the click on an empty one, in `player`'s hands? Any gun
+-- with a magazine; but not one that has it only by Economy.AMMO (MagNew: the AK-47, the fire guns,
+-- the minigun, the staff, the laser minigun) while it never runs out in these hands (a tester's, a
+-- fighter's in the town brawl): to them it's the gun it always was, and R stays whatever else's.
+function Config.reloadable(player: Instance, gun: any): boolean
+	return typeof(gun.Mag) == "number" and not (gun.MagNew == true and Config.endless(player, gun))
+end
+
+-- The store's next order of rounds for `gun` (Economy.AMMO: its row's Box and Cap, Economy.arm): how
+-- many, and for how much: a box, or what's left under the most it carries for its share of the
+-- box's price. Nil, nil when it's full (or nothing's sold for it). One formula for the server
+-- (Career/Upgrades.buyAmmo) and the store's row (client Career/Session).
+function Config.ammoOffer(player: Instance, gun: any): (number?, number?)
+	local box = gun.Box
+	if typeof(box) ~= "table" or typeof(gun.Cap) ~= "number" then
+		return nil, nil
+	end
+	local v = player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)
+	local n = math.min(box.Count, gun.Cap - (if typeof(v) == "number" then v else 0))
+	if n <= 0 then
+		return nil, nil
+	end
+	return n, math.max(1, math.ceil(box.Price * n / box.Count))
 end
 
 -- A gun with a magazine (.Mag): the player attr that holds what's in it. Nil till its first shot:
@@ -1320,6 +1351,23 @@ end
 Economy.priced(Config.Gear, Economy.Prices.Guns)
 Economy.priced(Config.Perks, Economy.Prices.Perks)
 Economy.pranks(Config.Shop)
+-- ...and its rounds (Economy.AMMO, Economy.arm: every gun a magazine and a reserve that's bought, a
+-- box sized by its rate of fire). The pocket holds what the pistol carries now, and the box an
+-- empty pistol offers in the lobby is the store's (40 rounds, and 12 for $30, above). Economy.AMMO
+-- off: no row is touched.
+Config.Economy = Economy
+if Economy.AMMO then
+	for _, gun in Config.Gear do
+		local hold = Config.holdGap(gun.Id)
+		local gap = if hold and hold < 60 then hold else Config.useGap(gun.Id) -- (the Tesla gun never repeats)
+		Economy.arm(gun, gap + (if typeof(gun.Charge) == "number" then gun.Charge else 0))
+		if Config.Items[gun.Id] then
+			Config.Items[gun.Id].Hint = gun.Hint
+		end
+	end
+	Config.MaxAmmo = Config.Guns.Pistol.Cap
+	Config.AmmoPack = { Count = Config.Guns.Pistol.Box.Count, Price = Config.Guns.Pistol.Box.Price }
+end
 
 function Config.getDifficulty(mode: string?)
 	return Config.Difficulty[mode or Config.DefaultNight] or Config.Difficulty[Config.DefaultNight]

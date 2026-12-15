@@ -43,6 +43,17 @@ local saving: { [Player]: boolean } = {}
 local held: { [Player]: { [string]: any } } = {}
 -- How each player's load went, in words (Data.status: `night career econ` in Studio).
 local status: { [Player]: string } = {}
+-- The record's Career.Rounds as it was read (see Data.loadCareer): written back as it is while
+-- Shared.Economy's AMMO is off, so a record never loses the counts it holds.
+local keptRounds: { [Player]: { [string]: any } } = {}
+
+-- Gear that's really `player`'s: not what's lent for the night, nor what testUnlock put in their
+-- hands (the save's test of what to write).
+local function theirGear(player: Player, id: string): boolean
+	return player:GetAttribute(Config.gearAttr(id)) == true
+		and not player:GetAttribute("Lent_" .. id)
+		and not player:GetAttribute("Test_" .. id)
+end
 
 function Data.load(player: Player)
 	local ls = Instance.new("Folder")
@@ -187,6 +198,10 @@ function Data.save(player: Player)
 		key ..= if payload.Career.Kit[gun.id] == false then "|0" else "|1"
 	end
 	key ..= if payload.Career.Heli then "|H" else ""
+	for _, gun in Config.Gear do -- (the rounds left in each gun: Career.Rounds)
+		local n = if type(payload.Career.Rounds) == "table" then payload.Career.Rounds[gun.Id] else nil
+		key ..= "|" .. tostring(n or "")
+	end
 	if savedAs[player] == key then
 		return
 	end
@@ -453,9 +468,7 @@ function Data.gearPayload(player: Player): { [string]: boolean }
 	local out = {}
 	-- (Not what's only lent for the night, nor what testUnlock put in their hands.)
 	local function theirs(id: string): boolean
-		return Data.ownsGear(player, id)
-			and not player:GetAttribute("Lent_" .. id)
-			and not player:GetAttribute("Test_" .. id)
+		return theirGear(player, id)
 	end
 	for _, gear in Config.Gear do
 		if theirs(gear.Id) then
@@ -552,6 +565,21 @@ function Data.loadCareer(player: Player, saved: any)
 	if saved.Heli == true then -- (never taken back by a load: flown off while this was read, it's kept)
 		player:SetAttribute(CareerShared.Chopper.Attr, true)
 	end
+	-- `Rounds = { Rifle = 90, TeslaGun = 36 }` (2026-12-14, Shared.Economy's AMMO: rounds are bought,
+	-- so what's left in each gun is kept): the rounds in each gun of theirs that counts its own (a
+	-- Config.Guns row's AmmoAttr; the pistol's are the pocket's, the record's Ammo). A gun the table
+	-- has no word on, and every gun of a record from before it, starts full (server/Gun fills a
+	-- count that's nil). (Data.loadGear has run: the guns are in their hands.)
+	local rounds = if type(saved.Rounds) == "table" then saved.Rounds else nil
+	keptRounds[player] = rounds
+	if rounds and Config.Economy.AMMO then
+		for _, gun in Config.Gear do
+			local n = tonumber(rounds[gun.Id])
+			if gun.AmmoAttr and n and Data.ownsGear(player, gun.Id) then
+				player:SetAttribute(gun.AmmoAttr, math.clamp(math.floor(n), 0, gun.Belt or gun.Cap or 0))
+			end
+		end
+	end
 end
 
 function Data.careerPayload(player: Player): { [string]: any }
@@ -594,7 +622,85 @@ function Data.careerPayload(player: Player): { [string]: any }
 	if player:GetAttribute(CareerShared.Chopper.Attr) == true then
 		out.Heli = true
 	end
+	-- (The rounds left in each gun that's really theirs: see Data.loadCareer. With the AMMO switch
+	-- off nothing counts them, and what the record held is written back untouched.)
+	if Config.Economy.AMMO then
+		local rounds: { [string]: number } = {}
+		for _, gun in Config.Gear do
+			local n = if gun.AmmoAttr then player:GetAttribute(gun.AmmoAttr) else nil
+			if typeof(n) == "number" and theirGear(player, gun.Id) then
+				rounds[gun.Id] = math.floor(n)
+			end
+		end
+		out.Rounds = rounds
+	else
+		out.Rounds = keptRounds[player]
+	end
 	return out
+end
+
+-- Studio (`night career econ record`): everything a save would write for `player` now, the coins
+-- too. Reads the data store not at all.
+function Data.debugRecord(player: Player): { [string]: any }
+	local rec = Data.record(player)
+	local escapes = stat(player, "Escapes")
+	return {
+		Coins = Data.coins(player),
+		Escapes = if escapes then escapes.Value else 0,
+		Trolls = rec.Trolls,
+		NightsBeaten = Data.nightsBeaten(player),
+		Gear = rec.Gear,
+		Ammo = rec.Ammo,
+		Brightness = Data.brightness(player),
+		Career = rec.Career,
+	}
+end
+
+-- Studio (`night career econ reload | new`): `player` as the next session would find them. Every
+-- attribute a load writes is blanked as on a fresh join, then `saved` (a record: Data.debugRecord's,
+-- through JSON as the data store would hand it back) is loaded by Data.load's own steps; nil is a
+-- player with no record: Config.StartingCoins and a new player's kit. No testUnlock, no test
+-- coins: the game as it starts normally. Never touches the data store (a local file has none to
+-- try this on for real).
+function Data.debugReload(player: Player, saved: any)
+	for _, troll in Config.Shop do
+		Data.setTrollCharges(player, troll.Id, 0)
+	end
+	for _, id in CAREER_UPGRADES do
+		Data.setCareerLevel(player, id, 0)
+		player:SetAttribute("Test_Career_" .. id, nil)
+	end
+	for _, list in { Config.Gear, Config.Perks } do
+		for _, gear in list do
+			Data.giveGear(player, gear.Id, false)
+			if gear.AmmoAttr then
+				player:SetAttribute(gear.AmmoAttr, nil)
+			end
+			if gear.Mag then
+				player:SetAttribute(Config.magAttr(gear), nil)
+			end
+		end
+	end
+	Data.setAmmo(player, 0)
+	player:SetAttribute("TestAmmo", nil)
+	player:SetAttribute(CareerShared.Chopper.Attr, nil)
+	keptTrolls[player] = nil
+	Data.loadCareer(player, {}) -- (no tool, no pack, nothing lost, every box ticked)
+	if Config.BareStart then
+		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
+	end
+	local coins = stat(player, "Coins")
+	if type(saved) == "table" then
+		if coins then
+			coins.Value = tonumber(saved.Coins) or Config.StartingCoins
+		end
+		Data.loadTrolls(player, saved.Trolls)
+		Data.loadGear(player, saved.Gear, saved.Ammo)
+		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
+		Data.loadCareer(player, saved.Career)
+	elseif coins then
+		coins.Value = Config.StartingCoins
+	end
 end
 
 -- Night progress (lobby tents) -------------------------------------------------------------------
@@ -642,6 +748,7 @@ function Data.init()
 		keptTrolls[p] = nil
 		held[p] = nil
 		status[p] = nil
+		keptRounds[p] = nil
 	end)
 	-- Every few minutes, whatever changed (a server crash then loses minutes, not a whole night).
 	task.spawn(function()

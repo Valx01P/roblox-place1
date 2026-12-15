@@ -31,6 +31,19 @@ local Economy = {}
 -- number: Config.Guns' Price, Config.Perks', Config.Shop's Packs, Shared.Nights.Career's GEAR
 -- price and UPGRADES prices).
 Economy.PRICES = true
+-- Rounds are bought. Every gun fires from a magazine (R, or the click on an empty one, changes
+-- it), and the magazines from a reserve that only the store's boxes fill: the AK-47, the fire
+-- guns and the staff run dry like the rest, a belt or a cell is no longer full again at every
+-- job's start, and what's left is saved with the gun. A tester (Config.TestUnlock) and a fighter in
+-- the town brawl never run out, as before. `false`: the guns exactly as they were: the AK-47, the
+-- flamethrower, the napalm launcher and the fire staff never run dry, the minigun's belt and the
+-- arsenal's cells are full at every job's start, nothing but the pistol's box is sold, and no
+-- count of rounds is saved but the pocket's.
+Economy.AMMO = true
+-- With AMMO: a job's start fills every belt and cell again for nothing, as it always did (boxes
+-- are then only for the middle of a job). `false`: it doesn't; a gun you bring that has less than
+-- FreeMags magazines left is topped up to that, so nobody starts a job with a gun that only clicks.
+Economy.JOB_REFILL = false
 
 -- Prices ------------------------------------------------------------------------------------------
 
@@ -150,6 +163,121 @@ function Economy.pranks(rows: { any })
 			end
 		end
 	end
+end
+
+-- Rounds ------------------------------------------------------------------------------------------
+-- One rule for every gun (Economy.arm, from Config once its guns are all in):
+--   rate    its sustained rounds a minute: a magazine, over the seconds it takes to empty with the
+--           trigger held (a spin-up gun's Pellets a tick; a charge counted) plus its Reload
+--   a box   BoxSeconds of that, in whole magazines (one at the least): a faster gun's box holds
+--           more rounds
+--   price   BoxShare of the gun's own price, to the nearest $5 ($10 at the least): so a minute of
+--           holding the trigger down costs 3% of what the gun did, whatever it fires
+--   carry   what the gun's belt or cell held a job, where it had one; SpareBoxes boxes else
+-- An order at the store is a box, or what's left under the carry for its share of the price (as the
+-- grenades' packs are sold); a gun comes full when it's bought.
+Economy.BoxSeconds = 20
+Economy.BoxShare = 0.01
+Economy.SpareBoxes = 2
+Economy.FreeMags = 1 -- (see JOB_REFILL)
+
+-- What AMMO lays over a gun's row, by Id. Mag and Reload: only for a gun that had no magazine
+-- (the AK-47, the fire guns, the minigun, the staff, the laser minigun), sized to its rate of fire:
+-- about four to ten seconds of the trigger held down. Pocket: it feeds from the pocket (the
+-- pistol: Config.AmmoAttr, saved as it always was), not from a count of its own. The lines: what
+-- the store and the hotbar say of it now (the row's own said "never runs dry", "a full belt every
+-- job").
+local AMMO: { [string]: any } = {
+	Pistol = {
+		Pocket = true,
+		Description = "A 9mm sidearm, yours to keep. Comes loaded. Loud.",
+	},
+	Rifle = {
+		Mag = 30, -- (3.3 s of it held down)
+		Reload = 2,
+		Description = "Full auto, 30 rounds a magazine, yours to keep. Everything hears it.",
+		Hint = "Hold click: full auto · R: reload · LOUD",
+	},
+	Flamethrower = {
+		Mag = 100, -- (ten seconds of fire a tank: a tick is a round)
+		Reload = 2.5,
+		Description = "Hold the trigger and it sprays fire a few strides ahead. Whatever's in it burns, "
+			.. "and the ground where it lands, a minute. Ten seconds of fire a tank.",
+		Hint = "Hold click: spray fire · short reach · sets things alight · R: change the tank",
+	},
+	NapalmLauncher = {
+		Mag = 6,
+		Reload = 2.6,
+		Description = "Lobs burning napalm. Aim high and it comes down far off. Whatever it lands on "
+			.. "burns, and the ground with it, a minute. Six globs a tank.",
+		Hint = "Click: lob napalm · hold: keeps lobbing · aim high to reach far · R: change the tank",
+	},
+	Minigun = {
+		Mag = 300, -- (ten and a half seconds of it turning)
+		Reload = 4,
+		Description = "Six barrels on a motor. Hold to spin it up, then nothing stands in front of it. "
+			.. "Heavy: you walk slow with it. 300 rounds a drum. Heard across town.",
+		Hint = "Hold click: spin up, then fire · R: change the drum · heavy · LOUD",
+	},
+	FireStaff = {
+		Mag = 20, -- (four seconds of bolts, held)
+		Reload = 2.2,
+		Hint = "Click: a bolt of fire · hold: keeps throwing · R: stoke the coal · sets things alight, "
+			.. "tears houses apart",
+	},
+	LaserMinigun = {
+		Mag = 400, -- (seven seconds of it turning)
+		Reload = 3.5,
+		Hint = "Hold click: spin up, then red bolts · R: change the cell · heavy · can set things alight",
+	},
+}
+
+-- AMMO over one gun's row (a Config.Guns entry, its Price already final). `gap`: seconds between
+-- two shots with the trigger held, its charge counted. What it sets:
+--   Mag, Reload   a magazine where it had none (MagNew = true: Config.reloads)
+--   Unlimited     off: it uses rounds
+--   AmmoAttr      the player attribute its reserve is counted in: its own already (a belt, a
+--                 cell), "Rounds_<Id>" for one that had none; never the pistol's (the pocket)
+--   Cap           the most of them carried (Belt too, for a gun with an AmmoAttr: server/Gun's
+--                 and Data's "full")
+--   Rounds        what it comes with when it's bought: all it carries
+--   Box           { Count, Price, Rate }: the store's box, and the rate it was sized by
+function Economy.arm(gun: any, gap: number)
+	if not Economy.AMMO then
+		return
+	end
+	local row = AMMO[gun.Id] or {}
+	if typeof(gun.Mag) ~= "number" then
+		gun.Mag = row.Mag or 1
+		gun.Reload = row.Reload or 2
+		gun.MagNew = true
+	end
+	gun.Unlimited = nil
+	if row.Description then
+		gun.Description = row.Description
+	end
+	if row.Hint then
+		gun.Hint = row.Hint
+	end
+	-- ("24 a job." was what a job's start handed out: it's the most the gun carries now.)
+	gun.Description = (string.gsub(gun.Description or "", "(%d+) (%a* ?)a job%.", "%1 %2at the most."))
+	local burst = if gun.SpinUp then math.max(1, gun.Pellets or 1) else 1
+	local reload = if typeof(gun.Reload) == "number" then gun.Reload else 0
+	local rate = 60 * gun.Mag / (gun.Mag / burst * math.max(gap, 0.01) + reload)
+	local box = math.max(1, math.ceil(rate * Economy.BoxSeconds / 60 / gun.Mag)) * gun.Mag
+	local cap = if typeof(gun.Belt) == "number" then gun.Belt else box * Economy.SpareBoxes
+	box = math.min(box, cap)
+	if not row.Pocket then
+		gun.AmmoAttr = gun.AmmoAttr or ("Rounds_" .. gun.Id)
+		gun.Belt = cap
+	end
+	gun.Cap = cap
+	gun.Rounds = cap
+	gun.Box = {
+		Count = box,
+		Price = math.max(10, math.floor(gun.Price * Economy.BoxShare / 5 + 0.5) * 5),
+		Rate = math.floor(rate + 0.5),
+	}
 end
 
 return Economy

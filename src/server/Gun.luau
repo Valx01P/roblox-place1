@@ -103,6 +103,11 @@ end
 -- The pistol feeds from the pocket (Data.ammo); a belt-fed gun (Config.Guns .AmmoAttr: the
 -- minigun) from its own belt, a player attribute of at most .Belt rounds. Not saved: full again
 -- at every Career job's start (Career/Arms), when it's bought, and the first time it's wanted.
+-- Shared.Economy's AMMO (2026-12-14): every gun but the pistol counts its own rounds that way (a
+-- row without an AmmoAttr is given "Rounds_<Id>"), none of them is filled at a job's start
+-- (Gun.restock), a box bought at the store goes in through Gun.addRounds, and server/Data saves
+-- what's left (the record's Career.Rounds). Still full when it's bought and the first time it's
+-- wanted: a gun owned since before the rounds were counted starts full.
 
 -- Every belt-fed gun of `player`'s (just `id`, if given) full again.
 function Gun.fillBelts(player: Player, id: string?)
@@ -133,6 +138,49 @@ local function setRounds(player: Player, gun, n: number)
 	end
 end
 
+-- (Career/Upgrades: a box bought at the store.) `n` more rounds for gun `id`, as many as it
+-- carries at the most; returns how many went in.
+function Gun.addRounds(player: Player, id: string, n: number): number
+	local gun = Config.Guns[id]
+	if not gun then
+		return 0
+	end
+	local before = roundsOf(player, gun)
+	setRounds(player, gun, before + n)
+	return roundsOf(player, gun) - before
+end
+
+-- A Career job's start (Career/Arms; a session's start and 7 AM too). As it always was, and still
+-- with Shared.Economy's AMMO off or its JOB_REFILL on: every belt and cell full. With rounds
+-- bought: nothing is filled, but each gun of theirs with less than Economy.FreeMags magazines left
+-- has that much, loaded, so nobody starts a job holding a gun that only clicks.
+function Gun.restock(player: Player)
+	local E = Config.Economy
+	if not E.AMMO or E.JOB_REFILL then
+		Gun.fillBelts(player)
+		return
+	end
+	for _, gun in Config.Gear do
+		if typeof(gun.Mag) == "number" and Game.Data.ownsGear(player, gun.Id) then
+			local least = math.min(gun.Cap or gun.Mag, gun.Mag * E.FreeMags)
+			if roundsOf(player, gun) < least then
+				setRounds(player, gun, least)
+				player:SetAttribute(Config.magAttr(gun), nil) -- (in the gun, not beside it)
+			end
+		end
+	end
+end
+
+-- Studio (`night career econ rounds`): what gun `id` has left in `player`'s hands, the magazine's
+-- included, and what's in the magazine (nil: no magazine, or it never runs out in these hands).
+function Gun.rounds(player: Player, id: string): (number, number?)
+	local gun = Config.Guns[id]
+	if not gun then
+		return 0, nil
+	end
+	return roundsOf(player, gun), Config.magRounds(player, gun)
+end
+
 -- Magazines ---------------------------------------------------------------------------------------
 -- A gun with .Mag (the pistol) fires from its magazine: Config.magRounds, the player attr
 -- Config.magAttr. Not saved: the pocket's count includes what's loaded, so a new session's gun
@@ -153,7 +201,7 @@ function Gun.reload(player: Player)
 	local gun = Config.Guns[id]
 	if
 		not gun
-		or typeof(gun.Mag) ~= "number"
+		or not Config.reloadable(player, gun) -- (a magazine; not one only Shared.Economy gave an endless gun)
 		or reloads[player]
 		or not Items.canAct(player)
 		or not Game.Data.ownsGear(player, id)
@@ -1352,6 +1400,32 @@ local function spunUp(player: Player, gun, t: number): boolean
 	return false
 end
 
+-- The rounds one use of `gun` takes from its magazine and its reserve: `n` (a burst gun's tick), or
+-- as many as are left. Nil, and nothing taken, when it can't fire: it's empty (a dry click, for
+-- everyone to hear), its magazine is out of it, or the magazine's empty and is now being changed.
+local function take(player: Player, gun, from: Vector3, n: number): number?
+	local have = roundsOf(player, gun)
+	if have <= 0 then
+		Net.Event:FireAllClients("GunFx", player, gun.Id, from, nil, "Dry")
+		return nil
+	end
+	local mag = Config.magRounds(player, gun)
+	if mag then
+		if reloads[player] then
+			return nil -- (the magazine's out of it)
+		elseif mag <= 0 then
+			Net.Event:FireAllClients("GunFx", player, gun.Id, from, nil, "Dry")
+			Gun.reload(player) -- (the click on an empty one changes it)
+			return nil
+		end
+		n = math.min(n, mag)
+		setMag(player, gun, mag - n)
+	end
+	n = math.min(n, have)
+	setRounds(player, gun, have - n)
+	return n
+end
+
 -- From Items.use while gun `id` is equipped.
 function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	local gun = Config.Guns[id]
@@ -1405,6 +1479,11 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 		end
 	end
 	local inRound = player:GetAttribute("Status") == "Alive"
+	-- (Shared.Economy's AMMO: the fire guns and the staff use rounds too, a glob, a tick of the
+	-- stream or a bolt each. They never did: Unlimited rows, so always endless here.)
+	if (gun.Flame or gun.Bolt) and not Config.endless(player, gun) and not take(player, gun, from, 1) then
+		return
+	end
 	if gun.Flame then
 		if gun.Lob then
 			Flame.lob(player, gun, from, look, inRound, originValue) -- (the napalm: one glob)
@@ -1428,25 +1507,11 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	end
 	local n = math.max(1, gun.Pellets or 1)
 	if not Config.endless(player, gun) then -- (its own Unlimited, or a tester's pistol)
-		local have = roundsOf(player, gun)
-		if have <= 0 then
-			Net.Event:FireAllClients("GunFx", player, id, from, nil, "Dry")
+		local took = take(player, gun, from, n)
+		if not took then
 			return
 		end
-		local mag = Config.magRounds(player, gun)
-		if mag then
-			if reloads[player] then
-				return -- (the magazine's out of it)
-			elseif mag <= 0 then
-				Net.Event:FireAllClients("GunFx", player, id, from, nil, "Dry")
-				Gun.reload(player) -- (the click on an empty one changes it)
-				return
-			end
-			n = math.min(n, mag)
-			setMag(player, gun, mag - n)
-		end
-		n = math.min(n, have)
-		setRounds(player, gun, have - n)
+		n = took
 	end
 	if gun.Arsenal then
 		local fire = Gun.arsenal
@@ -1552,7 +1617,17 @@ function Gun.buy(player: Player, id: any)
 		notify(player, string.format("Bought the %s.", gun.Name))
 	elseif gun.AmmoAttr then
 		Gun.fillBelts(player, gun.Id)
-		notify(player, string.format("Bought the %s. A full belt every job (%d rounds).", gun.Name, gun.Belt or 0))
+		notify(
+			player,
+			-- (Shared.Economy's AMMO: it comes full, and that's all it comes with)
+			string.format(
+				if Config.Economy.AMMO
+					then "Bought the %s (%d rounds)."
+					else "Bought the %s. A full belt every job (%d rounds).",
+				gun.Name,
+				gun.Belt or 0
+			)
+		)
 	else
 		Game.Data.addAmmo(player, gun.Rounds)
 		notify(player, string.format("Bought the %s (%d rounds).", gun.Name, Game.Data.ammo(player)))

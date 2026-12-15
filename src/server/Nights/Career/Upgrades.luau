@@ -397,7 +397,29 @@ function Upgrades.buyPerk(player: Player, id: any): string
 end
 
 -- A box of rounds for the pistol (Config.AmmoPack), up to the pocket's Config.MaxAmmo.
-function Upgrades.buyAmmo(player: Player): string
+-- Shared.Economy's AMMO (2026-12-14): a box for gun `id` (none named: the pistol), one of theirs:
+-- Config.ammoOffer's count for its price, a box or what's left under the most the gun carries.
+-- Nothing is said on the screen: the row's own count and the store's "Order placed" are the word.
+function Upgrades.buyAmmo(player: Player, id: any): string
+	if Config.Economy.AMMO then
+		local gun = Config.Guns[if typeof(id) == "string" then id else "Pistol"]
+		if not gun or not Game.Data.ownsGear(player, gun.Id) then
+			return "?"
+		end
+		if not ready(player) then
+			return "busy"
+		end
+		local n, price = Config.ammoOffer(player, gun)
+		if not n or not price then
+			return "max"
+		end
+		if not Game.Data.spend(player, price) then
+			return "broke"
+		end
+		Game.Gun.addRounds(player, gun.Id, n)
+		saveSoon(player)
+		return "ok"
+	end
 	local pack = Config.AmmoPack
 	if not ready(player) then
 		return "busy"
@@ -504,8 +526,8 @@ local ORDERS: { [string]: (Player, any, any) -> string } = {
 	Perk = function(p, id)
 		return Upgrades.buyPerk(p, id)
 	end,
-	Ammo = function(p)
-		return Upgrades.buyAmmo(p)
+	Ammo = function(p, id)
+		return Upgrades.buyAmmo(p, id)
 	end,
 	Prank = function(p, id, count)
 		return Upgrades.buyPrank(p, id, count)
@@ -524,7 +546,8 @@ end
 
 -- Store requests (client Session): { career = "Upgrade", id = "Speed" }, { career = "Gear", id =
 -- "Axe" } (buy it, or its next pack), { career = "Gun", id = "Pistol" }, { career = "Perk", id =
--- "GunLight" }, { career = "Ammo" }, { career = "Prank", id = "Slap", count = 3 }, and the
+-- "GunLight" }, { career = "Ammo" } (Shared.Economy's AMMO: { career = "Ammo", id = "Rifle" }, a
+-- box for that gun), { career = "Prank", id = "Slap", count = 3 }, and the
 -- "Bring tonight" box: { career = "Kit", id = "Axe", on = false }.
 function Upgrades.onRequest(player: Player, value: { [string]: any }): boolean
 	-- (orders only from the truck's computer: Upgrades.order checks)
@@ -626,6 +649,172 @@ function Upgrades.debug(d: { [string]: any })
 			Upgrades.level(player, "Jump"),
 			#byId.Jump.prices,
 			tostring(player:GetAttribute("CareerJumpHeight") or "plain")
+		)
+	end
+	-- `career econ [...]`: the economy (Shared.Economy; Config's testing switches), to see and to try.
+	--   econ                 the switches, how this player's record was loaded, what they hold
+	--   econ record          what a save would write now, as JSON
+	--   econ reload          that record through JSON and loaded again, as the next session would
+	--                        (a local file has no data store): says whether it came back the same
+	--   econ reload legacy   the same without its Career.Rounds, as a record from before the
+	--                        rounds were counted: every gun of theirs comes back full
+	--   econ new             a brand-new player: no record, the starting coins and kit
+	--   econ prices          every price, old → new
+	--   econ ammo            every gun's magazine, reload, rate, box, price and the most it carries
+	--   econ rounds          what's in each gun of theirs: magazine / reserve
+	--   econ buy <Kind> <Id> [count]   an order as the store's (Upgrades.order's kinds), wherever
+	--                        they stand: what it answered, the coins before and after
+	--   econ restock         a job's start for their guns (Gun.restock)
+	d.econ = function(player: Player, arg: any): string
+		local words = string.split(tostring(arg or ""), " ")
+		local what = string.lower(words[1] or "")
+		local E = Config.Economy
+		local Http = game:GetService("HttpService")
+		local function settle()
+			pcall(Game.Items.equip, player, Game.Items.equipped(player)) -- (put away what isn't theirs now)
+			local gs = ReplicatedStorage:FindFirstChild("GameState")
+			if gs and gs:GetAttribute("Mode") == "Career" then
+				Upgrades.apply(player)
+			end
+		end
+		local function roundsLine(): string
+			local out = {}
+			for _, gun in Config.Gear do
+				if Game.Data.ownsGear(player, gun.Id) then
+					local have, mag = Game.Gun.rounds(player, gun.Id)
+					table.insert(
+						out,
+						if Config.endless(player, gun)
+							then gun.Id .. " endless"
+							elseif mag then string.format("%s %d/%d", gun.Id, mag, have - mag)
+							else string.format("%s %d", gun.Id, have)
+					)
+				end
+			end
+			return if #out > 0 then table.concat(out, " · ") else "no gun"
+		end
+		if what == "record" then
+			return Http:JSONEncode(Game.Data.debugRecord(player))
+		elseif what == "reload" then
+			local before = Http:JSONEncode(Game.Data.debugRecord(player))
+			local saved = Http:JSONDecode(before)
+			if words[2] == "legacy" then
+				saved.Career.Rounds = nil -- (a record from before the rounds were counted: every gun full)
+			end
+			Game.Data.debugReload(player, saved)
+			settle()
+			local after = Http:JSONEncode(Game.Data.debugRecord(player))
+			return string.format(
+				"reloaded from the record: %s · %s",
+				if after == before then "came back the same" else "DIFFERENT",
+				after
+			)
+		elseif what == "new" then
+			Game.Data.debugReload(player, nil)
+			settle()
+			return "a new player: " .. Http:JSONEncode(Game.Data.debugRecord(player))
+		elseif what == "prices" then
+			local out = {}
+			local function row(name: string, was: any, now: any)
+				local function text(v: any): string
+					if typeof(v) ~= "table" then
+						return tostring(v)
+					end
+					local list = {}
+					for _, n in v do
+						table.insert(list, tostring(n))
+					end
+					return table.concat(list, ",")
+				end
+				table.insert(out, string.format("%s %s -> %s", name, text(was), text(now)))
+			end
+			for _, gun in Config.Gear do
+				row(gun.Id, gun.Was, gun.Price)
+			end
+			for _, perk in Config.Perks do
+				row(perk.Id, perk.Was, perk.Price)
+			end
+			for _, g in Shared.Gear do
+				row(g.id .. (if g.pack then " x" .. g.pack else ""), g.was, g.price)
+			end
+			for _, u in Shared.Upgrades do
+				row(u.id, u.was, u.prices)
+			end
+			for _, troll in Config.Shop do
+				for _, pack in troll.Packs or {} do
+					row(troll.Id .. " x" .. pack.Count, pack.Was, pack.Price)
+				end
+			end
+			return table.concat(out, "\n")
+		elseif what == "ammo" then
+			local out = {}
+			for _, gun in Config.Gear do
+				local box = gun.Box
+				table.insert(
+					out,
+					string.format(
+						"%s mag %s%s reload %s · %s",
+						gun.Id,
+						tostring(gun.Mag or "-"),
+						if gun.MagNew then " (new)" else "",
+						tostring(gun.Reload or "-"),
+						if typeof(box) == "table"
+							then string.format(
+								"%d a minute · box %d for $%d · carries %d · %s",
+								box.Rate,
+								box.Count,
+								box.Price,
+								gun.Cap,
+								gun.AmmoAttr or Config.AmmoAttr
+							)
+							else "no box (Economy.AMMO off)"
+					)
+				)
+			end
+			return table.concat(out, "\n")
+		elseif what == "rounds" then
+			return roundsLine()
+		elseif what == "restock" then
+			Game.Gun.restock(player)
+			return "restocked: " .. roundsLine()
+		elseif what == "buy" then
+			local fn = ORDERS[words[2] or ""]
+			if not fn then
+				return "econ buy <Upgrade|Gear|Gun|Perk|Ammo|Prank> <Id> [count]"
+			end
+			local before = Game.Data.coins(player)
+			nextBuy[player] = nil
+			local answer = fn(player, words[3], tonumber(words[4]))
+			return string.format(
+				"%s %s: %s · coins %d -> %d",
+				words[2],
+				tostring(words[3]),
+				answer,
+				before,
+				Game.Data.coins(player)
+			)
+		elseif what ~= "" then
+			return "econ [record | reload | new | prices | ammo | rounds | restock | buy <Kind> <Id> [count]]"
+		end
+		local kit = {}
+		for _, k in Shared.kitList(player) do
+			table.insert(kit, k.id .. (if k.count then " x" .. k.count else ""))
+		end
+		return string.format(
+			"TestUnlock %s · TestCoins %d · TestFresh %s · BareStart %s · PRICES %s · AMMO %s · JOB_REFILL %s"
+				.. " | record: %s | coins %d | kit: %s | bat %s | guns: %s",
+			tostring(Config.TestUnlock),
+			Config.TestCoins or 0,
+			tostring(Config.TestFresh),
+			tostring(Config.BareStart),
+			tostring(E.PRICES),
+			tostring(E.AMMO),
+			tostring(E.JOB_REFILL),
+			Game.Data.status(player),
+			Game.Data.coins(player),
+			if #kit > 0 then table.concat(kit, ", ") else "nothing",
+			if Config.has(player, "Bat") then "yes" else "no",
+			roundsLine()
 		)
 	end
 	d.gear = function(player: Player, arg: any): string
