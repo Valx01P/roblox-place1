@@ -156,6 +156,51 @@ local ARSENAL_GUNS: { any } = {
 		Kick = 1.2,
 		OwnLight = true,
 	},
+	-- The plasma caster. Bolts green bolts a click, BoltFan degrees apart, BoltSpeed studs a second
+	-- for BoltLife seconds: slow enough to be walked out of, so lead what moves. Each bursts on what
+	-- it meets: creatures within Burst studs take Damage at its middle (1 at its rim), people
+	-- there are hit as by a round, a car it struck takes CarDamage, glass there breaks. It takes
+	-- SelfShare of your own health (and a crewmate's) at its middle: not for close quarters.
+	{
+		Id = "PlasmaCaster",
+		Arsenal = "Caster",
+		Built = "Caster",
+		HoldAs = "Rifle",
+		Name = "CASTER",
+		Title = "Plasma caster",
+		Icon = "🟢",
+		Description = "Three slow green bolts a pull, fanned out, each bursting where it lands. Good "
+			.. "into a doorway or a pack; they can be walked out of, and a burst at your feet burns "
+			.. "you too. 4 volleys a cell, 40 a job.",
+		Hint = "Click: three bolts that burst · lead what moves · not at your feet · R: change the cell",
+		Price = 3600,
+		Only = "Career",
+		Rounds = 40,
+		Belt = 40,
+		AmmoAttr = "Cell_PlasmaCaster",
+		Mag = 4,
+		Reload = 2.4,
+		Cooldown = 1.1,
+		Hold = 1.1,
+		Bolts = 3,
+		BoltFan = 9,
+		BoltSpeed = 70,
+		BoltLife = 1.5,
+		Burst = 6,
+		SelfShare = 0.08,
+		Range = 105,
+		Damage = 3,
+		HeadDamage = 3,
+		CarDamage = 20,
+		StunHit = 0.5,
+		Noise = 260,
+		BurstNoise = 200,
+		Force = 26,
+		Lift = 12,
+		Length = 2.5,
+		Kick = 2,
+		OwnLight = true,
+	},
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
