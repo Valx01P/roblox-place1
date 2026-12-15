@@ -58,6 +58,7 @@ local RunService = game:GetService("RunService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Feel = require(ReplicatedStorage.Shared.CareerCarry) -- (2026-12-15: which button throws, and the lob)
 
 local Handling = {}
 -- (Tools: who can cut glass, i.e. brought the window cutter. Nil: nobody.)
@@ -118,6 +119,8 @@ type Thing = {
 	floor: number, -- (the ground's height under it, as far as it's known: FALL_OUT under it is out)
 	kind: string, -- "Rock" | "S" | "M" | "L" | "Prop"
 	gone: RBXScriptConnection?,
+	lob: boolean?, -- (Feel.LOB) thrown as a lob and not come down yet: the first thing it strikes stops it
+	swept: number?, -- when it last went through a pane (its own slowing there is no strike)
 }
 type Pane = {
 	pane: BasePart,
@@ -774,12 +777,21 @@ function Handling.release(player: Player, throw: Vector3?, at: CFrame?)
 	t.home = t.handle.Position
 	t.floor = t.home.Y
 	t.lastPos = t.handle.Position
+	t.lob = nil
 	if throw and throw.Magnitude > 0.1 then
 		local dir = (throw.Unit + Vector3.new(0, 0.12, 0)).Unit
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local carry = if root then root.AssemblyLinearVelocity * 0.5 else Vector3.zero
 		local v = dir * (THROW[t.kind] or 40) + carry
 		local spin = Vector3.new(rng:NextNumber(-6, 6), rng:NextNumber(-6, 6), rng:NextNumber(-6, 6))
+		-- (2026-12-15, the owner: "the throw is too aggressive, it should be less rangeed, like
+		-- you're throwing a fat rock". Shared.CareerCarry's LOB: slower, tipped up into a low arc,
+		-- hardly a spin, and what it first strikes stops it: step. false: the lines above alone.)
+		if Feel.LOB then
+			v = Feel.lob(t.kind, throw.Unit, if root then root.AssemblyLinearVelocity else Vector3.zero)
+			spin *= Feel.Lob.Spin
+			t.lob = true
+		end
 		t.lastVel = v
 		t.speed = v.Magnitude
 		sfx("Swing", t.handle.Position, { Volume = 0.35, PlaybackSpeed = if t.kind == "L" then 0.75 else 1 })
@@ -789,6 +801,11 @@ function Handling.release(player: Player, throw: Vector3?, at: CFrame?)
 			if t.handle.Parent and not t.handle.Anchored then
 				t.handle.AssemblyLinearVelocity = v
 				t.handle.AssemblyAngularVelocity = if t.kind == "L" then spin * 0.2 else spin
+				if t.lob then
+					-- (it's on its way from here: a slow frame mustn't read the start as a strike)
+					t.lastVel = v
+					t.t0 = os.clock()
+				end
 			end
 		end)
 	else
@@ -1631,6 +1648,17 @@ local function tonicRequest(player: Player, pane: BasePart, vel: Vector3?)
 	smashInto(player, pane, root.Position, v)
 end
 
+-- (Shared.CareerCarry's LOB.) Has a lobbed thing just struck something: its velocity changed by
+-- more in this frame than falling changes it, and against the way it was going (so never the
+-- throw's own start, which lands a frame late)?
+local function struck(t: Thing, vel: Vector3, dt: number, now: number): boolean
+	if not t.lob or now - (t.swept or 0) <= 0.2 then
+		return false
+	end
+	local change = vel - t.lastVel + Vector3.new(0, workspace.Gravity * dt, 0)
+	return change.Magnitude > Feel.Lob.Hit and change:Dot(t.lastVel) < 0
+end
+
 local function step(dt: number)
 	if dt <= 0 then
 		return
@@ -1678,7 +1706,8 @@ local function step(dt: number)
 				if sweep(t, t.lastPos, pos, vel, BREAK_THROWN) and t.handle.Parent and not t.handle.Anchored then
 					t.handle.AssemblyLinearVelocity = t.lastVel * 0.75 -- (through the glass, not off it)
 					speed = t.lastVel.Magnitude * 0.75
-				elseif now - t.t0 > 0.1 and t.speed - speed > 14 and t.hits < 3 then
+					t.swept = now
+				elseif now - t.t0 > 0.1 and (t.speed - speed > 14 or struck(t, vel, dt, now)) and t.hits < 3 then
 					-- (not the first frames: the throw's velocity lands a frame late)
 					-- It hit something: a thud, heard.
 					t.hits += 1
@@ -1693,6 +1722,15 @@ local function step(dt: number)
 						)
 					end
 					noise(pos, 14 + 16 * loud, "Prop", t.by)
+					if t.lob then
+						-- (a lob comes down and stays: most of its pace is gone into what it struck)
+						local L = Feel.Lob
+						t.lob = nil
+						vel = Vector3.new(vel.X * L.Keep, if vel.Y > 0 then vel.Y * L.Hop else vel.Y, vel.Z * L.Keep)
+						speed = vel.Magnitude
+						t.handle.AssemblyLinearVelocity = vel
+						t.handle.AssemblyAngularVelocity *= L.Roll
+					end
 				end
 			end
 			t.speed = speed
@@ -2018,7 +2056,78 @@ end
 -- `career tonic [n]`: n breaths (default a pack) · `career tonic on` / `off`: its time starts / ends
 -- now (no breath spent) · `career tonic`: where it stands. `career carry [0-2]`: tonight's Heavy
 -- lifting level (CareerHeavy) · `career carry`: what you hold and can lift.
+-- `career lob "<Rock|a loot id> [degrees up] [old]"`: one of those put in your hands and thrown the
+-- way you face (the request's own path: grab, release), with the lob or, `old`, the throw as it
+-- was: how far along the ground it first struck something and came to rest, how high it went.
 function Handling.debug(d: { [string]: any })
+	d.lob = function(player: Player, arg: any): string
+		local words = string.split(tostring(arg or ""), " ")
+		local what = if words[1] ~= "" then words[1] else "Toaster"
+		local pitch = math.rad(tonumber(words[2]) or 0)
+		local old = words[3] == "old" or words[2] == "old"
+		local head = headOf(player)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not head or not root or holding[player] then
+			return "no (no body, or your hands are full)"
+		end
+		local face = root.CFrame.LookVector
+		face = Vector3.new(face.X, 0, face.Z).Unit
+		local m: Model = if what == "Rock"
+			then K.Loot.spawnRock(CFrame.new(head.Position + face * 3))
+			else K.Loot.spawnAt(what, CFrame.new(head.Position + face * 3))
+		local kind = kindOf(m)
+		-- (where the client holds one: client Career/Carry's HOLD)
+		local hold = ({ Rock = { 2.8, -0.75 }, S = { 3.0, -0.8 }, M = { 3.6, -0.9 }, L = { 3.8, -1.8 } })[kind]
+			or { 4.0, -1.0 }
+		local centre = m:GetBoundingBox().Position
+		m:PivotTo(m:GetPivot() + (head.Position + face * hold[1] + Vector3.new(0, hold[2], 0) - centre))
+		if not Handling.grab(player, m, true) then
+			m:Destroy()
+			return "no (couldn't take hold of it)"
+		end
+		local t = holding[player]
+		local was = Feel.LOB
+		Feel.LOB = not old
+		Handling.release(player, face * math.cos(pitch) + Vector3.yAxis * math.sin(pitch))
+		Feel.LOB = was
+		local from = t.handle.Position
+		local function along(): number
+			local d2 = t.handle.Position - from
+			return Vector3.new(d2.X, 0, d2.Z).Magnitude
+		end
+		local t0, first, firstT, peak, speed = os.clock(), nil, 0, 0, 0
+		local last = t.handle.AssemblyLinearVelocity
+		while os.clock() - t0 < 14 and m.Parent and active[m] == t do
+			local dt = RunService.Heartbeat:Wait()
+			local vel = t.handle.AssemblyLinearVelocity
+			speed = math.max(speed, vel.Magnitude)
+			peak = math.max(peak, t.handle.Position.Y - from.Y)
+			local dv = (vel - last + Vector3.new(0, workspace.Gravity * dt, 0)).Magnitude
+			if not first and os.clock() - t0 > 0.12 and dv > 9 then
+				first, firstT = along(), os.clock() - t0
+			end
+			last = vel
+		end
+		local rest = if m.Parent then along() else -1
+		local out = string.format(
+			"%s (%s, %.1f mass) %s, %d deg up: struck at %.1f studs after %.2f s, at rest %.1f studs · peak +%.1f · left at %.0f studs/s · %.1f s to rest",
+			m.Name,
+			kind,
+			t.handle.AssemblyMass,
+			if old then "OLD throw" else "lob",
+			math.floor(math.deg(pitch) + 0.5),
+			first or -1,
+			firstT,
+			rest,
+			peak,
+			speed,
+			os.clock() - t0
+		)
+		if words[#words] ~= "keep" then
+			m:Destroy()
+		end
+		return out
+	end
 	d.tonic = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or ""))
 		if what == "on" then

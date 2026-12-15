@@ -8,10 +8,15 @@
 --     AlignPosition / AlignOrientation ("CareerHoldPos" / "CareerHoldRot"), kept upright, turning
 --     with you, pulled in short of walls. Click again to throw it (out of a window, into the
 --     crate); right-click / R / L2 sets it down gently.
+--     2026-12-15 (Shared.CareerCarry's CLICK_DROPS, the owner: "you should have to right click to
+--     throw, and the regular left click will just drop it, so vice verse of what it's doing
+--     now"): the two have changed places. The click (R2, the Use button, and E) sets it down at
+--     your feet; right-click / R / L2 (the touch button reads "Throw") throws it.
 --   • "climb" from the server: a short lift over a broken window's sill to the other side.
 --   • The bag prompts ("CareerBagPrompt": the trunk's "Load bag", the truck's "Unload bag") read
 --     "(n)" with what's in your bag, and hide while it's empty.
---   • A quiet hint under the aim dot: "Click · pick up", "Click · throw   R · put down".
+--   • A quiet hint under the aim dot: "Click · pick up", "Click · throw   R · put down"
+--     (CLICK_DROPS: "Click / E · put down     Right-click / R · throw").
 --   • Phase 2: a press that isn't Carry's goes on to Career/Throw (the grenade's aim). The tool
 --     prompts ("CareerToolPrompt", server Career/Tools and Handling) follow what you brought:
 --     shown while On and you have the Tool; without it, shown only if it has a Need (no hold: E
@@ -39,6 +44,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Reach = require(script.Parent.Parent.Parent.Reach)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Feel = require(ReplicatedStorage.Shared.CareerCarry) -- (2026-12-15: which button throws)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
@@ -68,6 +74,8 @@ local THROW_ACTION = "CareerThrow"
 -- i press e again to throw it or click and such"), unless E has something else to do just then:
 -- a prompt in reach (a door to open, more loot) or one a moment ago (client/Reach.busy: the press
 -- that picked it up never throws it). false: E is only the prompts' key, as before.
+-- (2026-12-15, Shared.CareerCarry's CLICK_DROPS: E still does what the click does, which is now
+-- to set the thing down.)
 local E_THROWS = true
 local THROW_KEY_ACTION = "CareerThrowKey"
 -- How far in front of the camera, and how low, by what it is.
@@ -216,18 +224,29 @@ end
 
 -- Holding ------------------------------------------------------------------------------------------
 
+-- (Right-click, R, L2, the touch button. Feel.CLICK_DROPS: the throw. Before: the gentle one,
+-- the click threw.)
 local function throwInput(_, state: Enum.UserInputState)
 	if state == Enum.UserInputState.Begin then
-		Carry.drop() -- (the gentle one: the click throws)
+		if Feel.CLICK_DROPS then
+			Carry.throw()
+		else
+			Carry.drop()
+		end
 	end
 	return Enum.ContextActionResult.Sink
 end
 
+-- (E does what the click does: Feel.CLICK_DROPS, it sets the thing down.)
 local function throwKey(_, state: Enum.UserInputState)
 	if state ~= Enum.UserInputState.Begin or not held or Reach.busy(Enum.KeyCode.E) then
 		return Enum.ContextActionResult.Pass
 	end
-	Carry.throw()
+	if Feel.CLICK_DROPS then
+		Carry.drop()
+	else
+		Carry.throw()
+	end
 	return Enum.ContextActionResult.Sink
 end
 
@@ -252,7 +271,7 @@ local function startHolding(obj: Instance)
 		Enum.UserInputType.MouseButton2,
 		Enum.KeyCode.ButtonL2
 	)
-	ContextActionService:SetTitle(THROW_ACTION, "Put down")
+	ContextActionService:SetTitle(THROW_ACTION, if Feel.CLICK_DROPS then "Throw" else "Put down")
 	ContextActionService:SetPosition(THROW_ACTION, UDim2.new(1, -310, 1, -170))
 	if E_THROWS then
 		ContextActionService:BindActionAtPriority(
@@ -338,7 +357,11 @@ local function ownIntercept(repeated: boolean): boolean
 		return actedPress or held ~= nil -- (a held-down trigger never toggles it back and forth)
 	end
 	if held then
-		Carry.throw()
+		if Feel.CLICK_DROPS then
+			Carry.drop() -- (2026-12-15: the click sets it down; right-click throws, throwInput)
+		else
+			Carry.throw()
+		end
 		actedPress = true
 		return true
 	end
@@ -417,6 +440,12 @@ local function refreshHint()
 	local click = if touch() then "Use" else "Click"
 	if held and os.clock() < fullUntil then
 		label.Text = "Hands full"
+	elseif held and Feel.CLICK_DROPS then
+		label.Text = string.format(
+			"%s · put down     %s · throw",
+			if E_THROWS and not touch() then click .. " / E" else click,
+			if touch() then "Throw" else "Right-click / R"
+		)
 	elseif held then
 		label.Text = string.format(
 			"%s · throw     %s · put down",
@@ -960,6 +989,13 @@ function Carry.init(ctx: any)
 		climbing = false
 	end)
 	RunService:BindToRenderStep("CareerCarry", Enum.RenderPriority.Camera.Value + 1, frame)
+	-- (a test's hand on the other buttons, the server's debug `career hotbarkey`: "rclick" is the
+	-- right-click / R / L2, "ekey" is E while something's held. The click itself is its "use".)
+	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
+		if kind == "HotbarKey" and held and (a == "rclick" or a == "ekey") then
+			(if a == "rclick" then throwInput else throwKey)(nil, Enum.UserInputState.Begin)
+		end
+	end)
 	task.spawn(function()
 		local r = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CareerCarry", math.huge) :: RemoteEvent
 		remote = r
