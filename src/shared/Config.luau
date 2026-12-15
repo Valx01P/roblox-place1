@@ -363,7 +363,9 @@ Config.TestFresh = true
 -- ...and these Career perks at these levels, unless they own more (2026-12-14, the owner: "since
 -- im play testing, give me the car unlocked perk by default": Hotwiring, a parked car starts with
 -- no keys). Not written to their save either. {} = none.
-Config.TestCareerPerks = { Hotwire = 1 }
+-- (Rider, 2026-12-15: riding a moped, Shared.Nights.Career's MOPEDS. What's bought is a tester's by
+-- default; with that switch off there's no such perk and this names nothing.)
+Config.TestCareerPerks = { Hotwire = 1, Rider = 1 }
 Config.Rewards = {
 	Participate = 5, -- (Round: a night that ends in a results card; a Career session has none)
 	Escape = 25, -- (Nights.escape)

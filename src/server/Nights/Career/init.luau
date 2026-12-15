@@ -106,6 +106,11 @@ if Shared.Arsenal then
 end
 -- (The town brawl, Shared's PVP: the fight on the board's second card. Listed only while it's on,
 -- and last: its start hands out the loan after every other part has set the job up.)
+-- (Mopeds by the houses and the crew's own by their car, Shared's MOPEDS, 2026-12-15. Listed only
+-- while it's on; after Parked, whose cars are stood on the driveways first, and before Brawl.)
+if Shared.Moped then
+	table.insert(PARTS, "Moped")
+end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
 end

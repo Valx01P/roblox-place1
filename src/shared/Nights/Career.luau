@@ -1191,6 +1191,60 @@ end
 -- false: today's loot exactly: the same kinds in the same places off the same dice.
 local LOOT_REALISTIC = true
 
+-- Mopeds (2026-12-15, the owner: "and also we should have like mopeds in the game around houses
+-- sometimes, that you can steal, if you crash into a house with it, it will do very minimal damage
+-- to the house, alternatively it is a heavy object, so you can take it and sell it, or you can just
+-- drive it if you have the perk to unlock it, and then you can ride it around sort of like a car
+-- and you can shoot from it, like do drive bys while riding it, once you've stolen the first one,
+-- you unlock it as a vehicle, like the helicopter, and it will now be parket near your car on
+-- subsequent robberies"). One switch for all of it: the mopeds stood by a few houses of a town
+-- (server Career/Moped, their look Career/MopedLook), the one that's heavy loot (Career/Loot's
+-- kind "Moped", Career/LootLooks/Moped), the perk that rides one (UPGRADES' "Rider", below), the
+-- ride itself (a FreeCar with its own numbers: Tune), a gun fired from its saddle (the seats'
+-- GunSeat: server/Gun, client Gun and Avatar), the unlock that's saved (server/Data's Career
+-- record: Moped) and the crew's own by their car (client Career/Moped: wheels, bars, lean, stand
+-- and whose prompt is whose).
+-- `false`: none anywhere, none sold, no perk in the shop, none by the car, nothing saved.
+local MOPEDS = true
+local MOPED = {
+	Attr = "CareerMoped", -- the player's: they've ridden one off, and one's theirs from then on
+	Perk = "Rider", -- the upgrade that rides a town's moped (UPGRADES; the attribute CareerRider)
+	Tag = "CareerMoped", -- every moped that can be ridden (a FreeCar's model)
+	Houses = { 2, 3 }, -- how many stand by houses in a town, by the town's own seed
+	Value = 450, -- $: one carried off and sold (heavy loot, the same at any house)
+	Speed = 60, -- studs/s flat out: 45 on the speedo (the best runner 36, the scooter 67, the car 90)
+	Steal = 30, -- studs ridden from where it stood: it's stolen, and one's yours
+	Throw = 22, -- studs/s into something solid: at this or more whoever's on it comes off
+	Hurt = { 0.12, 0.006, 0.36 }, -- of your health: at Throw, more a stud/s over, at the most (never the last of it)
+	Tumble = { 1.2, 0.03, 2.4 }, -- seconds on the ground: at Throw, more a stud/s over, at the most
+	Dent = 14, -- studs/s into a building: at this or more it leaves a dent (and breaks a pane it met)
+	Noise = 0.5, -- of a car's: how far its engine and its crash are heard (FreeCar's noiseScale)
+	SoundVol = 0.5, -- of a car's: how loud they are (client Vehicles/FreeCar)
+	EnginePitch = 1.5, -- × a car's engine: a small one
+	Lean = 0.38, -- radians into a corner at the most (client Career/Moped)
+	StandLean = 0.13, -- radians over on its side stand, parked
+	-- Its handling, over Shared.Vehicles.Car's (a FreeCar's `tune`): quicker to turn, slower, and
+	-- it leans in by itself (the client's), not out on springs. (The lock: round in 7 studs at a
+	-- crawl, 18 at half speed, 50 flat out; a car's are 14, 31 and 85.)
+	Tune = {
+		MaxSpeed = 60,
+		ReverseSpeed = 5,
+		Accel = 24,
+		AccelFade = 3,
+		ReverseAccel = 5,
+		Brake = 50,
+		Handbrake = 24,
+		SteerLock = math.rad(30),
+		SteerFalloff = 26,
+		SteerRate = 6,
+		SteerReturn = 9,
+		MaxStep = 1.0,
+		CrashSpeed = 11,
+		Bounce = 0.18,
+	},
+	Bob = { PitchPerAccel = 0.003, RollPerAccel = 0, MaxPitch = 0.09, MaxRoll = 0 },
+}
+
 -- A building in the way of a hand (2026-12-14, the owner: "when im outside a house, i'm able to
 -- take loot or at least see the e to do so from outside the house, which shouldn't work, i mean,
 -- maybe if the window was open, but it's not"): is one of the town's buildings on the line from
@@ -1917,6 +1971,17 @@ local UPGRADES = {
 		prices = { 280 },
 	},
 }
+if MOPEDS then
+	-- (2026-12-15, the owner: "or you can just drive it if you have the perk to unlock it". One
+	-- level, bought like Hotwiring; server Career/Moped asks for it at a town's moped. MOPED above.)
+	table.insert(UPGRADES, {
+		id = MOPED.Perk,
+		name = "Two wheels",
+		desc = "Ride the mopeds parked by houses, guns and all. Ride one off and it's yours: "
+			.. "it waits by your car on every job after.",
+		prices = { 3000 },
+	})
+end
 
 Economy.upgrades(UPGRADES) -- (Shared.Economy's prices a level over the rows' own: Economy.PRICES)
 
@@ -2356,6 +2421,7 @@ return {
 	ScooterTrickChain = SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN, -- (Space mid-trick: the other trick)
 	ScooterAtBase = SCOOTER_AT_BASE, -- (ridden at base camp too: server Career/Scooter)
 	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
+	Moped = if MOPEDS then MOPED else nil, -- (mopeds by the houses, ridden and sold: MOPEDS above)
 	PoliceTasers = POLICE_TASERS, -- (tiers 1 and 2 carry a taser: server Career/Taser)
 	Town = TOWN, -- (the night's own ground: the box a flight is kept in)
 	walled = walled,

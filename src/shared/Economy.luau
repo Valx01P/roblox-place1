@@ -115,6 +115,7 @@ local UPGRADES: { [string]: { number } } = {
 	Hacker = { 1500, 4500, 10000 }, -- 300, 700, 1300
 	Locksmith = { 1500, 5000 }, -- 300, 800
 	Spotter = { 1200 }, -- 280
+	Rider = { 3000 }, -- (2026-12-15: riding a moped, Shared.Nights.Career's MOPEDS. Between Hotwiring and the scooter)
 }
 Economy.Prices = { Guns = GUNS, Perks = PERKS, Pranks = PRANKS, Gear = GEAR, Upgrades = UPGRADES }
 -- (What a job pays, for the report and `night career econ prices`: the sums above.)

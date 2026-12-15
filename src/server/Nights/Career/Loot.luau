@@ -1658,6 +1658,24 @@ local BOOST: { [string]: { [string]: number } } = {
 -- the list here; off, nothing.)
 Places.extend(CATALOGUE)
 
+-- (A moped carried off, Shared's MOPEDS, 2026-12-15, the owner: "it is a heavy object, so you can
+-- take it and sell it". Never found in a room: server Career/Moped makes one of a moped stood by a
+-- house when it's picked up. Its look is Career/LootLooks' pack "Moped"; the box is what it is
+-- without that.)
+if Shared.Moped then
+	table.insert(CATALOGUE, {
+		id = "Moped",
+		name = "Moped",
+		value = Shared.Moped.Value,
+		size = "L",
+		weight = 0,
+		rooms = {},
+		places = {},
+		flat = true,
+		parts = { b(0.9, 2.0, 4.6, 0, 1.0, 0, rgb(120, 124, 130)) },
+	})
+end
+
 local byId: { [string]: Kind } = {}
 local placeSet: { [Kind]: { [string]: boolean } } = {}
 for _, k in CATALOGUE do

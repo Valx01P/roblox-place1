@@ -198,6 +198,7 @@ function Data.save(player: Player)
 		key ..= if payload.Career.Kit[gun.id] == false then "|0" else "|1"
 	end
 	key ..= if payload.Career.Heli then "|H" else ""
+	key ..= if payload.Career.Moped then "|M" else ""
 	for _, gun in Config.Gear do -- (the rounds left in each gun: Career.Rounds)
 		local n = if type(payload.Career.Rounds) == "table" then payload.Career.Rounds[gun.Id] else nil
 		key ..= "|" .. tostring(n or "")
@@ -526,6 +527,9 @@ end
 -- `Heli = true` (2026-12-14): they've flown the police station's helicopter off its roof, so it's
 -- a starter vehicle of theirs (Career/Chopper; the attribute Shared.Chopper.Attr). Only ever
 -- written as true: a record without it is one that hasn't.
+-- `Moped = true` (2026-12-15): they've ridden a town's moped off, so one's theirs by the crew's car
+-- (Career/Moped; the attribute "CareerMoped", Shared.Moped.Attr). The same rule: only ever true.
+-- Kept with Shared's MOPEDS switch off too, so a record that has it never loses it.
 -- (What's dropped tonight, CareerOut_<Id>, is never saved: a save mid-job still has it yours.)
 function Data.loadCareer(player: Player, saved: any)
 	if type(saved) ~= "table" then
@@ -564,6 +568,9 @@ function Data.loadCareer(player: Player, saved: any)
 	end
 	if saved.Heli == true then -- (never taken back by a load: flown off while this was read, it's kept)
 		player:SetAttribute(CareerShared.Chopper.Attr, true)
+	end
+	if saved.Moped == true then
+		player:SetAttribute("CareerMoped", true)
 	end
 	-- `Rounds = { Rifle = 90, TeslaGun = 36 }` (2026-12-14, Shared.Economy's AMMO: rounds are bought,
 	-- so what's left in each gun is kept): the rounds in each gun of theirs that counts its own (a
@@ -621,6 +628,9 @@ function Data.careerPayload(player: Player): { [string]: any }
 	end
 	if player:GetAttribute(CareerShared.Chopper.Attr) == true then
 		out.Heli = true
+	end
+	if player:GetAttribute("CareerMoped") == true then
+		out.Moped = true
 	end
 	-- (The rounds left in each gun that's really theirs: see Data.loadCareer. With the AMMO switch
 	-- off nothing counts them, and what the record held is written back untouched.)
@@ -689,6 +699,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 	Data.setAmmo(player, 0)
 	player:SetAttribute("TestAmmo", nil)
 	player:SetAttribute(CareerShared.Chopper.Attr, nil)
+	player:SetAttribute("CareerMoped", nil)
 	keptTrolls[player] = nil
 	Data.loadCareer(player, {}) -- (no tool, no pack, nothing lost, every box ticked)
 	if Config.BareStart then
