@@ -13,6 +13,7 @@
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local RoomLights = require(script.Parent.Parent.RoomLights)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
 local Apartments = {}
@@ -159,7 +160,10 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				kind = "door",
 				style = "glass",
 				doorKind = "Front",
-				key = Kit.KEY,
+				-- (The block's halls are shared: its front door isn't locked. RoomLights.APARTMENT_OPEN;
+				-- off, it's locked as it was. The fire exit stays locked from outside: it opens from
+				-- inside by its latch, as every outside door does, Search.door's `inside`.)
+				key = if RoomLights.APARTMENT_OPEN then nil else Kit.KEY,
 				label = "Lobby door",
 			})
 			table.insert(front, { c = -3.6, w = 1.6, kind = "window", bottom = 0.6, top = 7.6, sill = false })

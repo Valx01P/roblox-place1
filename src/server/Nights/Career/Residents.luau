@@ -889,10 +889,27 @@ function kit.passing(p: Player, pos: Vector3): boolean
 	local shop = shopAt(pos)
 	if shop then
 		return kit.suspicion(p, pos, shop) == nil
-	elseif Residents.houseAt(pos) ~= nil then
-		return false
+	else
+		local house = Residents.houseAt(pos)
+		if house ~= nil then
+			return kit.sharedHall(house, pos) -- (the apartments' halls are everyone's)
+		end
 	end
 	return p:GetAttribute("FreeCarSeat") ~= nil or kit.onRoad(pos)
+end
+
+-- The apartment block's halls and stairs are shared (2026-12-15, the owner: "apartment halls are
+-- a shared space, so you can go in the apartment and not get the cops called on you, but when
+-- you break into someones room in there ... they call the cops"): someone there at no crime is
+-- nobody's business, a tenant's or an officer's (kit.passing). A flat is its tenant's as before.
+-- RoomLights.APARTMENT_OPEN off: as it was (a tenant is wary of anyone in the block).
+function kit.sharedHall(house: any, pos: Vector3): boolean
+	local RL = kit.part("RoomLights")
+	return RL ~= nil
+		and RL.APARTMENT_OPEN == true
+		and house ~= nil
+		and house.kind == "Apartment"
+		and kit.unitOf(house, pos) == "core"
 end
 
 -- What `p` at `pos` is to the people of `house` (`guarded`: to its guards and cameras; `unit`:
@@ -916,6 +933,9 @@ function kit.suspicion(p: Player, pos: Vector3, house: any, guarded: boolean?, u
 	if crime then
 		return "alarm", crime, violent
 	elseif kit.inHouse(house, pos) then
+		if kit.sharedHall(house, pos) then
+			return nil, "in the block's shared hall", false
+		end
 		if unit ~= nil and kit.unitOf(house, pos) ~= unit then
 			return "wary", "in the block, not in their apartment", false
 		end
