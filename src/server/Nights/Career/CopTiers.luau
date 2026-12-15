@@ -2278,6 +2278,10 @@ function CopTiers.bind(kit: any)
 	kit.quiet = function(): boolean
 		return TIER_RESET and resp.quiet
 	end
+	-- (`career dry on`: the gunship's bolts are counted, not felt, as the officers' rounds are.)
+	kit.dry = function(): boolean
+		return bench.dry
+	end
 	Helicopter.bind(kit) -- (the helicopter that comes with the elite: Career/Helicopter)
 	Tesla.bind({ K = kit, wall = wall, used = used, try = try, fighting = fighting }) -- (the elite's Tesla gun)
 	local theirs = { -- (the fifth tier: Career/Prism, and Career/Launchers)
@@ -2452,7 +2456,8 @@ end
 --   police              Cops' own line, and after it the tier now and why, whether it's locked to
 --                       tier 5, the response and what last happened to it
 --   tierstats [reset]   the bench: rounds fired and landed by gun since the last reset
---   dry [on|off]        rounds are rolled and counted but never felt (to stand in front of them)
+--   dry [on|off]        rounds are rolled and counted but never felt (to stand in front of them);
+--                       the gunship's bolts too (Career/Helicopter's count: career heli)
 --   bench [studs|off]   every officer out on an arc that far in front of you (30), stood there and
 --                       after you with you in sight (their own sight ends at 28 studs, 16 in a dark
 --                       yard), dry, the count reset: what they land a second from there. With

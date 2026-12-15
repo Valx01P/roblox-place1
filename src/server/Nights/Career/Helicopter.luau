@@ -866,13 +866,16 @@ local function burn(at: Vector3): boolean
 			continue
 		end
 		local amount = h.MaxHealth * GUNSHIP_SHARE
+		fired.caught += 1
+		fired.hp += amount
+		any = true
+		if K.dry and K.dry() then
+			continue -- (`career dry on`: counted, not felt, as the officers' rounds are. Career/CopTiers.)
+		end
 		if amount >= h.Health then
 			p:SetAttribute("DeathCause", "Shot from the police helicopter")
 		end
 		h:TakeDamage(amount)
-		fired.caught += 1
-		fired.hp += amount
-		any = true
 	end
 	return any
 end
