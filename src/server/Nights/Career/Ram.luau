@@ -110,6 +110,12 @@
 --     give) stops it as a wall does, bounce and bang, but takes nothing off it and can't blow it
 --     (FreeCar.onSoft). Glass, a pump, a car and a rich lot's brick wall are never soft. What
 --     happens to the thing hit is as it was.
+--   • A hedge (2026-12-15, the owner: "for some reason we cant run the car thru a bush fence LOL,
+--     fix that"; Career/Hedges, its THROUGH): anywhere, on a job or off, at any speed, it's no
+--     wall to a car. The car's shape is cut out of it and stays cut till the town's put back;
+--     it costs a tenth of the car's speed and no wear, and it's asked before anything below.
+--     Off: a hedge is what the rules above made it (the park's a wall always, a yard's and a
+--     landmark's passed through on a job and left standing).
 --   • And it's heard at half (2026-12-14, the owner: "the car crash shound effect should be like
 --     cut by half when we hit like a pole or sign or mailbox or something light, obv if we go into
 --     a building than that's different"; Shared.Vehicles' QUIET_LIGHT_CRASH, read as
@@ -890,6 +896,10 @@ local function forget()
 	table.clear(props)
 	table.clear(propOf)
 	table.clear(loose)
+	local Hedges = sibling("Hedges")
+	if Hedges and typeof(Hedges.forget) == "function" then
+		Hedges.forget() -- (the hedges cars cut: gone with the town)
+	end
 	-- (The old town's bins went with it. What's loose and still out there, base camp's drums and
 	-- crates, is kept, asleep where it was built: taken once.)
 	for m, b in bins do
@@ -1178,6 +1188,14 @@ local function restore()
 	table.clear(lit)
 	table.clear(plain)
 	last = nil
+	-- (And every hedge a car cut is whole again: Career/Hedges.)
+	local Hedges = sibling("Hedges")
+	if Hedges and typeof(Hedges.restore) == "function" then
+		local ok, err = pcall(Hedges.restore, FreeCar)
+		if not ok then
+			warn("[Career/Ram] the hedges weren't put back:", err)
+		end
+	end
 end
 
 -- Pumps and police cars ------------------------------------------------------------------------------
@@ -1421,6 +1439,20 @@ local function onKnock(
 	by: Player?,
 	inside: boolean?
 ): (number?, number?, number?, boolean?, boolean?)
+	-- (A hedge, anywhere, on a job or off, at any speed: the car's shape is cut out of it, for a
+	-- share of its speed and no wear, heard as something light. Career/Hedges, its THROUGH; off,
+	-- a hedge is whatever the rest of this makes it.)
+	if part.Name == HEDGE then
+		local Hedges = sibling("Hedges")
+		if Hedges and Hedges.THROUGH and typeof(Hedges.cut) == "function" then
+			local ok, slow = pcall(Hedges.cut, part, car, vel, at)
+			if not ok then
+				warn("[Career/Ram] a hedge's cut failed:", slow)
+			elseif typeof(slow) == "number" then
+				return slow, if Vehicles.Wreck.SoftWear and slow > 0 then K.WallWear else 0, nil, nil, true
+			end
+		end
+	end
 	if plain[part] then
 		return nil
 	elseif K.BackOut and isDebris(part) then
@@ -1834,7 +1866,8 @@ function Ram.debug(d: { [string]: any })
 		)
 	end
 	-- `night ram`: the last wall a car broke · `night ram hp [percent]`: the nearest car you're not
-	-- in, with that much of its hp left (5) · `night ram pump`: the nearest whole pump, hit.
+	-- in, with that much of its hp left (5) · `night ram pump`: the nearest whole pump, hit ·
+	-- `night ram hedge`: the hedges cars have cut (Career/Hedges).
 	d.ram = function(player: Player, arg: any): string
 		local what, n = string.match(string.lower(tostring(arg or "")), "^(%S*)%s*(%S*)")
 		local r = rootOf(player)
@@ -1864,6 +1897,9 @@ function Ram.debug(d: { [string]: any })
 				Vehicles.Car.CrashSpeed * Vehicles.SpeedScale,
 				K.RamMin
 			)
+		elseif what == "hedge" then
+			local Hedges = sibling("Hedges")
+			return if Hedges and typeof(Hedges.stats) == "function" then Hedges.stats() else "no Career/Hedges"
 		elseif what == "pump" then
 			if not r then
 				return "no character"
