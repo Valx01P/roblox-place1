@@ -44,6 +44,12 @@ Kit.INT_T = 0.5 -- interior walls
 Kit.FACADE = true
 local LAP = 0.04 -- a casing laps this far into its opening (its edge is never flush with the wall's end)
 local CASING = 0.4 -- a window's casing, across
+-- Each place's loot suits the place (2026-12-15, Shared.Nights.Career's LOOT_REALISTIC; the tables
+-- are server Career/LootPlaces). The builders read it here: with it a shop's register is the till
+-- itself (a spot of its own, in place of the dressing), a room's spots are marked with what they
+-- stand on (Kit.mark), and a place may gain a fixture of its goods (the gas station's safe, the
+-- station's gear rack). false: every landmark exactly as it was, off the same dice.
+Kit.real = require(game:GetService("ReplicatedStorage").Shared.Nights.Career).LootRealistic == true
 Kit.KEY = "Key_CareerHouse"
 Kit.KEY_EVIDENCE = "Key_CareerEvidence"
 Kit.KEY_VAULT = "Key_CareerVault"
@@ -1092,10 +1098,39 @@ function Kit.inside(
 	return p
 end
 
-export type Room = { name: string, loot: { CFrame }, big: { CFrame }, people: { CFrame }, floor: number }
+export type Room = {
+	name: string,
+	loot: { CFrame },
+	big: { CFrame },
+	people: { CFrame },
+	floor: number,
+	marks: { [number]: string }?, -- (Kit.mark: what its loot spots stand on, by their index)
+}
+
+-- What loot spots stand on (Kit.real: Career/LootPlaces stocks a room by it). The last `count`
+-- spots (1) put on `list` are on `on` ("shelf", "cooler", "register"...): call it after a
+-- fixture's spots go in. The room made from the list carries the marks (room.marks). No dice,
+-- nothing built; with Kit.real off, nothing at all.
+local MARKS: { [{ CFrame }]: { [number]: string } } = setmetatable({}, { __mode = "k" }) :: any
+function Kit.mark(list: { CFrame }, on: string, count: number?)
+	if not Kit.real then
+		return
+	end
+	local m = MARKS[list]
+	if not m then
+		m = {}
+		MARKS[list] = m
+	end
+	for i = math.max(1, #list - (count or 1) + 1), #list do
+		m[i] = on
+	end
+end
 
 function Kit.room(b: B, name: string, floor: number, loot: { CFrame }?, people: { CFrame }?, big: { CFrame }?): Room
 	local room: Room = { name = name, loot = loot or {}, big = big or {}, people = people or {}, floor = floor }
+	if loot and MARKS[loot] then
+		room.marks = MARKS[loot]
+	end
 	table.insert(b.house.rooms, room)
 	return room
 end

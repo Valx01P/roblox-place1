@@ -65,6 +65,7 @@ local function displayTable(b: Kit.B, parent: Instance, x: number, z: number, lo
 		M.Neon
 	)
 	Kit.grid(Kit.cf(b, x, FLOOR + h, z), w - 2, d - 1.4, 2, 2, loot, b.rng)
+	Kit.mark(loot, "table", 4) -- (Kit.real: what the spots stand on, for Career/LootPlaces)
 end
 
 -- A counter along a wall: `len` long, `d` deep, from local (x0, z0) to (x1, z1) (one of the two
@@ -330,8 +331,10 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		end
 	end
 	-- Wall counters under the high windows (dark backboards with a strip light above).
+	local tableSpots = #salesLoot
 	counter(b, inner, BX0 + IN, BX0 + IN + 2.4, -4, 10, 3.2, -math.pi / 2, salesLoot)
 	counter(b, inner, BX1 - IN - 2.4, BX1 - IN, -4, 10, 3.2, math.pi / 2, salesLoot)
+	Kit.mark(salesLoot, "wall", #salesLoot - tableSpots)
 	for _, sx in { -1, 1 } do
 		local x = if sx < 0 then BX0 + IN else BX1 - IN
 		Kit.dbox(
@@ -380,6 +383,7 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	for i = 0, 4 do
 		table.insert(salesLoot, Kit.cf(b, -6.8 + i * 6.4, FLOOR + 1.6, benchZ1 - 0.9))
 	end
+	Kit.mark(salesLoot, "tvbench", 5)
 	-- Glass cases by the door (small things on top).
 	for _, x in { -20, -8 } do
 		local cf = Kit.cf(b, x, FLOOR, -6.5)
@@ -414,11 +418,17 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			Kit.dbox(b, inner, x - 1.8, x + 1.8, FLOOR + 1.42, FLOOR + 1.5, -7.3, -5.7, K.Cold, M.Neon)
 		end
 		Kit.grid(Kit.cf(b, x, topY, -6.5), 2.4, 0, 2, 1, salesLoot, b.rng)
+		Kit.mark(salesLoot, "case", 2)
 	end
 	-- The checkout, with the till.
 	counter(b, inner, 10, 18, -8.5, -6.5, 3.4, 0, salesLoot, 8)
 	local tillCf = Kit.cf(b, 16.8, FLOOR + 3.4, -7.4, math.pi)
-	if not Kit.store("CashRegister", inner, tillCf, Vector3.new(1.8, 1.4, 1.6)) then
+	if Kit.real then
+		-- (2026-12-15, the shop's money is in its till: the register is the loot itself, on a spot
+		-- of its own that's always full, where the dressing one stood. Career/LootPlaces.)
+		table.insert(salesLoot, tillCf)
+		Kit.mark(salesLoot, "register")
+	elseif not Kit.store("CashRegister", inner, tillCf, Vector3.new(1.8, 1.4, 1.6)) then
 		Parts.part(inner, Vector3.new(1.6, 0.6, 1.4), tillCf * CFrame.new(0, 0.3, 0), C.Black, M.SmoothPlastic, {
 			Name = "Till",
 		})
@@ -497,6 +507,7 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			}
 		)
 		table.insert(stockLoot, Kit.cf(b, x + 1.1, FLOOR + 0.5, z, math.pi / 2))
+		Kit.mark(stockLoot, "pallet")
 	end
 	for _, x in { -16, -2 } do
 		Kit.ceiling(
@@ -520,6 +531,7 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local top = Kit.topOf(desk) - b.frame.Position.Y
 		table.insert(officeLoot, Kit.cf(b, 12.9, top, deskZ + 0.9))
 		table.insert(officeLoot, Kit.cf(b, 15.1, top, deskZ + 0.9))
+		Kit.mark(officeLoot, "desk", 2)
 	else
 		local s = Kit.piece(b, inner, "desk", 14, FLOOR, deskZ, 0)
 		Kit.add(officeLoot, s.loot)

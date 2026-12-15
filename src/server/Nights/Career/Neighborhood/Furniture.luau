@@ -639,6 +639,29 @@ if DETAILED_FIXTURES then
 	end
 end
 
+-- What each loot spot stands on (2026-12-15, Shared.Nights.Career's LOOT_REALISTIC: Career/
+-- LootPlaces puts a thing only on a piece it could be on). Every spot a builder hands back is
+-- noted with the builder's name ("nightstand"; a `big` spot as "tvstand/big") against the spot's
+-- own CFrame: weak, so a note goes when the town's spot lists do. No dice, nothing built; with
+-- the switch off the builders aren't wrapped and the table stays empty.
+Furniture.spotOn = setmetatable({}, { __mode = "k" }) :: { [CFrame]: string }
+if require(game:GetService("ReplicatedStorage").Shared.Nights.Career).LootRealistic == true then
+	for kind, build in B do
+		B[kind] = function(p, cf, rng, o)
+			local s = build(p, cf, rng, o)
+			if s then
+				for _, c in s.loot or {} do
+					Furniture.spotOn[c] = kind
+				end
+				for _, c in s.big or {} do
+					Furniture.spotOn[c] = kind .. "/big"
+				end
+			end
+			return s
+		end
+	end
+end
+
 -- Room layouts ----------------------------------------------------------------------------------------
 
 -- What goes in each kind of room, in order. against = along a wall; low = may sit under a window;

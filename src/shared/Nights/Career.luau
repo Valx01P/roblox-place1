@@ -1181,6 +1181,16 @@ function CHOPPER.Guns.bear(dir: Vector3, nose: Vector3): Vector3
 	return CFrame.fromAxisAngle(axis.Unit, arc):VectorToWorldSpace(nose)
 end
 
+-- What each place holds makes sense for the place (2026-12-15, the owner: "also dont be lazy dude,
+-- why does the gas station just have money on the shelves lol, try to make loot realistic, i mean,
+-- with a house or mansion that might make some sense, but the gas station? i need an audit to make
+-- sure the loot makes sense"). true: a shop's shelves hold its goods and its money is in the
+-- register, the back office and the safe; a thing turns up only in a kind of place and a room it
+-- belongs in; big things stand on the floor, small ones on the furniture (server Career/LootPlaces:
+-- the tables; the builders under Career/Neighborhood read it as LandmarkKit's `Kit.real`).
+-- false: today's loot exactly: the same kinds in the same places off the same dice.
+local LOOT_REALISTIC = true
+
 -- A building in the way of a hand (2026-12-14, the owner: "when im outside a house, i'm able to
 -- take loot or at least see the e to do so from outside the house, which shouldn't work, i mean,
 -- maybe if the window was open, but it's not"): is one of the town's buildings on the line from
@@ -2341,6 +2351,7 @@ return {
 	flying = flying,
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
+	LootRealistic = LOOT_REALISTIC, -- (each place's loot suits the place: server Career/LootPlaces)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
 	ScooterTrickChain = SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN, -- (Space mid-trick: the other trick)
 	ScooterAtBase = SCOOTER_AT_BASE, -- (ridden at base camp too: server Career/Scooter)

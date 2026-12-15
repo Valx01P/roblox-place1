@@ -57,6 +57,7 @@ local function pedestal(b: Kit.B, parent: Instance, x: number, y: number, z: num
 	Kit.box(b, parent, x - 0.8, x + 0.8, y, y + 3.4, z - 0.8, z + 0.8, K.Marble, M.Marble, { Name = "Pedestal" })
 	Kit.dbox(b, parent, x - 0.95, x + 0.95, y + 3.4, y + 3.6, z - 0.95, z + 0.95, K.PaleStone, M.Marble)
 	table.insert(loot, Kit.cf(b, x, y + 3.6, z, yaw))
+	Kit.mark(loot, "pedestal") -- (Kit.real: what the spot stands on, for Career/LootPlaces)
 end
 
 -- A long table at local (x, z) (w along X, d along Z, 3 tall): nx × nz spots on top.

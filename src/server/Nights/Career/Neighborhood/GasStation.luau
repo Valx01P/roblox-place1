@@ -145,6 +145,7 @@ local function gondola(b: Kit.B, parent: Instance, x: number, z0: number, z1: nu
 			table.insert(loot, Kit.cf(b, x + s * 0.45, FLOOR + 3.1, z, -s * math.pi / 2))
 		end
 	end
+	Kit.mark(loot, "shelf", 4) -- (Kit.real: what the spots stand on, for Career/LootPlaces)
 end
 
 function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
@@ -480,6 +481,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		for _, x in { x0 + 1.5, x0 + 4.5, x0 + 7.5, x0 + 10.5 } do
 			table.insert(aisleLoot, Kit.cf(b, x, FLOOR + 3.8, (z0 + z1) / 2 + 0.1, b.rng:NextNumber(-0.2, 0.2)))
 		end
+		Kit.mark(aisleLoot, "cooler", 4)
 		Kit.box(b, inner, x0 + 0.2, x1 - 0.2, FLOOR + 0.6, FLOOR + 6.8, z0, z0 + 0.1, C.Glass, M.Glass, {
 			Name = "CoolerDoors",
 			Transparency = 0.55,
@@ -510,6 +512,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.dbox(b, inner, -1.5, -0.3, FLOOR + 3.4, FLOOR + 5.2, 8.0, 9.4, DARK, M.Metal) -- the coffee machine
 	Kit.dbox(b, inner, -1.2, -0.6, FLOOR + 3.4, FLOOR + 4.4, 10.0, 10.6, WHITE, M.SmoothPlastic) -- cups
 	table.insert(aisleLoot, Kit.cf(b, -0.6, FLOOR + 3.4, 12.2, -math.pi / 2))
+	Kit.mark(aisleLoot, "coffee")
 	Kit.room(b, "shop aisles", 0, aisleLoot)
 
 	-- The counter, the register, the gift-card stand, the stock rack; the clerk's post. ------ --------
@@ -520,7 +523,12 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Name = "CounterTop",
 	})
 	local tillCf = Kit.cf(b, 21.0 + gx, FLOOR + 3.6, 11.4, -math.pi / 2)
-	if not Kit.store("CashRegister", inner, tillCf, Vector3.new(1.8, 1.4, 1.6)) then
+	if Kit.real then
+		-- (2026-12-15, the shop's money is in its till: the register is the loot itself, on a spot
+		-- of its own that's always full, where the dressing one stood. Career/LootPlaces.)
+		table.insert(counterLoot, tillCf)
+		Kit.mark(counterLoot, "register")
+	elseif not Kit.store("CashRegister", inner, tillCf, Vector3.new(1.8, 1.4, 1.6)) then
 		Parts.part(inner, Vector3.new(1.6, 0.6, 1.4), tillCf * CFrame.new(0, 0.3, 0), C.Black, M.SmoothPlastic, {
 			Name = "Till",
 		})
@@ -591,6 +599,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		for _, z in { z0 + 1.5, z1 - 1.5 } do
 			table.insert(counterLoot, Kit.cf(b, mid, FLOOR + 4.4, z, math.pi / 2))
 		end
+		Kit.mark(counterLoot, "behind", 3)
 	end
 	local clerk = Kit.facing(b, 23.6 + gx, FLOOR, 10.2, 18 + gx, 10.2)
 	house.posts = { clerk }
@@ -632,6 +641,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local top = Kit.topOf(desk) - b.frame.Position.Y
 		table.insert(backLoot, Kit.cf(b, 13.9 + gx, top, deskZ + 0.9))
 		table.insert(backLoot, Kit.cf(b, 16.1 + gx, top, deskZ + 0.9))
+		Kit.mark(backLoot, "desk", 2)
 	else
 		Kit.add(backLoot, Kit.piece(b, inner, "desk", 15 + gx, FLOOR, deskZ, 0).loot)
 	end
@@ -672,6 +682,11 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		)
 	end
 	Parts.store("FireExtinguisher", inner, Kit.cf(b, SX1 - IN - 0.5, FLOOR, PART_Z + IW + 0.5, math.pi / 2), 2.0)
+	if Kit.real then
+		-- (2026-12-15: a small safe for the takings, in the far corner under the high window, its
+		-- door to the room. Career/LootPlaces says what it holds.)
+		Kit.safe(b, inner, SX0 + IN + 1.15, FLOOR, PART_Z + IW + 1.5, -math.pi / 2, 0.75)
+	end
 	for _, x in { 7, 25 } do -- (was one, at 12)
 		Kit.ceiling(
 			b,

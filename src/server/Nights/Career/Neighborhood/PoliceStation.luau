@@ -543,6 +543,14 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 		Kit.add(big, s.big)
 	end
 	Kit.add(loot, Kit.piece(b, inner, "boxes", ix1 - 2, FLOOR, 41.2, 0.3).loot)
+	if Kit.real then
+		-- (2026-12-15, "try to make loot realistic": the riot shields stand against the west wall,
+		-- between the cabinets and the stair's foot: two floor spots of their own. Career/LootPlaces.)
+		for _, z in { 36.1, 37.7 } do
+			table.insert(loot, Kit.cf(b, ix0 + 0.55, FLOOR, z, -math.pi / 2))
+			Kit.mark(loot, "floor")
+		end
+	end
 	Kit.room(b, "ready room", 0, loot, nil, big)
 	-- Signs: over the arch on the locker room's side, and at the stair's foot.
 	lettering(

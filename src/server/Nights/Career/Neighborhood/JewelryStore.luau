@@ -397,7 +397,12 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.box(b, inner, 13.5, 19, FLOOR, FLOOR + 3.2, 8, 9.6, CABINET, M.Wood, { Name = "Counter" })
 	Kit.box(b, inner, 13.45, 19.05, FLOOR + 3.2, FLOOR + 3.4, 7.95, 9.65, K.Marble, M.Marble, { Name = "CounterTop" })
 	local tillCf = Kit.cf(b, 17.6, FLOOR + 3.4, 8.8, math.pi)
-	if not Kit.store("CashRegister", inner, tillCf, Vector3.new(1.8, 1.4, 1.6)) then
+	if Kit.real then
+		-- (2026-12-15, the shop's money is in its till: the register is the loot itself, on a spot
+		-- of its own that's always full, where the dressing one stood. Career/LootPlaces.)
+		table.insert(showLoot, tillCf)
+		Kit.mark(showLoot, "register")
+	elseif not Kit.store("CashRegister", inner, tillCf, Vector3.new(1.8, 1.4, 1.6)) then
 		Parts.part(inner, Vector3.new(1.6, 0.6, 1.4), tillCf * CFrame.new(0, 0.3, 0), C.Black, M.SmoothPlastic, {
 			Name = "Till",
 		})
@@ -504,6 +509,7 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local top = Kit.topOf(desk) - b.frame.Position.Y
 		table.insert(officeLoot, Kit.cf(b, 10.9, top, deskZ + 0.9))
 		table.insert(officeLoot, Kit.cf(b, 13.1, top, deskZ + 0.9))
+		Kit.mark(officeLoot, "desk", 2) -- (Kit.real: what the spots stand on, for Career/LootPlaces)
 	else
 		Kit.add(officeLoot, Kit.piece(b, inner, "desk", 12, FLOOR, deskZ, 0).loot)
 	end

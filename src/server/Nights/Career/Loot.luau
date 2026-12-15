@@ -40,6 +40,7 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Storage = require(script.Parent.Storage)
 local Handling = require(script.Parent.Handling)
 local LootLooks = require(script.Parent.LootLooks)
+local Places = require(script.Parent.LootPlaces)
 
 local Loot = {}
 
@@ -1653,6 +1654,10 @@ local BOOST: { [string]: { [string]: number } } = {
 	Speaker = { Party = 2 },
 }
 
+-- (Each place's loot suits the place, Career/LootPlaces: with its switch on its new kinds join
+-- the list here; off, nothing.)
+Places.extend(CATALOGUE)
+
 local byId: { [string]: Kind } = {}
 local placeSet: { [Kind]: { [string]: boolean } } = {}
 for _, k in CATALOGUE do
@@ -1694,8 +1699,10 @@ for _, k in CATALOGUE do
 		k.rooms = rooms
 	end
 end
+Places.bind(CATALOGUE, placeSet)
 Loot.CATALOGUE = CATALOGUE
 Loot.TIER = TIER
+Loot.FILL = FILL
 
 -- Building ----------------------------------------------------------------------------------------
 
@@ -2199,9 +2206,12 @@ local function weighted(weights: { number }, total: number): Kind?
 	return nil
 end
 
--- A weighted pick for a room by its name ("kitchen", "master bedroom", "garage"...) in a kind of
--- building (house.kind: "Home" by default).
-function Loot.pick(roomName: string?, houseKind: string?): Kind
+-- What Loot.pick draws from: each kind's weight (in the catalogue's order) for a room by its name
+-- in a kind of building, and their sum. (Loot.odds: Career/LootAudit reads the same numbers.)
+function Loot.odds(roomName: string?, houseKind: string?): ({ number }, number)
+	if Places.ON then
+		return Places.odds(roomName, houseKind) -- (the place's own stock: Career/LootPlaces)
+	end
 	local name = string.lower(roomName or "")
 	local place = houseKind or "Home"
 	local total = 0
@@ -2221,11 +2231,25 @@ function Loot.pick(roomName: string?, houseKind: string?): Kind
 		weights[i] = w
 		total += w
 	end
+	return weights, total
+end
+
+-- A weighted pick for a room by its name ("kitchen", "master bedroom", "garage"...) in a kind of
+-- building (house.kind: "Home" by default).
+function Loot.pick(roomName: string?, houseKind: string?): Kind
+	local weights, total = Loot.odds(roomName, houseKind)
 	return weighted(weights, total) or CATALOGUE[1]
 end
 
--- A premium pick: `slot` "vault" | "evidence" | "safe", likelier what suits the building.
-function Loot.pickPremium(slot: string, houseKind: string?): Kind
+-- What Loot.pickPremium draws from, as Loot.odds.
+function Loot.premiumOdds(slot: string, houseKind: string?): ({ number }, number)
+	if Places.ON then
+		-- (a shop's safe holds its takings: Career/LootPlaces; a home's is as it was)
+		local w, t = Places.premiumOdds(slot, houseKind)
+		if w and t then
+			return w, t
+		end
+	end
 	local place = houseKind or "Home"
 	local total = 0
 	local weights = {}
@@ -2237,6 +2261,12 @@ function Loot.pickPremium(slot: string, houseKind: string?): Kind
 		weights[i] = w
 		total += w
 	end
+	return weights, total
+end
+
+-- A premium pick: `slot` "vault" | "evidence" | "safe", likelier what suits the building.
+function Loot.pickPremium(slot: string, houseKind: string?): Kind
+	local weights, total = Loot.premiumOdds(slot, houseKind)
 	return weighted(weights, total) or byId.Cash
 end
 
@@ -2250,28 +2280,61 @@ function Loot.spawnPremium(slot: string, cf: CFrame, opts: { house: string?, tie
 	})
 end
 
+-- A room's loot spots, in order: each `{ cf, fill, weights, total }` (where; its chance of holding
+-- something; the weights it's picked from, in the catalogue's order, and their sum). As it always
+-- was: every spot of room.loot off the room's one list, at FILL (a vault's and an evidence room's
+-- off the premium list, every spot full). With Career/LootPlaces on: each spot by what it stands
+-- on. (Career/LootAudit reads the same list.)
+function Loot.spotsOf(house: any, room: any): { any }
+	if Places.ON then
+		return Places.spots(house, room, Loot.premiumOdds)
+	end
+	local place = if typeof(house.kind) == "string" then house.kind else "Home"
+	local rname = string.lower(tostring(room.name or ""))
+	-- (the mansion's vault and the station's evidence room: premium, and every spot full)
+	local slot = if string.find(rname, "vault", 1, true)
+		then "vault"
+		elseif string.find(rname, "evidence", 1, true) then "evidence"
+		else nil
+	local weights, total
+	if slot then
+		weights, total = Loot.premiumOdds(slot, place)
+	else
+		weights, total = Loot.odds(room.name, place)
+	end
+	local list = {}
+	for _, cf in room.loot or {} do
+		if typeof(cf) == "CFrame" then
+			table.insert(list, { cf = cf, fill = if slot then 1 else FILL, weights = weights, total = total })
+		end
+	end
+	return list
+end
+
 -- Fill every house's room loot spots (Neighborhood's out.Houses) and lay out out.Rocks.
 -- Returns how many items and rocks went down.
 function Loot.spawnHeist(out: any): (number, number)
+	Loot.town = out -- (the debug audit's: Career/LootAudit)
 	Loot.clearHeist(true)
 	local items, rocks = 0, 0
 	for _, house in (out and out.Houses) or {} do
-		local place = if typeof(house.kind) == "string" then house.kind else "Home"
 		local tier = Loot.tierOf(house)
 		for _, room in house.rooms or {} do
-			local rname = string.lower(tostring(room.name or ""))
-			-- (the mansion's vault and the station's evidence room: premium, and every spot full)
-			local slot = if string.find(rname, "vault", 1, true)
-				then "vault"
-				elseif string.find(rname, "evidence", 1, true) then "evidence"
-				else nil
-			for _, cf in room.loot or {} do
-				if typeof(cf) == "CFrame" and rng:NextNumber() < (if slot then 1 else FILL) then
-					local kind = if slot then Loot.pickPremium(slot, place) else Loot.pick(room.name, place)
-					-- (small things land at a slant; the big ones keep the spot's facing: off a wall)
-					local at = if kind.size == "L" then cf else cf * CFrame.Angles(0, rng:NextNumber(-0.6, 0.6), 0)
-					Loot.spawnAt(kind.id, at, { heist = true, house = house.id, tier = tier })
-					items += 1
+			for _, s in Loot.spotsOf(house, room) do
+				-- (the dice as they always fell: the spot's chance, the pick, then the slant)
+				if rng:NextNumber() < s.fill then
+					local kind = weighted(s.weights, s.total)
+					if not kind and not Places.ON then
+						kind = CATALOGUE[1]
+					end
+					if kind then
+						-- (small things land at a slant; the big ones keep the spot's facing: off a wall)
+						local at = if kind.size == "L" or s.straight
+							then s.cf
+							else s.cf * CFrame.Angles(0, rng:NextNumber(-0.6, 0.6), 0)
+						Loot.spawnAt(kind.id, at, { heist = true, house = house.id, tier = tier })
+						items += 1
+					end
 				end
 			end
 		end
@@ -2365,13 +2428,18 @@ function Loot.init(game_: any, a: any, ctx: any)
 	end)
 end
 
--- Studio helpers (Night.debug): `night loot [id|list|rock]` (in front of you), `night bag [fill|clear|Id,Id,...]`,
+-- Studio helpers (Night.debug): `night loot [id|list|rock]` (in front of you), `night loot "audit ..."`
+-- (what each place holds: Career/LootAudit), `night bag [fill|clear|Id,Id,...]`,
 -- `night gallery [lit|dark|old] [Id,Id,...] | go | clear` (every kind at once: Career/LootGallery).
 function Loot.debug(d: { [string]: any })
 	d.gallery = function(player: Player, what: any, arg: any)
 		return require(script.Parent.LootGallery).run(Loot, player, what, arg)
 	end
 	d.loot = function(player: Player, what: any)
+		if typeof(what) == "string" and string.sub(what, 1, 5) == "audit" then
+			-- `career loot "audit [<id> | kinds <kind>]"`: what each place holds (Career/LootAudit)
+			return require(script.Parent.LootAudit).run(Loot, Loot.town, string.sub(what, 6))
+		end
 		if what == "list" then
 			local rows = {}
 			for _, k in CATALOGUE do
