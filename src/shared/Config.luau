@@ -1040,8 +1040,19 @@ Config.HoldMin = 0.25
 -- Does `gun` (a Config.Guns entry) never use rounds in `player`'s hands? Its own Unlimited; or,
 -- playtesting (Config.TestUnlock: server Data.testUnlock sets the player's attr TestAmmo), any gun
 -- that feeds from the pocket: the pistol. A belt-fed gun (AmmoAttr) keeps to its belt.
+-- 2026-12-14, the owner: "give me infinite ammo for each of the new guns", "i also dont want a
+-- reload for the guns". ARSENAL_ENDLESS: playtesting, the arsenal's guns (a row with .Arsenal:
+-- the Tesla gun, the prism laser, the caster, the lance, the rocket and plasma bomb launchers, the
+-- laser minigun and rifle) never run out either, and so have no cell to change: no magazine, no
+-- reload, a shot every Cooldown (and Charge). false: they keep to their cells, as they did.
+local ARSENAL_ENDLESS = true
 function Config.endless(player: Instance, gun: any): boolean
-	return gun.Unlimited == true or (not gun.AmmoAttr and player:GetAttribute("TestAmmo") == true)
+	if gun.Unlimited == true then
+		return true
+	elseif player:GetAttribute("TestAmmo") ~= true then
+		return false
+	end
+	return not gun.AmmoAttr or (ARSENAL_ENDLESS and gun.Arsenal ~= nil)
 end
 
 -- A gun with a magazine (.Mag): the player attr that holds what's in it. Nil till its first shot:
