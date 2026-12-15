@@ -157,6 +157,7 @@ function Gun.reload(player: Player)
 		or reloads[player]
 		or not Items.canAct(player)
 		or not Game.Data.ownsGear(player, id)
+		or player:GetAttribute("Brawl") == true -- (Career's town brawl: no gun reloads there)
 	then
 		return
 	end
@@ -1016,6 +1017,8 @@ local function owner(part: BasePart, npcs: { [Model]: BasePart }): (string?, any
 			return "Player", p
 		elseif npcs[model] then
 			return "Bystander", model
+		elseif model:GetAttribute("BrawlRival") then
+			return "Player", model -- (Career/Brawl's stand-in rival, Studio: a player to every weapon)
 		end
 		model = model:FindFirstAncestorOfClass("Model")
 	end
@@ -1036,8 +1039,12 @@ type CastOpts = {
 -- "Bystander", "Car" with `who` the car's model, or "World"), nil for nothing.
 local function cast(shooter: Player, from: Vector3, reach: Vector3, opts: CastOpts?): Hit?
 	local ignore: { Instance } = { shooter.Character :: Model }
+	-- (A town brawl, Career/Brawl: what flies past the crew on a job stops on a rival there.)
+	local solid = Game.Brawl and Game.Brawl.solid
 	for _, x in (opts and opts.ignore) or {} do
-		table.insert(ignore, x)
+		if not (solid and solid(x, shooter)) then
+			table.insert(ignore, x)
+		end
 	end
 	local npcs = if Game.Bystanders then Game.Bystanders.shootable() else {} -- (down ones too)
 	for _ = 1, (opts and opts.passes) or 12 do
@@ -1246,6 +1253,9 @@ local function resolve(
 			Game.Minions.damage(hit.who, from, damage, player, opts)
 		end
 	elseif hit.kind == "Player" then
+		if Game.Brawl and Game.Brawl.on() then
+			return Game.Brawl.shot(player, hit, gun, headshot), nil -- (a town brawl: the round hurts)
+		end
 		if hitFriend(player, hit.who, gun, look) then
 			return "Friend", hit.who.DisplayName
 		end
@@ -1373,6 +1383,9 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	-- (One gun in hand at a time, so one clock; a fast gun's slack is held to a share of its own.)
 	nextShot[player] = t + Config.serverGap(id)
 	noteUse(player, id)
+	if Game.Brawl then
+		Game.Brawl.attacked(player) -- (a town brawl: firing ends the protection you came back with)
+	end
 	-- Only trust a sane unit vector.
 	local look = head.CFrame.LookVector
 	if typeof(lookValue) == "Vector3" and lookValue.Magnitude > 0.5 and lookValue.Magnitude < 1.5 then

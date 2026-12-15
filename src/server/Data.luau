@@ -37,6 +37,10 @@ local loaded: { [Player]: boolean } = {}
 -- shutting down can all ask at once; the same unchanged record isn't written twice).
 local savedAs: { [Player]: string } = {}
 local saving: { [Player]: boolean } = {}
+-- A loan that must never reach the record (Career/Brawl: every weapon in the game, for a town
+-- brawl). From Data.hold to Data.release a save writes the trolls, gear, rounds and career kit as
+-- they stood at the hold, whatever the player's attributes say meanwhile.
+local held: { [Player]: { [string]: any } } = {}
 
 function Data.load(player: Player)
 	local ls = Instance.new("Folder")
@@ -125,13 +129,14 @@ function Data.save(player: Player)
 	if not coins or not escapes then
 		return
 	end
-	local trolls = Data.trollsPayload(player)
+	local rec = Data.record(player) -- (the trolls, gear, rounds and career kit: as held, on a loan)
+	local trolls = rec.Trolls
 	local payload = { Coins = coins.Value, Escapes = escapes.Value, Trolls = trolls }
 	payload.NightsBeaten = Data.nightsBeaten(player)
-	payload.Gear = Data.gearPayload(player)
-	payload.Ammo = Data.ammo(player)
+	payload.Gear = rec.Gear
+	payload.Ammo = rec.Ammo
 	payload.Brightness = Data.brightness(player)
-	payload.Career = Data.careerPayload(player)
+	payload.Career = rec.Career
 	local key = string.format(
 		"%d|%d|%d|%d|%d",
 		payload.Coins,
@@ -187,6 +192,29 @@ function Data.save(player: Player)
 	else
 		warn("[Data] save failed for", player.Name, err)
 	end
+end
+
+-- What a save writes of `player`'s kit right now: { Trolls, Gear, Ammo, Career }.
+function Data.record(player: Player): { [string]: any }
+	return held[player]
+		or {
+			Trolls = Data.trollsPayload(player),
+			Gear = Data.gearPayload(player),
+			Ammo = Data.ammo(player),
+			Career = Data.careerPayload(player),
+		}
+end
+
+-- Before a loan: the record keeps what's theirs now (twice is once). After it, with their own
+-- kit back in their attributes: Data.release.
+function Data.hold(player: Player)
+	if not held[player] then
+		held[player] = Data.record(player)
+	end
+end
+
+function Data.release(player: Player)
+	held[player] = nil
 end
 
 function Data.coins(player: Player): number
@@ -587,6 +615,7 @@ function Data.init()
 		loaded[p] = nil
 		savedAs[p] = nil
 		keptTrolls[p] = nil
+		held[p] = nil
 	end)
 	-- Every few minutes, whatever changed (a server crash then loses minutes, not a whole night).
 	task.spawn(function()

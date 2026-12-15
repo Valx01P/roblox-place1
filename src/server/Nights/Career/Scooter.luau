@@ -1063,7 +1063,9 @@ local function onHit(p: Player, r: Ride, value: any)
 		if victim and vr and (vr.Position - root.Position).Magnitude < reach and Game.Items then
 			local away = flat(vr.Position - root.Position) or way
 			local impulse = way * (speed * 0.7) + away * 10 + Vector3.new(0, 18 + speed * 0.2, 0)
-			knocked = Game.Items.ragdoll(victim, impulse, 1.4, p.DisplayName .. "'s scooter", "Car") == true
+			knocked = if Game.Brawl and Game.Brawl.on()
+				then Game.Brawl.ram(p, victim, "Scooter") -- (a town brawl: ridden into, it's off their health)
+				else Game.Items.ragdoll(victim, impulse, 1.4, p.DisplayName .. "'s scooter", "Car") == true
 		end
 	end
 	throwOff(p, r, speed * 0.75, dir, math.clamp((speed - 20) * 0.2, 3, 9), if knocked then "into someone" else "crash")

@@ -5148,6 +5148,9 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	if gs:GetAttribute("CareerTownBuilding") then
 		return false -- (a new town going up: its roads aren't all there yet)
 	end
+	if gs:GetAttribute("CareerBrawl") then
+		return false -- (a town brawl, Career/Brawl: nobody's coming)
+	end
 	local reason = why or "911"
 	local spot: Vector3? = nil
 	if typeof(house) == "Vector3" then
@@ -5256,7 +5259,7 @@ end
 -- A gunshot (or anything that loud) near officers: they come to look, and stay longer. On the
 -- station's grounds (a camera, a guard...), the station's alarm.
 function Cops.alert(pos: Vector3, player: Player?)
-	if typeof(pos) ~= "Vector3" then
+	if typeof(pos) ~= "Vector3" or gs:GetAttribute("CareerBrawl") then -- (a town brawl: nobody hears)
 		return
 	end
 	-- (Theirs only if they could have made it just now, slate.fired: Grenades calls this for every
@@ -5273,7 +5276,7 @@ function Cops.alarm(house: any, pos: Vector3, who: Player?)
 	if type(house) == "string" then
 		house = houseById(house)
 	end
-	if typeof(pos) ~= "Vector3" then
+	if typeof(pos) ~= "Vector3" or gs:GetAttribute("CareerBrawl") then -- (a town brawl: nobody's watching)
 		return
 	end
 	-- (Who they saw: theirs to answer for when slate.named says so; old news, and nothing to go and

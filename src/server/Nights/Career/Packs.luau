@@ -691,6 +691,9 @@ local function knockWho(
 	end
 	local away = flat(vr.Position - root.Position) or way
 	local impulse = way * throw + away * 10 + Vector3.new(0, 18 + throw * 0.25, 0)
+	if Game.Brawl and Game.Brawl.on() then
+		return Game.Brawl.ram(p, victim, "Pack") -- (a town brawl: flown into, it's off their health)
+	end
 	local gear = Shared.GearById and Shared.GearById[f.id]
 	local name = string.lower((gear and gear.name) or "pack")
 	return Game.Items.ragdoll(victim, impulse, 1.4, p.DisplayName .. "'s " .. name, "Car") == true

@@ -176,7 +176,8 @@ local function changed(model: Model, kind: Kind)
 end
 
 local function watch(inst: Instance, kind: Kind)
-	if watching[inst] or not inst:IsA("Model") then
+	-- (Never over your own head: Career's town brawl tags every fighter's body, yours with them.)
+	if watching[inst] or not inst:IsA("Model") or inst == player.Character then
 		return
 	end
 	local share = kind.read(inst)

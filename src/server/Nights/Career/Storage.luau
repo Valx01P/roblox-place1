@@ -1021,6 +1021,9 @@ function Storage.onRequest(player: Player, value: { [string]: any }): boolean
 	if value.career ~= "Drop" then
 		return false
 	end
+	if gs:GetAttribute("CareerBrawl") then
+		return true -- (a town brawl, Career/Brawl: the kit's a loan, and none of it is put down)
+	end
 	if typeof(value.gear) == "string" then
 		Storage.dropGear(player, value.gear)
 	elseif value.loot ~= nil then

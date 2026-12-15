@@ -492,6 +492,9 @@ end
 
 -- The nearest other player in front of `from` within range (and not hiding).
 local function victimInFront(player: Player, from: BasePart, look: Vector3, range: number): Player?
+	if Game and Game.Brawl and Game.Brawl.on() then
+		return nil -- (a town brawl: a blow on a rival is Career/Brawl's to count, Brawl.melee below)
+	end
 	local best, bestD = nil, range
 	for _, other in Players:GetPlayers() do
 		if other ~= player and canAct(other) and other:GetAttribute("Status") == player:GetAttribute("Status") then
@@ -691,6 +694,10 @@ local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 		if not r then
 			return
 		end
+		-- (A town brawl, Career/Brawl: the blow's a rival's to take, off their health.)
+		if Game and Game.Brawl and Game.Brawl.melee(player, "Bat", r, look, Config.BatRange) then
+			return
+		end
 		local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
 		local eye = if head then head.Position else r.Position + Vector3.new(0, 1.5, 0)
 		local function reaches(model: Instance?, part: BasePart?): boolean
@@ -856,6 +863,10 @@ local function punch(player: Player, look: Vector3, aim: Vector3?)
 		end
 		local r = root(player)
 		if not r then
+			return
+		end
+		-- (A town brawl, Career/Brawl: the punch is a rival's to take, off their health.)
+		if Game and Game.Brawl and Game.Brawl.melee(player, "Punch", r, look, PUNCH.Range) then
 			return
 		end
 		local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?

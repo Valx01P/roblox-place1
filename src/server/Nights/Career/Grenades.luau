@@ -337,9 +337,11 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 			end
 		end
 	end
-	-- Players.
+	-- Players. (A town brawl, Career/Brawl: the blast is the brawl's to count, by its own table.)
 	local Items = Game and Game.Items
-	for _, p in Players:GetPlayers() do
+	local Br = Game and Game.Brawl
+	local fight = Br ~= nil and Br.blast(by, pos, playerR, opts)
+	for _, p in if fight then {} else Players:GetPlayers() do
 		local c = p.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
 		local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?

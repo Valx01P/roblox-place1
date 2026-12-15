@@ -166,6 +166,7 @@ function Gun.reload(id: string): boolean
 		or h.Health <= 0
 		or not Config.has(player, id)
 		or Gun.isReloading(id)
+		or player:GetAttribute("Brawl") == true -- (Career's town brawl: no gun reloads there)
 	then
 		return false
 	end

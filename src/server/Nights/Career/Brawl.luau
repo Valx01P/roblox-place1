@@ -1,0 +1,1359 @@
+-- ModuleScript → Server.Nights.Career.Brawl
+-- The town brawl (Shared.Nights.Career's PVP; 2026-12-14, the owner: "also it'd be funny to add a
+-- pvp mode, where players can just fight each other on the town map", then "in pvp mode, each
+-- player will have access to all the weapons and stuff, each with infinite ammo" and "i also dont
+-- want a reload for the guns"). The second card on the truck's board. Career/Session starts it as
+-- it starts any job (GameState attr CareerBrawl is true from the fade out to the fade home) and
+-- leaves out the parts in Shared.Brawl.Skip, so the town is the town as built with nobody in it.
+-- This part is the fight: who's in it, their health, the score, where they come back, the loan.
+-- Only listed in Career's PARTS while PVP is on: off, nothing requires it and Game.Brawl is nil.
+--
+--   • Fighters: everyone in the session (Nights.participants), enrolled at the start (and whoever
+--     turns up later). Each has Shared.Brawl.Health, in their own Humanoid (MaxHealth is held to
+--     it; their Conditioning is back at base: Upgrades.apply). Nobody dies of a brawl's blows: at
+--     under 1 health you fall (below), so Round and Wounds never hear of it. Something else
+--     killing you outright (onPlayerDied) is a fall all the same, and Round.revive stands you up.
+--   • A hit: Brawl.hurt(victim, amount, by?, weapon?), the one way in. Every weapon's line calls it
+--     through shot / hit / splash / blast / melee / ram / hazard with its number from Shared.Brawl
+--     .Hit or .Blast. A hit from a fallen fighter doesn't land; nothing lands on a fallen or a
+--     protected one.
+--   • A fall: limp where you are for Down seconds (Items.ragdoll, kind "Brawl": the client says
+--     nothing), a death for you and a kill for whoever did it (nobody, when it was your own blast
+--     or a drop). Then back on your feet at a spawn point, full health, protected for Shield
+--     seconds or until you attack (a gun fired, a swing, a blast or fire of yours landing).
+--   • Spawn points (scout): the town's road nodes, the middle of each long stretch of road, and
+--     each house's curb and front, kept only on open ground: something to stand on at that height,
+--     nothing over it, nothing solid in the way, outside every house's rooms, Apart studs from the
+--     next. You come back at one no rival within Sight studs can see, the furthest from all of
+--     them (one of the three best, at random); if every point is seen, the furthest.
+--   • The loan: every gun (Config.Gear), every tool brought and every pack, vial and bottle at
+--     its cap, less Shared.Brawl.Leave, for as long as you're a fighter. Data.hold first (a save
+--     meanwhile writes the kit as it was), every attribute it touches kept, and all of them put
+--     back exactly at the end (Data.release after). The player attribute Shared.Brawl.Attr is what
+--     makes the guns bottomless (Config.endless) and the counts stay (Shared.spend).
+--   • The score: player attributes BrawlKills and BrawlDeaths (BrawlBackAt: the server time you're
+--     back, while you're down; BrawlSafe: protected), GameState BrawlTarget. Client Career/Brawl
+--     draws the board. A fighter's body carries the HpBar tag and attribute (client HealthBars).
+--   • The end: a fighter at Shared.Brawl.Kills (ctx.brawlOver: Session's truck home), or 7 AM.
+--     Brawl.verdict is the fade's line. clear() takes everything above off again.
+--   • What a brawl passes over elsewhere, each by one line that asks Game.Brawl or reads GameState's
+--     CareerBrawl: a blow that knocks a crew member flat (Items' victimInFront, Tools' playerInFront,
+--     Packs, Scooter) and the pranks (Trolls.use), the police (Cops.dispatch / alert / alarm), a
+--     reload (server and client Gun.reload), gear put down (Storage) and the store (Session), a
+--     fall's own harm (Body), and the hurt thought (client Monologue).
+--
+-- A playtest has one player, so there's a stand-in (Studio only, `night career brawl standin`): a
+-- block figure that is a fighter in every table here. It takes each weapon through the same lines
+-- a rival's body does (Gun.cast finds it as a "Player": Gun's `owner`), falls, scores for whoever
+-- felled it and comes back. It never moves or attacks by itself (`brawl hurt` is its blow).
+--
+-- Studio: `night career brawl <cmd> [arg]`: see Brawl.debug at the foot.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local HpBar = require(ServerScriptService.Server.HpBar)
+
+local Brawl = {}
+
+local B: any = Shared.Brawl or {} -- (nil with PVP off: this module isn't loaded then)
+local HIT: { [string]: number } = B.Hit or {}
+local BLAST: { [string]: any } = B.Blast or {}
+local STAND_IN_TAG = "BrawlStandIn"
+local RIVAL_ATTR = "BrawlRival" -- (on a stand-in's model: server/Gun's `owner` reads it)
+local BODY_SLACK = 1.5 -- studs: a body's middle may be this far past a splash's rim
+
+type Fighter = {
+	key: Instance, -- the Player, or a stand-in's Model
+	player: Player?,
+	model: Model?, -- a stand-in's
+	name: string,
+	kills: number,
+	deaths: number,
+	down: boolean,
+	shield: number, -- os.clock() the protection ends (0: none)
+	field: ForceField?,
+	serial: number, -- (a fall's: its rise is that fall's only)
+	kit: { [string]: { any } }?, -- the loan: every attribute it changed, as it was
+	fireAt: number, -- os.clock() a rival's fire last burned them
+	frozen: boolean?,
+	stood: CFrame?, -- (a stand-in's: where it stood before it fell)
+}
+
+local gs = Net.gameState()
+local Game: any = nil
+local ctx: any = nil
+local map: any = nil
+local on = false
+local over = false
+local fighters: { [Instance]: Fighter } = {}
+local spots: { CFrame } = {}
+local usedAt: { [number]: number } = {}
+local ticking: RBXScriptConnection? = nil
+local rng = Random.new()
+
+-- Helpers --------------------------------------------------------------------------------------------
+
+local function sibling(name: string): any
+	local mod = script.Parent:FindFirstChild(name)
+	if not mod then
+		return nil
+	end
+	local ok, m = pcall(require, mod)
+	return if ok and typeof(m) == "table" then m else nil
+end
+
+local function find(x: any): Fighter?
+	if typeof(x) == "table" then
+		return if fighters[x.key] == x then x else nil -- (a fighter already: the part's own calls)
+	elseif typeof(x) ~= "Instance" then
+		return nil
+	end
+	local f = fighters[x]
+	if f then
+		return f
+	elseif x:IsA("Model") then
+		local p = Players:GetPlayerFromCharacter(x)
+		return if p then fighters[p] else nil
+	end
+	return nil
+end
+
+local function body(f: Fighter): Model?
+	if f.model then
+		return f.model
+	end
+	return if f.player then f.player.Character else nil
+end
+
+local function humOf(f: Fighter): Humanoid?
+	local c = body(f)
+	return if c then c:FindFirstChildOfClass("Humanoid") else nil
+end
+
+local function rootOf(f: Fighter): BasePart?
+	local c = body(f)
+	local r = if c then c:FindFirstChild("HumanoidRootPart") else nil
+	return if r and r:IsA("BasePart") then r else nil
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- Every fighter's body: what a line of sight or a blast's wall check looks past.
+local function bodies(): { Instance }
+	local list: { Instance } = {}
+	for _, f in fighters do
+		local c = body(f)
+		if c then
+			table.insert(list, c)
+		end
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character and not fighters[p] then
+			table.insert(list, p.Character)
+		end
+	end
+	return list
+end
+
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+wallParams.RespectCanCollide = true
+wallParams.IgnoreWater = true
+
+-- Something solid between `a` and `b` (the world: not a fighter's body, not a creature).
+local function walled(a: Vector3, b: Vector3): boolean
+	local d = b - a
+	if d.Magnitude < 0.5 then
+		return false
+	end
+	local skip = bodies()
+	for _, name in { "Minions", "Flames" } do
+		local folder = workspace:FindFirstChild(name)
+		if folder then
+			table.insert(skip, folder)
+		end
+	end
+	wallParams.FilterDescendantsInstances = skip
+	local r = workspace:Raycast(a, d * 0.95, wallParams)
+	return r ~= nil
+end
+
+local function publish(f: Fighter)
+	local k = f.key
+	if not k.Parent then
+		return
+	end
+	k:SetAttribute("BrawlKills", f.kills)
+	k:SetAttribute("BrawlDeaths", f.deaths)
+end
+
+local function bar(f: Fighter)
+	local c, h = body(f), humOf(f)
+	if c and h then
+		HpBar.set(c, if f.down then 0 else h.Health, h.MaxHealth)
+	end
+end
+
+-- Protected (a ForceField nobody sees: what doesn't come through Brawl.hurt can't touch them
+-- either), or not.
+local function protect(f: Fighter, yes: boolean)
+	local c = body(f)
+	if yes then
+		if c and not (f.field and f.field.Parent == c) then
+			if f.field then
+				f.field:Destroy()
+			end
+			local field = Instance.new("ForceField")
+			field.Name = "BrawlField"
+			field.Visible = false
+			field.Parent = c
+			f.field = field
+		end
+	else
+		if f.field then
+			f.field:Destroy()
+			f.field = nil
+		end
+		f.shield = 0
+	end
+	if f.key.Parent then
+		f.key:SetAttribute("BrawlSafe", if yes and not f.down then true else nil)
+	end
+end
+
+-- Full health, the brawl's own.
+local function heal(f: Fighter)
+	local h = humOf(f)
+	if h and h.Health > 0 then
+		if h.MaxHealth ~= B.Health then
+			h.MaxHealth = B.Health
+		end
+		h.Health = B.Health
+	end
+	bar(f)
+end
+
+-- The loan -------------------------------------------------------------------------------------------
+
+-- Everything a fighter is handed, each attribute it touches kept as it was first (`kit`).
+local function lend(f: Fighter)
+	local p = f.player
+	if not p or f.kit then
+		return
+	end
+	pcall(Game.Data.hold, p)
+	local kit: { [string]: { any } } = {}
+	f.kit = kit
+	local function keep(attr: string)
+		if kit[attr] == nil then
+			kit[attr] = { p:GetAttribute(attr) }
+		end
+	end
+	local function set(attr: string, value: any)
+		keep(attr)
+		if p:GetAttribute(attr) ~= value then
+			p:SetAttribute(attr, value)
+		end
+	end
+	-- (Kept, not handed out: the pocket, each belt, cell and magazine, the trolls. None of them
+	-- runs down in a brawl, and whatever does is put back.)
+	keep(Config.AmmoAttr)
+	for _, troll in Config.Shop do
+		keep(Config.trollAttr(troll.Id))
+	end
+	for _, gun in Config.Gear do
+		if gun.AmmoAttr then
+			keep(gun.AmmoAttr)
+		end
+		keep(Config.magAttr(gun))
+		keep("Lent_" .. gun.Id)
+		keep("Test_" .. gun.Id)
+		set(Config.gearAttr(gun.Id), true)
+		set(Shared.kitAttr(gun.Id), nil) -- (brought)
+		set(Shared.outAttr(gun.Id), nil) -- (not lying on some floor)
+	end
+	for _, g in Shared.Gear do
+		local left = B.Leave and B.Leave[g.id] == true
+		if g.kind == "consumable" then
+			set(Shared.countAttr(g.id), if left then nil else (g.cap or g.pack or 1))
+		elseif g.kind == "basic" then
+			set(Shared.lostAttr(g.id), nil)
+			set(Shared.kitAttr(g.id), nil)
+			set(Shared.outAttr(g.id), nil)
+		elseif g.kind == "tool" then
+			if left then
+				set(Shared.kitAttr(g.id), false) -- (at base, theirs or not)
+			else
+				set(Shared.toolAttr(g.id), true)
+				set(Shared.kitAttr(g.id), true)
+				set(Shared.outAttr(g.id), nil)
+			end
+		elseif not left then
+			set(Shared.toolAttr(g.id), true) -- (an ability: the lockpick)
+		end
+	end
+	p:SetAttribute(B.Attr, true)
+end
+
+-- ...and all of it back exactly as it was.
+local function unlend(f: Fighter)
+	local p = f.player
+	local kit = f.kit
+	f.kit = nil
+	if not p or not kit then
+		return
+	end
+	if p.Parent then
+		p:SetAttribute(B.Attr, nil)
+		for attr, was in kit do
+			if p:GetAttribute(attr) ~= was[1] then
+				p:SetAttribute(attr, was[1])
+			end
+		end
+		-- (Something lent still in their hands: Items.equip puts away what isn't theirs.)
+		pcall(Game.Items.equip, p, Game.Items.equipped(p))
+	end
+	pcall(Game.Data.release, p)
+end
+
+-- Spawn points ---------------------------------------------------------------------------------------
+
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Exclude
+groundParams.RespectCanCollide = true
+groundParams.IgnoreWater = false
+local boxParams = OverlapParams.new()
+boxParams.FilterType = Enum.RaycastFilterType.Exclude
+boxParams.RespectCanCollide = true
+
+local function inBox(box: BasePart, p: Vector3): boolean
+	local l = box.CFrame:PointToObjectSpace(p)
+	local h = box.Size / 2
+	return math.abs(l.X) <= h.X + 1 and math.abs(l.Z) <= h.Z + 1 and l.Y >= -h.Y - 2 and l.Y <= h.Y + 1
+end
+
+local function indoors(p: Vector3): boolean
+	for _, house in (map and map.Houses) or {} do
+		for _, box in house.inside or {} do
+			if typeof(box) == "Instance" and box:IsA("BasePart") and box.Parent and inBox(box, p) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Somewhere to stand at `p` (a point on the ground, give or take): where your middle would be, or
+-- nil when it's no place for it (no ground at that height, water, a slope, a roof or a branch
+-- over it, something solid in the way, a room).
+local function standAt(p: Vector3): Vector3?
+	local skip = bodies()
+	groundParams.FilterDescendantsInstances = skip
+	local r = workspace:Raycast(p + Vector3.new(0, 60, 0), Vector3.new(0, -90, 0), groundParams)
+	if not r or r.Material == Enum.Material.Water or r.Normal.Y < 0.9 or math.abs(r.Position.Y - p.Y) > 2.5 then
+		return nil
+	end
+	local at = r.Position + Vector3.new(0, 3, 0)
+	if indoors(at) then
+		return nil
+	end
+	boxParams.FilterDescendantsInstances = skip
+	for _, part in
+		workspace:GetPartBoundsInBox(CFrame.new(at + Vector3.new(0, 0.4, 0)), Vector3.new(5, 5.6, 5), boxParams)
+	do
+		if part ~= workspace.Terrain then
+			return nil
+		end
+	end
+	return at
+end
+
+-- The town's open ground, Apart studs between any two (docs: the header).
+local function scout(out: any): { CFrame }
+	local list: { CFrame } = {}
+	local road = if type(out) == "table" and type(out.Road) == "table" then out.Road else {}
+	local nodes: { Vector3 } = if type(road.nodes) == "table" then road.nodes else {}
+	local middle, n = Vector3.zero, 0
+	for _, node in nodes do
+		if typeof(node) == "Vector3" then
+			middle += node
+			n += 1
+		end
+	end
+	middle = if n > 0 then middle / n else Vector3.zero
+	local lo, hi = nil, nil
+	if type(out) == "table" and type(out.Bounds) == "table" then
+		lo, hi = out.Bounds.min, out.Bounds.max
+	end
+	local function add(p: any)
+		if typeof(p) == "CFrame" then
+			p = p.Position
+		end
+		if typeof(p) ~= "Vector3" then
+			return
+		end
+		if typeof(lo) == "Vector3" and typeof(hi) == "Vector3" then
+			if p.X < lo.X + 20 or p.X > hi.X - 20 or p.Z < lo.Z + 20 or p.Z > hi.Z - 20 then
+				return
+			end
+		end
+		for _, cf in list do
+			if (cf.Position - p).Magnitude < B.Apart then
+				return
+			end
+		end
+		local at = standAt(p)
+		if at then
+			local to = flat(middle - at)
+			table.insert(list, CFrame.lookAt(at, at + (if to.Magnitude > 1 then to.Unit else Vector3.zAxis)))
+		end
+	end
+	for _, node in nodes do
+		add(node)
+	end
+	for _, link in if type(road.links) == "table" then road.links else {} do
+		local a, b = nodes[link[1]], nodes[link[2]]
+		if typeof(a) == "Vector3" and typeof(b) == "Vector3" and (a - b).Magnitude > B.Apart * 2 then
+			add((a + b) / 2)
+		end
+	end
+	for _, house in if type(out) == "table" and type(out.Houses) == "table" then out.Houses else {} do
+		add(house.curb)
+		add(house.front)
+	end
+	if #list == 0 and type(out) == "table" and type(out.Arrive) == "table" then
+		for _, cf in out.Arrive do
+			table.insert(list, cf)
+		end
+	end
+	return list
+end
+
+-- Where every fighter on their feet is, but `f`.
+local function others(f: Fighter?): { Vector3 }
+	local list = {}
+	for _, o in fighters do
+		if o ~= f and not o.down then
+			local r = rootOf(o)
+			if r then
+				table.insert(list, r.Position)
+			end
+		end
+	end
+	return list
+end
+
+-- The spot for `f` to stand up at: its index and frame. `taken`: where others are about to be.
+local function spotFor(f: Fighter?, taken: { Vector3 }?): (number?, CFrame?)
+	if #spots == 0 then
+		return nil, nil
+	end
+	local rivals = others(f)
+	for _, p in taken or {} do
+		table.insert(rivals, p)
+	end
+	local now = os.clock()
+	local open: { { i: number, d: number } } = {}
+	local seen: { { i: number, d: number } } = {}
+	for i, cf in spots do
+		local at = cf.Position
+		local d, watched = math.huge, false
+		for _, p in rivals do
+			local gap = (p - at).Magnitude
+			d = math.min(d, gap)
+			if gap <= B.Sight and not walled(p + Vector3.new(0, 1.5, 0), at + Vector3.new(0, 1.5, 0)) then
+				watched = true
+			end
+		end
+		if now - (usedAt[i] or -100) < B.Down then
+			d = math.min(d, 1) -- (somebody just stood up here)
+		end
+		table.insert(if watched then seen else open, { i = i, d = d })
+	end
+	local pool = if #open > 0 then open else seen
+	table.sort(pool, function(a, b)
+		return a.d > b.d
+	end)
+	-- (One of the three furthest, or any at all when there's nobody to be far from.)
+	local top = if #rivals == 0 then #pool else math.min(3, #pool)
+	local pick = pool[rng:NextInteger(1, top)]
+	usedAt[pick.i] = now
+	return pick.i, spots[pick.i]
+end
+
+-- The fight ------------------------------------------------------------------------------------------
+
+local rise: (f: Fighter, serial: number) -> ()
+
+-- `f` falls: `by` (if anyone, and not themself) gets the kill.
+local function fall(f: Fighter, by: Fighter?)
+	if f.down then
+		return
+	end
+	f.down = true
+	f.deaths += 1
+	f.serial += 1
+	local serial = f.serial
+	if by and by ~= f then
+		by.kills += 1
+		publish(by)
+	end
+	publish(f)
+	protect(f, true)
+	if f.key.Parent then
+		f.key:SetAttribute("BrawlBackAt", workspace:GetServerTimeNow() + B.Down)
+	end
+	bar(f)
+	local h = humOf(f)
+	local p = f.player
+	if p then
+		-- Off whatever they were on or flying, then limp.
+		for _, name in { "Packs", "Scooter", "Oxygen" } do
+			local part = sibling(name)
+			if part and typeof(part.onPlayerDied) == "function" then
+				pcall(part.onPlayerDied, p)
+			end
+		end
+		if h and h.Health > 0 then
+			h.Health = 1
+			h.Sit = false
+			local limp = Game.Items.ragdoll(p, Vector3.new(0, 4, 0), B.Down, "", "Brawl")
+			if not limp then
+				f.frozen = true
+				pcall(Game.Survivors.freeze, p, true) -- (couldn't go limp: held where they are)
+			end
+		end
+	elseif f.model then
+		-- (A stand-in: on its back.)
+		if h then
+			h.Health = 1
+		end
+		local cf = f.model:GetPivot()
+		f.stood = cf
+		f.model:PivotTo(
+			CFrame.new(cf.Position - Vector3.new(0, 2.4, 0)) * cf.Rotation * CFrame.Angles(math.rad(90), 0, 0)
+		)
+	end
+	if by and by ~= f and by.kills >= B.Kills and not over then
+		over = true
+		if ctx and typeof(ctx.brawlOver) == "function" then
+			task.defer(ctx.brawlOver)
+		end
+		return
+	end
+	task.delay(B.Down + 0.15, rise, f, serial)
+end
+
+rise = function(f: Fighter, serial: number)
+	if not on or over or fighters[f.key] ~= f or f.serial ~= serial or not f.down then
+		return
+	end
+	local _, cf = spotFor(f)
+	local p = f.player
+	if p then
+		if not p.Parent then
+			return
+		end
+		if f.frozen then
+			f.frozen = nil
+			pcall(Game.Survivors.freeze, p, false)
+		end
+		if not Game.Survivors.isAlive(p) then
+			-- (Killed outright by something that isn't the brawl's: a fresh body.)
+			local to = cf or (p.Character and p.Character:GetPivot()) or CFrame.new()
+			local ok, back = pcall(Game.Round.revive, p, to, p:GetAttribute("LivesMax"))
+			if not ok or not back or not on or fighters[p] ~= f or f.serial ~= serial then
+				return
+			end
+		elseif cf and p.Character then
+			p.Character:PivotTo(cf)
+		end
+	elseif f.model then
+		f.model:PivotTo(cf or f.stood or f.model:GetPivot())
+	end
+	f.down = false
+	f.shield = os.clock() + B.Shield
+	if f.key.Parent then
+		f.key:SetAttribute("BrawlBackAt", nil)
+	end
+	protect(f, true)
+	heal(f)
+end
+
+-- The one way in: `amount` off `victim`'s health, `by`'s doing. True if it landed.
+function Brawl.hurt(victim: any, amount: number, by: any?, _weapon: string?): boolean
+	local f = find(victim)
+	if not on or over or not f or not (amount > 0) then
+		return false
+	end
+	local a = if by then find(by) else nil
+	if a and a.down then
+		return false -- (nothing a fallen fighter does lands)
+	end
+	if a and a ~= f and a.shield > 0 then
+		protect(a, false) -- (you attacked: your own protection's over)
+	end
+	if f.down or f.shield > 0 then
+		return false
+	end
+	local h = humOf(f)
+	if not h or h.Health <= 0 then
+		return false
+	end
+	local left = h.Health - amount
+	if left < 1 then
+		fall(f, a)
+	else
+		h.Health = left
+		bar(f)
+	end
+	return true
+end
+local hurt = Brawl.hurt
+
+function Brawl.on(): boolean
+	return on
+end
+
+-- `player` attacked (server/Gun.use: a gun fired): the protection they came back with is over.
+function Brawl.attacked(player: Player)
+	local f = fighters[player]
+	if on and f and f.shield > 0 and not f.down then
+		protect(f, false)
+	end
+end
+
+-- server/Gun.cast: is `inst` (something a shot was told to pass through) a rival of `shooter`'s
+-- on their feet? Then it's in the way after all.
+function Brawl.solid(inst: Instance, shooter: Player): boolean
+	if not on then
+		return false
+	end
+	local f = find(inst)
+	return f ~= nil and not f.down and f ~= fighters[shooter]
+end
+
+-- server/Gun.resolve: a round of `gun`'s landed on a player (`hit`: Gun.cast's, or a hit made for
+-- one: its `who` a Player, a body or a stand-in). `headshot` is Gun's own test. What the round
+-- reads as to the clients.
+function Brawl.shot(by: Player, hit: any, gun: any, headshot: (Model, BasePart, Vector3) -> boolean): string
+	local f = find(hit.who)
+	local c = if f then body(f) else nil
+	if f and c and f ~= fighters[by] then
+		local amount = HIT[gun.Id] or (tonumber(gun.Damage) or 1) * 10
+		if typeof(hit.part) == "Instance" and hit.part.Parent and headshot(c, hit.part, hit.position) then
+			amount *= B.Head
+		end
+		hurt(f, amount, by, gun.Id)
+	end
+	return "Body"
+end
+
+-- Every fighter on their feet but `by`: { who (what to hand Brawl.hit), model, root }. Empty with
+-- no brawl on.
+function Brawl.rivals(by: any?): { { who: Instance, model: Model, root: BasePart } }
+	local list = {}
+	if not on then
+		return list
+	end
+	local a = if by then find(by) else nil
+	for _, f in fighters do
+		if f ~= a and not f.down then
+			local c, r = body(f), rootOf(f)
+			if c and r then
+				table.insert(list, { who = f.key, model = c, root = r })
+			end
+		end
+	end
+	return list
+end
+
+-- `weapon`'s share (Shared.Brawl.Hit, × scale) off `who`. A rival's fire burns at most once a tick.
+function Brawl.hit(by: any?, who: any, weapon: string, scale: number?): boolean
+	local f = find(who)
+	local amount = HIT[weapon]
+	if not f or not amount then
+		return false
+	end
+	if weapon == "Fire" then
+		local t = os.clock()
+		if t - f.fireAt < 0.24 then
+			return false
+		end
+		f.fireAt = t
+	end
+	return hurt(f, amount * (scale or 1), by, weapon)
+end
+
+-- Something of `by`'s burst at `at`: `weapon`'s share off every rival within `radius` (down to
+-- its "<weapon>Rim" at the rim, when it has one), not through a wall. True when a brawl's on.
+function Brawl.splash(by: any?, weapon: string, at: Vector3, radius: number): boolean
+	if not on then
+		return false
+	end
+	local a = if by then find(by) else nil
+	if a and a.shield > 0 then
+		protect(a, false)
+	end
+	local full = HIT[weapon] or 0
+	local rim = HIT[weapon .. "Rim"] or full
+	for _, r in Brawl.rivals(by) do
+		local d = (r.root.Position - at).Magnitude
+		if d <= radius + BODY_SLACK and not (d > 2.5 and walled(at, r.root.Position)) then
+			local k = math.clamp(d / math.max(radius, 0.1), 0, 1)
+			hurt(r.who, math.floor(full + (rim - full) * k + 0.5), by, weapon)
+		end
+	end
+	return true
+end
+
+-- Career/Grenades.explode: a blast at `pos`, `radius` studs to its edge for a player (opts.brawl:
+-- which of Shared.Brawl.Blast's it is; a grenade's with none). True when a brawl's on: the blast
+-- is the brawl's to count, and Grenades leaves the players to it.
+function Brawl.blast(by: any?, pos: Vector3, radius: number, opts: { [string]: any }?): boolean
+	if not on then
+		return false
+	end
+	local key = if opts and typeof(opts.brawl) == "string" then opts.brawl else "Grenade"
+	local row = BLAST[key] or BLAST.Other or { 100, 0 }
+	local core = BLAST.Core or 3
+	local a = if by then find(by) else nil
+	if a and a.shield > 0 then
+		protect(a, false)
+	end
+	for _, f in fighters do
+		local r = rootOf(f)
+		if f.down or not r or (key == "Fireball" and f == a) then
+			continue
+		end
+		local d = (r.Position - pos).Magnitude
+		if d > radius then
+			continue
+		end
+		local k = math.clamp((d - core) / math.max(radius - core, 0.1), 0, 1)
+		local amount = row[1] + (row[2] - row[1]) * k
+		if d > core and walled(pos, r.Position) then
+			amount *= BLAST.Wall or 0.4
+		end
+		hurt(f, math.floor(amount + 0.5), by, key)
+	end
+	return true
+end
+
+-- A swing of `weapon` (the bat, bare hands, the axe) from `root` along `look` (flat): the nearest
+-- rival in front within `range`, with nothing solid between, takes it. True if there was one (the
+-- swing's spent on them, protected or not).
+function Brawl.melee(by: Player, weapon: string, root: BasePart, look: Vector3, range: number): boolean
+	if not on then
+		return false
+	end
+	local a = fighters[by]
+	if not a or a.down then
+		return true -- (a fallen fighter's swing: nothing)
+	end
+	if a.shield > 0 then
+		protect(a, false)
+	end
+	local best, bestD = nil, range
+	for _, r in Brawl.rivals(by) do
+		local off = r.root.Position - root.Position
+		local f = flat(off)
+		local facing = if f.Magnitude > 0.1 then look:Dot(f.Unit) else 1
+		if off.Magnitude < bestD and facing > 0.35 then
+			best, bestD = r, off.Magnitude
+		end
+	end
+	if not best then
+		return false
+	end
+	local head = by.Character and by.Character:FindFirstChild("Head")
+	local eye = if head and head:IsA("BasePart") then head.Position else root.Position + Vector3.new(0, 1.5, 0)
+	if walled(eye, best.root.Position) then
+		return false
+	end
+	Net.Event:FireAllClients(
+		"Sfx",
+		"Slap",
+		best.root.Position,
+		{ Volume = 0.7, PlaybackSpeed = if weapon == "Punch" then 1.05 else 0.6, RollOffMaxDistance = 70 }
+	)
+	Brawl.hit(by, best.who, weapon)
+	return true
+end
+
+-- A pack or a scooter into `victim`. True if it counted.
+function Brawl.ram(by: Player, victim: any, weapon: string): boolean
+	return Brawl.hit(by, victim, weapon)
+end
+
+-- Career/Body: `player` fell far enough to be hurt `hp` on a job. In a brawl it comes off the
+-- brawl's health and nothing else hears of it. True when it was the brawl's to take.
+function Brawl.hazard(player: Player, hp: number): boolean
+	local f = fighters[player]
+	if not on or not f then
+		return false
+	end
+	hurt(f, hp * (HIT.Fall or 1), nil, "Fall")
+	return true
+end
+
+-- Who's in it --------------------------------------------------------------------------------------
+
+local function enroll(p: Player): Fighter
+	local f: Fighter = {
+		key = p,
+		player = p,
+		name = p.DisplayName,
+		kills = 0,
+		deaths = 0,
+		down = false,
+		shield = 0,
+		serial = 0,
+		fireAt = 0,
+	}
+	fighters[p] = f
+	lend(f)
+	heal(f)
+	publish(f)
+	return f
+end
+
+local function drop(f: Fighter)
+	fighters[f.key] = nil
+	protect(f, false)
+	unlend(f)
+	local c = body(f)
+	if c then
+		CollectionService:RemoveTag(c, "HpBar")
+		c:SetAttribute("HpBar", nil)
+	end
+	if f.model then
+		f.model:Destroy()
+	elseif f.player and f.player.Parent then
+		local p = f.player
+		if f.frozen then
+			pcall(Game.Survivors.freeze, p, false)
+		end
+		for _, attr in { "BrawlKills", "BrawlDeaths", "BrawlBackAt", "BrawlSafe" } do
+			p:SetAttribute(attr, nil)
+		end
+	end
+end
+
+local acc = 0
+local function step(dt: number)
+	acc += dt
+	if acc < 0.2 then
+		return
+	end
+	acc = 0
+	if not on then
+		return
+	end
+	local now = os.clock()
+	for _, p in Game.Nights.participants() do
+		if not fighters[p] and Game.Survivors.isAlive(p) and not over then
+			-- (Somebody the start didn't have: in, and out at a point of their own.)
+			local f = enroll(p)
+			local _, cf = spotFor(f)
+			if cf and p.Character then
+				p.Character:PivotTo(cf)
+			end
+		end
+	end
+	for key, f in fighters do
+		if not key.Parent then
+			drop(f) -- (they left; a save on the way out wrote the kit as it was: Data.hold)
+			continue
+		end
+		local h = humOf(f)
+		if h and h.Health > 0 and h.MaxHealth ~= B.Health then
+			h.MaxHealth = B.Health -- (a fresh body: Career/Body puts its Conditioning on)
+			h.Health = math.min(h.Health, B.Health)
+		end
+		if not f.down then
+			if f.shield > 0 and now >= f.shield then
+				protect(f, false)
+			end
+			bar(f)
+		end
+	end
+end
+
+-- The part's hooks ----------------------------------------------------------------------------------
+
+function Brawl.init(game_: any, out_: any?, context: any?)
+	Game = game_
+	ctx = context
+	map = out_
+	Game.Brawl = Brawl -- (every weapon's line asks here; nil with PVP off)
+end
+
+-- A job's start. Session has set GameState's CareerBrawl if it's this one.
+function Brawl.start(out: any?)
+	Brawl.clear()
+	if gs:GetAttribute("CareerBrawl") ~= true then
+		return
+	end
+	if out then
+		map = out
+	end
+	on, over = true, false
+	table.clear(usedAt)
+	spots = scout(map)
+	gs:SetAttribute("BrawlTarget", B.Kills)
+	pcall(Game.Monster.despawn) -- (the teacher, stood out there waiting for a job: not tonight)
+	for _, p in Game.Nights.participants() do
+		if Game.Survivors.isAlive(p) then
+			enroll(p)
+		end
+	end
+	acc = 0
+	ticking = RunService.Heartbeat:Connect(step)
+end
+
+-- Session, at a brawl's start: where each of `list` (its participants, in its order) stands
+-- first: apart, each as far as can be from those placed before.
+function Brawl.arrive(list: { Player }): { CFrame }?
+	if not on or #spots == 0 then
+		return nil
+	end
+	local frames: { CFrame } = {}
+	local taken: { Vector3 } = {}
+	for i in list do
+		local _, cf = spotFor(nil, taken)
+		frames[i] = cf or spots[(i - 1) % #spots + 1]
+		table.insert(taken, frames[i].Position)
+	end
+	for _, f in fighters do
+		f.shield = os.clock() + B.Shield + 3 -- (the fade's still up: protected till it's well off)
+		protect(f, true)
+	end
+	return frames
+end
+
+-- The fighters, the best first: most kills, then fewest deaths.
+local function ranked(): { Fighter }
+	local list = {}
+	for _, f in fighters do
+		table.insert(list, f)
+	end
+	table.sort(list, function(a, b)
+		if a.kills ~= b.kills then
+			return a.kills > b.kills
+		elseif a.deaths ~= b.deaths then
+			return a.deaths < b.deaths
+		end
+		return a.name < b.name
+	end)
+	return list
+end
+
+-- The fade home's line: who won it and by how much (Session puts the title over it).
+function Brawl.verdict(why: string?): string
+	local list = ranked()
+	local first, second = list[1], list[2]
+	local lead = if why == "dawn" then "7:00 AM. " else ""
+	local function kills(n: number): string
+		return string.format("%d %s", n, if n == 1 then "kill" else "kills")
+	end
+	if not first then
+		return lead .. "Nobody was in it."
+	elseif not second then
+		return string.format("%s%s: %s.", lead, first.name, kills(first.kills))
+	elseif first.kills == second.kills then
+		if first.kills == 0 then
+			return lead .. "Nobody landed a thing."
+		end
+		return string.format("%sA draw: %s and %s, %s each.", lead, first.name, second.name, kills(first.kills))
+	end
+	return string.format("%s%s wins, %s to %s's %d.", lead, first.name, kills(first.kills), second.name, second.kills)
+end
+
+-- 7 AM, a session's end, a town about to be torn down (twice is fine): nobody's a fighter, every
+-- loan is back, nothing of it is left on anyone.
+function Brawl.clear()
+	if ticking then
+		ticking:Disconnect()
+		ticking = nil
+	end
+	local was = on
+	on, over = false, false
+	local list = {}
+	for _, f in fighters do
+		table.insert(list, f)
+	end
+	for _, f in list do
+		drop(f)
+	end
+	table.clear(fighters)
+	table.clear(spots)
+	if was then
+		gs:SetAttribute("BrawlTarget", nil)
+	end
+end
+
+function Brawl.stop()
+	Brawl.clear()
+end
+
+function Brawl.reset(_difficulty: any?)
+	Brawl.clear()
+end
+
+-- Killed outright (something that isn't the brawl's): a fall like any other, nobody's kill.
+function Brawl.onPlayerDied(player: Player, _pos: any?)
+	local f = fighters[player]
+	if on and f and not f.down then
+		fall(f, nil)
+	end
+end
+
+function Brawl.onPlayerRespawned(player: Player)
+	local f = fighters[player]
+	if on and f then
+		if f.field and not f.field.Parent then
+			f.field = nil
+		end
+		if f.down or f.shield > 0 then
+			protect(f, true)
+		end
+		bar(f)
+	end
+end
+
+-- Studio ---------------------------------------------------------------------------------------------
+
+-- The stand-in rival (the header): a block figure, anchored, with a Humanoid for its health.
+local function buildStandIn(cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "BrawlStandIn"
+	local function piece(name: string, size: Vector3, off: Vector3, color: Color3, seen: boolean): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Anchored = true
+		p.CanCollide = false -- (walked through, and no wall to a weapon's own wall check: as a body isn't)
+		p.CanTouch = false
+		p.Transparency = if seen then 0 else 1
+		p.CFrame = cf * CFrame.new(off)
+		p.Parent = m
+		return p
+	end
+	local shirt, skin, legs = Color3.fromRGB(214, 120, 44), Color3.fromRGB(196, 170, 140), Color3.fromRGB(52, 56, 64)
+	local root = piece("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.zero, shirt, false)
+	piece("Chest", Vector3.new(2, 2, 1), Vector3.zero, shirt, true) -- (a "Torso" the Humanoid would make solid)
+	piece("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 1.6, 0), skin, true)
+	piece("Left Arm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 0, 0), shirt, true)
+	piece("Right Arm", Vector3.new(1, 2, 1), Vector3.new(1.5, 0, 0), shirt, true)
+	piece("Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -2, 0), legs, true)
+	piece("Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, -2, 0), legs, true)
+	m.PrimaryPart = root
+	local h = Instance.new("Humanoid")
+	h.EvaluateStateMachine = false -- (or it makes the limbs solid again, whatever they say)
+	h.RequiresNeck = false
+	h.BreakJointsOnDeath = false
+	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	h.MaxHealth = B.Health
+	h.Health = B.Health
+	h.Parent = m
+	m:SetAttribute(RIVAL_ATTR, true)
+	CollectionService:AddTag(m, STAND_IN_TAG)
+	m.Parent = workspace
+	return m
+end
+
+local function standIns(): { Fighter }
+	local list = {}
+	for _, f in fighters do
+		if f.model then
+			table.insert(list, f)
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.name < b.name
+	end)
+	return list
+end
+
+local function round(v: Vector3): string
+	return string.format("%.0f, %.0f, %.0f", v.X, v.Y, v.Z)
+end
+
+local function describe(f: Fighter, from: Vector3?): { [string]: any }
+	local h, r = humOf(f), rootOf(f)
+	return {
+		Name = f.name,
+		Kills = f.kills,
+		Deaths = f.deaths,
+		Down = f.down,
+		Safe = f.shield > 0,
+		SafeFor = if f.shield > 0 then math.max(0, math.floor((f.shield - os.clock()) * 10 + 0.5) / 10) else 0,
+		Health = if h then math.floor(h.Health * 10 + 0.5) / 10 else nil,
+		MaxHealth = if h then h.MaxHealth else nil,
+		At = if r then round(r.Position) else nil,
+		Away = if r and from then math.floor((r.Position - from).Magnitude + 0.5) else nil,
+		HpBar = (function()
+			local c = body(f)
+			return if c then c:GetAttribute("HpBar") else nil
+		end)(),
+		Tagged = (function()
+			local c = body(f)
+			return c ~= nil and CollectionService:HasTag(c, "HpBar")
+		end)(),
+	}
+end
+
+-- `night career brawl <cmd> [arg]` (Studio):
+--   start                 the brawl now, from base (Session's `phase brawl`)
+--   end                   the truck home now (as a fighter reaching the target does)
+--   state                 on, the target, every fighter (score, health, where, protected), the spots
+--   spots                 every spawn point: where, and how far from you
+--   standin [near|far|off]  a stand-in rival 14 studs in front of you (near, the default), at a
+--                         spawn point (far), or all of them gone (off)
+--   face [head]           turn to the nearest stand-in; returns the look to its middle (or head)
+--   use <Item> [head]     <Item> into your hands and one click of it at the nearest stand-in, by
+--                         the game's own Items.use (a gun's shot, a swing, a throw)
+--   hit <Weapon>          Shared.Brawl.Hit's <Weapon> off the nearest stand-in, as yours
+--   blast <Key> [studs]   Grenades.explode as <Key> (Shared.Brawl.Blast's) `studs` from the nearest
+--                         stand-in (0: on it), yours
+--   hurt <n>              `n` off your own health, the nearest stand-in's doing (it has no weapon)
+--   score <n>             your kills set to n
+--   kit                   the loan: how many attributes it holds for you, what a save would write
+--                         now (Data.record) and the kit on you
+function Brawl.debug(d: { [string]: any })
+	if not RunService:IsStudio() then
+		return
+	end
+	d.brawl = function(player: Player, arg: any): any
+		local words = string.split(tostring(arg or "state"), " ")
+		local cmd, a, b = string.lower(words[1] or ""), words[2], words[3]
+		local me = fighters[player]
+		local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local from = if myRoot then myRoot.Position else nil
+		local function nearest(): Fighter?
+			local best, bestD = nil, math.huge
+			for _, f in standIns() do
+				local r = rootOf(f)
+				local gap = if r and from then (r.Position - from).Magnitude else math.huge
+				if r and gap <= bestD then
+					best, bestD = f, gap
+				end
+			end
+			return best
+		end
+		if cmd == "start" then
+			return d.career(player, "phase", "brawl")
+		elseif cmd == "end" then
+			if ctx and typeof(ctx.brawlOver) == "function" then
+				ctx.brawlOver()
+			end
+			return "brawl over"
+		elseif cmd == "state" then
+			local list = {}
+			for _, f in ranked() do
+				table.insert(list, describe(f, from))
+			end
+			return {
+				On = on,
+				Over = over,
+				Target = B.Kills,
+				Spots = #spots,
+				Fighters = list,
+				Flag = gs:GetAttribute("CareerBrawl"),
+				Phase = gs:GetAttribute("CareerPhase"),
+				Clock = gs:GetAttribute("CareerClock"),
+			}
+		elseif cmd == "spots" then
+			local list = {}
+			for i, cf in spots do
+				list[i] = string.format(
+					"%s · %s",
+					round(cf.Position),
+					if from then string.format("%.0f away", (cf.Position - from).Magnitude) else "?"
+				)
+			end
+			return list
+		elseif cmd == "standin" then
+			if not on then
+				return "standin: no brawl on"
+			end
+			if a == "off" then
+				local n = 0
+				for _, f in standIns() do
+					drop(f)
+					n += 1
+				end
+				return string.format("standin: %d gone", n)
+			end
+			local cf: CFrame? = nil
+			if a == "far" or not myRoot then
+				local _, at = spotFor(nil)
+				cf = at
+			else
+				local look = flat(myRoot.CFrame.LookVector)
+				look = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
+				local dist = tonumber(b) or 14
+				local p = myRoot.Position + look * dist
+				cf = CFrame.lookAt(p, p - look)
+			end
+			if not cf then
+				return "standin: nowhere to put one"
+			end
+			local n = #standIns() + 1
+			local model = buildStandIn(cf)
+			local f: Fighter = {
+				key = model,
+				model = model,
+				name = "Stand-in " .. n,
+				kills = 0,
+				deaths = 0,
+				down = false,
+				shield = 0,
+				serial = 0,
+				fireAt = 0,
+			}
+			fighters[model] = f
+			model:SetAttribute("BrawlName", f.name)
+			publish(f)
+			bar(f)
+			return describe(f, from)
+		elseif cmd == "face" or cmd == "use" then
+			local target = nearest()
+			local c = player.Character
+			local head = c and c:FindFirstChild("Head") :: BasePart?
+			local tc = target and body(target)
+			if not target or not tc or not c or not head or not myRoot then
+				return cmd .. ": no stand-in (or no body)"
+			end
+			local wantHead = (if cmd == "face" then a else b) == "head"
+			local part = (if wantHead then tc:FindFirstChild("Head") else tc:FindFirstChild("Chest")) :: BasePart?
+			if not part then
+				return cmd .. ": the stand-in has no such part"
+			end
+			local aim = flat(part.Position - myRoot.Position)
+			if aim.Magnitude > 0.1 then
+				c:PivotTo(CFrame.lookAt(myRoot.Position, myRoot.Position + aim.Unit))
+			end
+			local look = (part.Position - head.Position).Unit
+			if cmd == "face" then
+				return { Look = tostring(look), Away = math.floor((part.Position - head.Position).Magnitude * 10) / 10 }
+			end
+			local item = tostring(a or "")
+			local hBefore = humOf(target)
+			local before = if hBefore then hBefore.Health else 0
+			Game.Items.equip(player, item)
+			if Game.Items.equipped(player) ~= item then
+				return "use: " .. item .. " isn't on you (in your hands: " .. Game.Items.equipped(player) .. ")"
+			end
+			Game.Items.use(player, look, head.Position)
+			return {
+				Used = item,
+				Away = math.floor((part.Position - head.Position).Magnitude * 10) / 10,
+				Before = before,
+				After = if hBefore then hBefore.Health else nil, -- (a round's at once; a swing or a throw lands later)
+			}
+		elseif cmd == "hit" then
+			local target = nearest()
+			if not target or not a then
+				return "hit: needs a stand-in and a weapon"
+			end
+			local h = humOf(target)
+			local before = if h then h.Health else 0
+			local landed = Brawl.hit(player, target.key, a)
+			return { Weapon = a, Share = HIT[a], Landed = landed, Before = before, After = if h then h.Health else nil }
+		elseif cmd == "blast" then
+			local target = nearest()
+			local r = target and rootOf(target)
+			local G = sibling("Grenades")
+			if not target or not r or not G or not a then
+				return "blast: needs a stand-in and a key"
+			end
+			local away = tonumber(b) or 0
+			local side = if myRoot then flat(myRoot.Position - r.Position) else Vector3.xAxis
+			side = if side.Magnitude > 0.1 then side.Unit else Vector3.xAxis
+			local at = r.Position + side * away
+			local h = humOf(target)
+			local before = if h then h.Health else 0
+			local opts: { [string]: any } = { brawl = a }
+			if a == "RocketLauncher" then
+				opts.scale = 1.25
+			elseif a == "PlasmaGrenade" then
+				opts.scale = 2
+			elseif a == "PlasmaBomb" then
+				opts.scale, opts.share, opts.edge = 26 / 12, 1.2, 0.15
+			elseif a == "Fireball" then
+				opts.scale = Shared.Oxygen.Blast
+			end
+			G.explode(at, player, opts)
+			return { Key = a, Studs = away, Before = before, After = if h then h.Health else nil }
+		elseif cmd == "hurt" then
+			local n = tonumber(a) or 10
+			if not me then
+				return "hurt: you're not in a brawl"
+			end
+			local h = humOf(me)
+			local before = if h then h.Health else 0
+			local by = nearest()
+			local landed = hurt(me, n, if by then by.key else nil, "debug")
+			return { Took = n, Landed = landed, Before = before, After = if h then h.Health else nil, Down = me.down }
+		elseif cmd == "score" then
+			if not me then
+				return "score: you're not in a brawl"
+			end
+			me.kills = math.max(0, math.floor(tonumber(a) or 0))
+			publish(me)
+			return "kills " .. me.kills
+		elseif cmd == "kit" then
+			local held = 0
+			for _ in (me and me.kit) or {} do
+				held += 1
+			end
+			local rec = Game.Data.record(player)
+			local owned, tools, counts = {}, {}, {}
+			for id in rec.Gear do
+				table.insert(owned, id)
+			end
+			for id in rec.Career.Tools do
+				table.insert(tools, id)
+			end
+			for id, n in rec.Career.Counts do
+				table.insert(counts, id .. "=" .. n)
+			end
+			table.sort(owned)
+			table.sort(tools)
+			table.sort(counts)
+			local hands = {}
+			for _, item in Config.ItemOrder do
+				if Game.Items.has(player, item) then
+					table.insert(hands, item)
+				end
+			end
+			return {
+				Brawl = player:GetAttribute(B.Attr),
+				Held = held,
+				SaveGear = table.concat(owned, ","),
+				SaveTools = table.concat(tools, ","),
+				SaveCounts = table.concat(counts, ","),
+				SaveAmmo = rec.Ammo,
+				Hotbar = #hands,
+				Items = table.concat(hands, ","),
+			}
+		end
+		return "brawl start|end|state|spots|standin [near|far|off]|face|use <Item> [head]|hit <Weapon>|blast <Key> [studs]|hurt <n>|score <n>|kit"
+	end
+end
+
+return Brawl

@@ -594,7 +594,8 @@ local function land(player: Player, at: Vector3, hit: any, look: Vector3): { [st
 				table.insert(spare, p)
 			end
 		end
-		local ok, err = pcall(Grenades.explode, centre, player, { scale = O.Blast, spare = spare })
+		-- (`brawl`: which blast it is to a town brawl, Career/Brawl, where it's a weapon on a rival.)
+		local ok, err = pcall(Grenades.explode, centre, player, { scale = O.Blast, spare = spare, brawl = "Fireball" })
 		if not ok then
 			warn("[Career/Oxygen] the blast failed:", err)
 		end

@@ -263,7 +263,8 @@ local function hitOn(kind: string, model: Model, part: BasePart, dir: Vector3): 
 end
 
 -- Every creature and the teacher alive now, and every person not dead: { kind, model, part }.
-local function targets(): { any }
+-- (`by`: in a town brawl, Career/Brawl, whoever's firing: their rivals are targets too, "Player".)
+local function targets(by: Player?): { any }
 	local list = {}
 	local folder = workspace:FindFirstChild("Minions")
 	for _, m in if folder then folder:GetChildren() else {} do
@@ -290,6 +291,10 @@ local function targets(): { any }
 				table.insert(list, { kind = "Bystander", model = model, part = root })
 			end
 		end
+	end
+	local Br = Game and Game.Brawl
+	for _, r in if Br and by then Br.rivals(by) else {} do
+		table.insert(list, { kind = "Player", model = r.model, part = r.root })
 	end
 	return list
 end
@@ -838,8 +843,10 @@ local function burst(player: Player, row: any, pos: Vector3, hit: any, dir: Vect
 			used("caster bursts on a creature")
 		end
 	end
-	-- (You and yours: a little, at its middle.)
-	for _, p in Players:GetPlayers() do
+	-- (You and yours: a little, at its middle. In a town brawl, Career/Brawl, the burst is a
+	-- weapon on a rival instead, and nothing on you.)
+	local fight = Game.Brawl ~= nil and Game.Brawl.splash(player, row.Id, at, radius)
+	for _, p in if fight then {} else Players:GetPlayers() do
 		local c = p.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
 		local r = c and c:FindFirstChild("HumanoidRootPart")
@@ -916,7 +923,7 @@ local function rocket(player: Player, row: any, from: Vector3, look: Vector3, li
 			end
 			local Grenades = sibling("Grenades")
 			if Grenades then
-				Grenades.explode(at, player, { scale = row.BlastScale, demolish = true })
+				Grenades.explode(at, player, { scale = row.BlastScale, demolish = true, brawl = row.Id })
 			end
 		end,
 	})
@@ -1022,7 +1029,7 @@ local function tesla(player: Player, row: any, from: Vector3, look: Vector3, liv
 	local Gun = Game.Gun
 	local start = muzzleOf(row, from, look)
 	refreshWalls()
-	local list = if live then targets() else {}
+	local list = if live then targets(player) else {}
 	local struck: { [Instance]: boolean } = {}
 	local skip = bodies()
 	local bolts = {}
@@ -1092,7 +1099,7 @@ local function lance(player: Player, row: any, from: Vector3, look: Vector3, liv
 	refreshWalls()
 	-- The nearest thing in front of you: a creature, the teacher, a person; or a car in the aim's line.
 	local best, bestD = nil, row.Range
-	for _, t in targets() do
+	for _, t in targets(player) do
 		local off = t.part.Position - from
 		local d = off.Magnitude
 		if d < bestD and (d < 2 or look:Dot(off.Unit) >= row.StrikeCone) and not walled(from, t.part.Position) then
@@ -1233,6 +1240,7 @@ local function goOff(player: Player, row: any, pos: Vector3, hit: any, live: boo
 			share = row.BlastCentre,
 			edge = row.BlastEdge,
 			demolish = true,
+			brawl = row.Id,
 		})
 	end
 	local ok, err = pcall(greenFire, player, row, pos)

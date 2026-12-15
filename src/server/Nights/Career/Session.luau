@@ -66,6 +66,7 @@ local S = {
 	nights = 0,
 	diff = nil :: { [string]: any }?,
 	selling = false,
+	brawl = false, -- (this job is the town brawl, Shared's PVP: server Career/Brawl has the fight)
 }
 
 -- Helpers --------------------------------------------------------------------------------------------
@@ -115,7 +116,12 @@ end
 
 -- A heist's start: every part's start(out) (after Loot.spawnHeist / Residents.spawn).
 local function startParts(out: any)
+	-- (A town brawl starts all but Shared.Brawl.Skip: nobody home, nothing to take, nobody coming.)
+	local skip = if S.brawl and Shared.Brawl then Shared.Brawl.Skip else nil
 	eachPart(function(name)
+		if skip and skip[name] then
+			return {}
+		end
 		local legacy = LEGACY_START[name]
 		return if legacy then { legacy, "start" } else { "start" }
 	end, out)
@@ -341,7 +347,7 @@ local function clockLoop(tok: number)
 		setClock(START + math.min(e, LENGTH))
 		if e >= DAWN_NOTICE and not S.dawnNoted then
 			S.dawnNoted = true
-			for _, p in participants() do
+			for _, p in if S.brawl then {} else participants() do -- (a brawl has nothing to load)
 				notify(p, "Quarter to seven. Get what you can into the truck.", WARM)
 			end
 		end
@@ -366,6 +372,9 @@ local function startHeist(id: string)
 	S.token += 1
 	local tok = S.token
 	local hold = 3.4
+	-- (The town brawl: the same trip, and GameState's CareerBrawl from here to the fade home.)
+	S.brawl = Shared.Brawl ~= nil and mods.Brawl ~= nil and info.brawl == true
+	gs:SetAttribute("CareerBrawl", if S.brawl then true else nil)
 	fade(hold, string.upper(info.name), clockText(START), "CareerTruckIdle")
 	sfx("CareerTruckStart", B.truck.PrimaryPart, { Volume = 0.8 })
 	Base.setDoor(false, true)
@@ -384,13 +393,16 @@ local function startHeist(id: string)
 	Base.moveTruck(out.TruckSpot)
 	Base.setDoor(false, false)
 	Base.setLamp(true)
-	if typeof(out.CarSpot) == "CFrame" then
+	if typeof(out.CarSpot) == "CFrame" and not S.brawl then -- (a brawl: the car stays at base)
 		spawnCar(out.CarSpot)
 	end
 	call("Neighborhood", "resetDoors") -- (every house shut again, locks and all, each heist)
 	startParts(out) -- (loot, people, security, cops, creatures: PARTS order)
 	-- The crew, at the truck.
 	local arrive = if typeof(out.Arrive) == "table" and #out.Arrive > 0 then out.Arrive else Base.truckSpawns()
+	if S.brawl then
+		arrive = call("Brawl", "arrive", participants()) or arrive -- (apart, out in the town)
+	end
 	for i, p in participants() do
 		if Game.Survivors.isAlive(p) then
 			Game.Survivors.unhide(p, true)
@@ -414,7 +426,7 @@ local function startHeist(id: string)
 	-- The teacher wakes a while in.
 	local delay = (S.diff and S.diff.MonsterActivateDelay) or 60
 	task.delay(delay, function()
-		if S.token == tok and S.phase == "Heist" then
+		if S.token == tok and S.phase == "Heist" and not S.brawl then
 			Game.Monster.activate()
 		end
 	end)
@@ -424,6 +436,11 @@ local function startHeist(id: string)
 	end
 	freezeAll(false)
 	Base.setDoor(true, true)
+	if S.brawl then
+		Game.Nights.setMarkers(nil)
+		Game.Nights.setGoal(string.format("Town brawl: first to %d, or 7 AM", Shared.Brawl.Kills))
+		return
+	end
 	Game.Nights.setMarkers({ B.truck.PrimaryPart })
 	Game.Nights.setGoal("Load the truck before 7 AM", "The truck leaves at seven. Whatever's in it comes with us.")
 end
@@ -488,6 +505,12 @@ returnToBase = function(why: string)
 	if why ~= "dawn" then
 		title, sub = "THE TRUCK PULLS OUT", "Nobody's left out there."
 	end
+	local brawl = S.brawl
+	if brawl then
+		-- (The town brawl: who won it and by how much, before its part forgets the score.)
+		local line = call("Brawl", "verdict", why)
+		title, sub = "TOWN BRAWL", if typeof(line) == "string" then line else ""
+	end
 	fade(hold, title, sub, "CareerTruckIdle")
 	local fadeUntil = os.clock() + FADE_IN + hold
 	task.wait(FADE_IN + 0.1)
@@ -506,6 +529,9 @@ returnToBase = function(why: string)
 	if typeof(haul) == "table" then
 		items = haul
 	end
+	if brawl then
+		items = {} -- (nothing comes home from a brawl, so nothing sells)
+	end
 	call("Storage", "endHeist")
 	call("Storage", "clearTruck")
 	-- Clear the street. (The teacher's gone till the new town's up: his walk is the new one's.)
@@ -517,6 +543,11 @@ returnToBase = function(why: string)
 		S.folder = nil
 	end
 	gs:SetAttribute("CareerHeist", nil)
+	if brawl then
+		S.brawl = false
+		S.heist = nil -- (the next job's the board's to pick: `phase heist` is the town again)
+		gs:SetAttribute("CareerBrawl", nil)
+	end
 	-- Home: the truck in the yard, everyone in the back of it with their lives back.
 	logOffAll()
 	Base.setDoor(false, false)
@@ -537,7 +568,9 @@ returnToBase = function(why: string)
 	end
 	respawnMonster()
 	unload(items)
-	S.nights += 1
+	if not brawl then -- (a brawl's no night's work)
+		S.nights += 1
+	end
 	gs:SetAttribute("CareerNights", S.nights)
 	setClock(Config.Career.EndClock)
 	setPhase("Base")
@@ -563,6 +596,10 @@ returnToBase = function(why: string)
 		)
 	if lost > 0 then
 		line ..= string.format(" %d left out there.", lost)
+	end
+	if brawl then
+		baseGoal()
+		return -- (the fade said who won; there's no haul to speak of)
 	end
 	notify(nil, line, WARM)
 	-- (and to each, what became of the gear they dropped: Storage.settleGear)
@@ -673,7 +710,8 @@ end
 
 -- The truck's computer takes orders at base and on a job, wherever the truck is.
 local function storeOpen(): boolean
-	return S.phase == "Base" or S.phase == "Heist"
+	-- (Not in a town brawl: the kit's a loan there, and an order would be put back with it.)
+	return (S.phase == "Base" or S.phase == "Heist") and not S.brawl
 end
 
 -- Off the workbench's stool (Base.stool), if that's where they're sitting.
@@ -819,6 +857,8 @@ function Session.reset(difficulty)
 	S.heist = nil
 	S.nights = 0
 	S.selling = false
+	S.brawl = false
+	gs:SetAttribute("CareerBrawl", nil)
 	dropCar()
 	clearBaseLoot()
 	if S.folder then
@@ -871,6 +911,8 @@ function Session.stop()
 	end
 	S.departing = false
 	S.heist = nil
+	S.brawl = false
+	gs:SetAttribute("CareerBrawl", nil)
 	setPhase(nil)
 	gs:SetAttribute("CareerClock", nil)
 	gs:SetAttribute("CareerHeist", nil)
@@ -881,10 +923,17 @@ end
 
 -- Everyone's been caught (no lives left): the truck goes home early.
 function Session.allOut()
-	if S.phase ~= "Heist" then
+	if S.phase ~= "Heist" or S.brawl then -- (nobody's caught in a brawl: Career/Brawl stands them up)
 		return
 	end
 	task.spawn(returnToBase, "caught")
+end
+
+-- A town brawl's won (Career/Brawl, by ctx.brawlOver: a fighter at the target): the truck goes home.
+function Session.brawlOver()
+	if S.phase == "Heist" and S.brawl then
+		task.spawn(returnToBase, "brawl")
+	end
 end
 
 function Session.phase(): string
@@ -1009,10 +1058,18 @@ end
 -- number key (the square you're on: it's put away), whatever's in hand put away, one click, E, the
 -- button held 3 seconds, F), `hands [put|punch]` (what's in your hands and how the nearest person
 -- stands, the punches on them that count; `put`: empty hands; `punch`: they take one from you
--- wherever you're facing: server/Items.debugHands).
+-- wherever you're facing: server/Items.debugHands), `jobs` (the board's panel, as its prompt opens
+-- it: stand within 16 studs of the board, or the client shuts it), `pick <id>` (a job picked, as
+-- its card's button does: the truck leaves in Config.Career.DepartDelay).
 function Session.debug(player: Player, sub: string, arg: any): any
 	if sub == "town" then
 		return debugTown(arg)
+	elseif sub == "jobs" then
+		Net.Event:FireClient(player, "CareerJobs")
+		return "jobs"
+	elseif sub == "pick" then
+		pick(player, arg)
+		return if S.departing and S.heist == arg then "picked " .. tostring(arg) else "pick: not now, or no such job"
 	elseif sub == "shop" then
 		local to = Base.offStool and Base.offStool()
 		local c = player.Character
@@ -1043,6 +1100,10 @@ function Session.debug(player: Player, sub: string, arg: any): any
 			S.departing = true
 			task.spawn(startHeist, S.heist or Shared.Heists[1].id)
 			return "heist starting"
+		elseif want == "brawl" and S.phase == "Base" and Shared.Brawl then
+			S.departing = true
+			task.spawn(startHeist, Shared.Brawl.Id)
+			return "brawl starting"
 		elseif want == "base" and S.phase == "Heist" then
 			task.spawn(returnToBase, "dawn")
 			return "back to base"

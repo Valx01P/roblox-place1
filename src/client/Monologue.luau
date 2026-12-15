@@ -590,8 +590,8 @@ local function buildTriggers(): { Trigger }
 			hidden = true,
 			seated = true,
 			check = function(s: Snap)
-				if s.hum.MaxHealth <= 0 then
-					return nil
+				if s.hum.MaxHealth <= 0 or gs:GetAttribute("CareerBrawl") == true then
+					return nil -- (a town brawl, Career/Brawl: being hurt is the game there)
 				end
 				local frac = s.hum.Health / s.hum.MaxHealth
 				if frac >= HURT_REARM then

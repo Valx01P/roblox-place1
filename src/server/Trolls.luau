@@ -213,6 +213,9 @@ function Trolls.use(player: Player, id: string, lookValue: any)
 	if not canAct(player) or player:GetAttribute("Ragdoll") or Game.Items.equipped(player) ~= id then
 		return
 	end
+	if Game.Brawl and Game.Brawl.on() then
+		return -- (Career's town brawl: weapons only, and nothing there knocks a rival flat)
+	end
 	if Game.Data.trollCharges(player, id) <= 0 then
 		return
 	end

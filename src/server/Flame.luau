@@ -695,6 +695,14 @@ local function tickPatches(t: number)
 		if k > 0.3 and p.hurt then
 			scorch(p)
 		end
+		if k > 0.3 and Game.Brawl then
+			-- (A town brawl, Career/Brawl: a rival's fire burns you; your own never does.)
+			for _, r in Game.Brawl.rivals(p.by) do
+				if inPatch(p, r.root.Position, 2, 6) then
+					Game.Brawl.hit(p.by, r.who, "Fire")
+				end
+			end
+		end
 		if k > 0.3 and people then
 			-- People who walk into it (residents, guards, police) are hurt by it, as by the stream.
 			for npc, part in people do
@@ -812,6 +820,13 @@ function Flame.fire(
 		if part and part:IsA("BasePart") and inStream(from, look, length, part.Position, ignore) then
 			caught += 1
 			onTeacher(player, model)
+		end
+	end
+	-- (A town brawl, Career/Brawl: the stream's on a rival, a tick of it off their health.)
+	for _, r in if Game.Brawl then Game.Brawl.rivals(player) else {} do
+		if inStream(from, look, length, r.root.Position, ignore) then
+			caught += 1
+			Game.Brawl.hit(player, r.who, "Flamethrower")
 		end
 	end
 	if Game.Bystanders then
@@ -1165,6 +1180,9 @@ local function burst(g: Glob, hit: any)
 	local caught = Flame.igniteNear(centre, radius, by, { damage = gun.GlobDamage or 1, hit = struck })
 	if g.report then
 		g.report.caught = caught
+	end
+	if Game.Brawl then
+		Game.Brawl.splash(by, gun.Id, centre, radius) -- (a town brawl: the burst's on a rival)
 	end
 	-- People in it go down as if shot (police count it, residents die of it), once in a while.
 	local B = Game.Bystanders

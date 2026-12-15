@@ -250,6 +250,9 @@ local function land(player: Player, gun: any, at: Vector3, hit: any, look: Vecto
 			F.igniteNear(at, radius, player, { damage = gun.BoltDamage or 2, hit = struck })
 		end
 	end
+	if Game.Brawl then
+		Game.Brawl.splash(player, gun.Id, at, radius) -- (a town brawl: the bolt's on a rival)
+	end
 	-- People: hit as by a round.
 	local B = Game.Bystanders
 	if B then
@@ -344,6 +347,9 @@ function Arms.molotov(at: Vector3, by: Player?, vel: Vector3?, pane: BasePart?)
 	if Game.Noise then
 		Game.Noise.emit(at, MOLOTOV_NOISE_GLASS, "Glass", by)
 		Game.Noise.emit(at, MOLOTOV_NOISE_FIRE, "Flame", by)
+	end
+	if Game.Brawl then
+		Game.Brawl.splash(by, "Molotov", center, MOLOTOV_SPLASH) -- (a town brawl: the bottle's on a rival)
 	end
 	if not F then
 		return

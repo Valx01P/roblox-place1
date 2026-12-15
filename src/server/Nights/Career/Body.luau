@@ -171,6 +171,9 @@ local function land(p: Player, h: Humanoid, storeys: number): number
 	if hp < 1 or h.Health <= 0 or (body and body:FindFirstChildOfClass("ForceField")) then
 		return 0
 	end
+	if Game and Game.Brawl and Game.Brawl.hazard(p, hp) then
+		return hp -- (a town brawl, Career/Brawl: the fall's off the brawl's health, and its to count)
+	end
 	if hp >= h.Health then
 		p:SetAttribute("Attacked", nil)
 		p:SetAttribute("DeathCause", "Fell")

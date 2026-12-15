@@ -318,20 +318,24 @@ local function slapped(impulse: Vector3, byName: string, kind: string?, duration
 	h:ChangeState(Enum.HumanoidStateType.Physics)
 	r.AssemblyLinearVelocity = impulse
 	r.AssemblyAngularVelocity = Vector3.new(math.random(-6, 6), math.random(-3, 3), math.random(-6, 6))
-	deps.HUD.notify(
-		if kind == "Bat"
-			then "🏏 BONKED by " .. byName .. "!"
-			elseif kind == "Gun" then "🔫 SHOT by " .. byName .. "! Not a scratch."
-			elseif kind == "Punch" then "👊 KNOCKED DOWN by " .. byName .. "!" -- (bare hands, the third)
-			elseif kind == "Car" then "Knocked flat by " .. byName .. "."
-			elseif kind == "Thrown" then "Thrown from the car." -- (FreeCar's hurl: never who did it)
-			elseif kind == "Bail" then "You hit the road rolling." -- (FreeCar's bail: out of a moving car)
-			elseif kind == "Bite" then (if byName ~= ""
-				then "Knocked down by the " .. byName .. "."
-				else "Knocked down.")
-			else "🖐️ SLAPPED by " .. byName .. "!",
-		Color3.fromRGB(255, 170, 210)
-	)
+	-- (Felled in a town brawl, server Career/Brawl: limp like the rest, and not a word about it.
+	-- Its scoreboard has the score.)
+	if kind ~= "Brawl" then
+		deps.HUD.notify(
+			if kind == "Bat"
+				then "🏏 BONKED by " .. byName .. "!"
+				elseif kind == "Gun" then "🔫 SHOT by " .. byName .. "! Not a scratch."
+				elseif kind == "Punch" then "👊 KNOCKED DOWN by " .. byName .. "!" -- (bare hands, the third)
+				elseif kind == "Car" then "Knocked flat by " .. byName .. "."
+				elseif kind == "Thrown" then "Thrown from the car." -- (FreeCar's hurl: never who did it)
+				elseif kind == "Bail" then "You hit the road rolling." -- (FreeCar's bail: out of a moving car)
+				elseif kind == "Bite" then (if byName ~= ""
+					then "Knocked down by the " .. byName .. "."
+					else "Knocked down.")
+				else "🖐️ SLAPPED by " .. byName .. "!",
+			Color3.fromRGB(255, 170, 210)
+		)
+	end
 	deps.HUD.flashRed(0.25)
 	jolt(if kind == "Slap" then 0.32 else 0.2, 0.55)
 	task.delay(duration or 1.8, function()

@@ -48,6 +48,91 @@ local JETPACK = true
 -- you fly into stops you, as the oxygen's flight always has.
 local PACKS_RAM = true
 
+-- The town brawl (2026-12-14, the owner: "also it'd be funny to add a pvp mode, where players can
+-- just fight each other on the town map", then "in pvp mode, each player will have access to all
+-- the weapons and stuff, each with infinite ammo" and "i also dont want a reload for the guns"). A
+-- second card on the truck's job board. The truck leaves as for any job and the town is the town
+-- as built, with nobody in it but the crew and nothing to take: no residents, guards, cameras,
+-- police, creatures or loot (BRAWL.Skip: the parts a brawl doesn't start). Everyone has every
+-- weapon for as long as it lasts (a loan: BRAWL.Leave is what's left at base), no gun runs dry or
+-- reloads (Config.endless reads the player attribute BRAWL.Attr) and nothing thrown or used runs
+-- out (`spend` below). Every weapon takes its share of a rival's BRAWL.Health (BRAWL.Hit and
+-- BRAWL.Blast: the one table of them). At none you lie where you fell for BRAWL.Down seconds, then
+-- you're back somewhere out of every rival's sight. First to BRAWL.Kills, or 7 AM, and the truck
+-- goes home; nobody earns or loses a thing. Server and client Career/Brawl; the rest of it is a
+-- line or two in whatever fires each weapon. `false`: none of it exists: one card on the board,
+-- the server's part not loaded and the client's returning at once, no attribute set, nothing on
+-- screen, and every one of those lines is passed over (Game.Brawl is nil).
+local PVP = true
+local BRAWL = {
+	Id = "Brawl", -- the job's id (Heists below)
+	Attr = "Brawl", -- player attribute: true while you're a fighter in one
+	Health = 100, -- everyone's, whatever their Conditioning
+	Kills = 10, -- the first to this many ends it
+	Down = 5, -- seconds limp where you fell
+	Shield = 3, -- seconds nothing touches you once you're back, or until you attack
+	Sight = 60, -- studs: you don't come back where a rival this close can see the spot, if another's free
+	Apart = 40, -- studs between two spawn points, at least
+	Head = 2, -- × a round's share, in the head
+	-- What one hit takes off a rival's Health. A round is by its gun (Config.Guns' ids). Sized for
+	-- the arsenal's rates as they are on master (ARSENAL_RATE: twice the rows' own).
+	Hit = {
+		Pistol = 20, -- five to the body
+		Rifle = 25, -- four
+		Minigun = 8, -- a round (two a tick)
+		LaserRifle = 14, -- a bolt
+		LaserMinigun = 2, -- a bolt (four a tick: the minigun's pace)
+		PrismLaser = 8, -- a ray (six a shot)
+		TeslaGun = 34, -- the arc, on each rival it reaches
+		ElectricLance = 50, -- the jab
+		PlasmaCaster = 30, -- a bolt's burst at its middle...
+		PlasmaCasterRim = 10, -- ...and at its rim
+		Bat = 20, -- a blow
+		Punch = 8,
+		Axe = 34,
+		Flamethrower = 8, -- a tick of the stream (ten a second)
+		NapalmLauncher = 25, -- a glob bursting on you or beside you
+		FireStaff = 20, -- a bolt landing on you or beside you
+		Molotov = 25, -- the bottle breaking on you or beside you
+		Fire = 5, -- a quarter second stood in a rival's fire (20 a second); your own never burns you
+		Pack = 30, -- flown into
+		Scooter = 20, -- ridden into
+		Fall = 1, -- × what the fall takes on a job
+	},
+	-- A blast: this much within Core studs of its middle, falling to Rim of it at its own edge (the
+	-- blast's radius on a job: a grenade's 12 studs, × its scale), × Wall behind one. Your own
+	-- catches you too (not the oxygen's fireball: it never has).
+	Blast = {
+		Core = 3,
+		Wall = 0.4,
+		Grenade = { 100, 0 }, -- { at the middle, at the rim } (and a pump or a car going up)
+		PlasmaGrenade = { 100, 0 }, -- (twice the radius)
+		RocketLauncher = { 100, 0 },
+		PlasmaBomb = { 120, 15 }, -- (its shares on a job: outright within 7 studs, 26 to its rim)
+		Fireball = { 15, 0 }, -- (six a second, 30 studs to its rim)
+		Other = { 100, 0 }, -- (a blast named for a row that isn't here)
+	},
+	-- The parts a brawl doesn't start (server Career/Session's startParts): the loot, the people at
+	-- home and at the party, the guards, the cameras, the police and their station, the cars on the
+	-- drives, the station's helicopter, the ATM, the creatures. (The crew's own car stays at base.)
+	Skip = {
+		Loot = true,
+		Residents = true,
+		Party = true,
+		Guards = true,
+		Cameras = true,
+		Cops = true,
+		Parked = true,
+		Chopper = true,
+		Hacker = true,
+		Monsters = true,
+	},
+	-- Gear nobody has in a brawl, theirs or not, because there's nothing there for it: the torch
+	-- and the skimmer (no safe has anything in it, no card to run), the ties (nobody to tie), the
+	-- spell book (its creeps are no part of the score).
+	Leave = { Blowtorch = true, Skimmer = true, ZipTie = true, SpellBook = true },
+}
+
 -- The arsenal (2026-12-14, the owner: "also all the new cop weapons we just added, the player should
 -- be able to unlock and use them also, so lowkey, we might ahve a page 3 haha"). A player's own of
 -- each weapon the police's upper tiers carry: the same model in hand (server Career/Armed's), the
@@ -1779,6 +1864,9 @@ local function spend(player: Instance, gid: string, n: number?): boolean
 	if not g or g.kind ~= "consumable" or have < k then
 		return false
 	end
+	if PVP and player:GetAttribute(BRAWL.Attr) == true then
+		return true -- (a town brawl: nothing thrown or used runs out)
+	end
 	player:SetAttribute(countAttr(gid), if have - k > 0 then have - k else nil)
 	return true
 end
@@ -2171,7 +2259,20 @@ return {
 			blurb = "A dozen houses off a county road. Lights on, people home.",
 			note = "Cops are a long way out. Nobody out there locks a window.",
 		},
+		-- (PVP: the town brawl. `brawl` is what server Career/Session goes by; `button` the card's.)
+		if PVP
+			then {
+				id = BRAWL.Id,
+				name = "Town Brawl",
+				blurb = "The same town with nobody home. Just the crew, and every weapon there is.",
+				note = string.format("No end to the rounds. First to %d, or 7 AM.", BRAWL.Kills),
+				button = "START THE BRAWL",
+				brawl = true,
+			}
+			else nil,
 	},
+	-- The town brawl's rules and numbers (BRAWL above); nil with PVP off.
+	Brawl = if PVP then BRAWL else nil,
 
 	Upgrades = UPGRADES, -- (above)
 	-- The Hacking perk: its cards, rules and numbers (HACKING above), and gear sold only to the

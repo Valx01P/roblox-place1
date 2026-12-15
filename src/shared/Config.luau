@@ -1047,6 +1047,11 @@ Config.HoldMin = 0.25
 -- reload, a shot every Cooldown (and Charge). false: they keep to their cells, as they did.
 local ARSENAL_ENDLESS = true
 function Config.endless(player: Instance, gun: any): boolean
+	-- (Career's town brawl, Shared.Nights.Career's PVP: every gun in a fighter's hands, belt-fed or
+	-- not. No rounds, no magazine, no reload. The attribute is server Career/Brawl's, Brawl.Attr.)
+	if player:GetAttribute("Brawl") == true then
+		return true
+	end
 	if gun.Unlimited == true then
 		return true
 	elseif player:GetAttribute("TestAmmo") ~= true then

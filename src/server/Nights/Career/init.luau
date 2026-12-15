@@ -103,6 +103,11 @@ local PARTS = {
 if Shared.Arsenal then
 	table.insert(PARTS, table.find(PARTS, "Grenades") or (#PARTS + 1), "Arsenal")
 end
+-- (The town brawl, Shared's PVP: the fight on the board's second card. Listed only while it's on,
+-- and last: its start hands out the loan after every other part has set the job up.)
+if Shared.Brawl then
+	table.insert(PARTS, "Brawl")
+end
 local mods: { [string]: any } = { Upgrades = Upgrades }
 local loadedNames: { string } = {}
 
@@ -146,6 +151,7 @@ local ctx = {
 	profile = nil :: any, -- (set below: Night.monster)
 	rebuildTown = nil :: any, -- (set below: Night.rebuildTown; Session runs it after every heist)
 	townBusy = nil :: any,
+	brawlOver = Session.brawlOver, -- (): a town brawl's won, the truck goes home (Career/Brawl)
 }
 
 local function each(fn: string, ...)

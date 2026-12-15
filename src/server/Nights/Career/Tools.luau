@@ -1770,6 +1770,9 @@ end
 
 local function playerInFront(player: Player, from: BasePart, look: Vector3, range: number): (Player?, number)
 	local best, bestD = nil, range
+	if Game and Game.Brawl and Game.Brawl.on() then
+		return nil, bestD -- (a town brawl: the axe on a rival is Career/Brawl's to count, Brawl.melee)
+	end
 	for _, other in Players:GetPlayers() do
 		if other ~= player and other:GetAttribute("Status") == "Alive" and not other:GetAttribute("Hidden") then
 			local r = rootOf(other)
@@ -1867,6 +1870,10 @@ local function swingAxe(player: Player, look: Vector3)
 		end
 		local flatLook = flat(look)
 		flatLook = if flatLook.Magnitude > 0.1 then flatLook.Unit else flat(r.CFrame.LookVector).Unit
+		-- (A town brawl, Career/Brawl: the axe is a rival's to take, off their health.)
+		if Game.Brawl and Game.Brawl.melee(player, "Axe", r, flatLook, AXE_RANGE) then
+			return
+		end
 		local inRound = player:GetAttribute("Status") == "Alive"
 		-- What's in reach, nearest first: a door, glass, a safe or boards along the look; a creature,
 		-- the teacher, a person, a friend in front.
