@@ -54,10 +54,12 @@ Looks:
 - Night reads as night: a dark sky with a few stars, fog in the distance, and a flashlight that
   matters (F steps it high, medium, off). A light never shows through a wall, and the colours
   don't shift when the camera goes indoors or into a vehicle.
-- At night only places that are open or shared are lit (2026-12-15; being built on branch
-  `lights`): the gas station, the police station, the apartment block's halls and the party
-  house. Homes, apartment units and the closed shops are dark; porch lamps and shop signs stay
-  lit; every room has a switch; the abandoned house has no lights at all.
+- At night only places that are open or shared are lit (2026-12-15): the gas station, the
+  police station, the apartment block's halls and the party house. Homes, apartment units and
+  the closed shops are dark; porch lamps and shop signs stay lit; every room has a switch; the
+  abandoned house has no lights at all. A dark room halves how far anyone sees you, unless
+  your flashlight is on. Whoever is up and moving puts the light on: a resident, an alerted
+  guard, an officer in the room.
 
 Play:
 

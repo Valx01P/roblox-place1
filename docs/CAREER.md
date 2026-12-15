@@ -6956,3 +6956,59 @@ switch.
   remote set-url origin https://github.com/Valx01P/thief-crew-simulator`). The name on Roblox
   itself is the owner's to set, on the Creator Dashboard or when publishing. The folder on disk
   is unchanged.
+- **Night lighting, a switch in every room** (new `src/server/Nights/Career/RoomLights.luau`;
+  agent *lights*, checked live by the lead, 2026-12-15; the owner: "by default, only the gas
+  station is lit up at night, the apartment hallways (since in an apartment the halls are
+  shared space) and the police station are all lit up ... but all other houses will have their
+  lights turned off, since people are trying to sleep, except for the party house, and each
+  house will have a light switch in each room, they will all be off by default, if an npc is up
+  and moving they'll turn on the light and see what's going on, every place will have lights,
+  except the abandoned house ... the jewelery/tech/clothes shop will always have lights off,
+  since it's night and they're closed", and then "porch lamps and closed signs stay lit,
+  officers searching a house turn on the lights in a room if its not turned on and they're in
+  it, the fire exit of the apartment is locked from the outside, open from the inside, a dark
+  room should make it like 50% harder to see you, the descruction mechanics lgtm"). Six
+  switches at the top of the file, each off restoring what was there before:
+  - `NIGHT_LIGHTS`: the builders declare rooms (`RoomLights.begin / room / door / finish`) and
+    one registry owns every room's lamps. Lit with no plates: the gas station, the police
+    station, the apartment block's hall on every floor. Lit with plates: the party house. Dark
+    with plates: homes, hood and rich homes, the mansion, garages, apartment units, the tech,
+    jewellery and clothes shops. The abandoned house: nothing. Porch lamps, shop signs, canopy
+    lamps, floods and street lights are not in the registry and stay as they were.
+  - `SWITCHES`: a wall plate (rocker, two screws, an amber dot that glows while the room is
+    dark) beside a doorway inside each room; E flips it with the switch click, no text. One
+    plate works every lamp in its room. The server wants the player on the room's side of the
+    wall.
+  - `PEOPLE`: a resident who is on edge, fleeing or coming back puts the light on where they
+    are, and it goes off again 60 s after the last of them was up (`PEOPLE_OFF_AFTER`); a guard
+    does the same when alerted, not on patrol; an officer on foot in a dark room turns it on
+    0.6 s later and it stays on.
+  - `TRUE_LIT` and `DARK_ROOM_SIGHT = 0.5`: indoors only the room's own light counts as lit,
+    and a dark room halves how far anyone sees a player. Same room, lit / dark: a resident 22 /
+    11 standing, 10 / 5 crouched; a guard 24 / 12 and 16.8 / 8.4; an officer 24 / 12 and 10.8 /
+    5.4. With the flashlight on the dark hides nobody (22, 27.6, 30 either way).
+  - `APARTMENT_OPEN`: the lobby door has no key, and in the shared hall a player is nothing to
+    the block's people, guards and cameras; inside a unit the usual cry and call. The fire exit
+    keeps its key from outside and opens from inside, as every latched door already did.
+  - What falls: a plate on a wall that goes is gone and its room can no longer be switched by
+    anyone; a fixture that comes down stays dark for good (`LAMPS_OUT`, as before).
+  Debug: `night career lights [state | list <id> | on|off <id> | all on|off | default | room
+  <id> <n> | here | near | audit | sight | noise]`. Seen by the lead on the merged tree: the
+  defaults per kind as above (apartment 4 of 28 rooms on, gas 2 of 2, police 4 of 4, party 4
+  of 4, every home, the mansion and the tech shop dark), 161 plates and every one "ok" in the
+  audit; the real E key at a living-room plate turned it on ("ON by player") and off again; in
+  that dark room a resident sees a standing player at 11 studs; a crash on the plot put two
+  residents' rooms "ON by person"; 27 s standing in the apartment's ground-floor hall, "to its
+  people: nothing (in the block's shared hall)", nobody wanted; after a blast at a ground-floor
+  wall five plates read GONE, E on a surviving plate whose lamp had fallen gave "ON (no
+  light)" with the lamp still dark, E on a basement plate lit its standing lamp; console clean.
+  The agent's measurements: within 80 studs of the camera the lamps casting shadows fell from 7
+  to 2 in a house, 25 to 12 in the apartment hall and 10 to 2 in a shop, shadow-map draw calls
+  by 40 to 55%, but the render time per frame did not measurably change (4.7 to 8.2 ms either
+  way, frames capped at 16.7 ms). The cost: about 1,100 more parts (the plates), and a pass
+  twice a second of 0.7 to 1.7 ms, with rare spikes (14 and 57 ms seen) whose cause was not
+  found. Not seen: two players, a car through a wall with a plate, fire, the officers and
+  guards by the lead (the agent saw both). Open for the owner: the fire exit stays unlocked
+  from outside once opened from inside; a few plates sit 8 to 18 studs from their doorway
+  where cabinets take the wall; officers light any dark room they walk into, shops and units
+  included; cameras see less in a dark room by the old rule but do not get the 50%.
