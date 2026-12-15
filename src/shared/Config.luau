@@ -53,8 +53,11 @@ Config.Career = {
 -- and the mode. A mode's fields are merged over the night's Difficulty for that round
 -- (Config.roundDifficulty): Lives = times each survivor can be caught before they're out and
 -- spectating.
-Config.MaxPartySize = 5 -- the most any night takes: a truck's ceiling, the party server's
-Config.NightPartySize = { Career = 5 } -- a heist crew: you and up to 4 friends; any other night 4
+-- 2026-12-15, the owner: "max players in a single game would be 4 of course". A heist crew was
+-- five before that (the 2026-12-11 brief's "alone or with up to 4 friends"): put 5 back in both
+-- lines to restore it. The trucks keep their five places to stand, so nothing else has to change.
+Config.MaxPartySize = 4 -- the most any night takes: a truck's ceiling, the party server's
+Config.NightPartySize = { Career = 4 } -- a heist crew: you and up to 3 friends; any other night 4
 function Config.partySize(night: string?): number
 	return (night and Config.NightPartySize[night]) or 4
 end
