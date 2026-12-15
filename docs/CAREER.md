@@ -5803,3 +5803,19 @@ switch.
   console was clean. Not tried: charging in a car, on the scooter or in the air with a pack,
   a second player's view of it, the switch off. `false`: 5 studs and it is called off, the
   bomb kept, as it was first built.
+- **The plasma bomb launcher charges only while the button is held** (`BOMB_CHARGE_HOLD =
+  true`, `src/shared/Nights/Career.luau`; lead, 2026-12-14). The owner: "when you're
+  preaparing to shoot the plasma bomb launcher, you should have to hold the click, and if
+  you release before then, the attack doesnt launch, it just stops". The row carries
+  `ChargeHold`; while such a charge runs the client watches the use button (the mouse, a
+  pad's trigger, the touch button) and, let go more than 0.05 s before the end, tells the
+  server, which calls the charge off: the green goes out on every screen, no bomb, the bomb
+  kept (to one who is not a tester: back in the cell). Held through, the bomb is thrown as
+  before; held on, the next charge starts at the gun's cooldown. The hint reads "Hold
+  click: charge, on the move if you like, then a bomb where you look · let go early: called
+  off". Seen in the lead's window (the charge is 1.25 s): a tap: one charge, called off, no
+  bomb; held 0.8 s: called off, no bomb; held 1.5 s: one bomb; held 4.5 s: three charges,
+  three bombs; the console was clean. To know: the click's cooldown (1.6 s) still counts
+  from the click, so a charge called off cannot be begun again before that. Not tried: a
+  pad or a phone, a second player's view of the green going out, the switch off. `false`:
+  one click charges and throws by itself, as it was.
