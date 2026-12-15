@@ -1366,8 +1366,16 @@ function Arsenal.onRequest(player: Player, value: any): boolean?
 		return nil
 	end
 	if value.career == "Arsenal" then
-		-- (Where they're looking as a charge ends.)
 		local ch = charges[player]
+		-- (The button let go before a held charge was done, the row's ChargeHold: the bomb
+		-- launcher's, Shared's BOMB_CHARGE_HOLD. Called off: no bomb, the bomb kept.)
+		if value.release == true then
+			if ch and ch.row.ChargeHold then
+				callOff(player, ch)
+			end
+			return true
+		end
+		-- (Where they're looking as a charge ends.)
 		local look = value.look
 		if ch and typeof(look) == "Vector3" and look.Magnitude > 0.5 and look.Magnitude < 1.5 then
 			ch.look = look.Unit

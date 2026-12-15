@@ -72,6 +72,13 @@ local ARSENAL_DRESS = true
 -- where you look, as the charge ends. `false`: 5 studs from where you began and it's called off,
 -- the bomb kept, as it was first built.
 local BOMB_CHARGE_MOVING = true
+-- 2026-12-14, the owner: "when you're preaparing to shoot the plasma bomb launcher, you should have
+-- to hold the click, and if you release before then, the attack doesnt launch, it just stops". The
+-- bomb launcher's charge lasts only while the button is down (its row's ChargeHold; client
+-- Career/Arsenal watches the button and says so, server Career/Arsenal calls the charge off): let
+-- go early and the green goes out, no bomb, the bomb kept; hold it through and it's thrown, and
+-- held on it charges the next. `false`: one click charges and throws by itself, as it was.
+local BOMB_CHARGE_HOLD = true
 -- What every row means (the rest are Config.Guns' own fields):
 --   Arsenal   which weapon it is (server and client Career/Arsenal's branch)
 --   Built     Career/Armed's model of it · HoldAs: which of client/Avatar's two-handed holds
@@ -318,9 +325,11 @@ local ARSENAL_GUNS: { any } = {
 		)
 			.. "bomb, lobbed where you're looking: a blast most of a street wide and green fire that "
 			.. "spreads after it. It will kill you too. Heavy. 3 bombs a job.",
-		Hint = if BOMB_CHARGE_MOVING
-			then "Click: charge, on the move if you like, then a bomb where you look · get well back · R: load the next"
-			else "Click: stand and charge, then a bomb where you look · get well back · R: load the next",
+		Hint = (if BOMB_CHARGE_HOLD then "Hold click: " else "Click: ") .. (if BOMB_CHARGE_MOVING
+			then "charge, on the move if you like"
+			else "stand and charge") .. (if BOMB_CHARGE_HOLD
+			then ", then a bomb where you look · let go early: called off"
+			else ", then a bomb where you look") .. " · get well back · R: load the next",
 		Price = 9000,
 		Only = "Career",
 		Rounds = 3,
@@ -332,6 +341,7 @@ local ARSENAL_GUNS: { any } = {
 		Hold = 3.2,
 		Charge = 2.5,
 		ChargeLeash = if BOMB_CHARGE_MOVING then nil else 5,
+		ChargeHold = BOMB_CHARGE_HOLD,
 		BombPace = 45,
 		BombFall = 60,
 		BombAirMin = 0.7,

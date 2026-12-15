@@ -27,6 +27,7 @@ local Gun = require(script.Parent.Parent.Parent.Gun)
 local Arsenal = {}
 
 local AIM_LEAD = 0.08 -- seconds before a charge ends that your aim is sent (it has to get there)
+local HOLD_SLACK = 0.05 -- seconds before a held charge ends that letting go no longer calls it off (it's away)
 local DRY_GAP = 0.35 -- seconds between two dry clicks (a held trigger)
 
 local player = Players.LocalPlayer
@@ -105,6 +106,23 @@ local function fired(gun: any, _muzzle: Vector3, _origin: Vector3, _look: Vector
 			Gun.kick(gun)
 		end
 	end)
+	-- A charge that lasts only while the button is down (the row's ChargeHold: the bomb launcher,
+	-- Shared's BOMB_CHARGE_HOLD). Let go before it's done: no kick, no aim sent, and the server's
+	-- told to call it off ("chargeEnd" comes back and the green goes out).
+	local hotbar = ctx.Hotbar
+	if gun.ChargeHold and hotbar and typeof(hotbar.isHeld) == "function" then
+		local till = os.clock() + gun.Charge - HOLD_SLACK
+		local conn: RBXScriptConnection
+		conn = RunService.Heartbeat:Connect(function()
+			if mine ~= chargeSeq or os.clock() >= till then
+				conn:Disconnect()
+			elseif not hotbar.isHeld() then
+				conn:Disconnect()
+				chargeSeq += 1
+				Net.Request:FireServer("Drive", { career = "Arsenal", release = true })
+			end
+		end)
+	end
 end
 
 local function part(name: string, at: CFrame): Part
