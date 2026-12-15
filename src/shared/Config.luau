@@ -1589,6 +1589,31 @@ do
 	end
 end
 
+-- Shared.Economy's REVIVE_FEE: what getting back up costs `player` right now, and which paid
+-- revive of the job that would be (1: the first). Nil, nil unless they're out of hearts on a job:
+-- down, with no heart left and nothing to get up on, in a Career job that's still running and no
+-- town brawl. Read from replicated attributes (Status, Lives, Respawning, and CareerRevives: the
+-- revives they've paid for this job, server Career/Revive), so the down screen's two buttons
+-- (client Spectate) and the server's answer are one rule.
+function Config.reviveFee(player: Instance): (number?, number?)
+	local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
+	if
+		not Economy.REVIVE_FEE
+		or not state
+		or state:GetAttribute("Mode") ~= "Career"
+		or state:GetAttribute("Phase") ~= "Playing"
+		or state:GetAttribute("CareerPhase") ~= "Heist"
+		or state:GetAttribute("CareerBrawl") == true
+		or player:GetAttribute("Status") ~= "Dead"
+		or player:GetAttribute("Respawning") == true
+		or (tonumber(player:GetAttribute("Lives")) or 0) > 0
+	then
+		return nil, nil
+	end
+	local nth = math.max(0, math.floor(tonumber(player:GetAttribute("CareerRevives")) or 0)) + 1
+	return Economy.reviveFee(nth), nth
+end
+
 -- What Robux would buy of a thing right now, for `player`: the same order the cash button places,
 -- as the record keeps it ({ Kind, Id, Level?, Count?, Cash, Robux }), or nil when there's nothing
 -- to order: it's theirs, maxed, locked or full, or it isn't sold where they are.
@@ -1601,6 +1626,8 @@ end
 --                   id: the pistol's. Config.bulkRounds: `mult` boxes of them (Mult: 1, 10 or 100,
 --                   Economy.Bulk) for the truck's reserve, Count the rounds paid for and the free
 --                   ones together
+--   "Revive"        Shared.Economy's REVIVE_FEE: back on their feet, out of hearts on a job
+--                   (Config.reviveFee: Cash the fee, Level which paid revive of the job it is)
 -- `Cash` is what that order costs in cash, `Robux` its price in Robux by Shared.Economy (its
 -- RobuxPoints, from that cash price; what a player is shown is Config.robuxOffer's). Read from the
 -- player's replicated attributes, so the client's buttons and the server's answer are one rule.
@@ -1679,6 +1706,11 @@ function Config.robuxOrder(player: Instance, kind: any, id: any, mult: any?): { 
 				cash, count = pack.Price, pack.Count
 			end
 		end
+	elseif kind == "Revive" then
+		-- (no id of its own: the one thing of its kind. Level: the nth paid revive of the job, so a
+		-- receipt that comes after another revive was paid for is for a fee that's gone)
+		key = "Revive"
+		cash, level = Config.reviveFee(player)
 	end
 	if not key or typeof(cash) ~= "number" or cash <= 0 then
 		return nil

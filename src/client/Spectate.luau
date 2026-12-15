@@ -5,11 +5,19 @@
 -- (the "GetUp" request, server/Round) from RespawnFrom on. Left alone you lie there and watch
 -- (the server sets a RespawnAt only if Config.RespawnDelay says so: it doesn't, 2026-12-13).
 -- Safely escaped, there's no body of yours out there: you watch your friends, as before.
+-- Out of hearts on a Career job (Shared.Economy's REVIVE_FEE, 2026-12-15): where GET BACK UP
+-- stands there are two buttons side by side, the fee in cash and its price in Robux (Theme.
+-- robuxButton, the store's own). The same key (Space, Enter, a pad's A) presses the cash one with
+-- enough cash and the Robux one without; the key's name is on the one it presses, and the cash
+-- one is dimmed when there isn't the cash. The client only asks ({ career = "Revive" } / "RobuxBuy",
+-- "Revive"): the fee, and whether they're out at all, are the server's (Career/Revive; Config.
+-- reviveFee is the rule both read). The line over them is the HUD's (UI/HUD's respawn line).
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Avatar = require(script.Parent.Avatar)
 local Cutscene = require(script.Parent.Cutscene)
@@ -26,6 +34,9 @@ local nameLabel: TextLabel
 local prevButton: TextButton
 local nextButton: TextButton
 local upButton: TextButton
+local feeRow: Frame -- (REVIVE_FEE: the two buttons, where upButton stands)
+local feeCash: TextButton
+local feeRobux: TextButton
 local GET_UP = "GigglesGetUp"
 local isLocked: () -> boolean = function()
 	return false
@@ -133,6 +144,68 @@ local function getUp()
 	end
 end
 
+-- Shared.Economy's REVIVE_FEE: out of hearts on a job, what getting back up costs right now, and
+-- its price in Robux where that's on sale. Nil: no fee to pay (not out, or too soon after the fall).
+local function feeNow(): (number?, number?)
+	if not active then
+		return nil, nil
+	end
+	local fee = Config.reviveFee(player)
+	local from = player:GetAttribute("CareerReviveFrom")
+	if not fee or (typeof(from) == "number" and workspace:GetServerTimeNow() < from) then
+		return nil, nil
+	end
+	local _, robux = Config.robuxOffer(player, "Revive", "Revive")
+	return fee, robux
+end
+
+local function cashNow(): number
+	local ls = player:FindFirstChild("leaderstats")
+	local c = ls and ls:FindFirstChild("Coins")
+	return if c and (c:IsA("IntValue") or c:IsA("NumberValue")) then (c :: any).Value else 0
+end
+
+-- `how`: "cash" / "robux", that button's own click; nil, the key: cash with enough of it, else
+-- Robux. (A cash click without the cash does nothing: the button's dimmed.)
+local function payFee(how: string?)
+	local fee, robux = feeNow()
+	if not fee then
+		return
+	end
+	local enough = cashNow() >= fee
+	if how == "cash" or (how == nil and enough) then
+		if enough then
+			Net.Request:FireServer("Drive", { career = "Revive" })
+		end
+	elseif robux then
+		Net.Request:FireServer("RobuxBuy", "Revive", "Revive")
+	end
+end
+
+-- The two buttons as they stand now (hidden with no fee to pay).
+local function showFee()
+	local fee, robux = feeNow()
+	feeRow.Visible = fee ~= nil
+	if not fee then
+		return
+	end
+	local enough = cashNow() >= fee
+	local key = if Theme.isTouch() then "" else '  <font size="12">SPACE</font>'
+	feeCash.Text = string.format("GET BACK UP   %s%s", Config.money(fee), if enough then key else "")
+	feeCash.TextTransparency = if enough then 0 else 0.5
+	feeCash.AutoButtonColor = enough
+	feeRobux.Visible = robux ~= nil
+	if robux then
+		feeRobux.Text = Theme.robuxText(robux, 11, if enough then "" else key)
+		feeCash.Position = UDim2.fromScale(0, 0)
+		feeCash.Size = UDim2.new(0.56, -5, 1, 0)
+	else
+		-- (not on Robux sale: the cash button alone, in the middle)
+		feeCash.Position = UDim2.fromScale(0.22, 0)
+		feeCash.Size = UDim2.fromScale(0.56, 1)
+	end
+end
+
 local function refresh()
 	local status = player:GetAttribute("Status")
 	local phase = gs:GetAttribute("Phase")
@@ -150,21 +223,32 @@ local function refresh()
 	if active then
 		index = if status == "Dead" then 0 else 1
 		-- Space / A: get back up (only while that's theirs to ask; else the key's left alone).
-		ContextActionService:BindAction(GET_UP, function(_, s)
-			if not canGetUp() then
+		-- (Out of hearts with a fee to pay, Shared.Economy's REVIVE_FEE: the same key pays it, and
+		-- Enter with it, as the store's does.)
+		ContextActionService:BindAction(GET_UP, function(_, s, input: InputObject)
+			local enter = input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter
+			if feeNow() ~= nil then
+				if s == Enum.UserInputState.Begin then
+					payFee(nil)
+				end
+				return Enum.ContextActionResult.Sink
+			end
+			if enter or not canGetUp() then
 				return Enum.ContextActionResult.Pass
 			end
 			if s == Enum.UserInputState.Begin then
 				getUp()
 			end
 			return Enum.ContextActionResult.Sink
-		end, false, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+		end, false, Enum.KeyCode.Space, Enum.KeyCode.ButtonA, Enum.KeyCode.Return, Enum.KeyCode.KeypadEnter)
 		task.spawn(function()
 			while active do
 				upButton.Visible = canGetUp()
+				showFee()
 				task.wait(0.15)
 			end
 			upButton.Visible = false
+			feeRow.Visible = false
 		end)
 		ContextActionService:BindAction("GigglesSpecPrev", function(_, s)
 			if s == Enum.UserInputState.Begin then
@@ -187,6 +271,7 @@ local function refresh()
 		ContextActionService:UnbindAction("GigglesSpecNext")
 		ContextActionService:UnbindAction(GET_UP)
 		upButton.Visible = false
+		feeRow.Visible = false
 		-- Back on your feet mid-night (a life to spare, server/Round): your own eyes again.
 		local cam = workspace.CurrentCamera
 		local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -217,6 +302,49 @@ function Spectate.init(cameraLocked: () -> boolean)
 		Parent = gui,
 	})
 	upButton.MouseButton1Click:Connect(getUp)
+	-- (REVIVE_FEE: the fee's two buttons, on GET BACK UP's line and as wide as the bar under it)
+	feeRow = Theme.new("Frame", {
+		Name = "ReviveFee",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -120),
+		Size = UDim2.fromOffset(420, 44),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = gui,
+	})
+	feeCash = Theme.button({
+		Name = "Cash",
+		Size = UDim2.new(0.56, -5, 1, 0),
+		RichText = true,
+		Text = "",
+		TextSize = 17,
+		Parent = feeRow,
+	})
+	feeRobux = Theme.robuxButton({
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(0.44, -5, 1, 0),
+		TextSize = 17,
+		Parent = feeRow,
+	})
+	feeCash.Activated:Connect(function()
+		payFee("cash")
+	end)
+	feeRobux.Activated:Connect(function()
+		payFee("robux")
+	end)
+	-- (a test's hand on them, the server's debug `career econ "revive key | cash | click-robux"`)
+	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
+		if kind ~= "HotbarKey" then
+			return
+		elseif a == "revive-key" then
+			payFee(nil)
+		elseif a == "revive-cash" then
+			payFee("cash")
+		elseif a == "revive-click-robux" then
+			payFee("robux")
+		end
+	end)
 	local prev = Theme.button({ Size = UDim2.fromOffset(50, 50), Text = "◀", TextSize = 24, Parent = bar })
 	prevButton = prev
 	local nxt = Theme.button({

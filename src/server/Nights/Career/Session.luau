@@ -938,6 +938,19 @@ function Session.allOut()
 	if S.phase ~= "Heist" or S.brawl then -- (nobody's caught in a brawl: Career/Brawl stands them up)
 		return
 	end
+	-- (Shared.Economy's REVIVE_FEE: the truck waits Economy.ReviveWait seconds for one of them to
+	-- pay their way back up, Career/Revive.hold. Nobody does: it goes home, as it does below.)
+	if Config.Economy.REVIVE_FEE and has("Revive", "hold") then
+		local tok = S.token
+		local held = call("Revive", "hold", function(): boolean
+			return S.token == tok and S.phase == "Heist"
+		end, function()
+			returnToBase("caught")
+		end)
+		if held == true then
+			return
+		end
+	end
 	task.spawn(returnToBase, "caught")
 end
 

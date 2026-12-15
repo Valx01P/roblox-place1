@@ -655,8 +655,22 @@ end
 --                  the level ordered isn't their next one
 --   a share        a pack or a box that only partly fit under its cap: the rest, at its share of
 --                  the price
+-- A "Revive" order (Shared.Economy's REVIVE_FEE) is Career/Revive's to deliver: 0 if it stands them
+-- up, order.Cash if they aren't out of hearts on a job any more.
 function Upgrades.gift(player: Player, order: { [string]: any }): number
 	local cash = if typeof(order.Cash) == "number" then math.max(0, order.Cash) else 0
+	if order.Kind == "Revive" then
+		-- (Shared.Economy's REVIVE_FEE: no thing of the store's. Career/Revive stands them up if
+		-- they're still out of hearts on that job and it's still that revive; else the fee in cash.)
+		local R = Game.CareerRevive
+		local ok, up = pcall(function(): boolean
+			return R ~= nil and R.gift(player, order) == true
+		end)
+		if not ok then
+			warn("[Upgrades] a Robux revive failed:", up)
+		end
+		return if ok and up then 0 else cash
+	end
 	local fn = if order.Kind ~= "Prank" then ORDERS[order.Kind] else nil -- (no prank is sold for Robux)
 	if not fn or typeof(order.Id) ~= "string" then
 		return cash

@@ -28,6 +28,7 @@
 --   Scooter      the electric scooter: built under your feet, crashes, bails, its headlight (client Career/Scooter)
 --   Packs        the flying packs, worn on your back and switched on and off (PackLooks: what they look like; client Career/Packs)
 --   Body         fall damage, the body upgrades' effects (Recovery, Conditioning), the headlamp
+--   Revive       the revive fee: out of hearts on a job, back up for cash or Robux; the truck's wait with everybody out
 --
 -- The parts are loaded defensively, in that order (PARTS): a missing or broken one is skipped
 -- with a warning, and the rest still runs. Each may export any of these (all optional, all
@@ -97,6 +98,7 @@ local PARTS = {
 	"Scooter", -- (the electric scooter: ridden, crashed, folded away; before Body, which still hurts falls)
 	"Packs", -- (the flying packs: worn, switched on and off; after Scooter, which folds under one, before Body)
 	"Body", -- (falls, Recovery, Conditioning, the headlamp: after everything that hurts or moves you)
+	"Revive", -- (Shared.Economy's REVIVE_FEE: out of hearts, back up for a fee; the truck's wait when everybody's out)
 	"RoomCheck", -- (Studio helpers only: `career rooms`, `career shove`)
 }
 -- (The arsenal, Shared's ARSENAL: the players' own of the police's weapons. Listed only while it's

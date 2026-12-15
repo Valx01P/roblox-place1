@@ -389,10 +389,10 @@ local function clearRespawn(p: Player)
 	end
 end
 
-local function respawn(player: Player, serial: number)
+local function respawn(player: Player, serial: number): boolean?
 	-- (Once per fall: they asked to get up, and the timer came round while the body loaded.)
 	if respawnPending[player] ~= serial or gettingUp[player] == serial then
-		return
+		return nil
 	end
 	gettingUp[player] = serial
 	local stillOn = player.Parent == Players
@@ -414,7 +414,7 @@ local function respawn(player: Player, serial: number)
 		end
 		clearRespawn(player)
 		Round.checkEnd()
-		return
+		return nil
 	end
 	local battery = player:GetAttribute("Battery")
 	local myToken = token
@@ -423,13 +423,13 @@ local function respawn(player: Player, serial: number)
 	local loaded = loadCharacter(player)
 	-- LoadCharacter yields: the night may have ended (or they left) while the body loaded.
 	if respawnPending[player] ~= serial or myToken ~= token or player.Parent ~= Players then
-		return
+		return nil
 	end
 	local c = player.Character
 	if not loaded or not c then
 		clearRespawn(player)
 		Round.checkEnd()
-		return
+		return nil
 	end
 	handledDeath[player] = nil
 	c:PivotTo(cf :: CFrame)
@@ -469,6 +469,7 @@ local function respawn(player: Player, serial: number)
 		)
 	end
 	Net.Event:FireAllClients("Feed", player.DisplayName .. " is back on their feet.")
+	return true -- (stood up by this call: Round.buyBack asks. Every other way out returns nothing)
 end
 
 function Round.onPlayerDied(player: Player)
@@ -536,6 +537,47 @@ function Round.onPlayerDied(player: Player)
 	end
 	Net.Event:FireClient(player, "Died", comeBack)
 	Round.checkEnd()
+end
+
+-- Career's revive fee (Shared.Economy's REVIVE_FEE; Career/Revive) ------------------------------
+
+-- Is `player` out for the night: caught with no life left (the catch handled, nothing to get up
+-- on), in a night that still stands people up?
+function Round.isOut(player: Player): boolean
+	return player.Parent == Players
+		and player:GetAttribute("Status") == "Dead"
+		and handledDeath[player] == token
+		and respawnPending[player] == nil
+		and noRespawn ~= token
+		and (Round.phase == "Playing" or Round.phase == "Intro")
+end
+
+-- `player`, out for the night, is given `lives` (1) and stood up as a life to spare would have
+-- stood them up (respawn: the same place, the same lines, the night's onPlayerRespawned). In play
+-- again from this moment (Round.inPlay), on their feet once the body's loaded: it yields for
+-- that. True if they're up; false if they weren't out, or the body didn't load (then they're out
+-- again, with no life).
+function Round.buyBack(player: Player, lives: number?): boolean
+	if not Round.isOut(player) then
+		return false
+	end
+	respawnSerial += 1
+	local serial = respawnSerial
+	respawnPending[player] = serial
+	player:SetAttribute("Lives", math.max(1, math.floor(lives or 1)))
+	if respawn(player, serial) == true then
+		return true
+	end
+	if player.Parent ~= Players then
+		return false
+	end
+	if respawnPending[player] == serial then
+		clearRespawn(player) -- (the night moved on while the body loaded: nothing's coming)
+	end
+	if player:GetAttribute("Status") == "Dead" then
+		player:SetAttribute("Lives", 0)
+	end
+	return false
 end
 
 -- Career: back on their feet at base each morning -----------------------------------------------

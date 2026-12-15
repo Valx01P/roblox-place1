@@ -1104,6 +1104,21 @@ function HUD.init(
 			else
 				respawnText = string.format("SPACE: get back up when you like   ·   %s", left)
 			end
+		elseif inNight and status == "Dead" and Config.reviveFee(player) then
+			-- (Shared.Economy's REVIVE_FEE: out of hearts on a job. The way back is the two buttons
+			-- over this line, client Spectate; with the whole crew out, the truck's wait counts
+			-- down here: GameState CareerReviveEnds, server Career/Revive.)
+			local ends = gs:GetAttribute("CareerReviveEnds")
+			local from = player:GetAttribute("CareerReviveFrom")
+			local t = workspace:GetServerTimeNow()
+			if typeof(ends) == "number" then
+				respawnText =
+					string.format("Out of hearts   ·   the truck leaves in %d", math.max(0, math.ceil(ends - t)))
+			elseif typeof(from) == "number" and t < from then
+				respawnText = "You're down.   Out of hearts"
+			else
+				respawnText = "Out of hearts   ·   pay to get back up"
+			end
 		end
 		if respawnLabel.Text ~= respawnText then
 			respawnLabel.Text = respawnText

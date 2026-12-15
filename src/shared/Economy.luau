@@ -102,6 +102,32 @@ Economy.PRICE_AUDIT = true
 -- night"). true: those twenty are laid over the tables and the audit (OWNER, under them); a
 -- gun's box of rounds follows its price by the rule further down. `false`: the audit's numbers.
 Economy.PRICES_OWNER = true
+-- The revive fee (2026-12-15, the owner: "and maybe if a player dies, and runs out of lives or
+-- everyone dies, they can pay some revive fee as well"). true: on a job, a player with no hearts
+-- left has a way back on the down screen (client Spectate, where GET BACK UP stands with a heart
+-- to spare): two buttons side by side, the fee in cash and its price in Robux, and the key that
+-- gets you up (Space, Enter, a pad's A) pays the cash one with enough cash and opens the Robux
+-- purchase without. Paid, they stand up exactly as a heart stands them up (in the back of the
+-- truck) with ReviveHearts hearts. The fee is ReviveFee for a player's first paid revive of a job
+-- and ReviveGrowth times the one before for each after it ($5,000, $10,000, $20,000 ...); the
+-- next job starts from ReviveFee again. Its price in Robux is the rule's from that cash
+-- (robuxFor: 12, 24, 49, 99, 299, then 399 for every one after). And with the whole crew out the
+-- truck doesn't pull out at once: it waits ReviveWait seconds, counted down on the down screen,
+-- for anybody to pay; one of them back up and it stays, nobody and it leaves as it always did. A
+-- crew of one counts. A tester's hundred lives never run out and nobody is out in the town
+-- brawl, so neither meets it. Server Career/Revive; Config.reviveFee is the rule both ends read.
+-- `false`: out of hearts is out till the truck's home, and the truck leaves as soon as the last
+-- of the crew is out, as it was.
+Economy.REVIVE_FEE = true
+Economy.ReviveFee = 5000 -- dollars: a player's first paid revive of a job
+Economy.ReviveGrowth = 2 -- × the one before, for each paid revive after it in that job
+Economy.ReviveHearts = 1 -- hearts they stand up with
+Economy.ReviveWait = 20 -- seconds the truck waits when the whole crew is out
+
+-- What a player's `nth` paid revive of a job costs (1: the first).
+function Economy.reviveFee(nth: number): number
+	return math.floor(Economy.ReviveFee * Economy.ReviveGrowth ^ (math.max(1, math.floor(nth)) - 1))
+end
 
 -- Prices ------------------------------------------------------------------------------------------
 

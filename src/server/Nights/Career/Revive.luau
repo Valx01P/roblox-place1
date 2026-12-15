@@ -1,0 +1,356 @@
+-- ModuleScript → Server.Nights.Career.Revive
+-- The revive fee (Shared.Economy's REVIVE_FEE, 2026-12-15; the owner: "and maybe if a player dies,
+-- and runs out of lives or everyone dies, they can pay some revive fee as well").
+--
+-- Out of hearts on a job, a player can pay their way back up: the down screen (client Spectate)
+-- has two buttons where GET BACK UP stands with a heart to spare, the fee in cash and its price in
+-- Robux. Either way they stand up as a heart stands them up (server/Round.buyBack: in the back of
+-- the truck, the same lines) with Economy.ReviveHearts hearts, their bag as it was.
+--   the fee     Config.reviveFee(player): Economy.ReviveFee for their first paid revive of a job,
+--               × Economy.ReviveGrowth for each after it. The count is the player attribute
+--               CareerRevives (replicated, so both ends read one rule); a job's start and its end
+--               take it off.
+--   cash        the request { career = "Revive" } ("Drive", like every Career request). The client
+--               only asks: the fee is taken here if they are really out (Round.isOut) and have it,
+--               and given back if the body then fails to load. Alive, down with a heart to spare,
+--               at base, in a brawl, asked twice at once: nothing happens.
+--   Robux       the request "RobuxBuy", "Revive" (server/Trolls.robuxBuy, the store's own way: the
+--               order on their record, Roblox's prompt, the receipt). The receipt's delivery is
+--               Revive.gift (through Career/Upgrades.gift): it stands them up if they are still out
+--               and that revive is still the one the order was for, else the order's fee is paid
+--               in cash in its place, as with anything a receipt can't deliver.
+--   too soon    neither is taken before CareerReviveFrom (player attribute: Config.RespawnMin
+--               after they went out, as a heart's GET BACK UP), so a key held as they fall pays
+--               nothing.
+--   everybody   with the whole crew out the truck doesn't leave at once (Session.allOut →
+--   out         Revive.hold): GameState CareerReviveEnds is the server time it will, Economy.
+--               ReviveWait seconds on, counted down on the down screen. One of them back in play
+--               and the wait's off; nobody, and the truck pulls out as it always did.
+-- Switch off: none of it. The requests are refused, no attribute is set, and Session.allOut sends
+-- the truck home at once.
+--
+-- Studio: `night career econ "revive [state | fee | pay | forge | robux | order | key | cash |
+-- click-robux]"`, `econ "out"`, `econ "down"` (Revive.debug, laid over Upgrades' `econ`).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+
+local Revive = {}
+
+local E = Config.Economy
+local COUNT = "CareerRevives" -- player: paid revives this job (Config.reviveFee reads it)
+local FROM = "CareerReviveFrom" -- player: server time from which the fee is taken
+local ENDS = "CareerReviveEnds" -- GameState: server time the truck leaves, everybody out (nil: no wait)
+
+local Game: any = nil
+local gs = Net.gameState()
+local busy: { [Player]: boolean } = {} -- (being stood up right now)
+local holdSerial = 0
+
+local function saveSoon(player: Player)
+	task.spawn(pcall, Game.Data.save, player) -- (the cash is on the record now, not at the next autosave)
+end
+
+local function count(player: Player): number
+	return math.max(0, math.floor(tonumber(player:GetAttribute(COUNT)) or 0))
+end
+
+-- Out of hearts on a job, with a fee to pay and nothing already standing them up.
+function Revive.can(player: Player): boolean
+	return E.REVIVE_FEE == true and not busy[player] and Config.reviveFee(player) ~= nil and Game.Round.isOut(player)
+end
+
+-- Up, as a heart stands them up. Yields while the body loads. False: they're out again.
+local function standUp(player: Player): boolean
+	busy[player] = true
+	local ok, up = pcall(Game.Round.buyBack, player, E.ReviveHearts)
+	busy[player] = nil
+	if not ok then
+		warn("[Revive] standing them up failed:", up)
+	end
+	return ok and up == true
+end
+
+-- The cash button (and the key, with enough cash). Returns what it did, for the debug hook.
+function Revive.pay(player: Player): string
+	if not Revive.can(player) then
+		return "refused: not out of hearts on a job"
+	end
+	local from = player:GetAttribute(FROM)
+	if typeof(from) == "number" and workspace:GetServerTimeNow() < from - 0.25 then
+		return "refused: too soon after the fall"
+	end
+	local fee, nth = Config.reviveFee(player)
+	if not fee or not nth then
+		return "refused: no fee"
+	elseif not Game.Data.spend(player, fee) then
+		return "refused: not enough cash for " .. Config.money(fee)
+	end
+	if not standUp(player) then
+		if player.Parent == Players then
+			Game.Data.addCoins(player, fee) -- (no body: nothing was bought)
+		end
+		return "failed: the fee's given back"
+	end
+	player:SetAttribute(COUNT, nth)
+	saveSoon(player)
+	return string.format("up for %s (paid revive %d of this job)", Config.money(fee), nth)
+end
+
+-- A Robux order's delivery (Career/Upgrades.gift, from server/Trolls' receipt). No yield before
+-- it answers: true, they're being stood up (in play from this moment); false, it can't be now
+-- (not out any more, the job's over, another session, another revive paid for since) and the
+-- receipt pays the order's fee in cash in its place.
+function Revive.gift(player: Player, order: { [string]: any }): boolean
+	local fee, nth = Config.reviveFee(player)
+	if not fee or not nth or not Revive.can(player) then
+		return false
+	end
+	if typeof(order.Level) == "number" and order.Level ~= nth then
+		return false -- (the revive it was ordered for is behind them: this one costs something else)
+	end
+	local cash = if typeof(order.Cash) == "number" then math.max(0, order.Cash) else fee
+	task.spawn(function()
+		-- (runs to Round.buyBack's first yield before the line below returns: in play at once)
+		if standUp(player) then
+			player:SetAttribute(COUNT, nth)
+		elseif player.Parent == Players then
+			-- (the body didn't load: the fee in cash, as a receipt that can't deliver pays)
+			Game.Data.addCoins(player, cash)
+			Game.Nights.notify(player, "+" .. Config.money(cash), Color3.fromRGB(255, 205, 60))
+			saveSoon(player)
+		end
+	end)
+	return true
+end
+
+local function anyoneInPlay(): boolean
+	for _, p in Game.Nights.participants() do
+		if Game.Round.inPlay(p) then
+			return true
+		end
+	end
+	return false
+end
+
+local function endHold()
+	holdSerial += 1
+	if gs:GetAttribute(ENDS) ~= nil then
+		gs:SetAttribute(ENDS, nil)
+	end
+end
+
+-- Everybody's out (Career/Session.allOut): the truck waits Economy.ReviveWait seconds for one of
+-- them to pay. `still()`: is that job still running; `leave()`: the truck goes home, as it did at
+-- once before. False with the switch off (Session then sends it home itself).
+function Revive.hold(still: () -> boolean, leave: () -> ()): boolean
+	if not E.REVIVE_FEE then
+		return false
+	end
+	if gs:GetAttribute(ENDS) ~= nil then
+		return true -- (already waiting: Round asks again at every catch)
+	end
+	holdSerial += 1
+	local mine = holdSerial
+	local ends = workspace:GetServerTimeNow() + E.ReviveWait
+	gs:SetAttribute(ENDS, ends)
+	task.spawn(function()
+		local back = false
+		while holdSerial == mine and still() and workspace:GetServerTimeNow() < ends do
+			if anyoneInPlay() then
+				back = true
+				break
+			end
+			task.wait(0.2)
+		end
+		if holdSerial ~= mine then
+			return
+		end
+		endHold()
+		if not back and still() and not anyoneInPlay() then
+			leave()
+		end
+	end)
+	return true
+end
+
+local function clearPlayers()
+	for _, p in Players:GetPlayers() do
+		if p:GetAttribute(COUNT) ~= nil then
+			p:SetAttribute(COUNT, nil)
+		end
+		if p:GetAttribute(FROM) ~= nil then
+			p:SetAttribute(FROM, nil)
+		end
+	end
+end
+
+-- The parts' hooks (Career/init) -----------------------------------------------------------------
+
+function Revive.init(game_: any, _out: any, _ctx: any)
+	Game = game_
+	Game.CareerRevive = Revive -- (Career/Upgrades.gift: a Robux order's delivery)
+	Players.PlayerRemoving:Connect(function(p)
+		busy[p] = nil
+	end)
+end
+
+-- A job's start: everybody's first revive again.
+function Revive.start(_out: any)
+	endHold()
+	clearPlayers()
+end
+
+-- 7 AM (and the truck gone home early), and a session's end.
+function Revive.clear()
+	endHold()
+	clearPlayers()
+end
+Revive.stop = Revive.clear
+
+-- (Every catch, after server/Round has taken the life off.) Out of hearts: the fee is theirs to
+-- pay from Config.RespawnMin on, as a heart's GET BACK UP is.
+function Revive.onPlayerDied(player: Player, _pos: any?)
+	if E.REVIVE_FEE and player.Parent == Players and Config.reviveFee(player) ~= nil and Game.Round.isOut(player) then
+		player:SetAttribute(FROM, workspace:GetServerTimeNow() + Config.RespawnMin)
+	end
+end
+
+function Revive.onRequest(player: Player, value: { [string]: any }): boolean
+	if value.career ~= "Revive" then
+		return false
+	end
+	if E.REVIVE_FEE then
+		Revive.pay(player)
+	end
+	return true
+end
+
+-- Studio --------------------------------------------------------------------------------------------
+-- Laid over `night career econ` (Career/Upgrades' hook: this part's debug runs after it):
+--   econ revive               where they stand: the switch, out or not, the fee and which revive it
+--                             is, its Robux price, cash, hearts, the bag, the truck's wait
+--   econ revive fee           the fee's steps: cash and Robux for the first eight
+--   econ revive pay           the cash request, as the client's { career = "Revive" } (the too-soon
+--                             wait skipped): what it answered, cash, hearts and bag before and after
+--   econ revive forge         that request three times in one instant, exactly as a client's (the
+--                             wait kept): the answers, and what changed
+--   econ revive robux         the Robux button's request ("RobuxBuy", "Revive"): in Studio with no
+--                             product, the stand-in purchase, receipt and all
+--   econ revive order         only the order a prompt writes into their record (then `econ "robux
+--                             pay <N> [id]"` is its receipt)
+--   econ revive key | cash | click-robux   on their screen: the key (Space), the cash button's
+--                             click, the Robux button's click (client Spectate)
+--   econ out                  out of hearts now: their last heart, then down
+--   econ down                 down now with the hearts they have (a heart to spare if there's one)
+function Revive.debug(d: { [string]: any })
+	local econ = d.econ
+	local Http = game:GetService("HttpService")
+	local function bagCount(player: Player): number
+		local raw = player:GetAttribute("Bag")
+		local ok, list = pcall(Http.JSONDecode, Http, if typeof(raw) == "string" and raw ~= "" then raw else "[]")
+		return if ok and typeof(list) == "table" then #list else 0
+	end
+	local function state(player: Player): string
+		local fee, nth = Config.reviveFee(player)
+		local order, shown = Config.robuxOffer(player, "Revive", "Revive")
+		local ends = gs:GetAttribute(ENDS)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		return string.format(
+			"REVIVE_FEE %s · %s · hearts %s of %s · %s · cash %d · bag %d (%s) · at %s · the truck's wait: %s",
+			tostring(E.REVIVE_FEE),
+			tostring(player:GetAttribute("Status"))
+				.. (
+					if Game.Round.isOut(player)
+						then " (out)"
+						elseif Game.Round.isRespawning(player) then " (a heart to get up on)"
+						else ""
+				),
+			tostring(player:GetAttribute("Lives")),
+			tostring(player:GetAttribute("LivesMax")),
+			if fee
+				then string.format(
+					"fee %s, paid revive %d of this job, %s",
+					Config.money(fee),
+					nth or 0,
+					if order and shown then shown .. " Robux" else "not on Robux sale"
+				)
+				else string.format("no fee to pay (%d paid for this job)", count(player)),
+			Game.Data.coins(player),
+			bagCount(player),
+			Config.money(tonumber(player:GetAttribute("BagValue")) or 0),
+			if root and root:IsA("BasePart")
+				then string.format("%.0f, %.0f, %.0f", root.Position.X, root.Position.Y, root.Position.Z)
+				else "no body",
+			if typeof(ends) == "number"
+				then string.format("%.1f s left", ends - workspace:GetServerTimeNow())
+				else "none"
+		)
+	end
+	-- Down now: `last`, on their last heart (out of them after it).
+	local function fall(player: Player, last: boolean): string
+		local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if not h or h.Health <= 0 or player:GetAttribute("Status") ~= "Alive" then
+			return "not on their feet in a night"
+		end
+		if last then
+			player:SetAttribute("Lives", 1)
+		end
+		player:SetAttribute("DeathCause", "the debug hook")
+		h.Health = 0
+		task.wait(0.3)
+		return state(player)
+	end
+	d.econ = function(player: Player, arg: any): any
+		local words = string.split(tostring(arg or ""), " ")
+		local what = string.lower(words[1] or "")
+		local sub = string.lower(words[2] or "")
+		if what == "out" then
+			return fall(player, true)
+		elseif what == "down" then
+			return fall(player, false)
+		elseif what ~= "revive" then
+			return if typeof(econ) == "function" then econ(player, arg) else nil
+		end
+		if sub == "fee" then
+			local out = {}
+			for nth = 1, 8 do
+				local fee = E.reviveFee(nth)
+				table.insert(out, string.format("%d: %s = %d Robux", nth, Config.money(fee), E.robuxFor(fee)))
+			end
+			return table.concat(out, " · ")
+		elseif sub == "pay" then
+			local before = state(player)
+			player:SetAttribute(FROM, nil) -- (no wait: the hook is the test's hand)
+			local answer = Revive.pay(player)
+			return string.format("%s || before: %s || after: %s", answer, before, state(player))
+		elseif sub == "forge" then
+			local before = state(player)
+			local answers = {}
+			for i = 1, 3 do
+				task.spawn(function()
+					answers[i] = Revive.pay(player)
+				end)
+			end
+			task.wait(1.5)
+			for i = 1, 3 do
+				answers[i] = answers[i] or "still standing them up"
+			end
+			return string.format("%s || before: %s || after: %s", table.concat(answers, " | "), before, state(player))
+		elseif sub == "robux" then
+			return Game.Trolls.robuxBuy(player, "Revive", "Revive")
+		elseif sub == "order" then
+			return Game.Trolls.debugOrder(player, "Revive", "Revive")
+		elseif sub == "key" or sub == "cash" or sub == "click-robux" then
+			Net.Event:FireClient(player, "HotbarKey", "revive-" .. sub)
+			task.wait(1.5)
+			return "revive " .. sub .. " || " .. state(player)
+		end
+		return state(player)
+	end
+end
+
+return Revive

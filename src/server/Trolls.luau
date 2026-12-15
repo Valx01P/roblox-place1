@@ -397,7 +397,8 @@ end
 
 -- "RobuxBuy" (the store's Robux button, and Enter when there isn't the cash): `kind` and `id` name
 -- the thing, as an order at the store does ("Gun", "Pistol" · "Upgrade", "Speed" · "Gear", "Axe"
--- · "Perk", "GunLight" · "Ammo", "Rifle"). Nothing else is taken from the client: what it is for
+-- · "Perk", "GunLight" · "Ammo", "Rifle" · "Revive": the revive fee, out of hearts on a job).
+-- Nothing else is taken from the client: what it is for
 -- them, what it costs and which product that is are worked out here. Refused, with nothing
 -- written and no prompt: off the store (a Career round sells only at the truck's computer; the
 -- lobby only what its card does), a thing they can't order, a price with no product on sale, a
@@ -409,7 +410,9 @@ function Trolls.robuxBuy(player: Player, kind: any, id: any, force: boolean?, mu
 	if not Config.RobuxBuy or not allow(player) then
 		return "off"
 	end
-	if not force then
+	if not force and kind ~= "Revive" then
+		-- ("Revive", Shared.Economy's REVIVE_FEE: the down screen's Robux button, nowhere near a
+		-- store. Config.robuxOrder has an order for it only while they're out of hearts on a job.)
 		if CareerShared.inRound(player) then
 			if not CareerShared.atStore(player) then
 				return "closed: not at the truck's computer"
