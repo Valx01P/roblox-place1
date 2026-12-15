@@ -43,8 +43,9 @@
 --   "burst", at, radius              a shard's burst (Career/Arsenal's `burst` sends it)
 -- A bomblet's and a charge's blast are the plasma grenade's own ("CareerEnergy" "plasma").
 -- The Tesla gun's arcs are client Career/ArsenalTesla's (lightning is drawn there):
---   "forks", froms, tos, hits        arcs, one an index: hits 0 died out in the air, 1 ended on the
---                    world, 2 struck something
+--   "forks", froms, tos, hits, muzzle?, grow?   arcs, one an index: hits 0 died out in the air, 1
+--                    ended on the world, 2 struck something. `muzzle` and `grow`: the discharge
+--                    is seen growing out of its muzzle, `grow` studs a second (TESLA_GROW)
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -344,7 +345,9 @@ function Split.forks(
 	list: { any },
 	struck: { [Instance]: boolean },
 	skip: { Instance },
-	live: boolean
+	live: boolean,
+	muzzle: Vector3?,
+	grow: number?
 )
 	local spec = specOf(row)
 	if not spec or not spec.Arcs then
@@ -482,7 +485,9 @@ function Split.forks(
 		K.used("tesla arcs on something", landed)
 	end
 	if #froms > 0 then
-		Net.Event:FireAllClients("CareerArsenal", "forks", froms, tos, hits)
+		-- (`muzzle`, `grow`: a discharge seen growing out of its muzzle, TESLA_GROW; each arc is
+		-- seen as its front gets there.)
+		Net.Event:FireAllClients("CareerArsenal", "forks", froms, tos, hits, muzzle, grow)
 	end
 end
 

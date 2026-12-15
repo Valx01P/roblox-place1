@@ -1,7 +1,7 @@
 -- ModuleScript → Client.Nights.Career.ArsenalTesla
 -- A player's Tesla gun, where it isn't drawn as an officer's is (client Career/Energy's "arc").
 -- 2026-12-14, the owner: "the tesla coil gun should also go crazier and have longer range".
---   "CareerArsenal", "arc", from, bolts, sides, crack   a wild discharge (TESLA_WILD in
+--   "CareerArsenal", "arc", from, bolts, sides, crack, grow?   a wild discharge (TESLA_WILD in
 --       Shared.Nights.Career; server Career/Arsenal's `tesla`). `bolts` as Energy's "arc" takes
 --       them ({ { corner, ... }, ... }: straight runs between the server's knees); `sides` the side
 --       bolts thrown off those knees ({ { knee, end }, ... }); `crack` how many times an officer's
@@ -9,17 +9,28 @@
 --       tight at the muzzle and looser as it goes, small forks off its corners; a side bolt is
 --       thinner and tapers out. All of it is struck twice in a fifth of a second, along two
 --       paths, as an officer's is: lightning's flicker.
---   "CareerArsenal", "forks", froms, tos, hits   the arcs a discharge's bolts fork into
+--       `grow` (TESLA_GROW, the same day, the owner: "when you charge the tesla gun like click
+--       hold, the electric burst should be increasing as from the point its shot, so like it
+--       spreads out from where it was fired"): the held discharge grows out of the muzzle. Its
+--       front runs outward `grow` studs a second and a ribbon is seen once the front is at it;
+--       the bolts are thicker the farther out they are (GROW_SWELL); while the front runs the
+--       discharge is struck again every GROW_STRIKE seconds along a new path, as far as it has
+--       got; the sparks at a bolt's end fly as the front gets there; and once it's all out it's
+--       struck whole a last time and fades. Without `grow` (a click's one bolt; TESLA_GROW off)
+--       all of it is seen at once, as it was.
+--   "CareerArsenal", "forks", froms, tos, hits, muzzle?, grow?   the arcs a discharge's bolts fork into
 --       (ARSENAL_SPLIT; server Career/ArsenalSplit's Split.forks), one an index: a small flash
 --       where arcs leave (once a spot), each arc a thin jagged run a moment after the bolts,
 --       tapering; sparks where it struck (hits 2), a few where it ended on the world (1), and
---       tapered to nothing where it died out in the air (0).
+--       tapered to nothing where it died out in the air (0). `muzzle` and `grow`: the
+--       discharge is growing, and each arc is seen as its front gets to where the arc leaves.
 -- Lightning is a great many short ribbons (a wild discharge is some five hundred, twice), so none
 -- is made per discharge: they're kept and used again, switched off by one render step that's
 -- bound only while some are up, and never more than MAX_RIBBONS at once (one over that isn't
 -- drawn). The first are made over the frames of the first charge a player's Tesla gun starts
 -- ("CareerEnergy" "charge" on a held gun), not in the frame of its first discharge.
--- Debug: workspace's ArsenalSplitHold (seconds) leaves a discharge up that long, struck once.
+-- Debug: workspace's ArsenalSplitHold (seconds) leaves a discharge up that long, struck once;
+-- workspace's ArsenalTeslaSlow (a number over 1) slows a growing discharge's front that many times.
 -- Inert with ARSENAL off, or with TESLA_WILD off and the Tesla gun out of ARSENAL_SPLITS, and
 -- until one of these comes.
 
@@ -45,6 +56,9 @@ local THIN = 0.3 -- of that where it leaves the coil, full a stretch out
 local SIDE = 0.1 -- a side bolt's, where it leaves
 local FORKED = 0.085 -- an arc's, where it leaves (ARSENAL_SPLIT)
 local FORK_LAG = 0.045 -- seconds after the bolts that their arcs are seen
+local GROW_STRIKE = LIFE * 0.45 -- (TESLA_GROW) seconds between two strikes of a discharge that's growing
+local GROW_SWELL = 0.9 -- ...and how much wider than at the coil its bolts are FAR studs out (1 + this)
+local GROW_LAST = 0.3 -- ...and how long a strike is left up at the most, should the next not come
 local MAX_RIBBONS = 1800
 local WARM = 700 -- ribbons made ahead, WARM_STEP a frame
 local WARM_STEP = 50
@@ -72,6 +86,12 @@ local flashes: { any } = {}
 local freeFlashes: { any } = {}
 local emitters: { any } = {}
 local emitterAt = 0
+-- (TESLA_GROW) What's being drawn now is growing out of `from`: its front has run `speed` studs
+-- a second since `t0`, and a ribbon is seen once the front is at its near end. `stop`: one the
+-- front isn't at by then isn't drawn (it's the next strike's); `shift`: each lives its time from
+-- when it's seen, not from now; `swell`: wider the farther out; `wave`: which strike its ribbons
+-- are (`over`). nil: everything at once.
+local grow: any = nil
 
 local function fxFolder(): Folder
 	local f = folder
@@ -147,6 +167,26 @@ end
 -- round a core that size), up till `dies`, dimmed and thinned from `dimAt`.
 local function ribbon(a: Vector3, b: Vector3, glow: boolean, w0: number, w1: number, dies: number, dimAt: number?)
 	host()
+	local born: number? = nil
+	local g = grow
+	if g then
+		local d = (a - g.from).Magnitude
+		local at = g.t0 + d / g.speed
+		if at >= g.stop then
+			return
+		end
+		if at > g.now then
+			born = at
+			if g.shift then
+				dies += at - g.now
+				dimAt = if dimAt then dimAt + (at - g.now) else nil
+			end
+		end
+		if g.swell then
+			w0 *= 1 + GROW_SWELL * math.clamp(d / FAR, 0, 1)
+			w1 *= 1 + GROW_SWELL * math.clamp((b - g.from).Magnitude / FAR, 0, 1)
+		end
+	end
 	local r = table.remove(free) or newRibbon()
 	if not r then
 		dropped += 1
@@ -164,8 +204,8 @@ local function ribbon(a: Vector3, b: Vector3, glow: boolean, w0: number, w1: num
 	beam.Width0 = w0 * k
 	beam.Width1 = w1 * k
 	beam.Brightness = 3
-	beam.Enabled = true
-	r.dies, r.dimAt = dies, dimAt
+	beam.Enabled = born == nil
+	r.dies, r.dimAt, r.born, r.wave = dies, dimAt, born, if g then g.wave else nil
 	table.insert(up, r)
 end
 
@@ -317,6 +357,12 @@ local function reap(t: number)
 			up[i] = up[#up]
 			up[#up] = nil
 			table.insert(free, r)
+		elseif r.born then
+			-- (TESLA_GROW: the front's at it.)
+			if t >= r.born then
+				r.born = nil
+				r.beam.Enabled = true
+			end
 		elseif r.dimAt and t >= r.dimAt then
 			r.dimAt = nil
 			r.beam.Brightness = 1.2
@@ -359,12 +405,42 @@ function step()
 	end
 end
 
+-- The ribbons of `wave` (a growing discharge's strike before the one about to be drawn) are over
+-- now: one strike handed straight to the next, never two up at once and no dark frame between.
+local function over(wave: any, t: number)
+	if wave then
+		for _, r in up do
+			if r.wave == wave then
+				r.dies = 0
+			end
+		end
+	end
+	reap(t)
+end
+
+-- (Debug) A growing discharge's front, slowed: workspace's ArsenalTeslaSlow.
+local function slowed(speed: any): any
+	local k = workspace:GetAttribute("ArsenalTeslaSlow")
+	return if type(speed) == "number" and type(k) == "number" and k > 1 then speed / k else speed
+end
+
+-- `fn(...)` drawn growing (`g`: see `grow`), and nothing after it.
+local function growing(g: any, fn: (...any) -> (), ...: any)
+	grow = g
+	local ok, err = pcall(fn, ...)
+	grow = nil
+	if not ok then
+		warn("[Career ArsenalTesla] growing", err)
+	end
+end
+
 -- A wild discharge.
-local function arc(from: any, bolts: any, sides: any, crack: any)
+local function arc(from: any, bolts: any, sides: any, crack: any, speed: any)
 	if typeof(from) ~= "Vector3" or type(bolts) ~= "table" then
 		return
 	end
 	local big = if type(crack) == "number" then crack else 1
+	speed = slowed(speed)
 	local function draw(dies: number, dimAt: number?, ends: boolean)
 		for _, points in bolts do
 			if type(points) == "table" and #points >= 2 then
@@ -383,20 +459,66 @@ local function arc(from: any, bolts: any, sides: any, crack: any)
 	end
 	local t = os.clock()
 	local hold = held()
-	flash(from, 0.9 * big, 30 * big, 7 * big, LIFE * 0.7)
 	if hold then
+		flash(from, 0.9 * big, 30 * big, 7 * big, LIFE * 0.7)
 		draw(t + hold, nil, true)
 		return
 	end
-	draw(t + LIFE * 0.45, nil, true)
-	sparks(from, math.floor(14 * big), 0.5, 26)
-	task.delay(LIFE * 0.45, function()
-		-- (The same bolts, struck again along a new path: lightning's flicker.)
-		local now = os.clock()
-		reap(now)
-		draw(now + LIFE * 0.6, now + LIFE * 0.35, false)
-		spent += os.clock() - now
-	end)
+	if type(speed) == "number" and speed > 0 then
+		-- (TESLA_GROW: out of the muzzle, as far as the front has got each strike.)
+		local far = 0
+		for _, points in bolts do
+			if type(points) == "table" and #points >= 2 then
+				for _, p in points do
+					far = math.max(far, (p - from).Magnitude)
+				end
+				task.delay((points[#points] - from).Magnitude / speed, sparks, points[#points], 7, 0.45, 18)
+			end
+		end
+		for _, side in if type(sides) == "table" then sides else {} do
+			if type(side) == "table" and #side >= 2 then
+				far = math.max(far, (side[2] - from).Magnitude)
+			end
+		end
+		local whole = far / speed
+		-- (The ball at the muzzle as ever, a moment; its light for as long as the discharge grows.)
+		flash(from, 0.9 * big, 30 * big, 7 * big, LIFE * 0.7)
+		flash(from, 0.05, 30 * big, 5 * big, whole + LIFE * 0.7)
+		sparks(from, math.floor(14 * big), 0.5, 26)
+		local wave: any = nil
+		local function strike(k: number)
+			local now = os.clock()
+			over(wave, now)
+			wave = {}
+			local stop = t + math.min((k + 1) * GROW_STRIKE, whole)
+			local g = { from = from, t0 = t, speed = speed, now = now, stop = stop, swell = true, wave = wave }
+			growing(g, draw, stop + GROW_LAST, nil, false)
+			spent += os.clock() - now
+		end
+		strike(0)
+		for k = 1, math.ceil(whole / GROW_STRIKE) - 1 do
+			task.delay(k * GROW_STRIKE, strike, k)
+		end
+		task.delay(whole, function()
+			-- (All of it out: struck whole a last time, and fading.)
+			local now = os.clock()
+			over(wave, now)
+			local g = { from = from, t0 = t, speed = speed, now = now, stop = math.huge, swell = true }
+			growing(g, draw, now + LIFE * 0.75, now + LIFE * 0.4, false)
+			spent += os.clock() - now
+		end)
+	else
+		flash(from, 0.9 * big, 30 * big, 7 * big, LIFE * 0.7)
+		draw(t + LIFE * 0.45, nil, true)
+		sparks(from, math.floor(14 * big), 0.5, 26)
+		task.delay(LIFE * 0.45, function()
+			-- (The same bolts, struck again along a new path: lightning's flicker.)
+			local now = os.clock()
+			reap(now)
+			draw(now + LIFE * 0.6, now + LIFE * 0.35, false)
+			spent += os.clock() - now
+		end)
+	end
 	if Audio then
 		Audio.playAt("TeslaCrack", from, {
 			Volume = math.min(0.9 * big, 1.6),
@@ -413,9 +535,18 @@ local function arc(from: any, bolts: any, sides: any, crack: any)
 end
 
 -- The arcs a discharge's bolts forked into.
-local function forks(froms: any, tos: any, hits: any)
+local function forks(froms: any, tos: any, hits: any, muzzle: any, speed: any)
 	if type(froms) ~= "table" or type(tos) ~= "table" then
 		return
+	end
+	-- (TESLA_GROW: the discharge these left is growing out of `muzzle`; an arc is seen, and
+	-- flashes and sparks, as the front gets to where it leaves its bolt.)
+	speed = slowed(speed)
+	local grows = typeof(muzzle) == "Vector3" and type(speed) == "number" and speed > 0
+	local t0 = os.clock()
+	-- Seconds from now till the front is at `at` (0: not growing, or it's there).
+	local function till(at: Vector3): number
+		return if grows then math.max(0, t0 + (at - muzzle).Magnitude / speed - os.clock()) else 0
 	end
 	local function draw(dies: number, dimAt: number?, first: boolean)
 		local last: Vector3? = nil
@@ -425,21 +556,43 @@ local function forks(froms: any, tos: any, hits: any)
 				local hit = if type(hits) == "table" then hits[i] else 0
 				strand(from, to, 1.9, FORKED, if hit == 0 then 0.01 else 0.045, true, dies, dimAt)
 				if first then
+					local wait = till(from)
 					if from ~= last then
 						-- (Where the bolt broke: the flash, once a spot however many arcs leave it.)
 						last = from
-						flash(from, 1.2, 14, 4, LIFE * 0.6)
-						sparks(from, 6, 0.35, 14)
+						if wait > 0 then
+							task.delay(wait, flash, from, 1.2, 14, 4, LIFE * 0.6)
+							task.delay(wait, sparks, from, 6, 0.35, 14)
+						else
+							flash(from, 1.2, 14, 4, LIFE * 0.6)
+							sparks(from, 6, 0.35, 14)
+						end
 					end
-					if hit == 2 then
-						sparks(to, 8, 0.4, 16)
-					elseif hit == 1 then
-						sparks(to, 3, 0.3, 10)
+					if hit == 2 or hit == 1 then
+						local n, size, fast = 3, 0.3, 10
+						if hit == 2 then
+							n, size, fast = 8, 0.4, 16
+						end
+						if wait > 0 then
+							task.delay(wait, sparks, to, n, size, fast)
+						else
+							sparks(to, n, size, fast)
+						end
 					end
 				end
 			end
 		end
 		bind()
+	end
+	-- (`late`: this strike's front is that many seconds behind the discharge's own.)
+	local function strike(late: number, dies: number, dimAt: number?, first: boolean)
+		if grows then
+			local now = os.clock()
+			local g = { from = muzzle, t0 = t0 + late, speed = speed, now = now, stop = math.huge, shift = true }
+			growing(g, draw, dies, dimAt, first)
+		else
+			draw(dies, dimAt, first)
+		end
 	end
 	local hold = held()
 	if hold then
@@ -448,21 +601,29 @@ local function forks(froms: any, tos: any, hits: any)
 	end
 	task.delay(FORK_LAG, function()
 		local t = os.clock()
-		draw(t + LIFE * 0.45, nil, true)
+		if grows then
+			-- (Growing: each arc struck once as the front gets to it, a little longer, and fading.
+			-- Twice would be two sets of ribbons waiting on the front at once.)
+			strike(FORK_LAG, t + LIFE * 0.8, t + LIFE * 0.45, true)
+		else
+			strike(FORK_LAG, t + LIFE * 0.45, nil, true)
+		end
 		local at = froms[1]
 		if Audio and typeof(at) == "Vector3" then
-			Audio.playAt("TeslaCrack", at, {
+			task.delay(till(at), Audio.playAt, "TeslaCrack", at, {
 				Volume = 0.4,
 				PlaybackSpeed = rng:NextNumber(2.3, 2.9),
 				RollOffMaxDistance = 160,
 			})
 		end
-		task.delay(LIFE * 0.45, function()
-			local now = os.clock()
-			reap(now)
-			draw(now + LIFE * 0.6, now + LIFE * 0.35, false)
-			spent += os.clock() - now
-		end)
+		if not grows then
+			task.delay(LIFE * 0.45, function()
+				local now = os.clock()
+				reap(now)
+				draw(now + LIFE * 0.6, now + LIFE * 0.35, false)
+				spent += os.clock() - now
+			end)
+		end
 		spent += os.clock() - t
 	end)
 end
@@ -484,7 +645,7 @@ function Tesla.init(ctx: any)
 	end
 	inited = true
 	Audio = ctx.Audio
-	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any)
+	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any, e: any)
 		if kind == "CareerEnergy" then
 			-- (A player's Tesla gun charging: the ribbons its discharge will want.)
 			if what == "charge" and typeof(a) == "Instance" and a.Name == "HeldTeslaGun" then
@@ -497,9 +658,9 @@ function Tesla.init(ctx: any)
 		local t0 = os.clock()
 		local ok, err = pcall(function()
 			if what == "arc" then
-				arc(a, b, c, d)
+				arc(a, b, c, d, e)
 			elseif what == "forks" then
-				forks(a, b, c)
+				forks(a, b, c, d, e)
 			end
 		end)
 		spent += os.clock() - t0

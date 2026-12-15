@@ -186,6 +186,16 @@ local TESLA_WILD = true
 -- cell is Mag bolts now). `false`: every click charges a beat and throws the whole discharge, and
 -- held down it keeps doing so, as it was.
 local TESLA_TAP = true
+-- 2026-12-14, the owner: "when you charge the tesla gun like click hold, the electric burst should
+-- be increasing as from the point its shot, so like it spreads out from where it was fired". The
+-- held discharge grows out of the coil: its lightning starts at the muzzle and its front runs
+-- outward (TESLA_GROWS, under the rows: studs a second), the bolts thicker the farther they've
+-- got, the side bolts and the arcs they fork into appearing as the front reaches them, struck
+-- again and again as it goes, and once it's all out one last strike that fades (client
+-- Career/ArsenalTesla). What it strikes is struck at once, as before: only what's seen grows. A
+-- click's one bolt is whole at once, as it was. `false`: the whole discharge seen at once, as it
+-- was.
+local TESLA_GROW = true
 -- The casings dressed for the hand that holds them (server Career/Arsenal's `dress`: the receiver's
 -- and the stock's tops rounded over, a ribbed rail, three small lights in the gun's own colour):
 -- under your eye in first person the police's part-built guns were two plain boxes. `false`: the
@@ -748,6 +758,19 @@ if TESLA_TAP then
 				row[key] = value
 			end
 			row.Charge = nil -- (no beat before the click's bolt: the charge is the hold)
+		end
+	end
+end
+-- The discharge growing out of the coil (TESLA_GROW; a wild discharge's only: it's client
+-- Career/ArsenalTesla that draws it): studs a second its front runs out from the muzzle.
+local TESLA_GROWS = 300
+if TESLA_GROW and TESLA_WILD then
+	for _, row in ARSENAL_GUNS do
+		if row.Id == "TeslaGun" then
+			row.Grow = TESLA_GROWS
+			if row.Tap then
+				row.Tap.Grow = false -- (a click's one bolt: whole at once)
+			end
 		end
 	end
 end

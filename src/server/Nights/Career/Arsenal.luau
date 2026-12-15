@@ -1080,8 +1080,20 @@ local function tesla(player: Player, row: any, from: Vector3, look: Vector3, liv
 	end
 	-- (TESLA_WILD: its side bolts, and all of it drawn by client Career/ArsenalTesla, not Energy.)
 	local sides = if row.Wild then branches(player, row, list, struck, skip, bolts, from, live) else nil
-	Net.Event:FireAllClients(if sides then "CareerArsenal" else "CareerEnergy", "arc", start, bolts, sides, row.Crack)
-	Split.forks(player, row, bolts, list, struck, skip, live) -- (ARSENAL_SPLIT: each bolt forks into arcs)
+	-- (TESLA_GROW: a wild row's whole discharge is seen growing out of the muzzle, row.Grow studs a
+	-- second; its arcs with it. A click's bolt, Quick, has none: whole at once.)
+	local grow = if sides and type(row.Grow) == "number" then row.Grow else nil
+	Net.Event:FireAllClients(
+		if sides then "CareerArsenal" else "CareerEnergy",
+		"arc",
+		start,
+		bolts,
+		sides,
+		row.Crack,
+		grow
+	)
+	-- (ARSENAL_SPLIT: each bolt forks into arcs.)
+	Split.forks(player, row, bolts, list, struck, skip, live, if grow then start else nil, grow)
 	if live then
 		noise(from, row.Noise, player)
 	end
