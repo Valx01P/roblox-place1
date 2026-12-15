@@ -6026,8 +6026,9 @@ switch.
   line that runs out, white, then amber and red in the last 3 s; walls hide it, as they do
   the health bars. Debug: `career residents ko` and `career residents shove`. Seen in the
   lead's window: 15 of 15 on the server and "15" on screen, down through 3 (amber) and 1
-  (red), gone at 0 with the resident up; a shove showed none (picture). Not tried: a guard
-  or a clerk, a second player's view, someone shot while out, a tied person coming round.
+  (red), gone at 0 with the resident up; a shove showed none (picture). Not tried: a guard,
+  a clerk or an elite officer (expected from the code, which they share, not seen), a
+  second player's view, someone shot while out, a tied person coming round.
   `false`: no countdown.
 - **The Tesla gun's held discharge grows out of the muzzle** (`TESLA_GROW = true` and
   `TESLA_GROWS = 300` studs a second, `src/shared/Nights/Career.luau`; lead, 2026-12-14,
