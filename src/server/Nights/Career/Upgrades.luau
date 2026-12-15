@@ -684,6 +684,11 @@ function Upgrades.debug(d: { [string]: any })
 	--                        write back after it (an old record's keys, kept or not)
 	--   econ prices          every price, old → new
 	--   econ ammo            every gun's magazine, reload, rate, box, price and the most it carries
+	--   econ power           every gun's own numbers as the game holds them now (after every rate
+	--                        switch): price, what a round does, the seconds between two with the
+	--                        button down, rounds a tick, magazine, reload, reach, and what follows
+	--                        from them: rounds a second firing, the same with its reloads counted
+	--                        (Economy's Rate), and the damage a second of each
 	--   econ rounds          what's in each gun of theirs: magazine / reserve
 	--   econ buy <Kind> <Id> [count]   an order as the store's (Upgrades.order's kinds), wherever
 	--                        they stand: what it answered, the coins before and after
@@ -803,14 +808,26 @@ function Upgrades.debug(d: { [string]: any })
 				end
 				table.insert(out, string.format("%s %s -> %s", name, text(was), text(now)))
 			end
+			-- (A price the audit changed, E.PRICE_AUDIT: the 2026-12-14 number beside it.)
+			local function audited(list: string, id: string): string
+				local a = E.Audit and E.Audit[list] and E.Audit[list][id]
+				return if a
+					then string.format(
+						" (2026-12-14: %d · the audit's: %d · PRICE_AUDIT %s)",
+						a.Was,
+						a.Now,
+						tostring(E.PRICE_AUDIT)
+					)
+					else ""
+			end
 			for _, gun in Config.Gear do
-				row(gun.Id, gun.Was, gun.Price)
+				row(gun.Id, gun.Was, tostring(gun.Price) .. audited("Guns", gun.Id))
 			end
 			for _, perk in Config.Perks do
-				row(perk.Id, perk.Was, perk.Price)
+				row(perk.Id, perk.Was, tostring(perk.Price) .. audited("Perks", perk.Id))
 			end
 			for _, g in Shared.Gear do
-				row(g.id .. (if g.pack then " x" .. g.pack else ""), g.was, g.price)
+				row(g.id .. (if g.pack then " x" .. g.pack else ""), g.was, tostring(g.price) .. audited("Gear", g.id))
 			end
 			for _, u in Shared.Upgrades do
 				row(u.id, u.was, u.prices)
@@ -847,6 +864,59 @@ function Upgrades.debug(d: { [string]: any })
 				)
 			end
 			return table.concat(out, "\n")
+		elseif what == "power" then
+			-- (A round's damage is the row's own word for it: Damage for a round or a ray, the fire
+			-- guns' in Config.Flame, a bolt's or a glob's BoltDamage / GlobDamage. Blasts and what a
+			-- shot breaks into are in the rows too and are not summed here: the report weighs them.)
+			local out = {}
+			for _, gun in Config.Gear do
+				local hold = Config.holdGap(gun.Id)
+				local gap = (if hold and hold < 60 then hold else Config.useGap(gun.Id))
+					+ (if typeof(gun.Charge) == "number" then gun.Charge else 0)
+				local burst = if gun.SpinUp then math.max(1, gun.Pellets or 1) else 1
+				local round = if gun.Flame and not gun.Lob
+					then Config.Flame.StreamDamage
+					elseif gun.Lob then gun.GlobDamage or 0
+					elseif gun.Bolt then gun.BoltDamage or 0
+					else gun.Damage or 0
+				local each = gun.Rays or gun.Bolts or 1 -- (a shot that leaves as several: the prism's rays, the caster's bolts)
+				if gun.Tap then
+					each = 1 -- (the Tesla gun's click is one bolt)
+				end
+				local firing = burst / math.max(gap, 0.01)
+				local rate = if typeof(gun.Box) == "table" then gun.Box.Rate / 60 else firing
+				table.insert(
+					out,
+					string.format(
+						"%s price %d was %d | round %.2f x%d head %.2f car %s | gap %.3f x%d a tick | mag %s reload %s"
+							.. " | reach %d | firing %.1f a s, %.1f dmg a s | with reloads %.1f a s, %.1f dmg a s"
+							.. " | carries %s | box %s for %s | noise %d | slow %s | %s",
+						gun.Id,
+						gun.Price,
+						gun.Was or gun.Price,
+						round,
+						each,
+						gun.HeadDamage or 0,
+						tostring(gun.CarDamage or gun.BoltCarDamage or gun.GlobCarDamage or gun.StreamCarDamage or "-"),
+						gap,
+						burst,
+						tostring(gun.Mag or "-"),
+						tostring(gun.Reload or "-"),
+						gun.Range or 0,
+						firing,
+						firing * round * each,
+						rate,
+						rate * round * each,
+						tostring(gun.Cap or gun.Belt or "-"),
+						tostring(if typeof(gun.Box) == "table" then gun.Box.Count else "-"),
+						tostring(if typeof(gun.Box) == "table" then gun.Box.Price else "-"),
+						gun.Noise or 0,
+						tostring(gun.Slow or "-"),
+						tostring(gun.Arsenal or (if gun.Flame then "Fire" elseif gun.Bolt then "Bolt" else "Round"))
+					)
+				)
+			end
+			return table.concat(out, "\n")
 		elseif what == "rounds" then
 			return roundsLine()
 		elseif what == "restock" then
@@ -869,7 +939,7 @@ function Upgrades.debug(d: { [string]: any })
 				Game.Data.coins(player)
 			)
 		elseif what ~= "" then
-			return "econ [record | reload | new | load <json> | regular [off] | hearts [n] | prices | ammo | rounds"
+			return "econ [record | reload | new | load <json> | regular [off] | hearts [n] | prices | ammo | power | rounds"
 				.. " | restock | buy <Kind> <Id> [count]]"
 		end
 		local kit = {}
@@ -878,7 +948,8 @@ function Upgrades.debug(d: { [string]: any })
 		end
 		return string.format(
 			"TestUnlock %s · TestCoins %d · TestFresh %s · BareStart %s · PRICES %s · AMMO %s · JOB_REFILL %s"
-				.. " · HEARTS_FROM_ONE %s · LobbyPranks %s | record: %s | coins %d | kit: %s | bat %s | guns: %s",
+				.. " · HEARTS_FROM_ONE %s · PRICE_AUDIT %s · LobbyPranks %s | record: %s | coins %d | kit: %s"
+				.. " | bat %s | guns: %s",
 			tostring(Config.TestUnlock),
 			Config.TestCoins or 0,
 			tostring(Config.TestFresh),
@@ -887,6 +958,7 @@ function Upgrades.debug(d: { [string]: any })
 			tostring(E.AMMO),
 			tostring(E.JOB_REFILL),
 			tostring(E.HEARTS_FROM_ONE),
+			tostring(E.PRICE_AUDIT),
 			tostring(Config.LobbyPranks),
 			Game.Data.status(player),
 			Game.Data.coins(player),

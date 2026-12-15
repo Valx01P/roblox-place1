@@ -24,6 +24,11 @@
 --   geared, a 20-slot bag, heavy lifting, the mansion and the shops       about $25,000 a job
 -- The ladder under those: the first jobs buy the bat, the tools and a pistol; the middle ones the
 -- axe, the scooter, the AK-47 and the flamethrower; the top is two to seven geared jobs a thing.
+-- (Measured again 2026-12-15 with each place's loot suited to the place, Shared.Nights.Career's
+-- LOOT_REALISTIC, by `night career loot "audit"` in one town: 497 pieces worth $117,737, $116,151
+-- expected, and about $10,600 more in the safes; an ordinary home $856, a rich one $3,751, the
+-- mansion $56,269, the tech shop $13,063, the police station $11,553, the abandoned house $10,456.
+-- The three sums above still stand. With PRICE_AUDIT the AK-47 comes with the first jobs.)
 
 local Economy = {}
 
@@ -58,6 +63,17 @@ Economy.JOB_REFILL = false
 Economy.HEARTS_FROM_ONE = true
 Economy.HeartsStart = 1
 Economy.HeartsMax = 5
+-- The price audit (2026-12-15, the owner: "set standard prices for each weapon and upgrade and to
+-- buy bullets and whatever else such that the more op items will cost way more ... of course we'd
+-- want to make it a bit grindy", then: "but that's just so the game isn't broken or you dont get OP
+-- too fast"). Every price a regular player can pay was set beside what the thing does by the game's
+-- own numbers (`night career econ power`: a round's damage, the seconds between two with the button
+-- down, the magazine and its reload, the reach; the speeds, the blasts and the town's loot from
+-- their own tables), and the 2026-12-14 table held up but for three guns whose price and power had
+-- come apart (AUDIT, under the tables below: each with why). true: those three are laid over the
+-- tables; a gun's box of rounds follows its price by the rule further down, as it always did.
+-- `false`: the 2026-12-14 numbers exactly, every one (the tables below as they stand).
+Economy.PRICE_AUDIT = true
 
 -- Prices ------------------------------------------------------------------------------------------
 
@@ -134,6 +150,43 @@ local UPGRADES: { [string]: { number } } = {
 	Spotter = { 1200 }, -- 280
 	Rider = { 3000 }, -- (2026-12-15: riding a moped, Shared.Nights.Career's MOPEDS. Between Hotwiring and the scooter)
 }
+-- PRICE_AUDIT: what's laid over the tables above, by the table and the id (2026-12-14's → the
+-- audit's). The damage a second is a round's Damage over the seconds between two with the button
+-- down, then with its reloads counted (measured from the rows as played, 2026-12-15).
+local AUDIT: { [string]: { [string]: number } } = {
+	Guns = {
+		-- 7500. The AK-47 was priced as the step up from the pistol when it never ran dry. Since
+		-- rounds are bought (AMMO) it does less than the pistol by every number but two: 9.1 a
+		-- second firing against 15.4, 5.7 against 8.1 with reloads, 240 against 336 in all it
+		-- carries, and louder; its reach (200 against 150) and its 30 rounds a magazine are what it
+		-- has over it. So it stands beside the pistol, a little over. (Should the AK-47 be made to
+		-- hit harder, in Shared.Config, this line is the one to take out.)
+		Rifle = 1500,
+		-- 52000. The lance was dearer than the laser auto rifle and the minigun, and does less
+		-- than either: 8.7 a second, 6.4 with reloads, at 9 studs, against 22.7 and 12.5 at 260.
+		-- Being quiet and flooring what it strikes is all it has over them: the cheapest of the
+		-- arsenal, level with the napalm launcher.
+		ElectricLance = 30000,
+		-- 96000. Priced before it was made faster (Shared.Nights.Career's LASER_MINIGUN_FAST: 100
+		-- bolts a second where it was 57): 50 a second, 32.5 with reloads, more than twice
+		-- anything else that fires rounds, and it was cheaper than the rocket launcher. Now over
+		-- the rocket launcher and the jetpack, under the plasma bomb launcher.
+		LaserMinigun = 150000,
+	},
+}
+-- (What the audit changed, for `night career econ prices` and the report: [table][id] = { Was =
+-- the 2026-12-14 price, Now = the audit's }. Filled whether the switch is on or not.)
+Economy.Audit = {}
+for name, list in AUDIT do
+	local prices: any = if name == "Guns" then GUNS elseif name == "Perks" then PERKS else GEAR
+	Economy.Audit[name] = {}
+	for id, price in list do
+		Economy.Audit[name][id] = { Was = prices[id], Now = price }
+		if Economy.PRICE_AUDIT then
+			prices[id] = price
+		end
+	end
+end
 Economy.Prices = { Guns = GUNS, Perks = PERKS, Pranks = PRANKS, Gear = GEAR, Upgrades = UPGRADES }
 -- (What a job pays, for the report and `night career econ prices`: the sums above.)
 Economy.Income = { New = 1500, Mid = 6000, Geared = 25000 }
