@@ -20,6 +20,29 @@ local Net = require(ReplicatedStorage.Shared.Net)
 
 local Motion = {}
 
+-- Doors that shove nobody (the owner, 2026-12-15: "and yeah, maybe you can make indoor rooms a big
+-- bigger so im not always pushed by inside doors when i open them"). Every client swings a hinged
+-- piece itself, by PivotTo each frame: an anchored slab moving through whoever stands in its arc,
+-- and the engine throws their body clear of it. The server's own snap at the swing's end did the
+-- same to anybody the leaf came to rest on (a resident, an officer). With DOORS_NO_SHOVE a hinged
+-- piece (a door's leaf, a safe's door) collides with nothing from the moment it starts to move,
+-- and is solid again once it's at rest with nobody in it: someone standing where it stops walks
+-- out of it first. Only CanCollide goes: it can be seen, shot and hit throughout, and at rest it
+-- blocks what it always did. Search.door reads the switch too (Motion.NO_SHOVE): its doors open
+-- away from whoever opens them. false: every hinge exactly as it was.
+local DOORS_NO_SHOVE = true
+Motion.NO_SHOVE = DOORS_NO_SHOVE -- (read here and in Search each swing: `career shove off` tries a door the old way)
+local SHOVE = {
+	settle = 0.08, -- s at rest before it's solid again (a client's own swing ends a ping after ours)
+	poll = 0.15, -- s between looks while somebody stands in it
+	wide = 1, -- a body "in it", at first: within the leaf's box, this much wider...
+	off = 2.4, -- ...and this much thicker (1.2 off each face: half a body and a ping's walk)
+	grace = 1, -- s at rest that so wide a look lasts. After it only a body truly in the leaf keeps it a ghost: someone hiding behind a door they shut doesn't, it's a wall to whoever's after them
+	skin = 0.1, -- "truly in it": in a box this much thinner than the leaf (leaning on it isn't)
+}
+-- The parts of a hinged piece that are ghosts for now: [part] = its CanQuery when it went.
+local ghosts: { [Instance]: { [BasePart]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+
 type Track = {
 	from: CFrame,
 	to: CFrame,
@@ -56,6 +79,93 @@ local function poseNow(target: PVInstance): CFrame
 		end
 	end
 	return target:GetPivot()
+end
+
+-- Nothing of `target` collides from now (DOORS_NO_SHOVE: a hinged piece starting to move).
+local function ghost(target: Instance)
+	local off = ghosts[target]
+	if not off then
+		off = {}
+		ghosts[target] = off
+	end
+	local function one(p: Instance)
+		if p:IsA("BasePart") and p.CanCollide then
+			off[p] = p.CanQuery
+			p.CanCollide = false
+		end
+	end
+	one(target)
+	for _, d in target:GetDescendants() do
+		one(d)
+	end
+end
+
+-- Solid again. A part hidden meanwhile is left alone (Career/Tools takes a broken door's CanQuery
+-- off with its CanCollide, and puts back what it found): it stays on the list for `all`, a reset.
+local function solid(target: Instance, all: boolean?)
+	local off = ghosts[target]
+	if not off then
+		return
+	end
+	for p, queried in off do
+		if not p.Parent then
+			off[p] = nil
+		elseif all or p.CanQuery == queried then
+			p.CanCollide = true
+			off[p] = nil
+		end
+	end
+	if next(off) == nil then
+		ghosts[target] = nil
+	end
+end
+
+-- Is a living body (a player's, a resident's, an officer's, a creature's) standing in `target`
+-- where it is now? (`near`: or right by it, SHOVE.off.)
+local function bodyIn(target: Instance, near: boolean): boolean
+	local off = ghosts[target]
+	if not off then
+		return false
+	end
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { target }
+	for p in off do
+		if p.Parent then
+			local s = p.Size
+			local thick = if near then SHOVE.off else -math.min(SHOVE.skin, math.min(s.X, s.Z) / 2)
+			local wide = if near then SHOVE.wide else 0
+			local grow = if s.X < s.Z then Vector3.new(thick, 0, wide) else Vector3.new(wide, 0, thick)
+			for _, q in workspace:GetPartBoundsInBox(p.CFrame, s + grow, params) do
+				local m = q:FindFirstAncestorOfClass("Model")
+				while m do
+					local h = m:FindFirstChildOfClass("Humanoid")
+					if h then
+						if h.Health > 0 then
+							return true
+						end
+						break
+					end
+					m = m:FindFirstAncestorOfClass("Model")
+				end
+			end
+		end
+	end
+	return false
+end
+
+-- At rest (the swing numbered `my` has ended): solid once nobody's in it.
+local function settle(target: Instance, my: number)
+	task.delay(SHOVE.settle, function()
+		local t0 = os.clock()
+		while seqs[target] == my and target.Parent do
+			if not bodyIn(target, os.clock() - t0 < SHOVE.grace) then
+				solid(target)
+				return
+			end
+			task.wait(SHOVE.poll)
+		end
+	end)
 end
 
 -- Cancel any motion and put `target` at `cf` everywhere.
@@ -96,6 +206,7 @@ export type Hinge = {
 	to: (angle: number, time: number, style: Enum.EasingStyle?, dir: Enum.EasingDirection?) -> (),
 	set: (angle: number) -> (),
 	angle: () -> number,
+	rest: () -> (), -- (DOORS_NO_SHOVE) solid again now, whoever's in it: the end of a reset
 }
 
 -- A hinged piece: rotates about `hinge` (a world CFrame) around `axis` in hinge space
@@ -123,6 +234,9 @@ function Motion.hinge(target: PVInstance, hinge: CFrame, axis: Vector3?): Hinge
 		track.dir = dir or Enum.EasingDirection.Out
 		moving[target] = nil
 		local my = bump(target)
+		if Motion.NO_SHOVE then
+			ghost(target) -- (before the event: the clients' leaf is a ghost by the time it moves)
+		end
 		Net.Event:FireAllClients(
 			"Motion",
 			target,
@@ -139,12 +253,19 @@ function Motion.hinge(target: PVInstance, hinge: CFrame, axis: Vector3?): Hinge
 		task.delay(time, function()
 			if seqs[target] == my and target.Parent then
 				target:PivotTo(poseAt(angle))
+				if ghosts[target] then
+					settle(target, my)
+				end
 			end
 		end)
 	end
 	function h.set(angle: number)
 		track.from, track.to, track.time = angle, angle, 0
 		Motion.snap(target, poseAt(angle))
+		solid(target) -- (a snap is a reset: no waiting for anyone)
+	end
+	function h.rest()
+		solid(target, true)
 	end
 	function h.angle(): number
 		return angleNow()

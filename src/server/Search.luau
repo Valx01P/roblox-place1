@@ -11,6 +11,7 @@
 -- Everything is grouped (usually by night id) so Search.reset(group) puts a night back the way
 -- it started at round reset.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -46,6 +47,21 @@ local owners: { [() -> ()]: Instance } = {} -- (each lock's / door's resetter: i
 -- A door's latch (Search.door's `inside`): how far past the door's line, on the side it guards,
 -- somebody's middle has to be to turn it. (A body is a stud from a wall at the nearest.)
 local INSIDE_MIN = 0.6
+
+-- Which way a door opens (Motion's DOORS_NO_SHOVE; the owner, 2026-12-15: "and yeah, maybe you can
+-- make indoor rooms a big bigger so im not always pushed by inside doors when i open them"). Every
+-- door opened one way, the way it was built to: into the room, so at whoever opened it from
+-- inside. Now it opens away from whoever opens it, to the far side from where they stand, when
+-- the leaf has the room to go round that way (no wall, counter, rail or other door in its arc);
+-- else the way it was built to, through them (Motion: it's a ghost while it moves).
+local SWING = {
+	steps = { 0.3, 0.44, 0.58, 0.72, 0.86, 1 }, -- the far side is clear when the leaf is, at each of these shares of its swing...
+	thick = 0.9, -- ...as a slab this thick: the six of them leave no gap out at its free end, a post in its arc is met
+	hinge = 0.8, -- not measured this close to the hinge (its own jamb and frame)
+	lift = 0.6, -- nor this far off the floor (a sill, a step, a rug)...
+	drop = 0.4, -- ...nor this far under the leaf's top (the frame's head)
+	near = 8, -- state.set with no `from`: the nearest player this close is taken for whoever opened it
+}
 
 local EMPTY_LINES = {
 	"Nothing. Just dust.",
@@ -312,6 +328,10 @@ end
 --   oneWay = false (can't be closed again),
 --   inside = Vector3? (a world direction from the door into what it guards: a locked door
 --   opens from that side with no key, the latch's on the inside) }
+-- Returns its state: open, locked, busy, prompt, part (the leaf), model, unlock(), onReset?,
+--   set(open, from: Vector3?) (`from`: where whoever's opening it stands: it opens away from
+--   there; none given, from the nearest player close by), use(player) (as their E on its prompt), and side
+--   (1: open the way it was built to; -1: the other way).
 function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 	local group = opts.group or "default"
 	local pivotPart = if door:IsA("BasePart") then door else (door :: Model).PrimaryPart
@@ -351,7 +371,65 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 		state.locked = false
 		p:SetAttribute("Needs", nil)
 	end
-	local function swing(open: boolean, player: Player?)
+	-- Which way it opens for somebody at `from` (SWING): 1 as built, -1 the other way.
+	doorState.side = 1
+	local leafRel = hinge:ToObjectSpace(pivotPart.CFrame)
+	local function sideFor(from: Vector3?): number
+		local at = from
+		if not at then
+			local best = SWING.near
+			for _, pl in Players:GetPlayers() do
+				local c = pl.Character
+				local root = c and c:FindFirstChild("HumanoidRootPart")
+				if root and root:IsA("BasePart") then
+					local d = (root.Position - pivotPart.Position).Magnitude
+					if d < best then
+						best, at = d, root.Position
+					end
+				end
+			end
+		end
+		local arm = Vector3.new(leafRel.Position.X, 0, leafRel.Position.Z)
+		if not at or arm.Magnitude < 0.05 then
+			return 1
+		end
+		-- (In the hinge's own space: the leaf runs out along `arm`, `normal` is the door's face.)
+		local normal = arm.Unit:Cross(Vector3.yAxis)
+		local built = (CFrame.Angles(0, angle, 0) * leafRel.Position):Dot(normal)
+		local stood = hinge:PointToObjectSpace(at):Dot(normal)
+		if math.abs(stood) < 0.05 or (stood > 0) ~= (built > 0) then
+			return 1 -- (it's built to open away from them)
+		end
+		-- The other way: is the leaf's arc clear of everything that stands still?
+		local size = pivotPart.Size
+		local alongX = size.X >= size.Z
+		local wide = if alongX then size.X else size.Z
+		local toHinge = leafRel:Inverse().Position
+		local far = if (if alongX then toHinge.X else toHinge.Z) > 0 then -1 else 1 -- (the leaf's free end)
+		local span = wide - SWING.hinge
+		local tall = size.Y - SWING.lift - SWING.drop
+		if span < 0.5 or tall < 0.5 then
+			return 1
+		end
+		local mid = far * (wide / 2 - span / 2)
+		local thick = math.max(SWING.thick, math.min(size.X, size.Z))
+		local box = if alongX then Vector3.new(span, tall, thick) else Vector3.new(thick, tall, span)
+		local shift = CFrame.new(if alongX then mid else 0, (SWING.lift - SWING.drop) / 2, if alongX then 0 else mid)
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { door }
+		params.RespectCanCollide = true
+		for _, share in SWING.steps do
+			local cf = hinge * CFrame.Angles(0, -angle * share, 0) * leafRel * shift
+			for _, q in workspace:GetPartBoundsInBox(cf, box, params) do
+				if q.Anchored then
+					return 1
+				end
+			end
+		end
+		return -1
+	end
+	local function swing(open: boolean, player: Player?, from: Vector3?)
 		state.open = open
 		state.busy = true
 		p.ActionText = if open then "Close" else "Open"
@@ -359,7 +437,16 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 			p.Enabled = false
 		end
 		local time = opts.time or 0.9
-		swingH.to(if open then angle else 0, time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local goal = 0
+		if open then
+			if Motion.NO_SHOVE then
+				local c = player and player.Character
+				local root = c and c:FindFirstChild("HumanoidRootPart")
+				doorState.side = sideFor(from or (if root and root:IsA("BasePart") then root.Position else nil))
+			end
+			goal = angle * doorState.side
+		end
+		swingH.to(goal, time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		local my = swingSeq + 1
 		swingSeq = my
 		task.delay(time, function()
@@ -372,7 +459,7 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 			Game.Noise.emit(pivotPart.Position, opts.noise or 16, "Door", player)
 		end
 	end
-	p.Triggered:Connect(function(player)
+	local function use(player: Player)
 		if state.busy or not canUse(player, pivotPart) then
 			return
 		end
@@ -402,10 +489,12 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 			end
 		end
 		swing(not state.open, player)
-	end)
-	function state.set(open: boolean)
+	end
+	p.Triggered:Connect(use)
+	doorState.use = use
+	function state.set(open: boolean, from: Vector3?)
 		if state.open ~= open then
-			swing(open, nil)
+			swing(open, nil, from)
 		end
 	end
 	p:SetAttribute("Needs", opts.key) -- (locked: E says what it needs at once, client/Needs)
@@ -417,6 +506,7 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 		p.Enabled = true
 		p.ActionText = if state.open then "Close" else "Open"
 		swingSeq += 1
+		doorState.side = 1
 		swingH.set(if state.open then angle else 0)
 		if typeof(doorState.onReset) == "function" then
 			local ok, err = pcall(doorState.onReset)
@@ -424,6 +514,7 @@ function Search.door(door: Instance, hinge: CFrame, opts: { [string]: any })
 				warn("[Search] door onReset:", err)
 			end
 		end
+		swingH.rest() -- (after onReset: a leaf broken mid-swing was hidden as the ghost it was then)
 	end, door)
 	if opts.startOpen then
 		swingH.set(angle)
