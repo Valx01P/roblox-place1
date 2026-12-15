@@ -378,7 +378,9 @@ function Items.buildProps(character: Model, isR6: boolean)
 	buildBat(character, hand, isR6)
 	buildCutters(character, hand, isR6)
 	buildFuse(character, hand, isR6)
-	buildSlap(character, hand, isR6)
+	if Config.Items.Slap then -- (Config.LobbyPranks: no slap, no hand for it)
+		buildSlap(character, hand, isR6)
+	end
 	buildSnack(character, hand, isR6)
 	for item, fn in propBuilders do
 		local ok, err = pcall(fn, character, hand, isR6)

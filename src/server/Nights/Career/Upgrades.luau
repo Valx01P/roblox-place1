@@ -670,6 +670,9 @@ function Upgrades.debug(d: { [string]: any })
 	--   econ reload legacy   the same without its Career.Rounds, as a record from before the
 	--                        rounds were counted: every gun of theirs comes back full
 	--   econ new             a brand-new player: no record, the starting coins and kit
+	--   econ load <json>     a record written out as JSON (what a save holds: Coins, Trolls, Gear,
+	--                        Ammo, Career), loaded as the next session would: what a save would
+	--                        write back after it (an old record's keys, kept or not)
 	--   econ prices          every price, old → new
 	--   econ ammo            every gun's magazine, reload, rate, box, price and the most it carries
 	--   econ rounds          what's in each gun of theirs: magazine / reserve
@@ -728,6 +731,17 @@ function Upgrades.debug(d: { [string]: any })
 			end
 			settle()
 			return "a new player: " .. Http:JSONEncode(Game.Data.debugRecord(player))
+		elseif what == "load" then
+			local text = string.match(tostring(arg or ""), "^%s*%S+%s+(.+)$")
+			local ok, saved = pcall(Http.JSONDecode, Http, text or "")
+			if not ok or typeof(saved) ~= "table" then
+				return 'econ load <json>, e.g. econ load {"Coins":500,"Career":{"Lives":2}}'
+			end
+			if not Game.Data.debugReload(player, saved) then
+				return "refused: this session is saved to the data store"
+			end
+			settle()
+			return "loaded: " .. Http:JSONEncode(Game.Data.debugRecord(player))
 		elseif what == "prices" then
 			local out = {}
 			local function row(name: string, was: any, now: any)
@@ -809,7 +823,7 @@ function Upgrades.debug(d: { [string]: any })
 				Game.Data.coins(player)
 			)
 		elseif what ~= "" then
-			return "econ [record | reload | new | prices | ammo | rounds | restock | buy <Kind> <Id> [count]]"
+			return "econ [record | reload | new | load <json> | prices | ammo | rounds | restock | buy <Kind> <Id> [count]]"
 		end
 		local kit = {}
 		for _, k in Shared.kitList(player) do

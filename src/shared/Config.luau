@@ -375,6 +375,16 @@ Config.Rewards = {
 }
 
 -- Trolls ------------------------------------------------------------------------------------------
+-- 2026-12-15, the owner: "also in the game lobby, remove the slap, scare and fart, those are
+-- vestigial" (they came with the horror game this one was split from). `false`: the three pranks
+-- are out of the game as played. Config.Shop is empty, so nothing built from it exists: no square
+-- for them on the hotbar (the lobby's or a job's), no buy card (UI/Confirm), no PRANKS section at
+-- the truck's computer (client Career/Session), no hotbar item to hold, nothing for server/Trolls
+-- to sell or use. The rows below are kept as Config.Pranks. A save that holds charges keeps them,
+-- untouched and unused: server/Data's keptTrolls writes back what it read, as it does for the
+-- horror game's Bigfoot. The Robux coin packs (Config.CoinPacks, server/Trolls.processReceipt)
+-- are not pranks and are not touched by this. `true`: the pranks exactly as they were.
+Config.LobbyPranks = false
 -- Three consumable trolls bought with coins. They sit on the hotbar past the divider, owned or
 -- not (keys 1-9): pick one, click to use it, and each use spends a charge (a miss doesn't).
 -- Picking or using one with no charges left asks to buy a pack (UI/Confirm: no shop window).
@@ -425,6 +435,10 @@ Config.Shop = {
 		Noise = 400, -- studs heard (minions too); in a round the monster also rushes to the spot
 	},
 }
+Config.Pranks = Config.Shop -- (the rows, whatever the switch says)
+if not Config.LobbyPranks then
+	Config.Shop = {}
+end
 Config.TrollMaxCharges = 99 -- per troll (a troll's own MaxCharges, if lower, caps it)
 
 -- A troll's charge cap (its MaxCharges, else Config.TrollMaxCharges).

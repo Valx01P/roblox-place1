@@ -1,5 +1,9 @@
 -- The trolls, server side: three consumable pranks bought with coins (Config.Shop), through the
 -- buy confirm (client UI/Confirm: no shop window).
+-- 2026-12-15: Config.LobbyPranks = false takes them out of the game (the owner: "remove the slap,
+-- scare and fart, those are vestigial"). Config.Shop is then empty: `byId` below has nothing in
+-- it, so Trolls.use, Trolls.buy and Trolls.grant know no id and do nothing, and no use is
+-- registered with Items. The Robux seam at this file's foot does not depend on it.
 --   Slap       knocks the friend in front of you off their feet for a moment. Loud.
 --   Jumpscare  a screaming face on one nearby friend's screen (theirs only).
 --   Fart       a loud fart at your feet. In a round the monster hears it at once and rushes there.

@@ -454,7 +454,11 @@ end
 
 local SITE = "LATE SHIFT SUPPLY"
 local HOST = "lateshift-supply.example"
-local SECTIONS = { "UPGRADES", "GEAR", "WEAPONS", "PRANKS" }
+-- (PRANKS only while there are pranks to sell: Config.LobbyPranks off, Config.Shop is empty and
+-- the store has three sections, no empty fourth.)
+local SECTIONS = if #Config.Shop > 0
+	then { "UPGRADES", "GEAR", "WEAPONS", "PRANKS" }
+	else { "UPGRADES", "GEAR", "WEAPONS" }
 local STORE_W, STORE_H = 1000, 680
 local STORE_SCALE_MIN, STORE_SCALE_MAX = 0.45, 1.3 -- (it grows on a big screen: bigger words)
 local SITE_PAD_L, SITE_PAD_R = 20, 16
@@ -1589,7 +1593,8 @@ local function buildShop()
 	-- Pranks: the trolls a Career round can use (Config.trollAvailable: never another night's own,
 	-- like the Bigfoot), the same packs for the same price. The button orders the biggest pack you
 	-- can pay for that fits under its cap (as the buy confirm did).
-	local pranks = section(body, "PRANKS")
+	-- (Config.LobbyPranks off: Config.Shop is empty, so no section and nothing below to list.)
+	local pranks = if #Config.Shop > 0 then section(body, "PRANKS") else nil :: any
 	for i, troll in Config.Shop do
 		local opts = {
 			name = troll.Title or troll.Name,
