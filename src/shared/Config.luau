@@ -702,6 +702,30 @@ Config.Guns = {
 		Kick = 1.2,
 	},
 }
+-- 2026-12-15, the owner: "i think the laser rifle has a higher fire rate the the minigun, but i
+-- like the laser rifle firerate, so increase the miniguns firerate to higher and more direction,
+-- bigger spread", then "i meant the laser minigun should be faster than the laser rifle" and
+-- "likewise the regular minigun should be faster than the ak47". (The laser minigun's own row
+-- and switch: Shared.Nights.Career's LASER_MINIGUN_FAST.)
+-- Held down, a gun fires on the first frame its Cooldown is up (UI/Hotbar), so at 60 frames a
+-- second the AK-47's 0.11 s is a round every 7 frames, 8.6 a second, and the minigun's 0.07 was a
+-- tick every 5, 12 a second: hardly quicker to the eye and the ear, for all that a tick is two
+-- rounds. MINIGUN_FAST: its ticks come every Cooldown here (3 frames at 60: 20 a second, 25 at
+-- the most on a faster screen; two rounds each still, so 40 to 50 rounds a second where it was 24
+-- to 29), and each round goes up to Spread degrees off the look (4.5 as built: a round up to 6
+-- studs off the crosshair at 50, where it was 4). What a round does, the spin-up, the weight and
+-- the noise are as they were. And it holds as many seconds of that as it did: a belt of 2,000
+-- (1,200) in drums of 500 (AmmoMag: Economy's AMMO gives it that in place of its own 300).
+-- false: the row above, untouched.
+local MINIGUN_FAST = true
+if MINIGUN_FAST then
+	local m = Config.Guns.Minigun
+	m.Cooldown = 0.04
+	m.Spread = 7
+	m.Rounds = 2000
+	m.Belt = 2000
+	m.AmmoMag = 500
+end
 -- The hotbar's order (and the Career board's WEAPONS, and what Data saves).
 Config.Gear = {
 	Config.Guns.Pistol,

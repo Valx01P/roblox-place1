@@ -613,6 +613,30 @@ for _, row in ARSENAL_GUNS do
 		end
 	end
 end
+-- 2026-12-15, the owner: "i think the laser rifle has a higher fire rate the the minigun, but i
+-- like the laser rifle firerate, so increase the miniguns firerate to higher and more direction,
+-- bigger spread", then: "i meant the laser minigun should be faster than the laser rifle". Held
+-- down, a gun fires on the first frame its Cooldown is up (UI/Hotbar): at 60 frames a second the
+-- laser auto rifle's 0.055 s is a bolt every 4 frames, 15 a second, and the laser minigun's 0.07
+-- was a tick every 5, 12 a second. LASER_MINIGUN_FAST: a tick every 0.04 s (3 frames at 60: 20 a
+-- second, 25 at the most on a faster screen), four bolts each as before, so 80 to 100 bolts a
+-- second where it was 48 to 57; each bolt up to 5 degrees off the look (3 as built). What a bolt
+-- does, the spin-up and the weight are as they were. And it holds as many seconds of that as it
+-- did: 1,300 bolts (800) in cells of 650 (AmmoMag: Economy's AMMO gives it that in place of its
+-- own 400). false: the row as it was. (The minigun's: Shared.Config's MINIGUN_FAST.)
+local LASER_MINIGUN_FAST = true
+if LASER_MINIGUN_FAST then
+	for _, row in ARSENAL_GUNS do
+		if row.Id == "LaserMinigun" then
+			row.Cooldown = 0.04
+			row.Spread = 5
+			row.Rounds = 1300
+			row.Belt = 1300
+			row.AmmoMag = 650
+			row.Description = (string.gsub(row.Description, "800 bolts", "1300 bolts"))
+		end
+	end
+end
 -- The plasma grenade: thrown as the grenade is (the same arc, fuse and hand), lit green, its blast
 -- Scale times the grenade's in reach and in what it does to a creature (Grenades.explode's scale:
 -- people dead within 14 studs, flat within 28; a creature 16 at its middle; you, 0.7 of your health

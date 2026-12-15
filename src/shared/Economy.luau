@@ -213,10 +213,10 @@ local AMMO: { [string]: any } = {
 		Hint = "Click: lob napalm · hold: keeps lobbing · aim high to reach far · R: change the tank",
 	},
 	Minigun = {
-		Mag = 300, -- (ten and a half seconds of it turning)
+		Mag = 300, -- (ten and a half seconds of it turning; Config's MINIGUN_FAST: 500, its AmmoMag)
 		Reload = 4,
 		Description = "Six barrels on a motor. Hold to spin it up, then nothing stands in front of it. "
-			.. "Heavy: you walk slow with it. 300 rounds a drum. Heard across town.",
+			.. "Heavy: you walk slow with it. {mag} rounds a drum. Heard across town.",
 		Hint = "Hold click: spin up, then fire · R: change the drum · heavy · LOUD",
 	},
 	FireStaff = {
@@ -248,7 +248,9 @@ function Economy.arm(gun: any, gap: number)
 	end
 	local row = AMMO[gun.Id] or {}
 	if typeof(gun.Mag) ~= "number" then
-		gun.Mag = row.Mag or 1
+		-- (AmmoMag: a row's own say in what AMMO gives it, where its rate of fire was changed
+		-- after these were sized: the two miniguns.)
+		gun.Mag = if typeof(gun.AmmoMag) == "number" then gun.AmmoMag else row.Mag or 1
 		gun.Reload = row.Reload or 2
 		gun.MagNew = true
 	end
@@ -261,6 +263,7 @@ function Economy.arm(gun: any, gap: number)
 	end
 	-- ("24 a job." was what a job's start handed out: it's the most the gun carries now.)
 	gun.Description = (string.gsub(gun.Description or "", "(%d+) (%a* ?)a job%.", "%1 %2at the most."))
+	gun.Description = (string.gsub(gun.Description, "{mag}", tostring(gun.Mag)))
 	local burst = if gun.SpinUp then math.max(1, gun.Pellets or 1) else 1
 	local reload = if typeof(gun.Reload) == "number" then gun.Reload else 0
 	local rate = 60 * gun.Mag / (gun.Mag / burst * math.max(gap, 0.01) + reload)
