@@ -6316,3 +6316,27 @@ switch.
   40 s. Not tried: two players, a real spawn landing inside the 60 studs (the agent's
   counter stayed 0). Debug: `night bigfoot near [studs]`, `night bigfoot crowd [studs]`.
   `false`: what he called stays out all night.
+- **Each place's loot suits the place** (`LOOT_REALISTIC = true`, `src/shared/Nights/Career.luau`;
+  the tables and rules in `src/server/Nights/Career/LootPlaces.luau`, the looks of the 14 new
+  kinds in `LootLooks/Goods.luau`, hooks in `Loot.luau` and the shops' builders; agent,
+  commits `2cf3f1c` and `a61c63a`). The owner: "why does the gas station just have money on
+  the shelves". What the audit found: shop shelves drew from one mix, a quarter of it cash,
+  and each shop's register was decoration; homes drew a fifth of their picks from any room.
+  Now a shop's shelves hold goods (the gas station: snacks, batteries, motor oil, phone
+  chargers, jumper cables, socket sets, drinks in the cooler, gift cards at the counter),
+  the money is in the register (which is now the loot, always there), on a back-room desk
+  or in a safe (the gas station gets a small one), each boutique display and tech table
+  stocks its own kind, the jewelry cases hold only jewelry, the police station holds police
+  gear (radios, handcuffs, body armor, riot helmets, two riot shields) and evidence, and a
+  home's things stay in their rooms (money only on a nightstand, dresser, desk, vanity or
+  shelf; TVs on TV stands). What each place pays stays within about 10% of before over
+  three towns (the whole town +0.7%; one rich house came out +29% in one town, not chased).
+  No cigarettes or lottery tickets: the no regulated content rule (2026-12-12) stands. Seen
+  live by the lead in one town: the gas station's 30 pieces were goods on the shelves and
+  cooler, gift cards and a burner phone at the counter, the till ($97) at the register, a
+  phone and a wallet on the back desk, one safe, and no cash on a shelf; console clean. The
+  agent bagged the new kinds with E, carried a riot shield and sold eight pieces. Not
+  tried: the mansion, abandoned house and apartments walked (audit numbers only), a shop
+  safe opened live, two players, residents reacting in homes. Recommended, not built: a
+  locked police armoury, dressing for the gas station's plain shelf slabs, money in drawers.
+  Debug: `night career loot "audit [<id or kind>]"`. `false`: the old mix, to the dollar.
