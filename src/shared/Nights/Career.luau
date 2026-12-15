@@ -34,6 +34,13 @@ local SCOOTER_TRICKS_SIMPLE = true
 -- It builds on SCOOTER_TRICKS_SIMPLE (off with it). `false`: as it was, a press mid-trick does
 -- nothing and the next trick waits for the first to come round.
 local SCOOTER_TRICK_CHAIN = true
+-- The scooter at base camp (2026-12-15, the owner: "also you should be able to use your scooter at
+-- base camp"). Ridden round the yard as on a job: the same square, the same click, the same jumps
+-- and tricks. There a throw takes no health, nobody ridden into is knocked down and nothing hears
+-- it; E at the job board, the truck's computer, the truck leaving and the way back to the lobby
+-- each take you off it first (server Career/Scooter: AT_BASE). The one switch for it. `false`: as
+-- it was, on a job only, and at base a click says "Not here. It's for the job."
+local SCOOTER_AT_BASE = true
 
 -- The rotor pack (2026-12-14, the owner: "also another cool thing the player might buy, like the
 -- scooter, is a backpack with a helicopter propeller and you can use it to fly like the pure oxygen
@@ -2336,6 +2343,7 @@ return {
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
 	ScooterTrickChain = SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN, -- (Space mid-trick: the other trick)
+	ScooterAtBase = SCOOTER_AT_BASE, -- (ridden at base camp too: server Career/Scooter)
 	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
 	PoliceTasers = POLICE_TASERS, -- (tiers 1 and 2 carry a taser: server Career/Taser)
 	Town = TOWN, -- (the night's own ground: the box a flight is kept in)

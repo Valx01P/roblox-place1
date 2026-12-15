@@ -20,6 +20,8 @@
 -- cuffed, knocked over (Ragdoll), in a cutscene, crawling, at the computer, on 100% oxygen, both
 -- hands on something (CarryingHeavy, or anything held: grab something and you hop off for it),
 -- dead, a new body, out of the heist (CareerPhase), gone. The bag on your back still works.
+--   At base camp too (AT_BASE below, 2026-12-15): ridden round the yard as on a job, and there
+-- nothing it does hurts anyone or is heard.
 --   The rider's client says what it ran into ("Drive" { career = "Scooter", act, ... }):
 --     crash  a wall or a car at CRASH studs/s or more, head on (a creature at CREATURE): thrown
 --            over the bars (Items.ragdoll), a little hurt. The creature takes a blow and reels
@@ -126,6 +128,21 @@ local QUIET = Color3.fromRGB(214, 206, 186)
 local STEP_OFF = { off = true, ["put away"] = true, ["hands full"] = true }
 local BLOCKERS =
 	{ "Hidden", "Ragdoll", "CareerDowned", "CareerCuffing", "Grabbed", "Crawling", "InCutscene", "AtComputer" }
+-- At base camp (2026-12-15, the owner: "also you should be able to use your scooter at base
+-- camp"; shared Nights/Career's SCOOTER_AT_BASE, the one switch: false, as it was, a job only
+-- and "Not here. It's for the job."). All that kept it off the yard was `allowed` below: the
+-- square's on the hotbar there already, and the rider's client never asked where it was. So the
+-- same click, the same ride, jumps and tricks. What's different in the yard (`gentle`):
+--   • a throw (a crash, a bail, into someone) takes no health: thrown all the same, and down
+--     as long (on a job it's 4 to 15 of it, back at the game's 1 a second);
+--   • a crew mate ridden into isn't knocked down: the rider alone comes off, as off a wall;
+--   • it makes no noise for anything to hear (the standing rule: nothing comes to base).
+-- Off it cleanly (no stumble, whatever the pace) for the yard's own things: E at the job board
+-- (its panel's a free cursor), the truck's computer and its stool (AtComputer, the seat: as on
+-- a job), the truck leaving (a job's start: Scooter.start, with everyone held still under the
+-- black) and the way back to the lobby (no longer Alive in the round). Home at 7 AM it's
+-- folded before the fade, as it was (phase "Return").
+local AT_BASE = Shared.ScooterAtBase == true
 
 -- The model, in the ground frame under the body (studs; X right, Y up, -Z forward). The client's
 -- copy of DECK_TOP is where the feet stand.
@@ -190,6 +207,7 @@ local lastAct: { [Player]: number } = {}
 local lastTrick: { [Player]: number } = {}
 local lastSaid: { [Player]: number } = {}
 local lastWhat: { [Player]: string } = {}
+local heard: { [Player]: number } = {} -- (how many noises each rider's made: `career scooter info`)
 local siblings: { [string]: any } = {}
 
 -- Helpers ------------------------------------------------------------------------------------------
@@ -220,12 +238,22 @@ local function inCareer(): boolean
 end
 
 -- On it allowed here: a heist (or a test ride from `career ride`, anywhere in the session).
+-- AT_BASE: and base camp, by the GameState's own word for it (Session.phase reads "Base" with
+-- no session on as well: back in the lobby after one, where GameState's CareerPhase is nil).
 local function allowed(p: Player): boolean
 	if not inCareer() then
 		return false
 	end
 	local ph = phase()
-	return ph == "Heist" or (anywhere[p] == true and ph ~= nil)
+	return ph == "Heist"
+		or (AT_BASE and ph == "Base" and Net.gameState():GetAttribute("CareerPhase") == "Base")
+		or (anywhere[p] == true and ph ~= nil)
+end
+
+-- Off a job with AT_BASE (the yard): a throw takes no health, nobody else is knocked down and
+-- nothing hears it.
+local function gentle(): boolean
+	return AT_BASE and phase() ~= "Heist"
 end
 
 local function bodyOf(p: Player): (Model?, Humanoid?, BasePart?)
@@ -265,6 +293,9 @@ end
 local function noise(pos: Vector3, radius: number, kind: string, p: Player?)
 	if Game and Game.Noise then
 		Game.Noise.emit(pos, radius, kind, p)
+		if p then
+			heard[p] = (heard[p] or 0) + 1
+		end
 	end
 end
 
@@ -851,10 +882,14 @@ local function mount(p: Player, forced: boolean?): (boolean, string)
 		return false, "no body"
 	end
 	if not allowed(p) then
-		if not forced then
+		-- (AT_BASE: that leaves the fade home, with nothing to say.)
+		if not forced and not AT_BASE then
 			say(p, "Not here. It's for the job.")
 		end
-		return false, "not on a heist (career phase Heist first, or `career ride`)"
+		return false,
+			if AT_BASE
+				then "not on a heist or at base (the fade home, or no session: `career ride`)"
+				else "not on a heist (career phase Heist first, or `career ride`)"
 	end
 	local why = blocked(p, h, root)
 	if why then
@@ -948,8 +983,11 @@ local function throwOff(p: Player, r: Ride, speed: number, dir: Vector3, hurt: n
 		return -- (barely moving: off it, no tumble)
 	end
 	sfx("CareerThud", root.Position, { Volume = 0.6, RollOffMaxDistance = 70 })
-	noise(root.Position, CRASH_NOISE, "Crash", p)
-	local amount = math.floor(math.min(hurt, h.Health - 1))
+	local soft = gentle() -- (base camp: no harm in it, and nothing hears it)
+	if not soft then
+		noise(root.Position, CRASH_NOISE, "Crash", p)
+	end
+	local amount = if soft then 0 else math.floor(math.min(hurt, h.Health - 1))
 	if amount >= 1 then
 		h:TakeDamage(amount)
 	end
@@ -1070,7 +1108,8 @@ local function onHit(p: Player, r: Ride, value: any)
 			and victim ~= p
 			and victim.Character
 			and victim.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if victim and vr and (vr.Position - root.Position).Magnitude < reach and Game.Items then
+		-- (Not at base camp, `gentle`: the rider alone comes off.)
+		if victim and vr and (vr.Position - root.Position).Magnitude < reach and Game.Items and not gentle() then
 			local away = flat(vr.Position - root.Position) or way
 			local impulse = way * (speed * 0.7) + away * 10 + Vector3.new(0, 18 + speed * 0.2, 0)
 			knocked = if Game.Brawl and Game.Brawl.on()
@@ -1185,7 +1224,7 @@ local function keep(r: Ride, p: Player, t: number, dt: number)
 	elseif r.stillAt and s >= FAST then
 		r.toFast, r.stillAt = t - r.stillAt, nil -- (0 to 50, for `career scooter speed`)
 	end
-	if s > 4 and t >= r.noiseAt then
+	if s > 4 and t >= r.noiseAt and not gentle() then
 		r.noiseAt = t + NOISE_EVERY
 		noise(rootPart.Position, WHINE_MIN + (WHINE_MAX - WHINE_MIN) * math.clamp(s / TOP, 0, 1), "Scooter", p)
 	end
@@ -1231,9 +1270,17 @@ function Scooter.init(game_: any, _out: any?, context: any?)
 			end
 		end
 	end)
+	-- (AT_BASE: E at the job board in the truck. Its panel frees the cursor, the hotbar's clicks
+	-- stop with it and there'd be no folding it: off it first, whatever the pace.)
+	local board = AT_BASE and ctx and typeof(ctx.base) == "table" and ctx.base.jobPrompt
+	if typeof(board) == "Instance" and board:IsA("ProximityPrompt") then
+		board.Triggered:Connect(function(p)
+			dismount(p, "the job board")
+		end)
+	end
 	Players.PlayerRemoving:Connect(function(p)
 		dismount(p, "gone")
-		anywhere[p], lastAct[p], lastTrick[p], lastSaid[p], lastWhat[p] = nil, nil, nil, nil, nil
+		anywhere[p], lastAct[p], lastTrick[p], lastSaid[p], lastWhat[p], heard[p] = nil, nil, nil, nil, nil, nil
 	end)
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
@@ -1327,10 +1374,24 @@ local function info(p: Player): string
 	else
 		table.insert(
 			lines,
-			"not riding" .. (if allowed(p) then "" else " (not allowed here: a heist, or `career ride`)")
+			"not riding"
+				.. (
+					if allowed(p)
+						then ""
+						elseif AT_BASE then " (not allowed here: a heist or base camp, or `career ride`)"
+						else " (not allowed here: a heist, or `career ride`)"
+				)
 		)
 	end
 	table.insert(lines, "last: " .. (lastWhat[p] or "nothing yet"))
+	table.insert(
+		lines,
+		string.format(
+			"noises made (the motor, a crash, the light, someone knocked down): %d%s",
+			heard[p] or 0,
+			if gentle() then " · none here: base camp" else ""
+		)
+	)
 	table.insert(
 		lines,
 		string.format(
@@ -1441,7 +1502,9 @@ function Scooter.debug(d: { [string]: any })
 		if Game.Items then
 			Game.Items.equip(player, ITEM)
 		end
-		return "the scooter is yours (brought, in your hands): click to ride on a heist, or `career ride`"
+		return if AT_BASE
+			then "the scooter is yours (brought, in your hands): click to ride, on a heist or at base camp, or `career ride`"
+			else "the scooter is yours (brought, in your hands): click to ride on a heist, or `career ride`"
 	end
 	d.ride = function(player: Player, arg: any): string
 		if string.lower(tostring(arg or "")) == "off" then
