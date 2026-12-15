@@ -5772,3 +5772,20 @@ switch.
   tried: the Tesla gun, the prism laser, the caster, the lance and the laser minigun under
   the real trigger with the switch on; a player who is not a tester. `false`: the arsenal's
   guns keep to their cells, as they did.
+- **The arsenal's guns fire twice as fast** (`ARSENAL_RATE = 2`, after the rows of
+  `ARSENAL_GUNS` in `src/shared/Nights/Career.luau`; lead, 2026-12-14). The owner: "also
+  ideally, we want the fire rate up on these". Every row's `Cooldown`, `Hold` (the button
+  held down) and `Charge` are divided by it; the laser minigun, which already fires a tick
+  every 0.07 s, puts out that many times the bolts a tick (`Pellets` 2 to 4). Its 0.6 s
+  spin-up and what a shot does are as they were, and the police's own of these weapons have
+  their own numbers. Now: Tesla gun a discharge every 0.75 s after 0.3 s of charge (1.5 and
+  0.6), prism laser 0.3 s (0.6), caster a volley every 0.55 s (1.1), lance 0.45 s after
+  0.125 s (0.9 and 0.25), rocket launcher 0.5 s (1), bomb launcher 1.6 s after 1.25 s of
+  charge (3.2 and 2.5), laser rifle 0.055 s (0.11). For everyone, not only testers; a player
+  who is not one spends his cells that much sooner. Measured in the lead's window with the
+  real trigger held 4 s each (endless ammunition on): laser rifle 60 bolts (15 a second; it
+  was 9), rockets 8, Tesla 6 discharges, prism 14 shots (84 rays), caster 8 volleys (24
+  bursts), lance 9 strikes, laser minigun 168 bolts; the bomb launcher held 5 s charged,
+  threw and set off 4 bombs; the console was clean. Not tried: any of them against a target
+  at the new rate, the weight of 15 to 40 shots a second from several players at once. `1`:
+  every rate as it was first built (the numbers in the rows).
