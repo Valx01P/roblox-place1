@@ -61,6 +61,12 @@ local PACKS_RAM = true
 -- `false`: none of it exists: no row, no store line, nothing in any kit or on any hotbar, and no
 -- line of Career/Arsenal runs.
 local ARSENAL = true
+-- 2026-12-14, the owner: "also it'd be cool of the plasma guns when shot split into smaller parts
+-- or something crazy, or lasers split into multiple other beams". The plasma and laser weapons'
+-- shots break up where they land (server and client Career/ArsenalSplit; what each breaks into:
+-- ARSENAL_SPLITS, under the rows). Only a player's: the police's own of these don't. `false`:
+-- every shot exactly as it was, and no line of Career/ArsenalSplit runs.
+local ARSENAL_SPLIT = true
 -- The casings dressed for the hand that holds them (server Career/Arsenal's `dress`: the receiver's
 -- and the stock's tops rounded over, a ribbed rail, three small lights in the gun's own colour):
 -- under your eye in first person the police's part-built guns were two plain boxes. `false`: the
@@ -484,6 +490,65 @@ local ARSENAL_GRENADE = {
 	pack = 2,
 	price = 600,
 	cap = 4,
+}
+-- What each shot breaks into (ARSENAL_SPLIT), by the gun's Id (the plasma grenade by its own). A
+-- fragment is its parent's shot again, smaller: it lands through the same code, on a copy of the
+-- parent's row with Share of its Damage, HeadDamage, CarDamage and StunHit and half its knock,
+-- and it never breaks again. An officer without plate dies of a fragment as of any round; plate
+-- takes the fragment's own Damage; a blast is a blast to plate, whatever its size.
+local ARSENAL_SPLITS = {
+	-- The laser auto rifle: where a bolt lands on anything, Beams thinner beams leave that spot
+	-- about the bolt's reflection off it (up to Fan degrees from it), Reach studs each or to the
+	-- first thing, each a round of Share of the bolt's (0.5; 1 to the head). Never on its own
+	-- shooter, nor again on what the bolt just struck.
+	LaserRifle = { Beams = 3, Fan = 25, Reach = 40, Share = 0.4 },
+	-- The laser minigun: the same of PerTick of the bolts that leave each tick (one in four at
+	-- ARSENAL_RATE 2: the one that's drawn), a round of 0.25 each.
+	LaserMinigun = { Beams = 2, Fan = 30, Reach = 40, Share = 0.5, PerTick = 1 },
+	-- The prism laser: each ray breaks once more where it lands, and so does the whole beam
+	-- landing short of its break: Beams beams in the ray's own colour, a round of 0.5 each.
+	PrismLaser = { Beams = 2, Fan = 22, Reach = 20, Share = 0.5 },
+	-- The plasma caster: a bolt's burst throws Shards shards, spread round the way out of what it
+	-- struck (Cone degrees off it, tipped Up), at Speed studs a second falling at Fall. Each
+	-- bursts on the first thing it meets or ReachMin to ReachMax studs on: Burst of the bolt's
+	-- reach (3 studs), Share of its damage (1; a car 6.7; you, under 3% of your health at its
+	-- middle).
+	PlasmaCaster = {
+		Shards = 4,
+		Cone = 62,
+		Up = 0.25,
+		Speed = 42,
+		Fall = 28,
+		ReachMin = 10,
+		ReachMax = 14,
+		Burst = 0.5,
+		Share = 1 / 3,
+	},
+	-- The plasma bomb launcher: its blast throws Bomblets bomblets out in a ring, each AirMin to
+	-- AirMax seconds in the air (falling at Fall) to come down Out studs away (± OutSpread), where
+	-- it goes off: a blast Radius studs wide to a player (Centre of your health at its middle,
+	-- nothing at its rim), two thirds of a grenade's to everything else, Share of the bomb's
+	-- CarDamage to a car it lands on (40), and no fire. Out + OutSpread + Radius is the bomb's
+	-- own 26 studs: nothing of them reaches where the bomb didn't. The bomb's charged on the move
+	-- now (BOMB_CHARGE_MOVING), so its thrower may be running at it: one who was clear of the
+	-- bomb and runs in under them takes one bomblet's (a player a blast caught can't be caught
+	-- again for 1.5 s, Career/Grenades' own grace: longer than they fly, so the bomb's own
+	-- victims aren't theirs).
+	PlasmaBomb = {
+		Bomblets = 6,
+		Out = 16,
+		OutSpread = 2,
+		AirMin = 0.85,
+		AirMax = 1.25,
+		Fall = 60,
+		Radius = 8,
+		Centre = 0.45,
+		Share = 0.2,
+	},
+	-- The plasma grenade, a cluster: its blast throws Charges charges out Out studs (± OutSpread),
+	-- AirMin to AirMax seconds in the air, and each goes off where it lands as a plasma grenade
+	-- Scale the size (a player reached to 7 studs: all of it inside the grenade's own 24).
+	PlasmaGrenade = { Charges = 4, Out = 10, OutSpread = 2, AirMin = 0.55, AirMax = 0.8, Fall = 60, Scale = 0.6 },
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
@@ -1937,6 +2002,8 @@ return {
 	-- (ARSENAL: its guns' rows, for Config to take in as its own, and its numbers for Career/Arsenal.)
 	GunRows = ARSENAL_GUNS,
 	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS, Grenade = ARSENAL_GRENADE, Dress = ARSENAL_DRESS } else nil,
+	-- (ARSENAL_SPLIT: what the arsenal's shots break into, for Career/ArsenalSplit; nil with it off.)
+	ArsenalSplits = if ARSENAL and ARSENAL_SPLIT then ARSENAL_SPLITS else nil,
 	GunById = GUN_BY_ID,
 	headlamp = headlamp,
 	kitOn = kitOn,

@@ -46,6 +46,7 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Armed = require(script.Parent.Armed)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
+local Split = require(script.Parent.ArsenalSplit) -- (ARSENAL_SPLIT: the shots breaking up)
 
 local Arsenal = {}
 
@@ -682,6 +683,7 @@ local function step(dt: number)
 end
 
 -- opts: { life, gravity?, look ("plasma" | "rocket" | "bomb"), onEnd(pos, hit?, dir) }
+-- (opts.channel: the event it's drawn off, when it isn't Career/Energy's: Career/ArsenalSplit's.)
 local function launch(by: Player, row: any, from: Vector3, vel: Vector3, opts: { [string]: any })
 	shotSeq -= 1
 	shots[shotSeq] = {
@@ -694,7 +696,8 @@ local function launch(by: Player, row: any, from: Vector3, vel: Vector3, opts: {
 		onEnd = opts.onEnd,
 		job = job,
 	}
-	Net.Event:FireAllClients("CareerEnergy", "shot", shotSeq, from, vel, opts.gravity or 0, opts.life, opts.look)
+	local channel = opts.channel or "CareerEnergy"
+	Net.Event:FireAllClients(channel, "shot", shotSeq, from, vel, opts.gravity or 0, opts.life, opts.look)
 	if not stepConn then
 		stepConn = RunService.Heartbeat:Connect(step)
 	end
@@ -746,6 +749,7 @@ local function lasers(player: Player, row: any, from: Vector3, look: Vector3, li
 		if live and hit and row.Burn and rng:NextNumber() < row.Burn then
 			sear(player, row, hit, from)
 		end
+		Split.laser(player, row, i, hit, dir, live)
 	end
 	if live then
 		noise(from, row.Noise, player)
@@ -766,9 +770,13 @@ local function prism(player: Player, row: any, from: Vector3, look: Vector3, liv
 		end
 		used("prism beams whole")
 		Net.Event:FireAllClients("CareerEnergy", "prism", start, stopped.position, {}, {})
+		local broken = Split.batch(row)
+		Split.ray(broken, player, row, stopped, look, live, 7)
+		Split.send(broken)
 	else
 		local split = from + look * row.Split
 		local ends, landed = {}, {}
+		local broken = Split.batch(row)
 		for i = 1, row.Rays do
 			local yaw = (i - (row.Rays + 1) / 2) / row.Rays * 2 * row.RayFan + rng:NextNumber(-1.5, 1.5)
 			local dir = swung(look, yaw, rng:NextNumber(-row.RayPitch, row.RayPitch))
@@ -779,9 +787,11 @@ local function prism(player: Player, row: any, from: Vector3, look: Vector3, liv
 			if landed[i] then
 				used("prism rays landed")
 			end
+			Split.ray(broken, player, row, hit, dir, live, i)
 		end
 		used("prism rays", row.Rays)
 		Net.Event:FireAllClients("CareerEnergy", "prism", start, split, ends, landed)
+		Split.send(broken)
 	end
 	if live then
 		noise(from, row.Noise, player)
@@ -794,7 +804,9 @@ end
 local function burst(player: Player, row: any, pos: Vector3, hit: any, dir: Vector3, live: boolean)
 	local at = pos - dir * 0.5 -- (off what it struck)
 	local radius = row.Burst
-	Net.Event:FireAllClients("CareerEnergy", "burst", at, radius, "plasma")
+	-- (A shard's, row.Fragment: drawn smaller, by client Career/ArsenalSplit.)
+	Net.Event:FireAllClients(if row.Fragment then "CareerArsenal" else "CareerEnergy", "burst", at, radius, "plasma")
+	Split.shards(player, row, at, hit, dir, live)
 	if not live then
 		return
 	end
@@ -1121,7 +1133,9 @@ local function greenFire(player: Player, row: any, pos: Vector3)
 end
 
 local function goOff(player: Player, row: any, pos: Vector3, hit: any, live: boolean)
-	Net.Event:FireAllClients("CareerEnergy", "bomb", pos, row.BlastRadius)
+	-- (A bomblet's, row.Fragment: the plasma grenade's burst, not the bomb's.)
+	Net.Event:FireAllClients("CareerEnergy", if row.Fragment then "plasma" else "bomb", pos, row.BlastRadius)
+	Split.bomblets(player, row, pos, live)
 	if not live then
 		return
 	end
@@ -1302,6 +1316,17 @@ end
 
 -- The plasma grenade ---------------------------------------------------------------------------------------
 
+-- A plasma grenade's blast at `at`, `scale` times the grenade's (its cluster's charges go off by
+-- the same: Career/ArsenalSplit).
+local function plasmaBlast(player: Player, at: Vector3, scale: number)
+	local Grenades = sibling("Grenades")
+	if not Grenades then
+		return
+	end
+	Grenades.explode(at, player, { scale = scale })
+	Net.Event:FireAllClients("CareerEnergy", "plasma", at, (Grenades.PlayerRadius or 12) * scale)
+end
+
 -- A throw, checked as the grenade's is (Career/Grenades): on a job, on your feet, it's in your
 -- hand and there's one left.
 local function throw(player: Player, start: any, look: any): boolean
@@ -1353,12 +1378,26 @@ local function throw(player: Player, start: any, look: any): boolean
 				return
 			end
 			used("plasma grenades gone off")
-			Grenades.explode(at, player, { scale = NADE.Scale, demolish = true })
-			Net.Event:FireAllClients("CareerEnergy", "plasma", at, (Grenades.PlayerRadius or 12) * NADE.Scale)
+			plasmaBlast(player, at, NADE.Scale)
+			Split.charges(player, at)
 		end,
 	})
 	return true
 end
+
+-- (ARSENAL_SPLIT: a fragment lands through the code its parent does: Career/ArsenalSplit is handed it.)
+Split.bind({
+	game = function(): any
+		return Game
+	end,
+	named = named,
+	used = used,
+	heist = heist,
+	launch = launch,
+	burst = burst,
+	goOff = goOff,
+	blast = plasmaBlast,
+})
 
 -- API ----------------------------------------------------------------------------------------------------
 
@@ -1465,6 +1504,9 @@ end
 --                                   that gun from where you stand, the cooldown and the cell aside: down
 --                                   your look, or at the nearest of those (a charge takes its time
 --                                   first); with `studs`, as if you stood that close to it
+--   night career arsenal "frag <id> [target] [studs]"   ARSENAL_SPLIT: one fragment of that weapon's
+--                                   shot and nothing of its parent's (Career/ArsenalSplit's debug);
+--                                   <id> plasmagrenade: the grenade, for either
 --   night career arsenal near       what's within 90 studs that these can strike, and a creature's health
 --   night career arsenal fires      the game's fire patches burning now, and how many are plasma's
 
@@ -1575,6 +1617,7 @@ function Arsenal.debug(d: { [string]: any })
 					)
 				)
 			end
+			table.insert(out, Split.describe())
 			return table.concat(out, " · ")
 		elseif word == "near" then
 			local c = player.Character
@@ -1612,13 +1655,16 @@ function Arsenal.debug(d: { [string]: any })
 				end
 			end
 			return string.format("%d fire patches burning, %d of them plasma's", all, green)
-		elseif word == "fire" then
+		elseif word == "fire" or word == "frag" then
 			local id, what, studs = string.match(a, "^%a+%s+(%w+)%s*(%a*)%s*(%d*)")
 			local row = nil
 			for _, r in GUNS do
 				if id and string.lower(r.Id) == string.lower(id) then
 					row = r
 				end
+			end
+			if not row and NADE and id and string.lower(id) == string.lower(NADE.id) then
+				row = { Id = NADE.id, Arsenal = "Grenade" } -- (the plasma grenade: its blast, where a gun's shot would land)
 			end
 			local c = player.Character
 			local head = c and c:FindFirstChild("Head")
@@ -1643,7 +1689,15 @@ function Arsenal.debug(d: { [string]: any })
 			end
 			local live = heist()
 			local kind = row.Arsenal
-			if SHOTS[kind] then
+			if word == "frag" then
+				return Split.debug(player, row, from, look, goal, live)
+			elseif kind == "Grenade" then
+				local at = goal or (from + look * 30)
+				if live then
+					plasmaBlast(player, at, NADE.Scale)
+					Split.charges(player, at)
+				end
+			elseif SHOTS[kind] then
 				task.delay(row.Charge, function()
 					pcall(SHOTS[kind], player, row, from, look, live)
 				end)
