@@ -114,6 +114,48 @@ local ARSENAL_GUNS: { any } = {
 		Kick = 1.4,
 		OwnLight = true,
 	},
+	-- The prism laser. One beam to Split studs out, where it breaks into Rays rays over RayFan
+	-- degrees either side (RayPitch up or down), each RayReach studs on: every ray is a round of
+	-- Damage. Stopped before it breaks, the whole beam lands as Whole rays on what stopped it.
+	{
+		Id = "PrismLaser",
+		Arsenal = "Prism",
+		Built = "Scatter",
+		HoldAs = "Rifle",
+		Name = "PRISM",
+		Title = "Prism laser",
+		Icon = "🔆",
+		Description = "A beam that breaks into six rays a few strides out. Close past the break most "
+			.. "of them land on one target; further off they spread across a crowd. 8 shots a cell, "
+			.. "64 a job.",
+		Hint = "Click: a beam that breaks into six rays · hold: keeps firing · R: change the cell",
+		Price = 3200,
+		Only = "Career",
+		Rounds = 64,
+		Belt = 64,
+		AmmoAttr = "Cell_PrismLaser",
+		Mag = 8,
+		Reload = 2.2,
+		Cooldown = 0.6,
+		Hold = 0.6,
+		Split = 18,
+		Rays = 6,
+		RayFan = 15,
+		RayPitch = 2.5,
+		RayReach = 45,
+		Whole = 3,
+		Range = 63,
+		Damage = 1,
+		HeadDamage = 2,
+		CarDamage = 4,
+		StunHit = 0.3,
+		Noise = 240,
+		Force = 22,
+		Lift = 10,
+		Length = 3.15,
+		Kick = 1.2,
+		OwnLight = true,
+	},
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
