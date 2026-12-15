@@ -266,6 +266,7 @@ local function outside(p: Player): BasePart?
 		or riding(p)
 		or Creatures.refuge(r.Position)
 		or Creatures.shunned(p) -- (the police after them: Creatures' Keeping clear of the police)
+		or Creatures.aloft(p) -- (flying, out of reach: Creatures' Up in the air)
 	then
 		return nil
 	end

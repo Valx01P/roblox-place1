@@ -82,6 +82,10 @@
 --                                   night career shun [on | off]   (Keeping clear of the police)
 --   Creatures.shunned(player) -> boolean                  the police are after them: nothing out
 --                                   here goes for them (MONSTERS_SHUN_POLICE, by `onFoot`)
+--                                   night career aloft [on | off]  (Up in the air)
+--   Creatures.aloft(player) -> boolean                    flying, high over the ground, a moment
+--                                   now: out of reach of everything out here, and let be
+--                                   (MONSTERS_IGNORE_FLYERS, FLY_HEIGHT, FLY_DELAY, by `onFoot`)
 --   Creatures.bigger(who, dist?, debug?) -> Model?        the bigger one (BIGGER_ONE), out of the
 --                                   trees for `who`: what the first one's death brings, once a heist
 --   Creatures.tracked()  { [Model]: Info } · Creatures.alive(filter?) · Creatures.newNight()
@@ -260,12 +264,67 @@ local function shunned(p: Player): boolean
 end
 Creatures.shunned = shunned
 
+-- Up in the air (2026-12-15, the owner: "also if im flying in the air, monsters should lose
+-- interest, obviously cops wouldnt because they can shoot in the air though"). Everything out here
+-- has to get to you to hurt you, and none of it jumps or climbs. So whoever a pack or the oxygen
+-- has in the air (Shared.flying) with FLY_HEIGHT studs or more of nothing under their feet, for
+-- FLY_DELAY seconds running, is to all of it what someone in a car is: out of reach, and let be.
+--   server/Minions' Up in the air (Creatures.setup hands it `aloft`): no kind sees them, trails
+--   them, is set on them or comes to look at their noise up there. What was after them has lost
+--   them the way it loses anyone: a kind that goes by sight is after nobody and wanders about its
+--   home; a kind that trails (the grinners, the shades) gives up as on someone who got into a car,
+--   walks home and lets them be its giveUp seconds;
+--   `onFoot` below, for what this file's own brains pick by themselves: the big one's charge, who
+--   it seeks (it stops looking; they're its foe SEEK_TIME more, as anyone it loses) and a torch in
+--   its eyes, the king's packs, the walkers' sprint;
+--   the cultists after them go back to their walk;
+--   Monsters' `outside`: an encounter comes out near someone on the ground while there is one, and
+--   the teacher (server/Monster's `spared`) doesn't see or take them, and has lost them; and he
+--   doesn't come to stand under their motor (server/Monster's `aloft`: their noise up there).
+-- Under FLY_HEIGHT again, or the pack off, they're seen and heard as anyone is, from then: nothing
+-- is owed them, and nothing knows where they came down. The bigger one, whose arms still get to
+-- someone that high beside it, has them till they're over its reach (Minions asks that itself).
+-- Lower than FLY_HEIGHT it's all as it was: Minions' Out of reach (three seconds stood under
+-- them, then it paces about below and tries again half a minute on) is theirs still.
+-- The police, the guards and everyone else with a gun ask none of this: they shoot as they did.
+-- A helicopter's pilot and riders were already let be (in a seat). Nothing's said on the screen.
+-- The one switch for all of it. false: as it was.
+local MONSTERS_IGNORE_FLYERS = true
+-- Studs of air under their feet, down to whatever's there (the ground, a roof, a car). Over what
+-- gets to them standing right under: the longest bites out here but the bigger one's are the
+-- king's, 6 studs from its middle, and the big one's, 5.2 from a middle 5.8 up: someone with
+-- about 8 studs of air under them. The teacher's the longest: he takes whoever's middle is under
+-- 8 studs over his own (server/Monster), and live he took someone with 10.5 studs of air under
+-- them, and not, in 9 seconds stood under them, someone with 11.1 to 11.8. A pack climbs 45
+-- studs a second: a quarter of a second up.
+local FLY_HEIGHT = 12
+-- Seconds up there, without a break, before they're let be: taking off, or a bounce off the
+-- ground, shakes nothing off. (The best spring heels' jump, 19 studs, is over FLY_HEIGHT for half
+-- a second; and a jump isn't flying.)
+local FLY_DELAY = 1.5
+-- When each was first seen up there, os.clock (Fly.look, below: every Fly.TICK), and whoever a
+-- debug command says is (career aloft on).
+local Fly: { [string]: any } = {
+	since = setmetatable({}, { __mode = "k" }),
+	forced = setmetatable({}, { __mode = "k" }),
+}
+
+local function aloft(p: Player): boolean
+	if not MONSTERS_IGNORE_FLYERS then
+		return false
+	end
+	local since = Fly.since[p]
+	return Fly.forced[p] == true or (since ~= nil and os.clock() - since >= FLY_DELAY)
+end
+Creatures.aloft = aloft
+
 local function onFoot(p: Player): boolean
 	return Game.Survivors.isAlive(p)
 		and not p:GetAttribute("Hidden")
 		and not p:GetAttribute("CareerCuffing") -- (a cop's arresting them: nothing else goes for them)
 		and not riding(p)
 		and not shunned(p) -- (the police after them: Keeping clear of the police)
+		and not aloft(p) -- (flying, out of reach: Up in the air)
 end
 
 -- Who it's after (or trailing), and where they are.
@@ -309,6 +368,118 @@ end
 
 local function refreshRays()
 	rayParams.FilterDescendantsInstances = ignoreList()
+end
+
+-- Up in the air (the switch and its numbers are above `onFoot`): who's up there. Every Fly.TICK,
+-- whoever's flying is asked how much air is under their feet (one ray each, straight down, that
+-- stops at whatever would hold them up: not at anyone, a creature, a resident or a cop), and when
+-- they were first seen with FLY_HEIGHT of it is kept till they're seen with less, or not flying.
+-- Looked at all the time, not as a creature asks: someone who's been up a minute is out of reach
+-- of one that has only just come out. Nobody flying: no rays.
+do
+	local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+	Fly.TICK = 0.1
+	local air = RaycastParams.new()
+	air.FilterType = Enum.RaycastFilterType.Exclude
+	air.RespectCanCollide = true
+	air.IgnoreWater = true
+	local watching = false
+	local warned = 0
+
+	-- The air under `p`'s feet, in studs (`far`: that much or more), or nil with no body to ask.
+	-- (Root to the soles as Career/Body has it. `air`'s filter is the caller's to set.)
+	local function airUnder(p: Player, far: number): number?
+		local c = p.Character
+		local h = c and c:FindFirstChildOfClass("Humanoid")
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		if not h or h.Health <= 0 or not root or not root:IsA("BasePart") then
+			return nil
+		end
+		local feet = if h.RigType == Enum.HumanoidRigType.R6 then root.Size.Y / 2 + 2 else h.HipHeight + root.Size.Y / 2
+		local hit = workspace:Raycast(root.Position, V3(0, -(feet + far), 0), air)
+		return if hit then math.max(0, root.Position.Y - hit.Position.Y - feet) else far
+	end
+
+	function Fly.look()
+		local now = os.clock()
+		local listed = false
+		for _, p in Players:GetPlayers() do
+			local up = false
+			if Shared.flying(p) and p:GetAttribute("Status") == "Alive" then
+				if not listed then
+					listed = true
+					air.FilterDescendantsInstances = ignoreList()
+				end
+				local under = airUnder(p, FLY_HEIGHT)
+				up = under ~= nil and under >= FLY_HEIGHT
+			end
+			if not up then
+				Fly.since[p] = nil
+			elseif not Fly.since[p] then
+				Fly.since[p] = now
+			end
+		end
+	end
+
+	-- (Creatures.setup, once: with the switch off it's never started.)
+	function Fly.watch()
+		if watching then
+			return
+		end
+		watching = true
+		task.spawn(function()
+			while true do
+				task.wait(Fly.TICK)
+				local ok, err = pcall(Fly.look)
+				if not ok and os.clock() - warned > 5 then
+					warned = os.clock()
+					warn("[Career/Creatures] up in the air:", err)
+				end
+			end
+		end)
+	end
+
+	-- (debug: career aloft) Each of the crew: flying or not, the air under their feet, how long
+	-- they've had FLY_HEIGHT of it, whether that's out of reach, and what's after them now.
+	function Fly.report(): string
+		air.FilterDescendantsInstances = ignoreList()
+		local now = os.clock()
+		local rows = {}
+		for _, p in survivors() do
+			local under = airUnder(p, 600)
+			local since = Fly.since[p]
+			local after = {}
+			for m, info in tracked do
+				local st = m:GetAttribute("MinionState")
+				if m.Parent and m:GetAttribute("TargetId") == p.UserId and (st == "Chase" or st == "Stalk") then
+					table.insert(after, info.key .. " " .. st)
+				end
+			end
+			table.sort(after)
+			table.insert(
+				rows,
+				string.format(
+					"%s: %s, %s of air under their feet, %s · after them: %s",
+					p.Name,
+					if Shared.flying(p) then "flying" else "not flying",
+					if under then string.format("%.1f", under) else "no body, none",
+					if Fly.forced[p] and MONSTERS_IGNORE_FLYERS
+						then "OUT OF REACH (debug)"
+						elseif aloft(p) then string.format("OUT OF REACH (up %.1f s)", now - since)
+						elseif since then string.format("up %.1f s of %.1f", now - since, FLY_DELAY)
+						else "in reach",
+					if #after > 0 then table.concat(after, ", ") else "nothing"
+				)
+			)
+		end
+		return string.format(
+			"MONSTERS_IGNORE_FLYERS %s · FLY_HEIGHT %d · FLY_DELAY %.1f · %s",
+			tostring(MONSTERS_IGNORE_FLYERS),
+			FLY_HEIGHT,
+			FLY_DELAY,
+			if #rows > 0 then table.concat(rows, " | ") else "nobody out"
+		)
+	end
 end
 
 local function clearLine(a: Vector3, b: Vector3): boolean
@@ -4073,8 +4244,10 @@ local function cultUpdate(g: Cult, t: number)
 	if g.mode == "hostile" then
 		local p = g.target
 		local pr = p and p.Parent and Game.Survivors.isAlive(p) and rootOf(p) or nil
-		if not p or not pr or taking[p] or shunned(p) then
-			calm(g) -- (shunned: the police after them, Keeping clear of the police)
+		if not p or not pr or taking[p] or shunned(p) or aloft(p) then
+			-- (shunned: the police after them, Keeping clear of the police. aloft: flying, out of
+			-- their reach, Up in the air: they don't stand under someone and wait, as round a car.)
+			calm(g)
 			return
 		end
 		if seenBy(g, p, CULT_SEE) and not refuge(pr.Position) then
@@ -5937,6 +6110,20 @@ function Creatures.setup(game_: any, map_: any, hooks_: { [string]: any }?)
 			Game.Monster.spared = shunned
 		end
 	end
+	-- (Up in the air: the creatures' engine has a hook of its own for it. The teacher's has the
+	-- one for whoever he lets be, the police's and this, and one more for their noise up there.)
+	if MONSTERS_IGNORE_FLYERS then
+		if Game.Minions then
+			Game.Minions.aloft = aloft
+		end
+		if Game.Monster then
+			Game.Monster.spared = function(p: Player): boolean
+				return shunned(p) or aloft(p)
+			end
+			Game.Monster.aloft = aloft
+		end
+		Fly.watch()
+	end
 	local ok, err = pcall(walls)
 	if not ok then
 		warn("[Career/Creatures] walls:", err)
@@ -6754,6 +6941,16 @@ function Creatures.debug(d: { [string]: any })
 			places,
 			if places == 1 then "" else "s"
 		)
+	end
+	-- Up in the air. No argument: the switch and its numbers, and each of the crew: flying or not,
+	-- the air under their feet, how long they've been up, whether that's out of reach, and what's
+	-- after them. on / off: as if you were up there (till off), wherever you stand.
+	d.aloft = function(player: Player, what: any): string
+		local arg = string.lower(tostring(what or ""))
+		if arg == "on" or arg == "off" then
+			Fly.forced[player] = if arg == "on" then true else nil
+		end
+		return Fly.report()
 	end
 end
 

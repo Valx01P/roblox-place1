@@ -212,6 +212,11 @@
 --   Game.Minions.scare(key, pos?, radius?, seconds?)      a place of the night's own they run from
 --   Game.Minions.shunAt(pos) -> Vector3?                  the middle of what `pos` is too near to
 --   Game.Minions.shunning() -> number, number             how many are running; how many places
+--
+-- Up in the air (2026-12-15; the block by Minions.aloft): a night can say someone is up where
+-- nothing that walks can get to them (Career: flying, high over the ground). To every kind
+-- they're what someone in a seat is: not seen, not trailed, not set on. Nothing runs from them.
+--   Game.Minions.aloft = function(player): boolean        the night's say, asked as it's needed
 
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -264,6 +269,23 @@ local SHUN = {
 -- The middles of it this tick: every spared survivor, and the night's own (Minions.scare).
 local shunSpots: { { at: Vector3, radius: number } } = {}
 local scares: { [any]: { at: Vector3, radius: number, untilT: number } } = {}
+-- Up in the air (2026-12-15, the owner: "also if im flying in the air, monsters should lose
+-- interest, obviously cops wouldnt because they can shoot in the air though"). A night's say on
+-- who's up where nothing that walks can get to them: fn(player) -> true while they are (Career:
+-- flying, high over the ground: Creatures.aloft). They're what someone in a seat is, to every kind:
+--   not seen (`sees`): nothing picks them out, and one that was after them has lost them, as it
+--   loses anyone who gets out of its sight (it's after nobody, and wanders about its home);
+--   out of a stalker's reach (`sheltered`): it doesn't pick up their trail, and one trailing or
+--   chasing them gives up on them as on someone who sat down in a car (giveUp: off home, and it
+--   lets them be its `giveUp` seconds, unless they walk right up to it);
+--   not set on by a night's own Minions.engage;
+--   and a noise they make up there (a motor, a torch, a shot) is nothing to go and look at.
+-- One whose bite still gets to them up there (their root no more than its `reach` over its own:
+-- Career's bigger one, 19.6 studs of it) has them all the same. Down again they're
+-- seen and heard as anyone is, from then: nothing is owed them. Nothing runs from them (that's
+-- Keeping clear). nil (no night says): none of this, as it was.
+Minions.aloft = nil :: ((Player) -> boolean)?
+local ALOFT_NOISE = 12 -- studs from them a noise of theirs is still theirs, up there (a muzzle, a hand)
 
 type Def = { [string]: any }
 type Stalk = {
@@ -520,6 +542,21 @@ local function spared(p: Player?): boolean
 	end
 	local ok, yes = pcall(f, p)
 	return ok and yes == true
+end
+
+-- Up in the air: does the night say `p` is up out of reach (Minions.aloft)? A hook that errors:
+-- no. With `m`: not of one whose bite still gets to them up there.
+local function aloft(p: Player?, m: any?): boolean
+	local f = Minions.aloft
+	if not f or not p then
+		return false
+	end
+	local ok, yes = pcall(f, p)
+	if not ok or yes ~= true then
+		return false
+	end
+	local r = if m then Game.Survivors.root(p) else nil
+	return not (m and r and r.Position.Y - m.root.Position.Y <= d(m.def, "reach", 3.2))
 end
 
 -- The middle of what `pos` is too near to (the nearest, flat), or nil. `grow`: each one's radius
@@ -2099,6 +2136,7 @@ local function sees(m: Minion, player: Player, range: number): boolean
 		or player:GetAttribute("CareerCuffing") -- (Career: being arrested, nothing else goes for them)
 		or seated(player)
 		or spared(player) -- (Keeping clear: the night says nothing goes for them)
+		or aloft(player, m) -- (Up in the air: out of its reach, as in a seat)
 	then
 		return false
 	end
@@ -2506,11 +2544,12 @@ local function safeAt(cfg: { [string]: any }, pos: Vector3, player: Player?): bo
 	return ok and res == true
 end
 
--- Out of its reach for now: hidden, in a seat, or somewhere the night calls safe.
+-- Out of its reach for now: hidden, in a seat, up in the air, or somewhere the night calls safe.
 local function sheltered(cfg: { [string]: any }, p: Player, at: Vector3): boolean
 	return p:GetAttribute("Hidden") == true
 		or p:GetAttribute("CareerCuffing") == true -- (a cop's arresting them)
 		or seated(p)
+		or aloft(p) -- (Up in the air. No stalker is tall enough to be asked about its own reach.)
 		or safeAt(cfg, at, p)
 end
 
@@ -3111,6 +3150,9 @@ function Minions.engage(model: Model, player: Player, quiet: boolean?)
 	end
 	if spared(player) then
 		return -- (Keeping clear: nothing's set on them, the night's own call or not)
+	end
+	if aloft(player, m) then
+		return -- (Up in the air: it can't get to them, so it isn't sent)
 	end
 	local t = os.clock()
 	m.target = player
@@ -4374,6 +4416,14 @@ function Minions.init(game_)
 		end
 		if shunAt(position) then
 			return -- (Keeping clear: nothing comes to look at what's going on in there)
+		end
+		if source and aloft(source) then
+			-- (Up in the air: their motor, their torch, a shot from up there. Nothing goes to stand
+			-- under it. What they set off on the ground, a blast say, is heard as ever.)
+			local sr = Game.Survivors.root(source)
+			if sr and (position - sr.Position).Magnitude < ALOFT_NOISE then
+				return
+			end
 		end
 		for _, m in live do
 			if

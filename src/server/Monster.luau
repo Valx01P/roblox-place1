@@ -46,6 +46,12 @@ local function spared(player: Player): boolean
 	local ok, yes = pcall(f, player)
 	return ok and yes == true
 end
+-- A night's say on whose own noise he doesn't come to look at (Career: flying, out of his reach:
+-- Creatures' Up in the air, 2026-12-15; server/Minions has the same hook): fn(player) -> true while
+-- a noise they make where they are (ALOFT_NOISE studs: a pack's motor, a shot from up there) isn't
+-- heard. What they set off somewhere else is, as ever. nil: every noise is heard, as it was.
+Monster.aloft = nil :: ((Player) -> boolean)?
+local ALOFT_NOISE = 12
 
 local Game
 
@@ -2592,7 +2598,16 @@ end
 
 function Monster.init(game_)
 	Game = game_
-	Game.Noise.listen(function(position, radius, kind)
+	Game.Noise.listen(function(position, radius, kind, source)
+		local up = Monster.aloft
+		if up and source then
+			-- (Up in the air: he doesn't go and stand under their motor.)
+			local ok, yes = pcall(up, source)
+			local sr = if ok and yes == true then Game.Survivors.root(source) else nil
+			if sr and (position - sr.Position).Magnitude < ALOFT_NOISE then
+				return
+			end
+		end
 		Monster.hear(position, radius, kind)
 	end)
 	task.spawn(function()
