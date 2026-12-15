@@ -23,6 +23,7 @@ local Parts = require(script.Parent.Parts)
 local Furniture = require(script.Parent.Furniture)
 local SafeLook = require(script.Parent.Parent.SafeLook)
 local Search = require(script.Parent.Parent.Parent.Parent.Search)
+local RoomLights = require(script.Parent.Parent.RoomLights)
 
 local Kit = {}
 
@@ -166,6 +167,8 @@ export type B = {
 	openings: { [number]: { Furniture.Opening } },
 	lights: number,
 	trim: Color3,
+	rl: any, -- Career/RoomLights' record of this building (nil with its NIGHT_LIGHTS off)
+	boxes: { { [string]: any } }, -- its inside volumes, building-local: its rooms, if it declares none (Kit.lightRoom)
 }
 
 -- Opening defaults.
@@ -231,7 +234,11 @@ function Kit.new(parent: Instance, plot: Plot, spec: { [string]: any }): B
 		openings = {},
 		lights = 0,
 		trim = spec.trim or C.Trim,
+		rl = nil,
+		boxes = {},
 	}
+	-- (Its room lights and switches: Career/RoomLights, by the building's kind.)
+	b.rl = RoomLights.begin(model, { id = spec.id, kind = spec.kind, frame = frame, shell = b.shell })
 	return b
 end
 
@@ -246,6 +253,16 @@ function Kit.finish(b: B): { [string]: any }
 	end
 	if not house.plot then
 		house.plot = { cf = b.frame, size = b.size }
+	end
+	-- The building is whole: its lamps are RoomLights' from here, and its switch plates go up.
+	if b.rl then
+		local big: { CFrame } = {}
+		for _, rec in house.rooms do
+			for _, cf in rec.big or {} do
+				table.insert(big, cf)
+			end
+		end
+		RoomLights.finish(b.rl, { openings = b.openings, spots = big, boxes = b.boxes })
 	end
 	return house
 end
@@ -587,6 +604,7 @@ local function doorLeaf(
 		end
 	end
 	local hinge = frame * CFrame.new(localPoint(alongX, line, hs, y0, 0))
+	RoomLights.door(b.rl, hinge.Position, leafW, leafCf.Position)
 	-- The side it guards (Search.door's `inside`: a locked one opens from there with no key): the
 	-- building, for an outside door; the room op.inside names, for an inside one. (A cell's door
 	-- names none: it's there to keep someone in.)
@@ -1105,7 +1123,24 @@ function Kit.inside(
 		p:SetAttribute(k, v)
 	end
 	table.insert(b.house.inside, p)
+	table.insert(b.boxes, {
+		floor = floor,
+		x0 = math.min(x0, x1),
+		x1 = math.max(x0, x1),
+		y0 = math.min(y0, y1),
+		y1 = math.max(y0, y1),
+		z0 = math.min(z0, z1),
+		z1 = math.max(z0, z1),
+	})
 	return p
+end
+
+-- One of the building's rooms, for its lights and its switch (Career/RoomLights.room: a rectangle
+-- on its walls' lines, y0 its floor and y1 its ceiling; `on` / `plate` to differ from the
+-- building's kind). A building that names none has its inside volumes for rooms. Nothing with
+-- RoomLights' NIGHT_LIGHTS off.
+function Kit.lightRoom(b: B, spec: { [string]: any })
+	RoomLights.room(b.rl, spec)
 end
 
 export type Room = {
@@ -1283,6 +1318,9 @@ function Kit.ceiling(
 ): PointLight?
 	local o = opts or {}
 	local on = o.on ~= false
+	if RoomLights.wired(b.rl) then
+		on = true -- (every fixture is built whole: whether it's lit is its room's switch, RoomLights')
+	end
 	local size = o.panel or Vector3.new(3.6, 0.15, 1.6)
 	local color = o.color or Color3.fromRGB(255, 220, 182)
 	local fixture = deco(

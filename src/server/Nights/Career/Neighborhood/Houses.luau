@@ -32,6 +32,7 @@ local CollectionService = game:GetService("CollectionService")
 local Parts = require(script.Parent.Parts)
 local Furniture = require(script.Parent.Furniture)
 local Search = require(script.Parent.Parent.Parent.Parent.Search)
+local RoomLights = require(script.Parent.Parent.RoomLights)
 
 local Houses = {}
 
@@ -538,6 +539,7 @@ type Ctx = {
 	defs: { RoomDef }, -- every room, basement too
 	lit: { [number]: boolean }, -- defs[i]'s light is on
 	shutters: boolean, -- FACADE: its front windows have shutters
+	rl: any, -- Career/RoomLights' record of this house (nil with its NIGHT_LIGHTS off)
 }
 
 -- Is the room at frame-local (x, z) on `floor` lit? (For a window's glow; nil: no room there.)
@@ -615,6 +617,9 @@ local function window(
 	shutters: boolean?
 )
 	local frame = ctx.frame
+	if ctx.rl then
+		lit = false -- (RoomLights' to say: it tints the glass with the room's light, as that goes on and off)
+	end
 	local w = s1 - s0
 	local h = dims.top - dims.bottom
 	local mid = (s0 + s1) / 2
@@ -867,6 +872,7 @@ local function door(
 	elseif op.inside then
 		guards = if alongX then Vector3.new(0, 0, op.inside) else Vector3.new(op.inside, 0, 0)
 	end
+	RoomLights.door(ctx.rl, hinge.Position, leafW, leaf.Position)
 	local state = Search.door(m, hinge, {
 		group = GROUP,
 		label = op.label or "Door",
@@ -1301,6 +1307,9 @@ local function insideBox(ctx: Ctx, cf: CFrame, size: Vector3, floor: number)
 end
 
 local function ceilingLight(ctx: Ctx, x: number, y: number, z: number, range: number, on: boolean)
+	if RoomLights.wired(ctx.rl) then
+		on = true -- (every fixture is built whole: whether it's lit is its room's switch, RoomLights')
+	end
 	local fixture = deco(
 		ctx.shell,
 		Vector3.new(0.25, 1.8, 1.8),
@@ -1609,6 +1618,17 @@ local function garage(ctx: Ctx)
 	}
 	-- The bay: the biggest car's footprint and the walking room round it (less the 0.3 the
 	-- furnisher keeps off a taken rect itself). Nothing is stood there and no loot lies there.
+	RoomLights.room(ctx.rl, {
+		name = "garage",
+		floor = "garage",
+		x0 = gx0,
+		x1 = gx1,
+		z0 = gz0,
+		z1 = gz1,
+		y0 = gy + 0.2,
+		y1 = gy + h,
+		openings = openings,
+	})
 	local bayZ = gz0 + GARAGE_BAY_Z
 	local bx, bz = GARAGE_CAR_W / 2 + GARAGE_WALK - 0.3, GARAGE_CAR_L / 2 + GARAGE_WALK - 0.3
 	local bay = { x0 = cx - bx, x1 = cx + bx, z0 = bayZ - bz, z1 = bayZ + bz }
@@ -1873,7 +1893,16 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 		defs = defs,
 		lit = {},
 		shutters = false,
+		rl = nil,
 	}
+	-- (Its room lights and switches: Career/RoomLights. The party house is lit; every other is dark.)
+	ctx.rl = RoomLights.begin(model, {
+		id = spec.id,
+		kind = if t.party then "Party" else "Home",
+		frame = frame,
+		shell = ctx.shell,
+		tint = { on = if spec.rundown then DIM_GLASS else LIT_GLASS, off = C.Glass },
+	})
 	-- (FACADE's own dice: the house's stay as they were.)
 	local own = Random.new(spec.seed + 31)
 	ctx.shutters = FACADE and not spec.rundown and own:NextNumber() < 0.55
@@ -2120,6 +2149,10 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 			lz = (r.z0 + s.z0) / 2
 		end
 		local range = math.clamp(math.max(r.x1 - r.x0, r.z1 - r.z0) * 0.75 + 5, 14, 24)
+		RoomLights.room(
+			ctx.rl,
+			{ name = r.name, floor = r.floor, x0 = r.x0, x1 = r.x1, z0 = r.z0, z1 = r.z1, y0 = y, y1 = ceil }
+		)
 		if t.party and r.name == t.party then
 			-- The great room: two fixtures (one 34-stud room), so the far corners aren't dim.
 			local span = (r.x1 - r.x0) / 4
@@ -2263,6 +2296,16 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 	house.footprint = fp
 	house.template = t.type
 	house.w, house.d = w, d
+	-- The house is whole: its lamps are RoomLights' from here, and its switch plates go up.
+	if ctx.rl then
+		local big: { CFrame } = {}
+		for _, rec in house.rooms do
+			for _, cf in rec.big do
+				table.insert(big, cf)
+			end
+		end
+		RoomLights.finish(ctx.rl, { openings = ctx.openings, windows = house.windows, spots = big })
+	end
 	house.windowsFolder, house.doorsFolder, house.insideFolder = nil, nil, nil
 	return house
 end

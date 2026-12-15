@@ -555,7 +555,8 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			z - 0.55,
 			z + 0.55,
 			Color3.fromRGB(70, 96, 120),
-			M.Neon
+			M.Neon,
+			{ Name = "Screen" } -- (a monitor: it stays on with the room dark, Career/RoomLights)
 		)
 	end
 	Kit.box(

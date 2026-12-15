@@ -924,7 +924,8 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			z - 0.65,
 			z + 0.65,
 			Color3.fromRGB(70, 96, 120),
-			M.Neon
+			M.Neon,
+			{ Name = "Screen" } -- (a monitor: it stays on with the room dark, Career/RoomLights)
 		)
 	end
 	table.insert(secLoot, Kit.cf(b, sx0 + 1.4, BFLOOR + 2.7, 4.6, -math.pi / 2))
@@ -976,6 +977,38 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.inside(b, HX0 + IN, HX1 - IN, FLOOR, F2 - SLAB, HZ0 + IN, HZ1 - IN, 0)
 	Kit.inside(b, HX0 + IN, HX1 - IN, F2, F2 + WALL_H, HZ0 + IN, HZ1 - IN, 1)
 	Kit.inside(b, BX0 + IN, BX1 - IN, BFLOOR, BCEIL, BZ0 + IN, BZ1 - IN, -1)
+	-- Its rooms, for their lights and switches (Career/RoomLights): on their walls' lines.
+	for _, rm in
+		{
+			{ "grand hall", 0, -HALL, HALL, HZ0, HZ1 },
+			{ "living room", 0, HX0, -HALL, HZ0, WING_Z },
+			{ "dining room", 0, HX0, -HALL, WING_Z, HZ1 },
+			{ "study", 0, HALL, HX1, HZ0, WING_Z },
+			{ "kitchen", 0, HALL, HX1, WING_Z, HZ1 },
+			{ "upstairs hall gallery", 1, -HALL, HALL, HZ0, HZ1 },
+			{ "master bedroom", 1, HX0, -HALL, HZ0, WING_Z },
+			{ "master bathroom", 1, HX0, -26, WING_Z, HZ1 },
+			{ "bedroom dressing room", 1, -26, -HALL, WING_Z, HZ1 },
+			{ "guest bedroom", 1, HALL, HX1, HZ0, WING_Z },
+			{ "kid's room", 1, HALL, HX1, WING_Z, HZ1 },
+			{ "basement cellar", -1, BX0, BX1, VAULT_Z, BZ1 },
+			{ "vault", -1, -12, 12, BZ0, VAULT_Z },
+			{ "basement storage", -1, BX0, -12, BZ0, VAULT_Z },
+			{ "basement security room", -1, 12, BX1, BZ0, VAULT_Z },
+		} :: { { any } }
+	do
+		local y0 = if rm[2] == 0 then FLOOR elseif rm[2] == 1 then F2 else BFLOOR
+		Kit.lightRoom(b, {
+			name = rm[1],
+			floor = rm[2],
+			x0 = rm[3],
+			x1 = rm[4],
+			z0 = rm[5],
+			z1 = rm[6],
+			y0 = y0,
+			y1 = if rm[2] == -1 then BCEIL else y0 + WALL_H,
+		})
+	end
 
 	-- Cameras.
 	Kit.camera(b, Vector3.new(-gateX - 0.6, 9.8, -WZ + 2.4), Vector3.new(0, 0, -50), Vector3.new(0, 0, 1))

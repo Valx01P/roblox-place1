@@ -77,6 +77,7 @@ local PARTS = {
 	"Grenades",
 	"Arms", -- (the fire staff's bolt, the molotov's fire, the minigun's belt)
 	"Demolish", -- (a fireball tearing a house apart: debris, settled, put back at 7 AM)
+	"RoomLights", -- (the town's room lights and switches: after Demolish, whose pieces are back before the lights are set)
 	"Oxygen", -- (100% oxygen: the mask, flight, fire from the fingertips; after Demolish and Grenades)
 	"Residents",
 	"Party",

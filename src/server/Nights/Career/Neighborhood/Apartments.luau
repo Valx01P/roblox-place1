@@ -265,6 +265,19 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		})
 		Kit.ceiling(b, inner, 3, ceil, 15.6, 15, { panel = Vector3.new(2.4, 0.15, 1.2), brightness = 1.0 })
 		Kit.inside(b, -CORE + IW, CORE - IW, y, ceil, BZ0 + IN, BZ1 - IN, k, { Unit = "core" })
+		-- (The shared hall and stairs: lit all night, and its switch isn't a visitor's. RoomLights.)
+		Kit.lightRoom(b, {
+			name = "shared hall, floor " .. num,
+			floor = k,
+			x0 = -CORE,
+			x1 = CORE,
+			z0 = BZ0,
+			z1 = BZ1,
+			y0 = y,
+			y1 = ceil,
+			on = true,
+			plate = false,
+		})
 		-- (the lobby's mailboxes take that corner downstairs: there, just past them)
 		Kit.corner(b, CORE - 1.4, y, if k == 0 then -8 else BZ0 + 1.4)
 
@@ -318,6 +331,33 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			-- Lights: the front room most nights, the bedroom sometimes.
 			Kit.ceiling(b, inner, sx * 17.5, ceil, -7, 21, { on = rng:NextNumber() < 0.8 })
 			Kit.ceiling(b, inner, sx * 21, ceil, 10, 15, { on = rng:NextNumber() < 0.55 })
+			-- The flat's three rooms, each with its own switch; the bathroom gets the light it never
+			-- had (RoomLights only: no dice, and nothing with its NIGHT_LIGHTS off).
+			if b.rl then
+				Kit.ceiling(b, inner, sx * 11, ceil, 10, 12, {
+					panel = Vector3.new(1.6, 0.15, 1.6),
+					brightness = 0.9,
+					shadows = false,
+				})
+				for _, rm in
+					{
+						{ "kitchen and living room", gx0, gx1, BZ0, SPLIT_Z },
+						{ "bedroom", bx0, bx1, SPLIT_Z, BZ1 },
+						{ "bathroom", tx0, tx1, SPLIT_Z, BZ1 },
+					} :: { { any } }
+				do
+					Kit.lightRoom(b, {
+						name = prefix .. rm[1],
+						floor = k,
+						x0 = rm[2],
+						x1 = rm[3],
+						z0 = rm[4],
+						z1 = rm[5],
+						y0 = y,
+						y1 = ceil,
+					})
+				end
+			end
 			local ix0 = if sx < 0 then gx0 + IN else gx0 + IW
 			local ix1 = if sx < 0 then gx1 - IW else gx1 - IN
 			local box = Kit.inside(b, ix0, ix1, y, ceil, BZ0 + IN, BZ1 - IN, k, { Unit = unit })
