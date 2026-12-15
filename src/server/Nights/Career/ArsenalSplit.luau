@@ -15,7 +15,10 @@
 -- generation. (The prism's rays are its own first break, Career/Arsenal's; each then breaks here,
 -- once.)
 --   the laser auto rifle, the laser minigun   where a bolt lands on anything, thinner beams leave
---                    that spot about the bolt's reflection off it (Split.laser)
+--                    that spot about the bolt's reflection off it (Split.laser). Off since the
+--                    day it was built (SPLIT_LASERS; the owner: "those shouldnt split on
+--                    impact"): their rows are out of Shared.ArsenalSplits, and Split.laser
+--                    returns at its first line
 --   the prism laser  each ray, or the whole beam landing short of its break, breaks the same way
 --                    (Split.batch, Split.ray, Split.send: a shot's worth drawn at once)
 --   the plasma caster   a bolt's burst throws shards out and a little up: each flies a short way

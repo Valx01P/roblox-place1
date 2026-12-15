@@ -67,6 +67,12 @@ local ARSENAL = true
 -- ARSENAL_SPLITS, under the rows). Only a player's: the police's own of these don't. `false`:
 -- every shot exactly as it was, and no line of Career/ArsenalSplit runs.
 local ARSENAL_SPLIT = true
+-- ...but not the laser auto rifle's or the laser minigun's. 2026-12-14, the owner: "also the
+-- lasers like the laser rifle and machine gun, those shouldnt split on impact, everything else is
+-- fine though". Their bolts strike as they always did. `true`: their fragments are back
+-- (ARSENAL_SPLITS' LaserRifle and LaserMinigun, kept there as they were built). The prism laser's
+-- rays still break: that one's ARSENAL_SPLIT's own.
+local SPLIT_LASERS = false
 -- 2026-12-14, the owner: "the tesla coil gun should also go crazier and have longer range". The
 -- Tesla gun gone wild: TESLA_WILDER (under the rows) laid over its row. Twice the range, more
 -- bolts in a wider and less even fan, twice the knees in each and sharper ones, side bolts thrown
@@ -505,7 +511,8 @@ local ARSENAL_GRENADE = {
 -- parent's row with Share of its Damage, HeadDamage, CarDamage and StunHit and half its knock,
 -- and it never breaks again. An officer without plate dies of a fragment as of any round; plate
 -- takes the fragment's own Damage; a blast is a blast to plate, whatever its size.
-local ARSENAL_SPLITS = {
+local ARSENAL_SPLITS: { [string]: any } = {
+	-- (These two only with SPLIT_LASERS: the owner turned the laser guns' fragments off.)
 	-- The laser auto rifle: where a bolt lands on anything, Beams thinner beams leave that spot
 	-- about the bolt's reflection off it (up to Fan degrees from it), Reach studs each or to the
 	-- first thing, each a round of Share of the bolt's (0.5; 1 to the head). Never on its own
@@ -568,6 +575,10 @@ local ARSENAL_SPLITS = {
 	-- any way and dies out. The bolt itself goes on as it did, and an arc never forks.
 	TeslaGun = { Arcs = 3, Reach = 18, Share = 0.5 },
 }
+if not SPLIT_LASERS then
+	ARSENAL_SPLITS.LaserRifle = nil
+	ARSENAL_SPLITS.LaserMinigun = nil
+end
 -- The Tesla gun gone wild (TESLA_WILD): what's laid over its row, and what each was.
 local TESLA_WILDER = {
 	Wild = true, -- (side bolts off the knees, and client Career/ArsenalTesla's drawing of it all)
