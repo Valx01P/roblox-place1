@@ -98,6 +98,11 @@ local PARTS = {
 	"Packs", -- (the flying packs: worn, switched on and off; after Scooter, which folds under one, before Body)
 	"Body", -- (falls, Recovery, Conditioning, the headlamp: after everything that hurts or moves you)
 }
+-- (The arsenal, Shared's ARSENAL: the players' own of the police's weapons. Listed only while it's
+-- on, and before Grenades, whose throw the plasma grenade is: its request is answered here first.)
+if Shared.Arsenal then
+	table.insert(PARTS, table.find(PARTS, "Grenades") or (#PARTS + 1), "Arsenal")
+end
 local mods: { [string]: any } = { Upgrades = Upgrades }
 local loadedNames: { string } = {}
 

@@ -1089,4 +1089,16 @@ function Armed.muzzle(model: Model): Vector3?
 	return (g.handle.CFrame * g.offset):PointToWorldSpace(g.tip)
 end
 
+-- 2026-12-14 (Career/Arsenal: the players' own of the ones only `built` makes): the same model,
+-- `length` studs long (its own length when none's given), in nobody's hands. Returns the model (its
+-- pivot the grip frame: barrel -Z, top +Y), its grip (every other part welded to it) and the muzzle
+-- in that frame; nil for a kind `built` doesn't make.
+function Armed.model(kind: string, length: number?): (Model?, BasePart?, Vector3?)
+	local own = BUILT[kind]
+	if not own then
+		return nil, nil, nil
+	end
+	return built(kind, (length or own) / own)
+end
+
 return Armed

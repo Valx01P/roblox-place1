@@ -958,6 +958,11 @@ Gun.glassHit = nil :: ((BasePart, Vector3, Vector3, Player, Vector3) -> boolean)
 -- inRound) once Gun.use has checked the click.
 Gun.bolt = nil :: ((Player, any, Vector3, Vector3, boolean) -> ())?
 
+-- A night's own gun (Config.Guns .Arsenal: Career's ARSENAL), set by Career/Arsenal: (player, gun,
+-- from, look, inRound, rounds) once Gun.use has checked the click, wound it up (.SpinUp) and taken
+-- `rounds` of them from its cell and magazine. What the shot does is all the hook's.
+Gun.arsenal = nil :: ((Player, any, Vector3, Vector3, boolean, number) -> ())?
+
 -- Cars that aren't FreeCars but take a beating all the same (Career/Cops' police cars): a tag, and
 -- what a weapon's `amount` does to the model under it (Gun.carTarget). Gun.carHit reaches them.
 local carTargets: { [string]: (Model, number, Player?) -> () } = {}
@@ -1278,6 +1283,22 @@ local function spread(look: Vector3, degrees: number): Vector3
 	return (cf * CFrame.Angles(math.sin(a) * r, math.cos(a) * r, 0)).LookVector
 end
 
+-- (Career/Arsenal: its guns' rays and bolts land as rounds do, Gun.resolve above with Gun.mounted
+-- the row, and scatter as the minigun's.)
+Gun.spread = spread
+
+-- (Career/Arsenal: a charge called off gives `n` rounds back to the gun's cell and magazine.)
+function Gun.refund(player: Player, gun, n: number)
+	if Config.endless(player, gun) then
+		return
+	end
+	local mag = Config.magRounds(player, gun)
+	setRounds(player, gun, roundsOf(player, gun) + n)
+	if mag then
+		setMag(player, gun, mag + n)
+	end
+end
+
 -- The minigun's wind-up (Config.Guns .SpinUp). Each "Use" while it's held keeps it turning; a gap
 -- of SPIN_GAP and it has to wind up again. True once it's up to speed; till then everyone else
 -- hears it turn ("GunSpin", every quarter second).
@@ -1395,6 +1416,16 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 		end
 		n = math.min(n, have)
 		setRounds(player, gun, have - n)
+	end
+	if gun.Arsenal then
+		local fire = Gun.arsenal
+		if fire then
+			local ok, err = pcall(fire, player, gun, from, look, inRound, n)
+			if not ok then
+				warn("[Gun] the " .. id .. "'s shot failed:", err)
+			end
+		end
+		return
 	end
 	if gun.Pellets or gun.SpinUp then
 		-- A burst gun: every round of the tick on its own line, one event for all of them.
@@ -1929,7 +1960,9 @@ function Gun.init(game_)
 	Flame.init(Game)
 	Game.Flame = Flame -- (debug: Flame.count / clear / debugLob)
 	for _, gun in Config.Gear do
-		Game.Items.registerProp(gun.Id, builder(gun))
+		if not gun.Arsenal then -- (a night's own gun builds its own: Career/Arsenal)
+			Game.Items.registerProp(gun.Id, builder(gun))
+		end
 	end
 	publishModels()
 	-- A belt-fed gun (the minigun) comes with a full belt the moment it's yours (bought, loaded

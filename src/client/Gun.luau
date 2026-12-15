@@ -65,6 +65,10 @@ local AK_KICK_GROUND = 0.6 -- of its level share, with your feet on the ground
 
 -- The fire staff's click (gun, muzzle, origin, look): client Career/Arms draws your bolt.
 Gun.onBolt = nil :: ((any, Vector3, Vector3, Vector3) -> ())?
+-- A night's own gun (Config.Guns .Arsenal: Career's ARSENAL), set by client Career/Arsenal: (gun,
+-- muzzle, origin, look, dry) on your click, once "Use" has gone and the wind-up and the magazine are
+-- counted. `dry`: its cell's empty. What you see and hear of it at once is all the hook's.
+Gun.onArsenal = nil :: ((any, Vector3, Vector3, Vector3, boolean) -> ())?
 
 local player = Players.LocalPlayer
 local deps
@@ -467,6 +471,8 @@ local function kick(gun)
 	kickRoll = math.rad((gun.Kick or 0) * 0.3)
 end
 
+Gun.kick = kick -- (client Career/Arsenal: its guns kick when the shot leaves, not on the click)
+
 -- A round of the AK-47 leaving along `look`: you're shoved the other way (AK_KICK, the header).
 local function shove(id: string, c: Model, h: Humanoid, look: Vector3)
 	if AK_KICK <= 0 or id ~= "Rifle" then
@@ -679,6 +685,20 @@ function Gun.fire(id: string, quiet: boolean?)
 		if t - mySpin.since < gun.SpinUp then
 			return -- (still winding up: the server holds its rounds too)
 		end
+	end
+	if gun.Arsenal then
+		local empty = not Config.endless(player, gun) and rounds(gun) <= 0
+		if mag and not empty then
+			spent.id, spent.left, spent.at = id, mag - 1, os.clock()
+		end
+		local fire = Gun.onArsenal
+		if fire then
+			local ok, err = pcall(fire, gun, muzzleOf(player, id) or (origin + look * 2), origin, look, empty)
+			if not ok then
+				warn("[Gun] the " .. id .. "'s shot:", err)
+			end
+		end
+		return
 	end
 	if not Config.endless(player, gun) and rounds(gun) <= 0 then
 		dry(gun, quiet)

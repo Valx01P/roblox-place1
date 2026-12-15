@@ -1234,6 +1234,30 @@ for _, night in Config.Nights do
 			table.insert(Config.ItemOrder, id)
 		end
 	end
+	-- (A night's own guns, GunRows: rows as Config.Guns' above, Career's ARSENAL. From here on they
+	-- are the game's guns in every way: sold, saved and handed to a tester with Config.Gear, hotbar
+	-- items as the loop over Config.Gear above makes them: where the night's ItemOrder has them,
+	-- else after everything else in the order.)
+	for _, gun in data.GunRows or {} do
+		if typeof(gun) == "table" and typeof(gun.Id) == "string" and not Config.Guns[gun.Id] then
+			Config.Guns[gun.Id] = gun
+			table.insert(Config.Gear, gun)
+			Config.Items[gun.Id] = {
+				Icon = gun.Icon,
+				Name = gun.Name,
+				Hint = gun.Hint,
+				Attr = Config.gearAttr(gun.Id),
+				Use = true,
+				Cooldown = gun.Cooldown,
+				Gear = true,
+				Only = gun.Only,
+				Kit = (data.KitItems or {})[gun.Id],
+			}
+			if not table.find(Config.ItemOrder, gun.Id) then
+				table.insert(Config.ItemOrder, gun.Id)
+			end
+		end
+	end
 end
 
 function Config.getDifficulty(mode: string?)

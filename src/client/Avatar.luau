@@ -788,10 +788,15 @@ local function holdGun(rig: Rig, item: string, pitch: number, eye: CFrame?): boo
 		return false
 	end
 	local aim = eye or CFrame.new(head.Position) * rig.root.CFrame.Rotation * CFrame.Angles(pitch, 0, 0)
-	local recoil = GUN_RECOIL[item] or GUN_RECOIL.Pistol
+	-- (A night's own gun, Career's ARSENAL: held and kicked as the one of these its row names, HoldAs,
+	-- moved by its HoldNudge: right, up, back.)
+	local row = Config.Guns[item]
+	local as = if row and row.HoldAs then row.HoldAs else item
+	local recoil = GUN_RECOIL[as] or GUN_RECOIL.Pistol
 	local k = kickOf(rig)
 	local gun = aim
-		* (GUN_HOLD[item] or GUN_HOLD.Pistol)
+		* (GUN_HOLD[as] or GUN_HOLD.Pistol)
+		* (if row and row.HoldNudge then CFrame.new(row.HoldNudge) else CFrame.identity)
 		* CFrame.new(0, 0, recoil[2] * k)
 		* CFrame.Angles(recoil[1] * k, 0, 0)
 	-- Where the hand must be for its grip to sit at `gun` (the weld keeps the gun on the hand).

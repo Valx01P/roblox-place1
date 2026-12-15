@@ -48,6 +48,33 @@ local JETPACK = true
 -- you fly into stops you, as the oxygen's flight always has.
 local PACKS_RAM = true
 
+-- The arsenal (2026-12-14, the owner: "also all the new cop weapons we just added, the player should
+-- be able to unlock and use them also, so lowkey, we might ahve a page 3 haha"). A player's own of
+-- each weapon the police's upper tiers carry: the same model in hand (server Career/Armed's), the
+-- same look of shot (client Career/Energy's and Career/Cops' drawing), fired by server and client
+-- Career/Arsenal. Eight are guns: rows as Config.Guns' (Config takes them in as its own: sold on
+-- the base computer's WEAPONS page, saved in Data's Gear record, handed to a tester, brought or left
+-- by their "Bring tonight" box, after everything else on the hotbar: its third page). The ninth, the
+-- plasma grenade, is a consumable beside the grenades (ARSENAL_GRENADE). Each gun fires from its own
+-- cell (AmmoAttr: Belt shots a job, full again at every job's start, as the minigun's belt is; Mag
+-- of them before Reload seconds changing it): that, its charge and its weight are what it costs.
+-- `false`: none of it exists: no row, no store line, nothing in any kit or on any hotbar, and no
+-- line of Career/Arsenal runs.
+local ARSENAL = true
+-- What every row means (the rest are Config.Guns' own fields):
+--   Arsenal   which weapon it is (server and client Career/Arsenal's branch)
+--   Built     Career/Armed's model of it · HoldAs: which of client/Avatar's two-handed holds
+--             (HoldNudge: moved from there, studs right, up and back)
+--   Charge    seconds from the click to the shot (the gun's core flaring: the tell)
+--   Damage    what a hit takes off a creature, the teacher and an officer's plate (an officer
+--             without plate dies of any round, as of every gun: Career/Cops)
+--   CarDamage what a hit takes off a car, a police car or the helicopter (a cruiser has 100, an
+--             SUV 500, the helicopter 300)
+local ARSENAL_GUNS: { any } = {}
+if not ARSENAL then
+	ARSENAL_GUNS = {}
+end
+
 -- A (phase 2): the gear sold at the base computer (server Career/Upgrades, client Career/Session).
 -- An order is one of the thing, into your kit; it's yours till it's lost on a job, then you order
 -- another. Saved with the upgrade levels (server Data's Career record).
@@ -668,6 +695,28 @@ if PACKS.Jetpack then
 		Hint = "Its square, or J: on and off · fly where you look · Space up · C down · Sprint: rockets",
 	})
 end
+-- Where they sit on the hotbar: after everything else, the plasma grenade and then the guns in
+-- their rows' order, so a tester's kit (twenty squares before them) has the nine as its third
+-- page. A key ("Key_..." items: a square only while it's carried) stays behind them, wherever the
+-- order had it at its end: picked up, it's the square after the weapons, and never one in front
+-- of them that pushes the last off their page.
+local function arsenalOrder(order: { string }): { string }
+	if not ARSENAL then
+		return order
+	end
+	local at = #order + 1
+	while at > 1 and string.sub(order[at - 1], 1, 4) == "Key_" do
+		at -= 1
+	end
+	local ids: { string } = {}
+	for _, row in ARSENAL_GUNS do
+		table.insert(ids, row.Id)
+	end
+	for i, item in ids do
+		table.insert(order, at + i - 1, item)
+	end
+	return order
+end
 local function packItems(items: { [string]: any }): { [string]: any }
 	for hotbar, item in PACK_ITEMS do
 		items[hotbar] = item
@@ -679,7 +728,7 @@ local function packOrder(order: { string }): { string }
 	for i, gid in PACK_ORDER do
 		table.insert(order, at + i, PACKS[gid].item)
 	end
-	return order
+	return arsenalOrder(order) -- (ARSENAL: and its weapons, after everything else)
 end
 
 -- The nitrogen's three minutes (server Career/Handling takes it; client Controls, Carry and server
@@ -745,6 +794,9 @@ local GUNS = {
 	{ id = "Minigun", name = "Minigun" },
 	{ id = "FireStaff", name = "Fire staff" },
 }
+for _, row in ARSENAL_GUNS do -- (ARSENAL: its guns are kit as any gun is)
+	table.insert(GUNS, { id = row.Id, name = row.Title })
+end
 local GUN_BY_ID: { [string]: any } = {}
 for _, g in GUNS do
 	GUN_BY_ID[g.id] = g
@@ -1432,6 +1484,9 @@ return {
 	lostAttr = lostAttr,
 	outAttr = outAttr,
 	Guns = GUNS,
+	-- (ARSENAL: its guns' rows, for Config to take in as its own, and its numbers for Career/Arsenal.)
+	GunRows = ARSENAL_GUNS,
+	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS } else nil,
 	GunById = GUN_BY_ID,
 	headlamp = headlamp,
 	kitOn = kitOn,
