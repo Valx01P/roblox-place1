@@ -339,6 +339,47 @@ local ARSENAL_GUNS: { any } = {
 		Kick = 4,
 		OwnLight = true,
 	},
+	-- The laser minigun. The minigun's ways (the wind-up, two bolts a tick, the weight), in red
+	-- light: more to a hit, a tighter cone, quieter, a shorter belt; and Burn of the bolts that land
+	-- on a creature or a person set it alight BurnTime seconds (server/Flame's own burning).
+	{
+		Id = "LaserMinigun",
+		Arsenal = "Laser",
+		Built = "LaserMinigun",
+		HoldAs = "Minigun",
+		HoldNudge = Vector3.new(0.04, -0.14, -0.5), -- (its fins were a wall across your view)
+		Name = "L-MINIGUN",
+		Title = "Laser minigun",
+		Icon = "🔴",
+		Description = "The minigun in red light: hits harder, spreads less, and now and then sets "
+			.. "what it hits alight. Hold to spin it up. Heavy: you walk slow with it. 800 bolts a job.",
+		Hint = "Hold click: spin up, then red bolts · heavy · can set things alight",
+		Price = 4800,
+		Only = "Career",
+		Rounds = 800,
+		Belt = 800,
+		AmmoAttr = "Cell_LaserMinigun",
+		Auto = true,
+		SpinUp = 0.6,
+		Pellets = 2,
+		Spread = 3,
+		Cooldown = 0.07,
+		Burn = 0.12,
+		BurnTime = 1.5,
+		Range = 200,
+		Damage = 0.5,
+		HeadDamage = 1,
+		StunHit = 0.14,
+		Noise = 380,
+		NoiseGap = 0.25,
+		Force = 14,
+		Lift = 7,
+		Length = 3.4,
+		Slow = 0.72,
+		FireSlow = 0.45,
+		Kick = 0.4,
+		OwnLight = true,
+	},
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
