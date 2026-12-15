@@ -6594,3 +6594,65 @@ switch.
   the agent's before and after pictures of the chief's office: a pistol and two hands
   through the white wall before, a clean wall after with the officer's pistol at his
   chest. Not checked by the lead in a window of its own. `false`: as before.
+- **Slap, scare and fart are out of the game** (`Config.LobbyPranks = false`,
+  `src/shared/Config.luau`; `Trolls`, `Items`, `Upgrades`, `Economy`, the client's
+  `Session`; agent, commit `19b995d`). The owner: "also in the game lobby, remove the slap,
+  scare and fart, those are vestigial". Off, the lobby's hotbar has no prank squares and
+  the truck computer no PRANKS tab (it keeps UPGRADES, GEAR, WEAPONS); the rows are kept as
+  `Config.Pranks`. A save that holds prank charges keeps them unused, and a client asking
+  to buy one gets nothing. Seen live by the lead: the lobby's squares are LIGHT, then
+  PISTOL $1,200, AK-47 $1,500, FLAMER $9,000, NAPALM $30,000, GUN LIGHT $500, SUPER LIGHT
+  $1,200. `true`: the three pranks, their prices and the tab are back.
+- **Hearts are bought: a job starts with one, up to five** (`Economy.HEARTS_FROM_ONE =
+  true`, `src/shared/Economy.luau`; `Upgrades.lives`; agent, commit `566e367`). The owner:
+  "ensure that you can buy hp, starting from 1 hp, to the max of 5hp, like in the game, you
+  start with 1 hp for regular players, but for now we're in the test mode". A regular
+  player starts every job with one heart; the upgrade Second chance has four levels, for
+  the second to the fifth heart: $2,500, $8,000, $25,000, $75,000. Testers keep 100
+  (`Config.TestLives`). A save with level 1 or 2 keeps it. Easy / Medium / Hard no longer
+  set the hearts in Career (they were 3 / 2 / 1); the truck's panel shows the mode names
+  without hearts. Seen live by the lead, as a regular player (`night career econ new`):
+  1 heart, then 2, 3, 4, 5 as each level was bought, the cash down by those four prices,
+  a fifth order answered "max", five hearts on the HUD. The agent saw going down take one
+  heart and the morning give them back. Not tried: Medium and Hard, two players. `false`:
+  the mode's 3 / 2 / 1 plus two levels ($2,500, $8,000), as before.
+- **Price audit: three prices moved** (`Economy.PRICE_AUDIT = true`, the same file, table
+  `AUDIT`; agent, commit `ac3b27f`). The owner: "set standard prices for each weapon and
+  upgrade and to buy bullets and whatever else such that the more op items will cost way
+  more ... of course we'd want to make it a bit grindy", and "but that's just so the game
+  isn't broken or you dont get OP too fast". Every gun's damage a second was read from the
+  game's own rows (`night career econ power`) and set against its price; the 2026-12-14
+  table held but for three: the AK-47 $7,500 to $1,500 (9 damage a second firing against
+  the pistol's 15: it is the weaker gun since rounds are bought), the electric lance
+  $52,000 to $30,000 (dearer than the laser rifle and the minigun, weaker than either),
+  the laser minigun $96,000 to $150,000 (priced before it was made faster: 50 a second,
+  over twice any other gun). Their rounds follow by the 1% rule. What a job pays was
+  re-measured with the re-stocked loot: about $1,500 new, $6,000 mid, $25,000 geared still
+  hold. Everything a player can own for good comes to about $1.4 million. Seen live by the
+  lead: the laser minigun refused at $91,000 in hand, the AK-47 bought for $1,500, the
+  lance for $30,000. Left for the owner: the AK-47 could be made stronger instead
+  (`Damage` 1 to 2) and keep $7,500; the helicopter, cars and mopeds have no price (they
+  are stolen); creatures drop $1 to $12. `false`: the 2026-12-14 numbers exactly.
+- **Robux for cash when an order is refused for lack of it** (`Config.RobuxOffers = true`
+  and `Config.CoinPacks`, `src/shared/Config.luau`; `Trolls.getCoins`,
+  `Trolls.processReceipt`, `Data`'s new key `Purchases`; the client's `Confirm` and
+  `Session`; agent, commit `18d6c18`). The owner: "if they dont have the in-game funds,
+  maybe we can give them the option to buy it in robux for a fair amount, bullets, guns,
+  upgrades, and wahtever else". Where a store says "Not enough cash." it offers the
+  smallest pack that covers what is missing: a button "GET $2,500 · 25 Robux" on the
+  lobby's card, GET CASH at the truck computer's till. Bought, the cash lands and the
+  order that was refused is placed again by the same code. Six packs: $2,500, $6,000,
+  $15,000, $40,000, $90,000, $200,000, suggested at 25, 49, 99, 249, 499, 999 Robux (the
+  price shown is whatever Roblox says the product costs). Every `ProductId` is 0, so
+  nothing about Robux shows anywhere until the owner makes the six Developer Products in
+  the Creator Hub and pastes their ids in, smallest first. A receipt pays once: the
+  purchase id goes into the player's record with the cash in one save, and Roblox is told
+  it is granted only when that save went through. A keyboard key never opens a purchase
+  prompt; a click, a tap or a gamepad's A does. Seen live by the lead, with a stand-in
+  sale and a fake receipt through the real handler (`night career econ "robux sale"`,
+  `econ "robux <pack> <id>"`): $200 and a pistol asked for showed the card with GET
+  $2,500; the receipt took the cash from $200 to $1,500 with the pistol bought; the same
+  receipt again changed nothing. Not testable until products exist: Roblox's own prompt,
+  its price read, its call of the handler, a real data-store save. Not tried: two
+  players, touch, a declined prompt. `Config.RobuxOffers = false`: no offer anywhere
+  (receipts are still honoured).
