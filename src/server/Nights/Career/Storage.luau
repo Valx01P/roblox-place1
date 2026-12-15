@@ -39,6 +39,11 @@
 --   something heavy (Handling's CarryingHeavy) none of them work (client Carry hides them); "Take
 --   out" of a heavy thing asks Handling.canLift first.
 --
+--   • 2026-12-15 (Shared.CareerTruck's PHYSICAL; Career/TruckLoad): the truck holds what lies in
+--     it. A thing let go in its back is no longer counted in and gone (tryStore passes the truck
+--     by), it has no "Unload bag" / "Unload car" prompts, and truckItems is what lies in the box
+--     at 7 AM. The car's trunk is as it was. Switch off: everything above, as written.
+--
 -- A model may carry a BasePart named "CareerTrunk" (car) / "CareerBack" or "LoadZone" (truck: Base's
 -- cargo box) as the volume, and the truck a "BackPrompt" part where its prompts sit. Otherwise it's
 -- worked out from the model: the car's rear third (front = its root's -Z), the truck's rear 60%
@@ -52,6 +57,7 @@ local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local TruckLoad = require(script.Parent.TruckLoad) -- (2026-12-15: the truck's load as the things lying in it)
 
 local Storage = {}
 
@@ -1018,6 +1024,11 @@ end
 -- Client Career/Inventory: { career = "Drop", gear = id } · { career = "Drop", loot = index,
 -- name = name } · { career = "Drop", held = true } (whatever's in your hands: the quick-drop key).
 function Storage.onRequest(player: Player, value: { [string]: any }): boolean
+	if value.career == "BagTake" and TruckLoad.PHYSICAL then
+		-- (the hotbar's bag page, a square picked: that thing into your hands. Career/TruckLoad)
+		TruckLoad.bagTake(player, value.loot, value.name)
+		return true
+	end
 	if value.career ~= "Drop" then
 		return false
 	end
@@ -1143,6 +1154,10 @@ local function rearPoint(box: Box): Vector3
 end
 
 local function mirrorBox(box: Box)
+	if box.kind == "truck" and TruckLoad.PHYSICAL then
+		TruckLoad.mirror() -- (what lies in it: Stored / StoredValue / StoredCount are TruckLoad's)
+		return
+	end
 	local n, v = #box.items, total(box.items)
 	box.model:SetAttribute("Stored", plain(box.items))
 	box.model:SetAttribute("StoredValue", v)
@@ -1294,6 +1309,10 @@ local function attach(model: Model, kind: string): Box
 		take.Triggered:Connect(function(player)
 			Storage.takeOut(player, box)
 		end)
+	elseif TruckLoad.PHYSICAL then
+		-- (2026-12-15: nothing's handed over in one go. No "Unload bag", no "Unload car": each thing
+		-- is thrown or set down in the box, the bag's from the hotbar's bag page.)
+		box.prompts = {}
 	else
 		local unload = boxPrompt(att, "Unload bag", Enum.KeyCode.E, Enum.KeyCode.ButtonX, 0.5, 0)
 		CollectionService:AddTag(unload, PROMPT_TAG)
@@ -1460,6 +1479,10 @@ function Storage.tryStore(model: Instance, pos: Vector3, by: Player?): boolean
 	end
 	for _, box in list do
 		if box.model.Parent and inside(box, pos) then
+			if box.kind == "truck" and TruckLoad.PHYSICAL then
+				TruckLoad.entering(model) -- (it stays what it is, lying in the box: loaded while it does)
+				return false
+			end
 			if box.cap and #box.items >= box.cap then
 				if by and os.clock() - (fullNote[by] or 0) > 4 then
 					fullNote[by] = os.clock()
@@ -1479,7 +1502,15 @@ end
 
 -- For A, at 7 am: what's in the truck ({ id, name, value, size }), then clear it.
 function Storage.truckItems(): { Entry }
+	if truck and TruckLoad.PHYSICAL then
+		return TruckLoad.haul(truck.items) -- (what lies in its box now, taken up)
+	end
 	return if truck then table.clone(truck.items) else {}
+end
+
+-- (Career/TruckLoad: is `pos` in the truck's back?)
+function Storage.inTruck(pos: Vector3): boolean
+	return truck ~= nil and truck.model.Parent ~= nil and inside(truck, pos)
 end
 
 function Storage.clearTruck()
@@ -1574,6 +1605,7 @@ end
 -- Loot.init calls this with { Game, root, Loot, Storage, Handling }.
 function Storage.setup(k: any)
 	K = k
+	TruckLoad.setup(k)
 	-- The car and the truck, by their tags (Session / Base set them), as well as attach*().
 	local function tagged(tag: string, fn: (Model) -> ())
 		local function try(inst: Instance)
@@ -1679,6 +1711,7 @@ end
 -- good, to try buying it again) · `kit find <id>` (yours again) · `drop <id>` / `drop loot [n]` /
 -- `drop held` (as the inventory does) · `drop settle` (7 AM's verdict on what's dropped, now).
 function Storage.debug(d: { [string]: any })
+	TruckLoad.debug(d) -- (`career truck ...`)
 	d.kit = function(player: Player, arg: any): string
 		local what, id = string.match(tostring(arg or ""), "^(%a+)%s*(%w*)")
 		if what == "lose" and id and Shared.kitKind(id) then

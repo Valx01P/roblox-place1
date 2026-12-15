@@ -28,6 +28,8 @@ Controls.weight = nil :: (() -> number)? -- × your pace: a heavy gun in hand (c
 -- loop writes WalkSpeed every rendered frame, and a ride that wrote its own before physics still
 -- rolled at this one's 12: 15 mph on the speedo, whatever it asked for (lead, 2026-12-13).
 Controls.pace = nil :: (() -> number?)?
+-- The crank's key handler (bind sets it): for whoever shares its key (client Career/BagBar, B).
+Controls.windAction = nil :: ((any, Enum.UserInputState) -> Enum.ContextActionResult)?
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
@@ -176,7 +178,10 @@ local function setFov(target: number)
 end
 
 local function bind()
-	ContextActionService:BindAction("GigglesWind", function(_, state)
+	-- (2026-12-15: named and kept as Controls.windAction, so the key can be shared. In a Career
+	-- round B tapped is the hotbar's bag page and B held is still this, the crank: client
+	-- Career/BagBar takes the key first and hands the hold on here.)
+	local function wind(_, state: Enum.UserInputState)
 		if state == Enum.UserInputState.Begin then
 			local night = Config.getDifficulty(gs:GetAttribute("Mode"))
 			if night.WindEnabled == false and player:GetAttribute("Status") == "Alive" then
@@ -192,7 +197,9 @@ local function bind()
 			setWinding(false)
 		end
 		return Enum.ContextActionResult.Sink
-	end, true, Enum.KeyCode.B, Enum.KeyCode.ButtonX)
+	end
+	Controls.windAction = wind
+	ContextActionService:BindAction("GigglesWind", wind, true, Enum.KeyCode.B, Enum.KeyCode.ButtonX)
 	ContextActionService:SetTitle("GigglesWind", "Wind")
 	ContextActionService:SetPosition("GigglesWind", UDim2.new(1, -250, 1, -110))
 

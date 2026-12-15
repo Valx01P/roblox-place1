@@ -91,6 +91,48 @@ end
 function Hotbar.blink(item: string)
 	blinks[item] = os.clock()
 end
+-- A second set of squares in the bar's place, with a chip of its own beside the page chip's
+-- (2026-12-15: Career's loot bag, client Career/BagBar. The owner: "so you know how the bottom
+-- screen has the q for pages, add a b button next to it that is for switching to your bag, so
+-- you can throw stuff from out there"). Hotbar.setSide(def), def = {
+--   key = "B", title = "BAG"     the chip's key cap and its word
+--   shown = () -> boolean        is there a chip at all just now
+--   count = () -> string         the chip's last line ("3/8")
+--   squares = () -> ({ Square }, number)   what the full squares hold, in order, and how many
+--                                squares there are (the rest stand empty)
+--   draw = (image, Square?)      a square's picture into its ImageLabel (nil: none)
+--   pick = (index) -> ()         a full square's key, or a click or a tap on it
+-- } with Square = { name: string, badge: string?, color: Color3? }.
+-- Hotbar.side() is the chip's press (on; a second page of it if it has one; off) and
+-- Hotbar.side(true | false) sets it; Hotbar.sideOn() asks. While it's on the squares are the
+-- side's and their keys pick from it, the bumpers step a mark along the full ones
+-- (Hotbar.sideMark(): its index, for a pad's Use) and PAGE_KEY goes back to the items.
+-- Hotbar.sideBlink(index): that square blinks red (a pick refused: no words for it).
+-- Nothing calls setSide: the bar is as it always was.
+local side = {
+	def = nil :: any,
+	on = false,
+	page = 1,
+	mark = nil :: number?,
+	drawn = false,
+	blink = {} :: { [number]: number },
+	chip = nil :: any,
+	key = nil :: any,
+	count = nil :: any,
+	stroke = nil :: any,
+}
+function Hotbar.setSide(def: any)
+	side.def = def
+end
+function Hotbar.sideOn(): boolean
+	return side.on
+end
+function Hotbar.sideMark(): number?
+	return if side.on then side.mark else nil
+end
+function Hotbar.sideBlink(index: number)
+	side.blink[index] = os.clock()
+end
 -- Career's heavy carry: both hands on it (player attribute CarryingHeavy, server Career/Handling),
 -- the number keys, the bumpers, F (unless the headlamp's on your head: CareerHeadlamp) and any
 -- use but the throw do nothing; this is told so it can say "Hands full" quietly (client Carry).
@@ -446,6 +488,10 @@ end
 -- PAGE_KEY, or a click on the page chip: the next page of squares, round to the first again.
 -- False (and nothing done) with one page or no bar.
 local function flipPage(): boolean
+	if side.on then
+		Hotbar.side(false) -- (back from the side's squares to the items)
+		return true
+	end
 	local _, pages = paging((layout()))
 	if not bar.Visible or pages <= 1 then
 		return false
@@ -459,6 +505,15 @@ end
 -- something to buy asks (and the next step carries on from it). Between the last square and the
 -- first there's one more stop: empty hands (Hotbar.putAway).
 local function cycle(step: number)
+	if side.on and side.def then
+		-- (the side's squares: a mark along the full ones, for a pad's Use to pick)
+		local n = #(side.def.squares())
+		if n > 0 then
+			side.mark = ((side.mark or (if step > 0 then 0 else 1)) + step - 1) % n + 1
+			side.page = math.ceil(side.mark / PAGE_SIZE)
+		end
+		return
+	end
 	local list = {}
 	for _, item in (layout()) do
 		local info = Config.Items[item]
@@ -488,6 +543,10 @@ end
 -- The square at `index` of the page shown (keys 1-9, 0 / a click or a tap on it): equip what's in
 -- it, or ask to buy it. The square you're on already: put it away (Hotbar.putAway).
 local function pick(index: number)
+	if side.on and side.def then
+		side.def.pick((side.page - 1) * PAGE_SIZE + index) -- (the side's squares: its own to answer)
+		return
+	end
 	local list = layout()
 	local item = list[paging(list) + index]
 	local info = item and Config.Items[item]
@@ -725,10 +784,134 @@ local function makeSlot(index: number): Slot
 	}
 end
 
+-- The side's chip, and while it's on its squares in the bar (Hotbar.setSide). True if it drew
+-- the squares: the items' own are left alone this frame.
+local function sideRefresh(): boolean
+	local def = side.def
+	if not def then
+		return false
+	end
+	if not side.chip then
+		-- (the page chip's twin, so the two always look alike)
+		local twin = chip:Clone()
+		twin.Name = "Side"
+		twin.LayoutOrder = 1001
+		twin.Word.Text = def.title
+		twin.Activated:Connect(function()
+			Hotbar.side()
+		end)
+		side.chip, side.key, side.count = twin, twin.Key, twin.Count
+		side.stroke = twin:FindFirstChildOfClass("UIStroke")
+		twin.Parent = bar
+	end
+	local can = def.shown() == true
+	side.chip.Visible = can
+	side.on = side.on and can
+	local last = UserInputService:GetLastInputType()
+	local keys = not Theme.isTouch() and not string.find(last.Name, "Gamepad", 1, true)
+	if can then
+		side.key.Text = if keys then def.key else "›"
+		side.count.Text = def.count()
+		side.stroke.Color = if side.on then GOLD else C.Stroke
+		side.stroke.Thickness = if side.on then 3 else 2
+		side.chip.BackgroundColor3 = if side.on then C.PanelLight else C.Panel
+	end
+	if not side.on then
+		if side.drawn then
+			side.drawn = false
+			for _, s in slots do
+				def.draw(s.image, nil)
+			end
+		end
+		if bar:GetAttribute("Side") ~= nil then
+			bar:SetAttribute("Side", nil)
+		end
+		return false
+	end
+	side.drawn = true
+	local list, total = def.squares()
+	side.page = math.clamp(side.page, 1, math.max(1, math.ceil(total / PAGE_SIZE)))
+	local first = (side.page - 1) * PAGE_SIZE
+	local shown = math.clamp(total - first, 0, PAGE_SIZE)
+	while #slots < shown do
+		table.insert(slots, makeSlot(#slots + 1))
+	end
+	divider.Visible = false
+	-- (the page chip stays, to go back by: its key, and where the items' pages stand)
+	local _, pages = paging((layout()))
+	chip.Visible = true
+	chipKey.Text = if keys then pageLabel else "›"
+	chipPage.Text = string.format("%d/%d", page, pages)
+	-- (for a test to read: "<full> of <squares>, page <n>")
+	local state = string.format("%d of %d, page %d", #list, total, side.page)
+	if bar:GetAttribute("Side") ~= state then
+		bar:SetAttribute("Side", state)
+	end
+	local cam = workspace.CurrentCamera
+	local width = shown * (SLOT + GAP) + 2 * (CHIP_W + GAP)
+	barScale.Scale = if cam then math.clamp((cam.ViewportSize.X - 24) / width, 0.4, 1) else 1
+	for i, s in slots do
+		local at = first + i
+		local sq = if i <= shown then list[at] else nil
+		local blinkAt = side.blink[at]
+		local no = blinkAt ~= nil and os.clock() - blinkAt < BLINK
+		local marked = sq ~= nil and side.mark == at
+		s.button.Visible = i <= shown
+		s.shade.Visible = false
+		s.badge.Text = (sq and sq.badge) or ""
+		s.badge.TextColor3 = C.Muted
+		ItemView.set(s.image, nil)
+		s.image.Image = ""
+		s.image.ImageTransparency = 0
+		def.draw(s.image, sq)
+		s.image.Visible = sq ~= nil
+		s.icon.Text = ""
+		s.name.Text = if sq then sq.name else ""
+		s.name.TextColor3 = (sq and sq.color) or C.Muted
+		s.stroke.Color = if no then SWITCH_NO elseif marked then GOLD else C.Stroke
+		s.stroke.Thickness = if no or marked then 3 else 2
+		s.button.BackgroundColor3 = if marked then C.PanelLight else C.Panel
+		s.button.BackgroundTransparency = if sq then 0.15 else 0.55
+		s.key.TextColor3 = if marked then GOLD else C.Muted
+		s.scale.Scale = if marked then 1.08 else 1
+	end
+	return true
+end
+
+-- The side's chip pressed (`on` nil): on; on already, its next page if it has one; else off.
+-- `on` given: that. Returns whether it's on. (No chip just now: off.)
+function Hotbar.side(on: boolean?): boolean
+	local def = side.def
+	local was = side.on
+	if not def or not bar.Visible or def.shown() ~= true then
+		side.on = false
+	elseif on ~= nil then
+		side.on = on
+		side.page = if on and not was then 1 else side.page
+	elseif not was then
+		side.on, side.page = true, 1
+	else
+		local _, total = def.squares()
+		if side.page < math.ceil(total / PAGE_SIZE) then
+			side.page += 1
+		else
+			side.on = false
+		end
+	end
+	side.mark = nil
+	if side.on or was then
+		deps.Audio.play("Click", { Volume = 0.25, PlaybackSpeed = if side.on then 0.9 else 0.8 })
+	end
+	return side.on
+end
+
 local function refresh()
 	local status = player:GetAttribute("Status")
 	bar.Visible = (status == "Alive" or status == "Lobby") and not player:GetAttribute("Hidden")
 	if not bar.Visible then
+		return
+	end
+	if sideRefresh() then
 		return
 	end
 	local list, regular = layout()
@@ -760,6 +943,7 @@ local function refresh()
 	local width = shown * (SLOT + GAP)
 		+ (if divider.Visible then 2 + GAP else 0)
 		+ (if chip.Visible then CHIP_W + GAP else 0)
+		+ (if side.chip and side.chip.Visible then CHIP_W + GAP else 0)
 	barScale.Scale = if cam then math.clamp((cam.ViewportSize.X - 24) / width, 0.4, 1) else 1
 	local equipped = Hotbar.equipped()
 	local offered = deps.Confirm.showing() -- (the square being asked about, if any)
@@ -1017,6 +1201,7 @@ function Hotbar.init(dependencies)
 	Theme.corner(chipKey, 5)
 	Theme.stroke(chipKey, C.Muted, 1)
 	Theme.label({
+		Name = "Word",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 32),
 		Size = UDim2.new(1, 0, 0, 12),
@@ -1028,6 +1213,7 @@ function Hotbar.init(dependencies)
 		Parent = chip,
 	})
 	chipPage = Theme.label({
+		Name = "Count",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -4),
 		Size = UDim2.new(1, 0, 0, 16),
