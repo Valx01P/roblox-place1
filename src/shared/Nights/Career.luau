@@ -67,6 +67,15 @@ local ARSENAL = true
 -- ARSENAL_SPLITS, under the rows). Only a player's: the police's own of these don't. `false`:
 -- every shot exactly as it was, and no line of Career/ArsenalSplit runs.
 local ARSENAL_SPLIT = true
+-- 2026-12-14, the owner: "the tesla coil gun should also go crazier and have longer range". The
+-- Tesla gun gone wild: TESLA_WILDER (under the rows) laid over its row. Twice the range, more
+-- bolts in a wider and less even fan, twice the knees in each and sharper ones, side bolts thrown
+-- off the knees that strike what they pass as the bolt does, and a bigger flash and crack at the
+-- muzzle (server Career/Arsenal's `tesla`; drawn by client Career/ArsenalTesla). Whatever it
+-- reaches is still struck once a discharge: more of it is more ground covered, not a harder hit.
+-- Only a player's: an officer's (Career/Tesla) is as it was. `false`: the Tesla gun's numbers and
+-- look exactly as they were.
+local TESLA_WILD = true
 -- The casings dressed for the hand that holds them (server Career/Arsenal's `dress`: the receiver's
 -- and the stock's tops rounded over, a ribbed rail, three small lights in the gun's own colour):
 -- under your eye in first person the police's part-built guns were two plain boxes. `false`: the
@@ -550,6 +559,34 @@ local ARSENAL_SPLITS = {
 	-- Scale the size (a player reached to 7 studs: all of it inside the grenade's own 24).
 	PlasmaGrenade = { Charges = 4, Out = 10, OutSpread = 2, AirMin = 0.55, AirMax = 0.8, Fall = 60, Scale = 0.6 },
 }
+-- The Tesla gun gone wild (TESLA_WILD): what's laid over its row, and what each was.
+local TESLA_WILDER = {
+	Wild = true, -- (side bolts off the knees, and client Career/ArsenalTesla's drawing of it all)
+	Range = 110, -- studs a bolt goes (55)
+	Bolts = 7, -- bolts a discharge (5)
+	Fan = 56, -- degrees either side of the aim they're fanned over (40)...
+	FanLoose = 15, -- ...each as far as this off its even place in the fan (5)
+	FanPitch = 6, -- degrees up or down (5)
+	Legs = 6, -- straight stretches to a bolt, a knee between two (3)
+	Knee = 34, -- degrees a knee may turn a stretch off the bolt's line (22)...
+	KneePitch = 7, -- ...and tip it up or down (4)
+	Branch = 0.45, -- the chance a knee throws a side bolt (none did)...
+	BranchMin = 8, -- ...this many studs long at the least...
+	BranchMax = 17, -- ...and at the most...
+	BranchYawMin = 35, -- ...turned this many degrees off the bolt, to either side, at the least...
+	BranchYawMax = 80, -- ...and at the most...
+	BranchPitch = 14, -- ...and tipped up or down as far as this
+	Crack = 1.7, -- the flash and the crack at the muzzle, times an officer's gun's
+}
+if TESLA_WILD then
+	for _, row in ARSENAL_GUNS do
+		if row.Id == "TeslaGun" then
+			for key, value in TESLA_WILDER do
+				row[key] = value
+			end
+		end
+	end
+end
 if not ARSENAL then
 	ARSENAL_GUNS = {}
 end

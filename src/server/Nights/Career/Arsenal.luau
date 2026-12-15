@@ -940,6 +940,84 @@ local function shockOne(player: Player, row: any, t: any, from: Vector3, dir: Ve
 	end
 end
 
+-- (TESLA_WILD) One more stretch of a discharge: from `a` along `way`, `reach` studs or to the first
+-- solid thing. What it passes within Touch of is struck as a bolt's own stretch strikes it: the
+-- rule in `tesla`'s loop, below, said again (keep the two alike). Returns where it ended.
+local function stretch(
+	player: Player,
+	row: any,
+	list: { any },
+	struck: { [Instance]: boolean },
+	skip: { Instance },
+	from: Vector3,
+	a: Vector3,
+	way: Vector3,
+	reach: number,
+	live: boolean
+): Vector3
+	local Gun = Game.Gun
+	local hit = Gun.cast(player, a, way * reach, {
+		ignore = skip,
+		glass = function(part: BasePart): boolean
+			return CollectionService:HasTag(part, WINDOW_TAG)
+		end,
+	})
+	local stop = if hit then hit.position else a + way * reach
+	if live then
+		for _, t in list do
+			if not struck[t.model] then
+				local d, on = nearOn(t.part.Position, a, stop)
+				if d <= row.Touch and (d < 1 or not walled(on, t.part.Position)) then
+					struck[t.model] = true
+					shockOne(player, row, t, from, way)
+				end
+			end
+		end
+		if hit and hit.kind == "Car" and not struck[hit.who] then
+			struck[hit.who] = true
+			Gun.carHit(hit.part, row.CarDamage, player)
+			used("tesla: cars struck")
+		end
+	end
+	return stop
+end
+
+-- (TESLA_WILD) The side bolts a wild discharge throws: each knee of each of `bolts`, one time in
+-- row.Branch, a stretch BranchMin to BranchMax studs long turned BranchYawMin to BranchYawMax
+-- degrees off the bolt to one side. Returns their corners ({ { knee, end }, ... }), to be drawn.
+local function branches(
+	player: Player,
+	row: any,
+	list: { any },
+	struck: { [Instance]: boolean },
+	skip: { Instance },
+	bolts: { { Vector3 } },
+	from: Vector3,
+	live: boolean
+): { { Vector3 } }
+	local sides = {}
+	for _, points in bolts do
+		for j = 2, #points - 1 do
+			local on = points[j + 1] - points[j]
+			if on.Magnitude > 0.5 and rng:NextNumber() < row.Branch then
+				local turn = rng:NextNumber(row.BranchYawMin, row.BranchYawMax)
+				local way = swung(
+					on.Unit,
+					if rng:NextNumber() < 0.5 then -turn else turn,
+					rng:NextNumber(-row.BranchPitch, row.BranchPitch)
+				)
+				local reach = rng:NextNumber(row.BranchMin, row.BranchMax)
+				table.insert(
+					sides,
+					{ points[j], stretch(player, row, list, struck, skip, from, points[j], way, reach, live) }
+				)
+			end
+		end
+	end
+	used("tesla side bolts", #sides)
+	return sides
+end
+
 local function tesla(player: Player, row: any, from: Vector3, look: Vector3, live: boolean)
 	local Gun = Game.Gun
 	local start = muzzleOf(row, from, look)
@@ -949,15 +1027,17 @@ local function tesla(player: Player, row: any, from: Vector3, look: Vector3, liv
 	local skip = bodies()
 	local bolts = {}
 	used("tesla discharges")
+	-- (TESLA_WILD: a wild row's fan is looser and its bolts have more and sharper knees.)
+	local loose, legs, knee, tip = row.FanLoose or 5, row.Legs or 3, row.Knee or 22, row.KneePitch or 4
 	for i = 1, row.Bolts do
-		local yaw = (i - (row.Bolts + 1) / 2) / row.Bolts * 2 * row.Fan + rng:NextNumber(-5, 5)
+		local yaw = (i - (row.Bolts + 1) / 2) / row.Bolts * 2 * row.Fan + rng:NextNumber(-loose, loose)
 		local dir = swung(look, yaw, rng:NextNumber(-row.FanPitch, row.FanPitch))
 		-- (Its path: three stretches, kinked at two knees, to its reach or the first solid thing.)
 		local points = { start }
 		local at = from
-		for leg = 1, 3 do
-			local way = if leg == 1 then dir else swung(dir, rng:NextNumber(-22, 22), rng:NextNumber(-4, 4))
-			local to = at + way * (row.Range / 3)
+		for leg = 1, legs do
+			local way = if leg == 1 then dir else swung(dir, rng:NextNumber(-knee, knee), rng:NextNumber(-tip, tip))
+			local to = at + way * (row.Range / legs)
 			-- (Cars and the world stop it; the creatures and the people it passes are found below.)
 			local hit = Gun.cast(player, at, to - at, {
 				ignore = skip,
@@ -990,7 +1070,9 @@ local function tesla(player: Player, row: any, from: Vector3, look: Vector3, liv
 		end
 		table.insert(bolts, points)
 	end
-	Net.Event:FireAllClients("CareerEnergy", "arc", start, bolts)
+	-- (TESLA_WILD: its side bolts, and all of it drawn by client Career/ArsenalTesla, not Energy.)
+	local sides = if row.Wild then branches(player, row, list, struck, skip, bolts, from, live) else nil
+	Net.Event:FireAllClients(if sides then "CareerArsenal" else "CareerEnergy", "arc", start, bolts, sides, row.Crack)
 	if live then
 		noise(from, row.Noise, player)
 	end
