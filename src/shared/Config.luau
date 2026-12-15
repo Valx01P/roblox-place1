@@ -345,6 +345,13 @@ Config.TestCoins = 100000
 -- `false` is "a flag that starts the game normally": nothing is handed out, and a tester has what
 -- their record says, like anyone.
 Config.TestUnlock = true
+-- 2026-12-15, the owner: "for the purpose of testing, give me like 100 hp, just give me like 5
+-- hearts showing visibly, and then a +95x". Hearts are lives (the HUD's, bottom left): with
+-- TestUnlock on, a tester starts each job with this many, where the difficulty's (3, 2 or 1) and
+-- the Second chance upgrade's (one more a level) would give fewer (server Career/Upgrades.lives).
+-- The HUD draws five and writes the rest as a number (client UI/HUD: HEARTS_SHOWN). 0: a tester's
+-- lives are the game's own, like anyone's. Never read with TestUnlock off.
+Config.TestLives = 100
 -- With TestUnlock off, in Studio: the session starts from an EMPTY record, as a brand-new player's
 -- does (the flashlight and Config.StartingCoins, or TestCoins if that's more), and none of it is
 -- saved: the tester's real record is neither read nor written. Without this a Studio session of the

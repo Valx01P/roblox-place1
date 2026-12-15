@@ -114,9 +114,20 @@ function Upgrades.level(player: Player, id: string): number
 	return Game.Data.careerLevel(player, id)
 end
 
--- Lives a night: the mode's, plus the Lives upgrade.
+-- Lives a night: the mode's, plus the Lives upgrade. A tester's with Config.TestUnlock on: never
+-- fewer than Config.TestLives (a tester is who Data.load calls one: anyone in Studio, and the
+-- game's owner on a live server).
 function Upgrades.lives(player: Player, base: number): number
-	return math.max(1, math.floor(base)) + Upgrades.level(player, "Lives")
+	local n = math.max(1, math.floor(base)) + Upgrades.level(player, "Lives")
+	local test = if Config.TestUnlock and typeof(Config.TestLives) == "number" then Config.TestLives else 0
+	if test > n then
+		local tester = game:GetService("RunService"):IsStudio()
+			or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
+		if tester then
+			return math.floor(test)
+		end
+	end
+	return n
 end
 
 local BASE_HEALTH = 100 -- (a body's own MaxHealth: nothing else in the game changes it)

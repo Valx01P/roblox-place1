@@ -384,12 +384,26 @@ local function build()
 	})
 end
 
--- ♥ per life left, ♡ per life used (faint).
+-- ♥ per life left, ♡ per life used (faint). With more than HEARTS_SHOWN to start with
+-- (2026-12-15, the owner: "give me like 100 hp, just give me like 5 hearts showing visibly, and
+-- then a +95x": a tester's Config.TestLives; the game's own are 5 at the most, drawn as ever):
+-- that many hearts, the ones left full and the rest faint, and what's left over them as a number.
+local HEARTS_SHOWN = 5
 local function hearts(left: number, max: number): string
+	left = math.max(0, left)
+	if max <= HEARTS_SHOWN then
+		return string.format(
+			"<font color='#c8483f'>%s</font><font color='#5a4442'>%s</font>",
+			string.rep("♥", left),
+			string.rep("♡", math.max(0, max - left))
+		)
+	end
+	local full = math.min(left, HEARTS_SHOWN)
 	return string.format(
-		"<font color='#c8483f'>%s</font><font color='#5a4442'>%s</font>",
-		string.rep("♥", math.max(0, left)),
-		string.rep("♡", math.max(0, max - left))
+		"<font color='#c8483f'>%s</font><font color='#5a4442'>%s</font>%s",
+		string.rep("♥", full),
+		string.rep("♡", HEARTS_SHOWN - full),
+		if left > full then string.format("<font color='#c8483f'> +%dx</font>", left - full) else ""
 	)
 end
 
