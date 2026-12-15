@@ -380,6 +380,7 @@ type Unit = {
 	held: number?, -- (now() its car was first stood at a leg's start for a car in its way; nil: under way)
 	tried: number?, -- (now() it last looked for a way round one)
 	lot: string?, -- ("in": it has the station's lot, turning round to back into its bay; "out": it pulled out of its bay. fleet.taken)
+	quick: { wait: number, drive: number }?, -- (Career/CopTiers' QUICK: seconds before its car moves, and on the road)
 }
 
 type Station = {
@@ -4777,6 +4778,9 @@ local function estimate(u: Unit): number?
 		local _, length = cumulative(leg.pts)
 		secs += legTime(length, leg.speed, leg.accel)
 	end
+	if u.quick then
+		secs = math.min(secs, u.quick.drive) -- (CopTiers' QUICK: its car's sped to be there by then)
+	end
 	return serverNow() + math.max(0, u.readyAt - now()) + secs
 end
 
@@ -4841,7 +4845,14 @@ local function unitTick(u: Unit, t: number, dt: number)
 		-- Its own spot there (fleet.spot: no car on it, none bound for it), kept for it from here.
 		local exit, inRoad = exitOf(v), map and map.PoliceIn
 		local from = if exit and v.bay then exit.Position elseif typeof(inRoad) == "CFrame" then inRoad.Position else nil
-		if station and v.bay and t < u.readyAt + fleet.LOT_HOLD and fleet.taken(u, true) then
+		-- (CopTiers' QUICK: a car that's due in seconds waits HOLD at the most for one in the lot or at
+		-- the road's end, here and below, and makes the time up on the road.)
+		if
+			station
+			and v.bay
+			and t < u.readyAt + (if u.quick then Cops.Tiers.QUICK.HOLD else fleet.LOT_HOLD)
+			and fleet.taken(u, true)
+		then
 			if u.eta then
 				u.eta += dt -- (one's turning round in the lot to back into its bay: out once it's in)
 			end
@@ -4854,7 +4865,7 @@ local function unitTick(u: Unit, t: number, dt: number)
 			first
 			and #first.pts > 1
 			and not (station and v.bay)
-			and t < u.readyAt + fleet.SPAWN_WAIT
+			and t < u.readyAt + (if u.quick then Cops.Tiers.QUICK.HOLD else fleet.SPAWN_WAIT)
 			and not fleet.free(car, CFrame.lookAt(first.pts[1], first.pts[2]), 1)
 		then
 			car.Parent = nil -- (in on the road, and another car's still at its end: in behind it)
@@ -4877,6 +4888,22 @@ local function unitTick(u: Unit, t: number, dt: number)
 		car:SetAttribute("Lights", true)
 		Police.siren(car, true)
 		car:SetAttribute("Unit", u.id)
+		if u.quick then
+			-- (CopTiers' QUICK: the whole way in what's left of its seconds, never slower than it'd go.)
+			local way = 0
+			for _, leg in legs do
+				local _, length = cumulative(leg.pts)
+				way += length
+			end
+			for _, leg in legs do
+				leg.speed, leg.accel = Cops.Tiers.pace(
+					way,
+					math.max(Cops.Tiers.QUICK.LEAST, u.quick.drive - (t - u.readyAt)),
+					leg.speed,
+					leg.accel
+				)
+			end
+		end
 		startDrive(u, legs)
 		if station and v.bay then
 			u.lot = "out" -- (through the lot: nobody turns round in it till it's out, fleet.taken)
@@ -5223,6 +5250,20 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	nextId += 1
 	local fromBay = station ~= nil and v.bay ~= nil
 	local r = if fromBay then RESPONSE_STATION else RESPONSE
+	-- (Career/CopTiers' QUICK, the owner 2026-12-15: once the police have been after someone tonight a
+	-- call's car is there in 5 to 15 seconds, by how far the scene is from the station. nil: as ever.)
+	local quick = if Cops.Tiers.ON
+			and reason ~= "debug"
+			and reason ~= "swat"
+		then Cops.Tiers.quick(
+			at,
+			if station
+				then station.leash.center
+				elseif map and typeof(map.PoliceIn) == "CFrame" then map.PoliceIn.Position
+				else nil,
+			map and map.Houses
+		)
+		else nil
 	local u: Unit = {
 		id = nextId,
 		vehicle = v,
@@ -5236,7 +5277,11 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 		suspects = if theirs and who then { [who] = true } else {},
 		center = at,
 		state = "Wait",
-		readyAt = t + (if reason == "debug" or reason == "swat" then 2 else rng:NextNumber(r[1], r[2])),
+		readyAt = t + (if reason == "debug" or reason == "swat"
+			then 2
+			elseif quick then quick.wait
+			else rng:NextNumber(r[1], r[2])),
+		quick = quick,
 		car = nil,
 		root = nil,
 		legs = {},
@@ -6000,6 +6045,35 @@ function Cops.debug(d: { [string]: any })
 	end
 	-- backup [H1]: one more car to that house (the nearest) in a couple of seconds, whatever's
 	-- there or coming already: each pulls up on a spot of its own (copcar says how clear).
+	-- `career call911 [house]`: as a resident's call, with the real response (its wait and drive, or
+	-- CopTiers' QUICK once the police have been after someone tonight): which, and when it's due.
+	d.call911 = function(player: Player, id: any): string
+		local house = if id then houseById(tostring(id)) else nil
+		if not house then
+			local r = rootOf(player) or (player.Character and player.Character.PrimaryPart)
+			house = if r then nearestHouse(r.Position, math.huge) else nil
+		end
+		if not house then
+			return "no house"
+		end
+		local before = #units
+		if not Cops.dispatch(house, "911") then
+			return "nothing left to send · " .. poolText()
+		end
+		local u = units[#units]
+		if #units == before or not u then
+			return "a car's already on it for " .. tostring(house.id)
+		end
+		return string.format(
+			"called the police to %s · %s · moves in %.1f s · due in %.1f s",
+			tostring(house.id),
+			if u.quick
+				then string.format("quick (%.1f s wait + %.1f s drive)", u.quick.wait, u.quick.drive)
+				else "the usual response",
+			u.readyAt - now(),
+			if u.eta then u.eta - serverNow() else -1
+		)
+	end
 	d.backup = function(player: Player, id: any): string
 		local house = if id then houseById(tostring(id)) else nil
 		if not house then

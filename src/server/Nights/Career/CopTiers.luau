@@ -84,6 +84,28 @@
 --            backup) is answered by tier 5, and so is every call for the rest of the night:
 --            nothing starts the tiers over again, whoever gets away.
 -- TIER_RESET = false: the tier only ever climbs, as before it.
+-- The tier stands (2026-12-15, CopTiers.TIER_KEEPS; the owner: "i changed my mind, if you attacked
+-- police, and then they killed you or you got away, the response level you last encountered
+-- them, will be the same you encounter them again, so you can only raise it throughout the
+-- night"). Evaded is as above (a unit that's had its look goes home) but nothing starts over: the
+-- dead stay counted, so the next call is answered at the tier the last one ended at, by a truck of
+-- that tier that went home if one did, and it climbs from there. The rest of what a reset did
+-- still happens when a response ends with officers home: the helicopter flies off, the pool may
+-- grow by RESET_CARS and each tier's reserve is made up, so there is always something of that
+-- tier to send. TIER_KEEPS = false: the day before (evaded, the tiers start over at 1).
+-- Quick to come (2026-12-15, CopTiers.QUICK; the owner: "if you've already aggroed police once in
+-- the night, then the response time of cops coming falls to 15 sec instead of 30, and then if you
+-- kill all the cops on you, the next wave of cops shouldnt take more than 15 seconds to get to
+-- you, so if you wanted to run, that's your entire time frame to do so", then "all response times
+-- of back up cops, should be based on how far you are to the police station, fastest being 15
+-- sec, slowest being 5 sec"). Read as: 5 seconds at the station's door, 15 at the far end of
+-- town, and in between by the distance. Until an officer has been after someone tonight (anyone
+-- on the HUD's Wanted, or an officer dead) a call is answered as it always was (Cops' RESPONSE:
+-- a wait, then the drive at its own speed, about half a minute). From then on every car called,
+-- a 911's or a guard's or backup's, is at the scene NEAR to FAR seconds after the call: a share
+-- of that (WAIT) before it moves, and the drive sped up to fit the rest (Cops' legs: RAMP seconds
+-- getting up to speed and coming down, never over CAP, never slower than it would have gone).
+-- "Far" is the farthest house from the station in this town. QUICK.ON = false: as it always was.
 -- What a tier changes is its weapons and how it fights, never its aim: every officer of every
 -- tier rolls Wounds' hitChance as a patrolman (HIT: 0.30 a round at someone standing still; SWAT
 -- rolled 0.36 before this), a burst's or a volley's rounds each roll a share of that (GUNS'
@@ -325,6 +347,26 @@ local WRECK_SPARE = 14 -- studs
 -- didnt beat them all, then you will also restart at level 1 police response". The header's
 -- Escalation and reset. false: the tier only ever climbs with the night's dead, as before.
 local TIER_RESET = true
+-- 2026-12-15, the owner: "...the response level you last encountered them, will be the same you
+-- encounter them again, so you can only raise it throughout the night". The header's "The tier
+-- stands". (A field, not a local: this file is near Luau's 200 locals.) false: evaded, the tiers
+-- start over, as TIER_RESET had it.
+CopTiers.TIER_KEEPS = true
+-- 2026-12-15, the owner: "...the response time of cops coming falls to 15 sec instead of 30 ... all
+-- response times of back up cops, should be based on how far you are to the police station". The
+-- header's "Quick to come". Seconds from the call to the car pulling up: NEAR at the station, FAR
+-- at the far end of town. ON = false: Cops' own wait and drive, always.
+CopTiers.QUICK = {
+	ON = true,
+	NEAR = 5,
+	FAR = 15,
+	WAIT = 0.2, -- the share of it before the car moves
+	RAMP = 1.2, -- seconds getting up to its speed, and coming down from it
+	CAP = 320, -- studs/s it never passes (Cops' DRIVE_SPEED is 40)
+	SPAN = 300, -- the least a town counts as, station to far end
+	HOLD = 3, -- seconds at the most it waits for a car turning in the station's lot (Cops' LOT_HOLD is 25)...
+	LEAST = 2.5, -- ...made up on the road, which is never asked to take less than this
+}
 local EVADE_LOOK = 30 -- seconds a unit must have had at its scene before it gives a crew nobody's seeing up
 local RESPONSE_HOLD = 6 -- seconds with no unit called, on the road or at a scene before the response is over (a death's backup is called 4 s on)
 local LAST_STAND = 2 -- tier 5 units in one response: every officer of them dead is tier 5 beaten
@@ -572,6 +614,7 @@ local resp = {
 	base = 0, -- helicopters down when the tiers last started over
 	spare = 0, -- cars the pool may still grow by (RESET_CARS a reset)
 	resets = 0,
+	aggro = false, -- an officer's been after someone tonight (QUICK: calls are answered fast from here)
 	beaten = 0, -- times tier 5 has been beaten tonight
 	dead = 0, -- officers dead tonight in all (Cops' `killed` starts over with the tiers)
 	last = "nothing yet",
@@ -670,6 +713,39 @@ local function alive(v: any): number
 		end
 	end
 	return n
+end
+
+-- QUICK: how long a car called to `at` has: seconds before it moves, and on the road. `home`: the
+-- station (or the road in); `houses`: the town's, for how far its far end is. nil: Cops' own times
+-- (nobody's been after anyone yet tonight, or it's off).
+function CopTiers.quick(at: Vector3?, home: Vector3?, houses: any): { wait: number, drive: number }?
+	local Q = CopTiers.QUICK
+	if not Q.ON or not resp.aggro or not at or not home then
+		return nil
+	end
+	local far = Q.SPAN
+	if type(houses) == "table" then
+		for _, h in houses do
+			local f = type(h) == "table" and h.front
+			if typeof(f) == "CFrame" then
+				far = math.max(far, flat(f.Position - home).Magnitude)
+			end
+		end
+	end
+	local total = Q.NEAR + (Q.FAR - Q.NEAR) * math.clamp(flat(at - home).Magnitude / far, 0, 1)
+	return { wait = total * Q.WAIT, drive = total * (1 - Q.WAIT) }
+end
+
+-- QUICK: the speed and acceleration that take a car `length` studs in `seconds` (RAMP up, RAMP
+-- down), or `speed` and `accel` as they are when that's already quick enough.
+function CopTiers.pace(length: number, seconds: number, speed: number, accel: number): (number, number)
+	local Q = CopTiers.QUICK
+	local ramp = math.min(Q.RAMP, seconds / 3)
+	local v = math.min(Q.CAP, length / math.max(0.5, seconds - ramp))
+	if v <= speed then
+		return speed, accel
+	end
+	return v, math.max(accel, v / ramp)
 end
 
 -- (What last happened to the response, for career police.)
@@ -2084,16 +2160,20 @@ end
 
 -- The response (TIER_RESET) ------------------------------------------------------------------------------
 
--- The tiers start over (the header's Evaded).
+-- The tiers start over (the header's Evaded). TIER_KEEPS: they don't, the dead stand and the next
+-- call's answered at the tier this response ended at; the rest (a car more for the pool, the
+-- reserves made up, the helicopter home, each tier's first truck told of again) as ever.
 local function startOver(why: string)
-	for i in kills do
-		kills[i] = 0
+	if not CopTiers.TIER_KEEPS then
+		for i in kills do
+			kills[i] = 0
+		end
+		K.setKilled(0) -- (Cops' own count: its next car's a cruiser again)
+		forced = nil -- (a career tier hold goes with it)
+		resp.base = Helicopter.downed()
+		resp.resets += 1
 	end
-	K.setKilled(0) -- (Cops' own count: its next car's a cruiser again)
-	forced = nil -- (a career tier hold goes with it)
-	resp.base = Helicopter.downed()
 	resp.spare = RESET_CARS
-	resp.resets += 1
 	table.clear(told)
 	for i, T in TIERS do
 		reserve[i] = math.max(reserve[i] or 0, T.reserve or 0)
@@ -2117,6 +2197,10 @@ end
 local function respTick()
 	local t = K.now()
 	local active = 0
+	if not resp.aggro and (K.killed() > 0 or hunted()) then
+		resp.aggro = true -- (QUICK: from here a call's car is quick to come)
+		note("the police have been after someone tonight: calls are answered in seconds from here")
+	end
 	for _, u in K.units do
 		if not u.station and (u.state == "Wait" or u.state == "Drive" or u.state == "Scene") then
 			active += 1
@@ -2203,7 +2287,14 @@ local function respTick()
 		)
 	elseif home > 0 and climbed then
 		startOver(
-			string.format("evaded: the last of %d units left, %d officers home alive: the tiers start over", n, home)
+			string.format(
+				"evaded: the last of %d units left, %d officers home alive: %s",
+				n,
+				home,
+				if CopTiers.TIER_KEEPS
+					then "the tier stands at " .. tostring(CopTiers.tier())
+					else "the tiers start over"
+			)
 		)
 	elseif home > 0 then
 		note(
@@ -2340,6 +2431,7 @@ function CopTiers.clear()
 	table.clear(resp.five)
 	resp.idleAt, resp.fiveDeadAt = nil, nil
 	resp.lock, resp.quiet, resp.quietAt = false, false, 0
+	resp.aggro = false
 	resp.base, resp.spare, resp.resets, resp.beaten, resp.dead = 0, 0, 0, 0, 0
 	resp.last, resp.lastAt = "nothing yet", 0
 	table.clear(ownBlasts)
