@@ -6014,3 +6014,34 @@ switch.
   the stand-in: one Tesla click 100 to 83; a bomblet's blast 2 studs off 83 to 23; a
   cluster charge's then felled it. Not tried: a shard's burst or a prism fragment on a
   rival, the held discharge in a brawl.
+- **A countdown over whoever is knocked out** (`KO_TIMERS = true`,
+  `src/client/WakeTimers.luau`; lead, 2026-12-14, commit `01c49a5`). The owner: "when an
+  npc is knocked out, there should be a timer like number count down of when they'll wake
+  back up". `src/server/Bystanders.luau` marks anyone out cold for 3 s or more
+  (`WAKE_SHOWN`) with the tag `WakeTimer` and the attributes `WakeAt` (the server's clock)
+  and `WakeFor`, where it schedules the getting-up, and takes them off when they stir or
+  are killed; that covers residents, clerks and guards (15 s) and an elite officer's 4 s
+  between his two lives. A first bat blow (2 s) and an ordinary officer's stagger (1.4 to
+  1.8 s) show nothing. The client draws the whole seconds left over the body with a thin
+  line that runs out, white, then amber and red in the last 3 s; walls hide it, as they do
+  the health bars. Debug: `career residents ko` and `career residents shove`. Seen in the
+  lead's window: 15 of 15 on the server and "15" on screen, down through 3 (amber) and 1
+  (red), gone at 0 with the resident up; a shove showed none (picture). Not tried: a guard
+  or a clerk, a second player's view, someone shot while out, a tied person coming round.
+  `false`: no countdown.
+- **The Tesla gun's held discharge grows out of the muzzle** (`TESLA_GROW = true` and
+  `TESLA_GROWS = 300` studs a second, `src/shared/Nights/Career.luau`; lead, 2026-12-14,
+  commit `2cac130`). The owner: "when you charge the tesla gun like click hold, the
+  electric burst should be increasing as from the point its shot, so like it spreads out
+  from where it was fired". Read as: the lightning starts at the coil and spreads outward
+  instead of all of it appearing at once. The server sends the row's `Grow` with the
+  discharge and with its fork arcs; `src/client/Nights/Career/ArsenalTesla.luau` shows a
+  piece of lightning once the front has reached it, makes the bolts up to 1.9 times wider
+  at 110 studs, strikes the part already out again every 0.09 s, and ends with one whole
+  strike that fades. A discharge that reaches 110 studs takes about 0.37 s to be all out.
+  What it strikes is struck at once, as before; a click's single bolt is whole at once.
+  Debug: workspace attribute `ArsenalTeslaSlow`. Seen in the lead's window: lit ribbons a
+  frame rising 29 to 910 over about 27 frames, 986 made, none dropped at the 1800 cap,
+  32 ms of drawing in 55 render steps, slow-motion pictures of the fan part-way out.
+  Not tried: a real mouse, a second player's view, the brawl, the switch off. `false`:
+  the whole discharge seen at once, as it was.
