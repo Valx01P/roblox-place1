@@ -3317,6 +3317,19 @@ local function arrest(o: Officer, player: Player)
 		end
 	end
 	h.Health = 0
+	-- (2026-12-14, seen once: someone wounded isn't at full health, so the character's own
+	-- regeneration is ticking, once a second; a tick in the frame after this lifted the 0 back to 1
+	-- before the death was seen, and they were left in the back of the car: unseen, held fast,
+	-- alive, the unit still after them and the job not moving on. Held at 0 till it's taken.)
+	task.spawn(function()
+		for _ = 1, 30 do
+			task.wait()
+			if not h.Parent or player.Character ~= c or player:GetAttribute("Status") ~= "Alive" then
+				return
+			end
+			h.Health = 0
+		end
+	end)
 end
 
 -- Where they look round a house: the front, the yard all round it, in at the windows, and in a
