@@ -69,6 +69,9 @@ Gun.onBolt = nil :: ((any, Vector3, Vector3, Vector3) -> ())?
 -- muzzle, origin, look, dry) on your click, once "Use" has gone and the wind-up and the magazine are
 -- counted. `dry`: its cell's empty. What you see and hear of it at once is all the hook's.
 Gun.onArsenal = nil :: ((any, Vector3, Vector3, Vector3, boolean) -> ())?
+-- ...and a row's own hook in its place, by its Arsenal word (client Career/Orbit's "Orbit": the
+-- same arguments), whichever of the two modules starts first and with or without the other.
+Gun.onArsenalFor = {} :: { [string]: (any, Vector3, Vector3, Vector3, boolean) -> () }
 
 local player = Players.LocalPlayer
 local deps
@@ -716,7 +719,7 @@ function Gun.fire(id: string, quiet: boolean?)
 			spent.id, spent.left, spent.at =
 				id, mag - (if gun.MagNew then math.max(1, gun.Pellets or 1) else 1), os.clock()
 		end
-		local fire = Gun.onArsenal
+		local fire = Gun.onArsenalFor[gun.Arsenal] or Gun.onArsenal
 		if fire then
 			local ok, err = pcall(fire, gun, muzzleOf(player, id) or (origin + look * 2), origin, look, empty)
 			if not ok then

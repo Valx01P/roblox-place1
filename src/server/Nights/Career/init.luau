@@ -115,6 +115,11 @@ end
 if Shared.Moped then
 	table.insert(PARTS, "Moped")
 end
+-- (The orbital strike, Shared's ORBITAL_STRIKE, 2026-12-15. Listed only while it's on; after
+-- Grenades and Demolish, whose blasts it calls, and before Brawl.)
+if Shared.Orbit then
+	table.insert(PARTS, "Orbit")
+end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
 end
@@ -483,6 +488,12 @@ for _, name in PARTS do -- (a part's `debug` may be a table of helpers instead)
 				d[k] = f
 			end
 		end
+	end
+end
+-- (Shared's ORBITAL_STRIKE off: its part isn't loaded, and its command says why there's nothing.)
+if not Shared.Orbit then
+	d.orbit = function(): string
+		return "ORBITAL_STRIKE is off"
 	end
 end
 local partsCareer = d.career -- (a part may have its own `career` dispatcher: it gets the rest)

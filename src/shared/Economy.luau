@@ -128,6 +128,20 @@ Economy.ReviveWait = 20 -- seconds the truck waits when the whole crew is out
 -- still stands them up, where the truck gone would turn it into its fee in cash.
 Economy.ReviveBuyWait = 30
 
+-- The orbital strike (Shared.Nights.Career's ORBITAL_STRIKE; 2026-12-15, the owner: "so you buy
+-- the controllers, and each orbital strike "ammo" costs 10k each, the controller itself costs
+-- 50k", then of the strikes: "okay nevermind, make the orbital strike beacon cost like 2k instead
+-- of 10k each"). The controller is bought once and kept, as every weapon is; a beacon is one
+-- strike, sold on the store's rounds rows one an order (×10 and ×100 as any rounds: Bulk below,
+-- 11 for $20,000 and 120 for $200,000). In Robux by the rule (robuxFor): the controller 99, a
+-- beacon 12, ten 49, a hundred 399.
+Economy.Orbit = {
+	Controller = 50000, -- dollars: "the controller itself costs 50k"
+	Beacon = 2000, -- dollars a strike: "like 2k instead of 10k each" (10000 as first given)
+	ComesWith = 1, -- beacons in a controller when it's bought (every gun comes loaded; 0: none)
+	Carry = 5, -- beacons the controller carries on a job; the rest wait in the truck's reserve
+}
+
 -- What a player's `nth` paid revive of a job costs (1: the first).
 function Economy.reviveFee(nth: number): number
 	return math.floor(Economy.ReviveFee * Economy.ReviveGrowth ^ (math.max(1, math.floor(nth)) - 1))
@@ -572,6 +586,17 @@ local AMMO: { [string]: any } = {
 --   Box           { Count, Price, Rate }: the store's box, and the rate it was sized by
 function Economy.arm(gun: any, gap: number)
 	if not Economy.AMMO then
+		return
+	end
+	-- (A row that says what its rounds are sold as itself, OwnBox = { Count, Price }: Career's
+	-- orbital strike, one beacon an order at the owner's price. No magazine is laid over it, it
+	-- carries its own Belt, and it comes with its own Rounds: nothing here is sized by a rate.)
+	if typeof(gun.OwnBox) == "table" then
+		gun.Unlimited = nil
+		gun.AmmoAttr = gun.AmmoAttr or ("Rounds_" .. gun.Id)
+		gun.Belt = gun.Belt or gun.OwnBox.Count
+		gun.Cap = gun.Belt
+		gun.Box = { Count = gun.OwnBox.Count, Price = gun.OwnBox.Price, Rate = 0 }
 		return
 	end
 	local row = AMMO[gun.Id] or {}

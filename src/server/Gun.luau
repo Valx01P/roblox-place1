@@ -110,10 +110,17 @@ end
 -- wanted: a gun owned since before the rounds were counted starts full.
 
 -- Every belt-fed gun of `player`'s (just `id`, if given) full again.
+-- (A row's Loaded: what it's bought with when that isn't all it carries, Career's orbital strike
+-- and its beacons. That many at the least, and never more for nothing.)
 function Gun.fillBelts(player: Player, id: string?)
 	for _, gun in Config.Gear do
 		if gun.AmmoAttr and (id == nil or gun.Id == id) and Game.Data.ownsGear(player, gun.Id) then
-			player:SetAttribute(gun.AmmoAttr, gun.Belt or gun.Rounds or 0)
+			local full = gun.Belt or gun.Rounds or 0
+			if typeof(gun.Loaded) == "number" then
+				local have = player:GetAttribute(gun.AmmoAttr)
+				full = math.max(gun.Loaded, if typeof(have) == "number" then have else 0)
+			end
+			player:SetAttribute(gun.AmmoAttr, full)
 		end
 	end
 end
@@ -1086,6 +1093,9 @@ Gun.bolt = nil :: ((Player, any, Vector3, Vector3, boolean) -> ())?
 -- from, look, inRound, rounds) once Gun.use has checked the click, wound it up (.SpinUp) and taken
 -- `rounds` of them from its cell and magazine. What the shot does is all the hook's.
 Gun.arsenal = nil :: ((Player, any, Vector3, Vector3, boolean, number) -> ())?
+-- ...and a row's own hook in its place, by its Arsenal word (Career/Orbit's "Orbit": the same
+-- arguments), whichever of the two modules is set up first and with or without the other.
+Gun.arsenalFor = {} :: { [string]: (Player, any, Vector3, Vector3, boolean, number) -> () }
 
 -- Where a player's round came down, in a round: (player, at, from) for every hit `resolve` is
 -- given, whatever it struck (Career/Cops, COPS_ANSWER_ATTACKS: a round that comes down on the
@@ -1121,6 +1131,24 @@ local function carOf(part: Instance): Model?
 	return nil
 end
 Gun.carAt = carOf -- (Items' bat: a police car's as well as a FreeCar)
+
+-- Every model in the world a weapon hurts as a car: the FreeCars and the Gun.carTarget's (Career/
+-- Orbit: what a strike's blast reaches; Gun.carHit on any part of one does the rest).
+function Gun.cars(): { Model }
+	local list: { Model } = {}
+	local tags = { "FreeCar" }
+	for tag in carTargets do
+		table.insert(tags, tag)
+	end
+	for _, tag in tags do
+		for _, m in CollectionService:GetTagged(tag) do
+			if m:IsA("Model") and m:IsDescendantOf(workspace) and not table.find(list, m) then
+				table.insert(list, m)
+			end
+		end
+	end
+	return list
+end
 
 -- Whose a part is: "Minion" (its model), "Monster" (its model), "Player" (the Player),
 -- "Bystander" (its model), or nil for the world.
@@ -1607,7 +1635,7 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 		n = took
 	end
 	if gun.Arsenal then
-		local fire = Gun.arsenal
+		local fire = Gun.arsenalFor[gun.Arsenal] or Gun.arsenal
 		if fire then
 			local ok, err = pcall(fire, player, gun, from, look, inRound, n)
 			if not ok then

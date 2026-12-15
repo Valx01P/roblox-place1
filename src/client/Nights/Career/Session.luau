@@ -1755,14 +1755,17 @@ local function buildShop()
 			if typeof(box) ~= "table" then
 				continue
 			end
-			local title = (gun.Title or gun.Name) .. " ammo"
+			-- (A row with words of its own for what it fires, AmmoTitle / AmmoLine / AmmoUnit: Shared's
+			-- ORBITAL_STRIKE, whose rounds are beacons. Its picture is the thing itself.)
+			local title = gun.AmmoTitle or ((gun.Title or gun.Name) .. " ammo")
+			local unit = if typeof(gun.AmmoUnit) == "table" then gun.AmmoUnit else nil
 			local amount = if Config.bulkRounds() then { mult = 1 } else nil
 			if amount then
 				table.insert(bulkAmounts, amount)
 			end
 			local opts = {
 				name = title,
-				desc = string.format(
+				desc = gun.AmmoLine or string.format(
 					if amount
 						then "A box: %d shots, about %d seconds of the trigger held. It carries %d; the rest "
 							.. "waits in the truck and fills it at base, at a job's start and here."
@@ -1771,7 +1774,8 @@ local function buildShop()
 					Config.Economy.BoxSeconds,
 					gun.Cap
 				),
-				icon = Config.IconImages.Ammo,
+				icon = if unit then nil else Config.IconImages.Ammo,
+				model = if unit then (gun.AmmoModel or gun.Id) else nil,
 				buy = { kind = "Ammo", id = gun.Id },
 				amount = amount,
 			}
@@ -1782,8 +1786,9 @@ local function buildShop()
 					local stock = Config.thousands(Config.reserve(player, gun))
 					c.status.Text = if n and free
 						then string.format(
-							"%s rounds%s · %s in the truck",
+							"%s %s%s · %s in the truck",
 							Config.thousands(n),
+							if unit then unit[if n == 1 then 1 else 2] else "rounds",
 							if free > 0 then string.format(" +%s free", Config.thousands(free)) else "",
 							stock
 						)

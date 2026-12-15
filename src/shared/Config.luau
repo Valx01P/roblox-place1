@@ -1271,6 +1271,11 @@ function Config.endless(player: Instance, gun: any): boolean
 	-- (Economy.AMMO: every gun uses rounds now, so every gun in a tester's hands is endless, the
 	-- owner's "everything unlocked with infinite ammo": the minigun too, which kept to its belt
 	-- before. ARSENAL_ENDLESS off still holds the arsenal's guns to their cells.)
+	-- (TestEndless: a row that's endless in a tester's hands whatever ARSENAL_ENDLESS says, Career's
+	-- orbital strike controller.)
+	if gun.TestEndless == true then
+		return true
+	end
 	if Economy.AMMO then
 		return gun.Arsenal == nil or ARSENAL_ENDLESS
 	end

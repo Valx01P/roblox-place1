@@ -137,6 +137,7 @@ local BRAWL = {
 		PlasmaGrenade = { 100, 0 }, -- (twice the radius)
 		RocketLauncher = { 100, 0 },
 		PlasmaBomb = { 120, 15 }, -- (its shares on a job: outright within 7 studs, 26 to its rim)
+		OrbitalStrike = { 150, 40 }, -- (ORBITAL_STRIKE: outright within 22 studs in the open, 45 to its rim)
 		Bomblet = { 60, 0 }, -- (one of the six a plasma bomb throws, ARSENAL_SPLIT: 8 studs to its rim)
 		PlasmaCharge = { 50, 0 }, -- (one of the four a plasma grenade's cluster throws)
 		Fireball = { 15, 0 }, -- (six a second, 30 studs to its rim)
@@ -822,6 +823,226 @@ if TESLA_GROW and TESLA_WILD then
 end
 if not ARSENAL then
 	ARSENAL_GUNS = {}
+end
+
+-- The orbital strike (2026-12-15, the owner: "great, another weapon you can add to game, is an
+-- orbit strike, so its like one of those hand switches you hold with like a big red button and
+-- antenna, and while holding it, you see a vertical dashed line where you're aiming, so it can go
+-- on top of objects in the game, and when you confirm your selection and press, in 3 seconds, a
+-- massive building level explosion comes down and destroys it, like a mega bomb, so you buy the
+-- controllers, and each orbital strike "ammo" costs 10k each, the controller itself costs 50k";
+-- then of the strikes: "okay nevermind, make the orbital strike beacon cost like 2k instead of
+-- 10k each"). A hand-held trigger box, one hand: with it out you see where a strike would come
+-- down (a dashed line from the sky to the top of whatever your crosshair is on, and a ring as
+-- wide as the blast: client Career/Orbit, yours alone), a click calls it there, and ORBIT.Delay
+-- seconds on it lands: everything in ORBIT.Radius is hit as by a blast (Career/Grenades.explode:
+-- you and your crew too), and the building under it is torn down (Career/Demolish.blast, in
+-- waves). Server and client Career/Orbit; the prices are Shared.Economy's Orbit.
+-- It's a gun row as the arsenal's are (ORBIT_ROW, under the numbers), so the store, the save, a
+-- tester's kit, the "Bring tonight" box, the hotbar and the town brawl are the game's own: sold
+-- on the WEAPONS page, its beacons on the rounds rows (one an order, ×10 and ×100 with the free
+-- ones on top as any rounds), counted on its square, what's left saved with the gun and the
+-- truck's reserve.
+-- `false`: none of it exists: no row, no store line, nothing in any kit or on any hotbar, no
+-- line of server or client Career/Orbit runs, and `night career orbit` says so.
+local ORBITAL_STRIKE = true
+local BASE_YARD = { x0 = 4700, x1 = 4850, z0 = 715, z1 = 835 } -- (base camp's fenced yard: BaseYard below)
+local ORBIT = {
+	Id = "OrbitalStrike",
+	-- The call.
+	Delay = 3, -- seconds from the click to the blast ("in 3 seconds")
+	Range = 500, -- studs down your aim the spot may be
+	Inset = 2, -- studs past a wall's face the mark is taken: onto what the wall is part of
+	CantAt = 140, -- studs down an aim that meets nothing the red "can't" line stands at (near enough to read)
+	TopReach = 400, -- studs over that spot its top is looked for from: the mark's on the highest thing there
+	BaseClear = 70, -- studs from base camp's yard no strike comes down
+	Cooldown = 1.5, -- seconds between two calls on a job (the next may be called before the last lands)
+	BrawlCooldown = 30, -- seconds between two calls for one fighter in the town brawl (endless there)
+	-- The blast: a grenade's (Career/Grenades.explode), Radius studs to a player where a grenade's
+	-- is 12, so every reach of it that many times as wide: creatures hurt and people flat within
+	-- 52, people dead within 26, glass within 60, safes blown within 22.
+	Radius = 45, -- studs to a player: the ring you aim with
+	-- (Share: 2 till 2026-12-15, and a wall between is 0.4 of it as in any blast: 17 studs off
+	-- inside the truck's box you kept 48 of 100 while the house beside it came down. At 4, dead
+	-- within 35 studs in the open and within 17 behind a wall; at the rim, a fifth of your health.)
+	Share = 4, -- of a player's health at its middle...
+	Edge = 0.2, -- ...falling to this at its rim (a wall between: 0.4 of either)
+	Lift = 4, -- studs over the ground under the mark the blast is centred (things fly up and out)
+	Tall = 30, -- studs over that the mark may be before there's a second blast, up where it struck (a tall place)
+	CarReach = 45, -- studs: a car, a police car, a pump or the helicopter this near takes...
+	-- ...this much at the middle, falling to none at CarReach. A car has 100 (gone inside 40 studs),
+	-- a rusty one 60 (inside 42), the helicopter 300 (inside 30), a police SUV 500 (inside 20).
+	CarDamage = 900,
+	-- The building: Career/Demolish.blast at the middle, DemolishWaves times DemolishGap seconds
+	-- apart, each tearing the nearest DemolishCap parts within DemolishRadius loose (a long part,
+	-- a roof plane, within 0.7 of that), flung DemolishForce times as hard as a fireball flings.
+	-- (A house is 320 to 620 parts and all of it goes. The apartments, 1,600 that can move: one
+	-- strike takes its middle and its top floors, a second the rest. More waves take more at once
+	-- and cost the server more: the figures are in the docs, 2026-12-15.)
+	DemolishRadius = 56,
+	DemolishCap = 170,
+	DemolishWaves = 7,
+	DemolishGap = 0.12,
+	DemolishForce = 1.5,
+	-- What's seen and heard (client Career/Orbit).
+	Sky = 380, -- studs over the mark the line, the glow and the shaft start
+	Shaft = 0.22, -- seconds the shaft takes to come down, the last of the Delay
+	ShakeReach = 420, -- studs: the camera shakes inside this, most at the middle
+	Shake = 0.06, -- radians at the middle, on top of the blast's own (a grenade beside you: 0.1)
+	Scorch = 90, -- seconds the burn stays on the ground
+	Column = 14, -- seconds the smoke goes on rising
+	-- (How loud each of its own sounds is, Sound.Volume. The boom itself is the blast's, Career/
+	-- Grenades' "CareerBlast" at its 1.6: Boom is the low one laid under it.)
+	Volume = { Beep = 0.4, Tone = 0.3, Shaft = 0.6, Boom = 0.9, Rumble = 0.6, Press = 0.6, No = 0.45 },
+}
+-- Where a strike called from `from` down `look` (a unit vector) comes down: the first thing on
+-- that line within Range (`ignore`: the caller's own body; somebody else's stops it), then the
+-- top of whatever is highest at that spot (bodies passed through): "so it can go on top of
+-- objects in the game". A wall struck: a little way in past its face, so it's the roof over it
+-- and not the lawn in front. Nothing you can't see or walk into counts on either line (a
+-- trigger, an unseen wall). Returns the mark, or nil and why not: "sky" (nothing on the line in
+-- range), "base" (too near base camp). One rule for the server (it decides) and the client's
+-- line (what you see).
+local function orbitBody(inst: Instance): Model?
+	local m = inst:FindFirstAncestorWhichIsA("Model")
+	while m do
+		if m:FindFirstChildOfClass("Humanoid") then
+			return m
+		end
+		m = m:FindFirstAncestorWhichIsA("Model")
+	end
+	return nil
+end
+-- An unseen part still stands for something when it's the hull of a thing that shows: a car's
+-- body is a mesh no ray finds, inside an unseen box that stops them.
+local function orbitHull(part: BasePart): boolean
+	local m = part.Parent
+	if not (part.CanCollide and m and m:IsA("Model")) then
+		return false
+	end
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency < 0.95 then
+			return true
+		end
+	end
+	return false
+end
+local orbitParams = RaycastParams.new()
+orbitParams.FilterType = Enum.RaycastFilterType.Exclude
+orbitParams.RespectCanCollide = true
+orbitParams.IgnoreWater = true
+local function orbitCast(from: Vector3, way: Vector3, skip: { Instance }, bodies: boolean): RaycastResult?
+	for _ = 1, 8 do
+		orbitParams.FilterDescendantsInstances = skip
+		local hit = workspace:Raycast(from, way, orbitParams)
+		if not hit then
+			return nil
+		end
+		local body = orbitBody(hit.Instance)
+		if body then
+			if bodies then
+				return hit
+			end
+			table.insert(skip, body) -- (somebody stood there: what they stand on, or what's over them)
+		elseif hit.Instance:IsA("BasePart") and hit.Instance.Transparency >= 0.95 and not orbitHull(hit.Instance) then
+			table.insert(skip, hit.Instance) -- (unseen: no wall to this)
+		else
+			return hit
+		end
+	end
+	return nil
+end
+local function orbitTop(at: Vector3, skip: { Instance }): Vector3
+	local top =
+		orbitCast(Vector3.new(at.X, at.Y + ORBIT.TopReach, at.Z), Vector3.new(0, -(ORBIT.TopReach + 6), 0), skip, false)
+	return if top then top.Position else at -- (nothing found over it: where the line struck)
+end
+local function orbitMark(from: Vector3, look: Vector3, ignore: { Instance }): (Vector3?, string?, Vector3?)
+	local skip = table.clone(ignore)
+	local hit = orbitCast(from, look * ORBIT.Range, skip, true)
+	if not hit then
+		-- (The third value, a refusal's: where the "can't" look stands. Here: under your aim, CantAt
+		-- studs down it, where a red line can be read; Range away it's a thread.)
+		local far = from + look * ORBIT.CantAt
+		local under = orbitCast(far, Vector3.new(0, -(ORBIT.TopReach + 6), 0), skip, false)
+		return nil, "sky", if under then orbitTop(under.Position, skip) else nil
+	end
+	local at = hit.Position
+	if math.abs(hit.Normal.Y) < 0.5 and not orbitBody(hit.Instance) then
+		local inward = Vector3.new(-hit.Normal.X, 0, -hit.Normal.Z)
+		if inward.Magnitude > 0.01 then
+			at += inward.Unit * ORBIT.Inset
+		end
+	end
+	local mark = orbitTop(at, skip)
+	local pad = ORBIT.BaseClear
+	if
+		mark.X > BASE_YARD.x0 - pad
+		and mark.X < BASE_YARD.x1 + pad
+		and mark.Z > BASE_YARD.z0 - pad
+		and mark.Z < BASE_YARD.z1 + pad
+	then
+		return nil, "base", mark
+	end
+	return mark, nil, nil
+end
+-- Its row: one of Config.Guns' (the arsenal's fields; `Arsenal = "Orbit"` hands its click to
+-- server and client Career/Orbit). No magazine and no reload: a click is a strike, Cooldown apart.
+-- OwnBox: what Shared.Economy's AMMO sells for it in place of a box sized by a rate of fire (one
+-- beacon an order at the owner's price), and Loaded: how many it's bought with. Belt: what it
+-- carries; the rest wait in the truck, as any rounds do.
+local ORBIT_ROW = {
+	Id = ORBIT.Id,
+	Arsenal = "Orbit",
+	Name = "ORBITAL",
+	Title = "Orbital strike controller",
+	Icon = "📡",
+	Description = string.format(
+		"A trigger box with a red button and an aerial. Aim it and a dashed line shows where the "
+			.. "strike will come down, on top of whatever is there; press, and %d seconds later it "
+			.. "does: it takes a whole house with it, and you if you are still near. Each strike uses "
+			.. "up one beacon. Comes with %d; it carries %d.",
+		ORBIT.Delay,
+		Economy.Orbit.ComesWith,
+		Economy.Orbit.Carry
+	),
+	Hint = string.format("Aim: the line is where it lands · Click: call it · %d seconds · get clear", ORBIT.Delay),
+	Price = Economy.Orbit.Controller,
+	Only = "Career",
+	Rounds = Economy.Orbit.ComesWith,
+	Loaded = Economy.Orbit.ComesWith,
+	Belt = Economy.Orbit.Carry,
+	AmmoAttr = "Cell_OrbitalStrike",
+	OwnBox = { Count = 1, Price = Economy.Orbit.Beacon },
+	-- (What the store's row for its beacons says, in place of "ammo", "shots" and "rounds".)
+	AmmoTitle = "Orbital strike beacon",
+	AmmoLine = string.format(
+		"One beacon is one strike. The controller carries %d; the rest wait in the truck and fill "
+			.. "it at base, at a job's start and here.",
+		Economy.Orbit.Carry
+	),
+	AmmoUnit = { "beacon", "beacons" },
+	AmmoModel = ORBIT.Id .. "Beacon", -- (its picture there: ReplicatedStorage.ItemModels', server Career/Orbit's)
+	TestEndless = true, -- (a tester's never runs out: Config.endless)
+	Cooldown = ORBIT.Cooldown,
+	Hold = math.huge, -- (held down it never repeats: Config.holdGap)
+	Range = ORBIT.Range,
+	Damage = 0,
+	HeadDamage = 0,
+	CarDamage = ORBIT.CarDamage,
+	StunHit = 0,
+	Noise = 0, -- (the call is a click: what's heard is the blast, Career/Grenades' own)
+	Force = 0,
+	Lift = 0,
+	Length = 1.5,
+	Kick = 0.6,
+	OwnLight = true,
+}
+local ORBIT_ROWS: { any } = if ORBITAL_STRIKE then { ORBIT_ROW } else {}
+-- (Every gun row of this night's own, for Config: the arsenal's, then the controller.)
+local NIGHT_GUNS: { any } = table.clone(ARSENAL_GUNS)
+for _, row in ORBIT_ROWS do
+	table.insert(NIGHT_GUNS, row)
 end
 
 -- A (phase 2): the gear sold at the base computer (server Career/Upgrades, client Career/Session).
@@ -1583,7 +1804,7 @@ end
 -- order had it at its end: picked up, it's the square after the weapons, and never one in front
 -- of them that pushes the last off their page.
 local function arsenalOrder(order: { string }): { string }
-	if not ARSENAL then
+	if not ARSENAL and #ORBIT_ROWS == 0 then
 		return order
 	end
 	local at = #order + 1
@@ -1591,8 +1812,10 @@ local function arsenalOrder(order: { string }): { string }
 		at -= 1
 	end
 	local ids: { string } = {}
-	table.insert(ids, ARSENAL_GRENADE.item)
-	for _, row in ARSENAL_GUNS do
+	if ARSENAL then
+		table.insert(ids, ARSENAL_GRENADE.item)
+	end
+	for _, row in NIGHT_GUNS do -- (ORBITAL_STRIKE: the controller, after the arsenal's)
 		table.insert(ids, row.Id)
 	end
 	for i, item in ids do
@@ -1700,7 +1923,7 @@ local GUNS = {
 	{ id = "Minigun", name = "Minigun" },
 	{ id = "FireStaff", name = "Fire staff" },
 }
-for _, row in ARSENAL_GUNS do -- (ARSENAL: its guns are kit as any gun is)
+for _, row in NIGHT_GUNS do -- (ARSENAL: its guns are kit as any gun is; ORBITAL_STRIKE: the controller too)
 	table.insert(GUNS, { id = row.Id, name = row.Title })
 end
 local GUN_BY_ID: { [string]: any } = {}
@@ -2241,7 +2464,7 @@ end
 return {
 	Origin = Vector3.new(4000, 0, 0), -- Nights.ORIGINS.Career
 	-- The base camp's fenced yard (server Career/Base; the client's lighting area for it).
-	BaseYard = { x0 = 4700, x1 = 4850, z0 = 715, z1 = 835 },
+	BaseYard = BASE_YARD,
 
 	Difficulty = {
 		Name = "Night Shift", -- (was "Night 2", with this as its Title, beside the horror game's Night 1)
@@ -2427,10 +2650,14 @@ return {
 	outAttr = outAttr,
 	Guns = GUNS,
 	-- (ARSENAL: its guns' rows, for Config to take in as its own, and its numbers for Career/Arsenal.)
-	GunRows = ARSENAL_GUNS,
+	GunRows = NIGHT_GUNS, -- (ORBITAL_STRIKE: and the controller's)
 	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS, Grenade = ARSENAL_GRENADE, Dress = ARSENAL_DRESS } else nil,
 	-- (ARSENAL_SPLIT: what the arsenal's shots break into, for Career/ArsenalSplit; nil with it off.)
 	ArsenalSplits = if ARSENAL and ARSENAL_SPLIT then ARSENAL_SPLITS else nil,
+	-- (ORBITAL_STRIKE: the strike's numbers and the one rule for where it lands, for server and
+	-- client Career/Orbit; nil with it off.)
+	Orbit = if ORBITAL_STRIKE then ORBIT else nil,
+	orbitMark = orbitMark,
 	GunById = GUN_BY_ID,
 	headlamp = headlamp,
 	kitOn = kitOn,
@@ -2619,5 +2846,11 @@ return {
 		CareerPackChop = id(123796710194563), -- Whoosh Swinging Sound, pitched down · one rotor blade going by, once for each (Swing's)
 		CareerPackJet = id(4772620521), -- Steam Hiss, pitched down and up · the jetpack's rockets, looped on the wearer: a hiss on the pilot flames, a roar lit (FlameLoop's)
 		CareerPackBurst = id(9125484367), -- Deep Hits Big Reverberant Booms Rumbling, pitched up, quiet · the rockets catching (CareerBlast's)
+		-- The orbital strike (ids already in the game)
+		CareerOrbitBeep = id(9119717523), -- Switch Click On Or Off Toggle Button 2, pitched right up · the count's beeps, and the button (Click's)
+		CareerOrbitTone = id(4227579935), -- Fluorescent Light Hum (loop), pitched up as it comes · the rising tone (LightHum's)
+		CareerOrbitShaft = id(4772620521), -- Steam Hiss, pitched down, short · the shaft coming down (FlameLoop's)
+		CareerOrbitBoom = id(9125484367), -- Deep Hits Big Reverberant Booms Rumbling, pitched down · the strike landing (CareerBlast's)
+		CareerOrbitRumble = id(236328669), -- ThunderFarDist4 · what rolls away after it (Thunder's)
 	},
 }
