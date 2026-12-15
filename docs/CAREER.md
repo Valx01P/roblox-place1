@@ -6794,3 +6794,69 @@ switch.
   fire were measured much deadlier); tier 4's smoke is close to a whiteout (`SMOKE_MOST
   6`, `SMOKE_GAP 5`); sixteen heavy officers can be out at once (`HEAVY_PAIRS 2`); a tier 5
   truck that comes alone has two lancers and five officers.
+- **Two buy buttons, cash and Robux, on everything the store sells** (`Config.RobuxBuy =
+  true`, `Config.RobuxProducts`, `Config.RobuxStudioStandIn`, `src/shared/Config.luau`;
+  `Economy.RobuxPoints`; agent *econ*, commit `7c6e045`). The owner: "well there should be
+  a button on the website to buy with either robux or cash, if you press enter and have
+  enough cash it buys it, otherwise gives you the buy with roblox option, but you could
+  also just click a button to buy for the cash or with roblox". Every row at the truck
+  computer and the lobby's buy card has the cash price and, beside it in green, the Robux
+  price; Enter (E on the lobby card) pays cash when there is enough and opens the Robux
+  purchase when there is not. The Robux prices, final: seven and no more, 12, 24, 49, 99,
+  199, 299, 399 ("actually, you're right, 4.99 is really expensive, let's add a 12 tier,
+  and push everything down a tier, so 3.99 will be the max price for anything", "that way
+  the lower prices encourage players to buy more"; this replaces the 24 to 499 recorded
+  above). A thing's Robux price follows its cash price: 399 from $100,000, 299 from
+  $80,000, 199 from $60,000, 99 from $40,000, 49 from $20,000, 24 from $10,000, 12 under
+  that. One Developer Product a price: an order is written to the player's record when the
+  prompt opens and delivered when Roblox's receipt for that price arrives; a receipt with
+  nothing to deliver pays cash instead. Until the products exist every `ProductId` is 0 and
+  a thing has its cash button alone, except in Studio, where a stand-in delivers without
+  spending anything. The GET CASH offer is not shown while this is on (its code is kept).
+  **For the owner to do:** in the Creator Hub make seven Developer Products priced 12, 24,
+  49, 99, 199, 299, 399 Robux (generic names such as "Supply order 12": Roblox's prompt
+  shows the product's name), paste each id into the row of that price in
+  `Config.RobuxProducts`, publish. Seen live by the lead as a brand-new player with $200:
+  the till's pistol page read "$9,800 short" with a dimmed $10,000 and a green 24 Robux;
+  Enter delivered the pistol with the cash unchanged; in the lobby the card had $10,000,
+  24 Robux and NO, the real E key delivered the pistol with $5,200 unchanged, and with
+  $30,200 Enter bought the AK-47 for cash ($5,200 left); console clean. Not testable
+  yet: a real product, Roblox's prompt, a real receipt and data-store save. `false`: the
+  store as it was, GET CASH included.
+- **Rounds in bulk: ×1, ×10, ×100** (`Economy.BULK_ROUNDS = true`, `Economy.Bulk`,
+  `Economy.ReserveBoxes`, `src/shared/Economy.luau`; agent *econ*, commit `271c92f`). The
+  owner: "and when buying bullets, make it so players can multiply the amount they're
+  buying by 10x, so by default you buy a certain amount, but you can press some thing to
+  increase the amount you wanna buy by 10x, up to 2 times, so you can see how much it'd
+  cost … it'd be nice if a player but more in bulk, we give them some extra bullets". A
+  rounds row has three cells, ×1 ×10 ×100 (click one, or X steps round), and the row shows
+  what that buys and costs: ten boxes come with 10% more free, a hundred with 20%. A gun
+  still carries what it carried; the rest waits in the truck (saved as `Career.Reserve`,
+  a new key inside the existing `Career` record, nothing renamed or dropped) and fills
+  the gun in the lobby, at base, at a job's start and at the truck's computer, not out in
+  town. Seen live by the lead: the pistol's row at ×1 "84 rounds · 0 in the truck" $100
+  and 12 Robux; ×10 with Enter took $1,000 and put 924 in the truck; ×100 read "8,400
+  rounds +1,680 free", $10,000, 24 Robux, and Enter while $5,900 short delivered 10,080
+  with the cash unchanged. The agent's own choices, for the owner to overturn: the truck
+  holds at most 1,000 boxes a gun (the row reads "Reserve full"); ×1 is always a whole
+  box; X at the computer is the amount's key; pranks have no Robux button. `false`: one
+  box an order, no reserve.
+- **The store says "Kept for good"** on gear and guns while `GEAR_FOREVER` is on (lead,
+  commit `e6e611e`): it said "Yours till it's lost", which is no longer so. Seen on the
+  gear and weapons pages. And the one part of the B swap not exercised above now is: with
+  the bag on the squares and the cursor free, a click on the AK-47's row in the column
+  put the AK in the hands and left the loot on the squares.
+- **Indoor lag, by what the player sees: tried twice, nothing shipped** (agent *perf*; no
+  commit). The owner: "if you can optimize this based on what players are actually seeing
+  or some smart heuristics or whatever, that'd be good … if not, then, well look for a
+  solution in the future, but not for now". Holding still the people the camera cannot
+  see cut the shadow work by 85% in a plain house with nobody walking, and by 1 to 4% in
+  the police station, the gas station and a guarded house: guards, officers and sweeping
+  camera heads, which the client cannot hold, keep the lamps redrawing. Putting out the
+  lamps that light nothing in view cut it by 40% and 29% in two houses (3% at the
+  station, 10% at the gas station), but an audit along walked routes found a lit patch
+  missing in view in up to 9% of frames upstairs (through doorways and down the
+  stairwell), so it was not kept. What a later try needs: which lamps can light what is
+  seen from each room, taken from the builders' own room and doorway data
+  (`Houses.luau`, `LandmarkKit`) and not sampled at run time; failing that, never put out
+  a lamp on the camera's own storey; and the audit run to zero before anyone looks.
