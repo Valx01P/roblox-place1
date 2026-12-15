@@ -1655,8 +1655,9 @@ local function buildShop()
 				orderButton(c.button, if owned then nil else g.price, "OWNED")
 			else
 				-- (Config.BareStart: a new player's bat was never theirs to lose)
+				-- (GEAR_FOREVER, 2026-12-15: nothing bought can be dropped or lost: the perks' own line)
 				c.status.Text = if g.kind ~= "basic"
-					then "Yours till it's lost"
+					then (if Shared.GearForever then "Kept for good" else "Yours till it's lost")
 					elseif Config.BareStart then "Not in your kit"
 					else "Lost on a job"
 				orderButton(c.button, if owned then nil else g.price, "OWNED")
@@ -1695,7 +1696,10 @@ local function buildShop()
 				and player:GetAttribute("Lent_" .. gun.Id) ~= true
 			local floor = owned and player:GetAttribute(Shared.outAttr(gun.Id)) == true
 			c.status.Visible = not owned or floor
-			c.status.Text = if floor then "On the floor" else "Yours till it's lost"
+			c.status.Text = if floor
+				then "On the floor"
+				elseif Shared.GearForever then "Kept for good"
+				else "Yours till it's lost"
 			if c.check and c.tick then
 				c.check.Visible = owned and not floor
 				c.tick.Visible = Shared.kitOn(player, gun.Id)
