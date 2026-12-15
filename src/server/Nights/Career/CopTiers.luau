@@ -1035,6 +1035,11 @@ function CopTiers.arm(model: Model, _kind: string, spec: any): boolean
 	if spec.gun == "Pistol" or (spec.gun == "Rifle" and not spec.armor) then
 		return false
 	end
+	-- (Career/Squads' LANCER_SWITCH: a lancer's lance, and the gun he has beside it.)
+	local lancer = K.officers[model]
+	if lancer and lancer.tac and lancer.tac.alt and CopTiers.Squads.arm(lancer, model) then
+		return true
+	end
 	local worn = Armed.equip(model, spec.gun, { part = "UpperTorso", at = SLING_PLATE })
 	if worn and spec.g and spec.g.laser then
 		Lasers.tint(model) -- (a laser gun's lit parts: Career/Lasers' colour)
@@ -1515,6 +1520,11 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 	local tased = CopTiers.Taser.fight(o, p, r, d, t)
 	if tased ~= nil then
 		return tased
+	end
+	-- (Career/Squads' LANCER_SWITCH: a lancer who can't reach them has his gun out, and it's that
+	-- gun's tick from here: his spec is whichever of the two is in play.)
+	if o.tac.alt then
+		spec = CopTiers.Squads.lancer(o, p, r, d, t)
 	end
 	local w = spec.g
 	if not w or w.kind == "round" then

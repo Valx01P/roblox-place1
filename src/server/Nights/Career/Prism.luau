@@ -558,7 +558,8 @@ function Prism.advance(o: any, _p: Player, r: BasePart?, goal: Vector3, t: numbe
 		local to = K.ground(goal + way * tac.ring)
 		if math.abs(to.Y - feet) < 4 and T.wall(me, to + Vector3.new(0, 3, 0)) == nil then
 			-- (Off his ring by much, the player's run at him or away: quicker back onto it.)
-			return to, if math.abs(d - tac.ring) > 6 then spec.pursue else ORBIT_PACE
+			-- (tac.orbit: a lancer's own pace round them, Career/Squads.)
+			return to, if math.abs(d - tac.ring) > 6 then spec.pursue else (tac.orbit or ORBIT_PACE)
 		end
 		if t < tac.flipAt then
 			break
@@ -568,7 +569,7 @@ function Prism.advance(o: any, _p: Player, r: BasePart?, goal: Vector3, t: numbe
 	end
 	-- (Nothing clear either way: his ring closes, and he comes in on them.)
 	tac.ring = math.max(math.min(ORBIT_MIN, tac.ringOwn), tac.ring - 2)
-	return goal, ORBIT_PACE
+	return goal, tac.orbit or ORBIT_PACE
 end
 
 -- The lance officer's tick after `p` (CopTiers.fight, before anyone's "too close to fire"): he
@@ -619,7 +620,7 @@ function Prism.lance(o: any, p: Player, r: BasePart, d: number, t: number): bool
 		-- (At them: to a point just short of them, on his side.)
 		local off = flat(o.root.Position - r.Position)
 		local short = if off.Magnitude > 1 then off.Unit * 2.5 else Vector3.zero
-		K.moveTo(o, r.Position + short, LANCE_PACE, t)
+		K.moveTo(o, r.Position + short, tac.dash or LANCE_PACE, t) -- (tac.dash: Career/Squads' "very fast")
 	else
 		local to, pace = Prism.advance(o, p, r, r.Position, t)
 		K.moveTo(o, to, math.max(pace, PRISM_PURSUE), t)
