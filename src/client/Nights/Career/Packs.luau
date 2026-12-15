@@ -92,6 +92,11 @@ local DROOP = 3 -- ...and hang under it, out but still
 local CRAWL = 0.16 -- turns a second: the last of the wind-down, round to where the blades fold
 local EARSHOT = 220 -- studs from the camera: past it, a pack's silent
 local CHOP_FROM = 0.2 -- turns a second: slower than this, a blade going by makes no sound
+-- 2026-12-15, the owner: "if you can cut the helicopter backpack audio noise by 50% that would be
+-- great". The rotor pack's two sounds, its motor's chug and each blade going by, at this share of
+-- what they were, on your own back and on anybody else's. 1: as loud as they were. (The jetpack's
+-- hiss and roar are their own, untouched.)
+local ROTOR_VOLUME = 0.5
 local DUST_UNDER = 12 -- studs over the ground: nearer, it lifts a little dust off it
 local LAMP_ON = Color3.fromRGB(120, 230, 140)
 local LAMP_OFF = Color3.fromRGB(96, 34, 28)
@@ -839,7 +844,7 @@ local function motorFor(v: View, near: boolean, own: boolean, k: number)
 	end
 	if v.motor then
 		-- (a chug that picks up a little, never a whine; on your own back: under what you need to hear)
-		v.motor.Volume = (if own then 0.16 else 0.3) * math.min(1, k * 2.5)
+		v.motor.Volume = (if own then 0.16 else 0.3) * math.min(1, k * 2.5) * ROTOR_VOLUME
 		v.motor.PlaybackSpeed = 0.78 + 0.3 * k
 	end
 end
@@ -849,7 +854,7 @@ local function chop(v: View, own: boolean, k: number)
 	local A = ctx and ctx.Audio
 	if A and typeof(A.playAt) == "function" then
 		pcall(A.playAt, "CareerPackChop", v.mount, {
-			Volume = (if own then 0.2 else 0.34) * (0.45 + 0.55 * k),
+			Volume = (if own then 0.2 else 0.34) * (0.45 + 0.55 * k) * ROTOR_VOLUME,
 			PlaybackSpeed = 0.42 + 0.2 * k,
 			RollOffMinDistance = 10,
 			RollOffMaxDistance = 170,

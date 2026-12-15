@@ -1072,6 +1072,14 @@ local CHOPPER = {
 	Ramp = 1.3, -- seconds to full speed; let go and it's stopped in about as long
 	Ceiling = OXYGEN.Ceiling, -- studs over the ground under it, as the oxygen's flight
 	Edge = 60, -- studs in from the town's box (TOWN) where it's pushed back, as the oxygen's flight
+	-- How loud its two loops are, of what they were built at (the rotors 1.6, the turbine 0.35).
+	-- 2026-12-14, the owner: "make the helicopter less noisy, like 50% less noisy": halved where
+	-- the server builds them (Career/Helicopter). But one that can be flown has its loops set
+	-- every frame by the client (Career/Chopper: by how fast the rotors turn), at the full 1.6
+	-- and 0.35, so the one you fly was as loud as ever. 2026-12-15, the owner again: "the
+	-- helicopter should also be less loud like 50% less loud". One number for both now: the
+	-- police's in the air and the one you fly. 1: as loud as it was built.
+	Loud = 0.5,
 	SpinUp = 3, -- seconds from the pilot sitting down to rotors that lift
 	SpinDown = 4, -- seconds they take to stop, landed and nobody at the stick
 	Hover = 4, -- studs it holds itself off whatever's under it, flying (C / Ctrl takes it down)

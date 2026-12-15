@@ -221,7 +221,9 @@ local function animate(dt: number)
 		end
 		for _, s in v.loops do
 			local rotors = s.Name == "Rotors"
-			s.Volume = (if rotors then 1.6 else 0.35) * v.speed
+			-- (H.Loud: the share of what they were built at, as the server's own. Without it the
+			-- one that's flown was at the full 1.6 and 0.35 whatever the server had halved.)
+			s.Volume = (if rotors then 1.6 else 0.35) * (H.Loud or 1) * v.speed
 			s.PlaybackSpeed = if rotors then 0.55 + 1.2 * v.speed else 0.9 + 1.5 * v.speed
 			if not s.IsPlaying then
 				s:Play()

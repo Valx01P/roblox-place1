@@ -558,7 +558,10 @@ local function build(at: CFrame, opts: { guns: boolean? }?): Craft
 	end
 	-- 2026-12-14, the owner: "make the helicopter less noisy, like 50% less noisy". Both loops at
 	-- HELI_LOUD of what they were (1: as loud as it was, the rotors 1.6 and the turbine 0.35).
-	local HELI_LOUD = 0.5
+	-- The number's Shared.Nights.Career's Chopper.Loud, which the client's own setting of these
+	-- loops goes by too (Career/Chopper: the one that's flown).
+	local shared = require(ReplicatedStorage.Shared.Nights.Career)
+	local HELI_LOUD = if shared.Chopper and typeof(shared.Chopper.Loud) == "number" then shared.Chopper.Loud else 0.5
 	loop("Rotors", Sounds.GeneratorRun, 1.6 * HELI_LOUD, 1.75, 520)
 	loop("Turbine", Sounds.MinigunSpin, 0.35 * HELI_LOUD, 2.4, 260)
 	-- Its flight: held where this file says, turned the way it says. Nothing it touches stops it.
