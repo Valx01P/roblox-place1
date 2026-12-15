@@ -1466,7 +1466,11 @@ local function buildShop()
 				c.status.Text = "Always on you"
 				orderButton(c.button, if owned then nil else g.price, "OWNED")
 			else
-				c.status.Text = if g.kind == "basic" then "Lost on a job" else "Yours till it's lost"
+				-- (Config.BareStart: a new player's bat was never theirs to lose)
+				c.status.Text = if g.kind ~= "basic"
+					then "Yours till it's lost"
+					elseif Config.BareStart then "Not in your kit"
+					else "Lost on a job"
 				orderButton(c.button, if owned then nil else g.price, "OWNED")
 			end
 			-- (sold only to the skilled: the Skimmer needs Hacking; server Upgrades.buyGear agrees)

@@ -314,7 +314,16 @@ function Config.money(n: number): string
 	return (if n < 0 then "-$" else "$") .. s
 end
 
-Config.StartingCoins = 60
+-- A normal start (2026-12-14, the owner: "ideally when a player starts, they really only have the
+-- flashlight and 200 bucks, so they can buy a bat"). A player with no record yet starts with the
+-- flashlight and $200, and no bat: the store sells one (Shared.Nights.Career's GEAR; server
+-- Data.load marks it CareerLost_Bat, the record's own word for a bat that isn't theirs, so it is
+-- saved as not theirs till they buy it). A bat that isn't theirs is off the hotbar everywhere, the
+-- lobby too (Config.itemCount). A record that already exists keeps what it has: nobody's bat is
+-- taken. `false`: a new player starts with the flashlight, the bat and $60, as before, and a bat
+-- lost on a job is still in their hands in the lobby.
+Config.BareStart = true
+Config.StartingCoins = if Config.BareStart then 200 else 60
 -- The three testing switches (2026-12-14, the owner: "add a flag for our testing here, that gives
 -- us everything unlocked with infinite ammo, and then a flag that gives us 100k in money, and then
 -- a flag that starts the game normally, which is the toggle with the everything unlocked"). They
@@ -1174,6 +1183,11 @@ end
 
 function Config.itemCount(player: Instance, item: string): number
 	if item == "Flashlight" or item == "Bat" then
+		-- (Config.BareStart: the bat is bought. One that isn't theirs, never bought or lost on a job,
+		-- is in nobody's hands: Shared.Nights.Career's lostAttr, which Config can't require.)
+		if item == "Bat" and Config.BareStart and player:GetAttribute("CareerLost_Bat") == true then
+			return 0
+		end
 		return 1
 	end
 	local v = player:GetAttribute(Config.itemAttr(item))

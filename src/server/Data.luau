@@ -58,6 +58,11 @@ function Data.load(player: Player)
 	if player:GetAttribute("NightsBeaten") == nil then
 		player:SetAttribute("NightsBeaten", 0) -- (Party may have merged a teleport's copy in already)
 	end
+	-- (Config.BareStart: nobody starts with the bat. Till a record says otherwise, below, it isn't
+	-- theirs: a new player, a session with no data store, a read that failed.)
+	if Config.BareStart then
+		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
+	end
 	-- Playtesting: in Studio, and for the game's owner, never fewer than Config.TestCoins.
 	local tester = RunService:IsStudio()
 		or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
@@ -113,6 +118,9 @@ function Data.load(player: Player)
 		Data.loadTrolls(player, saved.Trolls)
 		Data.loadGear(player, saved.Gear, saved.Ammo)
 		Data.mergeProgress(player, saved.NightsBeaten)
+		-- (Config.BareStart: a record that exists keeps its bat, unless it says it was lost: one from
+		-- before the store has no Career table at all, and always had the bat.)
+		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
 		Data.loadCareer(player, saved.Career)
 		if player:GetAttribute("Brightness") == nil then -- (unless they changed it while this loaded)
 			Data.setBrightness(player, saved.Brightness)
