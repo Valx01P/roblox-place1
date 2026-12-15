@@ -6269,3 +6269,50 @@ switch.
   drum and the crate now takes its own place if nothing solid is in it, else the nearest
   free one along that edge. Seen live in the town that had it: the barrel 2.6 studs along,
   touching nothing (picture). `false`: each on its own place whatever stands there.
+- **The scooter's tricks chain** (`SCOOTER_TRICK_CHAIN = true`, `src/shared/Nights/Career.luau`;
+  the client's and server's `Career/Scooter.luau`; agent, commits `00bdf3e` to `3b0fbfa`). The
+  owner: "when i press space while jumped on my scooter, that should count as doing a trick,
+  and any jump i hit while doing that should cause the transition to the other trick". Read
+  as: Space pressed again while a trick is still going round goes straight into the other
+  one (spin into backflip, backflip into spin), and a press in the first moments off the
+  ground counts where it used to be lost. Seen live by the lead: three presses 0.32 s apart
+  in one jump gave spin, flip, spin, three tricks counted. Not built, the other readings:
+  riding off a ramp mid-trick, or a bounce off a wall, switching the trick. Not tried: a
+  wall met head-on mid-chain, a gamepad or touch, two players. Debug: `night career scooter
+  "press air 0.1 space 0.32 space"`. `false`: a press mid-trick does nothing, as before.
+- **The scooter is ridden at base camp too** (`SCOOTER_AT_BASE = true`, the same files; commit
+  `11de5fb`). The owner: "you should be able to use your scooter at base camp". The same
+  hotbar square, jumps and tricks as on a job. At base a crash still throws you but takes
+  no health, a crew mate ridden into is not knocked down and nothing hears it; E at the job
+  board, the truck's computer, the truck leaving and the way back to the lobby take you off
+  it first. Seen live by the lead: a hotbar click at base mounted it and it rode the yard's
+  planks, console clean. Not tried: the helicopter at base, the sell lever while riding, a
+  brawl started from base. To give base the job's rules, drop the two `gentle()` checks in
+  the server's `throwOff` and `onHit`. `false`: a click at base says it's for the job.
+- **Creatures let a flying player be** (`MONSTERS_IGNORE_FLYERS = true`,
+  `src/server/Nights/Career/Creatures.luau`, asked by `Minions`, `Monster` and `Monsters`;
+  agent, commit `af1602a`). The owner: "if im flying in the air, monsters should lose
+  interest, obviously cops wouldnt because they can shoot in the air though". Someone with
+  12 studs of air under their feet (`FLY_HEIGHT`) for 1.5 seconds (`FLY_DELAY`) is out of
+  reach: whatever was after them lets go and nothing new picks them up, till they are lower
+  again, when they are seen and heard as anyone is. A jump is not flying. The police, the
+  guards and anyone with a gun are unchanged. The agent timed every kind (creeps, the
+  grinner, the big one and what it calls, cultists, the teacher) giving up 1.6 to 2.2 s
+  after the lift. Seen live by the lead: a creep biting the test player gave up 1.7 s after
+  a lift to 24 studs on the rotor pack, stood idle 5 studs under them for 12 s, and went
+  for them 0.1 s after they were put down. Not tried: the jetpack, oxygen flight, the
+  bigger one's longer reach, two players. Debug: `night career aloft [on | off]`. `false`:
+  as it was.
+- **The big one is alone till it's provoked** (`BIGFOOT_ALONE_TILL_PROVOKED = true`, the same
+  file; commit `1086109`). The owner: "BIG FOOT DOES NOT SPAWN MONSTERS BEFORE PROVOKED (IE
+  ATTACKED FIRST), SO HE SHOULDNT HAVE A POSY OF GRINNERS AROUND HIM TO JUMP ME". What the
+  agent found: he never called anything unprovoked; the posse was his own from an earlier
+  fight, which stayed out all night after he calmed down and went for whoever walked up
+  (6 idle by him, 27 bites in 35 s). Now the moment he is calm his own walk back into the
+  trees, and nothing else the night puts out comes out within 60 studs of a calm one
+  (`ALONE_CLEAR`; what is out already may still wander past). The next blow, he calls
+  afresh. Seen live by the lead: unprovoked 0 of his own for 20 s at 25 studs; provoked, a
+  grinner and a shade called in 15 s; calmed, both gone within 5 s and none for the next
+  40 s. Not tried: two players, a real spawn landing inside the 60 studs (the agent's
+  counter stayed 0). Debug: `night bigfoot near [studs]`, `night bigfoot crowd [studs]`.
+  `false`: what he called stays out all night.
