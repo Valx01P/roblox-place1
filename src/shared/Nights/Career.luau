@@ -79,6 +79,13 @@ local BOMB_CHARGE_MOVING = true
 -- go early and the green goes out, no bomb, the bomb kept; hold it through and it's thrown, and
 -- held on it charges the next. `false`: one click charges and throws by itself, as it was.
 local BOMB_CHARGE_HOLD = true
+-- 2026-12-14, the owner: "also the rocket launcher should destroy houses and have a bigger aoe
+-- attack, otherwise it's just a glorified grenade". A rocket's blast is ROCKET_BLAST times as wide
+-- as a hand grenade's, every reach of it (Grenades.explode's opts.scale; at 2: creatures within
+-- 28 studs, people dead within 14 and flat within 28, glass within 32, and you within 24 of your
+-- own), and it tears at the building it strikes as a fireball does (server Career/Grenades'
+-- GRENADES_DEMOLISH: a blast this wide gets its widest share). 1.25: as it was.
+local ROCKET_BLAST = 2
 -- What every row means (the rest are Config.Guns' own fields):
 --   Arsenal   which weapon it is (server and client Career/Arsenal's branch)
 --   Built     Career/Armed's model of it · HoldAs: which of client/Avatar's two-handed holds
@@ -271,9 +278,14 @@ local ARSENAL_GUNS: { any } = {
 		Title = "Rocket launcher",
 		Icon = "🚀",
 		Description = "One rocket, then a long reload. It flies straight and goes off on what it "
-			.. "meets: a blast wider than a grenade's, and the end of a car. Brings the helicopter "
-			.. "down in two. Heavy. 8 rockets a job.",
-		Hint = "Click: a rocket · keep your distance · heavy · R: load the next",
+			.. "meets: a blast "
+			.. (if ROCKET_BLAST >= 1.5
+				then "twice as wide as a grenade's that takes the wall with it"
+				else "wider than a grenade's")
+			.. ", and the end of a car. Brings the helicopter down in two. Heavy. 8 rockets a job.",
+		Hint = "Click: a rocket · "
+			.. (if ROCKET_BLAST >= 1.5 then "keep well back" else "keep your distance")
+			.. " · heavy · R: load the next",
 		Price = 5500,
 		Only = "Career",
 		Rounds = 8,
@@ -285,7 +297,7 @@ local ARSENAL_GUNS: { any } = {
 		Hold = 1,
 		BoltSpeed = 95,
 		BoltLife = 3,
-		BlastScale = 1.25,
+		BlastScale = ROCKET_BLAST,
 		Range = 285,
 		Damage = 3,
 		HeadDamage = 3,
