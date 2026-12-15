@@ -73,6 +73,10 @@
 --   police. Its third tier (the Super SWAT) is plated: a round takes its gun's damage off him, not
 --   his life, and his unit fights as one (pin and flank). Off, the paragraphs above are the whole
 --   of it.
+--   2026-12-15, POLICE_INTERCEPT (Career/Intercept, this file's helper): a car that's driving, to
+--   a call or home, stops where it is for someone who killed an officer a moment ago, when its crew
+--   sees them from it, and they get out there (the hooks marked Cops.Intercept here). Off, a car
+--   under way sees nobody, as before.
 -- Officers are server/Bystanders bodies (scripted: this file moves them). Gun and Flame reach them
 -- through Bystanders' onShot; the bat, the axe and cars through its onBonk (which one is told by
 -- the attacker's equipped item, or the seat they're in). The bat only staggers them (HURT.Bat a
@@ -122,7 +126,7 @@
 --                                            arrest [hot] | cuff [n | win | reset | state] | burn | cleared |
 --                                            backup (and Wounds' wound | down | armor when init.luau
 --                                            doesn't load it; and Career/CopTiers' tier | tierstats |
---                                            dry | bench | ff)
+--                                            dry | bench | ff; and Career/Intercept's intercept)
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -166,6 +170,14 @@ local Cops = {}
 -- file's top-level chunk has one register left (the note at `slate`). Every hook below asks
 -- Cops.Tiers.ON first: with it false none of them runs and the police are as they were.
 Cops.Tiers = require(script.Parent.CopTiers)
+
+-- 2026-12-15: a police car on the road stops for someone who killed an officer a moment ago
+-- (Career/Intercept; the owner: "it'd make sense if you killed a cop, and they see you while
+-- they're driving their car and its recent, then they can stop there car and get out to intercept
+-- you"). Its switch, POLICE_INTERCEPT, and its numbers are at that file's top. A field, as Tiers
+-- is. Its hooks here: died and blowUp (who killed an officer), forget, slate.standDown, unitTick
+-- (a car that's driving), init, clear, debug. With the switch false none of them does anything.
+Cops.Intercept = require(script.Parent.Intercept)
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
@@ -3057,6 +3069,7 @@ local function died(o: Officer, by: Player?, from: Vector3?, impulse: Vector3?)
 	slate.answer(by, from or where, function(who: Player)
 		wanted[who] = true
 		crime(who, "killed an officer")
+		Cops.Intercept.killed(who) -- (POLICE_INTERCEPT: a car that sees them soon stops for them)
 		Net.Event:FireAllClients("Feed", who.DisplayName .. " killed a police officer.")
 	end)
 	-- (An officer down: backup's on its way, for whoever did it. Whoever it proved to be, too: the
@@ -3994,6 +4007,7 @@ blowUp = function(v: Vehicle, by: Player?)
 		end
 		if by then
 			wanted[by] = true
+			Cops.Intercept.killed(by) -- (POLICE_INTERCEPT, as died's)
 			Net.Event:FireAllClients(
 				"Feed",
 				by.DisplayName
@@ -4917,6 +4931,11 @@ local function unitTick(u: Unit, t: number, dt: number)
 		return
 	end
 	if u.state == "Drive" then
+		-- (POLICE_INTERCEPT: its crew sees someone who killed an officer a moment ago: its leg ends
+		-- where it can stop for them, and that's where they get out. Career/Intercept.)
+		if Cops.Intercept.ON then
+			Cops.Intercept.watch(u, t)
+		end
 		if drive(u, dt) then
 			arrive(u)
 		end
@@ -4967,6 +4986,10 @@ local function unitTick(u: Unit, t: number, dt: number)
 		return
 	end
 	if u.state == "Leave" then
+		-- (POLICE_INTERCEPT: on its way home too; then it's on a call again, "Drive", from this tick.)
+		if Cops.Intercept.ON and Cops.Intercept.watch(u, t) then
+			return
+		end
 		if drive(u, dt) then
 			finish(u)
 		end
@@ -5477,6 +5500,7 @@ function Cops.clear()
 	if Cops.Tiers.ON then
 		Cops.Tiers.clear()
 	end
+	Cops.Intercept.clear()
 	Bystanders.clear(GROUP)
 	if folder then
 		folder:Destroy()
@@ -5566,6 +5590,7 @@ function slate.standDown(u: Unit)
 		return
 	end
 	u.state = "Leave"
+	Cops.Intercept.off(u) -- (POLICE_INTERCEPT: called off, it goes home whoever it passes)
 	car:SetAttribute("Lights", false)
 	Police.siren(car, false)
 	u.sirenUntil = nil
@@ -5642,6 +5667,7 @@ local function forget(player: Player)
 	slate.at[player] = now()
 	slate.loud[player], slate.why[player] = nil, nil -- (what they fired before doesn't count now)
 	slate.barred[player] = nil -- (and the station's lobby is theirs to walk into again)
+	Cops.Intercept.forget(player) -- (POLICE_INTERCEPT: nor does a car stop for the officer they killed)
 	for _, o in officers do
 		if o.bonkedBy == player then
 			o.bonkedBy = nil -- (he gets up to his rounds, not after the new face)
@@ -6170,6 +6196,7 @@ function Cops.debug(d: { [string]: any })
 	-- killcop [gun] [head] | squad | track [secs] | heli [call|here|hit n|shoot gun|down|off] |
 	-- throwback [n] | fear.)
 	Cops.Tiers.debug(d)
+	Cops.Intercept.debug(d) -- (Career/Intercept's own: intercept [on | off | kill [s] | forget | log])
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.call, sub.cops, sub.pool, sub.wanted, sub.swat = d.call, d.cops, d.pool, d.wanted, d.swat
@@ -6295,6 +6322,28 @@ function Cops.init(a: any, b: any?)
 				end
 				return list
 			end,
+		})
+	end
+	if Cops.Intercept.ON then
+		-- Career/Intercept works through these: this file's own helpers and tables, by name.
+		Cops.Intercept.bind({
+			units = units,
+			wanted = wanted,
+			now = now,
+			serverNow = serverNow,
+			rootOf = rootOf,
+			isAlive = isAlive,
+			lineClear = lineClear,
+			houseAt = houseAt,
+			sightRange = sightRange,
+			SIGHT = SIGHT,
+			SCENE_MAX = SCENE_MAX,
+			along = along,
+			pointAt = pointAt,
+			poseAt = poseAt,
+			etaOf = etaOf,
+			exitOf = exitOf,
+			fleet = fleet,
 		})
 	end
 	-- A police car under a player's weapon (server/Gun: rounds, a fire bolt, a glob, the bat).
