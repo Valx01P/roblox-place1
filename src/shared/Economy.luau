@@ -74,6 +74,16 @@ Economy.HeartsMax = 5
 -- tables; a gun's box of rounds follows its price by the rule further down, as it always did.
 -- `false`: the 2026-12-14 numbers exactly, every one (the tables below as they stand).
 Economy.PRICE_AUDIT = true
+-- The owner's own prices (2026-12-15, with the list of every weapon in hand: "okay the player
+-- starts with say 200 dollars, they can buy a bat for 150, the 9mm costs 10k, the ak47 costs 25k,
+-- flamethrower 50k, napalm launcher, 70k, electric lance, 30k, fire staff 120k, minigun 50k,
+-- laser auto rifle, 70k, laser minigun, 80k, prism laser 60k, plasma caster 60k, tesla gun 70k,
+-- rocket launcher 90k, plasma bomb launcher 100k, jetpack is 120k, helicopter backpack is 80k,
+-- fire axe is 8k, spell book is 40k, pure oxygen is 15k, the nitrogen is 5k, and uh, everything
+-- else is about about fair", "under the assumption that a good player could make like 25k a
+-- night"). true: those twenty are laid over the tables and the audit (OWNER, under them); a
+-- gun's box of rounds follows its price by the rule further down. `false`: the audit's numbers.
+Economy.PRICES_OWNER = true
 
 -- Prices ------------------------------------------------------------------------------------------
 
@@ -183,6 +193,46 @@ for name, list in AUDIT do
 	for id, price in list do
 		Economy.Audit[name][id] = { Was = prices[id], Now = price }
 		if Economy.PRICE_AUDIT then
+			prices[id] = price
+		end
+	end
+end
+-- PRICES_OWNER: the owner's prices, by the table and the id (the starting 200 and the bat's 150
+-- were so already). Laid on last, over the audit's three.
+local OWNER: { [string]: { [string]: number } } = {
+	Guns = {
+		Pistol = 10000,
+		Rifle = 25000, -- (the AK-47)
+		ElectricLance = 30000,
+		Flamethrower = 50000,
+		Minigun = 50000,
+		PrismLaser = 60000,
+		PlasmaCaster = 60000,
+		NapalmLauncher = 70000,
+		LaserRifle = 70000,
+		TeslaGun = 70000,
+		LaserMinigun = 80000,
+		RocketLauncher = 90000,
+		PlasmaBomb = 100000,
+		FireStaff = 120000,
+	},
+	Gear = {
+		NebulaTonic = 5000, -- (five breaths of nitrogen)
+		Axe = 8000,
+		Oxygen = 15000, -- (five breaths, "pure oxygen")
+		SpellBook = 40000,
+		RotorPack = 80000, -- (the "helicopter backpack")
+		Jetpack = 120000,
+	},
+}
+-- (What the owner's prices changed: [table][id] = { Was = the price under them, Now = theirs }.)
+Economy.Owner = {}
+for name, list in OWNER do
+	local prices: any = if name == "Guns" then GUNS else GEAR
+	Economy.Owner[name] = {}
+	for id, price in list do
+		Economy.Owner[name][id] = { Was = prices[id], Now = price }
+		if Economy.PRICES_OWNER then
 			prices[id] = price
 		end
 	end
