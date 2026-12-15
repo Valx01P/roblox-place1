@@ -19,11 +19,14 @@
 -- "Grenades 2", "Smoke bombs 1", "Zip ties 5" (every consumable, CareerCount_<Id>), the list
 -- growing upward. Dropping or picking something up (client Career/Inventory) changes these
 -- attributes: it follows.
+-- The bag and the items trade places (SWAP_WITH_HOTBAR, 2026-12-15): while the bag has the
+-- hotbar's squares (B: client Career/BagBar) this column holds what the squares held.
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local CareerIcons = require(ReplicatedStorage.Shared.CareerIcons)
@@ -32,6 +35,18 @@ local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Bag = {}
+
+-- The bag and the items trade places (2026-12-15, the owner: "ensure that you have that b
+-- switcher, like the q page turned, so a user can switch their inventory to show the loot on the
+-- right of the screen,so they switch spots, that way a user can access the item loot they picked
+-- up with 1-0 keys"). B puts the loot on the hotbar's squares, under the keys 1 to 0 (client
+-- Career/BagBar); while it's there this column holds what the squares held: the items on the
+-- hotbar's page, a name and a picture a row, ITEMS over them. With the cursor free a click on one
+-- is its square's press (in your hands, or put away: UI/Hotbar.press); a tap on touch. B again,
+-- or Q: the items are back on the squares and the loot back here.
+-- false: the column is the loot's always, as it was.
+local SWAP_WITH_HOTBAR = true
+local KIT_W = 150 -- a row's width with an item's name in it
 
 local COL_W = 104 -- a row's width: what it's worth and its picture (touch: just the picture's)
 local HEADER_W = 220 -- (the header keeps its one line: wider than the column, out to the left)
@@ -101,6 +116,35 @@ local function decode(): { { [string]: any } }
 	return if ok and typeof(list) == "table" then list else {}
 end
 
+-- The hotbar's items, while the bag has its squares and this column has theirs (nil: the column
+-- is the loot's).
+local function kitRows(): { string }?
+	local hb = ctx and ctx.Hotbar
+	if SWAP_WITH_HOTBAR and hb and typeof(hb.items) == "function" and hb.sideOn() then
+		return (hb.items())
+	end
+	return nil
+end
+
+-- What row `i` holds just now: its name, and what a click on it does (nil: nothing in it).
+local function entry(i: number): (string?, string?)
+	local touch = Theme.isTouch()
+	local kit = kitRows()
+	if kit then
+		local item = kit[i]
+		if not item then
+			return nil, nil
+		end
+		local info = Config.Items[item]
+		return (if info then info.Name else item), (if touch then "Tap to hold" else "Click to hold")
+	end
+	local e = decode()[i]
+	if not e then
+		return nil, nil
+	end
+	return tostring(e.name or "?"), (if touch then "Tap again to drop" else "Click to drop")
+end
+
 -- Why nothing can be dropped right now (nil: it can). (Career/Inventory's; the server checks the
 -- same.)
 local function blocked(): string?
@@ -120,13 +164,16 @@ end
 local function showTip()
 	local i = over
 	local s = if i then slots[i] else nil
-	local e = if i then decode()[i] else nil
-	if not i or not s or not e or not root.Visible then
+	local name, does = nil, nil
+	if i then
+		name, does = entry(i)
+	end
+	if not i or not s or not name or not root.Visible then
 		tip.Visible = false
 		return
 	end
-	tipName.Text = tostring(e.name or "?")
-	tipNote.Text = overNote or (if Theme.isTouch() then "Tap again to drop" else "Click to drop")
+	tipName.Text = name
+	tipNote.Text = overNote or does or ""
 	local at, size = s.frame.AbsolutePosition, s.frame.AbsoluteSize
 	tip.Position = UDim2.fromOffset(at.X - TIP_GAP, at.Y + size.Y / 2)
 	tip.Visible = true
@@ -144,8 +191,16 @@ local function point(i: number?)
 	showTip()
 end
 
--- A click (a tap) on slot `i`: what's in it is dropped at your feet.
+-- A click (a tap) on slot `i`: what's in it is dropped at your feet. (The items' rows, while
+-- they're here: that item's square pressed.)
 local function press(i: number)
+	local kit = kitRows()
+	if kit then
+		if kit[i] then
+			ctx.Hotbar.press(kit[i])
+		end
+		return
+	end
 	local e = decode()[i]
 	if not e then
 		return
@@ -218,7 +273,7 @@ local function makeSlot(i: number): Slot
 		Parent = f,
 	})
 	f.MouseEnter:Connect(function()
-		if not Theme.isTouch() and decode()[i] then
+		if not Theme.isTouch() and entry(i) then
 			point(i)
 		end
 	end)
@@ -286,23 +341,42 @@ local function refresh()
 		point(nil)
 		return
 	end
-	while #slots < size do
+	-- (the items in the loot's place: a row an item, none empty)
+	local kit: { string }?, kitPage: number, kitPages: number = nil, 1, 1
+	if kitRows() then
+		kit, kitPage, kitPages = ctx.Hotbar.items()
+	end
+	local rows = if kit then #kit else size
+	while #slots < rows do
 		table.insert(slots, makeSlot(#slots + 1))
 	end
 	local touch = Theme.isTouch()
-	local full, thin = place(size, #list, touch)
+	local full, thin = place(rows, if kit then #kit else #list, touch)
 	local big = full >= 32
 	local value = 0
 	for i, s in slots do
-		local e = list[i]
-		s.frame.Visible = i <= size
-		s.frame.Size = UDim2.fromOffset(if touch then full else COL_W, if e then full else thin)
-		s.frame.Active = e ~= nil
+		local e = if kit then nil else list[i]
+		local item = if kit then kit[i] else nil
+		local has = e ~= nil or item ~= nil
+		s.frame.Visible = i <= rows
+		s.frame.Size = UDim2.fromOffset(if touch then full elseif kit then KIT_W else COL_W, if has then full else thin)
+		s.frame.Active = has
 		s.icon.Size = UDim2.fromOffset(full - 4, full - 4)
 		s.value.Size = UDim2.new(1, -(full + 8), 1, 0)
-		s.value.Visible = e ~= nil and not touch -- (touch: the picture alone; a tap says the rest)
-		s.value.TextSize = if big then 15 else 12
-		if e then
+		s.value.Visible = has and not touch -- (touch: the picture alone; a tap says the rest)
+		s.value.TextSize = if kit then (if big then 13 else 11) elseif big then 15 else 12
+		s.value.TextColor3 = if kit then C.Text else VALUE_COLOR
+		if item then
+			local info = Config.Items[item]
+			local picture = Config.IconImages[item]
+			s.value.Text = if info then info.Name else item
+			-- (as its square shows it: its picture, or with none its own model, UI/ItemView)
+			s.icon.Image = picture or ""
+			LootView.set(s.icon, nil)
+			ItemView.set(s.icon, if picture then nil else item)
+			s.icon.Visible = true
+			s.frame.BackgroundTransparency = 0.3
+		elseif e then
 			local v = tonumber(e.value) or 0
 			value += v
 			s.value.Text = money(v)
@@ -318,11 +392,18 @@ local function refresh()
 			s.value.Text = ""
 			s.icon.Image = ""
 			LootView.set(s.icon, nil)
+			ItemView.set(s.icon, nil)
 			s.icon.Visible = false
 			s.frame.BackgroundTransparency = 0.72
 		end
 	end
-	header.Text = string.format('BAG  %d/%d     <font color="#D6BC68">%s</font>', #list, size, money(value))
+	if kit then
+		header.Text = if kitPages > 1
+			then string.format("ITEMS  %d/%d", kitPage, kitPages)
+			else string.format("ITEMS  %d", #kit)
+	else
+		header.Text = string.format('BAG  %d/%d     <font color="#D6BC68">%s</font>', #list, size, money(value))
+	end
 	-- What's in the pouch to use (the kit's, not the bag's: shown here as it always was).
 	local parts = {}
 	for _, g in Shared.Gear do
@@ -337,7 +418,7 @@ local function refresh()
 	end
 	counts.Visible = #parts > 0
 	-- The newest one brightens for a moment.
-	if #list > lastCount and slots[#list] then
+	if not kit and #list > lastCount and slots[#list] then
 		local s = slots[#list]
 		s.stroke.Color = C.Text
 		s.stroke.Transparency = 0
@@ -345,7 +426,7 @@ local function refresh()
 	end
 	lastCount = #list
 	-- (what was under the mouse may be another thing now, or nothing)
-	if over and not list[over] then
+	if over and not entry(over) then
 		point(nil)
 	else
 		showTip()
@@ -458,6 +539,19 @@ function Bag.init(ctx_: any)
 	})
 	for _, attr in { "Bag", "BagSize", "Status" } do
 		player:GetAttributeChangedSignal(attr):Connect(refresh)
+	end
+	-- (the bag takes the hotbar's squares, or gives them back: the two trade places; and while the
+	-- items are here, what's in your hands turns their page)
+	if SWAP_WITH_HOTBAR and ctx and ctx.Hotbar and typeof(ctx.Hotbar.onSide) == "function" then
+		ctx.Hotbar.onSide(function()
+			point(nil)
+			refresh()
+		end)
+		player:GetAttributeChangedSignal("Equipped"):Connect(function()
+			if kitRows() then
+				refresh()
+			end
+		end)
 	end
 	player.AttributeChanged:Connect(function(attr: string)
 		if Shared.isKitAttr(attr) then

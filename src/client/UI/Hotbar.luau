@@ -108,6 +108,10 @@ end
 -- side's and their keys pick from it, the bumpers step a mark along the full ones
 -- (Hotbar.sideMark(): its index, for a pad's Use) and PAGE_KEY goes back to the items.
 -- Hotbar.sideBlink(index): that square blinks red (a pick refused: no words for it).
+-- Hotbar.onSide(fn): fn(on) each time the side takes the bar or gives it back;
+-- Hotbar.items(): the items' squares on the page that's up, the page and how many pages;
+-- Hotbar.press(item): that item's square pressed
+-- (2026-12-15, Career's bag column shows them while the bag has the bar: client Career/Bag).
 -- Nothing calls setSide: the bar is as it always was.
 local side = {
 	def = nil :: any,
@@ -120,9 +124,14 @@ local side = {
 	key = nil :: any,
 	count = nil :: any,
 	stroke = nil :: any,
+	told = false, -- what the listeners last heard (Hotbar.onSide)
+	listeners = {} :: { (on: boolean) -> () },
 }
 function Hotbar.setSide(def: any)
 	side.def = def
+end
+function Hotbar.onSide(fn: (on: boolean) -> ())
+	table.insert(side.listeners, fn)
 end
 function Hotbar.sideOn(): boolean
 	return side.on
@@ -485,6 +494,18 @@ local function paging(list: { string }): (number, number)
 	return (page - 1) * PAGE_SIZE, pages
 end
 
+-- The items' own squares on the page that's up (what the bar shows with the side off), that
+-- page and how many there are.
+function Hotbar.items(): ({ string }, number, number)
+	local list = layout()
+	local first, pages = paging(list)
+	local out = {}
+	for i = first + 1, math.min(#list, first + PAGE_SIZE) do
+		table.insert(out, list[i])
+	end
+	return out, page, pages
+end
+
 -- PAGE_KEY, or a click on the page chip: the next page of squares, round to the first again.
 -- False (and nothing done) with one page or no bar.
 local function flipPage(): boolean
@@ -542,13 +563,9 @@ end
 
 -- The square at `index` of the page shown (keys 1-9, 0 / a click or a tap on it): equip what's in
 -- it, or ask to buy it. The square you're on already: put it away (Hotbar.putAway).
-local function pick(index: number)
-	if side.on and side.def then
-		side.def.pick((side.page - 1) * PAGE_SIZE + index) -- (the side's squares: its own to answer)
-		return
-	end
-	local list = layout()
-	local item = list[paging(list) + index]
+-- (Hotbar.press(item): that item's square pressed, wherever the squares stand just now. Career's
+-- bag column, while the bag has the bar: client Career/Bag.)
+local function pressItem(item: string?)
 	local info = item and Config.Items[item]
 	if info and info.Toggle then
 		-- (A switch: pressed, with whatever's in your hands still in them, both of them full or not.)
@@ -570,6 +587,20 @@ local function pick(index: number)
 	else
 		offer(item, "pick")
 	end
+end
+function Hotbar.press(item: string)
+	if table.find((layout()), item) then
+		pressItem(item)
+	end
+end
+
+local function pick(index: number)
+	if side.on and side.def then
+		side.def.pick((side.page - 1) * PAGE_SIZE + index) -- (the side's squares: its own to answer)
+		return
+	end
+	local list = layout()
+	pressItem(list[paging(list) + index])
 end
 
 -- A use of what's in your hands. `how`:
@@ -807,6 +838,12 @@ local function sideRefresh(): boolean
 	local can = def.shown() == true
 	side.chip.Visible = can
 	side.on = side.on and can
+	if side.on ~= side.told then
+		side.told = side.on
+		for _, fn in side.listeners do
+			task.spawn(fn, side.on)
+		end
+	end
 	local last = UserInputService:GetLastInputType()
 	local keys = not Theme.isTouch() and not string.find(last.Name, "Gamepad", 1, true)
 	if can then
