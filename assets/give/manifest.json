@@ -1,0 +1,673 @@
+{
+ "_about": "SHELVED 2026-12-15 by the owner (docs/CAREER.md, the last section): nothing here has been uploaded or listed. What this project gives away on the Creator Store (tools/studio/give.py). Only things made for this game: generated meshes the owner's account uploaded. Models from other creators (most of ServerStorage.CreatorStore: props, cars, trees, the tool shed) are not ours to list and are not here. 'hold': staged but not uploaded until the owner says so. {triangles} in a description is filled in from the staged model.",
+ "models": [
+  {
+   "key": "Loot.Cash",
+   "from": "Loot/Cash",
+   "name": "Cash bundles",
+   "title": "Cash bundles (loot prop)",
+   "description": "A thick banded stack of paper money: two bundles of green banknotes, each wrapped with a tan paper band, one bundle resting on the other at a slight angle.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Wallet",
+   "from": "Loot/Wallet",
+   "name": "Leather wallet",
+   "title": "Leather wallet (loot prop)",
+   "description": "A brown leather bifold wallet lying flat and closed, with stitched edges, and the edges of a few green banknotes sticking out of its top.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.LooseCash",
+   "from": "Loot/LooseCash",
+   "name": "Loose cash and coins",
+   "title": "Loose cash and coins (loot prop)",
+   "description": "A small loose pile of crumpled and folded green banknotes with a few silver coins lying on them.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Lamp",
+   "from": "Loot/Lamp",
+   "name": "Brass table lamp",
+   "title": "Brass table lamp (loot prop)",
+   "description": "A table lamp: a turned polished brass column on a round brass base, with a cream pleated fabric drum shade.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Laptop",
+   "from": "Loot/Laptop",
+   "name": "Laptop",
+   "title": "Laptop (loot prop)",
+   "description": "An open laptop computer: a thin silver aluminium body with a black keyboard and trackpad, the screen tilted back and switched off, dark and glossy.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Purse",
+   "from": "Loot/Purse",
+   "name": "Leather clutch purse",
+   "title": "Leather clutch purse (loot prop)",
+   "description": "A small burgundy leather clutch purse standing upright: an envelope flap with a gold twist clasp, neat stitching along the edges and a thin gold chain strap.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Watch",
+   "from": "Loot/Watch",
+   "name": "Gold wristwatch",
+   "title": "Gold wristwatch (loot prop)",
+   "description": "A gold wristwatch with a round white dial and a gold link bracelet, wrapped round a small plum velvet display cushion.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Camera",
+   "from": "Loot/Camera",
+   "name": "Digital camera",
+   "title": "Digital camera (loot prop)",
+   "description": "A black digital camera with a large zoom lens, a hand grip, a viewfinder hump on top and a neck strap.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Pearls",
+   "from": "Loot/Pearls",
+   "name": "Pearl necklace on a tray",
+   "title": "Pearl necklace on a tray (loot prop)",
+   "description": "A pearl necklace: a loop of round cream pearls lying on a dark navy velvet jewellery tray.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Till",
+   "from": "Loot/Till",
+   "name": "Cash register",
+   "title": "Cash register (loot prop)",
+   "description": "A shop cash register: a dark grey body with a sloped keypad of rows of square keys, a small display screen on a short stalk on top, a slot with a curl of white receipt paper, and a cash drawer underneath pulled half open showing green banknotes and coins in its tray.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Headphones",
+   "from": "Loot/Headphones",
+   "name": "Headphones",
+   "title": "Headphones (loot prop)",
+   "description": "A pair of over-ear headphones lying flat: a black padded headband and large black ear cups with soft leather cushions and silver trim.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Console",
+   "from": "Loot/Console",
+   "name": "Game console",
+   "title": "Game console (loot prop)",
+   "description": "A video game console: a flat matte black box with rounded edges and one thin glowing blue line along its front, with a black two-handed gamepad controller resting on top.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.EvidenceBox",
+   "from": "Loot/EvidenceBox",
+   "name": "Sealed evidence box",
+   "title": "Sealed evidence box (loot prop)",
+   "description": "A cardboard archive storage box with a lift-off lid and hand holes, sealed across the lid with red tape, a blank white label on its front.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Ring",
+   "from": "Loot/Ring",
+   "name": "Diamond ring in a box",
+   "title": "Diamond ring in a box (loot prop)",
+   "description": "An open black velvet ring box holding a gold ring with a large sparkling white diamond.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Snacks",
+   "from": "Loot/Snacks",
+   "name": "Bag of crisps and chocolate",
+   "title": "Bag of crisps and chocolate (loot prop)",
+   "description": "A crinkled foil bag of potato crisps standing upright, bright red with a plain yellow stripe, with a chocolate bar in a plain blue wrapper leaning against it.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Sneakers",
+   "from": "Loot/Sneakers",
+   "name": "Sneakers",
+   "title": "Sneakers (loot prop)",
+   "description": "A pair of plain high-top canvas sneakers standing side by side: red canvas uppers with completely blank unmarked sides, white rubber toe caps, white laces and thick white soles.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.GamingPC",
+   "from": "Loot/GamingPC",
+   "name": "Gaming PC",
+   "title": "Gaming PC (loot prop)",
+   "description": "A gaming desktop computer tower: a black case with a tempered glass side panel showing fans glowing blue and purple and components inside, and a mesh front.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Statue",
+   "from": "Loot/Statue",
+   "name": "Bronze horse statue",
+   "title": "Bronze horse statue (loot prop)",
+   "description": "A bronze statue of a rearing horse on a small dark marble plinth.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Guitar",
+   "from": "Loot/Guitar",
+   "name": "Acoustic guitar",
+   "title": "Acoustic guitar (loot prop)",
+   "description": "An acoustic guitar standing perfectly upright and straight, seen from the front: natural spruce top, dark rosewood sides and neck, a round sound hole with a rosette, six strings and tuning pegs.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.CashBag",
+   "from": "Loot/CashBag",
+   "name": "Duffel bag full of cash",
+   "title": "Duffel bag full of cash (loot prop)",
+   "description": "A wide-open black canvas holdall heaped full of banded bundles of green banknotes: the money fills the whole open top of the bag and spills over its sides.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Diamonds",
+   "from": "Loot/Diamonds",
+   "name": "Diamond necklace",
+   "title": "Diamond necklace (loot prop)",
+   "description": "A diamond necklace laid in a wide circle: a row of large sparkling white diamonds set in silver, with one big teardrop diamond at the front.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.RareVase",
+   "from": "Loot/RareVase",
+   "name": "Porcelain dragon vase",
+   "title": "Porcelain dragon vase (loot prop)",
+   "description": "A tall antique Chinese porcelain vase: white with hand-painted cobalt blue dragons, clouds and floral bands, a narrow neck and a flared lip.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.PartySpeaker",
+   "from": "Loot/PartySpeaker",
+   "name": "Party speaker",
+   "title": "Party speaker (loot prop)",
+   "description": "A tall party loudspeaker: a black cabinet with two large round speaker cones, a horn tweeter, a metal grille and carry handles.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.DJDeck",
+   "from": "Loot/DJDeck",
+   "name": "DJ deck",
+   "title": "DJ deck (loot prop)",
+   "description": "A DJ controller deck: a wide black console with two round jog wheels, a mixer section of faders and knobs in the middle and rows of small square pads.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Gramophone",
+   "from": "Loot/Gramophone",
+   "name": "Gramophone",
+   "title": "Gramophone (loot prop)",
+   "description": "An antique wind-up gramophone: a square dark oak box with a crank handle, a turntable with a black record, and a large flared brass horn.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Basketball",
+   "from": "Loot/Basketball",
+   "name": "Basketball",
+   "title": "Basketball (loot prop)",
+   "description": "A basketball: a bright deep-orange pebbled rubber ball with black seam lines.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.CashStack",
+   "from": "Loot/CashStack",
+   "name": "Cash stack",
+   "title": "Cash stack (loot prop)",
+   "description": "A neat block of banded bundles of green banknotes, stacked three high and two wide, each bundle wrapped with a white paper band.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.JewelryBox",
+   "from": "Loot/JewelryBox",
+   "name": "Open jewellery box",
+   "title": "Open jewellery box (loot prop)",
+   "description": "An open wooden jewellery box with a red velvet lining and a mirror inside its raised lid, filled with gold chains, rings and a string of pearls.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.GoldBar",
+   "from": "Loot/GoldBar",
+   "name": "Gold bar",
+   "title": "Gold bar (loot prop)",
+   "description": "A cast gold bullion bar: a long trapezoid ingot with bevelled edges and softly rounded corners, a recessed rectangular panel stamped into its top face with a small round assay seal and rows of tiny engraved numbers, polished shiny yellow gold with a few light scuffs.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.GoldChain",
+   "from": "Loot/GoldChain",
+   "name": "Gold chain necklace",
+   "title": "Gold chain necklace (loot prop)",
+   "description": "A heavy gold chain necklace with thick links, coiled in a loose pile.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Perfume",
+   "from": "Loot/Perfume",
+   "name": "Perfume bottle",
+   "title": "Perfume bottle (loot prop)",
+   "description": "A perfume bottle: a square faceted bottle of pale pink glass filled with rose-coloured perfume, with a gold collar and a round gold cap.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Drill",
+   "from": "Loot/Drill",
+   "name": "Cordless power drill",
+   "title": "Cordless power drill (loot prop)",
+   "description": "A cordless power drill standing on its battery pack: an orange and black body with a pistol grip and a trigger, a black chuck and a steel drill bit.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Toaster",
+   "from": "Loot/Toaster",
+   "name": "Toaster",
+   "title": "Toaster (loot prop)",
+   "description": "A two-slice pop-up toaster: a polished chrome body with rounded corners, two slots on top, a black base, a black lever and a small black dial on one end.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Sunglasses",
+   "from": "Loot/Sunglasses",
+   "name": "Sunglasses in a case",
+   "title": "Sunglasses in a case (loot prop)",
+   "description": "A pair of sunglasses with thick black square frames and dark tinted lenses, the arms folded, resting in an open brown leather glasses case.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Speaker",
+   "from": "Loot/Speaker",
+   "name": "Hi-fi bookshelf speaker",
+   "title": "Hi-fi bookshelf speaker (loot prop)",
+   "description": "A bookshelf hi-fi loudspeaker: an upright walnut wood cabinet with a black front, a large woofer cone below a small tweeter.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.RecordPlayer",
+   "from": "Loot/RecordPlayer",
+   "name": "Record player",
+   "title": "Record player (loot prop)",
+   "description": "A record player turntable: a walnut wood plinth, a black vinyl record with a red label on a silver platter, a silver tonearm and two small knobs.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Microwave",
+   "from": "Loot/Microwave",
+   "name": "Microwave",
+   "title": "Microwave (loot prop)",
+   "description": "A countertop microwave oven: a white body, a dark glass door with a silver handle, and a control panel with a round dial and plain buttons on the right.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Vase",
+   "from": "Loot/Vase",
+   "name": "Antique blue vase",
+   "title": "Antique blue vase (loot prop)",
+   "description": "An antique ceramic vase: a round-bellied body glazed deep blue with a gold band and painted gold leaves, a narrow neck and a flared rim.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Globe",
+   "from": "Loot/Globe",
+   "name": "Antique desk globe",
+   "title": "Antique desk globe (loot prop)",
+   "description": "A desk globe: an antique-style world globe with sepia brown continents on cream oceans, held in a brass meridian arc on a turned dark wood stand.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Teddy",
+   "from": "Loot/Teddy",
+   "name": "Teddy bear",
+   "title": "Teddy bear (loot prop)",
+   "description": "A sitting teddy bear: soft brown plush fur, a lighter muzzle and paw pads, black button eyes and a red ribbon bow round its neck.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.MokaPot",
+   "from": "Loot/MokaPot",
+   "name": "Moka pot",
+   "title": "Moka pot (loot prop)",
+   "description": "A stovetop moka pot coffee maker: an eight-sided brushed grey aluminium body with a narrow waist and darker shading in its facets, a pouring spout, a hinged lid with a round black knob and a curved black plastic handle on the side.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Extinguisher",
+   "from": "Loot/Extinguisher",
+   "name": "Fire extinguisher",
+   "title": "Fire extinguisher (loot prop)",
+   "description": "A fire extinguisher: a red steel cylinder with a black hose and nozzle, a silver valve with a lever handle and a small pressure gauge on top, a blank white label.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.OldBooks",
+   "from": "Loot/OldBooks",
+   "name": "Old books",
+   "title": "Old books (loot prop)",
+   "description": "A row of old leather-bound books standing upright beside a short stack of three more lying flat: worn red, green and brown spines with faded gold bands, yellowed pages.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Cooler",
+   "from": "Loot/Cooler",
+   "name": "Picnic cooler box",
+   "title": "Picnic cooler box (loot prop)",
+   "description": "A picnic cooler box: a blue plastic chest with a white lid, a white swing-up carry handle and a small drain plug.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.RockingHorse",
+   "from": "Loot/RockingHorse",
+   "name": "Rocking horse",
+   "title": "Rocking horse (loot prop)",
+   "description": "A child's wooden rocking horse: a painted cream horse with a brown mane and tail, a red saddle and bridle, standing on two curved red wooden rockers.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.CrystalBowl",
+   "from": "Loot/CrystalBowl",
+   "name": "Crystal bowl",
+   "title": "Crystal bowl (loot prop)",
+   "description": "A cut crystal fruit bowl on a short foot: thick sparkling glass with a deep diamond-cut pattern and a scalloped rim.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Candelabra",
+   "from": "Loot/Candelabra",
+   "name": "Silver candelabra",
+   "title": "Silver candelabra (loot prop)",
+   "description": "An antique silver candelabra with three curved arms, each holding a tall ivory wax candle, on a round stepped base: grey tarnished silver, darker in its creases.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.OldRadio",
+   "from": "Loot/OldRadio",
+   "name": "Old wooden radio",
+   "title": "Old wooden radio (loot prop)",
+   "description": "An old wooden tabletop radio: a rounded walnut cabinet, a woven cloth speaker grille, a round tuning dial with a cream face and two brown knobs.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.MirrorBall",
+   "from": "Loot/MirrorBall",
+   "name": "Mirror ball on a stand",
+   "title": "Mirror ball on a stand (loot prop)",
+   "description": "A disco mirror ball on a short black stand: a sphere covered in a grid of small square mirror tiles with dark gaps between them, each tile a different shade of silver, grey and pale blue.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.AntiqueClock",
+   "from": "Loot/AntiqueClock",
+   "name": "Antique mantel clock",
+   "title": "Antique mantel clock (loot prop)",
+   "description": "An antique mantel clock: a dark mahogany case with an arched top, a round cream dial with plain black tick marks and two black hands inside a brass bezel, and small brass feet.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.OldJewelryBox",
+   "from": "Loot/OldJewelryBox",
+   "name": "Old jewellery casket",
+   "title": "Old jewellery casket (loot prop)",
+   "description": "An old closed jewellery casket: dark worn wood with a domed lid, tarnished silver corner mounts and a tarnished silver clasp.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Heels",
+   "from": "Loot/Heels",
+   "name": "Red high heels",
+   "title": "Red high heels (loot prop)",
+   "description": "A pair of glossy red patent leather stiletto high-heeled shoes standing side by side, with plain tan soles.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Drone",
+   "from": "Loot/Drone",
+   "name": "Camera drone",
+   "title": "Camera drone (loot prop)",
+   "description": "A camera drone quadcopter: a sleek white and grey shaped body with four arms, each ending in a motor with a thin black two-blade propeller, two landing skids, a camera with a glass lens on a gimbal under its nose, a small glowing red light on each front arm and a small glowing green light on each rear arm.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.PocketWatch",
+   "from": "Loot/PocketWatch",
+   "name": "Silver pocket watch",
+   "title": "Silver pocket watch (loot prop)",
+   "description": "An antique silver pocket watch lying open on its back with a short chain: a white dial with plain black tick marks and black hands, an engraved case and lid.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Bracelet",
+   "from": "Loot/Bracelet",
+   "name": "Gold diamond bracelet",
+   "title": "Gold diamond bracelet (loot prop)",
+   "description": "A wide gold bangle bracelet set with a row of small diamonds, resting on a black velvet jewellery cushion.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Earrings",
+   "from": "Loot/Earrings",
+   "name": "Pearl drop earrings",
+   "title": "Pearl drop earrings (loot prop)",
+   "description": "A pair of large pearl drop earrings with gold hooks, lying side by side on a small dark navy velvet jewellery pad.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Toolbox",
+   "from": "Loot/Toolbox",
+   "name": "Toolbox",
+   "title": "Toolbox (loot prop)",
+   "description": "A red steel toolbox with a hinged lid, two silver latches on its front and a black carry handle on top, a little scuffed.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.MotorOil",
+   "from": "Loot/MotorOil",
+   "name": "Motor oil bottle",
+   "title": "Motor oil bottle (loot prop)",
+   "description": "A plastic bottle of motor oil: a tall flat black jug with a moulded handle, a yellow screw cap and a blank yellow label.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.EnergyDrinks",
+   "from": "Loot/EnergyDrinks",
+   "name": "Tray of drink cans",
+   "title": "Tray of drink cans (loot prop)",
+   "description": "Four tall slim drink cans standing together in a shallow cardboard tray: plain bright blue cans with one silver band and silver tops with ring pulls.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Projector",
+   "from": "Loot/Projector",
+   "name": "Home cinema projector",
+   "title": "Home cinema projector (loot prop)",
+   "description": "A home cinema projector: a white rectangular body with rounded edges and a plain smooth top, a large round glass lens set in its front face, and neat rows of thin vent slots along its sides.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Handbag",
+   "from": "Loot/Handbag",
+   "name": "Leather handbag",
+   "title": "Leather handbag (loot prop)",
+   "description": "A leather handbag standing upright: tan brown leather with a front flap, a plain gold clasp, stitched edges and two rolled top handles.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.LuxWatch",
+   "from": "Loot/LuxWatch",
+   "name": "Luxury watch on a stand",
+   "title": "Luxury watch on a stand (loot prop)",
+   "description": "A luxury wristwatch on a watch display stand: a gold case with a white dial and gold hour markers, a crown on its side and a brown crocodile leather strap, buckled round a C-shaped cream leather cushion stand so the dial faces the front.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.CashTin",
+   "from": "Loot/CashTin",
+   "name": "Biscuit tin full of cash",
+   "title": "Biscuit tin full of cash (loot prop)",
+   "description": "An old round dark red biscuit tin, dented, with its lid off and leaning against its side, stuffed full of rolls of green banknotes held with rubber bands.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.VRHeadset",
+   "from": "Loot/VRHeadset",
+   "name": "VR headset",
+   "title": "VR headset (loot prop)",
+   "description": "A virtual reality headset: a white visor with a glossy black front plate, grey face padding and an adjustable black head strap.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.GraphicsCard",
+   "from": "Loot/GraphicsCard",
+   "name": "Graphics card",
+   "title": "Graphics card (loot prop)",
+   "description": "A long rectangular computer graphics card lying flat: a black shroud with three round cooling fans in a row, silver heat sink fins along its side and a metal bracket at one end.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.Batteries",
+   "from": "Loot/Batteries",
+   "name": "Box of batteries",
+   "title": "Box of batteries (loot prop)",
+   "description": "An open cardboard box packed with rows of cylindrical batteries standing on end: plain silver batteries with blue bands.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Loot.DesignerJacket",
+   "from": "Loot/DesignerJacket",
+   "name": "Leather jacket on a hanger",
+   "title": "Leather jacket on a hanger (loot prop)",
+   "description": "A zipped-up brown leather jacket on a wooden coat hanger, laid flat on its back and pressed flat like a garment in a shop: the hem closed flat, sleeves straight down at its sides, ribbed cuffs and hem, a brass zip down the middle and two pockets.\n\nOne textured MeshPart, about {triangles} triangles, anchored, with no scripts. Made with Roblox Studio's mesh generator for a heist game, as one of a set of 67 loot props. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Creature.Shade",
+   "from": "Enemies/Shade",
+   "name": "Shade",
+   "title": "Shade: shadow figure (R15 monster rig)",
+   "description": "A tall, featureless, pitch-black human figure: a living shadow for a horror game. An R15 character rig: 15 textured MeshParts and a Humanoid, about 5.6 studs tall, standing in a T-pose. No scripts and no animations are included: it plays any R15 animation, or drive it with your own AI. Made with Roblox Studio's mesh generator and avatar auto-setup. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (from an image) + avatar auto-setup"
+  },
+  {
+   "key": "Creature.Cultist",
+   "from": "Enemies/Cultist",
+   "name": "Cultist",
+   "title": "Hooded cultist (R15 enemy rig)",
+   "description": "A barefoot cultist in a ragged dark hooded robe tied with a rope belt, with a pale mask-like face under the hood. An R15 character rig: 15 textured MeshParts and a Humanoid, about 5.6 studs tall, standing in a T-pose. No scripts and no animations are included: it plays any R15 animation, or drive it with your own AI. Made with Roblox Studio's mesh generator and avatar auto-setup. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (from an image) + avatar auto-setup"
+  },
+  {
+   "key": "Gear.NapalmLauncher",
+   "from": "Gear/NapalmLauncher",
+   "name": "Napalm launcher",
+   "title": "Napalm launcher (weapon model)",
+   "description": "A shoulder launcher: an olive green launch tube with a pistol grip and a red fuel drum slung underneath. One textured MeshPart named Handle with a Muzzle attachment at the tube's mouth, anchored, about 3.4 studs long, with no scripts: a model to build your own tool round. Made with Roblox Studio's mesh generator for a heist game. Free to use and change in any experience.",
+   "made": "Roblox Studio mesh generation (text prompt)"
+  },
+  {
+   "key": "Creature.Teacher",
+   "from": "Monsters/Teacher",
+   "name": "Teacher",
+   "title": "The teacher (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea); a realistic human likeness"
+  },
+  {
+   "key": "Creature.Bigfoot",
+   "from": "Enemies/Bigfoot",
+   "name": "Bigfoot",
+   "title": "Bigfoot (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea)"
+  },
+  {
+   "key": "Creature.Gnome",
+   "from": "Enemies/Gnome",
+   "name": "Gnome",
+   "title": "Creepy garden gnome (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea)"
+  },
+  {
+   "key": "Creature.CaveCreep",
+   "from": "Enemies/CaveCreep",
+   "name": "Cave creep",
+   "title": "Cave creep (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea); store moderation (bare-bodied creature)"
+  },
+  {
+   "key": "Creature.CaveCreepPale",
+   "from": "Enemies/CaveCreepPale",
+   "name": "Pale cave creep",
+   "title": "Pale cave creep (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea); store moderation (bare-bodied creature)"
+  },
+  {
+   "key": "Creature.HallCreep",
+   "from": "Enemies/HallCreep",
+   "name": "Hall creep",
+   "title": "Hall creep (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea)"
+  },
+  {
+   "key": "Creature.ForestCreep",
+   "from": "Enemies/ForestCreep",
+   "name": "Forest creep",
+   "title": "Forest creep (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea); store moderation (bare-bodied creature)"
+  },
+  {
+   "key": "Creature.GhostKid",
+   "from": "Enemies/GhostKid",
+   "name": "Ghost kid",
+   "title": "Ghost kid (R15 monster rig)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea); store moderation"
+  },
+  {
+   "key": "Creature.Bat",
+   "from": "Enemies/Bat",
+   "name": "Bat",
+   "title": "Bat (3-piece creature model)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea)"
+  },
+  {
+   "key": "Creature.Rat",
+   "from": "Enemies/Rat",
+   "name": "Rat",
+   "title": "Rat (creature model)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea)"
+  },
+  {
+   "key": "Gear.Pistol",
+   "from": "Gear/Pistol",
+   "name": "Pistol",
+   "title": "Pistol (weapon model)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea)"
+  },
+  {
+   "key": "Gear.Rifle",
+   "from": "Gear/Rifle",
+   "name": "Rifle",
+   "title": "Rifle (weapon model)",
+   "description": "",
+   "made": "Hunyuan3D 2.1 (from an image)",
+   "hold": "owner's review: source licence (Hunyuan3D 2.1 outputs are not to be distributed in the EU, UK or South Korea)"
+  }
+ ]
+}
