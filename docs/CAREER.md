@@ -6448,3 +6448,43 @@ switch.
   breath as the attack still took the usual time. Timed live, four rounds at the station
   from 100 studs: before, that car left the lot at about 12 s; after, it was on the road at
   2 s and its crew out at the shooter by 6 s. `false`: that one car keeps the usual times.
+- **Click puts down, right-click throws, and the throw is a lob** (`Carry.CLICK_DROPS = true`
+  and `Carry.LOB = true`, `src/shared/CareerCarry.luau`; `Handling.luau` and the client's
+  `Carry.luau`; agent, commits `7906962` and `43166a5`). The owner asked for left click to
+  drop and right click to throw, and a gentler throw, "like you're throwing a fat rock". A
+  pure swap: click / E / R2 / the touch Use button put a held thing down; right-click / R /
+  L2 throw (the touch button reads "Throw"). The lob leaves slower (a small thing 46
+  studs/s, was 58; a rock 54, was 80) with a little loft and almost no roll: a toaster's
+  first strike is about where it was (12 studs) but it rests at 12, not 36. A thing put
+  down no longer flies off the truck's ramp (its speed is capped till it lies still). Seen
+  live by the lead: a toaster at rest 12.2 studs the new way and 35.7 the old way, a rock
+  14.6; a click put a held purse down, a right-click threw it. Not tried: gamepad, touch,
+  two players, molotovs and thrown weapons (untouched). Debug: `night career lob "<id>
+  [degrees] [old]"`, `hotbarkey rclick`. `false` and `false`: click throws flat, as before.
+- **The truck's load is what lies in its box, and a BAG chip** (`Truck.PHYSICAL = true`,
+  `src/shared/CareerTruck.luau`; `TruckLoad.luau`, the client's `BagBar.luau`, hooks in
+  `Storage`, `Hotbar`, `Controls`; commits `9dc495f`, `6cd2ffe`, `ae59d3e`, `2a67115`). The
+  owner asked for loot to go into the truck one piece at a time and a B button for the bag.
+  A thing counts as loaded while it lies in the cargo box with nobody holding it (thrown
+  in, or carried in and put down); knocked out, it stops counting. The "Unload bag" and
+  "Unload car" prompts are gone. A BAG chip sits right of the PAGE chip: a tap of B (d-pad
+  right; a tap on the chip) turns the hotbar into the bag's page, each square a thing and
+  its value, and picking one puts it in your hands; holding B still winds the flashlight. A
+  thing taken from under others lets them come down. Seen live by the lead: nine things in
+  the box counted "$580"; the chip read 8/8 with a full bag, its page showed the eight
+  things, and square 1 put a wallet in the hands. Not tried: two players, gamepad, touch,
+  the car trunk to the truck with a real car. Debug: `night career truck [load <n> | put |
+  drop | snap | diff | out | tocrate]`, `hotbarkey bag`. `false`: a thing let go in the box
+  is counted and gone, with the Unload prompts, as before.
+- **The load rides home in the box** (`Truck.RIDES_HOME = true`, the same file; `TruckLoad`,
+  hooks in `Base` and `Session`; commits `3339941`, `a555bcc`). The owner: "when i come back
+  to base camp from a heist, all the loot should be in my truck, in the same way that i
+  placed it, and ensure it isnt floating in the truck when i return". The same models stay
+  where they lay, anchored, and move with the truck on every move, out to the next job as
+  well with whatever was not sold; anything hanging in the air is set down by its whole
+  box, and a crew spot with loot on it is swapped for a clear one. Seen live by the lead:
+  nine things, eight unmoved (0.002 studs at most) and a gold bar left 2.5 studs up set
+  down on the floor; all nine still in the box and counted on the next job. Money is
+  unchanged (the agent sold the same load for the same three ways). Not tried: two players,
+  the town brawl at 7 AM, selling by carrying each thing to the crate by hand. `false`
+  (needs PHYSICAL): the haul is heaped behind the ramp at base, as before.
