@@ -701,7 +701,9 @@ function Upgrades.debug(d: { [string]: any })
 			if words[2] == "legacy" then
 				saved.Career.Rounds = nil -- (a record from before the rounds were counted: every gun full)
 			end
-			Game.Data.debugReload(player, saved)
+			if not Game.Data.debugReload(player, saved) then
+				return "refused: this session is saved to the data store"
+			end
 			settle()
 			local after = Http:JSONEncode(Game.Data.debugRecord(player))
 			return string.format(
@@ -710,7 +712,9 @@ function Upgrades.debug(d: { [string]: any })
 				after
 			)
 		elseif what == "new" then
-			Game.Data.debugReload(player, nil)
+			if not Game.Data.debugReload(player, nil) then
+				return "refused: this session is saved to the data store"
+			end
 			settle()
 			return "a new player: " .. Http:JSONEncode(Game.Data.debugRecord(player))
 		elseif what == "prices" then

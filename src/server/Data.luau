@@ -661,8 +661,13 @@ end
 -- through JSON as the data store would hand it back) is loaded by Data.load's own steps; nil is a
 -- player with no record: Config.StartingCoins and a new player's kit. No testUnlock, no test
 -- coins: the game as it starts normally. Never touches the data store (a local file has none to
--- try this on for real).
-function Data.debugReload(player: Player, saved: any)
+-- try this on for real). Returns false, and does nothing, where the session is saved to one.
+function Data.debugReload(player: Player, saved: any): boolean
+	-- (Never in a session that's saved: what this blanks would be written over the real record
+	-- when they leave. A Studio session opened on the published place has one.)
+	if store and loaded[player] then
+		return false
+	end
 	for _, troll in Config.Shop do
 		Data.setTrollCharges(player, troll.Id, 0)
 	end
@@ -701,6 +706,7 @@ function Data.debugReload(player: Player, saved: any)
 	elseif coins then
 		coins.Value = Config.StartingCoins
 	end
+	return true
 end
 
 -- Night progress (lobby tents) -------------------------------------------------------------------
