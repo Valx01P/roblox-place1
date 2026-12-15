@@ -5819,3 +5819,46 @@ switch.
   from the click, so a charge called off cannot be begun again before that. Not tried: a
   pad or a phone, a second player's view of the green going out, the switch off. `false`:
   one click charges and throws by itself, as it was.
+- **A player's grenade, rocket and plasma bomb tear houses apart** (`GRENADES_DEMOLISH =
+  true`, `src/server/Nights/Career/Grenades.luau`; lead, 2026-12-14). The owner: "also the
+  grenades should explode houses and stuff like furniture", then "the plasma bomb launcher
+  can also destroy houses" and "the rocket launcher should destroy houses". Till now only
+  the fireball, the fire staff, the axe and a car broke a building; a grenade's blast broke
+  glass and safes and left the walls standing. `Grenades.explode` takes `opts.demolish`
+  and calls `Demolish.blast` there: walls to pieces, furniture flung, doors off their
+  hinges, boards off with the wall they are on (a grenade left boards alone before), what
+  is left hanging coming down, all of it back at 7 AM. The numbers are `WRECK` beside the
+  switch: 10 studs round a hand grenade and 70 parts at the most; a wider blast
+  (`opts.scale`) that many times more of both, up to a fireball's 20 studs and 110 parts;
+  everyone's blasts together 240 parts a second and 180 at once (the fireball's own
+  budget), a blast with fewer than 8 left of that tearing nothing. Who passes it: the hand
+  grenade, and server `Career/Arsenal`'s plasma grenade, rocket and plasma bomb. Who does
+  not: the police's own blasts (`opts.police`), a car, a pump or a helicopter going up
+  (the fireball and the pump still tear at buildings their own way). New debug: `career
+  grenade throw` (one thrown the way you face, the request's own path: the bridge has no
+  mouse button to let go of), and `career grenade boom` now says how many parts it tore.
+  Seen in the lead's window: a blast set off at a small house's front wall tore 50 parts
+  loose (at the first cap of 50): the wall between the windows in pieces, the porch down,
+  the fridge, the TV stand and the coffee table flung, the front door off (picture); a
+  hand grenade really thrown went in through the window and off inside: 12 wall pieces
+  (3 to rubble), the counter, the stove and the wall cabinet out on the lawn, the porch
+  roof down (picture), grenades 9 to 8; one rocket from 49 studs took the front off a
+  two-storey house on both floors: 20 wall pieces, the porch, the dresser, the counter,
+  17 windows (picture); one plasma bomb from 42 studs: 19 wall pieces, the bed, the
+  toilet, the vanity, the counter; eight rockets in a 4 s hold at the big house: seven
+  more blasts, 336 parts moved, never more than 30 in the air when read, the server at
+  18.2 ms a frame over those 9 s (worst 59 ms, 3 frames over 50 ms); the console was clean
+  throughout. Not tried: the plasma grenade (its throw needs the mouse let go; its call is
+  the same one line), a second player, the morning's putting back after a grenade, the
+  switch off. `false`: a blast leaves the building standing, as it did.
+- **A rocket's blast is twice a hand grenade's** (`ROCKET_BLAST = 2`,
+  `src/shared/Nights/Career.luau`; lead, 2026-12-14). The owner: "also the rocket launcher
+  should destroy houses and have a bigger aoe attack, otherwise it's just a glorified
+  grenade". The row's `BlastScale` was 1.25. At 2 every reach of the blast doubles on a
+  hand grenade's: creatures within 28 studs, people dead within 14 and knocked flat within
+  28, glass within 32, and the one who fired it within 24 of it; and with the entry above
+  it gets the widest share of a building (20 studs, 110 parts). The store line reads "a
+  blast twice as wide as a grenade's that takes the wall with it" and the hint "keep well
+  back". Seen in the lead's window in the checks above (the test player, 49 studs off,
+  took nothing). Not tried: its blast on creatures or officers at the new size, or on the
+  one who fired it close in. `1.25`: as it was.
