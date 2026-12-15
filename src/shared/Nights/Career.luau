@@ -70,7 +70,51 @@ local ARSENAL = true
 --             without plate dies of any round, as of every gun: Career/Cops)
 --   CarDamage what a hit takes off a car, a police car or the helicopter (a cruiser has 100, an
 --             SUV 500, the helicopter 300)
-local ARSENAL_GUNS: { any } = {}
+local ARSENAL_GUNS: { any } = {
+	-- The Tesla gun. A click charges it Charge seconds, then Bolts bolts leave over Fan degrees
+	-- either side of the aim (FanPitch up or down), Range studs each or to the first wall. Whatever
+	-- a bolt passes within Touch studs of is struck once a discharge: a creature takes Damage and
+	-- staggers, a person is knocked off their feet (an officer: a point of his health or plate, and
+	-- down a moment), a car takes CarDamage. It's for a crowd: little to any one of them.
+	{
+		Id = "TeslaGun",
+		Arsenal = "Tesla",
+		Built = "Tesla",
+		HoldAs = "Rifle",
+		Name = "TESLA",
+		Title = "Tesla gun",
+		Icon = "⚡",
+		Description = "A coil that throws lightning every way in front of you. It hurts a little and "
+			.. "puts whatever it touches on the floor a moment: creatures stagger, people drop. "
+			.. "Charges a beat before it fires. 4 discharges a cell, 24 a job.",
+		Hint = "Click: charge, then lightning all round your aim · R: change the cell",
+		Price = 4000,
+		Only = "Career",
+		Rounds = 24,
+		Belt = 24,
+		AmmoAttr = "Cell_TeslaGun",
+		Mag = 4,
+		Reload = 2.6,
+		Cooldown = 1.5,
+		Hold = 1.5,
+		Charge = 0.6,
+		Bolts = 5,
+		Fan = 40,
+		FanPitch = 5,
+		Touch = 3.5,
+		Range = 55,
+		Damage = 2,
+		HeadDamage = 2,
+		CarDamage = 12,
+		StunHit = 0.5,
+		Noise = 300,
+		Force = 14,
+		Lift = 8,
+		Length = 3.05,
+		Kick = 1.4,
+		OwnLight = true,
+	},
+}
 if not ARSENAL then
 	ARSENAL_GUNS = {}
 end
