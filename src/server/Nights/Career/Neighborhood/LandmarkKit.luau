@@ -33,6 +33,16 @@ local part, deco = Parts.part, Parts.deco
 Kit.GROUP = "Career" -- Search group (Search.reset("Career") shuts and relocks every door)
 Kit.EXT_T = 0.8 -- exterior walls: an outer skin and an inner face, 0.4 each (as Houses)
 Kit.INT_T = 0.5 -- interior walls
+-- Rooms a bit bigger (the owner, 2026-12-15: "and yeah, maybe you can make indoor rooms a big
+-- bigger so im not always pushed by inside doors when i open them"). The two rooms in town under
+-- seven studs between their walls, each by moving one inside wall, the building's outside as it
+-- was:
+--   GasStation  the back room 6.35 deep to 7.1 (its PART_Z; the sales floor 14.35 to 13.6)
+--   Apartments  each flat's bathroom 6.5 wide to 7.5 (its BACK_X; the bedroom 13.35 to 12.35)
+-- false: both to the stud as they were. (Each landmark rolls its own dice, Kit.new's seed: the
+-- apartment block furnishes its rooms from them in turn, so with this on its flats are furnished
+-- anew, and who's home and which doors upstairs are locked with them; nothing outside it moves.)
+Kit.ROOMS_ROOMIER = true
 -- The openings' trim (2026-12-14, the same pass as Houses' FACADE; the owner asked for a look
 -- over the whole game "to ensure it looks good and not too blocky or simplistic"). A window in
 -- an outside wall was a pane between a sill and a head; a door, a leaf under a head. With

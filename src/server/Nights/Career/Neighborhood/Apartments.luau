@@ -29,7 +29,7 @@ local WALL_H = STOREY - SLAB
 local BX0, BX1, BZ0, BZ1 = -28, 28, -16, 18 -- outside walls' centre lines
 local CORE = 7 -- core walls at x = ±7
 local SPLIT_Z = 2 -- front rooms / back rooms
-local BACK_X = 14 -- bedroom / bathroom wall at x = ±14
+local BACK_X = if Kit.ROOMS_ROOMIER then 15 else 14 -- bedroom / bathroom wall at x = ±15 (±14 before Kit.ROOMS_ROOMIER)
 local IN = 0.4
 local IW = 0.25
 -- The stair band (one flight a storey, rising toward +Z, stacked).

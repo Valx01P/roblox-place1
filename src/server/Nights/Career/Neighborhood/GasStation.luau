@@ -38,7 +38,7 @@ local H = 11 -- the shop's storey height
 -- GROW_ numbers follow them), Layout's SIZES.GasStation back to 70 × 50, and take out the pieces
 -- marked "new" (a front window, a gondola row, a cooler bank, a stock rack).
 local SX0, SX1, SZ0, SZ1 = -2, 34, 5, 27 -- the shop's outside walls' centre lines (was -2, 28, 5, 23)
-local PART_Z = 20 -- the sales floor in front of this wall, the back room behind (was 17)
+local PART_Z = if Kit.ROOMS_ROOMIER then 19.25 else 20 -- the sales floor in front of this wall, the back room behind (was 17; 20 before Kit.ROOMS_ROOMIER)
 local GROW_X = SX1 - 28 -- what stood right of the front door moved this far right with the wall
 local GROW_Z = PART_Z - 17 -- how much deeper the sales floor is
 local GROW_BACK = SZ1 - 23 -- how much further back the back wall is, and the bays beside the shop
