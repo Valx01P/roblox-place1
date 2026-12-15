@@ -6550,3 +6550,12 @@ switch.
   `Players.MaxPlayers = 4` in the project file was left out: the lobby is the same place,
   so it would hold four people in all, and a published place's limit is set in the Creator
   Hub, not by the file. Not tried: a fifth player turned away (it takes five clients).
+- **Two ride in the helicopter** (`RIDERS = 2`, the server's `Career/Chopper.luau`; lead,
+  commit `850238d`). The owner: "in the helicopter up to two players can ride at a time, in a
+  car, up to 4 typically, on a moped, only two". It had four seats (the pilot's, one
+  beside it, two in the cabin behind); now the pilot's and the co-pilot's, with their two
+  doors. A car's four and a moped's two were so already and are unchanged. Seen live by
+  the lead: the helicopter holds two seats and two doors, a fourth seat asked for gives
+  the second, and it flies from the pilot's seat as before; the three cars in town at the
+  start hold four seats each and both mopeds two. Not tried: two real players in it.
+  `RIDERS = 4`: the two cabin seats and their doors are back.
