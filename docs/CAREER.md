@@ -5963,3 +5963,54 @@ switch.
   for one who is not a tester (the lead's test player has endless cells), a second
   player's view of the glow, the brawl, the switch off. `false`: every click charges and
   throws the whole discharge and a held button repeats it, as it was.
+- **Town brawl: the crew against each other in the empty town** (`PVP = true`,
+  `src/shared/Nights/Career.luau`, numbers `BRAWL`; the PvP agent, merged by the lead,
+  2026-12-14). The owner: "also it'd be funny to add a pvp mode, where players can just
+  fight each other on the town map", "in pvp mode, each player will have access to all the
+  weapons and stuff, each with infinite ammo", "i also dont want a reload for the guns".
+  A second card on the truck's job board, TOWN BRAWL / START THE BRAWL, takes the party to
+  the same town with nothing in it (`Shared.Brawl.Skip`: no loot, residents, party,
+  guards, cameras, police, parked cars, station helicopter, ATM or creatures; the teacher
+  put away; the store computer shut). Server `Career/Brawl` (new) and client
+  `Career/Brawl` (new). A free-for-all: health 100, every hit through one function and one
+  table (`BRAWL.Hit`, `BRAWL.Blast`); under 1 health you lie limp 5 s, the kill goes to
+  whoever did it, and you are back at a spawn point no living rival can see, protected 3 s
+  or till you attack. Everyone is lent every gun, tool, pack and bottle at its cap for the
+  brawl (the save record held and every attribute put back after; nothing saved, no
+  money, no night counted), every gun endless with no magazine and no reload (one early
+  `return true` in `Config.endless` on the player attribute `Brawl`). Rivals carry the
+  `HpBar` tag. It ends at the kill count or at 7 AM with one line on the fade. With the
+  switch off the board has one card and server `Career/Brawl` is not loaded. The agent's
+  checks, in its own window with a stand-in rival: the town's counts in a brawl all 0 and
+  all back in the next ordinary job of the same session; a kill, the 5 s on the ground,
+  the return 982 to 1446 studs from the rival, the 3 s of protection; both endings; the
+  loan and the save record unchanged after; its table of what each weapon takes is in
+  commit `c06c384`'s body. Seen in the lead's window on the merged tree: a brawl started
+  from the debug hook with 87 spawn points, the scoreboard (picture), a kill on the
+  stand-in counted, then an ordinary job in the same session with 5 police cars, 481
+  pieces of loot and 24 creatures back and no `Brawl` attribute left; the console was
+  clean. Not tried by anyone: a second real player (bodies as others see them, several
+  rows of the scoreboard, late joiners, leaving mid-brawl), the engine's own click on the
+  card's arrows, pack and scooter rams. To know: an input the agent did not send moved its
+  test player in two of its sessions (unexplained).
+- **The brawl's scoreboard** (`BRAWL_BOARD = true`, `src/client/Nights/Career/Brawl.luau`;
+  the PvP agent, 2026-12-14). Top left: TOWN BRAWL, the count, each fighter's kills and
+  deaths, the leader marked gold, your own row lighter, and HEALTH n, PROTECTED or DOWN n
+  under it. No popup text. `false`: no scoreboard, the brawl unchanged.
+- **The host picks the brawl's count** (`Shared.Brawl.Targets`, the same file; the PvP
+  agent, 2026-12-14). The owner: "also in the brawl mode, you should be able to choose
+  best of how many wins". The brawl counts kills, so the card has FIRST TO 3 / 5 / 10 /
+  15 / 20 / 30 (10 to begin with) with an arrow each side; only the host's choice counts,
+  anything off the list is 10, and it cannot change mid-match. The scoreboard shows it.
+  The agent's checks: both ends of the list, 7 and 999 asked for (10), a first-to-3 and a
+  first-to-15 played to the end. `nil`: no chooser, always first to 10.
+- **In a brawl a fragment takes its share** (lead, 2026-12-14, on the merged tree). With
+  the arsenal's split shots and the Tesla gun's click merged beside the brawl, a fragment
+  hit a rival as hard as its parent and a bomblet as a whole plasma bomb. Now a fragment's
+  hit and a shard's burst are its row's `Share` of the weapon's (`Brawl.shot`,
+  `Brawl.splash`'s new last argument), a bomblet and a cluster charge have their own rows
+  in `BRAWL.Blast` (60 and 50 at the middle, nothing at the rim), and the Tesla gun's one
+  bolt for a click is `BRAWL.Tap` (half) of a discharge's 34. Seen in the lead's window on
+  the stand-in: one Tesla click 100 to 83; a bomblet's blast 2 studs off 83 to 23; a
+  cluster charge's then felled it. Not tried: a shard's burst or a prism fragment on a
+  rival, the held discharge in a brawl.
