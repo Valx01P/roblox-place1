@@ -380,6 +380,39 @@ local ARSENAL_GUNS: { any } = {
 		Kick = 0.4,
 		OwnLight = true,
 	},
+	-- The laser auto rifle. The AK-47's pace in red light: a quarter more to a hit, further, no
+	-- spread and half the noise, but from a cell that runs down (the AK-47 never does).
+	{
+		Id = "LaserRifle",
+		Arsenal = "Laser",
+		Built = "LaserRifle",
+		HoldAs = "Rifle",
+		Name = "L-RIFLE",
+		Title = "Laser auto rifle",
+		Icon = "🔺",
+		Description = "Full auto in red light: hits harder than the AK-47, reaches further and "
+			.. "carries half as far to the ear. Its cells run down. 40 bolts a cell, 400 a job.",
+		Hint = "Hold click: full auto, red bolts · R: change the cell",
+		Price = 2400,
+		Only = "Career",
+		Rounds = 400,
+		Belt = 400,
+		AmmoAttr = "Cell_LaserRifle",
+		Mag = 40,
+		Reload = 1.8,
+		Auto = true,
+		Cooldown = 0.11,
+		Range = 260,
+		Damage = 1.25,
+		HeadDamage = 2.5,
+		StunHit = 0.35,
+		Noise = 220,
+		Force = 30,
+		Lift = 14,
+		Length = 3.2,
+		Kick = 0.9,
+		OwnLight = true,
+	},
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
