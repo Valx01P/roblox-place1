@@ -845,7 +845,8 @@ local function burst(player: Player, row: any, pos: Vector3, hit: any, dir: Vect
 	end
 	-- (You and yours: a little, at its middle. In a town brawl, Career/Brawl, the burst is a
 	-- weapon on a rival instead, and nothing on you.)
-	local fight = Game.Brawl ~= nil and Game.Brawl.splash(player, row.Id, at, radius)
+	local fight = Game.Brawl ~= nil
+		and Game.Brawl.splash(player, row.Id, at, radius, if row.Fragment then row.Share else nil)
 	for _, p in if fight then {} else Players:GetPlayers() do
 		local c = p.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
@@ -1240,7 +1241,7 @@ local function goOff(player: Player, row: any, pos: Vector3, hit: any, live: boo
 			share = row.BlastCentre,
 			edge = row.BlastEdge,
 			demolish = true,
-			brawl = row.Id,
+			brawl = if row.Fragment then "Bomblet" else row.Id, -- (a bomblet's own, smaller: Shared.Brawl.Blast)
 		})
 	end
 	local ok, err = pcall(greenFire, player, row, pos)
@@ -1493,7 +1494,12 @@ local function plasmaBlast(player: Player, at: Vector3, scale: number)
 	if not Grenades then
 		return
 	end
-	Grenades.explode(at, player, { scale = scale, demolish = true })
+	Grenades.explode(at, player, {
+		scale = scale,
+		demolish = true,
+		-- (A town brawl's table, Shared.Brawl.Blast: the grenade's, or one of its cluster's charges'.)
+		brawl = if NADE and scale < NADE.Scale then "PlasmaCharge" else "PlasmaGrenade",
+	})
 	Net.Event:FireAllClients("CareerEnergy", "plasma", at, (Grenades.PlayerRadius or 12) * scale)
 end
 

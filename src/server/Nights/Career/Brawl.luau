@@ -663,7 +663,16 @@ function Brawl.shot(by: Player, hit: any, gun: any, headshot: (Model, BasePart, 
 		if typeof(hit.part) == "Instance" and hit.part.Parent and headshot(c, hit.part, hit.position) then
 			amount *= B.Head
 		end
-		hurt(f, amount, by, gun.Id)
+		-- (What a shot breaks into, Shared's ARSENAL_SPLIT: a fragment's row is its parent's with
+		-- its Share of the hit. The Tesla gun's one bolt for a click, TESLA_TAP: B.Tap of a
+		-- discharge's.)
+		if gun.Fragment then
+			amount *= tonumber(gun.Share) or 1
+		end
+		if gun.Quick then
+			amount *= B.Tap or 0.5
+		end
+		hurt(f, math.max(1, math.floor(amount + 0.5)), by, gun.Id)
 	end
 	return "Body"
 end
@@ -706,7 +715,7 @@ end
 
 -- Something of `by`'s burst at `at`: `weapon`'s share off every rival within `radius` (down to
 -- its "<weapon>Rim" at the rim, when it has one), not through a wall. True when a brawl's on.
-function Brawl.splash(by: any?, weapon: string, at: Vector3, radius: number): boolean
+function Brawl.splash(by: any?, weapon: string, at: Vector3, radius: number, share: number?): boolean
 	if not on then
 		return false
 	end
@@ -714,8 +723,9 @@ function Brawl.splash(by: any?, weapon: string, at: Vector3, radius: number): bo
 	if a and a.shield > 0 then
 		protect(a, false)
 	end
-	local full = HIT[weapon] or 0
-	local rim = HIT[weapon .. "Rim"] or full
+	-- (`share`: a fragment's, Shared's ARSENAL_SPLIT: a shard's burst is that much of a bolt's.)
+	local full = (HIT[weapon] or 0) * (share or 1)
+	local rim = (HIT[weapon .. "Rim"] or HIT[weapon] or 0) * (share or 1)
 	for _, r in Brawl.rivals(by) do
 		local d = (r.root.Position - at).Magnitude
 		if d <= radius + BODY_SLACK and not (d > 2.5 and walled(at, r.root.Position)) then

@@ -79,6 +79,7 @@ local BRAWL = {
 	Sight = 60, -- studs: you don't come back where a rival this close can see the spot, if another's free
 	Apart = 40, -- studs between two spawn points, at least
 	Head = 2, -- × a round's share, in the head
+	Tap = 0.5, -- × the Tesla gun's share, for the one bolt a click throws (TESLA_TAP: 17 a bolt)
 	-- What one hit takes off a rival's Health. A round is by its gun (Config.Guns' ids). Sized for
 	-- the arsenal's rates as they are on master (ARSENAL_RATE: twice the rows' own).
 	Hit = {
@@ -114,6 +115,8 @@ local BRAWL = {
 		PlasmaGrenade = { 100, 0 }, -- (twice the radius)
 		RocketLauncher = { 100, 0 },
 		PlasmaBomb = { 120, 15 }, -- (its shares on a job: outright within 7 studs, 26 to its rim)
+		Bomblet = { 60, 0 }, -- (one of the six a plasma bomb throws, ARSENAL_SPLIT: 8 studs to its rim)
+		PlasmaCharge = { 50, 0 }, -- (one of the four a plasma grenade's cluster throws)
 		Fireball = { 15, 0 }, -- (six a second, 30 studs to its rim)
 		Other = { 100, 0 }, -- (a blast named for a row that isn't here)
 	},
