@@ -1051,11 +1051,17 @@ end
 -- A session's start: nothing's out from before.
 function Storage.reset(_difficulty: any)
 	Storage.forgiveGear()
+	TruckLoad.reset() -- (nor in the truck: what rode home in it last session)
 end
 
 -- (Career's init hook, after Loot's: its ctx, for the truck's home at base.)
 function Storage.init(_game: any, _out: any, context: any)
 	ctxRef = context
+end
+
+-- (Career/TruckLoad's debug: Base.build's output, the crate and all.)
+function Storage.base(): any
+	return ctxRef and ctxRef.base
 end
 
 -- A heist's start (Session's startParts; the truck's already at the job): gear left lying in the
@@ -1503,7 +1509,9 @@ end
 -- For A, at 7 am: what's in the truck ({ id, name, value, size }), then clear it.
 function Storage.truckItems(): { Entry }
 	if truck and TruckLoad.PHYSICAL then
-		return TruckLoad.haul(truck.items) -- (what lies in its box now, taken up)
+		-- (what lies in its box now: taken up, or with Shared.CareerTruck's RIDES_HOME left lying
+		-- there to come home in it, each entry carrying its model as `rode`)
+		return TruckLoad.pack(truck.items)
 	end
 	return if truck then table.clone(truck.items) else {}
 end

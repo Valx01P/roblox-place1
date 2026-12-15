@@ -463,6 +463,14 @@ local function unload(items: { any })
 		if typeof(it) == "table" and it.gear ~= nil then
 			continue -- (gear is never loot to sell: Storage.settleGear handed it back)
 		end
+		if typeof(it) == "table" and typeof(it.rode) == "Instance" then
+			-- (2026-12-15, Shared.CareerTruck's RIDES_HOME: it came home lying in the truck, the
+			-- object it was. Career/TruckLoad. Kept as the haul's, not laid out again.)
+			if it.rode.Parent and not table.find(S.baseLoot, it.rode) then
+				table.insert(S.baseLoot, it.rode)
+			end
+			continue
+		end
 		local m = call("Loot", "spawnAt", it, spots[i])
 		if typeof(m) ~= "Instance" and typeof(it) == "table" and it.id then
 			m = call("Loot", "spawnAt", it.id, spots[i]) -- (in case it wants the id)

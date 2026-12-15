@@ -18,9 +18,24 @@
 --     false: as it was till 2026-12-15. A thing let go in the box is counted and gone, the two
 --     prompts unload a whole bag or trunk, B is only the flashlight's crank and there's no chip.
 
+--
+-- The owner, 2026-12-15: "also when i come back to base camp from a heist, all the loot should
+-- be in my truck, in the same way that i placed it, and ensure it isnt floating in the truck
+-- when i return".
+--
+--   • RIDES_HOME = true (it needs PHYSICAL): what lies in the box at 7 AM is still lying there
+--     when the truck's back at base camp, each thing where it lay in the truck and the same way
+--     up, the same objects. Wherever the truck is moved to (home, out to the next job with what
+--     wasn't sold), what lies in its box goes with it as one. Set down again there: a thing with
+--     air under it (it was still falling, or what it stood on didn't come) is lowered onto the
+--     floor or the thing below, and everything's anchored. Nobody's stood where a thing lies.
+--     false (with PHYSICAL): what lay in the box is taken up at 7 AM and heaped behind the ramp
+--     at base, as the haul always was.
+
 local Truck = {}
 
 Truck.PHYSICAL = true
+Truck.RIDES_HOME = true
 
 Truck.Load = {
 	Scan = 0.25, -- seconds between looks at what lies in the box (the count, what's been taken out)
@@ -35,6 +50,15 @@ Truck.Load = {
 	-- The bag's page.
 	TakeGap = 0.25, -- seconds between two things taken out of a bag
 	Tap = 0.22, -- seconds: B let go sooner is the bag's key, held longer the crank's (client)
+}
+
+-- RIDES_HOME: the load set down again where the truck stops.
+Truck.Ride = {
+	Lift = 0.3, -- studs a thing is raised for the look under it (what it rests on is clear of it then)
+	Reach = 14, -- studs down that look goes
+	Gap = 0.08, -- studs of air under a thing before it's lowered (less: it's resting)
+	Sunk = 0.25, -- studs its lowest point is under the floor's top before it's lifted back onto it
+	Stand = Vector3.new(3.2, 5.6, 3.2), -- the room a body takes: a spot to stand with loot in it is given up
 }
 
 return Truck

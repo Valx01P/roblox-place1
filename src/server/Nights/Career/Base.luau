@@ -33,6 +33,10 @@ local TruckLook = require(script.Parent.Parent.Parent.Map.TruckLook)
 local Parts = require(script.Parent.Neighborhood.Parts)
 
 local Base = {}
+-- (2026-12-15, Shared.CareerTruck's RIDES_HOME: Career/TruckLoad sets these two. The load lying
+-- in the cargo box moves with the truck, and nobody's stood in the box where a thing lies.)
+Base.truckMoved = nil :: ((from: CFrame, to: CFrame) -> ())?
+Base.standClear = nil :: ((spots: { CFrame }, truckAt: CFrame) -> { CFrame })?
 
 local M = Enum.Material
 local TOP = 2.4 -- the lot's top: where the truck and everything on the lot stand
@@ -1868,6 +1872,9 @@ function Base.truckSpawns(): { CFrame }
 		local p = at * off
 		table.insert(list, CFrame.lookAt(p, p + at.LookVector * -1))
 	end
+	if Base.standClear then
+		list = Base.standClear(list, at) -- (Career/TruckLoad: never where a thing lies in the box)
+	end
 	return list
 end
 
@@ -1887,9 +1894,13 @@ function Base.moveTruck(cf: CFrame)
 			doorTween:Cancel() -- (it's heading for where the door was)
 			doorTween = nil
 		end
+		local from = truck:GetPivot()
 		truck:PivotTo(cf)
 		Base.bareUnder(truck)
 		Base.setDoor(doorOpen, false)
+		if Base.truckMoved then
+			Base.truckMoved(from, cf) -- (Career/TruckLoad: what lies in its box goes with it)
+		end
 	end
 end
 
