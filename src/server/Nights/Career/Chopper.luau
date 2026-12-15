@@ -24,7 +24,8 @@
 --   the town's seed. "Take" (E) puts it on you as any key is held (Game.Items: player attr
 --   Inv_Key_CareerHeli, a square on the hotbar); not through a wall (Shared.walled, the loot's
 --   rule). 7 AM takes it back. Whoever leaves the game with it leaves it where it lay.
---   The doors. Four seats: the pilot's (front right), one beside it, two behind. Locked, a door
+--   The doors. Two seats: the pilot's (front right) and one beside it (RIDERS; four as it was
+--   first built, two more behind). Locked, a door
 --   says "Try the door", rattles and tells you "It's locked. It needs the helicopter key." (as a
 --   locked car's door does). With the key on you the same E unlocks it for the night (the key
 --   stays in it: it's off your hotbar) and you're in; from then its doors read "Fly" (the
@@ -175,6 +176,11 @@ local POD = Vector3.new(4.3, -2.75, -1) -- a pod's middle, the body's frame (the
 local POD_DARK = Color3.fromRGB(40, 42, 46)
 local POD_STEEL = Color3.fromRGB(122, 126, 132)
 
+-- How many ride in it. The owner, 2026-12-15: "in the helicopter up to two players can ride at a
+-- time, in a car, up to 4 typically, on a moped, only two". So the pilot and one beside them; 4
+-- brings back the two cabin seats behind, as it was first built. (A car's four and a moped's two
+-- were so already: FreeCar/Rig's front seats and back bench, Moped's DriveSeat and Pillion.)
+local RIDERS = 2
 -- The seats, in the body's frame (forward is its -Z), and what each door is called.
 local SEATS = {
 	{ at = Vector3.new(1.35, -2, -3), name = "Pilot's door" },
@@ -182,6 +188,9 @@ local SEATS = {
 	{ at = Vector3.new(1.35, -2, 0.6), name = "Cabin door" },
 	{ at = Vector3.new(-1.35, -2, 0.6), name = "Cabin door" },
 }
+for i = #SEATS, RIDERS + 1, -1 do
+	table.remove(SEATS, i)
+end
 -- What of it meets things in the air: { size, middle } in the body's frame. (The cabin's floor is
 -- a little over the skids' underside: what's under it is the skids' business, floorUnder.)
 local HULL = {
