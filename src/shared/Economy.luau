@@ -211,8 +211,10 @@ local OWNER: { [string]: { [string]: number } } = {
 		NapalmLauncher = 70000,
 		LaserRifle = 70000,
 		TeslaGun = 70000,
-		LaserMinigun = 80000,
 		RocketLauncher = 90000,
+		-- (80000 as first given; then, told it does over twice any other gun and sat under the
+		-- rocket launcher: "fine update the laser minigun to be worth 90k than".)
+		LaserMinigun = 90000,
 		PlasmaBomb = 100000,
 		FireStaff = 120000,
 	},
