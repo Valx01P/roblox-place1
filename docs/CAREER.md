@@ -6751,3 +6751,46 @@ switch.
     owner). `stage` and `check` were run: 82 files written by Studio, each read back as one
     root with no scripts, the props looked at in a grid. `upload` and `list` have never
     run. A standalone flashlight kit was started and stopped before any of it was written.
+- **Police tiers 3 to 5 carry what the owner listed, and a response is two vehicles**
+  (`src/server/Nights/Career/Squads.luau`, new; fields `Squads.LOADOUTS_V2`,
+  `SUPER_THROWS`, `LANCER_SWITCH`, `SMOKE_SCREEN`, `PAIRS`, each `true`, and the locals
+  `SAME_AS_ONE`, `MORE_CARS`; agent *tiers*, commits `c58f861`, `326dbda`, `c50ea75`,
+  `4621456`, `42f6c19`, `ab400c3`, `b6a8eea`). The owner: "also im not seeing any of the
+  level 3 cops using any flame throwers, napalm … level 4 cops can only use laser rifles,
+  miniguns, prism guns, casters and they can of course also throw grenades and molotovs,
+  one of their tactics tho is throwing a lot of smoke bombs so they can mask their area and
+  attack you from within it … level 5 cops use tesla guns, rocket launchers, laser
+  miniguns, and plasma bomb launchers, they can also throw plasma grenades and these groups
+  have at least two very fast member in each group that uses an electric lance but if they
+  cant reach you with it, they'll switch to a prism or caster … each cop response unit
+  comes with about 8 members, so an armored truck might carry 4, so two armored trucks per
+  response level, of course level 1 would only have like two police cars or so, with two
+  cops in each"; and, on the first table: "i didnt say tier 3 is only flame throwers and
+  napalm launchers, i said they can also throw molotovs, and use ak47s and miniguns … we
+  want to guarantee at least one officer in tier 3 has a flame thrower, and another a
+  napalm, like all the weapons i listed they could have for every tier, we want at least
+  one officer with it out of the 8". The rule now: every weapon on a tier's list is carried
+  by at least one of a response's eight and the other seats are drawn from the list. Tier
+  3: flamethrower, napalm launcher, AK, minigun, the riflemen throwing molotovs. Tier 4:
+  laser rifle, minigun, prism laser, plasma caster, grenades and molotovs, and smoke they
+  fight from inside. Tier 5: Tesla gun, rocket launcher, laser minigun, plasma bomb
+  launcher, three seats a truck, the fourth a lancer who falls back on a prism laser or a
+  caster. The lance's stun was already there (1.2 s, `LANCE_STUN` in `Prism.luau`).
+  Seen live by the lead: `night career squads "sample <tier> <seed>"` twice a tier, every
+  list complete; a tier 3 call brought two trucks of four in 40 s, [AK, napalm, minigun,
+  flamethrower] and [AK, AK, minigun, minigun], and fire on the ground round the player;
+  a tier 4 call [prism, caster, minigun, laser rifle] and [prism, prism, caster, laser
+  rifle] with 5 smoke clouds up; a tier 5 call [rocket, Tesla, bomb, lancer/prism] and
+  [laser minigun, Tesla, bomb, lancer/caster]; eight tier 3 officers sent after the
+  player into the ranch's shut bedroom saw them in 2.1 s and closed to 3 to 5 studs with
+  no teleports (one stood stuck 5 s); console clean throughout. The test player, with a
+  million health, nine plates and police rounds switched off, was still killed by sixteen
+  tier 3 and 4 officers together, and again within 30 s of the tier 5 call. Any one field
+  `false`: that part as it was on 2026-12-15 before the file. Left for the owner to weigh
+  (the agent's list): tier 5 always has a plasma bomb launcher and a rocket launcher, and
+  a bomb takes 110% of full health at its centre, against "accuracy however doesnt improve
+  among cops, as we dont want players to get killed too fast"; tier 3's flame stream is
+  kept at 6 health a second with no floor fire (`FLAME_BURN`, `FLAME_FLOOR`; 12 and floor
+  fire were measured much deadlier); tier 4's smoke is close to a whiteout (`SMOKE_MOST
+  6`, `SMOKE_GAP 5`); sixteen heavy officers can be out at once (`HEAVY_PAIRS 2`); a tier 5
+  truck that comes alone has two lancers and five officers.
