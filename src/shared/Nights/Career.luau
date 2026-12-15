@@ -240,6 +240,47 @@ local ARSENAL_GUNS: { any } = {
 		Kick = 1,
 		OwnLight = true,
 	},
+	-- The rocket launcher. One rocket a load, BoltSpeed studs a second for BoltLife seconds, straight.
+	-- It goes off on the first thing it meets: a grenade's blast BlastScale times as wide
+	-- (Grenades.explode: creatures, people, glass, safes, cars, and you if you're near), and
+	-- CarDamage more to a car, a police car or the helicopter it struck.
+	{
+		Id = "RocketLauncher",
+		Arsenal = "Rocket",
+		Built = "Rocket",
+		HoldAs = "NapalmLauncher",
+		Name = "ROCKET",
+		Title = "Rocket launcher",
+		Icon = "🚀",
+		Description = "One rocket, then a long reload. It flies straight and goes off on what it "
+			.. "meets: a blast wider than a grenade's, and the end of a car. Brings the helicopter "
+			.. "down in two. Heavy. 8 rockets a job.",
+		Hint = "Click: a rocket · keep your distance · heavy · R: load the next",
+		Price = 5500,
+		Only = "Career",
+		Rounds = 8,
+		Belt = 8,
+		AmmoAttr = "Cell_RocketLauncher",
+		Mag = 1,
+		Reload = 3.2,
+		Cooldown = 1,
+		Hold = 1,
+		BoltSpeed = 95,
+		BoltLife = 3,
+		BlastScale = 1.25,
+		Range = 285,
+		Damage = 3,
+		HeadDamage = 3,
+		CarDamage = 150,
+		StunHit = 2,
+		Noise = 400,
+		Force = 40,
+		Lift = 20,
+		Length = 3.5,
+		Slow = 0.85,
+		Kick = 3.5,
+		OwnLight = true,
+	},
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
