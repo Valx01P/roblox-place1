@@ -42,7 +42,8 @@ saved player data.
 | `default.project.json` | (the mapping above) | Also sets Lighting, StarterPlayer and SoundService properties. |
 
 - `Foo.server.luau` is a Script, `Foo.client.luau` a LocalScript, `Foo.luau` a ModuleScript.
-- `docs/CAREER.md` is the game's contract. `docs/NIGHTS.md` is the engine's.
+- `docs/CAREER.md` is the game's contract. `docs/NIGHTS.md` is the engine's. `docs/WORKING.md`
+  is the short list of the owner's preferences and of how the work is done.
 - `assets/` (besides the store), `enemy_models/` and `model_images/` hold the source files the
   models and icons were made from.
 - `tools/check/` holds the compile check. `tools/studio/` holds scripts that drive the open

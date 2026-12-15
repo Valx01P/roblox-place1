@@ -1,0 +1,73 @@
+#!/bin/sh
+# qa.sh TREE NAME [edit|close]
+#   A test window of your own, so the owner's Studio window is never touched.
+#   Builds TREE's code into TREE/build/NAME.rbxl, (re)opens that place in its own Studio window,
+#   presses Play, starts a Career heist and prints console failures.
+#     edit    stop after opening (Edit mode, no playtest)
+#     close   stop the playtest and close the window; nothing is built or opened
+#   The window's id is written to TREE/build/NAME.id. Name it on every later call:
+#     export STUDIO_ID=$(cat build/NAME.id)
+#   NAME must not be heist or heist-test: those windows are the owner's. Nothing here reaches any
+#   window but NAME.rbxl, and only the process that was started for TREE/build/NAME.rbxl is ever
+#   closed. The daemon (studiod.py) must already be running. Notes: tools/studio/README.md and
+#   docs/WORKING.md.
+HERE=$(cd "$(dirname "$0")" && pwd)
+TREE=$1; NAME=$2; MODE=$3
+case "$NAME" in ""|heist|heist-test) echo "qa.sh: bad name '$NAME'"; exit 2;; esac
+[ -d "$TREE/src" ] || { echo "qa.sh: no tree at $TREE"; exit 2; }
+cd "$TREE" || exit 2
+TREE=$(pwd)
+nap() { python3 -c "import time; time.sleep($1)"; }
+winid() {
+  STUDIO_ID=none python3 "$HERE/studio.py" list_roblox_studios '{}' 2>/dev/null | NAME=$NAME python3 -c '
+import sys, json, os
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    d = {"studios": []}
+for s in d.get("studios", []):
+    if s.get("name") == os.environ["NAME"] + ".rbxl":
+        print(s["id"])
+        break
+'
+}
+ID=$(winid)
+if [ -n "$ID" ]; then
+  STUDIO_ID=$ID python3 "$HERE/studio.py" start_stop_play '{"is_start":false}' 2>&1 | tail -1
+  PID=$(pgrep -f "localPlaceFile.*$TREE/build/$NAME.rbxl" | head -1)
+  if [ -z "$PID" ]; then
+    echo "qa.sh: $NAME.rbxl is open but not from $TREE/build: closing nothing. Use hotload.py instead."
+    exit 3
+  fi
+  kill -INT "$PID"; nap 4; kill -HUP "$PID" 2>/dev/null; nap 2
+fi
+if [ "$MODE" = "close" ]; then
+  rm -f "build/$NAME.id"
+  [ -n "$ID" ] && echo "closed $NAME.rbxl" || echo "qa.sh: $NAME.rbxl was not open"
+  exit 0
+fi
+mkdir -p build
+~/.rokit/bin/rojo build default.project.json -o "build/$NAME.rbxl" 2>&1 | tail -1
+open -g -a RobloxStudio "$TREE/build/$NAME.rbxl"
+ID=
+for i in $(seq 1 40); do
+  nap 3
+  ID=$(winid)
+  if [ -n "$ID" ]; then break; fi
+done
+if [ -z "$ID" ]; then echo "qa.sh: $NAME.rbxl did not open: nothing sent"; exit 1; fi
+echo "$ID" > "build/$NAME.id"
+export STUDIO_ID=$ID
+echo "window $NAME.rbxl id: $ID"
+[ "$MODE" = "edit" ] && exit 0
+nap 6
+python3 "$HERE/studio.py" start_stop_play '{"is_start":true}' 2>&1 | tail -1
+nap 14
+python3 "$HERE/dbg.py" start Career 2>&1 | tail -1
+nap 8
+python3 "$HERE/dbg.py" night career phase heist 2>&1 | tail -1
+nap 5
+python3 "$HERE/dbg.py" night state 2>&1 | grep -o '"Phase":"[A-Za-z]*"'
+# anything that failed to build (a bad enum member passes the compile check)
+python3 "$HERE/studio.py" get_console_output '{}' 2>&1 | grep -i "failed:\|attempt to\|is not a valid member" | sort | uniq -c | head -8
+exit 0

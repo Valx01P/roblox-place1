@@ -6860,3 +6860,17 @@ switch.
   seen from each room, taken from the builders' own room and doorway data
   (`Houses.luau`, `LandmarkKit`) and not sampled at run time; failing that, never put out
   a lamp on the camera's own storey; and the audit run to zero before anyone looks.
+- **The standing summary: `docs/WORKING.md`** (lead, 2026-12-15; the owner: "we've done a
+  lot of things, ensure that a proper and concise documentation of our preferences and
+  techniques is being maintained accordingly", "and maintained"). One short file in two
+  parts: the owner's standing preferences (how to work with them, how the game should
+  feel, money, limits on content), and the techniques (the lead and the agents in side
+  worktrees, merging, test windows, a switch and a debug command per feature, where each
+  thing is written down, the traps that cost time). It is kept current by rule: `CLAUDE.md`
+  now says a stated preference or a changed technique updates it in the same push as this
+  file's bullet, and what no longer holds is removed. The test-window launcher that lived
+  only in a scratch folder is in the repo as `tools/studio/qa.sh <tree> <name>
+  [edit|close]` (the window's id goes to `<tree>/build/<name>.id`); run once from the repo:
+  it built the tree, opened its own window, started a heist (`"Phase":"Heist"`), and
+  `close` shut that window and no other. `tools/studio/README.md` lists it, with the mouse
+  actions the Studio bridge takes.

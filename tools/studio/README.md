@@ -10,6 +10,7 @@ automation and the enemy-model steps. They talk to Studio through its own MCP se
 | `studiod.py` | Keeps one Studio MCP connection alive and serves calls on a unix socket. Start it first and leave it running: `python3 tools/studio/studiod.py` |
 | `studio.py <tool> '<json>'` | One MCP tool call (`get_studio_state`, `start_stop_play`, `save_place`, `get_console_output`, ...). `studio.py lua <Edit\|Server\|Client> <file\|->` runs Luau (only the first return value comes back); `studio.py shot out.png [x y z lx ly lz]` takes a screenshot (six bare numbers: the camera's place and what it looks at; words like `cam` are ignored without a warning). `studio_id` is filled in for you; if Studio says the id "is not connected" after a long pause, `studio.py __studio__ '{}'` picks it up again. |
 | `dbg.py <cmd> [a] [b] [c]` | `ServerStorage.GigglesDebug:Invoke(cmd, a, b, c)` in the running playtest, e.g. `dbg.py start Career`, `dbg.py night gear all`, `dbg.py night copcar boom`. |
+| `qa.sh <tree> <name> [edit\|close]` | A test window of your own: builds a tree into `<tree>/build/<name>.rbxl`, opens it in its own Studio window, presses Play and starts a heist (`edit`: stops at Edit mode; `close`: shuts that window). Writes the window's id to `<tree>/build/<name>.id` for `STUDIO_ID`. Never touches the owner's window. |
 | `hotload.py <file.luau> ...` | Puts changed source files into an already-open Studio window without a relaunch and without the Rojo plugin: stops the playtest, sets each script's Source in the edit view (creates a missing ModuleScript). For when a new window cannot be opened (2026-12-14: every new launch stopped at Roblox's "Login to continue in Studio" dialog while open windows kept working). Needs `STUDIO_ID`; `HOT_ROOT` reads the files from another tree. Press Play afterwards. |
 | `rbxm_export.py <instance path> <out.rbxm>` | Saves an instance of the open place as a binary model file (Studio's SerializationService; the bytes come back in chunks). |
 | `prep_enemy.sh <Name> "<source>"` | `Workspace.<Name>Static_autosetup` → `ServerStorage.CreatorStore.Enemies.<Name>` (runs `assets/enemies/tools/prep_r15.lua`). |
@@ -65,6 +66,15 @@ there are no doubled templates to clear (step 6).
 
 ## Notes from use
 
+- **A test window in one command**: `tools/studio/qa.sh "$PWD" qa-mine`, then
+  `export STUDIO_ID=$(cat build/qa-mine.id)` before every `studio.py` and `dbg.py` call, and
+  `tools/studio/qa.sh "$PWD" qa-mine close` when done. It does by script what the note "A
+  playtest that leaves the owner's Studio window alone" below describes by hand. How the test
+  windows fit into the work is in `docs/WORKING.md`.
+- **The mouse in a playtest**: `studio.py user_mouse_input` takes the actions `moveTo`,
+  `mouseButtonDown`, `mouseButtonUp`, `mouseButtonClick` (with `"mouse_button":"left"` or
+  `"right"`), `scrollUp`, `scrollDown` and `wait`. A target given as `instance_path` starts with
+  `LocalPlayer.`, `game.` or `Workspace.`, for example `LocalPlayer.PlayerGui.CareerBag.Bag.Slot3`.
 - **Keys in a playtest**: `studio.py user_keyboard_input '{"datamodel_type":"Client","actions":[{"action":"keyDown","key_code":"W"},{"action":"wait","wait_time_ms":4000},{"action":"keyUp","key_code":"W"}]}'`.
   `VirtualInputManager` is closed to scripts there; for the hotbar and the mouse button use the
   game's own hook, `dbg.py night career hotbarkey page|1..0|away|use|e|light|hold<N>`

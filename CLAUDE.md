@@ -13,6 +13,8 @@ at tag `split-base` on 2026-12-13. Night 1, the school and the woods live there,
 
 - `docs/CAREER.md`: the game's contract. What Career is, its parts, and every decision and fix,
   dated. Its last section records the split.
+- `docs/WORKING.md`: the owner's standing preferences and how the work is done (agents in
+  worktrees, test windows, merging, switches), kept short. Read it before starting work.
 - `docs/NIGHTS.md`: the engine's contract (the night registry, rounds, parties, the monster,
   minions, searching, the debug hook). The note at its top says which sections are history.
 - `README.md`: setup and the daily loop. `tools/studio/README.md`: the Studio helpers.
@@ -53,6 +55,10 @@ All four must pass before a commit.
 - **`assets/CreatorStore.rbxm` is written by Studio** (`tools/studio/rbxm_export.py`). Don't
   rewrite it with lune: that round trip snaps some rotations (see the split section of
   `docs/CAREER.md`).
+- **Keep the docs maintained.** Every change the owner asks for gets a dated bullet at the end
+  of `docs/CAREER.md` that quotes them and says what was seen working. When the owner states a
+  standing preference, or a technique changes, update `docs/WORKING.md` in the same push, and
+  remove what no longer holds.
 
 ## Commits
 
