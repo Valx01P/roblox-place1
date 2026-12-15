@@ -1087,6 +1087,13 @@ type CastOpts = {
 -- "Bystander", "Car" with `who` the car's model, or "World"), nil for nothing.
 local function cast(shooter: Player, from: Vector3, reach: Vector3, opts: CastOpts?): Hit?
 	local ignore: { Instance } = { shooter.Character :: Model }
+	-- (Fired from a moped's saddle, Career/Moped's GunSeat: the moped under them is no wall to it.)
+	local sh = shooter.Character and shooter.Character:FindFirstChildOfClass("Humanoid")
+	local seat = sh and sh.SeatPart
+	local ride = if seat and seat:GetAttribute("GunSeat") then seat:FindFirstAncestorOfClass("Model") else nil
+	if ride then
+		table.insert(ignore, ride)
+	end
 	-- (A town brawl, Career/Brawl: what flies past the crew on a job stops on a rival there.)
 	local solid = Game.Brawl and Game.Brawl.solid
 	for _, x in (opts and opts.ignore) or {} do
@@ -1447,7 +1454,9 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	local character = player.Character
 	local head = character and character:FindFirstChild("Head") :: BasePart?
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not head or not humanoid or humanoid.SeatPart then
+	-- (A moped's saddle is the one seat a gun's fired from: Career/Moped marks its seats GunSeat.
+	-- 2026-12-15, the owner: "you can shoot from it, like do drive bys while riding it".)
+	if not head or not humanoid or (humanoid.SeatPart and not humanoid.SeatPart:GetAttribute("GunSeat")) then
 		return -- (not from a seat: a car, the lobby's logs)
 	end
 	local t = os.clock()

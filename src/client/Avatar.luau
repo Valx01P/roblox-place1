@@ -607,6 +607,9 @@ local function seatedSelf(rig: Rig): boolean
 	if h == nil or h.SeatPart == nil then
 		return false
 	end
+	if h.SeatPart:GetAttribute("GunSeat") then
+		return false -- (on a moped, Career/Moped: out in the open, and a gun's fired from it)
+	end
 	local cam = workspace.CurrentCamera
 	local head = rig.character:FindFirstChild("Head") :: BasePart?
 	return cam == nil or head == nil or (cam.CFrame.Position - head.Position).Magnitude < 2
@@ -830,7 +833,16 @@ local function viewEye(rig: Rig, pitch: number): CFrame?
 		setT(rig, "Root", CFrame.identity)
 		setT(rig, "Waist", CFrame.identity)
 	end
-	return CFrame.new(root.CFrame * rig.camInRoot) * root.CFrame.Rotation * CFrame.Angles(pitch, 0, 0) * EYE_FROM_CAMERA
+	local facing = root.CFrame.Rotation
+	local seat = rig.humanoid.SeatPart
+	local cam = workspace.CurrentCamera
+	if seat and cam and seat:GetAttribute("GunSeat") then
+		-- (On a moped, Career/Moped: the body rides with it and the view turns free of it. The gun
+		-- goes where the view looks, a drive-by, not where the bars point.)
+		local look = cam.CFrame.LookVector
+		facing = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
+	end
+	return CFrame.new(root.CFrame * rig.camInRoot) * facing * CFrame.Angles(pitch, 0, 0) * EYE_FROM_CAMERA
 end
 
 -- Pose (Stepped: after the Animator, before physics) ---------------------------------------
@@ -1190,9 +1202,21 @@ local function firstPersonBody(rig: Rig)
 		end
 		return
 	end
+	-- (On a moped, Career/Moped: your arms and your gun show; your chest and your lap, sat in the
+	-- bottom of the view, don't.)
+	local seat = rig.humanoid.SeatPart
+	local lap = seat ~= nil and seat:GetAttribute("GunSeat") == true
 	for _, part in rig.parts do
 		if part.Parent then
 			local hidden = hideAll or part == head or part.Parent:IsA("Accessory") or part.Parent.Name == "Headlamp"
+			if
+				lap
+				and part.Parent == rig.character
+				and not string.find(part.Name, "Arm")
+				and not string.find(part.Name, "Hand")
+			then
+				hidden = true
+			end
 			part.LocalTransparencyModifier = if hidden then 1 else 0
 		end
 	end

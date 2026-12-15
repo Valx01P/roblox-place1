@@ -634,7 +634,9 @@ function Gun.fire(id: string, quiet: boolean?)
 	local c = player.Character
 	local h = c and c:FindFirstChildOfClass("Humanoid")
 	local cam = workspace.CurrentCamera
-	if not gun or not h or h.SeatPart or not cam or not Config.has(player, id) then
+	-- (But from a moped's saddle, Career/Moped's GunSeat: a drive-by.)
+	local seat = h and h.SeatPart
+	if not gun or not h or (seat and not seat:GetAttribute("GunSeat")) or not cam or not Config.has(player, id) then
 		return -- (the server won't take a shot from a seat either)
 	end
 	if Gun.isReloading(id) then
