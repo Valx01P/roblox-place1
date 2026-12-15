@@ -27,6 +27,19 @@
 --     Every volley, anyone's (the server's "ChopperGuns": model, { { to, what, normal? } } in
 --     muzzle order): a red streak from each muzzle, a flash at it, a spark where a round
 --     struck, the shot. With CHOPPER_GUNS off: none of it, the keys and the view as before.
+--   • Steered by the view (Shared.Chopper.LookFly; 2026-12-15, the owner: "also i know how to go
+--     higher on the airplane, but not lower, maybe make it like flying the helicopter backpack").
+--     The pilot's "Drive" carries `look` too, the way their view looks, and the server flies it
+--     by that as the pack flies you (client Career/Flight): W / the stick forward goes where
+--     you look, up and down too, S the other way, the nose comes round to the view, A / D or the
+--     stick sideways slide it, SPACE and C / CTRL are straight up and down as before (a pad: A
+--     and B as well, the pack's). So the pilot's view is free: it isn't carried round with the
+--     helicopter (a passenger's still is), it starts level, and it's lifted as at the guns, so
+--     where it's going is clear of it. Sent as the view turns, LOOK_EVERY at the most. Left Alt
+--     held (the pack's free look, which a seat shuts off): it keeps the line it had at the
+--     press, and the view and the guns' aim are free of it. The view's middle is the guns' aim
+--     as it was, so it flies at what it aims at; let go of W and it hangs there, nose to the
+--     aim. The hint reads as the pack's. `false`: the keys, the view and the hint as before.
 -- With HELI_STEAL off nothing carries either tag, and this file does nothing.
 
 local CollectionService = game:GetService("CollectionService")
@@ -58,6 +71,8 @@ local KEY_REACH = 5 -- (the server's: the key's "Take")
 local ROTOR = 34 -- rad/s at full speed (the police helicopter's: the disc is the blur of them)
 local TAIL = 70
 local SEND_EVERY = 0.3 -- the pilot's keepalive (the server lets go after 2 s of silence)
+local LOOK = H.LookFly == true -- (the pilot's view steers it: Shared's CHOPPER.LookFly)
+local LOOK_EVERY = 0.05 -- the pilot's look, while the view's turning
 local PRIORITY = 3600 -- above the hotbar (as a car's keys)
 local ZOOM_AFTER = 0.35 -- seconds in the seat before the view pulls back (client/Avatar sets a seat's own range first)
 
@@ -298,11 +313,15 @@ local KEYS_BACK = { Enum.KeyCode.S, Enum.KeyCode.Down }
 local KEYS_FWD = { Enum.KeyCode.W, Enum.KeyCode.Up }
 local KEYS_LEFT = { Enum.KeyCode.A, Enum.KeyCode.Left }
 local KEYS_RIGHT = { Enum.KeyCode.D, Enum.KeyCode.Right }
+local KEYS_LEFT_ONLY = { Enum.KeyCode.A }
+local KEYS_RIGHT_ONLY = { Enum.KeyCode.D }
 
 local held = { up = 0, down = 0, fire = false }
 local pending = { exit = false }
-local payload: { [string]: any } = { career = "Chopper", f = 0, t = 0, u = 0, exit = false, fire = false, aim = nil }
-local lastSent = { f = 0, t = 0, u = 0, at = 0, fire = false }
+local payload: { [string]: any } =
+	{ career = "Chopper", f = 0, t = 0, u = 0, exit = false, fire = false, aim = nil, look = nil }
+local lastSent = { f = 0, t = 0, u = 0, at = 0, fire = false, look = nil :: Vector3? }
+local steer = { lock = nil :: Vector3? } -- (LookFly: the look kept while Left Alt's held)
 local bound = false
 local seatNow = 0
 local gunner = false -- at the stick of an armed one: the fire button, the lifted view, the aim mark
@@ -335,6 +354,17 @@ local function bindControls(guns: boolean)
 		return
 	end
 	bound = true
+	local ups = { Enum.KeyCode.Space, if guns then Enum.KeyCode.ButtonR1 else Enum.KeyCode.ButtonR2 }
+	local downs = {
+		Enum.KeyCode.C,
+		Enum.KeyCode.LeftControl,
+		if guns then Enum.KeyCode.ButtonL1 else Enum.KeyCode.ButtonL2,
+	}
+	if LOOK then
+		-- (LookFly: a pad's A and B too, the pack's up and down.)
+		table.insert(ups, Enum.KeyCode.ButtonA)
+		table.insert(downs, Enum.KeyCode.ButtonB)
+	end
 	ContextActionService:BindActionAtPriority("ChopperUp", function(_, state, input)
 		held.up = pressed(state, input)
 		-- (Space gets you out of any seat but the pilot's, as it does of a car's.)
@@ -342,19 +372,11 @@ local function bindControls(guns: boolean)
 			pending.exit = true
 		end
 		return sink()
-	end, true, PRIORITY, Enum.KeyCode.Space, if guns then Enum.KeyCode.ButtonR1 else Enum.KeyCode.ButtonR2)
-	ContextActionService:BindActionAtPriority(
-		"ChopperDown",
-		function(_, state, input)
-			held.down = pressed(state, input)
-			return sink()
-		end,
-		true,
-		PRIORITY,
-		Enum.KeyCode.C,
-		Enum.KeyCode.LeftControl,
-		if guns then Enum.KeyCode.ButtonL1 else Enum.KeyCode.ButtonL2
-	)
+	end, true, PRIORITY, table.unpack(ups))
+	ContextActionService:BindActionAtPriority("ChopperDown", function(_, state, input)
+		held.down = pressed(state, input)
+		return sink()
+	end, true, PRIORITY, table.unpack(downs))
 	if guns then
 		ContextActionService:BindActionAtPriority("ChopperFire", function(_, state)
 			if state == Enum.UserInputState.Begin then
@@ -391,6 +413,7 @@ local function unbindControls()
 	end
 	held.up, held.down, held.fire = 0, 0, false
 	pending.exit = false
+	steer.lock = nil
 end
 
 local function locked(): boolean
@@ -407,7 +430,9 @@ local function sendInput(pilot: boolean, now: number)
 			f = keyAxis(KEYS_BACK, KEYS_FWD)
 		end
 		if math.abs(t) < 0.15 then
-			t = keyAxis(KEYS_LEFT, KEYS_RIGHT)
+			-- (LookFly: A and D alone slide it. The arrows turn the view, as they always do, and
+			-- the view turns it.)
+			t = if LOOK then keyAxis(KEYS_LEFT_ONLY, KEYS_RIGHT_ONLY) else keyAxis(KEYS_LEFT, KEYS_RIGHT)
 		end
 		u = held.up - held.down
 		f = math.clamp(math.floor(f * 20 + 0.5) / 20, -1, 1)
@@ -419,16 +444,37 @@ local function sendInput(pilot: boolean, now: number)
 	if not pilot and not exit then
 		return
 	end
+	-- (LookFly) The way the view looks goes with the keys: the line forward flies, and where its
+	-- nose comes round to. Left Alt held: the look it had at the press, and the view's free.
+	local look: Vector3? = nil
+	local camera = workspace.CurrentCamera
+	if LOOK and pilot and camera then
+		if busy then
+			look = lastSent.look
+		else
+			local view = camera.CFrame.LookVector
+			steer.lock = if UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) then steer.lock or view else nil
+			look = steer.lock or view
+		end
+	end
+	local was = lastSent.look
+	local turned = look ~= nil and (was == nil or look:Dot(was) < 0.99996) -- (half a degree)
 	-- (The fire button: held, the aim goes with it, and often enough to follow the view.)
 	local fire = pilot and gunner and held.fire and not busy and aimPoint ~= nil
 	local changed = f ~= lastSent.f or t ~= lastSent.t or u ~= lastSent.u or exit or fire ~= lastSent.fire
-	if not changed and (not pilot or now - lastSent.at < (if fire then AIM_EVERY else SEND_EVERY)) then
+	local every = if fire then AIM_EVERY else SEND_EVERY
+	if turned then
+		every = math.min(every, LOOK_EVERY)
+	end
+	if not changed and (not pilot or now - lastSent.at < every) then
 		return
 	end
 	payload.f, payload.t, payload.u, payload.exit = f, t, u, exit
 	payload.fire, payload.aim = fire, if fire then aimPoint else nil
+	payload.look = look
 	Net.Request:FireServer("Drive", payload)
 	lastSent.f, lastSent.t, lastSent.u, lastSent.at, lastSent.fire = f, t, u, now, fire
+	lastSent.look = look
 end
 
 -- The view ------------------------------------------------------------------------------------------------
@@ -467,19 +513,23 @@ local function cameraStep()
 	local look = root.CFrame.LookVector
 	local yaw = math.atan2(-look.X, -look.Z)
 	local c = camera.CFrame
+	-- (LookFly: the pilot's view steers it, so the view isn't carried round with it, it would
+	-- chase itself; it starts level, the line that flies level; and it's lifted as at the guns,
+	-- so where it's going is clear of it. A passenger's view is as it was.)
+	local steers = LOOK and seatNow == 1
 	if cam.face then
 		-- (Just in: looking the way it points, a little down on it.)
 		cam.face = false
 		local flatLook = Vector3.new(look.X, 0, look.Z)
 		flatLook = if flatLook.Magnitude > 0.1 then flatLook.Unit else Vector3.zAxis
-		camera.CFrame = CFrame.lookAt(c.Position, c.Position + flatLook - Vector3.new(0, 0.28, 0))
-	elseif cam.valid then
+		camera.CFrame = CFrame.lookAt(c.Position, c.Position + flatLook - Vector3.new(0, if steers then 0 else 0.28, 0))
+	elseif cam.valid and not steers then
 		camera.CFrame = CFrame.new(c.Position) * CFrame.Angles(0, wrap(yaw - cam.yaw), 0) * c.Rotation
 	end
 	cam.yaw, cam.valid = yaw, true
 	-- (At the guns: the view lifted, so its middle, where they aim, is clear of the helicopter. The
 	-- camera's own update puts it back behind its subject every frame: nothing builds up.)
-	if gunner and GUNS.View > 0 then
+	if (gunner or steers) and GUNS.View > 0 then
 		local cf = camera.CFrame
 		camera.CFrame = cf + cf.UpVector * ((cf.Position - camera.Focus.Position).Magnitude * GUNS.View)
 	end
@@ -745,7 +795,7 @@ local function buildHud()
 	hud.hint = Theme.label({
 		Name = "Hint",
 		Position = UDim2.fromOffset(14, 84),
-		Size = UDim2.new(1, -28, 0, 16),
+		Size = UDim2.new(1, -20, 0, 16), -- (to 6 px of the edge: the LookFly line is 269 px of it, and wrapped it would lose its end)
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = Theme.Colors.Muted,
@@ -861,11 +911,15 @@ local function updateHud(model: Model?, idx: number, now: number)
 		elseif hot then "Guns too hot: cooling"
 		elseif hp <= H.SmokeBelow then "Smoke from the engine"
 		elseif height >= H.Ceiling - 5 then "As high as it goes"
+		elseif pilot and steer.lock then "Free look: holding its line"
 		else ""
 	local pad = UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled
 	hud.hint.Text = if hud.touch
 		then ""
 		elseif not pilot then (if pad then "X get out" else "E / SPACE get out")
+		elseif LOOK then (if pad
+			then "Stick: where you look · A up · B down · X out"
+			else "W where you look · Space up · C down · E out") -- (as the pack's line: client Career/Packs)
 		elseif pad then (if guns
 			then "Stick fly and turn · RB up · LB down · X out"
 			else "Stick fly and turn · RT up · LT down · X out")

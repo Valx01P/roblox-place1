@@ -41,6 +41,17 @@
 --   under the skids; C / Ctrl takes it down onto it. No higher than Ceiling over the ground,
 --   and the town's edges push it back (Edge), as the oxygen's flight. Down, with nobody at the
 --   stick, the rotors run down (SpinDown) and it's parked where it stands.
+--   Steered by the view (Shared.Chopper.LookFly; 2026-12-15, the owner: "also i know how to go
+--   higher on the airplane, but not lower, maybe make it like flying the helicopter backpack"):
+--   the "Drive" request carries `look` too, the way the pilot's view looks (a direction and no
+--   more: every speed is still worked out here, under the same Speed, Back, Climb, Sink, Turn,
+--   Ceiling and Edge). W goes along that line, up and down too, S the other way; the nose comes
+--   round to the view at Turn at most; A / D slide it sideways (Side); Space and C / Ctrl are
+--   straight up and down on top. A line steeper than Climb or Sink allows is flown slower, not
+--   flatter. It's held Hover off what's under it unless it's asked down (C, or the look's share
+--   of W / S); asked down within Approach of that it slows along the ground as well, the
+--   nearer the slower (and keeps its line), to under Bump as the skids touch: a landing.
+--   `false`: steered as the lines above this paragraph say, as it was.
 --   What it meets (a box for the cabin, one for the boom and fin, one for the inner rotor,
 --   swept along its way each step; the blades' outer third passes through things):
 --     a building (a house's or a landmark's walls, roof, doors, panes) at Crash studs/s or
@@ -99,12 +110,15 @@
 --
 --   Chopper.model() -> Model?        the one on the pad (nil: none tonight)
 --   Debug: `career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> |
---   hold f,t,u,secs | hp <n> | boom]` (state: each helicopter and tonight's key; roof: puts you
---   on the station's roof, by the pad; key / nokey: the key on you / off you; where: puts you by
---   tonight's key; unlock / lock: the starter helicopter yours / not yours, from the next heist;
---   sit: unlocks it and sits you in it; hold: the stick held for you that long, 1,0,0,5 is five
---   seconds flat out; hp: that much off it; boom: it goes up). Of two, the one you're in, else
---   the nearer. Its guns: `career chopper guns` (their heat, and what the rounds since the last
+--   hold f,t,u,secs[,pitch[,yaw]] | fly | hp <n> | boom]` (state: each helicopter and tonight's
+--   key; roof: puts you on the station's roof, by the pad; key / nokey: the key on you / off
+--   you; where: puts you by tonight's key; unlock / lock: the starter helicopter yours / not
+--   yours, from the next heist; sit: unlocks it and sits you in it; hold: the stick held for you
+--   that long, 1,0,0,5 is five seconds flat out (LookFly: the second number slides it, and
+--   1,0,0,5,-20 is with a look 20° under level, 1,0,0,5,0,90 one level and 90° right of the
+--   nose; with no pitch the pilot's own view is the look); fly: the flight's numbers, for
+--   timing it; hp: that much off it; boom: it goes up). Of two, the one you're in, else the
+--   nearer. Its guns: `career chopper guns` (their heat, and what the rounds since the last
 --   `fire` or `trigger` struck), `fire <secs> [ahead | officer [kind] | head [kind] | car |
 --   heli | creature]` (the server holds the trigger that long, aimed dead ahead or at the
 --   nearest the pods can bear on: an officer on his feet or his head, of that OfficerKind if
@@ -212,8 +226,8 @@ type Craft = {
 	roll: number,
 	rotor: number, -- 0 still .. 1 lifting
 	hp: number,
-	input: { f: number, t: number, u: number, at: number, fire: boolean, aim: Vector3? },
-	auto: { f: number, t: number, u: number, untilT: number }?, -- (career chopper hold)
+	input: { f: number, t: number, u: number, at: number, fire: boolean, aim: Vector3?, look: Vector3? }, -- (look: LookFly)
+	auto: { f: number, t: number, u: number, untilT: number, look: Vector3? }?, -- (career chopper hold)
 	muzzles: { Attachment }, -- its pods' (none: unarmed)
 	heat: number, -- 0 cold .. 1 shut
 	hot: boolean, -- shut till they're cold
@@ -620,7 +634,7 @@ local function body(at: CFrame, kind: string): Craft
 		roll = 0,
 		rotor = 0,
 		hp = H.Hp,
-		input = { f = 0, t = 0, u = 0, at = 0, fire = false, aim = nil },
+		input = { f = 0, t = 0, u = 0, at = 0, fire = false, aim = nil, look = nil },
 		auto = nil,
 		muzzles = {},
 		heat = 0,
@@ -901,7 +915,7 @@ local function release(c: Craft, player: Player, how: string)
 	end
 	if r.seat == 1 then
 		c.input.f, c.input.t, c.input.u = 0, 0, 0
-		c.input.fire, c.input.aim = false, nil
+		c.input.fire, c.input.aim, c.input.look = false, nil, nil
 		c.auto = nil
 		c.autoFire = nil
 	end
@@ -1363,13 +1377,16 @@ local function step(c: Craft, dt: number)
 	local now = os.clock()
 	local pilot = c.riders[1]
 	local f, t, u = 0, 0, 0
+	local line: Vector3? = nil -- (LookFly: the way the pilot's view looks, a unit vector)
 	if pilot and now - c.input.at < INPUT_TIMEOUT then
 		f, t, u = c.input.f, c.input.t, c.input.u
+		line = c.input.look
 	end
 	local auto = c.auto
 	if auto then
 		if now < auto.untilT and pilot then
 			f, t, u = auto.f, auto.t, auto.u
+			line = auto.look or line
 		else
 			c.auto = nil
 		end
@@ -1388,7 +1405,8 @@ local function step(c: Craft, dt: number)
 		refilter()
 	end
 	-- What's under it: the floor the skids would meet, and the ground itself (the ceiling's).
-	local floorY = floorUnder(c, FLARE + 2)
+	-- (LookFly looks further down: it slows on its way to a landing from Approach up.)
+	local floorY = floorUnder(c, (if H.LookFly then math.max(H.Approach, FLARE) else FLARE) + 2)
 	local gap = if floorY then c.pos.Y - SKID - floorY else math.huge
 	if now - c.groundAt > 0.25 then
 		c.groundAt = now
@@ -1398,12 +1416,65 @@ local function step(c: Craft, dt: number)
 		end
 	end
 	-- Round.
-	c.spin = approach(c.spin, if powered and air then -t * H.Turn else 0, H.Turn * 5 * dt)
+	if H.LookFly then
+		-- (LookFly, Shared's CHOPPER: the owner, 2026-12-15, "i know how to go higher on the
+		-- airplane, but not lower, maybe make it like flying the helicopter backpack".) The nose
+		-- comes round to the pilot's view: as fast as it ever turned, easing in over the last of it.
+		local to = 0
+		local heading = if line then flat(line) else Vector3.zero
+		if powered and air and heading.Magnitude > 0.05 then
+			local off = (math.atan2(-heading.X, -heading.Z) - c.yaw + math.pi) % (2 * math.pi) - math.pi
+			to = math.clamp(off * 4, -H.Turn, H.Turn)
+		end
+		c.spin = approach(c.spin, to, H.Turn * 5 * dt)
+	else
+		c.spin = approach(c.spin, if powered and air then -t * H.Turn else 0, H.Turn * 5 * dt)
+	end
 	c.yaw += c.spin * dt
 	-- Along: nose first or tail first, and the town's edges push back.
 	local look = lookOf(c.yaw)
 	local want = Vector3.zero
-	if powered and air then
+	local lineY = 0 -- (LookFly: forward's share of up and down, studs/s)
+	if powered and H.LookFly then
+		-- Forward goes along the view's line, up and down too (S the other way): the nose's way
+		-- along the ground, the view's pitch for the rest. Never faster up or down than Climb and
+		-- Sink: a steeper line is flown slower, and stays the line. A / D slide it sideways.
+		local top = if f >= 0 then f * H.Speed else f * H.Back
+		local slope = 0 -- (radians over level)
+		if line then
+			local p = math.asin(math.clamp(line.Y, -1, 1))
+			local level = math.rad(H.LookLevel)
+			slope = if math.abs(p) <= level then 0 else p - math.sign(p) * level
+		end
+		local vy = top * math.sin(slope)
+		local k = if vy > H.Climb then H.Climb / vy elseif vy < -H.Sink then H.Sink / -vy else 1
+		lineY = vy * k
+		if air then
+			want = look * (top * math.cos(slope) * k) + Vector3.new(-look.Z, 0, look.X) * (t * H.Side)
+			if want.Magnitude > H.Speed then
+				want = want.Unit * H.Speed
+			end
+			-- Asked down (the look, or C) with something under the skids within Approach: no faster
+			-- along the ground than the nearness allows, flat out at Approach and under Bump as the
+			-- skids touch, and the look's share of down slows by as much, so it keeps its line.
+			-- Then the last studs down are slow (below), and its way along slows with them.
+			-- Looking down with W held sets it down where it's looked at: it doesn't skid in.
+			local down = if u > 0 then u * H.Climb else u * H.Sink
+			if gap < H.Approach and lineY + down < 0 then
+				local slow = H.Bump - 1
+				local cap = slow + (H.Speed - slow) * math.max(gap, 0) / H.Approach
+				local along = want.Magnitude
+				if along > cap then
+					want *= cap / along
+					lineY *= cap / along
+				end
+				local ask = math.max(lineY + down, -H.Sink)
+				if gap < FLARE and ask < 0 then
+					want *= math.min(1, math.max(3, gap * 1.5) / -ask)
+				end
+			end
+		end
+	elseif powered and air then
 		want = look * (if f >= 0 then f * H.Speed else f * H.Back)
 	end
 	if air then
@@ -1420,7 +1491,10 @@ local function step(c: Craft, dt: number)
 	local rise = 0
 	if powered then
 		rise = if u > 0 then u * H.Climb else u * H.Sink
-		if air and u >= 0 and gap < H.Hover then
+		if H.LookFly then
+			rise = math.clamp(rise + lineY, -H.Sink, H.Climb) -- (Space and C, and the look's share)
+		end
+		if air and (if H.LookFly then rise >= 0 else u >= 0) and gap < H.Hover then
 			rise = math.max(rise, (H.Hover - gap) * 6) -- (held off what's under it)
 		end
 	elseif air then
@@ -1516,8 +1590,16 @@ local function step(c: Craft, dt: number)
 	-- Where it's drawn: leaning into its way and its turn.
 	local along = math.clamp(c.vel:Dot(look) / H.Speed, -1, 1)
 	local k = math.min(1, dt * 5)
-	c.pitch += (-along * math.rad(11) - c.pitch) * k
-	c.roll += (c.spin / H.Turn * math.rad(12) * math.clamp(c.vel.Magnitude / 40, 0.25, 1) - c.roll) * k
+	local nose = -along * math.rad(11)
+	local bank = c.spin / H.Turn * math.rad(12) * math.clamp(c.vel.Magnitude / 40, 0.25, 1)
+	if H.LookFly then
+		-- (LookFly) Its nose a little further down in a dive and nearer level in a climb, and
+		-- banked into a slide.
+		nose += math.clamp(c.vy / H.Speed, -0.4, 0.4) * math.rad(15) * math.min(1, c.vel.Magnitude / 20)
+		bank -= (if powered and air then t else 0) * math.rad(8)
+	end
+	c.pitch += (nose - c.pitch) * k
+	c.roll += (bank - c.roll) * k
 	c.move.Position = c.pos
 	c.turn.CFrame = CFrame.Angles(0, c.yaw, 0) * CFrame.Angles(c.pitch, 0, c.roll)
 	-- Heard: an engine, as a car's is (louder).
@@ -2022,6 +2104,11 @@ function Chopper.onRequest(player: Player, value: any): boolean?
 				and aim.Magnitude < 1e6
 			then aim
 			else nil
+		-- (LookFly: the way their view looks, where forward goes and the nose comes round to. Only
+		-- a direction is taken from it: how fast it goes any way is the step's own, as ever.)
+		local look = value.look
+		local len = if typeof(look) == "Vector3" then look.Magnitude else 0
+		c.input.look = if len == len and len > 0.5 and len < 2 then look.Unit else nil
 	end
 	return true
 end
@@ -2060,7 +2147,7 @@ local function describe(c: Craft, r: any?): string
 end
 
 function Chopper.debug(d: { [string]: any })
-	-- career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom
+	-- career chopper [state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs[,pitch[,yaw]] | fly | hp <n> | boom
 	--   | guns | fire <secs> [ahead | officer [kind] | head [kind] | car | heli | creature] | trigger <secs>]
 	d.chopper = function(player: Player, arg: any): string
 		local words = {}
@@ -2181,14 +2268,56 @@ function Chopper.debug(d: { [string]: any })
 				return "nobody at the stick (career chopper sit)"
 			end
 			local secs = math.clamp(tonumber(words[5]) or 3, 0.1, 120)
+			-- (LookFly: a look held with it, `pitch` degrees over level and `yaw` degrees to the right
+			-- of where its nose is now. With none given, the pilot's own view is the look.)
+			local held: Vector3? = nil
+			if H.LookFly and tonumber(words[6]) then
+				local pitch = math.rad(math.clamp(tonumber(words[6]) or 0, -89, 89))
+				local nose = c.root.CFrame.LookVector
+				local yaw = math.atan2(-nose.X, -nose.Z) - math.rad(tonumber(words[7]) or 0)
+				held = lookOf(yaw) * math.cos(pitch) + Vector3.new(0, math.sin(pitch), 0)
+			end
 			c.auto = {
 				f = clampNum(words[2], -1, 1),
 				t = clampNum(words[3], -1, 1),
 				u = clampNum(words[4], -1, 1),
 				untilT = os.clock() + secs,
+				look = held,
 			}
 			c.top = 0
-			return string.format("held for %.1f s: forward %g, turn %g, up %g", secs, c.auto.f, c.auto.t, c.auto.u)
+			return string.format(
+				"held for %.1f s: forward %g, %s %g, up %g%s",
+				secs,
+				c.auto.f,
+				if H.LookFly then "slide" else "turn",
+				c.auto.t,
+				c.auto.u,
+				if held then string.format(", the look %g° over level", tonumber(words[6]) or 0) else ""
+			)
+		elseif what == "fly" then
+			-- (The flight's own numbers, for a test's stopwatch.)
+			local look = c.input.look
+			local floorY = floorUnder(c, 600)
+			return string.format(
+				"%s · y %.1f · %.1f over the floor, %.1f over the ground · along %.1f, up %.1f studs/s · nose %.0f°, drawn %.1f° nose down, %.1f° banked right · look %s · hp %.0f",
+				if not c.awake then "parked" elseif c.landed then "down" else "air",
+				c.pos.Y,
+				if floorY then c.pos.Y - SKID - floorY else -1,
+				c.pos.Y - SKID - c.groundY,
+				c.vel.Magnitude,
+				c.vy,
+				math.deg(c.yaw) % 360,
+				-math.deg(c.pitch),
+				-math.deg(c.roll),
+				if look
+					then string.format(
+						"%.1f° over level, %.0f° right of the nose",
+						math.deg(math.asin(math.clamp(look.Y, -1, 1))),
+						math.deg((c.yaw - math.atan2(-look.X, -look.Z) + math.pi) % (2 * math.pi) - math.pi)
+					)
+					else "none",
+				c.hp
+			)
 		elseif what == "hp" then
 			hurt(c, tonumber(words[2]) or 10, nil)
 			return describe(c, r)
@@ -2257,7 +2386,7 @@ function Chopper.debug(d: { [string]: any })
 					else ""
 			)
 		end
-		return "career chopper state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs | hp <n> | boom | guns | fire <secs> [ahead | officer [kind] | head [kind] | car | heli | creature] | trigger <secs>"
+		return "career chopper state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs[,pitch[,yaw]] | fly | hp <n> | boom | guns | fire <secs> [ahead | officer [kind] | head [kind] | car | heli | creature] | trigger <secs>"
 	end
 end
 

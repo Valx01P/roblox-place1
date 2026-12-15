@@ -1108,6 +1108,23 @@ local CHOPPER = {
 	Key = "Key_CareerHeli", -- (the item: Items below; player attr Inv_Key_CareerHeli, as any key)
 	Tag = "CareerChopper", -- (one that can be flown: the client's rotors, sound and view; a weapon's target)
 	Attr = "CareerHeli", -- a player's attribute, saved (Data's Career record, `Heli`): they've flown it off the roof
+	-- How it's steered (2026-12-15, the owner: "also i know how to go higher on the airplane, but
+	-- not lower, maybe make it like flying the helicopter backpack"; the airplane is this
+	-- helicopter). As the pack (client Career/Flight): forward goes where the pilot's view looks,
+	-- up and down too (look down and hold W: it comes down along that line; look up: it climbs),
+	-- S the other way, and the nose comes round to the view, no faster than Turn (it's a
+	-- helicopter: it leans and banks its way there). A / D slide it sideways (Side) and don't turn
+	-- it: the view does that now. Space and C / Ctrl still go straight up and down. Never faster
+	-- up or down than Climb and Sink: a steeper line is flown slower. Asked down with something
+	-- under the skids within Approach, it slows along the ground too, the nearer the slower, so
+	-- it sets down and doesn't skid in. Server Career/Chopper's step flies it, client
+	-- Career/Chopper sends the look.
+	-- `false`: the steering it had till then, exactly: W / S along the nose and level, A / D turn
+	-- it, the view carried round with it; Side, LookLevel and Approach unused.
+	LookFly = true,
+	Side = 35, -- studs/s sideways (A / D), LookFly
+	LookLevel = 3, -- degrees: a look this near level flies level, and past it the line's that much flatter (LookFly)
+	Approach = 45, -- studs over what's under the skids from where, asked down, it slows along the ground (from flat out it can just slow that fast), LookFly
 	Speed = 110, -- studs/s flat out, nose first (the car tops 90; the oxygen's flight is 110)
 	Back = 35, -- ...tail first
 	Climb = 45, -- studs/s straight up (Space)
