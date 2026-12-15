@@ -558,6 +558,15 @@ local ARSENAL_SPLITS = {
 	-- AirMin to AirMax seconds in the air, and each goes off where it lands as a plasma grenade
 	-- Scale the size (a player reached to 7 studs: all of it inside the grenade's own 24).
 	PlasmaGrenade = { Charges = 4, Out = 10, OutSpread = 2, AirMin = 0.55, AirMax = 0.8, Fall = 60, Scale = 0.6 },
+	-- The Tesla gun (2026-12-14, the owner: "break apart into multiple parts like the caster as
+	-- well"): each bolt of a discharge forks into Arcs arcs, at the first thing it struck or, with
+	-- nothing struck, where it ended (a wall, a car, the end of its range). An arc jumps to the
+	-- nearest thing within Reach studs that this discharge hasn't struck yet and that no wall
+	-- hides (a creature, the teacher, a person, a car) and strikes it as a bolt does, at Share of
+	-- the bolt's numbers: a creature 1 and its stagger, a car 6; a person is off their feet all
+	-- the same, and an officer loses the point a bolt takes. With nothing in reach it flies off
+	-- any way and dies out. The bolt itself goes on as it did, and an arc never forks.
+	TeslaGun = { Arcs = 3, Reach = 18, Share = 0.5 },
 }
 -- The Tesla gun gone wild (TESLA_WILD): what's laid over its row, and what each was.
 local TESLA_WILDER = {

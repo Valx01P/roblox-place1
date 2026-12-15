@@ -24,6 +24,10 @@
 --                    as smaller green blasts, no fire after them (Split.bomblets)
 --   the plasma grenade   its blast throws a few small charges that go off as they land
 --                    (Split.charges)
+--   the Tesla gun    each bolt of a discharge forks into arcs, at the first thing it struck or
+--                    where it ended: an arc jumps to the nearest thing the discharge hasn't struck
+--                    yet, or flies off and dies out (Split.forks). The owner, the same day: "break
+--                    apart into multiple parts like the caster as well"
 -- A beam is cast by server/Gun's own cast, which passes through whoever fired it: a laser's
 -- fragment never touches its shooter. It doesn't land again on what its bolt just struck either.
 -- Nothing breaks off the sky: a bolt that reached nothing has no fragments.
@@ -35,7 +39,11 @@
 --                    "charge"), ended by Career/Arsenal's own "CareerEnergy" "shotEnd"
 --   "burst", at, radius              a shard's burst (Career/Arsenal's `burst` sends it)
 -- A bomblet's and a charge's blast are the plasma grenade's own ("CareerEnergy" "plasma").
+-- The Tesla gun's arcs are client Career/ArsenalTesla's (lightning is drawn there):
+--   "forks", froms, tos, hits        arcs, one an index: hits 0 died out in the air, 1 ended on the
+--                    world, 2 struck something
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -47,9 +55,14 @@ local SPECS: { [string]: any }? = Shared.ArsenalSplits
 local PUSH = 0.5 -- of its parent's knock (Force, Lift): a fragment shoves half as hard
 local OFF = 0.06 -- studs off the surface a beam leaves from
 local SCALED = { "Damage", "HeadDamage", "CarDamage", "StunHit", "SelfShare" } -- (× the spec's Share)
+local WINDOW_TAG = "CareerWindow" -- (lightning goes through a pane and leaves it whole)
+local CAR_TAGS = { "CareerPoliceCar", "FreeCar" } -- the cars an arc may jump to
+local CAR_HALF = 4 -- studs from a car's middle to its side, about: how near it is, and how far to reach
+local TOUCH_SLACK = 1.5 -- studs over the gun's Touch that a struck thing may sit off a bolt's drawn path
 
 -- Career/Arsenal's own, handed over once (Split.bind): game() the server's parts, named, used,
--- heist, launch, burst, goOff, blast.
+-- heist, launch, burst, goOff, blast, and for the Tesla gun shock (its shockOne), walled, nearOn,
+-- targets, bodies.
 local K: any = nil
 local rng = Random.new()
 local frags: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
@@ -299,6 +312,177 @@ function Split.charges(player: Player, pos: Vector3)
 	K.used("plasma charges", spec.Charges)
 end
 
+-- The Tesla gun --------------------------------------------------------------------------------------
+
+local function throughPanes(part: BasePart): boolean
+	return CollectionService:HasTag(part, WINDOW_TAG)
+end
+
+-- Any way out from a spot: all round, level to well up.
+local function anyWay(): Vector3
+	local a = rng:NextNumber(0, math.pi * 2)
+	local y = rng:NextNumber(-0.15, 0.7)
+	local r = math.sqrt(1 - y * y)
+	return Vector3.new(math.cos(a) * r, y, math.sin(a) * r)
+end
+
+-- A discharge's bolts fork. `bolts`: Career/Arsenal's `tesla`'s, each its corners, the gun's own
+-- first (a wild one's side bolts, after them, don't fork); `list` what it could strike (its
+-- targets()), `struck` what it has, added to here; `skip` the bodies a cast passes through.
+-- Each bolt forks at the first thing it struck that no other bolt forks at, or with none where it
+-- ended, into the spec's Arcs: an arc goes to the nearest thing within Reach that the discharge
+-- hasn't struck and no wall hides, and strikes it through the gun's own shockOne (a car: its own
+-- carHit) on the fragment's row; with nothing left in reach it flies off any way, Reach studs at
+-- the most, and strikes only a car that's in its way.
+function Split.forks(
+	player: Player,
+	row: any,
+	bolts: { { Vector3 } },
+	list: { any },
+	struck: { [Instance]: boolean },
+	skip: { Instance },
+	live: boolean
+)
+	local spec = specOf(row)
+	if not spec or not spec.Arcs then
+		return
+	end
+	local Gun = K.game().Gun
+	local f = fragOf(row, spec)
+	local opts = { ignore = skip, glass = throughPanes }
+	local cars: { any } = {}
+	if live then
+		for _, tag in CAR_TAGS do
+			for _, m in CollectionService:GetTagged(tag) do
+				if m:IsA("Model") and m:IsDescendantOf(workspace) then
+					table.insert(cars, { model = m, at = m:GetPivot().Position })
+				end
+			end
+		end
+	end
+	local froms, tos, hits = {}, {}, {}
+	local forked: { [Instance]: boolean } = {}
+	local landed = 0
+	for i = 1, math.min(row.Bolts, #bolts) do
+		local points = bolts[i]
+		local n = #points
+		if n < 2 then
+			continue
+		end
+		-- Where it forks: the first thing along it that the discharge struck, or its end (a little
+		-- back along it: off the wall it ended on).
+		local origin: Vector3? = nil
+		for j = 1, n - 1 do
+			local best, bestAlong = nil, math.huge
+			for _, t in list do
+				if struck[t.model] and not forked[t.model] then
+					local d, on = K.nearOn(t.part.Position, points[j], points[j + 1])
+					local along = (on - points[j]).Magnitude
+					if d <= row.Touch + TOUCH_SLACK and along < bestAlong then
+						best, bestAlong = t, along
+					end
+				end
+			end
+			if best then
+				forked[best.model] = true
+				origin = best.part.Position
+				break
+			end
+		end
+		if not origin then
+			local back = points[n - 1] - points[n]
+			origin = points[n]
+				+ (if back.Magnitude > 0.05 then back.Unit * math.min(0.6, back.Magnitude) else Vector3.zero)
+		end
+		local from: Vector3 = origin :: Vector3
+		-- What's in reach of there and not struck yet, nearest first.
+		local near: { any } = {}
+		for _, t in list do
+			if not struck[t.model] then
+				local d = (t.part.Position - from).Magnitude
+				if d <= spec.Reach then
+					table.insert(near, { d = d, t = t })
+				end
+			end
+		end
+		for _, car in cars do
+			if not struck[car.model] and (car.at - from).Magnitude <= spec.Reach + CAR_HALF * 3 then
+				local mid = car.model:GetBoundingBox().Position
+				local d = (mid - from).Magnitude - CAR_HALF
+				if d <= spec.Reach then
+					table.insert(near, { d = d, car = car.model, mid = mid })
+				end
+			end
+		end
+		table.sort(near, function(a: any, b: any): boolean
+			return a.d < b.d
+		end)
+		local arcs = 0
+		for _, c in near do
+			if arcs >= spec.Arcs then
+				break
+			end
+			if c.t then
+				local t = c.t
+				local to: Vector3 = t.part.Position
+				if not struck[t.model] and (c.d < 1 or not K.walled(from, to)) then
+					struck[t.model] = true
+					K.shock(player, f, t, from, if c.d > 0.05 then (to - from).Unit else Vector3.yAxis)
+					arcs += 1
+					landed += 1
+					table.insert(froms, from)
+					table.insert(tos, to)
+					table.insert(hits, 2)
+				end
+			elseif not struck[c.car] then
+				local way = c.mid - from
+				local hit = if way.Magnitude > 0.05
+					then Gun.cast(player, from, way.Unit * (spec.Reach + CAR_HALF), opts)
+					else nil
+				if hit and hit.kind == "Car" and not struck[hit.who] then
+					struck[hit.who] = true
+					Gun.carHit(hit.part, f.CarDamage, player)
+					K.used("tesla arcs: cars struck")
+					arcs += 1
+					landed += 1
+					table.insert(froms, from)
+					table.insert(tos, hit.position)
+					table.insert(hits, 2)
+				end
+			end
+		end
+		-- The rest: off any way, and out.
+		for _ = arcs + 1, spec.Arcs do
+			local reach = spec.Reach * rng:NextNumber(0.5, 1)
+			local way = anyWay()
+			local hit = Gun.cast(player, from, way * reach, opts)
+			if hit and (hit.position - from).Magnitude < 2 then
+				-- (Straight into what the bolt ended on: the other way.)
+				way = Vector3.new(-way.X, way.Y, -way.Z)
+				hit = Gun.cast(player, from, way * reach, opts)
+			end
+			local what = if hit then 1 else 0
+			if live and hit and hit.kind == "Car" and not struck[hit.who] then
+				struck[hit.who] = true
+				Gun.carHit(hit.part, f.CarDamage, player)
+				K.used("tesla arcs: cars struck")
+				landed += 1
+				what = 2
+			end
+			table.insert(froms, from)
+			table.insert(tos, if hit then hit.position else from + way * reach)
+			table.insert(hits, what)
+		end
+	end
+	K.used("tesla arcs", #froms)
+	if landed > 0 then
+		K.used("tesla arcs on something", landed)
+	end
+	if #froms > 0 then
+		Net.Event:FireAllClients("CareerArsenal", "forks", froms, tos, hits)
+	end
+end
+
 -- Debug ------------------------------------------------------------------------------------------------
 -- night career arsenal "frag <id> [target] [studs]" (Career/Arsenal's debug): one fragment of that
 -- weapon's and nothing of its parent's, at `goal` (the target's middle; down `look` from `from` with
@@ -339,6 +523,36 @@ function Split.debug(player: Player, row: any, from: Vector3, look: Vector3, goa
 	elseif spec.Bomblets then
 		K.goOff(player, f, goal or (from + look * 30), nil, live)
 		return "one bomblet gone off"
+	elseif spec.Arcs then
+		-- (One arc from in front of you to whatever's nearest `goal`: one of the gun's targets
+		-- within 4 studs of it, or a car on the way to it.)
+		local at = from + look * 2
+		local to = goal or (from + look * spec.Reach)
+		local best, bestD = nil, 4
+		for _, t in if live then K.targets() else {} do
+			local d = (t.part.Position - to).Magnitude
+			if d < bestD then
+				best, bestD = t, d
+			end
+		end
+		local what = "nothing"
+		if best then
+			to = best.part.Position
+			K.shock(player, f, best, at, (to - at).Unit)
+			what = best.kind
+		else
+			local Gun = K.game().Gun
+			local hit = Gun.cast(player, at, (to - at).Unit * ((to - at).Magnitude + 6), { ignore = K.bodies() })
+			if hit then
+				to = hit.position
+				what = hit.kind
+				if live and hit.kind == "Car" then
+					Gun.carHit(hit.part, f.CarDamage, player)
+				end
+			end
+		end
+		Net.Event:FireAllClients("CareerArsenal", "forks", { at }, { to }, { if what == "nothing" then 0 else 2 })
+		return "one tesla arc: " .. what
 	end
 	return row.Id .. ": nothing to show"
 end

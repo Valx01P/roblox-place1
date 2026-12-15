@@ -9,13 +9,19 @@
 --       tight at the muzzle and looser as it goes, small forks off its corners; a side bolt is
 --       thinner and tapers out. All of it is struck twice in a fifth of a second, along two
 --       paths, as an officer's is: lightning's flicker.
+--   "CareerArsenal", "forks", froms, tos, hits   the arcs a discharge's bolts fork into
+--       (ARSENAL_SPLIT; server Career/ArsenalSplit's Split.forks), one an index: a small flash
+--       where arcs leave (once a spot), each arc a thin jagged run a moment after the bolts,
+--       tapering; sparks where it struck (hits 2), a few where it ended on the world (1), and
+--       tapered to nothing where it died out in the air (0).
 -- Lightning is a great many short ribbons (a wild discharge is some five hundred, twice), so none
 -- is made per discharge: they're kept and used again, switched off by one render step that's
 -- bound only while some are up, and never more than MAX_RIBBONS at once (one over that isn't
 -- drawn). The first are made over the frames of the first charge a player's Tesla gun starts
 -- ("CareerEnergy" "charge" on a held gun), not in the frame of its first discharge.
 -- Debug: workspace's ArsenalSplitHold (seconds) leaves a discharge up that long, struck once.
--- Inert with ARSENAL or TESLA_WILD off, and until one of these comes.
+-- Inert with ARSENAL off, or with TESLA_WILD off and the Tesla gun out of ARSENAL_SPLITS, and
+-- until one of these comes.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -37,6 +43,8 @@ local FAR = 110
 local WIDTH = 0.15 -- a bolt's core (its glow four times that)
 local THIN = 0.3 -- of that where it leaves the coil, full a stretch out
 local SIDE = 0.1 -- a side bolt's, where it leaves
+local FORKED = 0.085 -- an arc's, where it leaves (ARSENAL_SPLIT)
+local FORK_LAG = 0.045 -- seconds after the bolts that their arcs are seen
 local MAX_RIBBONS = 1800
 local WARM = 700 -- ribbons made ahead, WARM_STEP a frame
 local WARM_STEP = 50
@@ -404,18 +412,74 @@ local function arc(from: any, bolts: any, sides: any, crack: any)
 	end
 end
 
+-- The arcs a discharge's bolts forked into.
+local function forks(froms: any, tos: any, hits: any)
+	if type(froms) ~= "table" or type(tos) ~= "table" then
+		return
+	end
+	local function draw(dies: number, dimAt: number?, first: boolean)
+		local last: Vector3? = nil
+		for i, from in froms do
+			local to = tos[i]
+			if typeof(from) == "Vector3" and typeof(to) == "Vector3" then
+				local hit = if type(hits) == "table" then hits[i] else 0
+				strand(from, to, 1.9, FORKED, if hit == 0 then 0.01 else 0.045, true, dies, dimAt)
+				if first then
+					if from ~= last then
+						-- (Where the bolt broke: the flash, once a spot however many arcs leave it.)
+						last = from
+						flash(from, 1.2, 14, 4, LIFE * 0.6)
+						sparks(from, 6, 0.35, 14)
+					end
+					if hit == 2 then
+						sparks(to, 8, 0.4, 16)
+					elseif hit == 1 then
+						sparks(to, 3, 0.3, 10)
+					end
+				end
+			end
+		end
+		bind()
+	end
+	local hold = held()
+	if hold then
+		draw(os.clock() + hold, nil, true)
+		return
+	end
+	task.delay(FORK_LAG, function()
+		local t = os.clock()
+		draw(t + LIFE * 0.45, nil, true)
+		local at = froms[1]
+		if Audio and typeof(at) == "Vector3" then
+			Audio.playAt("TeslaCrack", at, {
+				Volume = 0.4,
+				PlaybackSpeed = rng:NextNumber(2.3, 2.9),
+				RollOffMaxDistance = 160,
+			})
+		end
+		task.delay(LIFE * 0.45, function()
+			local now = os.clock()
+			reap(now)
+			draw(now + LIFE * 0.6, now + LIFE * 0.35, false)
+			spent += os.clock() - now
+		end)
+		spent += os.clock() - t
+	end)
+end
+
 function Tesla.init(ctx: any)
 	if inited or not Shared.Arsenal then
 		return
 	end
-	-- (Nothing of a player's Tesla gun is drawn here with TESLA_WILD off: not even listened for.)
-	local wild = false
+	-- (With TESLA_WILD off and no arcs to draw, nothing of a player's Tesla gun is drawn here:
+	-- it isn't even listened for.)
+	local mine = Shared.ArsenalSplits ~= nil and Shared.ArsenalSplits.TeslaGun ~= nil
 	for _, row in Shared.Arsenal.Guns do
 		if row.Id == "TeslaGun" and row.Wild then
-			wild = true
+			mine = true
 		end
 	end
-	if not wild then
+	if not mine then
 		return
 	end
 	inited = true
@@ -434,6 +498,8 @@ function Tesla.init(ctx: any)
 		local ok, err = pcall(function()
 			if what == "arc" then
 				arc(a, b, c, d)
+			elseif what == "forks" then
+				forks(a, b, c)
 			end
 		end)
 		spent += os.clock() - t0

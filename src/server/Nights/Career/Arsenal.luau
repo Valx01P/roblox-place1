@@ -1073,6 +1073,7 @@ local function tesla(player: Player, row: any, from: Vector3, look: Vector3, liv
 	-- (TESLA_WILD: its side bolts, and all of it drawn by client Career/ArsenalTesla, not Energy.)
 	local sides = if row.Wild then branches(player, row, list, struck, skip, bolts, from, live) else nil
 	Net.Event:FireAllClients(if sides then "CareerArsenal" else "CareerEnergy", "arc", start, bolts, sides, row.Crack)
+	Split.forks(player, row, bolts, list, struck, skip, live) -- (ARSENAL_SPLIT: each bolt forks into arcs)
 	if live then
 		noise(from, row.Noise, player)
 	end
@@ -1479,6 +1480,11 @@ Split.bind({
 	burst = burst,
 	goOff = goOff,
 	blast = plasmaBlast,
+	shock = shockOne,
+	walled = walled,
+	nearOn = nearOn,
+	targets = targets,
+	bodies = bodies,
 })
 
 -- API ----------------------------------------------------------------------------------------------------
