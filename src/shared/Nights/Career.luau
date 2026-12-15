@@ -1101,9 +1101,11 @@ local CHOPPER = {
 	-- the server builds them (Career/Helicopter). But one that can be flown has its loops set
 	-- every frame by the client (Career/Chopper: by how fast the rotors turn), at the full 1.6
 	-- and 0.35, so the one you fly was as loud as ever. 2026-12-15, the owner again: "the
-	-- helicopter should also be less loud like 50% less loud". One number for both now: the
-	-- police's in the air and the one you fly. 1: as loud as it was built.
-	Loud = 0.5,
+	-- helicopter should also be less loud like 50% less loud", and an hour on: "actually maybe
+	-- let's lower the helicopter volume by 80% haha, so loud". One number for both now: the
+	-- police's in the air and the one you fly, at a fifth of what they were built at (0.5 was
+	-- the day before's half). 1: as loud as it was built.
+	Loud = 0.2,
 	SpinUp = 3, -- seconds from the pilot sitting down to rotors that lift
 	SpinDown = 4, -- seconds they take to stop, landed and nobody at the stick
 	Hover = 4, -- studs it holds itself off whatever's under it, flying (C / Ctrl takes it down)
