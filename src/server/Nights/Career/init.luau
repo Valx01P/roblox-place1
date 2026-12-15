@@ -114,6 +114,8 @@ end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
 end
+-- (Nothing of the game's: `night career perf`, the server's counters. It runs only when asked.)
+table.insert(PARTS, "Perf")
 local mods: { [string]: any } = { Upgrades = Upgrades }
 local loadedNames: { string } = {}
 
