@@ -8,6 +8,11 @@
 --     Config.MaxAmmo): "Out of rounds. Buy 12 for $30?".
 -- Short of coins, it says so with just OK. BUY sends the usual request ("Buy", "BuyGear",
 -- "BuyPerk", "BuyAmmo"); the server checks it all again and says how it went.
+-- Short of coins with a Robux pack on sale that covers it (Config.RobuxOffers, Config.coinOffer:
+-- never while no pack has a product id), a GET button stands beside OK: "GET $2,500  25 Robux",
+-- the price Roblox's own. Its click (or a pad's A) sends "GetCoins" with the request BUY would
+-- have sent: server/Trolls opens Roblox's purchase prompt and buys the thing when the cash lands.
+-- A keyboard key never does: Enter and E close the card as they always did on this one.
 -- The cursor is free while it's up (a visible Modal button). Enter / E buy, Escape / Backspace
 -- don't; gamepad A / B; or tap the buttons. Never in a cutscene, while hidden or over another
 -- panel. A press in its first moments doesn't count, one BUY sends one request, and a "no" to an
@@ -63,6 +68,9 @@ type View = {
 	picture: string?,
 	model: string?, -- (with no picture: the item whose own model shows, UI/ItemView)
 	send: (() -> ())?, -- nil: they can't afford it (just OK)
+	get: (() -> ())?, -- short, and a Robux pack covers it: its button's click ("GetCoins")
+	getText: string?, -- ..."GET $2,500"
+	getRobux: number?, -- ...and its price in Robux, small beside it
 	still: () -> boolean, -- false once there's nothing left to offer (bought, found more...)
 }
 type Offer = { id: string, how: string, view: View, onBought: (() -> ())? }
@@ -117,6 +125,21 @@ local function blocked(): boolean
 		or (deps.blocked ~= nil and deps.blocked() == true)
 end
 
+-- A not-enough-cash view, with the Robux offer if a pack on sale covers what's missing (`price`
+-- less the coins): `action`, `a`, `b` are the request BUY would have sent. Nothing's added while
+-- nothing's on sale.
+local function withOffer(view: View, price: number, action: string, a: any, b: any): View
+	local pack, robux = Config.coinOffer(price - coins())
+	if pack and robux then
+		view.getText = "GET " .. Config.money(pack.Coins)
+		view.getRobux = robux
+		view.get = function()
+			Net.Request:FireServer("GetCoins", action, a, b)
+		end
+	end
+	return view
+end
+
 -- What to ask about `id` (a troll, a gun, a perk, or "Ammo"), or nil when there's nothing to sell.
 local function viewFor(id: string, how: string): View?
 	local wallet = coins()
@@ -144,7 +167,7 @@ local function viewFor(id: string, how: string): View?
 			return Config.itemCount(player, id) == 0
 		end
 		if not best then
-			return {
+			return withOffer({
 				question = "Not enough cash.",
 				detail = string.format(
 					"%s %s %s.",
@@ -155,7 +178,7 @@ local function viewFor(id: string, how: string): View?
 				picture = Config.IconImages[id],
 				model = id,
 				still = still,
-			}
+			}, cheapest.Price, "Buy", id, cheapest.Count)
 		end
 		local pack = best
 		return {
@@ -189,13 +212,13 @@ local function viewFor(id: string, how: string): View?
 			return not Config.has(player, id)
 		end
 		if wallet < gun.Price then
-			return {
+			return withOffer({
 				question = "Not enough cash.",
 				detail = string.format("The %s costs %s.", gun.Name, Config.money(gun.Price)),
 				picture = Config.IconImages[id],
 				model = id,
 				still = still,
-			}
+			}, gun.Price, "BuyGear", id, nil)
 		end
 		return {
 			question = string.format("Buy the %s for %s?", gun.Name, Config.money(gun.Price)),
@@ -217,13 +240,13 @@ local function viewFor(id: string, how: string): View?
 			return not Config.ownsPerk(player, id)
 		end
 		if wallet < perk.Price then
-			return {
+			return withOffer({
 				question = "Not enough cash.",
 				detail = string.format("The %s costs %s.", perk.Title, Config.money(perk.Price)),
 				picture = Config.IconImages[id],
 				model = id,
 				still = still,
-			}
+			}, perk.Price, "BuyPerk", id, nil)
 		end
 		return {
 			question = string.format("Buy the %s for %s?", perk.Name, Config.money(perk.Price)),
@@ -246,12 +269,12 @@ local function viewFor(id: string, how: string): View?
 			return rounds() == have
 		end
 		if wallet < pack.Price then
-			return {
+			return withOffer({
 				question = "Not enough cash.",
 				detail = string.format("%d rounds cost %s.", pack.Count, Config.money(pack.Price)),
 				picture = Config.IconImages.Ammo,
 				still = still,
-			}
+			}, pack.Price, "BuyAmmo", nil, nil)
 		end
 		return {
 			question = if have <= 0
@@ -330,6 +353,7 @@ local function render(view: View)
 	local half = (W - PAD * 2 - 10) / 2
 	local buttonY = cardH - PAD - BUTTON_H
 	buyButton.Position = UDim2.fromOffset(PAD, buttonY)
+	buyButton.Size = UDim2.fromOffset(half, BUTTON_H)
 	if view.send then
 		buyButton.Visible = true
 		buyButton.Text = caption("BUY", buyKey)
@@ -337,6 +361,20 @@ local function render(view: View)
 		noButton.TextColor3 = C.Muted
 		noButton.Position = UDim2.fromOffset(PAD + half + 10, buttonY)
 		noButton.Size = UDim2.fromOffset(half, BUTTON_H)
+	elseif view.get then
+		-- (The Robux offer: GET and what it costs, wider than OK beside it. No key's named but a
+		-- pad's A: a keyboard key doesn't press this one.)
+		local wide = math.floor((W - PAD * 2 - 10) * 0.62)
+		buyButton.Visible = true
+		buyButton.Size = UDim2.fromOffset(wide, BUTTON_H)
+		buyButton.Text = caption(
+			view.getText or "GET CASH",
+			string.format("%d Robux%s", view.getRobux or 0, if buyKey == "A" then "  A" else "")
+		)
+		noButton.Text = "OK"
+		noButton.TextColor3 = C.Text
+		noButton.Position = UDim2.fromOffset(PAD + wide + 10, buttonY)
+		noButton.Size = UDim2.fromOffset(W - PAD * 2 - 10 - wide, BUTTON_H)
 	else
 		buyButton.Visible = false
 		noButton.Text = "OK"
@@ -371,14 +409,22 @@ function Confirm.close()
 end
 
 -- BUY (yes) or NO / OK. `force` skips the moment after it opens when presses don't count.
-local function answer(yes: boolean, force: boolean?)
+-- `pressed`: it was the button itself (a click, a tap, a pad's A), not a keyboard key: all the
+-- Robux offer's GET answers to.
+local function answer(yes: boolean, force: boolean?, pressed: boolean?)
 	local o = current
 	if not o or (not force and os.clock() - openedAt < ARM) then
 		return
 	end
 	Confirm.close()
 	local send = o.view.send
-	if yes and send then
+	if yes and pressed and not send and o.view.get then
+		bought[o.id] = os.clock()
+		if deps.Audio then
+			deps.Audio.play("Click", { Volume = 0.35, PlaybackSpeed = 0.8 })
+		end
+		o.view.get()
+	elseif yes and send then
 		bought[o.id] = os.clock()
 		if deps.Audio then
 			deps.Audio.play("Click", { Volume = 0.35, PlaybackSpeed = 0.8 })
@@ -404,7 +450,7 @@ local function onKey(_, state: Enum.UserInputState, input: InputObject): Enum.Co
 		return Enum.ContextActionResult.Pass
 	end
 	if state == Enum.UserInputState.Begin then
-		answer(YES_KEYS[input.KeyCode] == true)
+		answer(YES_KEYS[input.KeyCode] == true, false, input.KeyCode == Enum.KeyCode.ButtonA)
 	end
 	return Enum.ContextActionResult.Sink
 end
@@ -535,7 +581,13 @@ function Confirm.init(dependencies)
 		Parent = panel,
 	})
 	buyButton.Activated:Connect(function()
-		answer(true)
+		answer(true, false, true)
+	end)
+	-- (a test's hand on the card's first button, the server's debug `career hotbarkey confirm`)
+	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
+		if kind == "HotbarKey" and a == "confirm" then
+			answer(true, true, true)
+		end
 	end)
 	noButton.Activated:Connect(function()
 		answer(false)

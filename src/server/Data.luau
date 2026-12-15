@@ -46,6 +46,16 @@ local status: { [Player]: string } = {}
 -- The record's Career.Rounds as it was read (see Data.loadCareer): written back as it is while
 -- Shared.Economy's AMMO is off, so a record never loses the counts it holds.
 local keptRounds: { [Player]: { [string]: any } } = {}
+-- Robux receipts paid out (2026-12-15; server/Trolls.processReceipt): the PurchaseId of every coin
+-- pack this player has been given, in their record as `Purchases` = { [PurchaseId] = os.time() }.
+-- The id and the cash go into the record by the same save, so a receipt Roblox sends again finds
+-- its id there and pays nothing a second time. The newest PURCHASES_KEPT are kept: Roblox sends a
+-- receipt again only till it's answered, a few days at the most. `purchaseRev` counts the changes
+-- (Data.save's test of whether the record is different).
+local PURCHASES_KEPT = 60
+local purchases: { [Player]: { [string]: number } } = {}
+local purchaseRev: { [Player]: number } = {}
+local failCommits = 0 -- (Studio: Data.debugFailCommits)
 
 -- Gear that's really `player`'s: not what's lent for the night, nor what testUnlock put in their
 -- hands (the save's test of what to write).
@@ -133,6 +143,7 @@ function Data.load(player: Player)
 		-- before the store has no Career table at all, and always had the bat.)
 		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
 		Data.loadCareer(player, saved.Career)
+		Data.loadPurchases(player, saved.Purchases)
 		if player:GetAttribute("Brightness") == nil then -- (unless they changed it while this loaded)
 			Data.setBrightness(player, saved.Brightness)
 		end
@@ -142,19 +153,22 @@ function Data.load(player: Player)
 	loaded[player] = true
 end
 
-function Data.save(player: Player)
+-- Returns whether the record is in the data store as it stands now: written by this call, or
+-- unchanged since the last write. False where nothing's saved (no data store, a record that was
+-- never read) or the write failed.
+function Data.save(player: Player): boolean
 	if not store or not loaded[player] then
-		return
+		return false
 	end
 	while saving[player] do
 		task.wait(0.1)
 	end
 	if not loaded[player] then
-		return -- (they left meanwhile, and that save already went)
+		return false -- (they left meanwhile, and that save already went)
 	end
 	local coins, escapes = stat(player, "Coins"), stat(player, "Escapes")
 	if not coins or not escapes then
-		return
+		return false
 	end
 	local rec = Data.record(player) -- (the trolls, gear, rounds and career kit: as held, on a loan)
 	local trolls = rec.Trolls
@@ -164,6 +178,7 @@ function Data.save(player: Player)
 	payload.Ammo = rec.Ammo
 	payload.Brightness = Data.brightness(player)
 	payload.Career = rec.Career
+	payload.Purchases = purchases[player] -- (nil with none: a record that never bought has no key)
 	local key = string.format(
 		"%d|%d|%d|%d|%d",
 		payload.Coins,
@@ -203,8 +218,9 @@ function Data.save(player: Player)
 		local n = if type(payload.Career.Rounds) == "table" then payload.Career.Rounds[gun.Id] else nil
 		key ..= "|" .. tostring(n or "")
 	end
+	key ..= "|P" .. tostring(purchaseRev[player] or 0) -- (the receipts paid out)
 	if savedAs[player] == key then
-		return
+		return true
 	end
 	saving[player] = true
 	-- (A live server retries a hiccup, a throttled queue; Studio without API access fails fast.)
@@ -224,6 +240,89 @@ function Data.save(player: Player)
 	else
 		warn("[Data] save failed for", player.Name, err)
 	end
+	return ok
+end
+
+-- Robux receipts (server/Trolls.processReceipt) --------------------------------------------------
+
+-- Still reading their record (a receipt Roblox sends again as they join waits for it).
+function Data.reading(player: Player): boolean
+	return status[player] == nil or status[player] == "reading"
+end
+
+-- Is what this player holds kept: saved to the data store; or, in Studio with no data store at
+-- all, in memory, which is all a local file's session ever has. False for a record that couldn't
+-- be read (a session that is never saved): nothing bought with Robux may land there.
+function Data.keeps(player: Player): boolean
+	if store then
+		return loaded[player] == true
+	end
+	return RunService:IsStudio() and status[player] ~= nil
+end
+
+function Data.purchased(player: Player, purchaseId: string): boolean
+	local list = purchases[player]
+	return list ~= nil and list[purchaseId] ~= nil
+end
+
+-- `purchaseId` has been paid out to them (in memory: Data.commit writes it).
+function Data.markPurchase(player: Player, purchaseId: string)
+	local list = purchases[player]
+	if not list then
+		list = {}
+		purchases[player] = list
+	end
+	list[purchaseId] = os.time()
+	local ids = {}
+	for id in list do
+		table.insert(ids, id)
+	end
+	if #ids > PURCHASES_KEPT then
+		table.sort(ids, function(a, b)
+			return list[a] > list[b]
+		end)
+		for i = PURCHASES_KEPT + 1, #ids do
+			list[ids[i]] = nil
+		end
+	end
+	purchaseRev[player] = (purchaseRev[player] or 0) + 1
+end
+
+-- The record's Purchases as it was read: { [PurchaseId] = when }.
+function Data.loadPurchases(player: Player, saved: any)
+	local list = nil
+	if type(saved) == "table" then
+		for id, at in saved do
+			if type(id) == "string" then
+				list = list or {}
+				list[id] = tonumber(at) or 0
+			end
+		end
+	end
+	purchases[player] = list
+	purchaseRev[player] = nil
+end
+
+-- Write the record now and say whether it's kept (Data.keeps' sense): a receipt is answered
+-- "granted" only on true. Studio with no data store: true, the session's memory being the record.
+function Data.commit(player: Player): boolean
+	if failCommits > 0 then
+		failCommits -= 1
+		return false
+	end
+	if store then
+		return loaded[player] == true and Data.save(player)
+	end
+	return Data.keeps(player)
+end
+
+-- Studio (`night career econ "robux fail [n]"`): the next n commits fail, as a data store that's
+-- down would. Returns how many are still to fail.
+function Data.debugFailCommits(n: number?): number
+	if RunService:IsStudio() and n then
+		failCommits = math.max(0, math.floor(n))
+	end
+	return failCommits
 end
 
 -- Studio: how `player`'s load went and whether this session is saved ("no data store · not saved").
@@ -663,6 +762,7 @@ function Data.debugRecord(player: Player): { [string]: any }
 		Ammo = rec.Ammo,
 		Brightness = Data.brightness(player),
 		Career = rec.Career,
+		Purchases = purchases[player],
 	}
 end
 
@@ -703,6 +803,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 	player:SetAttribute(CareerShared.Chopper.Attr, nil)
 	player:SetAttribute("CareerMoped", nil)
 	keptTrolls[player] = nil
+	Data.loadPurchases(player, if type(saved) == "table" then saved.Purchases else nil)
 	Data.loadCareer(player, {}) -- (no tool, no pack, nothing lost, every box ticked)
 	if Config.BareStart then
 		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
@@ -768,6 +869,8 @@ function Data.init()
 		held[p] = nil
 		status[p] = nil
 		keptRounds[p] = nil
+		purchases[p] = nil
+		purchaseRev[p] = nil
 	end)
 	-- Every few minutes, whatever changed (a server crash then loses minutes, not a whole night).
 	task.spawn(function()

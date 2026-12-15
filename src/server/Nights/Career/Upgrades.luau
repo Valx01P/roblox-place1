@@ -237,7 +237,10 @@ function Upgrades.buy(player: Player, id: any): string
 		return "max"
 	end
 	if not Game.Data.spend(player, price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return "broke"
 	end
 	local lv = Upgrades.level(player, u.id) + 1
@@ -320,7 +323,10 @@ function Upgrades.buyGear(player: Player, id: any): string
 			return "max"
 		end
 		if not Game.Data.spend(player, price) then
-			notify(player, "Not enough cash.", WARN)
+			-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+			if not Game.Trolls.short(player, price) then
+				notify(player, "Not enough cash.", WARN)
+			end
 			return "broke"
 		end
 		Shared.give(player, g.id, n)
@@ -331,7 +337,10 @@ function Upgrades.buyGear(player: Player, id: any): string
 			return "max"
 		end
 		if not Game.Data.spend(player, g.price) then
-			notify(player, "Not enough cash.", WARN)
+			-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+			if not Game.Trolls.short(player, g.price) then
+				notify(player, "Not enough cash.", WARN)
+			end
 			return "broke"
 		end
 		Shared.give(player, g.id)
@@ -362,7 +371,10 @@ function Upgrades.buyGun(player: Player, id: any): string
 		return "?"
 	end
 	if not Game.Data.spend(player, gun.Price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, gun.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return "broke"
 	end
 	Game.Data.giveGear(player, gun.Id)
@@ -397,7 +409,10 @@ function Upgrades.buyPerk(player: Player, id: any): string
 		return "max"
 	end
 	if not Game.Data.spend(player, perk.Price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, perk.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return "broke"
 	end
 	Game.Data.giveGear(player, perk.Id)
@@ -434,6 +449,7 @@ function Upgrades.buyAmmo(player: Player, id: any): string
 			return "max"
 		end
 		if not Game.Data.spend(player, price) then
+			Game.Trolls.short(player, price) -- (by the Robux offer: the price it stopped at)
 			return "broke"
 		end
 		Game.Gun.addRounds(player, gun.Id, n)
@@ -449,7 +465,10 @@ function Upgrades.buyAmmo(player: Player, id: any): string
 		return "max"
 	end
 	if not Game.Data.spend(player, pack.Price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, pack.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return "broke"
 	end
 	Game.Data.addAmmo(player, pack.Count)
@@ -493,7 +512,10 @@ function Upgrades.buyPrank(player: Player, id: any, count: any): string
 		return "max"
 	end
 	if not Game.Data.spend(player, pack.Price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, pack.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return "broke"
 	end
 	Game.Data.addTrollCharges(player, troll.Id, pack.Count)
@@ -699,6 +721,7 @@ function Upgrades.debug(d: { [string]: any })
 	--                        tonight's hearts are dealt again. `off`: a tester's again.
 	--   econ hearts [n]      the Second chance level set to n (0 to its top) and tonight's hearts
 	--                        dealt again as a job's start deals them; no n: where they stand
+	--   econ robux [...]     the Robux coin packs with no product made: see the branch below
 	d.econ = function(player: Player, arg: any): string
 		local words = string.split(tostring(arg or ""), " ")
 		local what = string.lower(words[1] or "")
@@ -917,6 +940,54 @@ function Upgrades.debug(d: { [string]: any })
 				)
 			end
 			return table.concat(out, "\n")
+		elseif what == "robux" then
+			-- The Robux seam (server/Trolls, Config.CoinPacks), with no product made:
+			--   econ robux              the switch, each pack and whether it's on sale, their pending order
+			--   econ robux sale [off]   every pack on a stand-in sale at its Suggested price, so the
+			--                           offer shows and can be clicked (no prompt: there's no product)
+			--   econ robux <i> [id]     a receipt for pack i through the real handler (Trolls.
+			--                           processReceipt), PurchaseId `id` (a new one each time if none):
+			--                           its answer, the coins before and after. `gone` for the id: a
+			--                           receipt for a player who isn't here
+			--   econ robux fail [n]     the next n saves of a receipt fail, as a data store that's down
+			local T = Game.Trolls
+			local sub = string.lower(words[2] or "")
+			if sub == "sale" then
+				return T.debugSale(words[3] ~= "off") .. " | " .. T.debugRobux(player)
+			elseif sub == "fail" then
+				return "saves to fail: " .. tostring(Game.Data.debugFailCommits(tonumber(words[3]) or 1))
+			elseif tonumber(sub) then
+				local i = math.floor(tonumber(sub) :: number)
+				local pack = Config.CoinPacks[i]
+				if not pack then
+					return "no such pack: 1 to " .. #Config.CoinPacks
+				end
+				Upgrades.debugReceipts = (Upgrades.debugReceipts or 0) + 1
+				local gone = words[3] == "gone"
+				local id = if words[3] and not gone
+					then words[3]
+					else string.format("studio-%d-%d", os.time(), Upgrades.debugReceipts)
+				local before = Game.Data.coins(player)
+				local answer = T.processReceipt({
+					PlayerId = if gone then -1 else player.UserId,
+					ProductId = -i, -- (Studio: the pack at that place, server/Trolls' coinPack)
+					PurchaseId = id,
+					CurrencySpent = pack.Suggested,
+					PlaceIdWherePurchased = game.PlaceId,
+				})
+				return string.format(
+					"receipt %s · pack %d (%s)%s: %s · coins %d -> %d · in their record: %s",
+					id,
+					i,
+					Config.money(pack.Coins),
+					if gone then " · for a player who isn't here" else "",
+					answer.Name,
+					before,
+					Game.Data.coins(player),
+					tostring(Game.Data.purchased(player, id))
+				)
+			end
+			return T.debugRobux(player)
 		elseif what == "rounds" then
 			return roundsLine()
 		elseif what == "restock" then
@@ -940,7 +1011,7 @@ function Upgrades.debug(d: { [string]: any })
 			)
 		elseif what ~= "" then
 			return "econ [record | reload | new | load <json> | regular [off] | hearts [n] | prices | ammo | power | rounds"
-				.. " | restock | buy <Kind> <Id> [count]]"
+				.. " | restock | buy <Kind> <Id> [count] | robux [sale [off] | <pack> [id | gone] | fail [n]]]"
 		end
 		local kit = {}
 		for _, k in Shared.kitList(player) do

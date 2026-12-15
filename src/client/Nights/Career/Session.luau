@@ -106,7 +106,14 @@ local function click()
 	end
 end
 
+-- (The Robux offer, Config.RobuxOffers: a click on the store's GET CASH sends the order it stands
+-- in for as "GetCoins" (server/Trolls.getCoins), by the row's own ORDER code: on while that runs.)
+local robuxAsk = false
 local function send(action: string, ...)
+	if robuxAsk and action == "Drive" then
+		Net.Request:FireServer("GetCoins", action, ...)
+		return
+	end
 	Net.Request:FireServer(action, ...)
 end
 
@@ -501,7 +508,7 @@ type Entry = {
 	name: string,
 	row: TextButton,
 	page: Frame,
-	press: (byKey: boolean) -> (),
+	press: (byKey: boolean, pad: boolean?) -> (),
 }
 
 local storeGui: ScreenGui
@@ -974,8 +981,16 @@ local function card(
 	-- ORDER, by the button or by Enter (`byKey`). With nothing to order (it's yours, maxed, full)
 	-- or not enough cash the button's dimmed or gone and a click does nothing; Enter says which,
 	-- where "Order placed" would go.
-	local function press(byKey: boolean)
-		if button.Visible and button.Active then
+	local function press(byKey: boolean, pad: boolean?)
+		if button.Visible and button.Active and button:GetAttribute("Offer") == true and (pad or not byKey) then
+			-- (Short, and a pack covers it: the button reads GET CASH. Its click, or a pad's A, asks
+			-- for Roblox's purchase prompt, the order going with it. A keyboard key never does:
+			-- Enter says "short" below, as it always did.)
+			click()
+			robuxAsk = true
+			onOrder()
+			robuxAsk = false
+		elseif button.Visible and button.Active and button:GetAttribute("Offer") ~= true then
 			click()
 			onOrder()
 		elseif byKey then
@@ -1065,7 +1080,23 @@ local function card(
 			priceText.Text = commas(price)
 			priceText.TextColor3 = OFF
 			priceText.Position = UDim2.fromOffset(14, 21)
-			short.Text = if wallet < price then commas(price - wallet) .. " short" else ""
+			-- (Short: how much; and, with Config.RobuxOffers and a pack on sale that covers it, the
+			-- pack under it and GET CASH where the dimmed ORDER was. Nothing of it otherwise.)
+			local pack, robux = nil, nil
+			if wallet < price then
+				pack, robux = Config.coinOffer(price - wallet)
+			end
+			if pack and robux then
+				short.Text =
+					string.format("%s short\n%s for %d Robux", commas(price - wallet), commas(pack.Coins), robux)
+				short.Size = UDim2.fromOffset(190, 40)
+				setButton(button, "GET CASH", true)
+				button:SetAttribute("Offer", true)
+			else
+				short.Text = if wallet < price then commas(price - wallet) .. " short" else ""
+				short.Size = UDim2.fromOffset(150, 20)
+				button:SetAttribute("Offer", nil)
+			end
 			button.Visible = true
 			tag.Text = commas(price)
 			tag.TextColor3 = if wallet >= price then OFF else MUTED
@@ -1076,6 +1107,7 @@ local function card(
 			priceText.TextColor3 = MUTED
 			priceText.Position = UDim2.fromOffset(14, 14) -- (no "PRICE" over it: in the till's middle)
 			short.Text = ""
+			button:SetAttribute("Offer", nil)
 			button.Visible = false -- (nothing to order: the state stands in the price's place)
 			tag.Text = state
 			tag.TextColor3 = MUTED
@@ -1718,7 +1750,7 @@ end
 
 -- Enter: the picked item's ORDER, if there's one picked (an empty list has none). One every
 -- ORDER_GAP at most; what it costs and whether you can pay are read fresh first.
-local function orderPicked()
+local function orderPicked(pad: boolean?)
 	local t = os.clock()
 	if t - lastOrderKey < ORDER_GAP then
 		return
@@ -1729,7 +1761,7 @@ local function orderPicked()
 		return
 	end
 	lastOrderKey = t
-	e.press(true)
+	e.press(true, pad)
 end
 
 local STORE_KEY: { [Enum.KeyCode]: string } = {
@@ -1743,7 +1775,7 @@ local STORE_KEY: { [Enum.KeyCode]: string } = {
 	[Enum.KeyCode.DPadDown] = "down",
 	[Enum.KeyCode.DPadLeft] = "left",
 	[Enum.KeyCode.DPadRight] = "right",
-	[Enum.KeyCode.ButtonA] = "enter",
+	[Enum.KeyCode.ButtonA] = "pad", -- (Enter's, and the one key that presses the Robux offer's GET CASH)
 	[Enum.KeyCode.ButtonB] = "back",
 }
 
@@ -1760,8 +1792,15 @@ local function storeKey(name: string)
 		stepSection(-1)
 	elseif name == "right" then
 		stepSection(1)
-	elseif name == "enter" then
-		orderPicked()
+	elseif name == "enter" or name == "pad" then
+		orderPicked(name == "pad")
+	elseif name == "click" then
+		-- (a test's hand on the picked item's button, the server's debug `career shopkey click`)
+		refreshShop()
+		local e = picked[shownSection]
+		if e and e.row.Visible then
+			e.press(false)
+		end
 	elseif name == "back" then
 		closeComputer()
 	end

@@ -12,18 +12,20 @@
 -- Charges live in "Troll_<Id>" attributes (server/Data saves them). Owned trolls are hotbar
 -- items (Config.Items, built from Config.Shop): equip one, click, and Items.use lands here.
 -- Everything is checked here: price, charges, range, line of sight, cooldowns, a spam limit.
--- Robux: see Trolls.processReceipt (only hooked up once Config.CoinPacks has real ids).
+-- Robux: the foot of this file (Trolls.getCoins, Trolls.processReceipt; hooked up once
+-- Config.CoinPacks has real ids).
 
-local DataStoreService = game:GetService("DataStoreService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 
 local Trolls = {}
+Trolls.hooked = false -- (MarketplaceService.ProcessReceipt is ours: a pack has a product id)
 
 local Game
 local byId: { [string]: any } = {}
@@ -308,24 +310,56 @@ function Trolls.buy(player: Player, id: any, count: any)
 		return
 	end
 	if not Game.Data.spend(player, pack.Price) then
-		notify(player, "Not enough cash.", WARN)
+		if not Trolls.short(player, pack.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return
 	end
 	Game.Data.addTrollCharges(player, id, pack.Count)
 	notify(player, string.format("Bought %s.", Config.trollCount(troll, pack.Count)), PINK)
 end
 
--- Robux → coins (the seam; nothing is on sale yet) ---------------------------------------------
--- Give Config.CoinPacks real Developer Product ids and Trolls.init sets
--- MarketplaceService.ProcessReceipt to this. Nothing offers them yet: a "get coins" button (on
--- UI/Confirm's not-enough-coins card) would call MarketplaceService:PromptProductPurchase. ProcessReceipt is one callback per game: if
--- anything else ever sells products, route them all through one function.
--- Each PurchaseId is recorded first (UpdateAsync, atomic) so a retried receipt never pays twice;
--- the coins then go in and are saved straight away.
-local purchases: DataStore? = nil
-local grantedHere: { [string]: boolean } = {}
+-- Robux → cash (Config.CoinPacks, Config.RobuxOffers) ---------------------------------------------
+-- The seam, finished 2026-12-15 (the owner: "if they dont have the in-game funds, maybe we can give
+-- them the option to buy it in robux for a fair amount"). Four parts:
+--   the prices   Trolls.init reads each pack's price from Roblox (GetProductInfo) and publishes it
+--                as the GameState attribute CoinPack<i>: a pack is on offer once that's there.
+--   the ask      "GetCoins" (Trolls.getCoins): the client's click on the offer, carrying the order
+--                that was refused. It's run as it would be anyway; where it stops for lack of cash
+--                (each store's own check calls Trolls.short with the price) the order is kept as
+--                the player's pending one and Roblox's purchase prompt opens for the smallest pack
+--                that covers what's missing.
+--   the receipt  Trolls.processReceipt, the game's one ProcessReceipt (MarketplaceService takes a
+--                single callback: anything else ever sold goes through here too).
+--   the order    when the cash lands, the pending order is placed again by the same code that
+--                refused it (PENDING_FOR seconds at the most, and only in the same session). If it
+--                can't be now (they left the store, it's theirs already), they simply have the cash.
+-- Once and only once: the PurchaseId goes into the player's own record with the cash (server/Data:
+-- `Purchases`), written by one save, and the receipt is answered PurchaseGranted only when that
+-- save has gone through. Anything else is NotProcessedYet, and Roblox sends it again: later in the
+-- session, or when they next join. A PurchaseId already in the record pays nothing.
+-- (Till 2026-12-15 the ids were kept in a data store of their own, "GigglesPurchases_v1", written
+-- before the cash: a save that then failed, or a player gone meanwhile, was a purchase recorded
+-- and never paid. No pack ever had a product id, so nothing was ever written there.)
+local PENDING_FOR = 600 -- seconds an order waits for its cash (a prompt, and Robux to buy first)
+local LOAD_WAIT = 20 -- seconds a receipt waits for a record still being read
+local PRICE_TRIES = 6 -- reads of a pack's price before it's left off sale this session
+local GOLD = Color3.fromRGB(255, 205, 60)
+local asking: { [Player]: { price: number? } } = {}
+local pending: { [Player]: { redo: () -> (), price: number, at: number } } = {}
+local busy: { [string]: boolean } = {} -- (a PurchaseId being answered right now)
+-- The requests an order may arrive as ("Drive": only the truck store's own kinds).
+local STORE_KINDS = { Upgrade = true, Gear = true, Gun = true, Perk = true, Ammo = true, Prank = true }
 
-local function coinPack(productId: number)
+-- The pack a receipt is for. (Studio: a ProductId below zero is the pack at that place in
+-- Config.CoinPacks, so `night career econ "robux 2"` can send a receipt with no product made.)
+local function coinPack(productId: any): any
+	if typeof(productId) ~= "number" then
+		return nil
+	end
+	if productId < 0 and RunService:IsStudio() then
+		return Config.CoinPacks[-productId]
+	end
 	for _, pack in Config.CoinPacks do
 		if pack.ProductId ~= 0 and pack.ProductId == productId then
 			return pack
@@ -334,38 +368,192 @@ local function coinPack(productId: number)
 	return nil
 end
 
-function Trolls.processReceipt(receipt: any): Enum.ProductPurchaseDecision
-	local pack = coinPack(receipt.ProductId)
-	local player = Players:GetPlayerByUserId(receipt.PlayerId)
-	if not pack or not player then
-		return Enum.ProductPurchaseDecision.NotProcessedYet -- Roblox retries when they're back
+-- A store's "not enough cash" (server/Gun, Career/Upgrades, Trolls.buy), with what it wanted. True
+-- when it came by the Robux offer: the price is kept for Trolls.getCoins and the store says
+-- nothing, the purchase prompt being the answer. False for any other order: the store says its
+-- "Not enough cash." as it always did.
+function Trolls.short(player: Player, price: number): boolean
+	local ask = asking[player]
+	if not ask then
+		return false
 	end
-	if grantedHere[receipt.PurchaseId] then
-		return Enum.ProductPurchaseDecision.PurchaseGranted
+	ask.price = price
+	return true
+end
+
+-- "GetCoins" (the offer's button): `action`, `a`, `b` are the request the refused order would have
+-- been ("BuyGear", id · "BuyPerk", id · "BuyAmmo" · "Buy", id, count · "Drive", { career, id,
+-- count }). Returns what it did, for the debug hook.
+function Trolls.getCoins(player: Player, action: any, a: any, b: any): string
+	if not Config.RobuxOffers or not allow(player) then
+		return "off"
 	end
-	local fresh = true -- (no DataStore, e.g. Studio without API access: de-duplicated per server)
-	if purchases then
-		local ok, err = pcall(function()
-			(purchases :: DataStore):UpdateAsync(receipt.PurchaseId, function(old)
-				fresh = old == nil -- (may run more than once; the last run is the one that stuck)
-				if not fresh then
-					return nil -- already paid out (another server, or before a crash)
-				end
-				return { UserId = receipt.PlayerId, ProductId = receipt.ProductId, At = os.time() }
-			end)
-		end)
-		if not ok then
-			warn("[Trolls] receipt not recorded:", err)
-			return Enum.ProductPurchaseDecision.NotProcessedYet -- Roblox retries it later
+	local redo: (() -> ())? = nil
+	if action == "BuyGear" then
+		redo = function()
+			Game.Gun.buy(player, a)
+		end
+	elseif action == "BuyPerk" then
+		redo = function()
+			Game.Gun.buyPerk(player, a)
+		end
+	elseif action == "BuyAmmo" then
+		redo = function()
+			Game.Gun.buyAmmo(player)
+		end
+	elseif action == "Buy" then
+		redo = function()
+			Trolls.buy(player, a, if typeof(b) == "number" then b else nil)
+		end
+	elseif action == "Drive" and typeof(a) == "table" and STORE_KINDS[a.career] then
+		local order = { career = a.career, id = a.id, count = a.count } -- (an order's own words, no more)
+		redo = function()
+			local night = Game.Round.night()
+			if night and night.onRequest then
+				night.onRequest(player, "Drive", order)
+			end
 		end
 	end
-	grantedHere[receipt.PurchaseId] = true
-	if fresh and player.Parent then
-		Game.Data.addCoins(player, pack.Coins)
-		Game.Data.save(player)
-		notify(player, "+" .. Config.money(pack.Coins) .. "  Thanks for the support!", Color3.fromRGB(255, 205, 60))
+	if not redo then
+		return "no such order"
 	end
-	return Enum.ProductPurchaseDecision.PurchaseGranted
+	local ask = {}
+	asking[player] = ask
+	local ok, err = pcall(redo)
+	asking[player] = nil
+	if not ok then
+		warn("[Trolls] GetCoins:", err)
+		return "failed"
+	end
+	if not ask.price then
+		return "not short" -- (it went through, or was refused for something cash won't mend)
+	end
+	local short = ask.price - Game.Data.coins(player)
+	local pack, robux, index = Config.coinOffer(short)
+	if not pack then
+		return "no pack covers it"
+	end
+	pending[player] = { redo = redo, price = ask.price, at = os.clock() }
+	if pack.ProductId > 0 then
+		pcall(function()
+			MarketplaceService:PromptProductPurchase(player, pack.ProductId)
+		end)
+		return string.format("prompted pack %d (%s for %d Robux)", index or 0, Config.money(pack.Coins), robux or 0)
+	end
+	-- (Studio's stand-in sale: no product to prompt. `night career econ "robux <i>"` is the receipt.)
+	return string.format(
+		"pending · pack %d (%s for %d Robux) · no product id: no prompt",
+		index or 0,
+		Config.money(pack.Coins),
+		robux or 0
+	)
+end
+
+-- The cash has landed: the order that was waiting for it, placed again if it still can be.
+local function placePending(player: Player)
+	local p = pending[player]
+	pending[player] = nil
+	if not p or os.clock() - p.at > PENDING_FOR or Game.Data.coins(player) < p.price then
+		return
+	end
+	local ok, err = pcall(p.redo)
+	if not ok then
+		warn("[Trolls] the pending order failed:", err)
+	end
+end
+
+function Trolls.processReceipt(receipt: any): Enum.ProductPurchaseDecision
+	local NOT_YET = Enum.ProductPurchaseDecision.NotProcessedYet
+	local pack = coinPack(receipt.ProductId)
+	if not pack then
+		return NOT_YET -- (not a pack of ours: never taken as paid)
+	end
+	local player = Players:GetPlayerByUserId(receipt.PlayerId)
+	if not player then
+		return NOT_YET -- (they've left: Roblox sends it again when they're next in a server)
+	end
+	local id = tostring(receipt.PurchaseId)
+	local t0 = os.clock()
+	while Game.Data.reading(player) and player.Parent == Players and os.clock() - t0 < LOAD_WAIT do
+		task.wait(0.25) -- (a receipt sent again as they join: their record first)
+	end
+	if player.Parent ~= Players then
+		return NOT_YET
+	end
+	if not Game.Data.keeps(player) then
+		-- (Their record couldn't be read, so this session is never saved: cash given here would be
+		-- gone when they leave. Nothing is given; Roblox holds the purchase and sends it again.)
+		notify(player, "Your purchase is safe. It'll arrive when your save is back.", WARN)
+		return NOT_YET
+	end
+	if busy[id] then
+		return NOT_YET -- (the same receipt, twice at once: the first call answers it)
+	end
+	busy[id] = true
+	local fresh = not Game.Data.purchased(player, id)
+	if fresh then
+		-- (No yield between these two: the id and the cash are one change to the record.)
+		Game.Data.markPurchase(player, id)
+		Game.Data.addCoins(player, pack.Coins)
+	end
+	local ok, saved = pcall(Game.Data.commit, player)
+	busy[id] = nil
+	if fresh and player.Parent == Players then
+		notify(player, "+" .. Config.money(pack.Coins), GOLD)
+		placePending(player)
+	end
+	if ok and saved == true then
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	-- (Not written: they have the cash in this session, and the id with it, so the receipt coming
+	-- round again adds nothing and only tries the save again. If the session's never saved, the
+	-- record has neither, and the next session pays it out afresh.)
+	if not ok then
+		warn("[Trolls] receipt not saved:", saved)
+	end
+	return NOT_YET
+end
+
+-- Studio: what the Robux seam holds for `player` (`night career econ robux`).
+function Trolls.debugRobux(player: Player): string
+	local state = Net.gameState()
+	local packs = {}
+	for i, pack in Config.CoinPacks do
+		local robux = state:GetAttribute("CoinPack" .. i)
+		table.insert(
+			packs,
+			string.format(
+				"%d: %s id %d %s",
+				i,
+				Config.money(pack.Coins),
+				pack.ProductId,
+				if typeof(robux) == "number" then "on sale for " .. robux .. " Robux" else "not on sale"
+			)
+		)
+	end
+	local p = pending[player]
+	return string.format(
+		"RobuxOffers %s · ProcessReceipt %s | %s | pending: %s",
+		tostring(Config.RobuxOffers),
+		if Trolls.hooked then "hooked" else "not hooked (no pack has a product id)",
+		table.concat(packs, " · "),
+		if p then string.format("an order of %s, %d s old", Config.money(p.price), os.clock() - p.at) else "none"
+	)
+end
+
+-- Studio: every pack on a stand-in sale at its Suggested price (`on`), or off sale again, so the
+-- offer can be seen and tried with no product made. Never outside Studio.
+function Trolls.debugSale(on: boolean): string
+	if not RunService:IsStudio() then
+		return "Studio only"
+	end
+	local state = Net.gameState()
+	for i, pack in Config.CoinPacks do
+		if pack.ProductId == 0 then
+			state:SetAttribute("CoinPack" .. i, if on then pack.Suggested else nil)
+		end
+	end
+	return if on then "stand-in sale on: the Suggested prices, no product behind them" else "stand-in sale off"
 end
 
 function Trolls.init(game_)
@@ -376,22 +564,52 @@ function Trolls.init(game_)
 			Trolls.use(player, id, look)
 		end)
 	end
-	-- The Robux hook stays off until a coin pack has a real product id.
+	-- The Robux hook stays off until a coin pack has a real product id. (Hooked whatever
+	-- Config.RobuxOffers says: a receipt from before the switch was turned is still owed.)
 	local selling = false
 	for _, pack in Config.CoinPacks do
 		selling = selling or pack.ProductId ~= 0
 	end
 	if selling then
-		pcall(function()
-			purchases = DataStoreService:GetDataStore("GigglesPurchases_v1")
-		end)
 		MarketplaceService.ProcessReceipt = Trolls.processReceipt
+		Trolls.hooked = true
+	end
+	-- A purchase prompt put away without buying: the order that was waiting for its cash is let go
+	-- (bought, the receipt's on its way and the order waits for it).
+	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId: number, _, bought: boolean)
+		local player = Players:GetPlayerByUserId(userId)
+		if player and not bought then
+			pending[player] = nil
+		end
+	end)
+	-- Each pack's price, from Roblox: on offer once it's read (GameState CoinPack<i>).
+	if Config.RobuxOffers then
+		for i, pack in Config.CoinPacks do
+			if pack.ProductId ~= 0 then
+				task.spawn(function()
+					for attempt = 1, PRICE_TRIES do
+						local ok, info = pcall(function()
+							return MarketplaceService:GetProductInfo(pack.ProductId, Enum.InfoType.Product)
+						end)
+						local robux = if ok and typeof(info) == "table" then info.PriceInRobux else nil
+						if typeof(robux) == "number" and robux > 0 then
+							Net.gameState():SetAttribute("CoinPack" .. i, robux)
+							return
+						end
+						task.wait(attempt * 5)
+					end
+					warn("[Trolls] no price for coin pack", i, "(product", pack.ProductId, "): not on offer")
+				end)
+			end
+		end
 	end
 	Players.PlayerRemoving:Connect(function(p)
 		buckets[p] = nil
 		nextUse[p] = nil
 		nextBuy[p] = nil
 		scaredUntil[p] = nil
+		asking[p] = nil
+		pending[p] = nil
 	end)
 end
 

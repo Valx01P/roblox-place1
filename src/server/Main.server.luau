@@ -49,7 +49,7 @@ Game.Round.init(Game)
 Game.Party.init(Game) -- teleports; a party (reserved) server starts its night once everyone's in
 Game.Tents.init(Game) -- the lobby's party trucks (called tents in the code)
 
-Net.Request.OnServerEvent:Connect(function(player, action, a, b)
+Net.Request.OnServerEvent:Connect(function(player, action, a, b, c)
 	if typeof(action) ~= "string" then
 		return
 	end
@@ -65,6 +65,10 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b)
 		Game.Gun.buyPerk(player, a) -- (Config.Perks: the gun light, the super flashlight)
 	elseif action == "BuyAmmo" then
 		Game.Gun.buyAmmo(player)
+	elseif action == "GetCoins" then
+		-- (the Robux offer on a refusal for lack of cash: `a`, `b`, `c` are the order that was
+		-- refused, as its own request: server/Trolls.getCoins)
+		Game.Trolls.getCoins(player, a, b, c)
 	elseif action == "GunLight" then
 		Game.Gun.setLight(player, a) -- (UI/Hotbar's light key with a lit gun in hand: "Low" | "Full")
 	elseif action == "Reload" then

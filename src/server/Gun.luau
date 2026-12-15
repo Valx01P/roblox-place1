@@ -1627,7 +1627,10 @@ function Gun.buy(player: Player, id: any)
 		return
 	end
 	if not Game.Data.spend(player, gun.Price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, gun.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return
 	end
 	Game.Data.giveGear(player, gun.Id)
@@ -1673,7 +1676,10 @@ function Gun.buyPerk(player: Player, id: any)
 		return
 	end
 	if not Game.Data.spend(player, perk.Price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, perk.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return
 	end
 	Game.Data.giveGear(player, perk.Id)
@@ -1805,7 +1811,10 @@ function Gun.buyAmmo(player: Player)
 		return
 	end
 	if not Game.Data.spend(player, pack.Price) then
-		notify(player, "Not enough cash.", WARN)
+		-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+		if not Game.Trolls.short(player, pack.Price) then
+			notify(player, "Not enough cash.", WARN)
+		end
 		return
 	end
 	Game.Data.addAmmo(player, pack.Count)

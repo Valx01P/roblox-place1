@@ -899,14 +899,66 @@ function Config.lightReach(player: Instance): number
 	return if Config.ownsPerk(player, "SuperLight") then Config.SuperLight.Range else 1
 end
 
--- Robux → coins, for later. Nothing is on sale until a pack gets a real Developer Product id
--- (Creator Dashboard → your experience → Monetization → Developer Products). Then
--- server/Trolls hooks MarketplaceService.ProcessReceipt. (Nothing shows them yet: a "get coins"
--- button would go on UI/Confirm's not-enough-coins card.)
+-- Robux → cash (2026-12-15, the owner: "if they dont have the in-game funds, maybe we can give
+-- them the option to buy it in robux for a fair amount, bullets, guns, upgrades, and wahtever
+-- else"). Wherever an order is refused for lack of cash, the refusal itself offers the smallest
+-- pack below that covers what's missing: the lobby's "Not enough cash." card (client UI/Confirm)
+-- gets a GET button beside OK, and the truck computer's till (client Career/Session) turns its
+-- dimmed ORDER into GET CASH with the pack under "N short". A click on it (a key never opens a
+-- Robux prompt) is the request "GetCoins": server/Trolls remembers the order, opens Roblox's own
+-- purchase prompt, and when the receipt lands (Trolls.processReceipt: once for a PurchaseId, the
+-- id kept in the player's record) the cash is theirs and the order is placed again if it still
+-- can be; if not, they simply have the cash.
+-- Nothing is on sale, and nothing about Robux shows anywhere, until a pack has a real Developer
+-- Product id: only the game's owner can make one (Creator Hub → the experience → Monetization →
+-- Developer Products), so every ProductId here is 0 till they paste theirs in. The price in Robux
+-- is never written here: it's read from Roblox (MarketplaceService:GetProductInfo, server/Trolls)
+-- and published as GameState attributes CoinPack1.., so what a player is shown is what Roblox
+-- will charge. `Suggested` is what to set there, and is shown to nobody (Studio's stand-in sale,
+-- `night career econ "robux sale"`, borrows it to draw the offer with no product).
+-- The packs, smallest first (Config.coinOffer takes the first that covers). Sized for Shared.
+-- Economy's ladder (a job pays about $1,500 new, $6,000 mid game, $25,000 geared):
+--   $2,500     25 Robux   $100 a Robux   a pistol, the first tools, the second heart, any box of rounds
+--   $6,000     49         $122           the axe, the scooter: a mid-game job
+--   $15,000    99         $152           the flamethrower, the third heart, a long way up the upgrades
+--   $40,000   249         $161           the lance, the napalm launcher, the fire staff, the fourth heart
+--   $90,000   499         $180           any one energy gun up to the Tesla gun, the rotor pack, the fifth heart
+--   $200,000  999         $200           any one thing in the game (the dearest is $180,000): eight geared jobs
+-- A bigger pack is a better rate, twice the smallest's at the top and no more. The whole top of
+-- the ladder (the arsenal, both flying packs) is about $950,000: five of the biggest, nobody's
+-- pocket change; everything a player can ever own is about $1,400,000.
+-- (Till 2026-12-15 this was two packs on the old scale, 100 and 300 coins, with nothing offering them.)
+-- `false`: no offer anywhere, whatever the ids say. (A receipt is still honoured while a pack has
+-- an id: Roblox may send one from before the switch was turned.)
+Config.RobuxOffers = true
 Config.CoinPacks = {
-	{ ProductId = 0, Coins = 100 },
-	{ ProductId = 0, Coins = 300 },
+	{ ProductId = 0, Coins = 2500, Name = "2,500 Cash", Suggested = 25 },
+	{ ProductId = 0, Coins = 6000, Name = "6,000 Cash", Suggested = 49 },
+	{ ProductId = 0, Coins = 15000, Name = "15,000 Cash", Suggested = 99 },
+	{ ProductId = 0, Coins = 40000, Name = "40,000 Cash", Suggested = 249 },
+	{ ProductId = 0, Coins = 90000, Name = "90,000 Cash", Suggested = 499 },
+	{ ProductId = 0, Coins = 200000, Name = "200,000 Cash", Suggested = 999 },
 }
+
+-- The pack to offer someone `short` dollars short: the smallest on sale that covers it, its price
+-- in Robux as Roblox gave it, and its place in Config.CoinPacks. Nil when nothing's on sale (no
+-- product id, the price not read yet, RobuxOffers off) or nothing covers it.
+function Config.coinOffer(short: number): (any?, number?, number?)
+	if not Config.RobuxOffers or short <= 0 then
+		return nil, nil, nil
+	end
+	local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
+	if not state then
+		return nil, nil, nil
+	end
+	for i, pack in Config.CoinPacks do
+		local robux = state:GetAttribute("CoinPack" .. i)
+		if typeof(robux) == "number" and pack.Coins >= short then
+			return pack, robux, i
+		end
+	end
+	return nil, nil, nil
+end
 
 -- Item pictures: assets/icons/<Id>.png uploaded as Images (ids also in assets/icons/asset_ids.json), keyed by item id
 -- ("Ammo" = the box of rounds). The hotbar shows these in place of an item's emoji Icon (one with
