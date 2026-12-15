@@ -192,6 +192,11 @@ local CopTiers = {}
 -- Shared.Nights.Career's POLICE_TASERS). A field, not a local: this file's top-level chunk has
 -- 195 of Luau's 200. Its hooks here: recruit, fight, bind, clear, debug.
 CopTiers.Taser = require(script.Parent.Taser)
+-- 2026-12-15: what tiers 3 to 5 carry, tier 4's smoke, the lancers' second gun, and two vehicles a
+-- response (Career/Squads: its own file, switches and numbers; the owner's words are at its top).
+-- A field, as the Taser is. Its hooks here: the guns' rows, pick, crew, arm, recruit, fallen,
+-- throw, fight, place, advance, the elite loop, bind, clear, start, debug.
+CopTiers.Squads = require(script.Parent.Squads)
 
 -- The switch ------------------------------------------------------------------------------------------
 
@@ -2433,6 +2438,11 @@ function CopTiers.bind(kit: any)
 	Launchers.bind(theirs)
 	Lasers.bind(theirs)
 	CopTiers.Taser.bind(theirs)
+	-- (Career/Squads works through these as well: this file's own tables and helpers, by name.)
+	theirs.tiers, theirs.resp, theirs.sling = TIERS, resp, SLING_PLATE
+	theirs.tier, theirs.crew, theirs.spec = CopTiers.tier, CopTiers.crew, CopTiers.spec
+	theirs.alive, theirs.spareCar, theirs.hand, theirs.arc = alive, spareCar, hand, arc
+	CopTiers.Squads.bind(theirs)
 end
 
 function CopTiers.clear()
@@ -2465,6 +2475,7 @@ function CopTiers.clear()
 	Launchers.clear()
 	Lasers.clear()
 	CopTiers.Taser.clear()
+	CopTiers.Squads.clear()
 	if eliteConn then
 		eliteConn:Disconnect()
 		eliteConn = nil
@@ -2486,6 +2497,7 @@ function CopTiers.start()
 				if TIER_RESET then
 					try("the response", respTick)
 				end
+				try("the squads", CopTiers.Squads.tick) -- (a response over; a lancer's gun put away)
 			end
 		end)
 	end
@@ -2612,6 +2624,7 @@ function CopTiers.debug(d: { [string]: any })
 	Launchers.debug(d) -- (career rocket, career bomb)
 	Lasers.debug(d) -- (career laser)
 	CopTiers.Taser.debug(d) -- (career taser)
+	CopTiers.Squads.debug(d) -- (career squads)
 	-- (Cops' career police, and after it the tiers' own state.)
 	local police = d.police
 	if typeof(police) == "function" then
