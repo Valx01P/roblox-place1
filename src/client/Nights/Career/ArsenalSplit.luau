@@ -19,6 +19,8 @@
 --   "CareerArsenal", "burst", at, radius   a shard's burst: a small green shell, sparks, a tick
 -- (A bomblet's and a charge's blast are the plasma grenade's own burst: Career/Energy's "plasma".)
 --
+-- (The laser auto rifle's and the laser minigun's fragments are switched off, SPLIT_LASERS, the
+-- owner: "those shouldnt split on impact": the "rays" that come now are the prism's.)
 -- The laser guns put out fifteen and forty bolts a second, so nothing here is made per beam: the
 -- beams, the points, the shells and the shards are parts kept and used again (a beam is two, a
 -- point one), all moved by one render step that's bound only while something's up, and no more
@@ -60,7 +62,7 @@ local WHITE = Color3.new(1, 1, 1)
 local FLYERS = {
 	shard = { size = 0.42, tail = 0.16, light = 0, sparks = 0 },
 	charge = { size = 0.7, tail = 0.3, light = 12, sparks = 0 },
-	bomblet = { size = 1.1, tail = 0.4, light = 18, sparks = 50 },
+	bomblet = { size = 1.5, tail = 0.6, light = 24, sparks = 80 },
 }
 
 local Audio: any = nil
@@ -82,6 +84,7 @@ local freeShards: { any } = {}
 local emitters: { any } = {}
 local emitterAt = 0
 local drawn, dropped = 0, 0
+local spent, steps = 0, 0 -- (seconds this module has run for, and its render steps)
 local statsAt = 0
 
 local function fxFolder(): Folder
@@ -415,15 +418,21 @@ function step()
 			s.ball.CFrame = CFrame.new(s.from + s.vel * k - Vector3.new(0, 0.5 * s.gravity * k * k, 0))
 		end
 	end
-	if t - statsAt > 0.5 then
-		-- (For whoever's measuring: beams drawn, beams left undrawn at the cap, parts kept.)
+	local idle = not any and #beams == 0 and #spots == 0 and #shells == 0
+	steps += 1
+	spent += os.clock() - t
+	if idle or t - statsAt > 0.5 then
+		-- (For whoever's measuring: beams drawn, beams left undrawn at the cap, parts kept, the
+		-- milliseconds all of this has taken, and the render steps in that.)
 		statsAt = t
 		local f = fxFolder()
 		f:SetAttribute("Drawn", drawn)
 		f:SetAttribute("Dropped", dropped)
 		f:SetAttribute("Kept", #f:GetChildren())
+		f:SetAttribute("SpentMs", math.floor(spent * 1e5 + 0.5) / 100)
+		f:SetAttribute("Steps", steps)
 	end
-	if not any and #beams == 0 and #spots == 0 and #shells == 0 then
+	if idle then
 		bound = false
 		RunService:UnbindFromRenderStep(STEP)
 	end
@@ -439,6 +448,7 @@ function Split.init(ctx: any)
 		if kind ~= "CareerArsenal" and not (kind == "CareerEnergy" and what == "shotEnd") then
 			return
 		end
+		local t0 = os.clock()
 		local ok, err = pcall(function()
 			if kind == "CareerEnergy" then
 				shotEnd(a)
@@ -450,6 +460,7 @@ function Split.init(ctx: any)
 				burst(a, b)
 			end
 		end)
+		spent += os.clock() - t0
 		if not ok then
 			warn("[Career ArsenalSplit]", what, err)
 		end

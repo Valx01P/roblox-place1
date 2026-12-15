@@ -1400,13 +1400,14 @@ end
 -- The plasma grenade ---------------------------------------------------------------------------------------
 
 -- A plasma grenade's blast at `at`, `scale` times the grenade's (its cluster's charges go off by
--- the same: Career/ArsenalSplit).
+-- the same: Career/ArsenalSplit). `demolish`: a player's blast tears at the building it goes off
+-- in (Career/Grenades' GRENADES_DEMOLISH, on master; nothing reads it before that's merged).
 local function plasmaBlast(player: Player, at: Vector3, scale: number)
 	local Grenades = sibling("Grenades")
 	if not Grenades then
 		return
 	end
-	Grenades.explode(at, player, { scale = scale })
+	Grenades.explode(at, player, { scale = scale, demolish = true })
 	Net.Event:FireAllClients("CareerEnergy", "plasma", at, (Grenades.PlayerRadius or 12) * scale)
 end
 
