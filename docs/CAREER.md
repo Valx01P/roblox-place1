@@ -6672,3 +6672,12 @@ switch.
   lead: a new player's lobby squares read PISTOL $10,000, AK-47 $25,000, FLAMER
   $50,000, NAPALM $70,000, and `night career econ prices` and `econ ammo` list all
   twenty and the boxes at those numbers. `false`: the audit's numbers.
+- **The laser minigun is $90,000** (the same table; lead, commit `dad22d6`). Told it does over
+  twice any other gun and sat under the rocket launcher at $80,000, the owner: "fine
+  update the laser minigun to be worth 90k than". Its box of rounds follows ($900).
+  Checked by the four checks only, not looked at in a window. The owner also settled, for
+  the Robux prices to come: seven of them and no more (24, 49, 99, 199, 299, 399, 499:
+  "actually, nothing should be 999 robux, 499 would be the most, instead add a 399 one"),
+  about 200 cash a Robux rounded down to one of the seven ("yeh lowkey those are good
+  prices lol"), and the cheapest things keep a Robux button at 24 ("nah dont hide the
+  cheap items at 24, some players like myself dont mind wasting a quarter LOL").
