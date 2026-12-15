@@ -6319,7 +6319,7 @@ switch.
 - **Each place's loot suits the place** (`LOOT_REALISTIC = true`, `src/shared/Nights/Career.luau`;
   the tables and rules in `src/server/Nights/Career/LootPlaces.luau`, the looks of the 14 new
   kinds in `LootLooks/Goods.luau`, hooks in `Loot.luau` and the shops' builders; agent,
-  commits `2cf3f1c` and `a61c63a`). The owner: "why does the gas station just have money on
+  commits `6f95a25` and `a61c63a`). The owner: "why does the gas station just have money on
   the shelves". What the audit found: shop shelves drew from one mix, a quarter of it cash,
   and each shop's register was decoration; homes drew a fifth of their picks from any room.
   Now a shop's shelves hold goods (the gas station: snacks, batteries, motor oil, phone
