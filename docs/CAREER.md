@@ -5633,3 +5633,69 @@ switch.
   these pods (the muzzles sit 2 studs further out each side than the belly's), a real click,
   the starter helicopter and the one in base camp, a second player. `false`: the belly pods,
   as they were first built.
+- **The arsenal: a player's own of the police's top-tier weapons, on a third hotbar page**
+  (`ARSENAL = true`, `src/shared/Nights/Career.luau`; the work is server and client
+  `Career/Arsenal.luau`; 2026-12-14). The owner: "also all the new cop weapons we just added,
+  the player should be able to unlock and use them also, so lowkey, we might ahve a page 3
+  haha". Read as: bought on the base computer like any weapon, a tester has all nine from the
+  start, and they are the hotbar's third page. Each gun is a row of numbers (`ARSENAL_GUNS`)
+  that goes in through the game's own paths: sold on the WEAPONS page, owned through the
+  existing `Gear` record and the grenade through `Career.Counts` (no key added, renamed or
+  dropped in `src/server/Data.luau`), brought or left by its "Bring tonight" box. Ammunition
+  is the minigun's kind: a cell of its own, full again at each job's start, nothing to buy.
+  The gun in the hand is the police's own model of it (`Armed.model`), and its shots are
+  drawn by the clients' code for the police's. An empty cell is the dry click's sound and
+  nothing else. The nine, with the store's price:
+  Tesla gun $4,000 (0.6 s charge, five bolts over 40 degrees either side to 55 studs, 4 a
+  cell, 24 a job; a person is floored, a creature staggers);
+  prism laser $3,200 (an 18-stud beam that breaks into six rays of 45; 8 a cell, 64 a job);
+  plasma caster $3,600 (three green bolts a volley to 105 studs, 6-stud bursts; 4 a cell, 40
+  a job);
+  electric lance $2,600 (9 studs' reach, 0.25 s charge; 10 a cell, 100 a job; a person is
+  floored);
+  rocket launcher $5,500 (one loaded, 3.2 s to load, 8 a job, 285 studs);
+  plasma bomb launcher $9,000 (2.5 s charge, where the police's is 5, and moving more than 5
+  studs calls the charge off and gives the bomb back; 6 s to load, 3 a job; a 26-stud blast
+  and green fire to 38);
+  laser minigun $4,800 (two bolts every 0.07 s after 0.6 s of spin, 800 a job, 200 studs;
+  about one bolt in eight burns for 1.5 s);
+  laser auto rifle $2,400 (a bolt every 0.11 s held, 40 a cell, 400 a job, 260 studs);
+  plasma grenades $600 for two, four at most (the GEAR page, after the molotovs; twice the
+  grenade's blast). The Tesla gun and the lance do not touch crewmates; a blast (rocket,
+  bomb, plasma grenade) hurts whoever is in it, the thrower too, as the grenade does.
+  **The hotbar**: the arsenal's items go after everything else in the night's order, so a
+  tester's twenty squares come first and the nine are page 3; an item whose id starts `Key_`
+  at the end of the order stays behind them, so the HELI KEY is square 0 of page 3 while it
+  is carried and no longer a page of its own. Nothing in `UI/Hotbar.luau` changed. Measured
+  in the agent's window against a tier 3 officer (plate 12): Tesla 1 each and floored (four
+  standing together), prism 1 a ray (6 at 25 studs, 3 up close with the whole beam), caster
+  3 a burst, lance 5 and floored, laser minigun 1 a tick, laser rifle 1.25 a bolt, a rocket
+  8 close and 3 far by the plate's blast rule, one bomb 3 to 11.25 each on eight. Against
+  the police helicopter's 300: rifle 5, minigun 4 a tick, Tesla 12, prism 24, a caster
+  volley 60, a rocket 150. A tier 5 unit was cleanly measured only for the laser rifle (1.25
+  a bolt when the field lets it through). The player's own bomb at 23 studs killed the test
+  player. Debug: `night career arsenal` (what is yours, each cell, what was fired and what
+  it struck), `give`, `cells`, `numbers`, `near`, `fires`, and `"fire <id> [officer | person
+  | creature | car | copcar | heli] [studs]"`. Not tried: a pad or a phone, a second player
+  (what a crewmate sees and takes), saving across sessions, the crimes and noise these make
+  (they ride the existing paths), the plasma grenade against anything. `false`: no row, no
+  store line, nothing in any kit or on any hotbar, the part `Career/Arsenal` is not loaded.
+- **The arsenal's casings dressed for the hand** (`ARSENAL_DRESS = true`,
+  `src/shared/Nights/Career.luau`). A look, its own commit: rounded tops, a ribbed rail,
+  small lights, and red bars between the laser minigun's fins, on the model a player holds.
+  `false`: the police's model exactly.
+- **The arsenal on the merged tree (lead, 2026-12-14).** The eleven commits went onto master
+  without a conflict (the lines they share with the helicopter's pods, `Gun.resolve` and
+  `Gun.mounted`, were written the same on both sides); the four checks passed (180 files).
+  Seen in the lead's window: a fresh tester had all eight guns with full cells and four
+  plasma grenades; page 3 of 3 was PLASMA, TESLA, PRISM, CASTER, LANCE, ROCKET, P-BOMB,
+  L-MINIGUN, L-RIFLE, and with the helicopter's key on the test player HELI KEY was square
+  0 of the same page; key 9 and two seconds of the real trigger put out 18 red bolts (40
+  down to 22 in the cell). Against a tier 3 officer one rifle bolt left his bar at 0.895
+  (1.25 of 12) and then, with the rifle still in the hand, one lance strike took 5 (to
+  0.48): the plate reads the weapon that struck, not the one held (`Gun.mounted` through
+  `CopTiers.armor`, which the agent's branch could not try). The Tesla gun, the prism laser,
+  the caster, the laser minigun and the rocket launcher each fired at an officer with no
+  script error. Not tried on the merged tree: the bomb launcher, the plasma grenade, the
+  store, a second player. The console's only complaints were two store assets that fail to
+  load (`203785492`, `1961206238`), which it also printed before these commits.
