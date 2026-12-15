@@ -68,6 +68,7 @@ local HOLD: { [string]: CFrame } = {
 }
 local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0) -- (server/Gun's: the gun's frame in the hand)
 local PLASMA = Color3.fromRGB(110, 255, 150)
+local DARK = Color3.fromRGB(40, 41, 45)
 local PLASMA_FIRE = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, Color3.fromRGB(170, 255, 190)),
 	ColorSequenceKeypoint.new(0.3, Color3.fromRGB(50, 255, 115)),
@@ -307,11 +308,154 @@ local function redden(m: Instance)
 	end
 end
 
+-- A part's middle and its size along the gun's own axes (`pivot`: the grip frame).
+local function boxOf(pivot: CFrame, d: BasePart): (Vector3, Vector3)
+	local c = pivot:ToObjectSpace(d.CFrame)
+	local x, y, z = c.XVector * d.Size.X, c.YVector * d.Size.Y, c.ZVector * d.Size.Z
+	return c.Position,
+		Vector3.new(
+			math.abs(x.X) + math.abs(y.X) + math.abs(z.X),
+			math.abs(x.Y) + math.abs(y.Y) + math.abs(z.Y),
+			math.abs(x.Z) + math.abs(y.Z) + math.abs(z.Z)
+		)
+end
+
+-- The casing dressed for whoever holds it (A.Dress; the owner: "ensure it looks good and not too
+-- blocky or simplistic"). An officer's gun is seen across a street; yours is under your eye, from
+-- behind, where its receiver and stock are two plain boxes. So, on the same model and from its own
+-- parts' sizes: their tops rounded over, a ribbed rail along the receiver (or its top edges
+-- rounded, where it has a rail or fins already), and three small lights in the gun's own colour.
+local function dress(m: Model, handle: BasePart)
+	local pivot = m:GetPivot()
+	local core = m:FindFirstChild("Core", true)
+	local glow = if core and core:IsA("BasePart") then core.Color else nil
+	local topped = m:FindFirstChild("Fin", true) ~= nil or m:FindFirstChild("Rail", true) ~= nil
+	local finned = m:FindFirstChild("Fin", true) ~= nil
+	local finTop = -math.huge
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") and d.Name == "Fin" then
+			local c, e = boxOf(pivot, d)
+			finTop = math.max(finTop, c.Y + e.Y / 2)
+		end
+	end
+	local function add(
+		name: string,
+		shape: Enum.PartType,
+		size: Vector3,
+		at: CFrame,
+		color: Color3,
+		material: Enum.Material
+	)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = shape
+		p.Size = size
+		p.Color = color
+		p.Material = material
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = handle.Anchored
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CFrame = pivot * at
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = handle
+		w.Part1 = p
+		w.Parent = p
+		p.Parent = m
+	end
+	local along = CFrame.Angles(0, math.pi / 2, 0) -- (a cylinder's length down the barrel)
+	local block, cyl = Enum.PartType.Block, Enum.PartType.Cylinder
+	for _, d in m:GetDescendants() do
+		local casing = d.Name == "Receiver" or d.Name == "Body"
+		if not (d:IsA("Part") and d.Shape == block and (casing or d.Name == "Stock" or d.Name == "Cell")) then
+			continue
+		end
+		local c, e = boxOf(pivot, d)
+		if d.Name == "Cell" and c.Z < 0.2 then
+			continue -- (a cell under the gun: not in your eye)
+		end
+		local w, h, len = e.X, e.Y, e.Z
+		local top = c.Y + h / 2
+		local crown = top
+		if casing and topped then
+			-- (Something sits on it already: its two top edges rounded instead.)
+			local r = math.min(h * 0.3, w * 0.4)
+			for _, side in { -1, 1 } do
+				local at = CFrame.new(c.X + side * (w / 2 - r * 0.42), top - r * 0.42, c.Z) * along
+				add("Shoulder", cyl, Vector3.new(len, r, r), at, d.Color, d.Material)
+			end
+		else
+			add("Hump", cyl, Vector3.new(len, w, w), CFrame.new(c.X, top, c.Z) * along, d.Color, d.Material)
+			crown = top + w / 2
+		end
+		if d.Name == "Receiver" and not topped then
+			local run = len * 0.74
+			local mid = c.Z - len * 0.07
+			add(
+				"Rail",
+				block,
+				Vector3.new(w * 0.42, 0.03, run),
+				CFrame.new(c.X, crown - 0.004, mid),
+				DARK,
+				Enum.Material.Metal
+			)
+			local n = math.max(3, math.floor(run / 0.13))
+			for i = 1, n do
+				local z = mid - run / 2 + (i - 0.5) * run / n
+				add(
+					"Rib",
+					block,
+					Vector3.new(w * 0.58, 0.018, 0.035),
+					CFrame.new(c.X, crown + 0.014, z),
+					DARK,
+					Enum.Material.Metal
+				)
+			end
+		end
+		if casing and glow and finned then
+			-- (Fins: a bar of the gun's own light between each two, just under their tops, so from
+			-- over it the block of fins is a lit grille and not a flight of black steps.)
+			for i = 1, 3 do
+				add(
+					"Pip",
+					block,
+					Vector3.new(w * 0.6, 0.035, len * 0.06),
+					CFrame.new(c.X, finTop - 0.04, c.Z + len * 0.2 * (i - 2)),
+					glow,
+					Enum.Material.Neon
+				)
+			end
+		elseif casing and glow then
+			for i = 1, 3 do
+				-- (At the back of the casing's top.)
+				local z = c.Z + len / 2 - 0.035 - (i - 1) * 0.045
+				add(
+					"Pip",
+					block,
+					Vector3.new(w * 0.3, 0.014, 0.03),
+					CFrame.new(c.X, crown + 0.003, z),
+					glow,
+					Enum.Material.Neon
+				)
+			end
+		end
+	end
+end
+
 -- Armed's model of `row`'s gun, at a player's size: (model, grip, muzzle in the grip frame).
 local function modelOf(row: any): (Model?, BasePart?, Vector3?)
 	local ok, m, handle, tip = pcall(Armed.model, row.Built, row.Length)
 	if not ok or not m or not handle or not tip then
 		return nil, nil, nil
+	end
+	if A.Dress then
+		local done, err = pcall(dress, m, handle)
+		if not done then
+			warn("[Career/Arsenal] the " .. row.Id .. "'s casing:", err)
+		end
 	end
 	if row.Arsenal == "Laser" then
 		redden(m)

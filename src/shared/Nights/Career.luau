@@ -61,6 +61,11 @@ local PACKS_RAM = true
 -- `false`: none of it exists: no row, no store line, nothing in any kit or on any hotbar, and no
 -- line of Career/Arsenal runs.
 local ARSENAL = true
+-- The casings dressed for the hand that holds them (server Career/Arsenal's `dress`: the receiver's
+-- and the stock's tops rounded over, a ribbed rail, three small lights in the gun's own colour):
+-- under your eye in first person the police's part-built guns were two plain boxes. `false`: the
+-- police's model exactly as an officer carries it.
+local ARSENAL_DRESS = true
 -- What every row means (the rest are Config.Guns' own fields):
 --   Arsenal   which weapon it is (server and client Career/Arsenal's branch)
 --   Built     Career/Armed's model of it · HoldAs: which of client/Avatar's two-handed holds
@@ -1877,7 +1882,7 @@ return {
 	Guns = GUNS,
 	-- (ARSENAL: its guns' rows, for Config to take in as its own, and its numbers for Career/Arsenal.)
 	GunRows = ARSENAL_GUNS,
-	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS, Grenade = ARSENAL_GRENADE } else nil,
+	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS, Grenade = ARSENAL_GRENADE, Dress = ARSENAL_DRESS } else nil,
 	GunById = GUN_BY_ID,
 	headlamp = headlamp,
 	kitOn = kitOn,
