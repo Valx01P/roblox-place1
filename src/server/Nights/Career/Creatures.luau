@@ -1828,7 +1828,10 @@ end
 --     a fresh hurt) in SEEK_TIME, as long as it goes on looking for anyone it has lost, it lets be
 --     too. With none left it's calm again, where it stands (its home from then), till the next
 --     blow. It never walks off for good after a kill now (`stays`): it goes back to wandering.
---   Debug: night bigfoot [down | call | shoot [n] | provoke | calm | kill | bigger] (Big.debug).
+--   Debug: night bigfoot [down | call | shoot [n] | provoke | calm | kill | bigger | near [studs]
+--     | crowd [studs]] (Big.debug).
+-- Alone till it's provoked (2026-12-15): BIGFOOT_ALONE_TILL_PROVOKED, under BIGGER in its block.
+--   Calm again, what it called goes back into the trees; and nothing else comes out beside it.
 -- The bigger one (2026-12-14): BIGGER_ONE and BIGGER, under PASSIVE in its block, and "The bigger
 -- one" further down. The first one's is the def and the brain it runs on.
 
@@ -1930,6 +1933,29 @@ do
 		},
 		dead = "Both of them. Nobody is ever going to believe this.",
 	}
+	-- Alone till it's provoked (2026-12-15). The owner: "BIG FOOT DOES NOT SPAWN MONSTERS BEFORE
+	-- PROVOKED (IE ATTACKED FIRST), SO HE SHOULDNT HAVE A POSY OF GRINNERS AROUND HIM TO JUMP ME".
+	-- It called nothing till it was hurt before this too (PASSIVE, and BIGGER.passive). What was
+	-- found: what it had called stayed out once it was calm again (its foe dead and up on a new
+	-- life, or flown off, or not had in SEEK_TIME), up to its whole cap of them, stood about where
+	-- it wanders; and they go for anyone they see. So whoever walked up to it then, with no blow
+	-- landed, was jumped by them. And nothing kept the rest of the night (the director's
+	-- encounters, the king's packs, the teacher's call) from coming out of the trees beside it.
+	-- The switch. true:
+	--   the moment it's calm (`settle`: no foe left), every one of its own still up lets go of
+	--   whoever it's after and goes back into the trees (Minions.leave: it walks off and it's gone,
+	--   as the bigger one's shades at its death). The bigger one's shades the same. The next blow,
+	--   it calls afresh, as it did the first time (CALL_FIRST);
+	--   nothing else is put out within ALONE_CLEAR studs of one that's calm: a spot that close is
+	--   moved straight out from it to that far (Big.clearOf, asked by Creatures.spawnOne and
+	--   Creatures.group; none to be had: it isn't put out). Not a debug spawn, the house's, or a
+	--   fixture. What's out already may still walk by it: that's not its doing.
+	-- What it does once it's hurt is as it was. false: as it was until 2026-12-15 (what it called
+	-- stays out all night, and anything comes out anywhere).
+	local BIGFOOT_ALONE_TILL_PROVOKED = true
+	-- Studs from a calm one nothing else comes out of the trees: a grinner's sight (60), and past
+	-- where its own come out when it calls (CALL_DIST).
+	local ALONE_CLEAR = 60
 	local BIG_TUNE = (N1Bigfoot and N1Bigfoot.TUNE and N1Bigfoot.TUNE.Medium)
 		or { health = 14, bite = 24, charge = 30, speed = 30, rear = 2.6, immune = 6, gap = { 6, 9 }, cap = 6 }
 	local REAR_ANIM = (N1Bigfoot and N1Bigfoot.REAR_ANIM) or "rbxassetid://507770677"
@@ -2586,9 +2612,88 @@ do
 			b.wanderTo = nil
 			b.nextWander = t + rand(1.5, 3)
 			b.nextCall = math.max(b.nextCall, t + rand(OWN.roar[1], OWN.roar[2]))
+			Big.sendOff(b, root.Position)
 		end
 		b.calm = calm
 		return calm
+	end
+
+	-- Alone till it's provoked (BIGFOOT_ALONE_TILL_PROVOKED), the two halves of it.
+	-- It's calm: what it called goes back into the trees, away from it, and is gone (Minions.leave).
+	-- Not while another of its kind still has a foe (a debug night's second one): they're that
+	-- one's as much. Returns how many went.
+	function Big.sendOff(b: Brain, from: Vector3): number
+		if not BIGFOOT_ALONE_TILL_PROVOKED then
+			return 0
+		end
+		for _, other in brains do
+			if other ~= b and (other.bigger == true) == (b.bigger == true) and next(other.foes) ~= nil then
+				return 0
+			end
+		end
+		local by = if b.bigger then "Bigger" else "Bigfoot"
+		local n = 0
+		for c, info in tracked do
+			if info.by == by and c.Parent and c:GetAttribute("MinionState") ~= "Dead" then
+				pcall(Game.Minions.leave, c, from)
+				n += 1
+			end
+		end
+		Big.sentOff = (Big.sentOff or 0) + n
+		return n
+	end
+
+	-- The calm one `pos` is within ALONE_CLEAR of (nil: none; the switch off: none).
+	local function crowded(pos: Vector3): BasePart?
+		if not BIGFOOT_ALONE_TILL_PROVOKED then
+			return nil
+		end
+		for m, b in brains do
+			local root = m.PrimaryPart
+			if
+				root
+				and m.Parent
+				and passive(b)
+				and next(b.foes) == nil
+				and m:GetAttribute("MinionState") ~= "Dead"
+				and flatDist(root.Position, pos) < ALONE_CLEAR
+			then
+				return root
+			end
+		end
+		return nil
+	end
+
+	-- Where one of `key` bound for `pos` may be put: `pos` itself, unless that's within ALONE_CLEAR
+	-- of a calm one: then the ground that far from it, straight out from it through `pos` (a few
+	-- bearings either side tried, clear of every calm one, with room to stand, not in a lit house
+	-- or the base). nil: none to be had, it isn't put out. Never its own, the one itself, a debug
+	-- spawn, the house's or a fixture: those go where they're put.
+	function Big.clearOf(key: string, pos: Vector3, opts: any?): Vector3?
+		local o = if type(opts) == "table" then opts else nil
+		if
+			key == "Bigfoot"
+			or key == "Bigger"
+			or (o and (o.debug == true or o.house or o.fixed or o.by == "Bigfoot" or o.by == "Bigger"))
+		then
+			return pos
+		end
+		local root = crowded(pos)
+		if not root then
+			return pos
+		end
+		local out = flat(pos - root.Position)
+		local bearing = if out.Magnitude > 0.5 then math.atan2(out.Z, out.X) else rng:NextNumber(0, math.pi * 2)
+		for _, off in { 0, 20, -20, 45, -45, 80, -80, 120, -120, 180 } do
+			local a = bearing + RAD(off)
+			local g = ground(root.Position + V3(math.cos(a), 0, math.sin(a)) * (ALONE_CLEAR + 4))
+			if g and not crowded(g) and not refuge(g) and not inBase(g) and roomFor(g, CREEP_BOX) then
+				Big.moved = (Big.moved or 0) + 1
+				return g
+			end
+		end
+		Big.kept = (Big.kept or 0) + 1
+		return nil
 	end
 
 	-- PASSIVE and calm, with nothing else on (no rear, no roar): it wanders, as Minions wanders one
@@ -3554,6 +3659,55 @@ do
 	-- spent (the first's death brings the bigger one BIGGER.beat seconds on, once a heist; the
 	-- bigger one's sends its shades off). bigger [dist]: the bigger one comes out of the trees for
 	-- you now, whatever's been out this heist (a debug spawn: the base camp too).
+	-- near [studs]: what's up within that far of it (120), its own and the rest, by kind and what
+	-- each is doing; BIGFOOT_ALONE_TILL_PROVOKED and what it's done this heist. crowd [studs]: two
+	-- creeps for a spot that far from it (20), put out as the night would, and where they came out.
+
+	-- (debug) Everything up within `radius` of `pos`, a big one's spot: its own, and the rest.
+	function Big.near(pos: Vector3, radius: number): string
+		local lists: { { [string]: number } } = { {}, {} }
+		local counts = { 0, 0 }
+		for c, info in tracked do
+			local cr = c.PrimaryPart
+			if
+				cr
+				and c.Parent
+				and info.key ~= "Bigfoot"
+				and info.key ~= "Bigger"
+				and c:GetAttribute("MinionState") ~= "Dead"
+				and flatDist(cr.Position, pos) <= radius
+			then
+				local i = if info.by == "Bigfoot" or info.by == "Bigger" then 1 else 2
+				local label = info.key .. " " .. tostring(c:GetAttribute("MinionState"))
+				lists[i][label] = (lists[i][label] or 0) + 1
+				counts[i] += 1
+			end
+		end
+		local text = {}
+		for i, list in lists do
+			local rows = {}
+			for label, n in list do
+				table.insert(rows, n .. " " .. label)
+			end
+			table.sort(rows)
+			text[i] = if #rows > 0 then " [" .. table.concat(rows, ", ") .. "]" else ""
+		end
+		return string.format(
+			"BIGFOOT_ALONE_TILL_PROVOKED %s (clear %d) · within %d of it: %d of its own%s, %d others%s"
+				.. " · this heist: %d of its own sent off, %d spots moved out, %d not put out",
+			tostring(BIGFOOT_ALONE_TILL_PROVOKED),
+			ALONE_CLEAR,
+			radius,
+			counts[1],
+			text[1],
+			counts[2],
+			text[2],
+			Big.sentOff or 0,
+			Big.moved or 0,
+			Big.kept or 0
+		)
+	end
+
 	function Big.debug(player: Player, arg: any, extra: any): string
 		local r = rootOf(player)
 		if not r then
@@ -3574,6 +3728,28 @@ do
 		local root = m and m.PrimaryPart
 		if not m or not b or not root then
 			return "big one: not out (night spawn bigfoot)"
+		end
+		if what == "near" then
+			return Big.near(root.Position, tonumber(count) or 120) .. " · " .. report(m, b, r.Position)
+		end
+		if what == "crowd" then
+			-- (Two creeps bound for a spot that far from it, on your side of it, put out as the
+			-- night puts anything out: no debug flag. Where each came out.)
+			local far = tonumber(count) or 20
+			local dir = flat(r.Position - root.Position)
+			dir = if dir.Magnitude > 0.5 then dir.Unit else Vector3.xAxis
+			local aim = root.Position + dir * far
+			local came = {}
+			for _, c in Creatures.group("Creep", ground(aim) or aim, 2, 4, nil, nil) do
+				local cr = c.PrimaryPart
+				table.insert(came, if cr then string.format("%.0f", flatDist(cr.Position, root.Position)) else "?")
+			end
+			return string.format(
+				"two creeps for a spot %d studs from it: %s · %s",
+				far,
+				if #came > 0 then "out " .. table.concat(came, " and ") .. " studs from it" else "not put out",
+				Big.near(root.Position, 120)
+			)
 		end
 		if what == "kill" then
 			if b.down then
@@ -3688,6 +3864,7 @@ do
 		table.clear(called)
 		table.clear(weaves)
 		calledOnce = false
+		Big.sentOff, Big.moved, Big.kept = 0, 0, 0 -- (alone till it's provoked: what that's done, for `near`)
 		bigger.done = false
 		bigger.night += 1 -- (one on its way from last heist's kill doesn't come out in this one)
 	end
@@ -6145,6 +6322,14 @@ function Creatures.spawnOne(key: string, feet: Vector3, toward: Vector3?, opts: 
 		baseRefused += 1
 		return nil
 	end
+	-- (The big one's alone till it's provoked: nothing else comes out beside one that's calm.
+	-- Big.clearOf moves the spot out from it; nil: there's nowhere to, and it isn't put out. The
+	-- switch off, a debug spawn, its own: `feet` as it came.)
+	local clear = Big.clearOf(key, feet, opts)
+	if not clear then
+		return nil
+	end
+	feet = clear
 	local cf = CFrame.new(feet) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
 	if toward and flatDist(toward, feet) > 0.5 then
 		cf = CFrame.lookAt(feet, V3(toward.X, feet.Y, toward.Z))
@@ -6180,6 +6365,8 @@ function Creatures.group(key: string, at: Vector3, n: number, spread: number?, t
 	local o = if type(opts) == "table" then table.clone(opts) else {}
 	o.group = id
 	local box = if key == "Bigfoot" or key == "Brute" then BIG_BOX else CREEP_BOX
+	-- (Beside a calm big one: the whole group comes out clear of it, round one spot. Big.clearOf.)
+	at = Big.clearOf(key, at, o) or at
 	for _ = 1, n do
 		local feet: Vector3? = nil
 		for _ = 1, 6 do
