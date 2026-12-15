@@ -2000,6 +2000,20 @@ if MOPEDS then
 	})
 end
 
+if Economy.HEARTS_FROM_ONE then
+	-- (2026-12-15, the owner: "you can buy hp, starting from 1 hp, to the max of 5hp". Shared.
+	-- Economy's HEARTS_FROM_ONE: a job starts with one heart and this buys the other four, so it has
+	-- four levels where it had two. Its first two prices are the row's own; server Career/Upgrades.
+	-- lives counts the hearts.)
+	for _, u in UPGRADES do
+		if u.id == "Lives" then
+			u.prices = { 450, 1000, 2200, 4500 }
+			u.desc = "One more heart on every job. You start a job with one; each level adds one, up to "
+				.. "five. A heart is one more time you can go down and get back up."
+		end
+	end
+end
+
 Economy.upgrades(UPGRADES) -- (Shared.Economy's prices a level over the rows' own: Economy.PRICES)
 
 -- The player attribute an upgrade's level lives in: "Career<Id>", or its `attr` (Armor's).

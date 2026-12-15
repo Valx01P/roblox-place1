@@ -117,10 +117,19 @@ end
 -- Lives a night: the mode's, plus the Lives upgrade. A tester's with Config.TestUnlock on: never
 -- fewer than Config.TestLives (a tester is who Data.load calls one: anyone in Studio, and the
 -- game's owner on a live server).
+-- Shared.Economy's HEARTS_FROM_ONE (2026-12-15): the mode's are not read. A job starts with
+-- HeartsStart (1) and each level of the upgrade is one more, HeartsMax (5) at the most whatever
+-- level a record holds. A tester's are as before.
+-- (TestRegular: Studio's debug only, `night career econ regular | new | reload | load`. The
+-- player is dealt hearts as a regular player is, so the rule can be seen with TestUnlock on.)
 function Upgrades.lives(player: Player, base: number): number
+	local E = Config.Economy
 	local n = math.max(1, math.floor(base)) + Upgrades.level(player, "Lives")
+	if E.HEARTS_FROM_ONE then
+		n = math.clamp(E.HeartsStart + Upgrades.level(player, "Lives"), 1, E.HeartsMax)
+	end
 	local test = if Config.TestUnlock and typeof(Config.TestLives) == "number" then Config.TestLives else 0
-	if test > n then
+	if test > n and player:GetAttribute("TestRegular") ~= true then
 		local tester = game:GetService("RunService"):IsStudio()
 			or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
 		if tester then
@@ -679,17 +688,45 @@ function Upgrades.debug(d: { [string]: any })
 	--   econ buy <Kind> <Id> [count]   an order as the store's (Upgrades.order's kinds), wherever
 	--                        they stand: what it answered, the coins before and after
 	--   econ restock         a job's start for their guns (Gun.restock)
+	--   econ regular [off]   a regular player's hearts in this session, with Config.TestUnlock on:
+	--                        Upgrades.lives deals them as it does anyone who isn't a tester (the
+	--                        attribute TestRegular; `new`, `reload` and `load` set it too), and
+	--                        tonight's hearts are dealt again. `off`: a tester's again.
+	--   econ hearts [n]      the Second chance level set to n (0 to its top) and tonight's hearts
+	--                        dealt again as a job's start deals them; no n: where they stand
 	d.econ = function(player: Player, arg: any): string
 		local words = string.split(tostring(arg or ""), " ")
 		local what = string.lower(words[1] or "")
 		local E = Config.Economy
 		local Http = game:GetService("HttpService")
+		-- Tonight's hearts as a job's start deals them (Career/Session: Upgrades.lives over the mode's).
+		local function dealHearts(): string
+			local gs = ReplicatedStorage:FindFirstChild("GameState")
+			local mode = Config.getMode(gs and gs:GetAttribute("Difficulty"))
+			local n = Upgrades.lives(player, (mode and mode.Lives) or 1)
+			if gs and gs:GetAttribute("Mode") == "Career" and player:GetAttribute("Status") == "Alive" then
+				player:SetAttribute("Lives", n)
+				player:SetAttribute("LivesMax", n)
+			end
+			return string.format(
+				"HEARTS_FROM_ONE %s · %s · Second chance %d/%d (next %s) · a job starts with %d · tonight %s of %s",
+				tostring(E.HEARTS_FROM_ONE),
+				if player:GetAttribute("TestRegular") == true then "a regular player" else "a tester",
+				Upgrades.level(player, "Lives"),
+				#byId.Lives.prices,
+				tostring(Upgrades.price(player, "Lives") or "maxed"),
+				n,
+				tostring(player:GetAttribute("Lives")),
+				tostring(player:GetAttribute("LivesMax"))
+			)
+		end
 		local function settle()
 			pcall(Game.Items.equip, player, Game.Items.equipped(player)) -- (put away what isn't theirs now)
 			local gs = ReplicatedStorage:FindFirstChild("GameState")
 			if gs and gs:GetAttribute("Mode") == "Career" then
 				Upgrades.apply(player)
 			end
+			dealHearts()
 		end
 		local function roundsLine(): string
 			local out = {}
@@ -742,6 +779,15 @@ function Upgrades.debug(d: { [string]: any })
 			end
 			settle()
 			return "loaded: " .. Http:JSONEncode(Game.Data.debugRecord(player))
+		elseif what == "regular" then
+			player:SetAttribute("TestRegular", if words[2] == "off" then nil else true)
+			return dealHearts()
+		elseif what == "hearts" then
+			local n = tonumber(words[2])
+			if n then
+				Game.Data.setCareerLevel(player, "Lives", math.clamp(math.floor(n), 0, #byId.Lives.prices))
+			end
+			return dealHearts()
 		elseif what == "prices" then
 			local out = {}
 			local function row(name: string, was: any, now: any)
@@ -823,7 +869,8 @@ function Upgrades.debug(d: { [string]: any })
 				Game.Data.coins(player)
 			)
 		elseif what ~= "" then
-			return "econ [record | reload | new | load <json> | prices | ammo | rounds | restock | buy <Kind> <Id> [count]]"
+			return "econ [record | reload | new | load <json> | regular [off] | hearts [n] | prices | ammo | rounds"
+				.. " | restock | buy <Kind> <Id> [count]]"
 		end
 		local kit = {}
 		for _, k in Shared.kitList(player) do
@@ -831,7 +878,7 @@ function Upgrades.debug(d: { [string]: any })
 		end
 		return string.format(
 			"TestUnlock %s · TestCoins %d · TestFresh %s · BareStart %s · PRICES %s · AMMO %s · JOB_REFILL %s"
-				.. " | record: %s | coins %d | kit: %s | bat %s | guns: %s",
+				.. " · HEARTS_FROM_ONE %s · LobbyPranks %s | record: %s | coins %d | kit: %s | bat %s | guns: %s",
 			tostring(Config.TestUnlock),
 			Config.TestCoins or 0,
 			tostring(Config.TestFresh),
@@ -839,6 +886,8 @@ function Upgrades.debug(d: { [string]: any })
 			tostring(E.PRICES),
 			tostring(E.AMMO),
 			tostring(E.JOB_REFILL),
+			tostring(E.HEARTS_FROM_ONE),
+			tostring(Config.LobbyPranks),
 			Game.Data.status(player),
 			Game.Data.coins(player),
 			if #kit > 0 then table.concat(kit, ", ") else "nothing",

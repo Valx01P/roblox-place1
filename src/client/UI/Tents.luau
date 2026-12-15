@@ -315,7 +315,10 @@ function Tents.init()
 		nightButtons[id] = b
 	end
 
-	section("MODE  ·  lives each", 20)
+	-- (Shared.Economy's HEARTS_FROM_ONE: hearts are bought at the truck's computer and every job
+	-- starts with one, so a mode gives none and its button draws none.)
+	local bought = Config.Economy.HEARTS_FROM_ONE == true
+	section(if bought then "MODE" else "MODE  ·  lives each", 20)
 	local modes = row(21, 46)
 	for i, id in Config.ModeOrder do
 		local lives = Config.getMode(id).Lives or 1
@@ -324,7 +327,14 @@ function Tents.init()
 			Font = Theme.Bold,
 			TextSize = 15,
 			RichText = true,
-			Text = string.format("%s\n<font color='%s'>%s</font>", string.upper(id), HEART, string.rep("♥", lives)),
+			Text = if bought
+				then string.upper(id)
+				else string.format(
+					"%s\n<font color='%s'>%s</font>",
+					string.upper(id),
+					HEART,
+					string.rep("♥", lives)
+				),
 			LayoutOrder = i,
 			Parent = modes,
 		})

@@ -698,6 +698,8 @@ function Data.debugReload(player: Player, saved: any): boolean
 	end
 	Data.setAmmo(player, 0)
 	player:SetAttribute("TestAmmo", nil)
+	-- (...and no tester's hearts: Career/Upgrades.lives deals them a regular player's from here on.)
+	player:SetAttribute("TestRegular", true)
 	player:SetAttribute(CareerShared.Chopper.Attr, nil)
 	player:SetAttribute("CareerMoped", nil)
 	keptTrolls[player] = nil

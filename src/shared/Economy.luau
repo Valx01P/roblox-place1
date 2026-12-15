@@ -44,6 +44,20 @@ Economy.AMMO = true
 -- are then only for the middle of a job). `false`: it doesn't; a gun you bring that has less than
 -- FreeMags magazines left is topped up to that, so nobody starts a job with a gun that only clicks.
 Economy.JOB_REFILL = false
+-- Hearts are bought (2026-12-15, the owner: "ensure that you can buy hp, starting from 1 hp, to
+-- the max of 5hp, like in the game, you start with 1 hp for regular players, but for now we're in
+-- the test mode"). The hearts on the HUD's bottom left are lives: how many times you can go down
+-- on a job. true: in Career everyone starts every job with 1 heart, whatever the truck's mode
+-- (Easy, Medium and Hard all start at 1: the mode's own 3, 2 and 1 are not read), and the Second
+-- chance upgrade ("Lives") has four levels, a heart each: 2, 3, 4 and 5 hearts, HeartsMax at the
+-- most whatever a record says. A record that holds level 1 or 2 keeps its level (2 or 3 hearts).
+-- A tester with Config.TestUnlock on still has Config.TestLives (100), as before. The truck's
+-- panel in the lobby (client UI/Tents) no longer draws a mode's hearts, since a mode gives none.
+-- `false`: today's rule exactly: a job's lives are the mode's (Easy 3, Medium 2, Hard 1) plus the
+-- upgrade's two levels, and the panel draws them.
+Economy.HEARTS_FROM_ONE = true
+Economy.HeartsStart = 1
+Economy.HeartsMax = 5
 
 -- Prices ------------------------------------------------------------------------------------------
 
@@ -104,7 +118,10 @@ local UPGRADES: { [string]: { number } } = {
 	Jump = { 400, 900, 2000, 4000, 7000, 11000 }, -- 150, 320, 650, 1100, 1700, 2500
 	Bag = { 300, 700, 1500, 3000, 5500, 9000 }, -- 120, 260, 480, 850, 1400, 2200
 	Stamina = { 300, 800, 2000 }, -- 100, 240, 480
-	Lives = { 2500, 8000 }, -- 450, 1000
+	-- (HEARTS_FROM_ONE: four levels, the second, third, fourth and fifth heart. The first two are
+	-- the 2026-12-14 prices of its two levels; the fourth heart is a geared job, the fifth three.
+	-- The row's own old-scale list is Shared.Nights.Career's: 450, 1000, 2200, 4500.)
+	Lives = if Economy.HEARTS_FROM_ONE then { 2500, 8000, 25000, 75000 } else { 2500, 8000 }, -- 450, 1000
 	Armor = { 1000, 2500, 5000, 9000, 15000 }, -- 300, 600, 1000, 1600, 2400
 	Quiet = { 500, 1500, 4000 }, -- 140, 300, 600
 	Health = { 600, 1800, 4500 }, -- 160, 360, 700
