@@ -40,11 +40,21 @@
 -- No words, no cue of its own: the car brakes, its doors go, they come.
 -- POLICE_INTERCEPT = false: Cops asks nothing of this file and every car drives as it did.
 --
+-- 2026-12-15, COPS_ANSWER_ATTACKS (Career/CopAnswer; the owner: "if im shooting a cop car that's
+-- being driven cops should instantly stop and come out"): a car that's hit stops the same way
+-- (Intercept.struck, asked by a hit instead of a sighting). Whoever hit it needn't have killed
+-- anyone or be in sight, and none of the exceptions above holds it (the lot, a car called off or
+-- sent home by the clock, one that's barely moving): it stops as soon as it can brake, not short
+-- of them, though still not on top of them or in a house; one that's backing up stops once it's
+-- going forward again. That switch is CopAnswer's, and with it on Cops binds this file and ticks
+-- `watch` whatever POLICE_INTERCEPT says (which then only keeps the sighting off).
+--
 --   Intercept.ON                       the switch, for Cops' hooks
 --   Intercept.bind(kit)                Cops' own helpers and state (Cops.init), by name
 --   Intercept.killed(player)           Cops credited them with an officer's death, now
 --   Intercept.forget(player)           their slate's wiped (a life lost)
 --   Intercept.off(unit)                that unit was called off: it goes home whoever it passes
+--   Intercept.struck(unit, player)     its car was hit by them (Career/CopAnswer): it stops, they get out
 --   Intercept.watch(unit, t) -> boolean   a driving unit's tick, before its drive. True: it was on
 --                                      its way home and is on a call again ("Drive")
 --   Intercept.clear()                  a heist's start / end
@@ -78,6 +88,8 @@ local N = {
 	REACH = 30, -- ...and how far past the first that it looks for a clear one
 	AHEAD = 160, -- studs of its way ahead that are looked along for the point nearest them
 	LOG = 12, -- stops remembered (career intercept log)
+	STRUCK = 8, -- seconds a hit on a car still stops it (one backing up, or about to set off with its crew back in)
+	CRAWL = 2, -- studs/s under which a car that's hit just ends its leg where it is
 }
 
 Intercept.ON = POLICE_INTERCEPT
@@ -90,7 +102,9 @@ local recent: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any -
 local calledOff: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- [unit] (slate.standDown)
 -- [unit] = the stop it's braking to: who for, and its arrivedAt as it began (another by now: it's pulled up since)
 local stopping: { [any]: { p: Player, arrived: number } } = setmetatable({}, { __mode = "k" }) :: any
-local tally = { stops = 0, home = 0 } -- (home: of those, cars that were on their way home)
+-- [unit] = who hit its car, and os.clock() when (Intercept.struck: COPS_ANSWER_ATTACKS)
+local struck: { [any]: { p: Player, t: number } } = setmetatable({}, { __mode = "k" }) :: any
+local tally = { stops = 0, home = 0, hit = 0 } -- (home: of those, cars on their way home; hit: stopped by a hit)
 local log: { any } = {}
 
 -- Helpers ----------------------------------------------------------------------------------------------
@@ -179,7 +193,8 @@ local function clearAt(u: any, at: number, who: Vector3): boolean
 end
 
 -- The car's leg ends for `p`, seen at `at`: `s` studs along it now, doing `v`, at server time `st`.
-local function stop(u: any, p: Player, at: Vector3, far: number, s: number, v: number, st: number)
+-- `hit`: they hit it (Intercept.struck): as soon as it can stop, wherever they are.
+local function stop(u: any, p: Player, at: Vector3, far: number, s: number, v: number, st: number, hit: boolean?)
 	local car: Model = u.car
 	local pts: { Vector3 }, cum: { number }, length: number = u.route, u.cum, u.length
 	local brake = math.max(N.BRAKE, u.accel)
@@ -194,7 +209,7 @@ local function stop(u: any, p: Player, at: Vector3, far: number, s: number, v: n
 		end
 		d += N.STEP
 	end
-	local first = math.min(length, math.max(s + roll, near - N.STAND_OFF))
+	local first = math.min(length, if hit then s + roll else math.max(s + roll, near - N.STAND_OFF))
 	local where = first
 	d = first
 	while d <= math.min(length, first + N.REACH) do
@@ -203,6 +218,11 @@ local function stop(u: any, p: Player, at: Vector3, far: number, s: number, v: n
 			break
 		end
 		d += N.STEP
+	end
+	-- (Hit while it's barely moving, held or just setting off: its leg ends where it stands, now.)
+	local crawl = hit == true and v < N.CRAWL
+	if crawl then
+		where = math.clamp(s, math.min(0.6, length), length)
 	end
 	-- The leg from here: as fast as it's going now to `where` less its braking, then down to a stop
 	-- there (Cops' `along` and the client's, with this speed and brake: its clock set so that it's
@@ -220,11 +240,16 @@ local function stop(u: any, p: Player, at: Vector3, far: number, s: number, v: n
 	end
 	local was = u.state
 	u.route, u.cum, u.length = head, c2, c2[#c2]
-	u.speed, u.accel = v, brake
-	u.t0 = st - (v / brake + math.max(0, s - roll) / v)
-	car:SetAttribute("RouteSpeed", v)
-	car:SetAttribute("RouteAccel", brake)
-	car:SetAttribute("RouteT0", u.t0)
+	if crawl then
+		u.t0 = st - 60 -- (its clock far enough back that it's at the end of what's left: there now)
+		car:SetAttribute("RouteT0", u.t0)
+	else
+		u.speed, u.accel = v, brake
+		u.t0 = st - (v / brake + math.max(0, s - roll) / v)
+		car:SetAttribute("RouteSpeed", v)
+		car:SetAttribute("RouteAccel", brake)
+		car:SetAttribute("RouteT0", u.t0)
+	end
 	K.fleet.publish(car, head)
 	table.clear(u.legs) -- (the rest of its way: it isn't going there)
 	u.park, u.cross = nil, nil
@@ -242,24 +267,28 @@ local function stop(u: any, p: Player, at: Vector3, far: number, s: number, v: n
 		u.eta = K.etaOf(u) -- (a call's car: the HUD's countdown is to where it stops now)
 	end
 	K.fleet.stamp = -1 -- (where it'll stand is another spot now)
-	stopping[u] = { p = p, arrived = u.arrivedAt }
+	stopping[u] = { p = p, arrived = u.arrivedAt, hit = hit == true }
 	tally.stops += 1
+	if hit then
+		tally.hit += 1
+	end
 	local t = K.now()
 	table.insert(log, {
 		t = t,
 		u = u,
 		arrived = u.arrivedAt,
 		text = string.format(
-			"#%d %s%s saw %s %.0f studs off, %.0f s after the kill, doing %.0f: %.0f studs on to its stop (%.1f s), %.0f from where they stood",
+			"#%d %s%s %s %s %.0f studs off, %s, doing %.0f: %.0f studs on to its stop (%.1f s), %.0f from where they stood",
 			u.id,
 			(u.vehicle and u.vehicle.kind) or "car",
 			if was == "Leave" then " (going home)" else "",
+			if hit then "was hit by" else "saw",
 			p.Name,
 			far,
-			t - (recent[p] or t),
+			if hit then "no kill needed" else string.format("%.0f s after the kill", t - (recent[p] or t)),
 			v,
 			where - s,
-			(where - s - roll) / v + v / brake,
+			if v >= N.CRAWL then (where - s - roll) / v + v / brake else 0,
 			flat(K.pointAt(pts, cum, where) - at).Magnitude
 		),
 	})
@@ -290,8 +319,19 @@ function Intercept.off(u: any)
 	end
 end
 
+function Intercept.struck(u: any, p: Player)
+	if K then
+		struck[u] = { p = p, t = os.clock() }
+	end
+end
+
 function Intercept.watch(u: any, t: number): boolean
-	if not live or not K or next(recent) == nil then
+	if not K then
+		return false
+	end
+	local hit = struck[u]
+	local looking = Intercept.ON and live and next(recent) ~= nil
+	if not hit and not looking then
 		return false
 	end
 	local car, pts, cum = u.car, u.route, u.cum
@@ -304,18 +344,35 @@ function Intercept.watch(u: any, t: number): boolean
 	local pose = K.poseAt(pts, cum, s, u.length, false)
 	local own = stopping[u]
 	if own and own.arrived == u.arrivedAt and u.state == "Drive" then
-		-- (Braking for them already: where they are now is where its crew will head, while it sees them.)
-		local at = sees(pose, own.p)
+		-- (Braking for them already: where they are now is where its crew will head, while it sees
+		-- them; or, hit by them, wherever they are: its crew knows where that came from.)
+		local at: Vector3? = nil
+		if own.hit then
+			local r = K.rootOf(own.p)
+			at = if r and K.isAlive(own.p) then r.Position else nil
+		else
+			at = (sees(pose, own.p))
+		end
 		if at then
 			u.target, u.center = at, at
 		end
 		return false
 	end
 	stopping[u] = nil
-	if u.state == "Leave" and (calledOff[u] or t > u.arrivedAt + K.SCENE_MAX) then
+	local v = speedAt(u.length, tau, u.speed, u.accel)
+	if hit then
+		-- (COPS_ANSWER_ATTACKS: its car was hit. It stops, whoever they are and wherever it is.)
+		struck[u] = nil
+		local r = K.rootOf(hit.p)
+		if os.clock() - hit.t <= N.STRUCK and r and hit.p.Parent and K.isAlive(hit.p) then
+			local home = u.state == "Leave"
+			stop(u, hit.p, r.Position, flat(r.Position - pose.Position).Magnitude, s, v, st, true)
+			return home
+		end
+	end
+	if not looking or (u.state == "Leave" and (calledOff[u] or t > u.arrivedAt + K.SCENE_MAX)) then
 		return false
 	end
-	local v = speedAt(u.length, tau, u.speed, u.accel)
 	if v < N.MOVING or inLot(u) then
 		return false
 	end
@@ -342,8 +399,9 @@ function Intercept.clear()
 	table.clear(recent)
 	table.clear(calledOff)
 	table.clear(stopping)
+	table.clear(struck)
 	table.clear(log)
-	tally.stops, tally.home = 0, 0
+	tally.stops, tally.home, tally.hit = 0, 0, 0
 	live = true
 end
 
@@ -419,7 +477,7 @@ end
 function Intercept.debug(d: { [string]: any })
 	d.intercept = function(player: Player, arg: any): string
 		if not Intercept.ON then
-			return "POLICE_INTERCEPT is off: police cars drive as they did"
+			return "POLICE_INTERCEPT is off: police cars drive as they did (but for one that's hit: career answer)"
 		elseif not K then
 			return "not bound (Cops.init hasn't run)"
 		end
@@ -444,7 +502,7 @@ function Intercept.debug(d: { [string]: any })
 		end
 		return string.format(
 			"intercept %s · a car's crew sees %d studs (× the light), stops for a kill up to %d s old, brakes at %d"
-				.. " · you: %s, %s%s · %s · stops tonight %d (%d by cars going home)",
+				.. " · you: %s, %s%s · %s · stops tonight %d (%d by cars going home, %d for a hit on the car)",
 			if live then "on" else "held off (career intercept on)",
 			N.SIGHT,
 			N.RECENT,
@@ -460,7 +518,8 @@ function Intercept.debug(d: { [string]: any })
 			if others > 0 then string.format(" (%d others have one)", others) else "",
 			roadText(player),
 			tally.stops,
-			tally.home
+			tally.home,
+			tally.hit
 		)
 	end
 end

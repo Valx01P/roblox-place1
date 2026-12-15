@@ -80,6 +80,11 @@
 --   2026-12-15, COPS_ATTACK_MONSTERS (Career/CopMonsters, this file's helper): an officer on his
 --   feet shoots at any creature he sees, as he did only at the spell book's summoned creeps (the
 --   hooks marked Cops.VsMonsters here). Off, the police and the creatures ignore each other, as before.
+--   2026-12-15, COPS_ANSWER_ATTACKS (Career/CopAnswer, this file's helper): a hit on a police car,
+--   an explosive or a fire at the station, a round that comes down on the station and an officer
+--   hit are answered there and then: whoever did it is wanted, the officers about are on them, and
+--   a car that's driving stops and its crew gets out (the hooks marked Cops.Answer here). Off, a
+--   car that's hit only loses hp and the station's officers keep to their grounds, as before.
 -- Officers are server/Bystanders bodies (scripted: this file moves them). Gun and Flame reach them
 -- through Bystanders' onShot; the bat, the axe and cars through its onBonk (which one is told by
 -- the attacker's equipped item, or the seat they're in). The bat only staggers them (HURT.Bat a
@@ -130,7 +135,8 @@
 --                                            backup (and Wounds' wound | down | armor when init.luau
 --                                            doesn't load it; and Career/CopTiers' tier | tierstats |
 --                                            dry | bench | ff; and Career/Intercept's intercept,
---                                            Career/CopMonsters' copmonsters)
+--                                            Career/CopMonsters' copmonsters, Career/CopAnswer's
+--                                            answer)
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -189,6 +195,15 @@ Cops.Intercept = require(script.Parent.Intercept)
 -- here: officerTick (after the summoned creeps' rule), fireAtCreep (the round, with its damage),
 -- init, clear, debug. With the switch false none of them does anything.
 Cops.VsMonsters = require(script.Parent.CopMonsters)
+
+-- 2026-12-15: an attack on the police is answered at once (Career/CopAnswer; the owner: "like why
+-- would the police response by 30 seconds if im attack them right now"). Its switch,
+-- COPS_ANSWER_ATTACKS, and its numbers are at that file's top. A field, as Tiers is. Its hooks
+-- here: carHurt (a police car hit), hurt (an officer hit), the Noise listener (a blast or a fire
+-- at the station), server/Gun's Gun.landed (a round that comes down at the station), unitTick (a
+-- car that's driving stops when it's hit: Career/Intercept's struck), init, clear, debug. With the
+-- switch false none of them does anything.
+Cops.Answer = require(script.Parent.CopAnswer)
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
@@ -3135,6 +3150,9 @@ local function hurt(o: Officer, dmg: number, by: Player?, from: Vector3, impulse
 		if o.post then
 			alarm(at, who)
 		end
+		if Cops.Answer.ON then
+			Cops.Answer.officer(o, who, at) -- (COPS_ANSWER_ATTACKS: the others about, whoever's unit they are)
+		end
 	end)
 	if o.hp <= 0 then
 		-- (POLICE_TIERS: an elite officer's second life: down a moment, not dead. Career/CopTiers.)
@@ -3950,6 +3968,9 @@ local function carHurt(v: Vehicle, amount: number, by: Player?)
 	local who = (slate.culprit(by, at))
 	slate.answer(by, at, function(w: Player)
 		crime(w, "hit a police car")
+		if Cops.Answer.ON then
+			Cops.Answer.car(v, w, at) -- (COPS_ANSWER_ATTACKS: wanted for it, the officers about on them, a driving car stops)
+		end
 	end)
 	local full = fullHp(v)
 	v.hp = (v.hp or full) - amount
@@ -4961,7 +4982,8 @@ local function unitTick(u: Unit, t: number, dt: number)
 	if u.state == "Drive" then
 		-- (POLICE_INTERCEPT: its crew sees someone who killed an officer a moment ago: its leg ends
 		-- where it can stop for them, and that's where they get out. Career/Intercept.)
-		if Cops.Intercept.ON then
+		-- (COPS_ANSWER_ATTACKS: or its car's been hit, Career/CopAnswer: it stops for that too.)
+		if Cops.Intercept.ON or Cops.Answer.ON then
 			Cops.Intercept.watch(u, t)
 		end
 		if drive(u, dt) then
@@ -5015,7 +5037,7 @@ local function unitTick(u: Unit, t: number, dt: number)
 	end
 	if u.state == "Leave" then
 		-- (POLICE_INTERCEPT: on its way home too; then it's on a call again, "Drive", from this tick.)
-		if Cops.Intercept.ON and Cops.Intercept.watch(u, t) then
+		if (Cops.Intercept.ON or Cops.Answer.ON) and Cops.Intercept.watch(u, t) then
 			return
 		end
 		if drive(u, dt) then
@@ -5530,6 +5552,7 @@ function Cops.clear()
 	end
 	Cops.Intercept.clear()
 	Cops.VsMonsters.clear()
+	Cops.Answer.clear()
 	Bystanders.clear(GROUP)
 	if folder then
 		folder:Destroy()
@@ -6227,6 +6250,7 @@ function Cops.debug(d: { [string]: any })
 	Cops.Tiers.debug(d)
 	Cops.Intercept.debug(d) -- (Career/Intercept's own: intercept [on | off | kill [s] | forget | log])
 	Cops.VsMonsters.debug(d) -- (Career/CopMonsters' own: copmonsters [on | off | reset])
+	Cops.Answer.debug(d) -- (Career/CopAnswer's own: answer [on | off | reset | log | where | shoot station|car|cop [n]])
 	local sub = d._career
 	if type(sub) == "table" then
 		sub.call, sub.cops, sub.pool, sub.wanted, sub.swat = d.call, d.cops, d.pool, d.wanted, d.swat
@@ -6354,8 +6378,9 @@ function Cops.init(a: any, b: any?)
 			end,
 		})
 	end
-	if Cops.Intercept.ON then
+	if Cops.Intercept.ON or Cops.Answer.ON then
 		-- Career/Intercept works through these: this file's own helpers and tables, by name.
+		-- (COPS_ANSWER_ATTACKS stops a car that's hit through it too: Intercept.struck.)
 		Cops.Intercept.bind({
 			units = units,
 			wanted = wanted,
@@ -6393,11 +6418,55 @@ function Cops.init(a: any, b: any?)
 			end,
 		})
 	end
+	-- Career/CopAnswer works through these: this file's own helpers and tables, by name. (Bound
+	-- with its switch off too: its debug fires a test round either way. Its hooks are what the
+	-- switch holds.)
+	Cops.Answer.bind({
+		officers = officers,
+		pool = pool,
+		wanted = wanted,
+		now = now,
+		rootOf = rootOf,
+		canTask = canTask,
+		lineClear = lineClear,
+		pursue = pursue,
+		setState = setState,
+		spotted = spotted,
+		crime = crime,
+		intel = intel,
+		alarm = alarm,
+		nearStation = nearStation,
+		houseAt = houseAt,
+		unitOf = unitOf,
+		answer = slate.answer,
+		dispatch = Cops.dispatch,
+		HEAR = HEAR,
+		LOSE = LOSE,
+		station = function(): any
+			return station
+		end,
+		brawl = function(): boolean
+			return gs:GetAttribute("CareerBrawl") == true
+		end,
+		game = function(): any
+			return Game
+		end,
+	})
 	-- A police car under a player's weapon (server/Gun: rounds, a fire bolt, a glob, the bat).
 	local GunMod = Game.Gun
 	if not GunMod then
 		local okG, g = pcall(require, Server.Gun)
 		GunMod = if okG and typeof(g) == "table" then g else nil
+	end
+	if GunMod and Cops.Answer.ON then
+		-- (COPS_ANSWER_ATTACKS: where each of a player's rounds comes down, for one that's the
+		-- station's. Career/CopAnswer.)
+		GunMod.landed = function(player: Player, pos: Vector3, from: Vector3)
+			local ok, err = pcall(Cops.Answer.landed, player, pos, from)
+			if not ok then
+				warn("[Cops] a round at the station:", err)
+			end
+		end
 	end
 	if GunMod and typeof(GunMod.carTarget) == "function" then
 		GunMod.carTarget(Police.TAG, function(model: Model, amount: number, by: Player?)
@@ -6472,6 +6541,11 @@ function Cops.init(a: any, b: any?)
 				end
 				if source and STATION_NOISE[kind] and nearStation(pos) then
 					alarm(pos, who)
+				end
+				-- (COPS_ANSWER_ATTACKS: an explosive or a fire of theirs at the station, whoever it
+				-- did or didn't hurt: they're wanted and its officers are on them. Career/CopAnswer.)
+				if Cops.Answer.ON and who and (kind == "Explosion" or kind == "Flame") then
+					Cops.Answer.blast(pos, who)
 				end
 			end)
 			if not ok then

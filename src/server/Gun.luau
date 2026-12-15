@@ -1012,6 +1012,11 @@ Gun.bolt = nil :: ((Player, any, Vector3, Vector3, boolean) -> ())?
 -- `rounds` of them from its cell and magazine. What the shot does is all the hook's.
 Gun.arsenal = nil :: ((Player, any, Vector3, Vector3, boolean, number) -> ())?
 
+-- Where a player's round came down, in a round: (player, at, from) for every hit `resolve` is
+-- given, whatever it struck (Career/Cops, COPS_ANSWER_ATTACKS: a round that comes down on the
+-- police station is answered by its officers). Nil: nobody asks.
+Gun.landed = nil :: ((Player, Vector3, Vector3) -> ())?
+
 -- Cars that aren't FreeCars but take a beating all the same (Career/Cops' police cars): a tag, and
 -- what a weapon's `amount` does to the model under it (Gun.carTarget). Gun.carHit reaches them.
 local carTargets: { [string]: (Model, number, Player?) -> () } = {}
@@ -1289,6 +1294,10 @@ local function resolve(
 ): (string, string?)
 	if not hit then
 		return "Miss", nil
+	end
+	local landed = Gun.landed
+	if landed and inRound then
+		task.spawn(landed, player, hit.position, from) -- (its own thread: nothing of the hook's holds the round up)
 	end
 	local what = hit.kind
 	if hit.kind == "Minion" then
