@@ -315,13 +315,32 @@ function Config.money(n: number): string
 end
 
 Config.StartingCoins = 60
-Config.TestCoins = 10000 -- (Studio and the owner's account start a session with at least this: testing; 0 = off)
--- The same people (anyone in Studio, the game's owner on a live server) also hold every weapon
--- from the start of each session: every gun and perk with full rounds, and all of Career's gear
--- (every tool brought, every pack full), and the pistol never runs out of rounds (Config.endless).
--- Server Data.testUnlock. What they hadn't really bought isn't written to their save, so `false`
--- here puts them back on what they own (to try the store).
+-- The three testing switches (2026-12-14, the owner: "add a flag for our testing here, that gives
+-- us everything unlocked with infinite ammo, and then a flag that gives us 100k in money, and then
+-- a flag that starts the game normally, which is the toggle with the everything unlocked"). They
+-- touch only a tester: anyone in Studio, and the game's owner on a live server. Everyone else
+-- always plays the game as it is.
+--   TestUnlock = true, TestCoins = 100000   testing: everything in hand, endless rounds, $100,000
+--   TestUnlock = false, TestCoins = 0       the game as a brand-new player meets it (TestFresh)
+--   TestUnlock = false, TestCoins = 100000  a new player's empty kit with money to try the store
+-- "a flag that gives us 100k in money": a tester starts a session with at least this (10000 till
+-- 2026-12-14). 0 = off: the coins are the record's, or Config.StartingCoins.
+Config.TestCoins = 100000
+-- "everything unlocked with infinite ammo": a tester holds every weapon from the start of each
+-- session: every gun and perk with full rounds, and all of Career's gear (every tool brought,
+-- every pack full), and no gun of theirs runs out of rounds or needs a reload (Config.endless).
+-- Server Data.testUnlock. What they hadn't really bought isn't written to their save.
+-- `false` is "a flag that starts the game normally": nothing is handed out, and a tester has what
+-- their record says, like anyone.
 Config.TestUnlock = true
+-- With TestUnlock off, in Studio: the session starts from an EMPTY record, as a brand-new player's
+-- does (the flashlight and Config.StartingCoins, or TestCoins if that's more), and none of it is
+-- saved: the tester's real record is neither read nor written. Without this a Studio session of the
+-- published place (with API access on) would load the tester's own save, which is nobody's first
+-- day; a local file has no data store at all, and is always this. `false`: with TestUnlock off a
+-- Studio session loads and saves the tester's own record, as a live server does (to try a
+-- purchase coming back next session). Never read on a live server, nor with TestUnlock on.
+Config.TestFresh = true
 -- ...and these Career perks at these levels, unless they own more (2026-12-14, the owner: "since
 -- im play testing, give me the car unlocked perk by default": Hotwiring, a parked car starts with
 -- no keys). Not written to their save either. {} = none.

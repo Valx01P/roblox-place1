@@ -41,6 +41,8 @@ local saving: { [Player]: boolean } = {}
 -- brawl). From Data.hold to Data.release a save writes the trolls, gear, rounds and career kit as
 -- they stood at the hold, whatever the player's attributes say meanwhile.
 local held: { [Player]: { [string]: any } } = {}
+-- How each player's load went, in words (Data.status: `night career econ` in Studio).
+local status: { [Player]: string } = {}
 
 function Data.load(player: Player)
 	local ls = Instance.new("Folder")
@@ -75,7 +77,11 @@ function Data.load(player: Player)
 		end
 	end
 	topUp()
-	if not store then
+	-- (Config.TestFresh: a Studio session with TestUnlock off is a brand-new player's, whatever the
+	-- tester's own record holds. It isn't read, and never being `loaded`, nothing is saved over it.)
+	local fresh = RunService:IsStudio() and Config.TestFresh == true and not Config.TestUnlock
+	status[player] = if not store then "no data store" elseif fresh then "fresh (TestFresh)" else "reading"
+	if not store or fresh then
 		unlock()
 		return
 	end
@@ -96,9 +102,11 @@ function Data.load(player: Player)
 	end
 	if not ok then
 		warn("[Data] couldn't read", player.Name, saved, "(this session won't be saved over it)")
+		status[player] = "the read failed"
 		unlock()
 		return
 	end
+	status[player] = if type(saved) == "table" then "a saved record" else "no record yet: a new player"
 	if type(saved) == "table" then
 		coins.Value = tonumber(saved.Coins) or Config.StartingCoins
 		escapes.Value = tonumber(saved.Escapes) or 0
@@ -192,6 +200,15 @@ function Data.save(player: Player)
 	else
 		warn("[Data] save failed for", player.Name, err)
 	end
+end
+
+-- Studio: how `player`'s load went and whether this session is saved ("no data store · not saved").
+function Data.status(player: Player): string
+	return string.format(
+		"%s · %s",
+		status[player] or "not loaded yet",
+		if store and loaded[player] then "saved to the data store" else "not saved"
+	)
 end
 
 -- What a save writes of `player`'s kit right now: { Trolls, Gear, Ammo, Career }.
@@ -616,6 +633,7 @@ function Data.init()
 		savedAs[p] = nil
 		keptTrolls[p] = nil
 		held[p] = nil
+		status[p] = nil
 	end)
 	-- Every few minutes, whatever changed (a server crash then loses minutes, not a whole night).
 	task.spawn(function()
