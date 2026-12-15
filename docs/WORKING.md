@@ -85,6 +85,8 @@ Money:
 - What is bought is kept: weapons and gear are never sold, lost or dropped. "only loot should
   be droppable".
 - Ammo is bought, in generous boxes, ×1, ×10 or ×100.
+- The orbital strike (2026-12-15): the controller is $50,000, and a strike is cheap to call:
+  "make the orbital strike beacon cost like 2k instead of 10k each".
 - Every store item has a cash button and a Robux button. Enter buys with cash when there is
   enough, otherwise it offers Robux. The Robux prices are 12, 24, 49, 99, 199, 299 and 399:
   "3.99 will be the max price for anything", "the lower prices encourage players to buy more".

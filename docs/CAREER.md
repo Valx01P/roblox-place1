@@ -7012,3 +7012,56 @@ switch.
   from outside once opened from inside; a few plates sit 8 to 18 studs from their doorway
   where cabinets take the wall; officers light any dark room they walk into, shops and units
   included; cameras see less in a dark room by the old rule but do not get the 50%.
+- **The orbital strike** (`ORBITAL_STRIKE = true` in `src/shared/Nights/Career.luau`, its
+  numbers in `ORBIT` beside it, the prices in `Economy.Orbit`; new
+  `src/server/Nights/Career/Orbit.luau` and `src/client/Nights/Career/Orbit.luau`; agent
+  *orbit*, 2026-12-15). The owner: "another weapon you can add to game, is an orbit strike, so
+  its like one of those hand switches you hold with like a big red button and antenna, and
+  while holding it, you see a vertical dashed line where you're aiming, so it can go on top of
+  objects in the game, and when you confirm your selection and press, in 3 seconds, a massive
+  building level explosion comes down and destroys it, like a mega bomb, so you buy the
+  controllers, and each orbital strike "ammo" costs 10k each, the controller itself costs
+  50k", then: "okay nevermind, make the orbital strike beacon cost like 2k instead of 10k
+  each".
+  - The controller is a one-hand trigger box: a red button under a flipped-up yellow guard, a
+    telescopic aerial with a lit red tip, a small screen. $50,000 on the WEAPONS page, kept
+    for good as every weapon; it comes with one beacon.
+  - With it out, a red dashed line runs from the sky to the top of whatever the crosshair is
+    on, with a ring as wide as the blast (45 studs). A click calls the strike there; 3 seconds
+    later it lands. Aimed at the sky, or within 70 studs of base camp, the line turns to the
+    "can't" look and nothing is called or spent.
+  - The blast is a grenade's at 45 studs instead of 12 (people, creatures, glass, safes, the
+    police called), cars, police cars, pumps and the helicopter within 45 studs are hurt
+    (`CarDamage = 900` at the middle), and the building is torn down in 7 waves 0.12 s apart.
+    It hurts the caller and the crew too.
+  - A beacon is one strike: $2,000, sold on the rounds rows (×10 is 11 for $20,000, ×100 is
+    120 for $200,000). The controller carries 5; the rest wait in the truck. In Robux: the
+    controller 99, a beacon 12, ten 49, a hundred 399. Two calls are at least 1.5 s apart; in
+    the town brawl it is endless with 30 s between calls.
+  - `false` on the switch: no row, no store line, nothing in a kit or on a hotbar, and neither
+    Orbit module runs.
+  Debug: `night career orbit [state | give | strikes <n> | fire | at <x> <z> | aim |
+  numbers]`. Seen by the lead on the merged tree (four checks pass, 214 files): as a tester
+  the square reads "ORBITAL ∞" (page 3, key 0); the controller in the hand, the dashed line
+  down to a house's roof ridge and the ring on the lawn; aimed over the roof into the sky,
+  no call; aimed at the roof, "coming: 1 at (4147.0, 23.9, -46.8)", then "3.001 s from the
+  call to the blast · blast 7.6 ms · torn loose 640: 173 in 20.4 ms, 180 in 6.1 ms, 174 in
+  8.1 ms, 113 in 8.3 ms", the server's heartbeat 61.2 before and 59.9 after, and the house a
+  heap of rubble under a smoke column; every room of it "plate GONE" with its lamps down, and
+  three rooms next door lit by their people and off again a minute later. As a new regular
+  player: a beacon without the controller refused; the controller $60,200 to $10,200 with one
+  beacon in it; a beacon $10,200 to $8,200; ×10 with $8,200 "broke"; four more to $200; the
+  square "ORBITAL 1", a strike called and landed (3.002 s), "ORBITAL 0", and the next press
+  called nothing. Console: no script error; "Failed to load sound : Rate limited by the
+  client" twice after the strikes (Roblox's own limit on sounds loaded at once, no id given;
+  which sound was dropped is not known).
+  The agent's measurements: the apartment block takes two strikes (1,600 parts that can move;
+  the first takes its middle and top floors) and dipped to 41 frames a second for 14 s; a
+  strike on the mansion stalled the server 134 ms once; a strike on the truck throws its loot
+  out, not destroyed. Not seen by the lead: the Robux buttons, ×100, the brawl, cars or the
+  helicopter hit, anyone killed by it, the apartments and the mansion, the refusal near base
+  camp, two players, and how it sounds (nobody has heard the volumes). Open for the owner:
+  one press calls it, with no second confirm; no thumb is modelled on the button (it read as
+  a white block on the arm); `Share = 4` kills the caller within about 35 of the 45 studs in
+  the open and 17 behind a wall; with the switch turned off a save would drop the controller
+  and its beacons (reasoned from the code, not tested).
