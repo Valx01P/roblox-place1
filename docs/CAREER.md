@@ -6559,3 +6559,38 @@ switch.
   the second, and it flies from the pilot's seat as before; the three cars in town at the
   start hold four seats each and both mopeds two. Not tried: two real players in it.
   `RIDERS = 4`: the two cabin seats and their doors are back.
+- **Police reach you indoors** (`COPS_INDOORS = true`, `src/server/Nights/Career/CopsIndoor.luau`;
+  hooks in `Cops`, `CopAnswer`, `Steer`, `Monster`, `Residents`, `Neighborhood/Houses`; agent,
+  commits `ef997b4` and `d03ff17`). The owner: "it seems to me the police dont know how to
+  navigate indoor spaces as they'd get stuck or wouldnt enter the buildings im in or would
+  have trouble doing so" and "if you're inside a building, cops should be able to get to
+  you, any kind of building". An officer after someone in a building now walks a path:
+  through the doorways (opening a shut door, unlocking a locked one he has the key to,
+  kicking in one he has not, pulling the boards off a boarded one), up and down the stairs,
+  to the floor and the room the player is on. Nobody is moved by a jump of position. Their
+  aim is no better than it was. Seen live by the lead (town seed 7, four officers set down
+  at the curb): a ranch bedroom with every door shut reached in 7 s; a farmhouse's upstairs
+  with the house locked, 16 s; a third-floor flat, 22 s; the gas station's back room, 12 s;
+  the same locked farmhouse with the switch off, never (nearest 11 studs in 40 s). The
+  agent reached eleven more rooms (the mansion's master bedroom and cellar, the jewelry
+  office, the rich house's locked study, the abandoned cellar). Known gaps: the far end of
+  the abandoned house's attic is not reached (under 4 studs of headroom on the way);
+  officers at the abandoned house stop to shoot its creatures first (`COPS_ATTACK_MONSTERS`),
+  one run 50 s; a door an officer opened stays open. With this on, the station's officers
+  let themselves out through its doors when it is attacked, and `BREAK_OUT` throws none
+  open: 4 test rounds from 90 studs, six of the seven living posted officers outside by
+  8 s. Not tried: the boutique, the tech shop, another seed, the chief's office officer
+  getting out, two players. Debug: `night career cops "indoor [on | off | stats | houses |
+  rooms | go | doors | stage | run | result | log]"`. `false`: officers steer straight at
+  you, as before.
+- **Police arms and guns stay out of walls** (`COPS_OFF_WALLS = true`,
+  `src/server/Nights/Career/CopsWalls.luau`; `Armed.luau` holds the gun in for guards too;
+  agent, commit `ddfe8e2`). The owner: "also in the police station, i still see arms and
+  guns going through walls". An officer stops short of a wall, holds his gun in at his
+  chest when one is right in front of him, and does not aim at somebody he cannot see.
+  The agent's count in the station, the same scene before and after: a gun through a wall
+  in 120 samples of parts before, 1 after (1.6 studs, at the chief's office wall); what is
+  left is furniture (a foot past a bench, an arm over the front desk). The lead looked at
+  the agent's before and after pictures of the chief's office: a pistol and two hands
+  through the white wall before, a clean wall after with the officer's pistol at his
+  chest. Not checked by the lead in a window of its own. `false`: as before.
