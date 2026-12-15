@@ -9,6 +9,11 @@
 --   mem               memory by the engine's categories (MB, those over 1)
 --   script            in a place built by tools/perf/instr.py: milliseconds a frame by connection
 -- This Mac's frame times move with whatever else is running: compare the counts.
+-- The shadow maps' counts read high for about 20 seconds after many parts change what they
+-- cast (measured 2026-12-15, CastShadow set on 2,400 parts across town: 900 draw calls for
+-- 20 s, then 515), and they rise while the camera travels. For a steady figure stand still
+-- half a minute first; compare two states in one playtest, not across playtests (who is awake
+-- and what drives past differ each time).
 local SECS, R = 3, 80
 -- A caller may write two Vector3s here (where the camera stands, what it looks at): the camera is
 -- held there for the measurement, the player's body staying wherever it is. nil: the camera as it is.
