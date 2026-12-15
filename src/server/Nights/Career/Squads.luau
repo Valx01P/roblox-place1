@@ -17,33 +17,50 @@
 -- like two police cars or so, with two cops in each, but if the upgraded backup havent arrived,
 -- then two more regular police cars can come with two units in each".
 --
--- Four switches, each a field of this table (`career squads` turns one off and on in a running
--- night). With one false, what it covers is exactly as it was on 2026-12-15 before this file:
--- CopTiers' own code, which is all still there.
+-- Four switches (and SUPER_THROWS, a part of the first), each a field of this table (`career
+-- squads` turns one off and on in a running night). With one false, what it covers is exactly as
+-- it was on 2026-12-15 before this file: CopTiers' own code, which is all still there.
 --
--- Squads.LOADOUTS_V2: what a truck of tier 3 and up carries (tiers 1 and 2 are as they were).
---   3  Super SWAT  flamethrowers and napalm launchers, and nothing else: two and two a truck. The
---                  first truck of a response's two has its flamethrowers go round the sides and in
---                  from behind (CopTiers' flankers); the second has them come straight up the
---                  front (PUSH_AT studs off, PUSH_SPREAD degrees either side), so the fire comes
---                  from four ways. The launchers stand NAPALM_AT studs back, off to the sides, and
---                  see as far as a launcher's sight (NAPALM_SIGHT). A flamethrower officer has
---                  FLAME_PLATE points more plate and comes on at FLAME_PACE: he has to get to
---                  FLAME_REACH studs to do anything at all. Eight fire weapons a response where
---                  there was one in a truck: each stream burns less than CopTiers' own
---                  (FLAME_BURN) and lights no floor (FLAME_FLOOR). They throw nothing:
---                  SUPER_THROWS, the one line that gives the flamethrower officers molotovs back.
---   4  Elite       a minigun and a prism laser pin from the front; a plasma caster and a laser
---                  rifle go round the sides. The caster's officer throws molotovs (a bottle, and
---                  the police's own fire where it breaks: MOLOTOV); the rifleman throws grenades
---                  (the plain one: plasma grenades are tier 5's). No Tesla gun, no fire weapon, no
---                  launcher.
---   5  Prism       four a truck: a Tesla gun (he throws the plasma grenades), a laser minigun, a
---                  rocket launcher (the first truck of the two) or a plasma bomb launcher (the
---                  second), and a lancer. A response's two trucks have two lancers between them; a
---                  truck that comes alone has two itself. A lancer is the fastest thing the police
---                  have (LANCE_DASH running someone down, LANCE_ORBIT round them: the rest of his
---                  unit goes round at 17).
+-- Squads.LOADOUTS_V2: what a truck of tier 3 and up carries (tiers 1 and 2 are as they were). Each
+--   tier has its list, and one rule. The owner, 2026-12-15, on the first table of these (which had
+--   tier 3 carry fire and nothing else): "i didnt say tier 3 is only flame throwers and napalm
+--   launchers, i said they can also throw molotovs, and use ak47s and miniguns, yeah the tactic of
+--   the tier 5 is they have the two melee guy to attack you up close and they move quickly, when
+--   you're stabbed with the lance you get stunned for a bit, but like we want to guarantee at least
+--   one officer in tier 3 has a flame thrower, and another a napalm, like all the weapons i listed
+--   they could have for every tier, we want at least one officer with it out of the 8, once each
+--   has at least one".
+--   The rule: every weapon of a tier's list is carried by at least one of a response's eight, and
+--   the seats left over are drawn from the list at random. A response has a seed (its first
+--   truck's; the second truck's is the next number) and what the eight carry follows from it: the
+--   first truck has one of each as far as its seats go, the second has whatever that left out
+--   (and whatever the first has lost, if it has been out before) and the rest at random. A truck
+--   that comes alone is a first truck: all four of the list at tiers 3 and 4, three of tier 5's
+--   four. A truck that goes out again keeps the crew it has. What an officer does follows from
+--   what he carries:
+--   3  Super SWAT  flamethrower, napalm launcher, automatic rifle, minigun. The first truck's
+--                  flamethrowers go round the sides and in from behind (CopTiers' flankers); the
+--                  second's come straight up the front (PUSH_AT studs off, PUSH_SPREAD degrees
+--                  either side). A flamethrower officer has FLAME_PLATE points more plate and comes
+--                  on at FLAME_PACE: he has to get to FLAME_REACH studs to do anything at all. The
+--                  launchers stand NAPALM_AT studs back, off to the sides, and see as far as a
+--                  launcher's sight (NAPALM_SIGHT). The miniguns pin from the front. The riflemen
+--                  go round the sides and throw molotovs (a bottle, and the police's own fire
+--                  where it breaks: MOLOTOV; SUPER_THROWS false: they throw nothing). No grenades:
+--                  the owner's list for this tier has the bottle only.
+--   4  Elite       laser rifle, minigun, prism laser, plasma caster. The miniguns and the prism
+--                  lasers pin from the front; the casters and the rifles go round the sides. A
+--                  caster's officer throws molotovs; a rifleman throws grenades (the plain one:
+--                  plasma grenades are tier 5's). No Tesla gun, no fire weapon, no launcher.
+--   5  Prism       Tesla gun, rocket launcher, laser minigun, plasma bomb launcher, three seats a
+--                  truck; its fourth is a lancer, who is beside the list. A Tesla gun's officer
+--                  throws the plasma grenades. A response's two trucks have two lancers between
+--                  them; a truck that comes alone has two itself (five officers). A lancer is the
+--                  fastest thing the police have (LANCE_DASH running someone down, LANCE_ORBIT
+--                  round them: the rest of his unit goes round at 17). His strike takes Prism's
+--                  LANCE_SHARE of someone's health and holds them where they stand for Prism's
+--                  LANCE_STUN seconds (Tesla.stun: the Tesla gun's own, and never twice within
+--                  Tesla's TESLA_STUN_GAP): that was there before this file and is as it was.
 -- Squads.LANCER_SWITCH: a lancer carries a second weapon, the prism laser or the plasma caster
 --   (the weaker guns: his trade for the speed). While the one he's after can't be reached with the
 --   lance (their feet LANCE_UP studs above or below his: a roof, a ledge, in the air; sat in a
@@ -82,21 +99,6 @@
 --   still is about one vehicle's worth however many are there.
 --   false: one vehicle a call, and backup for every death, as before.
 --
--- Measured 2026-12-15 (career bench: the officers stood in front of a player held where they
--- stand, rounds counted and not felt, a minute each; "before" one vehicle with every switch here
--- off, "after" a pair with every switch on; hp is fire, blasts and energy, which are felt):
---   tier 1 at 30 studs   before 0.36 rounds landed a second    after 0.38 (two officers; four)
---   tier 2 at 30         before 0.56                           after 0.58 (four; eight)
---   tier 3 at 30         before 0.46 and 1.4 hp/s (grenades)   after no rounds and 8.0 hp/s (napalm)
---   tier 3 at 18         before 0.51 and 4.8 hp/s              after 22 hp/s, with FLAME_BURN 12 and
---                        FLAME_FLOOR true; as the two are now it has NOT been measured
---   tier 4 at 30         before 0.35 and 4.6 hp/s              after 0.43 and 8.0 hp/s (the bottle's
---                        fire burned 6 s in that run; 5 now)
---   tier 5 at 30         before 0.15 and 4.9 hp/s (a truck with no launcher); after 0.20, and
---                        5.6 hp/s beside the launchers' own (two bombs and three rockets)
--- A round is 10 to 14 hp: tier 3's truck took about 6.6 hp/s at 30 studs and 10.5 at 18 off
--- someone who stood there, in rounds, fire and grenades together.
---
 --   Squads.rows(GUNS)                   this file's gun rows, into CopTiers' GUNS
 --   Squads.bind(kit) · clear() · tick() CopTiers' helpers; a heist's start / end; five times a second
 --   Squads.crew(vehicle, tier) -> { member }?   a truck's crew by seat (nil: CopTiers' own)
@@ -112,7 +114,7 @@
 --   Squads.crowd(player) -> number      the share of a round's chance on them (Cops' fire)
 --   Squads.pace(o, p, t)                ...and the wait between two of anything else
 --   Squads.spread(o, to) -> Vector3     his place, clear of the other truck's officers
---   Squads.debug(d)                     career squads [loadouts|pairs|smoke|lancers|throws on|off] | more
+--   Squads.debug(d)                     career squads [loadouts|pairs|smoke|lancers|throws on|off] | more | seed n | sample tier n
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -128,27 +130,44 @@ local Squads = {}
 -- The switches (the header) ------------------------------------------------------------------------------
 
 Squads.LOADOUTS_V2 = true
--- Tier 3 throws nothing ("flame throwers, napalm, like those are the only weapons they should be
--- able to use"). true: its flamethrower officers throw molotovs, as tier 4's caster officer does.
-Squads.SUPER_THROWS = false
+-- Tier 3 throws molotovs ("i said they can also throw molotovs"): its riflemen do, as tier 4's
+-- caster officer does. No grenades at tier 3: those are tier 4's. false: tier 3 throws nothing.
+Squads.SUPER_THROWS = true
 Squads.LANCER_SWITCH = true
 Squads.SMOKE_SCREEN = true
 Squads.PAIRS = true
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
--- Tier 3: "flame throwers, napalm, like those are the only weapons they should be able to use".
+-- What each tier's officers may carry. The owner, 2026-12-15, on the first table of these: "i
+-- didnt say tier 3 is only flame throwers and napalm launchers, i said they can also throw
+-- molotovs, and use ak47s and miniguns ... like all the weapons i listed they could have for
+-- every tier, we want at least one officer with it out of the 8, once each has at least one".
+-- (GUNS' names: "AK" is the SWAT's automatic rifle, "Scatter" the prism laser, "Caster" the plasma
+-- caster, "Rocket" and "Bomb" the two launchers.)
+local LIST: { [number]: { string } } = {
+	[3] = { "FlamethrowerV2", "NapalmV2", "AK", "Minigun" },
+	[4] = { "LaserRifle", "Minigun", "Scatter", "Caster" },
+	[5] = { "Tesla", "Rocket", "LaserMinigun", "Bomb" },
+}
+-- A truck's seats for them: all four, but tier 5's fourth is its lancer ("the two lancers, one
+-- per truck", beside the list).
+local LISTED: { [number]: number } = { [3] = 4, [4] = 4, [5] = 3 }
+local SEEDS = 1000000 -- a response's seed is 1 to this (career squads "seed n": the next one's)
+-- Tier 3's fire: the flamethrower's and the launcher's own rows (CopTiers'), but for these.
 local FLAME_REACH = 24 -- studs a police flamethrower sprays from (CopTiers' own row: 22; a player's reaches 30)
--- Eight fire weapons a response where there was one: each does less, so that what a pair burns off
--- someone who stands still is about what a truck's rounds, fire and grenades took together.
+-- Every response has a flamethrower and a launcher now (and bottles), where a truck had the one
+-- or the other, so the stream does less than CopTiers' own. With the row's own 12 hp a second, a
+-- mixed eight burned 16 hp a second off someone who stood 18 studs from them; the old truck with
+-- the launcher 11, the one with the flamethrower 5.
 local FLAME_BURN = 6 -- hp a second to a player in the stream (CopTiers' own row: 12)
 -- Does the stream leave the floor burning where it ends, as CopTiers' own does? Every patch it
 -- lights inside a launcher's pool keeps that pool going (server/Flame: a patch that lands in a
--- pool's flames feeds it), so with launchers beside them the pools under someone who stands
--- still never go out and a second one stacks on the first: 22 hp a second measured at 18 studs
--- with this true and FLAME_BURN 12. false: the stream burns who it touches and lights no floor.
+-- pool's flames feeds it), so with a launcher beside him the pool under someone who stands still
+-- never goes out (someone stood in a pool 97% of a minute with this true, 80% with it false).
+-- false: the stream burns who it touches and lights no floor.
 local FLAME_FLOOR = false
-local FLAME_LIFE = 4 -- seconds that floor burns, when it does (6)
+local FLAME_LIFE = 4 -- seconds that floor burns, when it does (CopTiers' own row: 6)
 local FLAME_PLATE = 4 -- points of plate more than his tier's 12: he walks in under fire to use it
 local FLAME_PACE = 18 -- studs/s after someone (his tier's 16; a walk is 12, a sprint 20)
 local PUSH_AT = 17 -- studs off them a flamethrower that comes up the front holds (he weaves 5 either way of it)
@@ -183,6 +202,7 @@ local MOLOTOV = {
 -- Tier 5: "tesla guns, rocket launchers, laser miniguns, and plasma bomb launchers".
 local RING: { [string]: number } = { Tesla = 24, LaserMinigun = 29, Lance = 14, Scatter = 26, Caster = 20 }
 local RING_SECOND = 5 -- studs further out, the second truck's Tesla gun and minigun: "they spread out"
+local RING_AGAIN = 4 -- ...and a second of the same gun in one truck
 -- "at least two very fast member in each group that uses an electric lance".
 local LANCE_DASH = 34 -- studs/s running someone down (Prism's LANCE_PACE: 30; a sprint is 20, the nitrogen 36)
 local LANCE_ORBIT = 24 -- ...and round them with the gun out (the rest of his unit: 17)
@@ -242,6 +262,7 @@ local S = {
 	more = false, -- ...and they've come this response
 	had = false, -- a response is on
 	light = 0, -- cars more than the pool still to send, tiers 1 and 2
+	seed = nil :: number?, -- the next response's seed, when career squads has set one
 	cans = {} :: { { at: Vector3, till: number } }, -- tier 4's clouds: where, and till when
 	canAt = setmetatable({}, { __mode = "k" }) :: any, -- unit → when its next can is due
 	shares = setmetatable({}, { __mode = "k" }) :: any, -- player → { t, share, n, base }
@@ -293,73 +314,113 @@ function Squads.rows(GUNS: { [string]: any })
 	PLASMA.kind = "Plasma"
 end
 
--- A truck's seats. `h`: 1 the first of a response's two, 2 the second.
-local function seats(tier: number, h: number): { any }
-	local s = if h == 2 then -1 else 1
-	if tier == 3 then
-		local throws = if Squads.SUPER_THROWS then MOLOTOV else nil
-		local side = if h == 2 then NAPALM_SIDE_2 else NAPALM_SIDE
-		local flame = function(way: number): any
-			if h == 2 then
-				-- (Up the front: CopTiers' pinning officer, at a flamethrower's distance.)
-				return {
-					gun = "FlamethrowerV2",
-					role = "pin",
-					slot = way * PUSH_SPREAD,
-					standoff = PUSH_AT,
-					plate = FLAME_PLATE,
-					pursue = FLAME_PACE,
-					throws = throws,
-				}
-			end
-			return {
-				gun = "FlamethrowerV2",
-				role = "flank",
-				side = way,
-				plate = FLAME_PLATE,
-				pursue = FLAME_PACE,
-				throws = throws,
-			}
+-- A truck's listed weapons, from its seed: what its response still lacks comes first (`have`: what
+-- the other truck's living officers carry; nothing, for a response's first truck), in the seed's
+-- own order, and then anything of the list. So a response's first truck (and one that comes
+-- alone) has one of each as far as its seats go, and its second has whatever that left out and
+-- the rest at random: every listed weapon is in the eight, "once each has at least one".
+local function draw(tier: number, seed: number, have: { [string]: boolean }): { string }
+	local list = LIST[tier]
+	local r = Random.new(seed)
+	local need = {}
+	for _, g in list do
+		if not have[g] then
+			table.insert(need, g)
 		end
-		return {
-			flame(1),
-			flame(-1),
-			{ gun = "NapalmV2", role = "lob", side = 1, slot = side, standoff = NAPALM_AT },
-			{ gun = "NapalmV2", role = "lob", side = -1, slot = -side, standoff = NAPALM_AT },
-		}
-	elseif tier == 4 then
-		local spread = if h == 2 then PIN_WIDE else PIN_SPREAD
-		return {
-			{ gun = "Minigun", role = "pin", slot = -s * spread },
-			{ gun = "Scatter", role = "pin", slot = s * spread },
-			{ gun = "Caster", role = "flank", side = s, close = CASTER_CLOSE, throws = MOLOTOV },
-			{ gun = "LaserRifle", role = "flank", side = -s, close = RIFLE_CLOSE, throws = GRENADE },
-		}
 	end
-	local out = if h == 2 then RING_SECOND else 0
-	local lancer = {
+	r:Shuffle(need)
+	local out = {}
+	for i = 1, LISTED[tier] do
+		out[i] = need[i] or list[r:NextInteger(1, #list)]
+	end
+	return out
+end
+
+-- A tier 5 truck's lancer. `h`: 1 the first of a response's two, 2 the second.
+local function lancerSeat(h: number): any
+	return {
 		gun = "Lance",
 		role = "lance",
-		side = s,
+		side = if h == 2 then -1 else 1,
 		ring = RING.Lance,
 		alt = if h == 2 then "Caster" else "Scatter",
 		dash = LANCE_DASH,
 		orbit = LANCE_ORBIT,
 	}
-	return {
-		{
-			gun = if Tesla.ON then "Tesla" else "LaserMinigun",
-			role = "orbit",
-			side = s,
-			ring = RING.Tesla + out,
-			throws = PLASMA,
-		},
-		{ gun = "LaserMinigun", role = "orbit", side = -s, ring = RING.LaserMinigun + out },
-		if h == 2
-			then { gun = "Bomb", role = "far", side = -s, launcher = "bomb" }
-			else { gun = "Rocket", role = "far", side = s, launcher = "rocket" },
-		lancer,
-	}
+end
+
+-- A truck's seats for the weapons `list` gives it: each one's part in the unit by what he carries,
+-- and where (the second, third, fourth with the same part take the other side, then the other
+-- distance). `h`: 1 the first of a response's two, 2 the second.
+local function seats(tier: number, h: number, list: { string }): { any }
+	local s = if h == 2 then -1 else 1
+	local count: { [string]: number } = {}
+	local function nth(part: string): number
+		count[part] = (count[part] or 0) + 1
+		return count[part]
+	end
+	local function way(k: number): number
+		return if k % 2 == 1 then s else -s
+	end
+	local out = {}
+	for _, name in list do
+		local g = if name == "Tesla" and not Tesla.ON then "LaserMinigun" else name
+		local seat: any
+		if g == "FlamethrowerV2" then
+			-- (The first truck's first two go round the sides and in from behind, CopTiers' flankers; the
+			-- second truck's come straight up the front, its pinning officer at a flamethrower's
+			-- distance. A third and fourth in one truck: the other way about.)
+			local k = nth("flame")
+			if (h == 2) == (k <= 2) then
+				seat = { role = "pin", slot = way(k) * PUSH_SPREAD, standoff = PUSH_AT }
+			else
+				seat = { role = "flank", side = way(nth("flank")) }
+			end
+			seat.plate, seat.pursue = FLAME_PLATE, FLAME_PACE
+		elseif g == "NapalmV2" then
+			local k = nth("lob")
+			local wide = (h == 2) ~= (k <= 2)
+			seat = {
+				role = "lob",
+				side = way(k),
+				slot = way(k) * (if wide then NAPALM_SIDE else NAPALM_SIDE_2),
+				standoff = NAPALM_AT,
+			}
+		elseif g == "Minigun" or g == "Scatter" then
+			local k = nth("pin")
+			local near = (h == 2) ~= (k <= 2)
+			seat = { role = "pin", slot = -way(k) * (if near then PIN_SPREAD else PIN_WIDE) }
+		elseif g == "AK" then
+			seat = {
+				role = "flank",
+				side = way(nth("flank")),
+				close = RIFLE_CLOSE,
+				throws = if Squads.SUPER_THROWS then MOLOTOV else nil,
+			}
+		elseif g == "Caster" then
+			seat = { role = "flank", side = way(nth("flank")), close = CASTER_CLOSE, throws = MOLOTOV }
+		elseif g == "LaserRifle" then
+			seat = { role = "flank", side = way(nth("flank")), close = RIFLE_CLOSE, throws = GRENADE }
+		elseif g == "Rocket" or g == "Bomb" then
+			seat = { role = "far", side = way(nth("far")), launcher = if g == "Bomb" then "bomb" else "rocket" }
+		else
+			-- (The Tesla gun and the laser minigun, round them on their own rings: the second truck's
+			-- further out, and a second of the same gun in one truck further out again.)
+			local k = nth("orbit")
+			seat = {
+				role = "orbit",
+				side = way(k),
+				ring = (RING[g] or 24) + (if h == 2 then RING_SECOND else 0) + (nth(g) - 1) * RING_AGAIN,
+				throws = if g == "Tesla" then PLASMA else nil,
+			}
+		end
+		seat.gun = g
+		table.insert(out, seat)
+	end
+	if tier >= 5 then
+		table.insert(out, lancerSeat(h)) -- ("the two lancers, one per truck": his is not one of the list's seats)
+	end
+	return out
 end
 
 local function member(tier: number, row: any, looks: { any }, seat: any): any
@@ -390,22 +451,39 @@ local function second(v: any)
 	if not row or not all or n ~= 1 then
 		return
 	end
-	local seat = seats(5, if v.half == 2 then 1 else 2)[4] -- (the other truck's: the other gun)
-	seat.side = -seat.side
+	local seat = lancerSeat(if v.half == 2 then 1 else 2) -- (the other truck's: the other gun, the other side)
 	table.insert(v.crew, member(5, row, Police.looks(row.kind), seat))
 end
 
 -- A truck's crew by seat (CopTiers.crew). nil: not this file's to outfit.
 function Squads.crew(v: any, tier: number): { any }?
 	local row = T and T.tiers[tier]
-	if not Squads.LOADOUTS_V2 or tier < 3 or not row then
+	if not Squads.LOADOUTS_V2 or tier < 3 or not row or not LIST[tier] then
 		return nil
 	end
+	-- (The truck this one is the second of, Squads.paired's: what its living officers carry is
+	-- what the response has, and its seed is the response's.)
+	local mate = S.pairing and S.pairing.vehicle
+	if mate == v then
+		mate = nil
+	end
 	-- (Its half of a pair, Squads.pick's; with one vehicle a call, every other truck.)
-	local h = v.half or (if (v.id or 0) % 2 == 0 then 2 else 1)
+	local h = v.half or (if mate then 2 elseif Squads.PAIRS then 1 elseif (v.id or 0) % 2 == 0 then 2 else 1)
+	local have: { [string]: boolean } = {}
+	if mate then
+		for _, m in mate.crew do
+			if not m.dead and m.gun then
+				have[m.gun] = true
+			end
+		end
+		v.seed = (mate.seed or rng:NextInteger(1, SEEDS)) + 1
+	else
+		v.seed = S.seed or rng:NextInteger(1, SEEDS)
+		S.seed = nil
+	end
 	local looks = Police.looks(row.kind)
 	local out = {}
-	for _, seat in seats(tier, h) do
+	for _, seat in seats(tier, h, draw(tier, v.seed, have)) do
 		table.insert(out, member(tier, row, looks, seat))
 	end
 	if tier >= 5 and not Squads.PAIRS then
@@ -936,10 +1014,13 @@ end
 -- Debug ------------------------------------------------------------------------------------------------
 --   night career squads            the switches, every unit out (its tier, which of a pair it is, its
 --                                  crew's guns), your share of a police round's chance, the cans up
---   night career squads "loadouts off" | "pairs off" | "smoke off" | "lancers off" | "throws on"
+--   night career squads "loadouts off" | "pairs off" | "smoke off" | "lancers off" | "throws off"
 --                                  that switch, off or on, from here (a truck already outfitted keeps
 --                                  what it has)
 --   night career squads more       the two regular cars more, now, to where you stand
+--   night career squads "flame 12 on"   FLAME_BURN and FLAME_FLOOR, from here, for officers already out too
+--   night career squads "seed 12"  the next response's seed (the next truck outfitted is its first)
+--   night career squads "sample 5 12"   what a tier 5 response with seed 12 carries, and sends nothing
 function Squads.debug(d: { [string]: any })
 	d.squads = function(player: Player, arg: any): string
 		local K = T.K
@@ -952,8 +1033,44 @@ function Squads.debug(d: { [string]: any })
 			lancers = "LANCER_SWITCH",
 			throws = "SUPER_THROWS",
 		}
+		local n1, n2 = string.match(a, "^%a+%s+(%d+)%s*(%d*)")
 		if what and names[what] and (how == "on" or how == "off") then
 			(Squads :: any)[names[what]] = how == "on"
+		elseif what == "flame" and n1 and guns.FlamethrowerV2 then
+			local row = guns.FlamethrowerV2
+			row.burn = tonumber(n1) or row.burn
+			local floor = string.match(a, "(%a+)%s*$")
+			if floor == "on" or floor == "off" then
+				row.patch = floor == "on"
+			end
+			return string.format(
+				"the police flamethrower: %d hp a second in its stream, its floor fire %s",
+				row.burn,
+				if row.patch then "on" else "off"
+			)
+		elseif what == "seed" and n1 then
+			S.seed = math.clamp(tonumber(n1) or 1, 1, SEEDS)
+			return "the next response's seed: " .. tostring(S.seed)
+		elseif what == "sample" and n1 then
+			local tier = tonumber(n1) or 0
+			if not LIST[tier] then
+				return "tiers 3 to 5"
+			end
+			local seed = math.clamp(tonumber(n2) or rng:NextInteger(1, SEEDS), 1, SEEDS)
+			local first = seats(tier, 1, draw(tier, seed, {}))
+			local have = {}
+			for _, m in first do
+				have[m.gun] = true
+			end
+			local out = {}
+			for _, list in { first, seats(tier, 2, draw(tier, seed + 1, have)) } do
+				local names2 = {}
+				for _, m in list do
+					table.insert(names2, m.gun .. (if m.alt then "/" .. m.alt else ""))
+				end
+				table.insert(out, "[" .. table.concat(names2, " ") .. "]")
+			end
+			return string.format("tier %d seed %d: %s", tier, seed, table.concat(out, " "))
 		elseif what == "more" then
 			local r = K.rootOf(player)
 			if not r then
@@ -978,7 +1095,7 @@ function Squads.debug(d: { [string]: any })
 				table.insert(
 					rows,
 					string.format(
-						"#%d tier %d %s%s %s %d/%d [%s]",
+						"#%d tier %d %s%s %s %d/%d%s [%s]",
 						u.id,
 						tierOf(v),
 						if v.half == 2 then "second" else "first",
@@ -986,6 +1103,7 @@ function Squads.debug(d: { [string]: any })
 						u.state,
 						T.alive(v),
 						#v.crew,
+						if v.seed then " seed " .. tostring(v.seed) else "",
 						table.concat(list, " ")
 					)
 				)
