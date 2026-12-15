@@ -32,8 +32,10 @@
 --     trick  Spin | Whip | Flip: player attr CareerScooterTrick = "<kind>:<dir>:<n>", so every
 --            client plays it (the tailwhip's deck, a quiet whoosh). Which one is the client's
 --            call (since 2026-12-14 Space in the air only: the spin, or off a height the flip
---            first; no whip: shared Nights/Career's SCOOTER_TRICKS_SIMPLE). Nothing's checked
---            here but the kind and the pace of them: a trick hurts nobody.
+--            first; no whip: shared Nights/Career's SCOOTER_TRICKS_SIMPLE; since 2026-12-15
+--            Space again mid-trick is the other one, taking over from the first:
+--            SCOOTER_TRICK_CHAIN, and each client blends them as they reach it). Nothing's
+--            checked here but the kind and the pace of them (TRICK_EVERY): a trick hurts nobody.
 --     light  the headlight's next step: high → medium → off → high.
 --     off    folded away (the client's own reasons: water).
 --     report the rider's own speedo (asked for by `career scooter speed`: player attr
@@ -109,6 +111,10 @@ local PEAK_FALL = 30 -- studs/s a second: how fast that best is forgotten
 local STILL = 5 -- studs/s: under this it's standing (the 0 of `career scooter speed`'s 0 to 50)
 local FAST = TOP - 1 -- ...and from this the speedo reads 50
 local DEBUG = "CareerScooterDebug" -- player attr: the rider's client reports its speedo (`career scooter speed`)
+-- s between two tricks passed on to everyone. (A chain's come 0.3 s apart at the least, the
+-- client's CHAIN.gap: with SCOOTER_TRICK_CHAIN a little room for the wire, or the second of two
+-- sent 0.3 s apart and arriving 0.24 s apart was dropped and nobody else saw it.)
+local TRICK_EVERY = if Shared.ScooterTrickChain then 0.2 else 0.25
 local NOISE_EVERY = 0.5
 local WHINE_MIN, WHINE_MAX = 14, 42 -- the whine's noise radius, crawling / flat out
 local CRASH_NOISE = 60
@@ -1105,7 +1111,7 @@ function Scooter.onRequest(player: Player, value: any): boolean?
 		dismount(player, "off")
 	elseif act == "trick" then
 		local kind = value.kind
-		if (kind == "Spin" or kind == "Whip" or kind == "Flip") and t - (lastTrick[player] or -99) >= 0.25 then
+		if (kind == "Spin" or kind == "Whip" or kind == "Flip") and t - (lastTrick[player] or -99) >= TRICK_EVERY then
 			lastTrick[player] = t
 			r.trickN += 1
 			player:SetAttribute(TRICK, string.format("%s:%d:%d", kind, if value.dir == -1 then -1 else 1, r.trickN))
@@ -1341,7 +1347,10 @@ local function info(p: Player): string
 	)
 	table.insert(
 		lines,
-		if Shared.ScooterTricksSimple
+		if Shared.ScooterTrickChain
+			then "keys: click on/off · Space jump, again in the air (pad A) the trick: a spin, or off a height (the ground 3 studs or more below where the wheels stood) a backflip first, once each time off the ground · Space again mid-trick (one going round, or come round in the last quarter of a second): the other one, taking over from the first, 0.3 s after it started at the soonest · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
+			elseif
+				Shared.ScooterTricksSimple
 			then "keys: click on/off · Space jump, again in the air (pad A) the trick: a spin, or off a height (the ground 3 studs or more below where the wheels stood) a backflip first, once each time off the ground · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
 			else "keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
 	)

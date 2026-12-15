@@ -24,6 +24,16 @@ local Economy = require(script.Parent.Parent.Economy)
 -- below, and the server's `career scooter info`. `false`: as it was, Q / Z / R (the pad's Y / X /
 -- B, the touch buttons) spin, whip and flip in the air and Space in the air only spins.
 local SCOOTER_TRICKS_SIMPLE = true
+-- The scooter's tricks, chained (2026-12-15, the owner: "when i press space while jumped on my
+-- scooter, that should count as doing a trick, and any jump i hit while doing that should cause
+-- the transition to the other trick"). Space pressed again while a trick's still going round (or
+-- has only just come round) goes straight into the other one, the spin into the backflip and the
+-- backflip into the spin, from wherever the first has got to; and a press in the first moments
+-- off the ground counts, where it used to be lost. The one switch for it (client Career/Scooter:
+-- CHAIN), the words in the shop and on the hotbar below and the server's `career scooter info`.
+-- It builds on SCOOTER_TRICKS_SIMPLE (off with it). `false`: as it was, a press mid-trick does
+-- nothing and the next trick waits for the first to come round.
+local SCOOTER_TRICK_CHAIN = true
 
 -- The rotor pack (2026-12-14, the owner: "also another cool thing the player might buy, like the
 -- scooter, is a backpack with a helicopter propeller and you can use it to fly like the pure oxygen
@@ -900,7 +910,10 @@ local GEAR = {
 		name = "Electric scooter",
 		desc = "Folds flat at your side. Click to ride: faster than the car, but no trunk. Space jumps; "
 			.. (
-				if SCOOTER_TRICKS_SIMPLE
+				if SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN
+					then "Space again in the air is a trick: a spin, or a backflip first off something high. Space again mid-trick goes into the other one."
+					elseif
+						SCOOTER_TRICKS_SIMPLE
 					then "Space again in the air is a trick: a spin, or a backflip first off something high."
 					else "in the air Space again, Q, Z or R tries a trick. Land it clean or you're thrown."
 			),
@@ -2215,7 +2228,10 @@ return {
 		CareerScooter = {
 			Icon = "🛴",
 			Name = "SCOOTER",
-			Hint = if SCOOTER_TRICKS_SIMPLE
+			Hint = if SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN
+				then "Click: ride · again: fold it · Space: jump, in the air: spin or backflip, again mid-trick: the other · mid-trick you bounce off walls · Shift drift · F light"
+				elseif
+					SCOOTER_TRICKS_SIMPLE
 				then "Click: ride · again: fold it · Space: jump, in the air: spin (off a height: a backflip first) · mid-trick you bounce off walls · Shift drift · F light"
 				else "Click: ride · again: fold it · Space: jump, in the air: spin · Q spin, Z whip, R flip · mid-trick you bounce off walls · Shift drift · F light",
 			Attr = "CareerTool_Scooter",
@@ -2319,6 +2335,7 @@ return {
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
+	ScooterTrickChain = SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN, -- (Space mid-trick: the other trick)
 	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
 	PoliceTasers = POLICE_TASERS, -- (tiers 1 and 2 carry a taser: server Career/Taser)
 	Town = TOWN, -- (the night's own ground: the box a flight is kept in)

@@ -14,7 +14,10 @@
 --     button) is the trick, and the only one (TRICKS_SIMPLE, 2026-12-14): it spins it round. Off
 --     something high (the ground under you FLIP_DROP or more below where the wheels last stood:
 --     a roof, the truck's box, a car, a ledge) the first press flips it backward instead, once
---     in each time off the ground, and the next spins it (airTrick). (With TRICKS_SIMPLE off, as
+--     in each time off the ground, and the next spins it (airTrick). Space again mid-trick (one
+--     still going round, or only just come round) goes straight into the other one, the spin into
+--     the backflip and the backflip into the spin, from wherever the first has got to: it keeps
+--     coming round under the new one (CHAIN, 2026-12-15). (With TRICKS_SIMPLE off, as
 --     it was: Space in the air spins it, Q / Y spins it too, Z / X whips the deck round under
 --     your feet, R / B flips it backward.) A trick holds you up while it goes round
 --     (a kick up of POP as it starts, then hardly sinking: FLOAT seconds of that in each time off
@@ -165,6 +168,27 @@ local TRICKS_SIMPLE = Shared.ScooterTricksSimple == true
 -- car's roof 5.6, the truck's cab 9, a porch roof 10.4, the truck's roof 12.3.
 local FLIP_DROP = 3 -- studs: off the truck's box and anything higher, not off a porch or a kerb
 local FLIP_STOOD = 2.6 -- studs under the wheels the ground they stand on is looked for (a humanoid's own floor: 2.5)
+-- The tricks chained (2026-12-15, the owner: "when i press space while jumped on my scooter, that
+-- should count as doing a trick, and any jump i hit while doing that should cause the transition
+-- to the other trick"). Two things, on shared Nights/Career's SCOOTER_TRICK_CHAIN (false: as it
+-- was, a press mid-trick does nothing and a press in a jump's first moments is lost).
+-- Space pressed mid-trick (one going round, or come round within WALL_TRICK_AFTER: the same
+-- "mid-trick" a wall goes by) starts the other one there and then, a spin into the backflip and
+-- the backflip into a spin. The first keeps coming round under the new one and their turns add
+-- up (bodyTurn), so nothing snaps back upright and nothing jumps; everyone else sees the same
+-- (readTrick). The new one gets no kick up of its own (POP) and no time of its own held up:
+-- FLOAT is one budget for each time off the ground, as it was, so a chain stays up no longer
+-- than tricks one after the other did. Land mid-chain and every trick in it whips the rest of
+-- the way round. Without the air for a backflip (FLIP_AIR) it's another spin, the same way round.
+-- And a press that can't be answered the instant it comes is kept, not lost: in the first
+-- moments off the ground (into a jump the humanoid's floor still reads as ground for 0.05 s,
+-- then the 0.04 s after take-off: a quick double tap of Space did nothing), or sooner than `gap`
+-- after the last trick started.
+local CHAIN = {
+	on = TRICKS_SIMPLE and Shared.ScooterTrickChain == true,
+	gap = 0.3, -- s from one trick's start to the next one's in a chain, at the least (the server passes one on every 0.2 s)
+	keep = 0.3, -- s a press is kept for, waiting for that or for the wheels to be seen off the ground
+}
 local JUMP_TAP = 0.2 -- s since a phone's jump button last asked: a new press of it
 local MOUNT_GRACE = 0.3 -- s after getting on before a dead stop counts as a crash
 local LAND_GRACE = 0.15 -- ...and after a landing
@@ -453,7 +477,8 @@ end
 
 -- Views: every rider (and carrier), every client --------------------------------------------------
 
-type Trick = { kind: string, dir: number, t0: number, time: number, n: number?, landing: number? }
+-- (`prev`: the trick this one took over from, still coming round under it: CHAIN.)
+type Trick = { kind: string, dir: number, t0: number, time: number, n: number?, landing: number?, prev: Trick? }
 
 type View = {
 	p: Player,
@@ -528,6 +553,8 @@ local me = {
 	wallWant = -99, -- (os.clock() of the last press of Space: a kick off a wall is wanted, WALL_EARLY)
 	wallAt = -99, -- (the last kick)
 	trickEnd = -99, -- (os.clock() the last trick came round in the air: WALL_TRICK_AFTER)
+	lastKind = nil :: string?, -- (...and which it was, this time off the ground: CHAIN)
+	want = nil :: number?, -- (os.clock() of a press of Space no trick has answered yet: CHAIN.keep)
 	wallTrick = nil :: { kind: string, dir: number, at: number }?, -- (its spin or flip, owed once in the air)
 	camOwed = 0, -- (rad the view still has to come round after a kick)
 	slip = 0, -- (rad the body's turned past the heading: a drift's tail)
@@ -544,12 +571,54 @@ local function trickU(tr: Trick, t: number): number
 	return (t - tr.t0) / tr.time
 end
 
+-- How far round a trick is with the ones it took over from counted in (CHAIN: `prev`): the least
+-- of them, so it's round when they all are. (Nothing under it: trickU.)
+local function chainU(tr: Trick, t: number): number
+	local u = trickU(tr, t)
+	local under = tr.prev
+	while under do
+		u = math.min(u, trickU(under, t))
+		under = under.prev
+	end
+	return u
+end
+
+-- A chain's tail let go, before another trick goes on top of `tr`: everything under the deepest
+-- trick still going round (those have come round: no turn left in them).
+local function trim(tr: Trick, t: number)
+	local last = tr
+	local under = tr.prev
+	while under do
+		if trickU(under, t) < 1 then
+			last = under
+		end
+		under = under.prev
+	end
+	last.prev = nil
+end
+
 -- The turn the whole rider and scooter take (the root's space): the lean, then the trick.
 local function bodyTurn(v: View, t: number): CFrame
 	local ground = Vector3.new(0, -v.stand, 0)
 	local q = CFrame.new(ground) * CFrame.Angles(0, 0, v.lean) * CFrame.new(-ground)
 	local tr = v.trick
-	if tr then
+	if tr and tr.prev then
+		-- (CHAIN: one trick taken over from another. Every spin's turn added up and every flip's:
+		-- spun about its own upright, then flipped about the hips. A new trick starts at no turn
+		-- and a finished one is a whole turn, so nothing jumps as one starts or ends.)
+		local spin, flip = 0, 0
+		local link: Trick? = tr
+		while link do
+			local e = ease(trickU(link, t))
+			if link.kind == "Spin" then
+				spin += link.dir * 2 * math.pi * e
+			elseif link.kind == "Flip" then
+				flip += 2 * math.pi * e
+			end
+			link = link.prev
+		end
+		q = CFrame.new(FLIP_PIVOT) * CFrame.Angles(flip, 0, 0) * CFrame.new(-FLIP_PIVOT) * CFrame.Angles(0, spin, 0) * q
+	elseif tr then
 		local e = ease(trickU(tr, t))
 		if tr.kind == "Spin" then
 			q = CFrame.Angles(0, tr.dir * 2 * math.pi * e, 0) * q
@@ -862,7 +931,15 @@ local function readTrick(v: View, t: number)
 	if not time then
 		return
 	end
-	v.trick = { kind = kind :: string, dir = if tonumber(dir) == -1 then -1 else 1, t0 = t, time = time }
+	local tr: Trick = { kind = kind :: string, dir = if tonumber(dir) == -1 then -1 else 1, t0 = t, time = time }
+	local was = v.trick
+	if CHAIN.on and was and chainU(was, t) < 1 then
+		-- (Its last one's still going round here: this one's taken over from it, as on the
+		-- rider's own screen.)
+		trim(was, t)
+		tr.prev = was
+	end
+	v.trick = tr
 	deps.Audio.playAt("Swing", v.base, { Volume = 0.2, PlaybackSpeed = 0.85, RollOffMaxDistance = 40 })
 end
 
@@ -905,10 +982,12 @@ local function viewStep(v: View, dt: number, t: number, camPos: Vector3)
 	-- The wheels, the bar, the lean.
 	v.spin = (v.spin + v.speed * dt / WHEEL_R) % (2 * math.pi)
 	local tr = v.trick
-	if tr and trickU(tr, t) >= 1 then
+	if tr and chainU(tr, t) >= 1 then
 		v.trick = nil
 		tr = nil
-		if mine then
+		-- (CHAIN: left to drive, a frame on, which notes when it came round and which it was;
+		-- cleared here in the instant between the two, neither was.)
+		if mine and not CHAIN.on then
 			me.trick = nil
 		end
 	end
@@ -1019,7 +1098,9 @@ end
 
 local function hintText(): string
 	if TRICKS_SIMPLE then
-		local trick = "again in the air: spin, off a height a backflip first"
+		local trick = if CHAIN.on
+			then "again in the air: spin or backflip, again mid-trick: the other"
+			else "again in the air: spin, off a height a backflip first"
 		if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
 			return "A jump, " .. trick .. " · d-pad right light · RT fold it"
 		elseif Theme.isTouch() then
@@ -1124,24 +1205,43 @@ end
 
 local function tryTrick(kind: string, way: number?): boolean
 	local root, h = me.root, me.hum
-	if not me.active or me.sent or me.trick or not root or not h then
+	local t = os.clock()
+	local going = me.trick
+	if not me.active or me.sent or not root or not h then
 		return false
 	end
-	if not me.airborne or os.clock() - me.takeoffAt < 0.04 then
+	-- (One's going round: no other. CHAIN: this one takes over from it, CHAIN.gap after it started.)
+	if going and not (CHAIN.on and not going.landing and t - going.t0 >= CHAIN.gap) then
+		return false
+	end
+	if not me.airborne or t - me.takeoffAt < 0.04 then
 		return false
 	end
 	if kind == "Flip" and airLeft(root, standHeight(h, root)) + me.floatLeft < FLIP_AIR then
 		return false -- (not enough air for it: nothing happens)
 	end
 	local dir = way or (if me.steer < -0.2 then -1 else 1)
-	me.trick = { kind = kind, dir = dir, t0 = os.clock(), time = TRICK_TIME[kind] }
+	if going then
+		-- (CHAIN: what's still going round carries on under it. A spin over a spin goes its way.)
+		trim(going, t)
+		local under: Trick? = going
+		while under and kind == "Spin" and not way do
+			if under.kind == "Spin" and trickU(under, t) < 1 then
+				dir = under.dir
+				break
+			end
+			under = under.prev
+		end
+	end
+	me.trick = { kind = kind, dir = dir, t0 = t, time = TRICK_TIME[kind], prev = going }
 	if kind == "Flip" then
 		me.flipped = true -- (this time off the ground's one: airTrick)
 	end
 	-- The kick up as it starts: on the way down, the fall stops here (drive holds you up from
 	-- now). Not once FLOAT's spent, and not out of a drop that's already too hard to ride out.
+	-- (Nor taking over from a trick, CHAIN: that one's holding you up already.)
 	local v = root.AssemblyLinearVelocity
-	if me.floatLeft > 0 and me.fallMax <= LAND_HARD and v.Y < POP then
+	if not going and me.floatLeft > 0 and me.fallMax <= LAND_HARD and v.Y < POP then
 		root.AssemblyLinearVelocity = Vector3.new(v.X, POP, v.Z)
 	end
 	send({ act = "trick", kind = kind, dir = dir })
@@ -1170,14 +1270,35 @@ local function airTrick(root: BasePart): string
 end
 
 -- Space in the air (the pad's A, a phone's jump button): the trick. True if one started.
-local function airPress(): boolean
-	local root = me.root
+-- CHAIN: mid-trick (one going round, or come round within WALL_TRICK_AFTER) it's the other one
+-- than that. And off the ground with no trick able to start this instant (the first moments of
+-- a jump, or sooner than CHAIN.gap after the last one started), the press is kept: drive asks
+-- again (`again`) each frame until one starts, you're down, or CHAIN.keep is up. True as well
+-- for a press kept in the air (the key's sunk); kept in a jump's first moments, when the client
+-- hasn't seen the wheels leave the ground yet, it's passed on as it always was.
+local function airPress(again: boolean?): boolean
+	local root, hum = me.root, me.hum
 	local kind = "Spin"
-	if TRICKS_SIMPLE and me.active and root and me.airborne and not me.trick then
+	local going = me.trick
+	local was = if going then going.kind elseif os.clock() - me.trickEnd <= WALL_TRICK_AFTER then me.lastKind else nil
+	if CHAIN.on and me.active and me.airborne and was then
+		kind = if was == "Flip" then "Spin" else "Flip"
+	elseif TRICKS_SIMPLE and me.active and root and me.airborne and not going then
 		kind = airTrick(root)
 	end
 	-- (Off a height but without the air left for a flip: the spin.)
-	return tryTrick(kind) or (kind == "Flip" and tryTrick("Spin"))
+	if tryTrick(kind) or (kind == "Flip" and tryTrick("Spin")) then
+		me.want = nil
+		return true
+	end
+	if CHAIN.on and not again and me.active and hum then
+		local st = hum:GetState()
+		if me.airborne or st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
+			me.want = os.clock()
+			return me.airborne
+		end
+	end
+	return false
 end
 
 -- (Defined with the look-ahead, below: the solid upright face a kick would go off.)
@@ -1309,6 +1430,7 @@ local function startRide(c: Model, h: Humanoid, root: BasePart)
 	me.groundY = solidUnder(root, 250) or (root.Position.Y - standHeight(h, root))
 	me.flipped = false
 	me.trick = nil
+	me.lastKind, me.want = nil, nil
 	h.AutoRotate = false
 	h:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
 	if deps.Controls and deps.Controls.isCrouching() then
@@ -1750,10 +1872,21 @@ local function drive(dt: number)
 		deps.Controls.setCrouch(false)
 	end
 	local tr = me.trick
-	if tr and trickU(tr, os.clock()) >= 1 then
+	if tr and chainU(tr, os.clock()) >= 1 then
 		me.trick = nil -- (round: another can start)
 		if me.airborne and not tr.landing then
 			me.trickEnd = os.clock()
+			me.lastKind = if CHAIN.on then tr.kind else nil
+		end
+	end
+	-- (CHAIN: a press of Space that's been kept, airPress. Asked again while you're off the ground.)
+	local wanted = me.want
+	if wanted then
+		local off = me.airborne or st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping
+		if not off or os.clock() - wanted > CHAIN.keep then
+			me.want = nil
+		else
+			airPress(true)
 		end
 	end
 	-- Throttle, brake, bar. (Keys read 1; a stick's forward travel reads all of it from FULL_STICK:
@@ -1944,6 +2077,7 @@ local function afterPhysics()
 			me.fallMax = 0
 			me.floatLeft = FLOAT
 			me.flipped = false
+			me.lastKind = nil
 		end
 		me.fallMax = math.max(me.fallMax, -v.Y)
 	elseif me.airborne then
@@ -1956,9 +2090,13 @@ local function afterPhysics()
 			thrown("bail", { fall = me.fallMax })
 			return
 		end
-		if tr and not tr.landing then
-			tr.landing = trickU(tr, t)
-			tr.t0 = t
+		-- (CHAIN: and every trick still coming round under it.)
+		while tr do
+			if not tr.landing then
+				tr.landing = trickU(tr, t)
+				tr.t0 = t
+			end
+			tr = tr.prev
 		end
 		if me.fallMax > 30 then
 			deps.Audio.playAt("CareerClank", root, {
@@ -2166,7 +2304,8 @@ function Scooter.init(ctx: any)
 	-- most), a number a wait of that many seconds, "space" a press of Space in the air
 	-- (airPress), "others" your own scooter posed as everyone else's is from here on, its tricks
 	-- read from the attr as they reach this client (again: as your own). What each press started
-	-- is left in this client's own player attr CareerScooterPressed, "<n>:<kind>" or "<n>:no".)
+	-- is left in this client's own player attr CareerScooterPressed: "<n>:<kind>", "<n>:kept"
+	-- (CHAIN: no trick yet, the press is kept) or "<n>:no".)
 	Net.Event.OnClientEvent:Connect(function(kind: string, words: any)
 		if kind ~= "ScooterPress" or typeof(words) ~= "string" then
 			return
@@ -2209,7 +2348,7 @@ function Scooter.init(ctx: any)
 					local now = me.trick
 					player:SetAttribute(
 						"CareerScooterPressed",
-						n .. ":" .. (if now and now ~= was then now.kind else "no")
+						n .. ":" .. (if now and now ~= was then now.kind elseif me.want then "kept" else "no")
 					)
 				end
 			end
