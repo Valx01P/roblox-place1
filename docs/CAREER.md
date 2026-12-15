@@ -5935,3 +5935,31 @@ switch.
   by bolts, 5 by arcs). Seen in the lead's window: the discharge fills the view ahead with
   kinked white bolts (picture). Not tried: a strike beyond 55 studs, the switch on with
   the split off or the reverse. `false`: 55 studs, 5 bolts, as it was.
+- **The Tesla gun taps bolts and charges its discharge** (`TESLA_TAP = true`,
+  `src/shared/Nights/Career.luau`, numbers `TESLA_TAPS`; lead, 2026-12-14). The owner: "also
+  the tesla gun should shoot lighting bolts regularly and faster, but if charged, by holding
+  the click and releasing it, then it releases the multi-shot one like we have now". Till
+  now every click charged a beat (0.3 s) and threw the whole discharge, and a held button
+  repeated it every 0.75 s. Now: a click throws one bolt down your aim at once (the row's
+  `Tap` laid over it and run through the same `tesla`: 1 bolt, 1.5 degrees of scatter, 5
+  stretches with gentle knees so it gets where it is aimed, a side bolt off a knee 3 times
+  in 10, its 3 arcs where it strikes, a smaller flash, crack and kick), as fast as you
+  click down to 0.2 s apart. Keep the button down after the click and, 0.18 s on, the
+  client tells the server (`hold`): the coil's blue builds for everyone over the rest of
+  `ChargeUp` (0.8 s) and stands full. Let go once it is full and the client asks for the
+  discharge (`burst`, with where you are looking then): the whole wild one, as it was; let
+  go sooner (`release`) and the blue goes out with nothing more. Held, it does not repeat
+  (`Hold = math.huge`): the hold is the charge. The server holds a discharge to 0.8 s after
+  the click that began it, less 0.15 s for the wire, with the gun still in hand. To one
+  who is not a tester the cell is 12 bolts now (4 discharges before) and 72 a job (24),
+  and a discharge takes 3 more than the click's own one (`Gun.spend`, new in
+  `src/server/Gun.luau`); short of them it clicks dry. Seen in the lead's window: taps
+  read one "tesla bolts" each (5 of 5 when read one at a time) and no discharge; held
+  0.4 s: one bolt, no discharge; held 1.2 s: one bolt and "tesla discharges held for 1";
+  held 3 s: one bolt and one discharge at the letting go, none while held; the picture
+  mid-hold has the coil white-blue and the truck beside the test player lit blue; the
+  console was clean. To know: every bolt floors a person as a discharge's does, so tapped
+  at one target it holds them down. Not tried: a real mouse or a pad, the cell's counting
+  for one who is not a tester (the lead's test player has endless cells), a second
+  player's view of the glow, the brawl, the switch off. `false`: every click charges and
+  throws the whole discharge and a held button repeats it, as it was.
