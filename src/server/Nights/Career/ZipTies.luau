@@ -3,14 +3,24 @@
 -- may too) can be tied up while they're knocked out, cowering in a corner, or frozen in fear:
 -- hold E for TIE_TIME ("Tie up") within REACH of them. It uses one of your zip ties (A's gear:
 -- Game.CareerGear.spend(player, "ZipTie", 1)). Tied, they sit on the floor with their wrists
--- behind their back for the rest of the heist: they can't move or call, and knocked over they
--- end up sitting tied again. They can still be killed (the body stays). The prompt only shows on
--- the screens of players who have zip ties (client People).
+-- behind their back: they can't move or call, and knocked over they end up sitting tied again.
+-- They can still be killed (the body stays). The prompt only shows on the screens of players who
+-- have zip ties (client People).
+-- A tie holds for LAST seconds (2026-12-15, the owner: "when we ziptie them there should also be a
+-- timer, zip ties should only last a minute and a half"). The time left counts down over them
+-- (client WakeTimers reads the tag TieTimer and the attributes TieAt, on the server's clock, and
+-- TieFor), and when it's up they work the tie loose and get up: the bands are gone, they're
+-- nobody's to hold any more and their part is told (handlers.onFreed: a resident hides again and
+-- dials if you're still there, a guard is after you and radios it in). They can be tied again
+-- with another tie. TIES_LAST = false: tied for the rest of the heist, as it was, and no timer.
 --
---   ZipTies.register(model, { canTie = (player?) -> boolean, onTied = (player) -> () })
+--   ZipTies.register(model, { canTie = (player?) -> boolean, onTied = (player) -> (),
+--                             onFreed = ((player?) -> ())? })   (player: whoever tied them)
 --   ZipTies.isTied(model) -> boolean · ZipTies.tie(model, player?) (no tie spent: scripted use)
 --   ZipTies.clear() · ZipTies.stop()     heist over
 --   ZipTies.debug(d)                     night debug: ties [n] (lists the tied; gives you n ties)
+--                                        · ties near (the nearest who can be is tied by you, no tie
+--                                        spent) · ties soon (every tie gives in 5 seconds)
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,6 +37,9 @@ local kit = Residents.kit
 local ZipTies = {}
 
 local TIE_TIME = 1.5
+local TIES_LAST = true -- (false: a tie holds for the rest of the heist, as it did)
+local LAST = 90 -- seconds a tie holds ("a minute and a half")
+local TIMER_TAG = "TieTimer" -- (client WakeTimers counts it down over them)
 local REACH = 5 -- (the prompt's reach; the server allows a little more)
 local PROMPT_TAG = "CareerTiePrompt" -- (client People shows it only to players with zip ties)
 local GEAR_ID = "ZipTie"
@@ -42,6 +55,7 @@ type Entry = {
 	tied: boolean,
 	seat: Seat?,
 	by: Player?,
+	untilT: number?, -- (os.clock() at which the tie gives: TIES_LAST)
 }
 
 local Game: any = nil
@@ -152,6 +166,19 @@ local function seatDown(e: Entry)
 	kit.pose(e.model, { tied = true })
 end
 
+-- The countdown's marks, for whoever watches (client WakeTimers): `seconds` from now, or nil for none.
+local function mark(model: Model, seconds: number?)
+	if seconds then
+		model:SetAttribute("TieFor", seconds)
+		model:SetAttribute("TieAt", workspace:GetServerTimeNow() + seconds)
+		CollectionService:AddTag(model, TIMER_TAG)
+	elseif model:GetAttribute("TieAt") ~= nil then
+		CollectionService:RemoveTag(model, TIMER_TAG)
+		model:SetAttribute("TieAt", nil)
+		model:SetAttribute("TieFor", nil)
+	end
+end
+
 local function tie(e: Entry, by: Player?)
 	if e.tied then
 		return
@@ -160,6 +187,10 @@ local function tie(e: Entry, by: Player?)
 	e.by = by
 	removePrompt(e)
 	e.model:SetAttribute("Tied", true)
+	if TIES_LAST then
+		e.untilT = os.clock() + LAST
+		mark(e.model, LAST)
+	end
 	local onTied = e.handlers.onTied
 	if type(onTied) == "function" then
 		local ok, err = pcall(onTied, by)
@@ -175,6 +206,38 @@ local function tie(e: Entry, by: Player?)
 		{ Volume = 0.75, PlaybackSpeed = 1.55, RollOffMinDistance = 4, RollOffMaxDistance = 40 }
 	)
 	seatDown(e) -- (silent: a building's people say only "Help!" and "What was that?")
+end
+
+-- The tie's given (LAST seconds on): the bands off, up off the floor, and their part's told. Only
+-- called on someone alive and on their feet (well, sat): see entryTick.
+local function free(e: Entry)
+	local model, by = e.model, e.by
+	e.tied = false
+	e.by = nil
+	e.untilT = nil
+	model:SetAttribute("Tied", nil)
+	mark(model, nil)
+	for _, handName in { "LeftHand", "RightHand" } do
+		local hand = model:FindFirstChild(handName)
+		local b = hand and hand:FindFirstChild("ZipTie")
+		if b then
+			b:Destroy()
+		end
+	end
+	Bystanders.setPose(model, "stand") -- (off the seat, on their feet)
+	kit.pose(model, {})
+	if e.seat then
+		e.seat:Destroy()
+		e.seat = nil
+	end
+	kit.sfx("CareerZip", e.root, { Volume = 0.5, PlaybackSpeed = 0.8, RollOffMinDistance = 4, RollOffMaxDistance = 40 })
+	local onFreed = e.handlers.onFreed
+	if type(onFreed) == "function" then
+		local ok, err = pcall(onFreed, if by and by.Parent then by else nil)
+		if not ok then
+			warn("[ZipTies] onFreed:", err)
+		end
+	end
 end
 
 local function tryTie(e: Entry, player: Player)
@@ -232,6 +295,7 @@ local function forget(model: Model)
 	end
 	entries[model] = nil
 	removePrompt(e)
+	mark(model, nil)
 	if e.seat then
 		e.seat:Destroy()
 		e.seat = nil
@@ -246,6 +310,7 @@ local function entryTick(e: Entry)
 	end
 	if Bystanders.isDead(model) then
 		removePrompt(e)
+		mark(model, nil) -- (no countdown over a body)
 		if e.seat then
 			e.seat:Destroy()
 			e.seat = nil
@@ -253,9 +318,14 @@ local function entryTick(e: Entry)
 		return
 	end
 	if e.tied then
+		local down = Bystanders.isDown(model)
+		if e.untilT and os.clock() >= e.untilT and not down then
+			free(e) -- (time's up; one who's out cold at that moment is free once they stir)
+			return
+		end
 		-- (Knocked over and up again: sat back down, still tied.)
 		local h = model:FindFirstChildOfClass("Humanoid")
-		if h and not Bystanders.isDown(model) and (h.SeatPart == nil or h.SeatPart ~= e.seat) then
+		if h and not down and (h.SeatPart == nil or h.SeatPart ~= e.seat) then
 			seatDown(e)
 		end
 		return
@@ -284,6 +354,7 @@ function ZipTies.register(model: Model, handlers: { [string]: any })
 		tied = false,
 		seat = nil,
 		by = nil,
+		untilT = nil,
 	}
 	model.Destroying:Connect(function()
 		forget(model)
@@ -318,19 +389,57 @@ end
 
 function ZipTies.describe(): string
 	local tied, ready = 0, 0
+	local soonest = math.huge
 	for _, e in entries do
 		if e.tied then
 			tied += 1
+			if e.untilT then
+				soonest = math.min(soonest, e.untilT - os.clock())
+			end
 		elseif e.prompt then
 			ready += 1
 		end
 	end
-	return string.format("%d tied · %d could be (down, cowering or frozen)", tied, ready)
+	return string.format(
+		"%d tied%s · %d could be (down, cowering or frozen)",
+		tied,
+		if soonest < math.huge then string.format(" (the first gives in %.0f s)", soonest) else "",
+		ready
+	)
 end
 
 -- Night debug: `career ties` lists them; `career ties 5` gives you five.
 function ZipTies.debug(d: { [string]: any })
 	d.ties = function(player: Player?, arg: any): string
+		local a = string.lower(tostring(arg or ""))
+		if a == "near" and player then
+			-- (the nearest who can be tied right now is, by `player`, without spending one)
+			local pr = kit.rootOf(player)
+			local best, bestD = nil, math.huge
+			for _, e in entries do
+				local ok, can = pcall(e.handlers.canTie, nil)
+				local dd = if pr then (e.root.Position - pr.Position).Magnitude else 0
+				if ok and can == true and not e.tied and not Bystanders.isDead(e.model) and dd < bestD then
+					best, bestD = e, dd
+				end
+			end
+			if not best then
+				return "nobody can be tied · " .. ZipTies.describe()
+			end
+			tie(best, player)
+			return string.format("tied %s, %.0f studs off · %s", best.model.Name, bestD, ZipTies.describe())
+		end
+		if a == "soon" then
+			local n = 0
+			for _, e in entries do
+				if e.tied and e.untilT then
+					e.untilT = os.clock() + 5
+					mark(e.model, 5)
+					n += 1
+				end
+			end
+			return string.format("%d ties give in 5 s · %s", n, ZipTies.describe())
+		end
 		local n = tonumber(arg)
 		if player and n and n > 0 then
 			give(player, math.floor(n))

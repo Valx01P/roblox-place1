@@ -2734,6 +2734,18 @@ local function spawnOne(home: Home, pick: Pick, mine: number)
 			kit.halt(r.walker)
 			Bystanders.setScripted(model, true)
 		end,
+		-- The tie's given (Career/ZipTies' LAST): as one who's come round, shaken. They hide where
+		-- they are, and if you're still there they dial again.
+		onFreed = function()
+			if r.state ~= "Tied" then
+				return
+			end
+			kit.cameRound(r) -- ("Help!" is theirs to cry at once)
+			Bystanders.setScripted(model, true)
+			r.calmAt = os.clock() + 25
+			r.corner = nil
+			cower(r)
+		end,
 	})
 end
 

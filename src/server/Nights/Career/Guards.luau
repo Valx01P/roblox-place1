@@ -1295,6 +1295,26 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 			draw(me, false)
 			kit.halt(me.walker)
 		end,
+		-- The tie's given (Career/ZipTies' LAST): he's up, he knows who did it, and he calls it in
+		-- (tied, he couldn't). He looks about where he is, pistol out; on sight of them it's a fight.
+		onFreed = function(by: Player?)
+			if me.state ~= "Tied" then
+				return
+			end
+			local t = os.clock()
+			kit.cameRound(me)
+			if by then
+				site.hostile[by] = true
+			end
+			me.target = by
+			me.goal = nil
+			me.searchUntil = t + SEARCH_TIME
+			setState(me, "Search")
+			draw(me, true)
+			if t - site.radioedAt > RADIO_GAP then
+				radio(me, t)
+			end
+		end,
 	})
 end
 
