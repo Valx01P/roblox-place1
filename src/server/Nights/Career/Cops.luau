@@ -184,6 +184,9 @@ Cops.Tiers = require(script.Parent.CopTiers)
 -- should be able to get to you, any kind of building"). Its switch, COPS_INDOORS, is at that
 -- file's top; every hook below asks Cops.Indoor.ON first. A field, as Cops.Tiers is.
 Cops.Indoor = require(script.Parent.CopsIndoor)
+-- 2026-12-15: the police out of the walls (Career/CopsWalls; the owner: "in the police station, i
+-- still see arms and guns going through walls"). Its switch, COPS_OFF_WALLS, is at that file's top.
+Cops.Walls = require(script.Parent.CopsWalls)
 
 -- 2026-12-15: a police car on the road stops for someone who killed an officer a moment ago
 -- (Career/Intercept; the owner: "it'd make sense if you killed a cop, and they see you while
@@ -4799,6 +4802,22 @@ local function arm(o: Officer, t: number)
 			and not p:GetAttribute("CareerDowned")
 			and (o.state == "Pursue" or o.state == "Hunt" or o.state == "Look")
 		)
+	if Cops.Walls.ON then
+		-- (COPS_OFF_WALLS: up only at someone he has in sight, held in for one he's lost and at a
+		-- door he's opening; where he stands, his body, and his gun's length while it's up, off
+		-- every wall.)
+		local nav = (o :: any).nav
+		local seen = debugAim
+			or t - o.creepAt < AIM_AFTER_CREEP
+			or (o.state == "Pursue" and t - o.lastSeenAt < Cops.Walls.SEEN and not (nav and nav.gate))
+		Armed.aim(o.model, up, nil, not seen)
+		-- (Stood, not walking: on his way somewhere he's left to his path. Governed at a walk he
+		-- braked at every doorway he came at from one side, and at the door he was about to open.)
+		if flat(o.humanoid.WalkToPoint - o.root.Position).Magnitude < 1.5 then
+			Cops.Walls.govern(o.model, o.humanoid, o.root, up and seen)
+		end
+		return
+	end
 	Armed.aim(o.model, up)
 end
 
@@ -5846,6 +5865,10 @@ function Cops.debug(d: { [string]: any })
 		-- (career cops indoor ...: Career/CopsIndoor's test bench.)
 		if string.sub(string.lower(tostring(arg or "")), 1, 6) == "indoor" then
 			return Cops.Indoor.debug(player, arg)
+		end
+		-- (career cops walls [on|off]: Career/CopsWalls.)
+		if string.sub(string.lower(tostring(arg or "")), 1, 5) == "walls" then
+			return Cops.Walls.debug(arg)
 		end
 		return Cops.describe()
 	end

@@ -73,6 +73,9 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
+-- (COPS_OFF_WALLS, 2026-12-15, the owner: "i still see arms and guns going through walls": a gun
+-- held in, not up, at a wall. The switch and the rule are Career/CopsWalls'.)
+local Walls = require(script.Parent.CopsWalls)
 
 local Armed = {}
 
@@ -149,6 +152,9 @@ local POLE_RIGHT = Vector3.new(0.6, -1, 0)
 local POLE_LEFT = Vector3.new(-0.3, -1, 0)
 local PITCH = math.rad(35) -- the most he tips it up or down at what he's shooting
 local PITCH_STEP = math.rad(4) -- (a new pitch closer than this to the last isn't worth new welds)
+-- (COPS_OFF_WALLS: a gun held in, `solve`'s `low`.)
+local LOW_PULL, LOW_PULL_LONG = 0.45, 0.8
+local LOW_DOWN, LOW_UP = math.rad(60), math.rad(75)
 -- The grip in the right hand: just in from the fingers' end (the hand's -Y), the slide along the
 -- top of the fist (the hand's -Z), so it points wherever the forearm does (server/Gun's frame).
 local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0)
@@ -192,6 +198,7 @@ type Gun = {
 	aimed: boolean,
 	pitch: number,
 	held: CFrame?, -- (aimed: the grip frame in the torso's space, as the arms hold it)
+	low: boolean?, -- (COPS_OFF_WALLS: aimed, and held in: `solve`)
 }
 
 local guns: { [Model]: Gun } = setmetatable({}, { __mode = "k" }) :: any
@@ -972,10 +979,22 @@ end
 
 -- Both arms on the gun aimed at `pitch` (radians up): the joints' Transforms, and where the grip
 -- frame ends up in the torso's space. Nil when a joint's missing.
-local function solve(g: Gun, pitch: number): ({ [string]: CFrame }?, CFrame?)
+-- (COPS_OFF_WALLS, `low`: held in. Its grip where the hold has it, drawn back to LOW_PULL of the
+-- way out from him, and the barrel tipped about the grip: a long gun's up past his head, a
+-- pistol's down past his belt. Nothing of it more than a stud and a half ahead of his middle.)
+local function solve(g: Gun, pitch: number, low: boolean?): ({ [string]: CFrame }?, CFrame?)
 	local aim = CFrame.new(g.eye) * CFrame.Angles(pitch, 0, 0)
 	local hold = HOLD[g.kind] or HOLD.Pistol
 	local gun = aim * (CFrame.new(hold.Position * g.scale) * hold.Rotation)
+	if low then
+		local at = hold.Position * g.scale
+		local long = LONG[g.kind] ~= nil
+		aim = CFrame.new(g.eye)
+		gun = aim
+			* CFrame.new(at.X, at.Y, at.Z * (if long then LOW_PULL_LONG else LOW_PULL))
+			* CFrame.Angles(if long then LOW_UP else -LOW_DOWN, 0, 0)
+			* hold.Rotation
+	end
 	local pose: { [string]: CFrame } = {}
 	local right, up = aim.RightVector, aim.UpVector
 	local hand = reach(g.frames, "Right", gun * g.grip:Inverse(), right * POLE_RIGHT.X + up * POLE_RIGHT.Y, pose)
@@ -1115,6 +1134,8 @@ function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFram
 		held = nil,
 	}
 	worn[model] = g
+	-- (COPS_OFF_WALLS: how far ahead of him it reaches, held up. Career/CopsWalls.)
+	Walls.equip(model, length - (HOLD[kind] or HOLD.Pistol).Position.Z * k)
 	return true
 end
 
@@ -1122,7 +1143,9 @@ function Armed.draw(model: Model, seconds: number?)
 	drawn[model] = if seconds and seconds > 0 and sides[model] then os.clock() + seconds else nil
 end
 
-function Armed.aim(model: Model, on: boolean, at: Vector3?)
+-- (COPS_OFF_WALLS, `low`: up, and held in: Cops.arm, for someone he has no sight of. Held in as
+-- well, whoever asks, while a wall is inside its length ahead of him: Career/CopsWalls.)
+function Armed.aim(model: Model, on: boolean, at: Vector3?, low: boolean?)
 	local g = current(model)
 	if not g or not g.model.Parent or not model.Parent or Bystanders.isDown(model) then
 		return -- (down or dead: as he fell, it stays)
@@ -1140,11 +1163,18 @@ function Armed.aim(model: Model, on: boolean, at: Vector3?)
 		return
 	end
 	local pitch = if at then pitchTo(g, at) else g.pitch
-	if g.aimed and math.abs(pitch - g.pitch) < PITCH_STEP and (g.held == nil or Bystanders.holding(model)) then
+	local tuck = Walls.ON and (low == true or not Walls.fits(model, g.low == true))
+	if
+		g.aimed
+		and (g.low == true) == tuck
+		and math.abs(pitch - g.pitch) < PITCH_STEP
+		and (g.held == nil or Bystanders.holding(model))
+	then
 		return
 	end
-	local pose, held = solve(g, pitch)
+	local pose, held = solve(g, pitch, tuck)
 	g.aimed = true
+	g.low = tuck
 	g.pitch = pitch
 	g.held = if pose and Bystanders.hold(model, pose) then held else nil
 	g.weld.Part0 = g.hand
