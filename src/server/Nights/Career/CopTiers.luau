@@ -18,7 +18,8 @@
 --                  (SUPER_PURSUE) and seeing a little further (SUPER_SIGHT). Two carry miniguns;
 --                  one a flamethrower or (every other truck) a napalm launcher; one an automatic
 --                  rifle and grenades. They fight as a unit (Tactics, below): the miniguns pin
---                  from the front, the other two go round the sides. At most HEAVY_OUT such
+--                  from the front, the other two go round the sides, and none of them stands
+--                  still to do it (HEAVY_MOBILE, the elite's four as well). At most HEAVY_OUT such
 --                  units are out at once; SUPER_RESERVE more SUVs than Cops' pool come with them.
 --                  (The police helicopter first came with them. It comes with the elite now:
 --                  Helicopter.TIER.)
@@ -347,6 +348,32 @@ local FLANK_GIVE = 8 -- (...and this much nearer than that before he backs out t
 local COVER = true -- a pinning officer steps behind what's near between volleys (false: he stands)
 local COVER_REACH = 8 -- studs he'll go for it
 local COVER_MAX = 2.6 -- seconds out of sight at the most (Cops loses them after 4)
+-- Tiers 3 and 4 keep moving (HEAVY_MOBILE). 2026-12-14, the owner: "cops level 3 and above shouldnt
+-- just be standing by shooting you, they should be moving around or have combat strategies as
+-- they know you're hostile and they want to make it harder for themselves to get attacked by you
+-- or get killed as a group and they ideally want to flank you and whatever else". (Tier 5 already
+-- goes round on its rings: Career/Prism.) false: the minigun and the napalm stand at their place
+-- and fire from it, a flanker stands once he's round, everyone stands for his own volley, nobody
+-- minds a grenade or how near the next man is, one who's lost sight of them waits at his place,
+-- and out of the truck they stand tripped beside it a moment as every officer does: the tactics
+-- as they were. Nobody's aim or rate of fire is any different either way.
+local HEAVY_MOBILE = true
+local MOBILE_SWAY = 13 -- degrees either side of his lane a pinning officer weaves, round the one they're after
+local MOBILE_SWAY_TIME = 7 -- seconds there and back
+local MOBILE_DEPTH = 5 -- studs nearer and further than his place, as he does
+local MOBILE_PACE = 9 -- studs a second at the most while he weaves or sweeps (a walk: he's firing)
+local MOBILE_COVER = 1.8 -- seconds from leaving his weave for cover to leaving the cover (COVER_MAX, for one who stood)
+local MOBILE_SWEEP = 28 -- degrees ahead of where he is that a flanker who's round keeps heading...
+local MOBILE_SWEEP_TO = 160 -- ...to this many round them (their back), and back to their side
+local MOBILE_SEEK = 7 -- studs off where they were last seen that one who's lost sight of them goes round it,
+local MOBILE_SEEK_TIME = 3 -- for this many seconds (a flanker; Cops gives them up after 4)
+local MOBILE_STUCK = 1.2 -- seconds walking at something with no ground made before he goes round it,
+local MOBILE_STEP = 6 -- studs to one side
+local MOBILE_SPACE = 9 -- studs two of a unit keep between them ("get killed as a group")
+local MOBILE_NADE = 15 -- studs from a player's live grenade he gets to, at a run
+local MOBILE_LOW = 0.35 -- of his plate left: he falls back, once...
+local MOBILE_BACK = 16 -- ...this many studs further off them than he was,
+local MOBILE_REST = 6 -- for this many seconds, still firing, the others still at it
 
 -- The guns. `gun`: the model on him (Career/Armed) and, with `sound`, the crack the clients play
 -- (client Career/Cops' SHOT). range / gap / jitter as Cops' own two (a pull of the trigger every
@@ -933,6 +960,17 @@ function CopTiers.recruit(o: any): any
 	if m.launcher then
 		Launchers.recruit(tac, m) -- (the one who stands far off: Career/Launchers)
 	end
+	if HEAVY_MOBILE and tac.role and (tac.tier == 3 or tac.tier == 4) and not tac.prism and not tac.launcher then
+		-- (Tiers 3 and 4 keep moving: nothing he fires stops him but the flamethrower's own spray.)
+		tac.mobile, tac.heavy = true, true
+		tac.phase = rng:NextNumber() -- (where in his weave he starts: no two of a unit in step)
+	end
+	if HEAVY_MOBILE and tac.tier >= 3 and o.humanoid then
+		-- (Let out beside their truck they trip on it, and stand where they are for two or three
+		-- seconds in the humanoid's FallingDown before they can walk: not these. Knocked down is
+		-- Bystanders' own fall, as ever.)
+		o.humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	end
 	return tac
 end
 
@@ -1422,6 +1460,19 @@ end
 -- own lane, so they come spread out, from three sides; and nobody walks up to cuff someone who's
 -- still on their feet: that's for the downed. (Their truck drives to where the wanted are, as
 -- every police car does: let out beside them, each goes to his place from there.)
+-- HEAVY_MOBILE (tiers 3 and 4): none of that is done standing. A minigun or the napalm weaves
+-- about his place (MOBILE_SWAY degrees either side of his lane, MOBILE_DEPTH studs nearer and
+-- further, at a walk) and fires on the move; with cover near he still goes behind it between
+-- volleys, and comes out wherever his weave has got to, not where he went in. A flanker who's
+-- round keeps sweeping behind them, from their side to their back and round again. No two of a
+-- unit come within MOBILE_SPACE studs of each other. One with a player's live grenade within
+-- MOBILE_NADE studs runs from it. One whose plate is down to MOBILE_LOW of what it was falls
+-- back MOBILE_BACK studs for MOBILE_REST seconds, once, still firing. One who's lost sight of
+-- them goes in to where they were and round it (MOBILE_SEEK). Out of the truck they walk at
+-- once (no two or three seconds tripped beside it, tier 5 neither), and one walking at something
+-- he can't get past steps round it (MOBILE_STUCK). The flamethrower alone
+-- stands, for the 1.85 s of his spray. Nobody's aim is any better for it: a round's chance is
+-- Cops' own, moving or not.
 
 -- The unit's front: the flat way from `anchor` (where the one they're after is) to its miniguns
 -- (to all of it, with none), kept while it holds and looked at again every few seconds.
@@ -1476,6 +1527,97 @@ local function findCover(o: any, eye: Vector3): Vector3?
 	return best
 end
 
+-- HEAVY_MOBILE: `to` moved off any other of his unit who's within MOBILE_SPACE of it.
+local function apart(o: any, to: Vector3): Vector3
+	for _, x in o.unit.officers do
+		if x ~= o and K.canTask(x) then
+			local off = flat(to - x.root.Position)
+			local gap = off.Magnitude
+			if gap < MOBILE_SPACE then
+				to += (if gap > 0.1 then off.Unit else Vector3.xAxis) * (MOBILE_SPACE - gap)
+			end
+		end
+	end
+	return to
+end
+
+-- HEAVY_MOBILE: a player's live grenade within MOBILE_NADE studs of `me` (nil: none). `tried`: only
+-- one an elite has already had his chance to throw back (the elite's: they wait for that).
+local function liveNade(me: Vector3, tried: boolean): Vector3?
+	local G = K.sibling("Grenades")
+	if not G or typeof(G.thrown) ~= "function" then
+		return nil
+	end
+	for ball in G.thrown() do
+		local id = ball:GetAttribute("Thrower")
+		if
+			ball:GetAttribute("Kind") == "Grenade"
+			and id ~= 0
+			and id ~= nil
+			and (not tried or ball:GetAttribute("Tried"))
+			and math.abs(ball.Position.Y - me.Y) < 8
+			and flat(ball.Position - me).Magnitude < MOBILE_NADE
+		then
+			return ball.Position
+		end
+	end
+	return nil
+end
+
+-- HEAVY_MOBILE: a pinning officer's place this moment (the minigun, the napalm), `R` studs off
+-- them on his lane: either side of it and nearer and further, evenly, there and back.
+local function weave(o: any, r: BasePart, goal: Vector3, front: Vector3, R: number, t: number): (Vector3, number)
+	local tac = o.tac
+	-- (Between volleys, behind whatever's near, as ever; out again to wherever his weave has got to.)
+	if COVER and tac.role == "pin" and not tac.cover and o.nextShot - t > 1.4 and t >= (tac.coverAt or 0) then
+		tac.coverAt = t + 2
+		local head = r.Parent and r.Parent:FindFirstChild("Head")
+		local spot = findCover(o, if head and head:IsA("BasePart") then head.Position else r.Position)
+		if spot then
+			tac.cover, tac.post = spot, nil
+			tac.coverUntil = math.min(o.nextShot - 0.9, t + MOBILE_COVER)
+			return spot, o.spec.pursue
+		end
+	end
+	local side = math.abs(((t / MOBILE_SWAY_TIME + tac.phase) % 1) * 4 - 2) - 1 -- (-1 to 1 and back)
+	local depth = math.abs(((t / (MOBILE_SWAY_TIME * 0.6) + tac.phase) % 1) * 4 - 2) - 1
+	local to = goal + turned(front, tac.slot + side * MOBILE_SWAY) * (R + depth * MOBILE_DEPTH)
+	return K.ground(apart(o, to)), math.min(o.spec.pursue, MOBILE_PACE)
+end
+
+-- HEAVY_MOBILE: a flanker who's round them (`round` degrees, `least` the nearest the front he
+-- holds): on round behind them to MOBILE_SWEEP_TO, and back, `close` studs off.
+local function sweep(
+	o: any,
+	goal: Vector3,
+	front: Vector3,
+	close: number,
+	round: number,
+	least: number
+): (Vector3, number)
+	local tac = o.tac
+	if round > MOBILE_SWEEP_TO then
+		tac.sweep = -1
+	elseif not tac.sweep or round < least + 8 then
+		tac.sweep = 1
+	end
+	local at = math.clamp(round + tac.sweep * MOBILE_SWEEP, least, 178)
+	local to = goal + turned(front, tac.side * at) * close
+	return K.ground(apart(o, to)), math.min(o.spec.pursue, MOBILE_PACE)
+end
+
+-- HEAVY_MOBILE: he's after them and they're out of his sight (`off`: from where they were last
+-- seen to him, `d` studs): in to that spot and round it, MOBILE_SEEK studs off, not stood at his
+-- place till Cops gives them up.
+local function seek(o: any, goal: Vector3, off: Vector3, d: number): Vector3
+	if d > MOBILE_SEEK + 2 then
+		return goal
+	end
+	local tac = o.tac
+	local way = if tac.role == "flank" then tac.side elseif tac.slot < 0 then -1 else 1
+	return K.ground(goal + turned(if d > 0.5 then off.Unit else Vector3.zAxis, way * 50) * MOBILE_SEEK)
+end
+
 -- Standing where he is, facing them; a pinning officer between volleys goes behind something.
 local function hold(o: any, r: BasePart?, t: number): (Vector3, number)
 	local tac = o.tac
@@ -1495,10 +1637,41 @@ local function hold(o: any, r: BasePart?, t: number): (Vector3, number)
 	return me, 0
 end
 
--- Where he heads after `p` and how fast. Tiers 1 and 2: Cops' own goal at his tier's pace. Tier 3
--- and up, after someone wanted and on their feet: his place in the unit (Tactics). `r` nil: he's
--- hunting, to where they were last seen (`goal`).
-function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: number): (Vector3, number)
+-- HEAVY_MOBILE: on his way to `to` and walking at something he can't get past (a fence or a car
+-- his way looked clear over, the corner of a wall): MOBILE_STUCK seconds with no ground made, and
+-- it's MOBILE_STEP studs to one side first, the other side the next time.
+local function unstick(o: any, to: Vector3, pace: number, t: number): (Vector3, number)
+	local tac = o.tac
+	local me = o.root.Position
+	if t - (tac.walkedAt or 0) > 0.35 or pace <= 0 or flat(to - me).Magnitude < 3 then
+		tac.stuckPos = nil -- (he's where he's going, or his own shot held him: not stuck)
+	elseif not tac.stuckPos or flat(me - tac.stuckPos).Magnitude > 1.5 then
+		tac.stuckPos, tac.stuckAt = me, t
+	elseif t - tac.stuckAt > MOBILE_STUCK then
+		tac.stuckPos = nil
+		tac.way = -(tac.way or 1)
+		local ahead = flat(to - me).Unit
+		for _, deg in { 90 * tac.way, -90 * tac.way, 180 } do
+			local step = K.ground(me + turned(ahead, deg) * MOBILE_STEP)
+			if wall(me, step + Vector3.new(0, 3, 0)) == nil then
+				tac.detour, tac.detourUntil = step, t + 1
+				used("officers who stepped round something")
+				break
+			end
+		end
+	end
+	tac.walkedAt = t
+	if tac.detour then
+		if t < tac.detourUntil and flat(tac.detour - me).Magnitude > 1 then
+			return tac.detour, o.spec.pursue
+		end
+		tac.detour = nil
+	end
+	return to, pace
+end
+
+-- His place this moment and how fast he goes to it (CopTiers.advance, below).
+local function place(o: any, p: Player, r: BasePart?, goal: Vector3, t: number): (Vector3, number)
 	if pinned then
 		return o.root.Position, 0 -- (the bench: nowhere)
 	end
@@ -1520,6 +1693,25 @@ function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: num
 	end
 	if tac.prism then
 		return Prism.advance(o, p, r, goal, t) -- (the Prism unit: round them, each on his own ring)
+	end
+	local heavy = tac.heavy == true
+	if heavy then
+		-- (A player's live grenade beside him: away from it at a run. One who's about to throw it
+		-- back, the elite's, stays for that.)
+		local nade = if t >= (tac.busyUntil or 0) then liveNade(me, tac.elite) else nil
+		if nade then
+			local away = flat(me - nade)
+			away = if away.Magnitude > 0.5 then away.Unit else flat(o.root.CFrame.LookVector) * -1
+			used("officers who ran from a grenade (ticks)")
+			return K.ground(me + away * 10), spec.pursue
+		end
+		-- (His plate's nearly gone: back, once, the others still at it.)
+		if not tac.fellBack and o.hp <= spec.hp * MOBILE_LOW then
+			tac.fellBack = true
+			tac.backUntil = t + MOBILE_REST
+			tac.backTo = math.min(flat(me - goal).Magnitude + MOBILE_BACK, LOB_AT + MOBILE_BACK)
+			used("officers who fell back")
+		end
 	end
 	if tac.elite then
 		-- (Outsmarting: his place is worked out round where they're going. In sight, ELITE_LEAD
@@ -1557,14 +1749,28 @@ function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: num
 	local off = flat(me - goal)
 	local d = off.Magnitude
 	local seen = r ~= nil and t - o.lastSeenAt < 1
+	if heavy and tac.backUntil then
+		if t < tac.backUntil and r then
+			-- (Fallen back: out the way he already is from them, weaving as he goes.)
+			local side = math.abs(((t / MOBILE_SWAY_TIME + tac.phase) % 1) * 4 - 2) - 1
+			local out = if d > 1 then off.Unit else front
+			return K.ground(apart(o, goal + turned(out, side * MOBILE_SWAY) * tac.backTo)), pace
+		end
+		tac.backUntil = nil
+	end
 	if tac.role == "pin" or tac.role == "lob" then
 		local R = if tac.role == "pin" then PIN_AT else LOB_AT
 		if d > R + 6 or (r and d < (if tac.role == "pin" then PIN_NEAR else LOB_NEAR)) then
 			-- (Up his own lane; and back out along it when they're on top of him, or his truck
 			-- let him out beside them.)
 			return K.ground(goal + turned(front, tac.slot) * R), pace
+		elseif seen and heavy and r then
+			return weave(o, r, goal, front, R, t) -- (he has them: about his place, never still)
 		elseif seen then
 			return hold(o, r, t) -- (he has them: no nearer than he needs to be)
+		end
+		if heavy and r then
+			return seek(o, goal, off, d), pace -- (...and round where they were, when he's there)
 		end
 		return goal, pace -- (close, and they're out of sight: in till he has them)
 	end
@@ -1582,17 +1788,37 @@ function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: num
 	end
 	-- (The elite come in from further behind, and hold only once they're there.)
 	local inFrom = if tac.elite then ELITE_FLANK_IN else FLANK_IN
-	if
-		seen
-		and d <= close + 3
-		and d >= close - FLANK_GIVE
-		and round > (if tac.elite then ELITE_FLANK_SIDE else FLANK_SIDE)
-	then
+	local least = if tac.elite then ELITE_FLANK_SIDE else FLANK_SIDE
+	if seen and d <= close + 3 and d >= close - FLANK_GIVE and round > least then
+		if heavy then
+			return sweep(o, goal, front, close, round, least) -- (...and on round behind them, and back)
+		end
 		return hold(o, r, t) -- (at their side or behind it, in reach)
 	elseif d < FLANK_WIDE + 20 and (r or d > close + 3) then
-		return K.ground(goal + turned(front, side * inFrom) * close), pace
+		local to = K.ground(goal + turned(front, side * inFrom) * close)
+		if heavy and r and not seen then
+			-- (At his place, and they're out of his sight: in to where they were, till he has them.)
+			if t >= (tac.seekUntil or 0) and flat(to - me).Magnitude < 3 then
+				tac.seekUntil = t + MOBILE_SEEK_TIME
+			end
+			if t < (tac.seekUntil or 0) then
+				return seek(o, goal, off, d), pace
+			end
+		end
+		return to, pace
 	end
 	return goal, pace
+end
+
+-- Where he heads after `p` and how fast. Tiers 1 and 2: Cops' own goal at his tier's pace. Tier 3
+-- and up, after someone wanted and on their feet: his place in the unit (Tactics). `r` nil: he's
+-- hunting, to where they were last seen (`goal`).
+function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: number): (Vector3, number)
+	local to, pace = place(o, p, r, goal, t)
+	if o.tac.heavy and r and not pinned then
+		return unstick(o, to, pace, t) -- (HEAVY_MOBILE: never left walking at a wall)
+	end
+	return to, pace
 end
 
 -- Their own blasts -------------------------------------------------------------------------------------
@@ -2238,7 +2464,9 @@ end
 --   killcop [gun] [head]  the nearest officer on his feet takes that gun's rounds (Config.Guns: Pistol,
 --                       Rifle, Minigun; with none named, the one in your hands) as server/Gun lands
 --                       them, every one a hit, till he's dead: how many it took, and how long that
---                       is at the gun's own rate (the best a player can do: no misses)
+--                       is at the gun's own rate (the best a player can do: no misses). With "hurt"
+--                       in it (killcop Rifle-hurt): only till his plate's down to MOBILE_LOW of what
+--                       it was (HEAVY_MOBILE: he falls back, once)
 --   squad               every tier-3 officer out: his gun, his part, his plate, and where he is
 --                       from you (studs, and degrees round you from his unit's front)
 --   track [secs]        the same, a line a second for that long (12): a unit coming round you
@@ -2495,6 +2723,7 @@ function CopTiers.debug(d: { [string]: any })
 	d.killcop = function(player: Player, arg: any): string
 		local a = tostring(arg or "")
 		local head = string.find(string.lower(a), "head", 1, true) ~= nil
+		local hurt = string.find(string.lower(a), "hurt", 1, true) ~= nil
 		local r = K.rootOf(player)
 		if not r then
 			return "no character"
@@ -2531,6 +2760,9 @@ function CopTiers.debug(d: { [string]: any })
 				second = true
 				break
 			end
+			if hurt and o.hp <= o.spec.hp * MOBILE_LOW then
+				break
+			end
 		end
 		local pulls = math.ceil(rounds / (gun.Pellets or 1))
 		local secs = (gun.SpinUp or 0) + (pulls - 1) * (gun.Cooldown or 0.2)
@@ -2550,6 +2782,7 @@ function CopTiers.debug(d: { [string]: any })
 					" put him down for his second life (up in %.1f s)",
 					o.tac.reviveUntil - K.now()
 				)
+				elseif hurt then string.format(" left him with hp %g", o.hp)
 				else " and he's still up",
 			secs
 		)
@@ -2560,6 +2793,7 @@ function CopTiers.debug(d: { [string]: any })
 	-- throwback [n]: n (2) of your own grenades, one after another, landed at the feet of the
 	-- nearest elite officer on his feet (his plate and lives put back each time): how many came
 	-- within reach, and how many came back. (Stand well off him, and mind the ones that do.)
+	-- With no elite out, the nearest Super SWAT officer's feet (HEAVY_MOBILE: they run from it).
 	d.throwback = function(player: Player, arg: any): string
 		local r = K.rootOf(player)
 		local G = K.sibling("Grenades")
@@ -2568,10 +2802,20 @@ function CopTiers.debug(d: { [string]: any })
 		end
 		local n = math.clamp(tonumber(arg) or 2, 1, 10)
 		local a0, b0 = bench.used["grenades in an elite's reach"] or 0, bench.used["grenades thrown back"] or 0
+		local ran = "officers who ran from a grenade (ticks)"
+		local c0 = bench.used[ran] or 0
 		local thrown = 0
 		for _ = 1, n do
 			local best, bestD = nil, math.huge
-			for _, o in elites() do
+			local list = elites()
+			if #list == 0 then
+				for _, o in K.officers do
+					if K.canTask(o) and o.tac and o.tac.heavy then
+						table.insert(list, o)
+					end
+				end
+			end
+			for _, o in list do
 				local dist = (o.root.Position - r.Position).Magnitude
 				if dist < bestD then
 					best, bestD = o, dist
@@ -2593,10 +2837,11 @@ function CopTiers.debug(d: { [string]: any })
 			task.wait(4.6) -- (its fuse, and one that comes back)
 		end
 		return string.format(
-			"%d of your grenades thrown at an elite officer: %d came within his reach, %d came back",
+			"%d of your grenades thrown at a heavy officer: %d came within an elite's reach, %d came back, officers ran from them %d ticks",
 			thrown,
 			(bench.used["grenades in an elite's reach"] or 0) - a0,
-			(bench.used["grenades thrown back"] or 0) - b0
+			(bench.used["grenades thrown back"] or 0) - b0,
+			(bench.used[ran] or 0) - c0
 		)
 	end
 	-- fear: the elite officers the night is keeping clear of, the creatures out now and how far
