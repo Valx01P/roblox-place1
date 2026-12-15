@@ -149,8 +149,9 @@ end
 -- how many swung.
 local function breakOut(): number
 	-- (2026-12-15, COPS_INDOORS on: every officer opens the doors on his own way himself, the
-	-- station's with his key, and they shut and lock as before for everyone else: Career/CopsIndoor.
-	-- One way through a door, not two: nothing is thrown open here then.)
+	-- station's locked ones with his key (Career/CopsIndoor); the ones he went through stay open
+	-- behind him, the rest stay as they were. One way through a door, not two: nothing is thrown
+	-- open here then. Seen live: seven posted officers outside within 9 s of a round at the station.)
 	if require(script.Parent.CopsIndoor).ON then
 		return 0
 	end

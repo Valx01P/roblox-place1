@@ -262,8 +262,11 @@ local function solidParts(model: Instance, leaf: BasePart?): { BasePart }
 end
 
 local function buildGates()
+	-- (A gate that's still there keeps its modifiers: boards coming off one doorway mustn't have
+	-- every door in town taken off the mesh and put back.)
+	local old: { [Instance]: any } = {}
 	for _, g in gates do
-		mark(g, nil)
+		old[g.model] = g
 	end
 	table.clear(gates)
 	local map = K.map()
@@ -287,7 +290,11 @@ local function buildGates()
 				local vault = model:GetAttribute("Kind") == "Vault" or model.Name == "VaultDoor"
 				local cell = CollectionService:HasTag(model, "CareerCell")
 					or CollectionService:HasTag(leaf, "CareerCell")
-				if not vault and not cell then
+				local was = old[model]
+				if was and was.kind == "door" and was.leaf == leaf then
+					old[model] = nil
+					table.insert(gates, was)
+				elseif not vault and not cell then
 					table.insert(gates, {
 						kind = "door",
 						model = model,
@@ -310,7 +317,11 @@ local function buildGates()
 	local tagged = CollectionService:GetTagged("CareerBoards")
 	gateBoards = #tagged
 	for _, model in tagged do
-		if model:IsA("Model") and model:GetAttribute("Kind") == "Door" then
+		local was = old[model]
+		if was and was.kind == "boards" then
+			old[model] = nil
+			table.insert(gates, was)
+		elseif model:IsA("Model") and model:GetAttribute("Kind") == "Door" then
 			local cf, size = model:GetBoundingBox()
 			table.insert(gates, {
 				kind = "boards",
@@ -326,6 +337,9 @@ local function buildGates()
 				dead = 0,
 			})
 		end
+	end
+	for _, g in old do
+		mark(g, nil)
 	end
 end
 
@@ -354,7 +368,15 @@ local function syncGates(t: number)
 		if g.kind == "door" then
 			g.pos = g.leaf.Position
 		end
-		mark(g, if on and t >= g.dead then (if forced(g) then FORCE_LABEL else DOOR_LABEL) else nil)
+		local name = if on and t >= g.dead then (if forced(g) then FORCE_LABEL else DOOR_LABEL) else nil
+		if g.kind == "boards" and not on and g.model.Parent then
+			-- (Boards that are off lie where they fell, loose and solid, in a heap on the threshold
+			-- (Tools' dropBoards), and to the mesh the heap walled the doorway they'd just been
+			-- taken off: both officers then went round the house to its other door. Measured live,
+			-- 2026-12-15. The mesh looks through the planks; a body steps over them, as a player's does.)
+			name = DOOR_LABEL
+		end
+		mark(g, name)
 	end
 	mark(rails, DOOR_LABEL)
 end
@@ -770,6 +792,11 @@ local function straight(o: any, nav: any, goal: Vector3, t: number): boolean
 	end
 	local me = o.root.Position
 	if not sameLevel(me.Y, goal.Y, nav.lift) then
+		return false
+	end
+	-- (A shapecast's limit is 1024 studs: an officer sent 1150 studs across town errored here every
+	-- tick, "Attempt to shapecast with distance 1149", and stood. Seen in the console, 2026-12-15.)
+	if (goal - me).Magnitude > 1000 then
 		return false
 	end
 	if nav.sAt and t - nav.sAt < 0.3 and (nav.sGoal - goal).Magnitude < 2 and flat(nav.sFrom - me).Magnitude < 2 then
@@ -1353,7 +1380,7 @@ local function sample(run: any, player: Player)
 		table.insert(
 			line,
 			string.format(
-				"#%d %s (%.0f,%.0f,%.0f) %.0f%s %s %s",
+				"#%d %s (%.0f,%.0f,%.0f) %.0f%s %s %s%s",
 				id,
 				o.state,
 				pos.X,
@@ -1362,7 +1389,11 @@ local function sample(run: any, player: Player)
 				d,
 				if math.abs(dy) > 2 then string.format("(%+.0f)", dy) else "",
 				if clear then "line" else "wall",
-				pathText(o)
+				pathText(o),
+				-- (where his path was asked to: the rung's spot)
+				if o.nav and o.nav.to
+					then string.format(" to (%.0f,%.0f,%.0f)", o.nav.to.X, o.nav.to.Y, o.nav.to.Z)
+					else ""
 			)
 		)
 		if arm then
@@ -1461,7 +1492,33 @@ local function stage(player: Player, arg: string, here: boolean): string
 		u.suspects[player] = true
 		K.dropCuff(o)
 		if not here then
-			local spot = base + along * ((i - (#list + 1) / 2) * 3.5)
+			-- (A spot with room to stand: the first ones tried here were on their own car's hood.)
+			local slot = i - (#list + 1) / 2
+			local spot = base + along * (slot * 3.5)
+			local cands, low = {}, math.huge
+			for _, k in { 0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6 } do
+				local q = base + along * ((slot + k * #list) * 3.5)
+				q = K.ground(Vector3.new(q.X, base.Y + 6, q.Z))
+				table.insert(cands, q)
+				low = math.min(low, q.Y)
+			end
+			for _, q in cands do
+				local clear = q.Y - low < 1.2 -- (the street, not a roof)
+				if clear then
+					local box = CFrame.new(q + Vector3.new(0, 3.4, 0))
+					for _, part in workspace:GetPartBoundsInBox(box, Vector3.new(3, 4.6, 3)) do
+						local body = part:FindFirstAncestorOfClass("Model")
+						if part.CanCollide and not (body and body:FindFirstChildOfClass("Humanoid")) then
+							clear = false
+							break
+						end
+					end
+				end
+				if clear then
+					spot = q
+					break
+				end
+			end
 			local up = o.humanoid.HipHeight + o.root.Size.Y / 2
 			o.model:PivotTo(CFrame.lookAt(spot + Vector3.new(0, up, 0), Vector3.new(frontAt.X, spot.Y + up, frontAt.Z)))
 			o.root.AssemblyLinearVelocity = Vector3.zero
