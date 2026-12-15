@@ -165,9 +165,12 @@ local function heistInfo(id: string?): { [string]: any }?
 	return nil
 end
 
-local function fade(hold: number, title: string?, sub: string?, sound: string?)
+-- (`subFor`: a player's own line under the title in place of `sub`: returnToBase's, for somebody
+-- whose bag stays out there.)
+local function fade(hold: number, title: string?, sub: string?, sound: string?, subFor: { [Player]: string }?)
 	for _, p in participants() do
-		Net.Event:FireClient(p, "CareerFade", { t = FADE_IN, hold = hold, title = title, sub = sub, sound = sound })
+		local mine = (subFor and subFor[p]) or sub
+		Net.Event:FireClient(p, "CareerFade", { t = FADE_IN, hold = hold, title = title, sub = mine, sound = sound })
 	end
 end
 
@@ -297,7 +300,13 @@ end
 -- The town torn down and built again (a new seed) behind the return fade: the black is sent again
 -- (the same lines, the engine) before it would lift, until the build's done. `fadeUntil` is when
 -- the screens clear (os.clock); returns the new one.
-local function rebuildBehind(tok: number, fadeUntil: number, title: string, sub: string): number
+local function rebuildBehind(
+	tok: number,
+	fadeUntil: number,
+	title: string,
+	sub: string,
+	subFor: { [Player]: string }? -- (as fade's)
+): number
 	if not ctx.rebuildTown then
 		return fadeUntil
 	end
@@ -306,11 +315,13 @@ local function rebuildBehind(tok: number, fadeUntil: number, title: string, sub:
 		while building and S.token == tok do
 			if fadeUntil - os.clock() < 1.4 then
 				for _, p in participants() do
-					Net.Event:FireClient(
-						p,
-						"CareerFade",
-						{ t = 0.1, hold = 4, title = title, sub = sub, sound = "CareerTruckIdle" }
-					)
+					Net.Event:FireClient(p, "CareerFade", {
+						t = 0.1,
+						hold = 4,
+						title = title,
+						sub = (subFor and subFor[p]) or sub,
+						sound = "CareerTruckIdle",
+					})
 				end
 				fadeUntil = os.clock() + 4.1
 			end
@@ -519,7 +530,30 @@ returnToBase = function(why: string)
 		local line = call("Brawl", "verdict", why)
 		title, sub = "TOWN BRAWL", if typeof(line) == "string" then line else ""
 	end
-	fade(hold, title, sub, "CareerTruckIdle")
+	-- (Shared.Economy's OUT_AT_SEVEN_LOSES_BAG, 2026-12-15: whoever is out as the truck leaves,
+	-- down with no heart left and not revived, loses what's in their bag. Settled here, before the
+	-- black: nobody who's out can stand up or pick anything up from now on. `outBag`: what each of
+	-- them had; `subFor`: their own line on the black screen.)
+	local outBag: { [Player]: { n: number, worth: number } } = {}
+	local subFor: { [Player]: string } = {}
+	local E = Config.Economy
+	if E.BAG_RIDES_HOME and E.OUT_AT_SEVEN_LOSES_BAG and not brawl and has("Storage", "bagOf") then
+		for _, p in participants() do
+			if Game.Round.isOut(p) then
+				local bag = call("Storage", "bagOf", p)
+				local n, worth = 0, 0
+				for _, e in if typeof(bag) == "table" then bag else {} do
+					n += 1
+					worth += tonumber(typeof(e) == "table" and e.value) or 0
+				end
+				outBag[p] = { n = n, worth = worth }
+				if n > 0 then
+					subFor[p] = sub .. " You're out of hearts: your bag stays out there."
+				end
+			end
+		end
+	end
+	fade(hold, title, sub, "CareerTruckIdle", subFor)
 	local fadeUntil = os.clock() + FADE_IN + hold
 	task.wait(FADE_IN + 0.1)
 	if S.token ~= tok then
@@ -546,6 +580,9 @@ returnToBase = function(why: string)
 	local fromBags = 0
 	if Config.Economy.BAG_RIDES_HOME and not brawl and has("Storage", "takeBag") then
 		for _, p in participants() do
+			if outBag[p] then
+				continue -- (OUT_AT_SEVEN_LOSES_BAG: theirs stays out there, emptied by endHeist below)
+			end
 			local bag = call("Storage", "takeBag", p)
 			for _, e in if typeof(bag) == "table" then bag else {} do
 				table.insert(items, e)
@@ -584,7 +621,7 @@ returnToBase = function(why: string)
 		end
 	end
 	-- The next town, with nobody out there (docs/CAREER.md, phase 2d).
-	fadeUntil = rebuildBehind(tok, fadeUntil, title, sub)
+	fadeUntil = rebuildBehind(tok, fadeUntil, title, sub, subFor)
 	if S.token ~= tok then
 		return
 	end
@@ -635,6 +672,22 @@ returnToBase = function(why: string)
 			if typeof(p) == "Instance" and p.Parent and typeof(lines) == "table" then
 				notify(p, table.concat(lines, " "))
 			end
+		end
+	end
+	-- (...and to whoever was out when the truck left, what stayed out there in their bag and why:
+	-- OUT_AT_SEVEN_LOSES_BAG)
+	for p, b in outBag do
+		if p.Parent and b.n > 0 then
+			notify(
+				p,
+				string.format(
+					"You were down with no hearts left when the truck pulled out: the %d %s in your bag (about %s) stayed out there.",
+					b.n,
+					if b.n == 1 then "thing" else "things",
+					Config.money(b.worth)
+				),
+				WARM
+			)
 		end
 	end
 	baseGoal()

@@ -150,6 +150,15 @@ Economy.DOWN_KEEPS_BAG = true
 -- the crew's bags."). Nothing comes home from a town brawl, as before. `false`: every bag is
 -- emptied when the truck leaves, as it was.
 Economy.BAG_RIDES_HOME = true
+-- OUT_AT_SEVEN_LOSES_BAG (read only with BAG_RIDES_HOME). true: a player who is out when the truck
+-- pulls out (down with no heart left and not revived, at 7 AM or when it leaves early with
+-- everybody out) loses what's in their bag: not sold, not paid, not brought home. They're told
+-- on the black screen as the truck leaves ("... You're out of hearts: your bag stays out there.")
+-- and again at base camp under the truck's line, with how many things and what they were worth.
+-- A player down with a heart to spare is not out (they could stand up): their bag comes home.
+-- What's loaded in the truck comes home whoever loaded it. `false`: a bag comes home with its
+-- player, out or not.
+Economy.OUT_AT_SEVEN_LOSES_BAG = true
 
 -- Prices ------------------------------------------------------------------------------------------
 
