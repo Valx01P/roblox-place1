@@ -366,6 +366,12 @@ CopTiers.QUICK = {
 	SPAN = 300, -- the least a town counts as, station to far end
 	HOLD = 3, -- seconds at the most it waits for a car turning in the station's lot (Cops' LOT_HOLD is 25)...
 	LEAST = 2.5, -- ...made up on the road, which is never asked to take less than this
+	-- An attack answered the instant it's made (Career/CopAnswer) calls its car in the same breath
+	-- as it makes them wanted, before the tick that notes "they've been after someone" comes
+	-- round (respTick, five a second): that car's quick too (the owner, 2026-12-15: "why me
+	-- shooting at the police station takes officers 45 seconds to arrive ... that should be an
+	-- instant response"). false: that one car keeps Cops' own times, as it did.
+	AT_ONCE = true,
 }
 local EVADE_LOOK = 30 -- seconds a unit must have had at its scene before it gives a crew nobody's seeing up
 local RESPONSE_HOLD = 6 -- seconds with no unit called, on the road or at a scene before the response is over (a death's backup is called 4 s on)
@@ -720,8 +726,23 @@ end
 -- (nobody's been after anyone yet tonight, or it's off).
 function CopTiers.quick(at: Vector3?, home: Vector3?, houses: any): { wait: number, drive: number }?
 	local Q = CopTiers.QUICK
-	if not Q.ON or not resp.aggro or not at or not home then
+	if not Q.ON or not at or not home then
 		return nil
+	end
+	if not resp.aggro then
+		-- (AT_ONCE: wanted this instant, or an officer just dead, and respTick hasn't said so yet.)
+		local hot = Q.AT_ONCE and K ~= nil and K.killed() > 0
+		if Q.AT_ONCE and K ~= nil and not hot then
+			for _, p in K.survivors() do
+				if K.hot(p) then
+					hot = true
+					break
+				end
+			end
+		end
+		if not hot then
+			return nil
+		end
 	end
 	local far = Q.SPAN
 	if type(houses) == "table" then
