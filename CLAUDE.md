@@ -2,9 +2,11 @@
 
 ## What this repo is
 
-A Roblox robbing game in Luau, synced into Roblox Studio with Rojo. The working title is not
-chosen yet; in the code the game is the mode `Career`. The repo is **public**:
-https://github.com/Valx01P/roblox-place1.
+**Thief Crew Simulator**: a Roblox robbing game in Luau, synced into Roblox Studio with Rojo.
+The owner chose the name on 2026-12-15 (`docs/CAREER.md`, its last entries); in the code the
+game is the mode `Career`, and file names such as `build/heist.rbxl` keep the old working title.
+The repo is **public**: https://github.com/Valx01P/thief-crew-simulator (`roblox-place1` until
+2026-12-15; GitHub redirects the old address).
 
 Its sibling is the horror game, https://github.com/Valx01P/roblox-horror, split from this repo
 at tag `split-base` on 2026-12-13. Night 1, the school and the woods live there, not here.

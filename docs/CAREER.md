@@ -6942,3 +6942,17 @@ switch.
   100 hearts there while friends start with the flashlight and $200 (`Config.TestUnlock = false`
   makes the owner a regular player too); with no Developer Products made (`ProductId = 0`) no
   Robux button is shown at all (`Config.robuxOffer`), so everything is cash; saves are real.
+- **The game's name: Thief Crew Simulator** (lead, 2026-12-15; the owner: "well ideally rename
+  the project or the game, Thief Simulator"). "Thief Simulator" as written is the title of an
+  existing burglary game series (Noble Muffins / PlayWay, 2018, a sequel in 2023, a third in the
+  works) and of several Roblox games, so the lead asked before applying it and offered three
+  names of our own; the owner picked "Thief Crew Simulator". It is in `README.md`, `CLAUDE.md`
+  and the Rojo project's `name` (`default.project.json`). Nothing in the game shows a title, so
+  no code changed; the lobby's depot sign still reads NIGHT WORK, the mode is still `Career`,
+  and file names such as `build/heist.rbxl` keep the old working title because the Studio
+  helpers and the owner's window go by them. The owner also chose to rename the GitHub
+  repository: `Valx01P/roblox-place1` is now `Valx01P/thief-crew-simulator` (GitHub redirects
+  the old address; a clone elsewhere keeps working and can be pointed at the new one with `git
+  remote set-url origin https://github.com/Valx01P/thief-crew-simulator`). The name on Roblox
+  itself is the owner's to set, on the Creator Dashboard or when publishing. The folder on disk
+  is unchanged.

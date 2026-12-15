@@ -1,5 +1,5 @@
 {
-  "name": "Heist",
+  "name": "Thief Crew Simulator",
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {

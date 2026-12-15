@@ -1,4 +1,4 @@
-# Heist (working title, not chosen yet)
+# Thief Crew Simulator
 
 A Roblox robbing game. A crew of 1 to 4 starts in the back of a truck, drives into a town at
 night and robs it. The people who live there call the police, monsters roam, and at 7 AM the

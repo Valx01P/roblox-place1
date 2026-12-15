@@ -95,7 +95,8 @@ Money:
 Limits on content:
 
 - An original game: no recreation of an existing game's units, names or art, and generic goods
-  and vehicles with no real brands.
+  and vehicles with no real brands. That goes for the title too: the game is **Thief Crew
+  Simulator** (2026-12-15), not "Thief Simulator", which other games already carry.
 - No regulated content (alcohol, tobacco, drugs, gambling): `docs/CAREER.md`, 2026-12-12.
 - Other creators' free models are used with thanks and never listed as ours.
 
