@@ -6153,3 +6153,119 @@ switch.
   the player is no longer Alive. The race could not be forced through a real arrest; the
   fix rests on setting health to 0 and lifting it in the same frame on a test player,
   which gave no death.
+- **A car drives through a hedge** (`Hedges.THROUGH = true`,
+  `src/server/Nights/Career/Hedges.luau`, new; hooked at the top of `Ram.luau`'s knock;
+  2026-12-15, commit `d253ed4`). The owner: "for some reason we cant run the car thru a
+  bush fence LOL, fix that". Before: a sedan at 40 studs/s into the park's hedge stopped
+  dead and bounced back. Now the car's own width is cut out of the hedge (the piece hit is
+  retired, copies stand for the two ends, the leaf blocks over the gap go), it loses a
+  tenth of its speed and no health, and bits, a pale green puff and a rustle mark it. The
+  gap stays for the job and is put back when the town is. Seen in the lead's window: the
+  park's four hedges at 30 to 40 studs/s (39 to 36 studs/s through, an 11 stud gap, hp
+  unchanged), a crawl at about 5 studs/s (still cut), a rich yard's tall hedge, a
+  landmark's two driveway hedges; console clean. Not tried: a real player driving, a
+  diagonal, a police car, a second player's view, the switch off, a job restarted on the
+  same town. `false`: a hedge stops a car, as it did.
+- **The helicopter backpack at half volume** (`ROTOR_VOLUME = 0.5`,
+  `src/client/Nights/Career/Packs.luau`; commit `9edeb5f`). The owner: "if you can cut the
+  helicopter backpack audio noise by 50% that would be great". Its motor and its chop,
+  your own and other players'; the jetpack is untouched. Read live on the wearer: motor
+  0.080 (was 0.16), chop 0.069 to 0.086 (was 0.14 to 0.2). `1`: as it was.
+- **Both helicopters at a fifth of their volume** (`Loud = 0.2` in the `CHOPPER` table,
+  `src/shared/Nights/Career.luau`; commits `9edeb5f`, `f7824c9`). The owner: "the
+  helicopter should also be less loud like 50% less loud", then "actually maybe let's lower
+  the helicopter volume by 80% haha, so loud ... like the running engine sound". Found on
+  the way: the day before's halving was the server's and only reached the police's
+  helicopter; the one you fly had its loops set by its pilot's client every frame at full
+  volume (`src/client/Nights/Career/Chopper.luau`). Both read the one number now. Read live
+  at `0.5` in the pilot's seat, rotors at 100%: 0.80 and 0.175 (were 1.6 and 0.35); at
+  `0.2` not read again (0.32 and 0.07 by the arithmetic). `1`: as loud as they were built.
+- **Both miniguns fire faster and wider** (`MINIGUN_FAST = true`, `src/shared/Config.luau`;
+  `LASER_MINIGUN_FAST = true`, `src/shared/Nights/Career.luau`; commit `67f684b`). The
+  owner: "i like the laser rifle firerate, so increase the miniguns firerate to higher and
+  more direction, bigger spread", "i meant the laser minigun should be faster than the
+  laser rifle", "likewise the regular minigun should be faster than the ak47". Each fires
+  every 0.04 s (was 0.07); spread 7 degrees for the minigun (was 4.5), 5 for the laser one
+  (was 3); belts and drums grown so a belt lasts as long as it did (minigun 2000 rounds,
+  500 a drum, were 1200 and 300; laser minigun 1300 bolts, 650 a cell, were 800 and 400).
+  A held trigger fires on whole frames, so measured at 60 frames a second: minigun 20.1
+  ticks a second (40.6 rounds), laser minigun about 20.6 (about 83 bolts), laser rifle 15,
+  AK-47 8.6. A hit in the brawl is worth what it was, so both are stronger there. Not
+  tried: regular-mode drums in a normal start, the laser minigun's spread measured, the
+  switches off. `false` each: as built.
+- **Testers have 100 lives, shown as five hearts and "+95x"** (`Config.TestLives = 100`,
+  `src/shared/Config.luau`, read only with `TestUnlock` on; `HEARTS_SHOWN = 5`,
+  `src/client/UI/HUD.luau`; `Upgrades.lives` in `Career/Upgrades.luau`; commit `d207e70`).
+  The owner: "ensure there are upgrades to give you more hp if not already, and for the
+  purpose of testing, give me like 100 hp, just give me like 5 hearts showing visibly, and
+  then a +95x". The upgrade was there already: "Second chance", one more life each of two
+  levels ($2,500, $8,000). With more lives than five the HUD draws five hearts and the rest
+  as a number. Seen live: Lives 100 of 100, the HUD reading five hearts then +95x
+  (picture), 99 after a death. `TestLives = 0`: a tester has a player's lives.
+- **The countdown hangs over the body, and zip ties hold a minute and a half**
+  (`OVER_BODY_ON`, `TIE_TIMERS` in `src/client/WakeTimers.luau`; `TIES_LAST = true`,
+  `LAST = 90` in `src/server/Nights/Career/ZipTies.luau`; commit `a6da457`). The owner: "the
+  timer for when they're knocked out should float above their body, not their head on the
+  ground, also when we ziptie them there should also be a timer, zip ties should only last
+  a minute and a half". The number hangs 3 studs over the chest, straight up in the world
+  however they lie, and comes down to sit under a counter or a low ceiling over them (found
+  live: a guard slumped under a counter's edge had his number inside the counter). A tied
+  person carries the same countdown (1:30 down, amber then red in the last ten seconds);
+  tied and out cold at once, it is the tie's that shows. When it runs out the bands come
+  off and they get up: a resident hides again and dials if you are still there, a guard is
+  hostile to whoever tied him, looks about with his pistol out and radios it in. They can
+  be tied again with another tie. Seen live on a guard: 1:30 on tying, the count to 0, then
+  Fight and a police car called; a resident's number over the chest at 3.00 studs. Not
+  tried: a resident through a whole 90 seconds, two players' views, someone knocked out at
+  the moment the tie gives (by the code they are free once they stir). Debug: `night career
+  ties near` (ties the nearest who can be, no tie spent), `ties soon` (every tie gives in
+  5 s). `TIES_LAST = false`: tied for the rest of the heist, no countdown.
+- **A security guard takes two rounds, or one to the head** (`TWO_ROUNDS = true`,
+  `src/server/Nights/Career/Guards.luau`; commit `73287bc`). The owner: "security guards
+  die in like a bullet, make it like two bullets, unless it's a headshot". Out cold or
+  tied, one still does it. Seen live with the pistol: one in the chest, 1 of 2 left and he
+  fights; a second, dead; one to the head of a guard at 2 of 2, dead. `false`: one round
+  anywhere.
+- **Guards call the police as they fight** (`CALL.On = true`, the same file and commit). The
+  owner: "it seems like security guards arent calling the cops, they should be trying to
+  call the cops while engaging you in fire". The call was there, after 4 seconds with you in
+  his sight, at once and with nothing to show for it while his pistol was up; a guard that
+  dies to one round never got there. Now 0.8 s into a fight one guard of the building keys
+  his radio (its static, louder, and the mic on his shoulder lit red) while he goes on
+  shooting, and 2.6 s later the call is through; put him down first and it is not, and a
+  partner starts his own from nothing. Seen live: Fight, the mic lit 0.9 s on, dark 2.8 s
+  after that and one police unit called; a guard shot in the head mid-call, his mic dark
+  and no unit called. Not tried: two guards handing the call over. `false`: as it was.
+- **The police tier stands after an escape** (`CopTiers.TIER_KEEPS = true`,
+  `src/server/Nights/Career/CopTiers.luau`; commit `99da5b8`). The owner: "i changed my
+  mind, if you attacked police, and then they killed you or you got away, the response
+  level you last encountered them, will be the same you encounter them again, so you can
+  only raise it throughout the night". Evading still sends the units home, but the dead
+  stay counted, so the next call is answered at the tier the last one ended at. Seen live:
+  one officer dead (tier 2), the units gone home ("the tier stands at 2"), the next call
+  answered by the SWAT truck of four. `false`: evaded, the tiers start over at 1, as on
+  2026-12-14.
+- **Once provoked, the police come in 5 to 15 seconds** (`CopTiers.QUICK`, the same file,
+  hooked in `Cops.dispatch` and `unitTick`; the same commit). The owner: "if you've already
+  aggroed police once in the night, then the response time of cops coming falls to 15 sec
+  instead of 30, and then if you kill all the cops on you, the next wave of cops shouldnt
+  take more than 15 seconds to get to you", then "all response times of back up cops,
+  should be based on how far you are to the police station, fastest being 15 sec, slowest
+  being 5 sec", read as 5 seconds at the station's door and 15 at the far end of town.
+  Until an officer has been after someone that night (anyone on the HUD's Wanted, or an
+  officer dead) a call is answered as before. After that every car called (a 911, a guard,
+  backup) has that many seconds from the call to pulling up: a fifth of it before it
+  moves, the drive sped up to fit the rest (never over 320 studs/s, never slower than its
+  own 40), and at most 3 s waiting for a car turning in the station's lot (was up to 25).
+  Timed live, one town: before, a call moved at 10.0 s and arrived at 17.6 s; after, 6.6 s
+  to a place near the station (due 6.5) and 9.5 s to one farther off (due 9.5), the cars
+  at 79 to 132 studs/s. Not tried: the farthest house of a town (15 s), a town with no
+  station, several cars leaving at once. Debug: `night career call911 [house]` places a
+  real call and says which response it got. `QUICK.ON = false`: as it always was.
+- **The chop spot's drums stand clear of the lamp** (`CHOP_PROPS_CLEAR = true`,
+  `src/server/Nights/Career/Parked.luau`; commit `ca67c9a`). The owner: "next to our truck
+  there are like two barrels, one of them is like stuck in the lightpole, it looks off, fix
+  that". In some towns the lay-by's lamp stands on the tarp's edge where a drum went. Each
+  drum and the crate now takes its own place if nothing solid is in it, else the nearest
+  free one along that edge. Seen live in the town that had it: the barrel 2.6 studs along,
+  touching nothing (picture). `false`: each on its own place whatever stands there.
