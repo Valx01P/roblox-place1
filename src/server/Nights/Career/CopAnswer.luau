@@ -148,6 +148,12 @@ end
 -- The station's doors, thrown open for its officers to come out (the header's BREAK_OUT). Returns
 -- how many swung.
 local function breakOut(): number
+	-- (2026-12-15, COPS_INDOORS on: every officer opens the doors on his own way himself, the
+	-- station's with his key, and they shut and lock as before for everyone else: Career/CopsIndoor.
+	-- One way through a door, not two: nothing is thrown open here then.)
+	if require(script.Parent.CopsIndoor).ON then
+		return 0
+	end
 	local st = K.station()
 	local house = st and st.house
 	if not N.BREAK_OUT or type(house) ~= "table" or type(house.doors) ~= "table" then

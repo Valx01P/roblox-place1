@@ -138,6 +138,8 @@ local DEFAULT_AGENT = {
 	AgentCanJump = false,
 	AgentCanClimb = false,
 	WaypointSpacing = 5,
+	-- (Career/CopsIndoor's labels on shut doors: a wall to him, as ever.)
+	Costs = { CopDoor = math.huge, CopForce = math.huge },
 }
 
 local function now()

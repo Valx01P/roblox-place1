@@ -1106,6 +1106,8 @@ function kit.walker(model: Model): Walker
 			AgentCanJump = false,
 			AgentCanClimb = false,
 			WaypointSpacing = 4,
+			-- (Career/CopsIndoor's labels on shut doors: a wall to a resident or a guard, as ever.)
+			Costs = { CopDoor = math.huge, CopForce = math.huge },
 		}),
 		goal = nil,
 		waypoints = {},

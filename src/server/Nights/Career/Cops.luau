@@ -180,6 +180,10 @@ local Cops = {}
 -- file's top-level chunk has one register left (the note at `slate`). Every hook below asks
 -- Cops.Tiers.ON first: with it false none of them runs and the police are as they were.
 Cops.Tiers = require(script.Parent.CopTiers)
+-- 2026-12-15: the police indoors (Career/CopsIndoor; the owner: "if you're inside a building, cops
+-- should be able to get to you, any kind of building"). Its switch, COPS_INDOORS, is at that
+-- file's top; every hook below asks Cops.Indoor.ON first. A field, as Cops.Tiers is.
+Cops.Indoor = require(script.Parent.CopsIndoor)
 
 -- 2026-12-15: a police car on the road stops for someone who killed an officer a moment ago
 -- (Career/Intercept; the owner: "it'd make sense if you killed a cop, and they see you while
@@ -2182,6 +2186,11 @@ walkParams.FilterType = Enum.RaycastFilterType.Exclude
 walkParams.IgnoreWater = true
 
 local function moveTo(o: Officer, goal: Vector3, speed: number, t: number)
+	if Cops.Indoor.ON then
+		-- (COPS_INDOORS: through doors, up stairs, round what's in his way. Career/CopsIndoor.)
+		Cops.Indoor.moveTo(o, goal, speed, t)
+		return
+	end
 	o.humanoid.WalkSpeed = speed
 	local from = o.root.Position
 	walkParams.FilterDescendantsInstances = bodies()
@@ -4652,7 +4661,9 @@ local function officerTick(o: Officer, t: number, dt: number)
 		if (o.root.Position - o.progressPos).Magnitude > 2 then
 			o.progressPos, o.progressAt = o.root.Position, t
 		end
-		if flat(goal - o.root.Position).Magnitude < 4 or o.noPath or t - o.progressAt > 5 then
+		-- (COPS_INDOORS: under an upstairs spot isn't at it; the sweep goes room by room.)
+		local there = flat(goal - o.root.Position).Magnitude < 4 and (not Cops.Indoor.ON or Cops.Indoor.level(o, goal))
+		if there or o.noPath or t - o.progressAt > 5 then
 			local p = o.target
 			if p and heat[p] then
 				-- (Still wanted: a look round, then on to another spot near where they were lost,
@@ -4660,7 +4671,8 @@ local function officerTick(o: Officer, t: number, dt: number)
 				local around = o.sweep or goal
 				local a, r = rng:NextNumber(0, math.pi * 2), rng:NextNumber(8, 18)
 				o.sweep = around
-				o.lastSeenPos = ground(around + Vector3.new(math.cos(a) * r, 2, math.sin(a) * r))
+				o.lastSeenPos = (Cops.Indoor.ON and Cops.Indoor.sweep(o, around))
+					or ground(around + Vector3.new(math.cos(a) * r, 2, math.sin(a) * r))
 				setState(o, "Look")
 				o.lookUntil = t + rng:NextNumber(1.5, 2.5)
 				return
@@ -4717,7 +4729,8 @@ local function officerTick(o: Officer, t: number, dt: number)
 		if (o.root.Position - o.progressPos).Magnitude > 2 then
 			o.progressPos, o.progressAt = o.root.Position, t
 		end
-		if flat(goal - o.root.Position).Magnitude < 3 or o.noPath or t - o.progressAt > 3.5 then
+		local at = flat(goal - o.root.Position).Magnitude < 3 and (not Cops.Indoor.ON or Cops.Indoor.level(o, goal))
+		if at or o.noPath or t - o.progressAt > 3.5 then
 			o.pi = o.pi % math.max(#o.points, 1) + 1
 			o.progressAt = t
 			o.noPath = false
@@ -5829,7 +5842,11 @@ function Cops.debug(d: { [string]: any })
 			then "called the police to " .. tostring(house.id)
 			else "nothing left to send · " .. poolText()
 	end
-	d.cops = function(): string
+	d.cops = function(player: Player, arg: any): string
+		-- (career cops indoor ...: Career/CopsIndoor's test bench.)
+		if string.sub(string.lower(tostring(arg or "")), 1, 6) == "indoor" then
+			return Cops.Indoor.debug(player, arg)
+		end
 		return Cops.describe()
 	end
 	-- career cleared [on|off]: served their time (arrested: left be till a crime), and whether
@@ -6450,6 +6467,31 @@ function Cops.init(a: any, b: any?)
 		end,
 		game = function(): any
 			return Game
+		end,
+	})
+	-- Career/CopsIndoor works through these: this file's own helpers and tables, by name.
+	Cops.Indoor.bind({
+		officers = officers,
+		units = units,
+		wanted = wanted,
+		known = known,
+		now = now,
+		rootOf = rootOf,
+		isAlive = isAlive,
+		survivors = survivors,
+		canTask = canTask,
+		lineClear = lineClear,
+		ground = ground,
+		face = face,
+		stand = stand,
+		bodies = bodies,
+		setState = setState,
+		sibling = sibling,
+		houseAt = houseAt,
+		dropCuff = dropCuff,
+		spotted = spotted,
+		map = function(): any
+			return map
 		end,
 	})
 	-- A police car under a player's weapon (server/Gun: rounds, a fire bolt, a glob, the bat).

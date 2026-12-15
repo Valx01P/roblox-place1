@@ -2052,6 +2052,21 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 	if hasBasement and dn then
 		addRects(1, flightRects(dn, true))
 		addRects(0, flightRects(dn, false))
+		-- (COPS_INDOORS, 2026-12-15, the owner: "if you're inside a building, cops should be able to
+		-- get to you, any kind of building". The head of the stairs down is a pad in a corner, and
+		-- with a sofa stood against it on its one open side nobody could walk onto it: 1.1 studs
+		-- between the sofa and the stairwell's rail, measured in town 7's red farmhouse. The pad's
+		-- own depth is kept clear 3.2 studs further to each side of it. Career/CopsIndoor's switch.)
+		if require(script.Parent.Parent.CopsIndoor).ON then
+			local head = flightRects(dn, true)[2]
+			local alongX = (dn.axis or "x") == "x"
+			table.insert(blocked[1], {
+				x0 = head.x0 - (if alongX then 0 else 3.2),
+				x1 = head.x1 + (if alongX then 0 else 3.2),
+				z0 = head.z0 - (if alongX then 3.2 else 0),
+				z1 = head.z1 + (if alongX then 3.2 else 0),
+			})
+		end
 	end
 
 	-- Rooms: furniture, lights, spots.

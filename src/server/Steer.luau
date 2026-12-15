@@ -701,6 +701,9 @@ function Steer.costs(costs: { [string]: number }?): { [string]: number }
 	if c[FIRE_LABEL] == nil then
 		c[FIRE_LABEL] = FIRE_COST
 	end
+	-- (Career/CopsIndoor's labels on shut doors: a way through for an officer, who opens them; a
+	-- wall, as ever, to whoever asks here.)
+	c.CopDoor, c.CopForce = math.huge, math.huge
 	return c
 end
 
