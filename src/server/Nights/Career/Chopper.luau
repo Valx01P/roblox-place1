@@ -418,6 +418,15 @@ local function passes(inst: Instance): boolean
 		solid:AddToFilter(inst)
 		return true
 	end
+	-- The neighbourhood's unseen walls (Neighborhood's "Boundary": they keep people on foot in, 70
+	-- studs up; no ray's meant to meet them, but these casts go by CanCollide) are flown through
+	-- too. A flight's kept in by the town's own box (Edge), which reaches past them, and nobody
+	-- can see what they've struck: 2026-12-15, one took 76 of its 100 off it on its way down.
+	if inst.Name == "Boundary" and not inst.CanQuery then
+		through[inst] = true
+		solid:AddToFilter(inst)
+		return true
+	end
 	return false
 end
 
