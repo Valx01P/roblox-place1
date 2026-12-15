@@ -464,7 +464,34 @@ end
 -- Shared.Economy's AMMO (2026-12-14): a box for gun `id` (none named: the pistol), one of theirs:
 -- Config.ammoOffer's count for its price, a box or what's left under the most the gun carries.
 -- Nothing is said on the screen: the row's own count and the store's "Order placed" are the word.
-function Upgrades.buyAmmo(player: Player, id: any): string
+-- Config.bulkRounds (Shared.Economy's BULK_ROUNDS): `mult` boxes of them (one of its Bulk steps:
+-- 1, 10, 100; nothing: one) and the free ones on top, into the truck's reserve (server/Gun.stock,
+-- which fills the gun from it): Config.bulkOffer's count and price. "?" for a `mult` that's no
+-- step, "max" when the reserve hasn't the room.
+function Upgrades.buyAmmo(player: Player, id: any, mult: any?): string
+	if Config.bulkRounds() then
+		local gun = Config.Guns[if typeof(id) == "string" then id else "Pistol"]
+		if not gun or not Game.Data.ownsGear(player, gun.Id) or not Config.Economy.bulkStep(mult) then
+			return "?"
+		end
+		if not ready(player) then
+			return "busy"
+		end
+		local n, free, price = Config.bulkOffer(player, gun, mult)
+		if not n or not free or not price then
+			return "max"
+		end
+		if not pay(player, price) then
+			Game.Trolls.short(player, price) -- (by the Robux offer: the price it stopped at)
+			return "broke"
+		end
+		Game.Gun.stock(player, gun.Id, n + free)
+		if gifting[player] then
+			gifting[player].got = n + free
+		end
+		saveSoon(player)
+		return "ok"
+	end
 	if Config.Economy.AMMO then
 		local gun = Config.Guns[if typeof(id) == "string" then id else "Pistol"]
 		if not gun or not Game.Data.ownsGear(player, gun.Id) then
@@ -600,8 +627,8 @@ local ORDERS: { [string]: (Player, any, any) -> string } = {
 	Perk = function(p, id)
 		return Upgrades.buyPerk(p, id)
 	end,
-	Ammo = function(p, id)
-		return Upgrades.buyAmmo(p, id)
+	Ammo = function(p, id, count)
+		return Upgrades.buyAmmo(p, id, count) -- (`count`: rounds in bulk, how many boxes)
 	end,
 	Prank = function(p, id, count)
 		return Upgrades.buyPrank(p, id, count)
@@ -619,7 +646,7 @@ function Upgrades.order(player: Player, kind: any, id: any, count: any): string
 end
 
 -- A Robux order (Config.RobuxBuy; server/Trolls.processReceipt), delivered: `order` is Config.
--- robuxOrder's, as the player's record kept it ({ Kind, Id, Level?, Count?, Cash }). The thing is
+-- robuxOrder's, as the player's record kept it ({ Kind, Id, Level?, Count?, Mult?, Cash }). The thing is
 -- given by the store's own buy above, for no cash and wherever they are (the lobby, a later
 -- session: the receipt comes when it comes), with the store's own line on the screen. Returns the
 -- cash still owed for what couldn't be given, for the receipt to pay instead:
@@ -639,7 +666,8 @@ function Upgrades.gift(player: Player, order: { [string]: any }): number
 	end
 	local gift: { got: number? } = {}
 	gifting[player] = gift
-	local ok, result = pcall(fn, player, order.Id)
+	-- (Mult: rounds in bulk, the boxes ordered. No other kind sold for Robux reads a third word.)
+	local ok, result = pcall(fn, player, order.Id, order.Mult)
 	gifting[player] = nil
 	if not ok then
 		warn("[Upgrades] a Robux order failed:", order.Kind, order.Id, result)
@@ -782,7 +810,8 @@ function Upgrades.debug(d: { [string]: any })
 	--                        button down, rounds a tick, magazine, reload, reach, and what follows
 	--                        from them: rounds a second firing, the same with its reloads counted
 	--                        (Economy's Rate), and the damage a second of each
-	--   econ rounds          what's in each gun of theirs: magazine / reserve
+	--   econ rounds          what's in each gun of theirs: magazine / the rest it carries, and
+	--                        what waits in the truck (Shared.Economy's BULK_ROUNDS)
 	--   econ buy <Kind> <Id> [count]   an order as the store's (Upgrades.order's kinds), wherever
 	--                        they stand: what it answered, the coins before and after
 	--   econ restock         a job's start for their guns (Gun.restock)
@@ -832,12 +861,15 @@ function Upgrades.debug(d: { [string]: any })
 			for _, gun in Config.Gear do
 				if Game.Data.ownsGear(player, gun.Id) then
 					local have, mag = Game.Gun.rounds(player, gun.Id)
+					local stock = Config.reserve(player, gun) -- (the truck's reserve: BULK_ROUNDS)
 					table.insert(
 						out,
-						if Config.endless(player, gun)
-							then gun.Id .. " endless"
-							elseif mag then string.format("%s %d/%d", gun.Id, mag, have - mag)
-							else string.format("%s %d", gun.Id, have)
+						(
+							if Config.endless(player, gun)
+								then gun.Id .. " endless"
+								elseif mag then string.format("%s %d/%d", gun.Id, mag, have - mag)
+								else string.format("%s %d", gun.Id, have)
+						) .. (if stock > 0 then string.format(" +%d in the truck", stock) else "")
 					)
 				end
 			end
@@ -1043,11 +1075,11 @@ function Upgrades.debug(d: { [string]: any })
 			--                                 Robux and whether the rule or a number of its own set it;
 			--                                 then how many things each price has, and any price with
 			--                                 no row in Config.RobuxProducts
-			--   econ robux buy <Kind> <Id>    the store's Robux button, as the client's request
+			--   econ robux buy <Kind> <Id> [boxes]   the store's Robux button, as the client's request
 			--                                 "RobuxBuy" (only where the store sells: the truck's
 			--                                 computer, or the lobby for a gun, a gun light, rounds). In
 			--                                 Studio with no product: the stand-in purchase, receipt and all
-			--   econ robux order <Kind> <Id>  only the order a prompt writes into their record: a
+			--   econ robux order <Kind> <Id> [boxes]  only the order a prompt writes into their record: a
 			--                                 prompt opened and not answered yet (anywhere)
 			--   econ robux pay <N> [id]       a receipt for the N Robux product through the real
 			--                                 handler, PurchaseId `id` (a new one if none; `gone`: for
@@ -1090,6 +1122,26 @@ function Upgrades.debug(d: { [string]: any })
 				for _, gun in Config.Gear do
 					if typeof(gun.Box) == "table" then
 						line("Ammo", gun.Id, nil, gun.Box.Price, string.format("Ammo %s x%d", gun.Id, gun.Box.Count))
+						-- (Rounds in bulk: each bigger order, by the rule from the boxes' price together.)
+						for _, step in if Config.bulkRounds() then E.Bulk else {} do
+							if step.Mult > 1 then
+								local n = gun.Box.Count * step.Mult
+								local cash = gun.Box.Price * step.Mult
+								local robux = E.robuxFor(cash)
+								byPrice[robux] = (byPrice[robux] or 0) + 1
+								table.insert(
+									out,
+									string.format(
+										"Ammo %s x%d +%d free %s -> %d Robux",
+										gun.Id,
+										n,
+										math.floor(n * step.Free),
+										Config.money(cash),
+										robux
+									)
+								)
+							end
+						end
 					end
 				end
 				local sums, lost = {}, {}
@@ -1108,9 +1160,10 @@ function Upgrades.debug(d: { [string]: any })
 				)
 				return table.concat(out, "\n")
 			elseif sub == "buy" then
-				return T.robuxBuy(player, words[3], words[4])
+				-- (`words[5]`: rounds in bulk, how many boxes. Only where the store sells, as the button.)
+				return T.robuxBuy(player, words[3], words[4], nil, tonumber(words[5]))
 			elseif sub == "order" then
-				return T.debugOrder(player, words[3], words[4])
+				return T.debugOrder(player, words[3], words[4], tonumber(words[5]))
 			elseif sub == "pay" then
 				local robux = math.floor(tonumber(words[3]) or 0)
 				if not Config.robuxProduct(robux) then
@@ -1206,6 +1259,7 @@ function Upgrades.debug(d: { [string]: any })
 		end
 		return string.format(
 			"TestUnlock %s · TestCoins %d · TestFresh %s · BareStart %s · PRICES %s · AMMO %s · JOB_REFILL %s"
+				.. " · BULK_ROUNDS %s"
 				.. " · HEARTS_FROM_ONE %s · PRICE_AUDIT %s · LobbyPranks %s | record: %s | coins %d | kit: %s"
 				.. " | bat %s | guns: %s",
 			tostring(Config.TestUnlock),
@@ -1215,6 +1269,7 @@ function Upgrades.debug(d: { [string]: any })
 			tostring(E.PRICES),
 			tostring(E.AMMO),
 			tostring(E.JOB_REFILL),
+			tostring(E.BULK_ROUNDS),
 			tostring(E.HEARTS_FROM_ONE),
 			tostring(E.PRICE_AUDIT),
 			tostring(Config.LobbyPranks),

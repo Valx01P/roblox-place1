@@ -64,15 +64,15 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b, c)
 	elseif action == "BuyPerk" then
 		Game.Gun.buyPerk(player, a) -- (Config.Perks: the gun light, the super flashlight)
 	elseif action == "BuyAmmo" then
-		Game.Gun.buyAmmo(player)
+		Game.Gun.buyAmmo(player, a) -- (`a`: rounds in bulk, how many boxes: Shared.Economy's BULK_ROUNDS)
 	elseif action == "GetCoins" then
 		-- (the Robux offer on a refusal for lack of cash: `a`, `b`, `c` are the order that was
 		-- refused, as its own request: server/Trolls.getCoins)
 		Game.Trolls.getCoins(player, a, b, c)
 	elseif action == "RobuxBuy" then
 		-- (the store's Robux button, Config.RobuxBuy: `a`, `b` name the thing, kind and id; what it
-		-- costs is the server's to say: server/Trolls.robuxBuy)
-		Game.Trolls.robuxBuy(player, a, b)
+		-- costs is the server's to say: server/Trolls.robuxBuy. `c`: rounds in bulk, how many boxes)
+		Game.Trolls.robuxBuy(player, a, b, nil, c)
 	elseif action == "GunLight" then
 		Game.Gun.setLight(player, a) -- (UI/Hotbar's light key with a lit gun in hand: "Low" | "Full")
 	elseif action == "Reload" then

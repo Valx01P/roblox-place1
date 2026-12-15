@@ -216,6 +216,7 @@ local jobsPanel: Frame
 local openPanel: Frame? = nil
 local openNear: (() -> BasePart?)? = nil
 local shopRefresh: { () -> () } = {}
+local bulkAmounts: { { mult: number } } = {} -- (rounds in bulk: each rounds row's amount, the store's)
 
 local function closePanel()
 	if not openPanel then
@@ -496,6 +497,7 @@ local STORE_ARM = 0.7 -- seconds after it opens before a key counts (it's still 
 local ORDER_GAP = 0.45 -- seconds between Enter's orders (the server takes one every 0.4)
 local STORE_KEYS = "CareerStoreKeys"
 local TILL_BUTTON_W = 156 -- (Config.RobuxBuy: the till's two buttons, each this wide)
+local AMOUNT_W = 170 -- (rounds in bulk: the ×1 / ×10 / ×100 control at the status line's end)
 local CHROME = Color3.fromRGB(32, 32, 36)
 local ADDRESS = Color3.fromRGB(24, 24, 27)
 local PAGE = Color3.fromRGB(17, 16, 18)
@@ -511,6 +513,7 @@ type Entry = {
 	page: Frame,
 	press: (byKey: boolean, pad: boolean?) -> (),
 	robux: () -> (), -- (its Robux button's click, Config.RobuxBuy: nothing while it isn't showing)
+	amount: (() -> ())?, -- (rounds in bulk: its amount on to the next step; nil for a row with none)
 }
 
 local storeGui: ScreenGui
@@ -725,6 +728,10 @@ type CardOpts = {
 	model: string?, -- (the item whose own model shows with no icon: UI/ItemView)
 	check: boolean?, -- (a "Bring tonight" box in the status's place)
 	buy: { kind: string, id: string }?, -- (the thing as an order names it: its Robux button, Config.RobuxBuy)
+	-- (Rounds in bulk, Shared.Economy's BULK_ROUNDS: the row's amount control. `mult` is the
+	-- boxes an order is now, one of Economy.Bulk's; the control changes it, the row's refresh and
+	-- its order read it.)
+	amount: { mult: number }?,
 }
 type CardParts = {
 	frame: GuiObject, -- (the row: hidden, the item's gone from the list)
@@ -925,6 +932,46 @@ local function card(
 		Text = "",
 		Parent = page,
 	})
+	-- Rounds in bulk (Shared.Economy's BULK_ROUNDS, 2026-12-15, the owner: "you can press some
+	-- thing to increase the amount you wanna buy by 10x, up to 2 times, so you can see how much
+	-- it'd cost"): the amount control at the status line's right end, ×1 ×10 ×100, the one in force
+	-- lit. A step's click picks it; X (a pad's X) goes on to the next and round again. The status
+	-- line beside it says what the order is, the till what it costs.
+	local amount = opts.amount
+	local showAmount: ((number, string?) -> ())? = nil
+	local function amountAt(): number
+		for i, step in Config.Economy.Bulk do
+			if amount and step.Mult == amount.mult then
+				return i
+			end
+		end
+		return 1
+	end
+	local function pickAmount(i: number)
+		local step = Config.Economy.Bulk[i]
+		if amount and step and amount.mult ~= step.Mult then
+			click()
+			amount.mult = step.Mult
+			for _, fn in shopRefresh do -- (the row, the till and both buttons: the new order's)
+				fn()
+			end
+		end
+	end
+	if amount then
+		local labels = {}
+		for i, step in Config.Economy.Bulk do
+			labels[i] = "×" .. step.Mult
+		end
+		local _
+		_, showAmount = Theme.steps({
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, 0, 1, -STATUS_UP),
+			Size = UDim2.fromOffset(AMOUNT_W, STATUS_H),
+			Parent = page,
+		}, labels, 14, pickAmount)
+		status.Size = UDim2.new(1, -(AMOUNT_W + 10), 0, STATUS_H)
+		status.TextTruncate = Enum.TextTruncate.AtEnd
+	end
 	-- The till: the price (or OWNED, MAXED...: what stands in for one), how short you are, ORDER.
 	local till = Theme.new("Frame", {
 		AnchorPoint = Vector2.new(0, 1),
@@ -1003,7 +1050,7 @@ local function card(
 		if robuxButton and robuxButton.Visible and buy then
 			click()
 			showToast("Robux order · " .. opts.name)
-			Net.Request:FireServer("RobuxBuy", buy.kind, buy.id)
+			Net.Request:FireServer("RobuxBuy", buy.kind, buy.id, if amount then amount.mult else nil)
 		end
 	end
 	-- ORDER, by the button or by Enter (`byKey`). With nothing to order (it's yours, maxed, full)
@@ -1104,6 +1151,11 @@ local function card(
 		page = page,
 		press = press,
 		robux = robuxPress,
+		amount = if amount
+			then function()
+				pickAmount(amountAt() % #Config.Economy.Bulk + 1)
+			end
+			else nil,
 	}
 	table.insert(entries, entry)
 	row.MouseButton1Click:Connect(function()
@@ -1133,8 +1185,12 @@ local function card(
 		-- (Config.RobuxBuy: is this thing on Robux sale, and for how much. Never without a cash price.)
 		local forRobux: number? = nil
 		if robuxButton and opts.buy and type(price) == "number" then
-			local _, shown = Config.robuxOffer(player, opts.buy.kind, opts.buy.id)
+			local _, shown = Config.robuxOffer(player, opts.buy.kind, opts.buy.id, if amount then amount.mult else nil)
 			forRobux = shown
+		end
+		if showAmount then
+			-- (the step in force, and the key that goes on to the next: X on a keyboard and a pad)
+			showAmount(amountAt(), if orderKey() == "" then "" else "X")
 		end
 		if robuxButton then
 			robuxButton.Visible = forRobux ~= nil
@@ -1685,32 +1741,59 @@ local function buildShop()
 		-- fire rate of the gun"): a row of rounds for every gun, there once the gun is theirs. An
 		-- order is a box, or what's left under the most the gun carries for its share of the price
 		-- (Config.ammoOffer; server Career/Upgrades.buyAmmo agrees).
+		-- Rounds in bulk (Shared.Economy's BULK_ROUNDS, 2026-12-15): the row's amount control steps
+		-- the order ×1, ×10, ×100 (`amount`, back at ×1 each time the computer's opened). The order
+		-- is whole boxes for the truck's reserve, the gun filled from it (server/Gun.topUp): the
+		-- status line says how many rounds it is, how many more come free and what's in the truck
+		-- now; the till and both buttons price all of it (Config.bulkOffer, the server's too).
 		for i, gun in Config.Gear do
 			local box = gun.Box
 			if typeof(box) ~= "table" then
 				continue
 			end
 			local title = (gun.Title or gun.Name) .. " ammo"
+			local amount = if Config.bulkRounds() then { mult = 1 } else nil
+			if amount then
+				table.insert(bulkAmounts, amount)
+			end
 			local opts = {
 				name = title,
 				desc = string.format(
-					"A box: %d shots, about %d seconds of the trigger held. It carries %d.",
+					if amount
+						then "A box: %d shots, about %d seconds of the trigger held. It carries %d; the rest "
+							.. "waits in the truck and fills it at base, at a job's start and here."
+						else "A box: %d shots, about %d seconds of the trigger held. It carries %d.",
 					box.Count,
 					Config.Economy.BoxSeconds,
 					gun.Cap
 				),
 				icon = Config.IconImages.Ammo,
 				buy = { kind = "Ammo", id = gun.Id },
+				amount = amount,
 			}
 			card(guns, 50 + i, opts, function(c)
 				c.frame.Visible = player:GetAttribute(Config.gearAttr(gun.Id)) == true
+				if amount then
+					local n, free, price = Config.bulkOffer(player, gun, amount.mult)
+					local stock = Config.thousands(Config.reserve(player, gun))
+					c.status.Text = if n and free
+						then string.format(
+							"%s rounds%s · %s in the truck",
+							Config.thousands(n),
+							if free > 0 then string.format(" +%s free", Config.thousands(free)) else "",
+							stock
+						)
+						else string.format("%s in the truck", stock)
+					orderButton(c.button, price, "RESERVE FULL")
+					return
+				end
 				local have = tonumber(player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)) or 0
 				c.status.Text = string.format("Have %d / %d", have, gun.Cap)
 				local n, price = Config.ammoOffer(player, gun)
 				orderButton(c.button, price, "FULL", n)
 			end, function()
 				ordered(title, function()
-					send("Drive", { career = "Ammo", id = gun.Id })
+					send("Drive", { career = "Ammo", id = gun.Id, count = if amount then amount.mult else nil })
 				end)
 			end)
 		end
@@ -1882,8 +1965,14 @@ local STORE_KEY: { [Enum.KeyCode]: string } = {
 	[Enum.KeyCode.ButtonA] = "pad", -- (Enter's, and the one key that presses the Robux offer's GET CASH)
 	[Enum.KeyCode.ButtonB] = "back",
 }
+-- (Rounds in bulk: X, a pad's X too, steps the picked rounds row's amount. Bound only with the
+-- switch on: off, X at the computer is whatever it was.)
+if Config.bulkRounds() then
+	STORE_KEY[Enum.KeyCode.X] = "amount"
+	STORE_KEY[Enum.KeyCode.ButtonX] = "amount"
+end
 
--- A key by name: "up" | "down" | "left" | "right" | "enter" | "back". (The keys below, and the
+-- A key by name: "up" | "down" | "left" | "right" | "enter" | "back" | "amount". (The keys below, and the
 -- server's debug `career shopkey`, through "CareerShopKey".)
 local function storeKey(name: string)
 	if not atComputer then
@@ -1911,6 +2000,12 @@ local function storeKey(name: string)
 		local e = picked[shownSection]
 		if e and e.row.Visible then
 			e.robux()
+		end
+	elseif name == "amount" then
+		-- (rounds in bulk: the picked row's amount on a step; a row with no control does nothing)
+		local e = picked[shownSection]
+		if e and e.row.Visible and e.amount then
+			e.amount()
 		end
 	elseif name == "back" then
 		closeComputer()
@@ -2035,6 +2130,9 @@ local function openComputer(onSection: any)
 	end
 	bindStoreKeys(true)
 	fitStore()
+	for _, amount in bulkAmounts do
+		amount.mult = 1 -- (rounds in bulk: every row's amount starts at one box)
+	end
 	setStoreShown(false) -- (one still on its way out from a moment ago: gone, this one comes up fresh)
 	storeVeil.Visible = false
 	if want and sectionLists[want] then

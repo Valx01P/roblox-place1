@@ -320,6 +320,11 @@ function Config.money(n: number): string
 	return (if n < 0 then "-$" else "$") .. s
 end
 
+-- A count that isn't money, written the same way: 8400 → "8,400" (rounds in bulk).
+function Config.thousands(n: number): string
+	return (string.gsub(Config.money(math.abs(n)), "^%$", ""))
+end
+
 -- A normal start (2026-12-14, the owner: "ideally when a player starts, they really only have the
 -- flashlight and 200 bucks, so they can buy a bat"). A player with no record yet starts with the
 -- flashlight and $200, and no bat: the store sells one (Shared.Nights.Career's GEAR; server
@@ -1284,6 +1289,48 @@ function Config.ammoOffer(player: Instance, gun: any): (number?, number?)
 	return n, math.max(1, math.ceil(box.Price * n / box.Count))
 end
 
+-- Rounds in bulk (Shared.Economy's BULK_ROUNDS, which needs its AMMO): is it on.
+function Config.bulkRounds(): boolean
+	return Economy.AMMO == true and Economy.BULK_ROUNDS == true
+end
+
+-- The truck's reserve of `gun`'s rounds (Config.bulkRounds): the player attribute that counts it
+-- (nil when there's none; server/Gun fills the gun from it, server/Data saves it), and the count.
+function Config.reserveAttr(gun: any): string
+	return "Reserve_" .. gun.Id
+end
+
+function Config.reserve(player: Instance, gun: any): number
+	local v = player:GetAttribute(Config.reserveAttr(gun))
+	return if typeof(v) == "number" then math.max(0, math.floor(v)) else 0
+end
+
+-- The most of `gun`'s rounds the reserve holds (Economy.ReserveBoxes boxes).
+function Config.reserveMax(gun: any): number
+	local box = gun.Box
+	return if typeof(box) == "table" then box.Count * Economy.ReserveBoxes else 0
+end
+
+-- Config.bulkRounds: the store's order of rounds for `gun` at the amount `mult` (one of Economy.
+-- Bulk's: 1, 10, 100; nil is 1): how many are paid for, how many more come free, and the price
+-- (the box's times `mult`). It all goes to the truck's reserve, so a box is always whole. Nil, nil,
+-- nil when `mult` is no step, nothing's sold for the gun, or the reserve hasn't the room. One
+-- formula for the server (Career/Upgrades.buyAmmo, server/Gun.buyAmmo), the store's row (client
+-- Career/Session) and the lobby's card (client UI/Confirm).
+function Config.bulkOffer(player: Instance, gun: any, mult: any): (number?, number?, number?)
+	local box = gun.Box
+	local step = Economy.bulkStep(mult)
+	if typeof(box) ~= "table" or not step then
+		return nil, nil, nil
+	end
+	local n = box.Count * step.Mult
+	local free = math.floor(n * step.Free)
+	if Config.reserve(player, gun) + n + free > Config.reserveMax(gun) then
+		return nil, nil, nil
+	end
+	return n, free, box.Price * step.Mult
+end
+
 -- A gun with a magazine (.Mag): the player attr that holds what's in it. Nil till its first shot:
 -- it comes full.
 function Config.magAttr(gun: any): string
@@ -1551,15 +1598,18 @@ end
 --   "Gun", id       the gun, with the rounds it comes with
 --   "Perk", id      a gun light
 --   "Ammo", id      a box of that gun's rounds, or what's left under what it carries (Count); no
---                   id: the pistol's
+--                   id: the pistol's. Config.bulkRounds: `mult` boxes of them (Mult: 1, 10 or 100,
+--                   Economy.Bulk) for the truck's reserve, Count the rounds paid for and the free
+--                   ones together
 -- `Cash` is what that order costs in cash, `Robux` its price in Robux by Shared.Economy (its
 -- RobuxPoints, from that cash price; what a player is shown is Config.robuxOffer's). Read from the
 -- player's replicated attributes, so the client's buttons and the server's answer are one rule.
-function Config.robuxOrder(player: Instance, kind: any, id: any): { [string]: any }?
+function Config.robuxOrder(player: Instance, kind: any, id: any, mult: any?): { [string]: any }?
 	local key: string? = if typeof(id) == "string" then id else nil
 	local cash: number? = nil
 	local level: number? = nil
 	local count: number? = nil
+	local times: number? = nil
 	if kind == "Upgrade" and Career and key then
 		for _, u in Career.Upgrades do
 			if u.id == key then
@@ -1610,7 +1660,14 @@ function Config.robuxOrder(player: Instance, kind: any, id: any): { [string]: an
 		if Economy.AMMO then
 			local n, price = nil, nil
 			if player:GetAttribute(Config.gearAttr(gun.Id)) == true and typeof(gun.Box) == "table" then
-				n, price = Config.ammoOffer(player, gun)
+				if Config.bulkRounds() then
+					local paid, free, sum = Config.bulkOffer(player, gun, mult)
+					if paid and free and sum then
+						n, price, times = paid + free, sum, if typeof(mult) == "number" then mult else 1
+					end
+				else
+					n, price = Config.ammoOffer(player, gun)
+				end
 			end
 			if n and price then
 				cash, count = price, n
@@ -1626,20 +1683,22 @@ function Config.robuxOrder(player: Instance, kind: any, id: any): { [string]: an
 	if not key or typeof(cash) ~= "number" or cash <= 0 then
 		return nil
 	end
-	local robux = Economy.robux(kind, key, level, cash)
-	return { Kind = kind, Id = key, Level = level, Count = count, Cash = cash, Robux = robux }
+	-- (More boxes than one: by the rule from what they cost together, never a price written for the
+	-- one box.)
+	local robux = if times and times > 1 then Economy.robuxFor(cash) else Economy.robux(kind, key, level, cash)
+	return { Kind = kind, Id = key, Level = level, Count = count, Mult = times, Cash = cash, Robux = robux }
 end
 
 -- The same, where it's on Robux sale: the order, and the price in Robux to show (the product's
 -- own, as Roblox gave it: GameState RobuxPrice_<Robux>, server/Trolls; in Studio with Config.
 -- RobuxStudioStandIn and no product, the row's own). Nil, nil with Config.RobuxBuy off, with
 -- nothing to order, and for a price with no product behind it.
-function Config.robuxOffer(player: Instance, kind: any, id: any): ({ [string]: any }?, number?)
+function Config.robuxOffer(player: Instance, kind: any, id: any, mult: any?): ({ [string]: any }?, number?)
 	if not Config.RobuxBuy then
 		return nil, nil
 	end
 	local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
-	local order = if state then Config.robuxOrder(player, kind, id) else nil
+	local order = if state then Config.robuxOrder(player, kind, id, mult) else nil
 	local shown = if order and state then state:GetAttribute("RobuxPrice_" .. order.Robux) else nil
 	if not order or typeof(shown) ~= "number" then
 		return nil, nil

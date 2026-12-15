@@ -49,6 +49,24 @@ Economy.AMMO = true
 -- are then only for the middle of a job). `false`: it doesn't; a gun you bring that has less than
 -- FreeMags magazines left is topped up to that, so nobody starts a job with a gun that only clicks.
 Economy.JOB_REFILL = false
+-- Rounds in bulk (2026-12-15, the owner: "when buying bullets, make it so players can multiply the
+-- amount they're buying by 10x, so by default you buy a certain amount, but you can press some thing
+-- to increase the amount you wanna buy by 10x, up to 2 times, so you can see how much it'd cost ...
+-- of course, it'd be nice if a player but more in bulk, we give them some extra bullets"). With
+-- AMMO: wherever rounds are sold (the truck computer's rounds rows, the lobby's box for the pistol)
+-- one control, a button and the X key, steps the order ×1, ×10, ×100 and round again (Economy.Bulk
+-- below: each step's multiplier and the share of rounds it gives free on top). The row says how many
+-- rounds the order is, how many come free, and both buy buttons price the whole order: cash is the
+-- box's price times the multiplier, Robux by RobuxPoints from that cash.
+-- What's bought goes to a reserve kept with the truck, a count for each gun, saved (the record's
+-- Career.Reserve; the player attribute Config.reserveAttr). The gun still carries what it always
+-- did (its Cap: the hotbar's count), and is topped up from the reserve by itself wherever the truck
+-- is: when the session reaches base camp, when a job starts, at 7 AM, on the truck's computer, in
+-- the lobby, and the moment an order lands (server/Gun.topUp). So an order is always a whole box
+-- (there's room for it in the truck), never the part of one that fits the gun.
+-- `false`: one box an order, or what's left under what the gun carries for its share of the price,
+-- as it was; no control, no reserve (one a record already holds is written back untouched).
+Economy.BULK_ROUNDS = true
 -- Hearts are bought (2026-12-15, the owner: "ensure that you can buy hp, starting from 1 hp, to
 -- the max of 5hp, like in the game, you start with 1 hp for regular players, but for now we're in
 -- the test mode"). The hearts on the HUD's bottom left are lives: how many times you can go down
@@ -407,6 +425,28 @@ Economy.BoxSeconds = 20
 Economy.BoxShare = 0.01
 Economy.SpareBoxes = 2
 Economy.FreeMags = 1 -- (see JOB_REFILL)
+-- BULK_ROUNDS: the amount control's steps, in the order it goes through them. Mult: boxes an order.
+-- Free: the share of that order's rounds given on top for nothing (rounded down to a whole round):
+-- 10% more at ×10, 20% more at ×100.
+Economy.Bulk = {
+	{ Mult = 1, Free = 0 },
+	{ Mult = 10, Free = 0.10 },
+	{ Mult = 100, Free = 0.20 },
+}
+-- ...and the most the truck's reserve holds of one gun's rounds, in boxes (ten of the biggest
+-- order). An order that wouldn't fit whole isn't sold: the row reads "Reserve full".
+Economy.ReserveBoxes = 1000
+
+-- The step that orders `mult` boxes (nil: no such step; nothing, or 1, is the first).
+function Economy.bulkStep(mult: any): { Mult: number, Free: number }?
+	local want = if typeof(mult) == "number" then mult else 1
+	for _, step in Economy.Bulk do
+		if step.Mult == want then
+			return step
+		end
+	end
+	return nil
+end
 
 -- What AMMO lays over a gun's row, by Id. Mag and Reload: only for a gun that had no magazine
 -- (the AK-47, the fire guns, the minigun, the staff, the laser minigun), sized to its rate of fire:

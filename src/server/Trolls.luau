@@ -402,8 +402,10 @@ end
 -- written and no prompt: off the store (a Career round sells only at the truck's computer; the
 -- lobby only what its card does), a thing they can't order, a price with no product on sale, a
 -- record that isn't kept, a brawl's loan, a prompt still open. `force` (Studio's debug only):
--- wherever they stand. Returns what it did, for the debug hook.
-function Trolls.robuxBuy(player: Player, kind: any, id: any, force: boolean?): string
+-- wherever they stand. `mult` (rounds in bulk, Config.bulkRounds; the one other thing a client
+-- names): how many boxes the order is, one of Shared.Economy's Bulk steps (1, 10, 100); any other
+-- number orders nothing. Returns what it did, for the debug hook.
+function Trolls.robuxBuy(player: Player, kind: any, id: any, force: boolean?, mult: any?): string
 	if not Config.RobuxBuy or not allow(player) then
 		return "off"
 	end
@@ -422,7 +424,7 @@ function Trolls.robuxBuy(player: Player, kind: any, id: any, force: boolean?): s
 	elseif Game.Data.held(player) then
 		return "refused: on a brawl's loan"
 	end
-	local order, shown = Config.robuxOffer(player, kind, id)
+	local order, shown = Config.robuxOffer(player, kind, id, if kind == "Ammo" then mult else nil)
 	local row = if order then Config.robuxProduct(order.Robux) else nil
 	if not order or not shown or not row then
 		return "not on Robux sale"
@@ -567,7 +569,7 @@ function Trolls.getCoins(player: Player, action: any, a: any, b: any): string
 		end
 	elseif action == "BuyAmmo" then
 		redo = function()
-			Game.Gun.buyAmmo(player)
+			Game.Gun.buyAmmo(player, a) -- (`a`: rounds in bulk, how many boxes)
 		end
 	elseif action == "Buy" then
 		redo = function()
@@ -793,12 +795,13 @@ end
 
 -- Studio (`night career econ "robux order <Kind> <Id>"`): the order a purchase prompt would have
 -- written into their record, with no prompt and no receipt: a prompt opened and not yet answered.
--- (`econ "robux pay <N>"` is then its receipt.) Wherever they stand; never outside Studio.
-function Trolls.debugOrder(player: Player, kind: any, id: any): string
+-- (`econ "robux pay <N>"` is then its receipt.) Wherever they stand; never outside Studio. `mult`:
+-- rounds in bulk, as Trolls.robuxBuy's.
+function Trolls.debugOrder(player: Player, kind: any, id: any, mult: any?): string
 	if not RunService:IsStudio() then
 		return "Studio only"
 	end
-	local order, shown = Config.robuxOffer(player, kind, id)
+	local order, shown = Config.robuxOffer(player, kind, id, if kind == "Ammo" then mult else nil)
 	local row = if order then Config.robuxProduct(order.Robux) else nil
 	if not order or not shown or not row then
 		return "not on Robux sale: nothing written"

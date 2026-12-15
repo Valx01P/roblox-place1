@@ -46,6 +46,9 @@ local status: { [Player]: string } = {}
 -- The record's Career.Rounds as it was read (see Data.loadCareer): written back as it is while
 -- Shared.Economy's AMMO is off, so a record never loses the counts it holds.
 local keptRounds: { [Player]: { [string]: any } } = {}
+-- ...and its Career.Reserve (the truck's reserve of rounds, Shared.Economy's BULK_ROUNDS): the same
+-- rule while that's off.
+local keptReserve: { [Player]: { [string]: any } } = {}
 -- Robux receipts paid out (2026-12-15; server/Trolls.processReceipt): the PurchaseId of every coin
 -- pack this player has been given, in their record as `Purchases` = { [PurchaseId] = os.time() }.
 -- The id and the cash go into the record by the same save, so a receipt Roblox sends again finds
@@ -58,7 +61,8 @@ local purchaseRev: { [Player]: number } = {}
 local failCommits = 0 -- (Studio: Data.debugFailCommits)
 -- Robux orders waiting for their receipt (2026-12-15, Config.RobuxBuy; server/Trolls.robuxBuy): the
 -- thing a purchase prompt was opened for, in their record as `Orders` = { [the product's id, as a
--- string] = { Kind, Id, Level?, Count?, Cash, Robux, At } } (Config.robuxOrder's, and when). Written
+-- string] = { Kind, Id, Level?, Count?, Mult?, Cash, Robux, At } } (Config.robuxOrder's, and when;
+-- an order of another kind may keep other plain words: a load brings back every one). Written
 -- as the prompt opens and taken out by the receipt that delivers it, so a receipt Roblox sends in a
 -- later session still knows what was bought. One order a product: a new prompt for the same product
 -- replaces it. `orderRev` counts the changes, as purchaseRev does.
@@ -229,6 +233,12 @@ function Data.save(player: Player): boolean
 		local n = if type(payload.Career.Rounds) == "table" then payload.Career.Rounds[gun.Id] else nil
 		key ..= "|" .. tostring(n or "")
 	end
+	if type(payload.Career.Reserve) == "table" then -- (the truck's reserve of each gun's rounds)
+		for _, gun in Config.Gear do
+			local n = payload.Career.Reserve[gun.Id]
+			key ..= if n then string.format("|R%s:%s", gun.Id, tostring(n)) else ""
+		end
+	end
 	key ..= "|P" .. tostring(purchaseRev[player] or 0) -- (the receipts paid out)
 	key ..= "|O" .. tostring(orderRev[player] or 0) -- (the Robux orders waiting)
 	if savedAs[player] == key then
@@ -363,19 +373,21 @@ function Data.loadOrders(player: Player, saved: any)
 				type(key) == "string"
 				and type(o) == "table"
 				and type(o.Kind) == "string"
-				and type(o.Id) == "string"
 				and type(o.Cash) == "number"
 			then
+				-- (Every plain word of it, as it was written: Kind and Cash are what any order has;
+				-- the rest is its kind's own. Id, Level, Count, Mult today; whatever a later kind
+				-- of order needs comes back too.)
+				local order: { [string]: any } = {}
+				for k, v in o do
+					local t = type(v)
+					if type(k) == "string" and (t == "string" or t == "number" or t == "boolean") then
+						order[k] = v
+					end
+				end
+				order.At = tonumber(o.At) or 0
 				list = list or {}
-				list[key] = {
-					Kind = o.Kind,
-					Id = o.Id,
-					Level = tonumber(o.Level),
-					Count = tonumber(o.Count),
-					Cash = o.Cash,
-					Robux = tonumber(o.Robux),
-					At = tonumber(o.At) or 0,
-				}
+				list[key] = order
 			end
 		end
 	end
@@ -772,6 +784,19 @@ function Data.loadCareer(player: Player, saved: any)
 			end
 		end
 	end
+	-- `Reserve = { Pistol = 840, Rifle = 3000 }` (2026-12-15, Shared.Economy's BULK_ROUNDS: rounds
+	-- are bought in bulk): the rounds of each gun waiting with the truck, over what the gun carries
+	-- (the attribute Config.reserveAttr; server/Gun fills the gun from it). The pistol's too, and a
+	-- gun's that was lost on a job: they wait for the next one. No word on a gun: none waiting.
+	local reserve = if type(saved.Reserve) == "table" then saved.Reserve else nil
+	keptReserve[player] = reserve
+	if Config.bulkRounds() then
+		for _, gun in Config.Gear do
+			local n = if reserve then tonumber(reserve[gun.Id]) else nil
+			n = if n then math.clamp(math.floor(n), 0, Config.reserveMax(gun)) else 0
+			player:SetAttribute(Config.reserveAttr(gun), if n > 0 then n else nil)
+		end
+	end
 end
 
 function Data.careerPayload(player: Player): { [string]: any }
@@ -831,6 +856,21 @@ function Data.careerPayload(player: Player): { [string]: any }
 	else
 		out.Rounds = keptRounds[player]
 	end
+	-- (The truck's reserve: see Data.loadCareer. Written only when there is one: a record that
+	-- never bought in bulk has no key. With the switch off, what the record held, untouched.)
+	if Config.bulkRounds() then
+		local reserve: { [string]: number }? = nil
+		for _, gun in Config.Gear do
+			local n = Config.reserve(player, gun)
+			if n > 0 then
+				reserve = reserve or {}
+				reserve[gun.Id] = n
+			end
+		end
+		out.Reserve = reserve
+	else
+		out.Reserve = keptReserve[player]
+	end
 	return out
 end
 
@@ -880,6 +920,9 @@ function Data.debugReload(player: Player, saved: any): boolean
 			end
 			if gear.Mag then
 				player:SetAttribute(Config.magAttr(gear), nil)
+			end
+			if gear.Box then
+				player:SetAttribute(Config.reserveAttr(gear), nil)
 			end
 		end
 	end
@@ -957,6 +1000,7 @@ function Data.init()
 		held[p] = nil
 		status[p] = nil
 		keptRounds[p] = nil
+		keptReserve[p] = nil
 		purchases[p] = nil
 		purchaseRev[p] = nil
 		orders[p] = nil

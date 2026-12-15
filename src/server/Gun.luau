@@ -150,16 +150,91 @@ function Gun.addRounds(player: Player, id: string, n: number): number
 	return roundsOf(player, gun) - before
 end
 
+-- The truck's reserve (Shared.Economy's BULK_ROUNDS, 2026-12-15; Config.bulkRounds) ----------------
+-- What's bought at the store goes to a count for each gun kept with the truck (the player
+-- attribute Config.reserveAttr, nil when there's none; server/Data saves it as the record's
+-- Career.Reserve). The gun carries what it always did (its Cap: what the hotbar counts), and is
+-- filled from the reserve by itself wherever the truck is (Gun.topUp):
+--   the lobby (the depot, the trucks beside you) and base camp: all the while. A round fired
+--     there is made up from the reserve at once, an order's rounds go straight on into the gun,
+--     and a record's are in it as soon as it's read
+--   a job's start (Gun.restock, Career/Arms), before the magazine nobody starts without
+--   the truck's computer out on a job: on sitting down at it, and when an order lands there
+-- Never out in town away from the computer, and never in a town brawl (the kit there is lent and
+-- put back as it was: server Career/Brawl, Data.hold). Gun.init watches for each of them.
+
+-- Is `player` where the truck's reserve reaches them? `riding`: they are by what's going on (a
+-- job's start, 7 AM: everyone's in the truck), wherever the phase says they stand.
+local function withTruck(player: Player, riding: boolean?): boolean
+	if player:GetAttribute("Brawl") == true or Game.Data.held(player) then
+		return false
+	elseif riding or not CareerShared.inRound(player) then
+		return true -- (the lobby)
+	end
+	return Net.gameState():GetAttribute("CareerPhase") == "Base" or CareerShared.atStore(player)
+end
+
+-- Each gun of `player`'s (just `id`, if given) filled from the truck's reserve, as far as it
+-- reaches, if the truck's where they are (`riding`: withTruck's). Returns how many rounds moved.
+-- (One fill at a time for a player: what it changes is what Gun.init's watch listens for, and a
+-- fill begun from inside another would count the same rounds twice.)
+local topping: { [Player]: boolean } = {}
+local function fromTruck(player: Player, id: string?): number
+	local moved = 0
+	for _, gun in Config.Gear do
+		if (id == nil or gun.Id == id) and typeof(gun.Cap) == "number" and Game.Data.ownsGear(player, gun.Id) then
+			local stock = Config.reserve(player, gun)
+			local have = roundsOf(player, gun)
+			local n = math.min(stock, gun.Cap - have)
+			if n > 0 then
+				setRounds(player, gun, have + n)
+				n = roundsOf(player, gun) - have -- (what went in)
+				player:SetAttribute(Config.reserveAttr(gun), if stock - n > 0 then stock - n else nil)
+				moved += n
+			end
+		end
+	end
+	return moved
+end
+
+function Gun.topUp(player: Player, id: string?, riding: boolean?): number
+	if topping[player] or not Config.bulkRounds() or not withTruck(player, riding) then
+		return 0
+	end
+	topping[player] = true
+	local ok, moved = pcall(fromTruck, player, id)
+	topping[player] = nil
+	if not ok then
+		warn("[Gun] the truck's reserve:", moved)
+		return 0
+	end
+	return moved
+end
+
+-- An order's rounds (Career/Upgrades.buyAmmo, Gun.buyAmmo): `n` more of gun `id`'s into the
+-- truck's reserve, and the gun filled from it if the truck's here.
+function Gun.stock(player: Player, id: string, n: number)
+	local gun = Config.Guns[id]
+	if not gun or n <= 0 then
+		return
+	end
+	local stock = math.min(Config.reserve(player, gun) + math.floor(n), Config.reserveMax(gun))
+	player:SetAttribute(Config.reserveAttr(gun), if stock > 0 then stock else nil)
+	Gun.topUp(player, gun.Id)
+end
+
 -- A Career job's start (Career/Arms; a session's start and 7 AM too). As it always was, and still
 -- with Shared.Economy's AMMO off or its JOB_REFILL on: every belt and cell full. With rounds
 -- bought: nothing is filled, but each gun of theirs with less than Economy.FreeMags magazines left
--- has that much, loaded, so nobody starts a job holding a gun that only clicks.
+-- has that much, loaded, so nobody starts a job holding a gun that only clicks. (Config.bulkRounds:
+-- the truck's reserve fills each gun first, Gun.topUp.)
 function Gun.restock(player: Player)
 	local E = Config.Economy
 	if not E.AMMO or E.JOB_REFILL then
 		Gun.fillBelts(player)
 		return
 	end
+	Gun.topUp(player, nil, true)
 	for _, gun in Config.Gear do
 		if typeof(gun.Mag) == "number" and Game.Data.ownsGear(player, gun.Id) then
 			local least = math.min(gun.Cap or gun.Mag, gun.Mag * E.FreeMags)
@@ -1592,13 +1667,13 @@ end
 
 -- In a Career round nothing's bought but at the base computer: a buy here is the store's
 -- (Career/Upgrades' Game.CareerShop.order, which takes it only on the computer). True if it was.
-local function careerOrder(player: Player, kind: string, id: any): boolean
+local function careerOrder(player: Player, kind: string, id: any, count: any?): boolean
 	if not CareerShared.inRound(player) then
 		return false
 	end
 	local shop = Game.CareerShop
 	if shop and typeof(shop.order) == "function" then
-		shop.order(player, kind, id)
+		shop.order(player, kind, id, count) -- (`count`: rounds in bulk, how many boxes)
 	end
 	return true
 end
@@ -1796,8 +1871,10 @@ end
 
 -- A box of rounds, offered when the pistol clicks empty ("BuyAmmo"): Config.AmmoPack, up to the
 -- pocket's Config.MaxAmmo.
-function Gun.buyAmmo(player: Player)
-	if careerOrder(player, "Ammo", nil) then
+-- Config.bulkRounds: `mult` boxes of them (one of Shared.Economy's Bulk steps; nothing: one), the
+-- free ones on top, for the truck's reserve: Config.bulkOffer's count and price, as the store's.
+function Gun.buyAmmo(player: Player, mult: any?)
+	if careerOrder(player, "Ammo", nil, mult) then
 		return
 	end
 	local pack = Config.AmmoPack
@@ -1806,6 +1883,29 @@ function Gun.buyAmmo(player: Player)
 		return
 	end
 	nextBuy[player] = t + 0.5
+	if Config.bulkRounds() then
+		local gun = Config.Guns.Pistol
+		local n, free, price = Config.bulkOffer(player, gun, mult)
+		if not n or not free or not price then
+			return -- (no such amount, or the truck hasn't the room: the card doesn't offer it)
+		end
+		if not Game.Data.spend(player, price) then
+			-- (Not said when it came by the Robux offer: server/Trolls.short keeps the price.)
+			if not Game.Trolls.short(player, price) then
+				notify(player, "Not enough cash.", WARN)
+			end
+			return
+		end
+		Gun.stock(player, gun.Id, n + free)
+		notify(
+			player,
+			if free > 0
+				then string.format("Bought %d rounds, and %d free.", n, free)
+				else string.format("Bought %d rounds.", n)
+		)
+		task.spawn(pcall, Game.Data.save, player)
+		return
+	end
 	if Game.Data.ammo(player) + pack.Count > Config.MaxAmmo then
 		notify(player, string.format("Pockets full (%d max).", Config.MaxAmmo), WARN)
 		return
@@ -2123,6 +2223,40 @@ function Gun.init(game_)
 	for _, p in Players:GetPlayers() do
 		watchBelts(p)
 	end
+	-- The truck's reserve (Config.bulkRounds; Gun.topUp, at this file's head): a gun is filled from
+	-- it whenever something that could let it changes: the reserve itself (an order, a record read),
+	-- what the gun carries (a round fired beside the truck), the gun being theirs (bought again,
+	-- its rounds waiting), sitting down at the truck's computer, where they are (back in the
+	-- lobby) and the phase (the truck back at base). Gun.topUp does nothing where it shouldn't.
+	if Config.bulkRounds() then
+		local function watchReserve(p: Player)
+			for _, gun in Config.Gear do
+				if typeof(gun.Cap) == "number" then
+					local function fill()
+						Gun.topUp(p, gun.Id)
+					end
+					p:GetAttributeChangedSignal(Config.reserveAttr(gun)):Connect(fill)
+					p:GetAttributeChangedSignal(gun.AmmoAttr or Config.AmmoAttr):Connect(fill)
+					p:GetAttributeChangedSignal(Config.gearAttr(gun.Id)):Connect(fill)
+				end
+			end
+			local function fillAll()
+				Gun.topUp(p)
+			end
+			p:GetAttributeChangedSignal("AtComputer"):Connect(fillAll)
+			p:GetAttributeChangedSignal("Status"):Connect(fillAll)
+			fillAll()
+		end
+		Players.PlayerAdded:Connect(watchReserve)
+		for _, p in Players:GetPlayers() do
+			watchReserve(p)
+		end
+		Net.gameState():GetAttributeChangedSignal("CareerPhase"):Connect(function()
+			for _, p in Players:GetPlayers() do
+				Gun.topUp(p)
+			end
+		end)
+	end
 	-- (Studio, for Gun.rates: the bat's and the axe's swings count too. "Swings" ticks up at each
 	-- one the server lets through: Items, Career/Tools.)
 	if STUDIO then
@@ -2145,6 +2279,7 @@ function Gun.init(game_)
 		thudAt[p] = nil
 		spins[p] = nil
 		reloads[p] = nil
+		topping[p] = nil
 	end)
 end
 

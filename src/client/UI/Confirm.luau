@@ -23,6 +23,13 @@
 -- pad's A press the cash one with enough cash and the Robux one without; the key's shown on the
 -- one it presses. The pack of cash above isn't offered then. A thing not on Robux sale: the card
 -- as it always was.
+-- Rounds in bulk (Shared.Economy's BULK_ROUNDS, 2026-12-15, the owner: "you can press some thing to
+-- increase the amount you wanna buy by 10x, up to 2 times, so you can see how much it'd cost"): the
+-- box of rounds has an amount control under the balance, ×1 ×10 ×100 (Theme.steps: a step's click,
+-- or X, a pad's X, on to the next and round again). The card asks about the whole order: how many
+-- rounds, how many more come free, what it costs; BUY and the Robux button are for all of it. They
+-- go to the truck's reserve (server/Gun.stock), the pistol filled from it. Switch off: the card as
+-- it was, one box that has to fit the pocket.
 -- The cursor is free while it's up (a visible Modal button). Enter / E buy, Escape / Backspace
 -- don't; gamepad A / B; or tap the buttons. Never in a cutscene, while hidden or over another
 -- panel. A press in its first moments doesn't count, one BUY sends one request, and a "no" to an
@@ -68,6 +75,7 @@ local BUY_BACK = Color3.fromRGB(48, 38, 26)
 local MUTED_HEX = "#968c82" -- (Theme.Colors.Muted)
 local ROW_GAP = 8 -- (between the three buttons of a Config.RobuxBuy card)
 local NO_W = 70 -- (...and its NO)
+local AMOUNT_W, AMOUNT_H = 156, 24 -- (rounds in bulk: the amount control, a row of its own)
 
 local trollById: { [string]: any } = {}
 for _, troll in Config.Shop do
@@ -86,6 +94,7 @@ type View = {
 	price: number?, -- Config.RobuxBuy, the thing on Robux sale: its cash price, on the cash button
 	robux: number?, -- ...its price in Robux, on the Robux button
 	buy: (() -> ())?, -- ...and that button's click ("RobuxBuy")
+	amount: number?, -- rounds in bulk: the step the order's at (Economy.Bulk's place), on its control
 	still: () -> boolean, -- false once there's nothing left to offer (bought, found more...)
 }
 type Offer = { id: string, how: string, view: View, onBought: (() -> ())? }
@@ -110,6 +119,9 @@ local buyButton: TextButton
 local robuxButton: TextButton
 local noButton: TextButton
 local cursor: TextButton
+local amountBar: Frame
+local showAmount: (number, string?) -> ()
+local bulkAt = 1 -- (rounds in bulk: the step the box of rounds is at; 1 again each time it's offered)
 
 local function coins(): number
 	local ls = player:FindFirstChild("leaderstats")
@@ -158,16 +170,71 @@ end
 
 -- Config.RobuxBuy: `view` with the thing's Robux button, if it's on Robux sale (Config.robuxOffer:
 -- `kind`, `id` as an order names it; `price`: its cash price). Nothing's added when it isn't.
-local function withRobux(view: View, kind: string, id: string, price: number): View
-	local _, shown = Config.robuxOffer(player, kind, id)
+-- (`mult`: rounds in bulk, how many boxes the order is.)
+local function withRobux(view: View, kind: string, id: string, price: number, mult: number?): View
+	local _, shown = Config.robuxOffer(player, kind, id, mult)
 	if shown then
 		view.price = price
 		view.robux = shown
 		view.buy = function()
-			Net.Request:FireServer("RobuxBuy", kind, id)
+			Net.Request:FireServer("RobuxBuy", kind, id, mult)
 		end
 	end
 	return view
+end
+
+-- Rounds in bulk: the box of rounds at the step `bulkAt` (Config.bulkOffer: the pistol's, for the
+-- truck's reserve). Nil when not even one box is sold (the reserve's full).
+local function bulkView(): View?
+	local gun = Config.Guns.Pistol
+	local step = Config.Economy.Bulk[bulkAt] or Config.Economy.Bulk[1]
+	local n, free, price = Config.bulkOffer(player, gun, step.Mult)
+	local have, stock = player:GetAttribute(Config.AmmoAttr), Config.reserve(player, gun)
+	local function still(): boolean
+		return player:GetAttribute(Config.AmmoAttr) == have and Config.reserve(player, gun) == stock
+	end
+	if not n or not free or not price then
+		if bulkAt == 1 then
+			return nil
+		end
+		return {
+			question = "The truck can't hold that many.",
+			detail = string.format("It has %s of them. Try a smaller amount.", Config.thousands(stock)),
+			picture = Config.IconImages.Ammo,
+			amount = bulkAt,
+			still = still,
+		}
+	end
+	local count = Config.thousands(n)
+	local extra = if free > 0 then string.format(" %s more come free.", Config.thousands(free)) else ""
+	local carry = string.format(" You carry %d; the rest waits in the truck.", gun.Cap)
+	if coins() < price then
+		return withRobux(
+			withOffer({
+				question = "Not enough cash.",
+				detail = string.format("%s rounds cost %s.%s", count, Config.money(price), extra),
+				picture = Config.IconImages.Ammo,
+				amount = bulkAt,
+				still = still,
+			}, price, "BuyAmmo", step.Mult, nil),
+			"Ammo",
+			gun.Id,
+			price,
+			step.Mult
+		)
+	end
+	return withRobux({
+		question = if (tonumber(have) or 0) <= 0 and bulkAt == 1
+			then string.format("Out of rounds. Buy %s for %s?", count, Config.money(price))
+			else string.format("Buy %s rounds for %s?", count, Config.money(price)),
+		detail = "For the pistol." .. extra .. carry,
+		picture = Config.IconImages.Ammo,
+		amount = bulkAt,
+		send = function()
+			Net.Request:FireServer("BuyAmmo", step.Mult)
+		end,
+		still = still,
+	}, "Ammo", gun.Id, price, step.Mult)
 end
 
 -- What to ask about `id` (a troll, a gun, a perk, or "Ammo"), or nil when there's nothing to sell.
@@ -299,6 +366,9 @@ local function viewFor(id: string, how: string): View?
 			still = still,
 		}, "Perk", id, perk.Price)
 	end
+	if id == "Ammo" and Config.bulkRounds() then
+		return bulkView()
+	end
 	if id == "Ammo" then
 		local pack = Config.AmmoPack
 		local have = rounds()
@@ -393,8 +463,16 @@ local function render(view: View)
 	detail.Size = UDim2.new(1, -(x + PAD), 0, need)
 	balance.Position = UDim2.fromOffset(x, DETAIL_Y + need + 4)
 	cardH = DETAIL_Y + need + 4 + BALANCE_H + 10 + BUTTON_H + PAD
-	panel.Size = UDim2.fromOffset(W, cardH)
 	local buyKey, noKey = keyHints()
+	-- (Rounds in bulk: the amount control, a row of its own under the balance; the buttons and the
+	-- card's foot go down by it. X goes on a step, on a keyboard and a pad.)
+	amountBar.Visible = view.amount ~= nil
+	if view.amount then
+		amountBar.Position = UDim2.fromOffset(x, DETAIL_Y + need + 4 + BALANCE_H + 6)
+		showAmount(view.amount, if buyKey == "" then "" else "X")
+		cardH += AMOUNT_H + 6
+	end
+	panel.Size = UDim2.fromOffset(W, cardH)
 	local half = (W - PAD * 2 - 10) / 2
 	local buttonY = cardH - PAD - BUTTON_H
 	buyButton.Position = UDim2.fromOffset(PAD, buttonY)
@@ -535,9 +613,43 @@ local YES_KEYS = {
 	[Enum.KeyCode.ButtonA] = true,
 }
 
+-- Rounds in bulk: the card's amount on to step `at` (none given: the next, and round again), and
+-- the card asking about that order instead.
+local function stepAmount(at: number?)
+	local o = current
+	if not o or not o.view.amount then
+		return
+	end
+	local to = at or (bulkAt % #Config.Economy.Bulk + 1)
+	if to == bulkAt or not Config.Economy.Bulk[to] then
+		return
+	end
+	bulkAt = to
+	local view = bulkView()
+	if not view then
+		Confirm.close()
+		return
+	end
+	if deps.Audio then
+		deps.Audio.play("Click", { Volume = 0.3 })
+	end
+	o.view = view
+	render(view)
+	fit()
+end
+
 local function onKey(_, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
 	if not current then
 		return Enum.ContextActionResult.Pass
+	end
+	if input.KeyCode == Enum.KeyCode.X or input.KeyCode == Enum.KeyCode.ButtonX then
+		-- (rounds in bulk: the amount's key; any other card leaves X to whatever it was)
+		if not current.view.amount then
+			return Enum.ContextActionResult.Pass
+		elseif state == Enum.UserInputState.Begin then
+			stepAmount()
+		end
+		return Enum.ContextActionResult.Sink
 	end
 	if state == Enum.UserInputState.Begin then
 		answer(YES_KEYS[input.KeyCode] == true, false, input.KeyCode == Enum.KeyCode.ButtonA)
@@ -563,6 +675,7 @@ function Confirm.offer(id: string, how: string, onBought: (() -> ())?): boolean
 	if current and current.id == id then
 		return true -- (already asking)
 	end
+	bulkAt = 1 -- (rounds in bulk: a box of rounds is first offered as one box)
 	local view = viewFor(id, how)
 	if not view then
 		return false
@@ -584,7 +697,8 @@ function Confirm.offer(id: string, how: string, onBought: (() -> ())?): boolean
 		Enum.KeyCode.ButtonA,
 		Enum.KeyCode.Escape,
 		Enum.KeyCode.Backspace,
-		Enum.KeyCode.ButtonB
+		Enum.KeyCode.ButtonB,
+		table.unpack(if view.amount then { Enum.KeyCode.X, Enum.KeyCode.ButtonX } else {})
 	)
 	if not watch then
 		-- Put away the moment it no longer fits: a cutscene, hiding, caught, another panel, or
@@ -677,6 +791,23 @@ function Confirm.init(dependencies)
 		Visible = false,
 		Parent = panel,
 	})
+	local labels = {}
+	for i, step in Config.Economy.Bulk do
+		labels[i] = "×" .. step.Mult
+	end
+	amountBar, showAmount = Theme.steps(
+		{
+			Position = UDim2.fromOffset(PAD, cardH - PAD - BUTTON_H),
+			Size = UDim2.fromOffset(AMOUNT_W, AMOUNT_H),
+			Visible = false,
+			Parent = panel,
+		},
+		labels,
+		13,
+		function(i: number)
+			stepAmount(i)
+		end
+	)
 	buyButton.Activated:Connect(function()
 		answer(true, false, true, "cash")
 	end)
@@ -692,6 +823,8 @@ function Confirm.init(dependencies)
 			answer(true, true, true, "robux")
 		elseif kind == "HotbarKey" and a == "confirm-key" then
 			answer(true, true, false)
+		elseif kind == "HotbarKey" and a == "confirm-amount" then
+			stepAmount() -- (...and `confirm-amount`: the amount's key, rounds in bulk)
 		end
 	end)
 	noButton.Activated:Connect(function()

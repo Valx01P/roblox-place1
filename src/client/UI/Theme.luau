@@ -177,6 +177,81 @@ function Theme.robuxText(robux: number, wordSize: number, hint: string?): string
 	return string.format('%s %d <font size="%d">ROBUX</font>%s', Theme.RobuxMark, robux, wordSize, hint or "")
 end
 
+-- An amount control (rounds in bulk, Shared.Economy's BULK_ROUNDS: the order ×1, ×10, ×100; and
+-- anything else sold by the step): the steps side by side in one small bar, the one in force lit,
+-- and at its end, small, the key that goes on to the next. One look wherever it stands (the truck
+-- computer's rounds rows, the lobby's box of rounds). `props`: the bar's own (Position, Size,
+-- Parent...). `labels`: a step's words each. `onPick(i)`: step `i`'s own click.
+-- Returns the bar, and `show(i, key)`: step `i` lit, `key` the key's name ("" or nil: none shown).
+function Theme.steps(
+	props: { [string]: any },
+	labels: { string },
+	textSize: number,
+	onPick: (number) -> ()
+): (Frame, (number, string?) -> ())
+	local KEY_W = 24
+	local bar = Theme.new("Frame", {
+		Name = "Amount",
+		BackgroundColor3 = Theme.Colors.Panel,
+		BorderSizePixel = 0,
+	})
+	apply(bar, props)
+	Theme.corner(bar, 6)
+	Theme.stroke(bar, Theme.Colors.Stroke, 1.2)
+	local holder = Theme.new("Frame", {
+		Name = "Steps",
+		Size = UDim2.new(1, -KEY_W, 1, 0),
+		BackgroundTransparency = 1,
+		Parent = bar,
+	})
+	local cells: { TextButton } = {}
+	for i, text in labels do
+		local cell = Theme.new("TextButton", {
+			Name = "Step" .. i,
+			Position = UDim2.new((i - 1) / #labels, 2, 0, 2),
+			Size = UDim2.new(1 / #labels, -2, 1, -4),
+			BackgroundColor3 = Theme.Colors.PanelLight,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Theme.Bold, -- (the title face draws "×" too small to read)
+			TextSize = textSize,
+			TextColor3 = Theme.Colors.Muted,
+			Text = text,
+			Parent = holder,
+		})
+		Theme.corner(cell, 4)
+		cell.Activated:Connect(function()
+			onPick(i)
+		end)
+		cells[i] = cell
+	end
+	local key = Theme.label({
+		Name = "Key",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(0, KEY_W, 1, 0),
+		Font = Theme.Bold,
+		TextSize = math.max(11, textSize - 2),
+		TextColor3 = Theme.Colors.Muted,
+		Text = "",
+		Parent = bar,
+	})
+	local function show(at: number, name: string?)
+		for i, cell in cells do
+			local on = i == at
+			cell.BackgroundTransparency = if on then 0 else 1
+			cell.TextColor3 = if on then Theme.Colors.Text else Theme.Colors.Muted
+		end
+		local named = name ~= nil and name ~= ""
+		key.Text = if named then name :: string else ""
+		key.Visible = named
+		holder.Size = UDim2.new(1, if named then -KEY_W else -2, 1, 0)
+	end
+	show(1, nil)
+	return bar, show
+end
+
 function Theme.screen(name: string, order: number?): ScreenGui
 	local gui = Theme.new("ScreenGui", {
 		Name = name,
