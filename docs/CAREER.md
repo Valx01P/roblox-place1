@@ -6046,3 +6046,70 @@ switch.
   32 ms of drawing in 55 render steps, slow-motion pictures of the fan part-way out.
   Not tried: a real mouse, a second player's view, the brawl, the switch off. `false`:
   the whole discharge seen at once, as it was.
+- **The testing switches** (`src/shared/Config.luau`; the economy agent, 2026-12-14,
+  commit `5e0337b`). The owner: "add a flag for our testing here, that gives us
+  everything unlocked with infinite ammo, and then a flag that gives us 100k in money,
+  and then a flag that starts the game normally, which is the toggle with the everything
+  unlocked". `Config.TestUnlock = true`: a tester has everything, endless ammo, no
+  reloads; `false` starts the game normally for a tester too. `Config.TestCoins = 100000`
+  (was 10000): a tester's coins at the least; `0` is off. `Config.TestFresh = true` (new):
+  with `TestUnlock` off a Studio session is a brand-new player's and the tester's real
+  record is neither read nor written. To play a normal start: `TestUnlock = false` and
+  `TestCoins = 0`, then Play. Committed as `true` / `100000`: the owner is testing with
+  everything on.
+- **A normal start: the flashlight and $200** (`Config.BareStart = true`,
+  `Config.StartingCoins`, the same file; the economy agent, commit `5b86502`). The owner:
+  "when a player starts, they really only have the flashlight and 200 bucks, so they can
+  buy a bat". A new player has the flashlight and $200; the bat is $150 at the truck's
+  computer. "No bat" is the record's existing `Career.Lost.Bat`, so no key was added, and
+  a record that exists keeps its bat and its coins. `false`: $60, the flashlight and the
+  bat, as before.
+- **The price ladder** (`Economy.PRICES = true`, `src/shared/Economy.luau`, new; the
+  economy agent, commit `461354a`). The owner: "the energy weapons are the most expensive
+  along with the jetpack, helicopter backpack, pure oxygen, fire staff, napalm, minigun,
+  and whatever else ... the axe should also be a bit pricey ... we want to make players
+  really grind for the good stuff". Every price is one table in that file, laid over the
+  rows at load; each row keeps its old number as `Was` / `was`. Set against what a job
+  pays, counted from the loot in two towns (about $110,000 of loot in a town): about
+  $1,500 for a new player, $6,000 mid game, $25,000 geared; these are sums, not played.
+  Guns: pistol 1,200, AK-47 7,500, flamethrower 9,000, napalm 30,000, fire staff 40,000,
+  minigun 45,000, laser rifle 48,000, lance 52,000, prism 64,000, caster 72,000, Tesla
+  80,000, laser minigun 96,000, rocket 110,000, plasma bomb 180,000. Gear: bat 150,
+  crowbar 400, lockpick 600, window cutter 700, skimmer 2,000, blowtorch 2,500, axe 4,000,
+  scooter 5,000, spell book 18,000, rotor pack 60,000, jetpack 130,000. Packs: zip ties
+  100, smoke 300, medkit 300, grenades 450, molotovs 500, nitrogen 2,000, plasma grenades
+  4,000, oxygen 25,000. Upgrades, gun lights and pranks are in the file. The whole
+  one-time shop is about $1,272,000 (was about $97,000). `false`: every price as it was.
+- **Rounds are bought and every gun reloads** (`Economy.AMMO = true`,
+  `Economy.JOB_REFILL = false`, the same file; the economy agent, commit `dfd6be9`). The
+  owner: "each gun you can buy ammo, dependent on the fire rate of the gun, let's be
+  somewhat generous" and "in the regular mode, players will eventually need to reload
+  there gun after an amount of use". One rule (`Economy.arm`): a gun's sustained rounds a
+  minute with the trigger held, its reload counted; a box is 20 seconds of that in whole
+  magazines and costs 1% of the gun's price; the most carried is what its belt or cell
+  held, or two boxes. The six guns with no magazine got one (AK-47 30, flamethrower 100,
+  napalm 6, minigun 300, fire staff 20, laser minigun 400). A job's start no longer
+  refills for nothing; a gun with less than one magazine left is topped up to one
+  (`JOB_REFILL = true` brings the free refill back). What is left is saved in a new key,
+  `Career.Rounds`; nothing in `Data.luau` was renamed or dropped, and a record without it
+  starts every gun full. The store has an ammo row a gun once it is owned. A tester
+  (`TestUnlock`) and a fighter in the town brawl never run out and never reload, as
+  before (the owner: "in the pvp brawl, players already have everything unlocked and have
+  infinite ammo so they can go ham"). Debug: `night career econ [record | reload | new |
+  prices | ammo | rounds | restock | buy <Kind> <Id>]`; `reload` and `new` refuse in a
+  session that is saved to the data store (lead, commit `57b10e5`). `AMMO = false`: the
+  guns exactly as they were.
+- **Economy: what was seen and what was not** (2026-12-14). The agent, in its own
+  window: a normal start with $200 and the flashlight; the bat bought 200 to 50; eleven
+  guns fired dry and reloaded with the counts right; the store's ammo rows; the record
+  through JSON and back the same; a brawl from a normal start with 27 things lent, every
+  gun endless, coins and record untouched and nothing left after; every new switch off
+  with 0 of 57 prices different from the old. The lead, on the merged tree: a normal
+  start read $200 and the flashlight only (picture); a pistol refused at $200; the bat
+  200 to 50; pistol 1,200, AK-47 7,500, Tesla 80,000 and axe 4,000 taken off 300,000; the
+  AK-47 run from 30 to 0 and reloaded 30 of 210 to 30 of 180; AK ammo 31 rounds for $20
+  to its cap of 240; the Tesla gun 12, a click 11, a charged discharge 7, another 3, a
+  third refused with 2 left, 11 rounds for $184; then as committed, a tester with
+  $100,000, everything in the kit and every gun endless after a 2 s hold; the console
+  clean both times. Not tried by anyone: a real data store across two sessions (a local
+  file has none), two players, a gun lost on a job and bought again, income by play.
