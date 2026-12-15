@@ -419,6 +419,26 @@ local ARSENAL_GUNS: { any } = {
 		OwnLight = true,
 	},
 }
+-- 2026-12-14, the owner: "also ideally, we want the fire rate up on these". Every one of the
+-- arsenal's guns ARSENAL_RATE times as fast: the seconds between two shots (Cooldown, and Hold with
+-- the button down) and the seconds of a charge (the Tesla gun's, the lance's, the bomb launcher's)
+-- are divided by it. The laser minigun, which already fires as often as a click is worth sending,
+-- puts out that many times the bolts a tick instead (Pellets). Its spin-up, and what a shot does,
+-- are as they were. 1: every rate as it was first built (the numbers in the rows above).
+local ARSENAL_RATE = 2
+for _, row in ARSENAL_GUNS do
+	if row.SpinUp and row.Pellets then
+		row.Pellets = math.max(1, math.floor(row.Pellets * ARSENAL_RATE + 0.5))
+	else
+		row.Cooldown /= ARSENAL_RATE
+		if row.Hold then
+			row.Hold /= ARSENAL_RATE
+		end
+		if row.Charge then
+			row.Charge /= ARSENAL_RATE
+		end
+	end
+end
 -- The plasma grenade: thrown as the grenade is (the same arc, fuse and hand), lit green, its blast
 -- Scale times the grenade's in reach and in what it does to a creature (Grenades.explode's scale:
 -- people dead within 14 studs, flat within 28; a creature 16 at its middle; you, 0.7 of your health
