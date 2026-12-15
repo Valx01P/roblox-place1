@@ -6394,3 +6394,57 @@ switch.
   saddle; a police officer killed a wanted test rider within seconds (not looked into).
   Debug: `night career moped [state | houses | goto <n> | ride | push <studs/s> | …]`.
   `false`: none of it runs (an unlock already saved is kept).
+- **A police car stops for someone who just killed an officer** (`POLICE_INTERCEPT = true`,
+  `src/server/Nights/Career/Intercept.luau`, hooked in `Cops.luau` as `Cops.Intercept`; agent,
+  commit `a4dbbdb`). The owner asked that cops who see a recent cop killer stop their car and
+  get out. A driving car's crew were not bodies and saw nobody. Now a car on a call or going
+  home whose crew sees (80 studs, scaled by the light) someone with an officer's death in the
+  last 75 s brakes hard, stops about 18 studs short and the crew gets out there. Someone
+  passing at over 30 studs/s is not stopped for. The agent's runs: 8 of 8 stopped with the
+  rule on (1.4 to 2.2 s from first sight), 4 of 4 drove past with it off, a kill 80 s old
+  was driven past. Not re-run by the lead. Not tried: a killer in a vehicle, several
+  players. Debug: `night career intercept [on | off | kill [s] | forget | log]`. `false`: a
+  car drives to where it was sent, whoever it passes.
+- **The police shoot the creatures they see** (`COPS_ATTACK_MONSTERS = true`,
+  `src/server/Nights/Career/CopMonsters.luau`, as `Cops.VsMonsters`; commit `6313ce6`). The
+  owner: "if any cops see a monster they should attack it". An officer on his feet shoots a
+  creature 35 studs in front of him or 12 any way: 1 damage a round that lands, a round
+  every 1.4 s, no better aim at higher tiers, no friendly fire. The agent saw creeps dead in
+  2 to 8 s, a grinner in 9 s, the big one in 42 s. Seen live by the lead: with nothing
+  staged, officers at a scene killed a shade that came by (17 rounds, 6 landed). Not tried:
+  the heavy tiers' weapons on creatures, the king, the skinwalker. Debug: `night career
+  copmonsters [on | off | reset]`. `false`: they ignore each other, as before. (This
+  replaces what this file said earlier about the police and creatures leaving each other
+  be.)
+- **An attack on the police is answered at once** (`COPS_ANSWER_ATTACKS = true`,
+  `src/server/Nights/Career/CopAnswer.luau`, as `Cops.Answer`, with `Gun.landed` in
+  `src/server/Gun.luau`; commit `a9bb603`). The owner: "if you shoot any police car that
+  will cause the police to engage you, if you throw any explosive devices like a grenade in
+  the police station, that will aggro them, and if im shooting a cop car that's being driven
+  cops should instantly stop and come out, like why would the police response by 30 seconds
+  if im attack them right now", and "why me shooting at the police station takes officers 45
+  seconds to arrive, it's stupid, that should be an instant response". A police car hit by
+  a player, a round that comes down at the station, a blast or fire at the station and an
+  officer hit: whoever did it is wanted that instant, the officers within 120 studs (and
+  the station's, if it is theirs) go for them, a driving car that is hit stops and its crew
+  gets out, and an officer with a line to the shot within 130 studs fires back at once. The
+  station's officers could never leave the building before (shut doors, and no officer
+  opens one): rallied, they now open the front, back, staff, office and cell block doors,
+  which stay open and unlocked for the rest of the job (`N.BREAK_OUT`; the evidence room,
+  the cells and the roof door stay shut). The agent's times at the station: before, no
+  officer moved and the arrest came at 30 to 44 s; after, wanted and all eight sent at
+  0.1 s, the first out of the building in 9 to 12 s. A driving car: before, it drove on to
+  its call; after, stopped with its crew out in 1.5 s. Seen live by the lead: four rounds at
+  the station from 100 studs, wanted at once and all eight after the shooter; a car leaving
+  the lot hit at 77 studs, stopped in 0.9 s, its crew out. Known: two of the eight posted
+  officers still find no way out; a shooter who stands still unlit in the dark is found
+  only within about 15 studs. Not tried: fire at the station, a real thrown grenade inside
+  it, an attacker inside the station, a car in its lot's Wait hit, several players. Debug:
+  `night career answer [on | off | reset | log | where | shoot station|car|cop [n]]`.
+  `false`: a hit car only loses hp and the station's officers keep to their grounds.
+- **The car an attack calls is quick too** (`CopTiers.QUICK.AT_ONCE = true`,
+  `src/server/Nights/Career/CopTiers.luau`; lead, commit `36c30ae`). The quick response of
+  this date woke up on a tick after someone was wanted, so the one car called in the same
+  breath as the attack still took the usual time. Timed live, four rounds at the station
+  from 100 studs: before, that car left the lot at about 12 s; after, it was on the road at
+  2 s and its crew out at the shooter by 6 s. `false`: that one car keeps the usual times.
