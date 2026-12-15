@@ -40,6 +40,14 @@ Carry.Lob = {
 	Roll = 0.25, -- of its spin
 }
 
+-- CLICK_DROPS: a thing put down (let go where it's held, not thrown) never moves faster than
+-- this till it lies still. Let go on a slope it slid back under its holder's feet and was shot
+-- out from under them: measured on the truck's ramp, 2026-12-15, 125 studs/s and 70 studs off.
+Carry.Set = {
+	Flat = 8, -- studs/s along the ground, at the most
+	Up = 6, -- studs/s upward, at the most (falling is its own business)
+}
+
 -- The velocity a `kind` of thing leaves the hands with, thrown along `look` (a unit vector) by
 -- someone moving at `own`.
 function Carry.lob(kind: string, look: Vector3, own: Vector3): Vector3

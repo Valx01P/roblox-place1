@@ -121,6 +121,7 @@ type Thing = {
 	gone: RBXScriptConnection?,
 	lob: boolean?, -- (Feel.LOB) thrown as a lob and not come down yet: the first thing it strikes stops it
 	swept: number?, -- when it last went through a pane (its own slowing there is no strike)
+	set: boolean?, -- (Feel.CLICK_DROPS) put down, not thrown: held to Feel.Set's pace till it lies still
 }
 type Pane = {
 	pane: BasePart,
@@ -778,6 +779,7 @@ function Handling.release(player: Player, throw: Vector3?, at: CFrame?)
 	t.floor = t.home.Y
 	t.lastPos = t.handle.Position
 	t.lob = nil
+	t.set = if not throw and Feel.CLICK_DROPS then true else nil
 	if throw and throw.Magnitude > 0.1 then
 		local dir = (throw.Unit + Vector3.new(0, 0.12, 0)).Unit
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1702,6 +1704,19 @@ local function step(dt: number)
 		else
 			local vel = t.handle.AssemblyLinearVelocity
 			local speed = vel.Magnitude
+			if t.set and t.mode == "settle" and not t.handle.Anchored then
+				-- (put down, not thrown: it stays about where it was put. Slid under its holder's feet
+				-- on a slope it was shot out from under them. Feel.Set)
+				local flat = Vector3.new(vel.X, 0, vel.Z)
+				if flat.Magnitude > Feel.Set.Flat or vel.Y > Feel.Set.Up then
+					if flat.Magnitude > Feel.Set.Flat then
+						flat = flat.Unit * Feel.Set.Flat
+					end
+					vel = Vector3.new(flat.X, math.min(vel.Y, Feel.Set.Up), flat.Z)
+					speed = vel.Magnitude
+					t.handle.AssemblyLinearVelocity = vel
+				end
+			end
 			if t.mode == "flying" then
 				if sweep(t, t.lastPos, pos, vel, BREAK_THROWN) and t.handle.Parent and not t.handle.Anchored then
 					t.handle.AssemblyLinearVelocity = t.lastVel * 0.75 -- (through the glass, not off it)
