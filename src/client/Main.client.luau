@@ -124,6 +124,7 @@ require(Client.Reach).init() -- in a car, only what's in it is in reach (Shared.
 require(Client.Glow).init() -- a faint white glow on what you can use, as you come near it
 require(Client.CarHealth).init() -- a health bar over a car that's being hurt (its CarHP)
 require(Client.HealthBars).init() -- ...and over an officer, a guard, a creature, the helicopter (HP_BARS)
+require(Client.WakeTimers).init() -- a countdown over whoever's knocked out cold (KO_TIMERS)
 Spectate.init(Scares.isCameraLocked)
 require(Client.FreeLook).init({ Controls = Controls, Scares = Scares }) -- hold Left Alt: go one way, look / aim another
 pcall(function() -- free-roam cars (Server.Vehicles.FreeCar)

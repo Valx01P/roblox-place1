@@ -55,7 +55,7 @@
 --   Residents.scatter(house, at?, by?, why?)   the whole house panics (the party's ruined)
 --   Residents.calmHouse(house)                 everyone there settles down again
 --   Residents.onScatter(fn(house, by?, why?)) · Residents.onAttacked(fn(house, by?, model, how))
---   Residents.debug(d)                         night debug: residents [spawn|scare|calm] ·
+--   Residents.debug(d)                         night debug: residents [spawn|scare|calm|ko|shove] ·
 --                                              witness [reset] (what the witness rules make of you)
 --                                              · lines [studs] (who near you may say what, when)
 
@@ -2855,6 +2855,34 @@ function Residents.debug(d: { [string]: any })
 				end
 			end
 			return if #out > 0 then table.concat(out, " · ") else "nobody has a shop's goods on them"
+		end
+		if a == "ko" or a == "shove" then
+			-- (the nearest one on their feet takes a blow from `player`. "ko": a thrown thing's, out
+			-- cold at once for KO_TIME, the countdown over them, client WakeTimers. "shove": the
+			-- bat's first, knocked over a moment, no countdown. The reply: who, how far, how long.)
+			local r = player and kit.rootOf(player)
+			local best, bestD = nil, math.huge
+			for _, home in homes do
+				for _, o in home.people do
+					local dd = if r then (o.root.Position - r.Position).Magnitude else 0
+					if o.state ~= "Dead" and not Bystanders.isDown(o.model) and dd < bestD then
+						best, bestD = o, dd
+					end
+				end
+			end
+			if not best then
+				return "nobody on their feet"
+			end
+			local from = best.root.Position + best.root.CFrame.LookVector * 2
+			local hit = Bystanders.bonk(best.model, from, player, if a == "ko" then Vector3.new(0, 4, 0) else nil)
+			return string.format(
+				"%s %s at %.0f studs: %s, wakes in %s s",
+				best.model.Name,
+				a,
+				bestD,
+				if hit then "down" else "not hit",
+				tostring(best.model:GetAttribute("WakeFor") or "-")
+			)
 		end
 		if a == "scare" or a == "calm" then
 			local r = player and kit.rootOf(player)

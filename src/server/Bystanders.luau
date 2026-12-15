@@ -94,6 +94,14 @@ local ANIM = {
 	sit = "rbxassetid://2506281703", -- SitV2 (Roblox)
 }
 local DOWN_TIME = 2.8 -- limp on the ground
+-- (2026-12-14, the owner: "when an npc is knocked out, there should be a timer like number count
+-- down of when they'll wake back up".) Out cold for WAKE_SHOWN seconds or more, the model carries
+-- the tag WakeTimer and the attributes WakeAt (the server's clock, workspace:GetServerTimeNow(),
+-- at which they start to get up) and WakeFor (how long they're out in all): client WakeTimers
+-- counts it down over them. Its switch is the client's (WakeTimers' KO_TIMERS); a shorter fall
+-- (an officer staggered a moment) carries nothing.
+local WAKE_TAG = "WakeTimer"
+local WAKE_SHOWN = 3
 local STAGGER_WINDOW = 25 -- (opts.stagger) a second bat blow this soon after the first knocks them out
 local WALL_MARGIN = 1.6 -- a wander goal's middle stays this far off any wall
 local NEAR = 11 -- a "near" line when someone walks up this close
@@ -966,11 +974,26 @@ local function unLimp(b: B)
 	end
 end
 
+-- When they come round, for whoever watches (client WakeTimers): `seconds` from now, or nil for
+-- no longer out (up, dead, or down too short a time to count).
+local function waking(model: Model, seconds: number?)
+	if seconds and seconds >= WAKE_SHOWN then
+		model:SetAttribute("WakeFor", seconds)
+		model:SetAttribute("WakeAt", workspace:GetServerTimeNow() + seconds)
+		CollectionService:AddTag(model, WAKE_TAG)
+	elseif model:GetAttribute("WakeAt") ~= nil then
+		CollectionService:RemoveTag(model, WAKE_TAG)
+		model:SetAttribute("WakeAt", nil)
+		model:SetAttribute("WakeFor", nil)
+	end
+end
+
 local function getUp(b: B, by: Player?, token: number)
 	local m = b.model
 	if not m.Parent or b.dead or token ~= b.downToken then
 		return
 	end
+	waking(m, nil)
 	unLimp(b)
 	for _, p in m:GetDescendants() do
 		if p:IsA("BasePart") and p:GetAttribute("BystanderCollide") ~= nil then
@@ -1128,6 +1151,7 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 		task.delay(b.stagger, getUp, b, by, token)
 	else
 		task.delay(b.downTime, getUp, b, by, token)
+		waking(model, b.downTime)
 		if b.downTime > 4 then
 			task.delay(2, settleOut, b, token, 8)
 		end
@@ -1221,6 +1245,7 @@ function Bystanders.kill(model: Model, from: Vector3, by: Player?, impulse: Vect
 		b.root:ApplyImpulse(impulse * b.root.AssemblyMass)
 	end
 	b.dead = true
+	waking(model, nil)
 	for _, fn in killedHooks do
 		task.spawn(fn, model, by)
 	end
