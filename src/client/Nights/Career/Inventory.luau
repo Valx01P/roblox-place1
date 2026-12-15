@@ -261,9 +261,13 @@ local function rebuild()
 		if k.kind == "pouch" then
 			row(nextOrder(), name, pouchLine(), nil, nil, CareerIcons.kit(k), nil, id)
 		else
-			row(nextOrder(), name, if hand == id then "In your hands" else "", nil, function()
-				send({ career = "Drop", gear = id })
-			end, CareerIcons.kit(k), nil, id)
+			-- (Shared's GEAR_FOREVER: nothing bought is put down, so the row has no DROP.)
+			local drop = if Shared.GearForever
+				then nil
+				else function()
+					send({ career = "Drop", gear = id })
+				end
+			row(nextOrder(), name, if hand == id then "In your hands" else "", nil, drop, CareerIcons.kit(k), nil, id)
 		end
 	end
 	section(nextOrder(), "LOOT BAG")

@@ -843,6 +843,16 @@ end
 -- aren't listed), takes no room in the loot bag (bagSize below: what you steal, nothing else).
 -- The computer's "Bring tonight" boxes still say what comes along. `hotbar` names its Items entry
 -- (equipped and clicked).
+-- What's bought is yours for good (2026-12-15, the owner, settling the Robux prices: "also players
+-- cant sell their weapons, they buy it, and unlock it forever, so they can buy two 99 robux items,
+-- sell them each for 50k and dupe the system to get a 100k item"). Nothing bought was ever sold
+-- (dropped gear is worth nothing at the crate). Then: "actually, just make it so they cant drop the
+-- weapons or gear in the game". true: no weapon and no gear can be put down at all (`droppable`
+-- below, which the inventory's DROP, the X key and server Career/Storage all ask: loot is still
+-- dropped as ever). And should a piece ever be out all the same, it is never lost or handed on
+-- (Storage): at 7 AM it's back in its owner's kit, and nobody can take what's somebody else's.
+-- `false`: gear is dropped as before, left out it's gone for good, and whoever picks it up owns it.
+local GEAR_FOREVER = true
 local GEAR = {
 	{
 		-- (Basic: always yours on every other night. On a job it can be dropped, and lost.)
@@ -850,7 +860,9 @@ local GEAR = {
 		kind = "basic",
 		hotbar = "Flashlight",
 		name = "Flashlight",
-		desc = "A wind-up torch. Lose it on a job and you'll need another.",
+		desc = if GEAR_FOREVER
+			then "A wind-up torch."
+			else "A wind-up torch. Lose it on a job and you'll need another.",
 		price = 25,
 	},
 	{
@@ -858,7 +870,9 @@ local GEAR = {
 		kind = "basic",
 		hotbar = "Bat",
 		name = "Bat",
-		desc = "Old wood, taped at the grip. Lose it on a job and you'll need another.",
+		desc = if GEAR_FOREVER
+			then "Old wood, taped at the grip."
+			else "Old wood, taped at the grip. Lose it on a job and you'll need another.",
 		price = 40,
 	},
 	{
@@ -1819,6 +1833,9 @@ end
 
 -- Can `gid` be dropped from your inventory right now (it's on you, and not the pouch's)?
 local function droppable(player: Instance, gid: string): boolean
+	if GEAR_FOREVER then
+		return false -- (nothing bought is put down)
+	end
 	for _, k in kitList(player) do
 		if k.id == gid then
 			return k.kind ~= "pouch"
@@ -2448,6 +2465,7 @@ return {
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	LootRealistic = LOOT_REALISTIC, -- (each place's loot suits the place: server Career/LootPlaces)
+	GearForever = GEAR_FOREVER, -- (what's bought is never lost or handed on: server Career/Storage)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
 	ScooterTrickChain = SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN, -- (Space mid-trick: the other trick)
 	ScooterAtBase = SCOOTER_AT_BASE, -- (ridden at base camp too: server Career/Scooter)

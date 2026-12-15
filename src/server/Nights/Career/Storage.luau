@@ -20,6 +20,9 @@
 --     the base yard (Shared.BaseYard) goes back to its owner (the owner gone: to the first of the
 --     crew without one) and everything else dropped is lost for good: a tool's CareerTool_, a
 --     gun's Gear_, the flashlight's / bat's CareerLost_ (ordered again at the base computer).
+--     (Shared's GEAR_FOREVER, 2026-12-15: no weapon or gear is put down at all, Shared.droppable
+--     saying no to everything; and nothing bought is lost or changes hands: a piece that is out
+--     at 7 AM is back in its owner's kit, and "Pick up" on somebody else's is refused.)
 --     Nothing's lost before then: CareerOut_ is never saved, and the end of a session mid-job
 --     (or leaving) forgives it (forgiveGear: the models lying about go). Dropping: not while
 --     carrying something heavy (CarryingHeavy), seated, hidden or down; only on a heist.
@@ -733,6 +736,11 @@ local function takeGear(player: Player, e: Entry): (boolean, string?)
 		player:SetAttribute(Shared.outAttr(gid), nil)
 		return true, nil
 	end
+	if Shared.GearForever and (tonumber(e.owner) or 0) ~= 0 then
+		-- (GEAR_FOREVER: what somebody bought stays theirs, whoever stands over it. A found one,
+		-- nobody's, is still anybody's: above.)
+		return false, "That's someone else's."
+	end
 	-- Someone else's: it's yours now, and theirs no more. (Gone from the game, they keep theirs.)
 	local owner = Players:GetPlayerByUserId(tonumber(e.owner) or 0)
 	if owner and owner ~= player then
@@ -969,7 +977,9 @@ function Storage.settleGear(items: { Entry }): { Entry }
 					then string.format("Your %s was waiting at base.", lowerName(gid))
 					else string.format("Your %s came back in the truck.", lowerName(gid))
 			)
-		elseif not owner then
+		elseif not owner and not (Shared.GearForever and (tonumber(e.owner) or 0) ~= 0) then
+			-- (GEAR_FOREVER: only a found one, nobody's, finds a new owner. Somebody's who has
+			-- left is still theirs: they kept it when they went.)
 			for _, p in crew do
 				if not Shared.owns(p, gid) then
 					grantGear(p, gid, e.lent)
@@ -986,16 +996,25 @@ function Storage.settleGear(items: { Entry }): { Entry }
 		end
 	end
 	for _, p in Players:GetPlayers() do
-		local gone = {}
+		local gone, back = {}, {}
 		for _, gid in DROPPABLE do
 			if p:GetAttribute(Shared.outAttr(gid)) == true then
-				loseGear(p, gid)
-				table.insert(gone, lowerName(gid))
+				if Shared.GearForever then
+					-- (GEAR_FOREVER: bought is for good. It's in the kit again, wherever it lay.)
+					p:SetAttribute(Shared.outAttr(gid), nil)
+					table.insert(back, lowerName(gid))
+				else
+					loseGear(p, gid)
+					table.insert(gone, lowerName(gid))
+				end
 			end
 		end
 		if #gone > 0 then
 			touched[p] = true
 			note(p, "Left out there, gone for good: " .. table.concat(gone, ", ") .. ".")
+		end
+		if #back > 0 then
+			note(p, "Left out there, back in your kit: " .. table.concat(back, ", ") .. ".")
 		end
 	end
 	for p in touched do
