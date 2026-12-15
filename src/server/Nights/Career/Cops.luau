@@ -2240,11 +2240,21 @@ local function sightRange(p: Player, at: Vector3): number
 	elseif p:GetAttribute("Crouching") then
 		r *= 0.45
 	end
-	if not lit and not houseAt(at) and not nearLamp(at) then
+	-- (A room with its light off: half as far, in place of the dark yard's share. Career/RoomLights,
+	-- a field of Cops and not a local: this chunk is at Luau's limit of 200.)
+	local RL = Cops.RoomLights
+	if RL == nil then
+		RL = sibling("RoomLights") or false
+		Cops.RoomLights = RL
+	end
+	if not lit and RL and RL.darkFor(p, at) then
+		r *= RL.DARK_ROOM_SIGHT
+	elseif not lit and not houseAt(at) and not nearLamp(at) then
 		r *= 0.65 -- (out in a dark yard)
 	end
 	return r
 end
+Cops.sightRange = sightRange -- (for `career lights sight`: how far an officer sees someone, as he'd work it out)
 
 -- A life lost, back on their feet: unseen by the police for RESPAWN_GRACE (no cuffing them again
 -- by the truck before they can move; twice live, two lives went that way).

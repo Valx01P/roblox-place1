@@ -543,8 +543,40 @@ local function scanLamps()
 	end
 end
 
--- Lit: inside a building, or under a street light.
+-- Career/RoomLights, for whoever looks: what a survivor at `at` with no light of their own is
+-- seen at, of the usual distance, for the room they're in: RoomLights.DARK_ROOM_SIGHT (a half) in
+-- a room whose light is off, else 1. (Guards and Intercept come by it through kit.sightRange;
+-- Cops asks RoomLights itself.)
+function kit.darkRoom(p: Player, at: Vector3): number
+	local RL = kit.part("RoomLights")
+	if RL and RL.darkFor(p, at) then
+		return RL.DARK_ROOM_SIGHT
+	end
+	return 1
+end
+
+-- How far a resident sees a survivor at `at`, on their own floor and not on edge: SIGHT, or
+-- SIGHT_DARK crouched with no light on; and in a room with its light off half of that, unless
+-- their own light is on. (sees() goes by it; Career/RoomLights' `lights sight` prints it.)
+function kit.personSight(p: Player, at: Vector3): number
+	local lightOn = p:GetAttribute("FlashlightOn") == true
+	local base = if p:GetAttribute("Crouching") and not lightOn then SIGHT_DARK else SIGHT
+	if not lightOn then
+		base *= kit.darkRoom(p, at)
+	end
+	return base
+end
+
+-- Lit: in a room with its light on (RoomLights says, for a room it knows: a house with its
+-- lights off is dark inside, RoomLights.TRUE_LIT); else inside a building, or under a street light.
 function kit.lit(p: Vector3): boolean
+	local RL = kit.part("RoomLights")
+	if RL then
+		local room = RL.litAt(p)
+		if room ~= nil then
+			return room
+		end
+	end
 	for _, l in lamps do
 		local dx, dz = l.X - p.X, l.Z - p.Z
 		if dx * dx + dz * dz < 900 then
@@ -649,12 +681,17 @@ function kit.sightRange(p: Player, at: Vector3, base: number): number
 	local r = base
 	local lightOn = p:GetAttribute("FlashlightOn") == true
 	local lit = kit.lit(at)
+	-- (A room with its light off: half of what the same room lit would be, standing or crouched,
+	-- in place of the dark yard's share and not on top of it. Their own light gives them away.)
+	local dark = if lightOn then 1 else kit.darkRoom(p, at)
 	if lightOn then
 		r *= 1.15
 	elseif p:GetAttribute("Crouching") then
-		r *= if lit then 0.7 else 0.4
+		r *= if lit or dark < 1 then 0.7 else 0.4
 	end
-	if not lightOn and not lit then
+	if dark < 1 then
+		r *= dark
+	elseif not lightOn and not lit then
 		r *= 0.7
 	end
 	if Game and Game.FreeCar and Game.FreeCar.sightMult then
@@ -1585,7 +1622,7 @@ local function sees(r: Person, p: Player, t: number): (string?, Vector3?)
 	local eye = (r.head or r.root).Position
 	local off = at - eye
 	local d = off.Magnitude
-	local base = if p:GetAttribute("Crouching") and not p:GetAttribute("FlashlightOn") then SIGHT_DARK else SIGHT
+	local base = kit.personSight(p, at)
 	-- (A floor between them: not as far, only the way they face, and only by a true line.)
 	local across = kit.floorsApart(house, eye, at)
 	if across then
