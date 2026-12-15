@@ -5754,3 +5754,21 @@ switch.
   `PRISM_ROCKET`, `PRISM_BOMB`, `LASER_MINIGUN`, `LASER_RIFLE`, `LASER_RED`, `HELI_GUNSHIP`,
   `HELI_TIER = 3`. The police's rotor loop, electric crack, coil whine, laser zap, rocket
   motor, energy blast and gunship gun are stand-in sounds.
+- **Playtesting, the arsenal's guns never run out and never reload** (`ARSENAL_ENDLESS =
+  true`, beside `Config.endless` in `src/shared/Config.luau`; lead, 2026-12-14). The owner:
+  "give me infinite ammo for each of the new guns", then "i also dont want a reload for the
+  guns". The rule that already made a tester's pistol endless (`Config.endless`: the player
+  attribute `TestAmmo`, set for anyone in Studio and the game's owner) now also covers a gun
+  with an `Arsenal` row, so `Config.magRounds` gives it no magazine: no cell to change, no
+  load between rockets or bombs, a shot every `Cooldown` (and `Charge`). A player who is not
+  a tester keeps the cells, the per-job totals and the reloads. Seen in the lead's window:
+  page 3 read TESLA, PRISM, CASTER, LANCE, ROCKET, P-BOMB, L-MINIGUN and L-RIFLE each with
+  the endless mark; five seconds of the real trigger on the laser rifle gave 43 bolts with
+  no pause (its cell holds 40); four seconds on the rocket launcher gave four rockets, one a
+  second, where it took 3.2 s to load each; two bombs left the bomb launcher with only its
+  charge and cooldown between them; every cell's count was untouched and the console was
+  clean. Not changed: the plasma grenades are counted as the other grenades are (4), the
+  minigun keeps its belt of 1200, and the hint lines still say "R: change the cell". Not
+  tried: the Tesla gun, the prism laser, the caster, the lance and the laser minigun under
+  the real trigger with the switch on; a player who is not a tester. `false`: the arsenal's
+  guns keep to their cells, as they did.
