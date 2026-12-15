@@ -395,8 +395,11 @@ local function updateSound(v: View, root: BasePart, now: number, inside: boolean
 			fade = math.clamp((now - v.engineSince) / 0.6, 0, 1)
 		end
 	end
-	setVolume(L.engine, (0.5 + 0.35 * k + 0.12 * thr) * fade)
-	L.engine.PlaybackSpeed = 0.9 + 0.65 * k + 0.08 * thr
+	-- (A small engine, by the model's own SoundVol and EnginePitch: Career/Moped's. A car has neither.
+	-- Its tyres, its skid, its horn and its landing are as much quieter, below.)
+	local small = model:GetAttribute("SoundVol") or 1
+	setVolume(L.engine, (0.5 + 0.35 * k + 0.12 * thr) * fade * small)
+	L.engine.PlaybackSpeed = (0.9 + 0.65 * k + 0.08 * thr) * (model:GetAttribute("EnginePitch") or 1)
 	local clip = v.startClip
 	if clip then
 		local since = now - v.startAt
@@ -411,7 +414,7 @@ local function updateSound(v: View, root: BasePart, now: number, inside: boolean
 	-- Tyres on whatever it's rolling over.
 	local surface = model:GetAttribute("Surface") or "Road"
 	local rolling = if model:GetAttribute("Air") == true or sinking then 0 else math.clamp(speed / 30, 0, 1)
-	setVolume(L.road, if surface == "Road" then 0.6 * rolling else 0)
+	setVolume(L.road, if surface == "Road" then 0.6 * rolling * small else 0)
 	L.road.PlaybackSpeed = 0.8 + 0.4 * k
 	local gv, gp = 0, 1
 	if surface == "Gravel" then
@@ -421,7 +424,7 @@ local function updateSound(v: View, root: BasePart, now: number, inside: boolean
 	elseif surface == "Mud" then
 		gv, gp = 0.6, 0.65
 	end
-	setVolume(L.gravel, gv * rolling)
+	setVolume(L.gravel, gv * rolling * small)
 	L.gravel.PlaybackSpeed = gp * (0.85 + 0.3 * k)
 	local shallow = model:GetAttribute("Water") == "Shallow"
 	setVolume(L.water, if shallow then 0.15 + 0.75 * math.clamp(speed / 20, 0, 1) else 0)
@@ -430,16 +433,17 @@ local function updateSound(v: View, root: BasePart, now: number, inside: boolean
 		and rolling > 0
 	setVolume(
 		L.skid,
-		if skidding then (if surface == "Road" then 0.5 else 0.25) * math.clamp(speed / 30, 0.3, 1) else 0
+		if skidding then (if surface == "Road" then 0.5 else 0.25) * math.clamp(speed / 30, 0.3, 1) * small else 0
 	)
 	L.skid.PlaybackSpeed = if surface == "Road" then 1 else 0.7
 	-- The horn (from the top on each press).
 	local horn = model:GetAttribute("Horn") == true
 	if horn and not v.hornWas then
 		L.horn.TimePosition = 0
+		L.horn.PlaybackSpeed = model:GetAttribute("EnginePitch") or 1 -- (a moped's is higher)
 	end
 	v.hornWas = horn
-	setVolume(L.horn, if horn then 0.9 else 0)
+	setVolume(L.horn, if horn then 0.9 * small else 0)
 	-- Going down.
 	setVolume(L.bubbles, if sinking then (if inside then 1 else 0.7) else 0)
 	setVolume(L.gurgle, if sinking and inside then 0.8 else 0)
@@ -977,6 +981,7 @@ local function onEvent(sub: string, model: Model?, a: any, b: any, d: any)
 		local speed = tonumber(b) or 20
 		-- (`d`: a share of the volume, into something light: Shared.Vehicles.Wreck.LightCrash.)
 		local vol = math.clamp(speed / 40, 0.4, 1.3) * (if typeof(d) == "number" then d else 1)
+		vol *= model:GetAttribute("SoundVol") or 1 -- (a moped's: Career/Moped)
 		oneShot("Crash", if typeof(a) == "Vector3" then a else root, vol, 1, 350)
 		if mine then
 			jolt(math.clamp(speed / 35, 0.3, 1.2))
@@ -990,7 +995,7 @@ local function onEvent(sub: string, model: Model?, a: any, b: any, d: any)
 		end
 	elseif sub == "Land" then
 		local s = tonumber(a) or 12
-		oneShot("Land", root, math.clamp(s / 30, 0.3, 1.1))
+		oneShot("Land", root, math.clamp(s / 30, 0.3, 1.1) * (model:GetAttribute("SoundVol") or 1))
 		if mine then
 			jolt(if s > Vehicles.Car.LandHard then math.clamp(s / 40, 0.5, 1) else math.clamp(s / 60, 0.1, 0.35))
 		end
@@ -1005,7 +1010,9 @@ local function onEvent(sub: string, model: Model?, a: any, b: any, d: any)
 			end
 		end
 	elseif sub == "Door" then
-		oneShot("Door", if typeof(a) == "Vector3" then a else root, 0.7)
+		if model:GetAttribute("SoundVol") == nil then -- (a moped has no door to shut: Career/Moped)
+			oneShot("Door", if typeof(a) == "Vector3" then a else root, 0.7)
+		end
 	elseif sub == "Start" then
 		if v and root then
 			if v.startClip then

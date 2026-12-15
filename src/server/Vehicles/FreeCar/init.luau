@@ -1537,6 +1537,11 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3?): boolean
 	if not c or not c.alive or #knockHandlers == 0 then
 		return false
 	end
+	-- (A car with its own say in what gives to it, opts.gives(part, soft) -> boolean: Career/Moped's,
+	-- to which a building's wall never does. `soft`: what a night calls soft, onSoft. false: a wall.)
+	if typeof(c.opts.gives) == "function" and not c.opts.gives(inst, isSoft(inst)) then
+		return false
+	end
 	local s = c.sim
 	local v = Vector3.new(s.vel.X, 0, s.vel.Z)
 	local speed = v.Magnitude
@@ -2554,6 +2559,9 @@ function FreeCar.spawn(template: Model, at: CFrame, opts: Opts?): Car
 	end
 	local spec = Sim.spec(rig.SimWheels, rig.BoxMin, rig.BoxMax, rig.Radius, T)
 	local s = Sim.new(spec, Vehicles, start, { maxSpeed = o.maxSpeed, offroad = offroad })
+	if typeof(o.tune) == "table" then
+		s.T = o.tune -- (its own handling, in Shared.Vehicles.Car's shape: Career/Moped's)
+	end
 	local c = {
 		id = id,
 		group = if typeof(o.group) == "string" then o.group else "Default",
