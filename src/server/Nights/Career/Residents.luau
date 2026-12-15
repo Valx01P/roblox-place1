@@ -558,7 +558,7 @@ function kit.armed(p: Player): string?
 	local e = p:GetAttribute("Equipped")
 	if typeof(e) ~= "string" then
 		return nil
-	elseif Config.Guns[e] ~= nil or e == "CareerGrenade" then
+	elseif Config.Guns[e] ~= nil or e == "CareerGrenade" or e == "CareerPlasmaGrenade" then
 		return "gun"
 	elseif e == "CareerAxe" then
 		return "axe"

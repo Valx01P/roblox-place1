@@ -414,6 +414,18 @@ local ARSENAL_GUNS: { any } = {
 		OwnLight = true,
 	},
 }
+-- The plasma grenade: thrown as the grenade is (the same arc, fuse and hand), lit green, its blast
+-- Scale times the grenade's in reach and in what it does to a creature (Grenades.explode's scale:
+-- people dead within 14 studs, flat within 28; a creature 16 at its middle; you, 0.7 of your health
+-- at its middle and something out to 24).
+local ARSENAL_GRENADE = {
+	id = "PlasmaGrenade",
+	item = "CareerPlasmaGrenade",
+	Scale = 2,
+	pack = 2,
+	price = 600,
+	cap = 4,
+}
 if not ARSENAL then
 	ARSENAL_GUNS = {}
 end
@@ -1038,6 +1050,21 @@ if PACKS.Jetpack then
 		Hint = "Its square, or J: on and off · fly where you look · Space up · C down · Sprint: rockets",
 	})
 end
+-- (ARSENAL: the plasma grenade's hotbar entry, after everything else of the night's.)
+local function arsenalItems(items: { [string]: any }): { [string]: any }
+	if ARSENAL then
+		items[ARSENAL_GRENADE.item] = {
+			Icon = "🟢",
+			Name = "PLASMA",
+			Hint = "Hold click: aim · let go: throw · twice a grenade's blast: throw it far",
+			Attr = "CareerCount_" .. ARSENAL_GRENADE.id,
+			Only = "Career",
+			Use = true,
+			Cooldown = 1,
+		}
+	end
+	return items
+end
 -- Where they sit on the hotbar: after everything else, the plasma grenade and then the guns in
 -- their rows' order, so a tester's kit (twenty squares before them) has the nine as its third
 -- page. A key ("Key_..." items: a square only while it's carried) stays behind them, wherever the
@@ -1052,6 +1079,7 @@ local function arsenalOrder(order: { string }): { string }
 		at -= 1
 	end
 	local ids: { string } = {}
+	table.insert(ids, ARSENAL_GRENADE.item)
 	for _, row in ARSENAL_GUNS do
 		table.insert(ids, row.Id)
 	end
@@ -1064,7 +1092,7 @@ local function packItems(items: { [string]: any }): { [string]: any }
 	for hotbar, item in PACK_ITEMS do
 		items[hotbar] = item
 	end
-	return items
+	return arsenalItems(items) -- (ARSENAL: and the plasma grenade's)
 end
 local function packOrder(order: { string }): { string }
 	local at = table.find(order, "CareerScooter") or #order -- (beside the scooter's square)
@@ -1101,6 +1129,26 @@ local function heavyLevel(player: Instance): number
 	end
 	local v = tonumber(player:GetAttribute("CareerHeavy")) or 0
 	return math.clamp(math.floor(v), 0, 2)
+end
+-- (ARSENAL: the plasma grenades, in the store after the molotovs.)
+if ARSENAL then
+	local at = #GEAR
+	for i, g in GEAR do
+		if g.id == "Molotov" then
+			at = i
+		end
+	end
+	table.insert(GEAR, at + 1, {
+		id = ARSENAL_GRENADE.id,
+		kind = "consumable",
+		hotbar = ARSENAL_GRENADE.item,
+		name = "Plasma grenades",
+		desc = "Thrown like a grenade, lit green: twice the blast, twice as far. Throw it a long "
+			.. "way, and don't follow it in.",
+		pack = ARSENAL_GRENADE.pack,
+		price = ARSENAL_GRENADE.price,
+		cap = ARSENAL_GRENADE.cap,
+	})
 end
 local GEAR_BY_ID: { [string]: any } = {}
 for _, g in GEAR do
@@ -1829,7 +1877,7 @@ return {
 	Guns = GUNS,
 	-- (ARSENAL: its guns' rows, for Config to take in as its own, and its numbers for Career/Arsenal.)
 	GunRows = ARSENAL_GUNS,
-	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS } else nil,
+	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS, Grenade = ARSENAL_GRENADE } else nil,
 	GunById = GUN_BY_ID,
 	headlamp = headlamp,
 	kitOn = kitOn,

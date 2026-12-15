@@ -40,6 +40,10 @@ local THROWN: { [string]: string } = {
 	CareerSmokeBomb = "SmokeBomb",
 	CareerMolotov = "Molotov", -- (phase 2e: Career/Arms)
 }
+if Shared.Arsenal then
+	-- (The arsenal's plasma grenade: aimed and thrown the same way; server Career/Arsenal takes it.)
+	THROWN[Shared.Arsenal.Grenade.item] = Shared.Arsenal.Grenade.id
+end
 local SMOKE_TAG = "CareerSmoke"
 local SMOKE_GROW = 3 -- (the server's: seconds to full size)
 local SMOKE_COLOR = Color3.fromRGB(132, 132, 130)
