@@ -2422,6 +2422,9 @@ end
 
 function Monster.spawn(difficulty, prof: Profile?)
 	Monster.despawn()
+	if prof and (prof :: any).none then
+		return -- (a night with no monster: Career with Config.Teacher off. Nothing is built.)
+	end
 	primary.spawn(difficulty, prof)
 	for _, companion in (prof and prof.companions) or {} do
 		local inst = create()

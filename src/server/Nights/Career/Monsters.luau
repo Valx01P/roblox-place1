@@ -778,7 +778,7 @@ local function summon(t: number, dur: number?, near: Player?)
 end
 
 local function teacherRoll(t: number)
-	if teacher.shown or teacher.dead or t < teacher.nextRoll then
+	if not Config.Teacher or teacher.shown or teacher.dead or t < teacher.nextRoll then
 		return
 	end
 	local m = nightMinutes()
@@ -1056,6 +1056,15 @@ end
 -- Public -------------------------------------------------------------------------------------------------
 
 function Monsters.profile(): { [string]: any }
+	if not Config.Teacher then
+		-- (He's out of the game: server/Monster builds nothing for a profile with `none`.)
+		parked = true
+		teacher.dead = false
+		teacher.out = false
+		teacher.leaving = false
+		teacher.beatUntil = nil
+		return { id = "Career", none = true }
+	end
 	fillPatrol()
 	parkAt = pickPark()
 	parked = true
@@ -1238,7 +1247,7 @@ function Monsters.describe(): string
 	end
 	local minutes = nightMinutes()
 	local t = os.clock()
-	local st = if api then api.state() else "?"
+	local st = if not Config.Teacher then "not in the game" elseif api then api.state() else "?"
 	local hp = Game and Game.Monster and Game.Monster.health and Game.Monster.health()
 	return string.format(
 		"%s · %s · outdoors %d/%d (%s), %d bodies · %d killed → every %ds, next in %ds%s · big one %s · teacher %s%s%s%s · %s · %s · %s",
@@ -1640,6 +1649,9 @@ function Monsters.debug(dbg: { [string]: any })
 	-- with no blow landed. calm: he lets everyone be, now. go: you're put 25 studs in front of him,
 	-- where he's looking.
 	dbg.teacher = function(player: Player, arg: any): string
+		if not Config.Teacher then
+			return "the teacher is not in the game (Config.Teacher is off)"
+		end
 		local what = string.lower(tostring(arg or "hp"))
 		local model = api and (api.parts())
 		local troot = model and model.PrimaryPart

@@ -61,6 +61,7 @@ local Base = require(script.Base)
 local Upgrades = require(script.Upgrades)
 local TeacherRig = require(script.Parent.Parent.TeacherRig)
 local Search = require(script.Parent.Parent.Search)
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 
@@ -353,6 +354,9 @@ end
 
 -- The teacher's profile out there (part D's Monsters.profile), or a plain one walking the woods.
 function Night.monster()
+	if not Config.Teacher then
+		return { id = "Career", none = true } -- (he's out of the game: no body is built)
+	end
 	local m = mods.Monsters
 	if m and typeof(m.profile) == "function" then
 		local ok, p = pcall(m.profile)

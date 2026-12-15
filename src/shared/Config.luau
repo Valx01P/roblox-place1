@@ -379,6 +379,19 @@ Config.Rewards = {
 	Escape = 25, -- (Nights.escape)
 }
 
+-- The teacher ("Murphy") --------------------------------------------------------------------------
+-- 2026-12-15, the owner, getting the game ready to publish for a test with friends: "you can
+-- probably just remove murphy entirely from the game, he's rare anyways, and he probably wouldn't
+-- pass a check, leave all the other monsters tho". `false`: he is not in the game. A job has no
+-- monster of the engine's (server/Monster.spawn is handed a profile with `none`: no body is
+-- built, parked or woken), Career/Monsters never rolls for him and calls nothing out in his name,
+-- and the lobby keeps no still copy of him for the old jumpscare (server/Map: no
+-- ReplicatedStorage.LobbyWatcher). Every other creature, the big one included, is as it was. His
+-- model is out of assets/CreatorStore.rbxm as well (Monsters.Teacher; the last file that holds it
+-- is in backup/creatorstore/), so `true` needs that model put back first: then he is exactly as
+-- he was (Career/Monsters' header: rare, after midnight, passive till hurt).
+Config.Teacher = false
+
 -- Trolls ------------------------------------------------------------------------------------------
 -- 2026-12-15, the owner: "also in the game lobby, remove the slap, scare and fart, those are
 -- vestigial" (they came with the horror game this one was split from). `false`: the three pranks

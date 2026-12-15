@@ -9,6 +9,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Albedo = require(script.Albedo)
 local Build = require(script.Build)
 local Lobby = require(script.TruckLobby)
@@ -48,6 +49,9 @@ local function jumpscareFigure()
 	local old = ReplicatedStorage:FindFirstChild("LobbyWatcher")
 	if old then
 		old:Destroy()
+	end
+	if not Config.Teacher then
+		return -- (he's out of the game: no copy of him is made; client UI/Scares does without)
 	end
 	local ok, err = pcall(function()
 		local statue = require(script.Parent.TeacherRig).statue(CFrame.new(0, -400, 0))
