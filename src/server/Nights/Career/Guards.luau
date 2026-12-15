@@ -19,16 +19,20 @@
 --   to the loop.
 --   Seeing you plainly on the property: "Help!", the pistol comes out and they shoot (2026-12-14,
 --   SHOOT_ON_SIGHT: "security guards should try and shoot you once they realize you're on the
---   property, on sight"), and after RADIO_AFTER seconds of it they radio it in
---   (Cops.dispatch(house, "guard")) unless you take them down first. (Till then they only came
---   over and kept you in sight, and shot at the armed and the violent: the next paragraph.)
+--   property, on sight"), and they call it in as they fight (2026-12-15, CALL.On: "they should be
+--   trying to call the cops while engaging you in fire"): CALL.After seconds into the fight one of
+--   them keys his radio (its static, the mic on his shoulder lit red), still shooting, and
+--   CALL.Time seconds on the call's through (Cops.dispatch(house, "guard")) unless you put him
+--   down first; then it's a partner's to make, from the start. (Till SHOOT_ON_SIGHT they only
+--   came over and kept you in sight, and shot at the armed and the violent: the next paragraph.)
 --   They fight whoever they see on the property with a weapon out close to them (a gun within
 --   ARMED_GUN, a bat or an axe within ARMED_MELEE) or at violence there (a shot, a blast, a
 --   blow), and whoever they see attack anyone of theirs (a guard, a resident), or who attacks
 --   them: the pistol comes out and they shoot, hitscan like the police (K's Wounds: about a 30%
 --   hit, you survive one), at players in cars too. They chase only as far as the leash, then
 --   shoot from its edge. A partner taken down out of their sight they know nothing of.
---   Four hits of any gun kill one (the body stays all night). The bat takes two blows: the first
+--   Two rounds of any gun kill one, or one to the head (HP, TWO_ROUNDS; the body stays all
+--   night). The bat takes two blows: the first
 --   knocks him over (STAGGER_TIME), a second within 25 s knocks him out cold for KO_TIME, limp
 --   where he fell (the axe, a car or a hard throw does it at once; zip ties hold him for good).
 --   Up again he's after whoever did it. He sees you within SIGHT (kit.sightRange), plainly
@@ -60,7 +64,12 @@ local Guards = {}
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
-local HP = 1 -- gun hits (2026-12-13: a person takes one bullet; only police cars and creatures take more)
+-- Gun hits. 2026-12-13 a person took one bullet; 2026-12-15, the owner: "security guards die in
+-- like a bullet, make it like two bullets, unless it's a headshot". Two rounds anywhere, or one
+-- to the head (server/Gun says which: Bystanders.shot's `head`). Out cold or tied, one still does
+-- it. TWO_ROUNDS = false: one, wherever it lands.
+local TWO_ROUNDS = true
+local HP = if TWO_ROUNDS then 2 else 1
 local KO_TIME = 15 -- (knocked out: as a resident's)
 local STAGGER_TIME = 2 -- a first bat blow knocks him over this long (a second within 25 s: out)
 local WALK = 7
@@ -80,6 +89,14 @@ local RADIO_AFTER = 4
 -- violence; anyone else on the property he kept in sight and called in).
 local SHOOT_ON_SIGHT = true
 local RADIO_GAP = 60
+-- The call, made as he fights (2026-12-15, the owner: "it seems like security guards arent calling
+-- the cops, they should be trying to call the cops while engaging you in fire"). It was RADIO_AFTER
+-- seconds with you in his sight, all at once and with nothing to show for it while the pistol was
+-- up; guards went down before that, so no call was ever made. Now the fight itself starts it
+-- (After), it takes Time on the radio, you can hear and see it (the static, louder; his shoulder
+-- mic lit), and dropping him cuts it off. One guard of a building calls at a time.
+-- On = false: the day before (RADIO_AFTER in sight, then at once).
+local CALL = { On = true, After = 0.8, Time = 2.6, Lit = Color3.fromRGB(255, 60, 40) }
 local ARMED_GUN = 30
 local ARMED_MELEE = 10
 local FIRE_RANGE = 90
@@ -154,6 +171,7 @@ type Site = {
 	guards: { any },
 	hostile: { [Player]: boolean },
 	radioedAt: number,
+	caller: any?, -- (the guard on the radio right now: CALL)
 }
 
 type Guard = {
@@ -179,6 +197,9 @@ type Guard = {
 	nextLine: number,
 	holdUntil: number,
 	radioUntil: number,
+	fightAt: number, -- (when the fight he's in began: CALL)
+	callAt: number?, -- (on the radio: when the call's through)
+	mic: BasePart?, -- (his shoulder mic: lit while he's on it)
 	bonkedBy: Player?,
 	drawn: boolean, -- (the pistol out: Career/Armed holds it up)
 	seen: Player?, -- (whoever he can plainly see that's his business: `sees`' "help")
@@ -334,7 +355,7 @@ local function uniform(m: Model)
 			"SECURITY"
 		)
 		-- The radio's mic on the left shoulder (his left hand goes to it: the "radio" pose).
-		bit(
+		local mic = bit(
 			m,
 			"UpperTorso",
 			Vector3.new(0.2, 0.3, 0.12),
@@ -342,6 +363,9 @@ local function uniform(m: Model)
 			BLACK,
 			Enum.Material.SmoothPlastic
 		)
+		if mic then
+			mic.Name = "RadioMic" -- (lit while he's on it in a fight: CALL)
+		end
 	end
 	for _, arm in { "LeftUpperArm", "RightUpperArm" } do
 		local a = m:FindFirstChild(arm) :: BasePart?
@@ -537,7 +561,31 @@ end
 
 -- States ------------------------------------------------------------------------------------------
 
+-- His shoulder mic, lit while he's on the radio in a fight.
+local function micLit(g: Guard, on: boolean)
+	local mic = g.mic
+	if mic and mic.Parent then
+		mic.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		mic.Color = if on then CALL.Lit else BLACK
+	end
+end
+
+-- Off the radio with the call not through (he's down, dead, tied, or the fight's over).
+local function hangUp(g: Guard)
+	if g.callAt then
+		g.callAt = nil
+		g.radioUntil = 0
+		micLit(g, false)
+	end
+	if g.site.caller == g then
+		g.site.caller = nil
+	end
+end
+
 local function setState(g: Guard, s: string)
+	if s ~= "Fight" then
+		hangUp(g)
+	end
 	g.state = s
 	g.model:SetAttribute("GuardState", s)
 end
@@ -583,6 +631,7 @@ end
 local function fight(g: Guard, p: Player, t: number)
 	if g.state ~= "Fight" then
 		setState(g, "Fight")
+		g.fightAt = t
 		draw(g, true)
 		g.nextShot = math.max(g.nextShot, t + rng:NextNumber(0.5, 0.9)) -- (the draw)
 	end
@@ -613,6 +662,42 @@ local function radio(g: Guard, t: number)
 		RollOffMaxDistance = 45,
 	})
 	kit.dispatch(site.house, "guard", g.target)
+end
+
+-- In a fight (CALL): After seconds in, he's on the radio, still shooting; Time on, the call's
+-- through. One of a building's guards at a time, and not again for RADIO_GAP.
+local function callStep(g: Guard, t: number)
+	local site = g.site
+	if g.callAt then
+		if t >= g.callAt then
+			g.callAt = nil
+			micLit(g, false)
+			site.caller = nil
+			site.radioedAt = t
+			kit.dispatch(site.house, "guard", g.target)
+		end
+		return
+	end
+	local c = site.caller
+	if c and c ~= g then
+		if c.callAt and c.state == "Fight" then
+			return -- (a partner's on it)
+		end
+		site.caller = nil
+	end
+	if t - site.radioedAt <= RADIO_GAP or t - g.fightAt < CALL.After then
+		return
+	end
+	site.caller = g
+	g.callAt = t + CALL.Time
+	g.radioUntil = g.callAt
+	micLit(g, true)
+	kit.sfx("CareerDispatch", g.head or g.root, {
+		Volume = 0.9,
+		PlaybackSpeed = 1.05,
+		RollOffMinDistance = 6,
+		RollOffMaxDistance = 70,
+	})
 end
 
 -- Out cold (a second bat blow, the axe, a car, a hard throw): limp where he fell, KO_TIME.
@@ -984,6 +1069,9 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 			backToRoute(g)
 			return
 		end
+		if SHOOT_ON_SIGHT and CALL.On then
+			callStep(g, t) -- (the call, as he fights: seen or for the moment not)
+		end
 		if seen == target then
 			kit.face(g.root, tr.Position)
 			local d = (tr.Position - g.root.Position).Magnitude
@@ -996,7 +1084,7 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 				g.nextShot = t + rng:NextNumber(FIRE_GAP[1], FIRE_GAP[2])
 				fire(g, target)
 			end
-			if SHOOT_ON_SIGHT then
+			if SHOOT_ON_SIGHT and not CALL.On then
 				-- (He calls it in as he did when he only watched: the static, the dispatch.)
 				g.watch += dt
 				if g.watch >= RADIO_AFTER and t - site.radioedAt > RADIO_GAP then
@@ -1165,15 +1253,15 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		dress = uniform,
 		lines = {},
 		-- A round in him (server/Gun through Bystanders' onShot; the flamethrower, a bolt and a
-		-- blast come the same way): HP of them and he's dead, which is the first, wherever it lands.
-		onShot = function(by: Player?, from: Vector3, impulse: Vector3?, _head: boolean?): boolean
+		-- blast come the same way): HP of them and he's dead, or one to the head (TWO_ROUNDS).
+		onShot = function(by: Player?, from: Vector3, impulse: Vector3?, head: boolean?): boolean
 			local me = g
 			if not me or me.state == "Dead" then
 				return true
 			end
 			local t = os.clock()
 			me.hp -= 1
-			if me.state == "Out" or me.state == "Tied" then
+			if me.state == "Out" or me.state == "Tied" or (TWO_ROUNDS and head == true) then
 				me.hp = 0
 			end
 			HpBar.set(me.model, me.hp, HP) -- (the bar over him: client HealthBars)
@@ -1252,6 +1340,9 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		nextLine = 0,
 		holdUntil = 0,
 		radioUntil = 0,
+		fightAt = 0,
+		callAt = nil,
+		mic = model:FindFirstChild("RadioMic", true) :: BasePart?,
 		bonkedBy = nil,
 		drawn = false,
 		seen = nil,
@@ -1339,6 +1430,7 @@ function Guards.start(out: any?)
 			guards = {},
 			hostile = {},
 			radioedAt = -math.huge,
+			caller = nil,
 		}
 		local routes = routesOf(site)
 		if #routes == 0 then
