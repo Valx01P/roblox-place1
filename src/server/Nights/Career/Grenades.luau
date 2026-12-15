@@ -828,6 +828,16 @@ local function throwFrom(
 					-- (glanced off a pane the sweep didn't see coming: that one goes too)
 					pane = Handling.sweepPanes(prev, now + lastVel.Unit * 1.5, lastVel, player)
 				end
+				if blast then
+					-- (The police's own bottle, Grenades.toss: its thrower's fire, not Arms'.)
+					live[ball] = nil
+					ball:Destroy()
+					local ok, err = pcall(blast, now)
+					if not ok then
+						warn("[Grenades] a tossed bottle's burst failed: " .. tostring(err))
+					end
+					return
+				end
 				breakBottle(player, ball, now, if lastVel.Magnitude > 1 then lastVel else vel, pane)
 				return
 			end
@@ -910,7 +920,9 @@ end
 -- player it's thrown for, theirs in every way (career throwback). The ball.
 function Grenades.toss(from: Vector3, vel: Vector3, opts: { [string]: any }?): BasePart
 	local o = opts or {}
-	local kind = if o.kind == "SmokeBomb" then "SmokeBomb" else nil
+	-- (2026-12-15, Career/Squads: "Molotov" too, the bottle. It breaks on what it first strikes, and
+	-- opts.blast(at) is called there in place of Arms' fire.)
+	local kind = if o.kind == "SmokeBomb" or o.kind == "Molotov" then o.kind else nil
 	local by = if typeof(o.by) == "Instance" and o.by:IsA("Player") then o.by else nil
 	return throwFrom(
 		by,

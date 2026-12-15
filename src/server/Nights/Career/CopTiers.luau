@@ -527,6 +527,7 @@ for name, row in Launchers.GUNS do
 	GUNS[name] = row -- (Career/Launchers' own: kind "rocket", kind "bomb")
 end
 Lasers.rows(GUNS) -- (Career/Lasers' own: the minigun's row and the rifleman's again, fired as light)
+CopTiers.Squads.rows(GUNS) -- (Career/Squads' own: tier 3's flamethrower and launcher as it has them)
 
 local TIERS: { [number]: any } = {
 	{
@@ -926,6 +927,11 @@ function CopTiers.crew(v: any): { any }
 	local tier = v.tier or (if v.kind == "SUV" then 2 else 1)
 	v.tier = tier
 	local T = TIERS[tier] or TIERS[1]
+	-- (Career/Squads' LOADOUTS_V2: tiers 3 to 5 by its own seats. nil: by this file's, below.)
+	local seated = CopTiers.Squads.crew(v, tier)
+	if seated then
+		return seated
+	end
 	local looks = Police.looks(T.kind)
 	local out = {}
 	for i = 1, T.crew do
@@ -1079,6 +1085,7 @@ function CopTiers.recruit(o: any): any
 		o.humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	end
 	CopTiers.Taser.recruit(o, tac) -- (POLICE_TASERS: tiers 1 and 2 carry one beside the gun)
+	CopTiers.Squads.recruit(o, tac) -- (LOADOUTS_V2: his seat's own: what he throws, where he stands, a lancer's gun)
 	return tac
 end
 
@@ -1413,7 +1420,8 @@ local function spray(o: any, p: Player, r: BasePart, w: any, t: number)
 			local to = from + dir * w.reach
 			to = wall(from, to) or to
 			-- (The floor it lands on is lit every other tick: a patch each would be a carpet of them.)
-			local opts = { burn = w.burn, life = w.life, patch = i % 2 == 1 }
+			-- (w.patch false: none at all, Career/Squads' flamethrower.)
+			local opts = { burn = w.burn, life = w.life, patch = w.patch ~= false and i % 2 == 1 }
 			local caught = try("the stream", F.policeStream, o.model, from, to, 0.2, opts)
 			if typeof(caught) == "number" and caught > 0 then
 				used("spray ticks that caught someone")
@@ -1465,8 +1473,13 @@ local function throw(o: any, r: BasePart, nade: any, t: number)
 	local off = to - from
 	local air = math.clamp(flat(off).Magnitude / 32, 0.7, 1.1)
 	local vel = flat(off) / air + Vector3.new(0, (off.Y + 0.5 * workspace.Gravity * air * air) / air, 0)
+	if nade.kind == "Molotov" then
+		CopTiers.Squads.molotov(o, from, vel, nade) -- (Career/Squads: a bottle, and the police's own fire where it breaks)
+		return
+	end
 	used("grenades")
-	local plasma = PLASMA and (o.tac.tier or 1) >= 4
+	-- (Career/Squads' LOADOUTS_V2: plasma is the row's own say, tier 5's; tier 4's is the plain one.)
+	local plasma = PLASMA and (if o.tac.v2 then nade.kind == "Plasma" else (o.tac.tier or 1) >= 4)
 	if plasma then
 		used("plasma grenades")
 	end
@@ -1523,7 +1536,8 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 	end
 	-- (The Prism unit fires on the move: his shot's begun, and his tick goes on to where he's heading.)
 	local mobile = o.tac.mobile == true
-	local nade = w.nade
+	-- (Career/Squads' LOADOUTS_V2: what he throws is his seat's, not his gun's.)
+	local nade = if o.tac.v2 then o.tac.throws else w.nade
 	if nade and t >= o.tac.nextNade and d >= nade.near and d <= nade.far then
 		throw(o, r, nade, t)
 		return not mobile
@@ -1790,7 +1804,7 @@ local function place(o: any, p: Player, r: BasePart?, goal: Vector3, t: number):
 		return o.root.Position, 0 -- (the bench: nowhere)
 	end
 	local tac, spec = o.tac, o.spec
-	local pace = if r then spec.pursue else spec.hunt
+	local pace = if r then (tac.pursue or spec.pursue) else spec.hunt -- (tac.pursue: his seat's own pace, Career/Squads)
 	local me = o.root.Position
 	if tac.dodge then
 		-- (An elite's sidestep, sidestep above: there first.)
@@ -1873,7 +1887,8 @@ local function place(o: any, p: Player, r: BasePart?, goal: Vector3, t: number):
 		tac.backUntil = nil
 	end
 	if tac.role == "pin" or tac.role == "lob" then
-		local R = if tac.role == "pin" then PIN_AT else LOB_AT
+		-- (tac.standoff: his seat's own distance, Career/Squads: a flamethrower's, the launcher's.)
+		local R = tac.standoff or (if tac.role == "pin" then PIN_AT else LOB_AT)
 		if d > R + 6 or (r and d < (if tac.role == "pin" then PIN_NEAR else LOB_NEAR)) then
 			-- (Up his own lane; and back out along it when they're on top of him, or his truck
 			-- let him out beside them.)
