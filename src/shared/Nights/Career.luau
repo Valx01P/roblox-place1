@@ -201,6 +201,45 @@ local ARSENAL_GUNS: { any } = {
 		Kick = 2,
 		OwnLight = true,
 	},
+	-- The electric lance. A click and its head flares Charge seconds, then it strikes the nearest
+	-- thing within Range studs in front of you (StrikeCone: the least the aim and the way to it
+	-- agree): Damage to a creature (it staggers) or an officer (and he's knocked down), anyone else
+	-- is knocked out, a car takes CarDamage. No bang: the quietest thing here that kills.
+	{
+		Id = "ElectricLance",
+		Arsenal = "Lance",
+		Built = "Lance",
+		HoldAs = "FireStaff",
+		Name = "LANCE",
+		Title = "Electric lance",
+		Icon = "🔱",
+		Description = "A long shock lance. Its head flares, then it strikes what's in front of you: "
+			.. "a hard hit that floors what it doesn't kill. You have to be close, and it's quiet. "
+			.. "10 strikes a cell, 100 a job.",
+		Hint = "Click: a strike at what's in front of you · close in · quiet · R: change the cell",
+		Price = 2600,
+		Only = "Career",
+		Rounds = 100,
+		Belt = 100,
+		AmmoAttr = "Cell_ElectricLance",
+		Mag = 10,
+		Reload = 2,
+		Cooldown = 0.9,
+		Hold = 0.9,
+		Charge = 0.25,
+		StrikeCone = 0.5,
+		Range = 9,
+		Damage = 5,
+		HeadDamage = 5,
+		CarDamage = 20,
+		StunHit = 1,
+		Noise = 110,
+		Force = 30,
+		Lift = 14,
+		Length = 4.6,
+		Kick = 1,
+		OwnLight = true,
+	},
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
