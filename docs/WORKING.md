@@ -82,6 +82,10 @@ Money:
 - Every store item has a cash button and a Robux button. Enter buys with cash when there is
   enough, otherwise it offers Robux. The Robux prices are 12, 24, 49, 99, 199, 299 and 399:
   "3.99 will be the max price for anything", "the lower prices encourage players to buy more".
+- Out of hearts, a player can pay to get back up, in cash or Robux; the fee doubles with each
+  paid revive in a job.
+- Going down never empties the loot bag. At 7 AM the bags of players who are up come home with
+  the truck; a player who is out of hearts loses theirs.
 - The brawl (players against players): everything unlocked, endless ammo, no reloads.
 
 Limits on content:

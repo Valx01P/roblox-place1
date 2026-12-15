@@ -6874,3 +6874,40 @@ switch.
   it built the tree, opened its own window, started a heist (`"Phase":"Heist"`), and
   `close` shut that window and no other. `tools/studio/README.md` lists it, with the mouse
   actions the Studio bridge takes.
+- **The revive fee** (`Economy.REVIVE_FEE = true`, `src/shared/Economy.luau`; new
+  `src/server/Nights/Career/Revive.luau`; agent *econ*, checked live by the lead, 2026-12-15;
+  the owner: "and maybe if a player dies, and runs out of lives or everyone dies, they can pay
+  some revive fee as well"). Out of hearts on a job, the down screen shows two buttons where
+  GET BACK UP stands: cash and Robux. Space, Enter or a pad's A pays cash when there is enough,
+  otherwise it opens the Robux purchase; neither works for the first 3 s after the fall. The
+  fee is `ReviveFee = 5000` for a player's first paid revive of a job and `ReviveGrowth = 2`
+  times the one before after that ($5,000, $10,000, $20,000, no cap; 12, 24, 49, 99, 299, then
+  399 Robux), and it starts again at the next job. They stand up in the back of the truck with
+  `ReviveHearts = 1`. When the whole crew is out the truck no longer leaves at once: it waits
+  `ReviveWait = 20` seconds, counted down on the down screen ("Out of hearts · the truck leaves
+  in N"), and up to `ReviveBuyWait = 30` more while a Robux purchase is open. The server
+  decides everything: the client only asks, a burst of requests charges once, and a receipt
+  that arrives late or for an earlier revive is paid out in cash. Testers (100 hearts) and the
+  brawl are never offered it. Off: the bare out screen and the truck leaving 3 s after the
+  last fall, as before. Seen by the lead with the real Space key: out with $200,000, "GET BACK
+  UP $5,000 SPACE" and "12 ROBUX", paid, up in the truck with 1 heart and $195,000, still on
+  the job; out again with $5,000 against $10,000, Space took the Robux stand-in, cash
+  unchanged. Not seen: two players, a real Robux prompt (the products are not made yet), a
+  pad, touch.
+- **What happens to the bag** (three switches in `src/shared/Economy.luau`, all true; the
+  owner: "reviving shouldnt make you drop and lose all your loot, it should stay in your
+  inventory, but if say you're player with other people and then you die, and its 7am, you
+  should lose all the loot you picked up in your inventory since you were dead, other players
+  should bring back whatever they had in their inventory"). `DOWN_KEEPS_BAG`: going down,
+  getting up on a heart, an arrest and a paid revive leave the bag as it is (before, every fall
+  spilled it at the body). `BAG_RIDES_HOME`: at 7 AM what is in the bags of players who are up
+  comes home and is heaped behind the truck with its load, to carry to the crate (before, every
+  bag was emptied at 7 AM, on your feet or not: "8 left out there"). `OUT_AT_SEVEN_LOSES_BAG`:
+  a player who is out of hearts when the truck leaves, at 7 AM or because everyone is out,
+  loses their bag and is told so at base. Down with a heart to spare still counts as up. The
+  truck's own load always comes home. Seen by the lead: a heart fall and both paid revives
+  kept 8 things ($300); on my feet at 7 AM those 8 were at base and the bag was empty; out at 7
+  AM with 8 things ($219), nothing was added at base. Console clean. Not seen: an arrest with
+  the bag kept, two players (one bag lost while another comes home). Open for the owner: Space
+  pays with no confirm step; with the bag kept, a downed player's loot is no longer on the
+  ground for the crew; quitting mid-job and the cult's cell still drop it.
