@@ -95,9 +95,34 @@
 --   every round's chance on that player is shared (Squads.crowd: the largest crew among them over
 --   how many there are; a pair of full trucks: a half), and whatever isn't a rolled round (a
 --   spray, a glob, the Tesla gun, the caster, a rocket, the bomb, the lance, anything thrown)
---   waits that much longer between two (Squads.pace). What lands a second on someone who stands
+--   waits that much longer between two (Squads.pace), and longer still when more of them than
+--   that carry the same thing: a response's flamethrowers spray, between them, as often as one
+--   would, whatever its seats drew (SAME_AS_ONE). What lands a second on someone who stands
 --   still is about one vehicle's worth however many are there.
 --   false: one vehicle a call, and backup for every death, as before.
+--
+-- Measured 2026-12-15 (career bench: the officers stood in front of a player held where they
+-- stand, rounds counted and not felt, a minute each; "before" one vehicle with every switch here
+-- off, "after" a pair with every switch on; hp is fire, blasts and energy, which are felt; a
+-- round is 10 to 14 hp):
+--   tier 1 at 30 studs   before 0.36 rounds landed a second    after 0.36 (two officers; four)
+--   tier 2 at 30         before 0.56                           after 0.56 (four; eight)
+--   tier 3 at 30         before 0.46 and 1.4 hp/s (the truck with the flamethrower, which doesn't
+--                        reach that far) or 0.45 and 10.4 (the one with the launcher); after 0.41
+--                        and 9.0 (two of each of the four)
+--   tier 3 at 18         before 0.51 and 4.8 (the flamethrower's truck) or 0.36 and 11.4 (the
+--                        launcher's); after 0.44 and 11.7, and 0.44 and 8.1 a second time (two of
+--                        each: it turns on where the globs and the bottles come down), 0.30 and
+--                        9.8 (four flamethrowers, a launcher, a rifle, two miniguns). With
+--                        FLAME_BURN 12 it was 16.5, and 16.1 with FLAME_FLOOR true as well.
+--   tier 4 at 30         before 0.35 and 4.6; after 0.31 and 7.6 (two of each of the four)
+--   tier 4 at 18         before 0.37 and 8.6 (its flamethrower reaches, and it threw plasma
+--                        grenades); after 0.39 and 5.6
+--   tier 5 at 30         before 0.15 and 4.9 (a truck with no launcher); after 0.16, and 3.5 hp/s
+--                        beside the launchers' own (a bomb, its fire and five rockets: 22.6)
+-- Fire on the floor is most of every hp figure at tiers 3 and 4, and it's all to someone who
+-- stands in it: a bottle is 8 hp to whoever it breaks beside, and about 100 to someone who then
+-- stands in its fire till it's out.
 --
 --   Squads.rows(GUNS)                   this file's gun rows, into CopTiers' GUNS
 --   Squads.bind(kit) · clear() · tick() CopTiers' helpers; a heist's start / end; five times a second
@@ -159,7 +184,7 @@ local FLAME_REACH = 24 -- studs a police flamethrower sprays from (CopTiers' own
 -- Every response has a flamethrower and a launcher now (and bottles), where a truck had the one
 -- or the other, so the stream does less than CopTiers' own. With the row's own 12 hp a second, a
 -- mixed eight burned 16 hp a second off someone who stood 18 studs from them; the old truck with
--- the launcher 11, the one with the flamethrower 5.
+-- the launcher 11, the one with the flamethrower 5 (the header's table).
 local FLAME_BURN = 6 -- hp a second to a player in the stream (CopTiers' own row: 12)
 -- Does the stream leave the floor burning where it ends, as CopTiers' own does? Every patch it
 -- lights inside a launcher's pool keeps that pool going (server/Flame: a patch that lands in a
@@ -246,6 +271,13 @@ local SPREAD = 8 -- studs an officer keeps from the other truck's (CopTiers' MOB
 -- What isn't a rolled round: these wait longer between two (Squads.pace).
 local UNROLLED: { [string]: boolean } =
 	{ stream = true, lob = true, arc = true, fan = true, rocket = true, bomb = true }
+-- A response's seats are drawn at random, so one may have four flamethrowers, or three launchers.
+-- However many of the officers after one player carry the same thing, between them they use it as
+-- often as one would: each waits as many times longer as there are of them (when that's longer
+-- than his share's wait). The same for the lance, and for whoever throws: a truck had one officer
+-- who threw, and a response's throwers throw, between them, as often as he did (grenades,
+-- bottles, plasma grenades: whatever each has). false: by the share alone.
+local SAME_AS_ONE = true
 
 -- State ----------------------------------------------------------------------------------------------
 
@@ -898,6 +930,8 @@ function Squads.crowd(p: Player): number
 		return c.share
 	end
 	local n, base, posted = 0, 0, 0
+	-- (How many of them have the same thing: by his gun's row; who throws anything; the lancers.)
+	local same: { [any]: number } = {}
 	for _, o in K.officers do
 		if o.state == "Pursue" and o.target == p and t - o.lastSeenAt < CROWD_SEEN and K.canTask(o) then
 			n += 1
@@ -907,39 +941,60 @@ function Squads.crowd(p: Player): number
 			else
 				posted += 1
 			end
+			local tac = o.tac
+			local w = o.spec and o.spec.g
+			if w then
+				same[w] = (same[w] or 0) + 1
+			end
+			if tac and tac.throws then
+				same.thrown = (same.thrown or 0) + 1
+			end
+			if tac and tac.role == "lance" then
+				same.lance = (same.lance or 0) + 1
+			end
 		end
 	end
 	base = math.max(base, posted)
 	local share = if n > base and base > 0 then base / n else 1
-	S.shares[p] = { t = t, share = share, n = n, base = base }
+	S.shares[p] = { t = t, share = share, n = n, base = base, same = same }
 	return share
 end
 
 -- ...and whatever of his isn't a rolled round waits that much longer between two: his trigger (a
--- spray, a glob, the Tesla gun, the caster, a rocket, the bomb), what he throws, the lance. Every
--- tick of his after `p` (CopTiers.fight): a wait that's just been set is stretched once.
+-- spray, a glob, the Tesla gun, the caster, a rocket, the bomb), what he throws, the lance. Longer
+-- still when more of them than that carry the same thing (SAME_AS_ONE). Every tick of his after
+-- `p` (CopTiers.fight): a wait that's just been set is stretched once.
 function Squads.pace(o: any, p: Player, t: number)
 	if not Squads.PAIRS then
 		return
 	end
 	local tac = o.tac
 	local share = Squads.crowd(p)
+	local c = S.shares[p]
+	-- (How many times longer he waits: his share's, or one for each of them with the same thing.)
+	local function times(what: any): number
+		local n = if SAME_AS_ONE and c and c.same and what ~= nil then c.same[what] or 1 else 1
+		return math.max(1 / share, n)
+	end
 	local w = o.spec.g
 	if w and UNROLLED[w.kind] and o.nextShot ~= tac.paceShot then
-		if share < 1 and o.nextShot > t then
-			o.nextShot = t + (o.nextShot - t) / share
+		local k = times(w)
+		if k > 1 and o.nextShot > t then
+			o.nextShot = t + (o.nextShot - t) * k
 		end
 		tac.paceShot = o.nextShot
 	end
 	if tac.nextNade ~= tac.paceNade then
-		if share < 1 and tac.nextNade > t and tac.nextNade < math.huge then
-			tac.nextNade = t + (tac.nextNade - t) / share
+		local k = times(if tac.throws then "thrown" else nil)
+		if k > 1 and tac.nextNade > t and tac.nextNade < math.huge then
+			tac.nextNade = t + (tac.nextNade - t) * k
 		end
 		tac.paceNade = tac.nextNade
 	end
 	if tac.lanceAt and tac.lanceAt ~= tac.paceLance then
-		if share < 1 and tac.lanceAt > t then
-			tac.lanceAt = t + (tac.lanceAt - t) / share
+		local k = times(if tac.role == "lance" then "lance" else nil)
+		if k > 1 and tac.lanceAt > t then
+			tac.lanceAt = t + (tac.lanceAt - t) * k
 		end
 		tac.paceLance = tac.lanceAt
 	end
