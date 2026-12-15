@@ -61,7 +61,7 @@ local LOOT_TAG = "CareerLoot"
 local L = Truck.Load
 local R = Truck.Ride
 
-type Box = { c: Vector3, h: Vector3 } -- a handle's middle and its half extents along the world's axes
+type Box = { c: Vector3, h: Vector3 } -- a box's middle and its half extents along the world's axes
 type Flight = { t: number, vel: Vector3, struck: boolean }
 
 local K: any = nil -- (Loot.init's: { Game, root, Loot, Storage, Handling })
@@ -80,9 +80,9 @@ local function heist(): boolean
 	return gs:GetAttribute("CareerPhase") == "Heist"
 end
 
--- The handle's box along the world's axes.
-local function boxOf(h: BasePart): Box
-	local cf, half = h.CFrame, h.Size / 2
+-- A box (`cf`, `size`) as one along the world's axes.
+local function boxAt(cf: CFrame, size: Vector3): Box
+	local half = size / 2
 	local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
 	return {
 		c = cf.Position,
@@ -92,6 +92,18 @@ local function boxOf(h: BasePart): Box
 			math.abs(r.Z) * half.X + math.abs(u.Z) * half.Y + math.abs(l.Z) * half.Z
 		),
 	}
+end
+
+-- The handle's box along the world's axes.
+local function boxOf(h: BasePart): Box
+	return boxAt(h.CFrame, h.Size)
+end
+
+-- All of `m`'s: what the pile is told apart by. A thing stands on another by its whole looks (a
+-- TV's foot reaches a third of a stud under its handle), so a handle's box would leave a thing
+-- on a taken-out one out of reach, and hanging.
+local function wholeOf(m: Model): Box
+	return boxAt(m:GetBoundingBox())
 end
 
 -- Is `m` part of the load: loot (never dropped gear: that's Storage.settleGear's), in nobody's
@@ -169,7 +181,7 @@ local function comeDown(holes: { Box }, list: { Model })
 			if woken[m] or not h or not h.Anchored then
 				continue
 			end
-			local b = boxOf(h)
+			local b = wholeOf(m)
 			local d = b.c - hole.c
 			local reach = b.h + hole.h + Vector3.new(L.Over, L.Over, L.Over)
 			if d.Y > 0 and math.abs(d.X) < reach.X and d.Y < reach.Y and math.abs(d.Z) < reach.Z then
@@ -187,7 +199,7 @@ local function look()
 	local list = TruckLoad.lying()
 	local now: { [Model]: Box } = {}
 	for _, m in list do
-		now[m] = boxOf(m.PrimaryPart :: BasePart)
+		now[m] = wholeOf(m)
 	end
 	local holes: { Box } = {}
 	for m, b in pile do
@@ -451,7 +463,7 @@ local function truckMoved(from: CFrame, to: CFrame)
 	-- (the pile as it lies now: nothing's gone from it, so nothing's woken at the next look)
 	pile = {}
 	for _, m in moved do
-		pile[m] = boxOf(m.PrimaryPart :: BasePart)
+		pile[m] = wholeOf(m)
 	end
 end
 
