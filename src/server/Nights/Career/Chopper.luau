@@ -48,9 +48,11 @@
 --   Ceiling and Edge). W goes along that line, up and down too, S the other way; the nose comes
 --   round to the view at Turn at most; A / D slide it sideways (Side); Space and C / Ctrl are
 --   straight up and down on top. A line steeper than Climb or Sink allows is flown slower, not
---   flatter. It's held Hover off what's under it unless it's asked down (C, or the look's share
---   of W / S); asked down within Approach of that it slows along the ground as well, the
---   nearer the slower (and keeps its line), to under Bump as the skids touch: a landing.
+--   flatter, and from a hover it comes down no faster than its way along has gathered, so not
+--   under the line. It's held Hover off what's under it unless it's asked down (C, or the
+--   look's share of W / S); asked down within Approach of that it slows along the ground as
+--   well, the nearer the slower (and keeps its line), to under Bump as the skids touch: a
+--   landing.
 --   `false`: steered as the lines above this paragraph say, as it was.
 --   What it meets (a box for the cabin, one for the boom and fin, one for the inner rotor,
 --   swept along its way each step; the blades' outer third passes through things):
@@ -1435,6 +1437,7 @@ local function step(c: Craft, dt: number)
 	local look = lookOf(c.yaw)
 	local want = Vector3.zero
 	local lineY = 0 -- (LookFly: forward's share of up and down, studs/s)
+	local ahead = 0 -- (LookFly: how fast it's asked along its nose, studs/s)
 	if powered and H.LookFly then
 		-- Forward goes along the view's line, up and down too (S the other way): the nose's way
 		-- along the ground, the view's pitch for the rest. Never faster up or down than Climb and
@@ -1473,6 +1476,7 @@ local function step(c: Craft, dt: number)
 					want *= math.min(1, math.max(3, gap * 1.5) / -ask)
 				end
 			end
+			ahead = want:Dot(look)
 		end
 	elseif powered and air then
 		want = look * (if f >= 0 then f * H.Speed else f * H.Back)
@@ -1487,6 +1491,12 @@ local function step(c: Craft, dt: number)
 		want += push * 1.5
 	end
 	c.vel = toward(c.vel, want, (if c.landed then 70 else H.Speed / H.Ramp) * dt)
+	if lineY < 0 and math.abs(ahead) > 1 then
+		-- (LookFly) The look's share of down is no more of itself than its way along is: from a
+		-- hover it comes down the line that's looked along, not under it while it gathers way (it
+		-- has weight). Up isn't held back so: W with the view up still lifts it over a wall.
+		lineY *= math.clamp(c.vel:Dot(look) / ahead, 0, 1)
+	end
 	-- Up and down.
 	local rise = 0
 	if powered then
