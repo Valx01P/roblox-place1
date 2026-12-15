@@ -6656,3 +6656,19 @@ switch.
   its price read, its call of the handler, a real data-store save. Not tried: two
   players, touch, a declined prompt. `Config.RobuxOffers = false`: no offer anywhere
   (receipts are still honoured).
+- **The owner's prices** (`Economy.PRICES_OWNER = true`, table `OWNER`,
+  `src/shared/Economy.luau`; lead, commit `d2baa8c`). The owner, with the list of every
+  weapon in hand: "okay the player starts with say 200 dollars, they can buy a bat for
+  150, the 9mm costs 10k, the ak47 costs 25k, flamethrower 50k, napalm launcher, 70k,
+  electric lance, 30k, fire staff 120k, minigun 50k, laser auto rifle, 70k, laser minigun,
+  80k, prism laser 60k, plasma caster 60k, tesla gun 70k, rocket launcher 90k, plasma bomb
+  launcher 100k, jetpack is 120k, helicopter backpack is 80k, fire axe is 8k, spell book
+  is 40k, pure oxygen is 15k, the nitrogen is 5k, and uh, everything else is about about
+  fair", "under the assumption that a good player could make like 25k a night". Those
+  twenty are laid over the tables and over the audit's three; the starting $200, the
+  bat's $150 and every other price stand. A box of rounds is still 1% of its gun's
+  price, so the boxes moved with them: the pistol's $100, the AK-47's $250, the
+  flamethrower's and the minigun's $500, the fire staff's $1,200. Seen live by the
+  lead: a new player's lobby squares read PISTOL $10,000, AK-47 $25,000, FLAMER
+  $50,000, NAPALM $70,000, and `night career econ prices` and `econ ammo` list all
+  twenty and the boxes at those numbers. `false`: the audit's numbers.
