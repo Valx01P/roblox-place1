@@ -5789,3 +5789,17 @@ switch.
   threw and set off 4 bombs; the console was clean. Not tried: any of them against a target
   at the new rate, the weight of 15 to 40 shots a second from several players at once. `1`:
   every rate as it was first built (the numbers in the rows).
+- **The plasma bomb launcher charges on the move** (`BOMB_CHARGE_MOVING = true`,
+  `src/shared/Nights/Career.luau`; lead, 2026-12-14). The owner: "also i should be able to
+  charge the plasma bomb while i move, assuming i cant now". It could not: 5 studs from where
+  the charge began called it off and gave the bomb back (the row's `ChargeLeash`). With the
+  switch on the row has no leash, its store line and hint no longer say to stand still, the
+  green round you goes with you (the charge's stand-in keeps its root on the player's, and
+  client `Career/Energy`'s `bombCharge` keeps the dome round that root; an officer's stays
+  where he stands, as before), and the bomb leaves from where you are, at where you look, as
+  the charge ends. Seen in the lead's window: one click while walking, the test player 32
+  studs on by the end, read "PlasmaBomb charges 1, plasma bombs 1, plasma bombs gone off 1"
+  and no charge called off; the picture mid-charge is green all round the moving player; the
+  console was clean. Not tried: charging in a car, on the scooter or in the air with a pack,
+  a second player's view of it, the switch off. `false`: 5 studs and it is called off, the
+  bomb kept, as it was first built.
