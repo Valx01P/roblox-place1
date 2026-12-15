@@ -481,6 +481,33 @@ function Trolls.robuxBuy(player: Player, kind: any, id: any, force: boolean?, mu
 	return "prompted · " .. what
 end
 
+-- Is a purchase of theirs under way: Roblox's prompt open on their screen, or bought and its
+-- receipt not here yet? (Career/Revive: the truck's wait, everybody out, holds on for it.)
+function Trolls.buying(player: Player): boolean
+	local t = os.clock()
+	local open = prompts[player]
+	if open and t - open.at < PROMPT_FOR then
+		return true
+	end
+	for _, at in awaiting[player] or {} do
+		if t - at < RECEIPT_FOR then
+			return true
+		end
+	end
+	return false
+end
+
+-- Studio (`night career econ "revive prompt [off]"`): a purchase prompt taken to be open on their
+-- screen, as Trolls.robuxBuy leaves it while Roblox's is up (`off`: put away again). No product
+-- can be prompted for in Studio, so this stands in for one. Never outside Studio.
+function Trolls.debugPrompt(player: Player, on: boolean): string
+	if not RunService:IsStudio() then
+		return "Studio only"
+	end
+	prompts[player] = if on then { key = "debug", at = os.clock(), stamp = 0 } else nil
+	return if on then "a purchase prompt is taken to be open" else "no purchase prompt open"
+end
+
 -- A prompt for a thing was put away (PromptProductPurchaseFinished). Not bought: its order comes
 -- off the record. Bought: the receipt's on its way, and the order waits for it.
 local function promptClosed(player: Player, productId: any, bought: boolean)

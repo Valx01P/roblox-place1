@@ -1111,7 +1111,10 @@ function HUD.init(
 			local ends = gs:GetAttribute("CareerReviveEnds")
 			local from = player:GetAttribute("CareerReviveFrom")
 			local t = workspace:GetServerTimeNow()
-			if typeof(ends) == "number" then
+			if typeof(ends) == "number" and t >= ends then
+				-- (time's up and it's still here: somebody's purchase is under way, Economy.ReviveBuyWait)
+				respawnText = "Out of hearts   ·   the truck is waiting on a purchase"
+			elseif typeof(ends) == "number" then
 				respawnText =
 					string.format("Out of hearts   ·   the truck leaves in %d", math.max(0, math.ceil(ends - t)))
 			elseif typeof(from) == "number" and t < from then

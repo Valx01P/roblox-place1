@@ -25,12 +25,14 @@
 --   everybody   with the whole crew out the truck doesn't leave at once (Session.allOut →
 --   out         Revive.hold): GameState CareerReviveEnds is the server time it will, Economy.
 --               ReviveWait seconds on, counted down on the down screen. One of them back in play
---               and the wait's off; nobody, and the truck pulls out as it always did.
+--               and the wait's off; nobody, and the truck pulls out as it always did. With time
+--               up it holds on while one of them has Roblox's purchase open (server/Trolls.
+--               buying), Economy.ReviveBuyWait seconds more at the most.
 -- Switch off: none of it. The requests are refused, no attribute is set, and Session.allOut sends
 -- the truck home at once.
 --
--- Studio: `night career econ "revive [state | fee | pay | forge | robux | order | key | cash |
--- click-robux]"`, `econ "out"`, `econ "down"` (Revive.debug, laid over Upgrades' `econ`).
+-- Studio: `night career econ "revive [state | fee | pay | forge | robux | order | prompt [off] |
+-- key | cash | click-robux]"`, `econ "out"`, `econ "down"` (Revive.debug, laid over Upgrades' `econ`).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -136,6 +138,17 @@ local function anyoneInPlay(): boolean
 	return false
 end
 
+-- One of the crew has a Robux purchase under way (server/Trolls.buying): the prompt's open on
+-- their screen, or it's bought and the receipt's coming.
+local function anyoneBuying(): boolean
+	for _, p in Game.Nights.participants() do
+		if Game.Trolls.buying(p) then
+			return true
+		end
+	end
+	return false
+end
+
 local function endHold()
 	holdSerial += 1
 	if gs:GetAttribute(ENDS) ~= nil then
@@ -159,9 +172,15 @@ function Revive.hold(still: () -> boolean, leave: () -> ()): boolean
 	gs:SetAttribute(ENDS, ends)
 	task.spawn(function()
 		local back = false
-		while holdSerial == mine and still() and workspace:GetServerTimeNow() < ends do
+		while holdSerial == mine and still() do
 			if anyoneInPlay() then
 				back = true
+				break
+			end
+			-- (Time's up, but not on somebody in the middle of paying: Economy.ReviveBuyWait more
+			-- at the most, so the revive they're buying isn't turned into its fee in cash.)
+			local t = workspace:GetServerTimeNow()
+			if t >= ends and not (t < ends + E.ReviveBuyWait and anyoneBuying()) then
 				break
 			end
 			task.wait(0.2)
@@ -242,6 +261,8 @@ end
 --                             product, the stand-in purchase, receipt and all
 --   econ revive order         only the order a prompt writes into their record (then `econ "robux
 --                             pay <N> [id]"` is its receipt)
+--   econ revive prompt [off]  Roblox's purchase prompt taken to be open on their screen (`off`: put
+--                             away), which Studio can't open for real: the truck's wait holds on
 --   econ revive key | cash | click-robux   on their screen: the key (Space), the cash button's
 --                             click, the Robux button's click (client Spectate)
 --   econ out                  out of hearts now: their last heart, then down
@@ -342,6 +363,9 @@ function Revive.debug(d: { [string]: any })
 			return string.format("%s || before: %s || after: %s", table.concat(answers, " | "), before, state(player))
 		elseif sub == "robux" then
 			return Game.Trolls.robuxBuy(player, "Revive", "Revive")
+		elseif sub == "prompt" then
+			-- (a purchase prompt taken to be open on their screen, `off`: put away: the truck's wait)
+			return Game.Trolls.debugPrompt(player, words[3] ~= "off") .. " || " .. state(player)
 		elseif sub == "order" then
 			return Game.Trolls.debugOrder(player, "Revive", "Revive")
 		elseif sub == "key" or sub == "cash" or sub == "click-robux" then

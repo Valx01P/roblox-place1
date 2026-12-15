@@ -1265,7 +1265,8 @@ function Upgrades.debug(d: { [string]: any })
 			)
 		elseif what ~= "" then
 			return "econ [record | reload | new | load <json> | regular [off] | hearts [n] | prices | ammo | power | rounds"
-				.. " | restock | buy <Kind> <Id> [count] | robux [sale [off] | <pack> [id | gone] | fail [n]]]"
+				.. " | restock | buy <Kind> <Id> [count] | robux [sale [off] | <pack> [id | gone] | fail [n]]"
+				.. " | revive [fee | pay | forge | robux | order | prompt [off] | key | cash | click-robux] | out | down]"
 		end
 		local kit = {}
 		for _, k in Shared.kitList(player) do

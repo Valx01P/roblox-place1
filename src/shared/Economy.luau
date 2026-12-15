@@ -123,6 +123,10 @@ Economy.ReviveFee = 5000 -- dollars: a player's first paid revive of a job
 Economy.ReviveGrowth = 2 -- × the one before, for each paid revive after it in that job
 Economy.ReviveHearts = 1 -- hearts they stand up with
 Economy.ReviveWait = 20 -- seconds the truck waits when the whole crew is out
+-- ...and how much longer at the most while one of them has Roblox's purchase open (the prompt on
+-- their screen, or bought and its receipt on the way): a revive paid for in the last seconds
+-- still stands them up, where the truck gone would turn it into its fee in cash.
+Economy.ReviveBuyWait = 30
 
 -- What a player's `nth` paid revive of a job costs (1: the first).
 function Economy.reviveFee(nth: number): number
