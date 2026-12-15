@@ -6911,3 +6911,34 @@ switch.
   the bag kept, two players (one bag lost while another comes home). Open for the owner: Space
   pays with no confirm step; with the bag kept, a downed player's loot is no longer on the
   ground for the crew; quitting mid-job and the cult's cell still drop it.
+- **The teacher ("Murphy") is out of the game** (`Config.Teacher = false`,
+  `src/shared/Config.luau`; lead, 2026-12-15; the owner, getting ready to publish for a test
+  with friends: "you can probably just remove murphy entirely from the game, he's rare
+  anyways, and he probably wouldn't pass a check, leave all the other monsters tho"). A job now
+  has no monster of the engine's: `Monster.spawn` builds nothing for a profile with `none`,
+  which `Career/Monsters.profile` and `Career/init`'s fallback return; `Career/Monsters` never
+  rolls for him; the lobby no longer keeps a still copy of him in
+  `ReplicatedStorage.LobbyWatcher` (it was there for the old jumpscare prank). His model,
+  `Monsters.Teacher` (223 instances), is out of `assets/CreatorStore.rbxm`, written by Studio
+  from the lead's own Edit window; the file before is
+  `backup/creatorstore/CreatorStore.before-no-teacher-20261215-1323.rbxm`. Compared by lune:
+  the listing differs by that one model, and all 1,737 other parts are where they were (0
+  moved). Every other creature is as it was. `true` needs the model put back first. Seen live:
+  a job with no monster body in the world, no `LobbyWatcher`, an empty `CreatorStore.Monsters`;
+  `career teacher` answers "the teacher is not in the game"; 20 dead and the clock past 1 AM
+  brought nobody; guns, a grenade, a spawned grinner, 7 AM, a second job on the new town and the
+  brawl command with a clean console. What still holds him: the old store files in
+  `backup/creatorstore/` and his source files (`assets/monster/`), which are in the repo and not
+  in the game.
+- **Publishing for a test with friends** (2026-12-15; the owner: "if you can i think you can
+  just publish the game for testing also, so i can try it out with friends"). The lead cannot
+  publish: the Studio bridge's `save_place` "Never publishes", it has no publish tool, and its
+  Open Cloud call uploads asset files only, not a place. So the owner publishes: open Place1 in
+  Studio, **Connect** in the Rojo plugin (that also takes the teacher's model out of the place's
+  store), then File, Publish to Roblox; who may join and the server size are set on the Creator
+  Dashboard. What a live server does differently, read in the code: the debug hook
+  (`GigglesDebug`) exists only in Studio; a tester is anyone in Studio and, on a live server,
+  only the game's owner (`server/Data.luau`), so the owner has everything unlocked, $100,000 and
+  100 hearts there while friends start with the flashlight and $200 (`Config.TestUnlock = false`
+  makes the owner a regular player too); with no Developer Products made (`ProductId = 0`) no
+  Robux button is shown at all (`Config.robuxOffer`), so everything is cash; saves are real.

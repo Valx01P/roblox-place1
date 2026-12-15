@@ -27,10 +27,13 @@ Last reviewed: 2026-12-15.
 - **"use your best judgement".** Fill gaps with a sensible choice and keep going, then list
   every judgement call in the report so the owner can overrule it.
 - **Reports are plain.** What was seen working, what was not tested, what failed.
-- **The owner's account is the owner's.** Signing in to Studio, creating Developer Products,
-  publishing a place and anything on the Creator Store are theirs to do. Giving our models away
-  on the Creator Store is shelved (2026-12-15) until they bring it back; the notes and the
-  branch `give` are kept.
+- **The owner's account is the owner's.** Signing in to Studio, creating Developer Products
+  and anything on the Creator Store are theirs to do. Giving our models away on the Creator
+  Store is shelved (2026-12-15) until they bring it back; the notes and the branch `give` are
+  kept.
+- **Publishing is the owner's click.** They asked for the game to be published for a test with
+  friends (2026-12-15), but the Studio bridge cannot publish. The lead gets `master` ready and
+  says so; the owner opens Place1, connects Rojo and uses File, Publish to Roblox.
 - **The owner tests with everything in hand.** "give that to us by default for testing":
   `Config.TestUnlock`, `Config.TestCoins`, `Config.TestFresh` in `src/shared/Config.luau`. A
   real new player starts with the flashlight and $200.
@@ -66,9 +69,10 @@ Play:
 - People notice by sight, never by ordinary sound, and going by is not suspicious. Open or
   shared places (the gas station, the police lobby, the party, the apartment halls) take you
   for a visitor until you act.
-- Monsters: none spawn at base camp in real play (debug spawns there are fine). Bigfoot and the
-  teacher are passive, and bring nobody, until attacked. Monsters lose interest when you are
-  indoors, flying or busy with the police. Police and monsters fight each other.
+- Monsters: none spawn at base camp in real play (debug spawns there are fine). Bigfoot is
+  passive, and brings nobody, until attacked. Monsters lose interest when you are indoors,
+  flying or busy with the police. Police and monsters fight each other. The teacher ("Murphy")
+  is out of the game (2026-12-15): a realistic human figure "probably wouldn't pass a check".
 - Police: accuracy never improves with the tier ("we dont want players to get killed too
   fast"). Officers can't hurt each other. Tier 3 and up shoot to kill and never arrest. The
   response level only rises during a night, and after the first fight they arrive in 15 s.
@@ -141,6 +145,8 @@ Limits on content:
 - Judge lighting with Studio's Quality Level at 21 (`README.md`).
 - A local test place has no saves, and real purchases can't run in it
   (`Config.RobuxStudioStandIn` stands in).
+- A live server differs from Studio: no debug hook, only the game's owner is a tester, no
+  Robux button until the Developer Products exist, and saves are real.
 
 ### Building a feature
 
