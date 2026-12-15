@@ -310,6 +310,7 @@ export type Person = {
 	fleeUntil: number,
 	calmAt: number,
 	edgeUntil: number,
+	lightAt: number?, -- when they next ask for the light where they are (RoomLights.person)
 	frozenUntil: number,
 	nextLine: number,
 	nextGlance: number, -- (the next time a glimpse or a noise turns their head: `wonder`)
@@ -2180,6 +2181,15 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 		r.corner = nil
 		cower(r)
 		st = r.state
+	end
+	-- Up and about (on edge at a noise or a glimpse, running, on their way back), they put the
+	-- light on where they are: Career/RoomLights (its PEOPLE; asked twice a second at the most).
+	if (st == "Flee" or st == "Return" or (st == "Calm" and t < r.edgeUntil)) and t >= (r.lightAt or 0) then
+		r.lightAt = t + 0.5
+		local RL = kit.part("RoomLights")
+		if RL then
+			RL.person(r.root.Position, "person")
+		end
 	end
 	-- Who they can see (re-checked every other tick).
 	if look then
