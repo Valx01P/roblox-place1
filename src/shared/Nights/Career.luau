@@ -1028,6 +1028,16 @@ local function fireReach(from: Vector3, look: Vector3, range: number): number
 	return math.max(reach, 1)
 end
 
+-- The low tiers' tasers (2026-12-14, the owner: "level one and two cops should also have tasers
+-- that they can switch to at close range to stun you so they can cuff you"). Every officer of
+-- tiers 1 and 2 (the patrol, the station's, SWAT) carries one on his left hip beside his gun;
+-- within a few strides of the one he's after, on foot and in his sight, the gun goes away and
+-- the taser comes out; a tell, two wires, and whoever they land on lies limp long enough to be
+-- cuffed. All of it is server Career/Taser (its numbers are at that file's top; the hooks are
+-- Career/CopTiers' and Career/Armed's) and client Career/Taser (what it looks and sounds like).
+-- `false`: no officer carries one and nothing of it runs: the police exactly as they were.
+local POLICE_TASERS = true
+
 -- The station's helicopter, stolen and flown (2026-12-14, the owner: "somewhere in the police
 -- station there's a key to it, so you can rob the helicopter and fly it around, if you crash it
 -- into a building tho it explodes, once you steal the helicopter for the first time, it now
@@ -2276,6 +2286,7 @@ return {
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
 	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
+	PoliceTasers = POLICE_TASERS, -- (tiers 1 and 2 carry a taser: server Career/Taser)
 	Town = TOWN, -- (the night's own ground: the box a flight is kept in)
 	walled = walled,
 

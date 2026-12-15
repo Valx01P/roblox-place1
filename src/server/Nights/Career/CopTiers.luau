@@ -145,7 +145,7 @@
 --                                       throwback [n] | fear | nade [plain|plasma] [studs] |
 --                                       tesla ... (Career/Tesla) | prism ... (Career/Prism) |
 --                                       rocket ... | bomb ... (Career/Launchers) |
---                                       laser ... (Career/Lasers)
+--                                       laser ... (Career/Lasers) | taser ... (Career/Taser)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -165,6 +165,11 @@ local Lasers = require(script.Parent.Lasers)
 local Launchers = require(script.Parent.Launchers)
 
 local CopTiers = {}
+
+-- 2026-12-14: the low tiers' tasers (Career/Taser: its own file and numbers; the switch is
+-- Shared.Nights.Career's POLICE_TASERS). A field, not a local: this file's top-level chunk has
+-- 195 of Luau's 200. Its hooks here: recruit, fight, bind, clear, debug.
+CopTiers.Taser = require(script.Parent.Taser)
 
 -- The switch ------------------------------------------------------------------------------------------
 
@@ -971,6 +976,7 @@ function CopTiers.recruit(o: any): any
 		-- Bystanders' own fall, as ever.)
 		o.humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	end
+	CopTiers.Taser.recruit(o, tac) -- (POLICE_TASERS: tiers 1 and 2 carry one beside the gun)
 	return tac
 end
 
@@ -1388,6 +1394,12 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 			keepAt = t + 1
 			K.want(p, r.Position) -- (and they stay wanted: nobody wraps up and drives off mid-count)
 		end
+	end
+	-- (POLICE_TASERS: tiers 1 and 2, up close to someone on foot. Out, it's the taser's tick and no
+	-- round leaves his gun; nil: it has no say. Career/Taser.)
+	local tased = CopTiers.Taser.fight(o, p, r, d, t)
+	if tased ~= nil then
+		return tased
 	end
 	local w = spec.g
 	if not w or w.kind == "round" then
@@ -2308,6 +2320,7 @@ function CopTiers.bind(kit: any)
 	Prism.bind(theirs)
 	Launchers.bind(theirs)
 	Lasers.bind(theirs)
+	CopTiers.Taser.bind(theirs)
 end
 
 function CopTiers.clear()
@@ -2338,6 +2351,7 @@ function CopTiers.clear()
 	Prism.clear()
 	Launchers.clear()
 	Lasers.clear()
+	CopTiers.Taser.clear()
 	if eliteConn then
 		eliteConn:Disconnect()
 		eliteConn = nil
@@ -2484,6 +2498,7 @@ function CopTiers.debug(d: { [string]: any })
 	Prism.debug(d) -- (career prism)
 	Launchers.debug(d) -- (career rocket, career bomb)
 	Lasers.debug(d) -- (career laser)
+	CopTiers.Taser.debug(d) -- (career taser)
 	-- (Cops' career police, and after it the tiers' own state.)
 	local police = d.police
 	if typeof(police) == "function" then

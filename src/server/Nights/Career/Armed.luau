@@ -43,12 +43,28 @@
 --   "LaserRifle" (the elite's): the rifle's shape, an emitter rod in two copper clamps for its
 --   barrel with a lit lens at the mouth (its Core), a power cell for its magazine; shouldered.
 --
---   Armed.equip(model, gun, rest) -> boolean   gun "Pistol" | "Rifle" | "Minigun" | "Flamethrower" |
---                                    "NapalmLauncher" | "Tesla" | "Scatter" | "Caster" | "Lance" |
---                                    "Rocket" | "Bomb" | "LaserMinigun" | "LaserRifle";
+--   2026-12-14, the low tiers' taser (Career/Taser, POLICE_TASERS): "Taser", built here: a stubby
+--   yellow box of a pistol with two black bands round it, a black cartridge block at its mouth
+--   with a lit strip between the two ports the wires leave by (its Core: what client Career/Taser
+--   arcs and aims from) and a red lens under it. It is a second weapon: `equip` with `second`
+--   puts it on him beside his gun (its model is named "Taser", not "Gun"), away at its own rest,
+--   and `draw` says for how long it, not the gun, is the one in his hands. While it is, `aim` and
+--   `muzzle` are the taser's, it stays up whatever `aim` is told (it's out because he means to
+--   use it), and the gun is where it rests; the moment the time's up the taser is back at its
+--   rest and everything is the gun's again. Nobody who was never given a second weapon is any
+--   different for it.
+--
+--   Armed.equip(model, gun, rest, second?) -> boolean   gun "Pistol" | "Rifle" | "Minigun" |
+--                                    "Flamethrower" | "NapalmLauncher" | "Tesla" | "Scatter" |
+--                                    "Caster" | "Lance" | "Rocket" | "Bomb" | "LaserMinigun" |
+--                                    "LaserRifle" | "Taser";
 --                                    rest { part = "LowerTorso", at = CFrame }:
 --                                    where its grip frame (barrel -Z, top +Y) sits when it's
---                                    away, in that body part's space (at the body's scale 1)
+--                                    away, in that body part's space (at the body's scale 1).
+--                                    second: beside his gun, not in place of it (the taser)
+--   Armed.draw(model, seconds?)     his second weapon is the one in his hands for `seconds` from
+--                                    now (asked again for as long as it should stay out); nil or
+--                                    0: back to his gun
 --   Armed.aim(model, on, at?)       drawn and aimed (at: a point to pitch it at; else as it was),
 --                                    or put away. Nothing while he's down: it stays as he fell
 --   Armed.muzzle(model) -> Vector3?  where his round starts: the end of the barrel
@@ -77,6 +93,7 @@ local LENGTH: { [string]: number } = {
 	Bomb = 3.5,
 	LaserMinigun = 3.7,
 	LaserRifle = 3.2,
+	Taser = 1.2,
 }
 -- The ones only `built` makes (no store model, none of the players'): its own length, at k = 1.
 local BUILT: { [string]: number } = {
@@ -88,6 +105,7 @@ local BUILT: { [string]: number } = {
 	Bomb = 2.85,
 	LaserMinigun = 3.05,
 	LaserRifle = 3.2,
+	Taser = 1.05,
 }
 -- Where the right hand holds a store model: this share of its length in from its back end, this
 -- far under the bore (a pistol's grip is at the back; a rifle's pistol grip a third along).
@@ -109,6 +127,7 @@ local HOLD: { [string]: CFrame } = {
 	Bomb = CFrame.new(0.72, -2.0, -0.45), -- at the hip, as the caster
 	LaserMinigun = CFrame.new(0.75, -2.15, -0.45), -- at the hip, as the minigun
 	LaserRifle = CFrame.new(0.3, -0.95, -0.95), -- shouldered, as the rifle
+	Taser = CFrame.new(0.1, -0.7, -1.75), -- arms out straight, both hands on it, as the pistol
 }
 -- (The long ones: the left hand under them, along toward the muzzle. A pistol's is cupped.)
 local LONG: { [string]: number } = {
@@ -144,6 +163,7 @@ local PLASMA = Color3.fromRGB(110, 255, 150) -- (the plasma caster's)
 local LASER = Color3.fromRGB(255, 60, 50) -- (a sight's red: the rocket launcher's)
 local HEAT = Color3.fromRGB(255, 140, 50) -- (the laser guns' lit parts: client Career/Cops' bolt colour)
 local OLIVE = Color3.fromRGB(64, 70, 52)
+local YELLOW = Color3.fromRGB(238, 194, 32) -- (the taser's body: not a gun, and seen to be none)
 local CERAMIC = Color3.fromRGB(206, 210, 222)
 local METAL = Enum.Material.Metal
 local POLYMER = Enum.Material.SmoothPlastic
@@ -175,6 +195,10 @@ type Gun = {
 }
 
 local guns: { [Model]: Gun } = setmetatable({}, { __mode = "k" }) :: any
+-- A second weapon beside his gun (the taser: `equip`'s `second`), and os.clock() till when it's
+-- the one in his hands (`draw`).
+local sides: { [Model]: Gun } = setmetatable({}, { __mode = "k" }) :: any
+local drawn: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Building -------------------------------------------------------------------------------------------
 
@@ -747,6 +771,30 @@ local function built(kind: string, k: number): (Model, BasePart, Vector3)
 		glow.Shadows = false
 		glow.Parent = core
 		tip = Vector3.new(0, 0.3, -1.86) * k
+	elseif kind == "Taser" then
+		part(
+			"Grip",
+			Vector3.new(0.15, 0.46, 0.22),
+			CFrame.new(0, -0.06, 0.07) * CFrame.Angles(math.rad(-14), 0, 0),
+			BLACK,
+			POLYMER
+		)
+		part("Cell", Vector3.new(0.17, 0.08, 0.26), CFrame.new(0, -0.31, 0.13), YELLOW, POLYMER)
+		part("Body", Vector3.new(0.2, 0.27, 0.72), CFrame.new(0, 0.28, -0.23), YELLOW, POLYMER)
+		for i = 0, 1 do
+			part("Band", Vector3.new(0.21, 0.28, 0.07), CFrame.new(0, 0.28, -0.1 - i * 0.17), BLACK, POLYMER)
+		end
+		part("Cartridge", Vector3.new(0.22, 0.22, 0.18), CFrame.new(0, 0.29, -0.68), BLACK, POLYMER)
+		for _, x in { -0.06, 0.06 } do
+			part("Port", Vector3.new(0.05, 0.05, 0.02), CFrame.new(x, 0.31, -0.775), DARK, METAL)
+		end
+		-- (The lit strip between the ports: where its warning arc jumps and the wires leave from.)
+		part("Core", Vector3.new(0.05, 0.03, 0.02), CFrame.new(0, 0.31, -0.775), ARC, Enum.Material.Neon)
+		part("Lens", Vector3.new(0.05, 0.05, 0.04), CFrame.new(0, 0.21, -0.77), LASER, Enum.Material.Neon)
+		part("Guard", Vector3.new(0.035, 0.03, 0.22), CFrame.new(0, 0.07, -0.16), BLACK, POLYMER)
+		part("GuardFront", Vector3.new(0.035, 0.1, 0.03), CFrame.new(0, 0.1, -0.27), BLACK, POLYMER)
+		part("Trigger", Vector3.new(0.03, 0.09, 0.035), CFrame.new(0, 0.11, -0.1), DARK, METAL)
+		tip = Vector3.new(0, 0.31, -0.79) * k
 	elseif kind == "Rifle" then
 		part(
 			"Grip",
@@ -950,9 +998,27 @@ local function stow(g: Gun)
 	g.weld.C0 = g.restAt
 end
 
+-- Which of his two is in play: the second while it's drawn (Armed.draw), else his gun. The other
+-- one, if it was up, is put away first (not while he's down: as he fell, it stays).
+local function current(model: Model): Gun?
+	local g, s = guns[model], sides[model]
+	if not s then
+		return g
+	end
+	local out = (drawn[model] or 0) > os.clock()
+	local other = if out then g else s
+	if other and other.aimed and not Bystanders.isDown(model) then
+		other.aimed = false
+		other.held = nil
+		Bystanders.hold(model, nil)
+		stow(other)
+	end
+	return if out then s else g
+end
+
 -- The API ----------------------------------------------------------------------------------------------
 
-function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFrame }): boolean
+function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFrame }, second: boolean?): boolean
 	local hand = model:FindFirstChild("RightHand")
 	local torso = model:FindFirstChild("UpperTorso")
 	local restPart = model:FindFirstChild(rest.part)
@@ -963,10 +1029,11 @@ function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFram
 	then
 		return false
 	end
-	local old = guns[model]
+	local worn = if second then sides else guns
+	local old = worn[model]
 	if old then
 		old.model:Destroy()
-		guns[model] = nil
+		worn[model] = nil
 	end
 	-- (A scaled-up body, Police's "Super": its gun, and everything measured off it, that much bigger.)
 	local k = model:GetScale()
@@ -986,7 +1053,7 @@ function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFram
 	end
 	local gm, gh, gt = m :: Model, handle :: BasePart, tip :: Vector3
 	rest = { part = rest.part, at = CFrame.new(rest.at.Position * k) * rest.at.Rotation }
-	gm.Name = "Gun"
+	gm.Name = if second then kind else "Gun" -- ("Gun" is his gun's alone: what the clients look for)
 	gm:SetAttribute("Gun", kind)
 	for _, d in gm:GetDescendants() do
 		if d:IsA("BasePart") then
@@ -1047,14 +1114,21 @@ function Armed.equip(model: Model, kind: string, rest: { part: string, at: CFram
 		pitch = 0,
 		held = nil,
 	}
-	guns[model] = g
+	worn[model] = g
 	return true
 end
 
+function Armed.draw(model: Model, seconds: number?)
+	drawn[model] = if seconds and seconds > 0 and sides[model] then os.clock() + seconds else nil
+end
+
 function Armed.aim(model: Model, on: boolean, at: Vector3?)
-	local g = guns[model]
+	local g = current(model)
 	if not g or not g.model.Parent or not model.Parent or Bystanders.isDown(model) then
 		return -- (down or dead: as he fell, it stays)
+	end
+	if g == sides[model] then
+		on = true -- (his second weapon, drawn: up for as long as it's out)
 	end
 	if not on then
 		if g.aimed then
@@ -1078,7 +1152,7 @@ function Armed.aim(model: Model, on: boolean, at: Vector3?)
 end
 
 function Armed.muzzle(model: Model): Vector3?
-	local g = guns[model]
+	local g = current(model)
 	if not g or not g.handle.Parent then
 		return nil
 	end

@@ -319,8 +319,8 @@ local function slapped(impulse: Vector3, byName: string, kind: string?, duration
 	r.AssemblyLinearVelocity = impulse
 	r.AssemblyAngularVelocity = Vector3.new(math.random(-6, 6), math.random(-3, 3), math.random(-6, 6))
 	-- (Felled in a town brawl, server Career/Brawl: limp like the rest, and not a word about it.
-	-- Its scoreboard has the score.)
-	if kind ~= "Brawl" then
+	-- Its scoreboard has the score. Tased by the police, server Career/Taser: no words either.)
+	if kind ~= "Brawl" and kind ~= "Taser" then
 		deps.HUD.notify(
 			if kind == "Bat"
 				then "🏏 BONKED by " .. byName .. "!"

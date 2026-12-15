@@ -2630,7 +2630,8 @@ local CUFF_GRACE = 2.5 -- seconds before any officer can start cuffing them agai
 slate.tussle, slate.breaks, slate.loose = {}, {}, {}
 
 function slate.canFight(p: Player): boolean
-	return not p:GetAttribute("CareerDowned") and not p:GetAttribute("Grabbed")
+	-- (POLICE_TASERS: tased, they're limp, with nothing to fight the cuffs with. Career/Taser.)
+	return not p:GetAttribute("CareerDowned") and not p:GetAttribute("Grabbed") and not Cops.Tiers.Taser.limp(p)
 end
 
 -- Their struggle, while they've still something to fight with (shot down part-way, it's over: the
