@@ -58,7 +58,8 @@ Truck.Ride = {
 	Reach = 14, -- studs down that look goes
 	Gap = 0.08, -- studs of air under a thing before it's lowered (less: it's resting)
 	Sunk = 0.25, -- studs its lowest point is under the floor's top before it's lifted back onto it
-	Stand = Vector3.new(3.2, 5.6, 3.2), -- the room a body takes: a spot to stand with loot in it is given up
+	Stand = Vector3.new(2.6, 5.6, 2.6), -- the room a body takes: a spot to stand with loot in it is given up
+	Step = 1.6, -- studs of that from the floor up that don't count (a small thing is stood on)
 }
 
 return Truck

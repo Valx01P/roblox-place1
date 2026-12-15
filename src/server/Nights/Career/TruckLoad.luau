@@ -39,7 +39,8 @@
 -- there in the truck's frame, y studs over the floor, anchored: in the air if you like) ·
 -- `truck drop <Id> x z [h]` (one let fall from h over the floor there) · `truck snap` (remember
 -- where each lies) · `truck diff` (each against that: how far it's moved in the truck's frame,
--- how far it's turned, the gap under it) · `truck tocrate` (all of it into the sell crate) ·
+-- how far it's turned, the gap under it) · `truck tocrate [all]` (all of it into the sell crate;
+-- `all`: everything lying at base camp) ·
 -- `truck stand` (where the crew would be stood, in the truck's frame).
 
 local CollectionService = game:GetService("CollectionService")
@@ -270,9 +271,12 @@ local function bodies(): { Instance }
 	return list
 end
 
--- The air under `m`: how far its handle's own shape would come down before it met anything that
--- collides (the floor, another thing). Looked for from Ride.Lift higher, so what it rests on is
--- met and not started inside of. Nil: nothing within Ride.Reach. `skip`: what the look passes.
+-- The air under `m`: how far it would come down before it met anything that collides (the floor,
+-- another thing). Its handle's own shape, and its whole box as well: on some kinds the looks reach
+-- lower than the handle (a TV's foot), and the game sets a thing down by its whole box (Handling's
+-- unsink), so a handle a third of a stud up is a thing standing on its foot. The lesser of the two.
+-- Looked for from Ride.Lift higher, so what it rests on is met and not started inside of. Nil:
+-- nothing within Ride.Reach. `skip`: what the look passes.
 local function gapUnder(m: Model, skip: { Instance }): number?
 	local h = m.PrimaryPart :: BasePart
 	local list = table.clone(skip)
@@ -290,8 +294,14 @@ local function gapUnder(m: Model, skip: { Instance }): number?
 	if not ok then
 		hit = workspace:Blockcast(h.CFrame, h.Size, down, params) -- (a shape it can't cast: its box)
 	end
+	local box, size = m:GetBoundingBox()
+	local whole = workspace:Blockcast(box, size, down, params)
 	m:PivotTo(cf)
-	return if hit then hit.Distance - R.Lift else nil
+	local gap: number? = if hit then hit.Distance - R.Lift else nil
+	if whole and (not gap or whole.Distance - R.Lift < gap) then
+		gap = whole.Distance - R.Lift
+	end
+	return gap
 end
 
 -- The truck's floor: the part, and its top's height.
@@ -451,8 +461,12 @@ local function standClear(list: { CFrame }, at: CFrame): { CFrame }
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = lying
+	params.RespectCanCollide = true
+	-- (a body's box less its legs' Ride.Step: a small thing underfoot is stood on, not stood in)
+	local room = Vector3.new(R.Stand.X, R.Stand.Y - R.Step, R.Stand.Z)
 	local function clear(cf: CFrame): boolean
-		return #workspace:GetPartBoundsInBox(CFrame.new(cf.Position) * at.Rotation, R.Stand, params) == 0
+		local middle = CFrame.new(cf.Position + Vector3.new(0, R.Step / 2, 0)) * at.Rotation
+		return #workspace:GetPartBoundsInBox(middle, room, params) == 0
 	end
 	local face = list[1].Rotation
 	local height = at:PointToObjectSpace(list[1].Position).Y -- (a body's middle over the truck's pivot)
@@ -585,9 +599,9 @@ function TruckLoad.setup(k: any)
 end
 
 function TruckLoad.debug(d: { [string]: any })
-	if not TruckLoad.PHYSICAL then
-		return
-	end
+	-- (there with the switch off too: `truck load` then lets things fall into the old truck, which
+	-- counts them in, and `truck tocrate all` takes the heap at base to the crate: the same load
+	-- sold both ways)
 	local snap: { [Model]: CFrame } = {} -- (`truck snap`: each thing's place in the truck's frame)
 	d.truck = function(player: Player, arg: any): string
 		local what, rest = string.match(tostring(arg or ""), "^(%a*)%s*(.*)$")
@@ -681,7 +695,8 @@ function TruckLoad.debug(d: { [string]: any })
 			end
 			local size: Vector3 = base.crateSize
 			local n = 0
-			for i, m in TruckLoad.lying() do
+			-- (`tocrate all`: everything at base camp, the heap too)
+			for i, m in if rest == "all" then K.Loot.atBase() else TruckLoad.lying() do
 				local k = i - 1
 				still(m)
 				m:PivotTo(
