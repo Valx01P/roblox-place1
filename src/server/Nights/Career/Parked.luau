@@ -723,6 +723,13 @@ local function chopSpot(out: any): CFrame?
 	return best
 end
 
+-- The spot's drums and crate stand clear of what's already there (2026-12-15, the owner: "next to
+-- our truck there are like two barrels, one of them is like stuck in the lightpole, it looks off":
+-- in some towns the lay-by's lamp stands on the tarp's edge, where a drum went). Each takes its own
+-- place if nothing solid is in it, else the nearest free one along that edge, else along the other.
+-- false: each on its own place, whatever stands there.
+local CHOP_PROPS_CLEAR = true
+
 local function buildChop(out: any)
 	local at = chopSpot(out)
 	if not at or not folder then
@@ -808,6 +815,38 @@ local function buildChop(out: any)
 	-- if i hit them with my car it wont do any damage to my car either"): the tag and the kind are
 	-- Neighborhood/Parts.breakable's, and Career/Ram does the rest (its LOOSE_CLUTTER).
 	local props: { Model } = {}
+	local taken = OverlapParams.new()
+	taken.FilterType = Enum.RaycastFilterType.Exclude
+	taken.FilterDescendantsInstances = { m }
+	taken.RespectCanCollide = true
+	local stood: { Vector3 } = {}
+	-- (Where a prop meant for `own` goes: see CHOP_PROPS_CLEAR.)
+	local function place(own: CFrame): CFrame
+		if not CHOP_PROPS_CLEAR then
+			return own
+		end
+		for _, side in { 1, -1 } do
+			for _, along in { 0, -2.6, 2.6, -5.2, 5.2, -7.8, -10.4 } do
+				local cf = CFrame.new(own.Position.X * side, 0, own.Position.Z + along) * own.Rotation
+				local world = at * cf
+				local clear = #workspace:GetPartBoundsInBox(
+						world * CFrame.new(0, 2.3, 0),
+						Vector3.new(3, 3, 3),
+						taken
+					) == 0
+				for _, q in stood do
+					if (q - world.Position).Magnitude < 2.5 then
+						clear = false
+					end
+				end
+				if clear then
+					table.insert(stood, world.Position)
+					return cf
+				end
+			end
+		end
+		return own
+	end
 	for _, p in
 		{
 			{ "RustyDrum", CFrame.new(-7.6, 0, 7.2), "Barrel" },
@@ -815,7 +854,7 @@ local function buildChop(out: any)
 			{ "Crate", CFrame.new(7.6, 0, 7.6) * CFrame.Angles(0, 0.3, 0), "Crate" },
 		}
 	do
-		local prop = storeProp(p[1], m, at * p[2])
+		local prop = storeProp(p[1], m, at * place(p[2]))
 		if prop then
 			table.insert(props, prop)
 			Parts.breakable(prop, p[3])
