@@ -6681,3 +6681,36 @@ switch.
   about 200 cash a Robux rounded down to one of the seven ("yeh lowkey those are good
   prices lol"), and the cheapest things keep a Robux button at 24 ("nah dont hide the
   cheap items at 24, some players like myself dont mind wasting a quarter LOL").
+- **Weapons and gear can't be dropped; only loot can** (`GEAR_FOREVER = true`,
+  `src/shared/Nights/Career.luau`; lead, commit `7d5bf63`). The owner, on what a Robux
+  price would mean if a bought thing could change hands: "also players cant sell their
+  weapons, they buy it, and unlock it forever, so they can buy two 99 robux items, sell
+  them each for 50k and dupe the system to get a 100k item", then "actually, just make it
+  so they cant drop the weapons or gear in the game", "only loot should be droppable".
+  `Shared.droppable()` now answers no for everything in the kit: the I panel has no DROP
+  on a kit row, X does nothing with a tool in hand, and the server's `dropGear` refuses.
+  Two backstops under the same switch (server `Career/Storage`): gear found lying out at
+  7 AM goes back to its owner's kit, and nobody can pick up gear that has an owner.
+  Seen live by the lead: `night career drop Crowbar`, `drop Pistol`, `drop held` and the
+  X key all left "out: none"; `drop "loot 1"` still dropped a wallet (bag 7 to 6);
+  `drop settle` with nothing out left the kit whole; console clean. Not exercised: gear
+  actually lying out at 7 AM, the "That's someone else's." refusal with two players, an
+  order laid out at base and picked up. `false`: gear drops and is lost as before.
+- **B trades the loot and the items' places** (`SWAP_WITH_HOTBAR = true`,
+  `src/client/Nights/Career/Bag.luau`; `UI/Hotbar` gains `onSide`, `items`, `press`; lead,
+  commit `d953e50`). The owner: "ensure that you have that b switcher, like the q page
+  turned, so a user can switch their inventory to show the loot on the right of the
+  screen,so they switch spots, that way a user can access the item loot they picked up
+  with 1-0 keys". B already turned the hotbar's squares over to the bag (`BagBar`, keys 1
+  to 0 take a thing into your hands); what was missing was the other half: the column on
+  the right kept showing the same loot. Now, while the bag has the squares, the column
+  holds what the squares held: the items on the hotbar's page, a name and a picture a
+  row, under ITEMS (ITEMS 1/3 with more than a page). B again, or Q, and both go back.
+  With the cursor free a click on an item's row is its square's press (in your hands, or
+  put away). Seen live by the lead with a full bag: before B the column read BAG 8/8 $233
+  and the squares LIGHT, BAT, PISTOL…; after B the squares read $54, $25, $22… and the
+  column ITEMS 1/3 with LIGHT, BAT, PISTOL, AK-47, FLAMER, NAPALM, MINIGUN, FIRE STAFF,
+  AXE, GRENADE, every name fitting its row; key 1 took the phone out (7 of 8); B again
+  put the loot back in the column (BAG 7/8 $179); console clean. Not exercised: the
+  click on an item's row (no mouse in the test harness), touch, a pad. `false`: the
+  column is the loot's always.
