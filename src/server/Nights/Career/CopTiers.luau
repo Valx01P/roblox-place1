@@ -2204,7 +2204,13 @@ local function eliteTick()
 	end
 	catch(list, t)
 	if not pinned then
-		smoke(list, t)
+		-- (Career/Squads' SMOKE_SCREEN: tier 4 lays its cans where it stands and fights from inside
+		-- them, and tier 5 throws none. false: a can a unit between them and you, as below.)
+		if CopTiers.Squads.SMOKE_SCREEN then
+			CopTiers.Squads.smoke(list, t)
+		else
+			smoke(list, t)
+		end
 	end
 	Prism.tick(list, t)
 end
