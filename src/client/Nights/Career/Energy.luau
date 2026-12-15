@@ -394,6 +394,13 @@ local function bombCharge(officer: Instance, seconds: number)
 	dome.CFrame = CFrame.new(feet)
 	dome.Parent = workspace
 	TweenService:Create(dome, steady, { Size = Vector3.one * 32, Transparency = -0.6 }):Play()
+	-- (It stays round whoever's charging: an officer stands for it, a player may walk through his
+	-- own, Shared's BOMB_CHARGE_MOVING.)
+	local follow = RunService.RenderStepped:Connect(function()
+		if dome.Parent and root.Parent then
+			dome.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.8, 0))
+		end
+	end)
 	local e = Instance.new("ParticleEmitter")
 	e.Texture = SPARKLE
 	e.Color = ColorSequence.new(PLASMA_CORE, PLASMA)
@@ -439,6 +446,7 @@ local function bombCharge(officer: Instance, seconds: number)
 		end
 	end)
 	task.delay(seconds + 0.1, function()
+		follow:Disconnect()
 		if aims[officer] == made then
 			aims[officer] = nil
 		end

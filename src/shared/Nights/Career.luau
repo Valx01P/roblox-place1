@@ -66,6 +66,12 @@ local ARSENAL = true
 -- under your eye in first person the police's part-built guns were two plain boxes. `false`: the
 -- police's model exactly as an officer carries it.
 local ARSENAL_DRESS = true
+-- 2026-12-14, the owner: "also i should be able to charge the plasma bomb while i move". The bomb
+-- launcher's charge no longer holds you to where you began it (its row's ChargeLeash): walk, run,
+-- drive or fly through it, the green goes with you, and the bomb leaves from where you are, at
+-- where you look, as the charge ends. `false`: 5 studs from where you began and it's called off,
+-- the bomb kept, as it was first built.
+local BOMB_CHARGE_MOVING = true
 -- What every row means (the rest are Config.Guns' own fields):
 --   Arsenal   which weapon it is (server and client Career/Arsenal's branch)
 --   Built     Career/Armed's model of it · HoldAs: which of client/Avatar's two-handed holds
@@ -305,10 +311,16 @@ local ARSENAL_GUNS: { any } = {
 		Name = "P-BOMB",
 		Title = "Plasma bomb launcher",
 		Icon = "☢️",
-		Description = "Stand still while it charges and the ground round you glows green. Then one "
+		Description = (
+			if BOMB_CHARGE_MOVING
+				then "It charges a moment, the air round you glowing green, and you can keep moving while it does. Then one "
+				else "Stand still while it charges and the ground round you glows green. Then one "
+		)
 			.. "bomb, lobbed where you're looking: a blast most of a street wide and green fire that "
 			.. "spreads after it. It will kill you too. Heavy. 3 bombs a job.",
-		Hint = "Click: stand and charge, then a bomb where you look · get well back · R: load the next",
+		Hint = if BOMB_CHARGE_MOVING
+			then "Click: charge, on the move if you like, then a bomb where you look · get well back · R: load the next"
+			else "Click: stand and charge, then a bomb where you look · get well back · R: load the next",
 		Price = 9000,
 		Only = "Career",
 		Rounds = 3,
@@ -319,7 +331,7 @@ local ARSENAL_GUNS: { any } = {
 		Cooldown = 3.2,
 		Hold = 3.2,
 		Charge = 2.5,
-		ChargeLeash = 5,
+		ChargeLeash = if BOMB_CHARGE_MOVING then nil else 5,
 		BombPace = 45,
 		BombFall = 60,
 		BombAirMin = 0.7,

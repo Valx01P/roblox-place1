@@ -159,12 +159,16 @@ local function charge(shooter: any, id: any, seconds: any)
 	stand.Parent = model
 	local at = part("Core", core.CFrame)
 	at.Parent = stand
-	part("HumanoidRootPart", root.CFrame).Parent = model
+	local feet = part("HumanoidRootPart", root.CFrame)
+	feet.Parent = model
 	model.Parent = workspace
 	local s = { model = model, conn = nil :: any }
 	s.conn = RunService.RenderStepped:Connect(function()
 		if core.Parent then
 			at.CFrame = core.CFrame
+		end
+		if root.Parent then
+			feet.CFrame = root.CFrame -- (one who charges on the move, BOMB_CHARGE_MOVING: the green goes with them)
 		end
 	end)
 	standIns[shooter] = s
