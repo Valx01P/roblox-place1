@@ -5885,3 +5885,53 @@ switch.
   unchanged. Not tried: tier 4's plasma grenade thrown for real, tier 5's rocket and bomb
   on a house, the switch off. `false`: the police's blasts leave buildings standing, as
   they did.
+- **The arsenal's shots break up** (`ARSENAL_SPLIT = true`, `src/shared/Nights/Career.luau`;
+  the arsenal agent, merged by the lead, 2026-12-14). The owner: "also it'd be cool of the
+  plasma guns when shot split into smaller parts or something crazy, or lasers split into
+  multiple other beams". Server `Career/ArsenalSplit` (new) is handed each shot where it
+  ends, by the code its parent lands through; the numbers are `ARSENAL_SPLITS` in the
+  shared file. What breaks into what: the prism laser's every ray into 2 beams of 20
+  studs; the plasma caster's every bolt into 4 shards that fly 10 to 14 studs; the plasma
+  bomb into a ring of 6 bomblets that arc out 14 to 18 studs and go off 0.85 to 1.25 s
+  later as smaller green blasts (8 studs to a player, no fire after them); the plasma
+  grenade into 4 charges the same way (its blast is now one function, `plasmaBlast`); the
+  Tesla gun's every bolt into 3 arcs of 18 studs to what stands near where it struck. A
+  fragment's row is its parent's with `Fragment = true` and a share of the damage. Every
+  bomblet and charge is a blast of the player's own, so it tears at buildings too
+  (`GRENADES_DEMOLISH`, out of the same budget). The agent's numbers, in its own window:
+  one fragment takes 0.5 (prism), 1 (caster shard, Tesla arc) off a creature or a tier 3
+  officer's plate; a bomblet takes 8 off plate within 8 studs; a prism shot at four tier 3
+  officers took 9 points in all against 6 with the switch off, a caster volley 29 against
+  23, a bomb at eight officers 3 to 10 each; a bomblet 5 studs from the thrower took 13%
+  of health and knocked them flat, at 9.5 studs nothing; held 5 s, the server's own time
+  a frame stayed under 0.9 ms for every weapon (0.36 idle), and no beam or ribbon was
+  dropped at the pools' caps (120 beams, 1800 ribbons). Seen in the lead's window on the
+  merged tree: one bomb read "plasma bomblets 6, plasma bombs gone off 7" and the ring's
+  streaks show leaving the blast (picture); 2 s holds read prism 7 shots, 42 rays, 40
+  fragments; caster 4 volleys, 48 shards; Tesla 3 discharges, 63 arcs, 19 side bolts; the
+  bomb's held charge still worked (a second charge begun and called off when the button
+  came up); the console was clean. To know (the agent's): a blast has no size to cars,
+  pumps or the helicopter, so a bomblet is a whole grenade to a car within 9 studs; arcs
+  floor people as bolts do; residents and officers without plate die of a fragment as of
+  any round. Not tried: a second player, fragments on glass, the helicopter, pumps or
+  residents, the thrower running into the bomblets' ring. `false`: every shot lands as one,
+  as it did.
+- **The laser rifle and the laser minigun do not split** (`SPLIT_LASERS = false`, beside
+  `ARSENAL_SPLIT`; the arsenal agent, 2026-12-14). They did at first (3 and 2 red beams a
+  bolt). The owner: "also the lasers like the laser rifle and machine gun, those shouldnt
+  split on impact, everything else is fine though". The fork code is kept behind the
+  switch. Seen in the lead's window on the merged tree: 2 s holds read "LaserMinigun bolts
+  72, LaserRifle bolts 30" and no laser fragments. `true`: they fork again.
+- **The Tesla gun gone wild** (`TESLA_WILD = true`, `src/shared/Nights/Career.luau`,
+  numbers `TESLA_WILDER`; the arsenal agent, 2026-12-14). The owner: "the tesla coil gun
+  should also go crazier and have longer range and break apart into multiple parts like
+  the caster as well". Range 110 studs (was 55), 7 bolts a discharge (5) over a 56 degree
+  fan (40), each up to 15 degrees off its even place and kinked in 6 stretches (3); about
+  8 short side bolts a discharge off the kinks; a muzzle flash and crack 1.7 times an
+  officer's; and, with `ARSENAL_SPLIT`, the 3 arcs a bolt above. Still one strike a target
+  a discharge. Drawn by a new client module, `Career/ArsenalTesla`. The agent's numbers:
+  one discharge at a cluster of creatures 25 to 34 studs off struck 15 of 15 and 10 of 10
+  (5 of 8 with both switches off); eight tier 3 officers standing together all struck (3
+  by bolts, 5 by arcs). Seen in the lead's window: the discharge fills the view ahead with
+  kinked white bolts (picture). Not tried: a strike beyond 55 studs, the switch on with
+  the split off or the reverse. `false`: 55 studs, 5 bolts, as it was.
