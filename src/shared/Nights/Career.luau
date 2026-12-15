@@ -82,6 +82,17 @@ local SPLIT_LASERS = false
 -- Only a player's: an officer's (Career/Tesla) is as it was. `false`: the Tesla gun's numbers and
 -- look exactly as they were.
 local TESLA_WILD = true
+-- 2026-12-14, the owner: "also the tesla gun should shoot lighting bolts regularly and faster, but
+-- if charged, by holding the click and releasing it, then it releases the multi-shot one like we
+-- have now". The Tesla gun's two ways (TESLA_TAPS under the rows, laid over its row): a click
+-- throws one bolt down your aim at once, as fast as you click (Cooldown); keep the button down
+-- after it and the coil charges (the blue round it building, for everyone), and let go once it's
+-- full (ChargeUp seconds) for the whole discharge, as it was. Let go sooner: nothing more than the
+-- bolt the click threw. Held down it doesn't repeat by itself: the hold is the charge. To one
+-- who isn't a tester a discharge takes BurstCost more of the cell than the click's own one (a
+-- cell is Mag bolts now). `false`: every click charges a beat and throws the whole discharge, and
+-- held down it keeps doing so, as it was.
+local TESLA_TAP = true
 -- The casings dressed for the hand that holds them (server Career/Arsenal's `dress`: the receiver's
 -- and the stock's tops rounded over, a ribbed rail, three small lights in the gun's own colour):
 -- under your eye in first person the police's part-built guns were two plain boxes. `false`: the
@@ -604,6 +615,46 @@ if TESLA_WILD then
 			for key, value in TESLA_WILDER do
 				row[key] = value
 			end
+		end
+	end
+end
+-- The Tesla gun's two ways (TESLA_TAP): what's laid over its row, after the rate pass above (these
+-- are the numbers as played). `Tap` is what a click's one bolt is, over the row's own (server
+-- Career/Arsenal's `tesla` reads a row: this is one laid over it for that bolt).
+local TESLA_TAPS = {
+	Cooldown = 0.2, -- seconds between two bolts (a discharge's was 0.75)
+	Hold = math.huge, -- (held down it never repeats: Config.holdGap)
+	ChargeUp = 0.8, -- seconds the button's down before the discharge is ready
+	BurstCost = 3, -- rounds of the cell a discharge takes, over the click's own one
+	Mag = 12, -- bolts a cell (4 discharges: three discharges now, or twelve bolts)
+	Rounds = 72, -- ...and a job (24)
+	Belt = 72,
+	Tap = {
+		Quick = true,
+		Bolts = 1,
+		Fan = 0,
+		FanLoose = 1.5, -- degrees off your aim it may leave
+		FanPitch = 1,
+		Legs = 5, -- (a discharge's bolt: 6)
+		Knee = 8, -- degrees a knee may turn it (34: it has to get where you aimed it)
+		KneePitch = 3,
+		Branch = 0.3, -- the chance a knee throws a side bolt (0.45)
+		Crack = 0.8, -- the flash and the crack at the muzzle, times an officer's gun's (1.7)
+		Kick = 0.5, -- degrees the view kicks (1.4)
+	},
+	Description = "A coil that throws lightning. A click: one bolt down your aim, as fast as you "
+		.. "click. Hold the click till the coil's full and let go: lightning every way in front of "
+		.. "you. It hurts a little and puts whatever it touches on the floor a moment: creatures "
+		.. "stagger, people drop. 12 bolts a cell, a discharge four of them, 72 a job.",
+	Hint = "Click: a bolt · hold till it's full, let go: lightning all round your aim · R: change the cell",
+}
+if TESLA_TAP then
+	for _, row in ARSENAL_GUNS do
+		if row.Id == "TeslaGun" then
+			for key, value in TESLA_TAPS do
+				row[key] = value
+			end
+			row.Charge = nil -- (no beat before the click's bolt: the charge is the hold)
 		end
 	end
 end

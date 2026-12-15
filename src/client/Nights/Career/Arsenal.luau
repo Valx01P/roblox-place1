@@ -12,6 +12,9 @@
 --     bolts off the cell, the hum) from his gun's core and where he stands; it's handed a
 --     stand-in with the two it looks for (a "Gun" with its "Core", a "HumanoidRootPart"), kept
 --     on the player's own.
+--   • "CareerArsenal", "hold", shooter, id, seconds / "holdEnd", shooter, id (Shared's TESLA_TAP):
+--     the Tesla gun's coil charging while its button is held: blue building round its core for
+--     `seconds`, then standing full till the button comes up (the discharge, or nothing).
 --   • "CareerArsenal", "chargeEnd", shooter, id: a charge called off (put away, knocked down,
 --     walked off): its glow goes out.
 -- Inert with ARSENAL off, and until one of them is fired.
@@ -19,6 +22,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
@@ -29,6 +33,13 @@ local Arsenal = {}
 local AIM_LEAD = 0.08 -- seconds before a charge ends that your aim is sent (it has to get there)
 local HOLD_SLACK = 0.05 -- seconds before a held charge ends that letting go no longer calls it off (it's away)
 local DRY_GAP = 0.35 -- seconds between two dry clicks (a held trigger)
+-- The Tesla gun's hold (TESLA_TAP): the button down this long after a click is a hold, not a tap
+-- (the server's told, and the coil starts to glow); and the longest its glow stands.
+local HOLD_TELL = 0.18
+local HOLD_MAX = 30
+local ARC = Color3.fromRGB(205, 235, 255) -- (client Career/Energy's: a bolt's core, and the glow round it)
+local ARC_GLOW = Color3.fromRGB(95, 140, 255)
+local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 
 local player = Players.LocalPlayer
 local ctx: any = nil
@@ -37,6 +48,8 @@ local dryAt = -10
 local chargeSeq = 0
 -- The stand-ins up now: shooter → { model, conn }.
 local standIns: { [Player]: any } = {}
+-- The Tesla guns charging under a held button now: shooter → what's on its core.
+local glows: { [Player]: { Instance } } = {}
 
 local aimParams = RaycastParams.new()
 aimParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -84,6 +97,49 @@ local function fired(gun: any, _muzzle: Vector3, _origin: Vector3, _look: Vector
 			dryAt = t
 			ctx.Audio.play("GunDry", { Volume = 0.8 })
 		end
+		return
+	end
+	if gun.ChargeUp and gun.Tap then
+		-- The Tesla gun's two ways (Shared's TESLA_TAP). The click's own bolt is away: a small kick.
+		-- Then the button's watched: still down HOLD_TELL on, the server's told (the coil charges
+		-- for everyone); up again with the coil full, the discharge is asked for, down where
+		-- you're looking then; up sooner, the charge is called off.
+		Gun.kick(gun.Tap)
+		chargeSeq += 1
+		local mine = chargeSeq
+		local hotbar = ctx.Hotbar
+		if not (hotbar and typeof(hotbar.isHeld) == "function") then
+			return
+		end
+		local t0 = os.clock()
+		local told = false
+		local conn: RBXScriptConnection
+		conn = RunService.Heartbeat:Connect(function()
+			local held = os.clock() - t0
+			if mine ~= chargeSeq or player:GetAttribute("Equipped") ~= gun.Id then
+				conn:Disconnect()
+				if told then
+					Net.Request:FireServer("Drive", { career = "Arsenal", release = true })
+				end
+			elseif hotbar.isHeld() then
+				if not told and held >= HOLD_TELL then
+					told = true
+					Net.Request:FireServer("Drive", { career = "Arsenal", hold = true })
+				end
+			else
+				conn:Disconnect()
+				local look, origin = nil, nil
+				if held >= gun.ChargeUp then
+					look, origin = aim(gun)
+				end
+				if look then
+					Net.Request:FireServer("Drive", { career = "Arsenal", burst = true, look = look, origin = origin })
+					Gun.kick(gun)
+				elseif told then
+					Net.Request:FireServer("Drive", { career = "Arsenal", release = true })
+				end
+			end
+		end)
 		return
 	end
 	if not gun.Charge then
@@ -202,6 +258,76 @@ local function charge(shooter: any, id: any, seconds: any)
 	end)
 end
 
+-- The Tesla gun's held charge over (TESLA_TAP): the discharge has gone, or the button came up early.
+local function holdEnd(shooter: any)
+	local made = typeof(shooter) == "Instance" and glows[shooter]
+	if not made then
+		return
+	end
+	glows[shooter] = nil
+	for _, x in made do
+		if x:IsA("Sound") then
+			x:Stop()
+		end
+		x:Destroy()
+	end
+end
+
+-- The Tesla gun's coil charging in `shooter`'s hands while the button's held: the blue round it
+-- builds for `seconds` (the light, the sparks, the hum rising, as an officer's gun's charge:
+-- client Career/Energy) and then stands full till "holdEnd".
+local function holdStart(shooter: any, id: any, seconds: any)
+	if typeof(shooter) ~= "Instance" or not shooter:IsA("Player") or type(seconds) ~= "number" then
+		return
+	end
+	holdEnd(shooter)
+	local c = shooter.Character
+	local held = c and c:FindFirstChild("Held" .. tostring(id))
+	local gun = held and held:FindFirstChild("Gun")
+	local core = gun and gun:FindFirstChild("Core")
+	if not (core and core:IsA("BasePart")) then
+		return
+	end
+	local made: { Instance } = {}
+	local light = Instance.new("PointLight")
+	light.Color = ARC_GLOW
+	light.Brightness = 0
+	light.Range = 10
+	light.Shadows = false
+	light.Parent = core
+	table.insert(made, light)
+	local build = TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	TweenService:Create(light, build, { Brightness = 5, Range = 34 }):Play()
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = SPARKLE
+	e.Color = ColorSequence.new(ARC)
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 0) })
+	e.Lifetime = NumberRange.new(0.1, 0.22)
+	e.Speed = NumberRange.new(2, 6)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Rate = 45
+	e.Parent = core
+	table.insert(made, e)
+	TweenService:Create(e, build, { Rate = 130 }):Play() -- (full: it spits)
+	local audio = ctx.Audio
+	if audio and typeof(audio.playAt) == "function" then
+		local s = audio.playAt("TeslaHum", core, { Volume = 0.55, PlaybackSpeed = 1.6, RollOffMaxDistance = 120 })
+		if s then
+			s.Looped = true
+			TweenService:Create(s, build, { PlaybackSpeed = 3.4 }):Play()
+			table.insert(made, s)
+		end
+	end
+	glows[shooter] = made
+	task.delay(HOLD_MAX, function()
+		if glows[shooter] == made then
+			holdEnd(shooter)
+		end
+	end)
+end
+
 -- A charge called off: the bomb launcher's stand-in, or the glow on the Tesla gun's own core.
 local function chargeEnd(shooter: any, id: any)
 	if typeof(shooter) ~= "Instance" or not shooter:IsA("Player") then
@@ -234,9 +360,14 @@ function Arsenal.init(context: any)
 			charge(a, b, c)
 		elseif what == "chargeEnd" then
 			chargeEnd(a, b)
+		elseif what == "hold" then
+			holdStart(a, b, c)
+		elseif what == "holdEnd" then
+			holdEnd(a)
 		end
 	end)
 	Players.PlayerRemoving:Connect(drop)
+	Players.PlayerRemoving:Connect(holdEnd)
 end
 
 return Arsenal

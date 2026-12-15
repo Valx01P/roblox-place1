@@ -1299,6 +1299,24 @@ function Gun.refund(player: Player, gun, n: number)
 	end
 end
 
+-- (Career/Arsenal: the Tesla gun's held discharge takes `n` more rounds of its cell and magazine.
+-- False, and none taken, when there aren't that many in it.)
+function Gun.spend(player: Player, gun, n: number): boolean
+	if Config.endless(player, gun) or n <= 0 then
+		return true
+	end
+	local mag = Config.magRounds(player, gun)
+	local have = roundsOf(player, gun)
+	if have < n or (mag and mag < n) then
+		return false
+	end
+	setRounds(player, gun, have - n)
+	if mag then
+		setMag(player, gun, mag - n)
+	end
+	return true
+end
+
 -- The minigun's wind-up (Config.Guns .SpinUp). Each "Use" while it's held keeps it turning; a gap
 -- of SPIN_GAP and it has to wind up again. True once it's up to speed; till then everyone else
 -- hears it turn ("GunSpin", every quarter second).

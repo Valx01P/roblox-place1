@@ -1026,7 +1026,7 @@ local function tesla(player: Player, row: any, from: Vector3, look: Vector3, liv
 	local struck: { [Instance]: boolean } = {}
 	local skip = bodies()
 	local bolts = {}
-	used("tesla discharges")
+	used(if row.Quick then "tesla bolts" else "tesla discharges") -- (Quick: a click's one bolt, TESLA_TAP)
 	-- (TESLA_WILD: a wild row's fan is looser and its bolts have more and sharper knees.)
 	local loose, legs, knee, tip = row.FanLoose or 5, row.Legs or 3, row.Knee or 22, row.KneePitch or 4
 	for i = 1, row.Bolts do
@@ -1378,13 +1378,91 @@ local function charge(player: Player, row: any, look: Vector3, live: boolean)
 	end)
 end
 
+-- The Tesla gun's two ways (Shared's TESLA_TAP: the row's Tap and ChargeUp) ---------------------------
+-- A click throws one bolt at once (`tap`: the row with its Tap laid over it, through `tesla`) and
+-- is noted in `holds`. The client says when the button's stayed down ("Drive" { career =
+-- "Arsenal", hold = true }: the coil's blue builds for everyone, "CareerArsenal" "hold") and when
+-- it comes up: full ({ burst = true, look, origin }: the whole discharge, `discharge`, BurstCost more
+-- of the cell) or not ({ release = true }: nothing more). The server holds a discharge to
+-- ChargeUp seconds after the click that began it, less HOLD_SLACK for the wire.
+
+local HOLD_SLACK = 0.15
+local holds: { [Player]: any } = {}
+local taps: { [any]: any } = {}
+
+local function holdOver(player: Player, h: any)
+	if holds[player] == h then
+		holds[player] = nil
+	end
+	if h.glow then
+		Net.Event:FireAllClients("CareerArsenal", "holdEnd", player, h.row.Id)
+	end
+end
+
+local function tap(player: Player, row: any, from: Vector3, look: Vector3, inRound: boolean)
+	local quick = taps[row]
+	if not quick then
+		quick = setmetatable(table.clone(row.Tap), { __index = row })
+		taps[row] = quick
+	end
+	local was = holds[player]
+	if was then
+		holdOver(player, was)
+	end
+	holds[player] = { row = row, t0 = os.clock(), live = inRound, job = job, glow = false }
+	tesla(player, quick, from, look, inRound and heist())
+end
+
+-- The button's stayed down after a click: the coil charges where everyone can see it.
+local function holding(player: Player)
+	local h = holds[player]
+	if not h or h.glow or h.job ~= job or not able(player, h.row) then
+		return
+	end
+	h.glow = true
+	local left = math.max(h.row.ChargeUp - (os.clock() - h.t0), 0.1)
+	Net.Event:FireAllClients("CareerArsenal", "hold", player, h.row.Id, left)
+end
+
+-- The button's come up with the coil full: the whole discharge, down where they're looking.
+local function discharge(player: Player, look: any, origin: any)
+	local h = holds[player]
+	if not h then
+		return
+	end
+	holdOver(player, h)
+	local row = h.row
+	local head = able(player, row)
+	if
+		not head
+		or h.job ~= job
+		or os.clock() - h.t0 < row.ChargeUp - HOLD_SLACK
+		or typeof(look) ~= "Vector3"
+		or look.Magnitude < 0.5
+		or look.Magnitude > 1.5
+	then
+		return
+	end
+	if not Game.Gun.spend(player, row, row.BurstCost or 0) then
+		Net.Event:FireAllClients("GunFx", player, row.Id, head.Position, nil, "Dry") -- (not enough left in the cell)
+		return
+	end
+	used("tesla discharges held for")
+	local ok, err = pcall(tesla, player, row, eyes(head, look.Unit, origin), look.Unit, h.live and heist())
+	if not ok then
+		warn("[Career/Arsenal] the Tesla gun's discharge failed:", err)
+	end
+end
+
 -- The hook -----------------------------------------------------------------------------------------------
 
 -- Gun.arsenal: server/Gun has checked the click and counted the rounds.
 local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRound: boolean, n: number)
 	local live = inRound and heist()
 	local kind = row.Arsenal
-	if SHOTS[kind] then
+	if kind == "Tesla" and row.Tap then
+		tap(player, row, from, look, inRound) -- (TESLA_TAP: the click's own bolt; the discharge is the hold's)
+	elseif SHOTS[kind] then
 		charge(player, row, look, inRound)
 	elseif kind == "Laser" then
 		lasers(player, row, from, look, live, n)
@@ -1496,9 +1574,22 @@ function Arsenal.onRequest(player: Player, value: any): boolean?
 	end
 	if value.career == "Arsenal" then
 		local ch = charges[player]
+		-- (The Tesla gun's hold, TESLA_TAP: the button's stayed down, or come up with the coil full.)
+		if value.hold == true then
+			holding(player)
+			return true
+		elseif value.burst == true then
+			discharge(player, value.look, value.origin)
+			return true
+		end
 		-- (The button let go before a held charge was done, the row's ChargeHold: the bomb
-		-- launcher's, Shared's BOMB_CHARGE_HOLD. Called off: no bomb, the bomb kept.)
+		-- launcher's, Shared's BOMB_CHARGE_HOLD. Called off: no bomb, the bomb kept. The Tesla
+		-- gun's, let go before it was full: its blue goes out, and nothing more.)
 		if value.release == true then
+			local h = holds[player]
+			if h then
+				holdOver(player, h)
+			end
 			if ch and ch.row.ChargeHold then
 				callOff(player, ch)
 			end
@@ -1527,6 +1618,9 @@ local function drop()
 	for p, ch in charges do
 		charges[p] = nil
 		Net.Event:FireAllClients("CareerArsenal", "chargeEnd", p, ch.row.Id)
+	end
+	for p, h in holds do
+		holdOver(p, h)
 	end
 end
 
@@ -1570,6 +1664,7 @@ function Arsenal.init(game_: any, _out: any?, _ctx: any?)
 	Players.PlayerAdded:Connect(watch)
 	Players.PlayerRemoving:Connect(function(p)
 		charges[p] = nil
+		holds[p] = nil
 		lastThrow[p] = nil
 	end)
 	-- (The laser guns' red is named once the police's laser guns are set up: the pictures then.)
