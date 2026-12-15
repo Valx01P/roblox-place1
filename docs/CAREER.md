@@ -6113,3 +6113,43 @@ switch.
   $100,000, everything in the kit and every gun endless after a 2 s hold; the console
   clean both times. Not tried by anyone: a real data store across two sessions (a local
   file has none), two players, a gun lost on a job and bought again, income by play.
+- **Tier 1 and 2 officers carry a taser** (`POLICE_TASERS = true`,
+  `src/shared/Nights/Career.luau`, above `HELI_STEAL`; the taser agent, 2026-12-14, commit
+  `f59de8f`). The owner: "level one and two cops should also have tasers that they can
+  switch to at close range to stun you so they can cuff you". Server
+  `Career/Taser.luau` (new; every number at its top), client `Career/Taser.luau` (new),
+  a part-built yellow-and-black model in `Armed.luau`, hooked into `CopTiers.luau` with
+  no new top-level local. The one he is after on foot, in sight and within 13 studs: gun
+  away, taser out (back to the gun past 17 studs or 1.2 s out of sight). A 0.8 s tell (a
+  red aim line and a rising crackle, no words), then two wires up to 15 studs. Whether it
+  lands is a patrolman's own hit roll, the same for both tiers (0.39 standing or walking
+  up close, 0.27 sprinting); a wall between is a miss, and a miss lies on the ground. 6
+  to 8 s between his shots. A hit: limp and twitching 3 s with sparks, no health lost,
+  weapons out of use; tased, the cuffs close in 1.2 s with no Space struggle (`LIMP`);
+  nobody there in 3 s and they get up; 6 s after a stun no taser can stun them again. An
+  officer with the taser out fires no rounds, and no tier 1 or 2 officer shoots someone
+  tased. Seated, on the scooter or flying a pack: he keeps the gun. Tier 3 and up: none.
+  `career dry on` counts it and stuns nobody. Debug: `night career taser [reset | on |
+  off | who | stun | grace | draw | holster | fire <studs> hit|miss]`. `false`: the
+  police exactly as they were.
+- **Tasers: what was measured** (the taser agent's own window, one player, 2026-12-14).
+  Seconds from the police's first move to arrested or dead, medians, tasers off then on:
+  tier 1 walking 3.2 then 9.2, sprinting 6.2 then 16.4; tier 2 walking 2.0 then 7.0,
+  sprinting 6.5 then 5.9; standing about 3 either way. Small samples with a wide spread.
+  Of 20 moving trials with tasers on, 10 ended in an arrest after a stun and 10 shot
+  dead; of 14 with them off, all 14 shot dead: an officer holding the taser is not
+  shooting. Over 24 trials: 50 tells, 48 fired, 11 landed (23%), 11 stuns, all 11 ended
+  in cuffs. Seen in the lead's window on the merged tree: 8 officers carrying one; a
+  debug shot from 8 studs landed, the player limp 3 s at 100 of 100 health and up again
+  with the grace running (picture); a real tier 1 unit drew one, gave its tell and
+  missed, and the standing player was then shot by the others; the console was clean.
+  Not tried by anyone: a second player, a player in a car, on the scooter or flying (by
+  the code only), a station trespasser who is not wanted, a gamepad.
+- **An arrest holds health at 0 until the death is seen** (the taser agent, commit
+  `bbc239a`, outside its brief). Seen once while timing: a wounded player's arrest ran to
+  its end, in the car and unseen, but they stayed alive at 1 health, because the
+  character's own once-a-second regeneration lifted the 0 before the death registered.
+  `arrest()` in `Cops.luau` now sets health to 0 each frame for up to 30 frames, until
+  the player is no longer Alive. The race could not be forced through a real arrest; the
+  fix rests on setting health to 0 and lifting it in the same frame on a test player,
+  which gave no death.
