@@ -142,6 +142,14 @@ end
 -- stood, and the cult carrying somebody off to its cell (Career/Creatures) leaves their bag where
 -- it took them. Only loot is ever in the bag: weapons and gear are the kit's, never part of this.
 Economy.DOWN_KEEPS_BAG = true
+-- BAG_RIDES_HOME. Until now the truck's leaving emptied every bag: only what was loaded in the
+-- truck came home, and what was still on the crew was counted in base camp's line as "N left out
+-- there", on their feet or not. true: what's in the bag of a player who's with the truck when it
+-- pulls out comes home with them. It's unloaded behind the truck with the truck's own load, to
+-- carry to the crate and sell like the rest, and base camp's line counts it ("... 8 of them from
+-- the crew's bags."). Nothing comes home from a town brawl, as before. `false`: every bag is
+-- emptied when the truck leaves, as it was.
+Economy.BAG_RIDES_HOME = true
 
 -- Prices ------------------------------------------------------------------------------------------
 

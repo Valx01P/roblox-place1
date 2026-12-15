@@ -540,6 +540,20 @@ returnToBase = function(why: string)
 	if brawl then
 		items = {} -- (nothing comes home from a brawl, so nothing sells)
 	end
+	-- (Shared.Economy's BAG_RIDES_HOME, 2026-12-15: what's in the crew's bags comes home with them,
+	-- into the haul with the truck's own load; it used to be emptied out there by endHeist below
+	-- and counted in `lost`. Only loot is ever in a bag.)
+	local fromBags = 0
+	if Config.Economy.BAG_RIDES_HOME and not brawl and has("Storage", "takeBag") then
+		for _, p in participants() do
+			local bag = call("Storage", "takeBag", p)
+			for _, e in if typeof(bag) == "table" then bag else {} do
+				table.insert(items, e)
+				fromBags += 1
+			end
+		end
+		lost = math.max(0, lost - fromBags)
+	end
 	call("Storage", "endHeist")
 	call("Storage", "clearTruck")
 	-- Clear the street. (The teacher's gone till the new town's up: his walk is the new one's.)
@@ -602,6 +616,10 @@ returnToBase = function(why: string)
 			if #items == 1 then "thing" else "things",
 			Config.money(worth)
 		)
+	if fromBags > 0 then
+		-- (BAG_RIDES_HOME: how many of them rode home in a bag, not in the truck)
+		line ..= string.format(" %d of them from the crew's bags.", fromBags)
+	end
 	if lost > 0 then
 		line ..= string.format(" %d left out there.", lost)
 	end
