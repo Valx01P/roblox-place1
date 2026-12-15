@@ -2236,7 +2236,7 @@ return {
 			Icon = "🛴",
 			Name = "SCOOTER",
 			Hint = if SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN
-				then "Click: ride · again: fold it · Space: jump, in the air: spin or backflip, again mid-trick: the other · mid-trick you bounce off walls · Shift drift · F light"
+				then "Click: ride · again: fold it · Space: jump, in the air: spin or backflip, again: the other · mid-trick you bounce off walls · Shift drift · F light"
 				elseif
 					SCOOTER_TRICKS_SIMPLE
 				then "Click: ride · again: fold it · Space: jump, in the air: spin (off a height: a backflip first) · mid-trick you bounce off walls · Shift drift · F light"
