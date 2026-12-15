@@ -139,7 +139,7 @@ end
 
 -- B: a tap is the bag's, a hold is the crank's (client/Controls.windAction), Load.Tap later.
 local function onKey(_, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
-	if not shown() then
+	if not shown() and not press.down then
 		return Enum.ContextActionResult.Pass -- (no bag to show: the key's the crank's alone)
 	end
 	if input.KeyCode == PAD then
