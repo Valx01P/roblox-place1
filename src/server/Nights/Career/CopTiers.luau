@@ -56,6 +56,18 @@
 --                  and aims, and another with a plasma bomb launcher, who stands off and charges
 --                  it (Career/Launchers: its own file, switches and numbers). Its minigun may be
 --                  the laser one (Career/Lasers: its own file, switch and numbers).
+-- 2026-12-15 (CopTiers.Squads, Career/Squads: its own file, switches and numbers; the owner's words
+-- are at its top). Three things above are its to say now, each behind a switch of its own, and
+-- the list above is how each reads with its switch off:
+--   what tiers 3 to 5 carry (LOADOUTS_V2): tier 3 flamethrowers and napalm launchers and nothing
+--     else; tier 4 a minigun, a prism laser, a plasma caster and a laser rifle, with grenades and
+--     molotovs; tier 5 four a truck: the Tesla gun, a laser minigun, a rocket or a plasma bomb
+--     launcher, and a lancer who has a second gun for when the lance can't reach (LANCER_SWITCH);
+--   tier 4's smoke (SMOKE_SCREEN): laid where they stand, to fight from inside; tier 5 throws none;
+--   how many answer a call (PAIRS): two vehicles a response; backup only once this tier's officers
+--     are dead or the tier has climbed; two pairs of heavy trucks out at the most (HEAVY_OUT was
+--     two trucks); and every round's chance shared when more officers are on someone than one
+--     vehicle carries, so twice the officers isn't twice the rounds.
 -- Escalation and reset (TIER_RESET). The response is one thing for the whole crew, not a player's
 -- own: every unit called out, from the first one called to the last one gone.
 --   Up       the tier is what the officers dead since the tiers last started over make it (the
@@ -826,7 +838,12 @@ end
 -- whatever Cops would send. TIER_RESET: nothing at all while tier 5's just been beaten and
 -- nobody's called again (`why`: the call's reason), and no more than LAST_STAND tier 5 units in
 -- one response.
-function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?, why: string?): any?
+function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?, why: string?, paired: boolean?): any?
+	-- (Career/Squads' PAIRS: a response is two vehicles. Which calls send one is its to say, and it
+	-- comes back here, `paired`, for the car itself. false: all of it as below.)
+	if CopTiers.Squads.PAIRS and not paired then
+		return CopTiers.Squads.pick(pool, strong, own, why, CopTiers.pick)
+	end
 	if TIER_RESET and resp.quiet then
 		-- (Nobody comes for the fight that's over. The first call that isn't its echo ends the
 		-- quiet, and tier 5 answers it: tier()'s lock.)
@@ -851,7 +868,8 @@ function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?, w
 			fresh = fresh or v
 		end
 	end
-	if out >= HEAVY_OUT then
+	-- (Career/Squads' PAIRS: two pairs of them, and a call's first truck leaves room for its second.)
+	if out >= (if CopTiers.Squads.PAIRS then CopTiers.Squads.cap() else HEAVY_OUT) then
 		return nil
 	end
 	if TIER_RESET and tier >= 5 then
@@ -1105,6 +1123,7 @@ function CopTiers.fallen(o: any)
 	local tier = (o.spec and o.spec.tier) or 1
 	kills[tier] = (kills[tier] or 0) + 1
 	resp.dead += 1
+	CopTiers.Squads.fallen(o) -- (PAIRS: a patrolman down, and two more regular cars come while the trucks are on their way)
 end
 
 function CopTiers.lost(v: any, n: number)
@@ -1515,6 +1534,9 @@ function CopTiers.fight(o: any, p: Player, r: BasePart, d: number, t: number): b
 			K.want(p, r.Position) -- (and they stay wanted: nobody wraps up and drives off mid-count)
 		end
 	end
+	-- (Career/Squads' PAIRS: with more officers on them than one vehicle carries, whatever isn't a
+	-- rolled round waits that much longer between two.)
+	CopTiers.Squads.pace(o, p, t)
 	-- (POLICE_TASERS: tiers 1 and 2, up close to someone on foot. Out, it's the taser's tick and no
 	-- round leaves his gun; nil: it has no say. Career/Taser.)
 	local tased = CopTiers.Taser.fight(o, p, r, d, t)
@@ -1954,6 +1976,9 @@ end
 -- hunting, to where they were last seen (`goal`).
 function CopTiers.advance(o: any, p: Player, r: BasePart?, goal: Vector3, t: number): (Vector3, number)
 	local to, pace = place(o, p, r, goal, t)
+	if r and not pinned then
+		to = CopTiers.Squads.spread(o, to) -- (PAIRS: clear of the other truck's officers, as `apart` is of his own's)
+	end
 	if o.tac.heavy and r and not pinned then
 		return unstick(o, to, pace, t) -- (HEAVY_MOBILE: never left walking at a wall)
 	end
@@ -2454,9 +2479,10 @@ function CopTiers.bind(kit: any)
 		-- (A round's chance on `p` from `from`: the patrolman's, as every officer's.)
 		chance = function(from: Vector3, p: Player): number
 			local W = kit.sibling("Wounds")
-			return if W and typeof(W.hitChance) == "function"
-				then W.hitChance(from, p, HIT, POLICE_NO_SELF_HARM)
-				else 0.3
+			-- (Career/Squads' PAIRS: shared among them when more than a vehicle's worth are on `p`.)
+			return (
+				if W and typeof(W.hitChance) == "function" then W.hitChance(from, p, HIT, POLICE_NO_SELF_HARM) else 0.3
+			) * CopTiers.Squads.crowd(p)
 		end,
 		pinned = function(): boolean
 			return pinned ~= nil

@@ -3290,6 +3290,12 @@ local function fire(o: Officer, target: Player)
 	-- (POLICE_NO_SELF_HARM: the police's own smoke doesn't spoil their aim. Career/CopTiers.)
 	local ownSmoke = Cops.Tiers.ON and Cops.Tiers.ownSmoke()
 	local p = (if Wounds then Wounds.hitChance(from, target, spec.shooter, ownSmoke) else 0.3) * (spec.share or 1)
+	if Cops.Tiers.ON then
+		-- (Career/Squads' PAIRS, 2026-12-15: a response is two vehicles, and with more officers on
+		-- someone than one vehicle carries each round's chance is shared among them: about one
+		-- vehicle's worth lands, however many are firing.)
+		p *= Cops.Tiers.Squads.crowd(target)
+	end
 	local hit = lineClear(from, aim) and rng:NextNumber() < p
 	local to = aim
 	if not hit then
@@ -5416,6 +5422,11 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	then
 		calledAt = t
 		notifyAll("Someone called the police.")
+	end
+	if Cops.Tiers.ON then
+		-- (Career/Squads' PAIRS, the owner 2026-12-15: "each cop response unit comes with about 8
+		-- members ... so two armored trucks per response level": this call's second car, behind it.)
+		Cops.Tiers.Squads.paired(u, house or spot, who)
 	end
 	return true
 end
