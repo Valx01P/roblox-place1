@@ -1521,6 +1521,12 @@ function Storage.inTruck(pos: Vector3): boolean
 	return truck ~= nil and truck.model.Parent ~= nil and inside(truck, pos)
 end
 
+-- Is `model` loaded: with Shared.CareerTruck's PHYSICAL, a loot model lying in the truck's box?
+-- (Career/Moped asks: a moped carried in stays loot there, and isn't stood up as a moped again.)
+function Storage.loaded(model: Instance): boolean
+	return TruckLoad.PHYSICAL and TruckLoad.loaded(model)
+end
+
 function Storage.clearTruck()
 	if truck then
 		truck.items = {}

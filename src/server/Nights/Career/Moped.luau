@@ -795,6 +795,12 @@ local function settle(loot: Model, paint: number)
 		then
 			return
 		end
+		-- (2026-12-15, Shared.CareerTruck's PHYSICAL: let go in the truck's box it's loaded, and stays
+		-- the loot it is, lying there. Till then the truck counted it in and it was gone by now.)
+		local Storage = sibling("Storage")
+		if Storage and Storage.loaded and Storage.loaded(loot) then
+			return
+		end
 		local skip = bodies()
 		table.insert(skip, loot)
 		local g = groundRay(handle.Position, skip)

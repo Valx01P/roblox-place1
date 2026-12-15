@@ -104,6 +104,11 @@ local function counts(m: Instance): boolean
 	return h ~= nil and m:IsDescendantOf(workspace) and K.Storage.inTruck(h.Position)
 end
 
+-- (Storage.loaded: is this one of the load?)
+function TruckLoad.loaded(m: Instance): boolean
+	return K ~= nil and CollectionService:HasTag(m, LOOT_TAG) and counts(m)
+end
+
 -- Every loot model lying in the truck's box now.
 function TruckLoad.lying(): { Model }
 	local list = {}
