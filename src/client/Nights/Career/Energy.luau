@@ -1482,6 +1482,11 @@ local function field(officer: any, from: any, seconds: any)
 	end
 end
 
+-- (The arsenal's plasma bomb launcher, client Career/Arsenal: a player's charge is drawn by the
+-- same two, handed a stand-in for the officer.)
+Energy.charge = charge
+Energy.aimEnd = aimEnd
+
 -- Init ------------------------------------------------------------------------------------------------
 
 function Energy.init(ctx)

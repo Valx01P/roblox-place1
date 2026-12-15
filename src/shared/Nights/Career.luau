@@ -281,6 +281,64 @@ local ARSENAL_GUNS: { any } = {
 		Kick = 3.5,
 		OwnLight = true,
 	},
+	-- The plasma bomb launcher. A click charges it Charge seconds, the green round you growing the
+	-- whole time (the police's takes 5: half that here, because nothing a player does gets him five
+	-- seconds stood still in a fight, and it's still the longest wait of any weapon). Stand your
+	-- ground: ChargeLeash studs from where you began and it's called off, the bomb kept. Then the
+	-- bomb's lobbed at where you're looking (BombPace studs a second over the ground, falling at
+	-- BombFall, Range studs at the most): a blast BlastRadius studs wide to a player (BlastCentre of
+	-- your health at its middle falling to BlastEdge at its rim: it kills its own thrower), a
+	-- grenade's to everything else that many times as wide; then green fire from FireWait seconds
+	-- on, spreading in rings to FireReach studs by FireSpread seconds and out FireLife seconds after
+	-- the blast (the game's own fire, lit green: creatures and people burn in it, cars cook, never a
+	-- player).
+	{
+		Id = "PlasmaBomb",
+		Arsenal = "Bomb",
+		Built = "Bomb",
+		HoldAs = "NapalmLauncher",
+		Name = "P-BOMB",
+		Title = "Plasma bomb launcher",
+		Icon = "☢️",
+		Description = "Stand still while it charges and the ground round you glows green. Then one "
+			.. "bomb, lobbed where you're looking: a blast most of a street wide and green fire that "
+			.. "spreads after it. It will kill you too. Heavy. 3 bombs a job.",
+		Hint = "Click: stand and charge, then a bomb where you look · get well back · R: load the next",
+		Price = 9000,
+		Only = "Career",
+		Rounds = 3,
+		Belt = 3,
+		AmmoAttr = "Cell_PlasmaBomb",
+		Mag = 1,
+		Reload = 6,
+		Cooldown = 3.2,
+		Hold = 3.2,
+		Charge = 2.5,
+		ChargeLeash = 5,
+		BombPace = 45,
+		BombFall = 60,
+		BombAirMin = 0.7,
+		BombAirMax = 2.2,
+		BlastRadius = 26,
+		BlastCentre = 1.2,
+		BlastEdge = 0.15,
+		FireWait = 1.5,
+		FireSpread = 11,
+		FireReach = 38,
+		FireLife = 35,
+		Range = 90,
+		Damage = 3,
+		HeadDamage = 3,
+		CarDamage = 200,
+		StunHit = 2,
+		Noise = 200,
+		Force = 40,
+		Lift = 20,
+		Length = 2.85,
+		Slow = 0.75,
+		Kick = 4,
+		OwnLight = true,
+	},
 }
 if not ARSENAL then
 	ARSENAL_GUNS = {}
