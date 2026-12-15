@@ -51,7 +51,8 @@
 -- (mph now, the best of the last second and of the ride, 0 to 50, and the rider's own speedo) ·
 -- `career scooter "press jump 0.1 space 0.3 space"` (a test's hand on the rider's Space: "jump"
 -- the jump, "air" a wait for the wheels to leave the ground, a number a wait in seconds, "space"
--- a press of Space in the air: client Career/Scooter's "ScooterPress").
+-- a press of Space in the air, "others" the rider's own scooter posed on their screen as
+-- everyone else sees it: client Career/Scooter's "ScooterPress").
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")

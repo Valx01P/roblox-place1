@@ -533,6 +533,7 @@ local me = {
 	slip = 0, -- (rad the body's turned past the heading: a drift's tail)
 	grinding = false, -- (the wheels are on a rail)
 	sparks = nil :: ParticleEmitter?, -- (under the deck while they are)
+	asOthers = false, -- (a test: your own scooter posed as everyone else's is, its tricks from the attr: "ScooterPress")
 }
 
 local function trickU(tr: Trick, t: number): number
@@ -867,7 +868,7 @@ end
 
 local function viewStep(v: View, dt: number, t: number, camPos: Vector3)
 	local root = v.root
-	local mine = v.p == player and me.active
+	local mine = v.p == player and me.active and not me.asOthers
 	local pos = root.Position
 	local look = root.CFrame.LookVector
 	local yaw = yawOf(look)
@@ -2161,9 +2162,11 @@ function Scooter.init(ctx: any)
 	end
 	-- (A test's hand on it, from the server's debug `career scooter press <words>`, the words in
 	-- turn: "jump" the humanoid's own jump (Space on the ground), "air" a wait for the wheels to
-	-- leave the ground (by the humanoid's state, 3 s at the most), a number a wait of that many
-	-- seconds, "space" a press of Space in the air (airPress). What each press started is left in
-	-- this client's own player attr CareerScooterPressed, "<n>:<kind>" or "<n>:no".)
+	-- leave the ground (by the humanoid's floor or its state, whichever's first: 3 s at the
+	-- most), a number a wait of that many seconds, "space" a press of Space in the air
+	-- (airPress), "others" your own scooter posed as everyone else's is from here on, its tricks
+	-- read from the attr as they reach this client (again: as your own). What each press started
+	-- is left in this client's own player attr CareerScooterPressed, "<n>:<kind>" or "<n>:no".)
 	Net.Event.OnClientEvent:Connect(function(kind: string, words: any)
 		if kind ~= "ScooterPress" or typeof(words) ~= "string" then
 			return
@@ -2193,8 +2196,12 @@ function Scooter.init(ctx: any)
 					repeat
 						RunService.Heartbeat:Wait()
 						local st = hum:GetState()
-						local off = st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping
+						local off = hum.FloorMaterial == Enum.Material.Air
+							or st == Enum.HumanoidStateType.Freefall
+							or st == Enum.HumanoidStateType.Jumping
 					until os.clock() >= till or (not wait and off)
+				elseif word == "others" then
+					me.asOthers = not me.asOthers
 				elseif word == "space" then
 					n += 1
 					local was = me.trick
