@@ -128,6 +128,20 @@ Economy.ReviveWait = 20 -- seconds the truck waits when the whole crew is out
 function Economy.reviveFee(nth: number): number
 	return math.floor(Economy.ReviveFee * Economy.ReviveGrowth ^ (math.max(1, math.floor(nth)) - 1))
 end
+-- The loot bag when you go down (2026-12-15, the owner: "also, reviving shouldnt make you drop and
+-- lose all your loot, it should stay in your inventory, but if say you're player with other people
+-- and then you die, and its 7am, you should lose all the loot you picked up in your inventory
+-- since you were dead, other players should bring back whatever they had in their inventory").
+-- Three switches, each on its own.
+-- DOWN_KEEPS_BAG. true: going down on a job takes nothing out of the loot bag. Caught, shot, a
+-- fall, arrested, with a heart to spare or without: the bag is as it was while they lie there
+-- and when they stand up again, on a heart or for the fee. `false`: as it was: every fall, with
+-- a heart to spare or not, spills the bag where they fell (server Career/Storage.dropBag: each
+-- thing back on the ground as loot, anybody's to pick up).
+-- Not falls, and as they were either way: quitting the game mid-job spills the bag where they
+-- stood, and the cult carrying somebody off to its cell (Career/Creatures) leaves their bag where
+-- it took them. Only loot is ever in the bag: weapons and gear are the kit's, never part of this.
+Economy.DOWN_KEEPS_BAG = true
 
 -- Prices ------------------------------------------------------------------------------------------
 

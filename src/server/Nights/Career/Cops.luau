@@ -3355,9 +3355,11 @@ local function arrest(o: Officer, player: Player)
 	Net.Event:FireAllClients("Feed", player.DisplayName .. " was arrested.")
 	Net.Event:FireAllClients("Sfx", "CareerCuff", r.Position, { Volume = 0.9, PlaybackSpeed = 1.1 })
 	player:SetAttribute("DeathCause", "Arrested")
-	-- (The bag: C's Storage drops it where they were taken, if it's there.)
+	-- (The bag: C's Storage drops it where they were taken, if it's there. Shared.Economy's
+	-- DOWN_KEEPS_BAG, 2026-12-15: an arrest is a fall like any other, and the bag stays on them.)
 	local storage = script.Parent:FindFirstChild("Storage")
-	if storage and storage:IsA("ModuleScript") then
+	local keeps = require(ReplicatedStorage.Shared.Economy).DOWN_KEEPS_BAG
+	if storage and storage:IsA("ModuleScript") and not keeps then
 		local ok, S = pcall(require, storage)
 		if ok and type(S) == "table" and type(S.dropBag) == "function" then
 			pcall(S.dropBag, player, r.CFrame)

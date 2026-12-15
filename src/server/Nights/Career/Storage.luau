@@ -58,6 +58,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Economy = require(ReplicatedStorage.Shared.Economy) -- (DOWN_KEEPS_BAG: a fall and the bag)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local TruckLoad = require(script.Parent.TruckLoad) -- (2026-12-15: the truck's load as the things lying in it)
@@ -318,6 +319,8 @@ end
 
 -- Dead or cuffed: what was in your bag spills out where you fell (on a heist; otherwise it's
 -- just gone). Safe to call twice: the second finds it empty.
+-- (Shared.Economy's DOWN_KEEPS_BAG, 2026-12-15: a fall no longer comes here: onPlayerDied and the
+-- Died hook below, Career/Cops' arrest. Quitting, going back to the lobby and the cult's cell do.)
 function Storage.dropBag(player: Player, cf: CFrame?)
 	local b = bags[player]
 	if not b or #b == 0 then
@@ -1631,7 +1634,13 @@ function Storage.takeBag(player: Player): { Entry }
 end
 
 -- (Career's onPlayerDied hook: the bag spills where you went down.)
+-- (Shared.Economy's DOWN_KEEPS_BAG, 2026-12-15: it doesn't. A fall leaves the bag on them:
+-- server/Round has marked them "Dead" by now. The same hook from somebody going back to the lobby,
+-- still "Alive", drops it as ever; somebody quitting has theirs spilt by PlayerRemoving, below.)
 function Storage.onPlayerDied(player: Player, position: Vector3?)
+	if Economy.DOWN_KEEPS_BAG and player:GetAttribute("Status") == "Dead" then
+		return
+	end
 	Storage.dropBag(player, if typeof(position) == "Vector3" then CFrame.new(position) else nil)
 end
 
@@ -1684,7 +1693,8 @@ function Storage.setup(k: any)
 			if h then
 				h.Died:Connect(function()
 					local r = char:FindFirstChild("HumanoidRootPart") :: BasePart?
-					if gs:GetAttribute("Mode") == "Career" then
+					-- (Shared.Economy's DOWN_KEEPS_BAG: no fall spills it)
+					if gs:GetAttribute("Mode") == "Career" and not Economy.DOWN_KEEPS_BAG then
 						Storage.dropBag(player, r and r.CFrame)
 					end
 				end)
