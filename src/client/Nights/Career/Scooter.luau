@@ -2159,6 +2159,55 @@ function Scooter.init(ctx: any)
 			end
 		end)
 	end
+	-- (A test's hand on it, from the server's debug `career scooter press <words>`, the words in
+	-- turn: "jump" the humanoid's own jump (Space on the ground), "air" a wait for the wheels to
+	-- leave the ground (by the humanoid's state, 3 s at the most), a number a wait of that many
+	-- seconds, "space" a press of Space in the air (airPress). What each press started is left in
+	-- this client's own player attr CareerScooterPressed, "<n>:<kind>" or "<n>:no".)
+	Net.Event.OnClientEvent:Connect(function(kind: string, words: any)
+		if kind ~= "ScooterPress" or typeof(words) ~= "string" then
+			return
+		end
+		task.spawn(function()
+			local n = 0
+			for word in string.gmatch(words, "%S+") do
+				local hum = me.hum
+				if not me.active or not hum then
+					break
+				end
+				local wait = tonumber(word)
+				if word == "jump" then
+					-- (Held a few frames, as a key is; each after the player module's own word on it.)
+					for _ = 1, 6 do
+						RunService.Stepped:Wait()
+						if
+							hum:GetState() == Enum.HumanoidStateType.Jumping
+							or hum.FloorMaterial == Enum.Material.Air
+						then
+							break
+						end
+						hum.Jump = true
+					end
+				elseif word == "air" or wait then
+					local till = os.clock() + (wait or 3)
+					repeat
+						RunService.Heartbeat:Wait()
+						local st = hum:GetState()
+						local off = st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping
+					until os.clock() >= till or (not wait and off)
+				elseif word == "space" then
+					n += 1
+					local was = me.trick
+					airPress()
+					local now = me.trick
+					player:SetAttribute(
+						"CareerScooterPressed",
+						n .. ":" .. (if now and now ~= was then now.kind else "no")
+					)
+				end
+			end
+		end)
+	end)
 	RunService:BindToRenderStep("CareerScooterCamUndo", Enum.RenderPriority.Camera.Value - 1, cameraBefore)
 	RunService:BindToRenderStep("CareerScooterCam", Enum.RenderPriority.Camera.Value + 1, cameraFollow)
 	RunService:BindToRenderStep("CareerScooterCamTrick", Enum.RenderPriority.Camera.Value + 11, cameraTrick)

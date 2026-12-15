@@ -48,7 +48,10 @@
 -- Studio: `night career scooter` (yours, brought, in your hands) · `career scooter take` ·
 -- `career scooter info` · `career scooter bail` (thrown, a test) · `career ride` (on it now,
 -- anywhere in a career session: a test) · `career ride off` · `career scooter speed [reset|off]`
--- (mph now, the best of the last second and of the ride, 0 to 50, and the rider's own speedo).
+-- (mph now, the best of the last second and of the ride, 0 to 50, and the rider's own speedo) ·
+-- `career scooter "press jump 0.1 space 0.3 space"` (a test's hand on the rider's Space: "jump"
+-- the jump, "air" a wait for the wheels to leave the ground, a number a wait in seconds, "space"
+-- a press of Space in the air: client Career/Scooter's "ScooterPress").
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -1411,6 +1414,13 @@ function Scooter.debug(d: { [string]: any })
 			return "thrown"
 		elseif string.sub(what, 1, 5) == "speed" then
 			return speedText(player, string.match(what, "^speed%s+(%a+)"))
+		elseif string.sub(what, 1, 5) == "press" then
+			-- (The rider's client plays the words: its own Space, timed.)
+			if not rides[player] then
+				return "not on it (`career ride` first)"
+			end
+			Net.Event:FireClient(player, "ScooterPress", string.sub(what, 7))
+			return "pressing: " .. string.sub(what, 7)
 		end
 		if not Game.CareerGear then
 			return "no Game.CareerGear"
