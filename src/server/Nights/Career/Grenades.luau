@@ -86,11 +86,20 @@ local RADIUS = G.Radius or 14 -- creatures' falloff, people knocked flat
 -- Everyone's together tear WRECK.rate parts a second loose and WRECK.burst at once at the most
 -- (Career/Oxygen's own numbers for its fireballs: Demolish keeps 500 in the air), and a blast
 -- with less than WRECK.least left of that tears nothing.
--- Not the police's (opts.police), nor a car, a pump or a helicopter going up: those are as they
--- were (the fireball and the pump tear at buildings their own way).
+-- Not a car, a pump or a helicopter going up: those are as they were (the fireball and the pump
+-- tear at buildings their own way). The police's own: POLICE_DEMOLISH below.
 -- false: a blast breaks glass and safes and leaves the building standing, as it did.
 local GRENADES_DEMOLISH = true
-local WRECK = { radius = 10, parts = 70, reach = 20, most = 110, rate = 240, burst = 180, least = 8 }
+-- 2026-12-14, the owner, offered the same for the police's grenades: "great idea, high level cops
+-- can blow up your hiding spots haha". A blast of the police's own (opts.police, all of them
+-- Career/CopTiers.blast: a tier 3 grenadier's grenade, tier 4's plasma grenade, tier 5's grenade
+-- thrown back, rocket and plasma bomb) tears at the building it goes off in too, the same share
+-- for its width as a player's, out of a budget of the police's own (WRECK.police parts a second
+-- and at once: they throw many, and theirs never eats into the players'). Not their helicopter
+-- coming down (Career/Helicopter passes demolish = false: a thing going up, as a car is).
+-- false: the police's blasts leave buildings standing, as they did. (Needs GRENADES_DEMOLISH.)
+local POLICE_DEMOLISH = true
+local WRECK = { radius = 10, parts = 70, reach = 20, most = 110, rate = 240, burst = 180, least = 8, police = 120 }
 local KILL_RADIUS = RADIUS / 2 -- people dead
 local PLAYER_RADIUS = 12
 local BLAST_GRACE = 1.5 -- s after a blast caught you (or a car threw you) that the next can't: one
@@ -192,13 +201,18 @@ local function ignoreList(extra: { Instance }?): { Instance }
 end
 
 -- The building a blast goes off in or against (GRENADES_DEMOLISH): torn at, Career/Demolish's way,
--- `k` times a hand grenade's share of it. Returns the parts that came loose.
-local wreckLeft, wreckAt = WRECK.burst, os.clock()
-local function wreck(pos: Vector3, by: Player?, k: number): number
+-- `k` times a hand grenade's share of it. Returns the parts that came loose. `police`: out of the
+-- police's own budget (POLICE_DEMOLISH), not the players'.
+local budgets = {
+	players = { left = WRECK.burst, at = os.clock(), rate = WRECK.rate, burst = WRECK.burst },
+	police = { left = WRECK.police, at = os.clock(), rate = WRECK.police, burst = WRECK.police },
+}
+local function wreck(pos: Vector3, by: Player?, k: number, police: boolean?): number
+	local b = if police then budgets.police else budgets.players
 	local t = os.clock()
-	wreckLeft = math.min(WRECK.burst, wreckLeft + (t - wreckAt) * WRECK.rate)
-	wreckAt = t
-	local cap = math.min(WRECK.parts * k, WRECK.most, math.floor(wreckLeft))
+	b.left = math.min(b.burst, b.left + (t - b.at) * b.rate)
+	b.at = t
+	local cap = math.min(WRECK.parts * k, WRECK.most, math.floor(b.left))
 	local Demolish = sibling("Demolish")
 	if cap < WRECK.least or not Demolish or typeof(Demolish.blast) ~= "function" then
 		return 0
@@ -209,7 +223,7 @@ local function wreck(pos: Vector3, by: Player?, k: number): number
 		return 0
 	end
 	n = if typeof(n) == "number" then n else 0
-	wreckLeft -= n
+	b.left -= n
 	return n
 end
 
@@ -219,10 +233,11 @@ end
 -- opts.spare: players it leaves alone (a wreck's riders: the car's own blast already threw them).
 -- opts.police (2026-12-14, Career/CopTiers.blast; the owner: "they dont deal any damage to each
 -- other, their weapons dont hurt each other"): one of the police's own. It's a blast to players,
--- creatures and glass, and to nobody and nothing else: no officer or any other person is killed
+-- creatures, glass and (POLICE_DEMOLISH) the building, and to nobody and nothing else: no officer or any other person is killed
 -- or knocked down by it, the police aren't called to it, no safe is blown, and nothing that hears
 -- a blast to be hurt by it (a car, a pump: onExplode) is told, so no car goes up beside them.
--- opts.demolish (GRENADES_DEMOLISH above): it tears at the building there too.
+-- opts.demolish (GRENADES_DEMOLISH above): it tears at the building there too. false: not even
+-- as one of the police's (POLICE_DEMOLISH).
 function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	local police = opts ~= nil and opts.police == true
 	-- (opts.share: of a player's max health at the middle, when not PLAYER_SHARE: the police's own.)
@@ -384,6 +399,17 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 		n += 1
 		Handling.breakWindow(pane, by, out * 40, { quiet = n > 3 })
 	end
+	-- The building (GRENADES_DEMOLISH; the police's own too: POLICE_DEMOLISH).
+	if
+		GRENADES_DEMOLISH
+		and opts
+		and (opts.demolish == true or (POLICE_DEMOLISH and police and opts.demolish ~= false))
+	then
+		local torn = wreck(pos, by, k, police)
+		if opts.report then
+			opts.report.Loosened = torn -- (the debug's)
+		end
+	end
 	if police then
 		return
 	end
@@ -392,12 +418,6 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	if Tools and typeof(Tools.safesNear) == "function" then
 		for _, safe in Tools.safesNear(pos, safeR) do
 			pcall(Tools.blowSafe, safe, by, pos)
-		end
-	end
-	if GRENADES_DEMOLISH and opts and opts.demolish == true then
-		local torn = wreck(pos, by, k)
-		if opts.report then
-			opts.report.Loosened = torn -- (the debug's)
 		end
 	end
 	for _, fn in explodeFns do

@@ -1143,7 +1143,8 @@ local function crash(c: Craft)
 	-- (The police's own, both: "their weapons dont hurt each other", and an officer burnt by the
 	-- shooter's fire would know who to go after, the moment they'd lost them from the air.)
 	if typeof(K.blast) == "function" then
-		local ok, err = pcall(K.blast, at, { scale = 1.5 })
+		-- (demolish = false: Career/Grenades' POLICE_DEMOLISH is for what they throw and fire.)
+		local ok, err = pcall(K.blast, at, { scale = 1.5, demolish = false })
 		if not ok then
 			warn("[Helicopter] the crash's blast failed: " .. tostring(err))
 		end
