@@ -5862,3 +5862,26 @@ switch.
   back". Seen in the lead's window in the checks above (the test player, 49 studs off,
   took nothing). Not tried: its blast on creatures or officers at the new size, or on the
   one who fired it close in. `1.25`: as it was.
+- **The police's grenades, rocket and plasma bomb tear houses apart too** (`POLICE_DEMOLISH =
+  true`, `src/server/Nights/Career/Grenades.luau`, under `GRENADES_DEMOLISH`; lead,
+  2026-12-14). Offered the police's grenades wrecking the house you hide in, the owner:
+  "great idea, high level cops can blow up your hiding spots haha". Every blast of the
+  police's own goes through `CopTiers.blast` (`opts.police`): a tier 3 grenadier's grenade,
+  tier 4's plasma grenade, a tier 5 officer's grenade thrown back, and the Prism unit's
+  rocket and plasma bomb. With the switch on such a blast calls `Demolish.blast` as a
+  player's does, the same share for its width (a plain grenade 10 studs and 70 parts, the
+  plasma grenade and the bomb 20 studs and 110), out of a budget of the police's own
+  (`WRECK.police`, 120 parts a second and at once) so theirs never eats into the
+  players'. It is still nobody's blast: no officer hurt, nobody called. Their helicopter
+  coming down is left out (`Career/Helicopter` passes `demolish = false`: a thing going
+  up, as a car is). Seen in the lead's window: the police grenade's blast set off 8 studs
+  from the test player inside a small house (`career nade "plain 8"`): 8 wall pieces (3 to
+  rubble), the armchair, the counter, the bed, the nightstand and the front door, nothing
+  left standing within 10 studs; then a real tier 3 unit against the test player stood
+  inside another house for 160 s: its grenadier threw one grenade, which came down in the
+  yard and took two pieces of trim and a yard sofa (17 to 26 studs from the test player);
+  the console was clean. To know: in those 160 s the grenadier threw once, so against
+  someone out of sight indoors the police's grenades are rare; that is how they throw,
+  unchanged. Not tried: tier 4's plasma grenade thrown for real, tier 5's rocket and bomb
+  on a house, the switch off. `false`: the police's blasts leave buildings standing, as
+  they did.
