@@ -388,7 +388,10 @@ end
 -- (2026-12-15, the owner: "give me like 100 hp, just give me like 5 hearts showing visibly, and
 -- then a +95x": a tester's Config.TestLives; the game's own are 5 at the most, drawn as ever):
 -- that many hearts, the ones left full and the rest faint, and what's left over them as a number.
-local HEARTS_SHOWN = 5
+-- (Shared.Economy's LIVES_MODE_CAP, the same day: "max lives will only ever be three". Nobody has
+-- more than the mode's three, so three is the most drawn; the number after them is only ever
+-- seen with that switch off, a tester's Config.TestLives again.)
+local HEARTS_SHOWN = if Config.Economy.LIVES_MODE_CAP then 3 else 5
 local function hearts(left: number, max: number): string
 	left = math.max(0, left)
 	if max <= HEARTS_SHOWN then

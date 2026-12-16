@@ -19,12 +19,13 @@
 --   Jump     CareerJumpHeight (studs, client Controls): higher a level, the nitrogen's at the top
 --   Bag      CareerBag itself: the loot bag (part C, Shared.bagSize) gives 8 + 2 a level slots
 --   Stamina  StaminaMult (client Controls: × the night's StaminaSeconds)
---   Lives    + a life a night (Upgrades.lives, at the start and back at base each morning)
+--   Lives    + a life a night (Upgrades.lives, at the start and back at base each morning),
+--            never more than the truck's mode gives (Shared.Economy's LIVES_MODE_CAP)
 --   Armor    CareerArmorLevel itself (0-5, always a number while a session runs): server
 --            Career/Wounds gives that many plates (CareerArmor) at each heist's start
 --   Quiet    CareerNoiseMult (0.8 / 0.6 / 0.4): × footstep noise (server Survivors, Monster)
 --   Health   the body's MaxHealth: 100 + 25 a level (Upgrades.applyHealth; Career/Body keeps it
---            on every fresh body)
+--            on every fresh body). A tester's starts from Config.TestHealth, not 100.
 --   Regen    Career/Body heals you faster after a few seconds unhurt (no attribute)
 --   Headlamp CareerHeadlamp = true: a lamp on your head whatever you hold (Config.headlamp), lit
 --            when bought and on by itself on every job (Career/Body) till F switches it off.
@@ -134,29 +135,49 @@ function Upgrades.level(player: Player, id: string): number
 	return Game.Data.careerLevel(player, id)
 end
 
+-- A tester, as the testing switches mean it (Config.TestUnlock on; who Data.load calls one):
+-- anyone in Studio, the game's owner on a live server, and not somebody the debug hook has made a
+-- regular player (TestRegular: Studio's debug only, `night career econ regular | new | reload |
+-- load`, so a regular player's hearts and health can be seen with TestUnlock on).
+local function isTester(player: Player): boolean
+	if not Config.TestUnlock or player:GetAttribute("TestRegular") == true then
+		return false
+	end
+	return game:GetService("RunService"):IsStudio()
+		or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
+end
+
 -- Lives a night: the mode's, plus the Lives upgrade. A tester's with Config.TestUnlock on: never
--- fewer than Config.TestLives (a tester is who Data.load calls one: anyone in Studio, and the
--- game's owner on a live server).
+-- fewer than Config.TestLives.
 -- Shared.Economy's HEARTS_FROM_ONE (2026-12-15): the mode's are not read. A job starts with
 -- HeartsStart (1) and each level of the upgrade is one more, HeartsMax (5) at the most whatever
 -- level a record holds. A tester's are as before.
--- (TestRegular: Studio's debug only, `night career econ regular | new | reload | load`. The
--- player is dealt hearts as a regular player is, so the rule can be seen with TestUnlock on.)
+-- Shared.Economy's LIVES_MODE_CAP (2026-12-15, the owner: "max lives will only ever be three,
+-- and that's on easy mode, medium 2, hard 1"): the mode's are the most anyone has. A regular
+-- player's are the smaller of the count above and the mode's; a tester's are the mode's, with
+-- nothing bought, and Config.TestLives is not read.
 function Upgrades.lives(player: Player, base: number): number
 	local E = Config.Economy
-	local n = math.max(1, math.floor(base)) + Upgrades.level(player, "Lives")
+	local mode = math.max(1, math.floor(base))
+	local n = mode + Upgrades.level(player, "Lives")
 	if E.HEARTS_FROM_ONE then
 		n = math.clamp(E.HeartsStart + Upgrades.level(player, "Lives"), 1, E.HeartsMax)
 	end
+	if E.LIVES_MODE_CAP then
+		return if isTester(player) then mode else math.min(n, mode)
+	end
 	local test = if Config.TestUnlock and typeof(Config.TestLives) == "number" then Config.TestLives else 0
-	if test > n and player:GetAttribute("TestRegular") ~= true then
-		local tester = game:GetService("RunService"):IsStudio()
-			or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
-		if tester then
-			return math.floor(test)
-		end
+	if test > n and isTester(player) then
+		return math.floor(test)
 	end
 	return n
+end
+
+-- The mode's lives of the round that's running (GameState's Difficulty: Config.Modes).
+local function modeLives(): number
+	local gs = ReplicatedStorage:FindFirstChild("GameState")
+	local mode = Config.getMode(gs and gs:GetAttribute("Difficulty"))
+	return (mode and mode.Lives) or 1
 end
 
 local BASE_HEALTH = 100 -- (a body's own MaxHealth: nothing else in the game changes it)
@@ -166,14 +187,32 @@ local function humanoidOf(player: Player): Humanoid?
 	return c and c:FindFirstChildOfClass("Humanoid")
 end
 
--- Conditioning on this body: MaxHealth 100 + 25 a level. Raised, the health comes with it (a
--- fresh body starts full), unless they're wounded or down (Career/Wounds holds those down).
+-- Config.TestHealth (2026-12-15, the owner: "give us a hugge healthbar so i dont die instantly"):
+-- the health a tester's body has where a body has 100, or nil when this player's body is the
+-- game's own: not a tester, the number off, or a town brawl (everyone's health there is the
+-- brawl's, Shared.Brawl.Health: Career/Brawl holds it).
+function Upgrades.testHealth(player: Player): number?
+	local test = Config.TestHealth
+	if typeof(test) ~= "number" or test <= BASE_HEALTH or not isTester(player) then
+		return nil
+	end
+	local gs = ReplicatedStorage:FindFirstChild("GameState")
+	if gs and gs:GetAttribute("CareerBrawl") == true then
+		return nil
+	end
+	return math.floor(test)
+end
+
+-- Conditioning on this body: MaxHealth 100 + 25 a level (a tester's: Config.TestHealth + 25 a
+-- level). Raised, the health comes with it (a fresh body starts full), unless they're wounded or
+-- down (Career/Wounds holds those down).
 function Upgrades.applyHealth(player: Player)
 	local h = humanoidOf(player)
 	if not h or h.Health <= 0 then
 		return
 	end
-	local max = BASE_HEALTH + Upgrades.level(player, "Health") * (byId.Health.health or 0)
+	local base = Upgrades.testHealth(player) or BASE_HEALTH
+	local max = base + Upgrades.level(player, "Health") * (byId.Health.health or 0)
 	local old = h.MaxHealth
 	if math.abs(old - max) < 0.01 then
 		return
@@ -271,7 +310,16 @@ function Upgrades.buy(player: Player, id: any): string
 	if working then
 		Upgrades.apply(player)
 	end
-	if u.id == "Lives" and working then
+	if u.id == "Lives" and working and Config.Economy.LIVES_MODE_CAP then
+		-- (Tonight too, as far as the truck's mode lets it: on Hard, or on Medium past the first
+		-- level, the level's bought and tonight's hearts stay as they are.)
+		local had = tonumber(player:GetAttribute("LivesMax")) or 1
+		local now = Upgrades.lives(player, modeLives())
+		if now > had then
+			player:SetAttribute("Lives", (player:GetAttribute("Lives") or 1) + (now - had))
+			player:SetAttribute("LivesMax", now)
+		end
+	elseif u.id == "Lives" and working then
 		-- (Tonight too: one more to spare from here.)
 		player:SetAttribute("Lives", (player:GetAttribute("Lives") or 1) + 1)
 		player:SetAttribute("LivesMax", (player:GetAttribute("LivesMax") or 1) + 1)
@@ -829,12 +877,15 @@ function Upgrades.debug(d: { [string]: any })
 	--   econ buy <Kind> <Id> [count]   an order as the store's (Upgrades.order's kinds), wherever
 	--                        they stand: what it answered, the coins before and after
 	--   econ restock         a job's start for their guns (Gun.restock)
-	--   econ regular [off]   a regular player's hearts in this session, with Config.TestUnlock on:
-	--                        Upgrades.lives deals them as it does anyone who isn't a tester (the
-	--                        attribute TestRegular; `new`, `reload` and `load` set it too), and
-	--                        tonight's hearts are dealt again. `off`: a tester's again.
+	--   econ regular [off]   a regular player's hearts and health in this session, with
+	--                        Config.TestUnlock on: Upgrades.lives deals them as it does anyone who
+	--                        isn't a tester (the attribute TestRegular; `new`, `reload` and `load`
+	--                        set it too), tonight's hearts are dealt again and the body's health is
+	--                        a body's own (no Config.TestHealth). `off`: a tester's again.
 	--   econ hearts [n]      the Second chance level set to n (0 to its top) and tonight's hearts
-	--                        dealt again as a job's start deals them; no n: where they stand
+	--                        dealt again as a job's start deals them; no n: where they stand. The
+	--                        line says both switches, who they are, the mode and its hearts, the
+	--                        level, tonight's hearts and the body's health.
 	--   econ robux [...]     the Robux coin packs with no product made: see the branch below
 	d.econ = function(player: Player, arg: any): string
 		local words = string.split(tostring(arg or ""), " ")
@@ -844,22 +895,37 @@ function Upgrades.debug(d: { [string]: any })
 		-- Tonight's hearts as a job's start deals them (Career/Session: Upgrades.lives over the mode's).
 		local function dealHearts(): string
 			local gs = ReplicatedStorage:FindFirstChild("GameState")
-			local mode = Config.getMode(gs and gs:GetAttribute("Difficulty"))
-			local n = Upgrades.lives(player, (mode and mode.Lives) or 1)
+			local modeId = gs and gs:GetAttribute("Difficulty")
+			local mode = Config.getMode(modeId)
+			local most = (mode and mode.Lives) or 1
+			local n = Upgrades.lives(player, most)
 			if gs and gs:GetAttribute("Mode") == "Career" and player:GetAttribute("Status") == "Alive" then
 				player:SetAttribute("Lives", n)
 				player:SetAttribute("LivesMax", n)
+				Upgrades.applyHealth(player) -- (a tester's bar goes with a tester's hearts: Config.TestHealth)
 			end
+			-- (The body's health beside them: Config.TestHealth is what a tester has for the lives.)
+			local h = humanoidOf(player)
 			return string.format(
-				"HEARTS_FROM_ONE %s · %s · Second chance %d/%d (next %s) · a job starts with %d · tonight %s of %s",
+				"HEARTS_FROM_ONE %s · LIVES_MODE_CAP %s · %s · mode %s: %s · Second chance %d/%d (next %s)"
+					.. " · a job starts with %d · tonight %s of %s · health %s / %s (TestHealth %s)",
 				tostring(E.HEARTS_FROM_ONE),
-				if player:GetAttribute("TestRegular") == true then "a regular player" else "a tester",
+				tostring(E.LIVES_MODE_CAP),
+				if isTester(player) then "a tester" else "a regular player",
+				tostring(modeId),
+				if E.LIVES_MODE_CAP
+					then string.format("%d hearts at the most", most)
+					elseif E.HEARTS_FROM_ONE then "gives none"
+					else string.format("%d hearts and the upgrade's", most),
 				Upgrades.level(player, "Lives"),
 				#byId.Lives.prices,
 				tostring(Upgrades.price(player, "Lives") or "maxed"),
 				n,
 				tostring(player:GetAttribute("Lives")),
-				tostring(player:GetAttribute("LivesMax"))
+				tostring(player:GetAttribute("LivesMax")),
+				if h then string.format("%.0f", h.Health) else "-",
+				if h then string.format("%.0f", h.MaxHealth) else "-",
+				tostring(Config.TestHealth)
 			)
 		end
 		local function settle()
@@ -1275,7 +1341,8 @@ function Upgrades.debug(d: { [string]: any })
 		return string.format(
 			"TestUnlock %s · TestCoins %d · TestFresh %s · BareStart %s · PRICES %s · AMMO %s · JOB_REFILL %s"
 				.. " · BULK_ROUNDS %s"
-				.. " · HEARTS_FROM_ONE %s · PRICE_AUDIT %s · LobbyPranks %s | record: %s | coins %d | kit: %s"
+				.. " · HEARTS_FROM_ONE %s · LIVES_MODE_CAP %s · TestHealth %s · PRICE_AUDIT %s · LobbyPranks %s"
+				.. " | record: %s | coins %d | kit: %s"
 				.. " | bat %s | guns: %s",
 			tostring(Config.TestUnlock),
 			Config.TestCoins or 0,
@@ -1286,6 +1353,8 @@ function Upgrades.debug(d: { [string]: any })
 			tostring(E.JOB_REFILL),
 			tostring(E.BULK_ROUNDS),
 			tostring(E.HEARTS_FROM_ONE),
+			tostring(E.LIVES_MODE_CAP),
+			tostring(Config.TestHealth),
 			tostring(E.PRICE_AUDIT),
 			tostring(Config.LobbyPranks),
 			Game.Data.status(player),

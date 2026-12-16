@@ -81,6 +81,28 @@ Economy.BULK_ROUNDS = true
 Economy.HEARTS_FROM_ONE = true
 Economy.HeartsStart = 1
 Economy.HeartsMax = 5
+-- The truck's mode is the most hearts there are (2026-12-15, the owner, of the request above and
+-- of Config.TestLives' "give me like 100 hp ... 5 hearts showing visibly, and then a +95x": "also
+-- my mistake, when i said 95 hearts, I THOUGHT THAT WAS THE HP BRO, like how many bullets and
+-- whatever damage you take, no, you cant buy more than 3 lives per the game, you can buy more hp,
+-- and whatnot, like i thought the hearts were the hp, as i dont see a healthbar for us, in any
+-- case i was referring to give us a hugge healthbar so i dont die instantly, max lives will only
+-- ever be three, and that's on easy mode, medium 2, hard 1"). Hearts are lives; health is its own
+-- bar now (client UI/HUD's HEALTH_BAR) and its own upgrade ("Health": 25 more a level).
+-- true: nobody ever has more hearts on a job than the truck's mode gives (Config.Modes' Lives:
+-- Easy 3, Medium 2, Hard 1). With HEARTS_FROM_ONE a regular player still starts a job with 1 and
+-- buys the rest, so a job's hearts are the smaller of 1 + their Second chance level and the
+-- mode's: the upgrade has two levels (the second and the third heart), on Medium only its first
+-- level counts and on Hard it adds none (its row in the store says so). A record that holds
+-- level 3 or 4 keeps its number and reads as the top. A tester with Config.TestUnlock on has the
+-- mode's full count without buying anything (3, 2 or 1: Config.TestLives is not read); what
+-- keeps a tester on their feet is Config.TestHealth. The truck's panel draws each mode's hearts
+-- again, as the most there are, and the HUD never draws more than three. (With HEARTS_FROM_ONE
+-- off as well, a job's hearts are the mode's for everyone and Second chance adds none.)
+-- `false`: the rule above this one exactly: with HEARTS_FROM_ONE 1 heart and four levels up to
+-- HeartsMax (5) whatever the mode, a tester's Config.TestLives (100, the HUD's "+95x"), and no
+-- hearts on the truck panel's mode buttons.
+Economy.LIVES_MODE_CAP = true
 -- The price audit (2026-12-15, the owner: "set standard prices for each weapon and upgrade and to
 -- buy bullets and whatever else such that the more op items will cost way more ... of course we'd
 -- want to make it a bit grindy", then: "but that's just so the game isn't broken or you dont get OP
@@ -115,7 +137,8 @@ Economy.PRICES_OWNER = true
 -- truck doesn't pull out at once: it waits ReviveWait seconds, counted down on the down screen,
 -- for anybody to pay; one of them back up and it stays, nobody and it leaves as it always did. A
 -- crew of one counts. A tester's hundred lives never run out and nobody is out in the town
--- brawl, so neither meets it. Server Career/Revive; Config.reviveFee is the rule both ends read.
+-- brawl, so neither meets it. (LIVES_MODE_CAP: a tester has the mode's hearts, runs out like
+-- anyone and meets it.) Server Career/Revive; Config.reviveFee is the rule both ends read.
 -- `false`: out of hearts is out till the truck's home, and the truck leaves as soon as the last
 -- of the crew is out, as it was.
 Economy.REVIVE_FEE = true
@@ -240,7 +263,10 @@ local UPGRADES: { [string]: { number } } = {
 	-- (HEARTS_FROM_ONE: four levels, the second, third, fourth and fifth heart. The first two are
 	-- the 2026-12-14 prices of its two levels; the fourth heart is a geared job, the fifth three.
 	-- The row's own old-scale list is Shared.Nights.Career's: 450, 1000, 2200, 4500.)
-	Lives = if Economy.HEARTS_FROM_ONE then { 2500, 8000, 25000, 75000 } else { 2500, 8000 }, -- 450, 1000
+	-- (LIVES_MODE_CAP: two levels again, the second and the third heart, at those first two prices.)
+	Lives = if Economy.HEARTS_FROM_ONE and not Economy.LIVES_MODE_CAP
+		then { 2500, 8000, 25000, 75000 }
+		else { 2500, 8000 }, -- 450, 1000
 	Armor = { 1000, 2500, 5000, 9000, 15000 }, -- 300, 600, 1000, 1600, 2400
 	Quiet = { 500, 1500, 4000 }, -- 140, 300, 600
 	Health = { 600, 1800, 4500 }, -- 160, 360, 700

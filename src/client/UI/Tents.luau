@@ -317,8 +317,19 @@ function Tents.init()
 
 	-- (Shared.Economy's HEARTS_FROM_ONE: hearts are bought at the truck's computer and every job
 	-- starts with one, so a mode gives none and its button draws none.)
-	local bought = Config.Economy.HEARTS_FROM_ONE == true
-	section(if bought then "MODE" else "MODE  ·  lives each", 20)
+	-- (Shared.Economy's LIVES_MODE_CAP, 2026-12-15, the owner: "max lives will only ever be three,
+	-- and that's on easy mode, medium 2, hard 1". The mode is the most hearts anyone has on the
+	-- job, so each button draws its hearts again, and the heading says what they are: the most,
+	-- since a regular player starts with one and buys up to them.)
+	local capped = Config.Economy.LIVES_MODE_CAP == true
+	local bought = Config.Economy.HEARTS_FROM_ONE == true and not capped
+	section(
+		if bought
+			then "MODE"
+			elseif capped and Config.Economy.HEARTS_FROM_ONE == true then "MODE  ·  max hearts"
+			else "MODE  ·  lives each",
+		20
+	)
 	local modes = row(21, 46)
 	for i, id in Config.ModeOrder do
 		local lives = Config.getMode(id).Lives or 1

@@ -1609,6 +1609,17 @@ local function buildShop()
 			c.status.Text = if top == 1
 				then (if lv > 0 then "Bought: yours for good" else "One level, kept for good")
 				else string.format("Level %d of %d", math.min(lv, top), top)
+			if u.id == "Lives" and Config.Economy.LIVES_MODE_CAP then
+				-- (Shared.Economy's LIVES_MODE_CAP: the truck's mode is the most hearts there are, so
+				-- the line says what this session's mode is and where that stops them.)
+				local mode = gs:GetAttribute("Difficulty")
+				local most = Config.getMode(mode).Lives or 1
+				c.status.Text ..= string.format(
+					"  ·  %s mode: %s at most",
+					tostring(mode or Config.DefaultMode),
+					if most == 1 then "1 heart" else most .. " hearts"
+				)
+			end
 			orderButton(c.button, u.prices[lv + 1], "MAXED")
 		end, function()
 			ordered(u.name, function()

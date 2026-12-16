@@ -359,7 +359,22 @@ Config.TestUnlock = true
 -- the Second chance upgrade's (one more a level) would give fewer (server Career/Upgrades.lives).
 -- The HUD draws five and writes the rest as a number (client UI/HUD: HEARTS_SHOWN). 0: a tester's
 -- lives are the game's own, like anyone's. Never read with TestUnlock off.
+-- (Not what they meant, the same day: "when i said 95 hearts, I THOUGHT THAT WAS THE HP". With
+-- Shared.Economy's LIVES_MODE_CAP on, as it is, this is not read either: a tester has the truck's
+-- mode's hearts, 3, 2 or 1, and TestHealth below is what they asked for. With that switch off
+-- this is a tester's lives again, exactly as above.)
 Config.TestLives = 100
+-- 2026-12-15, the owner: "i thought the hearts were the hp, as i dont see a healthbar for us, in
+-- any case i was referring to give us a hugge healthbar so i dont die instantly". With TestUnlock
+-- on, a tester's body in Career has this much health where a body has 100: every fresh body, full
+-- (the start of a session, getting back up, each morning at base), and the Health upgrade's 25 a
+-- level goes on top of it (server Career/Upgrades.applyHealth). The HUD's health bar shows it
+-- (client UI/HUD: HEALTH_BAR). What a bar this size keeps off: a fall, fire and a bite are plain
+-- numbers and it swallows twenty times as many; a blast or a beam takes its share of whatever
+-- bar there is, so those are as they were; an arrest and a monster's catch aren't health at all.
+-- A regular player, and everyone in a town brawl, has the body's 100 and the upgrade, as ever.
+-- 0 or nil: a tester's health is the game's own, like anyone's. Never read with TestUnlock off.
+Config.TestHealth = 2000
 -- With TestUnlock off, in Studio: the session starts from an EMPTY record, as a brand-new player's
 -- does (the flashlight and Config.StartingCoins, or TestCoins if that's more), and none of it is
 -- saved: the tester's real record is neither read nor written. Without this a Studio session of the

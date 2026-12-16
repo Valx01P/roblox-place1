@@ -2161,9 +2161,13 @@ local UPGRADES = {
 		noise = 0.2, -- footstep noise off a level (CareerNoiseMult: 0.4 at the top)
 	},
 	{
+		-- (2026-12-15, the owner: "you can buy more hp". This is what buys it, so it says so: it was
+		-- "Conditioning", "Twenty-five more health a level.", and the comments elsewhere still call
+		-- it Conditioning. The id, the saved key and the numbers are as they were. The bar it speaks
+		-- of is client UI/HUD's HEALTH_BAR, which gets longer with each level.)
 		id = "Health",
-		name = "Conditioning",
-		desc = "Twenty-five more health a level.",
+		name = "More health",
+		desc = "More HP: 25 more health a level on your health bar. 100 to start, 175 at the top.",
 		prices = { 160, 360, 700 },
 		health = 25, -- MaxHealth a level, over the body's 100
 	},
@@ -2245,11 +2249,28 @@ if Economy.HEARTS_FROM_ONE then
 	-- Economy's HEARTS_FROM_ONE: a job starts with one heart and this buys the other four, so it has
 	-- four levels where it had two. Its first two prices are the row's own; server Career/Upgrades.
 	-- lives counts the hearts.)
+	-- (The same day: "you cant buy more than 3 lives per the game ... max lives will only ever be
+	-- three, and that's on easy mode, medium 2, hard 1". Shared.Economy's LIVES_MODE_CAP: the
+	-- truck's mode is the most hearts there are, so this is two levels again, its own two prices,
+	-- and its line says where it stops. A record's level 3 or 4 reads as the top: the store's
+	-- "Level 2 of 2", MAXED.)
 	for _, u in UPGRADES do
-		if u.id == "Lives" then
+		if u.id == "Lives" and Economy.LIVES_MODE_CAP then
+			u.desc = "One more heart on every job: one more time you can go down and get back up. "
+				.. "You start a job with one. The truck's mode is the most you can have: 3 on Easy, "
+				.. "2 on Medium, 1 on Hard, where this adds none."
+		elseif u.id == "Lives" then
 			u.prices = { 450, 1000, 2200, 4500 }
 			u.desc = "One more heart on every job. You start a job with one; each level adds one, up to "
 				.. "five. A heart is one more time you can go down and get back up."
+		end
+	end
+elseif Economy.LIVES_MODE_CAP then
+	-- (LIVES_MODE_CAP without HEARTS_FROM_ONE: a job's hearts are the mode's, and nothing adds to them.)
+	for _, u in UPGRADES do
+		if u.id == "Lives" then
+			u.desc = "The truck's mode sets your hearts on a job: 3 on Easy, 2 on Medium, 1 on Hard. "
+				.. "This adds none."
 		end
 	end
 end
