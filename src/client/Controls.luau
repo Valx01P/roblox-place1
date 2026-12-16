@@ -19,6 +19,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Audio = require(script.Parent.Audio)
 local Avatar = require(script.Parent.Avatar)
+local Dodge = require(script.Parent.Dodge) -- (the dodge roll: a second press of jump in the air, Config.DodgeRoll)
 
 local Controls = {}
 Controls.stamina = 1
@@ -308,6 +309,7 @@ end
 
 function Controls.init()
 	bind()
+	Dodge.init({ Controls = Controls })
 	player:GetAttributeChangedSignal("Status"):Connect(function()
 		if not canMove() then
 			setWinding(false)
@@ -411,10 +413,16 @@ function Controls.init()
 		if Controls.pace and speed > 0 then
 			speed = Controls.pace() or speed -- (held fast or hidden, speed 0: that stands)
 		end
+		-- (Mid dodge roll, client/Dodge: the burst's own pace, so the legs don't pull against it,
+		-- and no jump till it's over.)
+		local roll = Dodge.pace()
+		if roll and speed > 0 then
+			speed = roll
+		end
 		h.WalkSpeed = speed
 		-- (Career's Spring heels: CareerJumpHeight, set by server Career/Upgrades on a job night.)
 		local jumpUp = tonumber(player:GetAttribute("CareerJumpHeight")) or 0
-		if crouching or snared then
+		if crouching or snared or Dodge.isRolling() then
 			h.JumpHeight = 0
 		elseif tonic then
 			-- (over an estate wall, up to a first-floor sill)

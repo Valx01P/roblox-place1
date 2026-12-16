@@ -26,6 +26,9 @@
 --     (Config.Punch.Swing seconds: cocked, out, back). A gun is held in both hands down the look
 --     (the rifle shouldered, the pistol at arm's length) and kicks up with each shot (Avatar.kick,
 --     from client/Gun). Ragdolled players are left limp.
+--   • The dodge roll (Config.DodgeRoll): a tucked forward turn, once round over Config.Dodge.Time,
+--     on the replicated `Rolls` counter (your own from the press: Avatar.roll). Your own body in
+--     first person ducks instead, and the eye with it: the camera never turns.
 -- All poses are written to the joints' Transform in Stepped, after the Animator, so they layer
 -- over the player's own avatar animations without needing uploaded animation assets. Works with
 -- classic Motor6D rigs and the newer AnimationConstraint avatar joints.
@@ -49,6 +52,7 @@ local predictedLowAt = 0
 local predictedEquip: string? = nil
 local predictedEquipAt = 0
 local SWING_TIME = 0.32 -- (shorter than the bat's cooldown allows: a spammed swing still reads)
+local ROLL = Config.Dodge -- (the dodge roll's numbers: its Time is the turn's)
 local getCrouch: () -> boolean = function()
 	return false
 end
@@ -96,6 +100,10 @@ type Rig = {
 	kickStart: number,
 	leftPosed: boolean,
 	rightPosed: boolean,
+	rollStart: number, -- os.clock() their dodge roll began
+	rolls: number, -- their `Rolls` counter, as last seen
+	rollPosed: boolean,
+	rollDip: number, -- studs your own eye is ducked this frame, mid-roll in first person
 	camInRoot: Vector3?, -- your own camera in your root's space, taken at render (see viewEye)
 }
 
@@ -524,6 +532,10 @@ local function track(p: Player, character: Model)
 		kickStart = -10,
 		leftPosed = false,
 		rightPosed = false,
+		rollStart = -10,
+		rolls = tonumber(p:GetAttribute("Rolls")) or 0,
+		rollPosed = false,
+		rollDip = 0,
 	}
 	indexRig(rig)
 	rigs[character] = rig
@@ -845,6 +857,75 @@ local function viewEye(rig: Rig, pitch: number): CFrame?
 	return CFrame.new(root.CFrame * rig.camInRoot) * facing * CFrame.Angles(pitch, 0, 0) * EYE_FROM_CAMERA
 end
 
+-- The dodge roll (Config.DodgeRoll) ----------------------------------------------------------
+-- `u`: 0..1 through it. Tucked (knees to the chest, back curled, chin down, arms round the
+-- shins) and turned once forward about the middle of the tuck, the body let down so the ball it
+-- makes rolls along the ground and not over it. All of it is the Root joint's and the limbs': the
+-- root part never turns, so neither does the body's physics or anybody's camera. Each joint is
+-- eased from wherever this frame's pose left it (`k`: in over the first of the roll, out over the
+-- last), so it comes out of and goes back into whatever they were doing.
+-- `duck`: your own body in first person. No turn: the legs fold as in a crouch, the body comes
+-- down by what that takes (rig.rollDip: the eye comes down with it, in the render step) and the
+-- arms stay on whatever they hold.
+local ROLL_PIVOT = 0.55 -- studs over the hips the tuck turns about (for hips 2 studs up)
+local ROLL_RADIUS = 1.35 -- ...and how high that middle rides over the ground
+local function mixT(rig: Rig, name: string, cf: CFrame, k: number)
+	local j = rig.joints[name]
+	if j and j.Parent then
+		j.Transform = j.Transform:Lerp(cf, k)
+	end
+end
+
+local function rollPose(rig: Rig, u: number, duck: boolean)
+	rig.rollPosed = true
+	rig.legsPosed = true -- (the crouch's own reset puts the legs back after)
+	local k = math.clamp(math.min(u / 0.18, (1 - u) / 0.22), 0, 1)
+	k = k * k * (3 - 2 * k)
+	if duck then
+		local c = k * ROLL.Duck
+		local a, b = CROUCH_HIP, CROUCH_KNEE
+		mixT(rig, "LeftHip", CFrame.Angles(a, 0, -0.05), c)
+		mixT(rig, "RightHip", CFrame.Angles(a, 0, 0.05), c)
+		mixT(rig, "LeftKnee", CFrame.Angles(-b, 0, 0), c)
+		mixT(rig, "RightKnee", CFrame.Angles(-b, 0, 0), c)
+		mixT(rig, "LeftAnkle", CFrame.Angles(b - a, 0, 0), c)
+		mixT(rig, "RightAnkle", CFrame.Angles(b - a, 0, 0), c)
+		mixT(rig, "Waist", CFrame.Angles(-0.32, 0, 0), c)
+		local drop = rig.thigh * (1 - math.cos(CROUCH_HIP)) + rig.shin * (1 - math.cos(CROUCH_KNEE - CROUCH_HIP))
+		rig.rollDip = drop * c
+		setT(rig, "Root", CFrame.new(0, -rig.rollDip, 0))
+		return
+	end
+	rig.rollDip = 0
+	rig.leftPosed, rig.rightPosed = true, true -- (the arms' own resets put them back after)
+	local size = math.clamp(rig.baseHip / 2, 0.5, 2)
+	local mid = Vector3.new(0, ROLL_PIVOT * size, 0)
+	local lower = math.max(0, rig.baseHip + (ROLL_PIVOT - ROLL_RADIUS) * size) * k
+	local round = (u * 0.7 + u * u * (3 - 2 * u) * 0.3) * math.pi * 2
+	local root = rig.joints.Root
+	if root and root.Parent then
+		root.Transform = CFrame.new(0, -lower, 0)
+			* CFrame.new(mid)
+			* CFrame.Angles(-round, 0, 0)
+			* CFrame.new(-mid)
+			* root.Transform:Lerp(CFrame.identity, k)
+	end
+	mixT(rig, "LeftHip", CFrame.Angles(1.9, 0, -0.06), k)
+	mixT(rig, "RightHip", CFrame.Angles(1.9, 0, 0.06), k)
+	mixT(rig, "LeftKnee", CFrame.Angles(-2.2, 0, 0), k)
+	mixT(rig, "RightKnee", CFrame.Angles(-2.2, 0, 0), k)
+	mixT(rig, "LeftAnkle", CFrame.Angles(0.3, 0, 0), k)
+	mixT(rig, "RightAnkle", CFrame.Angles(0.3, 0, 0), k)
+	mixT(rig, "Waist", CFrame.Angles(-0.6, 0, 0), k)
+	mixT(rig, "Neck", CFrame.Angles(-0.5, 0, 0), k)
+	mixT(rig, "LeftShoulder", CFrame.Angles(0.95, 0, -0.12), k)
+	mixT(rig, "RightShoulder", CFrame.Angles(0.95, 0, 0.12), k)
+	mixT(rig, "LeftElbow", CFrame.Angles(1.25, 0, 0), k)
+	mixT(rig, "RightElbow", CFrame.Angles(1.25, 0, 0), k)
+	mixT(rig, "LeftWrist", CFrame.identity, k)
+	mixT(rig, "RightWrist", CFrame.identity, k)
+end
+
 -- Pose (Stepped: after the Animator, before physics) ---------------------------------------
 local function pose(rig: Rig, dt: number)
 	local isLocal = rig.player == player
@@ -1017,6 +1098,25 @@ local function pose(rig: Rig, dt: number)
 		if math.abs(rig.humanoid.HipHeight - target) > 0.01 then
 			rig.humanoid.HipHeight = target
 		end
+	end
+	-- The dodge roll: their Rolls counter ticked up (your own began at the press: Avatar.roll).
+	local rolls = tonumber(rig.player:GetAttribute("Rolls")) or 0
+	if rolls ~= rig.rolls then
+		rig.rolls = rolls
+		if not isLocal or os.clock() - rig.rollStart > ROLL.Time then
+			rig.rollStart = os.clock()
+		end
+	end
+	-- (RollHold: Studio's `night career dodge hold`, the body held part-way round for a picture.)
+	local held = rig.player:GetAttribute("RollHold")
+	local u = if typeof(held) == "number" then held else (os.clock() - rig.rollStart) / ROLL.Time
+	if Config.DodgeRoll and active and not limp and u >= 0 and u < 1 then
+		rollPose(rig, u, isLocal and Avatar.isFirstPerson())
+	elseif rig.rollPosed then
+		rig.rollPosed = false
+		rig.rollDip = 0
+		setT(rig, "Root", CFrame.identity)
+		setT(rig, "Neck", CFrame.identity)
 	end
 end
 
@@ -1256,6 +1356,25 @@ function Avatar.kick(p: Player)
 	for _, rig in rigs do
 		if rig.player == p then
 			rig.kickStart = os.clock()
+		end
+	end
+end
+
+-- Your own dodge roll (client/Dodge): the turn starts at the press instead of waiting for the
+-- server's counter.
+function Avatar.roll()
+	for _, rig in rigs do
+		if rig.player == player then
+			rig.rollStart = os.clock()
+		end
+	end
+end
+
+-- ...and it was cut short (something held you, or the server said no): the turn ends with it.
+function Avatar.rollStop()
+	for _, rig in rigs do
+		if rig.player == player then
+			rig.rollStart = -10
 		end
 	end
 end
@@ -1656,9 +1775,10 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 					else
 						aimPull = nil
 					end
+					-- (Mid dodge roll in first person the eye ducks with the body: rollDip, 0 otherwise.)
 					rig.humanoid.CameraOffset = if rig.humanoid.SeatPart
 						then SEATED_EYE
-						elseif Avatar.isFirstPerson() then Vector3.new(0, 0, -0.35)
+						elseif Avatar.isFirstPerson() then Vector3.new(0, -rig.rollDip, -0.35)
 						elseif shoulder then SHOULDER
 						else Vector3.zero
 				end
