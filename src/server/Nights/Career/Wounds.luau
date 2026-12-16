@@ -218,6 +218,21 @@ local function die(p: Player, cause: string)
 		p.DisplayName .. (if cause == "Bled out" then " bled out." else " was " .. lowerFirst(cause) .. ".")
 	)
 	h.Health = 0
+	-- (Seen 2026-12-15, once in two tries on a tester's bar: a body under full health has the
+	-- character's own regeneration ticking, once a second, and a tick before the death was seen
+	-- lifted the 0 again. The card had come up, no heart came off, and they stood there shot and
+	-- alive with their health growing back. Career/Cops' arrest met the same tick on 2026-12-14
+	-- and holds its 0; so does this, till the death is taken.)
+	local body = p.Character
+	task.spawn(function()
+		for _ = 1, 30 do
+			task.wait()
+			if not h.Parent or p.Character ~= body or p:GetAttribute("Status") ~= "Alive" then
+				return
+			end
+			h.Health = 0
+		end
+	end)
 end
 
 -- Nobody left on their feet: the downed don't get up.
