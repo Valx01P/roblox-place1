@@ -195,6 +195,11 @@ Limits on content:
   RobloxStudio <file>`: it stops at the start page. `qa.sh` runs Studio's own binary on the file
   instead (`-localPlaceFile <file> -task EditFile`), which is also how to open a build for the
   owner to play.
+- In Studio 0.751 the movement keys (W, the arrows) sent through the bridge do not move a
+  player, and a script's `Humanoid.Jump = true` does not jump (2026-12-16). Space, M and the
+  other keys the game binds still work. Put the player somewhere from the server
+  (`Character:PivotTo`), and on the scooter hold the throttle and Shift with
+  `night career scooter "press gas <s> shift <s> unshift <s> let"`.
 - `assets/CreatorStore.rbxm` is written only by Studio (`tools/studio/rbxm_export.py`); reading
   it with lune is fine.
 - Publishing an asset from Studio's scripts is not available, and Open Cloud calls through the

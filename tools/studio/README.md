@@ -78,6 +78,9 @@ there are no doubled templates to clear (step 6).
   `"right"`), `scrollUp`, `scrollDown` and `wait`. A target given as `instance_path` starts with
   `LocalPlayer.`, `game.` or `Workspace.`, for example `LocalPlayer.PlayerGui.CareerBag.Bag.Slot3`.
 - **Keys in a playtest**: `studio.py user_keyboard_input '{"datamodel_type":"Client","actions":[{"action":"keyDown","key_code":"W"},{"action":"wait","wait_time_ms":4000},{"action":"keyUp","key_code":"W"}]}'`.
+  Since Studio 0.751 (2026-12-16) the movement keys (W, A, S, D, the arrows) sent this way no
+  longer move the player; Space and the keys the game binds itself still work. Move the player
+  from the server instead (`Character:PivotTo` through `studio.py lua Server`).
   `VirtualInputManager` is closed to scripts there; for the hotbar and the mouse button use the
   game's own hook, `dbg.py night career hotbarkey page|1..0|away|use|e|light|hold<N>`
   (a square's own key again, or `away`, puts the item away: empty hands).

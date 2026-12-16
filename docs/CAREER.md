@@ -7169,3 +7169,39 @@ switch.
   and a gun already owned "not on Robux sale"; a 299 receipt with no order paid $100,000 and a
   12 receipt $10,000. Console clean. Not seen: a real Robux purchase (no products exist yet),
   the store's cards on screen, the switch off.
+- **2026-12-16. The scooter: Shift held is 60 mph.** The owner: "also if you press shift while
+  riding the scooter, you should be able to reach 60mph, its like the run for the scooter".
+  With Shift held (the stick's click on a pad) the most it does is 80 studs/s, 60 on the
+  speedo, where it was 67 and 50; let go and it eases back to 50. The camera opens a touch
+  wider past 50 (83 at 60). Nothing is spent on it (no stamina). The switch is
+  `SCOOTER_BOOST` in `src/shared/Nights/Career.luau`; the numbers are `BOOST` / `BOOST_TOP` in
+  `src/client/Nights/Career/Scooter.luau`. The server already took a rider's word up to its
+  `TOP × 1.2` (80.4), so it needed only a comment.
+  The lead's call: Shift was already the drift ("press shift while moving and it will drift in
+  your direction, so you can make sharp turns"), and it still is. One key now does both: 60
+  on the straight, and held in a turn it drifts, from the higher pace. The hint on the hotbar
+  and on the speedo reads "Shift: faster, in a turn a drift".
+  Seen by the lead (four checks pass, 214 files; own test window, a 600 stud straight of the
+  county road): throttle alone "now 50 mph … asking 67.0, doing 67.0 studs/s on Asphalt ×1.00",
+  with Shift "now 60 mph … asking 80.0, doing 80.0 studs/s", Shift let go "now 50 mph", "best
+  this ride 60 mph (80.0 studs/s)", "0 to 50 mph in 2.1 s"; the speedo's "60 MPH" and both
+  hints in a picture; console clean. The throttle and Shift were held by the test's hand
+  (`night career scooter "press gas 3.4 shift 2.6 unshift 2.4 let"`, new with this), because
+  in Studio 0.751 the movement keys sent through the bridge no longer move a player. Not
+  seen: the drift with the boost (it needs the steering keys), a real Shift key, a gamepad, a
+  phone (it has no drift button and so no boost), soft ground, two players.
+- **2026-12-16. Scooter tricks one after another keep you up.** The owner: "also make it so if
+  a player perpetually spams the scooter tricks in midair they can stay in air indefinitely,
+  just because its funny". Every trick started in the air now has its own second of being
+  held up and its own kick up (`TRICK_SPAM`, `SPAM_POP`, in
+  `src/client/Nights/Career/Scooter.luau`); before, a whole time off the ground shared one
+  second and only the first trick kicked. Off: as it was.
+  The lead's call: the kicks stop 6 studs over where the first trick began (`SPAM_RISE`), so
+  it stays up and bobs there instead of climbing without end. Without that it climbed 1.5
+  studs a second for as long as Space was pressed (seen: 12 to 47 studs in 24 s, then a fall
+  too hard to ride out and a throw). `SPAM_RISE = math.huge` is that again.
+  Seen by the lead (own test window, the real Space key tapped every 0.15 s for 22 s): up from
+  12.7 to 17.1 studs in the first 3 s, then between 17.0 and 17.7 for the next 20 s, and when
+  the taps stopped back on the road and still riding ("last: on", "tricks 81"); console
+  clean. Not seen: off a roof, at speed, a wall kick in the middle of it, what other players
+  see, the switch off.
