@@ -155,7 +155,7 @@ Config.Dodge = {
 	Keep = 0.25, -- seconds a second press that came before your feet had left the ground still counts
 	Confirm = 0.35, -- seconds your own roll goes on without the server's yes before it stops
 	Tap = 0.2, -- seconds since a phone's jump button last asked: a new press of it (the scooter's rule)
-	Duck = 0.85, -- your own view in first person: how far into a crouch the body and the eye duck, and no turn
+	Duck = 0.85, -- your own view in first person: how deep the body squats and the eye ducks with it (this: about a stud; 0: not at all). No turn
 }
 
 -- Flashlight -----------------------------------------------------------------

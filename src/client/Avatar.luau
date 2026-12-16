@@ -864,11 +864,14 @@ end
 -- root part never turns, so neither does the body's physics or anybody's camera. Each joint is
 -- eased from wherever this frame's pose left it (`k`: in over the first of the roll, out over the
 -- last), so it comes out of and goes back into whatever they were doing.
--- `duck`: your own body in first person. No turn: the legs fold as in a crouch, the body comes
--- down by what that takes (rig.rollDip: the eye comes down with it, in the render step) and the
--- arms stay on whatever they hold.
-local ROLL_PIVOT = 0.55 -- studs over the hips the tuck turns about (for hips 2 studs up)
-local ROLL_RADIUS = 1.35 -- ...and how high that middle rides over the ground
+-- `duck`: your own body in first person. No turn: the legs fold into a squat deeper than the
+-- crouch's, the body comes down by what that takes (rig.rollDip: the eye comes down with it, in
+-- the render step) and the arms stay on whatever they hold. In and out slower than the turn's.
+-- (For hips 2 studs up:) the middle of the tuck from the hips, up and ahead of the spine (the
+-- knees, the chest and the head are all in front of it)...
+local ROLL_PIVOT = Vector3.new(0, 0.55, -0.5)
+local ROLL_RADIUS = 1.5 -- ...and how high that middle rides over the ground
+local DUCK_HIP, DUCK_KNEE = 1.7, 3.0 -- radians at Config.Dodge.Duck 1: knees up, heels in
 local function mixT(rig: Rig, name: string, cf: CFrame, k: number)
 	local j = rig.joints[name]
 	if j and j.Parent then
@@ -882,25 +885,26 @@ local function rollPose(rig: Rig, u: number, duck: boolean)
 	local k = math.clamp(math.min(u / 0.18, (1 - u) / 0.22), 0, 1)
 	k = k * k * (3 - 2 * k)
 	if duck then
-		local c = k * ROLL.Duck
-		local a, b = CROUCH_HIP, CROUCH_KNEE
-		mixT(rig, "LeftHip", CFrame.Angles(a, 0, -0.05), c)
-		mixT(rig, "RightHip", CFrame.Angles(a, 0, 0.05), c)
-		mixT(rig, "LeftKnee", CFrame.Angles(-b, 0, 0), c)
-		mixT(rig, "RightKnee", CFrame.Angles(-b, 0, 0), c)
-		mixT(rig, "LeftAnkle", CFrame.Angles(b - a, 0, 0), c)
-		mixT(rig, "RightAnkle", CFrame.Angles(b - a, 0, 0), c)
-		mixT(rig, "Waist", CFrame.Angles(-0.32, 0, 0), c)
-		local drop = rig.thigh * (1 - math.cos(CROUCH_HIP)) + rig.shin * (1 - math.cos(CROUCH_KNEE - CROUCH_HIP))
-		rig.rollDip = drop * c
+		local kd = math.clamp(math.min(u / 0.3, (1 - u) / 0.35), 0, 1)
+		kd = kd * kd * (3 - 2 * kd)
+		local c = kd * ROLL.Duck
+		local a, b = DUCK_HIP * c, DUCK_KNEE * c
+		mixT(rig, "LeftHip", CFrame.Angles(a, 0, -0.05 * c), kd)
+		mixT(rig, "RightHip", CFrame.Angles(a, 0, 0.05 * c), kd)
+		mixT(rig, "LeftKnee", CFrame.Angles(-b, 0, 0), kd)
+		mixT(rig, "RightKnee", CFrame.Angles(-b, 0, 0), kd)
+		mixT(rig, "LeftAnkle", CFrame.Angles(b - a, 0, 0), kd)
+		mixT(rig, "RightAnkle", CFrame.Angles(b - a, 0, 0), kd)
+		mixT(rig, "Waist", CFrame.Angles(-0.5 * c, 0, 0), kd)
+		rig.rollDip = rig.thigh * (1 - math.cos(a)) + rig.shin * (1 - math.cos(b - a))
 		setT(rig, "Root", CFrame.new(0, -rig.rollDip, 0))
 		return
 	end
 	rig.rollDip = 0
 	rig.leftPosed, rig.rightPosed = true, true -- (the arms' own resets put them back after)
 	local size = math.clamp(rig.baseHip / 2, 0.5, 2)
-	local mid = Vector3.new(0, ROLL_PIVOT * size, 0)
-	local lower = math.max(0, rig.baseHip + (ROLL_PIVOT - ROLL_RADIUS) * size) * k
+	local mid = ROLL_PIVOT * size
+	local lower = math.max(0, rig.baseHip + (ROLL_PIVOT.Y - ROLL_RADIUS) * size) * k
 	local round = (u * 0.7 + u * u * (3 - 2 * u) * 0.3) * math.pi * 2
 	local root = rig.joints.Root
 	if root and root.Parent then
@@ -916,8 +920,8 @@ local function rollPose(rig: Rig, u: number, duck: boolean)
 	mixT(rig, "RightKnee", CFrame.Angles(-2.2, 0, 0), k)
 	mixT(rig, "LeftAnkle", CFrame.Angles(0.3, 0, 0), k)
 	mixT(rig, "RightAnkle", CFrame.Angles(0.3, 0, 0), k)
-	mixT(rig, "Waist", CFrame.Angles(-0.6, 0, 0), k)
-	mixT(rig, "Neck", CFrame.Angles(-0.5, 0, 0), k)
+	mixT(rig, "Waist", CFrame.Angles(-0.75, 0, 0), k)
+	mixT(rig, "Neck", CFrame.Angles(-0.65, 0, 0), k)
 	mixT(rig, "LeftShoulder", CFrame.Angles(0.95, 0, -0.12), k)
 	mixT(rig, "RightShoulder", CFrame.Angles(0.95, 0, 0.12), k)
 	mixT(rig, "LeftElbow", CFrame.Angles(1.25, 0, 0), k)

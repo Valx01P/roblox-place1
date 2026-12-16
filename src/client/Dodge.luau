@@ -15,8 +15,9 @@
 --     and nothing with a panel up or a text box in hand. The server has the last word: it gets
 --     "Dodge", and its yes is your attribute `Rolls` ticking up. The roll starts at the press all
 --     the same; one the server hasn't answered in Config.Dodge.Confirm seconds stops there.
---   • The burst: Config.Dodge.Time seconds along the way you were going (the humanoid's move
---     direction; standing still, the way your body faces), flat out at Config.Dodge.Speed and
+--   • The burst: Config.Dodge.Time seconds along the way you were going (where you're steering:
+--     the humanoid's move direction; steering nowhere, the way you're moving, if you are; standing
+--     still, the way your body faces), flat out at Config.Dodge.Speed and
 --     down to a walk over the last of it. Only along the ground: what's up and down is left to
 --     gravity, so a roll neither holds you up nor cancels a fall. Each step, before the physics,
 --     your root's flat velocity is set and the humanoid is told the same way at the same pace
@@ -51,6 +52,7 @@ local MARGIN = 0.1 -- seconds over the server's cooldown before asking again (th
 local QUICK = 0.2 -- seconds: a press this soon after the last came before the jump had begun
 local AHEAD = 1.4 -- studs past a step's travel the way ahead is looked at
 local CHEST = 0.9 -- the radius of that look, at the root's height
+local GOING = 4 -- studs a second along the ground: slower than this with nothing steered is standing
 
 type Roll = {
 	t0: number,
@@ -153,6 +155,17 @@ local function flat(v: Vector3): Vector3?
 	return if f.Magnitude > 0.1 then f.Unit else nil
 end
 
+-- The way you're going: where you steer; steering nowhere, the way you're moving (a walk the
+-- game gave you, or whatever threw you); standing, the way your body faces.
+local function heading(h: Humanoid, root: BasePart): Vector3
+	local v = root.AssemblyLinearVelocity
+	local going = Vector3.new(v.X, 0, v.Z)
+	return flat(h.MoveDirection)
+		or (if going.Magnitude > GOING then going.Unit else nil)
+		or flat(root.CFrame.LookVector)
+		or Vector3.new(0, 0, -1)
+end
+
 local function stop()
 	local r = rolling
 	if not r then
@@ -198,7 +211,7 @@ local function try(): boolean
 	if cannot(h, root) or (deps and deps.Controls.isMenuOpen()) or UserInputService:GetFocusedTextBox() then
 		return false
 	end
-	start(flat(h.MoveDirection) or flat(root.CFrame.LookVector) or Vector3.new(0, 0, -1), true)
+	start(heading(h, root), true)
 	Net.Request:FireServer("Dodge")
 	return true
 end
@@ -294,13 +307,7 @@ local function onRolls()
 		return
 	end
 	local way = player:GetAttribute("RollWay")
-	start(
-		(if typeof(way) == "Vector3" then flat(way) else nil)
-			or flat(h.MoveDirection)
-			or flat(root.CFrame.LookVector)
-			or Vector3.new(0, 0, -1),
-		false
-	)
+	start((if typeof(way) == "Vector3" then flat(way) else nil) or heading(h, root), false)
 end
 
 local function watch(c: Model)

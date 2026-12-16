@@ -283,7 +283,7 @@ local function report(p: Player): string
 		refused,
 		if refused > 0 then " (" .. refusedBy .. ")" else "",
 		if h then string.format("%.0f / %.0f", h.Health, h.MaxHealth) else "none",
-		cannot(p) or "may roll"
+		if w and now < w.untilT then "rolling" elseif wait > 0 then "cooldown" else (cannot(p) or "may roll")
 	)
 end
 
