@@ -33,6 +33,7 @@ Game.Tents = require(Server.Tents)
 Game.Bystanders = require(Server.Bystanders) -- harmless locals to bonk (nights spawn them)
 Game.Gun = require(Server.Gun) -- the shop's pistol and rifle (Config.Guns)
 Game.FreeCar = require(Server.Vehicles.FreeCar) -- drivable cars (nights spawn them)
+Game.Dodge = require(Server.Dodge) -- the dodge roll: who may, and the window nothing lands in (Config.DodgeRoll)
 
 Game.Data.init()
 Game.Survivors.init(Game)
@@ -44,6 +45,7 @@ Game.Search.init(Game)
 Game.Bystanders.init(Game)
 Game.Gun.init(Game)
 Game.FreeCar.init(Game) -- (run-overs: Items / Bystanders / Minions / Monster)
+Game.Dodge.init(Game)
 Game.Nights.init(Game) -- builds the nights' maps (Server.Map built the lobby)
 Game.Round.init(Game)
 Game.Party.init(Game) -- teleports; a party (reserved) server starts its night once everyone's in
@@ -87,6 +89,8 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b, c)
 		Game.Data.setBrightness(player, a) -- (client/Brightness: their setting, saved with the coins)
 	elseif action == "PoliceMusic" then
 		Game.Data.setPoliceMusicOff(player, a == false) -- (client Career/Heat's switch: true on, false off)
+	elseif action == "Dodge" then
+		Game.Dodge.request(player) -- (client/Dodge: a second press of jump in the air)
 	elseif action == "Drive" then
 		-- Night-specific input (Career's requests all come this way): the night module handles it.
 		local night = Game.Round.night()

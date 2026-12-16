@@ -131,6 +131,33 @@ Config.WindingSpeed = 5
 Config.StaminaRegenDelay = 1.2 -- seconds after sprinting stops before stamina refills
 Config.StaminaRegenRate = 0.6 -- fraction of drain speed
 
+-- The dodge roll (2026-12-16, the owner: "okay one other feature that would be cool, is if a
+-- player, when they press space to jump, and then they press space again, they go into a dodge
+-- roll animation, and they cant be hit in this state and they quickly move forward in whatever
+-- direction they were going to complete the dodge"). In the air from a jump, a second press of
+-- jump (Space, a pad's A, a phone's jump button) is a roll: a burst along the way you were going
+-- (the way you face, standing still), a tucked forward turn everyone sees, and for as long as it
+-- lasts nothing lands on you. The client asks ("Dodge") and moves its own body (client/Dodge);
+-- the server says yes or no, opens the window and keeps the cooldown (server/Dodge: who may, what
+-- a window refuses, `night career dodge`); client/Avatar turns the body. No stamina is spent.
+-- `false`: none of it. A second press of jump in the air does nothing, as before: no key is
+-- bound, no request is answered, no window ever opens, so every hit lands exactly as it did, and
+-- `night career dodge` says it's off.
+Config.DodgeRoll = true
+-- ...and its numbers, all of them:
+Config.Dodge = {
+	Time = 0.5, -- seconds a roll lasts: the burst, the turn, and the window nothing lands in
+	Speed = 36, -- studs/s along the ground at its fastest (a run is 20)...
+	Ease = 0.45, -- ...held for the first of it, then down to a walk's pace over this last share of Time
+	Cooldown = 1, -- seconds from a roll's end before the next may start (the server's to say)
+	Whoosh = 0.16, -- how loud its whoosh is (Sounds.Swing; the bat's is 0.3)...
+	WhooshPitch = 0.8, -- ...and its pitch
+	Keep = 0.25, -- seconds a second press that came before your feet had left the ground still counts
+	Confirm = 0.35, -- seconds your own roll goes on without the server's yes before it stops
+	Tap = 0.2, -- seconds since a phone's jump button last asked: a new press of it (the scooter's rule)
+	Duck = 0.85, -- your own view in first person: how far into a crouch the body and the eye duck, and no turn
+}
+
 -- Flashlight -----------------------------------------------------------------
 Config.BatteryMax = 100
 Config.WindRatePerSec = 10 -- battery % gained per second while holding B (loud: batteries beat it)

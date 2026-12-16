@@ -479,6 +479,7 @@ end
 Night.debug = {}
 local d = Night.debug
 Upgrades.debug(d) -- (career gear all|reset)
+require(script.Parent.Parent.Dodge).debug(d) -- (career dodge [state | roll | numbers]: server/Dodge, the engine's own)
 each("debug", d)
 for _, name in PARTS do -- (a part's `debug` may be a table of helpers instead)
 	local m = mods[name]
