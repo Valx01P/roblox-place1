@@ -34,10 +34,17 @@ Last reviewed: 2026-12-16.
 - **Publishing is the owner's click.** They asked for the game to be published for a test with
   friends (2026-12-15), but the Studio bridge cannot publish. The lead gets `master` ready and
   says so; the owner opens Place1, connects Rojo and uses File, Publish to Roblox.
-- **The owner tests with everything in hand.** "give that to us by default for testing":
-  `Config.TestUnlock`, `Config.TestCoins`, `Config.TestFresh` in `src/shared/Config.luau`. A
-  real new player starts with the flashlight and $200. A tester also has a 2,000 health bar
-  (`Config.TestHealth`), not extra lives: "give us a hugge healthbar so i dont die instantly".
+- **The owner plays as a regular player, on a record that is theirs (2026-12-16).** "set it
+  up so i have the default starting player configs, and none of the unlocks ... save whatever
+  i buy ... i dont want my progress overwritten". `Config.TestUnlock`, `Config.TestCoins` and
+  `Config.TestFresh` are off and stay off in what is pushed: a new player starts with the
+  flashlight and $200. Never push a change that hands the owner anything, resets a record or
+  drops a saved key. A session a test switch touched is never saved
+  (`Config.TestNeverSaved`).
+- **Progress is saved only where there is a data store:** the place on Roblox opened in
+  Studio (Place1, with Studio Access to API Services on) and a live server. A local file
+  saves nothing and says so on the screen. Test windows are local files and must stay so:
+  never open the owner's place on Roblox for a test.
 
 ### How the game should feel
 
@@ -69,6 +76,9 @@ Play:
 - Up to 4 players a game. A car seats 4, the helicopter 2, a moped 2.
 - Controls stay simple: one key for one thing, "as long as it says e you're good to go", a door
   always opens from the inside.
+- The lobby holds the flashlight and the bat only (2026-12-16): "no other loot in your
+  inventory, like before you enter a game with friends". What a player owns is on them at
+  base camp, and nothing is sold in the lobby.
 - Tab is a dodge roll (2026-12-16), from the ground or the air ("that way you can roll without"
   jumping first): a short burst the way you were going, and "they cant be hit in this state".
   The server opens that window, and a cooldown stops it being chained. The key over Tab frees
@@ -163,10 +173,15 @@ Limits on content:
 - Keep Studio processes few (six at once was the working limit on one machine), and close a
   test window when its job is done. Close only a process you started, by its own id.
 - Judge lighting with Studio's Quality Level at 21 (`README.md`).
+- A test window is a brand-new regular player. To test with everything in hand (every
+  weapon, endless rounds, $100,000, the 2,000 health bar), run `night career econ tester` in
+  it, or start it with `QA_TESTER=1 sh tools/studio/qa.sh <tree> <name>`. Don't turn
+  `Config.TestUnlock` on for it.
 - A local test place has no saves, and real purchases can't run in it
-  (`Config.RobuxStudioStandIn` stands in).
-- A live server differs from Studio: no debug hook, only the game's owner is a tester, no
-  Robux button until the Developer Products exist, and saves are real.
+  (`Config.RobuxStudioStandIn` stands in). `night career econ` prints how the session's load
+  went; `econ record`, `econ reload` and `econ load <json>` try a record without a data store.
+- A live server differs from Studio: no debug hook, no Robux button until the Developer
+  Products exist, and saves are real.
 
 ### Building a feature
 

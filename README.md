@@ -17,7 +17,9 @@ saved player data.
 2. Install the Rojo plugin in Roblox Studio (`rojo plugin install`, or from the Creator Store).
 3. Start the sync server: `rojo serve default.project.json`.
 4. In Studio, open the existing place **Place1**. Don't start a new place: the saved player
-   data belongs to this one.
+   data belongs to this one. For a playtest in Studio to keep its progress, turn on **Enable
+   Studio Access to API Services** once (Game Settings, Security). A place opened from a local
+   file has no data store: nothing in it is saved, and the game says so on the screen.
 5. In Studio: **Plugins** → **Rojo** → **Connect**.
 
 ## Daily loop

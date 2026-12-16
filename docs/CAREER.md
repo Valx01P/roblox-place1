@@ -7342,3 +7342,81 @@ switch.
   record that owns the skimmer keeping it, the cash paid out at base (+$2,480), and the
   switch off. Not seen: saves on a live server, two players. Left as it was: a tester is
   handed the skimmer but not Hacking, so a tester's perk does nothing till Hacking is bought.
+- **2026-12-16. The lobby holds the flashlight and the bat, nothing else.** The owner: "now
+  just ensure in the spawn, you only have the flashlight and bat, no other loot in your
+  inventory, like before you enter a game with friends". Before, the lobby's hotbar showed
+  every gun and perk a player owned and a dimmed square to buy each of the others. Now, while
+  a player's `Status` is `Lobby`, only the flashlight and the bat are on the hotbar and in
+  reach; what they own is on them again at base camp, where the store is. The server holds to
+  it too: `Items.has` refuses anything else in the lobby, and `Gun.buy` and `Gun.buyPerk`
+  answer "The store is at base camp." The switch is `Config.LobbyBare` in
+  `src/shared/Config.luau` (`Config.lobbyBare`, `Config.lobbyBars`; read by
+  `src/client/UI/Hotbar.luau`, `src/server/Items.luau`, `src/server/Gun.luau` and
+  `Config.gearOnSale`): off, the lobby's hotbar as it was.
+  The lead's call, for the owner to overrule: the bat is in the lobby only when it is theirs.
+  A new player still starts with the flashlight and $200 and buys the bat ($150 at the
+  store), as the owner asked on 2026-12-14 (`Config.BareStart`), so a brand-new player's
+  lobby hotbar is the flashlight alone.
+  Seen by the lead (own test window): a new player in the lobby with LIGHT alone and $200; a
+  gun and a perk asked for from the lobby by request, both refused with the line above and
+  the cash unchanged; on a job the bat, a pistol, the gun light and a crowbar bought, LIGHT,
+  BAT and PISTOL on the hotbar; back with `Status` `Lobby`, LIGHT and BAT only, the pistol
+  asked for by request and refused, 2 drew the bat; on the next job the pistol back on the
+  hotbar with its rounds; a session holding every weapon in the game, in the lobby, LIGHT and
+  BAT only; console clean. Not seen: the walk back through the HEAD HOME sign end to end
+  (the test's own debug commands overlapped; the rule reads `Status`, which that path sets),
+  two players, a gamepad, a phone, the switch off.
+- **2026-12-16. The owner plays as a regular player, and their record is kept.** The owner:
+  "also ensure what you unlock and whatever persists even once you leave the game, like your
+  unlocks and whatever, should be easy to track, and now that we're done testing the game,
+  just set it up so i have the default starting player configs, and none of the unlocks so i
+  can start testing the game if it's balanced and fair on my own, so start and set my stuff
+  like a regular player, and of course save whatever i buy and whatnot, i'll be testing this
+  for a bit and i dont want my progress overwritten if we can do that, since i'll need a long
+  play for this". In `src/shared/Config.luau` and `src/server/Data.luau`:
+  - The testing switches are off: `Config.TestUnlock = false`, `Config.TestCoins = 0`,
+    `Config.TestFresh = false`. Nobody is handed anything, in Studio or live; a Studio session
+    of the place on Roblox reads and writes the player's own record, as a live server does.
+    `TestHealth`, `TestLives` and `TestCareerPerks` are never read with `TestUnlock` off.
+  - Saving was already there and is unchanged: a record is written when a player leaves, every
+    150 s, at shutdown and after each purchase, and only for a player whose record was read.
+    Each save now also writes `SavedAt` (a new key; none renamed or dropped).
+  - `Config.TestNeverSaved`: a session that `TestUnlock` or `TestCoins` hands anything to is
+    read and never written. Before, such a session was saved with the test coins in it. So a
+    switch turned on again, by anyone, cannot put test money in a real record.
+  - `Config.OwnerFreshStart`: the first time the game's owner joins a session that is saved,
+    a record from the testing days (one with no `SavedAt`) is copied to its own key
+    (`u<id>_before_fresh_start`) and they start as a new player: $200, the flashlight,
+    nothing bought; brightness, the music setting and Robux receipts come along. If the copy
+    can't be written, nothing is reset and that session is not saved, so the next join tries
+    again. A record with `SavedAt` is never touched, so it happens once. Nobody else's record
+    is read by it.
+  - `Config.SaveNotice`: each player has an attribute `SaveState` ("saved", or "not saved:
+    <why>"), the Output window has a `[Data]` line saying the same, and a session that is
+    not saved says so once on the screen for 12 s (`src/client/Main.client.luau`; `HUD.notify`
+    takes a time). A saved session shows nothing.
+  - A test window no longer depends on the switches: `night career econ tester` (Studio's
+    debug hook; `Data.debugTester`, the attribute `TestTester` read by `isTester` in
+    `src/server/Nights/Career/Upgrades.luau`) makes that one session a tester's, with every
+    weapon, endless rounds, $100,000 (`Config.TestCoinsHook`) and the 2,000 health bar. It is
+    refused in a session that is saved. `QA_TESTER=1 sh tools/studio/qa.sh ...` runs it.
+  What a local Studio file cannot do: it has no data store, so nothing in it is ever saved
+  (it says so on the screen). Progress is kept in the place on Roblox (README: open Place1)
+  with Studio Access to API Services on in Game Settings, Security, and on a live server.
+  Seen by the lead (own test window, a local file): a new player, $200, flashlight, health
+  100, "a regular player", `SaveState` "not saved: this place has no data store (a local
+  file). Open the place from Roblox to keep progress" and the same line on the screen in a
+  picture; `econ reload` after buying a bat, a pistol, the gun light and a crowbar, "came
+  back the same"; `econ tester`, "a tester", 2000 / 2000 health, $100,000, every gun endless.
+  The load and save code run against a stand-in data store, patched into the test window
+  only and removed again (the two files byte-identical after): the owner over an old record
+  (250,000 coins, three guns, no `SavedAt`) started with $200 and no bat, the old record
+  under its own key, brightness, music setting and a receipt kept, and after buying the bat
+  the record written held 50 coins, the bat and `SavedAt`; the owner over a record with
+  `SavedAt` (777 coins, a pistol) loaded it as it was and wrote no copy; somebody else over
+  the old record kept all of it; the owner with no record started new and the first save
+  had `SavedAt`; with the copy made to fail, the old record in hand, "not saved", and no
+  write; with `TestUnlock` and `TestCoins` on over a real record, a tester's kit, a purchase
+  made, and no write at all. Console clean.
+  Not seen by anyone: a real data store (the place on Roblox with API access, or a live
+  server), two sessions in a row on one, two players.
