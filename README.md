@@ -7,8 +7,8 @@ weapons and perks. In the code the game is the mode `Career`; its contract is `d
 
 This repo used to hold a second game as well, a horror game (Night 1, Willow Creek Elementary).
 It was split out at tag `split-base` on 2026-12-13 and lives in
-https://github.com/Valx01P/roblox-horror. This repo keeps the Roblox place ("Place1") and its
-saved player data.
+https://github.com/Valx01P/nightmare-survival-simulator (`roblox-horror` until 2026-12-16).
+This repo keeps the Roblox place ("Place1") and its saved player data.
 
 ## First-time setup
 

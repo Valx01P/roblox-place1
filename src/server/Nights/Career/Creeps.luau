@@ -14,7 +14,8 @@
 --
 -- From the horror game's Night 1 (server/Nights/Night1/Creeps; before that the cut mine night's
 -- miners). When the two games were split, 2026-12-13 (tag split-base; the horror game is
--- https://github.com/Valx01P/roblox-horror), Night 1's own use of it (its kind "CaveCreep", the
+-- https://github.com/Valx01P/nightmare-survival-simulator), Night 1's own use of it (its kind
+-- "CaveCreep", the
 -- groups scattered through its woods, the big one calling more) went with that night; the def
 -- Career reads stayed here, unchanged.
 

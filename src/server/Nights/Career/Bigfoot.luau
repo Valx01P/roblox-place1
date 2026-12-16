@@ -4,7 +4,8 @@
 --
 -- These came from the horror game's Night 1 (server/Nights/Night1/Bigfoot: the big one in the
 -- woods, itself brought over from the cut camp night). When the two games were split, 2026-12-13
--- (tag split-base; the horror game is https://github.com/Valx01P/roblox-horror), that module's
+-- (tag split-base; the horror game is https://github.com/Valx01P/nightmare-survival-simulator),
+-- that module's
 -- brain, its arrival in the woods and its troll went with Night 1; the three tables Career read
 -- stayed here, unchanged.
 

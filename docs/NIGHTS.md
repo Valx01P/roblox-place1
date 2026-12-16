@@ -2,8 +2,9 @@
 
 > **2026-12-13: read this first.** This repo is now the robbing game only. `Config.Nights` is
 > `{ "Career" }`, and the game's own contract is `docs/CAREER.md`. Night 1 (Willow Creek
-> Elementary) moved to https://github.com/Valx01P/roblox-horror, which was split from this repo
-> at tag `split-base`. This file stays as the **engine contract**: the night registry, `Round`,
+> Elementary) moved to https://github.com/Valx01P/nightmare-survival-simulator, which was split
+> from this repo at tag `split-base`. This file stays as the **engine contract**: the night
+> registry, `Round`,
 > parties and modes, lives, the `Game.Nights` helpers, the monster profile, `Minions`, `Search`,
 > cutscenes, stealth and the debug hook all work as written below, and Career plugs into them.
 >

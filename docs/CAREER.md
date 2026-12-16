@@ -2,7 +2,8 @@
 
 **2026-12-13:** this is the whole game now. It began as the second level ("Night 2") of a horror
 game; that game (Night 1, Willow Creek Elementary) moved to
-https://github.com/Valx01P/roblox-horror, split from this repo at tag `split-base`. What was
+https://github.com/Valx01P/nightmare-survival-simulator, split from this repo at tag
+`split-base`. What was
 removed and what moved is in "The split" at the end of this file. Where the text below says
 "Night 2" or "the second level", or points at Night 1's files, read it as history. The engine
 Career plugs into is described in `docs/NIGHTS.md`.
@@ -3517,7 +3518,8 @@ sections above say what was seen. What changed on the way, and what was added af
 # The split (2026-12-13): the horror game moved out
 
 Until tag `split-base` this repo held two games: the horror game (Night 1, Willow Creek
-Elementary) and Career. The horror game now lives in https://github.com/Valx01P/roblox-horror.
+Elementary) and Career. The horror game now lives in
+https://github.com/Valx01P/nightmare-survival-simulator (`roblox-horror` until 2026-12-16).
 This repo is Career only, on the same Roblox place and the same saved player data. Career's
 rules and numbers did not change. Lint, the compile check and `rojo build` pass. **None of it
 has been seen live in Studio yet.**
@@ -7420,3 +7422,16 @@ switch.
   made, and no write at all. Console clean.
   Not seen by anyone: a real data store (the place on Roblox with API access, or a live
   server), two sessions in a row on one, two players.
+- **2026-12-16. The two repos' names on GitHub.** The owner: "ensure that on our github, the
+  thief crew simulator game is named accordingly, and the place1 or whatever we have it on
+  github that holds the horror game, make sure that one is named nightmare survival simulator
+  or something, ensure the repos are named correctly as im sure they're two distinct ones".
+  They are two repos. This one was already `Valx01P/thief-crew-simulator` (public). The
+  horror game's, `Valx01P/roblox-horror` (private), is now
+  `Valx01P/nightmare-survival-simulator`, still private; GitHub redirects both old
+  addresses (`roblox-place1`, `roblox-horror`). Each repo's description on GitHub names the
+  other by its new name, and the pointers in `CLAUDE.md`, `README.md`, `docs/NIGHTS.md`, the
+  top of this file, the split section and two code comments were changed to match. The
+  folders on disk keep their names (`roblox-place1`, `roblox-horror`): the Studio helpers,
+  the sync server and the open windows go by them. In the horror repo the game's working
+  title on screen is still "Lights Out" (`Config.GameName` there); only the repo was renamed.
