@@ -51,8 +51,18 @@ mkdir -p build
 # (Studio 0.751, 2026-12-15: `open -a RobloxStudio <file>` now stops at Studio's start page with
 # no place open, and `open --args` never reaches Studio. Its own binary run on the file is what
 # Studio itself does for a local place. STUDIO_BIN: another install's path.)
-nohup "${STUDIO_BIN:-/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio}" \
-  -localPlaceFile "$TREE/build/$NAME.rbxl" -task EditFile >/dev/null 2>&1 &
+# (Started in a session of its own with INT and HUP as Studio expects them: `close` above ends
+# it with those, and under nohup or a plain `&` both are ignored and the window never closes.)
+python3 -c '
+import os, signal, subprocess, sys
+def own():
+    os.setsid()
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+subprocess.Popen(sys.argv[1:], preexec_fn=own, stdin=subprocess.DEVNULL,
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+' "${STUDIO_BIN:-/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio}" \
+  -localPlaceFile "$TREE/build/$NAME.rbxl" -task EditFile
 ID=
 for i in $(seq 1 40); do
   nap 3
