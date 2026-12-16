@@ -17,6 +17,7 @@ automation and the enemy-model steps. They talk to Studio through its own MCP se
 | `blender.py <command> ['<json>']` | One command to the Blender MCP add-on on localhost:9876 (`get_scene_info`; `blender.py code <file\|->` runs Python in the open Blender). |
 | `loot_gallery.py [--label NAME] [--old] [--only Id,...] [--keep]` | Photographs every kind of loot as labelled contact sheets, lit and by torch: `build/gallery/<label>/`. Needs `STUDIO_ID`. |
 | `loot_gen.py gen\|fix\|shot\|keep\|drop\|list\|export [Id ...]` | Loot models from Studio's mesh generator: prompts in `assets/loot/prompts.json`, templates in `ServerStorage.CreatorStore.Loot`. Edit mode, needs `STUDIO_ID`. |
+| `cover_cam.luau` | Run in the Client of a test window (`studio.py lua Client tools/studio/cover_cam.luau`): a camera for cover pictures. While the camera's `CoverMode` attribute is set the HUD is off and the frame is drawn from a camera placed by attributes, and the game goes on steering by its own. Its header lists the attributes; `docs/WORKING.md` (Cover pictures) has the method. |
 
 ## Adding or replacing an enemy body
 

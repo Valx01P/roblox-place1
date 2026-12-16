@@ -7435,3 +7435,23 @@ switch.
   folders on disk keep their names (`roblox-place1`, `roblox-horror`): the Studio helpers,
   the sync server and the open windows go by them. In the horror repo the game's working
   title on screen is still "Lights Out" (`Config.GameName` there); only the repo was renamed.
+- **2026-12-16. Cover pictures for the game's page.** The owner: "make some clean cover of the
+  game, some third person action scene, maybe while im on a scooter, or we have a gun or there
+  are cops, whatever, or you can start up our runpod gpus and maybe use them to make some cool
+  image cover ideas, roblox style ... put that in a folder in our downloads for cover ideas".
+  Nothing in the game changed. Eight pictures of the game itself were taken in the lead's own
+  test window (a tester's session, third person, the HUD off, `tools/studio/cover_cam.luau`,
+  new): the scooter jumping over a police roadblock (two framings), the scooter with a police
+  truck behind it, a rifle standoff with a police line (two angles), Bigfoot beside the
+  player, the crew's truck with its box open, the scooter in the air by a house. They are
+  staged, and the owner was told how: the roadblock is a real response's three SUVs and four
+  officers copied where they stood, held still and lined up, their light bars switched on by
+  hand; the jump is in low gravity; Bigfoot was spawned and paused; the exposure was raised.
+  The finished covers are those captures cropped to 1920x1080 with a light colour grade, five
+  of them with the game's name drawn on, and three 512x512 icons cut from them. Concept
+  pictures were made as well, by an image model on a GPU rented a few minutes at a time: they are
+  not pictures of the game, and the owner was told Roblox expects a thumbnail to show the
+  real experience. All of it is in a folder in the owner's Downloads on the machine it was
+  made on (`thief-crew-simulator-cover-ideas`, with a README), not in this repo. Seen by the lead:
+  every picture kept. Nothing was uploaded to Roblox: choosing and uploading is the owner's.
+  How to take such pictures again is in `docs/WORKING.md` (Cover pictures).

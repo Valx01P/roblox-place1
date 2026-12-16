@@ -183,6 +183,38 @@ Limits on content:
 - A live server differs from Studio: no debug hook, no Robux button until the Developer
   Products exist, and saves are real.
 
+### Cover pictures
+
+How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080, the icon
+512x512), in a test window of your own, as a tester:
+
+- Run `tools/studio/cover_cam.luau` in the Client once (`studio.py lua Client ...`). Its header
+  lists the camera attributes it reads (`CoverMode` `follow`, `orbit` or `world`, `CoverOff`,
+  `CoverAim`, `CoverCF`, `CoverFOV`, `CoverYawDir`). While a mode is set the HUD is off and the
+  frame is drawn from that camera, and the game still steers by its own.
+- Press V first, with no mode set, until the view is third person: in first person the game
+  hides your own body.
+- On the scooter the rider keeps the scooter's heading, so a camera ahead shows the face. On
+  foot the game turns the player to face the way the cover camera looks: always seen from
+  behind.
+- A ride: `night career ride`, the game's camera turned along the road (`CoverYawDir`), then
+  `night career scooter "press gas 5"`. A jump is a real Space through the bridge. With
+  `workspace.Gravity` at about 20, set on the server and the client, the jump lasts long
+  enough for `studio.py shot`, which takes about a second a picture. Put gravity back.
+- Police that stay put: a real response arrests the player within seconds or drives off. Call
+  one (`night career wanted`, `swat`, `backup`), and when the officers are out, clone the
+  models under `workspace.CareerPolice` into a folder of your own, anchor every part and take
+  the tags off the copies. Their light bars are `PointLight`s named `Flash` with brightness 0
+  on the server: set them by hand (about 3, range 15; more washes the scene out pink). Then
+  `night career wanted off` and move the player away until the real units leave.
+- `dbg.py pause 600` held Bigfoot where it stood (`night career spawn bigfoot`). It is for
+  minions and the monster; it was not tried on the police.
+- Some debug commands act whatever they are given, `help` included: `swat` sends a unit,
+  `wanted` makes the player wanted, `ride` mounts the scooter, and `arrest` arrests the player
+  on the spot.
+- `Lighting.ExposureCompensation` at about 0.8 on the client reads well at night; say in the
+  hand-over what was staged.
+
 ### Building a feature
 
 - **A switch per behaviour.** A named constant at the top of the module (`Config.X` when the
@@ -229,3 +261,6 @@ Limits on content:
   bridge need scopes and an upload folder that only the owner can grant in Studio (Assistant
   Settings, MCP Permissions).
 - In zsh, quote globs: an unquoted glob that matches nothing stops the whole command.
+- A test window can stop answering the bridge while Studio sits idle (2026-12-16: it shows in
+  `list_roblox_studios` with a name and no mode). Close it with `qa.sh <tree> <name> close`
+  and open it again; the calls sent meanwhile time out.
