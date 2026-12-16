@@ -8,8 +8,10 @@
 --   brow, two slanted sockets with an ember deep in each, a blunt snout, a wide dark mouth with
 --   blunt teeth and two tusks, two ringed bone horns swept up and out, ochre paint on the crest
 --   and the cheeks, and a leather strap round the back of the head with a brass buckle. Red,
---   because the body everyone plays as has a white face. Everything round is an ellipsoid (a box
---   wearing a sphere mesh, as LootLooks' Kit.egg) or a cylinder.
+--   so it reads against whatever's under it: players wear their own avatars here (server/
+--   PlayerBody finds no template for Config.PlayerBody in this game), pale faces and white head
+--   pieces among them. Everything round is an ellipsoid (a box wearing a sphere mesh, as
+--   LootLooks' Kit.egg) or a cylinder.
 --   The frame it's built in is the wearer's head: the origin at its middle, X to the wearer's
 --   right, Y up, -Z out in front of the face. The builder works in the mask's own units (a head
 --   1.2 studs tall, its face at Z -0.6) and every part comes out `scale` times that, with the
@@ -308,10 +310,10 @@ function MaskLooks.fitOf(character: Model): (Fit?, BasePart?)
 		depth = hs.Z,
 	}
 	-- A face that isn't the head's own: a hat or a mask on the head that reaches down over the
-	-- face and stands out in front of it. (The body everyone plays as, Config.PlayerBody, has one:
-	-- a cat's face under its hat, a muzzle's length further out than the Head part inside it.) The
-	-- mask goes on in front of that: as far out as the thing's box, PROUD at the most (a brim is
-	-- further out than the face under it).
+	-- face and stands out in front of it. (Players wear their own avatars, and some have one: a
+	-- head piece with a face of its own, a muzzle's length further out than the Head part inside
+	-- it. The avatar this was fitted on does.) The mask goes on in front of that: as far out as
+	-- the thing's box, PROUD at the most (a brim is further out than the face under it).
 	for _, a in character:GetChildren() do
 		if not a:IsA("Accessory") or a.AccessoryType == Enum.AccessoryType.Hair then
 			continue
