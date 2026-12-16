@@ -23,15 +23,23 @@
 --     attribute Hacked): client Career/Hacker shows each to whoever it's for, with the hold for
 --     their level (none without it: E just says what it takes), and moves the hack to G while both
 --     are up. The server checks everything again (the level, the card, the time held).
---   • The Skimmer (gear "Skimmer", a tool: bought once with Hacking 1+, saved, in the kit; hotbar
---     CareerSkimmer): a click runs a card where you stand, a faint chirp a beat (Noise "Beep" radius
---     SKIM_NOISE). Moving off (MOVE_OFF), getting hurt, going down, sitting, hiding or putting it
---     away stops it: the card stays. Player attrs CareerSkimUntil / CareerSkimTime (the server time
---     it's done, and its length) drive the client's thin bar.
+--   • The Skimmer (gear "Skimmer": bought once with Hacking 1+, saved). A perk (Shared's
+--     SKIMMER_PERK, 2026-12-16, the owner: "i dont like having that as an item, instead that
+--     should just be like a perk and if you have it unlocked you can crack credit cards"): it's
+--     in your pocket, never in your hand. On a job, with a card in your bag that your level runs,
+--     stand still for Hacking.SkimStill seconds (not STILL studs from where you stopped) and it
+--     starts on the best one by itself: a faint chirp a beat (Noise "Beep" radius SKIM_NOISE),
+--     Hacking.RunTime seconds. Moving off (MOVE_OFF), getting hurt, going down, sitting or hiding
+--     stops it: the card stays, and it starts again the next time you stand still (HURT_WAIT
+--     after a hit). Player attrs CareerSkimUntil / CareerSkimTime (the server time it's done,
+--     and its length) drive the client's thin bar. No key and no prompt: nothing else that E
+--     does is taken from it.
+--     With SKIMMER_PERK off it's the tool it was (in the kit; hotbar CareerSkimmer): a click
+--     runs a card where you stand, and putting it away stops it too.
 --   Everything is dropped at 7 AM (clear), at a session's end (stop) and when the town's rebuilt.
 --   Hacker.init(Game, out, ctx) · start(out) · clear() · stop() · rebuild(out) · onPlayerDied ·
 --   onPlayerRespawned · debug(d): `career hacker [0-3]` · `career cards [town]` · `career atm
---   [here | reset | crack]` · `career skim [run | take]`
+--   [here | reset | crack]` · `career skim [run | take | state]`
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -56,6 +64,11 @@ local CASH_STACK = 600 -- a withdrawal this big comes as a stack of notes
 local BEEP_NOISE = 14 -- studs: the ATM's keys, heard
 local SKIM_NOISE = 7 -- the skimmer's chirp
 local MOVE_OFF = 2.5 -- studs from where a skim started: it stops
+local PERK = Shared.SkimmerPerk == true -- (the skimmer's in your pocket: run by standing still)
+local STILL = 0.75 -- studs: stood this near one spot, you're standing still (the perk's start)
+local STILL_RETRY = 1.5 -- s before a stand that had nothing to run is looked at again
+local HURT_WAIT = 4 -- s after a hit stopped a card before the perk starts one again
+local RANK_LINE = 120 -- s between "you'd need to know more", stood about with a card above your level
 local TICK = 0.1
 local QUIET = Color3.fromRGB(220, 212, 196)
 
@@ -118,6 +131,8 @@ local ctx: any = nil
 local atm: Atm? = nil
 local folder: Folder? = nil
 local runs: { [Player]: Run } = {}
+-- (the perk: where each stopped and when, and when their stand's looked at next)
+local stands: { [Player]: { at: Vector3, since: number, look: number } } = {}
 local holds: { [Player]: Hold } = {}
 local lastLine: { [Player]: { [string]: number } } = {}
 local tickConn: RBXScriptConnection? = nil
@@ -322,10 +337,11 @@ local function stopRun(player: Player, why: string?)
 	end
 end
 
--- The skimmer's click: the best card you can run, where you stand.
-local function skim(player: Player): boolean
+-- The skimmer at work: the best card you can run, where you stand. (Its click; `own`: started by
+-- itself, the perk's, so nothing's said about what there isn't to run.)
+local function skim(player: Player, own: boolean?): boolean
 	if not heist() then
-		if gs:GetAttribute("Mode") == "Career" then
+		if gs:GetAttribute("Mode") == "Career" and not own then
 			notify(player, "Save it for a job.", "offJob", 2.5) -- (at the base camp: no cards to run)
 		end
 		return false
@@ -335,14 +351,17 @@ local function skim(player: Player): boolean
 	end
 	local lv = level(player)
 	if lv <= 0 then
-		notify(player, "You'd need to know how to work one of these.", "skimNo", 6)
+		if not own then
+			notify(player, "You'd need to know how to work one of these.", "skimNo", 6)
+		end
 		return false
 	end
 	local _, card, any = Shared.bestCard(bagOf(player), lv)
 	if not card then
 		if any then
-			notify(player, "You'd need to know more about these to run it.", "cardRank", 6)
-		else
+			-- (the perk: said once in a while, standing about with a card you can't run yet)
+			notify(player, "You'd need to know more about these to run it.", "cardRank", if own then RANK_LINE else 6)
+		elseif not own then
 			notify(player, "No card in your bag to run.", "noCard", 4)
 		end
 		return false
@@ -362,7 +381,12 @@ local function skim(player: Player): boolean
 	player:SetAttribute("CareerSkimUntil", workspace:GetServerTimeNow() + H.RunTime)
 	player:SetAttribute("CareerSkimTime", H.RunTime)
 	sfx("CareerKeyBeep", r, { Volume = 0.18, PlaybackSpeed = 1.5, RollOffMinDistance = 2, RollOffMaxDistance = 16 })
-	notify(player, string.format("Running the %s...", lower(card.name)))
+	if own then
+		-- (the perk starts over each time you stop: its line not every time)
+		notify(player, string.format("Running the %s: stand still.", lower(card.name)), "skimRun", 10)
+	else
+		notify(player, string.format("Running the %s...", lower(card.name)))
+	end
 	return true
 end
 
@@ -378,12 +402,21 @@ local function runStep(t: number)
 			continue
 		end
 		if flat(root.Position - r.at).Magnitude > MOVE_OFF then
-			stopRun(player, "You moved off it. The card's still in your bag.")
+			-- (the perk: you walk off whenever you like, and it starts again when you stop; no line)
+			stopRun(player, if PERK then nil else "You moved off it. The card's still in your bag.")
 			continue
 		elseif h.Health < r.health - 0.5 then
-			stopRun(player, "You lose the read. The card's still in your bag.")
+			if PERK then
+				-- (the perk starts again by itself: not straight away in a fight, and its line not
+				-- every time)
+				stopRun(player)
+				notify(player, "You lose the read. The card's still in your bag.", "skimHurt", 20)
+				stands[player] = { at = root.Position, since = t, look = t + HURT_WAIT }
+			else
+				stopRun(player, "You lose the read. The card's still in your bag.")
+			end
 			continue
-		elseif not Game.Items or Game.Items.equipped(player) ~= ITEM then
+		elseif not PERK and (not Game.Items or Game.Items.equipped(player) ~= ITEM) then
 			stopRun(player, "You put the skimmer away.")
 			continue
 		end
@@ -402,6 +435,32 @@ local function runStep(t: number)
 			local id = r.card
 			stopRun(player)
 			withdraw(player, id)
+		end
+	end
+end
+
+-- The perk (Shared's SKIMMER_PERK): everyone with the skimmer who's stood still long enough has it
+-- start on a card. A stand with nothing to run (or with you not free to) is looked at again
+-- STILL_RETRY later; one that started a card is dropped (the run's, above), and the count starts
+-- again once that card's done, for the next one.
+local function standStep(t: number)
+	if not heist() then
+		if next(stands) ~= nil then
+			table.clear(stands)
+		end
+		return
+	end
+	for _, player in Players:GetPlayers() do
+		local root = rootOf(player)
+		if not root or runs[player] or holds[player] or not Shared.brings(player, GEAR) then
+			stands[player] = nil
+			continue
+		end
+		local st = stands[player]
+		if not st or flat(root.Position - st.at).Magnitude > STILL then
+			stands[player] = { at = root.Position, since = t, look = t + H.SkimStill }
+		elseif t >= st.look and not (able(player) and skim(player, true)) then
+			st.look = t + STILL_RETRY
 		end
 	end
 end
@@ -1498,6 +1557,7 @@ local function wipe()
 	end
 	table.clear(runs)
 	table.clear(holds)
+	table.clear(stands)
 	dropAtm()
 	if folder then
 		folder:Destroy()
@@ -1509,6 +1569,9 @@ local function step()
 	local t = os.clock()
 	if next(runs) ~= nil then
 		runStep(t)
+	end
+	if PERK then
+		standStep(t)
 	end
 	local a = atm
 	if a and a.model.Parent then
@@ -1529,7 +1592,7 @@ function Hacker.init(game_: any, _out: any?, ctx_: any?)
 			return
 		end
 		acc = 0
-		if next(runs) == nil and not atm then
+		if next(runs) == nil and not atm and not (PERK and heist()) then
 			return
 		end
 		local ok, err = pcall(step)
@@ -1537,7 +1600,8 @@ function Hacker.init(game_: any, _out: any?, ctx_: any?)
 			warn("[Career/Hacker] step:", err)
 		end
 	end)
-	local items = Game.Items
+	-- (Shared's SKIMMER_PERK: nothing's held and nothing's clicked. Off: the tool, and its prop.)
+	local items = if PERK then nil else Game.Items
 	if items and items.registerUse then
 		items.registerUse(ITEM, function(player: Player, _look: Vector3)
 			skim(player)
@@ -1749,7 +1813,9 @@ function Hacker.debug(d: { [string]: any })
 			if a.hacked then "cracked" else "full"
 		)
 	end
-	-- career skim: the skimmer's yours, brought and in hand · run: a card now · take: it's gone.
+	-- career skim: the skimmer's yours (the perk: in your pocket; the tool: brought and in hand) ·
+	-- run: a card now · take: it's gone · state: what it is in this build, whether it's yours,
+	-- what it would run, how long you've stood still and what it's doing.
 	d.skim = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or ""))
 		if what == "take" then
@@ -1762,11 +1828,41 @@ function Hacker.debug(d: { [string]: any })
 				return "not on a heist (career phase Heist first)"
 			end
 			return if skim(player) then "running a card (" .. H.RunTime .. " s: stand still)" else "nothing to run"
+		elseif what == "state" then
+			local lv = level(player)
+			local _, card, any = Shared.bestCard(bagOf(player), lv)
+			local st, r = stands[player], runs[player]
+			return string.format(
+				"SKIMMER_PERK %s (%s) · owned %s · on you %s · Hacking %d · in the bag: %s · %s",
+				tostring(PERK),
+				if PERK
+					then string.format("in your pocket: starts after %.1f s stood still", H.SkimStill)
+					else "the hotbar tool: a click",
+				tostring(Shared.owns(player, GEAR)),
+				tostring(Shared.brings(player, GEAR)),
+				lv,
+				if card
+					then "a " .. lower(card.name) .. " to run"
+					elseif any then "a card above your level"
+					else "no card",
+				if r
+					then string.format("running the %s, %.1f s left", r.card, r.ends - os.clock())
+					elseif not heist() then "not on a job"
+					elseif st then string.format(
+						"stood still %.1f s, looked at again in %.1f s",
+						os.clock() - st.since,
+						math.max(st.look - os.clock(), 0)
+					)
+					else "not standing (or nothing of yours to stand for)"
+			)
 		end
 		if Game and Game.CareerGear then
 			Game.CareerGear.give(player, GEAR)
 		else
 			Shared.give(player, GEAR)
+		end
+		if PERK then
+			return "the skimmer's yours: in your pocket (stand still with a card in your bag on a job)"
 		end
 		player:SetAttribute(Shared.kitAttr(GEAR), true)
 		if Game and Game.Items then

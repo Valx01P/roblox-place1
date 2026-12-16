@@ -86,10 +86,24 @@ local PACKS_RAM = true
 -- like, client Career/Mask is its square and your own view of it). While it's on, everything out
 -- in the dark lets you be until you hurt it (server Career/Creatures, "The monster mask": who
 -- lets whom be; server/Minions' "Let be": every kind's sight, trail, bite and call). It stands
--- at the card skimmer's place, in the store's list and on the hotbar: right after it. The one
--- switch. `false`: no mask: no gear entry (so nothing in the store, nothing a tester is handed,
--- nothing on a face), no hotbar square, and every creature goes for everyone as it did.
+-- at the card skimmer's place, in the store's gear list and on the hotbar (SKIMMER_PERK, next,
+-- takes the skimmer off both; with that off, the mask's right after it). The one switch.
+-- `false`: no mask: no gear entry (so nothing in the store, nothing a tester is handed, nothing
+-- on a face), no hotbar square, and every creature goes for everyone as it did.
 local MONSTER_MASK = true
+-- The card skimmer's a perk, not an item (2026-12-16, the owner, giving the mask its spot: "since
+-- i dont like having that as an item, instead that should just be like a perk and if you have it
+-- unlocked you can crack credit cards"). The gear "Skimmer" is still what's bought and what's
+-- saved (the same id, the same attribute CareerTool_Skimmer and the same saved key: whoever had
+-- the skimmer has the perk), at its price and still only for someone with Hacking. But it's an
+-- ability now, always on you: no hotbar square, nothing to hold, no "Bring tonight" box, and the
+-- store lists it with the upgrades, under Hacking (client Career/Session). With it, a card in
+-- your bag that your Hacking level runs is run where you stand, by itself, once you've stood
+-- still for HACKING.SkimStill seconds: the same RunTime, chirps and bar as the skimmer's click
+-- gave, and moving off or getting hurt stops it as before (server Career/Hacker). No key at
+-- all. `false`: the skimmer's the hotbar item it was (sold with the gear, a "Bring tonight" box,
+-- held in your hand, a click runs a card), and the monster mask's square comes after it.
+local SKIMMER_PERK = true
 
 -- The town brawl (2026-12-14, the owner: "also it'd be funny to add a pvp mode, where players can
 -- just fight each other on the town map", then "in pvp mode, each player will have access to all
@@ -1185,13 +1199,20 @@ local GEAR = {
 	},
 	{
 		-- (Runs a stolen card anywhere: server Career/Hacker. `needs`: only on sale once you've
-		-- the Hacking perk (gearNeeds below; server Career/Upgrades.buyGear holds to it).)
+		-- the Hacking perk (gearNeeds below; server Career/Upgrades.buyGear holds to it).
+		-- SKIMMER_PERK, the top: an ability, always on you and never in your hand; `perk`: the
+		-- store lists it with the upgrades, after the one it needs. The id's the same either way.)
 		id = "Skimmer",
-		kind = "tool",
-		hotbar = "CareerSkimmer",
+		kind = if SKIMMER_PERK then "ability" else "tool",
+		hotbar = if SKIMMER_PERK then nil else "CareerSkimmer",
+		perk = if SKIMMER_PERK then true else nil,
 		name = "Card skimmer",
-		desc = "A pocket card reader. Click: it runs the best card in your bag you know how to, "
-			.. "a few seconds standing still. The money comes out as cash.",
+		desc = if SKIMMER_PERK
+			then "A card reader that lives in your pocket. Stand still a moment with a stolen card in "
+				.. "your bag and it runs the best one you know how to, a few seconds: the money "
+				.. "comes out as cash. Nothing to hold, nothing to press."
+			else "A pocket card reader. Click: it runs the best card in your bag you know how to, "
+				.. "a few seconds standing still. The money comes out as cash.",
 		price = 250,
 		needs = { upgrade = "Hacker", level = 1 },
 	},
@@ -1824,7 +1845,8 @@ local function maskOn(player: Instance): boolean
 	return MONSTER_MASK and player:GetAttribute(MASK.Attr) == true
 end
 if MONSTER_MASK then
-	-- (At the skimmer's place in the store's list: after its row.)
+	-- (At the skimmer's place in the store's gear list: after its row, which SKIMMER_PERK has the
+	-- store show with the upgrades instead.)
 	addPack("Skimmer", {
 		-- (Worn, never held: server Career/Mask builds it on your face and takes it off again.)
 		id = MASK.id,
@@ -1893,10 +1915,16 @@ local function packOrder(order: { string }): { string }
 	for i, gid in PACK_ORDER do
 		table.insert(order, at + i, PACKS[gid].item)
 	end
+	-- (The skimmer's square: none with SKIMMER_PERK, and the mask's stands where it was. With
+	-- that off, the mask's comes after it.)
+	local skimmer = table.find(order, "CareerSkimmer")
+	local spot = if skimmer then skimmer + 1 else at + #PACK_ORDER + 1
+	if SKIMMER_PERK and skimmer then
+		table.remove(order, skimmer)
+		spot = skimmer
+	end
 	if MONSTER_MASK then
-		-- (The mask's square, where the skimmer's stands: after it.)
-		local skimmer = table.find(order, "CareerSkimmer")
-		table.insert(order, if skimmer then skimmer + 1 else at + #PACK_ORDER + 1, MASK.item)
+		table.insert(order, spot, MASK.item)
 	end
 	return arsenalOrder(order) -- (ARSENAL: and its weapons, after everything else)
 end
@@ -2479,8 +2507,9 @@ end
 
 -- The Hacking perk (the "Hacker" upgrade, player attr CareerHacker; server Career/Hacker, client
 -- Career/Hacker). Cards are loot (server Career/Loot: worth little at the crate as they are). Run
--- one (the ATM's "Run a card", or the Skimmer) and it's out of the bag, its `payout` (± Spread) in
--- its place as cash. Your level runs the cards of its `rank` or lower.
+-- one (the ATM's "Run a card", or the Skimmer: SKIMMER_PERK, by standing still) and it's out of
+-- the bag, its `payout` (± Spread) in its place as cash. Your level runs the cards of its `rank`
+-- or lower.
 local HACKING = {
 	Cards = {
 		{ id = "DebitCard", name = "Debit card", rank = 1, payout = 120 },
@@ -2490,6 +2519,7 @@ local HACKING = {
 	},
 	Spread = 0.12, -- ± a withdrawal, at random
 	RunTime = 4, -- seconds to run a card, at the ATM or with the skimmer
+	SkimStill = 1, -- (SKIMMER_PERK) seconds stood still before the skimmer in your pocket starts on a card
 	HackTime = { 10, 8, 6 }, -- seconds on the ATM's keypad, by level
 	AtmCash = { 400, 800, 1400 }, -- what a cracked ATM pays out, by level (in 3 to 5 bundles)
 	AlarmDelay = 15, -- seconds from cracking it to the police being called (a silent alarm)
@@ -2684,16 +2714,19 @@ return {
 			Use = true,
 			Cooldown = 0.5, -- (server Career/Scooter: on, or folded away again)
 		},
-		CareerSkimmer = {
-			Icon = "💳",
-			Name = "SKIMMER",
-			Hint = "Click: run the best card in your bag · stand still a few seconds",
-			Attr = "CareerTool_Skimmer",
-			Kit = "CareerKit_Skimmer",
-			Only = "Career",
-			Use = true,
-			Cooldown = 1, -- (server Career/Hacker: one card at a time)
-		},
+		-- (SKIMMER_PERK, the top: no such item; the skimmer's in your pocket.)
+		CareerSkimmer = if SKIMMER_PERK
+			then nil
+			else {
+				Icon = "💳",
+				Name = "SKIMMER",
+				Hint = "Click: run the best card in your bag · stand still a few seconds",
+				Attr = "CareerTool_Skimmer",
+				Kit = "CareerKit_Skimmer",
+				Only = "Career",
+				Use = true,
+				Cooldown = 1, -- (server Career/Hacker: one card at a time)
+			},
 		-- The station helicopter's key (CHOPPER above; server Career/Chopper lays it somewhere past
 		-- the station's staff door each night and takes it back at 7 AM). Held as any key is: a
 		-- square on the hotbar while you have it, nothing to click.
@@ -2783,6 +2816,7 @@ return {
 	-- The monster mask (MASK above): nil with MONSTER_MASK off; maskOn: is it on their face.
 	Mask = if MONSTER_MASK then MASK else nil,
 	maskOn = maskOn,
+	SkimmerPerk = SKIMMER_PERK, -- (the skimmer's an ability, run by standing still: server Career/Hacker)
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	LootRealistic = LOOT_REALISTIC, -- (each place's loot suits the place: server Career/LootPlaces)

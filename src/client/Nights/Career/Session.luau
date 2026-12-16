@@ -1594,16 +1594,20 @@ local function buildShop()
 			.. (if keys ~= "" then "     " .. keys else "")
 	end)
 
-	-- Upgrades: a level at a time, kept for good.
+	-- Upgrades: a level at a time, kept for good. (And the gear that's a perk, a row's `perk`:
+	-- Shared's SKIMMER_PERK, the card skimmer. Each stands right after the upgrade it needs, so
+	-- the rows are numbered as they're laid, not by the upgrades' own list.)
 	local up = section(body, "UPGRADES")
-	for i, u in Shared.Upgrades do
+	local upRow = 0
+	for _, u in Shared.Upgrades do
 		local opts = {
 			name = u.name,
 			desc = u.desc,
 			icon = Config.IconImages["Career" .. u.id],
 			buy = { kind = "Upgrade", id = u.id },
 		}
-		card(up, i, opts, function(c)
+		upRow += 1
+		card(up, upRow, opts, function(c)
 			local lv = tonumber(player:GetAttribute(Shared.upgradeAttr(u.id))) or 0
 			local top = #u.prices
 			c.status.Text = if top == 1
@@ -1626,12 +1630,40 @@ local function buildShop()
 				send("Drive", { career = "Upgrade", id = u.id })
 			end)
 		end)
+		for _, g in Shared.Gear do
+			if not g.perk or not g.needs or g.needs.upgrade ~= u.id then
+				continue
+			end
+			-- (Bought as the gear it is, server Upgrades.buyGear: the same order, the same saved key.)
+			upRow += 1
+			card(up, upRow, {
+				name = g.name,
+				desc = g.desc,
+				icon = Config.IconImages["Career" .. g.id] or Config.IconImages["Career" .. u.id],
+				buy = { kind = "Gear", id = g.id },
+			}, function(c)
+				local owned = Shared.owns(player, g.id)
+				local need = if owned then nil else Shared.gearNeeds(player, g.id)
+				c.status.Text = if need
+					then "Needs " .. need
+					elseif owned then "Bought: yours for good"
+					else "One level, kept for good"
+				orderButton(c.button, if owned or need then nil else g.price, if need then "LOCKED" else "MAXED")
+			end, function()
+				ordered(g.name, function()
+					send("Drive", { career = "Gear", id = g.id })
+				end)
+			end)
+		end
 	end
 
 	-- Gear: the flashlight and the bat (again, once one's lost on a job), the tools once, the packs
 	-- as often as they fit. The flashlight, the bat and each tool have their "Bring tonight" box.
 	local gear = section(body, "GEAR")
 	for i, g in Shared.Gear do
+		if g.perk then
+			continue -- (a perk: it's with the upgrades, above)
+		end
 		local opts = {
 			name = g.name,
 			desc = g.desc,
