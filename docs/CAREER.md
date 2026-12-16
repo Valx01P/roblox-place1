@@ -7065,3 +7065,24 @@ switch.
   a white block on the arm); `Share = 4` kills the caller within about 35 of the 45 studs in
   the open and 17 behind a wall; with the switch turned off a save would drop the controller
   and its beacons (reasoned from the code, not tested).
+- **A switch for the police music** (`MUSIC_SWITCH = true` in
+  `src/client/Nights/Career/Heat.luau`; lead, 2026-12-15). The owner: "also have an option to
+  turn off the police music, like that you can click on it, maybe on the top left or
+  something, idk, or bottom right, yeah, bottom right would be good". While a player is in the
+  career mode a chip stands in the bottom right corner of the screen, in the look of the
+  hotbar's chips: the key's cap (M), "MUSIC", and ON or OFF (OFF in red). A click on it (Tab
+  frees the mouse, as for any button in play) or the M key turns the chase music off and back
+  on. Off, the music fades out if it is playing and does not start; the radio crackle and the
+  two lines under the clock are unchanged. The choice is each player's own and is saved with
+  their data: player attribute `PoliceMusicOff`, the record's `PoliceMusicOff` (written only
+  while it is off, so older records are untouched), Request `PoliceMusic`. While the scooter's
+  or a pack's gauge has that corner, the chip stands above it; on a touch screen it is under
+  the money instead. `false` on the switch: no chip, no key, the music plays for everyone.
+  Seen by the lead: wanted, the cue playing at 0.25; the real M key, the chip "OFF", the
+  attribute true, the cue fading and gone 4 s later; wanted again while off, no cue; M again,
+  "ON" and the cue back at 0.25; Tab and then a click on the chip, "OFF", and `econ record`
+  holding `"PoliceMusicOff":true` (no key at all while it is on); on the scooter the chip at
+  y 477 to 541 over the gauge at 549 to 637; console clean. Not seen: a click with the mouse
+  locked does nothing by design (Tab first), the touch layout, the packs' gauge (the same code
+  as the scooter's), a save written to a real data store and read back (a local place has
+  none), two players.

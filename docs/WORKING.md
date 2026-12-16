@@ -46,6 +46,8 @@ Screen and sound:
   on or off, or any in general of that style". Nobody has text over their head: people speak.
 - Sounds that are loud or nag get cut (the helicopter and the rotor pack 50% quieter, the door
   unlock, the cultists). A new sound starts modest.
+- The police chase music can be switched off by each player: a chip in the bottom right corner
+  (a click, or M), saved with their data (2026-12-15).
 
 Looks:
 
