@@ -7256,3 +7256,23 @@ switch.
   could be unhittable for about 0.5 s in every 1.5; rolling on every cooldown while
   sprinting averages about 23.5 studs/s against a run's 20; `tierstats` still counts a
   dodged round as a hit; Bigfoot's charge plays out at a roller and its maul does nothing.
+- **2026-12-16. The roll's key is Tab.** The owner, once the roll was in: "oksy, just make the
+  roll mechanic be if you press the tab icon, not if you jump while already in the air, that
+  way you can roll without doing that", then "tab key i mean". Tab rolls now, standing on the
+  ground or in the air, with no jump before it; from a crouch you stand into it. A second
+  press of Space in the air is nothing again. `Config.DodgeOnJump` (`src/shared/Config.luau`,
+  `false` now) is the switch: `true` is the second press of jump, as it was. The key is
+  `Config.Dodge.Key`; the press is in `src/client/Dodge.luau` (`try(true)`, `KEY_STATES`).
+  The lead's calls: Tab was the key that frees the mouse pointer for clicking (the music chip,
+  say), so that moved to the key over Tab, the backquote (`Config.Dodge.CursorKey`,
+  `src/client/Controls.luau`); a phone gets a Roll button left of Crouch; a gamepad has no
+  button to spare and keeps A pressed again in the air.
+  Seen by the lead (four checks pass, 216 files; own test window, real keys): Tab standing,
+  "Rolls nil -> 1 · rose 0.00 studs · travelled 15.89 studs flat"; Space twice, "Rolls 1 -> 1
+  · rose 4.58 studs · travelled 0.00 studs flat"; Space then Tab in the air, "Rolls 1 -> 2 ·
+  travelled 16.27 studs"; crouched then Tab, "Rolls 2 -> 3 · travelled 15.77 studs"; three
+  rounds during a Tab roll "Dodged ×3 · health 2000 / 2000", after it "Bar ×3"; Tab on the
+  scooter no roll; the backquote freed the pointer and locked it again and Tab left it alone;
+  the turn on the ground in the outside view (V) in pictures, held at 0.3 and 0.55 and in a
+  real roll; console clean. Not seen: the phone's button, a gamepad, two players, the ground
+  roll from the side (whether a big hat dips into the ground at the bottom of the turn).

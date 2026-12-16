@@ -69,9 +69,10 @@ Play:
 - Up to 4 players a game. A car seats 4, the helicopter 2, a moped 2.
 - Controls stay simple: one key for one thing, "as long as it says e you're good to go", a door
   always opens from the inside.
-- Jump, then jump again in the air, is a dodge roll (2026-12-16): a short burst the way you
-  were going, and "they cant be hit in this state". The server opens that window, and a
-  cooldown stops it being chained.
+- Tab is a dodge roll (2026-12-16), from the ground or the air ("that way you can roll without"
+  jumping first): a short burst the way you were going, and "they cant be hit in this state".
+  The server opens that window, and a cooldown stops it being chained. The key over Tab frees
+  the mouse pointer.
 - Breaking things is clean: a car goes through a house "like going through butter" and can back
   out again, and nothing broken is left glowing.
 - People notice by sight, never by ordinary sound, and going by is not suspicious. Open or
