@@ -43,10 +43,32 @@ local vignette: Frame
 local redFlash: Frame
 local livesLabel: TextLabel
 local respawnLabel: TextLabel
+local healthBack: Frame
+local healthFill: Frame
+local healthLost: Frame
+local healthLabel: TextLabel
 
 local METER = Color3.fromRGB(214, 204, 184)
 local QUIET = Color3.fromRGB(150, 144, 136)
 local QUIET_WARN = Color3.fromRGB(196, 120, 100)
+
+-- The health bar (2026-12-15, the owner: "i thought the hearts were the hp, as i dont see a
+-- healthbar for us, in any case i was referring to give us a hugge healthbar so i dont die
+-- instantly", and: "you can buy more hp"). Bottom left with the hearts, which are lives: a thin
+-- bar under them that follows the body's Health over its MaxHealth, and the health as a number
+-- at the bar's end, on the hearts' line. The bar is as long as the body has health: HEALTH_PX's
+-- `body` px for a body's 100 and `point` px more for every point over that, so each level of the
+-- Health upgrade (25) is a step you can see, up to `most` px (a tester's Config.TestHealth is
+-- there), and never into the hotbar. What was just lost stays a moment as a paler piece and
+-- then closes up. Shown in Career while you're up, on a job and at base; not when you're down or
+-- out, not in the lobby, and not in a town brawl (which has its own). Nothing else moves for it:
+-- it sits in the gap between the hearts and the item hint.
+-- `false`: no bar and no number, the HUD as it was.
+local HEALTH_BAR = true
+local HEALTH_PX = { body = 96, point = 0.48, least = 58, most = 200 }
+local HEALTH_RED = Color3.fromRGB(200, 72, 63) -- (the hearts' red)
+local HEALTH_LOST = Color3.fromRGB(226, 190, 170)
+local HEALTH_HOLD = 0.35 -- s the paler piece waits before it closes up
 
 -- The goal checklist's paper (see build and the checklist rows below).
 local PAPER_WIDTH = 300
@@ -369,6 +391,54 @@ local function build()
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTransparency = 0.15,
 		Text = "",
+		Parent = gui,
+	})
+	-- The health bar (HEALTH_BAR, at the top): under the hearts, its number at its end on their line.
+	healthBack = Theme.new("Frame", {
+		Name = "Health",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 24, 1, -58),
+		Size = UDim2.fromOffset(HEALTH_PX.body, 5),
+		BackgroundColor3 = Color3.fromRGB(20, 18, 20),
+		BackgroundTransparency = 0.4,
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = gui,
+	})
+	Theme.corner(healthBack, 3)
+	healthLost = Theme.new("Frame", {
+		Name = "Lost",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = HEALTH_LOST,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		Parent = healthBack,
+	})
+	Theme.corner(healthLost, 3)
+	healthFill = Theme.new("Frame", {
+		Name = "Fill",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = HEALTH_RED,
+		BackgroundTransparency = 0.05,
+		BorderSizePixel = 0,
+		Parent = healthBack,
+	})
+	Theme.corner(healthFill, 3)
+	healthLabel = Theme.new("TextLabel", {
+		Name = "HealthNumber",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(0, 24 + HEALTH_PX.body, 1, -66),
+		Size = UDim2.fromOffset(70, 18),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = METER,
+		TextTransparency = 0.1,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextStrokeTransparency = 0.5, -- (it sits over the world, base camp's daylight too)
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+		Visible = false,
 		Parent = gui,
 	})
 	respawnLabel = Theme.label({
@@ -963,6 +1033,14 @@ local function refreshObjective()
 	timerLabel.TextColor3 = if urgent then Color3.fromRGB(222, 120, 104) else Color3.fromRGB(232, 224, 210)
 end
 
+-- The health bar's memory between frames (HEALTH_BAR): the share of the bar that was full last
+-- frame, the paler piece's (what was just lost, closing up), when health was last lost, and the
+-- MaxHealth they were measured against.
+local healthFrac = 1
+local healthTrail = 1
+local healthLostAt = 0
+local healthMax = 0
+
 local function isFirstPerson(): boolean
 	local cam = workspace.CurrentCamera
 	return cam ~= nil and (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.6
@@ -1222,6 +1300,64 @@ function HUD.init(
 		if windHint.Position.X.Offset ~= hintX or windHint.Position.Y.Offset ~= -lift then
 			windHint.Position = UDim2.new(0, hintX, 1, -lift)
 			carryLabel.Position = UDim2.new(0, hintX, 1, -18 - lift)
+		end
+
+		-- The health bar (HEALTH_BAR): the body's health while you're up in Career.
+		local body = player.Character
+		local hum = body and body:FindFirstChildOfClass("Humanoid")
+		local showHealth = HEALTH_BAR
+			and inNight
+			and alive
+			and hum ~= nil
+			and hum.MaxHealth > 0
+			and gs:GetAttribute("Mode") == "Career"
+			and gs:GetAttribute("CareerBrawl") ~= true
+		if healthBack.Visible ~= showHealth then
+			healthBack.Visible = showHealth
+			healthLabel.Visible = showHealth
+		end
+		if showHealth and hum then
+			local max = hum.MaxHealth
+			local full = math.clamp(hum.Health / max, 0, 1)
+			local width = math.clamp(HEALTH_PX.body + (max - 100) * HEALTH_PX.point, HEALTH_PX.least, HEALTH_PX.most)
+			if hotbar and hotbar:IsA("GuiObject") and hotbar.Visible then
+				-- (A narrow screen: the bar stops short of the hotbar.)
+				local room = hotbar.AbsolutePosition.X - healthBack.AbsolutePosition.X - 12
+				width = math.max(HEALTH_PX.least, math.min(width, room))
+			end
+			width = math.floor(width + 0.5)
+			if healthBack.Size.X.Offset ~= width then
+				healthBack.Size = UDim2.fromOffset(width, 5)
+			end
+			-- (A new body, or the Health upgrade just bought: nothing was lost, the bar is another bar.)
+			if max ~= healthMax then
+				healthMax = max
+				healthTrail = full
+			end
+			if full >= healthTrail then
+				healthTrail = full
+			else
+				if full < healthFrac - 0.0005 then
+					healthLostAt = now
+				end
+				if now - healthLostAt >= HEALTH_HOLD then
+					healthTrail = math.max(full, healthTrail - dt * math.max(0.25, (healthTrail - full) * 3))
+				end
+			end
+			healthFrac = full
+			healthFill.Size = UDim2.fromScale(full, 1)
+			healthFill.Visible = full * width >= 1
+			healthLost.Size = UDim2.fromScale(healthTrail, 1)
+			healthLost.Visible = healthTrail > full
+			local number = tostring(math.max(if hum.Health > 0 then 1 else 0, math.floor(hum.Health + 0.5)))
+			if healthLabel.Text ~= number then
+				healthLabel.Text = number
+			end
+			-- (The number ends where the bar does, but never runs into the hearts.)
+			local right = 24 + math.max(width, livesLabel.TextBounds.X + 10 + healthLabel.TextBounds.X)
+			if healthLabel.Position.X.Offset ~= right then
+				healthLabel.Position = UDim2.new(0, right, 1, -66)
+			end
 		end
 
 		-- (In a vent client/Crawl shows its own line: W / S crawl · E climb out.)
