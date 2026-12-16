@@ -133,7 +133,8 @@ Economy.PRICES_OWNER = true
 -- truck) with ReviveHearts hearts. The fee is ReviveFee for a player's first paid revive of a job
 -- and ReviveGrowth times the one before for each after it ($5,000, $10,000, $20,000 ...); the
 -- next job starts from ReviveFee again. Its price in Robux is the rule's from that cash
--- (robuxFor: 12, 24, 49, 99, 299, then 399 for every one after). And with the whole crew out the
+-- (robuxFor: 12, 12, 24, 49, 199, then 299 for every one after; with ROBUX_TOP_299 off: 12, 24,
+-- 49, 99, 299, then 399). And with the whole crew out the
 -- truck doesn't pull out at once: it waits ReviveWait seconds, counted down on the down screen,
 -- for anybody to pay; one of them back up and it stays, nobody and it leaves as it always did. A
 -- crew of one counts. A tester's hundred lives never run out and nobody is out in the town
@@ -156,8 +157,8 @@ Economy.ReviveBuyWait = 30
 -- 50k", then of the strikes: "okay nevermind, make the orbital strike beacon cost like 2k instead
 -- of 10k each"). The controller is bought once and kept, as every weapon is; a beacon is one
 -- strike, sold on the store's rounds rows one an order (×10 and ×100 as any rounds: Bulk below,
--- 11 for $20,000 and 120 for $200,000). In Robux by the rule (robuxFor): the controller 99, a
--- beacon 12, ten 49, a hundred 399.
+-- 11 for $20,000 and 120 for $200,000). In Robux by the rule (robuxFor): the controller 49, a
+-- beacon 12, ten 24, a hundred 299 (with ROBUX_TOP_299 off: 99, 12, 49 and 399).
 Economy.Orbit = {
 	Controller = 50000, -- dollars: "the controller itself costs 50k"
 	Beacon = 2000, -- dollars a strike: "like 2k instead of 10k each" (10000 as first given)
@@ -380,19 +381,28 @@ Economy.Income = { New = 1500, Mid = 6000, Geared = 25000 }
 -- then moved down that one step. And the cheap things keep their button: "nah dont hide the
 -- cheap items at 24, some players like myself dont mind wasting a quarter LOL".)
 -- Every thing the store sells has a price in Robux of its own beside its cash price (Config.RobuxBuy:
--- the store's two buttons), and it is one of seven: 12, 24, 49, 99, 199, 299, 399. Each of the
--- seven is one Developer Product (Config.RobuxProducts).
+-- the store's two buttons), and it is one of six: 12, 24, 49, 99, 199, 299. Each of the six is one
+-- Developer Product (Config.RobuxProducts).
 --
 -- RobuxPoints is the whole rule, one row a price: a thing costs the highest price whose `From` its
--- cash price reaches (Economy.robuxFor). $100,000 and over is 399, the pistol at $10,000 is 24,
--- and everything under $10,000 is 12. An upgrade's level is priced by that level's cash price, a
+-- cash price reaches (Economy.robuxFor). $100,000 and over is 299, the AK-47 at $25,000 is 24,
+-- and everything under $20,000 is 12. An upgrade's level is priced by that level's cash price, a
 -- consumable by its pack's, an order of rounds by what that order costs. The rule reads the cash
 -- price as it stands, so a cash price that changes moves its Robux price with it. To change the
 -- mapping, change the numbers here and nothing else.
 -- `Cash`: what a receipt for that price pays when there's no order on the player's record to say
 -- what was bought (server/Trolls.processReceipt; Economy.robuxCash): the price's own floor, and
--- $5,000 for the 12.
-Economy.RobuxPoints = {
+-- for the 12 the middle of what it covers ($10,000; $5,000 with ROBUX_TOP_299 off).
+--
+-- 2026-12-16, the owner: "also i changed my mind, instead of making the most expensive items in
+-- the game cost 399, make them cost 299, and everything goes down a tier, if something is already
+-- at bottom robux price tier, it stays at that cheap price, this encourages players even more to
+-- spend haha". true: every price is one step under the mapping of 2026-12-15 (399 -> 299,
+-- 299 -> 199, 199 -> 99, 99 -> 49, 49 -> 24, 24 -> 12, and 12 stays 12), so nothing costs 399
+-- and its row in Config.RobuxProducts needs no product. `false`: that mapping as it was
+-- (ROBUX_POINTS_399), 399 the most.
+Economy.ROBUX_TOP_299 = true
+local ROBUX_POINTS_399 = {
 	{ Robux = 399, From = 100000, Cash = 100000 },
 	{ Robux = 299, From = 80000, Cash = 80000 },
 	{ Robux = 199, From = 60000, Cash = 60000 },
@@ -401,6 +411,16 @@ Economy.RobuxPoints = {
 	{ Robux = 24, From = 10000, Cash = 10000 },
 	{ Robux = 12, From = 0, Cash = 5000 },
 }
+Economy.RobuxPoints = if Economy.ROBUX_TOP_299
+	then {
+		{ Robux = 299, From = 100000, Cash = 100000 },
+		{ Robux = 199, From = 80000, Cash = 80000 },
+		{ Robux = 99, From = 60000, Cash = 60000 },
+		{ Robux = 49, From = 40000, Cash = 40000 },
+		{ Robux = 24, From = 20000, Cash = 20000 },
+		{ Robux = 12, From = 0, Cash = 10000 },
+	}
+	else ROBUX_POINTS_399
 -- One thing priced apart from the rule: a number here is that thing's price in Robux, whatever
 -- RobuxPoints says. None yet. By the same ids as the cash tables above:
 --   Guns.Pistol = 24              that gun
@@ -408,7 +428,7 @@ Economy.RobuxPoints = {
 --   Gear.Axe = 12                 that tool; a consumable's is its pack's (and a part of one's)
 --   Upgrades.Lives = { 12, 12, 49, 199 }   a number a level (a level with none takes the rule)
 --   Ammo.Pistol = 12              an order of that gun's rounds
--- Keep to the seven prices: any other number has no product behind it and isn't sold for Robux
+-- Keep to the six prices: any other number has no product behind it and isn't sold for Robux
 -- till Config.RobuxProducts has a row for it.
 local ROBUX: { [string]: { [string]: any } } = {
 	Guns = {},

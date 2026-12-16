@@ -9,7 +9,7 @@ line that no longer holds is removed or rewritten, never left beside its replace
 detail, measurements and one-off fixes go in `docs/CAREER.md`, not here: this file stays short
 enough to read before every piece of work.
 
-Last reviewed: 2026-12-15.
+Last reviewed: 2026-12-16.
 
 ## Part 1: the owner's preferences
 
@@ -91,8 +91,9 @@ Money:
 - The orbital strike (2026-12-15): the controller is $50,000, and a strike is cheap to call:
   "make the orbital strike beacon cost like 2k instead of 10k each".
 - Every store item has a cash button and a Robux button. Enter buys with cash when there is
-  enough, otherwise it offers Robux. The Robux prices are 12, 24, 49, 99, 199, 299 and 399:
-  "3.99 will be the max price for anything", "the lower prices encourage players to buy more".
+  enough, otherwise it offers Robux. The Robux prices are 12, 24, 49, 99, 199 and 299
+  (2026-12-16): "instead of making the most expensive items in the game cost 399, make them
+  cost 299, and everything goes down a tier", "the lower prices encourage players to buy more".
 - Hearts are lives, and the truck's mode is the most anyone has: "max lives will only ever be
   three, and that's on easy mode, medium 2, hard 1". Health is separate: it has its own bar on
   the HUD and is what a player buys more of ("you can buy more hp").

@@ -7147,3 +7147,25 @@ switch.
   faster than the landed rounds explain and the cause was not found; the hearts still show in
   the town brawl; a tester now has three lives at most, so a tester can meet the revive fee;
   Second chance can still be bought to level 2 while on Medium, where only its first counts.
+- **2026-12-16. Robux prices one more step down: 299 is the most.** The owner: "also i
+  changed my mind, instead of making the most expensive items in the game cost 399, make them
+  cost 299, and everything goes down a tier, if something is already at bottom robux price
+  tier, it stays at that cheap price, this encourages players even more to spend haha".
+  `Economy.RobuxPoints` (`src/shared/Economy.luau`) is now six rows: $100,000 and over 299,
+  $80,000 199, $60,000 99, $40,000 49, $20,000 24, and everything under $20,000 is 12. The
+  switch is `Economy.ROBUX_TOP_299` beside it; off is the mapping of 2026-12-15 (kept as
+  `ROBUX_POINTS_399`). The cash prices did not move. Nothing costs 399 now, so its row in
+  `Config.RobuxProducts` needs no Developer Product: six to create, not seven. The revive fee
+  in Robux follows the same rule: 12, 12, 24, 49, 199, then 299. One number the lead chose: a
+  12 receipt with no order on record now pays $10,000 in cash (it was $5,000 when 12 covered
+  things under $10,000; it covers things under $20,000 now).
+  Seen by the lead (four checks pass, 214 files; own test window): `night career econ "robux
+  prices"` listed every thing, "12 Robux: 99 things · 24 Robux: 6 things · 49 Robux: 6 things ·
+  99 Robux: 10 things · 199 Robux: 5 things · 299 Robux: 6 things · 399 Robux: 0 things ·
+  every price has a row in Config.RobuxProducts" (the fire staff, the plasma bomb and the
+  jetpack 299; the rocket launcher and the rotor pack 199; the AK-47 24; the pistol 12). As a
+  new player through Studio's stand-in receipt: the fire staff ordered at 299 and paid, the
+  pistol at 12, the rocket launcher at 199, each "PurchaseGranted" with the cash untouched,
+  and a gun already owned "not on Robux sale"; a 299 receipt with no order paid $100,000 and a
+  12 receipt $10,000. Console clean. Not seen: a real Robux purchase (no products exist yet),
+  the store's cards on screen, the switch off.

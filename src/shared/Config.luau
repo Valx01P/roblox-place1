@@ -1018,10 +1018,13 @@ end
 -- stops for lack of it.
 Config.RobuxBuy = true
 -- One Developer Product a PRICE, not a thing: every thing whose Robux price is 199 is bought with
--- the 199 product, and the order on record says which thing it was. Seven prices, the owner's
+-- the 199 product, and the order on record says which thing it was. Six prices, the owner's
 -- ("there should only be about 7 different prices", then "let's add a 12 tier, and push
--- everything down a tier, so 3.99 will be the max price for anything"): Shared.Economy's
--- RobuxPoints says which a thing costs.
+-- everything down a tier, so 3.99 will be the max price for anything", and on 2026-12-16
+-- "instead of making the most expensive items in the game cost 399, make them cost 299, and
+-- everything goes down a tier"): Shared.Economy's RobuxPoints says which a thing costs. The 399
+-- row is kept for Economy.ROBUX_TOP_299 switched off; while it's on nothing costs 399 and that
+-- row needs no product.
 -- A thing is on Robux sale once the row for its price has a ProductId and Roblox has given that
 -- product's price (server/Trolls reads it with GetProductInfo and publishes it as the GameState
 -- attribute RobuxPrice_<Robux>): the price a player is shown is Roblox's, never the number here.
