@@ -52,6 +52,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a round at someone mid-roll goes by)
 
 local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
@@ -480,6 +481,9 @@ local function hurt(player: Player, from: Vector3)
 	local h = c and c:FindFirstChildOfClass("Humanoid")
 	if not h or h.Health <= 0 or player:GetAttribute("Hidden") or player:GetAttribute("InCutscene") then
 		return
+	end
+	if Dodge.refuse(player, "Round") then
+		return -- (mid dodge roll, server/Dodge)
 	end
 	if h.Health <= DAMAGE then
 		Net.Event:FireClient(player, "Card", "SHOT", "Security got you.", 3)

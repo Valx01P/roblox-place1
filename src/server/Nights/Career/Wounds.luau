@@ -30,9 +30,10 @@
 -- same table once init has run (Career/Cops runs it if init.luau doesn't load Wounds itself).
 --   Wounds.hitChance(from, player, shooter?) -> number   shooter "Police" | "Swat" | "Guard"
 --   Wounds.roll(from, player, shooter?) -> boolean
---   Wounds.shot(player, from?, cause?) -> string   "Armor" | "Shrugged" | "Wounded" | "Downed" | "Dead" | "None" | "Car" | "Bar"
+--   Wounds.shot(player, from?, cause?) -> string   "Armor" | "Shrugged" | "Wounded" | "Downed" | "Dead" | "None" | "Car" | "Bar" | "Dodged"
 --     ("Shrugged": on the nitrogen, Shared.Tonic.Shrug of the rounds that land do nothing. "Car":
---     the car they're sat in took it. "Bar": a tester's big health bar took it, TEST_BAR_ROUNDS.)
+--     the car they're sat in took it. "Bar": a tester's big health bar took it, TEST_BAR_ROUNDS.
+--     "Dodged": they were mid dodge roll, Config.DodgeRoll: nothing at all, no plate spent.)
 --   Wounds.cut(player, from?) -> boolean   a blade (cultists): no plate; true if it wounded them
 --   Wounds.heal(player, frac?)              every wound and down off (Monsters' cell: no death)
 --   Wounds.isDowned(player) · Wounds.isWounded(player)
@@ -47,6 +48,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 
 local Server = script.Parent.Parent.Parent
+local Dodge = require(Server.Dodge) -- (the dodge roll: a round or a blade at someone rolling does nothing)
 
 local Wounds = {}
 
@@ -551,6 +553,9 @@ function Wounds.shot(player: Player, from: Vector3?, cause: string?): string
 	then
 		return "None"
 	end
+	if Dodge.refuse(player, "Round") then
+		return "Dodged" -- (mid dodge roll, server/Dodge: it went by)
+	end
 	if CAR_TAKES_BULLETS and carTook(player) then
 		return "Car"
 	end
@@ -607,6 +612,9 @@ end
 -- second cut does (the cultists take you away, no death: Monsters).
 function Wounds.cut(player: Player, from: Vector3?): boolean
 	local h = humanoid(player)
+	if h and h.Health > 0 and Dodge.refuse(player, "Blade") then
+		return true -- (mid dodge roll, server/Dodge: the cut's made and missed, and it isn't the second one)
+	end
 	if not h or h.Health <= 0 or player:GetAttribute("CareerWounded") or downed[player] then
 		return false
 	end

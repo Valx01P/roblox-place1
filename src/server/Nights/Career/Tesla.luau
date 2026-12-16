@@ -41,6 +41,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a bolt's touch or a stun does nothing to someone mid-roll)
 
 local Tesla = {}
 
@@ -110,6 +111,9 @@ end
 -- jump), the cue to them and the sparks on their body to everyone. False: one's on them, or ended
 -- less than TESLA_STUN_GAP ago.
 function Tesla.stun(p: Player, seconds: number): boolean
+	if Dodge.refuse(p, "Stun") then
+		return false -- (mid dodge roll, server/Dodge)
+	end
 	local t = os.clock()
 	local last = stunUntil[p]
 	if last and t < last + TESLA_STUN_GAP then
@@ -134,8 +138,8 @@ end
 -- first) and the stun. False: nobody there to touch.
 function Tesla.touched(p: Player): boolean
 	local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-	if not h or h.Health <= 0 then
-		return false
+	if not h or h.Health <= 0 or Dodge.refuse(p, "Tesla") then
+		return false -- (nobody, or mid dodge roll: server/Dodge)
 	end
 	T.used("tesla touches")
 	p:SetAttribute("DeathCause", "Shot by the police")

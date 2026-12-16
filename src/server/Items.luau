@@ -23,6 +23,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Dodge = require(script.Parent.Dodge) -- (the dodge roll: nobody mid-roll is knocked flat)
 
 local Items = {}
 
@@ -435,6 +436,11 @@ function Items.ragdoll(victim: Player, impulse: Vector3, duration: number, byNam
 	end
 	if victim:GetAttribute("CareerDowned") then
 		return false -- (down already: Career/Wounds holds them, and getting up would stand them)
+	end
+	-- (Mid dodge roll, server/Dodge: whatever it was, a bat, a car, a bite, a blast, the taser,
+	-- went by. Not a town brawl's fall: that's no blow, they're out of health.)
+	if kind ~= "Brawl" and Dodge.refuse(victim, "Knock " .. kind) then
+		return false
 	end
 	local t = os.clock()
 	if (ragdollUntil[victim] or 0) > t then
@@ -948,6 +954,9 @@ local function punch(player: Player, look: Vector3, aim: Vector3?)
 		end
 		if not victim then
 			return
+		end
+		if Dodge.refuse(victim, "Punch") then
+			return -- (mid dodge roll, server/Dodge: it missed, and isn't one of the three)
 		end
 		-- A friend: the count is theirs (whoever's punching), then flat as the bat lays them.
 		local vr = root(victim) :: BasePart

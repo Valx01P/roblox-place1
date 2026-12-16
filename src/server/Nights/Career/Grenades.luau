@@ -46,6 +46,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a blast does nothing to someone mid-roll)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
@@ -357,7 +358,8 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 			and not p:GetAttribute("Hidden")
 		then
 			local d = (r.Position - pos).Magnitude
-			if d <= playerR then
+			-- (Mid dodge roll, server/Dodge: the blast does nothing to them.)
+			if d <= playerR and not Dodge.refuse(p, "Blast") then
 				local amount = shareMax * h.MaxHealth * (1 - d / playerR)
 				if shareEdge > 0 then
 					amount += shareEdge * h.MaxHealth * (d / playerR)

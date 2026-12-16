@@ -28,6 +28,7 @@ local RunService = game:GetService("RunService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Upgrades = require(script.Parent.Upgrades)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: its field doesn't break a fall)
 
 local Body = {}
 
@@ -164,11 +165,22 @@ local function hurtFor(p: Player, storeys: number): number
 	return math.floor(hp * (if dosed then TONIC_MULT else 1) + 0.5)
 end
 
+-- Is `body` protected from a fall: a ForceField on it that isn't a dodge roll's (server/Dodge)?
+-- A roll is no way out of a fall: its field is looked past, and `land` takes the health itself.
+local function shielded(body: Instance): boolean
+	for _, x in body:GetChildren() do
+		if x:IsA("ForceField") and x.Name ~= Dodge.FIELD then
+			return true
+		end
+	end
+	return false
+end
+
 -- They hit the ground from `storeys` up. Returns the health it took.
 local function land(p: Player, h: Humanoid, storeys: number): number
 	local hp = hurtFor(p, storeys)
 	local body = h.Parent
-	if hp < 1 or h.Health <= 0 or (body and body:FindFirstChildOfClass("ForceField")) then
+	if hp < 1 or h.Health <= 0 or (body and shielded(body)) then
 		return 0
 	end
 	if Game and Game.Brawl and Game.Brawl.hazard(p, hp) then
@@ -179,7 +191,11 @@ local function land(p: Player, h: Humanoid, storeys: number): number
 		p:SetAttribute("DeathCause", "Fell")
 		Net.Event:FireAllClients("Feed", p.DisplayName .. " fell to their death.")
 	end
-	h:TakeDamage(hp)
+	if body and body:FindFirstChild(Dodge.FIELD) then
+		h.Health = math.max(0, h.Health - hp) -- (mid dodge roll: TakeDamage would be stopped by its field)
+	else
+		h:TakeDamage(hp)
+	end
 	return hp
 end
 

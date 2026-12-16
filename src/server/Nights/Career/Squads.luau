@@ -145,6 +145,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a bottle's splash misses someone mid-roll)
 
 local Armed = require(script.Parent.Armed)
 local Police = require(script.Parent.Police)
@@ -710,6 +711,7 @@ local function burst(at: Vector3, row: any)
 			and not p:GetAttribute("CareerDowned")
 			and p:GetAttribute("Status") == "Alive"
 			and (r.Position - at).Magnitude <= row.reach
+			and not Dodge.refuse(p, "Fire") -- (mid dodge roll, server/Dodge)
 		then
 			if row.splash >= h.Health then
 				p:SetAttribute("DeathCause", "Burned")

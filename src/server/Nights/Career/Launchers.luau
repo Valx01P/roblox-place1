@@ -89,6 +89,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: plasma fire takes nothing off someone mid-roll)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 
 local Server = script.Parent.Parent.Parent
@@ -647,7 +648,12 @@ local function burnFields(now: number)
 			end
 			for j = 1, f.next - 1 do
 				local off = pos - f.spots[j].at
-				if off.Y > -2 and off.Y < 7 and off.X * off.X + off.Z * off.Z < BOMB_FIRE_SPOT * BOMB_FIRE_SPOT then
+				if
+					off.Y > -2
+					and off.Y < 7
+					and off.X * off.X + off.Z * off.Z < BOMB_FIRE_SPOT * BOMB_FIRE_SPOT
+					and not Dodge.refuse(p, "Fire", true) -- (mid dodge roll, server/Dodge)
+				then
 					local amount = rate * dt
 					if amount >= h.Health then
 						p:SetAttribute("DeathCause", "Burned")

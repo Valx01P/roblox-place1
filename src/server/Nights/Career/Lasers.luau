@@ -50,6 +50,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: being alight takes nothing while they roll)
 
 local Lasers = {}
 
@@ -127,11 +128,14 @@ local function burn()
 				-- (Its own seconds and no more: the last tick takes only what's left of them.)
 				local amount = rate * math.max(math.min(now, a.till) - a.at, 0)
 				a.at = now
-				if amount >= h.Health then
-					p:SetAttribute("DeathCause", "Burned")
+				-- (Mid dodge roll, server/Dodge: these seconds of it take nothing.)
+				if not Dodge.refuse(p, "Fire", true) then
+					if amount >= h.Health then
+						p:SetAttribute("DeathCause", "Burned")
+					end
+					h:TakeDamage(amount)
+					T.used("laser burns: hp taken", amount)
 				end
-				h:TakeDamage(amount)
-				T.used("laser burns: hp taken", amount)
 				if now >= a.till then
 					alight[p] = nil
 				end

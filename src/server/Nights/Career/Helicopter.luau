@@ -87,6 +87,7 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: the gunship's bolt takes nothing off someone mid-roll)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
@@ -865,6 +866,7 @@ local function burn(at: Vector3): boolean
 			or not K.isAlive(p)
 			or flat(at - r.Position).Magnitude > GUNSHIP_NEAR
 			or math.abs(at.Y - (r.Position.Y - 3)) > 4
+			or Dodge.refuse(p, "Gunship") -- (mid dodge roll, server/Dodge)
 		then
 			continue
 		end

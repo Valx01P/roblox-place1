@@ -3263,6 +3263,9 @@ local function survivorHit(player: Player, from: Vector3, damage: number)
 	if not h or h.Health <= 0 or player:GetAttribute("Hidden") or player:GetAttribute("InCutscene") then
 		return
 	end
+	if Game and Game.Dodge and Game.Dodge.refuse(player, "Round") then
+		return -- (mid dodge roll, server/Dodge)
+	end
 	if h.Health <= damage then
 		Net.Event:FireClient(player, "Card", "SHOT", "The police opened fire.", 3)
 		Net.Event:FireAllClients("Feed", player.DisplayName .. " was shot by the police.")
@@ -4616,6 +4619,9 @@ local function officerTick(o: Officer, t: number, dt: number)
 			and not inCar
 			and not p:GetAttribute("Grabbed")
 			and t >= (slate.loose[p] or 0)
+			-- (Mid dodge roll, server/Dodge: he gets hold of nothing. Game.Dodge: this file has no
+			-- local to spare for a require.)
+			and not (Game and Game.Dodge and Game.Dodge.refuse(p, "Cuffs", true))
 		then
 			cuff = slate.grab(o, p, t)
 		end

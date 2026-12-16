@@ -234,6 +234,7 @@ local Clearance = require(script.Parent.Clearance)
 local HpBar = require(script.Parent.HpBar)
 local Regen = require(script.Parent.Regen)
 local Steer = require(script.Parent.Steer)
+local Dodge = require(script.Parent.Dodge) -- (the dodge roll: no bite or kill lands on someone mid-roll)
 
 local Minions = {}
 -- A night's shelter (Career: the truck's back, a house): fn(playerPos, fromPos) -> true when the
@@ -1325,6 +1326,7 @@ function Minions.finisher(model: Model, player: Player, force: boolean?): boolea
 		or player:GetAttribute("Hidden")
 		or player:GetAttribute("CareerCuffing") -- (a cop's arresting them: the creatures lose interest)
 		or seated(player)
+		or Dodge.refuse(player, "Grab") -- (mid dodge roll, server/Dodge: it closes on nothing)
 	then
 		return false
 	end
@@ -2422,6 +2424,7 @@ local function bite(m: Minion, player: Player, t: number)
 		or player:GetAttribute("InCutscene")
 		or player:GetAttribute("CareerCuffing")
 		or spared(player) -- (Keeping clear)
+		or Dodge.refuse(player, "Bite") -- (mid dodge roll, server/Dodge: it snaps at air)
 	then
 		return
 	end

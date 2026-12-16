@@ -2187,7 +2187,8 @@ do
 
 	local function maul(p: Player, root: BasePart)
 		local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-		if not h or h.Health <= 0 then
+		-- (Mid dodge roll, server/Dodge: its charge ends on nothing.)
+		if not h or h.Health <= 0 or (Game.Dodge and Game.Dodge.refuse(p, "Charge")) then
 			return
 		end
 		local b = brains[root.Parent :: Model]

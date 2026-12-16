@@ -42,6 +42,7 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: the caster's burst misses someone mid-roll)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Armed = require(script.Parent.Armed)
 local Handling = require(script.Parent.Handling)
@@ -861,7 +862,8 @@ local function burst(player: Player, row: any, pos: Vector3, hit: any, dir: Vect
 			and not p:GetAttribute("Hidden")
 		then
 			local d = (r.Position - at).Magnitude
-			if d < radius and not (d > 1.5 and walled(at, r.Position)) then
+			-- (Not someone mid dodge roll, server/Dodge.)
+			if d < radius and not (d > 1.5 and walled(at, r.Position)) and not Dodge.refuse(p, "Blast") then
 				local amount = math.floor(row.SelfShare * h.MaxHealth * (1 - 0.6 * d / radius) + 0.5)
 				if amount >= h.Health then
 					p:SetAttribute("DeathCause", "Caught in a blast")

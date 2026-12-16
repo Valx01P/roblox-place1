@@ -67,6 +67,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local HpBar = require(ServerScriptService.Server.HpBar)
+local Dodge = require(ServerScriptService.Server.Dodge) -- (the dodge roll: no blow lands on a fighter mid-roll)
 
 local Brawl = {}
 
@@ -600,7 +601,7 @@ rise = function(f: Fighter, serial: number)
 end
 
 -- The one way in: `amount` off `victim`'s health, `by`'s doing. True if it landed.
-function Brawl.hurt(victim: any, amount: number, by: any?, _weapon: string?): boolean
+function Brawl.hurt(victim: any, amount: number, by: any?, weapon: string?): boolean
 	local f = find(victim)
 	if not on or over or not f or not (amount > 0) then
 		return false
@@ -613,6 +614,11 @@ function Brawl.hurt(victim: any, amount: number, by: any?, _weapon: string?): bo
 		protect(a, false) -- (you attacked: your own protection's over)
 	end
 	if f.down or f.shield > 0 then
+		return false
+	end
+	-- (Mid dodge roll, server/Dodge: nothing lands. But a fall, Brawl.hazard's: a roll doesn't
+	-- cancel one.)
+	if weapon ~= "Fall" and f.player and Dodge.refuse(f.player, "Brawl " .. (weapon or "blow")) then
 		return false
 	end
 	local h = humOf(f)

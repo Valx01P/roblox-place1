@@ -29,6 +29,7 @@ local HpBar = require(script.Parent.HpBar)
 local Regen = require(script.Parent.Regen)
 local Steer = require(script.Parent.Steer)
 local TeacherRig = require(script.Parent.TeacherRig)
+local Dodge = require(script.Parent.Dodge) -- (the dodge roll: his grab closes on nothing)
 
 local Monster = {}
 -- A night's shelter (Career: the truck's back, a house): fn(playerPos, fromPos) -> true when the
@@ -1223,6 +1224,7 @@ local function create()
 	local function kill(player: Player, how: string?)
 		if
 			player:GetAttribute("Status") ~= "Alive"
+			or Dodge.refuse(player, "Grab") -- (mid dodge roll, server/Dodge)
 			or player:GetAttribute("Grabbed")
 			or not root
 			or not humanoid

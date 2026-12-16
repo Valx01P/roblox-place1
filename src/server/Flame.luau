@@ -58,6 +58,7 @@ local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
+local Dodge = require(script.Parent.Dodge) -- (the dodge roll: fire takes nothing off someone mid-roll)
 
 local Flame = {}
 
@@ -646,7 +647,8 @@ local function scorch(p: Patch)
 		if not h or not r or h.Health <= 0 or h.SeatPart or pl:GetAttribute("Status") ~= "Alive" then
 			continue
 		end
-		if inPatch(p, r.Position, 2, 6) then
+		-- (Not someone mid dodge roll, server/Dodge: they go through it.)
+		if inPatch(p, r.Position, 2, 6) and not Dodge.refuse(pl, "Fire", true) then
 			local amount = PLAYER_BURN * 0.25
 			if amount >= h.Health then
 				pl:SetAttribute("DeathCause", "Burned")
@@ -1385,7 +1387,10 @@ local function policeBurn(a: Vector3, b: Vector3, reach: number, flare: number, 
 			continue
 		end
 		local along = math.clamp((r.Position - a):Dot(dir), 0, len)
-		if (r.Position - (a + dir * along)).Magnitude <= reach + along * flare then
+		if
+			(r.Position - (a + dir * along)).Magnitude <= reach + along * flare
+			and not Dodge.refuse(pl, "Fire", true) -- (mid dodge roll, server/Dodge)
+		then
 			n += 1
 			if amount >= h.Health then
 				pl:SetAttribute("DeathCause", "Burned")

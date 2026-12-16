@@ -80,6 +80,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: no beam, burst or lance lands on someone mid-roll)
 
 local Tesla = require(script.Parent.Tesla)
 
@@ -247,8 +248,8 @@ end
 -- them first). False: nobody there to hurt.
 local function hurt(p: Player, share: number): boolean
 	local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-	if not h or h.Health <= 0 then
-		return false
+	if not h or h.Health <= 0 or Dodge.refuse(p, "Beam") then
+		return false -- (nobody, or mid dodge roll: server/Dodge)
 	end
 	p:SetAttribute("DeathCause", "Shot by the police")
 	h:TakeDamage(h.MaxHealth * share)
