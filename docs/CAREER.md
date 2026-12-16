@@ -7205,3 +7205,54 @@ switch.
   the taps stopped back on the road and still riding ("last: on", "tricks 81"); console
   clean. Not seen: off a roof, at speed, a wall kick in the middle of it, what other players
   see, the switch off.
+- **2026-12-16. The dodge roll.** The owner: "okay one other feature that would be cool, is if
+  a player, when they press space to jump, and then they press space again, they go into a
+  dodge roll animation, and they cant be hit in this state and they quickly move forward in
+  whatever direction they were going to complete the dodge". Built by an agent on the branch
+  `dodge` (four commits), checked and merged by the lead.
+  - **The press** (`src/client/Dodge.luau`): on foot and in the air from a real jump, a second
+    press of Space (a pad's A, a phone's jump button tapped again) rolls. It never takes the
+    key from anything else: with a pack switched on Space is still the pack's, on the scooter
+    it is still the trick, and the struggle, the cars and getting back up keep it.
+  - **The burst**: 36 studs/s easing to a walk over half a second, about 15 studs, the way you
+    were steering, else the way you were moving, else the way you face. It stops at anything
+    solid and carries through the landing.
+  - **Can't be hit** (`src/server/Dodge.luau`, `Game.Dodge`): the client asks and the server
+    opens a window of `Config.Dodge.Time` (0.5 s), then a cooldown of 1 s before the next.
+    Every hit asks `Dodge.refuse` first: rounds (`Wounds.shot` answers "Dodged"), blasts,
+    fire, the taser and stuns, bites, charges, grabs, knocks, the brawl's own health; an
+    invisible `DodgeField` on the body stops any bare `TakeDamage` left over. Falls, bleeding
+    out and drowning are not hits and still count.
+  - **Seen by everyone** (`src/client/Avatar.luau`): a tucked forward turn on the joints, from
+    the player attribute `Rolls`; your own camera never turns, the eye dips. A quiet whoosh
+    (the bat's swing at 0.16), no text.
+  - The switch is `Config.DodgeRoll` and the numbers `Config.Dodge`, in
+    `src/shared/Config.luau`. Debug: `night career dodge [state | "roll [seconds]" | numbers |
+    "raw [hp]" | "hold <0..1> [seconds]"]`.
+  The calls made (the lead's design and the agent's): a cooldown of 1 s; no stamina cost;
+  it needs a real jump (stepping off an edge and pressing Space is not a roll); wounded
+  players may roll; no roll crouched, carrying heavy loot, seated, riding, flying, down,
+  held, hidden or in a lobby truck; an arrest already under way cannot be rolled out of
+  (Space is the struggle there), but a roll already going refuses the cuffs.
+  Seen by the lead on the merged tree (four checks pass, 216 files; own test window, the real
+  Space key): a double press on open road, "Rolls 1 -> 2 · rose 4.59 studs · travelled 15.78
+  studs flat (moving from 0.97s to 1.50s) · DodgeField seen on the body true"; a single press
+  a plain jump, 0 studs; toward the truck it stopped at the wheel after 10.3 studs; three
+  rounds fired during a real roll "Dodged ×3 · health 2000 / 2000" and three after it "Bar ×3
+  · health 1850 / 2000"; with the window held open `dodge "raw 50"` "health 1850 → 1850
+  (nothing)" and `fall 3` still "-15 health"; on the scooter a double press was a jump and a
+  trick, `Rolls` unchanged; console clean. The look from outside is from the agent's
+  pictures (the lead's own outside camera did not catch the body): the body turned over in
+  the air, tucked, boots up at half the turn.
+  The agent saw also: the cooldown refusing a second roll 0.4 s after the first and allowing
+  one 2.3 s after; a pack switched on keeping Space; crouched, downed and scooter refusals;
+  the taser, a tesla stun and a grenade refused with the window open and landing with it
+  closed; a death in the window leaving no field behind; the switch off (a double press is one
+  jump).
+  Not seen: two players (what another client sees of the turn), a live server (there the
+  window opens a ping later than the press), a phone, a gamepad, the lobby, bites, grabs,
+  the gunship and the town brawl's hits (the same one-line check, not forced). Known and
+  left: the server cannot see whether the player was really in the air, so a cheating client
+  could be unhittable for about 0.5 s in every 1.5; rolling on every cooldown while
+  sprinting averages about 23.5 studs/s against a run's 20; `tierstats` still counts a
+  dodged round as a hit; Bigfoot's charge plays out at a roller and its maul does nothing.
