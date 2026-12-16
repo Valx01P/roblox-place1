@@ -220,6 +220,8 @@ function Upgrades.applyHealth(player: Player)
 	h.MaxHealth = max
 	if max > old and not player:GetAttribute("CareerWounded") and not player:GetAttribute("CareerDowned") then
 		h.Health = math.min(max, h.Health + (max - old))
+	elseif h.Health > max then
+		h.Health = max -- (lowered, a tester's bar coming off: the health is left over it otherwise)
 	end
 end
 
@@ -269,6 +271,9 @@ function Upgrades.clear(player: Player)
 	local h = humanoidOf(player)
 	if h and h.MaxHealth ~= BASE_HEALTH then
 		h.MaxHealth = BASE_HEALTH
+		if h.Health > BASE_HEALTH then
+			h.Health = BASE_HEALTH -- (the health is left over a lowered MaxHealth otherwise)
+		end
 	end
 end
 
