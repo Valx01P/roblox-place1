@@ -36,7 +36,8 @@ Last reviewed: 2026-12-15.
   says so; the owner opens Place1, connects Rojo and uses File, Publish to Roblox.
 - **The owner tests with everything in hand.** "give that to us by default for testing":
   `Config.TestUnlock`, `Config.TestCoins`, `Config.TestFresh` in `src/shared/Config.luau`. A
-  real new player starts with the flashlight and $200.
+  real new player starts with the flashlight and $200. A tester also has a 2,000 health bar
+  (`Config.TestHealth`), not extra lives: "give us a hugge healthbar so i dont die instantly".
 
 ### How the game should feel
 
@@ -92,6 +93,9 @@ Money:
 - Every store item has a cash button and a Robux button. Enter buys with cash when there is
   enough, otherwise it offers Robux. The Robux prices are 12, 24, 49, 99, 199, 299 and 399:
   "3.99 will be the max price for anything", "the lower prices encourage players to buy more".
+- Hearts are lives, and the truck's mode is the most anyone has: "max lives will only ever be
+  three, and that's on easy mode, medium 2, hard 1". Health is separate: it has its own bar on
+  the HUD and is what a player buys more of ("you can buy more hp").
 - Out of hearts, a player can pay to get back up, in cash or Robux; the fee doubles with each
   paid revive in a job.
 - Going down never empties the loot bag. At 7 AM the bags of players who are up come home with

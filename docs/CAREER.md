@@ -7086,3 +7086,64 @@ switch.
   locked does nothing by design (Tab first), the touch layout, the packs' gauge (the same code
   as the scooter's), a save written to a real data store and read back (a local place has
   none), two players.
+- **Hearts are lives and never more than the mode's; health is its own bar** (agent *hp*,
+  2026-12-15). The owner: "also my mistake, when i said 95 hearts, I THOUGHT THAT WAS THE HP
+  BRO, like how many bullets and whatever damage you take, no, you cant buy more than 3 lives
+  per the game, you can buy more hp, and whatnot, like i thought the hearts were the hp, as i
+  dont see a healthbar for us, in any case i was referring to give us a hugge healthbar so i
+  dont die instantly, max lives will only ever be three, and that's on easy mode, medium 2,
+  hard 1". This corrects two earlier entries built on that mix-up (`Config.TestLives = 100`
+  with the HUD's "+95x", and `Economy.HEARTS_FROM_ONE`'s five hearts).
+  - `Economy.LIVES_MODE_CAP = true` (`src/shared/Economy.luau`): nobody has more hearts on a
+    job than the truck's mode gives, Easy 3, Medium 2, Hard 1. A regular player still starts
+    with 1 and buys Second chance, which now has two levels ($2,500, $8,000): hearts are the
+    smaller of 1 + its level and the mode's. On Hard it adds none, and its store row says so.
+    A record holding level 3 or 4 keeps its number and reads as the top. A tester has the
+    mode's full count without buying. The truck's panel reads "MODE · max hearts" and draws
+    each mode's hearts again; the HUD draws at most three. `false`: the rule before it (five
+    hearts by buying, a tester's 100, "+95x").
+  - `Config.TestHealth = 2000` (`src/shared/Config.luau`): with `TestUnlock` on, a tester's
+    body in Career has 2,000 health on every fresh body, and the Health upgrade's 25 a level
+    goes on top. 0 or nil: 100 like anyone. Not applied in the town brawl.
+  - `TEST_BAR_ROUNDS = true`, `TEST_ROUND = 50` (`src/server/Nights/Career/Wounds.luau`): a
+    police or guard round was never health (the first wounds, the second downs, whatever the
+    bar), so 2,000 health alone stopped two rounds like 100 does. On a tester's bar a round
+    now costs 50 health and nothing else while more than 50 is left. A regular player's body
+    is unchanged: two rounds. `false`: a round is the same for everyone.
+  - `HEALTH_BAR = true` (`src/client/UI/HUD.luau`): a thin red bar under the hearts, bottom
+    left, with the number at its right end and a paler piece for what was just lost. 96 px at
+    100 health, 12 px more a Health level, 200 px at the most. Shown while up in Career (job
+    and base); hidden when down, spectating, in the lobby and in the town brawl. `false`: no
+    bar.
+  - The Health upgrade is now named "More health" in the store ("More HP: 25 more health a
+    level on your health bar. 100 to start, 175 at the top."); its id, saved key and prices
+    are as they were.
+  - Two fixes found on the way: health now comes down with MaxHealth when it drops (it read
+    "2000 / 100"), and a death by a round holds health at 0 until it is taken (once, the
+    body's own regeneration lifted it first and the player stood there shot and alive).
+  Debug: `night career econ hearts` (it also deals the hearts again). Seen by the lead on the
+  merged tree (four checks pass, 214 files): a tester on Easy "a job starts with 3 · tonight
+  3 of 3 · health 2000 / 2000", three hearts and the bar on the HUD; five rounds, "Bar ×5 ·
+  health 1750 / 2000" and "1750" on the bar; three more rounds at low health, dead, Lives 2
+  of 3, the real Space key, alive at 2025 / 2025; as a regular player 1 heart and 100 / 100,
+  Second chance bought twice (3 hearts) and a third buy "max", More health bought (125 / 125),
+  one round "Wounded ×1 · health 44 / 125"; the police music chip still in its corner; console
+  clean. The agent saw also Medium (2) and Hard (1) for a tester and a regular player, the cap
+  holding a bought level, the store rows and the truck panel, the bar refilling, a bleed-out,
+  each switch off (in pairs), and real police fire on Hard at tier 3: 2000 down to 1365 in a
+  minute, never downed.
+  What a 2,000 bar does not help against (the agent's reading of the code, not played): any
+  damage taken as a share of MaxHealth (grenades 0.35 to 0.7, a rocket 0.6, the plasma bomb
+  and the orbital strike at their middle, car and pump blasts 0.7, tesla, prism, caster,
+  lance, the gunship, the lasers), and what is not health at all (an arrest at tiers 1 and 2,
+  the taser, drowning in a sunk car, bleeding out, the cultists' cell). It does help against
+  plain amounts: fire, falls, bites and charges.
+  Not seen: a live server, two players (a crew revive, a down that is not a death), narrow
+  screens, the Robux path, each switch off alone. Open for the owner: whether the mode should
+  give its hearts outright instead of 1 plus what is bought (the lead's reading of "you cant
+  buy more than 3 lives"); whether rounds should take health for regular players too (today
+  two rounds down anyone, and body armor is what stops them, so the health bar does not count
+  bullets for a regular player); the bar is slim (5 px); under real fire the health fell
+  faster than the landed rounds explain and the cause was not found; the hearts still show in
+  the town brawl; a tester now has three lives at most, so a tester can meet the revive fee;
+  Second chance can still be bought to level 2 while on Medium, where only its first counts.
