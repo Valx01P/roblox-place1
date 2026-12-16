@@ -1,5 +1,11 @@
 -- Coins + stats + troll charges + gear, saved with DataStoreService when available (publish the place and enable
 -- "Studio Access to API Services" to persist in Studio; otherwise it just runs in memory).
+-- Who is saved, and when (2026-12-16, the owner: "save whatever i buy ... i dont want my progress
+-- overwritten"): a record is written only for a player whose record was read (`loaded`), on leaving,
+-- every 150 s and at shutdown. Never written: a session with no data store, one whose read failed,
+-- and a tester's with a testing switch on (Config.TestNeverSaved). Each player's attribute
+-- "SaveState" says which ("saved", or "not saved: <why>"), and the Output window has the same in a
+-- "[Data]" line; `night career econ` prints it in Studio.
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -98,8 +104,20 @@ function Data.load(player: Player)
 		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
 	end
 	-- Playtesting: in Studio, and for the game's owner, never fewer than Config.TestCoins.
-	local tester = RunService:IsStudio()
-		or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
+	local owner = game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId
+	local tester = RunService:IsStudio() or owner
+	-- (Config.TestNeverSaved: a session a testing switch hands anything to is read and never
+	-- written, so test money can't land in a real record.)
+	local unsaved = Config.TestNeverSaved == true
+		and tester
+		and (Config.TestUnlock == true or (Config.TestCoins or 0) > 0)
+	-- How it went, for the Output window and, where the session isn't saved, the screen
+	-- (Config.SaveNotice: client Main reads the attribute).
+	local function tell(why: string?)
+		local saved = store ~= nil and loaded[player] == true
+		player:SetAttribute("SaveState", if saved then "saved" else "not saved: " .. (why or "no data store"))
+		print(string.format("[Data] %s: %s", player.Name, Data.status(player)))
+	end
 	local function topUp()
 		if tester and (Config.TestCoins or 0) > coins.Value then
 			coins.Value = Config.TestCoins
@@ -122,6 +140,11 @@ function Data.load(player: Player)
 	status[player] = if not store then "no data store" elseif fresh then "fresh (TestFresh)" else "reading"
 	if not store or fresh then
 		unlock()
+		tell(
+			if fresh
+				then "a new player's test session (Config.TestFresh)"
+				else "this place has no data store (a local file). Open the place from Roblox to keep progress"
+		)
 		return
 	end
 	local ok, saved = false, nil
@@ -143,9 +166,42 @@ function Data.load(player: Player)
 		warn("[Data] couldn't read", player.Name, saved, "(this session won't be saved over it)")
 		status[player] = "the read failed"
 		unlock()
+		tell("your saved game couldn't be read, so this session won't be written over it")
 		return
 	end
 	status[player] = if type(saved) == "table" then "a saved record" else "no record yet: a new player"
+	-- (Config.OwnerFreshStart: the owner's record from the testing days, once. Copied aside first;
+	-- if that copy can't be written the old record is in their hands for this session, which is
+	-- then not saved, so the next join tries again. A record with SavedAt is never touched.)
+	local kept: any = nil
+	local copyFailed = false
+	if type(saved) == "table" and saved.SavedAt == nil and owner and Config.OwnerFreshStart == true and not unsaved then
+		local copied, err = pcall(function()
+			(store :: DataStore):SetAsync("u" .. player.UserId .. "_before_fresh_start", saved)
+		end)
+		if player.Parent ~= Players then
+			return
+		end
+		if copied then
+			kept, saved = saved, nil
+			status[player] = "the owner's fresh start: a new player (the old record is kept under its own key)"
+		else
+			copyFailed = true
+			warn("[Data] the owner's fresh start: the old record couldn't be copied aside", err)
+			status[player] = "a saved record (the owner's fresh start couldn't be made this time)"
+		end
+	end
+	if kept then
+		-- (Their settings and Robux receipts aren't progress: they come along.)
+		Data.loadPurchases(player, kept.Purchases)
+		Data.loadOrders(player, kept.Orders)
+		if player:GetAttribute("Brightness") == nil then
+			Data.setBrightness(player, kept.Brightness)
+		end
+		if player:GetAttribute("PoliceMusicOff") == nil then
+			Data.setPoliceMusicOff(player, kept.PoliceMusicOff)
+		end
+	end
 	if type(saved) == "table" then
 		coins.Value = tonumber(saved.Coins) or Config.StartingCoins
 		escapes.Value = tonumber(saved.Escapes) or 0
@@ -167,7 +223,14 @@ function Data.load(player: Player)
 	end
 	topUp()
 	unlock()
-	loaded[player] = true
+	if unsaved then
+		tell("a tester's session (Config.TestUnlock or TestCoins is on)")
+	elseif copyFailed then
+		tell("your fresh start couldn't be set up this time. Rejoin to try again")
+	else
+		loaded[player] = true
+		tell()
+	end
 end
 
 -- Returns whether the record is in the data store as it stands now: written by this call, or
@@ -198,6 +261,9 @@ function Data.save(player: Player): boolean
 	payload.Career = rec.Career
 	payload.Purchases = purchases[player] -- (nil with none: a record that never bought has no key)
 	payload.Orders = orders[player] -- (nil with none waiting)
+	-- (When it was written, 2026-12-16. Not part of what makes a record different, below. A record
+	-- with this was written since the owner's fresh start: Data.load, Config.OwnerFreshStart.)
+	payload.SavedAt = os.time()
 	local key = string.format(
 		"%d|%d|%d|%d|%d",
 		payload.Coins,
@@ -429,6 +495,25 @@ function Data.status(player: Player): string
 		status[player] or "not loaded yet",
 		if store and loaded[player] then "saved to the data store" else "not saved"
 	)
+end
+
+-- Studio (`night career econ tester`): this session becomes a tester's, as Config.TestUnlock made
+-- every Studio session till 2026-12-16: every weapon and all of Career's gear in hand, endless
+-- rounds, and never fewer than Config.TestCoinsHook. The attribute TestTester is what Career's
+-- Upgrades reads for the tester's health bar. Returns false, and does nothing, where the session
+-- is saved to the data store: none of this may reach a real record.
+function Data.debugTester(player: Player): boolean
+	if store and loaded[player] then
+		return false
+	end
+	player:SetAttribute("TestRegular", nil)
+	player:SetAttribute("TestTester", true)
+	Data.testUnlock(player)
+	local coins = stat(player, "Coins")
+	if coins and coins.Value < (Config.TestCoinsHook or 0) then
+		coins.Value = Config.TestCoinsHook
+	end
+	return true
 end
 
 -- What a save writes of `player`'s kit right now: { Trolls, Gear, Ammo, Career }.
@@ -950,6 +1035,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 	player:SetAttribute("TestAmmo", nil)
 	-- (...and no tester's hearts: Career/Upgrades.lives deals them a regular player's from here on.)
 	player:SetAttribute("TestRegular", true)
+	player:SetAttribute("TestTester", nil) -- (Data.debugTester's)
 	player:SetAttribute(CareerShared.Chopper.Attr, nil)
 	player:SetAttribute("CareerMoped", nil)
 	keptTrolls[player] = nil

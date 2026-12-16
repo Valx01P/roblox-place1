@@ -480,7 +480,7 @@ local function hearts(left: number, max: number): string
 	)
 end
 
-function HUD.notify(text: string, color: Color3?)
+function HUD.notify(text: string, color: Color3?, seconds: number?)
 	local label = Theme.label({
 		Size = UDim2.fromOffset(640, 30),
 		AutomaticSize = Enum.AutomaticSize.Y,
@@ -494,7 +494,7 @@ function HUD.notify(text: string, color: Color3?)
 	})
 	Theme.corner(label, 6)
 	Theme.padding(label, 6)
-	task.delay(4.5, function()
+	task.delay(seconds or 4.5, function() -- (`seconds`: a line that has to be read, client Main's save notice)
 		Theme.tween(label, 0.6, { TextTransparency = 1, BackgroundTransparency = 1 })
 		task.wait(0.65)
 		label:Destroy()

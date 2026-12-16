@@ -5,6 +5,9 @@
 #   presses Play, starts a Career heist and prints console failures.
 #     edit    stop after opening (Edit mode, no playtest)
 #     close   stop the playtest and close the window; nothing is built or opened
+#   QA_TESTER=1 in the environment: once the heist has started, the session is made a tester's
+#   (`night career econ tester`: every weapon, endless rounds, $100,000, the 2,000 health bar).
+#   Without it the window is a brand-new regular player, as the game is since 2026-12-16.
 #   The window's id is written to TREE/build/NAME.id. Name it on every later call:
 #     export STUDIO_ID=$(cat build/NAME.id)
 #   NAME must not be heist or heist-test: those windows are the owner's. Nothing here reaches any
@@ -82,6 +85,9 @@ nap 8
 python3 "$HERE/dbg.py" night career phase heist 2>&1 | tail -1
 nap 5
 python3 "$HERE/dbg.py" night state 2>&1 | grep -o '"Phase":"[A-Za-z]*"'
+if [ -n "$QA_TESTER" ]; then
+  python3 "$HERE/dbg.py" night career econ tester 2>&1 | tail -1 | cut -c1-120
+fi
 # anything that failed to build (a bad enum member passes the compile check)
 python3 "$HERE/studio.py" get_console_output '{}' 2>&1 | grep -i "failed:\|attempt to\|is not a valid member" | sort | uniq -c | head -8
 exit 0

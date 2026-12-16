@@ -189,4 +189,23 @@ Net.Event.OnClientEvent:Connect(function(kind: string, ...)
 	Scares.onEvent(kind, ...)
 end)
 
+-- Config.SaveNotice: a session that isn't being saved says so, once (server Data.load writes the
+-- attribute SaveState: "saved", or "not saved: <why>"). A saved session says nothing.
+if require(ReplicatedStorage.Shared.Config).SaveNotice then
+	local player = game:GetService("Players").LocalPlayer
+	local said = false
+	local function saveNotice()
+		local state = player:GetAttribute("SaveState")
+		if said or typeof(state) ~= "string" or string.sub(state, 1, 9) ~= "not saved" then
+			return
+		end
+		said = true
+		task.delay(4, function()
+			HUD.notify("Progress is " .. state .. ".", Color3.fromRGB(255, 190, 90), 12)
+		end)
+	end
+	player:GetAttributeChangedSignal("SaveState"):Connect(saveNotice)
+	saveNotice()
+end
+
 print("[Client] ready")

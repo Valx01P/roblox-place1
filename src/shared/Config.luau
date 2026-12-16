@@ -380,18 +380,44 @@ Config.StartingCoins = if Config.BareStart then 200 else 60
 -- touch only a tester: anyone in Studio, and the game's owner on a live server. Everyone else
 -- always plays the game as it is.
 --   TestUnlock = true, TestCoins = 100000   testing: everything in hand, endless rounds, $100,000
---   TestUnlock = false, TestCoins = 0       the game as a brand-new player meets it (TestFresh)
+--   TestUnlock = false, TestCoins = 0       the game as it is, for a tester too (as it stands)
 --   TestUnlock = false, TestCoins = 100000  a new player's empty kit with money to try the store
+-- 2026-12-16, the owner: "now that we're done testing the game, just set it up so i have the
+-- default starting player configs, and none of the unlocks so i can start testing the game if
+-- it's balanced and fair on my own, so start and set my stuff like a regular player, and of course
+-- save whatever i buy and whatnot, i'll be testing this for a bit and i dont want my progress
+-- overwritten". So all of them are off, and stay off in what is pushed: the owner is a regular
+-- player with a record of their own, in Studio and live. Two things keep that record theirs:
+--   * Config.TestNeverSaved, below: a session these switches handed anything to is never written
+--     to the data store, so turning one on again can't put test money in a real record.
+--   * A test window doesn't need them: `night career econ tester` (Studio's debug hook) makes
+--     that one session a tester's, with the kit, the money and the health bar below.
 -- "a flag that gives us 100k in money": a tester starts a session with at least this (10000 till
--- 2026-12-14). 0 = off: the coins are the record's, or Config.StartingCoins.
-Config.TestCoins = 100000
+-- 2026-12-14; 100000 till 2026-12-16). 0 = off: the coins are the record's, or
+-- Config.StartingCoins. (TestCoinsHook: what `night career econ tester` hands a test window.)
+Config.TestCoins = 0
+Config.TestCoinsHook = 100000
 -- "everything unlocked with infinite ammo": a tester holds every weapon from the start of each
 -- session: every gun and perk with full rounds, and all of Career's gear (every tool brought,
 -- every pack full), and no gun of theirs runs out of rounds or needs a reload (Config.endless).
 -- Server Data.testUnlock. What they hadn't really bought isn't written to their save.
 -- `false` is "a flag that starts the game normally": nothing is handed out, and a tester has what
--- their record says, like anyone.
-Config.TestUnlock = true
+-- their record says, like anyone. (true till 2026-12-16.)
+Config.TestUnlock = false
+-- 2026-12-16, the owner: "i dont want my progress overwritten". A session that TestUnlock or
+-- TestCoins handed anything to is never saved: the record is read (what's really theirs is still
+-- in their hands) and never written, so test money and whatever it bought stay out of it. Before,
+-- such a session was saved with the test coins in it. `false`: saved, as it was. (Server Data.load.)
+Config.TestNeverSaved = true
+-- The owner's fresh start, once (2026-12-16: "start and set my stuff like a regular player ...
+-- none of the unlocks"). Their record from the testing days holds test money and what it bought.
+-- The first time the game's owner joins a session that is saved, a record written before this
+-- change (one with no `SavedAt`: every save since writes it) is copied to a key of its own in the
+-- data store ("u<id>_before_fresh_start") and they start as a new player: Config.StartingCoins,
+-- the flashlight, nothing bought. Their settings and Robux receipts are kept. It can happen once
+-- only: the record they then build has `SavedAt` and is never touched again, whatever this says.
+-- Nobody else's record is read by it. `false`: the owner keeps their old record. (Server Data.load.)
+Config.OwnerFreshStart = true
 -- 2026-12-15, the owner: "for the purpose of testing, give me like 100 hp, just give me like 5
 -- hearts showing visibly, and then a +95x". Hearts are lives (the HUD's, bottom left): with
 -- TestUnlock on, a tester starts each job with this many, where the difficulty's (3, 2 or 1) and
@@ -424,7 +450,16 @@ Config.TestHealth = 2000
 -- day; a local file has no data store at all, and is always this. `false`: with TestUnlock off a
 -- Studio session loads and saves the tester's own record, as a live server does (to try a
 -- purchase coming back next session). Never read on a live server, nor with TestUnlock on.
-Config.TestFresh = true
+-- (true till 2026-12-16. Off for the owner's long play, "save whatever i buy": a Studio session of
+-- the place on Roblox, with Studio Access to API Services on, reads and writes their record. A
+-- local file still has no data store, and says so on the screen: Config.SaveNotice.)
+Config.TestFresh = false
+-- 2026-12-16, the owner: "ensure what you unlock and whatever persists even once you leave the
+-- game ... should be easy to track". A session that isn't being saved says so once, on the
+-- screen, as the player arrives: a local Studio file (no data store), a record that couldn't be
+-- read, a tester's session (TestNeverSaved). A saved session says nothing; in Studio the Output
+-- window has a line either way ("[Data] ..."). `false`: no words on the screen.
+Config.SaveNotice = true
 -- ...and these Career perks at these levels, unless they own more (2026-12-14, the owner: "since
 -- im play testing, give me the car unlocked perk by default": Hotwiring, a parked car starts with
 -- no keys). Not written to their save either. {} = none.

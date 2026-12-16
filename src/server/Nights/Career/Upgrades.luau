@@ -139,12 +139,20 @@ end
 -- anyone in Studio, the game's owner on a live server, and not somebody the debug hook has made a
 -- regular player (TestRegular: Studio's debug only, `night career econ regular | new | reload |
 -- load`, so a regular player's hearts and health can be seen with TestUnlock on).
+-- (2026-12-16, Config.TestUnlock off for good: a test window's session is made a tester's by
+-- `night career econ tester`, Data.debugTester's attribute TestTester. Studio only, like the hook.)
 local function isTester(player: Player): boolean
-	if not Config.TestUnlock or player:GetAttribute("TestRegular") == true then
+	if player:GetAttribute("TestRegular") == true then
 		return false
 	end
-	return game:GetService("RunService"):IsStudio()
-		or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
+	local studio = game:GetService("RunService"):IsStudio()
+	if studio and player:GetAttribute("TestTester") == true then
+		return true
+	end
+	if not Config.TestUnlock then
+		return false
+	end
+	return studio or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId)
 end
 
 -- Lives a night: the mode's, plus the Lives upgrade. A tester's with Config.TestUnlock on: never
@@ -166,7 +174,7 @@ function Upgrades.lives(player: Player, base: number): number
 	if E.LIVES_MODE_CAP then
 		return if isTester(player) then mode else math.min(n, mode)
 	end
-	local test = if Config.TestUnlock and typeof(Config.TestLives) == "number" then Config.TestLives else 0
+	local test = if typeof(Config.TestLives) == "number" then Config.TestLives else 0 -- (a tester's: isTester)
 	if test > n and isTester(player) then
 		return math.floor(test)
 	end
@@ -889,6 +897,10 @@ function Upgrades.debug(d: { [string]: any })
 	--                        isn't a tester (the attribute TestRegular; `new`, `reload` and `load`
 	--                        set it too), tonight's hearts are dealt again and the body's health is
 	--                        a body's own (no Config.TestHealth). `off`: a tester's again.
+	--   econ tester          this session a tester's (Data.debugTester: every weapon and all the
+	--                        gear, endless rounds, Config.TestCoinsHook, the tester's health bar),
+	--                        as Config.TestUnlock made every Studio session till 2026-12-16.
+	--                        Refused in a session that's saved to the data store.
 	--   econ hearts [n]      the Second chance level set to n (0 to its top) and tonight's hearts
 	--                        dealt again as a job's start deals them; no n: where they stand. The
 	--                        line says both switches, who they are, the mode and its hearts, the
@@ -1017,6 +1029,14 @@ function Upgrades.debug(d: { [string]: any })
 		elseif what == "regular" then
 			player:SetAttribute("TestRegular", if words[2] == "off" then nil else true)
 			return dealHearts()
+		elseif what == "tester" then
+			-- (What Config.TestUnlock gave every Studio session till 2026-12-16, for this one: the
+			-- kit, endless rounds, Config.TestCoinsHook and the tester's health bar.)
+			if not Game.Data.debugTester(player) then
+				return "refused: this session is saved to the data store"
+			end
+			settle()
+			return "a tester: " .. dealHearts()
 		elseif what == "hearts" then
 			local n = tonumber(words[2])
 			if n then
@@ -1337,7 +1357,7 @@ function Upgrades.debug(d: { [string]: any })
 				Game.Data.coins(player)
 			)
 		elseif what ~= "" then
-			return "econ [record | reload | new | load <json> | regular [off] | hearts [n] | prices | ammo | power | rounds"
+			return "econ [record | reload | new | load <json> | regular [off] | tester | hearts [n] | prices | ammo | power | rounds"
 				.. " | restock | buy <Kind> <Id> [count] | robux [sale [off] | <pack> [id | gone] | fail [n]]"
 				.. " | revive [fee | pay | forge | robux | order | prompt [off] | key | cash | click-robux] | out | down]"
 		end
@@ -1349,7 +1369,8 @@ function Upgrades.debug(d: { [string]: any })
 			"TestUnlock %s · TestCoins %d · TestFresh %s · BareStart %s · PRICES %s · AMMO %s · JOB_REFILL %s"
 				.. " · BULK_ROUNDS %s"
 				.. " · HEARTS_FROM_ONE %s · LIVES_MODE_CAP %s · TestHealth %s · PRICE_AUDIT %s · LobbyPranks %s"
-				.. " | record: %s | coins %d | kit: %s"
+				.. " · TestNeverSaved %s · OwnerFreshStart %s · LobbyBare %s"
+				.. " | %s | record: %s | SaveState: %s | coins %d | kit: %s"
 				.. " | bat %s | guns: %s",
 			tostring(Config.TestUnlock),
 			Config.TestCoins or 0,
@@ -1364,7 +1385,12 @@ function Upgrades.debug(d: { [string]: any })
 			tostring(Config.TestHealth),
 			tostring(E.PRICE_AUDIT),
 			tostring(Config.LobbyPranks),
+			tostring(Config.TestNeverSaved),
+			tostring(Config.OwnerFreshStart),
+			tostring(Config.LobbyBare),
+			if isTester(player) then "a tester" else "a regular player",
 			Game.Data.status(player),
+			tostring(player:GetAttribute("SaveState")),
 			Game.Data.coins(player),
 			if #kit > 0 then table.concat(kit, ", ") else "nothing",
 			if Config.has(player, "Bat") then "yes" else "no",
