@@ -85,6 +85,8 @@ Net.Request.OnServerEvent:Connect(function(player, action, a, b, c)
 		Game.Nights.onLoaded(player, a) -- (client/NightReady: this night's map has all arrived)
 	elseif action == "Brightness" then
 		Game.Data.setBrightness(player, a) -- (client/Brightness: their setting, saved with the coins)
+	elseif action == "PoliceMusic" then
+		Game.Data.setPoliceMusicOff(player, a == false) -- (client Career/Heat's switch: true on, false off)
 	elseif action == "Drive" then
 		-- Night-specific input (Career's requests all come this way): the night module handles it.
 		local night = Game.Round.night()

@@ -161,6 +161,9 @@ function Data.load(player: Player)
 		if player:GetAttribute("Brightness") == nil then -- (unless they changed it while this loaded)
 			Data.setBrightness(player, saved.Brightness)
 		end
+		if player:GetAttribute("PoliceMusicOff") == nil then -- (the same)
+			Data.setPoliceMusicOff(player, saved.PoliceMusicOff)
+		end
 	end
 	topUp()
 	unlock()
@@ -191,6 +194,7 @@ function Data.save(player: Player): boolean
 	payload.Gear = rec.Gear
 	payload.Ammo = rec.Ammo
 	payload.Brightness = Data.brightness(player)
+	payload.PoliceMusicOff = if Data.policeMusicOff(player) then true else nil -- (no key while it's on)
 	payload.Career = rec.Career
 	payload.Purchases = purchases[player] -- (nil with none: a record that never bought has no key)
 	payload.Orders = orders[player] -- (nil with none waiting)
@@ -241,6 +245,7 @@ function Data.save(player: Player): boolean
 	end
 	key ..= "|P" .. tostring(purchaseRev[player] or 0) -- (the receipts paid out)
 	key ..= "|O" .. tostring(orderRev[player] or 0) -- (the Robux orders waiting)
+	key ..= if payload.PoliceMusicOff then "|Moff" else ""
 	if savedAs[player] == key then
 		return true
 	end
@@ -702,6 +707,20 @@ function Data.setBrightness(player: Player, level: any)
 	player:SetAttribute("Brightness", math.clamp(n, 0, BRIGHTNESS_MAX))
 end
 
+-- The police music's switch (a player setting: client Career/Heat) -------------------------------
+-- 2026-12-15, the owner: "have an option to turn off the police music". Player attribute
+-- "PoliceMusicOff" (replicated: true is off, false is on, nil is not read yet), saved with the
+-- coins as the record's PoliceMusicOff (true, or no key at all while the music's on); the client
+-- asks for a change with Request "PoliceMusic" (true: on, false: off).
+
+function Data.policeMusicOff(player: Player): boolean
+	return player:GetAttribute("PoliceMusicOff") == true
+end
+
+function Data.setPoliceMusicOff(player: Player, off: any)
+	player:SetAttribute("PoliceMusicOff", off == true)
+end
+
 -- Career upgrades ---------------------------------------------------------------------------------
 
 function Data.careerLevel(player: Player, id: string): number
@@ -887,6 +906,7 @@ function Data.debugRecord(player: Player): { [string]: any }
 		Gear = rec.Gear,
 		Ammo = rec.Ammo,
 		Brightness = Data.brightness(player),
+		PoliceMusicOff = if Data.policeMusicOff(player) then true else nil,
 		Career = rec.Career,
 		Purchases = purchases[player],
 		Orders = orders[player],

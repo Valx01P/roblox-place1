@@ -10,11 +10,14 @@
 --     past; cleared, it just goes).
 -- While you're wanted the police chase cue plays (Sounds CareerCopChase), quiet, fading in and out:
 -- the one chase with music (the user's call; the teacher's chases still have none).
+-- Its switch is the chip in the screen's bottom right corner (MUSIC_SWITCH, below).
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
@@ -29,6 +32,20 @@ local LOST_FOR = 3
 local HERE_FOR = 4
 local TICK = 0.2
 local C = Theme.Colors
+-- The police music's switch (2026-12-15, the owner: "also have an option to turn off the police
+-- music, like that you can click on it, maybe on the top left or something, idk, or bottom right,
+-- yeah, bottom right would be good"). true: while you're in the career mode a chip stands in the
+-- screen's bottom right corner, in the hotbar chips' look: MUSIC_KEY's cap, "MUSIC", ON or OFF.
+-- A click on it (Tab frees the mouse) or the key turns the chase cue off, and back on. Off, the
+-- cue fades out if it's playing and never starts; the radio's crackle and the two lines under
+-- the clock are as ever. The choice is each player's own and is saved with their data: player
+-- attribute "PoliceMusicOff" (server/Data), changed through Request "PoliceMusic".
+-- `false`: no chip and no key, and the cue plays for everyone as before (a saved "off" isn't read).
+local MUSIC_SWITCH = true
+local MUSIC_KEY = Enum.KeyCode.M
+local CHIP_W, CHIP_H = 56, 64 -- (the hotbar's squares are 64 high: its chip stands level with them)
+local GOLD = Color3.fromRGB(255, 196, 90) -- (the hotbar's key caps)
+local OFF_TEXT = Color3.fromRGB(226, 84, 70)
 
 type Row = { frame: Frame, text: TextLabel, rule: Frame, shown: boolean }
 
@@ -42,6 +59,10 @@ local wasWanted = false
 local music: Sound? = nil
 local musicTween: Tween? = nil
 local musicOn = false
+local musicOff = false -- (MUSIC_SWITCH: their choice)
+local musicTouched = false -- changed here this session: it wins over a saved one that arrives late
+local musicChip: TextButton? = nil
+local musicState: TextLabel? = nil
 
 local function serverNow(): number
 	return workspace:GetServerTimeNow()
@@ -201,7 +222,133 @@ local function update()
 			hide(wantedRow)
 		end
 	end
-	setMusic(wanted)
+	setMusic(wanted and not musicOff)
+	-- The switch's chip: in the career mode, clear of the scooter's and the packs' gauges (they
+	-- take the same corner while you ride or fly).
+	local chip = musicChip
+	if chip then
+		chip.Visible = gs:GetAttribute("Mode") == "Career"
+		if chip.Visible and not Theme.isTouch() then
+			local raised = false
+			local pg = player:FindFirstChildOfClass("PlayerGui")
+			for _, path in { { "CareerScooterHUD", "Speedo" }, { "CareerPackHUD", "Pack" } } do
+				local g = pg and pg:FindFirstChild(path[1])
+				local panel = g and g:FindFirstChild(path[2])
+				if panel and panel:IsA("GuiObject") and panel.Visible then
+					raised = true
+				end
+			end
+			chip.Position = if raised then UDim2.new(1, -24, 1, -120) else UDim2.new(1, -18, 1, -14)
+		end
+	end
+end
+
+-- The switch (MUSIC_SWITCH): `off` their choice now. `mine`: made here (a click, the key), so the
+-- server is told and it's saved; otherwise it's the saved one arriving.
+local function setMusicOff(off: boolean, mine: boolean)
+	if mine then
+		musicTouched = true
+	end
+	if off ~= musicOff then
+		musicOff = off
+		if mine then
+			Net.Request:FireServer("PoliceMusic", not off)
+		end
+	end
+	local state = musicState
+	if state then
+		state.Text = if musicOff then "OFF" else "ON"
+		state.TextColor3 = if musicOff then OFF_TEXT else C.Text
+	end
+	update()
+end
+
+local function buildMusicChip(gui: ScreenGui)
+	local touch = Theme.isTouch()
+	local chip = Theme.new("TextButton", {
+		Name = "PoliceMusic",
+		-- (A touch screen's own buttons take the bottom right: there it's under the money.)
+		AnchorPoint = if touch then Vector2.new(1, 0) else Vector2.new(1, 1),
+		Position = if touch then UDim2.new(1, -16, 0, 136) else UDim2.new(1, -18, 1, -14),
+		Size = UDim2.fromOffset(CHIP_W, CHIP_H),
+		BackgroundColor3 = C.Panel,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		Visible = false,
+		Parent = gui,
+	})
+	Theme.corner(chip, 9)
+	Theme.stroke(chip, C.Stroke, 2)
+	local cap = Theme.label({
+		Name = "Key",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 7),
+		Size = UDim2.fromOffset(26, 22),
+		BackgroundColor3 = C.PanelLight,
+		BackgroundTransparency = 0,
+		Font = Theme.Bold,
+		TextSize = 15,
+		TextColor3 = GOLD,
+		TextWrapped = false,
+		Text = "M",
+		Parent = chip,
+	})
+	Theme.corner(cap, 5)
+	Theme.stroke(cap, C.Muted, 1)
+	-- (the key's own letter on this keyboard's layout, if the engine knows it)
+	local ok, letter = pcall(function()
+		return UserInputService:GetStringForKeyCode(MUSIC_KEY)
+	end)
+	if ok and typeof(letter) == "string" and letter ~= "" then
+		cap.Text = string.upper(letter)
+	end
+	cap.Visible = not touch -- (no keyboard: a tap on the chip is the switch)
+	Theme.label({
+		Name = "Word",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 32),
+		Size = UDim2.new(1, 0, 0, 12),
+		Font = Theme.Bold,
+		TextSize = 10,
+		TextColor3 = C.Muted,
+		TextWrapped = false,
+		Text = "MUSIC",
+		Parent = chip,
+	})
+	musicState = Theme.label({
+		Name = "State",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -4),
+		Size = UDim2.new(1, 0, 0, 16),
+		Font = Theme.Bold,
+		TextSize = 14,
+		TextColor3 = C.Text,
+		TextWrapped = false,
+		Text = "ON",
+		Parent = chip,
+	})
+	musicChip = chip
+	chip.Activated:Connect(function()
+		setMusicOff(not musicOff, true)
+	end)
+	ContextActionService:BindAction("CareerPoliceMusic", function(_, state)
+		if state ~= Enum.UserInputState.Begin or gs:GetAttribute("Mode") ~= "Career" then
+			return Enum.ContextActionResult.Pass
+		end
+		setMusicOff(not musicOff, true)
+		return Enum.ContextActionResult.Sink
+	end, false, MUSIC_KEY)
+	-- The saved choice, once the server has read it (and whenever it changes there).
+	local function fromSave()
+		local v = player:GetAttribute("PoliceMusicOff")
+		if typeof(v) == "boolean" and not musicTouched then
+			setMusicOff(v, false)
+		end
+	end
+	player:GetAttributeChangedSignal("PoliceMusicOff"):Connect(fromSave)
+	fromSave()
 end
 
 function Heat.init(ctx: any)
@@ -225,6 +372,9 @@ function Heat.init(ctx: any)
 	})
 	callRow = makeRow(holder, 1)
 	wantedRow = makeRow(holder, 2)
+	if MUSIC_SWITCH then
+		buildMusicChip(gui)
+	end
 	player:GetAttributeChangedSignal("CareerSpottedAt"):Connect(function()
 		local at = player:GetAttribute("CareerSpottedAt")
 		if typeof(at) == "number" and serverNow() - at < 3 and inHeist() then
