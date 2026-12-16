@@ -1,6 +1,11 @@
 -- ModuleScript → Client.Dodge
 -- The dodge roll, your own half (Config.DodgeRoll, Config.Dodge: the owner's words are there).
---   • The press: off the ground by a jump, a new press of jump is a roll. Space and a pad's A
+--   • The press, now (Config.DodgeOnJump off): the roll's own key, Tab (Config.Dodge.Key), on
+--     the ground or in the air, no jump before it; from a crouch you stand into it. A phone has
+--     a Roll button (the same action's). A pad has no button to spare: A again in the air, the
+--     way below. The key's sunk: it's nothing else's.
+--   • The press, as it was (Config.DodgeOnJump on, and a pad's A either way): off the ground by
+--     a jump, a new press of jump is a roll. Space and a pad's A
 --     come through ContextActionService one step over the player module's own jump and are
 --     always passed on, so the jump is untouched, and whatever takes Space for itself sinks it
 --     above this and never lets it get here: a pack's way up (Career/Flight), the scooter's trick
@@ -53,6 +58,14 @@ local QUICK = 0.2 -- seconds: a press this soon after the last came before the j
 local AHEAD = 1.4 -- studs past a step's travel the way ahead is looked at
 local CHEST = 0.9 -- the radius of that look, at the root's height
 local GOING = 4 -- studs a second along the ground: slower than this with nothing steered is standing
+-- (The roll's own key: on your feet or in the air. Not climbing, swimming or anything else.)
+local KEY_STATES = {
+	[Enum.HumanoidStateType.Running] = true,
+	[Enum.HumanoidStateType.RunningNoPhysics] = true,
+	[Enum.HumanoidStateType.Landed] = true,
+	[Enum.HumanoidStateType.Jumping] = true,
+	[Enum.HumanoidStateType.Freefall] = true,
+}
 
 type Roll = {
 	t0: number,
@@ -195,9 +208,10 @@ local function start(dir: Vector3, asked: boolean)
 	Avatar.roll()
 end
 
--- A press of jump in the air: a roll, if you may. True if one started.
-local function try(): boolean
-	if rolling or os.clock() < readyAt or not jumped then
+-- A press that asks for a roll: the roll's own key (`key`: on the ground or in the air), or a
+-- press of jump in the air from a jump. A roll, if you may. True if one started.
+local function try(key: boolean?): boolean
+	if rolling or os.clock() < readyAt or not (key or jumped) then
 		return false
 	end
 	local _, h, root = body()
@@ -205,11 +219,18 @@ local function try(): boolean
 		return false
 	end
 	local state = h:GetState()
-	if state ~= Enum.HumanoidStateType.Jumping and state ~= Enum.HumanoidStateType.Freefall then
+	if key then
+		if not KEY_STATES[state] then
+			return false
+		end
+	elseif state ~= Enum.HumanoidStateType.Jumping and state ~= Enum.HumanoidStateType.Freefall then
 		return false
 	end
 	if cannot(h, root) or (deps and deps.Controls.isMenuOpen()) or UserInputService:GetFocusedTextBox() then
 		return false
+	end
+	if key and deps and deps.Controls.setCrouch then
+		deps.Controls.setCrouch(false) -- (from a crouch: up and over)
 	end
 	start(heading(h, root), true)
 	Net.Request:FireServer("Dodge")
@@ -342,31 +363,45 @@ function Dodge.init(d: any)
 	end
 	player.CharacterAdded:Connect(watch)
 
-	ContextActionService:BindActionAtPriority(
-		"GigglesDodge",
-		function(_, state: Enum.UserInputState, input: InputObject)
-			if state == Enum.UserInputState.Begin then
-				-- (A pad's A on a selected button is that button's.)
-				if input.KeyCode ~= Enum.KeyCode.ButtonA or GuiService.SelectedObject == nil then
-					press()
-				end
+	local function onJump(_, state: Enum.UserInputState, input: InputObject)
+		if state == Enum.UserInputState.Begin then
+			-- (A pad's A on a selected button is that button's.)
+			if input.KeyCode ~= Enum.KeyCode.ButtonA or GuiService.SelectedObject == nil then
+				press()
 			end
-			return Enum.ContextActionResult.Pass -- (always: the jump is the player module's)
-		end,
-		false,
-		PRIORITY,
-		Enum.KeyCode.Space,
-		Enum.KeyCode.ButtonA
-	)
-
-	UserInputService.JumpRequest:Connect(function()
-		local t = os.clock()
-		local fresh = t - lastAsk >= D.Tap
-		lastAsk = t
-		if fresh and UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
-			press()
 		end
-	end)
+		return Enum.ContextActionResult.Pass -- (always: the jump is the player module's)
+	end
+	if Config.DodgeOnJump then
+		ContextActionService:BindActionAtPriority(
+			"GigglesDodge",
+			onJump,
+			false,
+			PRIORITY,
+			Enum.KeyCode.Space,
+			Enum.KeyCode.ButtonA
+		)
+		UserInputService.JumpRequest:Connect(function()
+			local t = os.clock()
+			local fresh = t - lastAsk >= D.Tap
+			lastAsk = t
+			if fresh and UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+				press()
+			end
+		end)
+	else
+		-- The roll's own key, and on a phone its own button (left of Crouch).
+		ContextActionService:BindActionAtPriority("GigglesRoll", function(_, state: Enum.UserInputState)
+			if state == Enum.UserInputState.Begin then
+				try(true)
+			end
+			return Enum.ContextActionResult.Sink
+		end, true, PRIORITY, D.Key)
+		ContextActionService:SetTitle("GigglesRoll", "Roll")
+		ContextActionService:SetPosition("GigglesRoll", UDim2.new(1, -370, 1, -230))
+		-- (A pad has no button to spare: A again in the air, as it was.)
+		ContextActionService:BindActionAtPriority("GigglesDodge", onJump, false, PRIORITY, Enum.KeyCode.ButtonA)
+	end
 
 	RunService.PreSimulation:Connect(step)
 	-- (After the player module's own word on which way you go, each frame: the roll's.)

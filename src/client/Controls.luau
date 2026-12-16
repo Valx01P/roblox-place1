@@ -19,7 +19,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Audio = require(script.Parent.Audio)
 local Avatar = require(script.Parent.Avatar)
-local Dodge = require(script.Parent.Dodge) -- (the dodge roll: a second press of jump in the air, Config.DodgeRoll)
+local Dodge = require(script.Parent.Dodge) -- (the dodge roll: Tab, Config.DodgeRoll)
 
 local Controls = {}
 Controls.stamina = 1
@@ -94,7 +94,8 @@ function Controls.toggleFlashlight()
 	send("Flashlight", on)
 end
 
--- First person locks the mouse; Tab frees it for clicking UI (a visible Modal button does that).
+-- First person locks the mouse; a key frees it for clicking UI (a visible Modal button does
+-- that): the key over Tab (Config.Dodge.CursorKey); Tab itself with Config.DodgeOnJump on.
 local cursorButton: TextButton? = nil
 function Controls.setCursorFree(free: boolean)
 	if not cursorButton then
@@ -231,12 +232,13 @@ local function bind()
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.KeyCode.V, Enum.KeyCode.DPadUp)
 
+	-- (Tab, till the dodge roll took it: Config.DodgeOnJump. The key over it then.)
 	ContextActionService:BindAction("GigglesCursor", function(_, state)
 		if state == Enum.UserInputState.Begin then
 			Controls.setCursorFree(not Controls.isCursorFree())
 		end
 		return Enum.ContextActionResult.Sink
-	end, false, Enum.KeyCode.Tab)
+	end, false, if Config.DodgeRoll and not Config.DodgeOnJump then Config.Dodge.CursorKey else Enum.KeyCode.Tab)
 end
 
 -- While hidden, E / Space / jump leaves the hiding spot.

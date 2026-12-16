@@ -144,6 +144,16 @@ Config.StaminaRegenRate = 0.6 -- fraction of drain speed
 -- bound, no request is answered, no window ever opens, so every hit lands exactly as it did, and
 -- `night career dodge` says it's off.
 Config.DodgeRoll = true
+-- The roll's key (2026-12-16, the owner, the same day: "oksy, just make the roll mechanic be if
+-- you press the tab icon, not if you jump while already in the air, that way you can roll
+-- without doing that", then "tab key i mean"). `false` (now): Tab rolls (Dodge.Key), from the
+-- ground or in the air, with no jump before it, and from a crouch you're up and over; a phone
+-- has a Roll button; a pad has no button to spare and keeps A pressed again in the air. A second
+-- press of Space in the air is nothing again. Tab was the key that frees the mouse pointer
+-- (client/Controls): that's the key over it now (Dodge.CursorKey).
+-- `true`: the roll is the second press of jump in the air (Space, a pad's A, a phone's jump
+-- button) and Tab frees the pointer, as it was.
+Config.DodgeOnJump = false
 -- ...and its numbers, all of them:
 Config.Dodge = {
 	Time = 0.5, -- seconds a roll lasts: the burst, the turn, and the window nothing lands in
@@ -155,6 +165,8 @@ Config.Dodge = {
 	Keep = 0.25, -- seconds a second press that came before your feet had left the ground still counts
 	Confirm = 0.35, -- seconds your own roll goes on without the server's yes before it stops
 	Tap = 0.2, -- seconds since a phone's jump button last asked: a new press of it (the scooter's rule)
+	Key = Enum.KeyCode.Tab, -- the roll's key (DodgeOnJump off)
+	CursorKey = Enum.KeyCode.Backquote, -- ...and the key that frees the mouse pointer then (it was Tab)
 	Duck = 0.85, -- your own view in first person: how deep the body squats and the eye ducks with it (this: about a stud; 0: not at all). No turn
 }
 
