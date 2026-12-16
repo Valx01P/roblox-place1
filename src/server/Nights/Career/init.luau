@@ -503,6 +503,12 @@ if not Shared.Orbit then
 		return "ORBITAL_STRIKE is off"
 	end
 end
+-- (Shared's MONSTER_MASK off: the same.)
+if not Shared.Mask then
+	d.mask = function(): string
+		return "MONSTER_MASK is off: no mask in this build"
+	end
+end
 local partsCareer = d.career -- (a part may have its own `career` dispatcher: it gets the rest)
 d.career = function(player: Player, sub: any, arg: any): any
 	local s = string.lower(tostring(sub or ""))
