@@ -190,7 +190,8 @@ end
 -- Config.TestHealth (2026-12-15, the owner: "give us a hugge healthbar so i dont die instantly"):
 -- the health a tester's body has where a body has 100, or nil when this player's body is the
 -- game's own: not a tester, the number off, or a town brawl (everyone's health there is the
--- brawl's, Shared.Brawl.Health: Career/Brawl holds it).
+-- brawl's, Shared.Brawl.Health: Career/Brawl holds it). Career/Wounds asks too (Game.CareerGear.
+-- testHealth): a round comes off a bar like this one, its TEST_BAR_ROUNDS.
 function Upgrades.testHealth(player: Player): number?
 	local test = Config.TestHealth
 	if typeof(test) ~= "number" or test <= BASE_HEALTH or not isTester(player) then
@@ -784,6 +785,7 @@ function Upgrades.init(game_, context: any?)
 		def = function(id: string): any
 			return gearById[id]
 		end,
+		testHealth = Upgrades.testHealth, -- (Config.TestHealth on this body, or nil: Career/Wounds)
 	}
 	-- (server Gun's and Trolls' own buys, in a Career round: the store's, at the computer only)
 	Game.CareerShop = {

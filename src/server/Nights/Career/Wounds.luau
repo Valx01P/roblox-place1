@@ -30,9 +30,9 @@
 -- same table once init has run (Career/Cops runs it if init.luau doesn't load Wounds itself).
 --   Wounds.hitChance(from, player, shooter?) -> number   shooter "Police" | "Swat" | "Guard"
 --   Wounds.roll(from, player, shooter?) -> boolean
---   Wounds.shot(player, from?, cause?) -> string   "Armor" | "Shrugged" | "Wounded" | "Downed" | "Dead" | "None" | "Car"
+--   Wounds.shot(player, from?, cause?) -> string   "Armor" | "Shrugged" | "Wounded" | "Downed" | "Dead" | "None" | "Car" | "Bar"
 --     ("Shrugged": on the nitrogen, Shared.Tonic.Shrug of the rounds that land do nothing. "Car":
---     the car they're sat in took it.)
+--     the car they're sat in took it. "Bar": a tester's big health bar took it, TEST_BAR_ROUNDS.)
 --   Wounds.cut(player, from?) -> boolean   a blade (cultists): no plate; true if it wounded them
 --   Wounds.heal(player, frac?)              every wound and down off (Monsters' cell: no death)
 --   Wounds.isDowned(player) · Wounds.isWounded(player)
@@ -58,6 +58,24 @@ local CAR_TAKES_BULLETS = true
 -- Hp off the car a round (of Wrecks' 100): what a player's AK round takes off one (its Damage 1 ×
 -- Vehicles.Wreck.GunMult), so a whole car is 25 rounds landed, about 80 fired at it.
 local CAR_BULLET_HP = 4
+-- A tester's big health bar takes rounds (2026-12-15, the owner: "when i said 95 hearts, I THOUGHT
+-- THAT WAS THE HP BRO, like how many bullets and whatever damage you take ... give us a hugge
+-- healthbar so i dont die instantly"). A round was never health here: the first one through
+-- wounds, the second downs, whatever the body's MaxHealth, so Config.TestHealth's 2000 on its own
+-- stops no more rounds than a body's 100 does (two), and with the hundred lives gone (Shared.
+-- Economy's LIVES_MODE_CAP) a tester alone on Easy would be out after six.
+-- true: on a body that carries the tester's bar (Game.CareerGear.testHealth: Config.TestHealth
+-- on, a tester, no town brawl) a round that gets through, past the car, the nitrogen and the
+-- plates as ever, costs TEST_ROUND health and does nothing else while the body has more than
+-- that left: no wound, no down, and the health grows back as any health does. With TEST_ROUND or
+-- less left the round is a round again: wounded, then down. Wounds.shot answers "Bar" for one the
+-- bar took. Nobody else's rounds change: a regular player's body is two rounds, as it was.
+-- `false`: a round is the same for everyone, as it was: a tester's bar stops none.
+local TEST_BAR_ROUNDS = true
+-- Health a round costs a tester's bar: half a body's 100, which two rounds put down. Config.
+-- TestHealth's 2000 is forty of them: thirty-nine come off the bar, the next one wounds and the
+-- one after that downs (seen: `night career shoot 60` from a full bar).
+local TEST_ROUND = 50
 local BASE: { [string]: number } = { Police = 0.30, Swat = 0.36, Guard = 0.30 } -- a round's chance to land
 local CLOSE_RANGE = 15
 local CLOSE_MULT = 1.3
@@ -552,6 +570,14 @@ function Wounds.shot(player: Player, from: Vector3?, cause: string?): string
 		return "Armor"
 	end
 	Net.Event:FireClient(player, "Bitten", at, 30)
+	if TEST_BAR_ROUNDS and h.Health > TEST_ROUND then
+		-- (A tester's big bar, Config.TestHealth: the round comes off it and that's all it does.)
+		local gear = G().CareerGear
+		if gear and gear.testHealth and gear.testHealth(player) then
+			h.Health -= TEST_ROUND
+			return "Bar"
+		end
+	end
 	if not player:GetAttribute("CareerWounded") then
 		wound(player, h, WOUNDED)
 		Net.Event:FireClient(player, "CareerWounds", "wounded", at)

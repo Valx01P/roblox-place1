@@ -372,6 +372,9 @@ Config.TestLives = 100
 -- (client UI/HUD: HEALTH_BAR). What a bar this size keeps off: a fall, fire and a bite are plain
 -- numbers and it swallows twenty times as many; a blast or a beam takes its share of whatever
 -- bar there is, so those are as they were; an arrest and a monster's catch aren't health at all.
+-- The police's and the guards' rounds were never health either (two put a body down, whatever
+-- its bar): on a tester's bar each costs 50 health instead, forty to a bar of 2000 (server
+-- Career/Wounds: TEST_BAR_ROUNDS, a switch of its own).
 -- A regular player, and everyone in a town brawl, has the body's 100 and the upgrade, as ever.
 -- 0 or nil: a tester's health is the game's own, like anyone's. Never read with TestUnlock off.
 Config.TestHealth = 2000
