@@ -1005,6 +1005,7 @@ local function claimed(r: Ride, v: any): number
 	if s ~= s then
 		s = 0
 	end
+	-- (TOP x 1.2, 80.4 studs/s: room for the client's boost, Shift held, BOOST_TOP 80 = 60 mph.)
 	return math.clamp(s, 0, math.min(TOP * 1.2, r.peak + CLAIM_SLACK))
 end
 
@@ -1409,11 +1410,11 @@ local function info(p: Player): string
 	table.insert(
 		lines,
 		if Shared.ScooterTrickChain
-			then "keys: click on/off · Space jump, again in the air (pad A) the trick: a spin, or off a height (the ground 3 studs or more below where the wheels stood) a backflip first, once each time off the ground · Space again mid-trick (one going round, or come round in the last quarter of a second): the other one, taking over from the first, 0.3 s after it started at the soonest · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
+			then "keys: click on/off · Space jump, again in the air (pad A) the trick: a spin, or off a height (the ground 3 studs or more below where the wheels stood) a backflip first, once each time off the ground · Space again mid-trick (one going round, or come round in the last quarter of a second): the other one, taking over from the first, 0.3 s after it started at the soonest · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift held: up to 60 mph, in a turn a drift · land on a fence rail: grind"
 			elseif
 				Shared.ScooterTricksSimple
-			then "keys: click on/off · Space jump, again in the air (pad A) the trick: a spin, or off a height (the ground 3 studs or more below where the wheels stood) a backflip first, once each time off the ground · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
-			else "keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift drift · land on a fence rail: grind"
+			then "keys: click on/off · Space jump, again in the air (pad A) the trick: a spin, or off a height (the ground 3 studs or more below where the wheels stood) a backflip first, once each time off the ground · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift held: up to 60 mph, in a turn a drift · land on a fence rail: grind"
+			else "keys: click on/off · Space jump, again in the air spin · in the air Q spin, Z tailwhip, R backflip (pad Y / X / B) · F or L light: high, medium, off (pad d-pad right) · mid-trick in the air at a wall: bounce off it · Shift held: up to 60 mph, in a turn a drift · land on a fence rail: grind"
 	)
 	return table.concat(lines, "\n")
 end

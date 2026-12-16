@@ -26,7 +26,8 @@
 --     (LAND_HARD) and you're thrown ("bail").
 --     Shift held, rolling at DRIFT_MIN or more: a drift. The bar turns it DRIFT_TURN as fast and
 --     it comes round to where you look DRIFT_CHASE as fast, the tail hanging out (the body's
---     turned past the heading: `slip`), for a little of the pace: sharp turns.
+--     turned past the heading: `slip`), for a little of the pace: sharp turns. Shift held is
+--     also the boost (BOOST): BOOST_TOP, 60 mph, is the most it does then.
 --     Come down on a fence's top rail, a railing or the top of a wall, going more or less its
 --     way at GRIND_MIN or more, and you ride it like a rail: drawn onto its line, the heading
 --     the rail's (the bar and the look let go), sparks under the deck, till it ends or you jump
@@ -78,6 +79,18 @@ local LIGHT_LOW = "CareerScooterLightLow" -- (medium: the server's, Career/Scoot
 
 -- Riding (studs, seconds) ---------------------------------------------------------------------
 local TOP = 67 -- flat out on good ground: 50 mph on the HUD's scale (the car's 62; server Career/Scooter's TOP)
+-- The boost (2026-12-16, the owner: "also if you press shift while riding the scooter, you should
+-- be able to reach 60mph, its like the run for the scooter"). true: with Shift held (the stick's
+-- click on a pad) the most it does is BOOST_TOP instead of TOP, and it picks up a little harder
+-- on the way; let go and it eases back to TOP. Shift is the drift's key too (DRIFT_*, the owner's
+-- before it: "press shift while moving and it will drift in your direction"), and still is: held
+-- in a turn it drifts, as it did, from the higher pace. Nothing is spent on it (no stamina). The
+-- server takes a rider's word up to its TOP x 1.2, 80.4 studs/s (server Career/Scooter's
+-- `claimed`): BOOST_TOP has to stay under that.
+-- The switch is Shared.Nights.Career's SCOOTER_BOOST (the hotbar's words go with it). `false`:
+-- TOP is the most whatever's held, and Shift only drifts, as it was.
+local BOOST = Shared.ScooterBoost == true
+local BOOST_TOP = 80 -- studs/s with Shift held: 60 mph on the HUD's scale
 local ACCEL = 34 -- studs/s² from a standstill, tapering off toward the top...
 local ACCEL_MIN = 10 -- ...to this (0 to 50 mph in about two and a half seconds, and soon back at it after a dip)
 local COAST = 4 -- studs/s² slowing with nothing on the throttle, plus...
@@ -561,6 +574,8 @@ local me = {
 	grinding = false, -- (the wheels are on a rail)
 	sparks = nil :: ParticleEmitter?, -- (under the deck while they are)
 	asOthers = false, -- (a test: your own scooter posed as everyone else's is, its tricks from the attr: "ScooterPress")
+	testGas = false, -- (a test: the throttle held, "ScooterPress" `gas`)
+	testShift = false, -- (a test: Shift held, "ScooterPress" `shift`)
 }
 
 local function trickU(tr: Trick, t: number): number
@@ -1096,6 +1111,7 @@ local function canRide(h: Humanoid, root: BasePart): boolean
 		and st ~= Enum.HumanoidStateType.PlatformStanding
 end
 
+local SHIFT_HINT = if BOOST then "Shift faster, in a turn a drift" else "Shift drift"
 local function hintText(): string
 	if TRICKS_SIMPLE then
 		local trick = if CHAIN.on
@@ -1106,14 +1122,16 @@ local function hintText(): string
 		elseif Theme.isTouch() then
 			return "Jump, " .. trick .. " · Use folds it"
 		end
-		return "Space jump, " .. trick .. " · Shift drift · F light · click to fold it"
+		return "Space jump, " .. trick .. " · " .. SHIFT_HINT .. " · F light · click to fold it"
 	end
 	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
 		return "A jump, again in the air: spin, at a wall: kick off it · Y spin, X whip, B flip · d-pad right light · RT fold it"
 	elseif Theme.isTouch() then
 		return "Jump, then a trick button in the air · Use folds it"
 	end
-	return "Space jump, again in the air: spin, at a wall: kick off it · Q spin, Z whip, R flip · Shift drift · F light · click to fold it"
+	return "Space jump, again in the air: spin, at a wall: kick off it · Q spin, Z whip, R flip · "
+		.. SHIFT_HINT
+		.. " · F light · click to fold it"
 end
 
 local function buildHud()
@@ -1447,6 +1465,7 @@ local function stopRide()
 	me.active = false
 	me.trick = nil
 	me.grinding = false
+	me.testGas, me.testShift = false, false
 	if me.sparks then
 		me.sparks.Enabled = false
 	end
@@ -1824,7 +1843,8 @@ end
 -- Shift (the stick's click on a pad) held: the drift's asked for. (The keys are sunk while you
 -- ride, ScooterHold: read here.)
 local function driftHeld(): boolean
-	return UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+	return me.testShift
+		or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 		or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 		or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3)
 end
@@ -1892,6 +1912,9 @@ local function drive(dt: number)
 	-- Throttle, brake, bar. (Keys read 1; a stick's forward travel reads all of it from FULL_STICK:
 	-- pushed up and to one side to steer, it was 0.7 of the throttle and 35 mph.)
 	local mv = moveVector()
+	if me.testGas then
+		mv = Vector3.new(mv.X, 0, -1)
+	end
 	local throttle = math.clamp(-mv.Z / FULL_STICK, -1, 1)
 	local steerIn = math.clamp(-mv.X, -1, 1)
 	local grounded = hum.FloorMaterial ~= Enum.Material.Air
@@ -1929,7 +1952,9 @@ local function drive(dt: number)
 		end
 	end
 	local speed = me.speed
-	local k = math.clamp(speed / TOP, 0, 1)
+	-- (BOOST: Shift held, the most it does is BOOST_TOP.)
+	local most = if BOOST and driftHeld() then BOOST_TOP else TOP
+	local k = math.clamp(speed / most, 0, 1)
 	local surf = 1
 	if grounded then
 		-- (Soft ground costs pace only once the wheels have been on it SOFT_HOLD.)
@@ -1944,7 +1969,7 @@ local function drive(dt: number)
 			end
 		end
 		if throttle > 0.1 then
-			local target = TOP * surf * throttle
+			local target = most * surf * throttle
 			if speed < target then
 				speed = math.min(target, speed + (ACCEL * (1 - k * k) + ACCEL_MIN) * throttle * dt)
 			else
@@ -1953,7 +1978,7 @@ local function drive(dt: number)
 		elseif throttle < -0.1 then
 			speed = math.max(0, speed + BRAKE * throttle * dt)
 		else
-			local top = TOP * surf
+			local top = most * surf
 			local slow = (COAST + DRAG * speed) * (if speed > top then 2 else 1)
 			speed = math.max(0, speed - slow * dt)
 		end
@@ -2152,7 +2177,8 @@ local function cameraFollow()
 		cam.CFrame = CFrame.new(c.Position) * CFrame.Angles(0, me.camTurn, 0) * c.Rotation
 		me.camTurn = 0
 	end
-	local k = math.clamp(me.speed / TOP, 0, 1)
+	-- (BOOST: a touch wider still past TOP, 83 at BOOST_TOP.)
+	local k = math.clamp(me.speed / TOP, 0, if BOOST then BOOST_TOP / TOP else 1)
 	cam.FieldOfView = 70 + 10 * k ^ 1.5
 end
 
@@ -2305,7 +2331,9 @@ function Scooter.init(ctx: any)
 	-- (airPress), "others" your own scooter posed as everyone else's is from here on, its tricks
 	-- read from the attr as they reach this client (again: as your own). What each press started
 	-- is left in this client's own player attr CareerScooterPressed: "<n>:<kind>", "<n>:kept"
-	-- (CHAIN: no trick yet, the press is kept) or "<n>:no".)
+	-- (CHAIN: no trick yet, the press is kept) or "<n>:no". "gas" holds the throttle and "shift"
+	-- holds Shift from there on, "unshift" lets Shift go, "let" both (and so does the end of the
+	-- words).)
 	Net.Event.OnClientEvent:Connect(function(kind: string, words: any)
 		if kind ~= "ScooterPress" or typeof(words) ~= "string" then
 			return
@@ -2341,6 +2369,14 @@ function Scooter.init(ctx: any)
 					until os.clock() >= till or (not wait and off)
 				elseif word == "others" then
 					me.asOthers = not me.asOthers
+				elseif word == "gas" then
+					me.testGas = true
+				elseif word == "shift" then
+					me.testShift = true
+				elseif word == "unshift" then
+					me.testShift = false
+				elseif word == "let" then
+					me.testGas, me.testShift = false, false
 				elseif word == "space" then
 					n += 1
 					local was = me.trick
@@ -2352,6 +2388,7 @@ function Scooter.init(ctx: any)
 					)
 				end
 			end
+			me.testGas, me.testShift = false, false
 		end)
 	end)
 	RunService:BindToRenderStep("CareerScooterCamUndo", Enum.RenderPriority.Camera.Value - 1, cameraBefore)

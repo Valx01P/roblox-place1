@@ -34,6 +34,13 @@ local SCOOTER_TRICKS_SIMPLE = true
 -- It builds on SCOOTER_TRICKS_SIMPLE (off with it). `false`: as it was, a press mid-trick does
 -- nothing and the next trick waits for the first to come round.
 local SCOOTER_TRICK_CHAIN = true
+-- The scooter's boost (2026-12-16, the owner: "also if you press shift while riding the scooter,
+-- you should be able to reach 60mph, its like the run for the scooter"). true: Shift held is 60
+-- mph at the most where it was 50, and still the drift in a turn (client Career/Scooter: BOOST,
+-- BOOST_TOP), and the words on the hotbar below say so. `false`: 50 at the most and Shift only
+-- drifts, as it was.
+local SCOOTER_BOOST = true
+local SCOOTER_SHIFT = if SCOOTER_BOOST then "Shift: faster, in a turn a drift" else "Shift drift"
 -- The scooter at base camp (2026-12-15, the owner: "also you should be able to use your scooter at
 -- base camp"). Ridden round the yard as on a job: the same square, the same click, the same jumps
 -- and tricks. There a throw takes no health, nobody ridden into is knocked down and nothing hears
@@ -2603,11 +2610,17 @@ return {
 			Icon = "🛴",
 			Name = "SCOOTER",
 			Hint = if SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN
-				then "Click: ride · again: fold it · Space: jump, in the air: spin or backflip, again: the other · mid-trick you bounce off walls · Shift drift · F light"
+				then "Click: ride · again: fold it · Space: jump, in the air: spin or backflip, again: the other · mid-trick you bounce off walls · "
+					.. SCOOTER_SHIFT
+					.. " · F light"
 				elseif
 					SCOOTER_TRICKS_SIMPLE
-				then "Click: ride · again: fold it · Space: jump, in the air: spin (off a height: a backflip first) · mid-trick you bounce off walls · Shift drift · F light"
-				else "Click: ride · again: fold it · Space: jump, in the air: spin · Q spin, Z whip, R flip · mid-trick you bounce off walls · Shift drift · F light",
+				then "Click: ride · again: fold it · Space: jump, in the air: spin (off a height: a backflip first) · mid-trick you bounce off walls · "
+					.. SCOOTER_SHIFT
+					.. " · F light"
+				else "Click: ride · again: fold it · Space: jump, in the air: spin · Q spin, Z whip, R flip · mid-trick you bounce off walls · "
+					.. SCOOTER_SHIFT
+					.. " · F light",
 			Attr = "CareerTool_Scooter",
 			Kit = "CareerKit_Scooter",
 			Only = "Career",
@@ -2715,6 +2728,7 @@ return {
 	LootRealistic = LOOT_REALISTIC, -- (each place's loot suits the place: server Career/LootPlaces)
 	GearForever = GEAR_FOREVER, -- (what's bought is never lost or handed on: server Career/Storage)
 	ScooterTricksSimple = SCOOTER_TRICKS_SIMPLE, -- (Space in the air is the only trick: client Career/Scooter)
+	ScooterBoost = SCOOTER_BOOST, -- (Shift held: 60 mph)
 	ScooterTrickChain = SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN, -- (Space mid-trick: the other trick)
 	ScooterAtBase = SCOOTER_AT_BASE, -- (ridden at base camp too: server Career/Scooter)
 	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
