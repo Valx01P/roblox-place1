@@ -921,9 +921,9 @@ function Upgrades.debug(d: { [string]: any })
 				if isTester(player) then "a tester" else "a regular player",
 				tostring(modeId),
 				if E.LIVES_MODE_CAP
-					then string.format("%d hearts at the most", most)
+					then string.format("%d heart%s at the most", most, if most == 1 then "" else "s")
 					elseif E.HEARTS_FROM_ONE then "gives none"
-					else string.format("%d hearts and the upgrade's", most),
+					else string.format("%d and the upgrade's", most),
 				Upgrades.level(player, "Lives"),
 				#byId.Lives.prices,
 				tostring(Upgrades.price(player, "Lives") or "maxed"),
