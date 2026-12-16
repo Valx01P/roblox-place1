@@ -21,7 +21,8 @@
 --     it was: Space in the air spins it, Q / Y spins it too, Z / X whips the deck round under
 --     your feet, R / B flips it backward.) A trick holds you up while it goes round
 --     (a kick up of POP as it starts, then hardly sinking: FLOAT seconds of that in each time off
---     the ground), so one started anywhere in a jump is round before the wheels touch. Land
+--     the ground; with TRICK_SPAM each trick has that of its own, so trick after trick never
+--     comes down), so one started anywhere in a jump is round before the wheels touch. Land
 --     mid-trick anyway and it whips the rest of the way round: you ride on. Land far too hard
 --     (LAND_HARD) and you're thrown ("bail").
 --     Shift held, rolling at DRIFT_MIN or more: a drift. The bar turns it DRIFT_TURN as fast and
@@ -117,6 +118,20 @@ local LAND_HARD = 80 -- studs/s falling: too hard to ride it out
 local FLOAT = 1 -- s of being held up in each time off the ground (a flip, or a spin and a whip)...
 local SINK = 2 -- ...sinking no faster than this, studs/s, while a trick's going round...
 local POP = 10 -- ...from a kick up of this, studs/s, as it starts (a quarter of a stud)
+-- Trick after trick keeps you up (2026-12-16, the owner: "also make it so if a player perpetually
+-- spams the scooter tricks in midair they can stay in air indefinitely, just because its funny").
+-- true: every trick started in the air, the first or one taking over from another (CHAIN), has
+-- FLOAT of its own and a kick up of its own (SPAM_POP for one that takes over), so Space pressed
+-- over and over never comes down: it climbs a little and then bobs there. The climb stops
+-- SPAM_RISE over where the first trick of this time off the ground began (no kick above that,
+-- only the holding up), so it's staying up, not flying off: math.huge there and it climbs for
+-- as long as it's pressed (seen: 1.5 studs a second). Stop pressing and it falls as it always
+-- did.
+-- `false`: FLOAT is one budget for each time off the ground and only the first trick kicks up, as
+-- it was (a chain stays up no longer than tricks one after the other did).
+local TRICK_SPAM = true
+local SPAM_POP = 16 -- studs/s up as a trick takes over from another (two thirds of a stud)
+local SPAM_RISE = 6 -- studs: the most trick after trick lifts you over where the first one began
 -- The kick off a wall (2026-12-13, the owner: "when we're next to a wall in our scooter and we're
 -- in middair we can bounce off of it or do some like cool thing, like if we approach it from the
 -- side instead of head on and with some speed", then: "if we're about to make contact with an
@@ -574,6 +589,7 @@ local me = {
 	grinding = false, -- (the wheels are on a rail)
 	sparks = nil :: ParticleEmitter?, -- (under the deck while they are)
 	asOthers = false, -- (a test: your own scooter posed as everyone else's is, its tricks from the attr: "ScooterPress")
+	spamTop = math.huge, -- (TRICK_SPAM: the height the kicks stop at, this time off the ground; huge: not set yet)
 	testGas = false, -- (a test: the throttle held, "ScooterPress" `gas`)
 	testShift = false, -- (a test: Shift held, "ScooterPress" `shift`)
 }
@@ -1259,7 +1275,17 @@ local function tryTrick(kind: string, way: number?): boolean
 	-- now). Not once FLOAT's spent, and not out of a drop that's already too hard to ride out.
 	-- (Nor taking over from a trick, CHAIN: that one's holding you up already.)
 	local v = root.AssemblyLinearVelocity
-	if not going and me.floatLeft > 0 and me.fallMax <= LAND_HARD and v.Y < POP then
+	if TRICK_SPAM then
+		-- (Every trick its own time held up, and one taking over its own kick: never down.)
+		me.floatLeft = FLOAT
+		if me.spamTop == math.huge then
+			me.spamTop = root.Position.Y + SPAM_RISE
+		end
+		local pop = if not going then POP elseif root.Position.Y < me.spamTop then SPAM_POP else 0
+		if me.fallMax <= LAND_HARD and v.Y < pop then
+			root.AssemblyLinearVelocity = Vector3.new(v.X, pop, v.Z)
+		end
+	elseif not going and me.floatLeft > 0 and me.fallMax <= LAND_HARD and v.Y < POP then
 		root.AssemblyLinearVelocity = Vector3.new(v.X, POP, v.Z)
 	end
 	send({ act = "trick", kind = kind, dir = dir })
@@ -1445,6 +1471,7 @@ local function startRide(c: Model, h: Humanoid, root: BasePart)
 	me.airborne = h.FloorMaterial == Enum.Material.Air
 	me.takeoffAt, me.landedAt, me.fallMax = os.clock(), os.clock(), 0
 	me.floatLeft = FLOAT
+	me.spamTop = math.huge
 	me.groundY = solidUnder(root, 250) or (root.Position.Y - standHeight(h, root))
 	me.flipped = false
 	me.trick = nil
@@ -1711,6 +1738,7 @@ local function wallKick(hum: Humanoid, root: BasePart, heading: Vector3, dt: num
 	me.steer, me.slow = 0, 0
 	me.speed = if flip then math.max(WALL_MIN, speed * WALL_KEEP_FLIP) else speed * WALL_KEEP
 	me.floatLeft, me.fallMax = FLOAT, 0
+	me.spamTop = math.huge
 	if hum.FloorMaterial ~= Enum.Material.Air then
 		hum:ChangeState(Enum.HumanoidStateType.Jumping)
 	end
@@ -2101,6 +2129,7 @@ local function afterPhysics()
 			me.takeoffAt = t
 			me.fallMax = 0
 			me.floatLeft = FLOAT
+			me.spamTop = math.huge
 			me.flipped = false
 			me.lastKind = nil
 		end
@@ -2333,7 +2362,8 @@ function Scooter.init(ctx: any)
 	-- is left in this client's own player attr CareerScooterPressed: "<n>:<kind>", "<n>:kept"
 	-- (CHAIN: no trick yet, the press is kept) or "<n>:no". "gas" holds the throttle and "shift"
 	-- holds Shift from there on, "unshift" lets Shift go, "let" both (and so does the end of the
-	-- words).)
+	-- words); "spam<N>" presses Space every tenth of a second for N seconds, as a thumb mashing
+	-- it would.)
 	Net.Event.OnClientEvent:Connect(function(kind: string, words: any)
 		if kind ~= "ScooterPress" or typeof(words) ~= "string" then
 			return
@@ -2377,6 +2407,12 @@ function Scooter.init(ctx: any)
 					me.testShift = false
 				elseif word == "let" then
 					me.testGas, me.testShift = false, false
+				elseif string.match(word, "^spam%d+$") then
+					local till = os.clock() + (tonumber(string.sub(word, 5)) or 0)
+					while os.clock() < till and me.active do
+						airPress()
+						task.wait(0.1)
+					end
 				elseif word == "space" then
 					n += 1
 					local was = me.trick
