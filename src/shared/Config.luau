@@ -1524,6 +1524,25 @@ function Config.has(player: Instance, item: string): boolean
 	return Config.itemCount(player, item) > 0
 end
 
+-- 2026-12-16, the owner: "ensure in the spawn, you only have the flashlight and bat, no other loot
+-- in your inventory, like before you enter a game with friends". In the lobby the hotbar holds the
+-- flashlight and the bat (a bat that's theirs: Config.BareStart) and nothing else: no gun or perk
+-- they own, and no square to buy one. What they own is on them again at base camp, where the store
+-- is. `false`: the lobby's hotbar as it was, every gun and perk they own and a square to buy each
+-- of the others (server/Gun.buy, buyPerk).
+Config.LobbyBare = true
+function Config.lobbyBare(player: Instance): boolean
+	if not Config.LobbyBare then
+		return false
+	end
+	local status = player:GetAttribute("Status")
+	return status == nil or status == "Lobby"
+end
+-- Is `item` kept off `player` because they're in the lobby? (UI/Hotbar and server/Items.)
+function Config.lobbyBars(player: Instance, item: string): boolean
+	return item ~= "Flashlight" and item ~= "Bat" and Config.lobbyBare(player)
+end
+
 -- A night's own item (Items[id].Only = that night's id: Career's axe and grenades) is in reach
 -- only in a round of that night, never in the lobby; one with a bring toggle (Items[id].Kit = a
 -- player attribute, false = left at base) only while it's brought. Everything else always is.
@@ -1557,6 +1576,9 @@ end
 -- minigun and fire staff) only in a round of that night; anything else anywhere. (UI/Hotbar's
 -- squares to buy and server/Gun.buy ask it.)
 function Config.gearOnSale(player: Instance, item: string, mode: string?): boolean
+	if Config.lobbyBare(player) then
+		return false -- (nothing's sold in the lobby: the store is at base camp)
+	end
 	local info = Config.Items[item]
 	if not info or not info.Only then
 		return true
@@ -1753,7 +1775,8 @@ function Config.robuxOrder(player: Instance, kind: any, id: any, mult: any?): { 
 		end
 	elseif kind == "Perk" and key then
 		local perk = Config.PerkById[key]
-		if perk and player:GetAttribute(Config.gearAttr(perk.Id)) ~= true then
+		-- (Config.LobbyBare: nothing's sold in the lobby, a perk no more than a gun.)
+		if perk and player:GetAttribute(Config.gearAttr(perk.Id)) ~= true and not Config.lobbyBare(player) then
 			cash = perk.Price
 		end
 	elseif kind == "Ammo" then

@@ -1724,6 +1724,11 @@ function Gun.buy(player: Player, id: any)
 		notify(player, "It's already yours.", WARN)
 		return
 	end
+	-- (Config.LobbyBare: nothing's sold in the lobby.)
+	if Config.lobbyBare(player) then
+		notify(player, "The store is at base camp.", WARN)
+		return
+	end
 	-- (A night's own gun, Career's minigun and fire staff: on sale only on that night.)
 	if not Config.gearOnSale(player, gun.Id, Net.gameState():GetAttribute("Mode")) then
 		notify(player, "That's only sold for the night shift.", WARN)
@@ -1776,6 +1781,11 @@ function Gun.buyPerk(player: Player, id: any)
 	nextBuy[player] = t + 1
 	if Game.Data.ownsGear(player, perk.Id) then
 		notify(player, "It's already yours.", WARN)
+		return
+	end
+	-- (Config.LobbyBare: nothing's sold in the lobby.)
+	if Config.lobbyBare(player) then
+		notify(player, "The store is at base camp.", WARN)
 		return
 	end
 	if not Game.Data.spend(player, perk.Price) then

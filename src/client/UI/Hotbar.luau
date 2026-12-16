@@ -221,6 +221,8 @@ local function has(item: string): boolean
 	local info = Config.Items[item]
 	if not info then
 		return false
+	elseif Config.lobbyBars(player, item) then
+		return false -- (Config.LobbyBare: in the lobby, the flashlight and the bat only)
 	elseif (info.Only or info.Kit) and not Config.itemInReach(player, item, Net.gameState():GetAttribute("Mode")) then
 		return false
 	end
@@ -245,6 +247,7 @@ end
 
 -- What each square holds, in order: what you have, then past the divider every troll, owned or
 -- not (bar one that can't be used here: trollShown), and each gun and perk you don't own yet.
+-- (The lobby, Config.LobbyBare: the flashlight and the bat, and no gun or perk, owned or to buy.)
 -- (A Career round: past the divider only the trolls you have charges of; nothing to buy.)
 -- Returns the list and how many squares the regular part takes.
 local function layout(): ({ string }, number)
@@ -278,7 +281,8 @@ local function layout(): ({ string }, number)
 		end
 	end
 	for _, perk in Config.Perks do
-		if not has(perk.Id) then
+		-- (Config.LobbyBare: no square to buy one in the lobby either; the guns': Config.gearOnSale)
+		if not has(perk.Id) and not Config.lobbyBare(player) then
 			table.insert(extra, perk.Id)
 		end
 	end

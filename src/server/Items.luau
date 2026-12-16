@@ -67,6 +67,8 @@ function Items.has(player: Player, item: string): boolean
 	local info = Config.Items[item]
 	if not info then
 		return false
+	elseif Config.lobbyBars(player, item) then
+		return false -- (Config.LobbyBare: in the lobby, the flashlight and the bat only)
 	elseif (info.Only or info.Kit) and not Config.itemInReach(player, item, Net.gameState():GetAttribute("Mode")) then
 		return false
 	end
