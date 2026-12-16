@@ -82,6 +82,10 @@ Play:
   passive, and brings nobody, until attacked. Monsters lose interest when you are indoors,
   flying or busy with the police. Police and monsters fight each other. The teacher ("Murphy")
   is out of the game (2026-12-15): a realistic human figure "probably wouldn't pass a check".
+- The monster mask (2026-12-16, $2,000, worn like a pack): "all monsters are passive to you and
+  wont attack unless you attack first". The cultists are people and are not covered.
+- The card skimmer is a perk, not an item (2026-12-16): "i dont like having that as an item
+  ... if you have it unlocked you can crack credit cards". It has no hotbar square.
 - Police: accuracy never improves with the tier ("we dont want players to get killed too
   fast"). Officers can't hurt each other. Tier 3 and up shoot to kill and never arrest. The
   response level only rises during a night, and after the first fight they arrive in 15 s.

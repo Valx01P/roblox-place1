@@ -7276,3 +7276,69 @@ switch.
   the turn on the ground in the outside view (V) in pictures, held at 0.3 and 0.55 and in a
   real roll; console clean. Not seen: the phone's button, a gamepad, two players, the ground
   roll from the side (whether a big hat dips into the ground at the bottom of the turn).
+- **2026-12-16. The monster mask.** The owner: "also add another wearable item to the game, a
+  monster mask, when you were this, all monsters are passive to you and wont attack unless
+  you attack first, it should only cost like 2k or something, cheap, you can wear it at all
+  times in your inventory like how you attach the jetpack or helicopter, you can give it the
+  card skimmers spot". Built by an agent on the branch `mask`, checked and merged by the lead
+  (one conflict with the dodge roll in `Minions.luau`'s `bite`: both checks kept).
+  - **Gear** `MonsterMask`, $2,000, bought once and kept; a tester has it. Its hotbar square is
+    where the skimmer's was (page 2, key 0) and is a switch like a pack's: MASK, MASK ON.
+  - **Worn** (`src/server/Nights/Career/Mask.luau`, `MaskLooks.luau`, client `Mask.luau`): a
+    red lacquered monster face built in code (brow, ember eyes, snout, tusks, two ringed
+    horns), welded to the head and scaled to it; everyone sees it; the wearer's own view never
+    does. It stays on with anything in hand, with a pack on the back, through a death and from
+    job to job; it comes off only when it is not on you (left at base, dropped, a brawl).
+  - **What it does**: one rule, `Creatures.letsBe(model, player)` (`Creatures.luau`, the block
+    "The monster mask"), asked by every hunter: the minions' sight, trail, bite and beam, the
+    big one, the king's packs, the shades, the walkers, the old house, the lure. A masked
+    player is let be by all of them until that player hurts one. That one, and what its
+    blow brings out with it, is then theirs for the rest of its life: taking the mask off and
+    on forgives nothing.
+  - The switch is `MONSTER_MASK` in `src/shared/Nights/Career.luau`. Debug: `night career mask
+    [state | on | off]`.
+  The calls made (the lead's brief and the agent's): the cultists are people, not monsters
+  (`MASK_CULTISTS = false` in `Creatures.luau` is the line to flip; they leave everyone alone
+  till hit anyway); putting the mask on in the middle of a chase makes the chaser let go; the
+  mask stays on through a death, where a pack switches off.
+  Seen by the lead on the merged tree (four checks pass, 219 files; own test window): the
+  square on page 2 "9 JETPACK · 0 MASK" and no skimmer on any page; the real 0 key, "0 MASK
+  ON", the model on the head; a grinner that had just knocked the unmasked player down stood
+  "Idle · PASSIVE: the mask's on and they haven't hurt it" for 24 s, with the mask off went
+  "Stalk" then "Chase" and bit (1968 / 2000), and with it on again went "Idle" and walked off;
+  three creeps, a shade and a skinwalker passive for 18 s; one pistol shot into one creep,
+  "Hurt · NOT passive: they hurt it", and standing beside all three that one "Chase" and a
+  bite (1989 / 2000) while the two others at 2 to 6 studs stayed "Idle · PASSIVE"; a Tab roll
+  with the mask on; console clean. The look is from the agent's pictures (the face from the
+  front, and from 12 studs in the night's own light: it reads as a mask).
+  The agent saw also every other kind masked and unmasked (called, hall, gnome, shade kin,
+  the king and its pack, Bigfoot and the bigger one, the old house's nine), the store's row
+  and a new player buying it ($2,700 to $700), the jetpack with it, a death and getting up
+  with it still on, and the switch off.
+  Not seen: two players (one masked and one not near the same monster, what another client
+  sees), a live server, avatars other than the tester's and three plain bodies (big hair, a
+  large head piece), the mask dropped and picked up by someone else, a gamepad, a phone.
+- **2026-12-16. The card skimmer is a perk, not an item.** The owner, in the same message:
+  "you can give it the card skimmers spot, since i dont like having that as an item, instead
+  that should just be like a perk and if you have it unlocked you can crack credit cards". The
+  skimmer keeps its id, its price ($2,000), its need (Hacking 1) and its saved key
+  (`Career.Tools.Skimmer`), so a player who owns it still does; it has no hotbar square and
+  the store lists it under UPGRADES, after Hacking. The switch is `SKIMMER_PERK` in
+  `src/shared/Nights/Career.luau`: off, the hotbar tool and its click, as it was.
+  The agent's call, for the owner to overrule: there is no key at all. On a job, with a card
+  in the bag that your Hacking level runs, standing still for a second starts it ("Running
+  the debit card: stand still.", the same four seconds and chirps), the best card first, the
+  next a second later; walking off stops it and it starts again when you stand; a hit stops
+  it for four seconds. The catch: it chirps (7 studs) whenever you stand still with a card
+  to run. The ATM's "Run a card" is as it was. Numbers: `HACKING.SkimStill`, `RunTime`
+  (shared `Career.luau`) and the constants at the top of `src/server/Nights/Career/Hacker.luau`.
+  Debug: `night career skim state`.
+  Seen by the lead (own test window, four cards from `night career cards`): Hacking 0, "a
+  card above your level", nothing ran in 6 s; with creeps biting, a run started and was
+  stopped each time; away from them at Hacking 3, standing still, the black card to "Cash
+  $1670", then the platinum to $720, the gold to $330 and the debit to $120, about 4 s each;
+  the four stacks in the bag's column in a picture; console clean. The agent saw also the
+  store's rows, the perk bought with the store's own keys, "locked" without Hacking, an old
+  record that owns the skimmer keeping it, the cash paid out at base (+$2,480), and the
+  switch off. Not seen: saves on a live server, two players. Left as it was: a tester is
+  handed the skimmer but not Hacking, so a tester's perk does nothing till Hacking is bought.
