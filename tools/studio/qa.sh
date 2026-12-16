@@ -48,7 +48,11 @@ if [ "$MODE" = "close" ]; then
 fi
 mkdir -p build
 ~/.rokit/bin/rojo build default.project.json -o "build/$NAME.rbxl" 2>&1 | tail -1
-open -g -a RobloxStudio "$TREE/build/$NAME.rbxl"
+# (Studio 0.751, 2026-12-15: `open -a RobloxStudio <file>` now stops at Studio's start page with
+# no place open, and `open --args` never reaches Studio. Its own binary run on the file is what
+# Studio itself does for a local place. STUDIO_BIN: another install's path.)
+nohup "${STUDIO_BIN:-/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio}" \
+  -localPlaceFile "$TREE/build/$NAME.rbxl" -task EditFile >/dev/null 2>&1 &
 ID=
 for i in $(seq 1 40); do
   nap 3

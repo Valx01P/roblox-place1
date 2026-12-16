@@ -70,7 +70,9 @@ there are no doubled templates to clear (step 6).
   `export STUDIO_ID=$(cat build/qa-mine.id)` before every `studio.py` and `dbg.py` call, and
   `tools/studio/qa.sh "$PWD" qa-mine close` when done. It does by script what the note "A
   playtest that leaves the owner's Studio window alone" below describes by hand. How the test
-  windows fit into the work is in `docs/WORKING.md`.
+  windows fit into the work is in `docs/WORKING.md`. It starts Studio's binary on the file
+  (`STUDIO_BIN` names another install's): since Studio 0.751, `open -a RobloxStudio <file>`
+  stops at the start page with no place open.
 - **The mouse in a playtest**: `studio.py user_mouse_input` takes the actions `moveTo`,
   `mouseButtonDown`, `mouseButtonUp`, `mouseButtonClick` (with `"mouse_button":"left"` or
   `"right"`), `scrollUp`, `scrollDown` and `wait`. A target given as `instance_path` starts with

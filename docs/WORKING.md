@@ -184,6 +184,10 @@ Limits on content:
 - Studio's Roblox login can lapse. New windows then stop at a login dialog: don't click it,
   tell the owner, and load code into a window that is already open with
   `tools/studio/hotload.py`.
+- Studio 0.751 (2026-12-15) no longer opens a place file handed to it with `open -a
+  RobloxStudio <file>`: it stops at the start page. `qa.sh` runs Studio's own binary on the file
+  instead (`-localPlaceFile <file> -task EditFile`), which is also how to open a build for the
+  owner to play.
 - `assets/CreatorStore.rbxm` is written only by Studio (`tools/studio/rbxm_export.py`); reading
   it with lune is fine.
 - Publishing an asset from Studio's scripts is not available, and Open Cloud calls through the
