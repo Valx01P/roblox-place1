@@ -27,6 +27,7 @@
 --   Oxygen       100% oxygen: the mask, 45 s of flight, fire from the fingertips (client Career/Oxygen)
 --   Scooter      the electric scooter: built under your feet, crashes, bails, its headlight (client Career/Scooter)
 --   Packs        the flying packs, worn on your back and switched on and off (PackLooks: what they look like; client Career/Packs)
+--   Mask         the monster mask, worn on your face and switched on and off (MaskLooks: what it looks like; client Career/Mask)
 --   Body         fall damage, the body upgrades' effects (Recovery, Conditioning), the headlamp
 --   Revive       the revive fee: out of hearts on a job, back up for cash or Robux; the truck's wait with everybody out
 --
@@ -119,6 +120,11 @@ end
 -- Grenades and Demolish, whose blasts it calls, and before Brawl.)
 if Shared.Orbit then
 	table.insert(PARTS, "Orbit")
+end
+-- (The monster mask, Shared's MONSTER_MASK, 2026-12-16. Listed only while it's on; nothing of
+-- another part's is needed first.)
+if Shared.Mask then
+	table.insert(PARTS, "Mask")
 end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")

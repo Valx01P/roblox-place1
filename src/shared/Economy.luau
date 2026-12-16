@@ -240,6 +240,7 @@ local GEAR: { [string]: number } = {
 	Lockpick = 600, -- 250
 	WindowCutter = 700, -- 300
 	Skimmer = 2000, -- 250
+	MonsterMask = 2000, -- (2026-12-16, new: "it should only cost like 2k or something, cheap"; its row's own price too)
 	Blowtorch = 2500, -- 450
 	Axe = 4000, -- 350 ("the axe should also be a bit pricey")
 	Scooter = 5000, -- 750

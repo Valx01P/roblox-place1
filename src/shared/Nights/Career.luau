@@ -76,6 +76,20 @@ local JETPACK = true
 -- What it costs you is PACK_CRASH below. `false`: a pack breaks nothing and knocks nobody: whatever
 -- you fly into stops you, as the oxygen's flight always has.
 local PACKS_RAM = true
+-- The monster mask (2026-12-16, the owner: "also add another wearable item to the game, a monster
+-- mask, when you were this, all monsters are passive to you and wont attack unless you attack
+-- first, it should only cost like 2k or something, cheap, you can wear it at all times in your
+-- inventory like how you attach the jetpack or helicopter, you can give it the card skimmers
+-- spot"). Gear like a pack (a tool: bought once, saved, the bring toggle), worn on your face, never
+-- in your hands: its hotbar square puts it on and takes it off, and what's in your hands stays
+-- there (MASK and maskOn below; server Career/Mask wears it, Career/MaskLooks is what it looks
+-- like, client Career/Mask is its square and your own view of it). While it's on, everything out
+-- in the dark lets you be until you hurt it (server Career/Creatures, "The monster mask": who
+-- lets whom be; server/Minions' "Let be": every kind's sight, trail, bite and call). It stands
+-- at the card skimmer's place, in the store's list and on the hotbar: right after it. The one
+-- switch. `false`: no mask: no gear entry (so nothing in the store, nothing a tester is handed,
+-- nothing on a face), no hotbar square, and every creature goes for everyone as it did.
+local MONSTER_MASK = true
 
 -- The town brawl (2026-12-14, the owner: "also it'd be funny to add a pvp mode, where players can
 -- just fight each other on the town map", then "in pvp mode, each player will have access to all
@@ -167,8 +181,9 @@ local BRAWL = {
 	},
 	-- Gear nobody has in a brawl, theirs or not, because there's nothing there for it: the torch
 	-- and the skimmer (no safe has anything in it, no card to run), the ties (nobody to tie), the
-	-- spell book (its creeps are no part of the score).
-	Leave = { Blowtorch = true, Skimmer = true, ZipTie = true, SpellBook = true },
+	-- spell book (its creeps are no part of the score), the monster mask (MONSTER_MASK: nothing
+	-- out there to wear it for; take its entry out and everyone fights in one).
+	Leave = { Blowtorch = true, Skimmer = true, ZipTie = true, SpellBook = true, MonsterMask = true },
 }
 
 -- The arsenal (2026-12-14, the owner: "also all the new cop weapons we just added, the player should
@@ -1790,6 +1805,43 @@ if PACKS.Jetpack then
 		Hint = "Its square, or J: on and off · fly where you look · Space up · C down · Sprint: rockets",
 	})
 end
+-- The monster mask (MONSTER_MASK, the top): what server and client Career/Mask go by. Worn as a
+-- pack is (a square that's a switch: `addPack`), on your face. Player attributes (the server
+-- writes them): CareerMask = true while it's on, CareerMaskDenied = a count of the presses the
+-- server wouldn't take (the square's blink). It goes on anywhere in a Career round, base camp
+-- too, stays on through a new body and from job to job, and comes off when it isn't on you any
+-- more (left at base, a brawl) or you're out of the session. Never saved: a new session starts
+-- bare-faced.
+local MASK = {
+	id = "MonsterMask",
+	item = "CareerMonsterMask", -- (its hotbar square: Items below)
+	Attr = "CareerMask",
+	Denied = "CareerMaskDenied",
+	Worn = "CareerMaskWorn", -- (the model in a character: client Career/Mask finds it)
+}
+-- Is the mask on `player`'s face (the server's word)? Never with the switch off.
+local function maskOn(player: Instance): boolean
+	return MONSTER_MASK and player:GetAttribute(MASK.Attr) == true
+end
+if MONSTER_MASK then
+	-- (At the skimmer's place in the store's list: after its row.)
+	addPack("Skimmer", {
+		-- (Worn, never held: server Career/Mask builds it on your face and takes it off again.)
+		id = MASK.id,
+		kind = "tool",
+		hotbar = MASK.item,
+		name = "Monster mask",
+		desc = "A horned thing's face, carved, painted and strapped on. Its square puts it on and "
+			.. "takes it off, and your hands stay free. While it's on, nothing out in the dark goes "
+			.. "for you, until you hurt it.",
+		price = 2000,
+	}, {
+		Icon = "🎭",
+		Name = "MASK",
+		OnName = "MASK ON", -- (its square's label while it's on your face: UI/Hotbar)
+		Hint = "Its square: on and off · while it's on, what's out in the dark lets you be till you hurt it",
+	})
+end
 -- (ARSENAL: the plasma grenade's hotbar entry, after everything else of the night's.)
 local function arsenalItems(items: { [string]: any }): { [string]: any }
 	if ARSENAL then
@@ -1840,6 +1892,11 @@ local function packOrder(order: { string }): { string }
 	local at = table.find(order, "CareerScooter") or #order -- (beside the scooter's square)
 	for i, gid in PACK_ORDER do
 		table.insert(order, at + i, PACKS[gid].item)
+	end
+	if MONSTER_MASK then
+		-- (The mask's square, where the skimmer's stands: after it.)
+		local skimmer = table.find(order, "CareerSkimmer")
+		table.insert(order, if skimmer then skimmer + 1 else at + #PACK_ORDER + 1, MASK.item)
 	end
 	return arsenalOrder(order) -- (ARSENAL: and its weapons, after everything else)
 end
@@ -2723,6 +2780,9 @@ return {
 	packOn = packOn,
 	packFlying = packFlying,
 	flying = flying,
+	-- The monster mask (MASK above): nil with MONSTER_MASK off; maskOn: is it on their face.
+	Mask = if MONSTER_MASK then MASK else nil,
+	maskOn = maskOn,
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)
 	LootRealistic = LOOT_REALISTIC, -- (each place's loot suits the place: server Career/LootPlaces)

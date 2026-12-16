@@ -217,6 +217,12 @@
 -- nothing that walks can get to them (Career: flying, high over the ground). To every kind
 -- they're what someone in a seat is: not seen, not trailed, not set on. Nothing runs from them.
 --   Game.Minions.aloft = function(player): boolean        the night's say, asked as it's needed
+--
+-- Let be (2026-12-16; the block by Minions.letsBe): a night can say one of them lets someone be
+-- (Career: the monster mask, on someone who hasn't hurt it). That one doesn't see them, trail
+-- them, bite them or come to look at their noise, and isn't set on them. Nothing runs from them.
+--   Game.Minions.letsBe = function(model, player): boolean   the night's say, asked as it's needed
+--   Game.Minions.struck = function(model, player)            told as a survivor's blow lands on one
 
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -287,6 +293,25 @@ local scares: { [any]: { at: Vector3, radius: number, untilT: number } } = {}
 -- Keeping clear). nil (no night says): none of this, as it was.
 Minions.aloft = nil :: ((Player) -> boolean)?
 local ALOFT_NOISE = 12 -- studs from them a noise of theirs is still theirs, up there (a muzzle, a hand)
+-- Let be (2026-12-16, the owner: "a monster mask, when you were this, all monsters are passive to
+-- you and wont attack unless you attack first"). A night's say on who one of them lets be:
+-- fn(model, player) -> true while that one does (Career: the mask is on their face and they
+-- haven't hurt it, Creatures.letsBe). To that one they aren't there:
+--   not seen (`sees`): it doesn't pick them out, stop to watch them or keep a chase on them, and
+--   whoever it was after or trailing that it lets be now, it lets go of at its next tick;
+--   not who it gets up at (Second wind), not trailed (`pickTrail`), and their torch on it is
+--   nothing to it (`beamOn`: it isn't driven off, and it doesn't make it bold);
+--   a bite already on its way does nothing, and no finisher starts on them;
+--   not set on by a night's own Minions.engage (so a night that sets one on them says first that
+--   it doesn't let them be any more);
+--   and a noise of theirs is nothing for it to come and look at.
+-- It walks where it was going: nothing runs from them (that's Keeping clear) and nothing stands
+-- in their way. Minions.struck(model, player) is told as a survivor's blow lands on one, or one
+-- is knocked flat by them (the night's to remember: Career stops that one letting them be), before
+-- anything the blow sets off. Not the summoned (they're their owner's). nil (no night says):
+-- none of this, as it was.
+Minions.letsBe = nil :: ((Model, Player) -> boolean)?
+Minions.struck = nil :: ((Model, Player) -> ())?
 
 type Def = { [string]: any }
 type Stalk = {
@@ -558,6 +583,16 @@ local function aloft(p: Player?, m: any?): boolean
 	end
 	local r = if m then Game.Survivors.root(p) else nil
 	return not (m and r and r.Position.Y - m.root.Position.Y <= d(m.def, "reach", 3.2))
+end
+
+-- Let be: does the night say `m` lets `p` be (Minions.letsBe)? A hook that errors: no.
+local function letsBe(m: any, p: Player?): boolean
+	local f = Minions.letsBe
+	if not f or not p or not m then
+		return false
+	end
+	local ok, yes = pcall(f, m.model, p)
+	return ok and yes == true
 end
 
 -- The middle of what `pos` is too near to (the nearest, flat), or nil. `grow`: each one's radius
@@ -1321,6 +1356,7 @@ function Minions.finisher(model: Model, player: Player, force: boolean?): boolea
 		or not vr
 		or h.Health <= 0
 		or spared(player) -- (Keeping clear)
+		or letsBe(m, player) -- (Let be)
 		or finishing[player]
 		or player:GetAttribute("Grabbed")
 		or player:GetAttribute("Hidden")
@@ -1585,8 +1621,8 @@ local windUsed: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 -- May it pick `p` out by itself (def.prey; no such hook: anyone)? A hook that errors says yes.
 local function isPrey(m: Minion, p: Player): boolean
-	if spared(p) then
-		return false -- (Keeping clear)
+	if spared(p) or letsBe(m, p) then
+		return false -- (Keeping clear; Let be)
 	end
 	local prey = m.def.prey
 	if not prey then
@@ -1750,6 +1786,9 @@ function Minions.floor(model: Model, from: Vector3, by: Player?, seconds: number
 	local m = byModel[model]
 	if not m or m.ally or m.def.carProof or m.state == "Dead" or m.state == "Down" then
 		return false
+	end
+	if by and Minions.struck then
+		pcall(Minions.struck, model, by) -- (Let be: knocked flat by them, it doesn't any more)
 	end
 	local used = windUsed[model]
 	local full = math.max(d(m.def, "health", 2), 1e-3)
@@ -1932,6 +1971,10 @@ function Minions.damage(model: Model, from: Vector3, amount: number?, by: Player
 	local def = m.def
 	if def.carProof and opts and opts.source == "Car" then
 		return false -- (it throws the car instead: server/Vehicles/FreeCar)
+	end
+	if by and not m.ally and Minions.struck then
+		-- (Let be: the night's told first, so whatever this blow sets off finds it already knows.)
+		pcall(Minions.struck, model, by)
 	end
 	local t = os.clock()
 	-- (A summoned one's bite: the wild one fights it back. See Fighting back.)
@@ -2139,6 +2182,7 @@ local function sees(m: Minion, player: Player, range: number): boolean
 		or seated(player)
 		or spared(player) -- (Keeping clear: the night says nothing goes for them)
 		or aloft(player, m) -- (Up in the air: out of its reach, as in a seat)
+		or letsBe(m, player) -- (Let be: the night says this one lets them be)
 	then
 		return false
 	end
@@ -2424,6 +2468,7 @@ local function bite(m: Minion, player: Player, t: number)
 		or player:GetAttribute("InCutscene")
 		or player:GetAttribute("CareerCuffing")
 		or spared(player) -- (Keeping clear)
+		or letsBe(m, player) -- (Let be)
 		or Dodge.refuse(player, "Bite") -- (mid dodge roll, server/Dodge: it snaps at air)
 	then
 		return
@@ -2599,7 +2644,8 @@ end
 local function beamOn(m: Minion, range: number, cosCone: number): (Player?, Vector3?)
 	local aim = m.root.Position + Vector3.new(0, 1.5, 0)
 	for _, p in Game.Survivors.alivePlayers() do
-		if p:GetAttribute("FlashlightOn") and not p:GetAttribute("Hidden") then
+		-- (Let be: the torch of someone it lets be is nothing to it.)
+		if p:GetAttribute("FlashlightOn") and not p:GetAttribute("Hidden") and not letsBe(m, p) then
 			local r = Game.Survivors.root(p)
 			local c = p.Character
 			local head = c and c:FindFirstChild("Head") :: BasePart?
@@ -2723,6 +2769,7 @@ local function pickTrail(m: Minion, cfg: { [string]: any }, s: Stalk, t: number)
 				and trailers(p, m) < sc(cfg, "perTarget")
 				and not ignores(m, p, t)
 				and not spared(p) -- (Keeping clear)
+				and not letsBe(m, p) -- (Let be)
 			then
 				best, bestD = p, dist
 			end
@@ -3156,6 +3203,9 @@ function Minions.engage(model: Model, player: Player, quiet: boolean?)
 	end
 	if aloft(player, m) then
 		return -- (Up in the air: it can't get to them, so it isn't sent)
+	end
+	if letsBe(m, player) then
+		return -- (Let be: it isn't set on someone it lets be)
 	end
 	local t = os.clock()
 	m.target = player
@@ -4055,6 +4105,17 @@ local function step(m: Minion, t: number)
 		moveTo(m, leaving.goal, t)
 		return
 	end
+	-- Let be: whoever it's after or trailing that the night says it lets be now, it lets go of
+	-- (before the def's hold, which reads who it's after).
+	if Minions.letsBe then
+		if m.target and letsBe(m, m.target) then
+			Minions.forget(m.model, m.target, 0)
+		end
+		local trail = m.stalk and m.stalk.target
+		if trail and letsBe(m, trail) then
+			Minions.forget(m.model, trail, 0)
+		end
+	end
 	-- A night can hold a minion still (e.g. frozen in a flashlight beam): no moving, no biting. Or
 	-- walk it somewhere itself meanwhile (Minions.walk, asked from inside the hold): its own route.
 	m.walkTo = nil
@@ -4435,6 +4496,7 @@ function Minions.init(game_)
 				and not m.returning
 				and not (m.stalk and m.stalk.target)
 				and (position - m.root.Position).Magnitude < radius * d(m.def, "hearing", 0.5)
+				and not letsBe(m, source) -- (Let be: their noise is nothing for it to come and look at)
 			then
 				goLook(m, position, radius)
 			end

@@ -88,6 +88,10 @@
 --                                   (MONSTERS_IGNORE_FLYERS, FLY_HEIGHT, FLY_DELAY, by `onFoot`)
 --   Creatures.bigger(who, dist?, debug?) -> Model?        the bigger one (BIGGER_ONE), out of the
 --                                   trees for `who`: what the first one's death brings, once a heist
+--   Creatures.letsBe(model, player) -> boolean            the monster mask: this one lets them be
+--   Creatures.rouse(model, player) · rouseLike(model, from)   ...and doesn't any more (they hurt
+--                                   it; `from`'s grudges are its own too: what a blow brings out)
+--   Creatures.maskWhy(model, player) -> boolean, string   (debug: server Career/Mask's `career mask`)
 --   Creatures.tracked()  { [Model]: Info } · Creatures.alive(filter?) · Creatures.newNight()
 --   Creatures.wildSpot / streetSpot / yardSpot / spotNear, refuge, houseAt, hidden, ground
 
@@ -338,6 +342,87 @@ local function targetOf(model: Model): (Player?, BasePart?)
 		return nil, nil
 	end
 	return p, rootOf(p)
+end
+
+-- The monster mask (2026-12-16, Shared's MONSTER_MASK; the owner: "also add another wearable item to
+-- the game, a monster mask, when you were this, all monsters are passive to you and wont attack
+-- unless you attack first"). With the mask on their face (Shared.maskOn: server Career/Mask's
+-- word), everything out here lets someone be until they hurt it:
+--   server/Minions' Let be (Creatures.setup hands it `letsBe` and `rouse`): no kind sees them,
+--   trails them, bites them, is set on them or comes to look at their noise, and one that was
+--   after them when the mask went on lets go of them at its next tick;
+--   what this file's own brains pick by themselves asks `letsBe` too: the big one's charge, who
+--   it seeks and a torch in its eyes (its `fair`), the king's packs, the walkers' sprint and
+--   stare, who wakes the old house; and Monsters' encounters still come out near a wearer, but
+--   none of them comes looking for one.
+-- Hurt one (a blow of theirs that lands on it, or knocked flat by them: Minions.struck) and that
+-- one doesn't let them be again for as long as it's out here, mask on or off at the time: taking
+-- the mask off and putting it back on forgives nothing. What that blow brings out is theirs too:
+-- a shade's kin, the king's pack, what the big one calls, the rest of a cult's group (`rouse`
+-- and `rouseLike`, where each is set on them). Everything else still lets them be. The big one
+-- and the bigger one keep their own rule besides (PASSIVE: a foe till it hasn't had them in
+-- SEEK_TIME), which was this already.
+-- Monsters, to this: every kind in K but the cultists (MASK_CULTISTS, below).
+-- Nobody with a gun asks any of this (the police, guards, residents), nor do the spell book's
+-- creeps (never after a player). The teacher (server/Monster) is out of the game and isn't asked.
+-- Shared's MONSTER_MASK off: `letsBe` is false for everyone, and Minions isn't handed it.
+do
+	-- The cultists are people in robes, not monsters: they let everyone be already until one of
+	-- them's hit, and all they do before that is stop and stare, at a mask as at a face. false:
+	-- nothing changes for them. true: they're monsters to the mask (they don't stop to stare at a
+	-- wearer, and only the group of one a wearer hits comes for them). The one line to flip.
+	local MASK_CULTISTS = false
+	local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+	-- Who each has been hurt by (weak: gone with the creature).
+	local grudges: { [Model]: { [Player]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+	Creatures.masks = Shared.Mask ~= nil -- (Shared's MONSTER_MASK: Creatures.setup hands Minions the hooks)
+
+	-- Does `model` let `p` be by the mask, and why (or why not). (The big ones' own rule, PASSIVE,
+	-- is said beside it: Big.passiveTo.)
+	function Creatures.maskWhy(model: Model, p: Player): (boolean, string)
+		local info = tracked[model]
+		local own = if Big.passiveTo then Big.passiveTo(model, p) else nil
+		local big = if own == nil
+			then ""
+			elseif own then " (its own rule lets them be till they hurt it)"
+			else " (and by its own rule they're its foe)"
+		if not Shared.Mask then
+			return false, "MONSTER_MASK is off" .. big
+		elseif not info then
+			return false, "not one of Creatures'"
+		elseif info.key == "Cultist" and not MASK_CULTISTS then
+			return false, "a cultist: people, not monsters (MASK_CULTISTS false)"
+		elseif not Shared.maskOn(p) then
+			return false, "no mask on" .. big
+		end
+		local hurt = grudges[model]
+		if hurt and hurt[p] then
+			return false, "they hurt it" .. big
+		end
+		return true, "the mask's on and they haven't hurt it"
+	end
+
+	function Creatures.letsBe(model: Model, p: Player): boolean
+		return (Creatures.maskWhy(model, p))
+	end
+
+	-- `p` has hurt `model`: it doesn't let them be any more.
+	function Creatures.rouse(model: Model, p: Player)
+		local hurt = grudges[model]
+		if not hurt then
+			hurt = {}
+			grudges[model] = hurt
+		end
+		hurt[p] = true
+	end
+
+	-- `model` came out for what was done to `from` (its kin, its pack, what it called): whoever
+	-- `from` doesn't let be, it doesn't either.
+	function Creatures.rouseLike(model: Model, from: Model?)
+		for p in (from and grudges[from]) or {} do
+			Creatures.rouse(model, p)
+		end
+	end
 end
 
 -- Rays that only stop at the world (not at anyone, any creature, a resident or a cop).
@@ -1857,11 +1942,12 @@ local function thinkNear(pos: Vector3, range: number, text: string)
 	end
 end
 
-local function nearest(pos: Vector3, range: number, any: boolean?): (Player?, BasePart?, number)
+-- (`lets`: not someone that one lets be, the monster mask.)
+local function nearest(pos: Vector3, range: number, any: boolean?, lets: Model?): (Player?, BasePart?, number)
 	local best, bestR, bestD = nil, nil, range
 	for _, p in survivors() do
 		local r = rootOf(p)
-		if r and (any or onFoot(p)) then
+		if r and (any or onFoot(p)) and not (lets and Creatures.letsBe(lets, p)) then
 			local d = (r.Position - pos).Magnitude
 			if d < bestD then
 				best, bestR, bestD = p, r, d
@@ -2062,6 +2148,7 @@ do
 		down: boolean,
 		enraged: boolean, -- up from its second wind (the model's BigfootEnraged): for good
 		bigger: boolean, -- the bigger one (BIGGER's numbers, BIGGER.passive, its shades)
+		model: Model, -- (whose brain this is: who it lets be, the monster mask)
 		-- PASSIVE: who has hurt it, and when it last had each (os.clock: after them, or hurt by
 		-- them); whether it was calm (no foes) at its last think; and its own wander while it is.
 		foes: { [Player]: number },
@@ -2079,16 +2166,29 @@ do
 		return if b and b.bigger then BIGGER.passive else PASSIVE
 	end
 
-	-- May it go for `p`? Anyone, unless it's passive: then only one of its foes.
+	-- May it go for `p`? Anyone, unless it's passive: then only one of its foes. Never someone it
+	-- lets be (the monster mask: Creatures.letsBe).
 	local function fair(b: Brain?, p: Player): boolean
+		if b and Creatures.letsBe(b.model, p) then
+			return false
+		end
 		return not passive(b) or (b ~= nil and b.foes[p] ~= nil)
+	end
+
+	-- (Debug, Creatures.maskWhy: by its own rule does `m` let `p` be? nil: not one of these.)
+	function Big.passiveTo(m: Model, p: Player): boolean?
+		local b = brains[m]
+		if not b then
+			return nil
+		end
+		return passive(b) and b.foes[p] == nil
 	end
 
 	-- The nearest on foot (`any`: or not) within `range` of `pos` that it may go for (PASSIVE: of
 	-- its foes; no `b`: of anyone, as when it isn't).
 	local function nearestFair(b: Brain?, pos: Vector3, range: number, any: boolean?): (Player?, BasePart?)
 		if not passive(b) or not b then
-			local p, r = nearest(pos, range, any)
+			local p, r = nearest(pos, range, any, if b then b.model else nil)
 			return p, r
 		end
 		local best, bestR, bestD = nil, nil, range
@@ -2294,6 +2394,10 @@ do
 			RollOffMaxDistance = 110,
 		})
 		Game.Minions.scream(group)
+		-- (The monster mask: whoever hurt it, what it calls doesn't let be either.)
+		for _, c in group do
+			Creatures.rouseLike(c, b.model)
+		end
 		local _, r = nearestFair(b, at, CALL_LURE)
 		if r then
 			for _, c in group do
@@ -2533,6 +2637,7 @@ do
 				down = false,
 				enraged = false,
 				bigger = false,
+				model = m,
 				foes = {},
 				calm = true,
 				wanderTo = nil,
@@ -2556,6 +2661,7 @@ do
 	-- time, it comes for them at once, roaring (Minions.engage: on its feet, whatever it had heard
 	-- or was walking back to), and its next call isn't far off.
 	local function provoke(m: Model, b: Brain, by: Player)
+		Creatures.rouse(m, by) -- (the monster mask: it doesn't let them be any more, a debug command's too)
 		if not passive(b) or not by.Parent or not Game.Survivors.isAlive(by) then
 			return
 		end
@@ -2851,7 +2957,8 @@ do
 				b.nextSeek = t + SEEK_EVERY
 				local bestD = math.huge
 				for _, q in survivors() do
-					local qr = onFoot(q) and rootOf(q)
+					-- (The monster mask: not someone it lets be.)
+					local qr = onFoot(q) and not Creatures.letsBe(m, q) and rootOf(q)
 					local d = if qr and not refuge(qr.Position) then flatDist(qr.Position, root.Position) else nil
 					if d and d < bestD then
 						who, bestD = q, d
@@ -4239,9 +4346,16 @@ local function nearestTo(g: Cult, within: number): (Player?, number)
 	if not c then
 		return nil, math.huge
 	end
+	local lead = cultLeader(g)
 	for _, p in survivors() do
 		local r = rootOf(p)
-		if r and not p:GetAttribute("Hidden") and not p:GetAttribute("CareerCuffing") and not shunned(p) then
+		if
+			r
+			and not p:GetAttribute("Hidden")
+			and not p:GetAttribute("CareerCuffing")
+			and not shunned(p)
+			and not (lead and Creatures.letsBe(lead, p)) -- (the monster mask, were they monsters to it: MASK_CULTISTS)
+		then
 			local d = (r.Position - c).Magnitude
 			if d < bestD then
 				best, bestD = p, d
@@ -4284,6 +4398,9 @@ local function provoke(model: Model, by: Player?)
 	g.seenAt = t
 	local r = model.PrimaryPart
 	g.startPos = if fresh or not g.startPos then (if r then r.Position else cultCentre(g)) else g.startPos
+	for _, m in g.members do
+		Creatures.rouse(m, by) -- (the monster mask, were they monsters to it: the whole group's hurt)
+	end
 	if fresh then
 		local first = true
 		for _, m in g.members do
@@ -4852,7 +4969,12 @@ do
 			RollOffMaxDistance = 130,
 		})
 		Game.Minions.scream(group)
-		local prey = if who and who.Parent and onFoot(who) then who else (nearest(at, KING.lure))
+		-- (The monster mask: whoever hurt the king, its pack doesn't let be either; nobody else it
+		-- lets be is who they're sent at.)
+		for _, c in group do
+			Creatures.rouseLike(c, king.model)
+		end
+		local prey = if who and who.Parent and onFoot(who) then who else (nearest(at, KING.lure, nil, group[1]))
 		if prey then
 			for _, c in group do
 				Game.Minions.engage(c, prey, true)
@@ -5214,6 +5336,7 @@ do
 				local m = Creatures.spawnOne("ShadeKin", feet, if r then r.Position else nil, opts)
 				if m then
 					table.insert(kin, m)
+					Creatures.rouse(m, by) -- (the monster mask: they hurt its kin, it doesn't let them be)
 					Game.Minions.engage(m, by, i > 1) -- (the first of them hisses; the rest just come)
 				end
 			end)
@@ -5639,7 +5762,8 @@ do
 			local best: Player?, bestD: number = nil, math.huge
 			for _, p in survivors() do
 				local pr = rootOf(p)
-				if pr and walkerSees(eye, p, pr) then
+				-- (The monster mask: someone it lets be it neither runs at nor stops to stare at.)
+				if pr and walkerSees(eye, p, pr) and not Creatures.letsBe(model, p) then
 					local dist = (pr.Position - here).Magnitude
 					if dist < SKIN.charge and t >= w.nextCharge and t >= (spared[p] or 0) and onFoot(p) then
 						walkerMode(model, w, "Charge")
@@ -6302,6 +6426,11 @@ function Creatures.setup(game_: any, map_: any, hooks_: { [string]: any }?)
 		end
 		Fly.watch()
 	end
+	-- (The monster mask: the creatures' engine asks who each lets be, and says who's hurt one.)
+	if Creatures.masks and Game.Minions then
+		Game.Minions.letsBe = Creatures.letsBe
+		Game.Minions.struck = Creatures.rouse
+	end
 	local ok, err = pcall(walls)
 	if not ok then
 		warn("[Career/Creatures] walls:", err)
@@ -6874,6 +7003,7 @@ function Creatures.houseTick()
 		end
 	end
 	local inside: { BasePart } = {}
+	local whose: { [BasePart]: Player } = {}
 	local any: Housed? = nil
 	for _, h in housed do
 		any = h
@@ -6883,6 +7013,7 @@ function Creatures.houseTick()
 		local r = rootOf(p)
 		if r and inHouse(house, r.Position, any) and not inCell(r.Position) then
 			table.insert(inside, r)
+			whose[r] = p
 		end
 	end
 	if #inside == 0 then
@@ -6894,7 +7025,11 @@ function Creatures.houseTick()
 		if h.dormant and mr then
 			for _, r in inside do
 				local d = (r.Position - mr.Position).Magnitude
-				if d < 16 or (d < 42 and clearLine(mr.Position + V3(0, 2, 0), r.Position)) then
+				-- (The monster mask: someone it lets be wakes nothing by being there.)
+				if
+					(d < 16 or (d < 42 and clearLine(mr.Position + V3(0, 2, 0), r.Position)))
+					and not Creatures.letsBe(m, whose[r])
+				then
 					wakeOne(m, r.Position)
 					break
 				end

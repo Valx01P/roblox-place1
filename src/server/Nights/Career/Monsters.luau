@@ -474,7 +474,9 @@ local function encounter(t: number, key: string?, force: boolean?): number
 	for _, m in group do
 		if STALKS[kind] then
 			Game.Minions.rehome(m, at:Lerp(target, 0.4))
-		elseif rng:NextNumber() < lure then
+		elseif not Creatures.letsBe(m, who) and rng:NextNumber() < lure then
+			-- (The monster mask, Creatures.letsBe: one that lets them be is out there, and doesn't
+			-- come looking for them.)
 			Game.Minions.rehome(m, at:Lerp(target, 0.55))
 			local off = V3(rng:NextNumber(-8, 8), 0, rng:NextNumber(-8, 8))
 			Game.Minions.investigate(m, target + off)
