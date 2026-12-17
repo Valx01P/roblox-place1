@@ -1558,6 +1558,24 @@ end
 -- the click and then has a wearer's clones fire the same again.)
 local shoot: (Player, any, Vector3, Vector3, boolean, number, any) -> ()
 
+-- Studio's check (the debug `career brawlguns gap`): over the clicks since `reset`, how far the
+-- eye a client said it fired from was from where the server had that player's head at the time:
+-- how far behind the shooter the server's own start of a shot is.
+local originGap = { n = 0, last = 0, most = 0, sum = 0 }
+function Gun.originGap(reset: boolean?): string
+	local line = string.format(
+		"%d clicks · the client's eye from the server's head: %.1f studs on average, %.1f at the most, %.1f the last",
+		originGap.n,
+		originGap.sum / math.max(originGap.n, 1),
+		originGap.most,
+		originGap.last
+	)
+	if reset then
+		originGap.n, originGap.last, originGap.most, originGap.sum = 0, 0, 0, 0
+	end
+	return line
+end
+
 -- From Items.use while gun `id` is equipped.
 function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	local gun = Config.Guns[id]
@@ -1602,6 +1620,15 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	-- The camera's ray runs through the head in first and third person alike: start where it
 	-- passes the head, so the shot lands right on the crosshair.
 	local from = head.Position
+	if STUDIO and typeof(originValue) == "Vector3" then
+		-- (Studio's check, Gun.originGap: how far the eye the client fired from is from where
+		-- this side has their head. Nothing is decided by it.)
+		local gap = (originValue - from).Magnitude
+		originGap.n += 1
+		originGap.last = gap
+		originGap.most = math.max(originGap.most, gap)
+		originGap.sum += gap
+	end
 	if typeof(originValue) == "Vector3" and (originValue - from).Magnitude < 24 then
 		local onRay = originValue + look * math.max(0, (from - originValue):Dot(look))
 		if (onRay - from).Magnitude < 1.5 then

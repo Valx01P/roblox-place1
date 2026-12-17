@@ -80,6 +80,9 @@ local CATCH, CATCH_MOST = 6, 0.4
 local NEON = Enum.Material.Neon
 local C = BG.Colors
 local ROW: { [string]: any } = BG.Row
+-- (client/Gun's OWN_SHOT_ORIGIN, 2026-12-17: your own shots are drawn from your own gun as you
+-- hold it in the frame they're first drawn, not from where the server has you.)
+local OWN_ORIGIN: boolean = Gun.OwnShotOrigin == true
 
 local MORE = BG.Far or BG.Faster < 1
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
@@ -1594,6 +1597,9 @@ function laserStep(dt: number)
 			own = if ctx and ctx.Avatar and ctx.Avatar.isShoulderView() then LASER.ownBehind else LASER.own
 		end
 		laserDraw(s, k, muzzle, to :: Vector3, k.lastOn == true, own, now)
+		if k.mine then
+			Gun.drawnFrom(row.Id, muzzle)
+		end
 		-- (Whoever it's crossing sparks.)
 		if k.lit and not k.outAt and now - k.sparkAt >= LASER.sparks then
 			k.sparkAt = now
@@ -1712,7 +1718,11 @@ function step(dt: number)
 		else
 			n += 1
 			movedParts[n] = k.shell.part
-			movedTo[n] = CFrame.new(k.from + k.vel * math.min(t, k.life))
+			local at = k.from + k.vel * math.min(t, k.life)
+			if k.lead and t < k.blend then
+				at += k.lead * (1 - t / k.blend) -- (OWN_ORIGIN: yours, sliding onto the server's path)
+			end
+			movedTo[n] = CFrame.new(at)
 		end
 	end
 	for id, k in s.orbs do
@@ -1744,7 +1754,12 @@ function step(dt: number)
 			end
 			n += 1
 			movedParts[n] = k.orb.part
-			movedTo[n] = CFrame.new(k.pos)
+			if k.lead and now - k.t0 < k.blend then
+				-- (OWN_ORIGIN: yours, sliding onto the server's path)
+				movedTo[n] = CFrame.new(k.pos + k.lead * (1 - (now - k.t0) / k.blend))
+			else
+				movedTo[n] = CFrame.new(k.pos)
+			end
 		end
 	end
 	if n > 0 then
@@ -1839,6 +1854,26 @@ local function isPart(x: any): boolean
 	return typeof(x) == "Instance" and x:IsA("BasePart")
 end
 
+-- client/Gun's OWN_SHOT_ORIGIN, for something of YOURS that flies (a shell, an orb) and that the
+-- server has leaving from `from` at `speed`: it's drawn leaving your own muzzle instead, as you
+-- hold the gun in this frame. Returns how far that is from the server's start (to be added to
+-- where the server's path has it, fading to nothing) and the seconds it fades over: it closes on
+-- the true path at a quarter of its speed, in a tenth to half a second, so it bursts where the
+-- server says. Nil for anybody else's, with the switch off or with no gun in your hand.
+local function ownLead(id: string, shooter: any, from: Vector3, speed: number): (Vector3?, number?)
+	if shooter ~= player then
+		return nil, nil
+	end
+	local muzzle = Gun.muzzleOf(player, id)
+	if not (OWN_ORIGIN and muzzle) then
+		Gun.drawnFrom(id, from)
+		return nil, nil
+	end
+	Gun.drawnFrom(id, muzzle)
+	local lead = muzzle - from
+	return lead, math.clamp(lead.Magnitude / math.max(speed * 0.25, 1), 0.1, 0.5)
+end
+
 local function onFlak(id: any, shooter: any, from: any, vel: any, life: any)
 	if type(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(vel) ~= "Vector3" or type(life) ~= "number" then
 		return
@@ -1852,10 +1887,11 @@ local function onFlak(id: any, shooter: any, from: any, vel: any, life: any)
 	if not shell then
 		return
 	end
-	shell.part.CFrame = CFrame.new(from)
+	local lead, slide = ownLead("BrawlFlak", shooter, from, vel.Magnitude)
+	shell.part.CFrame = CFrame.new(from + (lead or Vector3.zero))
 	shell.trail:Clear()
 	shell.trail.Enabled = true
-	s.shells[id] = { shell = shell, from = from, vel = vel, t0 = os.clock(), life = life }
+	s.shells[id] = { shell = shell, from = from, vel = vel, t0 = os.clock(), life = life, lead = lead, blend = slide }
 	wake()
 end
 
@@ -1930,6 +1966,7 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 	local from = muzzle
 	if shooter == player then
 		from = Gun.muzzleOf(player, id) or muzzle -- (yours: from the gun as you're holding it)
+		Gun.drawnFrom(id, from)
 	end
 	local flesh = if type(bodies) == "number" then bodies else 0
 	local fiery = id == "BrawlNapalm"
@@ -1991,6 +2028,16 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 	-- (Your own leaves from the middle of you, where your eye is: its bolts are first drawn well
 	-- clear of your head and it has no shell of light, or every nova would white out your view.)
 	local mine = shooter == player
+	if mine then
+		-- (client/Gun's OWN_SHOT_ORIGIN: from the middle of you as you are in this frame, not
+		-- where the server had you.)
+		local c = player.Character
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		if OWN_ORIGIN and root and root:IsA("BasePart") then
+			centre = root.Position
+		end
+		Gun.drawnFrom(row.Id, centre, true)
+	end
 	local clear = if mine then NOVA_CLEAR_MINE else NOVA_CLEAR
 	if mine then
 		flash(s, centre, C.NovaGlow, 20, 2, 0.2)
@@ -2040,7 +2087,8 @@ local function onSeek(id: any, shooter: any, from: any, way: any, life: any, tar
 	if not orb then
 		return
 	end
-	orb.part.CFrame = CFrame.new(from)
+	local lead, slide = ownLead(row.Id, shooter, from, row.Speed)
+	orb.part.CFrame = CFrame.new(from + (lead or Vector3.zero))
 	orb.trail:Clear()
 	orb.trail.Enabled = true
 	orb.wake.Enabled = true
@@ -2048,6 +2096,8 @@ local function onSeek(id: any, shooter: any, from: any, way: any, life: any, tar
 		orb = orb,
 		pos = from,
 		dir = way,
+		lead = lead,
+		blend = slide,
 		t0 = os.clock(),
 		life = life,
 		speed = row.Speed,
@@ -2194,10 +2244,36 @@ function BrawlGuns.init(context: any)
 	for _, row in BG.Rows do
 		Gun.onArsenalFor[row.Arsenal] = fired
 	end
+	local told: (what: any, a: any, b: any, c: any, d: any, e: any, f: any) -> ()
 	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any, e: any, f: any)
 		if kind ~= BG.Event then
 			return
 		end
+		if what == "gap" then
+			-- (Studio, the server's debug `career brawlguns gap`: where your own shots were drawn from.)
+			local lines = Gun.gaps(a == true)
+			print(
+				"[Career/BrawlGuns] your own shots, own origin "
+					.. tostring(OWN_ORIGIN)
+					.. ": "
+					.. (if #lines > 0 then table.concat(lines, " | ") else "none drawn")
+			)
+			return
+		end
+		-- client/Gun's OWN_SHOT_ORIGIN: the word of something of YOURS leaving (b: the shooter; a
+		-- round's, a) is drawn in this frame's render step, from the gun as it's held then; and
+		-- whatever comes in behind it this frame waits its turn (a shell's end after the shell).
+		local mine = (what == "scatter" or what == "napalm" or what == "nova") and a == player
+			or (what == "flak" or what == "seek") and b == player
+		if OWN_ORIGIN and (mine or Gun.lateWaiting()) then
+			Gun.late(function()
+				told(what, a, b, c, d, e, f)
+			end)
+			return
+		end
+		told(what, a, b, c, d, e, f)
+	end)
+	function told(what: any, a: any, b: any, c: any, d: any, e: any, f: any)
 		if what == "clear" then
 			shut()
 			return
@@ -2237,7 +2313,7 @@ function BrawlGuns.init(context: any)
 		elseif what == "alight" then
 			onAlight(a, b)
 		end
-	end)
+	end
 	local function check()
 		if not running() then
 			shut()

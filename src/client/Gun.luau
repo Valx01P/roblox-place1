@@ -74,8 +74,32 @@ Gun.onArsenal = nil :: ((any, Vector3, Vector3, Vector3, boolean) -> ())?
 -- same arguments), whichever of the two modules starts first and with or without the other.
 Gun.onArsenalFor = {} :: { [string]: (any, Vector3, Vector3, Vector3, boolean) -> () }
 
+-- 2026-12-17, the owner: "something else that's also been annoying me, is when im flying super
+-- fast, sometimes my shots come from a position i just left, which looks buggy".
+-- Why (measured flying a broom at its 210 studs/s, `career brawlguns gap`): what flies is drawn
+-- off the server's word of it, and the server's word of where it left is where the SERVER has
+-- your head, which is where you were a moment ago: 30 to 40 studs behind you at that speed, and
+-- 50 to 60 behind by the time its word is back and drawn. A round's streak took that start
+-- whenever it was more than 6 studs from your gun; a brawl shell, orb and nova always did. (And
+-- a start read off your gun as the word came in was a frame's flight, 5 studs, behind the gun
+-- that frame went on to draw: the brawl's scatter gun and napalm minigun.)
+-- With this on, YOUR OWN shots are drawn from your own gun as you hold it in the frame they're
+-- first drawn: never from the server's start. The server's word of your own shot waits for this
+-- frame's render step (Gun.late: after the camera and your arms are placed), and then
+--   • a round's streak (here, and the brawl's scatter gun and napalm minigun) starts at your muzzle;
+--   • a brawl shell or orb starts at your muzzle and slides onto the path the server is flying it
+--     along over its first moments, so it still bursts where the server says;
+--   • a nova leaves from the middle of you as you are.
+-- Nothing about who is hit changes: the server casts and decides exactly as it did, from where
+-- it has you, and what everybody else sees of your shots is what they saw.
+-- `false`: your own shots drawn as they were (the server's start for a shell, an orb and a nova;
+-- for a streak whenever your muzzle is more than 6 studs from it), in the frame the word comes.
+local OWN_SHOT_ORIGIN = true
+Gun.OwnShotOrigin = OWN_SHOT_ORIGIN
+
 local player = Players.LocalPlayer
 local deps
+local STUDIO = RunService:IsStudio()
 local BRASS = Color3.fromRGB(230, 200, 140)
 local FLASH = Color3.fromRGB(255, 214, 150)
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds" -- (built in)
@@ -261,6 +285,102 @@ local function muzzleOf(p: Player, id: string): Vector3?
 end
 
 Gun.muzzleOf = muzzleOf -- (client Career/Arms: where the fire staff's bolt leaves)
+
+-- OWN_SHOT_ORIGIN: `fn` run in this frame's render step, once the camera and your arms are where
+-- this frame draws them (after client/Avatar's and the brawl rides' steps), so a muzzle read in it
+-- is the one you see. The server's events come in before a frame's render steps: nothing waits a
+-- frame. (Nothing rendering, a window put away: run at once once many are waiting.)
+local lateQueue: { () -> () } = {}
+local function runLate()
+	if #lateQueue == 0 then
+		return
+	end
+	local q = lateQueue
+	lateQueue = {}
+	for _, fn in q do
+		local ok, err = pcall(fn)
+		if not ok then
+			warn("[Gun] a shot's drawing failed:", err)
+		end
+	end
+end
+
+function Gun.late(fn: () -> ())
+	table.insert(lateQueue, fn)
+	if #lateQueue > 200 then
+		runLate()
+	end
+end
+
+-- (Is anything waiting for it? What comes after must wait its turn behind it.)
+function Gun.lateWaiting(): boolean
+	return #lateQueue > 0
+end
+
+-- Studio's check on where your own shots are drawn from (the server's debug `career brawlguns
+-- gap`): how far each one's drawn start was from your gun's muzzle (`middle`: from the middle of
+-- you) as this frame draws it. Gun.drawnFrom notes one; it's measured at the end of the frame's
+-- render steps. Nothing outside Studio.
+local gapOf: { [string]: { n: number, last: number, most: number, sum: number } } = {}
+local gapWaiting: { { id: string, from: Vector3, middle: boolean } } = {}
+
+function Gun.drawnFrom(id: string, from: Vector3, middle: boolean?)
+	if STUDIO then
+		table.insert(gapWaiting, { id = id, from = from, middle = middle == true })
+	end
+end
+
+local function gapStep()
+	if #gapWaiting == 0 then
+		return
+	end
+	local c = player.Character
+	local root = c and c:FindFirstChild("HumanoidRootPart")
+	for _, w in gapWaiting do
+		local at: Vector3? = nil
+		if w.middle then
+			at = if root and root:IsA("BasePart") then root.Position else nil
+		else
+			at = muzzleOf(player, w.id)
+		end
+		if at then
+			local gap = (w.from - at).Magnitude
+			local g = gapOf[w.id]
+			if not g then
+				g = { n = 0, last = 0, most = 0, sum = 0 }
+				gapOf[w.id] = g
+			end
+			g.n += 1
+			g.last = gap
+			g.most = math.max(g.most, gap)
+			g.sum += gap
+		end
+	end
+	table.clear(gapWaiting)
+end
+
+-- What's been measured, a line a gun; `reset`: and from now.
+function Gun.gaps(reset: boolean?): { string }
+	local lines = {}
+	for id, g in gapOf do
+		table.insert(
+			lines,
+			string.format(
+				"%s: %d drawn · from the muzzle %.1f studs on average, %.1f at the most, %.1f the last",
+				id,
+				g.n,
+				g.sum / math.max(g.n, 1),
+				g.most,
+				g.last
+			)
+		)
+	end
+	table.sort(lines)
+	if reset then
+		table.clear(gapOf)
+	end
+	return lines
+end
 
 -- A hot flash and a breath of smoke at the muzzle, for a frame or two (the rifle's is bigger).
 local function flash(at: Vector3, dir: Vector3, big: boolean)
@@ -789,9 +909,12 @@ local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal
 		shot(gun, start, { Volume = 0.8, RollOffMinDistance = 30, RollOffMaxDistance = gun.Noise * 3.5 })
 	end
 	if mine and typeof(to) == "Vector3" and deps.Avatar.isShoulderView() then
-		-- (Over the shoulder you can see the line it took: a faint streak from your muzzle.)
+		-- (Over the shoulder you can see the line it took: a faint streak from your muzzle.
+		-- OWN_SHOT_ORIGIN: from your muzzle wherever the server has you.)
 		local muzzle = muzzleOf(shooter, id)
-		tracer(if muzzle and (muzzle - from).Magnitude < 6 then muzzle else from, to)
+		local start = if muzzle and (OWN_SHOT_ORIGIN or (muzzle - from).Magnitude < 6) then muzzle else from
+		tracer(start, to)
+		Gun.drawnFrom(id, start)
 	end
 	if typeof(to) == "Vector3" and what ~= "Miss" then
 		puff(to, normal, if what == "Minion" then GORE else DUST)
@@ -824,7 +947,8 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 	end
 	local mine = shooter == player and not Clones.firing(shooter) -- (your clone's is drawn as anyone's)
 	local muzzle = muzzleOf(shooter, id)
-	local start = if muzzle and (muzzle - from).Magnitude < 6 then muzzle else from
+	-- (OWN_SHOT_ORIGIN: yours from your muzzle wherever the server has you.)
+	local start = if muzzle and ((mine and OWN_SHOT_ORIGIN) or (muzzle - from).Magnitude < 6) then muzzle else from
 	if not mine then
 		local first = hits[1]
 		local to = if typeof(first) == "table" then first.to else nil
@@ -846,6 +970,9 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 		end
 	end
 	local streaks = not mine or deps.Avatar.isShoulderView()
+	if mine and streaks then
+		Gun.drawnFrom(id, start)
+	end
 	local puffed = false
 	local t = os.clock()
 	for _, h in hits do
@@ -910,7 +1037,17 @@ function Gun.init(dependencies)
 	deps = dependencies
 	Flame.init(dependencies)
 	Net.Event.OnClientEvent:Connect(function(kind: string, ...)
-		if kind == "GunFx" then
+		if OWN_SHOT_ORIGIN and (kind == "GunFx" or kind == "GunBurst") and (...) == player then
+			-- (Your own shot's word: drawn in this frame's render step, from the gun as it's held then.)
+			local args = table.pack(...)
+			Gun.late(function()
+				if kind == "GunFx" then
+					onFx(table.unpack(args, 1, args.n))
+				else
+					onBurst(table.unpack(args, 1, args.n))
+				end
+			end)
+		elseif kind == "GunFx" then
 			onFx(...)
 		elseif kind == "GunBurst" then
 			onBurst(...)
@@ -936,6 +1073,10 @@ function Gun.init(dependencies)
 		end
 	end)
 	RunService:BindToRenderStep("GigglesGunKick", Enum.RenderPriority.Camera.Value + 2, kickView)
+	RunService:BindToRenderStep("GigglesGunLate", Enum.RenderPriority.Camera.Value + 14, runLate)
+	if STUDIO then
+		RunService:BindToRenderStep("GigglesGunGap", Enum.RenderPriority.Camera.Value + 20, gapStep)
+	end
 end
 
 return Gun

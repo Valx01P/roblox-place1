@@ -1369,6 +1369,12 @@ end
 --                                             the step that flies and burns everything (a frame's, and the
 --                                             most shells, orbs and novas in the air at once) and in each
 --                                             gun's shot
+--   night career brawlguns "gap [reset]"      where a shooter's own shots are drawn from (client/Gun's
+--                                             OWN_SHOT_ORIGIN): here, how far the eye their client fired
+--                                             from was from where the server had their head (how far
+--                                             behind them the server's start of a shot is) and how fast
+--                                             they're going; their client prints to the Output how far
+--                                             each gun's drawn start was from its muzzle. reset: from now
 --   night career brawlguns reach              how far they reach (Shared's BRAWL_GUN_REACH): the map's box
 --                                             as measured, the reach that gave, what the clients were
 --                                             told, each gun's reach, speed and time in the air, the rays
@@ -1978,6 +1984,21 @@ function BrawlGuns.debug(d: { [string]: any })
 			return debugLaser()
 		elseif cmd == "reach" then
 			return debugReach()
+		elseif cmd == "gap" then
+			-- (Its own client prints its half to the Output: where it drew its own shots from.)
+			local reset = words[2] == "reset"
+			Net.Event:FireClient(player, EVENT, "gap", reset)
+			local speed = 0
+			local c = player.Character
+			local root = c and c:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") then
+				speed = root.AssemblyLinearVelocity.Magnitude
+			end
+			return {
+				Server = if Game.Gun and Game.Gun.originGap then Game.Gun.originGap(reset) else "?",
+				GoingNow = string.format("%.0f studs/s", speed),
+				Client = "printed to the Output: [Career/BrawlGuns] your own shots ...",
+			}
 		elseif cmd == "cost" then
 			if words[2] == "reset" then
 				table.clear(cost)
