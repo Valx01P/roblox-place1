@@ -30,9 +30,15 @@
 --       the ring laser      scarlet: a giant ring face on to its way, a thick bright tube round a
 --                           clear dark hole, swelling and shrinking as it flies by the very sum
 --                           the server tests (Shared's ringRadius) and brightening as it swells
---   • The popper's second input: the keys in Shared's Pop, bound only while that gun is in your
---     hand in a brawl; a press asks the server to burst your orbs. Its line in the list of
---     controls (UI/KeyList) is Shared's KeyRow, shown only while a brawl is on.
+--       the laser cubes     green: a glowing cube with a white middle that flies out and stops,
+--                           a thin beam out of each face while it waits; set off, it flares,
+--                           its beams thicken and brighten and it spins by the very sum the
+--                           server tests (Shared's cubeTurn, on the clock the server and every
+--                           client share), a fan of light behind each beam as it sweeps
+--   • The second input (the popper's orbs burst, the cube gun's cubes spin): the keys in Shared's
+--     Pop, bound only while one of those two is in your hand in a brawl; a press asks the server.
+--     Its line in the list of controls (UI/KeyList) is Shared's KeyRow, shown only while a brawl
+--     is on.
 -- Cheap by construction: everything seen or heard is one of a fixed number of instances made once
 -- and used again (CAPS below), parked far overhead between uses and moved in one
 -- workspace:BulkMoveTo a frame. With a pool in use a new effect is simply not drawn. Nothing is
@@ -62,6 +68,7 @@ local LINE_FADE = 4 -- the last seconds of a line's minute, in which it fades
 local NEON = Enum.Material.Neon
 local BALL = Enum.PartType.Ball
 local CYL = Enum.PartType.Cylinder
+local AXES = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
 local STREAK_LONG = 22 -- studs: one of the geyser's rounds
 local SHARD_LONG = 12 -- ...and one of a fuse orb's shots
 local RING_HANDLE = 4 / 3 -- a half circle as one curve: its two handles this many radii long
@@ -73,6 +80,7 @@ local ROW: { [string]: any } = W.Row
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
 local CAPS: { [string]: number } = {
 	ring = 180, -- (44 a fighter)
+	cube = 52, -- (12 a fighter)
 	round = 230, -- the swerve gun's rounds in the air (50 a fighter, and those just ended)
 	head = 176, -- the swarm's heads (32 a fighter, and those whose ribbons still hang)
 	orb = 104, -- the popper's (24 a fighter)
@@ -106,6 +114,11 @@ local VOICES: { [string]: any } = {
 	FuseBlow = { sound = "CareerBlast", n = 3, volume = 0.4, low = 0.75, high = 0.9, far = 520 },
 	RingFire = { sound = "TeslaCrack", n = 4, volume = 0.15, low = 1.45, high = 1.7, far = 240 },
 	RingHit = { sound = "TeslaCrack", n = 3, volume = 0.26, low = 0.95, high = 1.1, far = 260 },
+	CubeFire = { sound = "Swing", n = 3, volume = 0.26, low = 0.7, high = 0.8, far = 200 },
+	CubeSet = { sound = "Click", n = 4, volume = 0.22, low = 0.7, high = 0.8, far = 180 },
+	CubeOn = { sound = "TeslaCrack", n = 4, volume = 0.3, low = 0.55, high = 0.65, far = 320 },
+	CubeZap = { sound = "TeslaCrack", n = 3, volume = 0.2, low = 1.9, high = 2.2, far = 220 },
+	CubeEnd = { sound = "CareerBlast", n = 3, volume = 0.16, low = 2.8, high = 3.2, far = 220 },
 }
 -- A muzzle's flash by gun: its colour, how many sparks, the light's reach and level and how long,
 -- and what's heard.
@@ -119,6 +132,7 @@ local SHOTS: { [string]: any } = {
 	BrawlSwarm = { C.Swarm, 10, 18, 4, 0.12, { "SwarmFire", "SwarmOut" } },
 	BrawlFuse = { C.Fuse, 10, 18, 4, 0.12, { "FuseFire" } },
 	BrawlRing = { C.Ring, 6, 12, 3, 0.06, { "RingFire" } },
+	BrawlCube = { C.Cube, 8, 14, 3.5, 0.08, { "CubeFire" } },
 }
 
 local player = Players.LocalPlayer
@@ -215,8 +229,24 @@ local function trail(
 	return t
 end
 
+-- How much of a wide band of colour is added to what's behind it (the rest is laid over it): the
+-- coloured part of a line, a ring or a cube's beam. Low, so that each keeps its own
+-- colour against a bright sky and where many cross: at 1 a noon sky turned every one of them
+-- white, and four dozen cubes' beams turned the whole picture white (seen 2026-12-17). Their pale
+-- middles stay at CORE_EMIT.
+local GLOW_EMIT = 0.35
+local CORE_EMIT = 0.9
+
 -- A band of light between two marks: a beam's leg, a line that hangs.
-local function band(s: any, a0: Attachment, a1: Attachment, color: Color3, width: number, see: number): Beam
+local function band(
+	s: any,
+	a0: Attachment,
+	a1: Attachment,
+	color: Color3,
+	width: number,
+	see: number,
+	emit: number
+): Beam
 	local b = Instance.new("Beam")
 	b.Attachment0 = a0
 	b.Attachment1 = a1
@@ -224,7 +254,7 @@ local function band(s: any, a0: Attachment, a1: Attachment, color: Color3, width
 	b.Width0 = width
 	b.Width1 = width
 	b.Transparency = NumberSequence.new(see)
-	b.LightEmission = 1
+	b.LightEmission = emit
 	b.LightInfluence = 0
 	b.Brightness = 2
 	b.FaceCamera = true
@@ -306,9 +336,9 @@ end
 -- A line that hangs: a bright core, a wide glow, and sparks running down it.
 function MAKE.line(s: any): any
 	local a0, a1 = pin(s, "Line"), pin(s, "Line")
-	local core = band(s, a0, a1, C.TrailCore, 0.8, 0)
-	local glow = band(s, a0, a1, C.Trail, 3.6, 0.45)
-	local run = band(s, a0, a1, C.Trail, 5.2, 0.2)
+	local core = band(s, a0, a1, C.TrailCore, 0.8, 0, CORE_EMIT)
+	local glow = band(s, a0, a1, C.Trail, 3.6, 0.45, GLOW_EMIT)
+	local run = band(s, a0, a1, C.Trail, 5.2, 0.2, GLOW_EMIT)
 	run.Texture = SPARKLE
 	run.TextureMode = Enum.TextureMode.Wrap
 	run.TextureLength = 16
@@ -322,8 +352,8 @@ function MAKE.leg(s: any): any
 	return {
 		a0 = a0,
 		a1 = a1,
-		core = band(s, a0, a1, C.RicochetCore, 1.1, 0),
-		glow = band(s, a0, a1, C.Ricochet, 3.6, 0.4),
+		core = band(s, a0, a1, C.RicochetCore, 1.1, 0, CORE_EMIT),
+		glow = band(s, a0, a1, C.Ricochet, 3.6, 0.4, GLOW_EMIT),
 	}
 end
 
@@ -381,7 +411,7 @@ function MAKE.ring(s: any): any
 	a1.CFrame = CFrame.new(-1, 0, 0) * turned
 	a1.Parent = hub
 	local tube: number = if ROW.BrawlRing then ROW.BrawlRing.Tube else 5
-	local function half(color: Color3, width: number, see: number): Beam
+	local function half(color: Color3, width: number, see: number, emit: number): Beam
 		local b = Instance.new("Beam")
 		b.Attachment0 = a0
 		b.Attachment1 = a1
@@ -389,7 +419,7 @@ function MAKE.ring(s: any): any
 		b.Width0 = width
 		b.Width1 = width
 		b.Transparency = NumberSequence.new(see)
-		b.LightEmission = 1
+		b.LightEmission = emit
 		b.LightInfluence = 0
 		b.Brightness = 1.4
 		b.FaceCamera = true
@@ -402,11 +432,80 @@ function MAKE.ring(s: any): any
 		hub = hub,
 		a0 = a0,
 		a1 = a1,
-		over = { half(C.Ring, tube, 0), half(C.RingCore, tube * 0.24, 0.2) },
-		under = { half(C.Ring, tube, 0), half(C.RingCore, tube * 0.24, 0.2) },
+		over = { half(C.Ring, tube, 0, GLOW_EMIT), half(C.RingCore, tube * 0.24, 0.2, CORE_EMIT) },
+		under = { half(C.Ring, tube, 0, GLOW_EMIT), half(C.RingCore, tube * 0.24, 0.2, CORE_EMIT) },
 	}
 	hub.Parent = s.folder
 	return item
+end
+
+-- A cube: its shell and its white middle, a beam (a core in a glow) from its middle out of each
+-- face to that beam's end, a fan of light behind each of the four that swing fastest, a light.
+-- How it shows is `cubeLook`'s.
+function MAKE.cube(s: any): any
+	local row = ROW.BrawlCube
+	local side: number = if row then row.Size else 4.5
+	local reach: number = if row then row.Reach else 180
+	local shell = newPart("Cube", Vector3.one * side, C.Cube, NEON)
+	local core = newPart("CubeCore", Vector3.one * (side * 0.5), C.CubeCore, NEON)
+	local centre = Instance.new("Attachment")
+	centre.Parent = shell
+	local light = Instance.new("PointLight")
+	light.Color = C.Cube
+	light.Brightness = 3
+	light.Range = 30
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = shell
+	local cores: { Beam } = {}
+	local glows: { Beam } = {}
+	local fans: { Trail } = {}
+	for i, axis in AXES do
+		local tip = Instance.new("Attachment")
+		tip.Position = axis * reach
+		tip.Parent = shell
+		local function beam(color: Color3, emit: number): Beam
+			local b = Instance.new("Beam")
+			b.Attachment0 = centre
+			b.Attachment1 = tip
+			b.Color = ColorSequence.new(color)
+			b.LightEmission = emit
+			b.LightInfluence = 0
+			b.FaceCamera = true
+			b.Segments = 1
+			b.Enabled = false
+			b.Parent = shell
+			return b
+		end
+		cores[i] = beam(C.CubeBeam, 0.6)
+		glows[i] = beam(C.Cube, GLOW_EMIT)
+		if axis.Y == 0 then
+			local t = Instance.new("Trail")
+			t.Attachment0 = centre
+			t.Attachment1 = tip
+			t.Lifetime = 0.08
+			t.Color = ColorSequence.new(C.Cube)
+			t.Transparency = fade(0.88, 1)
+			t.LightEmission = GLOW_EMIT
+			t.LightInfluence = 0
+			t.FaceCamera = false
+			t.Enabled = false
+			t.Parent = shell
+			table.insert(fans, t)
+		end
+	end
+	shell.Parent = s.folder
+	core.Parent = s.folder
+	return {
+		shell = shell,
+		core = core,
+		light = light,
+		cores = cores,
+		glows = glows,
+		fans = fans,
+		look = "off",
+		near = 1,
+	}
 end
 
 function MAKE.ball(s: any): any
@@ -541,6 +640,8 @@ local function state(): any
 		lines = {},
 		fuses = {},
 		rings = {},
+		cubes = {},
+		cubeLights = 0,
 		frame = 0,
 		streaks = {},
 		legs = {},
@@ -934,6 +1035,79 @@ local function endRing(s: any, id: number)
 	end
 end
 
+-- How wide a cube's beams are drawn: in full from CUBE_FULL studs off, and narrower the nearer
+-- the eye is to the cube, down to CUBE_LEAST of that beside it. (Measured 2026-12-17 with a
+-- fighter's twelve spinning within 30 studs of the eye: the beams at their full width cost 9 ms
+-- a frame, nearly all of it filling the screen, and washed the picture out. What a beam hits is
+-- the server's sum either way.)
+local CUBE_FULL = 70
+local CUBE_LEAST = 0.3
+local CUBE_LIGHTS = 12 -- cubes lit by a light of their own at once: the rest glow without one
+
+local function cubeNear(pos: Vector3): number
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return 1
+	end
+	return math.clamp((camera.CFrame.Position - pos).Magnitude / CUBE_FULL, CUBE_LEAST, 1)
+end
+
+local function cubeWide(item: any, near: number)
+	local on = item.look == "on"
+	item.near = near
+	for i = 1, 6 do
+		local c: Beam, g: Beam = item.cores[i], item.glows[i]
+		c.Width0, c.Width1 = (if on then 1.5 else 0.6) * near, (if on then 1 else 0.45) * near
+		g.Width0, g.Width1 = (if on then 4.4 else 2) * near, (if on then 3 else 1.4) * near
+	end
+end
+
+-- How a cube shows. "off": on its way, no beams. "placed": at rest, a thin dim beam out of each
+-- face. "on": set off, the beams thick and bright, the fans behind them, the cube and its light up.
+local function cubeLook(s: any, item: any, look: string, near: number)
+	local lit = look ~= "off"
+	local on = look == "on"
+	item.look = look
+	for i = 1, 6 do
+		local c: Beam, g: Beam = item.cores[i], item.glows[i]
+		c.Enabled = lit
+		g.Enabled = lit
+		if lit then
+			c.Brightness = if on then 1.25 else 1
+			g.Brightness = if on then 1.15 else 1
+			c.Transparency = NumberSequence.new(if on then 0 else 0.3)
+			g.Transparency = NumberSequence.new(if on then 0.45 else 0.75)
+		end
+	end
+	if lit then
+		cubeWide(item, near)
+	end
+	for _, t in item.fans do
+		if not on then
+			t:Clear()
+		end
+		t.Enabled = on
+	end
+	-- (Its light: while it spins, and only CUBE_LIGHTS of them at once.)
+	local light = on and (item.light.Enabled or s.cubeLights < CUBE_LIGHTS)
+	if light ~= item.light.Enabled then
+		s.cubeLights += if light then 1 else -1
+		item.light.Enabled = light
+	end
+	item.shell.Transparency = if on then 0.05 else 0.35
+end
+
+local function endCube(s: any, id: number)
+	local k = s.cubes[id]
+	if k then
+		s.cubes[id] = nil
+		cubeLook(s, k.item, "off", 1)
+		k.item.shell.CFrame = AWAY
+		k.item.core.CFrame = AWAY
+		give(s, "cube", k.item)
+	end
+end
+
 -- Ring `id` as it is `age` seconds after it was fired: its two marks out to the tube's circle
 -- (Shared's ringRadius, the sum the server tests), the half circles' handles with them, and the
 -- tube brighter the wider it is.
@@ -1077,6 +1251,47 @@ function step(dt: number)
 		end
 	end
 
+	if next(s.cubes) then
+		-- (The clock the server spins them by: the same moment here as there.)
+		local serverNow = workspace:GetServerTimeNow()
+		for id, k in s.cubes do
+			local age = now - k.t0
+			if age > k.gone then
+				endCube(s, id)
+				continue
+			end
+			local d = math.min(age * k.speed, k.len)
+			k.pos = k.from + k.dir * d + offset(k, now)
+			if not k.rested and d >= k.len then
+				-- (It has come to rest: its beams come on.)
+				k.rested = true
+				cubeLook(s, k.item, "placed", cubeNear(k.pos))
+				sound(s, "CubeSet", k.pos)
+				spark(s, k.pos, C.Cube, 8)
+			end
+			local spun = if k.spinAt and k.rested then serverNow - k.spinAt else 0
+			if spun > 0 and not k.spinning then
+				-- (Set off: it flares.)
+				k.spinning = true
+				cubeLook(s, k.item, "on", cubeNear(k.pos))
+				sound(s, "CubeOn", k.pos)
+				ball(s, k.pos, C.Cube, 3, 16, 0.3, 0.3)
+				flash(s, k.pos, C.Cube, 50, 6, 0.3)
+			end
+			-- (Its beams' width for where the eye is now: one cube in eight a frame.)
+			if k.rested and (id + s.frame) % 8 == 0 then
+				local near = cubeNear(k.pos)
+				if math.abs(near - k.item.near) > 0.05 then
+					cubeWide(k.item, near)
+				end
+			end
+			local cf = W.cubeTurn(k.row, id, k.base, spun) + k.pos
+			movedParts[n + 1], movedTo[n + 1] = k.item.shell, cf
+			movedParts[n + 2], movedTo[n + 2] = k.item.core, cf
+			n += 2
+		end
+	end
+
 	local streaks = s.streaks
 	for i = #streaks, 1, -1 do
 		local k = streaks[i]
@@ -1201,6 +1416,7 @@ function step(dt: number)
 		and not next(s.discs)
 		and not next(s.fuses)
 		and not next(s.rings)
+		and not next(s.cubes)
 		and not next(s.lines)
 	then
 		conn:Disconnect()
@@ -1682,6 +1898,80 @@ local function onRing(id: any, shooter: any, from: any, way: any, len: any)
 	wake()
 end
 
+local function onCube(id: any, shooter: any, from: any, way: any, len: any)
+	local row = ROW.BrawlCube
+	if
+		not row
+		or type(id) ~= "number"
+		or typeof(from) ~= "Vector3"
+		or typeof(way) ~= "Vector3"
+		or type(len) ~= "number"
+	then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	endCube(s, id)
+	local item = take(s, "cube")
+	if not item then
+		return
+	end
+	cubeLook(s, item, "off", 1)
+	local base = W.cubeBase(way)
+	item.shell.CFrame = base + start
+	item.core.CFrame = base + start
+	s.cubes[id] = {
+		item = item,
+		row = row,
+		from = from,
+		dir = way,
+		len = len,
+		speed = row.Speed,
+		base = base,
+		pos = start,
+		t0 = os.clock(),
+		gone = len / row.Speed + row.Placed + row.Spins + 2, -- (the server says when; this is if it never does)
+		rested = false,
+		spinning = false,
+		off = start - from,
+	}
+	wake()
+end
+
+-- Cubes set off: each spins from the server's moment for it.
+local function onCubesOn(list: any)
+	local s = fx
+	if not s or type(list) ~= "table" then
+		return
+	end
+	for i = 1, #list - 1, 2 do
+		local k = s.cubes[list[i]]
+		if k and type(list[i + 1]) == "number" then
+			k.spinAt = list[i + 1]
+		end
+	end
+end
+
+-- Cubes gone out (their time, or the cap): a pop where each was.
+local function onCubeEnds(list: any)
+	local s = fx
+	if not s or type(list) ~= "table" then
+		return
+	end
+	for i, id in list do
+		local k = s.cubes[id]
+		if k then
+			spark(s, k.pos, C.Cube, 14)
+			ball(s, k.pos, C.Cube, 2, 9, 0.25, 0.35)
+			if i <= 3 then
+				sound(s, "CubeEnd", k.pos)
+			end
+			endCube(s, id)
+		end
+	end
+end
+
 -- Something of a colour struck someone: a spark on them, and a sound for those that carry one.
 local function onSparks(list: any)
 	if type(list) ~= "table" then
@@ -1697,6 +1987,7 @@ local function onSparks(list: any)
 				then "DiscHit"
 				elseif colour == "Trail" then "LineBurn"
 				elseif colour == "Ring" then "RingHit"
+				elseif colour == "Cube" then "CubeZap"
 				else nil
 			if voice and not heard[voice] then
 				heard[voice] = true
@@ -1720,14 +2011,17 @@ local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3,
 	Gun.kick(gun)
 end
 
--- The popper's second input: a press with that gun in your hand in a brawl asks the server to
--- burst your orbs. Anything else: the key is somebody else's.
+-- Is what's in your hand one of the two the second input sets something off for?
+local function setsOff(): boolean
+	local held = player:GetAttribute("Equipped")
+	return (held == "BrawlPopper" or held == "BrawlCube") and ROW[held] ~= nil
+end
+
+-- The second input: a press with the popper or the cube gun in your hand in a brawl asks the
+-- server to set yours off (which, it tells by what you hold). Anything else: the key is somebody
+-- else's.
 local function popInput(_name: string, input: Enum.UserInputState, _object: InputObject): Enum.ContextActionResult
-	local row = ROW.BrawlPopper
-	if input ~= Enum.UserInputState.Begin or not row or not running() then
-		return Enum.ContextActionResult.Pass
-	end
-	if player:GetAttribute("Equipped") ~= row.Id then
+	if input ~= Enum.UserInputState.Begin or not running() or not setsOff() then
 		return Enum.ContextActionResult.Pass
 	end
 	if controls and (controls.isCursorFree() or controls.isMenuOpen()) then
@@ -1739,12 +2033,11 @@ end
 
 -- ...bound only while it could mean something, so the keys are free the rest of the time.
 local function bindPop()
-	local row = ROW.BrawlPopper
-	local want = row ~= nil and running() and player:GetAttribute("Equipped") == row.Id
+	local want = running() and setsOff()
 	if want and not popBound then
 		popBound = true
 		ContextActionService:BindAction(POP_ACTION, popInput, true, table.unpack(W.Pop.Keys))
-		ContextActionService:SetTitle(POP_ACTION, "Burst")
+		ContextActionService:SetTitle(POP_ACTION, "Set off")
 		ContextActionService:SetPosition(POP_ACTION, UDim2.new(1, -310, 1, -250))
 	elseif not want and popBound then
 		popBound = false
@@ -1754,7 +2047,7 @@ end
 
 -- Its line in the list of controls (UI/KeyList holds Shared's KeyRow): there while a brawl is on.
 local function listKey()
-	if ROW.BrawlPopper then
+	if W.SetOff then
 		W.KeyRow[2] = if gs:GetAttribute("CareerBrawl") == true then "job" else "never"
 	end
 end
@@ -1775,6 +2068,9 @@ local HANDLERS: { [string]: (...any) -> () } = {
 	fuse = onFuse,
 	fuseEnd = onFuseEnd,
 	ring = onRing,
+	cube = onCube,
+	cubesOn = onCubesOn,
+	cubeEnds = onCubeEnds,
 	sparks = onSparks,
 }
 

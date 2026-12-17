@@ -1,5 +1,5 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerBrawlWeird
--- The town brawl's weird guns: nine more weapons that are a fighter's while a brawl is on and
+-- The town brawl's weird guns: ten more weapons that are a fighter's while a brawl is on and
 -- nowhere else, beside the five of Shared.CareerBrawlGuns. Requires nothing (Shared.Config
 -- requires it).
 --
@@ -22,9 +22,12 @@
 -- remember, this is brawl mode only", and the ninth: "another cool gun would be one that shoots
 -- giant laser donuts like Os, so in theory a player could fly thru them to dodge it, the benefit
 -- of this gun is it's rapid fire and the donuts take up a large area", "like a giant oscilatting
--- donut laser".
+-- donut laser", and the tenth: "another gun that would be cool is one that when shot, shoots like
+-- a floating laser bomb, that is like a cube and shoots a laser from every side and you drop as
+-- many of them as you want, and then you can activate them or something and they start spinning
+-- so the lasers rapidly move everywhere as they go with the cube".
 --
--- The one switch for all nine. `false`: the brawl exactly as it was before them: no rows, no
+-- The one switch for all ten. `false`: the brawl exactly as it was before them: no rows, no
 -- hotbar squares, nothing lent, no key listed, the server part not listed (Server.Nights.Career's
 -- PARTS) and the client part inert.
 local BRAWL_WEIRD_GUNS = true
@@ -53,9 +56,10 @@ local LEAVE_OUT: { [string]: boolean } = {}
 -- Damage is sized for a fighter of 100 health (Shared.Nights.Career's Brawl.Health as the first
 -- five were sized), whatever a brawl's health is multiplied by.
 
--- Their colours, one each. (The first five's are red, green, violet, cyan and orange. Fourteen
--- weapons don't fit fourteen hues: the trail's purple is the owner's word and sits by the nova's
--- violet, and the rings' scarlet by the flak's red; a line and a ring aren't taken for either.)
+-- Their colours, one each. (The first five's are red, green, violet, cyan and orange. Fifteen
+-- weapons don't fit fifteen hues: the trail's purple is the owner's word and sits by the nova's
+-- violet, the rings' scarlet by the flak's red and the cubes' green by the scatter gun's; a line,
+-- a ring and a cube's beams aren't taken for any of those.)
 local COLORS = {
 	Swerve = Color3.fromRGB(255, 214, 50), -- gold: rounds that bend
 	SwerveCore = Color3.fromRGB(255, 247, 200),
@@ -74,6 +78,9 @@ local COLORS = {
 	Fuse = Color3.fromRGB(226, 236, 255), -- white: the orb on a fuse, cool at first...
 	FuseHot = Color3.fromRGB(255, 255, 255), -- ...white-hot at its end
 	FuseDeep = Color3.fromRGB(150, 168, 222),
+	Cube = Color3.fromRGB(50, 255, 70), -- laser green: the cubes and their beams
+	CubeCore = Color3.fromRGB(214, 255, 208),
+	CubeBeam = Color3.fromRGB(125, 255, 125), -- (a beam's middle: light, and still green)
 	Ring = Color3.fromRGB(255, 48, 48), -- scarlet: the rings
 	RingCore = Color3.fromRGB(255, 176, 150),
 }
@@ -450,6 +457,60 @@ local ROWS: { any } = {
 		Kick = 0.4,
 		OwnLight = true,
 	},
+	-- LASER CUBES. A cube that flies Speed studs/s down the aim and comes to rest floating: Short
+	-- studs short of the first thing solid on that line however far off it is, or Out studs out in
+	-- open sky. At rest it shines a beam Reach studs long out of each of its six faces (level, the
+	-- front one on down the aim; they are drawn through walls, and a wall between a cube and a rival
+	-- shields them). A rival whose middle a beam comes within Touch studs of takes Hit.BrawlCube,
+	-- once every Tick seconds however many beams and cubes are on them: still beams and spinning
+	-- ones alike. The second input (Pop below, the popper's) sets off every cube of the fighter's
+	-- that is waiting, while the gun is in hand: it spins (`cubeTurn` below, the one sum the server
+	-- tests and every client draws: Spin degrees a second about an axis that itself turns over,
+	-- Tumble degrees a second, after Ramp seconds getting up to speed), so its beams sweep the air
+	-- all round it, for Spins seconds, then it goes out. One never set off goes out Placed seconds
+	-- after it came to rest. Another press does nothing to those already spinning. Nothing destroys
+	-- one. One every Pace seconds; at most Live of one fighter's out (the oldest goes out).
+	{
+		Id = "BrawlCube",
+		Arsenal = "BrawlCube",
+		HoldAs = "Rifle",
+		Name = "CUBES",
+		Title = "Laser cubes",
+		Icon = "🧊",
+		Description = "Floating green cubes that shine a laser out of every face. Put out as many "
+			.. "as you like, then set them spinning and their beams sweep the sky. Brawl only.",
+		Hint = "Hold click: laser cubes · R-click or R: spin them all",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Pace = 0.35,
+		Range = ACROSS,
+		Speed = 520, -- studs/s on its way out
+		Out = 150, -- studs: where it stops with nothing in its way
+		Short = 6, -- studs short of what the aim is on
+		Size = 4.5, -- studs a side
+		Reach = 180, -- studs: a beam's length
+		Touch = 3, -- studs from a beam's line to a rival's middle
+		Tick = 0.2,
+		Placed = 45, -- seconds it waits to be set off
+		Spin = 450, -- degrees a second
+		Tumble = 60, -- degrees a second
+		Ramp = 0.6, -- seconds
+		Spins = 12, -- seconds
+		OnGap = 0.2, -- seconds between two commands
+		Live = 12,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.3,
+		Kick = 0.6,
+		OwnLight = true,
+	},
 }
 
 -- What a hit takes off a rival (Shared.Nights.Career's Brawl.Hit: server Career/BrawlWeird adds
@@ -469,6 +530,7 @@ local HIT: { [string]: number } = {
 	BrawlFuseShard = 12, -- one of the shots it throws (two of one orb's at the most)
 	BrawlFuseTouch = 8, -- a quarter second inside the orb before it blows
 	BrawlRing = 10, -- a ring's tube, once a rival (eight rings a second; the hole takes nothing)
+	BrawlCube = 6, -- a fifth of a second in a cube's beam (30 a second at the most, however many)
 }
 
 local on = BRAWL_WEIRD_GUNS
@@ -561,7 +623,30 @@ local function ringRadius(row: any, age: number, id: number): number
 	return row.Radius + row.Swing * math.sin(math.pi * 2 * (age / row.Period + (id * row.Ripple) % 1))
 end
 
+-- How a cube sits when it comes to rest: level, its front face down the heading of `way` (the
+-- aim it was fired along).
+local function cubeBase(way: Vector3): CFrame
+	local flat = Vector3.new(way.X, 0, way.Z)
+	return if flat.Magnitude > 0.05 then CFrame.lookAt(Vector3.zero, flat.Unit) else CFrame.identity
+end
+
+-- ...and how cube `id` (the server's number for it) of `row` is turned `t` seconds after it was
+-- set off (0 or less: not yet), from `base`: what the server tests and every client draws. It
+-- spins about its own up, getting up to speed over Ramp seconds, while that axis turns over about
+-- a level line through the cube (which one: by its id).
+local function cubeTurn(row: any, id: number, base: CFrame, t: number): CFrame
+	if t <= 0 then
+		return base
+	end
+	local ramp: number = row.Ramp
+	local spun = math.rad(row.Spin) * (if t < ramp then t * t / (2 * ramp) else t - ramp / 2)
+	local a = (id * 0.618034) % 1 * math.pi * 2
+	local over = CFrame.fromAxisAngle(Vector3.new(math.cos(a), 0, math.sin(a)), math.rad(row.Tumble) * t)
+	return base * over * CFrame.Angles(0, spun, 0)
+end
+
 local popper = byId.BrawlPopper ~= nil
+local cubes = byId.BrawlCube ~= nil
 
 return {
 	On = on,
@@ -570,10 +655,11 @@ return {
 	Hit = if on then HIT else {},
 	Colors = COLORS,
 	Event = "BrawlWeird", -- (Net.Event's kind: everything the server tells the clients about these)
-	-- The popper's second input: "Drive" { career = Request, pop = true } from the client (server
-	-- Career/BrawlWeird's onRequest), on these keys while that gun is in hand. Free there: a brawl
-	-- has no reloads (UI/Hotbar's R passes with nothing to change), and client Career/Carry's throw
-	-- on the same three is bound over this only while something is carried.
+	-- The second input, the one "set them off" button of the set: "Drive" { career = Request, pop =
+	-- true } from the client (server Career/BrawlWeird's onRequest), on these keys while the popper
+	-- (its orbs burst) or the cube gun (its cubes spin) is in hand. Free there: a brawl has no
+	-- reloads (UI/Hotbar's R passes with nothing to change), and client Career/Carry's throw on the
+	-- same three is bound over this only while something is carried.
 	Request = "Weird",
 	Pop = {
 		Keys = { Enum.KeyCode.R, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2 },
@@ -581,8 +667,18 @@ return {
 	-- Its row for the list of controls (UI/KeyList's KEYS holds this very table). "never": not
 	-- listed. Client Career/BrawlWeird sets its `when` to "job" while a brawl is on and back to
 	-- "never" when it isn't, so the line stands in a brawl and on no other job. Left alone it is
-	-- "job" (listed on any job) with the gun in the build, "never" without.
-	KeyRow = { 2, if popper then "job" else "never", "R-click / R", "LT", "burst your orbs (POPPER)" },
+	-- "job" (listed on any job) with either gun in the build, "never" with neither.
+	KeyRow = {
+		2,
+		if popper or cubes then "job" else "never",
+		"R-click / R",
+		"LT",
+		if popper and cubes
+			then "set off orbs · cubes"
+			elseif cubes then "spin your cubes (CUBES)"
+			else "burst your orbs (POPPER)",
+	},
+	SetOff = popper or cubes, -- (is there anything the second input sets off)
 	-- Where client/Avatar holds a gun, from the eyes along the aim (its GUN_HOLD, by the row's
 	-- HoldAs; Shared.CareerBrawlGuns keeps the same two): the muzzle a shot leaves from is this and
 	-- the model's own tip.
@@ -597,4 +693,6 @@ return {
 	fuseOut = fuseOut,
 	fuseSize = fuseSize,
 	ringRadius = ringRadius,
+	cubeBase = cubeBase,
+	cubeTurn = cubeTurn,
 }

@@ -19,6 +19,8 @@
 --                       dial on its left
 --   the ring laser      a slim barrel through three scarlet hoops, each wider than the last, the
 --                       widest standing round the muzzle
+--   the cube gun        a square box of a launcher with a green cube sat in its open mouth and
+--                       two more racked on its left
 -- (Nothing stands on top of one: held to the eye, that's between you and who you're aiming at.)
 -- BrawlWeirdLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
@@ -380,6 +382,30 @@ function BUILD.BrawlRing(piece: Piece): (Part, Vector3)
 	piece("Core", Vector3.new(0.12, 0.12, 0.12), CFrame.new(0, bore, -2.0), C.RingCore, NEON, BALL)
 	piece("Foregrip", Vector3.new(0.12, 0.28, 0.14), CFrame.new(0, -0.08, -0.95), BLACK, SMOOTH)
 	return handle, Vector3.new(0, bore, -2.08)
+end
+
+function BUILD.BrawlCube(piece: Piece): (Part, Vector3)
+	local bore = 0.22
+	local handle = furniture(piece, DARK)
+	piece("Body", Vector3.new(0.34, 0.36, 0.9), CFrame.new(0, 0.2, -0.25), GRAPHITE, METAL)
+	-- (The launcher: a square tube, open at the front, a cube sat in its mouth.)
+	piece("TubeFloor", Vector3.new(0.46, 0.05, 1.0), CFrame.new(0, bore - 0.2, -1.2), STEEL, METAL)
+	piece("TubeLeft", Vector3.new(0.05, 0.4, 1.0), CFrame.new(-0.23, bore, -1.2), STEEL, METAL)
+	piece("TubeRight", Vector3.new(0.05, 0.4, 1.0), CFrame.new(0.23, bore, -1.2), STEEL, METAL)
+	piece("TubeRoof", Vector3.new(0.46, 0.05, 0.5), CFrame.new(0, bore + 0.2, -0.95), STEEL, METAL)
+	for _, z in { -0.74, -1.68 } do
+		piece("Band", Vector3.new(0.54, 0.07, 0.07), CFrame.new(0, bore - 0.22, z), C.Cube, NEON)
+	end
+	local cube = piece("Cube", Vector3.new(0.3, 0.3, 0.3), CFrame.new(0, bore, -1.6), C.Cube, NEON)
+	glow(cube, C.Cube, 9)
+	piece("CubeCore", Vector3.new(0.16, 0.16, 0.34), CFrame.new(0, bore, -1.6), C.CubeCore, NEON)
+	-- (Two more racked down its left.)
+	for _, z in { -0.95, -1.35 } do
+		piece("Spare", Vector3.new(0.2, 0.2, 0.2), CFrame.new(-0.37, bore - 0.02, z), C.Cube, NEON)
+		piece("SpareClip", Vector3.new(0.06, 0.06, 0.26), CFrame.new(-0.28, bore - 0.02, z), DARK, METAL)
+	end
+	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.14, -1.05), BLACK, SMOOTH)
+	return handle, Vector3.new(0, bore, -1.8)
 end
 
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)

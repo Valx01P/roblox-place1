@@ -5,9 +5,10 @@
 -- that persists for 1 minute ... reflects upward as a wide spread into a ton of bullets ... energy
 -- beams in all directions that try and go towards the player", "a massive ball of energy ...
 -- persists for 5 seconds until it automatically blows up", "giant laser donuts like Os, so in
--- theory a player could fly thru them"). Listed in Career's PARTS only while
--- that switch and the brawl are on, after Career/Brawl. Nothing here touches the first five
--- (Career/BrawlGuns): this is its own part, with its own loan, event and debug command.
+-- theory a player could fly thru them", "a floating laser bomb, that is like a cube and shoots a
+-- laser from every side ... activate them ... and they start spinning"). Listed in Career's PARTS
+-- only while that switch and the brawl are on, after Career/Brawl. Nothing here touches the first
+-- five (Career/BrawlGuns): this is its own part, with its own loan, event and debug command.
 --
 -- Whose they are. A fighter has them for exactly as long as Career/Brawl has them enrolled: this
 -- follows the player's "Brawl" attribute and sets or clears each "Gear_<Id>" with it. The rows
@@ -41,12 +42,16 @@
 --   the fuse orb        a point that slows to a stop along a line cast once; at its time, a blast
 --                       (Brawl.splash) and Shards lines cast once and stepped as the geyser's fan
 --   the ring laser      a ring's line cast once; every step each rival's own step is set against
---                       the ring's (`onTube`): on the tube, once a ring; in the hole, nothing
+--                       the ring's (`tubeGap`): on the tube, once a ring; in the hole, nothing
+--   the laser cubes     a cube's line cast once; at rest, every step each rival's own step is set
+--                       against its six beams as they turned in that step (`beamGap`, by Shared's
+--                       cubeTurn), and a ray from the cube to a rival a beam is on asks for a wall
+--                       between them. Set off by the popper's command with the cube gun in hand
 -- Switching guns changes none of it: what's out is the fighter's, whatever is in their hand. Only
 -- firing a gun, and the popper's command, ask which gun that is.
 -- Caps (a fighter's own oldest goes out to make room, unless said): 50 rounds of the swerve
 -- gun's, 24 orbs, 12 discs, 12 lines (48 of everyone's), 32 swarm heads, 4 fuse orbs (a fifth
--- sets the oldest off), 44 rings.
+-- sets the oldest off), 44 rings, 12 cubes.
 -- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlWeird.Event; client Career/BrawlWeird draws
@@ -64,6 +69,9 @@
 --   "fuse", id, shooter?, from, way, length
 --   "fuseEnd", id, at, { ways }, lengths                       (it blew: the blast and its shots)
 --   "ring", id, shooter?, from, way, length                    "ringEnd", id
+--   "cube", id, shooter?, from, way, length                    "cubeEnds", { ids }
+--   "cubesOn", { id, when, ... }                               (set off: `when` is the server's time,
+--                                                              workspace:GetServerTimeNow(), it spins from)
 --   "sparks", { at, colour, ... }                              (something of that colour struck someone there)
 --   "clear"                                                     (everything is gone)
 -- Lengths: a buffer, two bytes a line, whole studs.
@@ -111,9 +119,11 @@ local lines: { any } = {} -- the trail gun's, oldest first
 local fans: { any } = {} -- the geyser's fans and the fuse orbs' shots: lines out of a point
 local fuses: { [number]: any } = {}
 local rings: { [number]: any } = {}
+local cubes: { [number]: any } = {}
 local paced: { [any]: { [string]: number } } = {} -- who → a paced gun's id → when it last fired
 local popAt: { [any]: number } = {} -- who → when they last gave the command
 local stung: { [any]: number } = {} -- a rival → when a line last burned them
+local zapped: { [any]: number } = {} -- a rival → when a cube's beam last burned them
 local wasAt: { [BasePart]: Vector3 } = {} -- a rival's root → where it was a step ago (a line's and a ring's sweep)
 local wallsAt = 0
 local stepConn: RBXScriptConnection? = nil
@@ -125,6 +135,7 @@ local outEnds: { any } = {}
 local outAims: { any } = {}
 local outOrbEnds: { any } = {}
 local outSparks: { any } = {}
+local outCubeEnds: { number } = {}
 
 -- Helpers ----------------------------------------------------------------------------------------------
 
@@ -293,6 +304,10 @@ local function flush()
 		Net.Event:FireAllClients(EVENT, "sparks", outSparks)
 		outSparks = {}
 	end
+	if #outCubeEnds > 0 then
+		Net.Event:FireAllClients(EVENT, "cubeEnds", outCubeEnds)
+		outCubeEnds = {}
+	end
 end
 
 local step: (dt: number) -> ()
@@ -311,6 +326,7 @@ local function idle(): boolean
 		and not next(discs)
 		and not next(fuses)
 		and not next(rings)
+		and not next(cubes)
 		and #lines == 0
 		and #fans == 0
 end
@@ -327,11 +343,13 @@ local function drop()
 	table.clear(fans)
 	table.clear(fuses)
 	table.clear(rings)
+	table.clear(cubes)
+	table.clear(zapped)
 	table.clear(paced)
 	table.clear(popAt)
 	table.clear(stung)
 	table.clear(wasAt)
-	outEnds, outAims, outOrbEnds, outSparks = {}, {}, {}, {}
+	outEnds, outAims, outOrbEnds, outSparks, outCubeEnds = {}, {}, {}, {}, {}
 	if stepConn then
 		stepConn:Disconnect()
 		stepConn = nil
@@ -994,6 +1012,104 @@ local function ring(player: Player, row: any, from: Vector3, look: Vector3, as: 
 	ringOut(player, row, start, Game.Gun.spread(way, row.Spread or 0), as)
 end
 
+-- The laser cubes ------------------------------------------------------------------------------------
+
+local AXES = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
+local SWEEP = math.rad(11) -- a cube's turn in one look at it: a longer step is taken in pieces this big
+
+-- How near a body came to any of the six beams of cube `id` in a step. `rel0`, `rel1`: where the
+-- body was from the cube at the step's start and at its end; `t0`, `t1`: how long the cube had
+-- been spinning then (0: at rest). The body's way is taken in the cube's own frame, where its
+-- beams lie still along its six axes: a beam that swung across a body crossed it there.
+local function beamGap(row: any, id: number, base: CFrame, t0: number, t1: number, rel0: Vector3, rel1: Vector3): number
+	local pieces = math.clamp(math.ceil(math.rad(row.Spin) * (t1 - t0) / SWEEP), 1, 12)
+	local reach: number = row.Reach
+	local gap = math.huge
+	local a = W.cubeTurn(row, id, base, t0):VectorToObjectSpace(rel0)
+	for i = 1, pieces do
+		local k = i / pieces
+		local b = W.cubeTurn(row, id, base, t0 + (t1 - t0) * k):VectorToObjectSpace(rel0:Lerp(rel1, k))
+		for _, axis in AXES do
+			gap = math.min(gap, segSegDist(a, b, Vector3.zero, axis * reach))
+		end
+		a = b
+	end
+	return gap
+end
+
+-- A cube of `as`'s out of `start`, to come to rest `len` studs down `way`.
+local function cubeOut(player: Player, row: any, start: Vector3, way: Vector3, len: number, as: any): number
+	local first, n = oldest(cubes, as)
+	if first and n >= row.Live then
+		cubes[first] = nil
+		table.insert(outCubeEnds, first)
+		used("cubes retired at the cap")
+	end
+	seq += 1
+	local now = os.clock()
+	local arrive = now + len / row.Speed
+	cubes[seq] = {
+		by = player,
+		as = as,
+		row = row,
+		at = start + way * len,
+		base = W.cubeBase(way),
+		arrive = arrive,
+		die = arrive + row.Placed,
+		spinAt = nil :: number?, -- (os.clock's)
+		spun = 0,
+		job = job,
+	}
+	used("cubes")
+	Net.Event:FireAllClients(EVENT, "cube", seq, shown(as), start, way, len)
+	arm()
+	return seq
+end
+
+local function cube(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	if not brawl() then
+		return
+	end
+	local start, way = leave(row, from, look)
+	local wall = workspace:Raycast(start, way * row.Range, wallParams)
+	local len = if wall then math.max(0, (wall.Position - start).Magnitude - row.Short) else row.Out
+	cubeOut(player, row, start, way, len, as)
+end
+
+-- The command: every cube of `as`'s that is waiting starts to spin (one still on its way, when it
+-- gets there). Returns how many.
+local function setOff(player: Player, as: any): number
+	local row = ROW.BrawlCube
+	if not brawl() or not row then
+		return 0
+	end
+	local now = os.clock()
+	local server = workspace:GetServerTimeNow()
+	local list: { number } = {}
+	for id, k in cubes do
+		if k.as == as and k.job == job and not k.spinAt then
+			local at = math.max(now, k.arrive)
+			k.spinAt = at
+			k.die = at + row.Spins
+			table.insert(list, id)
+			table.insert(list, server + (at - now))
+		end
+	end
+	if #list == 0 then
+		return 0
+	end
+	if shown(as) then
+		local Br = brawl()
+		if Br then
+			Br.attacked(player) -- (an attack: the protection they came back with is over)
+		end
+	end
+	used("cube commands")
+	used("cubes set off", #list / 2)
+	Net.Event:FireAllClients(EVENT, "cubesOn", list)
+	return #list / 2
+end
+
 -- In the air -----------------------------------------------------------------------------------------
 
 function step(dt: number)
@@ -1179,8 +1295,43 @@ function step(dt: number)
 		end
 	end
 
-	-- (Where everyone is now, for the next step's sweeps: a line's and a ring's.)
-	if #lines > 0 or next(rings) then
+	for id, k in cubes do
+		if k.job ~= job or not k.by.Parent or now >= k.die then
+			cubes[id] = nil
+			table.insert(outCubeEnds, id)
+			continue
+		end
+		if now < k.arrive then
+			continue -- (still on its way: no beams yet)
+		end
+		local row = k.row
+		local t0: number = k.spun
+		local t1 = if k.spinAt then math.max(0, now - k.spinAt) else 0
+		k.spun = t1
+		local far: number = row.Reach + row.Touch
+		for _, r in rivalsOf(k.by) do
+			if now - (zapped[r.who] or 0) < row.Tick then
+				continue
+			end
+			local p = r.root.Position
+			if (p - k.at).Magnitude > far + LEAP then
+				continue
+			end
+			local was = wasAt[r.root] or p
+			if (p - was).Magnitude > LEAP then
+				was = p
+			end
+			if beamGap(row, id, k.base, t0, t1, was - k.at, p - k.at) <= row.Touch and not walled(k.at, p) then
+				zapped[r.who] = now
+				used("cube beams on someone")
+				Br.hit(k.by, r.who, row.Id)
+				spark(p, "Cube")
+			end
+		end
+	end
+
+	-- (Where everyone is now, for the next step's sweeps: a line's, a ring's and a cube's beams'.)
+	if #lines > 0 or next(rings) or next(cubes) then
 		table.clear(wasAt)
 		for _, r in Br.rivals(nil) do
 			wasAt[r.root] = r.root.Position
@@ -1244,6 +1395,7 @@ local FIRE: { [string]: (Player, any, Vector3, Vector3, any) -> () } = {
 	BrawlSwarm = swarm,
 	BrawlFuse = fuse,
 	BrawlRing = ring,
+	BrawlCube = cube,
 }
 
 -- server/Gun.use's hook, the same for all of them: (player, row, from, look, inRound, rounds).
@@ -1272,32 +1424,35 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, _inR
 	flush()
 end
 
--- The popper's second input: "Drive" { career = "Weird", pop = true }. Only a fighter on their
--- feet with that gun in their hand, and no faster than its PopGap.
+-- The second input: "Drive" { career = "Weird", pop = true }. Only a fighter on their feet with
+-- the popper (its orbs burst) or the cube gun (its cubes spin) in their hand, and no faster than
+-- that gun's gap between two commands.
 function Weird.onRequest(player: Player, value: any): boolean?
 	if typeof(value) ~= "table" or value.career ~= W.Request then
 		return nil
 	end
-	local row = ROW.BrawlPopper
-	if value.pop ~= true or not row or not Game or not brawl() then
+	if value.pop ~= true or not Game or not brawl() then
 		return true
 	end
 	local Items = Game.Items
-	if
-		player:GetAttribute(ATTR) ~= true
-		or not Items.canAct(player)
-		or player:GetAttribute("Ragdoll")
-		or Items.equipped(player) ~= row.Id
-		or not Game.Data.ownsGear(player, row.Id)
-	then
+	if player:GetAttribute(ATTR) ~= true or not Items.canAct(player) or player:GetAttribute("Ragdoll") then
+		return true
+	end
+	local held = Items.equipped(player)
+	local row = if held == "BrawlPopper" or held == "BrawlCube" then ROW[held] else nil
+	if not row or not Game.Data.ownsGear(player, row.Id) then
 		return true
 	end
 	local now = os.clock()
-	if now - (popAt[player] or -100) < row.PopGap then
+	if now - (popAt[player] or -100) < (row.PopGap or row.OnGap) then
 		return true
 	end
 	popAt[player] = now
-	pop(player, player)
+	if row.Id == "BrawlPopper" then
+		pop(player, player)
+	else
+		setOff(player, player)
+	end
 	return true
 end
 
@@ -1465,8 +1620,8 @@ end
 
 -- Debug --------------------------------------------------------------------------------------------------
 --   night career weird                        the switch, who has them, what's out (rounds, heads, orbs,
---                                             discs, lines, fans, fuse orbs, rings), what's been fired and
---                                             landed
+--                                             discs, lines, fans, fuse orbs, rings, cubes), what's been
+--                                             fired and landed
 --   night career weird numbers                every row's numbers and what each takes off a rival
 --   night career weird "fire <id> [at|ground|sky] [times] [gap]"   that gun fired from your head, by this
 --                                             part's own hook (no click, no gun in hand): at the nearest
@@ -1476,15 +1631,27 @@ end
 --   night career weird pop                    the popper's command, as yours, whatever is in your hand
 --   night career weird "blow [aimed]"         every fuse orb of yours set off now (aimed: one shot of each
 --                                             goes at the nearest rival outside its blast)
+--   night career weird "cube"                 every cube out: whose, waiting or spinning, how long it has
+--                                             left, and what each of its six beams is on right now
+--   night career weird "cube place [up]"      a cube of yours put at rest `up` studs (40) over the nearest
+--                                             stand-in, no shot fired
+--   night career weird "cube far [seconds]"   the two nearest stand-ins hung over your newest cube on the
+--                                             line of its beam straight up, one 100 studs along it and one
+--                                             12 studs past its end, for `seconds` (12); then both are put
+--                                             back and what each lost is printed
+--   night career weird "cube on"              the command, as yours, whatever is in your hand
 --   night career weird "ring <hole|tube> [narrow|wide]"   one ring sent down on the nearest stand-in from
 --                                             the sky, so placed that it passes them at its narrowest or its
 --                                             widest (wide) with them dead centre in its hole (hole) or on
 --                                             its tube (tube); what it took off them is printed a moment
 --                                             after it has passed
---   night career weird "storm <id|all> [shooters] [seconds]"   stand-in shooters round you (4, for 6 s)
---                                             each firing that gun (all: one of each) at its own pace at
---                                             the nearest rival: what four fighters firing at once cost.
---                                             The hits are yours.
+--   night career weird "storm <id|all> [shooters] [seconds] [on] [sky]"   stand-in shooters round you
+--                                             (4, for 6 s) each firing that gun (all: one of each) at its
+--                                             own pace at the nearest rival: what four fighters firing at
+--                                             once cost. The hits are yours. `on`: they use the second
+--                                             input as they go (every cube set spinning; orbs burst now and
+--                                             then). `sky`: they fire up and outward into open sky instead,
+--                                             so everything fired lives its whole life.
 --   night career weird "trial <id> <studs> [speed] [seconds] [lead] [up]"   how much lands on someone
 --                                             crossing the sky: the nearest stand-in is flown from side to
 --                                             side `studs` in front of you (`up` studs over your head) at
@@ -1682,6 +1849,159 @@ local function debugBlow(player: Player, aimed: boolean): any
 	return if #out > 0 then out else "blow: no fuse orb of yours is out"
 end
 
+-- The cubes: listed (what each beam is on), one placed, a stand-in put out of reach, set off.
+local function debugCube(player: Player, words: { string }): any
+	local Br = brawl()
+	local row = ROW.BrawlCube
+	if not Br or not row then
+		return "cube: needs a brawl and the cube gun"
+	end
+	local what = string.lower(words[2] or "")
+	local c = player.Character
+	local me = c and c:FindFirstChild("HumanoidRootPart")
+	local here: Vector3 = if me and me:IsA("BasePart") then me.Position else Vector3.zero
+	-- (The stand-ins, nearest first.)
+	local standIns: { any } = {}
+	for _, r in Br.rivals(player) do
+		if typeof(r.who) == "Instance" and not r.who:IsA("Player") then
+			table.insert(standIns, r)
+		end
+	end
+	table.sort(standIns, function(a, b)
+		return (a.root.Position - here).Magnitude < (b.root.Position - here).Magnitude
+	end)
+	if what == "on" then
+		return string.format("cube on: %d cube(s) set off", setOff(player, player))
+	elseif what == "place" then
+		local target = standIns[1]
+		if not target then
+			return "cube place: needs a stand-in (night career brawl standin)"
+		end
+		local up = tonumber(words[3]) or 40
+		local at = target.root.Position + Vector3.new(0, up, 0)
+		local way = if me and me:IsA("BasePart") then me.CFrame.LookVector else -Vector3.zAxis
+		local id = cubeOut(player, row, at, way, 0, player)
+		flush()
+		return string.format("cube %d placed %d studs over %s", id, up, target.model.Name)
+	elseif what == "far" then
+		local newest: any = nil
+		local newestId = -1
+		for id, k in cubes do
+			if k.as == player and id > newestId then
+				newest, newestId = k, id
+			end
+		end
+		if not newest or #standIns < 2 then
+			return "cube far: needs a cube of yours out and two stand-ins"
+		end
+		-- (Both on the line of its beam straight up while it waits: one part way along it, one
+		-- past its end. They hang there, as the brawl's stand-ins do wherever they're put, and
+		-- are put back where they stood afterwards.)
+		local secs = math.clamp(tonumber(words[3]) or 12, 1, 60)
+		local a, b = standIns[1], standIns[2]
+		local ha, hb = a.model:FindFirstChildOfClass("Humanoid"), b.model:FindFirstChildOfClass("Humanoid")
+		if not ha or not hb then
+			return "cube far: the stand-ins have no health to read"
+		end
+		local backA, backB = a.model:GetPivot(), b.model:GetPivot()
+		local near, past = 100, row.Reach + 12
+		a.model:PivotTo(CFrame.new(newest.at + Vector3.new(0, near, 0)))
+		b.model:PivotTo(CFrame.new(newest.at + Vector3.new(0, past, 0)))
+		-- (The least each has been at: one that falls is stood up again whole.)
+		local beforeA, beforeB = ha.Health, hb.Health
+		local leastA, leastB = beforeA, beforeB
+		local watchA = ha.HealthChanged:Connect(function(now: number)
+			leastA = math.min(leastA, now)
+		end)
+		local watchB = hb.HealthChanged:Connect(function(now: number)
+			leastB = math.min(leastB, now)
+		end)
+		task.delay(secs, function()
+			watchA:Disconnect()
+			watchB:Disconnect()
+			print(
+				string.format(
+					"[Career/BrawlWeird] cube %d, %ds: the stand-in %d studs up its beam (a beam is %d long) "
+						.. "health %d → %d at its least · the one %d studs up the same line, past its end, "
+						.. "health %d → %d at its least",
+					newestId,
+					secs,
+					near,
+					row.Reach,
+					beforeA,
+					leastA,
+					past,
+					beforeB,
+					leastB
+				)
+			)
+			if a.model.Parent then
+				a.model:PivotTo(backA)
+			end
+			if b.model.Parent then
+				b.model:PivotTo(backB)
+			end
+		end)
+		return string.format(
+			"cube far: for %ds, %s %d studs up cube %d's beam and %s %d studs up the same line (a beam is %d long)",
+			secs,
+			a.model.Name,
+			near,
+			newestId,
+			b.model.Name,
+			past,
+			row.Reach
+		)
+	end
+	local now = os.clock()
+	local out = {}
+	local ids = {}
+	for id in cubes do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	for _, id in ids do
+		local k = cubes[id]
+		local state = if now < k.arrive then "on its way" elseif k.spinAt then "spinning" else "waiting"
+		local turn = W.cubeTurn(row, id, k.base, if k.spinAt then math.max(0, now - k.spinAt) else 0)
+		local on = {}
+		for i, axis in AXES do
+			local tip = k.at + turn:VectorToWorldSpace(axis) * row.Reach
+			for _, r in Br.rivals(k.by) do
+				local gap = segDist(k.at, tip, r.root.Position)
+				if gap <= row.Touch then
+					local name = if typeof(r.who) == "Instance" and r.who:IsA("Player")
+						then "a player"
+						else r.model.Name
+					table.insert(
+						on,
+						string.format(
+							"beam %d on %s (%.1f studs off its line, %d from the cube%s)",
+							i,
+							name,
+							gap,
+							(r.root.Position - k.at).Magnitude,
+							if walled(k.at, r.root.Position) then ", a wall between" else ""
+						)
+					)
+				end
+			end
+		end
+		table.insert(
+			out,
+			string.format(
+				"cube %d (%s): %s, %.1fs left · %s",
+				id,
+				if k.as == player then "yours" else tostring(k.as),
+				state,
+				k.die - now,
+				if #on > 0 then table.concat(on, "; ") else "no beam on anyone"
+			)
+		)
+	end
+	return if #out > 0 then out else "no cubes out"
+end
+
 -- One ring sent down on the nearest stand-in so that it passes them at its narrowest or widest,
 -- with them dead centre in its hole or on its tube.
 local function debugRing(player: Player, words: { string }): any
@@ -1771,6 +2091,12 @@ local function debugStorm(player: Player, head: BasePart, words: { string }): st
 	end
 	local shooters = math.clamp(math.floor(tonumber(words[3]) or 4), 1, 8)
 	local secs = math.clamp(tonumber(words[4]) or 6, 1, 120)
+	local setting, sky = false, false
+	for i = 5, #words do
+		local word = string.lower(words[i])
+		setting = setting or word == "on" -- (the second input used as they go)
+		sky = sky or word == "sky" -- (fired up into open sky: everything lives its whole life)
+	end
 	storm += 1
 	local mine = storm
 	local t0 = os.clock()
@@ -1788,13 +2114,24 @@ local function debugStorm(player: Player, head: BasePart, words: { string }): st
 							best, look = gap.Magnitude, gap.Unit
 						end
 					end
+					if sky then
+						-- (Up and out their own side, no two shots the same way.)
+						local round = a + rng:NextNumber(-0.7, 0.7)
+						look = Vector3.new(math.cos(round), rng:NextNumber(0.35, 1.3), math.sin(round)).Unit
+					end
 					if row.Id == "BrawlGeyser" then
 						look = (look - Vector3.new(0, 0.9, 0)).Unit -- (at the ground between them)
 					end
-					local ok, err = pcall(fire, player, row, from, look, true, 1, "storm" .. gi .. "." .. k)
+					local as = "storm" .. gi .. "." .. k
+					local ok, err = pcall(fire, player, row, from, look, true, 1, as)
 					if not ok then
 						warn("[Career/BrawlWeird] storm:", err)
 						return
+					end
+					if setting and row.Id == "BrawlCube" then
+						setOff(player, as)
+					elseif setting and row.Id == "BrawlPopper" and rng:NextNumber() < 0.15 then
+						pop(player, as)
 					end
 					task.wait(paceOf(row))
 				end
@@ -1933,6 +2270,8 @@ function Weird.debug(d: { [string]: any })
 			return debugBlow(player, string.lower(words[2] or "") == "aimed")
 		elseif cmd == "ring" then
 			return debugRing(player, words)
+		elseif cmd == "cube" then
+			return debugCube(player, words)
 		elseif cmd == "fire" or cmd == "storm" or cmd == "trial" then
 			local c = player.Character
 			local head = c and c:FindFirstChild("Head")
@@ -1945,8 +2284,9 @@ function Weird.debug(d: { [string]: any })
 			return if cmd == "storm" then debugStorm(player, head, words) else debugTrial(player, head, words)
 		elseif cmd ~= "state" and cmd ~= "" then
 			return "weird state|numbers|fire <id> [at|ground|sky] [times] [gap]|pop|blow [aimed]|ring <hole|tube> "
-				.. "[narrow|wide]|storm <id|all> [shooters] [seconds]|trial <id> <studs> [speed] [seconds] [lead] [up]"
-				.. "|result|clear"
+				.. "[narrow|wide]|cube [place [up]|far [seconds]|on]"
+				.. "|storm <id|all> [shooters] [seconds] [on] [sky]"
+				.. "|trial <id> <studs> [speed] [seconds] [lead] [up]|result|clear"
 		end
 		local have = {}
 		for i, p in Players:GetPlayers() do
@@ -1995,6 +2335,12 @@ function Weird.debug(d: { [string]: any })
 			table.insert(fuseLeft, math.floor((k.blowAt - now) * 10 + 0.5) / 10)
 		end
 		table.sort(fuseLeft)
+		local spinning = 0
+		for _, k in cubes do
+			if k.spinAt then
+				spinning += 1
+			end
+		end
 		local fired = {}
 		for what, n in tally do
 			table.insert(fired, what .. "=" .. n)
@@ -2016,6 +2362,8 @@ function Weird.debug(d: { [string]: any })
 			FuseOrbs = count(fuses),
 			FuseLeft = table.concat(fuseLeft, " "),
 			Rings = count(rings),
+			Cubes = count(cubes),
+			CubesSpinning = spinning,
 			Stepping = stepConn ~= nil,
 			Fired = table.concat(fired, " · "),
 		}
