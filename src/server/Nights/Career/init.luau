@@ -174,6 +174,11 @@ end
 if Shared.Brawl and require(ReplicatedStorage.Shared.CareerBrawlWeird).On then
 	table.insert(PARTS, "BrawlWeird")
 end
+-- (The brawl's lightning gun, Shared.BrawlBolt's BRAWL_BOLT, 2026-12-17. Listed only while it's
+-- on and there's a brawl to have it in; after Brawl, whose fighters it's lent to.)
+if Shared.Brawl and require(ReplicatedStorage.Shared.BrawlBolt).On then
+	table.insert(PARTS, "BrawlBolt")
+end
 -- (The map on screen and the others' marks, 2026-12-16: Config.MiniMap, BigMap, PlayerMarks,
 -- TruckMark. Listed only while one of them is on: the town's picture for the clients (GameState
 -- CareerMap), and `night career map`. It changes nothing in play.)
