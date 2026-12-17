@@ -1555,8 +1555,9 @@ local function take(player: Player, gun, from: Vector3, n: number): number?
 end
 
 -- (The clone ring, Shared.BrawlClones, 2026-12-17: the shot itself, below Gun.use, which checks
--- the click and then has a wearer's clones fire the same again.)
-local shoot: (Player, any, Vector3, Vector3, boolean, number, any) -> ()
+-- the click and then has a wearer's clones fire the same again. false: the click was good and
+-- nothing went, a gun still winding up: nothing for a clone either.)
+local shoot: (Player, any, Vector3, Vector3, boolean, number, any) -> boolean?
 
 -- Studio's check (the debug `career brawlguns gap`): over the clicks since `reset`, how far the
 -- eye a client said it fired from was from where the server had that player's head at the time:
@@ -1645,7 +1646,9 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	if (gun.Flame or gun.Bolt) and not Config.endless(player, gun) and not take(player, gun, from, 1) then
 		return
 	end
-	shoot(player, gun, from, look, inRound, t, originValue)
+	if shoot(player, gun, from, look, inRound, t, originValue) == false then
+		return
+	end
 	Clones.gun(player, gun, from, look, function(f: Vector3, l: Vector3)
 		shoot(player, gun, f, l, inRound, t, nil)
 	end)
@@ -1674,7 +1677,7 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 		return
 	end
 	if gun.SpinUp and not spunUp(player, gun, t) then
-		return -- (still winding up: no rounds yet)
+		return false -- (still winding up: no rounds yet)
 	end
 	local n = math.max(1, gun.Pellets or 1)
 	if not Config.endless(player, gun) then -- (its own Unlimited, or a tester's pistol)
