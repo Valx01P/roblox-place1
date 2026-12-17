@@ -283,6 +283,14 @@ local function running(): boolean
 	return gs:GetAttribute("CareerBrawl") == true and gs:GetAttribute("CareerPhase") == "Heist"
 end
 
+-- client/Avatar's cinematic view (client/CineView, 2026-12-17: "so we can see the lasers we're
+-- shooting"): the frame is drawn from a lens far off to one side, so nothing of yours is by your
+-- eye and your own beam, flash and charge are drawn whole, as anybody's. False with its switch off.
+local function farView(): boolean
+	local A = ctx and ctx.Avatar
+	return A ~= nil and A.isCinematic ~= nil and A.isCinematic() == true
+end
+
 -- What things are made of ------------------------------------------------------------------------
 
 local function fade(a: number, b: number): NumberSequence
@@ -1620,7 +1628,7 @@ local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, shooter: an
 	r.att.WorldCFrame = (facing(dir) + at) * CFrame.Angles(-math.pi / 2, 0, 0)
 	r.flash.Color = ColorSequence.new(color)
 	-- (Your own is a couple of studs from your eye: small, or it hides who you're aiming at.)
-	local mine = shooter == player
+	local mine = shooter == player and not farView()
 	r.flash.Size = if mine then FLASH_MINE else FLASH_THEIRS
 	r.flash:Emit(if mine then math.min(n, 3) else n)
 	flash(s, at, color, range, bright, life)
@@ -2080,7 +2088,7 @@ function laserStep(dt: number)
 		end
 		k.at = muzzle
 		local own: number? = nil
-		if k.mine then
+		if k.mine and not farView() then
 			own = if ctx and ctx.Avatar and ctx.Avatar.isShoulderView() then k.look.ownBehind else k.look.own
 		end
 		laserDraw(s, k, muzzle, to :: Vector3, k.lastOn == true, own, now)
@@ -2315,7 +2323,7 @@ local function chargeDraw(s: any, k: any, shooter: Player, row: any, server: num
 		end
 		return
 	end
-	local mine = shooter == player and not k.twin
+	local mine = shooter == player and not k.twin and not farView()
 	if k.twin then
 		muzzle += k.twin -- (a clone ring's clone's copy: at the clone's gun, as anybody else's looks)
 	end
@@ -2466,7 +2474,7 @@ local function giantDraw(k: any, now: number)
 	for _, h in r.heads do
 		h.part.Size = Vector3.one * (k.mouthWide * scale * h.share)
 	end
-	if not k.mine then
+	if not k.near then
 		r.bulb.Size = Vector3.one * (GIANT.bulb * wide)
 		r.bloom.Size = Vector3.one * (GIANT.bulb * 1.7 * wide)
 	end
@@ -2507,6 +2515,7 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 	if not r then
 		return
 	end
+	local near = mine and not farView() -- (by your eye: no funnel, no bulb. The cinematic view: whole)
 	local ground = (to - from).Magnitude < row.Range - 2
 	local apex: Vector3 = if typeof(muzzle) == "Vector3" then muzzle else from
 	local start: Vector3 = from
@@ -2528,6 +2537,7 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 		rig = r,
 		row = row,
 		mine = mine,
+		near = near,
 		from = start,
 		dir = dir,
 		len = len,
@@ -2558,14 +2568,14 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 	-- Down its own length they're nothing but a fan, so your own has none: from behind the gun the
 	-- heads and the tubes past them are the beam.)
 	for _, c in r.cone do
-		c.beam.Enabled = not mine
+		c.beam.Enabled = not near
 	end
 	for _, h in r.heads do
 		h.part.CFrame = CFrame.new(k.mouth)
 	end
 	r.flow.Enabled = k.long > 0
-	r.bulb.CFrame = if mine then AWAY else CFrame.new(apex)
-	r.bloom.CFrame = if mine then AWAY else CFrame.new(apex)
+	r.bulb.CFrame = if near then AWAY else CFrame.new(apex)
+	r.bloom.CFrame = if near then AWAY else CFrame.new(apex)
 	r.flare.CFrame = if ground then CFrame.new(to) else AWAY
 	r.flareBloom.CFrame = if ground then CFrame.new(to) else AWAY
 	r.fromLight.Enabled = true
@@ -2577,7 +2587,7 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 	sound(s, "GiantFire", apex)
 	sound(s, "GiantBoom", apex)
 	flash(s, apex, C.Giant, 60, 8, 0.4)
-	if not mine then
+	if not near then
 		ball(s, apex, C.Giant, 2, 16, 0.3)
 	end
 	-- (Whoever's in it as it goes off sparks.)
@@ -3050,11 +3060,14 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 		end
 		Gun.drawnFrom(row.Id, centre, true)
 	end
-	local clear = if mine then NOVA_CLEAR_MINE else NOVA_CLEAR
-	if mine then
+	local near = mine and not farView() -- (the cinematic view: its shell of light and all, as anybody's)
+	local clear = if near then NOVA_CLEAR_MINE else NOVA_CLEAR
+	if near then
 		flash(s, centre, C.NovaGlow, 20, 2, 0.2)
 	else
-		shotFx(s, row.Id, centre, Vector3.yAxis, shooter)
+		if not mine then
+			shotFx(s, row.Id, centre, Vector3.yAxis, shooter) -- (yours flashed and sounded on the click)
+		end
 		ball(s, centre, C.NovaGlow, 1, 11, 0.3)
 		flash(s, centre, C.NovaGlow, 32, 5, 0.25)
 	end

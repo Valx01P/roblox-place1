@@ -192,6 +192,14 @@ local function running(): boolean
 	return gs:GetAttribute("CareerBrawl") == true and gs:GetAttribute("CareerPhase") == "Heist"
 end
 
+-- client/Avatar's cinematic view (client/CineView, 2026-12-17): the frame is drawn from a lens far
+-- off to one side, so nothing of yours is by your eye and your own flash and charge are drawn
+-- whole, as anybody's. False with its switch off.
+local avatar: any = nil
+local function farView(): boolean
+	return avatar ~= nil and avatar.isCinematic ~= nil and avatar.isCinematic() == true
+end
+
 -- What things are made of ------------------------------------------------------------------------
 
 local function fade(a: number, b: number): NumberSequence
@@ -1127,7 +1135,8 @@ local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, shooter: an
 	r.att.WorldCFrame = (facing(dir) + at) * CFrame.Angles(-math.pi / 2, 0, 0)
 	r.flash.Color = ColorSequence.new(shot[1])
 	-- (Your own is a couple of studs from your eye: small, or it hides who you're aiming at.)
-	local mine = shooter == player and not Clones.firing(shooter) -- (your clone's is drawn as anyone's)
+	-- (your clone's is drawn as anyone's, and in the cinematic view so is yours)
+	local mine = shooter == player and not Clones.firing(shooter) and not farView()
 	r.flash.Size = if mine then FLASH_MINE else FLASH_THEIRS
 	r.flash:Emit(if mine then math.min(shot[2], 3) else shot[2])
 	flash(s, at, shot[1], shot[3], shot[4], shot[5])
@@ -1813,11 +1822,11 @@ function step(dt: number)
 			local item = c.item
 			local beat = 1 + 0.1 * math.sin(now * (12 + 30 * a))
 			-- (Your own is a couple of studs from your eye: small and dim, or it hides who you're
-			-- aiming at.)
-			item.core.Size = Vector3.one * ((if c.mine then 0.2 + 0.35 * a else 1.2 + 5.3 * a) * beat)
-			item.pull.Rate = if c.mine then 8 + 22 * a else 14 + 60 * a
+			-- aiming at. `c.near`: by your eye, as it was when the charge began.)
+			item.core.Size = Vector3.one * ((if c.near then 0.2 + 0.35 * a else 1.2 + 5.3 * a) * beat)
+			item.pull.Rate = if c.near then 8 + 22 * a else 14 + 60 * a
 			item.light.Range = 8 + 24 * a
-			item.light.Brightness = if c.mine then 0.5 + 1.5 * a else 1 + 5 * a
+			item.light.Brightness = if c.near then 0.5 + 1.5 * a else 1 + 5 * a
 			item.hum.PlaybackSpeed = 1.2 + 2.2 * a
 			item.hum.Volume = (if c.mine then 0.5 else 1) * (0.1 + 0.4 * a)
 			local cf = CFrame.new(c.at)
@@ -2031,7 +2040,7 @@ local function onSwarm(first: any, shooter: any, from: any, ways: any, target: a
 	local s = state()
 	local start = leaves(shooter, row.Id, from)
 	went(s, row.Id, shooter, start, Vector3.yAxis)
-	if shooter ~= player or Clones.firing(shooter) then
+	if shooter ~= player or Clones.firing(shooter) or farView() then
 		ball(s, start, C.Swarm, 1, 9, 0.3, 0.5) -- (your own would white out your view)
 	end
 	for i, way in ways do
@@ -2539,12 +2548,13 @@ local function onCharge(id: any, shooter: any, at: any, when: any, secs: any)
 		return
 	end
 	local mine = shooter == player
+	local near = mine and not farView() -- (by your eye. The cinematic view: as big as anybody's)
 	-- (The shell its sparks start on, and the sparks: smaller for your own, which is by your eye.)
-	local round = if mine then 2.2 else 10
+	local round = if near then 2.2 else 10
 	item.shell.Size = Vector3.one * round
 	item.pull.Speed = NumberRange.new(round * 1.2)
-	item.pull.Size = if mine then PULL_MINE else PULL
-	item.core.Transparency = if mine then 0.35 else 0
+	item.pull.Size = if near then PULL_MINE else PULL
+	item.core.Transparency = if near then 0.35 else 0
 	item.pull.Enabled = true
 	item.light.Enabled = true
 	item.hum.PlaybackSpeed = 1.2
@@ -2557,6 +2567,7 @@ local function onCharge(id: any, shooter: any, at: any, when: any, secs: any)
 		when = when,
 		secs = math.max(secs, 0.1),
 		mine = mine,
+		near = near,
 	}
 	if mine then
 		s.mine = id
@@ -2835,6 +2846,7 @@ function BrawlWeird.init(ctx: any)
 	end
 	inited = true
 	controls = if type(ctx) == "table" then ctx.Controls else nil
+	avatar = if type(ctx) == "table" then ctx.Avatar else nil
 	if controls and not (type(controls.isCursorFree) == "function" and type(controls.isMenuOpen) == "function") then
 		controls = nil
 	end
