@@ -110,7 +110,11 @@ local EVENT: string = W.Event
 local B: any = Shared.Brawl or {}
 local ATTR: string = B.Attr or "Brawl"
 local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0) -- (server/Gun's: the gun's frame in the hand)
-local AIM_AT = 300 -- studs down the aim that a thing leaves the muzzle towards
+-- Studs down the aim that a thing leaves the muzzle towards. Far: a shot runs beside the line from
+-- the eye, never more than the muzzle's own half stud and a bit off it, from here to the far side
+-- of town. (At 300 a line aimed at someone 2,800 studs off passed 5 studs wide of them: seen
+-- 2026-12-17.)
+local AIM_AT = 1500
 local BODY_SLACK = 1.5 -- (Career/Brawl's: a body's middle may be this far past a rim)
 local PACE_SLACK = 0.06 -- seconds early a paced gun's next shot is let through (the network's jitter)
 local SEEK_GAP = 0.25 -- seconds between two looks for someone to turn after
@@ -968,15 +972,18 @@ local function geyser(player: Player, row: any, from: Vector3, look: Vector3, as
 end
 
 -- Where something sent out to hang in the air stops: how far down `way` from `start` the first
--- of `rivals` that its line passes within `near` studs of is, no further off than `far`. nil:
--- nobody is near that line.
+-- of `rivals` that its line passes within `near` studs of is, no further off than `far`. Someone
+-- near the shooter counts only if the aim is at them: within half as far off the line as they
+-- are down it. nil: nobody is near that line.
 local function abreast(rivals: { any }, start: Vector3, way: Vector3, near: number, far: number): number?
 	local best: number? = nil
 	for _, r in rivals do
 		local rel = r.root.Position - start
 		local along = rel:Dot(way)
-		if along > 0 and along <= far and (rel - way * along).Magnitude <= near and (not best or along < best) then
-			best = along
+		if along > 0 and along <= far and (not best or along < best) then
+			if (rel - way * along).Magnitude <= math.min(near, along * 0.5) then
+				best = along
+			end
 		end
 	end
 	return best

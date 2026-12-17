@@ -66,6 +66,7 @@ local BrawlWeird = {}
 
 local FOLDER = "BrawlWeirdFx"
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
+local SMOKE = "rbxasset://textures/particles/smoke_main.dds" -- (the engine's own puff, as SPARKLE is its spark)
 local AWAY = CFrame.new(0, 30000, 0) -- where a pooled part waits between uses
 local LATE = 0.6 -- seconds past its time a thing is kept for the server's word, then dropped
 local OFF_TIME = 0.3 -- seconds a thing takes to come from the muzzle on this screen onto its true path
@@ -306,20 +307,23 @@ end
 -- A rocket: its hot body, a tongue of flame, and a wide ribbon of smoke from its tail that
 -- spreads as it hangs (laid over what's behind it, not added: smoke, by day and by night).
 function MAKE.rocket(s: any): any
-	local p = newPart("Rocket", Vector3.new(1.5, 1.5, 6), C.Rocket, NEON)
-	local flame = trail(p, Vector3.yAxis, 1.0, 0.2, ColorSequence.new(C.RocketCore, C.Rocket))
-	local smoke = trail(p, Vector3.yAxis, 1.7, 1.5, ColorSequence.new(C.RocketSmoke, Color3.fromRGB(150, 152, 160)))
+	local p = newPart("Rocket", Vector3.new(2, 2, 8), C.Rocket, NEON)
+	local flame = trail(p, Vector3.yAxis, 1.5, 0.28, ColorSequence.new(C.RocketCore, C.Rocket))
+	local smoke = trail(p, Vector3.yAxis, 2.4, 1.6, ColorSequence.new(C.RocketSmoke, Color3.fromRGB(150, 152, 160)))
 	smoke.LightEmission = 0
-	smoke.Transparency = fade(0.25, 1)
-	smoke.WidthScale = fade(1, 2.8)
+	smoke.Transparency = fade(0.1, 1)
+	smoke.WidthScale = fade(1, 3.2)
+	smoke.Texture = SMOKE -- (puffs along it: smoke, not a band of light)
+	smoke.TextureMode = Enum.TextureMode.Wrap
+	smoke.TextureLength = 18
 	for _, t in { flame, smoke } do
 		-- (from its tail, not its middle)
 		local a0, a1 = t.Attachment0 :: Attachment, t.Attachment1 :: Attachment
-		a0.Position += Vector3.new(0, 0, 3)
-		a1.Position += Vector3.new(0, 0, 3)
+		a0.Position += Vector3.new(0, 0, 4)
+		a1.Position += Vector3.new(0, 0, 4)
 	end
 	p.Parent = s.folder
-	return { part = p, trails = { flame, smoke }, rest = 1.5 }
+	return { part = p, trails = { flame, smoke }, rest = 1.6 }
 end
 
 function MAKE.orb(s: any): any
@@ -1638,7 +1642,9 @@ local function onEnds(list: any)
 		if k and typeof(at) == "Vector3" and k.pool == "rocket" then
 			-- (A rocket always bursts: on someone, on what it struck, or with its fuel spent.)
 			local row = ROW.BrawlRocket
-			burst(s, at, C.Rocket, C.RocketCore, if row then row.Radius else 14, if onSomeone then 30 else 18)
+			local reach: number = if row then row.Radius else 14
+			burst(s, at, C.Rocket, C.RocketCore, reach, if onSomeone then 30 else 18)
+			ball(s, at, C.RocketCore, reach * 0.2, reach * 0.6, 0.18, 0.1)
 			sound(s, "RocketBlast", at)
 			endHomer(s, id, at)
 		elseif k and typeof(at) == "Vector3" then
