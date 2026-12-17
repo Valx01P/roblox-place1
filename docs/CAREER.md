@@ -7975,3 +7975,51 @@ switch.
     first). `night career flown` says what became of the last throw; `flown off`, `flown "arc
     off"` and `flown "lag <ms>"` switch things for a session. Either switch `false`: that
     part as it was.
+- **2026-12-16. Drop boxes: a perk that puts boxes along a job's roads, emptied into the
+  truck every 15 seconds.** The owner: "you can also add a perk that adds indestructible drop
+  boxes spread somewhat evenly across the neighborhood, that lets you unload your loot into
+  them by dropping it in, and they count the loot as stored for the night as if it was in the
+  truck every 15 seconds, so loot placed in every 15 seconds dissappears, it will be in the
+  truck when you go back to base camp, these are placed on the side of the road were
+  reasonable, not too near the truck". One switch, `Haul.DROP_BOXES` in
+  `src/shared/CareerHaul.luau`, with its numbers in `Haul.Boxes` (work by an agent in its own
+  worktree, checked again by the lead).
+  - The perk is "Drop boxes", one level, $6,000, the last row of the Upgrades tab at the
+    truck's computer. If anyone in the crew owns it the boxes stand for the whole crew, and
+    they come up within a second when it is bought in the middle of a job. It is saved as
+    the other upgrades are (`Career.DropBoxes`, no new key in `src/server/Data.luau`).
+  - Up to 10 boxes a town, at least 150 studs from each other and 180 from the truck, chosen
+    by which buildings are worst served. Each stands beside a road, 12.8 studs from its
+    centre line where the carriageway ends at 11, never within 28 studs of a junction, 10 of
+    a driveway's mouth or 16 of a front door. The agent's numbers over eight towns: 10 boxes
+    in seven and 9 in one, the nearest two 154 to 193 studs apart, the nearest to the truck
+    192 to 276; with the boxes the worst-off building is 148 to 173 studs from a box or the
+    truck, against 900 to 1,012 from the truck alone.
+  - Loot goes in three ways: E at a box unloads the whole bag; a thing in the hands let go
+    at a box is dropped in; a thing thrown at one, or left lying against it, is in it. Loot
+    only, never dropped gear, and nothing comes back out. One clock runs every box, with a
+    row of five lamps on each counting it up; on the beat whatever is in the boxes stands in
+    the truck's cargo box and counts on the clock's "Truck $..." line. What is still in a
+    box when the truck leaves goes home with it.
+  - A box can't be broken or moved. The agent's numbers: a grenade and a fireball 2.6 studs
+    off, 0 parts loose and 0.000 studs moved; the crew's car pushed into three boxes at 40,
+    70 and 90 studs/s, the box unmoved and the car unharmed (a car is stopped as by a kerb).
+  - Each box is lit and signed, a green diamond on the minimap and on the big map, with DROP
+    BOX in the map's key. The crew is told the boxes are out 9 seconds into a job, once the
+    title card has gone. None in a town brawl.
+  - Seen by the lead on the merged code, as a tester on a job: before buying, no boxes
+    ("nobody in the crew has it"); bought by debug, $100,000 to $94,000, and 10 boxes stood,
+    the nearest two 174 studs apart and the nearest to the truck 196. E held at a box: bag 8
+    to 0, the box 8 things, $233; at the next take the truck 8 things, $233. A thing thrown
+    from 5.8 studs ("thrown at 46.0 studs/s, on its thrower's machine"): the box 1, $16, then
+    the truck 9, $249. A second bag: the truck 16, $532. A third bag in the box and the
+    night ended from the menu before its take: at base camp 24 things worth $828 stood by
+    the truck, the truck's $532 and the box's $296 to the dollar. Ten diamonds and DROP BOX
+    in the key on the big map. Console clean but for an old line about an asset's type.
+  - Not tried: two or more players (a crew sharing one member's perk, someone joining in the
+    middle of a job), a gamepad or a touch screen, a live server's save, the Robux order, a
+    car, moped or scooter really driven into a box, a rocket or a plasma bomb on one, a
+    large two-handed thing let go at one. The store's row has a text tile, no picture.
+    `night career boxes [sites | check | beat | go <n> [studs]]` reads and works them in a
+    test. The switch `false`: no boxes and the perk isn't sold; a record that holds it keeps
+    it.

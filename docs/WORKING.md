@@ -164,6 +164,13 @@ Money:
   trunk, the trunk's things come home when the truck leaves, and at base camp E bags things
   and a step into the sell crate empties the bag. The switches are in
   `src/shared/CareerHaul.luau`.
+- Drop boxes are a perk, not a given (2026-12-16): "a perk that adds indestructible drop boxes
+  spread somewhat evenly across the neighborhood ... on the side of the road were reasonable,
+  not too near the truck". $6,000 once, for the whole crew if one member owns it; what is in
+  a box is in the truck every 15 seconds. `Haul.DROP_BOXES` and `Haul.Boxes` in
+  `src/shared/CareerHaul.luau`; where they stand is `src/server/Nights/Career/BoxSites.luau`.
+  In a test: `night career econ "buy Upgrade DropBoxes"`, then `night career boxes "go <n>"`
+  on a box whose road lies on its +z side (the view looks down -z), and hold the real E.
 - The crew can end a night early (2026-12-16): at the truck's board, or from the MENU chip (P)
   wherever they stand. "so players dont have to go to the truck to end the night". It goes
   home by the 7 AM way, after a notice anyone can call off: one player never takes the rest
