@@ -329,9 +329,14 @@ end
 -- spreads as it hangs (laid over what's behind it, not added: smoke, by day and by night).
 function MAKE.rocket(s: any): any
 	local p = newPart("Rocket", Vector3.new(2, 2, 8), C.Rocket, NEON)
-	local flame = trail(p, Vector3.yAxis, 1.5, 0.28, ColorSequence.new(C.RocketCore, C.Rocket))
+	-- (The flame amber to ember and added to what's behind it, the smoke lit as the place is: a
+	-- cream flame and smoke at full white were one white plank across a night sky. Seen by night
+	-- and by day, 2026-12-17.)
+	local flame = trail(p, Vector3.yAxis, 1.5, 0.2, ColorSequence.new(C.Rocket, Color3.fromRGB(255, 70, 10)))
+	flame.LightEmission = 1
 	local smoke = trail(p, Vector3.yAxis, 3.4, 1.6, ColorSequence.new(C.RocketSmoke, Color3.fromRGB(150, 152, 160)))
 	smoke.LightEmission = 0
+	smoke.LightInfluence = 1
 	smoke.Transparency = fade(0, 1)
 	smoke.WidthScale = fade(1, 3)
 	smoke.Texture = SMOKE -- (puffs along it: smoke, not a band of light)
