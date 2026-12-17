@@ -227,7 +227,9 @@ Money:
   way players can spam even more attacks in the sky"; `night career clones` lists their
   shots): each its own shared module with one switch. A new brawl weapon asks the ring's
   shared module in one line where its shot is taken (`BrawlClones.gun`, `BrawlClones.again`,
-  as `src/server/Gun.luau` and `Arsenal.luau` do), or the clones won't fire it; what it
+  as `src/server/Gun.luau` and `Arsenal.luau` do), or the clones won't fire it (a gun fired
+  through `Gun.arsenalFor` is fired again by each clone with nothing added, as THUNDER and
+  BURGERS are; a thing clicked that is no gun, as the nuke, is not copied); what it
   launches is marked as it goes (`BrawlClones.mark`) and lands through `BrawlClones.run`, so
   the hit is the clone's in the log and the wearer's on the board. A held beam and a
   charge's glow are drawn at each clone by `BrawlClones.twins`. To check a gun with the ring
@@ -351,7 +353,12 @@ Limits on content:
   `spiral`, `"giant [now]"`, `cost`) and `night career weird` (`numbers`,
   `"fire <id> [at|ground|sky] [times]"`, `"plasma field"`, `clear`); both fire at the
   nearest stand-in whatever is in hand, so a look judged from one of those has the wrong
-  gun in it: for a look, take the gun's square and hold the real button.
+  gun in it: for a look, take the gun's square and hold the real button. The lightning gun,
+  the cheeseburger gun and the nuke have `night career thunder`, `burger` and `nuke` (each
+  with no word says how it stands; `nuke last` is the last drop's whole account, `nuke
+  "drop [seconds] [nobody]"` drops one without spending yours, `nuke cancel` stops one
+  falling). The nuke falls on the middle of the town 14 seconds after the click: a picture
+  of the blast wants the camera placed by numbers, looking there from where you stand.
 - A hotbar square pressed while its thing is in hand puts it away: read `Equipped` before the
   click. Q turns the page; the page count grows with what is lent.
 - The Workspace is a Model: a walk up `FindFirstAncestorWhichIsA("Model")` ends there, and

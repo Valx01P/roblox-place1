@@ -8521,3 +8521,78 @@ switch.
   next and its three fields a fighter stand. Seen by the lead with the real button held:
   the beam went off and the bomb left between 1.7 and 2.6 seconds after the press, and the
   bomb burst into its field. Not seen: the hint line on the screen.
+- **2026-12-17. The Thunderbolt, a brawl gun of forking green lightning (`BRAWL_BOLT`).** The
+  owner: "another good weapon would be one that shoots massive bolts of green lighting, very
+  far reaching, and it splits apart widely into other pieces and directions, each the same
+  strength as the original, it's like a more powerful middair tesla". The square is THUNDER
+  (page 6 of the brawl's hotbar); the switch is in `src/shared/BrawlBolt.luau`, its own
+  commit.
+  - Hold click: a bolt every 0.35 s. The trunk runs 2,100 studs and forks at its knees into
+    up to 26 branches, 24 to 56 degrees off their parent. Every rival within 6 studs of any
+    stretch takes the full 30 of 300, once a shot. Walls stop each stretch. The server
+    decides the tree and the clients draw the same one from its seed.
+  - Seen by the lead on the merged tree: one click took a target 300 to 270 and the next to
+    240; with the real button held, a green trunk from the gun to the target and a fan of
+    forking branches a street high beyond it, and the target brought down with the kill on
+    my row. With the clone ring on, one click took 90: 30 from each clone, logged as theirs.
+  - The agent's own run, not repeated by the lead: 28 shots in 10 s, frame time 20 to 23 ms
+    holding fire against 21 to 27 idle, four shooters 29 to 30 ms against 27, the switch off.
+  - Not tried: a second real player, by ear, by day, a gamepad.
+- **2026-12-17. The cheeseburger gun (`BRAWL_BURGER`).** The owner: "a cheeseburger gun would
+  also be funny, it rapidly shoots a bunch of cheeseburgers that do major damage, like it
+  shoots so many dude", and then: "find a good model of a cheeseburger for it or make one,
+  when the burgers hit something they dissappear and leave an impact, like a bullet i guess".
+  The square is BURGERS; the switch is in `src/shared/BrawlBurger.luau`, its own commit.
+  - Hold click: 4 burgers every 0.06 s, 20 each, flying flat at 170 studs/s for 2,100 studs.
+    One lands on the first fighter within 2.8 studs of its path, or on the wall, and is
+    gone, leaving the game's own bullet hole at 2.6 times the size. Nothing stays on the
+    ground.
+  - The model is made, not found: `Loot.Cheeseburger` in `assets/CreatorStore.rbxm` (1,200
+    triangles, Studio's mesh generator by the loot's own way, `docs/LOOT-MODELS.md`), so it
+    is an asset on the account that ran Studio, as the loot's meshes are. Nothing came from
+    the Creator Store.
+  - Seen by the lead on the merged tree: one pull took 80 from a target (four burgers), a
+    burger with sesame bun, cheese and lettuce in the air ahead of the gun and a puff where
+    it landed. With the clone ring on, one pull brought a target down from 210 (twelve
+    burgers); the clones' log does not yet say whose burger it was.
+  - The agent's own run, not repeated by the lead: 66 pulls in 5 s, 23 to 24 ms a frame
+    holding fire against 22 idle, four shooters 26 to 29 ms, the switch off.
+  - Not tried: a second real player, by ear, by day, a gamepad.
+- **2026-12-17. The nuke: one a fighter, a bomb that flattens the town (`BRAWL_NUKE`).** The
+  owner: "and then one more weapon, which is a nuke, which explodes literally everything,
+  players only have one, it's just for the meme, it kills everyone and destroys everything in
+  the map, just obliterated, in theory it could be used strategically if say i had two lives
+  and my oppenent had one and i just wanted to get it over with and win", and then: "it drops
+  a massive bomb slowly from the sky that explodes everything when it touches the ground".
+  The switch is in `src/shared/BrawlNuke.luau`, its own commit.
+  - Every fighter is lent one square, NUKE. A click drops a bomb 220 studs long from 900
+    studs over the middle of the town. It falls for 14 s in everyone's sight and nothing
+    stops it. The square reads NUKE USED for the rest of that brawl.
+  - At the ground every fighter falls, whatever protects them: a kill each for whoever
+    dropped it, their own fall a death. The brawl has no lives, so it ends the match only
+    for a fighter that many kills short of the count, four seconds later so the blast is
+    seen.
+  - Every turret breaks. A shockwave at 220 studs/s throws 12 parts of each building and
+    hides the rest, knocks down the street's furniture, blows the cars and pumps, lays the
+    trees flat and hides hedges and fences. Ground, roads, floors, rubble and the truck
+    stay. The town is whole again when the brawl ends.
+  - Seen by the lead on the merged tree, ring on, by night: one real click; "14.0 s in the
+    air, landed 0.02 s late"; the bomb plain against the stars; a fireball dome on the
+    horizon from 630 studs off with the board at "kills 1 → 5 (4 others fell), deaths 0 →
+    1"; "24 buildings (148 parts thrown, 17471 hidden) · 116 street props knocked down · 12
+    cars and pumps blown · 724 trees and poles laid flat"; the breaking 1.06 ms a server
+    frame, the worst 8.36. Up again with both clones beside me. The square read NUKE USED.
+    The next brawl: houses, the petrol station, lamps and trees standing, the nuke lent
+    again. Console clean.
+  - The agent's own run, not repeated by the lead: a win at 9 kills ("the truck goes home 4
+    s on"), a brawl ended while one fell, two in one brawl (three bugs found there and
+    fixed), six turrets broken, by day, `tools/perf` through the blast at 17.0 ms a frame
+    with the worst 29.0, the switch off.
+  - Known and left: dropping it puts the flashlight in hand and turns the hotbar to page 1.
+    A fence rail thrown by any blast can leave at thousands of studs a second (the engine's,
+    with a thin part let go inside another; the nuke no longer minds). A car blowing up
+    beside a hidden house still breaks its hidden panes. Two mansion gate pillars stand.
+    The clones do not drop one. Not seen in fog, rain or a hurricane: the branch was cut
+    before the weather picker.
+  - Not tried: a second real player, by ear, a gamepad, a fighter indoors or in a vehicle at
+    the blast.
