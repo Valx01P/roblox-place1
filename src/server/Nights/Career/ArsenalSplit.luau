@@ -147,11 +147,12 @@ local function beams(b: any, player: Player, row: any, spec: any, hit: any, dir:
 	-- (Not again on what the bolt just struck: an arm of the same body, the same car's far side.)
 	local skip: { Instance } = {}
 	local who = hit.who
-	if hit.kind == "Player" then
+	if hit.kind == "Player" and typeof(who) == "Instance" and who:IsA("Player") then
 		if who.Character then
 			table.insert(skip, who.Character)
 		end
 	elseif typeof(who) == "Instance" then
+		-- (Also a town brawl's stand-in or turret: "Player" to a round, a model all the same.)
 		table.insert(skip, who)
 	end
 	for _ = 1, spec.Beams do
