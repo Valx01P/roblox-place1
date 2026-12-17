@@ -78,6 +78,18 @@ local TEST_BAR_ROUNDS = true
 -- TestHealth's 2000 is forty of them: thirty-nine come off the bar, the next one wounds and the
 -- one after that downs (seen: `night career shoot 60` from a full bar).
 local TEST_ROUND = 50
+-- A wound heals when you're let be (2026-12-16, the owner: "it'd be nice if player health slowly
+-- regenerated if they're not in combat", "the player hp bar is separate and slowly recovers when
+-- not in combat, perks can upgrade its recovery speed"). true: WOUND_REST seconds after the last
+-- round that reached them (one a plate stopped counts) and the last health they lost, the hold
+-- comes off a wounded player's health: it climbs as any health does (the body's own 1% of max a
+-- second, and the Recovery upgrade's on top: Career/Body, which reads the player attribute
+-- CareerHealing, set here while it climbs), and back at full the wound's gone (CareerWounded off:
+-- the next round through is a first one again). Harmed before then, the hold's back where the
+-- health stands. The medkit is still the quick way. The downed don't heal: they bleed, as ever.
+-- `false`: a wound holds the health where it was until a medkit, as it was.
+local WOUND_HEALS = true
+local WOUND_REST = 10 -- seconds let be before a wound starts to heal
 local BASE: { [string]: number } = { Police = 0.30, Swat = 0.36, Guard = 0.30 } -- a round's chance to land
 local CLOSE_RANGE = 15
 local CLOSE_MULT = 1.3
@@ -111,6 +123,7 @@ local inited = false
 local looping = false
 local downed: { [Player]: Down } = {}
 local caps: { [Player]: number } = {} -- wounded: health never climbs past this
+local harmAt: { [Player]: number } = {} -- os.clock() of the last harm that reached them (WOUND_HEALS)
 local patching: { [Player]: boolean } = {}
 
 local function G(): any
@@ -197,8 +210,10 @@ end
 local function clearWounds(p: Player)
 	clearDown(p)
 	caps[p] = nil
+	harmAt[p] = nil
 	patching[p] = nil
 	p:SetAttribute("CareerWounded", nil)
+	p:SetAttribute("CareerHealing", nil)
 	p:SetAttribute("CareerPatching", nil)
 end
 
@@ -255,7 +270,9 @@ local function wound(p: Player, h: Humanoid, frac: number)
 	local cap = math.max(1, math.min(h.Health, h.MaxHealth * frac))
 	h.Health = cap
 	caps[p] = cap
+	harmAt[p] = os.clock()
 	p:SetAttribute("CareerWounded", true)
+	p:SetAttribute("CareerHealing", nil)
 end
 
 local revive: (Player, Player) -> ()
@@ -406,12 +423,40 @@ end
 -- The loop: wounds don't heal, the downed bleed, nobody left standing ends it ----------------------------
 
 local function tick()
+	local clock = os.clock()
 	for p, cap in caps do
 		local h = humanoid(p)
 		if not p.Parent or not h or h.Health <= 0 or not p:GetAttribute("CareerWounded") then
 			caps[p] = nil
-		elseif h.Health > cap + 0.01 then
-			h.Health = cap -- (no natural regeneration while wounded)
+			harmAt[p] = nil
+			if p.Parent and p:GetAttribute("CareerHealing") then
+				p:SetAttribute("CareerHealing", nil)
+			end
+			continue
+		end
+		if h.Health < cap - 0.01 then
+			harmAt[p] = clock -- (health lost, whatever took it: not let be)
+		end
+		if WOUND_HEALS and clock - (harmAt[p] or clock) >= WOUND_REST then
+			-- (Let be: the hold follows the health up, and at full the wound's gone.)
+			if h.Health >= h.MaxHealth - 0.01 then
+				caps[p] = nil
+				harmAt[p] = nil
+				p:SetAttribute("CareerWounded", nil)
+				p:SetAttribute("CareerHealing", nil)
+			else
+				caps[p] = h.Health
+				if p:GetAttribute("CareerHealing") ~= true then
+					p:SetAttribute("CareerHealing", true)
+				end
+			end
+			continue
+		end
+		if p:GetAttribute("CareerHealing") then
+			p:SetAttribute("CareerHealing", nil)
+		end
+		if h.Health > cap + 0.01 then
+			h.Health = cap -- (no natural regeneration while wounded and not yet let be)
 		else
 			caps[p] = h.Health
 		end
@@ -560,6 +605,9 @@ function Wounds.shot(player: Player, from: Vector3?, cause: string?): string
 		return "Car"
 	end
 	ensureLoop()
+	if caps[player] then
+		harmAt[player] = os.clock() -- (a round at the wounded, a plate's or the nitrogen's too: not let be)
+	end
 	local why = cause or "Shot"
 	local root = rootOf(player)
 	local at = from or (if root then root.Position else Vector3.zero)

@@ -11,8 +11,8 @@
 --   TONIC_FREE storeys, half above. A fall that kills: DeathCause "Fell" (not Attacked: Round
 --   gets them up at the safest spawn).
 --   Recovery (Shared "Regen"): after `after` s without losing health, `regen[level]` health a
---   second, on top of the body's own; never the wounded or the downed (Career/Wounds holds
---   their health) or the dead.
+--   second, on top of the body's own; never the downed or the dead, and the wounded only once
+--   their wound is healing (Career/Wounds' WOUND_HEALS: the player attribute CareerHealing).
 --   Conditioning (Shared "Health"): Upgrades.applyHealth on every fresh body.
 --   Headlamp (CareerHeadlamp = true): a lamp strapped round the head ("Headlamp", built and
 --   kept here); client Avatar lights it from FlashlightOn whenever Config.headlamp says so. On a
@@ -283,7 +283,8 @@ local function healStep(p: Player, h: Humanoid, now: number, dt: number)
 		and h.Health < h.MaxHealth
 		and now - s.hurtAt >= (regen.after or 6)
 		and p:GetAttribute("Status") == "Alive"
-		and not p:GetAttribute("CareerWounded")
+		-- (a wound that's healing, Career/Wounds' WOUND_HEALS, takes the upgrade's rate too)
+		and (not p:GetAttribute("CareerWounded") or p:GetAttribute("CareerHealing") == true)
 		and not p:GetAttribute("CareerDowned")
 	then
 		h.Health = math.min(h.MaxHealth, h.Health + rate * dt)
