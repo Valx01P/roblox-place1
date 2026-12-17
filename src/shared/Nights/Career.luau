@@ -194,8 +194,9 @@ local BRAWL_DAY = true
 -- Any time goes with any weather, and the brawl's board says which two it is. What each looks
 -- and sounds like, in numbers, is Shared.BrawlWeather; client Career/BrawlWeather draws the rain,
 -- the wind and the lightning, for everyone in the brawl alike and for nobody else. It is seen and
--- heard only: no shot, hit or health is touched, and nobody is moved by it. All of it is put
--- back under the fade home.
+-- heard only: no shot, hit or health is touched (the one thing that moves anybody, a hurricane's
+-- wind on whoever is flying, has its own switch there: WIND_PUSH). All of it is put back under
+-- the fade home.
 -- `false`: the card has its NIGHT / DAY pick exactly as it was and nothing else: no weather row,
 -- no line on the board, server Career/BrawlWeather not loaded and the client's doing nothing, no
 -- attribute set. (With BRAWL_DAY off as well there is no pick at all, as before.)

@@ -25,6 +25,11 @@ local FreeLook = require(script.Parent.Parent.Parent.FreeLook)
 
 local Flight = {}
 
+-- What the air does to a flight (Shared.BrawlWeather's WIND_PUSH): studs/s added to your own
+-- speed, by how far your feet are over the ground. Client Career/BrawlWeather sets it while a
+-- hurricane blows in a town brawl and takes it away after; nil the rest of the time.
+Flight.drift = nil :: ((above: number) -> Vector3)?
+
 -- What flies you, and how: the names it goes by on your root and in ContextActionService, and
 -- its numbers (Shared's Oxygen, or a pack's in Shared.Packs).
 export type Spec = {
@@ -368,7 +373,10 @@ function Flight.step(dt: number, o: Step?): boolean
 		rate *= DECEL
 	end
 	vel = toward(vel, target, rate * dt)
-	v.VectorVelocity = vel
+	-- (A hurricane in the town brawl, Shared.BrawlWeather's WIND_PUSH: what the air adds, over and
+	-- above your own speed. Your own speed, `vel`, is what everything else here goes by.)
+	local carried = if Flight.drift then Flight.drift(above) else nil
+	v.VectorVelocity = if carried then vel + carried else vel
 	-- Facing where the camera looks (flat), leaning into the way you go.
 	local flat = Vector3.new(look.X, 0, look.Z)
 	if flat.Magnitude > 0.05 then

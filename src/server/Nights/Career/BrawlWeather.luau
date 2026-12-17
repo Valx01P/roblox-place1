@@ -192,6 +192,7 @@ function Weather.debug(d: { [string]: any })
 	local function state(player: Player): { [string]: any }
 		return {
 			Switch = W.On,
+			WindPush = W.Push,
 			Pick = pick,
 			TimePick = gs:GetAttribute("BrawlTime"),
 			Brawl = gs:GetAttribute("CareerBrawl") == true,
@@ -294,7 +295,7 @@ function Weather.debug(d: { [string]: any })
 					"a weather · sight %s · rain %s · wind %s · lightning %s",
 					tostring(row.Sight or "clear"),
 					if row.Rain then string.format("%.2f at %d degrees", row.Rain.Rate, row.Rain.Slant) else "none",
-					if row.Wind then string.format("%.1f", row.Wind.Volume) else "none",
+					if row.Wind then string.format("%.1f, pushes %d", row.Wind.Volume, row.Wind.Push) else "none",
 					if row.Lightning
 						then string.format("every %d to %d s", row.Lightning.Every[1], row.Lightning.Every[2])
 						else "none"

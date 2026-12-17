@@ -18,7 +18,9 @@
 --               so each can be shut where there's a roof over it: none falls indoors, and from
 --               a window you see it falling outside. Slanted with the wind. Splashes on the
 --               ground by you. Its sound out of doors, a muffled drumming under a roof.
---       wind    a gale's loop that swells and drops, leaves and sheets of spray going by on it.
+--       wind    a gale's loop that swells and drops, leaves and sheets of spray going by on it,
+--               and (Shared.BrawlWeather's WIND_PUSH) a little carry on whoever is flying, with
+--               an arrow on the brawl's board for which way.
 --       lightning  the server's bolt, drawn where it says at the moment it says: the whole town
 --               lit (client/Atmosphere's own strike), a jagged bolt down to the ground there,
 --               and the thunder as much later as the bolt is far.
@@ -34,6 +36,7 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local W = require(ReplicatedStorage.Shared.BrawlWeather)
 local Atmosphere = require(script.Parent.Parent.Parent.Atmosphere)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
+local Flight = require(script.Parent.Flight)
 
 local Weather = {}
 
@@ -240,6 +243,7 @@ local sheets: ParticleEmitter? = nil
 local debrisPart: Part? = nil
 local sounds: { [string]: Sound } = {}
 local levels: { [string]: number } = {}
+local arrow: TextLabel? = nil
 local windFlat = Vector3.xAxis -- the way the wind blows, flat
 local fall = -Vector3.yAxis -- the way the rain falls
 local under = 0 -- 0..1: the camera's under a roof
@@ -468,6 +472,11 @@ local function unbuild()
 	table.clear(byKey)
 	gridX, gridZ, gridY = math.huge, math.huge, math.huge
 	splash, splashPart, leaves, scraps, sheets, debrisPart = nil, nil, nil, nil, nil, nil
+	if arrow then
+		arrow:Destroy()
+		arrow = nil
+	end
+	Flight.drift = nil
 	under, isUnder, groundY, lastPos = 0, false, nil, nil
 	camVel = Vector3.zero
 end
@@ -563,6 +572,45 @@ local function grid(center: Vector3, camY: number, t: number)
 		end
 		rate(tile)
 	end
+end
+
+-- The wind's arrow on the brawl's board (client Career/Brawl's panel), at the right of its line
+-- for the time and the weather: which way the wind blows as you look, up being ahead.
+local function arrowFor(): TextLabel?
+	if arrow and arrow.Parent then
+		return arrow
+	end
+	local gui = player:FindFirstChild("PlayerGui")
+	local board = gui and gui:FindFirstChild("CareerBrawl")
+	local panel = board and board:FindFirstChild("Board")
+	if not panel then
+		return nil
+	end
+	local a = Theme.label({
+		Name = "Wind",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 27),
+		Size = UDim2.fromOffset(64, 14),
+		Font = Theme.Bold,
+		TextSize = 11,
+		TextColor3 = Theme.Colors.Muted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "WIND",
+		Parent = panel,
+	})
+	Theme.label({
+		Name = "Way",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		Font = Theme.Bold,
+		TextSize = 15,
+		TextColor3 = Theme.Colors.Text,
+		Text = "↑",
+		Parent = a,
+	})
+	arrow = a
+	return a
 end
 
 -- A bolt from the cloud down to `foot`: a jagged line of bright blocks and a fork or two, there
@@ -751,6 +799,15 @@ local function frame(dt: number)
 			scraps.Rate = if blowing then Wi.Leaves * gust * 0.4 else 0
 			sheets.Rate = if blowing then Wi.Sheets * gust else 0
 		end
+		if W.Push and Wi.Push > 0 then
+			local a = arrowFor()
+			local way = if a then a:FindFirstChild("Way") else nil
+			if way and way:IsA("GuiObject") then
+				local look = cam.CFrame.LookVector * Vector3.new(1, 0, 1)
+				local right = cam.CFrame.RightVector * Vector3.new(1, 0, 1)
+				way.Rotation = math.deg(math.atan2(windFlat:Dot(right), windFlat:Dot(look)))
+			end
+		end
 	end
 	-- (client/Atmosphere has strikes of its own in a grade with lightning in it, at its own
 	-- times: each of ours puts its next one off, and so does this, a strike of no strength.)
@@ -798,6 +855,14 @@ local function start(look: any)
 	if row.Lightning then
 		pingAt = os.clock()
 		Atmosphere.strike(0) -- (see `frame`)
+	end
+	local Wi = row.Wind
+	if W.Push and Wi and Wi.Push > 0 then
+		-- Shared.BrawlWeather's WIND_PUSH: what the air adds to a flight's own speed (client
+		-- Career/Flight), `above` studs over the ground. Nothing near the ground or under a roof.
+		Flight.drift = function(above: number): Vector3
+			return windFlat * (Wi.Push * math.clamp((above - 3) / 12, 0, 1) * (1 - under))
+		end
 	end
 	step = RunService.RenderStepped:Connect(frame)
 	onStrike()

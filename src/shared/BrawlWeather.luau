@@ -13,16 +13,30 @@
 --     air's colour and thickness, the light, the crickets) and client Career/BrawlWeather (the
 --     rain, the wind, the lightning, the sounds). Nil for a plain night and a plain day: those
 --     are drawn exactly as they were before any of this.
--- Weather is seen and heard only: nothing here reaches a shot, a hit or anyone's health, and
--- nothing here moves anybody.
+-- Weather is seen and heard only: nothing here reaches a shot, a hit or anyone's health. The one
+-- thing that moves anybody is WIND_PUSH, below, with its own switch.
 
 local Career = require(script.Parent.Nights.Career)
+
+-- 2026-12-17, the owner, of the hurricane: "a night time rainy hurricane battle for instance and
+-- that would just be epic". The lead's reading left this one open ("whether the wind actually
+-- pushes fliers ... is your call"), so it has its own switch: in a hurricane, whoever is flying
+-- (a pack, the broom, the carpet, the oxygen) is carried Wind.Push studs/s the way the wind
+-- blows, one steady direction for the whole match, shown by an arrow on the brawl's board. Mild:
+-- 16 studs/s, where the slowest thing that flies does 90, the broom 150 (245 with Shift held)
+-- and the carpet 105 (170): you feel it hovering and it bends a straight line a little, and
+-- nobody is ever held back by it. Not on foot, not in a car or the helicopter, not under a roof,
+-- and less the nearer the ground; it is added to the flight's own speed, so a wall stops it as
+-- it stops any flight, and the town's edge pushes back harder than it carries. `false`: a
+-- hurricane moves nobody, and no arrow.
+local WIND_PUSH = true
 
 local B: any = Career.Brawl -- (nil with PVP off)
 
 local W = {}
 
 W.On = B ~= nil and B.Weathers ~= nil
+W.Push = WIND_PUSH
 W.Kinds = (W.On and B.Weathers or {}) :: { string } -- the weathers, in the card's order
 W.Hours = ((B and B.Times) or {}) :: { string } -- the times of day, in the card's order
 -- GameState attributes (the server's; clients only read them).
@@ -119,7 +133,7 @@ W.Times = {
 --            of doors and Roof under one
 --   Wind     Volume and Pitch of the gale, Roar the hiss under it; Leaves leaves and bits and
 --            Sheets of spray a second past the camera, the spray at Speed studs/s and the leaves
---            at about half that
+--            at about half that; Push studs/s it carries a flier (WIND_PUSH)
 --   Lightning  a bolt every Every[1]..Every[2] seconds, Near..Far studs from a fighter
 --   Sight    studs, about, at which a fighter standing in the road is lost to the eye in it
 --            (read off pictures of stand-ins at 50, 100, 150, 200 and 300 studs, 2026-12-17: a
@@ -266,7 +280,7 @@ W.Weathers = {
 			Volume = 0.55,
 			Roof = 0.5,
 		},
-		Wind = { Volume = 0.7, Pitch = 0.85, Roar = 0, Leaves = 0, Sheets = 0, Speed = 60 },
+		Wind = { Volume = 0.7, Pitch = 0.85, Roar = 0, Leaves = 0, Sheets = 0, Speed = 60, Push = 0 },
 		Lightning = { Every = { 9, 22 }, Near = 120, Far = 900 },
 	},
 	-- Hurricane: the storm at its worst. The rain comes in sideways, the wind is the loudest
@@ -322,7 +336,7 @@ W.Weathers = {
 			Volume = 0.62,
 			Roof = 0.55,
 		},
-		Wind = { Volume = 1.9, Pitch = 0.62, Roar = 0.16, Leaves = 110, Sheets = 22, Speed = 120 },
+		Wind = { Volume = 1.9, Pitch = 0.62, Roar = 0.16, Leaves = 110, Sheets = 22, Speed = 120, Push = 16 },
 		Lightning = { Every = { 7, 18 }, Near = 120, Far = 900 },
 	},
 }
