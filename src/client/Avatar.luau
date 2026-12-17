@@ -105,6 +105,7 @@ type Rig = {
 	rollPosed: boolean,
 	rollDip: number, -- studs your own eye is ducked this frame, mid-roll in first person
 	camInRoot: Vector3?, -- your own camera in your root's space, taken at render (see viewEye)
+	rideAt: number, -- os.clock() Career's scooter last held their gun for them (Avatar.rideGun)
 }
 
 type GunLamp = { beam: SpotLight?, spill: SpotLight?, lens: BasePart? }
@@ -536,6 +537,7 @@ local function track(p: Player, character: Model)
 		rolls = tonumber(p:GetAttribute("Rolls")) or 0,
 		rollPosed = false,
 		rollDip = 0,
+		rideAt = -99,
 	}
 	indexRig(rig)
 	rigs[character] = rig
@@ -788,7 +790,8 @@ end
 -- Both hands on gun `item`, aimed down the look (pitch, and the body's facing). False when this
 -- rig can't (R6, a joint or the gun's marks missing, mid-respawn): the plain one-arm pose then.
 -- `eye` (your own first-person view) aims from the camera instead of the head: see `viewEye`.
-local function holdGun(rig: Rig, item: string, pitch: number, eye: CFrame?): boolean
+-- `chest`: where the upper torso is this frame, if it isn't where the part says yet (Avatar.rideGun).
+local function holdGun(rig: Rig, item: string, pitch: number, eye: CFrame?, chest: CFrame?): boolean
 	if rig.isR6 or not rig.root then
 		return false
 	end
@@ -817,7 +820,7 @@ local function holdGun(rig: Rig, item: string, pitch: number, eye: CFrame?): boo
 	-- Where the hand must be for its grip to sit at `gun` (the weld keeps the gun on the hand).
 	local gripInHand = hand.CFrame:ToObjectSpace(aimMark.WorldCFrame)
 	local support = gun * aimMark.WorldCFrame:PointToObjectSpace(supportMark.WorldPosition)
-	local cf = torso.CFrame
+	local cf = chest or torso.CFrame
 	local right, up = aim.RightVector, aim.UpVector
 	if not reach(rig, cf, "Right", gun * gripInHand:Inverse(), right * 0.6 - up) then
 		return false
@@ -855,6 +858,57 @@ local function viewEye(rig: Rig, pitch: number): CFrame?
 		facing = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
 	end
 	return CFrame.new(root.CFrame * rig.camInRoot) * facing * CFrame.Angles(pitch, 0, 0) * EYE_FROM_CAMERA
+end
+
+-- A gun held on Career's scooter (2026-12-16, the owner: "also add it so you can shoot guns on a
+-- scooter"; shared Nights/Career's SCOOTER_GUNS, by way of client Career/Scooter, which is all
+-- that calls this). The rider's body is the scooter's to pose (the hips, the waist, the legs,
+-- turned by the lean and the tricks), after this module's own pose and again after physics, so
+-- the arms are put on the gun from there too: Avatar.rideGun(p, chest, spun, yaw, pitch, first),
+-- once it has written its joints. `chest`: the upper torso in the root's space as it has just
+-- posed it (the parts themselves are a frame behind). The gun points along the root's facing
+-- turned by `spun` (the lean, a trick going round), then `yaw` round and `pitch` up (nil:
+-- their own look, as on foot). `first`: your own first-person view: aimed from the camera, as
+-- viewEye does. For RIDE_HOLD after a call `pose` leaves a gun's arms alone. False: not a gun
+-- in their hands, or a rig that can't hold one in both (R6: `pose`'s one arm, as on foot).
+local RIDE_HOLD = 0.25
+function Avatar.rideGun(p: Player, chest: CFrame, spun: CFrame, yaw: number, pitch: number?, first: boolean?): boolean
+	local c = p.Character
+	local rig = c and rigs[c]
+	local root = rig and rig.root
+	if not rig or not root or rig.isR6 then
+		return false
+	end
+	local item = equippedOf(rig)
+	if Config.Guns[item] == nil then
+		return false
+	end
+	local base = root.CFrame * spun
+	local torso = root.CFrame * chest
+	local facing = base.Rotation * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch or rig.pitch, 0, 0)
+	local eye: CFrame
+	if first and p == player and rig.camInRoot then
+		eye = CFrame.new(base * rig.camInRoot) * facing * EYE_FROM_CAMERA
+	else
+		-- (From where the head sits on that chest, not where the part was last frame.)
+		local neck = rig.joints.Neck
+		local n0: CFrame?, n1: CFrame? = nil, nil
+		if neck and neck.Parent then
+			n0, n1 = frames(neck)
+		end
+		local head = c:FindFirstChild("Head") :: BasePart?
+		local at = if n0 and n1
+			then (torso * n0 * n1:Inverse()).Position
+			elseif head then head.Position
+			else torso.Position
+		eye = CFrame.new(at) * facing
+	end
+	if not holdGun(rig, item, 0, eye, torso) then
+		return false
+	end
+	rig.rideAt = os.clock()
+	rig.rightPosed = true
+	return true
 end
 
 -- The dodge roll (Config.DodgeRoll) ----------------------------------------------------------
@@ -959,6 +1013,10 @@ local function pose(rig: Rig, dt: number)
 	local jab = if bare and active and not limp then (os.clock() - rig.swingStart) / Config.Punch.Swing else -1
 	local holdLight = active and not limp and item == "Flashlight"
 	local holdRight = active and not limp and item ~= "Flashlight" and not bare
+	-- (A gun on Career's scooter: both arms are posed from there, after the ride's own pose
+	-- (rideGun). Neither is touched here: what this step leaves is what's drawn, and it may
+	-- well run after the scooter's.)
+	local ridden = Config.Guns[item] ~= nil and os.clock() - rig.rideAt < RIDE_HOLD
 	if holdLight then
 		-- Flashlight arm: aim along the look direction, angled slightly in toward the centre.
 		rig.leftPosed = true
@@ -969,7 +1027,7 @@ local function pose(rig: Rig, dt: number)
 			setT(rig, "LeftElbow", CFrame.Angles(0.35, 0, 0))
 			setT(rig, "LeftWrist", CFrame.Angles(0, 0, 0))
 		end
-	elseif rig.leftPosed then
+	elseif rig.leftPosed and not ridden then
 		rig.leftPosed = false
 		for _, name in { "Left Shoulder", "LeftShoulder", "LeftElbow", "LeftWrist" } do
 			setT(rig, name, CFrame.identity)
@@ -1009,7 +1067,7 @@ local function pose(rig: Rig, dt: number)
 	elseif holdRight then
 		rig.rightPosed = true
 		-- A gun: both arms on it (holdGun poses them), unless this rig can't.
-		local aimed = Config.Guns[item] ~= nil and holdGun(rig, item, pitch, viewEye(rig, pitch))
+		local aimed = Config.Guns[item] ~= nil and (ridden or holdGun(rig, item, pitch, viewEye(rig, pitch)))
 		-- Rest: arm out front-right, bat upright off to the side. Swing: wind up back and out,
 		-- whip across the body to a level bat out front, recover (u = 0..1 over SWING_TIME).
 		-- Right arm signs: -yaw swings the arm outward, +tilt leans the item back toward you.

@@ -48,6 +48,20 @@ local SCOOTER_SHIFT = if SCOOTER_BOOST then "Shift: faster, in a turn a drift" e
 -- each take you off it first (server Career/Scooter: AT_BASE). The one switch for it. `false`: as
 -- it was, on a job only, and at base a click says "Not here. It's for the job."
 local SCOOTER_AT_BASE = true
+-- Guns on the scooter (2026-12-16, the owner: "also add it so you can shoot guns on a scooter").
+-- Riding, pick any gun of yours on the hotbar and the ride goes on: your arms come off the bars
+-- and hold it, a click fires it where you're looking, A and D still steer (the scooter no longer
+-- turns to follow your view while a gun's out: you look one way and ride another), and Space,
+-- the tricks, Shift and the headlight are what they were. The scooter's own square stays lit;
+-- pressing it, or the gun's square again, puts your hands back on the bars, and a click then
+-- folds it as always. Getting on is as it was: the scooter in your hand and a click. Only guns:
+-- the bat, the flashlight and every other thing picked while riding still folds it (server
+-- Career/Scooter: GUNS and `armed`, the one rule that let go of it; client Career/Scooter: the
+-- steering, the lit square and the pose; client Avatar.rideGun: the arms). The one switch.
+-- `false`: as it was, anything but the scooter in your hand folds it under you.
+local SCOOTER_GUNS = true
+local SCOOTER_GUN_HINT = if SCOOTER_GUNS then " · guns shoot from it" else ""
+local SCOOTER_GUN_DESC = if SCOOTER_GUNS then ", and your guns shoot from it" else ""
 
 -- The rotor pack (2026-12-14, the owner: "also another cool thing the player might buy, like the
 -- scooter, is a backpack with a helicopter propeller and you can use it to fly like the pure oxygen
@@ -1187,7 +1201,9 @@ local GEAR = {
 		kind = "tool",
 		hotbar = "CareerScooter",
 		name = "Electric scooter",
-		desc = "Folds flat at your side. Click to ride: faster than the car, but no trunk. Space jumps; "
+		desc = "Folds flat at your side. Click to ride: faster than the car, but no trunk"
+			.. SCOOTER_GUN_DESC
+			.. ". Space jumps; "
 			.. (
 				if SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN
 					then "Space again in the air is a trick: a spin, or a backflip first off something high. Space again mid-trick goes into the other one."
@@ -2704,14 +2720,17 @@ return {
 				then "Click: ride · again: fold it · Space: jump, in the air: spin or backflip, again: the other · mid-trick you bounce off walls · "
 					.. SCOOTER_SHIFT
 					.. " · F light"
+					.. SCOOTER_GUN_HINT
 				elseif
 					SCOOTER_TRICKS_SIMPLE
 				then "Click: ride · again: fold it · Space: jump, in the air: spin (off a height: a backflip first) · mid-trick you bounce off walls · "
 					.. SCOOTER_SHIFT
 					.. " · F light"
+					.. SCOOTER_GUN_HINT
 				else "Click: ride · again: fold it · Space: jump, in the air: spin · Q spin, Z whip, R flip · mid-trick you bounce off walls · "
 					.. SCOOTER_SHIFT
-					.. " · F light",
+					.. " · F light"
+					.. SCOOTER_GUN_HINT,
 			Attr = "CareerTool_Scooter",
 			Kit = "CareerKit_Scooter",
 			Only = "Career",
@@ -2829,6 +2848,7 @@ return {
 	ScooterBoost = SCOOTER_BOOST, -- (Shift held: 60 mph)
 	ScooterTrickChain = SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN, -- (Space mid-trick: the other trick)
 	ScooterAtBase = SCOOTER_AT_BASE, -- (ridden at base camp too: server Career/Scooter)
+	ScooterGuns = SCOOTER_GUNS, -- (a gun held and fired from it: server and client Career/Scooter)
 	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
 	Moped = if MOPEDS then MOPED else nil, -- (mopeds by the houses, ridden and sold: MOPEDS above)
 	PoliceTasers = POLICE_TASERS, -- (tiers 1 and 2 carry a taser: server Career/Taser)

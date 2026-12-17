@@ -160,6 +160,11 @@ end
 -- the number keys, the bumpers, F (unless the headlamp's on your head: CareerHeadlamp) and any
 -- use but the throw do nothing; this is told so it can say "Hands full" quietly (client Carry).
 Hotbar.onHandsFull = nil :: (() -> ())?
+-- Putting something away may mean going back to something else (Career's scooter, a gun put away
+-- while it's ridden: hands back on the bars, not empty, which would fold it under you; client
+-- Career/Scooter sets this). Asked by Hotbar.putAway with what's in hand: the item to hold
+-- instead, or nil for empty hands as always.
+Hotbar.awayTo = nil :: ((item: string) -> string?)?
 
 local player = Players.LocalPlayer
 local C = Theme.Colors
@@ -390,6 +395,11 @@ end
 function Hotbar.putAway()
 	local item = Hotbar.equipped()
 	if not canAct() or item == HANDS or player:GetAttribute("CarryingHeavy") == true then
+		return
+	end
+	local back = if Hotbar.awayTo then Hotbar.awayTo(item) else nil
+	if back and back ~= item and has(back) then
+		Hotbar.equip(back)
 		return
 	end
 	if Config.lightSource(player, item) then

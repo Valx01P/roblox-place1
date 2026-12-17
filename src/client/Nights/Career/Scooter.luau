@@ -62,6 +62,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
@@ -233,6 +234,32 @@ local PUSH_GAP = 1 -- ...less this, studs/s
 local STALL = 8 -- studs/s the pace asked may run ahead of what the body's really doing
 local DEBUG = "CareerScooterDebug" -- player attr (server `career scooter speed`): report the pace
 local REPORT_EVERY = 0.5
+-- Guns on it (2026-12-16, the owner: "also add it so you can shoot guns on a scooter"). The
+-- switch is shared Nights/Career's SCOOTER_GUNS (the server's keeper lets a gun in hand ride on:
+-- server Career/Scooter's `armed`); false: none of this, a gun picked while riding folds it.
+-- With a gun of yours out while you ride:
+--   • the arms leave the grips and hold it (client/Avatar.rideGun: the same two-handed hold as
+--     on foot, from the chest as it sits on the scooter), the legs and the hips ride as they did;
+--   • it points where you look. In third person as far round as `yaw` either side of the
+--     heading, `twist` of that in the waist and the rest in the arms (looking further back, the
+--     shot still goes to the crosshair: client/Gun). In first person all the way round: only
+--     your arms show there, so the chest turns the whole way with the view. Through a spin or a
+--     flip it goes round with you;
+--   • `free`: the heading no longer eases round to where you look with W held (CHASE), so you
+--     can ride one way and shoot another, as from a moped's saddle; A / D steer and the view
+--     still turns with the bar. false: it eases round to the look as with the bars in hand;
+--   • the scooter's square stays lit on the hotbar (a switch square's green); the gun's square
+--     pressed again, or the scooter's, puts your hands back on the bars (Hotbar.awayTo), and a
+--     click then folds it as always. A click with the gun out is the gun's.
+-- Everyone else sees the gun along your heading, tipped by your look (LookPitch): which way you
+-- look round isn't sent.
+local GUN = {
+	on = Shared.ScooterGuns == true,
+	free = true,
+	yaw = math.rad(115),
+	twist = 0.6,
+	ease = 14, -- /s the gun comes round to the look, third person
+}
 
 -- Looks -----------------------------------------------------------------------------------------
 local LEAN_MAX = math.rad(16)
@@ -548,6 +575,15 @@ type View = {
 	runningVol: number?,
 	writes: Writes,
 	touched: { [any]: boolean },
+	-- (GUN: a gun's out. Its yaw off the heading, how much of that is the waist's, and the chest
+	-- in the root's space as posed this frame, for Avatar.rideGun.)
+	armed: boolean,
+	gunYaw: number,
+	gunTwist: number,
+	gunPitch: number?,
+	gunFirst: boolean,
+	gunTurn: CFrame,
+	chest: CFrame?,
 }
 
 local views: { [Player]: View } = {}
@@ -711,6 +747,13 @@ local function bind(model: Model, p: Player, char: Model): View?
 		landPulse = 0,
 		rayAt = 0,
 		sound = "Road",
+		armed = false,
+		gunYaw = 0,
+		gunTwist = 0,
+		gunPitch = nil,
+		gunFirst = false,
+		gunTurn = CFrame.identity,
+		chest = nil,
 		trick = nil,
 		trickSeen = p:GetAttribute(TRICK),
 		whine = loopSound(Sounds.LightHum, base),
@@ -839,18 +882,21 @@ local function poseR15(v: View, J: Joints, q: CFrame, out: Writes, feetUp: numbe
 	lift = math.clamp(lift - 0.35 * v.landPulse, -0.9, 0.6)
 	local lt = CFrame.new(0, lift, 0) * lt0
 	out[rootJ] = r0:Inverse() * q * lt * r1
-	local waistT = CFrame.Angles(-0.1, 0.16, 0)
+	-- (GUN: with a gun out the waist turns toward where it points, gunTwist.)
+	local waistT = CFrame.Angles(-0.1, 0.16 + (if v.armed then v.gunTwist else 0), 0)
 	out[waist] = waistT
 	local ut = lt * w0 * waistT * w1:Inverse()
+	v.chest = q * ut
 	-- The legs: feet on the deck (lifted off it for a whip), knees forward.
 	local up = CFrame.new(0, feetUp, 0)
 	local targetL = up * deck * footF.CFrame * CFrame.new(0, lHalf, 0)
 	local targetR = up * deck * footB.CFrame * CFrame.new(0, rHalf, 0)
 	limb(out, lh, lk, la, lt, targetL, Vector3.new(-0.15, 0, -1), -1)
 	limb(out, rh, rk, ra, lt, targetR, Vector3.new(0.45, 0, -0.9), -1)
-	-- The arms: hands on the grips, elbows out and down.
+	-- The arms: hands on the grips, elbows out and down. (GUN: not with a gun out. They're on
+	-- that: Avatar.rideGun, from viewStep and rewrite.)
 	local handL, handR, steerM = v.handL, v.handR, v.steerM
-	if handL and handR and steerM and ls and le and lw and rs and re and rw then
+	if handL and handR and steerM and ls and le and lw and rs and re and rw and not v.armed then
 		local bar = CFrame.new(0, TUCK * v.tuck, 0) * mountC0 * steerM.C0 * CFrame.Angles(0, v.steer, 0)
 		limb(out, ls, le, lw, ut, (bar * handL.CFrame).Position, Vector3.new(-0.6, -0.8, 0.3), 1)
 		limb(out, rs, re, rw, ut, (bar * handR.CFrame).Position, Vector3.new(0.6, -0.8, 0.3), 1)
@@ -885,7 +931,7 @@ local function poseR6(v: View, J: Joints, q: CFrame, out: Writes): boolean
 	if ls and v.handL then
 		point(out, ls, torso, (bar * v.handL.CFrame).Position)
 	end
-	if rs and v.handR then
+	if rs and v.handR and not v.armed then -- (GUN: the right arm's the gun's, client/Avatar's own pose)
 		point(out, rs, torso, (bar * v.handR.CFrame).Position)
 	end
 	if lh then
@@ -895,6 +941,64 @@ local function poseR6(v: View, J: Joints, q: CFrame, out: Writes): boolean
 		point(out, rh, torso, fB)
 	end
 	return true
+end
+
+-- GUN: the gun `p` has out, if it's one (yours: as the hotbar has it, a moment ahead of the server).
+local function gunHeld(p: Player): string?
+	if not GUN.on then
+		return nil
+	end
+	local item: any
+	if p == player and deps.Hotbar and deps.Hotbar.equipped then
+		item = deps.Hotbar.equipped()
+	else
+		item = p:GetAttribute("Equipped")
+	end
+	return if typeof(item) == "string" and Config.Guns[item] ~= nil then item else nil
+end
+
+-- GUN: where a rider's gun points this frame, before the pose (the waist takes its share).
+-- Yours from the view: the camera as it was before a trick turned it (me.camSaved); everyone
+-- else's along their heading. `q`: the body's turn (the lean, a trick).
+local function aimGun(v: View, mine: boolean, q: CFrame, dt: number)
+	v.armed = gunHeld(v.p) ~= nil
+	if not v.armed then
+		v.gunYaw, v.gunTwist, v.chest = 0, 0, nil
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if not mine or not cam then
+		v.gunYaw, v.gunTwist, v.gunPitch, v.gunFirst, v.gunTurn = 0, 0, nil, false, q
+		return
+	end
+	local clean = me.camSaved or cam.CFrame
+	local look = v.root.CFrame:VectorToObjectSpace(clean.LookVector)
+	local yaw = math.atan2(-look.X, -look.Z)
+	local first = me.camSaved ~= nil
+		or (deps.Avatar ~= nil and deps.Avatar.isFirstPerson ~= nil and deps.Avatar.isFirstPerson() == true)
+	v.gunPitch = math.asin(math.clamp(look.Y, -1, 1))
+	v.gunFirst = first
+	if first then
+		-- (Your own eyes: the gun's dead ahead of them, the chest square to it. The view's turned
+		-- by a trick only while one's going: cameraTrick.)
+		v.gunYaw = yaw
+		v.gunTwist = yaw
+		v.gunTurn = if me.camSaved then q else CFrame.identity
+	else
+		local want = math.clamp(yaw, -GUN.yaw, GUN.yaw)
+		v.gunYaw += (want - v.gunYaw) * math.min(1, dt * GUN.ease)
+		v.gunTwist = v.gunYaw * GUN.twist
+		v.gunTurn = q
+	end
+end
+
+-- GUN: the arms onto it (after the scooter's own joints are written: Stepped, and Heartbeat again).
+local function holdGun(v: View)
+	local chest = v.chest
+	local A = deps.Avatar
+	if v.armed and chest and A and A.rideGun then
+		A.rideGun(v.p, chest, v.gunTurn, v.gunYaw, v.gunPitch, v.gunFirst)
+	end
 end
 
 -- Ground under a rider (every RAY_EVERY): in the air or not, and what the wheels are on.
@@ -1033,6 +1137,7 @@ local function viewStep(v: View, dt: number, t: number, camPos: Vector3)
 	if dist > EARSHOT then
 		table.clear(v.writes)
 		unpose(v.touched)
+		v.armed = false
 		return
 	end
 	local writes = v.writes
@@ -1060,12 +1165,14 @@ local function viewStep(v: View, dt: number, t: number, camPos: Vector3)
 		writes[v.rearSpin] = CFrame.Angles(-v.spin, 0, 0)
 	end
 	local J = jointsOf(v.char)
+	aimGun(v, mine, q, dt)
 	if v.hum.RigType == Enum.HumanoidRigType.R6 then
 		poseR6(v, J, q, writes)
 	else
 		poseR15(v, J, q, writes, feetUp)
 	end
 	write(writes, v.touched)
+	holdGun(v)
 end
 
 -- With it folded in hand (not riding): the arm hangs straight with the weight, a little out.
@@ -1129,20 +1236,28 @@ end
 
 local SHIFT_HINT = if BOOST then "Shift faster, in a turn a drift" else "Shift drift"
 local function hintText(): string
+	local pad = UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled
+	local touch = Theme.isTouch()
+	-- (GUN: with a gun out the click's the gun's, and its square pressed again is the bars. The
+	-- rest is as it was and isn't said again: the panel has three lines.)
+	if me.active and gunHeld(player) ~= nil then
+		return (if pad then "RT shoots" elseif touch then "Use shoots" else "Click shoots")
+			.. " · the gun's square again: hands back on the bars · jumps, tricks and the light as ever"
+	end
 	if TRICKS_SIMPLE then
 		local trick = if CHAIN.on
 			then "again in the air: spin or backflip, again mid-trick: the other"
 			else "again in the air: spin, off a height a backflip first"
-		if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
+		if pad then
 			return "A jump, " .. trick .. " · d-pad right light · RT fold it"
-		elseif Theme.isTouch() then
+		elseif touch then
 			return "Jump, " .. trick .. " · Use folds it"
 		end
 		return "Space jump, " .. trick .. " · " .. SHIFT_HINT .. " · F light · click to fold it"
 	end
-	if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then
+	if pad then
 		return "A jump, again in the air: spin, at a wall: kick off it · Y spin, X whip, B flip · d-pad right light · RT fold it"
-	elseif Theme.isTouch() then
+	elseif touch then
 		return "Jump, then a trick button in the air · Use folds it"
 	end
 	return "Space jump, again in the air: spin, at a wall: kick off it · Q spin, Z whip, R flip · "
@@ -2033,7 +2148,9 @@ local function drive(dt: number)
 	local chase = 0
 	local cam = workspace.CurrentCamera
 	local look = cam and flat(cam.CFrame.LookVector)
-	if look and throttle > 0.1 and grounded and not railAt and not FreeLook.active() then -- (free look: hold the heading)
+	-- (GUN.free: nor with a gun out. The view's the gun's then, and A / D steer.)
+	local aiming = GUN.free and gunHeld(player) ~= nil
+	if look and throttle > 0.1 and grounded and not railAt and not FreeLook.active() and not aiming then -- (free look: hold the heading)
 		local diff = wrap(yawOf(look) - (me.yaw + turnBy))
 		if math.abs(diff) < CHASE_MAX then
 			local room = math.max(0, rate - math.abs(me.steer))
@@ -2288,6 +2405,7 @@ end
 local function rewrite()
 	for _, v in views do
 		write(v.writes, v.touched)
+		holdGun(v)
 	end
 	for _, c in carriers do
 		write(c.writes, c.touched)
@@ -2297,6 +2415,17 @@ end
 function Scooter.init(ctx: any)
 	deps = ctx or {}
 	buildHud()
+	-- (GUN: the scooter's square lit while it's ridden with a gun out, and that gun put away is
+	-- the bars back in hand, not empty hands, which would fold it under you.)
+	local hotbar = deps.Hotbar
+	if GUN.on and hotbar and typeof(hotbar.addSwitch) == "function" then
+		hotbar.addSwitch(ITEM, function() end, function(): boolean
+			return me.active and gunHeld(player) ~= nil
+		end)
+		hotbar.awayTo = function(item: string): string?
+			return if me.active and Config.Guns[item] ~= nil then ITEM else nil
+		end
+	end
 	RunService.Stepped:Connect(function(_, dt)
 		if not inCareer() and not me.active and next(views) == nil and next(carriers) == nil then
 			return

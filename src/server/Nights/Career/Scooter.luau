@@ -345,6 +345,24 @@ local function inHand(p: Player): boolean
 	return I ~= nil and I.equipped(p) == ITEM and I.has(p, ITEM)
 end
 
+-- Guns on the scooter (2026-12-16, the owner: "also add it so you can shoot guns on a scooter";
+-- shared Nights/Career's SCOOTER_GUNS, the one switch: false, as it was, anything but the scooter
+-- in your hand folds it). All that took a gun out of a rider's hands was the keeper's "put away"
+-- below: the hotbar, the gun's click (client Gun.fire) and the server's shot (Gun.use) never
+-- asked about a scooter, and a shot can't meet the scooter (its parts answer no ray, and they're
+-- in the shooter's own character, which a shot passes). So: riding, a gun of theirs in hand
+-- keeps the ride. Getting on still takes the scooter in hand (`mount`), and the bat, the
+-- flashlight and everything else still folds it.
+local GUNS = Shared.ScooterGuns == true
+local function armed(p: Player): boolean
+	local I = Game and Game.Items
+	if not GUNS or I == nil or not I.has(p, ITEM) then
+		return false
+	end
+	local held = I.equipped(p)
+	return Config.Guns[held] ~= nil and I.has(p, held)
+end
+
 local function indoors(pos: Vector3): boolean
 	local C = sibling("Creatures")
 	if C and typeof(C.refuge) == "function" then
@@ -1216,7 +1234,7 @@ local function keep(r: Ride, p: Player, t: number, dt: number)
 		why = blocked(p, h, root)
 		if not why and handsFull(p) then
 			why = "hands full"
-		elseif not why and not inHand(p) then
+		elseif not why and not inHand(p) and not armed(p) then
 			why = "put away"
 		end
 	end
@@ -1364,7 +1382,8 @@ local function info(p: Player): string
 			"owned %s · brought %s · in hand %s · light %s",
 			tostring(Shared.owns(p, GEAR)),
 			tostring(Shared.brings(p, GEAR)),
-			tostring(I and I.equipped(p) == ITEM),
+			tostring(I and I.equipped(p) == ITEM)
+				.. (if armed(p) then " (a gun: " .. tostring(I.equipped(p)) .. ", ridden with)" else ""),
 			lightMode(p) .. (if Config.ownsPerk(p, "SuperLight") then " (super bulb)" else "")
 		)
 	)
