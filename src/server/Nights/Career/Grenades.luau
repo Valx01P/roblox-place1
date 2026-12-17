@@ -51,6 +51,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a blast does nothing to someone mid-roll)
 local Harm = require(script.Parent.Parent.Parent.Harm) -- (whose blast lands on a player: friendly fire)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones throw one too)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
 
@@ -926,7 +927,8 @@ local function throwFrom(
 		ball:SetAttribute("Blows", t0 + fuse) -- (the os.clock() it goes off: Grenades.thrown's readers)
 	end
 	local conn: RBXScriptConnection
-	conn = RunService.Heartbeat:Connect(function()
+	-- (Clones.bound: thrown by a clone ring's clone, what it does when it goes off is the clone's.)
+	conn = RunService.Heartbeat:Connect(Clones.bound(function()
 		if not ball.Parent then
 			conn:Disconnect()
 			live[ball] = nil
@@ -1028,7 +1030,7 @@ local function throwFrom(
 				Grenades.explode(at, player, { demolish = true })
 			end
 		end
-	end)
+	end))
 	return ball
 end
 
@@ -1109,6 +1111,9 @@ local function tryThrow(player: Player, start: any, look: any, kind: string?): b
 	end
 	player:SetAttribute("Swings", (player:GetAttribute("Swings") or 0) + 1)
 	throwFrom(player, from, look, kind, vel * CARRY)
+	Clones.again(player, k.item, from, look, function(f: Vector3, l: Vector3)
+		throwFrom(player, f, l, kind, vel * CARRY)
+	end, { lob = true })
 	return true
 end
 

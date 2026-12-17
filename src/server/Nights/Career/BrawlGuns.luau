@@ -55,6 +55,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local BG = require(ReplicatedStorage.Shared.CareerBrawlGuns)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's shot is fired as its own)
 local Looks = require(script.Parent.BrawlGunLooks)
 
 local BrawlGuns = {}
@@ -280,6 +281,7 @@ local function flak(player: Player, row: any, from: Vector3, look: Vector3, as: 
 		die = os.clock() + row.Life,
 		job = job,
 	}
+	Clones.mark(shells[seq])
 	used("flak shells")
 	Net.Event:FireAllClients(EVENT, "flak", seq, shown(as), start, way * row.Speed, row.Life)
 	arm()
@@ -444,6 +446,7 @@ local function nova(player: Player, row: any, from: Vector3, as: any)
 		struck = {},
 		job = job,
 	}
+	Clones.mark(novas[seq])
 	used("novas")
 	Net.Event:FireAllClients(EVENT, "nova", shown(as), centre, turn, sent)
 	arm()
@@ -583,6 +586,7 @@ local function seeker(player: Player, row: any, from: Vector3, look: Vector3, as
 		job = job,
 	}
 	orbs[seq] = o
+	Clones.mark(o)
 	seek(Br, o)
 	used("seeker orbs")
 	Net.Event:FireAllClients(EVENT, "seek", seq, shown(as), start, way, row.Life, o.target)
@@ -611,7 +615,7 @@ function step(dt: number)
 		local last = hit ~= nil or now >= s.die
 		local near = fused(Br, s.by, s.pos, stop, s.row.Fuse, last)
 		if near or last then
-			flakEnd(id, s, near or stop)
+			Clones.run(s, flakEnd, id, s, near or stop)
 		else
 			s.pos = stop
 		end
@@ -643,7 +647,7 @@ function step(dt: number)
 		local last = hit ~= nil or now >= o.die
 		local near = fused(Br, o.by, o.pos, stop, o.row.Fuse, last)
 		if near or last then
-			seekEnd(id, o, near or stop)
+			Clones.run(o, seekEnd, id, o, near or stop)
 		else
 			o.pos = stop
 		end
@@ -654,7 +658,7 @@ function step(dt: number)
 			continue
 		end
 		local r1 = math.min((now - s.t0) * s.row.Speed, s.row.Reach)
-		novaStep(Br, s, s.reached, r1)
+		Clones.run(s, novaStep, Br, s, s.reached, r1)
 		s.reached = r1
 		if r1 >= s.row.Reach then
 			novas[id] = nil
@@ -685,7 +689,7 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRo
 	if not brawl() then
 		return -- (they're the brawl's: with none on a click does nothing)
 	end
-	local who = if as == nil then player else as
+	local who = if as == nil then Clones.as(player) else as -- (a clone ring's clone: a shooter of its own)
 	if row.Id == "BrawlFlak" then
 		flak(player, row, from, look, who)
 	elseif row.Id == "BrawlScatter" then

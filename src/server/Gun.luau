@@ -44,6 +44,7 @@ local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the brawl's clone ring: a wearer's clones fire too)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -1553,6 +1554,10 @@ local function take(player: Player, gun, from: Vector3, n: number): number?
 	return n
 end
 
+-- (The clone ring, Shared.BrawlClones, 2026-12-17: the shot itself, below Gun.use, which checks
+-- the click and then has a wearer's clones fire the same again.)
+local shoot: (Player, any, Vector3, Vector3, boolean, number, any) -> ()
+
 -- From Items.use while gun `id` is equipped.
 function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	local gun = Config.Guns[id]
@@ -1613,6 +1618,16 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 	if (gun.Flame or gun.Bolt) and not Config.endless(player, gun) and not take(player, gun, from, 1) then
 		return
 	end
+	shoot(player, gun, from, look, inRound, t, originValue)
+	Clones.gun(player, gun, from, look, function(f: Vector3, l: Vector3)
+		shoot(player, gun, f, l, inRound, t, nil)
+	end)
+end
+
+-- The shot: `gun` fired from `from` along `look`, the click checked (Gun.use; and again for each
+-- clone of a clone ring's wearer, from the clone's place).
+shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound: boolean, t: number, originValue: any)
+	local id = gun.Id
 	if gun.Flame then
 		if gun.Lob then
 			Flame.lob(player, gun, from, look, inRound, originValue) -- (the napalm: one glob)

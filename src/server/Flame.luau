@@ -55,6 +55,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's glob bursts as the clone's)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
@@ -1274,7 +1275,7 @@ local function stepGlobs(t: number)
 		end
 	end
 	for _, b in bursts do
-		local ok, err = pcall(burst, b.g, b.hit)
+		local ok, err = pcall(Clones.run, b.g, burst, b.g, b.hit)
 		if not ok then
 			warn("[Flame] a glob's burst failed:", err)
 		end
@@ -1295,6 +1296,7 @@ local function launch(player: Player, gun: any, from: Vector3, vel: Vector3, inR
 		inRound = inRound,
 	}
 	table.insert(globs, g)
+	Clones.mark(g)
 	Net.Event:FireAllClients("NapalmFx", player, g.id, from, vel)
 	if inRound and Game.Noise and t >= (nextNoise[player] or 0) then
 		nextNoise[player] = t + F.NoiseGap

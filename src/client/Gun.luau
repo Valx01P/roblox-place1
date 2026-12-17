@@ -50,6 +50,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's shot is drawn from the clone)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Controls = require(script.Parent.Controls)
@@ -190,7 +191,10 @@ end
 -- The shot's clip holds several: play its first only (a PlaybackRegion), and make sure it goes
 -- even if Ended never comes (a positional one's holder with it).
 local function shot(gun, at: Vector3?, props: { [string]: any }): Sound?
-	props.Volume = (props.Volume or 1) * (gun.Volume or 1)
+	props.Volume = (props.Volume or 1) * (gun.Volume or 1) * Clones.loud(gun)
+	if props.Volume <= 0 then
+		return nil -- (a clone ring's clone, a gun that fires many times a second: the wearer's is the one heard)
+	end
 	props.PlaybackRegionsEnabled = true
 	props.PlaybackRegion = NumberRange.new(0, gun.SoundEnd)
 	local s = if at then deps.Audio.playAt(gun.Sound, at, props) else deps.Audio.play(gun.Sound, props)
@@ -245,7 +249,7 @@ end
 
 -- Where the barrel of `p`'s gun `id` ends, as this client poses their arms.
 local function muzzleOf(p: Player, id: string): Vector3?
-	local c = p.Character
+	local c = Clones.held(p) or p.Character -- (a clone ring's clone is firing: its body's)
 	local held = c and c:FindFirstChild("Held" .. id)
 	local m = held and held:FindFirstChild("Muzzle", true)
 	if m and m:IsA("BasePart") then
@@ -750,7 +754,7 @@ local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal
 	if typeof(shooter) ~= "Instance" or not shooter:IsA("Player") or not gun or typeof(from) ~= "Vector3" then
 		return
 	end
-	local mine = shooter == player
+	local mine = shooter == player and not Clones.firing(shooter) -- (your clone's is drawn as anyone's)
 	if what == "Reload" then
 		-- (Yours began on the key; the server's own start, a click that got to it on an empty
 		-- magazine, begins it here too.)
@@ -818,7 +822,7 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 	then
 		return
 	end
-	local mine = shooter == player
+	local mine = shooter == player and not Clones.firing(shooter) -- (your clone's is drawn as anyone's)
 	local muzzle = muzzleOf(shooter, id)
 	local start = if muzzle and (muzzle - from).Magnitude < 6 then muzzle else from
 	if not mine then

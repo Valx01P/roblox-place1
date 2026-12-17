@@ -41,6 +41,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's fire is drawn from the clone)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 
@@ -215,7 +216,7 @@ end
 
 -- The nozzle of gun `id` in `p`'s hands (server/Gun's held model), if it's out.
 local function muzzleOf(p: Player, id: string): Vector3?
-	local c = p.Character
+	local c = Clones.held(p) or p.Character -- (a clone ring's clone is firing: its body's)
 	local held = c and c:FindFirstChild("Held" .. id)
 	local m = held and held:FindFirstChild("Muzzle", true)
 	if m and m:IsA("BasePart") then
@@ -296,7 +297,7 @@ local function step()
 		if who then
 			from = muzzleOf(who, STREAM.Id)
 		else
-			local gun = p:FindFirstChild("Gun")
+			local gun = p:FindFirstChild("Gun") or p:FindFirstChild("Held" .. STREAM.Id) -- (...or a clone ring's clone)
 			local m = gun and gun:FindFirstChild("Muzzle", true)
 			from = if m and m:IsA("BasePart")
 				then m.Position
@@ -371,6 +372,7 @@ local function onFx(shooter: any, from: any, to: any)
 	if typeof(shooter) ~= "Instance" or typeof(from) ~= "Vector3" then
 		return
 	end
+	shooter = Clones.held(shooter) or shooter -- (a clone ring's clone: its body is the shooter, as an officer's is)
 	local officer = shooter:IsA("Model") -- (the police's: server/Flame's policeStream)
 	if not officer and not shooter:IsA("Player") then
 		return
@@ -860,7 +862,7 @@ local function onLaunch(shooter: any, id: any, from: any, vel: any)
 		launchSound(from, false)
 		return
 	end
-	if shooter == player then
+	if shooter == player and not Clones.firing(shooter) then -- (your clone's glob is drawn as anyone's)
 		local t = os.clock()
 		for i = #pending, 1, -1 do
 			if t - pending[i].t > ECHO_WINDOW then

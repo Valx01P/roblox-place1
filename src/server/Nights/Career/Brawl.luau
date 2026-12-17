@@ -92,6 +92,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's share of a blow, its swing)
 local HpBar = require(ServerScriptService.Server.HpBar)
 local Dodge = require(ServerScriptService.Server.Dodge) -- (the dodge roll: no blow lands on a fighter mid-roll)
 local Harm = require(ServerScriptService.Server.Harm) -- (a fighter's own blast: nothing to them)
@@ -666,6 +667,7 @@ end
 
 -- The one way in: `amount` off `victim`'s health, `by`'s doing. True if it landed.
 function Brawl.hurt(victim: any, amount: number, by: any?, weapon: string?): boolean
+	amount = Clones.scaled(amount, victim, weapon) -- (a clone ring's clone did it: its Share of it)
 	local f = find(victim)
 	local things = Brawl.things
 	local thing = if things and not f then things.is(victim) else nil -- (a turret, Career/Turrets)
@@ -886,6 +888,7 @@ function Brawl.melee(by: Player, weapon: string, root: BasePart, look: Vector3, 
 	if a.shield > 0 then
 		protect(a, false)
 	end
+	Clones.swing(by, weapon, root, look, range) -- (a clone ring's clones swing too, each from its place)
 	local best, bestD = nil, range
 	for _, r in Brawl.rivals(by) do
 		local off = r.root.Position - root.Position

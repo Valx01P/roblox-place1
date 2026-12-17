@@ -18,6 +18,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's bolt is drawn from the clone)
 local Gun = require(script.Parent.Parent.Parent.Gun)
 
 local Arms = {}
@@ -279,7 +280,7 @@ local function onBolt(shooter: any, from: any, to: any, speed: any)
 	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" or typeof(speed) ~= "number" then
 		return
 	end
-	if shooter == player then
+	if shooter == player and not Clones.firing(shooter) then -- (your clone's bolt is drawn as anyone's)
 		local t = os.clock()
 		while #ownBolts > 0 and t - ownBolts[1] > ECHO_WINDOW do
 			table.remove(ownBolts, 1) -- (too old: that one's echo never came)

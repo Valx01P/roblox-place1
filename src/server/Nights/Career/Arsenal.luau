@@ -45,6 +45,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: the caster's burst misses someone mid-roll)
 local Harm = require(script.Parent.Parent.Parent.Harm) -- (whose burst lands on a player: friendly fire)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones fire too)
 local Armed = require(script.Parent.Armed)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
@@ -700,7 +701,7 @@ local function launch(by: Player, row: any, from: Vector3, vel: Vector3, opts: {
 		vel = vel,
 		gravity = opts.gravity or 0,
 		die = os.clock() + opts.life,
-		onEnd = opts.onEnd,
+		onEnd = Clones.bound(opts.onEnd), -- (a clone ring's clone fired it: it lands as the clone's)
 		job = job,
 	}
 	local channel = opts.channel or "CareerEnergy"
@@ -1367,6 +1368,9 @@ local function release(player: Player, ch: any)
 	if not ok then
 		warn("[Career/Arsenal] the " .. row.Id .. "'s shot failed:", err)
 	end
+	Clones.again(player, row, eyes(head, ch.look, ch.origin), ch.look, function(f: Vector3, l: Vector3)
+		SHOTS[row.Arsenal](player, row, f, l, ch.live and heist())
+	end, { lob = row.Arsenal == "Bomb" })
 end
 
 local function charge(player: Player, row: any, look: Vector3, live: boolean)
@@ -1437,6 +1441,9 @@ local function tap(player: Player, row: any, from: Vector3, look: Vector3, inRou
 	end
 	holds[player] = { row = row, t0 = os.clock(), live = inRound, job = job, glow = false }
 	tesla(player, quick, from, look, inRound and heist())
+	Clones.again(player, quick, from, look, function(f: Vector3, l: Vector3)
+		tesla(player, quick, f, l, inRound and heist())
+	end)
 end
 
 -- The button's stayed down after a click: the coil charges where everyone can see it.
@@ -1478,6 +1485,9 @@ local function discharge(player: Player, look: any, origin: any)
 	if not ok then
 		warn("[Career/Arsenal] the Tesla gun's discharge failed:", err)
 	end
+	Clones.again(player, row, eyes(head, look.Unit, origin), look.Unit, function(f: Vector3, l: Vector3)
+		tesla(player, row, f, l, h.live and heist())
+	end)
 end
 
 -- The hook -----------------------------------------------------------------------------------------------
@@ -1563,7 +1573,7 @@ local function throw(player: Player, start: any, look: any): boolean
 	player:SetAttribute("Swings", (player:GetAttribute("Swings") or 0) + 1)
 	used("plasma grenades thrown")
 	local mine = job
-	Grenades.toss(from, look * (G.Speed or 85) + Vector3.new(0, G.Loft or 12, 0) + vel, {
+	local toss = {
 		by = player,
 		look = "plasma",
 		blast = function(at: Vector3)
@@ -1574,7 +1584,11 @@ local function throw(player: Player, start: any, look: any): boolean
 			plasmaBlast(player, at, NADE.Scale)
 			Split.charges(player, at)
 		end,
-	})
+	}
+	Grenades.toss(from, look * (G.Speed or 85) + Vector3.new(0, G.Loft or 12, 0) + vel, toss)
+	Clones.again(player, NADE.item, from, look, function(f: Vector3, l: Vector3)
+		Grenades.toss(f, l * (G.Speed or 85) + Vector3.new(0, G.Loft or 12, 0) + vel, toss)
+	end, { lob = true })
 	return true
 end
 

@@ -52,6 +52,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's bolt lands as the clone's)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
 
@@ -320,11 +321,12 @@ local function fly(
 			end
 		end)
 	end
+	local landing = Clones.bound(land)
 	task.delay((to - from).Magnitude / speed, function()
 		if mine ~= job then
 			return
 		end
-		local ok, res = pcall(land, player, gun, to, hit, look)
+		local ok, res = pcall(landing, player, gun, to, hit, look)
 		if not ok then
 			warn("[Career] a fire bolt's landing failed:", res)
 		elseif report then
