@@ -72,6 +72,7 @@ local MUSIC = if Config.BigMap then "N" else "M"
 --   "work"     on foot in a round (base camp and a job)
 --   "job"      on foot on a job (a town brawl is one)
 --   "pack"     on foot with a flying pack on your back
+--   "fly"      on a town brawl's broom or carpet (the player attribute BrawlRide)
 --   "car" / "scooter" / "heli"   in a car's seat (a moped's too), riding the scooter, in the helicopter
 --   "never"    its switch is off
 -- A NEW KEY, OR ONE THAT MOVES: ADD OR CHANGE ITS ROW HERE. Nothing else on screen lists them.
@@ -121,6 +122,13 @@ KeyList.KEYS = {
 	{ 1, "heli", "C", "LT", "down" },
 	{ 1, "heli", "Click", "RT", "fire (an armed one)" },
 	{ 1, "heli", "E", "X", "get out" },
+	-- (client Career/BrawlGarage: the brawl's own helicopter carries rockets, the pilot's key.)
+	{ 1, "heli", "R", "LT", "rocket (a brawl's)" },
+	-- On a brawl's broom or carpet (client Career/BrawlRides, by Career/Flight's keys; its hotbar
+	-- square gets you on and off too).
+	{ 1, "fly", "Space / C", "", "up · down" },
+	{ 1, "fly", "Shift", "LS click", "faster" },
+	{ 1, "fly", "E", "X", "get off" },
 	-- Always (client Career/Map and Heat, Brightness, Controls).
 	{ 1, if Config.BigMap then "round" else "never", "M", "View", "map" },
 	{ 1, "round", MUSIC, "", "chase music" },
@@ -247,14 +255,23 @@ function KeyList.init()
 
 	-- The rows for what you're doing, as text: said again only when `said` changes.
 	local said = ""
-	local function say(pad: boolean, lobby: boolean, job: boolean, ride: string, pack: boolean, size: number)
+	local function say(
+		pad: boolean,
+		lobby: boolean,
+		job: boolean,
+		ride: string,
+		pack: boolean,
+		fly: boolean,
+		size: number
+	)
 		local now = string.format(
-			"%s|%s|%s|%s|%s|%d",
+			"%s|%s|%s|%s|%s|%s|%d",
 			tostring(pad),
 			tostring(lobby),
 			tostring(job),
 			ride,
 			tostring(pack),
+			tostring(fly),
 			size
 		)
 		if now == said then
@@ -272,6 +289,7 @@ function KeyList.init()
 				or (when == "work" and ride == "foot" and not lobby)
 				or (when == "job" and ride == "foot" and job)
 				or (when == "pack" and ride == "foot" and pack)
+				or (when == "fly" and fly)
 				or when == ride
 			if on and key ~= "" and left[col] then
 				table.insert(left[col], key)
@@ -347,6 +365,7 @@ function KeyList.init()
 			gs:GetAttribute("CareerPhase") == "Heist",
 			riding(),
 			body ~= nil and body:FindFirstChild("CareerPackWorn") ~= nil,
+			player:GetAttribute("BrawlRide") ~= nil,
 			if view.Y >= 900 then 12 else 11
 		)
 		place(view)
