@@ -9,6 +9,9 @@
 --     numbers: forward where you look, Space up, C down, and it never sets you down (at your feet
 --     it lifts you again: you're on it till you get off). Sprint held: its Boost, forward along
 --     your look with nothing else held. E (a pad's X, a touch button) gets you off, in the air too.
+--     A run you feel (shared BrawlRides' RIDE_RUN, its Run): past flat out the view widens and
+--     the air rushes louder, by how far toward its Boost the ride is going; a whoosh at the
+--     press; and Shift held from before you got on counts (its press went to your legs).
 --   • Everyone's: the rider's legs are posed on it (astride the broom, a wide stance on the
 --     carpet: the joints' Transform, after the Animator), the carpet's rows ripple, and the sparks,
 --     the glow and the wake go by how fast it's flying and whether Sprint's held (BrawlRideBoost).
@@ -17,6 +20,7 @@ local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local R = require(ReplicatedStorage.Shared.BrawlRides)
@@ -108,6 +112,10 @@ local fastHeld = false -- (Sprint, held while one's flying you)
 local boosting = false -- (...and it's going its Boost, as the server was last told)
 local keysBound = false
 local word: Flight.Step = {} -- (a frame's word to Flight.step)
+local RUN = R.Run -- (how a run feels: shared BrawlRides' RIDE_RUN; nil: as it was)
+local FOV, FOV_RUN = 70, 80 -- (the view's width on your feet, walking and running: client Controls')
+local runK = 0 -- (0..1: how far past flat out toward its Boost the ride's going, smoothed)
+local viewWide = false -- (the view's wider for it, this frame)
 
 local function bodyOf(): (Model?, Humanoid?, BasePart?)
 	local c = player.Character
@@ -164,6 +172,33 @@ local function bindKeys(on: boolean)
 	end)
 end
 
+-- Shift, down on the keyboard right now (and not typed into a box). (RIDE_RUN: one held from
+-- before you got on never came to FAST below as a press: it went to your legs.)
+local function shiftDown(): boolean
+	return UserInputService:GetFocusedTextBox() == nil
+		and (UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift))
+end
+
+-- A run's feel, this frame (RIDE_RUN): the view as wide as the ride's far past flat out, `k`
+-- (0..1 of the way to its Boost), eased; narrow again, and left alone, once it's back.
+local function runView(dt: number, k: number, snap: boolean?)
+	if not RUN then
+		return
+	end
+	runK = if snap then k else runK + (k - runK) * math.min(1, dt * RUN.FovRate)
+	local cam = workspace.CurrentCamera
+	if not cam or (runK <= 0.004 and not viewWide) then
+		return
+	end
+	local C = ctx and ctx.Controls
+	local base = if C ~= nil and typeof(C.isSprinting) == "function" and C.isSprinting() == true then FOV_RUN else FOV
+	viewWide = runK > 0.004
+	if not viewWide then
+		runK = 0
+	end
+	cam.FieldOfView = base + RUN.Fov * runK
+end
+
 local function fly(dt: number)
 	local id = R.on(player)
 	local want = if id then SPECS[id] else nil
@@ -172,16 +207,34 @@ local function fly(dt: number)
 	-- Sprint, held on it: its Boost (everyone's sparks go by the server's word of it).
 	local C = ctx and ctx.Controls
 	local held = fastHeld or (C ~= nil and typeof(C.isSprinting) == "function" and C.isSprinting() == true)
+	if RUN and not held and have ~= nil then
+		held = shiftDown()
+	end
 	local fast = held and have ~= nil and have == want
 	if fast ~= boosting then
 		boosting = fast
 		Net.Request:FireServer("Drive", { career = "BrawlRide", act = "boost", on = fast })
+		local A = ctx and ctx.Audio
+		if fast and RUN and A and typeof(A.play) == "function" then
+			pcall(A.play, "Swing", { Volume = RUN.Whoosh, PlaybackSpeed = RUN.WhooshPitch })
+		end
 	end
 	if have then
-		if have ~= want or not armed() then
+		local ride = if id then R.Rides[id] else nil
+		if have ~= want or not armed() or not ride then
 			Flight.disengage()
-		elseif fast and id then
-			local ride = R.Rides[id]
+			runView(dt, 0, true)
+		elseif RUN then
+			-- (How far past flat out it's going, of the way to its Boost: the view, the wind.)
+			local over = (Flight.velocity().Magnitude - ride.Speed) / math.max(ride.Boost - ride.Speed, 1)
+			runView(dt, math.clamp(over, 0, 1))
+			word.speed, word.ramp, word.lean, word.thrust = nil, nil, nil, nil
+			if fast then
+				word.speed, word.ramp, word.lean, word.thrust = ride.Boost, ride.BoostRamp, ride.BoostLean, true
+			end
+			word.gust, word.gustPitch = RUN.Wind * runK, RUN.WindPitch * runK
+			Flight.step(dt, if fast or runK > 0.004 then word else nil)
+		elseif fast then
 			word.speed, word.ramp, word.lean, word.thrust = ride.Boost, ride.BoostRamp, ride.BoostLean, true
 			Flight.step(dt, word)
 		else
@@ -189,6 +242,7 @@ local function fly(dt: number)
 		end
 		return
 	end
+	runView(dt, 0, true)
 	if not want then
 		return
 	end

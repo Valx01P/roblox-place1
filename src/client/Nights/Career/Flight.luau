@@ -50,6 +50,8 @@ export type Step = {
 	stun: boolean?, -- nothing you hold counts (staggered)
 	coast: boolean?, -- ...and you're carried on the way you were going, as fast as you were (a crash's stagger)
 	tilt: CFrame?, -- your body thrown about by this much more, this frame (a wobble)
+	gust: number?, -- the air past you this much louder, this frame (a ride's run)...
+	gustPitch: number?, -- ...and higher
 }
 
 local player = Players.LocalPlayer
@@ -381,8 +383,8 @@ function Flight.step(dt: number, o: Step?): boolean
 	-- The wind past you.
 	if wind then
 		local k = math.clamp(vel.Magnitude / spec.Speed, 0, 1)
-		wind.Volume = 0.32 * k
-		wind.PlaybackSpeed = 0.3 + 0.25 * k
+		wind.Volume = 0.32 * k + ((o and o.gust) or 0)
+		wind.PlaybackSpeed = 0.3 + 0.25 * k + ((o and o.gustPitch) or 0)
 	end
 	-- Down: at your feet, nothing held (the last seconds: whatever's held), not lifting off.
 	local settled = above <= 0.6 and vel.Y <= 0.5 and t >= liftUntil and (ending or not input)

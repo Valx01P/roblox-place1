@@ -7,7 +7,8 @@
 --   • Its square (a switch: UI/Hotbar.addSwitch, as a pack's): on it at once, wherever you stand
 --     or fall; the square again, or E (a pad's X), and you're off it, in the air too.
 --   • Flown as a pack is (client Career/Flight): forward goes where you look, Space up, C down,
---     Sprint held goes faster. Both hands stay free: every weapon fires from it with its own aim.
+--     Sprint held goes faster (RIDE_RUN: a run you feel). Both hands stay free: every weapon
+--     fires from it with its own aim.
 --   • The broom: fast and twitchy, leans hard into it, and flown into a rival at RamSpeed or more
 --     it's a blow (the brawl's own for a pack: Shared.Brawl.Hit.Pack). The carpet: slower, slow to
 --     wind up, all but level whatever you do: something to stand on and shoot from.
@@ -23,6 +24,14 @@ local Config = require(script.Parent.Config)
 -- the brawl: "brawl mode is way more fun in mid air"). false: no broom and no carpet; a brawl's
 -- hotbar and its fighters as they were (nothing else reads this).
 local BRAWL_RIDES = true
+-- 2026-12-17, the owner: "also the carpet and broomstick should have a shift run mode for the air
+-- to go faster". Shift held on one did go faster before that day (measured: the broom 150 to 210
+-- studs/s, the carpet 105 to 140), with nothing to say so but a few more sparks behind you. So
+-- it's a run you feel: the share a jetpack's rockets add to its speed (110 to 180: so the broom
+-- 245, the carpet 170), the view widens as it gets there and the air past you rushes (Run below),
+-- a whoosh at the press, and Shift already held as you get on counts. false: Shift on a ride as
+-- it was (210 / 140; the view, the wind and the press as they were).
+local RIDE_RUN = true
 
 local R = {
 	On = BRAWL_RIDES and Career.Brawl ~= nil,
@@ -41,7 +50,7 @@ local R = {
 			Ramp = 0.3, -- seconds to full speed
 			Lean = 26, -- degrees the body tips into it, third person (the broom tips with you)...
 			LeanFP = 10, -- ...and first
-			Boost = 210, -- studs/s with Sprint held...
+			Boost = if RIDE_RUN then 245 else 210, -- studs/s with Sprint held...
 			BoostRamp = 0.25, -- ...seconds to get there...
 			BoostLean = 40, -- ...and the lean at it
 			RamSpeed = 70, -- studs/s: into a rival this fast or faster, it's a blow...
@@ -57,11 +66,22 @@ local R = {
 			Ramp = 0.55,
 			Lean = 7,
 			LeanFP = 3,
-			Boost = 140,
+			Boost = if RIDE_RUN then 170 else 140,
 			BoostRamp = 0.45,
 			BoostLean = 11,
 		},
 	},
+	-- How a run feels to its rider (RIDE_RUN; nil: none of it).
+	Run = if RIDE_RUN
+		then {
+			Fov = 14, -- degrees the view widens by at Boost (a run on your feet: 10)...
+			FovRate = 6, -- ...and how fast it gets there and back (1/s)
+			Wind = 0.16, -- the air past you, this much louder at Boost (flat out it's 0.32)...
+			WindPitch = 0.18, -- ...and higher
+			Whoosh = 0.22, -- the whoosh at the press (Sounds.Swing), this loud...
+			WhooshPitch = 0.55, -- ...and pitched down
+		}
+		else nil,
 	Ceiling = Career.Oxygen.Ceiling, -- studs over the ground under you (the oxygen's and the packs')
 }
 
