@@ -320,7 +320,8 @@ end
 -- Dead or cuffed: what was in your bag spills out where you fell (on a heist; otherwise it's
 -- just gone). Safe to call twice: the second finds it empty.
 -- (Shared.Economy's DOWN_KEEPS_BAG, 2026-12-15: a fall no longer comes here: onPlayerDied and the
--- Died hook below, Career/Cops' arrest. Quitting, going back to the lobby and the cult's cell do.)
+-- Died hook below, Career/Cops' arrest. Quitting and going back to the lobby do; the cult's cell
+-- did until 2026-12-16, Career/Creatures' TAKEN_KEEPS_BAG.)
 function Storage.dropBag(player: Player, cf: CFrame?)
 	local b = bags[player]
 	if not b or #b == 0 then

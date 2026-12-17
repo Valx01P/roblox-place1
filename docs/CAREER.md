@@ -7518,3 +7518,9 @@ switch.
   `assets/icons/asset_ids.json`. Studio's bridge has the upload scopes for this experience but
   no approved upload folder, and creating assets on the owner's account needs the owner's
   go-ahead, so nothing was uploaded.
+- **2026-12-16. Taken by the cultists, you keep your loot.** The owner: "also if you get
+  kidnapped by the cultists, you shouldnt lose your loot". Until now the whole bag spilled out
+  where they took you (`Storage.dropBag`) and you woke in the cell with none.
+  `TAKEN_KEEPS_BAG` (server `Career/Creatures`): the bag goes to the cell with you, untouched,
+  as going down already leaves it. Seen in the lead's test window: a full bag of 8, `night
+  career cell take`, the player in the cell with 8 of 8. `false`: as it was.

@@ -129,8 +129,10 @@ Money:
   they begin with. "so they can buy a scooter and a bat".
 - Out of hearts, a player can pay to get back up, in cash or Robux; the fee doubles with each
   paid revive in a job.
-- Going down never empties the loot bag. At 7 AM the bags of players who are up come home with
-  the truck; a player who is out of hearts loses theirs.
+- Going down never empties the loot bag, and neither does being taken by the cultists
+  (2026-12-16: "if you get kidnapped by the cultists, you shouldnt lose your loot"). At 7 AM
+  the bags of players who are up come home with the truck; a player who is out of hearts loses
+  theirs.
 - The brawl (players against players): everything unlocked, endless ammo, no reloads.
 
 Limits on content:

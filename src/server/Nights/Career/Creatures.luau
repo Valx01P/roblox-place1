@@ -4195,6 +4195,11 @@ local cellTake: ((Player) -> CFrame?)? = nil -- (the cell, below: a spot in it, 
 -- wound like a round's (Career/Wounds.shot: it puts them down), and the group walks off and
 -- leaves them bleeding. TAKE_ONCE false: the cell every time, as before.
 local TAKE_ONCE = true
+-- Taken to the cell, you keep your loot (2026-12-16, the owner: "if you get kidnapped by the
+-- cultists, you shouldnt lose your loot"). true: the bag goes to the cell with you, untouched,
+-- as going down already leaves it (Shared.Economy's DOWN_KEEPS_BAG). `false`: as it was: the
+-- whole bag spills out where they took you (Career/Storage.dropBag) and you wake with none.
+local TAKEN_KEEPS_BAG = true
 local CULT_KILL = "Cut down by the cultists"
 local celled: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- taken to the cell
 local freed: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- ...and out of the house since
@@ -4440,7 +4445,7 @@ local function take(p: Player, g: Cult?)
 		local r = rootOf(p)
 		local h = c and c:FindFirstChildOfClass("Humanoid")
 		if c and r and h and h.Health > 0 then
-			local storage = script.Parent:FindFirstChild("Storage")
+			local storage = if TAKEN_KEEPS_BAG then nil else script.Parent:FindFirstChild("Storage")
 			if storage and storage:IsA("ModuleScript") then
 				local ok, S = pcall(require, storage)
 				if ok and type(S) == "table" and type(S.dropBag) == "function" then
