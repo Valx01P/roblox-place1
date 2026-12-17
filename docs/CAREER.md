@@ -8596,3 +8596,20 @@ switch.
     before the weather picker.
   - Not tried: a second real player, by ear, a gamepad, a fighter indoors or in a vehicle at
     the blast.
+- **2026-12-17. The discs fly flat, as a plate thrown (`DISC_FLAT`).** The owner: "when you
+  shoot the discs, they should be horizontal facing towards you, like imagine if you threw a
+  plate". A disc of the disc launcher (DISCS, page 5 of the brawl's hotbar) now lies flat on
+  its way, its face up and its rim to either side, its two bars turning in that face and one
+  ribbon as wide as the disc behind it; it was face on, a wall of light coming at you. What it
+  cuts changed with its shape, so that what you see is what hits: a rival whose middle is
+  within the rim to the side (8 studs, and the body's slack) and within `Flat = 4.5` studs
+  above or below the plate, where it was anyone within the rim any way round. Someone on the
+  ground in its way is cut as before; someone a floor up, or jumping well clear, is now
+  missed. Damage, speed, pace and reach are as they were. The switch is in
+  `src/shared/CareerBrawlWeird.luau`, its own commit: `false` puts the disc face on with the
+  round hit back. Seen by the lead: a disc through the real click path took a stand-in 14
+  studs off from 300 to 235; a disc in flight read on the client with its axis at 0.00, 0.99,
+  0.10 (up, tipped as far as the shot was aimed down from head to chest); from ahead and
+  above a level teal plate over the road with its ribbon back to the gun, and from the
+  shooter's eyes a thin plate through the target's chest; two targets brought down and both
+  kills counted. Console clean. Not seen: a rival above or below a disc missed, by ear.
