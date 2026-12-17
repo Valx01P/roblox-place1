@@ -215,7 +215,11 @@ Money:
   go through, 2026-12-17: "like the jetpack and rotor pack do"; one code path for all four in
   the packs' modules), a car, a moped and an attack helicopter from hotbar squares, and
   turrets to drop (10 a fighter; R with a turret's square in hand takes back all of that
-  kind, 2026-12-17): each its own shared module with one switch.
+  kind, 2026-12-17): each its own shared module with one switch. The turrets' reach and fire
+  rate are right as they are (2026-12-17: "turrets are fine as is, no need to change them").
+- A boost shows on the thing itself (2026-12-17: "some effect for the broom or carpet, like
+  how the jetpack actually has its rockets turn on"): something lights for everyone, and the
+  rider sees it too, in first person as well.
 
 Limits on content:
 
@@ -387,6 +391,15 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   other keys the game binds still work. Put the player somewhere from the server
   (`Character:PivotTo`), and on the scooter hold the throttle and Shift with
   `night career scooter "press gas <s> shift <s> unshift <s> let"`.
+- In first person nothing on your own character is drawn, its particles and trails neither
+  (2026-12-17). An effect the player must see from their own eyes goes on a part of its own
+  under `workspace.CurrentCamera`, moved to the body each frame. Check both views: V or T
+  switches, and a test starts in first person.
+- A `ParticleEmitter` stretched along its flight (`Orientation = VelocityParallel`) wants a
+  negative `Squash`; a positive one lays it across (2026-12-17). A wide `Trail` with
+  `LightEmission = 1` is a white sheet under the bloom: keep it narrow, 0.5 or less.
+- The cover camera (`tools/studio/cover_cam.luau`) steers anything that flies by the view: a
+  rider under a side-on lens flies in circles. Look at a ride from the game's own third person.
 - `assets/CreatorStore.rbxm` is written only by Studio (`tools/studio/rbxm_export.py`); reading
   it with lune is fine.
 - Studio's bridge wants `screen_capture` told whose view it takes (2026-12-16): `studio.py

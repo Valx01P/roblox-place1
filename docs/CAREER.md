@@ -8231,3 +8231,28 @@ switch.
     245 and 170 with a level view, by ear, each switch alone, a gamepad, a live server.
     `RIDE_RUN = false`: 210 and 140, no wider view. `RIDE_RAM = false`: a ride stops at
     everything, as it did.
+- **2026-12-17. A Shift run lights the ride (`RIDE_BLAZE`), and the turrets stay as they
+  are.** The owner, of the run pushed earlier that day: "well ideally when you press shift
+  there's like some effect for the broom or carpet, like how the jetpack actually has its
+  rockets turn on and such". The lead's own change; the switch is in
+  `src/shared/BrawlRides.luau`, its own commit.
+  - While Sprint is held, for everyone who can see the rider: the broom's straw head glows hot
+    and a rocket's flame streams out of its tail, with smoke left behind and an orange streak;
+    the carpet's gold border and middle light up and stardust pours off its back edge between
+    two ribbons. A burst of the ride's sparks and a thump at the press, and a stronger light.
+  - For the rider alone, the air streaks past: thin lines from ahead, round the middle of the
+    view and never in it. The game starts in first person, where the tail is behind you and
+    none of the rest can be seen, so this is what a rider sees of their own run.
+  - Seen by the lead with the real keys in a brawl. The broom, Shift held at 217 studs/s:
+    "blaze emitters 10 (on 10), wakes 1 (on 1), hot parts 18 (neon 18), boost true"; let go,
+    all off and the straw its own colour again. The carpet: "hot parts 28 (neon 28)", off
+    again on release. Pictures in first person (the lines round the view on both rides) and
+    third person (the glowing head and flame; the lit border). Console clean.
+  - What went wrong on the way: the first streak was a white sheet two studs wide (narrower
+    and orange now); the light whited out a pale shirt (turned down); lines put on the ride
+    itself did not draw in first person (they are on a part in the camera).
+  - Not tried: seen from another player's screen, by ear, by day, a gamepad, a slow machine.
+    `RIDE_BLAZE = false`: a run shows as the few more sparks it did.
+  - The turrets: asked whether they should get the brawl guns' longer reach and faster fire,
+    the owner said "nah, turrets are fine as is, no need to change them, they're really good
+    haha". Nothing of theirs changes.
