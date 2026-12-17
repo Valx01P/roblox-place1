@@ -55,6 +55,8 @@ local BLOCKERS = {
 	"BrawlBackAt", -- (fallen: Career/Brawl's)
 }
 local SPARK = "rbxasset://textures/particles/sparkles_main.dds" -- (built in)
+local FIRE = "rbxasset://textures/particles/fire_main.dds" -- (...as these: a jetpack's own)
+local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 
 -- What they look like (original: a plain broom, a plain patterned rug).
 local WOOD = Color3.fromRGB(124, 82, 46)
@@ -224,7 +226,7 @@ local function ribbon(
 	colors: ColorSequence,
 	life: number,
 	flat: boolean
-)
+): Trail
 	local t = Instance.new("Trail")
 	t.Name = "Wake"
 	t.Attachment0 = a
@@ -238,6 +240,28 @@ local function ribbon(
 	t.LightInfluence = 0
 	t.FaceCamera = not flat
 	t.Parent = parent
+	return t
+end
+
+-- A piece of a run's blaze (shared BrawlRides' RIDE_BLAZE), off as built: the client lights it
+-- while its rider holds Sprint.
+local function blaze(parent: Instance, texture: string): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = R.BlazeFlame
+	e.Texture = texture
+	e.Enabled = false
+	e.LightInfluence = 0
+	e.Rotation = NumberRange.new(0, 360)
+	e.Parent = parent
+	return e
+end
+
+local function blazeWake(t: Trail, life: number)
+	t.Name = R.BlazeWake
+	t.Enabled = false
+	t.Lifetime = life
+	t.LightEmission = 0.5 -- (its own colour, not a white sheet under the bloom)
+	t.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) })
 end
 
 local function mark(parent: BasePart, name: string, cf: CFrame): Attachment
@@ -288,7 +312,9 @@ local function buildBroom(): (Model, BasePart)
 			local long = 3.05 - ring * 0.15 + (n % 3) * 0.1
 			local d = Vector3.new(math.sin(fan) * math.cos(round), math.sin(fan) * math.sin(round), math.cos(fan))
 			local cf = head * CFrame.lookAt(Vector3.zero, -d) * CFrame.new(0, 0, long / 2)
-			fix(mount, piece(m, "Straw", Vector3.new(0.17, 0.17, long), cf, STRAW[n % #STRAW + 1], wood))
+			local straw = piece(m, "Straw", Vector3.new(0.17, 0.17, long), cf, STRAW[n % #STRAW + 1], wood)
+			straw:SetAttribute(R.BlazeHot, R.Blaze or nil) -- (a run: the head glows)
+			fix(mount, straw)
 		end
 	end
 	-- Its tail: embers, a warm glow, a streak.
@@ -320,6 +346,68 @@ local function buildBroom(): (Model, BasePart)
 		0.45,
 		false
 	)
+	if R.Blaze then
+		-- A run (RIDE_BLAZE): a flame out of the straw, a dozen studs of it behind the tail at any
+		-- speed (on its part, as a jetpack's), smoke left where it was, and a broad streak.
+		local out = mark(mount, "Burn", tip * CFrame.new(0, 0, 4.4))
+		local flame = blaze(out, FIRE)
+		flame.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 246, 210)),
+			ColorSequenceKeypoint.new(0.3, Color3.fromRGB(255, 176, 64)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(214, 62, 24)),
+		})
+		flame.LightEmission = 0.9
+		flame.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.8),
+			NumberSequenceKeypoint.new(0.3, 2),
+			NumberSequenceKeypoint.new(1, 0.35),
+		})
+		flame.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.05),
+			NumberSequenceKeypoint.new(0.7, 0.35),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		flame.Lifetime = NumberRange.new(0.3, 0.5)
+		flame.Speed = NumberRange.new(26, 34)
+		flame.EmissionDirection = Enum.NormalId.Back
+		flame.SpreadAngle = Vector2.new(8, 8)
+		flame.RotSpeed = NumberRange.new(-140, 140)
+		flame.Rate = 120
+		flame.LockedToPart = true
+		local smoke = blaze(tail, SMOKE)
+		smoke.Color = ColorSequence.new(Color3.fromRGB(186, 178, 168), Color3.fromRGB(92, 88, 86))
+		smoke.LightEmission = 0
+		smoke.LightInfluence = 1
+		smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 4.2) })
+		smoke.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.55),
+			NumberSequenceKeypoint.new(0.6, 0.8),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		smoke.Lifetime = NumberRange.new(1.1, 1.8)
+		smoke.Speed = NumberRange.new(8, 14)
+		smoke.Drag = 2.2
+		smoke.EmissionDirection = Enum.NormalId.Back
+		smoke.SpreadAngle = Vector2.new(14, 14)
+		smoke.RotSpeed = NumberRange.new(-50, 50)
+		smoke.Acceleration = Vector3.new(0, 2, 0)
+		smoke.Rate = 70
+		blazeWake(
+			ribbon(
+				mount,
+				mark(mount, "BlazeA", tip * CFrame.new(0, 0.5, 5.6)),
+				mark(mount, "BlazeB", tip * CFrame.new(0, -0.5, 5.6)),
+				ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 190, 80)),
+					ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 120, 36)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(170, 36, 16)),
+				}),
+				0.9,
+				false
+			),
+			0.9
+		)
+	end
 	return m, mount
 end
 
@@ -350,13 +438,17 @@ local function buildCarpet(): (Model, BasePart)
 		joint.Parent = strip
 		for _, side in { -1, 1 } do
 			local edge = Vector3.new(0.34, THICK + 0.04, row + 0.02)
-			fix(strip, piece(m, "Edge", edge, at * CFrame.new(side * (WIDE / 2 - 0.17), 0, 0), GOLD, cloth))
+			local gold = piece(m, "Edge", edge, at * CFrame.new(side * (WIDE / 2 - 0.17), 0, 0), GOLD, cloth)
+			gold:SetAttribute(R.BlazeHot, R.Blaze or nil) -- (a run: its gold lights up)
+			fix(strip, gold)
 		end
 		local last = i == 1 or i == ROWS
 		if last then
 			local out = if i == 1 then -1 else 1
 			local band = Vector3.new(WIDE - 0.68, THICK + 0.04, 0.34)
-			fix(strip, piece(m, "End", band, at * CFrame.new(0, 0, out * (row / 2 - 0.17)), GOLD, cloth))
+			local gold = piece(m, "End", band, at * CFrame.new(0, 0, out * (row / 2 - 0.17)), GOLD, cloth)
+			gold:SetAttribute(R.BlazeHot, R.Blaze or nil)
+			fix(strip, gold)
 			for k = 1, 9 do
 				local x = -WIDE / 2 + (k - 0.5) * WIDE / 9
 				local tassel = piece(
@@ -377,7 +469,9 @@ local function buildCarpet(): (Model, BasePart)
 				fix(strip, piece(m, "Figure", Vector3.new(w, THICK + 0.03, row + 0.02), at, NAVY, cloth))
 			end
 			if w > 1.7 then
-				fix(strip, piece(m, "Heart", Vector3.new(w - 1.4, THICK + 0.06, row + 0.02), at, GOLD, cloth))
+				local gold = piece(m, "Heart", Vector3.new(w - 1.4, THICK + 0.06, row + 0.02), at, GOLD, cloth)
+				gold:SetAttribute(R.BlazeHot, R.Blaze or nil)
+				fix(strip, gold)
 			end
 		end
 		if i % 3 == 0 then
@@ -397,6 +491,44 @@ local function buildCarpet(): (Model, BasePart)
 				0.35,
 				true
 			)
+			if R.Blaze then
+				-- A run (RIDE_BLAZE): stardust off the whole back edge, left glittering where the
+				-- carpet was, between a tall ribbon from each back corner.
+				local dust = blaze(strip, SPARK)
+				dust.Color = shimmer
+				dust.LightEmission = 1
+				dust.Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.3),
+					NumberSequenceKeypoint.new(0.5, 0.8),
+					NumberSequenceKeypoint.new(1, 0),
+				})
+				dust.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+				dust.Lifetime = NumberRange.new(0.7, 1.3)
+				dust.Speed = NumberRange.new(6, 14)
+				dust.Drag = 1.5
+				dust.EmissionDirection = Enum.NormalId.Back
+				dust.SpreadAngle = Vector2.new(24, 24)
+				dust.RotSpeed = NumberRange.new(-160, 160)
+				dust.Acceleration = Vector3.new(0, -3, 0)
+				dust.Rate = 150
+				for _, side in { -1, 1 } do
+					local x = side * (WIDE / 2 - 0.2)
+					blazeWake(
+						ribbon(
+							strip,
+							mark(strip, "BlazeA", CFrame.new(x, 0.45, row / 2)),
+							mark(strip, "BlazeB", CFrame.new(x, -0.45, row / 2)),
+							shimmer,
+							1.1,
+							false
+						),
+						1.1
+					)
+				end
+			end
 		end
 	end
 	local under = mark(mount, "Tail", CFrame.new(0, -0.8, 0))

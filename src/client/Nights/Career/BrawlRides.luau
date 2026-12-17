@@ -20,6 +20,9 @@
 --   • Everyone's: the rider's legs are posed on it (astride the broom, a wide stance on the
 --     carpet: the joints' Transform, after the Animator), the carpet's rows ripple, and the sparks,
 --     the glow and the wake go by how fast it's flying and whether Sprint's held (BrawlRideBoost).
+--     A run lights it (shared BrawlRides' RIDE_BLAZE: the pieces the server built off): the
+--     broom's flame, smoke and streak, the carpet's stardust and ribbons, the parts marked Hot
+--     glowing, a hotter light; and at the press a burst of its sparks and a thump for those near.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -101,6 +104,11 @@ type View = {
 	count: number,
 	sparks: { ParticleEmitter },
 	glow: PointLight?,
+	range: number, -- (the glow's reach as built)
+	blaze: { ParticleEmitter | Trail }, -- a run's pieces (RIDE_BLAZE): lit while Sprint's held...
+	rush: BasePart?, -- ...your own ride's: what carries the air's lines (in the camera, at your root)
+	hot: { { part: BasePart, color: Color3, material: Enum.Material } }, -- ...and what glows with them
+	lit: boolean, -- (they're on, as last set)
 	joints: { [string]: any }, -- (the rider's own: hips, knees, ankles, waist; Motor6D | AnimationConstraint)
 	parts: { BasePart },
 	phase: number,
@@ -119,6 +127,34 @@ local boosting = false -- (...and it's going its Boost, as the server was last t
 local keysBound = false
 local word: Flight.Step = {} -- (a frame's word to Flight.step)
 local RUN = R.Run -- (how a run feels: shared BrawlRides' RIDE_RUN; nil: as it was)
+-- A run, seen (RIDE_BLAZE): what its Hot parts turn, the sparks thrown at the press, the light.
+local BLAZE_HOT: { [string]: Color3 } = {
+	Broom = Color3.fromRGB(255, 170, 72),
+	Carpet = Color3.fromRGB(255, 220, 128),
+}
+local BLAZE_BURST = 26 -- sparks from each of its emitters at the press
+local BLAZE_GLOW = 1 -- the light's brightness more with it lit (a run's sparks alone: 0.9)...
+local BLAZE_REACH = 1.5 -- ...and its reach, times (more, and a pale shirt on the broom whites out)
+-- ...and out of the rider's own eyes, where the tail is behind you (first person: nothing of it
+-- to see): the air streaking past, thin lines from ahead, round the middle of the view and never
+-- in it. Yours only: nobody else's ride has them.
+local RUSH = {
+	Count = 8, -- emitters, in a ring round your line of flight...
+	Ahead = 18, -- ...this many studs ahead of you...
+	Wide = 5.5, -- ...this far out to the sides...
+	Tall = 3.6, -- ...and up and down, about your eyes
+	Eyes = 1.5, -- (studs over the root)
+	Rate = 15, -- lines a second from each
+	Speed = NumberRange.new(150, 200), -- studs/s, past you
+	Life = NumberRange.new(0.16, 0.24),
+	Size = 1.1, -- (squashed thin: a line some five studs long...
+	Squash = -2.2, -- ...along the way it goes; seen 2026-12-17: over zero they lie across it)
+	Colors = {
+		Broom = ColorSequence.new(Color3.fromRGB(255, 240, 200), Color3.fromRGB(255, 170, 80)),
+		Carpet = ColorSequence.new(Color3.fromRGB(255, 232, 170), Color3.fromRGB(190, 140, 255)),
+	},
+}
+local BLAZE_EARSHOT = 260 -- studs: the thump at the press is played for a camera this near
 local FOV, FOV_RUN = 70, 80 -- (the view's width on your feet, walking and running: client Controls')
 local runK = 0 -- (0..1: how far past flat out toward its Boost the ride's going, smoothed)
 local viewWide = false -- (the view's wider for it, this frame)
@@ -310,6 +346,9 @@ local function drop(p: Player)
 		return
 	end
 	views[p] = nil
+	if v.rush then
+		v.rush:Destroy()
+	end
 	for _, j in v.joints do
 		if j.Parent then
 			j.Transform = CFrame.identity -- (their legs are the Animator's again)
@@ -353,6 +392,10 @@ local function bind(model: Model, char: Model): View?
 		rows = {},
 		count = 0,
 		sparks = {},
+		range = 0,
+		blaze = {},
+		hot = {},
+		lit = false,
 		joints = {},
 		parts = {},
 		phase = math.random() * 6,
@@ -371,9 +414,64 @@ local function bind(model: Model, char: Model): View?
 			table.insert(v.sparks, d)
 		elseif d:IsA("PointLight") and d.Name == "Glow" then
 			v.glow = d
+			v.range = d.Range
+		elseif (d:IsA("ParticleEmitter") and d.Name == R.BlazeFlame) or (d:IsA("Trail") and d.Name == R.BlazeWake) then
+			table.insert(v.blaze, d)
 		elseif d:IsA("BasePart") and d ~= mount then
 			table.insert(v.parts, d)
+			if d:GetAttribute(R.BlazeHot) == true then
+				table.insert(v.hot, { part = d, color = d.Color, material = d.Material })
+			end
 		end
+	end
+	-- Your own, with RIDE_BLAZE: the air's lines, lit with the rest. On a part of their own in the
+	-- camera, kept at your root (ownView): in first person nothing on your own body is drawn, its
+	-- particles neither (seen 2026-12-17: on the Mount they showed in third person only).
+	local root = v.root
+	local cam = workspace.CurrentCamera
+	if R.Blaze and char == player.Character and root and cam then
+		local carry = Instance.new("Part")
+		carry.Name = "BrawlRideRush"
+		carry.Size = Vector3.one
+		carry.Transparency = 1
+		carry.Anchored = true
+		carry.CanCollide = false
+		carry.CanQuery = false
+		carry.CanTouch = false
+		carry.CastShadow = false
+		carry.CFrame = root.CFrame
+		for i = 1, RUSH.Count do
+			local a = (i - 0.5) / RUSH.Count * math.pi * 2
+			local at = Instance.new("Attachment")
+			at.Name = "Rush"
+			at.CFrame = CFrame.new(math.cos(a) * RUSH.Wide, RUSH.Eyes + math.sin(a) * RUSH.Tall, -RUSH.Ahead)
+			local e = Instance.new("ParticleEmitter")
+			e.Name = R.BlazeFlame
+			e.Enabled = false
+			e.Color = RUSH.Colors[id] or RUSH.Colors.Broom
+			e.LightEmission = 1
+			e.LightInfluence = 0
+			e.Size = NumberSequence.new(RUSH.Size)
+			e.Squash = NumberSequence.new(RUSH.Squash)
+			e.Orientation = Enum.ParticleOrientation.VelocityParallel
+			e.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.15, 0.35),
+				NumberSequenceKeypoint.new(0.8, 0.45),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			e.Lifetime = RUSH.Life
+			e.Speed = RUSH.Speed
+			e.EmissionDirection = Enum.NormalId.Back
+			e.SpreadAngle = Vector2.new(3, 3)
+			e.Rate = RUSH.Rate
+			e.LockedToPart = true
+			e.Parent = at
+			at.Parent = carry
+			table.insert(v.blaze, e)
+		end
+		carry.Parent = cam
+		v.rush = carry
 	end
 	local want = POSES[id]
 	for _, d in char:GetDescendants() do
@@ -399,8 +497,39 @@ local function viewStep(v: View, p: Player, dt: number)
 	for _, e in v.sparks do
 		e.Rate = rate
 	end
+	-- A run lights it (RIDE_BLAZE): the pieces built off come on, what's marked Hot glows, and at
+	-- the press its sparks burst and it thumps.
+	local lit = fast and R.Blaze
+	if lit ~= v.lit then
+		v.lit = lit
+		for _, e in v.blaze do
+			e.Enabled = lit
+		end
+		local hot = BLAZE_HOT[v.id]
+		for _, h in v.hot do
+			h.part.Material = if lit then Enum.Material.Neon else h.material
+			h.part.Color = if lit and hot then hot else h.color
+		end
+		if lit then
+			for _, e in v.sparks do
+				e:Emit(BLAZE_BURST)
+			end
+			local cam = workspace.CurrentCamera
+			local A = ctx and ctx.Audio
+			local near = cam ~= nil and (v.mount.Position - cam.CFrame.Position).Magnitude < BLAZE_EARSHOT
+			if near and A and typeof(A.playAt) == "function" then
+				pcall(A.playAt, "CareerPackBurst", v.mount, {
+					Volume = if p == player then 0.26 else 0.45,
+					PlaybackSpeed = if carpet then 2.3 else 1.5,
+					RollOffMinDistance = 12,
+					RollOffMaxDistance = 220,
+				})
+			end
+		end
+	end
 	if v.glow then
-		v.glow.Brightness = 0.6 + 1.1 * math.min(v.k, 1) + (if fast then 0.9 else 0)
+		v.glow.Brightness = 0.6 + 1.1 * math.min(v.k, 1) + (if lit then BLAZE_GLOW elseif fast then 0.9 else 0)
+		v.glow.Range = v.range * (if lit then BLAZE_REACH else 1)
 	end
 	-- A carpet's rows: a wave down it, front to back, quicker and deeper the faster it goes, and
 	-- least under the rider's feet.
@@ -455,6 +584,9 @@ local function ownView()
 		if part.LocalTransparencyModifier ~= 0 then
 			part.LocalTransparencyModifier = 0
 		end
+	end
+	if v.rush and v.root and v.root.Parent then
+		v.rush.CFrame = v.root.CFrame -- (the air's lines: from ahead of you, wherever you face)
 	end
 end
 

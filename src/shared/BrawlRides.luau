@@ -42,11 +42,26 @@ local RIDE_RUN = true
 -- look ahead; Shared.Nights.Career's PackCrash). false: a ride breaks nothing: whatever you fly
 -- into stops you, as it did.
 local RIDE_RAM = true
+-- 2026-12-17, the owner: "well ideally when you press shift there's like some effect for the
+-- broom or carpet, like how the jetpack actually has its rockets turn on and such". A run showed
+-- on the ride itself only as more of the same sparks. So with Sprint held a ride lights (server
+-- Career/BrawlRides builds the pieces off, client Career/BrawlRides lights them, for everyone,
+-- by BrawlRideBoost): the broom's straw glows hot and a long flame streams out of its tail, with
+-- smoke left behind it; the carpet's gold lights up and stardust pours off its back edge between
+-- two long ribbons; a burst of sparks and a thump at the press, and a hotter light on both.
+-- false: a run's sparks as they were. (A part of the run: nothing of it with RIDE_RUN off.)
+local RIDE_BLAZE = true
 
 local R = {
 	On = BRAWL_RIDES and Career.Brawl ~= nil,
 	Attr = "BrawlRide", -- player attribute: the id of the ride you're on (the server's)
 	Boost = "BrawlRideBoost", -- ...true while its rider holds Sprint (everyone's sparks)
+	-- A run lights the ride (RIDE_BLAZE): what the server names the pieces it builds off, for the
+	-- client to light. false: none built, none lit.
+	Blaze = RIDE_RUN and RIDE_BLAZE,
+	BlazeFlame = "Blaze", -- a ParticleEmitter that's on while its rider holds Sprint...
+	BlazeWake = "BlazeWake", -- ...a Trail that is...
+	BlazeHot = "Hot", -- ...and a part's attribute (true): it glows (Neon, the ride's hot colour)
 	Denied = "BrawlRideDenied", -- ...a count of the presses refused (the square's blink)
 	Worn = "BrawlRideWorn", -- the model in your character (attribute Ride: its id)
 	Order = { "Broom", "Carpet" },
