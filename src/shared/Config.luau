@@ -178,6 +178,41 @@ Config.Dodge = {
 	Duck = 0.85, -- your own view in first person: how deep the body squats and the eye ducks with it (this: about a stud; 0: not at all). No turn
 }
 
+-- Where the others are, and a map --------------------------------------------
+-- 2026-12-16, the owner: "in brawl mode we should have some indicator where the other players
+-- are, same with regular mode, so if a teammate dies we know where to go to pick them up, maybe
+-- you can add a mini map or map as well by pressing m that also shows where other players are at
+-- too and a mini map hud, some ideas", and the same day: "also make it so you can go to the truck
+-- and see a marker for that". Four parts, a switch each; with all four `false` the game is
+-- exactly as it was.
+--
+-- The others' marks (client Career/Crew): in the career mode everyone else in your session has
+-- a mark on screen: a small one over their head while they're in view and an arrow at the
+-- screen's edge, with how far, while they aren't. The crew's are pale blue; one who's down and
+-- can be patched up is a red cross that pulses, with how long they have; one who's dead or out
+-- of hearts a grey ×. In a town brawl the others are rivals, and red.
+-- `false`: no marks, as it was.
+Config.PlayerMarks = true
+-- The truck's mark (client Career/Crew): on a job the crew's truck has a mark of the same kind,
+-- warm: a small one over it while it's in view and an arrow at the screen's edge, TRUCK and how
+-- far, while it isn't. Not at base camp, where the truck is beside you, and not in a town brawl,
+-- which has nothing to load. It takes the place of the faint dot the truck had (client
+-- UI/Markers, the job's "where to go" marker).
+-- `false`: no such mark, and the truck has its faint dot again, as it was.
+Config.TruckMark = true
+-- The minimap (client Career/Map): a small map in the screen's top left corner, north at the
+-- top: the town's roads and the buildings' outlines, you (an arrow, the way you look), the
+-- others and the truck. A click or a tap on it opens the big one. Nothing of what a job is
+-- about finding out is on it: no loot, nobody who lives, guards, patrols or hunts there.
+-- `false`: no minimap, the corner as it was.
+Config.MiniMap = true
+-- The big map (client Career/Map): M (a pad's View button, a tap on the minimap; a MAP chip in
+-- its corner on a touch screen when the minimap's off) opens the same map large, in the middle
+-- of the screen, with the roads' names; the same again shuts it. You go on moving under it.
+-- M was the police music's key (client Career/Heat): that's N while this is on.
+-- `false`: no big map and no key for it, and M is the police music's again.
+Config.BigMap = true
+
 -- Flashlight -----------------------------------------------------------------
 Config.BatteryMax = 100
 Config.WindRatePerSec = 10 -- battery % gained per second while holding B (loud: batteries beat it)

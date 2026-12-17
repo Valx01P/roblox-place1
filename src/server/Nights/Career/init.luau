@@ -30,6 +30,7 @@
 --   Mask         the monster mask, worn on your face and switched on and off (MaskLooks: what it looks like; client Career/Mask)
 --   Body         fall damage, the body upgrades' effects (Recovery, Conditioning), the headlamp
 --   Revive       the revive fee: out of hearts on a job, back up for cash or Robux; the truck's wait with everybody out
+--   TownMap      the town's roads and buildings as the map on screen draws them (client Career/Map, Career/Crew)
 --
 -- The parts are loaded defensively, in that order (PARTS): a missing or broken one is skipped
 -- with a warning, and the rest still runs. Each may export any of these (all optional, all
@@ -128,6 +129,12 @@ if Shared.Mask then
 end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
+end
+-- (The map on screen and the others' marks, 2026-12-16: Config.MiniMap, BigMap, PlayerMarks,
+-- TruckMark. Listed only while one of them is on: the town's picture for the clients (GameState
+-- CareerMap), and `night career map`. It changes nothing in play.)
+if Config.MiniMap or Config.BigMap or Config.PlayerMarks or Config.TruckMark then
+	table.insert(PARTS, "TownMap")
 end
 -- (Nothing of the game's: `night career perf`, the server's counters. It runs only when asked.)
 table.insert(PARTS, "Perf")

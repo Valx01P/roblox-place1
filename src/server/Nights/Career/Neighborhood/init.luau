@@ -2750,6 +2750,9 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 	end
 	out.Ground = G
 	out.Bounds = { min = W(PLAY.x0, G - 20, PLAY.z0), max = W(PLAY.x1, G + 200, PLAY.z1) }
+	-- The plan itself (Layout's, pure data: local coordinates), for the map on screen: its roads,
+	-- turning circles and park (Career/TownMap; Config.MiniMap, Config.BigMap).
+	out.Plan = plan
 
 	-- For the client (World): the open town (street grade: the lots, plots, park and the lit
 	-- roads' corridors), base camp. The seed too.
