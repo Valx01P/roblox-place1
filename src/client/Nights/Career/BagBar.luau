@@ -7,6 +7,8 @@
 --     chip's twin, B in its key cap, "3/8" under it). B, or a click or a tap on the chip, turns
 --     the squares over to the bag: one square a slot, what each thing is worth under its picture
 --     (its own model, Career/LootView), the empty slots dim. B again, or the page key, goes back.
+--   • (KEYS_SELECT, 2026-12-16: a full square's key only marks it, and X takes the marked thing
+--     out; a click or a tap on a square is as below.)
 --   • A full square's key (1 to 0), or a click or a tap on it, takes that thing out of the bag
 --     and into your hands ("Drive" { career = "BagTake", loot = index, name }), to be thrown
 --     (right-click) or set down (the click): into the truck, one at a time. The rest move up a
@@ -31,6 +33,19 @@ local Truck = require(ReplicatedStorage.Shared.CareerTruck)
 local LootView = require(script.Parent.LootView)
 
 local BagBar = {}
+
+-- A square's key marks it; another key takes it out (2026-12-16, the owner: "when we have the b
+-- to the bag, and we select an item with the 1-0, then it shouldnt drop them, but if we press
+-- uhh, some key, it should drop it, like some generic key"). true: with the bag on the squares a
+-- key 1 to 0 marks its square (gold, "X DROP" in its corner; the same key again unmarks it) and
+-- nothing leaves the bag. X (DROP_KEY: the key that already drops the gear in your hands, client
+-- Career/Inventory) takes the marked thing out into your hands, as the square's key used to, to
+-- be set down or thrown; the mark stays on that square for the next thing. A click or a tap on
+-- a square still takes it out at once, and a pad is as it was (the bumpers mark, R2 takes).
+-- `false`: a square's key takes its thing out at once, as it was.
+local KEYS_SELECT = true
+local DROP_KEY = Enum.KeyCode.X
+local DROP_ACTION = "CareerBagDrop"
 
 local KEY = Enum.KeyCode.B
 local PAD = Enum.KeyCode.DPadRight
@@ -188,7 +203,21 @@ function BagBar.init(ctx_: any)
 		end,
 		draw = draw,
 		pick = pick,
+		select = KEYS_SELECT,
+		markBadge = "X DROP",
 	})
+	if KEYS_SELECT then
+		-- (over client Career/Inventory's X, which drops the gear in your hands: with a square
+		-- marked the key is the bag's, and otherwise it goes by to that)
+		ContextActionService:BindActionAtPriority(DROP_ACTION, function(_, state: Enum.UserInputState)
+			local mark = if state == Enum.UserInputState.Begin then Hotbar.sideMark() else nil
+			if not mark then
+				return Enum.ContextActionResult.Pass
+			end
+			pick(mark)
+			return Enum.ContextActionResult.Sink
+		end, false, PRIORITY, DROP_KEY)
+	end
 	-- (a pad's Use with the bag up and a square marked: that one, after Carry's own say)
 	Hotbar.addIntercept(function(repeated: boolean): boolean
 		local mark = Hotbar.sideMark()

@@ -102,6 +102,10 @@ end
 --                                squares there are (the rest stand empty)
 --   draw = (image, Square?)      a square's picture into its ImageLabel (nil: none)
 --   pick = (index) -> ()         a full square's key, or a click or a tap on it
+--   select = boolean?            true: a full square's key only marks it (gold, Hotbar.sideMark();
+--                                the key again unmarks it) and the side takes the marked one out on
+--                                a key of its own; a click or a tap on a square still picks it
+--   markBadge = string?          with `select`: what the marked square says in its corner ("X DROP")
 -- } with Square = { name: string, badge: string?, color: Color3? }.
 -- Hotbar.side() is the chip's press (on; a second page of it if it has one; off) and
 -- Hotbar.side(true | false) sets it; Hotbar.sideOn() asks. While it's on the squares are the
@@ -137,7 +141,17 @@ function Hotbar.sideOn(): boolean
 	return side.on
 end
 function Hotbar.sideMark(): number?
-	return if side.on then side.mark else nil
+	if not side.on or not side.mark or not side.def then
+		return nil
+	end
+	-- (a thing's gone from the squares since: the mark's on the last full one, or nowhere)
+	local n = #(side.def.squares())
+	if n == 0 then
+		side.mark = nil
+	elseif side.mark > n then
+		side.mark = n
+	end
+	return side.mark
 end
 function Hotbar.sideBlink(index: number)
 	side.blink[index] = os.clock()
@@ -598,9 +612,19 @@ function Hotbar.press(item: string)
 	end
 end
 
-local function pick(index: number)
+-- `byKey`: the square's own key, not a click or a tap on it (a side with `select` only marks then).
+local function pick(index: number, byKey: boolean?)
 	if side.on and side.def then
-		side.def.pick((side.page - 1) * PAGE_SIZE + index) -- (the side's squares: its own to answer)
+		local at = (side.page - 1) * PAGE_SIZE + index
+		if byKey and side.def.select then
+			local list = side.def.squares()
+			if list[at] then
+				side.mark = if side.mark == at then nil else at
+				deps.Audio.play("Click", { Volume = 0.2, PlaybackSpeed = 1.2 })
+			end
+			return
+		end
+		side.def.pick(at) -- (the side's squares: its own to answer)
 		return
 	end
 	local list = layout()
@@ -899,8 +923,9 @@ local function sideRefresh(): boolean
 		local marked = sq ~= nil and side.mark == at
 		s.button.Visible = i <= shown
 		s.shade.Visible = false
-		s.badge.Text = (sq and sq.badge) or ""
-		s.badge.TextColor3 = C.Muted
+		local hint = if marked and def.select then def.markBadge else nil
+		s.badge.Text = hint or (sq and sq.badge) or ""
+		s.badge.TextColor3 = if hint then GOLD else C.Muted
 		ItemView.set(s.image, nil)
 		s.image.Image = ""
 		s.image.ImageTransparency = 0
@@ -914,6 +939,7 @@ local function sideRefresh(): boolean
 		s.button.BackgroundColor3 = if marked then C.PanelLight else C.Panel
 		s.button.BackgroundTransparency = if sq then 0.15 else 0.55
 		s.key.TextColor3 = if marked then GOLD else C.Muted
+		s.key.Visible = hint == nil -- (the marked square's corner says its key instead: "X DROP")
 		s.scale.Scale = if marked then 1.08 else 1
 	end
 	return true
@@ -1074,6 +1100,7 @@ local function refresh()
 			else C.Muted
 		s.badge.TextColor3 = if owned then TROLL_TEXT else C.Muted
 		s.key.TextColor3 = if on then GOLD elseif lit then SWITCH_ON else C.Muted
+		s.key.Visible = true -- (the side's marked square hides its own)
 		s.scale.Scale = if on then 1.08 else 1
 	end
 end
@@ -1083,7 +1110,7 @@ local function bind()
 		if state == Enum.UserInputState.Begin then
 			local index = table.find(KEYS, input.KeyCode)
 			if index then
-				pick(index)
+				pick(index, true)
 			end
 		end
 		return Enum.ContextActionResult.Sink
@@ -1300,7 +1327,7 @@ function Hotbar.init(dependencies)
 			end)
 		elseif tonumber(a) then
 			local n = math.floor(tonumber(a) :: number)
-			pick(if n == 0 then PAGE_SIZE else n)
+			pick(if n == 0 then PAGE_SIZE else n, true)
 		end
 	end)
 	player.CharacterAdded:Connect(function()
