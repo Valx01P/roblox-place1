@@ -67,6 +67,9 @@ Screen and sound:
   wont miss the tab to dodge roll". The list is one table, `KeyList.KEYS` in
   `src/client/UI/KeyList.luau`: a new key, or one that moves, gets its row there in the same
   change. Nothing else on screen lists controls (not the lobby, not the NIGHT SHIFT card).
+- A count over someone knocked out or tied hangs at one height over the floor, wherever the
+  body lies (2026-12-16): "it should always have a fixed height above npcs and not move even
+  if they're on the ground". Anything new that floats over a body that can fall does the same.
 
 Looks:
 
@@ -148,6 +151,14 @@ Money:
   (2026-12-16: "if you get kidnapped by the cultists, you shouldnt lose your loot"). At 7 AM
   the bags of players who are up come home with the truck; a player who is out of hearts loses
   theirs.
+- The crew can end a night early (2026-12-16): at the truck's board, or from the MENU chip (P)
+  wherever they stand. "so players dont have to go to the truck to end the night". It goes
+  home by the 7 AM way, after a notice anyone can call off: one player never takes the rest
+  home on a misclick.
+- The scarecrow field has loot "instead of just an empty field", and its ladder climbs
+  (2026-12-16: "the ladder in the scare crow field has no collision"). The lead's reading, not
+  the owner's words: a place a player walks into holds something, and a thing that looks
+  usable is.
 - The brawl (players against players): everything unlocked, endless ammo, no reloads.
 
 Limits on content:
@@ -199,6 +210,10 @@ Limits on content:
   `mouseButtonUp`, `mouseButtonClick` with `"mouse_button":"left"`, `scrollUp`, `scrollDown`,
   `wait`; an `instance_path` starts with `LocalPlayer.`, `game.` or `Workspace.`). No input at
   the operating-system level and no whole-screen captures: pictures come from `studio.py shot`.
+  A click's x and y are the screen's own (a button's `AbsolutePosition` plus half its size),
+  not a saved picture's. A prompt is worked by the real E key with the thing ahead in the
+  view: a script's `InputHoldBegin` did not fire one. The first-person view can't be turned
+  from the bridge, so stand the player where the thing lies along the camera's look.
 - Keep Studio processes few (six at once was the working limit on one machine), and close a
   test window when its job is done. Close only a process you started, by its own id.
 - Judge lighting with Studio's Quality Level at 21 (`README.md`).

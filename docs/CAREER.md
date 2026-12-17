@@ -7627,3 +7627,78 @@ switch.
   flight with every piece in its place on the ball (before the fix: 4,344 studs off);
   console clean. Not looked at: the smoke bomb and the bottle in flight (the same fix).
   `false`: the old look.
+- **2026-12-16. End the night early: at the truck's board, or from a menu wherever you stand.**
+  The owner: "also add a way to reset the night", "also you can end the night early if you
+  want by going to the truck and leaving on the bulletin board", and later "also so players
+  dont have to go to the truck to end the night, make it so there's some way or thing they
+  can click to see the options, so they can end the night from some menu pop up". (A friend
+  out of hearts on a first night could do nothing until 7 AM.) Built by a background agent
+  in server and client `Career/Session`:
+  - `END_EARLY`: on a job the board in the truck reads "End the night" (E held 0.6 s).
+    Whoever is on their feet is asked once, "END THE NIGHT?" with what comes home and what is
+    lost (HEAD HOME / NOT YET). HEAD HOME gives the whole crew the 8-second notice that
+    picking a job gives ("Heading home in 7" where the clock is, who did it in the feed); the
+    board then reads "Call it off" and anyone on their feet stops it. Nobody does: the truck
+    goes home by the 7 AM way, nothing of its own: the load and the bags of whoever is up
+    come home, whoever is out of hearts loses their bag, everyone is on their feet at base
+    camp with their hearts back, and the board picks the next job. Anyone in the crew may
+    ask, not only the host: the host may be the one lying out there.
+  - `END_MENU`: a MENU chip in the bottom right corner (a click, a tap, **P**, a pad's
+    Select) opens a small pop-up, END THE NIGHT / KEEP PLAYING. It asks the same question and
+    gives the same notice, with no walk to the board, and during the notice anyone stops it
+    from the menu too. So one of several can't take the rest home on a misclick: two presses
+    to ask, then a notice everybody sees and anybody stops; and whoever's notice somebody
+    else called off waits 20 seconds before asking again. Someone down or out of hearts is
+    told that somebody on their feet has to call it. In a town brawl the menu ends the brawl
+    (the board stays off there). P has its row in the controls list.
+  - Seen in the lead's test window: the MENU chip and "P menu · end the night" in the list;
+    P opened the pop-up; END THE NIGHT asked the question; HEAD HOME, 120 studs from the
+    truck with a full bag: "Heading home in 7", "The truck heads home in 8 seconds. The board
+    or the menu calls it off.", then base camp, 3 of 3 hearts, on my feet, no chip at base.
+    Console clean. The agent saw the board's prompt, the calling off and the wait after it.
+    Not tried by the lead: the board's own prompt, a brawl ended from the menu, two players,
+    a pad or a phone, the switches off. `END_MENU = false`: the board only; `END_EARLY =
+    false`: neither, the board on a job as it was.
+- **2026-12-16. The knock-out and zip-tie countdown: large, at one height over the floor.**
+  The owner: "when an npc is zip tied or knocked out with a bat, the time they are knocked
+  out, the number, should be floating directly above them in a more obvious way, like on
+  their body", and after the first try: "I STILL DONT LIKE KNOCK OUT NUMBER TIME FOR THE NPCS
+  / ZIP TIE TIME, IT JUST HOVERS ABOVE THEIR HEADS AND THAT LOOKS FINE UNTIL THEY'RE ON THE
+  GROUND AND THE MODAL IS ON THE FLOOR WITH THEM AND PLAYERS CANT SEE IT, IT SHOULD ALWAYS
+  HAVE A FIXED HEIGHT ABOVE NPCS AND NOT MOVE EVEN IF THEY'RE ON THE GROUND", "or whatever
+  makes sense there". Built by the same agent, `BIG_TIMERS` in client `WakeTimers`: the
+  count is a dark plate 3.4 by 1.75 studs with the number and the line that runs out, and it
+  belongs to no part of the body. Its middle is 6.5 studs straight up from the floor under
+  them (the floor they are on: a stair, a bed, an upstairs floor), where it would be over
+  the head of someone standing, and the same place whether they stand, sit tied or lie flat.
+  It never tilts, sinks or swings with a body that falls, and follows them if they are
+  moved. Up close it is made smaller so it is never a wall across the screen, far off larger
+  so it still reads; under a low ceiling it comes down to hang beneath it. Seen by the lead:
+  a resident knocked out on a bedroom floor with "15" on its plate well above them, at
+  standing head height (picture); the agent's pictures of one tied, one upstairs and one
+  outdoors. Console clean. `false`: the small number over the body, as it was.
+  - The agent's own addition, `STAGGER_SHOWN` in `src/server/Bystanders.luau`: a bat's first
+    blow only knocks someone over (a resident 2.4 s, a guard 2 s), and that fall carried no
+    number. A fall of 2 seconds or more now shows its count. `math.huge`: as it was.
+- **2026-12-16. The field: the ladder is climbed, and there is loot.** The owner: "also the
+  ladder in the scare crow field has no collision, it'd be nice if there was some loot there
+  as well though", "instead of just an empty field". Built by a background agent:
+  - `LADDER_CLIMBS` (server `Career/Neighborhood/Field`, client `Career/Ladders`): the
+    lean-to's ladder leans on the roof's edge with its rails standing over it, and a player
+    climbs it onto the roof and down again. The ladder you see is still trim; each player's
+    own screen stands an unseen truss where the server marks it, so only players climb it:
+    no creature, officer or resident meets it, paths ignore it and a car goes through it as
+    before. `false`: the old ladder, walked through.
+  - `FIELD_LOOT` (the same file; `Career/LootPlaces`' Farm rules, `Career/Loot`'s
+    `TIER.Farm`): eleven spots, each filled nine times in ten: a cash box always and maybe a
+    tool on the roof, farm things on the bales, the tyre and the floor of the lean-to, one
+    thing each on the hay trailer, by the old car, at the scarecrow's foot and under the
+    lone tree. About ten pieces and $850, what an ordinary home holds, a third of it the
+    box. With the ladder off nothing is laid on the roof. `false`: an empty field.
+  - Seen by the lead: `night career loot "audit Field"`: 11 spots, expected 10 pieces $855,
+    lying 10 pieces $866; the lean-to by day with the ladder, loot on the bales and a cooler
+    on the trailer (picture); a climb from the ground (y 4.8) to the roof (y 16.6) in 2.1 s,
+    with a drill lying up there; a cooler taken with E, into the bag, the audit then 9
+    pieces $835. Console clean. The agent's notes: the climb slips now and then on the lean
+    (14 degrees) and catches again; which things lie in the spots is not the same from one
+    run of a seed to the next (the spots are). Not tried: a pad or a phone on the ladder.
