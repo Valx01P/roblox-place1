@@ -45,6 +45,18 @@ local BRAWL_SUPER_LASER = true
 -- `false`: no such gun: no row, no hotbar square, nothing lent, nothing fired or drawn.
 local BRAWL_SPIRAL_LASER = true
 
+-- 2026-12-17, the owner: "another cool weapon would be like a super gigantic laser, that you have
+-- to charge for 5 seconds and it releases a huge massive width / area lasers, and it can also
+-- destroy buidlings and whatever". An eighth gun, the brawl's alone and lent with the others by
+-- the same rules (GIANT_ROW below): the button held for five seconds charges it, where everyone
+-- can see and hear it coming, and then it lets go one beam thirty studs across and as long as the
+-- town along the aim, for a moment. Every rival inside it is hurt, through walls, and what the
+-- town is made of in its path is broken by the game's own ways of breaking it (server
+-- Career/BrawlGuns, its header: Career/Demolish for the buildings, Career/Ram for what stands in
+-- the street, server/Gun for the cars).
+-- `false`: no such gun: no row, no hotbar square, nothing lent, nothing charged, fired or drawn.
+local BRAWL_GIANT_LASER = true
+
 -- 2026-12-17, the owner: "i feel like all the weapons we made for the brawl mode should also have
 -- much longer range", and then: "stupid long range, like whole map range". Every one of them
 -- reaches right across the town: its reach is the playable box's own diagonal, corner to corner
@@ -99,6 +111,8 @@ local COLORS = {
 	LaserCore = Color3.fromRGB(255, 240, 252), -- ...and its white-hot middle
 	Spiral = Color3.fromRGB(255, 205, 40), -- gold: the spiral laser minigun's three beams...
 	SpiralCore = Color3.fromRGB(255, 250, 222), -- ...and their white-hot middles
+	Giant = Color3.fromRGB(60, 120, 255), -- blue: the giant laser's charge and its beam...
+	GiantCore = Color3.fromRGB(226, 240, 255), -- ...and its white-hot middle
 }
 
 local ROWS: { any } = {
@@ -477,6 +491,100 @@ if BRAWL_AIR_GUNS and BRAWL_GUN_RATE then
 	end
 end
 
+-- BRAWL_GIANT_LASER. ENERGY, one enormous beam after a long charge. (Here, after BRAWL_GUN_RATE's
+-- overlay: nothing of this is a rate to be made faster. The five seconds are the owner's.)
+-- The charge: the button held (its clicks, Cooldown apart, each checked by server/Gun.use) for
+-- ChargeUp seconds by the server's clock. Moving and flying go on as ever. Lose seconds with no
+-- click (the button let go, another weapon taken out, the fighter down) and the charge is lost,
+-- all of it. Every client draws the charge from one player attribute (GiantCharge below: the
+-- server's time it began), and the fighter charging has a bar under their crosshair.
+-- The beam: at ChargeUp it goes off by itself, down the aim of that moment. A fixed line from the
+-- eyes for Range studs, or to the ground if it's pointed at it: nothing else stops it. Start studs
+-- round the line at the gun, opening to Width studs round it Flare studs out and that wide from
+-- there on (`giantRadius`). It lasts Lasts seconds (drawn swelling over Swell and dying away over
+-- Fade after that). Each rival whose body is inside it at any time while it lasts, wall or no
+-- wall, takes Hit.BrawlGiant once: all of it on the line, down to Rim of it at the beam's edge
+-- (looked for every Looks seconds). Never its owner. Then Rest seconds before the next charge
+-- can begin.
+-- What it wrecks, `Wreck` (server Career/BrawlGuns' header says by which of the game's own ways):
+--   Step, Radius, Cap, Force, Volume   the buildings: a blast of Career/Demolish's every Step studs
+--            of the line that has any of a building within the beam (Least parts of one at the
+--            least), Radius studs round, Cap parts at the most, flung Force as hard as a fireball
+--            flings them, heard at Volume of its own level after the first two
+--   Front    studs a second the wrecking runs out along the beam from the gun...
+--   AFrame, Ms, Air, Most, For   ...held to this many blasts a frame, this many milliseconds of
+--            them a frame, none that could put more than Air pieces in the air, Most pieces a beam
+--            and For seconds after it went off (what's left of its path then stands)
+--   Knock    studs a second: what stands in the street is knocked down as by a car going that fast
+--            (PropSlack: studs past the beam's edge that one's middle may be)
+--   Car      what a car, a police car, a pump or the helicopter in it takes (CarSlack: as PropSlack)
+local GIANT_ROW = {
+	Id = "BrawlGiant",
+	Arsenal = "BrawlGiant",
+	HoldAs = "Minigun", -- (at the hip, as the other lasers are)
+	HoldNudge = Vector3.new(0.12, -0.1, 0),
+	Name = "GIANT",
+	Title = "Giant laser",
+	Icon = "🔷",
+	Description = "Hold the button five seconds to charge it, then one beam thirty studs across and as "
+		.. "long as the town: it goes through walls and wrecks what it passes through. Brawl only.",
+	Hint = "Hold click 5 seconds: one giant beam that wrecks buildings", -- (one line: 60 characters at the most)
+	Price = 0,
+	Only = "Career",
+	Unlimited = true,
+	Auto = true,
+	Cooldown = 0.1,
+	Range = 400,
+	ChargeUp = 5,
+	Lose = 0.4,
+	Rest = 2,
+	Width = 15,
+	Start = 2,
+	Flare = 40,
+	Lasts = 1,
+	Swell = 0.12,
+	Fade = 0.4,
+	Looks = 0.1,
+	Rim = 0.5,
+	Wreck = {
+		Step = 18,
+		Radius = 18,
+		Cap = 60,
+		Force = 1.3,
+		Volume = 0.5,
+		Least = 3,
+		Front = 2400,
+		AFrame = 2,
+		Ms = 4,
+		Air = 420,
+		Most = 1500,
+		For = 6,
+		Knock = 90,
+		PropSlack = 2,
+		Car = 150,
+		CarSlack = 4,
+	},
+	Damage = 3,
+	HeadDamage = 3,
+	StunHit = 0.2,
+	Noise = 300,
+	Force = 10,
+	Lift = 5,
+	Length = 2.9,
+	Kick = 3,
+	OwnLight = true,
+}
+if BRAWL_AIR_GUNS and BRAWL_GIANT_LASER then
+	table.insert(ROWS, GIANT_ROW)
+	-- On the beam's line: what five seconds of the super laser held on someone takes, at once.
+	HIT.BrawlGiant = 200
+end
+
+-- How far round its line the giant laser's beam is, `d` studs out from where it starts.
+local function giantRadius(row: any, d: number): number
+	return row.Start + (row.Width - row.Start) * math.clamp(d / row.Flare, 0, 1)
+end
+
 -- BRAWL_GUN_REACH: what's laid over each row. `Far` marks it (the server's and the clients' own
 -- ways of stepping and drawing a far shot go by it). How far each reaches isn't here: `setReach`
 -- below sets it from the map. Until that's known each flies as far as it did (Life: its old
@@ -495,6 +603,7 @@ local FAR: { [string]: any } = {
 	BrawlNapalm = { Far = true, RoundTime = 170 / 420 },
 	BrawlLaser = { Far = true },
 	BrawlSpiral = { Far = true },
+	BrawlGiant = { Far = true },
 }
 local FAR_ON = BRAWL_AIR_GUNS and BRAWL_GUN_REACH
 if FAR_ON then
@@ -733,6 +842,11 @@ return {
 	-- (Which gun a beam that's on is, on its player with LaserOn: a row's id. Only with the
 	-- spiral laser minigun there; without it every beam is the super laser's.)
 	LaserGun = "BrawlLaserGun",
+	-- BRAWL_GIANT_LASER: the eighth gun is there; the attribute on a player while they charge it
+	-- (the server's time the charge began: every client draws the charge by it); its beam's shape.
+	GiantLaser = BRAWL_AIR_GUNS and BRAWL_GIANT_LASER,
+	GiantCharge = "BrawlGiantCharge",
+	giantRadius = giantRadius,
 	aimFrame = aimFrame,
 	spiralRadius = spiralRadius,
 	spiralTurns = spiralTurns,

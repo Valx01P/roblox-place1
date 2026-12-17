@@ -51,6 +51,25 @@
 --                           sparks. One unseen part a beam carries every strand (Beams between
 --                           marks that never move on it): a frame moves that part and each
 --                           strand's last stretch, nothing else.
+--       the giant laser     blue (Shared's BRAWL_GIANT_LASER). THE CHARGE, drawn every frame at the
+--                           gun of whoever has Shared's GiantCharge attribute (the server's time
+--                           their charge began): a white-hot ball in a blue halo that grows over
+--                           the row's ChargeUp, glints falling into it, sparks off it faster and
+--                           faster, a light that grows with it, and a whine that climbs from a low
+--                           hum; it dies away when the attribute goes (with a fizzle, when the
+--                           server says the charge was lost). YOUR OWN is smaller, and you have a
+--                           bar under your crosshair: CHARGING and how far along, FIRING, COOLING
+--                           till the next can begin, CHARGE LOST.
+--                           THE BEAM, off the server's word ("giant": its line): a funnel of
+--                           light from the gun opening to its full width at the row's Flare, and
+--                           from there three tubes the beam's whole length (a white-hot core, the
+--                           colour, a faint glow out to the edge that hurts), bulges racing down
+--                           them, glints streaming along, a flare, sparks and smoke where it ends
+--                           on the ground, a crack and a boom heard right across town and a roar
+--                           beside it wherever you stand along it. It swells in the row's Swell,
+--                           stands for its Lasts and collapses over its Fade. It doesn't follow
+--                           the gun: it's where it was fired. What it wrecks is the server's
+--                           (Career/Demolish, Career/Ram: drawn as they always are).
 -- How far they reach is the server's measure of the town (Shared's BRAWL_GUN_REACH: the GameState
 -- attribute Shared's ReachAttr, set on the rows here by Shared's `reach`). A far round is drawn
 -- arriving no later than the row's RoundTime (faster, and its streak as much longer); a nova's
@@ -119,6 +138,8 @@ local CAPS: { [string]: number } = {
 	roar = 5, -- napalm miniguns heard at once
 	laser = 8, -- super lasers on at once (a beam a shooter)
 	spiral = 5, -- ...and spiral laser miniguns (Shared's BRAWL_SPIRAL_LASER)
+	giant = 4, -- the giant laser's beams out at once (Shared's BRAWL_GIANT_LASER: a fighter's are eight seconds apart)...
+	charge = 6, -- ...and fighters charging one
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
 -- the clip's first seconds only (`cut`: the gun clips hold several shots), how far it carries.
@@ -139,6 +160,11 @@ local VOICES: { [string]: any } = {
 	-- (...and the spiral laser minigun's three beams coming on, and going out.)
 	SpiralFire = { sound = "TeslaCrack", n = 3, volume = 0.4, low = 0.8, high = 0.95, far = 360 },
 	SpiralOut = { sound = "Swing", n = 3, volume = 0.2, low = 1.0, high = 1.2, far = 240 },
+	-- (The giant laser going off, heard right across town (`near`: studs it's at its full level
+	-- within), and a charge of it lost.)
+	GiantFire = { sound = "TeslaCrack", n = 2, volume = 0.9, low = 0.3, high = 0.36, far = 2400, near = 160 },
+	GiantBoom = { sound = "CareerBlast", n = 2, volume = 0.75, low = 0.5, high = 0.58, far = 2400, near = 160 },
+	GiantLost = { sound = "Swing", n = 2, volume = 0.3, low = 0.36, high = 0.44, far = 220 },
 }
 -- A blast of the napalm minigun's (Shared's NAPALM_MG_BLASTS), thinned so a stream of them from
 -- every fighter at once stays cheap: all of it (the swell, the gobs, the smoke) for one every
@@ -198,7 +224,34 @@ local SPIRAL = {
 	fire = "SpiralFire",
 	gone = "SpiralOut",
 }
+-- The giant laser (Shared's BRAWL_GIANT_LASER): its charge and its beam.
+local GIANT = {
+	core = 0.42, -- × the beam's width across: its white-hot middle...
+	sheath = 0.74, -- ...the colour round that...
+	aura = 1, -- ...and the faint glow out to the edge that hurts
+	flow = 1.08, -- the ribbon of glints that streams along it
+	bulb = 0.2, -- the ball of light at the gun (anybody else's: yours would be all you saw)
+	thread = 0.12, -- × as it comes on, at first
+	longest = 2040, -- studs a part may be long
+	pulseSpeed = 1100, -- the bulges racing down it: studs a second...
+	pulseSpan = 420, -- ...and how far apart they start over
+	gunNear = 14, -- studs: the funnel leaves the gun as you see it, if that's this near where the server has it
+	hum = { sound = "TeslaHum", volume = 0.95, mine = 0.6, far = 900 },
+	sear = { sound = "FlameLoop", volume = 0.8, speed = 0.55, far = 900 },
+	humSpeed = 0.52,
+	-- The charge.
+	ball = { 0.5, 3.4 }, -- studs across the ball at the muzzle: as the charge begins, full
+	ballMine = { 0.2, 0.7 }, -- ...your own (a couple of studs from your eye)
+	halo = 2.3, -- × the ball: the halo round it...
+	haloMine = 1.7, -- ...and round your own
+	well = { 4, 11 }, -- studs across the shell its glints fall in from
+	wellMine = { 1.6, 4 },
+	gather = 0.32, -- seconds a glint takes to fall in
+	out = 0.14, -- seconds it takes to die away
+	whine = { sound = "TeslaHum", volume = 0.75, mine = 0.42, low = 0.5, high = 3.1, far = 460 },
+}
 local LASER_STEP = "BrawlGunsLaser" -- (the render step that draws them, after the camera and the bodies)
+local GIANT_STEP = "BrawlGunsGiant" -- (...and the giant laser's charges and beams)
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
@@ -211,6 +264,9 @@ local fx: any = nil
 local conn: RBXScriptConnection? = nil
 local spinConns: { RBXScriptConnection } = {}
 local laserBound = false
+local giantBound = false -- (the giant laser's own render step is bound)
+local giantGui: any = nil -- (...your own bar under the crosshair: { gui, holder, word, fill })
+local giantUi: any = nil -- (...and what it's showing once the charge is over: { firedAt } or { lostAt })
 local laserSkipAt = -10
 local laserBodies: { BasePart } = {} -- (every body but yours: who a beam can cross)
 local myLaserAt = -10 -- (when your own beam was last on)
@@ -859,6 +915,126 @@ function MAKE.spiral(s: any): any
 	return r
 end
 
+-- The giant laser's beam (Shared's BRAWL_GIANT_LASER): the super laser's rig in its own colours,
+-- its three tubes far fatter, and a funnel of three ribbons from the gun to where they begin.
+function MAKE.giant(s: any): any
+	local r = laserRig(s, C.GiantCore, C.Giant, GIANT, true)
+	r.sheath.Transparency = 0.56
+	r.aura.Transparency = 0.82
+	-- (Where the tubes begin, a round head on each: seen from the gun, down the beam, that's what
+	-- there is of it to see, and from the side it's where the funnel becomes the beam.)
+	r.heads = {}
+	for _, def in
+		{
+			{ "GiantHead", C.GiantCore, 0, GIANT.core },
+			{ "GiantHeadSheath", C.Giant, 0.56, GIANT.sheath },
+			{ "GiantHeadAura", C.Giant, 0.82, GIANT.aura },
+		}
+	do
+		local p = newPart(def[1], Vector3.one, def[2], NEON, Enum.PartType.Ball)
+		p.Transparency = def[3]
+		p.Parent = s.folder
+		table.insert(r.parts, p)
+		table.insert(r.heads, { part = p, share = def[4] })
+	end
+	r.mouth = pin(s, "GiantMouth") -- (where it has opened out: the tubes begin)
+	r.near = pin(s, "GiantNear") -- (the point of it nearest whoever's listening)
+	r.flow.Attachment0 = r.mouth
+	r.flow.TextureLength = 46
+	r.flow.TextureSpeed = 7
+	r.flow.Transparency = NumberSequence.new(0.35)
+	r.hum.Parent = r.near
+	r.hum.RollOffMinDistance = 70
+	r.hum.PlaybackSpeed = GIANT.humSpeed
+	r.sear.Parent = r.near
+	r.sear.RollOffMinDistance = 70
+	r.sear.PlaybackSpeed = GIANT.sear.speed
+	r.fromLight.Range = 60
+	r.toLight.Range = 60
+	r.sparks.Size = fade(3.2, 0)
+	r.sparks.Speed = NumberRange.new(40, 110)
+	r.sparks.Lifetime = NumberRange.new(0.4, 0.9)
+	r.sparks.Rate = 120
+	r.smoke.Size = fade(6, 18)
+	r.smoke.Rate = 16
+	local function ribbon(name: string, color: Color3, clear: number, lit: number, z: number): Beam
+		local b = Instance.new("Beam")
+		b.Name = name
+		b.Attachment0 = r.from
+		b.Attachment1 = r.mouth
+		b.Color = ColorSequence.new(color)
+		b.Transparency = NumberSequence.new(clear)
+		b.LightEmission = lit
+		b.LightInfluence = 0
+		b.Brightness = 2
+		b.FaceCamera = true
+		b.Segments = 1
+		b.ZOffset = z
+		b.Enabled = false
+		b.Parent = s.host
+		return b
+	end
+	-- (The coloured ones not all additive: on a day sky an additive blue is white.)
+	r.cone = {
+		{ beam = ribbon("GiantConeAura", C.Giant, 0.8, 0.4, 0), share = GIANT.aura },
+		{ beam = ribbon("GiantConeSheath", C.Giant, 0.45, 0.4, 0.1), share = GIANT.sheath },
+		{ beam = ribbon("GiantConeCore", C.GiantCore, 0.05, 1, 0.2), share = GIANT.core },
+	}
+	return r
+end
+
+-- A giant laser charging: a ball at the muzzle in a halo, glints falling into it from an unseen
+-- shell round it, a light, and its whine.
+function MAKE.charge(s: any): any
+	local ball = newPart("GiantCharge", Vector3.one, C.GiantCore, NEON, Enum.PartType.Ball)
+	local halo = newPart("GiantChargeHalo", Vector3.one, C.Giant, NEON, Enum.PartType.Ball)
+	halo.Transparency = 0.7
+	local well = newPart("GiantChargeWell", Vector3.one, C.Giant, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+	well.Transparency = 1
+	local glints = emitter(well, {
+		Texture = SPARKLE,
+		Color = blend(C.Giant, C.GiantCore),
+		Size = fade(0.2, 0.55),
+		Lifetime = NumberRange.new(GIANT.gather),
+		Speed = NumberRange.new(6),
+		Shape = Enum.ParticleEmitterShape.Sphere,
+		ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+		LockedToPart = true,
+		Rate = 30,
+		Enabled = false,
+	})
+	for _, p in { ball, halo, well } do
+		p.Parent = s.folder
+	end
+	local att = pin(s, "GiantChargeAt")
+	local light = Instance.new("PointLight")
+	light.Color = C.Giant
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = att
+	local id = Sounds[GIANT.whine.sound]
+	local whine = Instance.new("Sound")
+	whine.Name = "GiantWhine"
+	whine.SoundId = if typeof(id) == "string" then id else ""
+	whine.Looped = true
+	whine.Volume = 0
+	whine.RollOffMode = Enum.RollOffMode.InverseTapered
+	whine.RollOffMinDistance = 26
+	whine.RollOffMaxDistance = GIANT.whine.far
+	whine.Parent = att
+	return {
+		parts = { ball, halo, well },
+		ball = ball,
+		halo = halo,
+		well = well,
+		glints = glints,
+		att = att,
+		light = light,
+		whine = whine,
+	}
+end
+
 -- What only ever bursts where it's put: a few of each, used in turn.
 local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 	Muzzle = {
@@ -1065,6 +1241,8 @@ local function state(): any
 		roars = {}, -- a shooter (or "nobody") → { roar, last }
 		spins = {}, -- a shooter → { motor, angle, speed, last }
 		lasers = {}, -- a shooter → their super laser's beam (the section of that name)
+		charges = {}, -- a shooter → their giant laser's charge (the section of that name)...
+		giants = {}, -- ...and the giant beams that are out
 		tracers = 0,
 		lit = 0, -- (how many of the napalm minigun's fires carry a light: BED_LIT at the most)
 		blastAt = -1, -- (when a blast last got all of its look, its light, its sound)
@@ -1087,6 +1265,14 @@ local function shut()
 	if laserBound then
 		laserBound = false
 		RunService:UnbindFromRenderStep(LASER_STEP)
+	end
+	if giantBound then
+		giantBound = false
+		RunService:UnbindFromRenderStep(GIANT_STEP)
+	end
+	giantUi = nil
+	if giantGui then
+		giantGui.holder.Visible = false
 	end
 	local s = fx
 	fx = nil
@@ -1171,7 +1357,7 @@ local function sound(s: any, name: string, at: Vector3)
 		snd.SoundId = id
 		snd.Volume = def.volume
 		snd.RollOffMode = Enum.RollOffMode.InverseTapered
-		snd.RollOffMinDistance = 14
+		snd.RollOffMinDistance = def.near or 14
 		snd.RollOffMaxDistance = def.far
 		if def.cut then
 			snd.PlaybackRegionsEnabled = true
@@ -1936,6 +2122,476 @@ local function laserTold(p: Player)
 	laserOn(s, p, false, math.clamp(workspace:GetServerTimeNow() - told, 0, row.WindUp), row)
 end
 
+-- The giant laser ---------------------------------------------------------------------------------
+-- (Shared's BRAWL_GIANT_LASER. fx.charges: a shooter → { rig, since (the server's time the charge
+-- began), outAt, phase, sparkAt }; fx.giants: the beams that are out, each { rig, row, mine, from,
+-- dir, len, to, mouth, mouthWide, long, rot, ground, t0, phase }. Both drawn in a render step of
+-- their own, bound while there's either, or your own bar is up.)
+
+local giantStep: (dt: number) -> ()
+local GIANT_LOST = 0.7 -- seconds CHARGE LOST stays up
+
+local function giantBind()
+	if not giantBound then
+		giantBound = true
+		-- (After the camera and the bodies, as the super laser's: the gun is where this frame shows it.)
+		RunService:BindToRenderStep(GIANT_STEP, Enum.RenderPriority.Camera.Value + 14, function(dt: number)
+			giantStep(dt)
+		end)
+	end
+end
+
+-- Your own bar: made the first time it's needed. Nil with nowhere to put it.
+local function giantBar(): any
+	if giantGui and giantGui.gui.Parent then
+		return giantGui
+	end
+	local into = player:FindFirstChildOfClass("PlayerGui")
+	if not into then
+		return nil
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "BrawlGiantCharge"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 30
+	local holder = Instance.new("Frame")
+	holder.Name = "Bar"
+	holder.AnchorPoint = Vector2.new(0.5, 0)
+	holder.Position = UDim2.new(0.5, 0, 0.5, 46)
+	holder.Size = UDim2.fromOffset(220, 30)
+	holder.BackgroundTransparency = 1
+	holder.Visible = false
+	holder.Parent = gui
+	local word = Instance.new("TextLabel")
+	word.Name = "Word"
+	word.Size = UDim2.new(1, 0, 0, 18)
+	word.BackgroundTransparency = 1
+	word.Font = Enum.Font.Oswald
+	word.TextSize = 17
+	word.TextColor3 = C.GiantCore
+	word.TextStrokeTransparency = 0.4
+	word.Text = ""
+	word.Parent = holder
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.Position = UDim2.fromOffset(0, 22)
+	track.Size = UDim2.new(1, 0, 0, 6)
+	track.BackgroundColor3 = Color3.fromRGB(12, 16, 28)
+	track.BackgroundTransparency = 0.35
+	track.BorderSizePixel = 0
+	track.Parent = holder
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = C.Giant
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	gui.Parent = into
+	giantGui = { gui = gui, holder = holder, word = word, fill = fill }
+	return giantGui
+end
+
+local function giantBarOff()
+	giantUi = nil
+	if giantGui then
+		giantGui.holder.Visible = false
+	end
+end
+
+-- Your own bar this frame: how far along your charge is, then FIRING, then COOLING till the next
+-- can begin; CHARGE LOST for a moment when it was. False once there's nothing to show.
+local function giantBarDraw(s: any, now: number): boolean
+	local row = ROW.BrawlGiant
+	local k = s and s.charges[player]
+	local text: string? = nil
+	local share = 0
+	local color = C.Giant
+	if row and k and not k.outAt then
+		share = math.clamp((workspace:GetServerTimeNow() - k.since) / row.ChargeUp, 0, 1)
+		text = string.format("CHARGING  %d%%", math.floor(share * 100))
+		color = C.Giant:Lerp(C.GiantCore, share * share)
+		giantUi = nil
+	elseif row and giantUi and giantUi.firedAt then
+		local t = now - giantUi.firedAt
+		if t < row.Lasts then
+			text, share, color = "FIRING", 1, C.GiantCore
+		elseif t < row.Lasts + row.Rest then
+			text, share = "COOLING", 1 - (t - row.Lasts) / row.Rest
+			color = Color3.fromRGB(110, 124, 150)
+		end
+	elseif giantUi and giantUi.lostAt and now - giantUi.lostAt < GIANT_LOST then
+		text, color = "CHARGE LOST", Color3.fromRGB(255, 110, 96)
+	end
+	if not text then
+		giantBarOff()
+		return false
+	end
+	local bar = giantBar()
+	if not bar then
+		return false
+	end
+	bar.word.Text = text
+	bar.word.TextColor3 = if share > 0 then C.GiantCore else color
+	bar.fill.Size = UDim2.fromScale(share, 1)
+	bar.fill.BackgroundColor3 = color
+	bar.holder.Visible = true
+	return true
+end
+
+-- `shooter`'s charge put away.
+local function chargeEnd(s: any, shooter: any)
+	local k = s.charges[shooter]
+	if not k then
+		return
+	end
+	s.charges[shooter] = nil
+	local r = k.rig
+	for _, p in r.parts do
+		p.CFrame = AWAY
+	end
+	r.glints.Enabled = false
+	r.light.Enabled = false
+	r.whine:Stop()
+	give(s, "charge", r)
+end
+
+-- Charge `k` this frame, at `shooter`'s gun as you see it: as big, as bright and as shrill as it's
+-- far along (`server`: the server's time now).
+local function chargeDraw(s: any, k: any, shooter: Player, row: any, server: number, now: number)
+	local r = k.rig
+	local muzzle = Gun.muzzleOf(shooter, row.Id)
+	if not muzzle then
+		-- (Not in their hand as you see them: nothing to hang it on.)
+		for _, p in r.parts do
+			p.CFrame = AWAY
+		end
+		r.glints.Enabled = false
+		r.light.Enabled = false
+		if r.whine.IsPlaying then
+			r.whine:Stop()
+		end
+		return
+	end
+	local mine = shooter == player
+	local p = math.clamp((server - k.since) / row.ChargeUp, 0, 1)
+	local left = if k.outAt then math.max(0, 1 - (now - k.outAt) / GIANT.out) else 1
+	local size = if mine then GIANT.ballMine else GIANT.ball
+	local well = if mine then GIANT.wellMine else GIANT.well
+	local wobble = 1 + (0.05 + 0.1 * p) * math.sin(now * (22 + 50 * p) + k.phase)
+	local across = (size[1] + (size[2] - size[1]) * p * p) * wobble * left
+	local at = CFrame.new(muzzle)
+	r.ball.Size = Vector3.one * across
+	r.ball.CFrame = at
+	r.halo.Size = Vector3.one * (across * (if mine then GIANT.haloMine else GIANT.halo))
+	r.halo.CFrame = at
+	local shell = well[1] + (well[2] - well[1]) * p
+	r.well.Size = Vector3.one * shell
+	r.well.CFrame = at
+	r.glints.Speed = NumberRange.new(shell / 2 / GIANT.gather)
+	r.glints.Rate = 20 + 110 * p
+	r.glints.Enabled = left >= 1
+	r.att.WorldPosition = muzzle
+	r.light.Range = 8 + 38 * p
+	r.light.Brightness = (1 + 6 * p) * left
+	r.light.Enabled = true
+	if not r.whine.IsPlaying then
+		r.whine:Play()
+	end
+	r.whine.PlaybackSpeed = GIANT.whine.low + (GIANT.whine.high - GIANT.whine.low) * p
+	r.whine.Volume = (if mine then GIANT.whine.mine else GIANT.whine.volume) * (0.25 + 0.75 * p) * left
+	if left >= 1 and now - k.sparkAt >= 0.55 - 0.45 * p then
+		k.sparkAt = now
+		spark(s, muzzle, C.Giant, 3 + math.floor(5 * p))
+	end
+end
+
+-- A player's GiantCharge attribute changed (the server's word of their charge): it begins, or
+-- it's over (it dies away: the beam's own word, or a lost charge's, says which).
+local function giantTold(p: Player)
+	local row = ROW.BrawlGiant
+	local since = p:GetAttribute(BG.GiantCharge)
+	if typeof(since) ~= "number" then
+		local k = fx and fx.charges[p]
+		if k and not k.outAt then
+			k.outAt = os.clock()
+		end
+		return
+	end
+	if not row or not running() then
+		return
+	end
+	local s = state()
+	local k = s.charges[p]
+	if not k then
+		local r = take(s, "charge")
+		if not r then
+			return
+		end
+		k = { rig = r, phase = rng:NextNumber(0, 6), sparkAt = 0 }
+		s.charges[p] = k
+	end
+	k.since = since
+	k.outAt = nil
+	giantBind()
+end
+
+-- A charge of `shooter`'s was lost: it fizzles.
+local function onGiantLost(shooter: any)
+	local s = fx
+	local row = ROW.BrawlGiant
+	if not s or not row or typeof(shooter) ~= "Instance" or not shooter:IsA("Player") then
+		return
+	end
+	local at = Gun.muzzleOf(shooter, row.Id)
+	if at then
+		sound(s, "GiantLost", at)
+		spark(s, at, C.Giant, 8)
+	end
+	if shooter == player then
+		-- (Its attribute may be a moment behind this word: your bar says so now.)
+		local k = s.charges[player]
+		if k and not k.outAt then
+			k.outAt = os.clock()
+		end
+		giantUi = { lostAt = os.clock() }
+		giantBind()
+	end
+end
+
+-- Beam `i` of fx.giants put away.
+local function giantEnd(s: any, i: number)
+	local k = s.giants[i]
+	s.giants[i] = s.giants[#s.giants]
+	s.giants[#s.giants] = nil
+	local r = k.rig
+	for _, p in r.parts do
+		p.CFrame = AWAY
+	end
+	for _, c in r.cone do
+		c.beam.Enabled = false
+	end
+	r.flow.Enabled = false
+	r.fromLight.Enabled = false
+	r.toLight.Enabled = false
+	r.sparks.Enabled = false
+	r.smoke.Enabled = false
+	r.hum:Stop()
+	r.sear:Stop()
+	give(s, "giant", r)
+end
+
+-- Beam `k` this frame: how wide it is now (swelling, standing, collapsing), its bulges, its
+-- sounds beside whoever's listening. Where it is was set when it went off: it doesn't move.
+local function giantDraw(k: any, now: number)
+	local row = k.row
+	local r = k.rig
+	local t = now - k.t0
+	local swell = math.clamp(t / row.Swell, 0, 1)
+	local size = GIANT.thread + (1 - GIANT.thread) * (1 - (1 - swell) ^ 3)
+	local live = t <= row.Lasts
+	if not live then
+		size *= math.max(0, 1 - (t - row.Lasts) / row.Fade)
+	end
+	local flick = 1 + 0.05 * math.sin(now * 53 + k.phase) + 0.03 * math.sin(now * 131 + k.phase * 2)
+	local scale = size * flick
+	local wide = row.Width * 2 * scale -- (studs across, where it's at its full width)
+	if k.long > 0 then
+		r.core.Size = Vector3.new(k.long, GIANT.core * wide, GIANT.core * wide)
+		r.sheath.Size = Vector3.new(k.long, GIANT.sheath * wide, GIANT.sheath * wide)
+		r.aura.Size = Vector3.new(k.long, GIANT.aura * wide, GIANT.aura * wide)
+		local span = math.min(GIANT.pulseSpan, k.long)
+		for i, p in r.pulses do
+			if live and span > 30 then
+				local along = (t * GIANT.pulseSpeed + (i - 1) * span / #r.pulses) % span
+				local fat = GIANT.sheath * wide * (1.04 + 0.1 * math.sin(math.pi * along / span))
+				p.Size = Vector3.new(5, fat, fat)
+				p.CFrame = k.rot + (k.mouth + k.dir * along)
+			else
+				p.CFrame = AWAY
+			end
+		end
+		r.flow.Width0 = GIANT.flow * wide
+		r.flow.Width1 = GIANT.flow * wide
+	end
+	for _, c in r.cone do
+		c.beam.Width0 = row.Start * 2 * scale * c.share
+		c.beam.Width1 = k.mouthWide * scale * c.share
+	end
+	for _, h in r.heads do
+		h.part.Size = Vector3.one * (k.mouthWide * scale * h.share)
+	end
+	if not k.mine then
+		r.bulb.Size = Vector3.one * (GIANT.bulb * wide)
+		r.bloom.Size = Vector3.one * (GIANT.bulb * 1.7 * wide)
+	end
+	r.fromLight.Brightness = 8 * size
+	if k.ground then
+		r.flare.Size = Vector3.one * (GIANT.core * 1.5 * wide)
+		r.flareBloom.Size = Vector3.one * (1.2 * wide)
+		r.toLight.Brightness = 8 * size
+		r.sparks.Enabled = live
+		r.smoke.Enabled = live
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		r.near.WorldPosition = k.from + k.dir * math.clamp((cam.CFrame.Position - k.from):Dot(k.dir), 0, k.len)
+	end
+	r.hum.Volume = (if k.mine then GIANT.hum.mine else GIANT.hum.volume) * size
+	r.sear.Volume = GIANT.sear.volume * size
+end
+
+-- The server's word that a giant laser went off: its line from `from` to `to` (`muzzle`: where
+-- the server has the gun). The funnel leaves the gun as you see it; YOUR OWN leaves your own gun
+-- as you hold it in this frame, whole (client/Gun's OWN_SHOT_ORIGIN).
+local function onGiant(shooter: any, from: any, to: any, muzzle: any)
+	local row = ROW.BrawlGiant
+	if not row or typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
+		return
+	end
+	local s = state()
+	local mine = shooter == player
+	local theirs = typeof(shooter) == "Instance" and shooter:IsA("Player")
+	if theirs then
+		chargeEnd(s, shooter)
+	end
+	local r = take(s, "giant")
+	if not r then
+		return
+	end
+	local ground = (to - from).Magnitude < row.Range - 2
+	local apex: Vector3 = if typeof(muzzle) == "Vector3" then muzzle else from
+	local start: Vector3 = from
+	local seen = if theirs then Gun.muzzleOf(shooter, row.Id) else nil
+	if mine then
+		if OWN_ORIGIN and seen then
+			apex, start = seen, seen
+		end
+		Gun.drawnFrom(row.Id, apex)
+	elseif seen and (seen - apex).Magnitude <= GIANT.gunNear then
+		apex = seen
+	end
+	local d = to - start
+	local len = math.max(d.Magnitude, 1)
+	local dir = if d.Magnitude > 0.01 then d.Unit else Vector3.zAxis
+	local flare = math.min(row.Flare, len)
+	local now = os.clock()
+	local k = {
+		rig = r,
+		row = row,
+		mine = mine,
+		from = start,
+		dir = dir,
+		len = len,
+		to = to,
+		mouth = start + dir * flare,
+		mouthWide = BG.giantRadius(row, flare) * 2,
+		long = math.min(len - flare, GIANT.longest),
+		rot = facing(dir) * CFrame.Angles(0, math.pi / 2, 0), -- (a cylinder's axis, its X, down the beam)
+		ground = ground,
+		t0 = now,
+		phase = rng:NextNumber(0, 6),
+	}
+	if k.long < 1 then
+		k.long = 0
+	end
+	table.insert(s.giants, k)
+	-- What never changes while it's out: where everything is.
+	r.from.WorldPosition = apex
+	r.mouth.WorldPosition = k.mouth
+	r.to.WorldPosition = to
+	r.near.WorldPosition = apex
+	local mid = k.rot + (k.mouth + dir * (k.long * 0.5))
+	for _, tube in { r.core, r.sheath, r.aura } do
+		tube.CFrame = if k.long > 0 then mid else AWAY
+	end
+	-- (The funnel is three flat ribbons that turn to face whoever's looking: from the side, a cone.
+	-- Down its own length they're nothing but a fan, so your own has none: from behind the gun the
+	-- heads and the tubes past them are the beam.)
+	for _, c in r.cone do
+		c.beam.Enabled = not mine
+	end
+	for _, h in r.heads do
+		h.part.CFrame = CFrame.new(k.mouth)
+	end
+	r.flow.Enabled = k.long > 0
+	r.bulb.CFrame = if mine then AWAY else CFrame.new(apex)
+	r.bloom.CFrame = if mine then AWAY else CFrame.new(apex)
+	r.flare.CFrame = if ground then CFrame.new(to) else AWAY
+	r.flareBloom.CFrame = if ground then CFrame.new(to) else AWAY
+	r.fromLight.Enabled = true
+	r.toLight.Enabled = ground
+	r.hum.Volume = 0
+	r.sear.Volume = 0
+	r.hum:Play()
+	r.sear:Play()
+	sound(s, "GiantFire", apex)
+	sound(s, "GiantBoom", apex)
+	flash(s, apex, C.Giant, 60, 8, 0.4)
+	if not mine then
+		ball(s, apex, C.Giant, 2, 16, 0.3)
+	end
+	-- (Whoever's in it as it goes off sparks.)
+	laserLook(now)
+	local c = if theirs then shooter.Character else nil
+	local n = 0
+	for _, root in laserBodies do
+		if n >= 6 then
+			break
+		end
+		if root.Parent and root.Parent ~= c then
+			local off, on = BG.beamNear(start, dir, len, root.CFrame)
+			if off and on and off <= BG.giantRadius(row, (on - start).Magnitude) then
+				n += 1
+				spark(s, root.Position, C.Giant, 14)
+			end
+		end
+	end
+	if mine then
+		giantUi = { firedAt = now }
+		Gun.kick(row)
+	end
+	giantDraw(k, now)
+	giantBind()
+end
+
+-- Every frame while there's a charge, a beam or your own bar (its own render step: giantBind).
+function giantStep(_dt: number)
+	local s = fx
+	local now = os.clock()
+	local busy = false
+	local row = ROW.BrawlGiant
+	if s and row and running() then
+		local server = workspace:GetServerTimeNow()
+		for shooter, k in s.charges do
+			if not shooter.Parent or (k.outAt and now - k.outAt >= GIANT.out) then
+				chargeEnd(s, shooter)
+			else
+				busy = true
+				chargeDraw(s, k, shooter, row, server, now)
+			end
+		end
+		for i = #s.giants, 1, -1 do
+			local k = s.giants[i]
+			if now - k.t0 >= row.Lasts + row.Fade then
+				giantEnd(s, i)
+			else
+				busy = true
+				giantDraw(k, now)
+			end
+		end
+		if giantBarDraw(s, now) then
+			busy = true
+		end
+	else
+		giantBarOff()
+	end
+	if not busy and giantBound then
+		giantBound = false
+		RunService:UnbindFromRenderStep(GIANT_STEP)
+	end
+end
+
 -- Every frame, while there's anything -------------------------------------------------------------
 
 -- A shell's burst, and an orb's with its arcs on to whoever it jumped to.
@@ -2495,6 +3151,9 @@ local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3,
 	if not running() then
 		return
 	end
+	if gun.ChargeUp then
+		return -- (the giant laser: a held button's click. Its charge is drawn off the server's word.)
+	end
 	if gun.Beam then
 		-- (The super laser: a held button's click. Its beam comes on, or is kept on; it's drawn
 		-- every frame from here on, not off this.)
@@ -2539,6 +3198,18 @@ function BrawlGuns.init(context: any)
 		end
 		Players.PlayerAdded:Connect(watch)
 	end
+	if BG.GiantLaser then
+		local function watch(p: Player)
+			p:GetAttributeChangedSignal(BG.GiantCharge):Connect(function()
+				giantTold(p)
+			end)
+			giantTold(p)
+		end
+		for _, p in Players:GetPlayers() do
+			watch(p)
+		end
+		Players.PlayerAdded:Connect(watch)
+	end
 	for _, row in BG.Rows do
 		Gun.onArsenalFor[row.Arsenal] = fired
 	end
@@ -2561,7 +3232,7 @@ function BrawlGuns.init(context: any)
 		-- client/Gun's OWN_SHOT_ORIGIN: the word of something of YOURS leaving (b: the shooter; a
 		-- round's, a) is drawn in this frame's render step, from the gun as it's held then; and
 		-- whatever comes in behind it this frame waits its turn (a shell's end after the shell).
-		local mine = (what == "scatter" or what == "napalm" or what == "nova") and a == player
+		local mine = (what == "scatter" or what == "napalm" or what == "nova" or what == "giant") and a == player
 			or (what == "flak" or what == "seek") and b == player
 		if OWN_ORIGIN and (mine or Gun.lateWaiting()) then
 			Gun.late(function()
@@ -2610,6 +3281,10 @@ function BrawlGuns.init(context: any)
 			end
 		elseif what == "alight" then
 			onAlight(a, b)
+		elseif what == "giant" then
+			onGiant(a, b, c, d)
+		elseif what == "giantLost" then
+			onGiantLost(a)
 		end
 	end
 	local function check()

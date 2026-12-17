@@ -21,6 +21,9 @@
 --                       fat emitter barrels round a spindle that turns (the napalm minigun's
 --                       Motor6D, Shared's Spin), each ending in a lit gold lens: a beam a barrel.
 --                       They sit Shared's Spiral.Start from the bore, where the three strands begin
+--   the giant laser     (Shared's BRAWL_GIANT_LASER) at the hip too, and the fattest of them: a
+--                       navy body with a blue power cell down each side, a thick barrel through
+--                       three lit coils, opening in a stepped bell round a white lens
 -- BrawlGunLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
 local Shared = require(game:GetService("ReplicatedStorage").Shared.CareerBrawlGuns)
@@ -406,6 +409,45 @@ function BUILD.BrawlSpiral(piece: Piece): (Part, Vector3)
 	-- (One clamp's notch in the beams' colour: the turning is seen.)
 	piece("Mark", Vector3.new(0.08, 0.1, 0.12), CFrame.new(0, bore + 0.25, -1.7), C.Spiral, NEON, nil, spindle)
 	return handle, Vector3.new(0, bore, -2.66)
+end
+
+function BUILD.BrawlGiant(piece: Piece): (Part, Vector3)
+	local bore = 0.26
+	local handle = grip(piece)
+	piece("Spade", Vector3.new(0.14, 0.34, 0.42), CFrame.new(0, 0.14, 0.42), BLACK, SMOOTH)
+	piece("SpadePad", Vector3.new(0.16, 0.4, 0.06), CFrame.new(0, 0.14, 0.65), DARK, RUBBER)
+	piece("Body", Vector3.new(0.4, 0.42, 1.0), CFrame.new(0, bore, -0.3), NAVY, METAL)
+	piece("BodyUnder", Vector3.new(0.3, 0.1, 0.9), CFrame.new(0, 0.02, -0.32), DARK, METAL)
+	piece("BodyBand", Vector3.new(0.41, 0.07, 0.56), CFrame.new(0, 0.36, -0.3), C.Giant, NEON)
+	-- (Low on its left and right: nothing stands on top, between your eye and who you're aiming at.)
+	for _, x in { -0.27, 0.27 } do
+		piece("Cell", Vector3.new(0.7, 0.2, 0.2), CFrame.new(x, 0.18, -0.34) * ALONG, C.Giant, NEON, CYL)
+		piece("CellCapBack", Vector3.new(0.08, 0.24, 0.24), CFrame.new(x, 0.18, 0.04) * ALONG, DARK, METAL, CYL)
+		piece("CellCapFront", Vector3.new(0.08, 0.24, 0.24), CFrame.new(x, 0.18, -0.72) * ALONG, DARK, METAL, CYL)
+	end
+	piece("FrontGrip", Vector3.new(0.12, 0.32, 0.15), CFrame.new(0, -0.1, -1.15), BLACK, SMOOTH)
+	piece("FrontGripMount", Vector3.new(0.14, 0.1, 0.2), CFrame.new(0, 0.06, -1.15), DARK, METAL)
+	-- The emitter: a fat barrel through three lit coils, opening in a stepped bell round the lens.
+	piece("Barrel", Vector3.new(1.3, 0.46, 0.46), CFrame.new(0, bore, -1.4) * ALONG, STEEL, METAL, CYL)
+	for i = 0, 2 do
+		local z = -0.98 - i * 0.36
+		piece("Coil", Vector3.new(0.12, 0.62, 0.62), CFrame.new(0, bore, z) * ALONG, DARK, METAL, CYL)
+		piece("CoilLight", Vector3.new(0.04, 0.66, 0.66), CFrame.new(0, bore, z - 0.07) * ALONG, C.Giant, NEON, CYL)
+	end
+	for i = 0, 2 do
+		local wide = 0.62 + i * 0.16
+		piece(
+			"Bell",
+			Vector3.new(0.14, wide, wide),
+			CFrame.new(0, bore, -2.1 - i * 0.13) * ALONG,
+			if i == 2 then IVORY else GRAPHITE,
+			METAL,
+			CYL
+		)
+	end
+	local lens = piece("Lens", Vector3.new(0.44, 0.44, 0.44), CFrame.new(0, bore, -2.36), C.GiantCore, NEON, BALL)
+	glow(lens, C.Giant, 10)
+	return handle, Vector3.new(0, bore, -2.6)
 end
 
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)

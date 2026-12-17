@@ -59,6 +59,48 @@
 --                       tick (Shared's spiralNear: the same shape every client draws), with no wall
 --                       between the line and them. A third attribute (Shared's LaserGun) says which
 --                       of the two guns a beam that's on is.
+--   the giant laser     (Shared's BRAWL_GIANT_LASER, 2026-12-17, the owner: "a super gigantic
+--                       laser, that you have to charge for 5 seconds and it releases a huge massive
+--                       width / area lasers, and it can also destroy buidlings and whatever")
+--                       THE CHARGE is kept here from the held button's clicks (server/Gun.use has
+--                       checked each): the first begins it, and the row's Lose seconds without one
+--                       (the button let go, another weapon out, the fighter down: Gun.use lets no
+--                       click through then) loses all of it. One player attribute, Shared's
+--                       GiantCharge (the server's time it began), is what every client draws the
+--                       charge from. At the row's ChargeUp it goes off by itself, down the aim of
+--                       the click that completed it; then Lasts + Rest seconds before that
+--                       fighter's clicks begin another.
+--                       THE BEAM is a fixed line from where the server has their eyes: Range
+--                       studs, or to the ground (one ray, the terrain alone): no wall stops it.
+--                       While it lasts each rival whose body is within Shared's giantRadius of
+--                       that line takes Hit.BrawlGiant once, less towards its edge (Brawl.hit: the
+--                       brawl's own rules, a turret that isn't theirs with the rest).
+--                       WHAT IT WRECKS, each by the game's own way of breaking it and no new one:
+--                         a building (a house or a landmark with its fence and what's in it: its
+--                           walls, roof, upper floors, doors, windows, furniture, cameras, the
+--                           boards nailed over an opening)   Career/Demolish.blast, as a fireball's
+--                           or an orbital strike's, at each stretch of the line that has any of
+--                           one in the beam, and what that leaves hanging caves in after it, as
+--                           after any blast: so what Demolish never moves stands (the ground, a
+--                           foundation, a ground floor or a porch, a basement, anything over 60
+--                           studs long, a safe, the cell), and it's whole again in the morning
+--                         a street lamp, a mailbox, a sign, a bin, a drum, a crate   Career/Ram.knock:
+--                           knocked down as by a car at speed (a lamp's light out with it)
+--                         a hedge   Career/Ram.knock too (Career/Hedges.cut): the beam's width cut
+--                           out of it where the line crosses it
+--                         a car, a police car, a rusty one, a fuel pump, a helicopter   server/Gun's
+--                           carHit, as an orbital strike's: the row's Wreck.Car off it, and it goes
+--                           up by its own rules once that's more than it has
+--                       Not a tree or a bush: nothing in the game breaks one (Demolish passes over
+--                       them by name), and this adds no way of its own. Not a creature, a resident
+--                       or an officer: as every gun here, it hurts fighters.
+--                       One wide look a beam, not rays: workspace:GetPartBoundsInBox over the
+--                       beam's own box, asked only for what's a building's; what stands in the
+--                       street and the cars are the game's own lists and arithmetic. The work is
+--                       spread out: the blasts run out along the beam from the gun, held to the
+--                       row's Wreck.AFrame of them and Wreck.Ms milliseconds a frame, and none
+--                       that could put more than Wreck.Air pieces in the air (under Career/
+--                       Demolish's own 500, past which it hides what's still flying).
 -- How far they reach (Shared's BRAWL_GUN_REACH, 2026-12-17, the owner: "stupid long range, like
 -- whole map range"): the town's playable box from corner to corner, measured here off the map's
 -- own Bounds whenever one is built (`measure`), set on the rows by Shared's `reach` and told to
@@ -82,9 +124,12 @@
 --   "seekEnd", id, at, { where each arc went }
 --   "patch", id, at, seconds (lit, or kept going)     "patchEnd", id (out before its time)
 --   "alight", root, seconds                            (a fighter burning)
+--   "giant", shooter?, from, to, muzzle                (the giant laser's beam: its line, and the gun)
+--   "giantLost", shooter?                              (a charge of it lost: it fizzles)
 --   "clear"                                            (everything in the air or burning is gone)
 -- (shooter nil: the debug command's stand-in shooters, drawn as somebody else's.)
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -126,6 +171,10 @@ local AIM_GAP = 0.03 -- ...and the least between two of them that are listened t
 local AIM_NEAR = 4 -- studs: a point nearer the head than this gives no direction (the look, then)
 local BEAM_BACK = 0.6 -- studs short of the beam's end that the look for a wall to a rival starts
 local TURRETS = "BrawlTurrets" -- (the folder Career/Turrets stands them in: a beam goes through one, as through a body)
+-- The giant laser (Shared's BRAWL_GIANT_LASER).
+local HEDGE = "Hedge" -- (Career/Hedges': what a hedge's part is named, wherever it stands)
+local PROP_TAG = "CareerBreakProp" -- (Neighborhood/Parts.breakable's: what stands in the street)
+local SWEEP_MOST = 40000 -- parts one beam's look at the town is given at the most
 
 local Game: any = nil
 local inited = false
@@ -148,6 +197,15 @@ local fireAt = 0 -- (when the patches next burn whoever's in them)
 local lasers: { [any]: any } = {}
 local shone: { Instance } = {} -- (what a beam has shone through lately: its casts skip them at once)
 local lastLaser: any = nil -- (the debug command's: the last beam that went off)
+-- The giant laser's: who's charging one (who it's fired as → { by, as, row, since, last, job }),
+-- when each may next begin (os.clock()), and the beams that are out: { by, as, row, from, dir,
+-- len, to, t0, untilT, nextAt, seen, job, spots, spot, rec }.
+local charges: { [any]: any } = {}
+local giantRest: { [any]: number } = {}
+local giants: { any } = {}
+local lastGiant: any = nil -- (the debug command's: the last beam, and the last charge lost)
+local lastLost: any = nil
+local ctx: any = nil -- (the night's context: its root holds the town)
 local stepConn: RBXScriptConnection? = nil
 local storm = 0 -- (the debug command's run: a new one, or `stop`, ends the last)
 local lastTrial: any = nil
@@ -256,7 +314,22 @@ end
 local function drop()
 	job += 1
 	storm += 1
-	local any = next(shells) ~= nil or next(orbs) ~= nil or next(novas) ~= nil or next(burns) ~= nil or #patches > 0
+	local any = next(shells) ~= nil
+		or next(orbs) ~= nil
+		or next(novas) ~= nil
+		or next(burns) ~= nil
+		or #patches > 0
+		or next(charges) ~= nil
+		or #giants > 0
+	for _, c in charges do
+		local p = if typeof(c.as) == "Instance" then c.as else nil
+		if p and p.Parent then
+			p:SetAttribute(BG.GiantCharge, nil)
+		end
+	end
+	table.clear(charges)
+	table.clear(giantRest)
+	table.clear(giants)
 	for _, b in lasers do
 		local p = if typeof(b.as) == "Instance" then b.as else nil
 		if p and p.Parent then
@@ -981,6 +1054,435 @@ local function laserTick(Br: any, b: any, head: BasePart, now: number)
 	end
 end
 
+-- The giant laser ------------------------------------------------------------------------------------
+
+-- Another of Career's parts, loaded already (Career/Demolish, Career/Ram).
+local function sibling(name: string): any?
+	local mod = script.Parent:FindFirstChild(name)
+	if not mod then
+		return nil
+	end
+	local ok, m = pcall(require, mod)
+	return if ok and typeof(m) == "table" then m else nil
+end
+
+-- (A beam ends on the ground and on nothing else: the terrain alone.)
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Include
+groundParams.IgnoreWater = true
+
+-- (Its one look at the town: what's a building's, in the box round the beam.)
+local sweepParams = OverlapParams.new()
+sweepParams.FilterType = Enum.RaycastFilterType.Include
+sweepParams.MaxParts = SWEEP_MOST
+
+-- The charge `key` holds is gone. `why`: it was lost (for the debug command, and the clients are
+-- told: it fizzles); nil: it went off.
+local function giantLost(key: any, why: string?)
+	local c = charges[key]
+	if not c then
+		return
+	end
+	charges[key] = nil
+	local p = shown(c.as)
+	if p and p.Parent then
+		p:SetAttribute(BG.GiantCharge, nil)
+	end
+	if why then
+		lastLost = { Why = why, Held = math.floor((os.clock() - c.since) * 100 + 0.5) / 100 }
+		used("giant charges lost")
+		Net.Event:FireAllClients(EVENT, "giantLost", p)
+	end
+end
+
+-- Who's in beam `g` now: each rival once a beam, all of its share on the line, less towards the edge.
+local function giantLook(Br: any, g: any)
+	local row = g.row
+	for _, r in Br.rivals(g.by) do
+		if g.seen[r.who] then
+			continue
+		end
+		local off, at = BG.beamNear(g.from, g.dir, g.len, r.root.CFrame)
+		if not (off and at) then
+			continue
+		end
+		local along = (at - g.from).Magnitude
+		local rad = BG.giantRadius(row, along)
+		if off > rad then
+			continue
+		end
+		local scale = 1 - (1 - row.Rim) * math.clamp(off / rad, 0, 1)
+		if Br.hit(g.by, r.who, row.Id, scale) then
+			g.seen[r.who] = true
+			local amount = ((B.Hit and B.Hit[row.Id]) or 0) * scale
+			g.rec.Dealt += amount
+			used("giant beams on someone")
+			went(row.Id, "caught", along)
+			if #g.rec.Caught < 8 then
+				table.insert(
+					g.rec.Caught,
+					string.format("%s %.1f studs off its line, %d studs out: %.0f", r.model.Name, off, along, amount)
+				)
+			end
+		end
+	end
+end
+
+-- What beam `g` wrecks, found once, as it goes off. One look at the town (the box round the beam,
+-- asked for what's a building's and the hedges with them); what stands in the street and the cars
+-- are the game's own lists, by arithmetic. The street furniture and the hedges go now. The
+-- buildings and the cars are left as places down the line (`spots`, nearest first) for `step` to
+-- take a few a frame.
+local function giantWreck(g: any)
+	local row = g.row
+	local W = row.Wreck
+	local rec = g.rec
+	local flat = Vector3.new(g.dir.X, 0, g.dir.Z)
+	flat = if flat.Magnitude > 0.05 then flat.Unit else Vector3.zAxis
+	-- (How far down the beam `pos` is, if it's in it or within `slack` of its edge.)
+	local function beside(pos: Vector3, slack: number): number?
+		local rel = pos - g.from
+		local along = rel:Dot(g.dir)
+		if along < 0 or along > g.len + slack then
+			return nil
+		end
+		local off = (rel - g.dir * along).Magnitude
+		return if off <= BG.giantRadius(row, along) + slack then along else nil
+	end
+	-- (Where on the beam's line a hedge, one long box, is nearest it, if the beam goes through it,
+	-- and the beam's radius there:
+	-- the hedge's own middle line against the beam's, not its middle alone, or one 40 studs long
+	-- would count from 20 studs to the side. Under Career/Hedges' own margin of slack: what a
+	-- beam left standing either side of its gap isn't cut again by the next down the same line.)
+	local function crosses(h: BasePart): (Vector3?, number)
+		local size = h.Size
+		local axis = if size.X >= size.Z then h.CFrame.RightVector else h.CFrame.LookVector
+		local half = math.max(size.X, size.Z) / 2
+		local rel = g.from - h.Position
+		local b, d1, d2 = g.dir:Dot(axis), g.dir:Dot(rel), axis:Dot(rel)
+		local den = 1 - b * b
+		local s = math.clamp(if den > 1e-4 then (b * d2 - d1) / den else -d1, 0, g.len)
+		local t = math.clamp(b * s + d2, -half, half)
+		s = math.clamp(b * t - d1, 0, g.len)
+		local on = g.from + g.dir * s
+		local off = (on - (h.Position + axis * t)).Magnitude
+		local rad = BG.giantRadius(row, s)
+		return (if off <= rad + 0.25 then on else nil), rad
+	end
+	local spots: { any } = {}
+	local hedges: { BasePart } = {}
+	local t0 = os.clock()
+	local include: { Instance } = {}
+	local root = ctx and ctx.root
+	local hood: Instance? = nil
+	if typeof(root) == "Instance" and root.Parent then
+		-- (What Career/Demolish calls a building: the town's houses and the night's landmarks.)
+		hood = root:FindFirstChild("Neighborhood")
+		local houses = hood and hood:FindFirstChild("Houses")
+		local marks = root:FindFirstChild("Landmarks")
+		if houses then
+			table.insert(include, houses)
+		end
+		if marks then
+			table.insert(include, marks)
+		end
+	end
+	if #include > 0 then
+		sweepParams.FilterDescendantsInstances = include
+		local mid = g.from + g.dir * (g.len / 2)
+		local parts = workspace:GetPartBoundsInBox(
+			BG.aimFrame(g.dir) + mid,
+			Vector3.new(row.Width * 2, row.Width * 2, g.len),
+			sweepParams
+		)
+		rec.Swept = #parts
+		-- (A blast for every Step studs of the line with enough of a building beside it: at the
+		-- middle of what's there.)
+		local sum: { [number]: number } = {}
+		local count: { [number]: number } = {}
+		for _, p in parts do
+			if p.Name == HEDGE then
+				table.insert(hedges, p)
+				continue
+			end
+			local along = beside(p.Position, W.Radius - row.Width + 2)
+			if along then
+				along = math.min(along, g.len)
+				local i = along // W.Step
+				sum[i] = (sum[i] or 0) + along
+				count[i] = (count[i] or 0) + 1
+			end
+		end
+		for i, n in count do
+			if n >= W.Least then
+				table.insert(spots, { along = sum[i] / n, parts = n })
+			end
+		end
+	end
+	-- (...and the park's hedges, which are nobody's building: its own folder, looked at the same way.)
+	local park = hood and hood:FindFirstChild("Park")
+	if park then
+		sweepParams.FilterDescendantsInstances = { park }
+		local mid = g.from + g.dir * (g.len / 2)
+		for _, p in
+			workspace:GetPartBoundsInBox(
+				BG.aimFrame(g.dir) + mid,
+				Vector3.new(row.Width * 2, row.Width * 2, g.len),
+				sweepParams
+			)
+		do
+			if p.Name == HEDGE then
+				table.insert(hedges, p)
+			end
+		end
+	end
+	rec.SweepMs = (os.clock() - t0) * 1000
+	rec.Stretches = #spots
+	t0 = os.clock()
+	-- What stands in the street: knocked down as by a car going Knock, from where the beam left.
+	local Ram = sibling("Ram")
+	local body = g.by.Character
+	if Ram and typeof(Ram.knock) == "function" and body then
+		for _, m in CollectionService:GetTagged(PROP_TAG) do
+			if not (m:IsA("Model") and m:IsDescendantOf(workspace)) then
+				continue
+			end
+			local pos = m:GetPivot().Position
+			local part = m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+			if part and beside(pos, W.PropSlack) then
+				local ok, slow = pcall(Ram.knock, part, body, flat * W.Knock, pos, W.Knock, g.by)
+				if not ok then
+					warn("[Career/BrawlGuns] the giant laser on a " .. m.Name .. " failed:", slow)
+				elseif type(slow) == "number" and slow > 0 then
+					rec.Props += 1
+				end
+			end
+		end
+		-- A hedge: the beam's width cut out of it where the line passes (Career/Hedges cuts the
+		-- shape of what met it: a block as wide as the beam is there, for the moment it takes).
+		if #hedges > 0 then
+			local shape = Instance.new("Model")
+			local block = Instance.new("Part")
+			block.Anchored = true
+			block.CanCollide = false
+			block.CanQuery = false
+			block.CanTouch = false
+			block.Transparency = 1
+			block.Parent = shape
+			shape.PrimaryPart = block
+			for _, h in hedges do
+				local on, rad = nil, 0
+				if h.Parent then
+					on, rad = crosses(h)
+				end
+				if on then
+					local at = Vector3.new(on.X, h.Position.Y, on.Z)
+					block.Size = Vector3.one * (rad * 2)
+					block.CFrame = CFrame.lookAt(at, at + flat)
+					local ok, slow = pcall(Ram.knock, h, shape, flat * W.Knock, at, W.Knock, g.by)
+					if not ok then
+						warn("[Career/BrawlGuns] the giant laser on a hedge failed:", slow)
+					elseif type(slow) == "number" and slow > 0 then
+						rec.Hedges += 1
+					end
+				end
+			end
+			shape:Destroy()
+		end
+	end
+	-- The cars, and whatever else server/Gun hurts as one. Not what the shooter is sat on.
+	local Gun = Game.Gun
+	if Gun and typeof(Gun.cars) == "function" and typeof(Gun.carHit) == "function" then
+		local rider = body and body:FindFirstChildOfClass("Humanoid")
+		local seat = rider and rider.SeatPart
+		for _, m in Gun.cars() do
+			local along = beside(m:GetPivot().Position, W.CarSlack)
+			local part = m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+			if along and part and not (seat and seat:IsDescendantOf(m)) then
+				table.insert(spots, { along = math.min(along, g.len), car = part })
+			end
+		end
+	end
+	rec.StreetMs = (os.clock() - t0) * 1000
+	table.sort(spots, function(a, b)
+		return a.along < b.along
+	end)
+	g.spots, g.spot = spots, 1
+end
+
+-- This frame's share of beam `g`'s wrecking: the next places down its line, as far out as the
+-- wrecking has got, within the row's Wreck.AFrame and Wreck.Ms.
+local function giantBlasts(g: any, now: number)
+	local row = g.row
+	local W = row.Wreck
+	local rec = g.rec
+	local Demolish = sibling("Demolish")
+	local inAir = 0
+	if Demolish and typeof(Demolish.stats) == "function" then
+		inAir = (Demolish.stats())
+	end
+	local reach = (now - g.t0) * W.Front
+	local spent, n = 0, 0
+	while g.spot <= #g.spots and n < W.AFrame and spent < W.Ms / 1000 do
+		local sp = g.spots[g.spot]
+		if sp.along > reach then
+			break -- (the wrecking hasn't run that far out yet)
+		end
+		local t0 = os.clock()
+		if sp.car then
+			g.spot += 1
+			if sp.car.Parent then
+				local ok, err = pcall(Game.Gun.carHit, sp.car, W.Car, g.by)
+				if not ok then
+					warn("[Career/BrawlGuns] the giant laser on a car failed:", err)
+				end
+				rec.Cars += 1
+			end
+		elseif not Demolish or typeof(Demolish.blast) ~= "function" or rec.Loosened >= W.Most then
+			g.spot += 1
+			rec.Left += 1
+			continue
+		elseif inAir + W.Cap > W.Air then
+			rec.Waits += 1
+			break -- (enough in the air: when some of it has come down)
+		else
+			g.spot += 1
+			local ok, k = pcall(Demolish.blast, g.from + g.dir * sp.along, g.by, {
+				radius = math.min(W.Radius, BG.giantRadius(row, sp.along) + W.Radius - row.Width),
+				cap = W.Cap,
+				force = W.Force,
+				volume = if rec.Blasts < 2 then 1 else W.Volume,
+			})
+			if not ok then
+				warn("[Career/BrawlGuns] the giant laser's demolition failed:", k)
+				k = 0
+			end
+			k = if typeof(k) == "number" then k else 0
+			inAir += k
+			rec.Blasts += 1
+			rec.Loosened += k
+			if #rec.Each < 16 then
+				table.insert(
+					rec.Each,
+					string.format(
+						"%d studs out (%d parts of a building beside it): %d pieces in %.1f ms",
+						sp.along,
+						sp.parts,
+						k,
+						(os.clock() - t0) * 1000
+					)
+				)
+			end
+		end
+		spent += os.clock() - t0
+		n += 1
+	end
+	if n > 0 then
+		rec.Frames += 1
+		rec.WreckMs += spent * 1000
+		rec.WorstMs = math.max(rec.WorstMs, spent * 1000)
+		rec.Took = now - g.t0
+	end
+end
+
+-- The charge is full: the beam, from `from` down `look`. Who's in it, and what it wrecks.
+local function giantFire(Br: any, player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local now = os.clock()
+	groundParams.FilterDescendantsInstances = { workspace.Terrain }
+	local ground = workspace:Raycast(from, look * row.Range, groundParams)
+	local len = if ground then math.max((ground.Position - from).Magnitude, 1) else row.Range
+	local rec = {
+		From = string.format("%.1f, %.1f, %.1f", from.X, from.Y, from.Z),
+		Look = string.format("%.3f, %.3f, %.3f", look.X, look.Y, look.Z),
+		Length = math.floor(len + 0.5),
+		EndsOn = if ground then "the ground" else "nothing (its range)",
+		Caught = {},
+		Dealt = 0,
+		Swept = 0,
+		SweepMs = 0,
+		Stretches = 0,
+		StreetMs = 0,
+		Props = 0,
+		Hedges = 0,
+		Cars = 0,
+		Blasts = 0,
+		Loosened = 0,
+		Each = {},
+		Left = 0,
+		Waits = 0,
+		Frames = 0,
+		WreckMs = 0,
+		WorstMs = 0,
+		Took = 0,
+		FrameMs = 0,
+		FrameWorst = 0,
+		Steps = 0,
+	}
+	local g = {
+		by = player,
+		as = as,
+		row = row,
+		from = from,
+		dir = look,
+		len = len,
+		to = from + look * len,
+		t0 = now,
+		untilT = now + row.Lasts,
+		nextAt = now + row.Looks,
+		seen = {},
+		job = job,
+		spots = {},
+		spot = 1,
+		rec = rec,
+	}
+	table.insert(giants, g)
+	lastGiant = rec
+	giantRest[as] = now + row.Lasts + row.Rest
+	used("giant beams")
+	went(row.Id, "ended", len)
+	Net.Event:FireAllClients(EVENT, "giant", shown(as), from, g.to, muzzleOf(row, from, look))
+	giantLook(Br, g)
+	local ok, err = pcall(giantWreck, g)
+	if not ok then
+		warn("[Career/BrawlGuns] the giant laser's look at the town failed:", err)
+	end
+	rec.FireMs = (os.clock() - now) * 1000
+	arm()
+end
+
+-- A click of a held button with the giant laser out (server/Gun.use's, checked): its charge
+-- begins, or goes on; at the row's ChargeUp the beam goes off down this click's aim.
+local function giant(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local now = os.clock()
+	local c = charges[as]
+	if c and (c.row ~= row or now - c.last > row.Lose) then
+		giantLost(as, "no word from the button")
+		c = nil
+	end
+	if not c then
+		if now < (giantRest[as] or 0) then
+			return -- (its last beam's only just gone: not yet)
+		end
+		c = { by = player, as = as, row = row, since = now, job = job }
+		charges[as] = c
+		used("giant charges")
+		local p = shown(as)
+		if p then
+			p:SetAttribute(BG.GiantCharge, workspace:GetServerTimeNow())
+		end
+		arm()
+	end
+	c.last = now
+	if now - c.since >= row.ChargeUp then
+		giantLost(as, nil)
+		giantFire(Br, player, row, from, look, as)
+	end
+end
+
 -- In the air -----------------------------------------------------------------------------------------
 
 function step(dt: number)
@@ -1124,6 +1626,40 @@ function step(dt: number)
 			laserTick(Br, b, head, now)
 		end
 	end
+	for key, c in charges do
+		if c.job ~= job or not c.by.Parent then
+			giantLost(key, "its shooter's gone")
+		elseif now - c.last > c.row.Lose then
+			giantLost(key, "no word from the button")
+		end
+	end
+	for i = #giants, 1, -1 do
+		local g = giants[i]
+		if g.job ~= job or not g.by.Parent then
+			table.remove(giants, i)
+			continue
+		end
+		local W = g.row.Wreck
+		if now < g.untilT and now >= g.nextAt then
+			g.nextAt = now + g.row.Looks
+			giantLook(Br, g) -- (whoever has come into it since)
+		end
+		if g.spot <= #g.spots then
+			-- (What a frame is, while it wrecks: the debug command's.)
+			g.rec.Steps += 1
+			g.rec.FrameMs += dt * 1000
+			g.rec.FrameWorst = math.max(g.rec.FrameWorst, dt * 1000)
+			if now - g.t0 > W.For then
+				g.rec.Left += #g.spots - g.spot + 1 -- (its time's up: what's left of its path stands)
+				g.spot = #g.spots + 1
+			else
+				giantBlasts(g, now)
+			end
+		end
+		if g.spot > #g.spots and now >= g.untilT then
+			table.remove(giants, i)
+		end
+	end
 	cost.step = (cost.step or 0) + (os.clock() - now)
 	cost.steps = (cost.steps or 0) + 1
 	cost.air = math.max(cost.air or 0, air)
@@ -1134,6 +1670,8 @@ function step(dt: number)
 		and not next(novas)
 		and not next(burns)
 		and not next(lasers)
+		and not next(charges)
+		and #giants == 0
 		and #patches == 0
 	then
 		stepConn:Disconnect()
@@ -1159,6 +1697,8 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRo
 		seeker(player, row, from, look, who)
 	elseif row.Id == "BrawlNapalm" then
 		napalm(player, row, from, look, inRound, n, who)
+	elseif row.ChargeUp then
+		giant(player, row, from, look, who)
 	elseif row.Beam then
 		laser(player, row, from, look, who) -- (the super laser, the spiral laser minigun)
 	end
@@ -1358,12 +1898,13 @@ function BrawlGuns.stop()
 	drop()
 end
 
-function BrawlGuns.init(game_: any, out: any?, _ctx: any?)
+function BrawlGuns.init(game_: any, out: any?, ctx_: any?)
 	if inited or not BG.On then
 		return
 	end
 	inited = true
 	Game = game_
+	ctx = ctx_
 	measure(out)
 	-- (What each takes off a rival: into the brawl's own table, by name, so Career/Brawl's shot,
 	-- hit and splash count them as they do every other weapon's.)
@@ -1436,6 +1977,18 @@ end
 --                                             and, worked out with the hit test itself for someone stood
 --                                             300 studs out, what share of its ticks catch them and what
 --                                             that takes a second, by how far off the aim line they are
+--   night career brawlguns "giant [now [near|far|along x,y,z]]"
+--                                             the giant laser (Shared's BRAWL_GIANT_LASER): its
+--                                             numbers, who's charging and for how long, the beams that
+--                                             are out, and the last one: how long it was, who it caught
+--                                             and for how much, what its one look at the town found
+--                                             and what that cost, the blasts down its line (the pieces
+--                                             each took, the milliseconds), what a frame was while it
+--                                             wrecked, and the debris now. now: a beam at once, no
+--                                             charge, from your head down your look (near, far: at the
+--                                             nearest or the farthest stand-in; along 1,0,0: that way
+--                                             exactly). The record keeps its line. To try the charge:
+--                                             `fire BrawlGiant 6`, or the held button itself
 --   night career brawlguns blast              the napalm minigun's blasts (Shared's NAPALM_MG_BLASTS): the
 --                                             sizes it takes from the launcher, its last blast (where, who
 --                                             it caught and how much of it), who's alight, and every fire
@@ -1449,6 +2002,43 @@ end
 local function debugNumbers(): { string }
 	local out = {}
 	for _, row in ROWS do
+		if row.ChargeUp then
+			local W = row.Wreck
+			table.insert(
+				out,
+				string.format(
+					"%s (%s): the button held %.1fs charges it (lost %.1fs after the last click) · then one beam, "
+						.. "range %d or to the ground, %.0f studs round its line at the gun to %.0f at %d studs and on · "
+						.. "lasts %.1fs · %.0f on its line to %.0f at its edge, once a beam · %.1fs before the next charge · "
+						.. "wrecks: a blast %d studs round every %d studs of a building (%d pieces each, %d a beam, "
+						.. "%d a frame in %d ms, none over %d in the air, for %ds), street furniture as a car at %d "
+						.. "studs/s, %d off a car",
+					row.Id,
+					row.Title,
+					row.ChargeUp,
+					row.Lose,
+					row.Range,
+					row.Start,
+					row.Width,
+					row.Flare,
+					row.Lasts,
+					(B.Hit and B.Hit[row.Id]) or 0,
+					((B.Hit and B.Hit[row.Id]) or 0) * row.Rim,
+					row.Rest,
+					W.Radius,
+					W.Step,
+					W.Cap,
+					W.Most,
+					W.AFrame,
+					W.Ms,
+					W.Air,
+					W.For,
+					W.Knock,
+					W.Car
+				)
+			)
+			continue
+		end
 		if row.Beam then
 			table.insert(
 				out,
@@ -1869,7 +2459,13 @@ local function debugReach(): any
 	local rates = {}
 	for _, row in ROWS do
 		local line: string
-		if row.Beam then
+		if row.ChargeUp then
+			line = string.format(
+				"a beam %d studs long (or to the ground), at once, %d studs across",
+				row.Range,
+				row.Width * 2
+			)
+		elseif row.Beam then
 			line = string.format("a beam %d studs long, at once", row.Range)
 		elseif row.Life then
 			line = string.format(
@@ -1896,7 +2492,22 @@ local function debugReach(): any
 		end
 		table.insert(guns, row.Id .. ": " .. line)
 		local hit = B.Hit and B.Hit[row.Id]
-		if row.Beam then
+		if row.ChargeUp then
+			table.insert(
+				rates,
+				string.format(
+					"%s: a beam every %.1fs at the most (%.1fs of charge, %.1fs of beam, %.1fs of rest) · %s on "
+						.. "its line, %s at its edge, once a beam",
+					row.Id,
+					row.ChargeUp + row.Lasts + row.Rest,
+					row.ChargeUp,
+					row.Lasts,
+					row.Rest,
+					num(hit),
+					num((hit or 0) * row.Rim)
+				)
+			)
+		elseif row.Beam then
 			table.insert(
 				rates,
 				string.format(
@@ -2033,6 +2644,109 @@ local function debugSpiral(): any
 	}
 end
 
+-- The giant laser: its numbers, who's charging, the beams that are out, the last beam (who it
+-- caught, what it wrecked, what that cost a frame) and the last charge lost. "now [near|far|along
+-- x,y,z]": a beam at once, no charge, from your head down your look (or at the nearest or farthest
+-- stand-in, or the way given).
+local function debugGiant(player: Player, words: { string }): any
+	local row = BG.Row.BrawlGiant
+	if not row then
+		return "no giant laser (Shared's BRAWL_GIANT_LASER is off)"
+	end
+	local Br = brawl()
+	if words[2] == "now" then
+		local c = player.Character
+		local head = c and c:FindFirstChild("Head")
+		if not Br or not head or not head:IsA("BasePart") then
+			return "giant now: needs a brawl and a body"
+		end
+		local look = head.CFrame.LookVector
+		if words[3] == "near" or words[3] == "far" then
+			local target = debugTarget(Br, player, head, words[3] == "far")
+			if not target then
+				return "giant now: needs a stand-in (night career brawl standin)"
+			end
+			look = (target.root.Position - head.Position).Unit
+		elseif words[3] == "along" then
+			local x, y, z = string.match(words[4] or "", "^(-?[%d%.]+),(-?[%d%.]+),(-?[%d%.]+)$")
+			local way = Vector3.new(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+			if way.Magnitude < 0.01 then
+				return "giant now along: needs a way to go, as x,y,z (1,0,0)"
+			end
+			look = way.Unit
+		end
+		giantFire(Br, player, row, head.Position, look, "giant now")
+		return lastGiant
+	end
+	local now = os.clock()
+	local charging = {}
+	for _, c in charges do
+		table.insert(
+			charging,
+			string.format(
+				"%s: %.2fs of %.1fs, last click %.2fs ago",
+				if shown(c.as) then "a player" else tostring(c.as),
+				now - c.since,
+				row.ChargeUp,
+				now - c.last
+			)
+		)
+	end
+	local out = {}
+	for _, g in giants do
+		table.insert(
+			out,
+			string.format(
+				"%.2fs old, %d studs long, %d of %d places down its line done",
+				now - g.t0,
+				g.len,
+				g.spot - 1,
+				#g.spots
+			)
+		)
+	end
+	local attrs = {}
+	local rests = {}
+	for _, p in Players:GetPlayers() do
+		table.insert(attrs, string.format("a player: %s=%s", BG.GiantCharge, tostring(p:GetAttribute(BG.GiantCharge))))
+		table.insert(rests, string.format("a player: %.1fs", math.max((giantRest[p] or 0) - now, 0)))
+	end
+	local last: any = "none yet"
+	if lastGiant then
+		last = table.clone(lastGiant)
+		last.FrameAverage = if last.Steps > 0 then last.FrameMs / last.Steps else 0
+	end
+	local inAir, settled, moved, indexed = 0, 0, 0, 0
+	local Demolish = sibling("Demolish")
+	if Demolish and typeof(Demolish.stats) == "function" then
+		inAir, settled, moved, indexed = Demolish.stats()
+	end
+	return {
+		ChargeUp = row.ChargeUp,
+		Lose = row.Lose,
+		Rest = row.Rest,
+		Range = row.Range,
+		Across = row.Width * 2,
+		Lasts = row.Lasts,
+		OnItsLine = B.Hit and B.Hit[row.Id],
+		AtItsEdge = ((B.Hit and B.Hit[row.Id]) or 0) * row.Rim,
+		Wreck = row.Wreck,
+		Charging = charging,
+		BeamsOut = out,
+		MayChargeIn = rests,
+		Attributes = attrs,
+		Last = last,
+		LastLost = lastLost or "none yet",
+		Debris = string.format(
+			"%d pieces in the air, %d come down, %d moved this job, %d buildings looked into",
+			inAir,
+			settled,
+			moved,
+			indexed
+		),
+	}
+end
+
 local function debugLaser(): any
 	local row = BG.Row.BrawlLaser or BG.Row.BrawlSpiral
 	if not row then
@@ -2117,6 +2831,8 @@ function BrawlGuns.debug(d: { [string]: any })
 			return debugLaser()
 		elseif cmd == "spiral" then
 			return debugSpiral()
+		elseif cmd == "giant" then
+			return debugGiant(player, words)
 		elseif cmd == "reach" then
 			return debugReach()
 		elseif cmd == "gap" then
