@@ -776,8 +776,9 @@ local HIT: { [string]: number } = {
 --   TRIANGLES  560 → 450
 --   CLUSTER    the giant ball on its way out 700 → 450
 -- DISCS (300) and HOMING (420) were slow enough and are as they were; RICOCHET's beam is light.
--- RINGS (520) are as they were too: a ring is a hoop ten studs across that grows, easy to follow,
--- and a fighter's 48 in the air are already the heaviest thing a frame draws (see BRAWL_WEIRD_RATE).
+-- RINGS (520) are as they were too: a ring is a hoop ten studs across that grows, easy to follow
+-- at that speed, and each is four curved beams reshaped every frame, so the fewer in the air the
+-- better.
 local BRAWL_ROUND_SPEED = true
 local SLOW: { [string]: any } = {
 	BrawlSwerve = { Speed = 450, Life = 6.47 },
@@ -828,11 +829,10 @@ end
 --   FUSE       1.2 → 0.6 s (0.8 → 1.7 orbs), and Live 4 → 9: each still has its five seconds
 --   TRIANGLES  0.1 → 0.07 s (10 → 14)
 --   HOMING     0.3 → 0.15 s (3.3 → 6.7 rockets)
--- Left as they were, and why: RINGS (a fighter's 48 rings with a clone ring's two clones' were
--- already the heaviest thing a frame draws: measured 2026-12-17, 76 ms a frame against 27 with
--- nothing fired, and that is with or without anything this file's switches add), TRAIL (twelve
--- lines that hang a minute: a faster gun only reaches twelve sooner), CUBES (theirs is
--- BRAWL_CUBES_MINUTE's to say), CLUSTER (one ball a charge, and a wait after).
+--   RINGS      0.12 → 0.08 s (8 → 12.5)
+-- Left as they were, and why: TRAIL (twelve lines that hang a minute: a faster gun only reaches
+-- twelve sooner), CUBES (0.35 s is 170 a minute, which is what BRAWL_CUBES_MINUTE's ceiling
+-- holds), CLUSTER (one ball a charge, and a wait after).
 -- A paced gun fires on the click's own clock (Cooldown 0.15 s), so a Pace is a whole number of
 -- those.
 local BRAWL_WEIRD_RATE = true
@@ -844,6 +844,7 @@ local QUICK: { [string]: any } = {
 	BrawlGeyser = { Pace = 0.15 },
 	BrawlSwarm = { Pace = 0.3 },
 	BrawlFuse = { Pace = 0.6, Live = 9 },
+	BrawlRing = { Cooldown = 0.08 },
 	BrawlTri = { Cooldown = 0.07 },
 	BrawlRocket = { Pace = 0.15 },
 }
