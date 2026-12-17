@@ -396,7 +396,11 @@ Limits on content:
   `pick <weather>`, `force <time> <weather>` in a running brawl, `strike [studs]`,
   `wind <degrees>`, `tune <path> <value>`, `list`. The brawl's guns: `night career
   brawlguns` (`reach`, `gap [reset]`, `"fire <id> [seconds] [far] [tight]"`, `laser`,
-  `spiral`, `"giant [now]"`, `cost`) and `night career weird` (`numbers`,
+  `spiral`, `"giant [now]"`, `cost`; with the giant laser's beam held on, `GIANT_SUSTAINED`:
+  `"giant now [along x,y,z] [sweep 90]"` holds a beam on the server's own line for its five
+  seconds, turning that many degrees, `"giant stop"` ends yours as a fresh click does,
+  `"giant set <Wreck key> <n>"` tries one of its wrecking budgets for the session, and
+  `giant` lists each beam that is on with its seconds left) and `night career weird` (`numbers`,
   `"fire <id> [at|ground|sky] [times]"`, `"plasma field"`, `clear`); both fire at the
   nearest stand-in whatever is in hand, so a look judged from one of those has the wrong
   gun in it: for a look, take the gun's square and hold the real button. The lightning gun,
