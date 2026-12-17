@@ -1,0 +1,2025 @@
+-- ModuleScript → Server.Nights.Career.BrawlWeird
+-- The town brawl's weird guns (the switch, the rows and every number: Shared.CareerBrawlWeird;
+-- 2026-12-17, the owner: "some guns in brawl mode that are weird ... curved shoots ... richotchet
+-- off the ground ... explode them on command mid air ... circular energy discs ... a trail mid air
+-- that persists for 1 minute ... reflects upward as a wide spread into a ton of bullets ... energy
+-- beams in all directions that try and go towards the player", "a massive ball of energy ...
+-- persists for 5 seconds until it automatically blows up", "giant laser donuts like Os, so in
+-- theory a player could fly thru them"). Listed in Career's PARTS only while
+-- that switch and the brawl are on, after Career/Brawl. Nothing here touches the first five
+-- (Career/BrawlGuns): this is its own part, with its own loan, event and debug command.
+--
+-- Whose they are. A fighter has them for exactly as long as Career/Brawl has them enrolled: this
+-- follows the player's "Brawl" attribute and sets or clears each "Gear_<Id>" with it. The rows
+-- aren't in Config.Gear: no store sells one, no save holds one, a tester isn't handed one. In the
+-- hand: a model from Career/BrawlWeirdLooks; a still copy of each in ReplicatedStorage.ItemModels
+-- is the hotbar square's picture.
+--
+-- What a shot does (server/Gun.use has checked the click and its cooldown, then calls the row's
+-- hook, Gun.arsenalFor by its Arsenal word). Nothing happens with no brawl on. Every hit is
+-- Career/Brawl's with the shooter named (Brawl.hit, Brawl.splash, Brawl.hurt) over Brawl.rivals:
+-- none can reach its owner, and the brawl's own rules (the shield, a dodge, a fallen fighter)
+-- hold for all of them. They hurt fighters (and a rival's turret) only.
+-- Nothing in the air is a part or has physics: each thing is a few numbers in a table here,
+-- stepped on Heartbeat while there's any, and the clients draw them. A rival is their body's
+-- middle (its root); the world is one ray against whatever is solid (wallParams).
+--   the swerve gun      a round stepped along its way, turned after a rival; it ends on the first
+--                       rival within Touch of the step, on a wall or at its time
+--   the ricochet laser  cast when it's fired: a leg to the first wall, then off it (a mirror's
+--                       way, leant toward the nearest rival in sight of the spot), up to Bounces
+--                       times; every rival within Touch of a leg, once
+--   the popper          an orb's whole line is cast once when it's fired (it stays on what that
+--                       found); it bursts on a rival it comes within Touch of, or on the command:
+--                       "Drive" { career = "Weird", pop = true }, taken only with the gun in hand
+--   the disc launcher   a disc's line cast once; every step each rival within its rim of the
+--                       stretch it crossed takes it, once a disc; it goes on through them
+--   the trail gun       a line cast once and kept Hang seconds; a rival whose own step came
+--                       within Touch of what's been drawn of it takes a tick
+--   the geyser          the bolt cast when it's fired; where it lands, Bullets lines off that
+--                       surface, each cast once; their front is stepped out along them
+--   the swarm           Beams heads stepped as the swerve gun's rounds, straight at first
+--   the fuse orb        a point that slows to a stop along a line cast once; at its time, a blast
+--                       (Brawl.splash) and Shards lines cast once and stepped as the geyser's fan
+--   the ring laser      a ring's line cast once; every step each rival's own step is set against
+--                       the ring's (`onTube`): on the tube, once a ring; in the hole, nothing
+-- Switching guns changes none of it: what's out is the fighter's, whatever is in their hand. Only
+-- firing a gun, and the popper's command, ask which gun that is.
+-- Caps (a fighter's own oldest goes out to make room, unless said): 50 rounds of the swerve
+-- gun's, 24 orbs, 12 discs, 12 lines (48 of everyone's), 32 swarm heads, 4 fuse orbs (a fifth
+-- sets the oldest off), 44 rings.
+-- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
+--
+-- To the clients (Net.Event, kind Shared.CareerBrawlWeird.Event; client Career/BrawlWeird draws
+-- them from fixed pools). `shooter` nil: the debug command's stand-in shooters.
+--   "swerve", id, shooter?, from, way, target?
+--   "swarm", firstId, shooter?, from, { ways }, target?        (ids firstId, firstId + 1, ...)
+--   "aims", { id, target or false, ... }                       (who a round or a head turns after now)
+--   "ends", { id, at, onSomeone, ... }                         (rounds and heads that ended)
+--   "rico", shooter?, { the muzzle, each bounce, the end }, { where it struck someone }
+--   "orb", id, shooter?, from, way, length                     "orbEnds", { id, at, burst, ... }
+--   "pop", shooter?, { ids }, { where each burst }
+--   "disc", id, shooter?, from, way, length                    "discEnd", id
+--   "line", id, shooter?, from, way, length, seconds           "lineEnd", id
+--   "geyser", shooter?, muzzle, at, turn?, normal?, lengths?   (no turn: the bolt found no surface)
+--   "fuse", id, shooter?, from, way, length
+--   "fuseEnd", id, at, { ways }, lengths                       (it blew: the blast and its shots)
+--   "ring", id, shooter?, from, way, length                    "ringEnd", id
+--   "sparks", { at, colour, ... }                              (something of that colour struck someone there)
+--   "clear"                                                     (everything is gone)
+-- Lengths: a buffer, two bytes a line, whole studs.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local W = require(ReplicatedStorage.Shared.CareerBrawlWeird)
+local Looks = require(script.Parent.BrawlWeirdLooks)
+
+local Weird = {}
+
+local ROWS: { any } = W.Rows
+local ROW: { [string]: any } = W.Row
+local EVENT: string = W.Event
+local B: any = Shared.Brawl or {}
+local ATTR: string = B.Attr or "Brawl"
+local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0) -- (server/Gun's: the gun's frame in the hand)
+local AIM_AT = 300 -- studs down the aim that a thing leaves the muzzle towards
+local BODY_SLACK = 1.5 -- (Career/Brawl's: a body's middle may be this far past a rim)
+local PACE_SLACK = 0.06 -- seconds early a paced gun's next shot is let through (the network's jitter)
+local SEEK_GAP = 0.25 -- seconds between two looks for someone to turn after
+local WALLS_GAP = 0.5 -- seconds between two lists of what a ray passes
+local AIM_CONE = 60 -- degrees of the aim that a swarm's volley looks for its rival in
+local OFF_WALL = 0.4 -- studs off a surface that what leaves it starts
+local SPARKS = 12 -- sparks told to the clients a step, at the most
+local LEAP = 60 -- studs: a rival that moved further than this in a step was put there, not flown
+
+local Game: any = nil
+local inited = false
+local rng = Random.new()
+local job = 0 -- (a job's start and end drop whatever's still out)
+local seq = 0
+local tips: { [string]: Vector3 } = {} -- (a gun's muzzle in its own frame: BrawlWeirdLooks')
+local lattices: { [string]: { Vector3 } } = {}
+-- What's out, stepped while there's any.
+local homers: { [number]: any } = {} -- the swerve gun's rounds and the swarm's heads, by id
+local orbs: { [number]: any } = {} -- the popper's
+local discs: { [number]: any } = {}
+local lines: { any } = {} -- the trail gun's, oldest first
+local fans: { any } = {} -- the geyser's fans and the fuse orbs' shots: lines out of a point
+local fuses: { [number]: any } = {}
+local rings: { [number]: any } = {}
+local paced: { [any]: { [string]: number } } = {} -- who → a paced gun's id → when it last fired
+local popAt: { [any]: number } = {} -- who → when they last gave the command
+local stung: { [any]: number } = {} -- a rival → when a line last burned them
+local wasAt: { [BasePart]: Vector3 } = {} -- a rival's root → where it was a step ago (a line's and a ring's sweep)
+local wallsAt = 0
+local stepConn: RBXScriptConnection? = nil
+local storm = 0 -- (the debug command's run: a new one, or `stop`, ends the last)
+local lastTrial: any = nil
+local tally: { [string]: number } = {}
+-- What the clients are told at the end of a step, each one event.
+local outEnds: { any } = {}
+local outAims: { any } = {}
+local outOrbEnds: { any } = {}
+local outSparks: { any } = {}
+
+-- Helpers ----------------------------------------------------------------------------------------------
+
+local function used(what: string, n: number?)
+	tally[what] = (tally[what] or 0) + (n or 1)
+end
+
+-- Career/Brawl while a brawl is on.
+local function brawl(): any?
+	local Br = Game and Game.Brawl
+	return if Br and Br.on() then Br else nil
+end
+
+-- The world alone: not a fighter, a creature or the fire.
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+wallParams.RespectCanCollide = true
+wallParams.IgnoreWater = true
+
+local function refreshWalls()
+	local skip: { Instance } = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(skip, p.Character)
+		end
+	end
+	local Br = brawl()
+	if Br then
+		for _, r in Br.rivals(nil) do
+			table.insert(skip, r.model)
+		end
+	end
+	for _, name in { "Minions", "Flames" } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(skip, f)
+		end
+	end
+	wallParams.FilterDescendantsInstances = skip
+	wallsAt = os.clock() + WALLS_GAP
+end
+
+-- Something solid between `a` and `b`.
+local function walled(a: Vector3, b: Vector3): boolean
+	local d = b - a
+	if d.Magnitude < 0.5 then
+		return false
+	end
+	return workspace:Raycast(a, d * 0.95, wallParams) ~= nil
+end
+
+-- How far `p` is from the stretch `a` to `b`.
+local function segDist(a: Vector3, b: Vector3, p: Vector3): number
+	local ab = b - a
+	local len2 = ab:Dot(ab)
+	local k = if len2 > 1e-6 then math.clamp((p - a):Dot(ab) / len2, 0, 1) else 0
+	return (p - (a + ab * k)).Magnitude
+end
+
+-- How near the stretch `p1` to `q1` comes to the stretch `p2` to `q2`.
+local function segSegDist(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3): number
+	local d1, d2, r = q1 - p1, q2 - p2, p1 - p2
+	local a, e, f = d1:Dot(d1), d2:Dot(d2), d2:Dot(r)
+	if e < 1e-6 then
+		return segDist(p1, q1, p2) -- (the second is a point: someone stood still)
+	elseif a < 1e-6 then
+		return segDist(p2, q2, p1)
+	end
+	local c, b = d1:Dot(r), d1:Dot(d2)
+	local denom = a * e - b * b
+	local s = if denom > 1e-6 then math.clamp((b * f - c * e) / denom, 0, 1) else 0
+	local t = (b * s + f) / e
+	if t < 0 then
+		t = 0
+		s = math.clamp(-c / a, 0, 1)
+	elseif t > 1 then
+		t = 1
+		s = math.clamp((b - c) / a, 0, 1)
+	end
+	return ((p1 + d1 * s) - (p2 + d2 * t)).Magnitude
+end
+
+-- The first of `rivals` a thing going from `a` to `b` comes within `touch` studs of, and where on
+-- its way it's nearest them.
+local function touched(rivals: { any }, a: Vector3, b: Vector3, touch: number): (any?, Vector3?)
+	local ab = b - a
+	local len2 = ab:Dot(ab)
+	local best: any, bestK, bestAt = nil, math.huge, nil
+	for _, r in rivals do
+		local p = r.root.Position
+		local k = if len2 > 1e-6 then math.clamp((p - a):Dot(ab) / len2, 0, 1) else 0
+		local at = a + ab * k
+		if k < bestK and (p - at).Magnitude <= touch then
+			best, bestK, bestAt = r, k, at
+		end
+	end
+	return best, bestAt
+end
+
+-- `dir` as a mirror lying along `normal` would send it.
+local function mirror(dir: Vector3, normal: Vector3): Vector3
+	return dir - normal * (2 * dir:Dot(normal))
+end
+
+-- Where the gun's muzzle is as the clients hold it: the eyes at `from`, down `look`.
+local function muzzleOf(row: any, from: Vector3, look: Vector3): Vector3
+	local up = if math.abs(look.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis
+	local held = CFrame.lookAt(from, from + look, up) * (W.Holds[row.HoldAs] or W.Holds.Rifle)
+	return held:PointToWorldSpace(tips[row.Id] or Vector3.new(0, 0.2, -2))
+end
+
+-- ...where something leaves from (that muzzle; the eyes when there's a wall between the two: the
+-- barrel's through it), and its way: at what the aim's on, AIM_AT studs out.
+local function leave(row: any, from: Vector3, look: Vector3): (Vector3, Vector3)
+	local at = muzzleOf(row, from, look)
+	if os.clock() >= wallsAt then
+		refreshWalls()
+	end
+	if walled(from, at) then
+		return from, look
+	end
+	return at, (from + look * AIM_AT - at).Unit
+end
+
+-- Who an event names as the shooter: the player; nil for the debug command's stand-in shooters.
+local function shown(as: any): Player?
+	return if typeof(as) == "Instance" then as else nil
+end
+
+local function lattice(kind: string, n: number, half: number?): { Vector3 }
+	local key = kind .. n .. ":" .. (half or 0)
+	local list = lattices[key]
+	if not list then
+		list = if kind == "cone" then W.cone(n, half or 30) else W.sphere(n)
+		lattices[key] = list
+	end
+	return list
+end
+
+local function anyTurn(): CFrame
+	return CFrame.Angles(rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2), rng:NextNumber(0, math.pi * 2))
+end
+
+local function spark(at: Vector3, colour: string)
+	if #outSparks < SPARKS * 2 then
+		table.insert(outSparks, at)
+		table.insert(outSparks, colour)
+	end
+end
+
+-- What a step (or a shot) has to tell the clients, each list one event.
+local function flush()
+	if #outEnds > 0 then
+		Net.Event:FireAllClients(EVENT, "ends", outEnds)
+		outEnds = {}
+	end
+	if #outAims > 0 then
+		Net.Event:FireAllClients(EVENT, "aims", outAims)
+		outAims = {}
+	end
+	if #outOrbEnds > 0 then
+		Net.Event:FireAllClients(EVENT, "orbEnds", outOrbEnds)
+		outOrbEnds = {}
+	end
+	if #outSparks > 0 then
+		Net.Event:FireAllClients(EVENT, "sparks", outSparks)
+		outSparks = {}
+	end
+end
+
+local step: (dt: number) -> ()
+
+local function arm()
+	if not stepConn then
+		stepConn = RunService.Heartbeat:Connect(function(dt)
+			step(dt)
+		end)
+	end
+end
+
+local function idle(): boolean
+	return not next(homers)
+		and not next(orbs)
+		and not next(discs)
+		and not next(fuses)
+		and not next(rings)
+		and #lines == 0
+		and #fans == 0
+end
+
+-- Everything out gone, here and on every client.
+local function drop()
+	job += 1
+	storm += 1
+	local any = not idle()
+	table.clear(homers)
+	table.clear(orbs)
+	table.clear(discs)
+	table.clear(lines)
+	table.clear(fans)
+	table.clear(fuses)
+	table.clear(rings)
+	table.clear(paced)
+	table.clear(popAt)
+	table.clear(stung)
+	table.clear(wasAt)
+	outEnds, outAims, outOrbEnds, outSparks = {}, {}, {}, {}
+	if stepConn then
+		stepConn:Disconnect()
+		stepConn = nil
+	end
+	if any then
+		Net.Event:FireAllClients(EVENT, "clear")
+	end
+end
+
+-- The oldest of `list` (id → thing) that is `as`'s (and of `kind`, when one's named), with how
+-- many of those there are.
+local function oldest(list: { [number]: any }, as: any, kind: string?): (number?, number)
+	local first: number? = nil
+	local n = 0
+	for id, k in list do
+		if k.as == as and (kind == nil or k.kind == kind) then
+			n += 1
+			if not first or id < first then
+				first = id
+			end
+		end
+	end
+	return first, n
+end
+
+-- Rounds and heads that turn ---------------------------------------------------------------------------
+
+-- Is `root` among `rivals` (a rival on their feet)?
+local function among(rivals: { any }, root: BasePart?): boolean
+	for _, r in rivals do
+		if r.root == root then
+			return true
+		end
+	end
+	return false
+end
+
+-- Who round or head `h` turns after: the one it has while they're still its to have. Else, a
+-- round (the swerve gun's) takes whoever is most nearly dead ahead of it within its row's Cone and
+-- Seek (who it was aimed at, not whoever stands nearest the muzzle), and a head (the swarm's),
+-- which looks every way and any distance, whoever is nearest.
+local function seek(h: any, rivals: { any })
+	local row = h.row
+	local round = h.kind == "swerve"
+	local cone = if round then math.cos(math.rad(row.Cone)) else -2
+	local far = if round then row.Seek else math.huge
+	local best: BasePart? = nil
+	local bestScore = math.huge
+	for _, r in rivals do
+		local rel = r.root.Position - h.pos
+		local d = rel.Magnitude
+		local ahead = if d < 1 then 1 else rel.Unit:Dot(h.dir)
+		if d <= far and ahead >= cone then
+			if r.root == h.target then
+				return
+			end
+			local score = if round then -ahead else d
+			if score < bestScore then
+				best, bestScore = r.root, score
+			end
+		end
+	end
+	h.target = best
+end
+
+local function homerOut(id: number, at: Vector3, onSomeone: boolean)
+	homers[id] = nil
+	table.insert(outEnds, id)
+	table.insert(outEnds, at)
+	table.insert(outEnds, onSomeone)
+end
+
+local function swerve(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local start, way = leave(row, from, look)
+	way = Game.Gun.spread(way, row.Spread or 0)
+	local first, n = oldest(homers, as, "swerve")
+	if first and n >= row.Live then
+		homerOut(first, homers[first].pos, false)
+	end
+	seq += 1
+	local now = os.clock()
+	local h = {
+		kind = "swerve",
+		by = player,
+		as = as,
+		row = row,
+		pos = start,
+		dir = way,
+		turn = math.rad(row.Turn),
+		turnAt = now,
+		die = now + row.Life,
+		target = nil :: BasePart?,
+		seekAt = now + SEEK_GAP,
+		job = job,
+	}
+	homers[seq] = h
+	seek(h, Br.rivals(player))
+	used("swerve rounds")
+	Net.Event:FireAllClients(EVENT, "swerve", seq, shown(as), start, way, h.target)
+	arm()
+end
+
+local function swarm(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local start, way = leave(row, from, look)
+	local n: number = row.Beams
+	-- (No more than Live of one fighter's heads in the air: the oldest go out where they are.)
+	local _, have = oldest(homers, as, "swarm")
+	while have + n > row.Live do
+		local first = oldest(homers, as, "swarm")
+		if not first then
+			break
+		end
+		homerOut(first, homers[first].pos, false)
+		have -= 1
+	end
+	-- Whose they are to hunt: the rival nearest the aim, else the nearest.
+	local target: BasePart? = nil
+	local nearest: BasePart? = nil
+	local bestDot, nearD = math.cos(math.rad(AIM_CONE)), math.huge
+	for _, r in Br.rivals(player) do
+		local rel = r.root.Position - start
+		local d = rel.Magnitude
+		local dot = if d > 1 then rel.Unit:Dot(way) else 1
+		if dot > bestDot then
+			target, bestDot = r.root, dot
+		end
+		if d < nearD then
+			nearest, nearD = r.root, d
+		end
+	end
+	target = target or nearest
+	local turn = anyTurn()
+	local ways = table.create(n)
+	local now = os.clock()
+	local firstId = seq + 1
+	for i, line in lattice("sphere", n) do
+		local dir = turn:VectorToWorldSpace(line)
+		-- (One that would start into the ground or a wall starts off it instead.)
+		local wall = workspace:Raycast(start, dir * 30, wallParams)
+		if wall then
+			dir = mirror(dir, wall.Normal).Unit
+		end
+		ways[i] = dir
+		seq += 1
+		homers[seq] = {
+			kind = "swarm",
+			by = player,
+			as = as,
+			row = row,
+			pos = start,
+			dir = dir,
+			turn = math.rad(row.Turn),
+			turnAt = now + row.Out,
+			die = now + row.Life,
+			target = target,
+			seekAt = now + row.Out,
+			job = job,
+		}
+	end
+	used("swarm volleys")
+	used("swarm heads", n)
+	Net.Event:FireAllClients(EVENT, "swarm", firstId, shown(as), start, ways, target)
+	arm()
+end
+
+-- The ricochet laser ---------------------------------------------------------------------------------
+
+local function ricochet(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local start, way = leave(row, from, look)
+	way = Game.Gun.spread(way, row.Spread or 0)
+	local rivals = Br.rivals(player)
+	local points: { Vector3 } = { start }
+	local hits: { Vector3 } = {}
+	local struck: { [any]: boolean } = {}
+	local left: number = row.Range
+	local pos, dir = start, way
+	for leg = 1, row.Bounces + 1 do
+		local wall = workspace:Raycast(pos, dir * left, wallParams)
+		local stop = if wall then wall.Position else pos + dir * left
+		for _, r in rivals do
+			if not struck[r.who] and segDist(pos, stop, r.root.Position) <= row.Touch then
+				struck[r.who] = true
+				used("ricochet beams on someone")
+				if leg > 1 then
+					used("ricochet bounces on someone")
+				end
+				Br.hit(player, r.who, row.Id)
+				table.insert(hits, r.root.Position)
+			end
+		end
+		table.insert(points, stop)
+		left -= (stop - pos).Magnitude
+		if not wall or leg > row.Bounces or left < 5 then
+			break
+		end
+		-- Off the surface: as a mirror would send it, leant toward the nearest rival in sight of
+		-- the spot.
+		local normal = wall.Normal
+		local off = stop + normal * OFF_WALL
+		local out = mirror(dir, normal).Unit
+		local best: Vector3? = nil
+		local bestD: number = row.BounceSeek
+		for _, r in rivals do
+			local gap = r.root.Position - off
+			local d = gap.Magnitude
+			if
+				not struck[r.who]
+				and d > 1
+				and d < bestD
+				and gap:Dot(normal) > 0
+				and not walled(off, r.root.Position)
+			then
+				best, bestD = gap / d, d
+			end
+		end
+		if best then
+			out = W.turn(out, best, math.rad(row.Bend))
+		end
+		if out:Dot(normal) < 0.03 then
+			out = (out + normal * (0.06 - out:Dot(normal))).Unit -- (never back into what it left)
+		end
+		used("ricochet bounces")
+		pos, dir = off, out
+	end
+	used("ricochet shots")
+	Net.Event:FireAllClients(EVENT, "rico", shown(as), points, hits)
+end
+
+-- The popper -----------------------------------------------------------------------------------------
+
+local function orbAt(o: any): Vector3
+	return o.from + o.dir * o.d
+end
+
+local function popper(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	if not brawl() then
+		return
+	end
+	local start, way = leave(row, from, look)
+	way = Game.Gun.spread(way, row.Spread or 0)
+	local full: number = row.Speed * row.Life
+	local wall = workspace:Raycast(start, way * full, wallParams)
+	local len = if wall then math.max(0, (wall.Position - start).Magnitude - 0.6) else full
+	local first, n = oldest(orbs, as)
+	if first and n >= row.Live then
+		local o = orbs[first]
+		orbs[first] = nil
+		table.insert(outOrbEnds, first)
+		table.insert(outOrbEnds, orbAt(o))
+		table.insert(outOrbEnds, false)
+	end
+	seq += 1
+	local now = os.clock()
+	orbs[seq] = {
+		by = player,
+		as = as,
+		row = row,
+		from = start,
+		dir = way,
+		len = len,
+		t0 = now,
+		die = now + row.Life,
+		d = 0,
+		job = job,
+	}
+	used("popper orbs")
+	Net.Event:FireAllClients(EVENT, "orb", seq, shown(as), start, way, len)
+	arm()
+end
+
+-- The command: every orb of `as`'s still out bursts where it is, at once. Each rival takes the
+-- nearest one's burst and PopExtra for every other within reach of them, PopMost in all. Returns
+-- how many burst.
+local function pop(player: Player, as: any): number
+	local Br = brawl()
+	local row = ROW.BrawlPopper
+	if not Br or not row then
+		return 0
+	end
+	local ids: { number } = {}
+	local ats: { Vector3 } = {}
+	for id, o in orbs do
+		if o.as == as and o.job == job then
+			table.insert(ids, id)
+			table.insert(ats, orbAt(o))
+			orbs[id] = nil
+		end
+	end
+	if #ids == 0 then
+		return 0
+	end
+	if shown(as) then
+		Br.attacked(player) -- (an attack: the protection they came back with is over)
+	end
+	if os.clock() >= wallsAt then
+		refreshWalls()
+	end
+	local full: number = (B.Hit and B.Hit[row.Id]) or 0
+	local rim: number = (B.Hit and B.Hit[row.Id .. "Rim"]) or full
+	for _, r in Br.rivals(player) do
+		local p = r.root.Position
+		local near, count = math.huge, 0
+		for _, at in ats do
+			local d = (p - at).Magnitude
+			if d <= row.Radius + BODY_SLACK and not (d > 2.5 and walled(at, p)) then
+				count += 1
+				near = math.min(near, d)
+			end
+		end
+		if count > 0 then
+			local k = math.clamp(near / row.Radius, 0, 1)
+			local amount = math.min(full + (rim - full) * k + row.PopExtra * (count - 1), row.PopMost)
+			used("popper commands on someone")
+			Br.hurt(r.who, math.floor(amount + 0.5), player, row.Id)
+		end
+	end
+	used("popper commands")
+	used("popper orbs burst on command", #ids)
+	Net.Event:FireAllClients(EVENT, "pop", shown(as), ids, ats)
+	return #ids
+end
+
+-- The disc launcher ----------------------------------------------------------------------------------
+
+local function disc(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	if not brawl() then
+		return
+	end
+	local start, way = leave(row, from, look)
+	local full: number = row.Speed * row.Life
+	local wall = workspace:Raycast(start, way * full, wallParams)
+	local len = if wall then (wall.Position - start).Magnitude else full
+	local first, n = oldest(discs, as)
+	if first and n >= row.Live then
+		discs[first] = nil
+		Net.Event:FireAllClients(EVENT, "discEnd", first)
+	end
+	seq += 1
+	discs[seq] = {
+		by = player,
+		as = as,
+		row = row,
+		from = start,
+		dir = way,
+		len = len,
+		t0 = os.clock(),
+		d = 0,
+		struck = {},
+		job = job,
+	}
+	used("discs")
+	Net.Event:FireAllClients(EVENT, "disc", seq, shown(as), start, way, len)
+	arm()
+end
+
+-- The trail gun --------------------------------------------------------------------------------------
+
+local function lineOut(i: number)
+	local l = lines[i]
+	table.remove(lines, i)
+	Net.Event:FireAllClients(EVENT, "lineEnd", l.id)
+end
+
+local function trail(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	if not brawl() then
+		return
+	end
+	local start, way = leave(row, from, look)
+	local wall = workspace:Raycast(start, way * row.Reach, wallParams)
+	local len = if wall then (wall.Position - start).Magnitude else row.Reach
+	-- (The caps: Live of one fighter's, Total of everyone's. At either the oldest goes out.)
+	local mine, firstMine = 0, nil
+	for i, l in lines do
+		if l.as == as then
+			mine += 1
+			firstMine = firstMine or i
+		end
+	end
+	if firstMine and mine >= row.Live then
+		lineOut(firstMine)
+	end
+	if #lines >= row.Total then
+		lineOut(1)
+	end
+	seq += 1
+	local now = os.clock()
+	table.insert(lines, {
+		id = seq,
+		by = player,
+		as = as,
+		row = row,
+		from = start,
+		dir = way,
+		len = len,
+		t0 = now,
+		untilT = now + row.Hang,
+		job = job,
+	})
+	used("trail lines")
+	Net.Event:FireAllClients(EVENT, "line", seq, shown(as), start, way, len, row.Hang)
+	arm()
+end
+
+-- Lines out of a point -------------------------------------------------------------------------------
+
+-- `ways` cast from `at` out to `reach`: a new fan (the geyser's rounds, a fuse orb's shots), and
+-- its lengths as the clients are told them.
+local function fan(player: Player, weapon: string, colour: string, at: Vector3, ways: { Vector3 }, opts: any): buffer
+	local lens = table.create(#ways)
+	local sent = buffer.create(#ways * 2)
+	for i, dir in ways do
+		local wall = workspace:Raycast(at, dir * opts.reach, wallParams)
+		local len = math.floor((if wall then (wall.Position - at).Magnitude else opts.reach) + 0.5)
+		lens[i] = len
+		buffer.writeu16(sent, (i - 1) * 2, math.clamp(len, 0, 65535))
+	end
+	table.insert(fans, {
+		by = player,
+		weapon = weapon,
+		colour = colour,
+		at = at,
+		ways = ways,
+		lens = lens,
+		t0 = os.clock(),
+		speed = opts.speed,
+		reach = opts.reach,
+		touch = opts.touch,
+		most = opts.most,
+		reached = 0,
+		got = {},
+		struck = {},
+		job = job,
+	})
+	arm()
+	return sent
+end
+
+-- The front of fan `f` out from `r0` to `r1` studs: every rival a line of it passed within its
+-- touch of, each line once a rival, `most` lines a rival.
+local function fanStep(Br: any, f: any, rivals: { any }, r0: number, r1: number)
+	for _, r in rivals do
+		local got: number = f.got[r.who] or 0
+		if got >= f.most then
+			continue
+		end
+		local rel = r.root.Position - f.at
+		local d = rel.Magnitude
+		if d > r1 + f.touch or d < r0 - f.touch then
+			continue
+		end
+		local struck = f.struck[r.who]
+		for i, dir in f.ways do
+			local len = f.lens[i]
+			if len >= r0 and not (struck and struck[i]) then
+				local t = math.clamp(rel:Dot(dir), r0, math.min(r1, len))
+				if (rel - dir * t).Magnitude <= f.touch then
+					if not struck then
+						struck = {}
+						f.struck[r.who] = struck
+					end
+					struck[i] = true
+					got += 1
+					f.got[r.who] = got
+					used(f.weapon .. " on someone")
+					Br.hit(f.by, r.who, f.weapon)
+					spark(r.root.Position, f.colour)
+					if got >= f.most then
+						break
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The geyser -----------------------------------------------------------------------------------------
+
+local function geyser(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local start, way = leave(row, from, look)
+	local wall = workspace:Raycast(start, way * row.Range, wallParams)
+	local stop = if wall then wall.Position else start + way * row.Range
+	used("geyser bolts")
+	-- (Someone in the bolt's way: it ends on them.)
+	local who, at = touched(Br.rivals(player), start, stop, row.BoltTouch)
+	if who and at then
+		used("geyser bolts on someone")
+		Br.hit(player, who.who, row.Id .. "Bolt")
+		spark(who.root.Position, "Geyser")
+		Net.Event:FireAllClients(EVENT, "geyser", shown(as), start, at)
+		flush()
+		return
+	end
+	if not wall then
+		Net.Event:FireAllClients(EVENT, "geyser", shown(as), start, stop)
+		return
+	end
+	-- Off the surface: a fan round the way a mirror would send the bolt, leant out of the surface,
+	-- turned a new way about that each time. (Shared's `fanWays`: the clients make the same ones.)
+	local normal = wall.Normal
+	local axis = (mirror(way, normal).Unit + normal * row.Lean).Unit
+	local up = if math.abs(axis.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis
+	local turn = CFrame.lookAt(Vector3.zero, axis, up) * CFrame.Angles(0, 0, rng:NextNumber(0, math.pi * 2))
+	local origin = stop + normal * OFF_WALL
+	local ways = W.fanWays(lattice("cone", row.Bullets, row.Cone), turn, normal)
+	local sent = fan(player, row.Id, "Geyser", origin, ways, {
+		speed = row.Speed,
+		reach = row.Reach,
+		touch = row.Touch,
+		most = row.Most,
+	})
+	used("geyser fans")
+	Net.Event:FireAllClients(EVENT, "geyser", shown(as), start, origin, turn, normal, sent)
+end
+
+-- The fuse orb ---------------------------------------------------------------------------------------
+
+local function fuseAt(k: any, now: number): Vector3
+	return k.from + k.dir * math.min(W.fuseOut(k.row, now - k.t0), k.len)
+end
+
+-- Orb `k` blows at `at`: the blast, and its shots thrown out every way at random. (`toward`, the
+-- debug command's: one of them goes that way exactly.)
+local function blow(Br: any, id: number, k: any, at: Vector3, toward: Vector3?)
+	fuses[id] = nil
+	local row = k.row
+	used("fuse orbs blown")
+	if os.clock() >= wallsAt then
+		refreshWalls()
+	end
+	Br.splash(k.by, row.Id, at, row.Radius)
+	-- (Random, and none of the sky left empty: the even spread turned any way, each line then
+	-- thrown up to a third of the gap to its neighbour off its place.)
+	local n: number = row.Shards
+	local turn = anyTurn()
+	local wobble = math.sqrt(4 / n) * 0.6
+	local ways = table.create(n)
+	for i, line in lattice("sphere", n) do
+		local dir = turn:VectorToWorldSpace(line)
+		ways[i] = (dir + rng:NextUnitVector() * wobble).Unit
+	end
+	if toward and (toward - at).Magnitude > 1 then
+		ways[1] = (toward - at).Unit
+	end
+	local sent = fan(k.by, row.Id .. "Shard", "Fuse", at, ways, {
+		speed = row.ShardSpeed,
+		reach = row.ShardReach,
+		touch = row.ShardTouch,
+		most = row.ShardMost,
+	})
+	Net.Event:FireAllClients(EVENT, "fuseEnd", id, at, ways, sent)
+end
+
+local function fuse(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local start, way = leave(row, from, look)
+	-- (It stops short of whatever is in its way by half its width.)
+	local far: number = W.fuseOut(row, row.Brake)
+	local half: number = row.Size * 0.5
+	local wall = workspace:Raycast(start, way * (far + half), wallParams)
+	local len = if wall then math.max(0, (wall.Position - start).Magnitude - half) else far
+	local now = os.clock()
+	local first, n = oldest(fuses, as)
+	if first and n >= row.Live then
+		blow(Br, first, fuses[first], fuseAt(fuses[first], now)) -- (a new one sets the oldest off)
+	end
+	seq += 1
+	fuses[seq] = {
+		by = player,
+		as = as,
+		row = row,
+		from = start,
+		dir = way,
+		len = len,
+		t0 = now,
+		blowAt = now + row.Fuse,
+		burnAt = {},
+		job = job,
+	}
+	used("fuse orbs")
+	Net.Event:FireAllClients(EVENT, "fuse", seq, shown(as), start, way, len)
+	arm()
+end
+
+-- The ring laser -------------------------------------------------------------------------------------
+
+-- How near a body came to a ring's tube in a step. `rel0`, `rel1`: where the body was from the
+-- ring's middle at the step's start and at its end (both of them moving); `dir`: the ring's way
+-- (its face is square to it); `r0`, `r1`: the tube's circle then. Looked at where the body passed
+-- through the ring's face, if it did in this step, and at both ends of the step: a ring can't step
+-- over a body, and a body that went through the hole is measured in the hole.
+local function tubeGap(rel0: Vector3, rel1: Vector3, dir: Vector3, r0: number, r1: number): number
+	local function at(s: number): number
+		local rel = rel0:Lerp(rel1, s)
+		local along = rel:Dot(dir)
+		local out = (rel - dir * along).Magnitude - (r0 + (r1 - r0) * s)
+		return math.sqrt(out * out + along * along)
+	end
+	local a0, a1 = rel0:Dot(dir), rel1:Dot(dir)
+	local gap = math.min(at(0), at(1))
+	if (a0 > 0) ~= (a1 > 0) and math.abs(a0 - a1) > 1e-6 then
+		gap = math.min(gap, at(a0 / (a0 - a1)))
+	end
+	return gap
+end
+
+-- A ring out of `start` down `way` (no aim's spread: `ring` below adds it), as `as`'s.
+local function ringOut(player: Player, row: any, start: Vector3, way: Vector3, as: any): number
+	local full: number = row.Speed * row.Life
+	local wall = workspace:Raycast(start, way * full, wallParams)
+	local len = if wall then (wall.Position - start).Magnitude else full
+	local first, n = oldest(rings, as)
+	if first and n >= row.Live then
+		rings[first] = nil
+		Net.Event:FireAllClients(EVENT, "ringEnd", first)
+	end
+	seq += 1
+	rings[seq] = {
+		by = player,
+		as = as,
+		row = row,
+		from = start,
+		dir = way,
+		len = len,
+		t0 = os.clock(),
+		d = 0,
+		age = 0,
+		struck = {},
+		job = job,
+	}
+	used("rings")
+	Net.Event:FireAllClients(EVENT, "ring", seq, shown(as), start, way, len)
+	arm()
+	return seq
+end
+
+local function ring(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	if not brawl() then
+		return
+	end
+	local start, way = leave(row, from, look)
+	ringOut(player, row, start, Game.Gun.spread(way, row.Spread or 0), as)
+end
+
+-- In the air -----------------------------------------------------------------------------------------
+
+function step(dt: number)
+	local Br = brawl()
+	if not Br then
+		drop() -- (the brawl's over: nothing lands)
+		return
+	end
+	local now = os.clock()
+	if now >= wallsAt then
+		refreshWalls()
+	end
+	-- (A fighter's rivals: asked once a step, for whichever of them has something out.)
+	local lists: { [any]: { any } } = {}
+	local function rivalsOf(by: Player): { any }
+		local list = lists[by]
+		if not list then
+			list = Br.rivals(by)
+			lists[by] = list
+		end
+		return list
+	end
+
+	for id, h in homers do
+		if h.job ~= job or not h.by.Parent then
+			homerOut(id, h.pos, false)
+			continue
+		end
+		local row = h.row
+		local rivals = rivalsOf(h.by)
+		if now >= h.seekAt then
+			h.seekAt = now + SEEK_GAP
+			local was = h.target
+			if not among(rivals, was) then
+				h.target = nil
+			end
+			seek(h, rivals)
+			if h.target ~= was then
+				table.insert(outAims, id)
+				table.insert(outAims, h.target or false)
+			end
+		end
+		local target: BasePart? = h.target
+		if target and target.Parent and now >= h.turnAt then
+			local want = target.Position - h.pos
+			if want.Magnitude > 0.5 then
+				h.dir = W.turn(h.dir, want.Unit, h.turn * dt)
+			end
+		end
+		local delta = h.dir * (row.Speed * dt)
+		local wall = workspace:Raycast(h.pos, delta, wallParams)
+		local stop = if wall then wall.Position else h.pos + delta
+		local who, at = touched(rivals, h.pos, stop, row.Touch)
+		if who and at then
+			used(h.kind .. " on someone")
+			Br.hit(h.by, who.who, row.Id)
+			homerOut(id, at, true)
+		elseif wall or now >= h.die then
+			homerOut(id, stop, false)
+		else
+			h.pos = stop
+		end
+	end
+
+	for id, o in orbs do
+		if o.job ~= job or not o.by.Parent then
+			orbs[id] = nil
+			table.insert(outOrbEnds, id)
+			table.insert(outOrbEnds, orbAt(o))
+			table.insert(outOrbEnds, false)
+			continue
+		end
+		local row = o.row
+		local a = orbAt(o)
+		o.d = math.min((now - o.t0) * row.Speed, o.len)
+		local who, at = touched(rivalsOf(o.by), a, orbAt(o), row.Touch)
+		if who and at then
+			-- (On someone: it bursts by itself, there.)
+			orbs[id] = nil
+			used("popper orbs burst on someone")
+			Br.splash(o.by, row.Id, at, row.Radius)
+			table.insert(outOrbEnds, id)
+			table.insert(outOrbEnds, at)
+			table.insert(outOrbEnds, true)
+		elseif now >= o.die then
+			orbs[id] = nil -- (never burst: it goes out, and the clients time theirs out themselves)
+		end
+	end
+
+	for id, k in discs do
+		if k.job ~= job or not k.by.Parent then
+			discs[id] = nil
+			Net.Event:FireAllClients(EVENT, "discEnd", id)
+			continue
+		end
+		local row = k.row
+		local a = k.from + k.dir * k.d
+		k.d = math.min((now - k.t0) * row.Speed, k.len)
+		local b = k.from + k.dir * k.d
+		for _, r in rivalsOf(k.by) do
+			if not k.struck[r.who] and segDist(a, b, r.root.Position) <= row.Radius + BODY_SLACK then
+				k.struck[r.who] = true
+				used("discs on someone")
+				Br.hit(k.by, r.who, row.Id)
+				spark(r.root.Position, "Disc")
+			end
+		end
+		if k.d >= k.len then
+			discs[id] = nil -- (the end of its way: the clients' shatters there by the same sum)
+		end
+	end
+
+	if #lines > 0 then
+		for i = #lines, 1, -1 do
+			local l = lines[i]
+			if l.job ~= job or not l.by.Parent then
+				lineOut(i)
+			elseif now >= l.untilT then
+				table.remove(lines, i) -- (its minute's up: the clients time theirs out themselves)
+			end
+		end
+		for _, l in lines do
+			local row = l.row
+			local drawn = math.min(l.len, (now - l.t0) * row.LaySpeed)
+			local far = l.from + l.dir * drawn
+			for _, r in rivalsOf(l.by) do
+				if now - (stung[r.who] or 0) < row.Tick then
+					continue
+				end
+				-- (Their own step, not where they stand: someone flying crosses a line in a frame.)
+				local p = r.root.Position
+				local was = wasAt[r.root] or p
+				if (p - was).Magnitude > LEAP then
+					was = p
+				end
+				if segSegDist(l.from, far, was, p) <= row.Touch then
+					stung[r.who] = now
+					used("trail burns")
+					Br.hit(l.by, r.who, row.Id)
+					spark(p, "Trail")
+				end
+			end
+		end
+	end
+
+	for id, k in rings do
+		if k.job ~= job or not k.by.Parent then
+			rings[id] = nil
+			Net.Event:FireAllClients(EVENT, "ringEnd", id)
+			continue
+		end
+		local row = k.row
+		local age0, d0 = k.age, k.d
+		k.age = now - k.t0
+		k.d = math.min(k.age * row.Speed, k.len)
+		local c0, c1 = k.from + k.dir * d0, k.from + k.dir * k.d
+		local r0, r1 = W.ringRadius(row, age0, id), W.ringRadius(row, k.age, id)
+		local reach: number = row.Tube * 0.5 + row.Body
+		local far: number = row.Radius + row.Swing + reach + LEAP
+		for _, r in rivalsOf(k.by) do
+			if k.struck[r.who] then
+				continue
+			end
+			local p = r.root.Position
+			if (p - c1).Magnitude > far then
+				continue
+			end
+			-- (Their own step against the ring's: someone flying is where they were, then where
+			-- they are; someone put somewhere new this step is only where they are.)
+			local was = wasAt[r.root] or p
+			if (p - was).Magnitude > LEAP then
+				was = p
+			end
+			if tubeGap(was - c0, p - c1, k.dir, r0, r1) <= reach then
+				k.struck[r.who] = true
+				used("rings on someone")
+				Br.hit(k.by, r.who, row.Id)
+				spark(p, "Ring")
+			end
+		end
+		if k.d >= k.len then
+			rings[id] = nil -- (the end of its way: the clients' goes out there by the same sum)
+		end
+	end
+
+	-- (Where everyone is now, for the next step's sweeps: a line's and a ring's.)
+	if #lines > 0 or next(rings) then
+		table.clear(wasAt)
+		for _, r in Br.rivals(nil) do
+			wasAt[r.root] = r.root.Position
+		end
+	elseif next(wasAt) then
+		table.clear(wasAt)
+	end
+
+	for i = #fans, 1, -1 do
+		local f = fans[i]
+		if f.job ~= job or not f.by.Parent then
+			table.remove(fans, i)
+			continue
+		end
+		local r1 = math.min((now - f.t0) * f.speed, f.reach)
+		fanStep(Br, f, rivalsOf(f.by), f.reached, r1)
+		f.reached = r1
+		if r1 >= f.reach then
+			table.remove(fans, i)
+		end
+	end
+
+	for id, k in fuses do
+		if k.job ~= job or not k.by.Parent then
+			fuses[id] = nil
+			Net.Event:FireAllClients(EVENT, "fuseEnd", id, fuseAt(k, now))
+			continue
+		end
+		local row = k.row
+		local at = fuseAt(k, now)
+		if now >= k.blowAt then
+			blow(Br, id, k, at)
+			continue
+		end
+		-- (Before it blows: whoever is inside it is burned, and doesn't set it off.)
+		local reach = W.fuseSize(row, now - k.t0) * 0.5 + BODY_SLACK
+		for _, r in rivalsOf(k.by) do
+			if (r.root.Position - at).Magnitude <= reach and now - (k.burnAt[r.who] or 0) >= row.Tick then
+				k.burnAt[r.who] = now
+				used("fuse orb burns")
+				Br.hit(k.by, r.who, row.Id .. "Touch")
+				spark(r.root.Position, "Fuse")
+			end
+		end
+	end
+
+	flush()
+	if stepConn and idle() then
+		stepConn:Disconnect()
+		stepConn = nil
+	end
+end
+
+local FIRE: { [string]: (Player, any, Vector3, Vector3, any) -> () } = {
+	BrawlSwerve = swerve,
+	BrawlRicochet = ricochet,
+	BrawlPopper = popper,
+	BrawlDisc = disc,
+	BrawlTrail = trail,
+	BrawlGeyser = geyser,
+	BrawlSwarm = swarm,
+	BrawlFuse = fuse,
+	BrawlRing = ring,
+}
+
+-- server/Gun.use's hook, the same for all of them: (player, row, from, look, inRound, rounds).
+-- `as`: who it's fired as (the debug command's stand-in shooters; the player otherwise).
+local function fire(player: Player, row: any, from: Vector3, look: Vector3, _inRound: boolean, _n: number, as: any?)
+	local shoot = FIRE[row.Id]
+	if not shoot or not brawl() then
+		return -- (they're the brawl's: with none on a click does nothing)
+	end
+	local who = if as == nil then player else as
+	-- (A slow gun's own pace: the row's Cooldown is short so that switching to another gun never
+	-- waits on this one, and this is the clock that holds it, whoever's hand it's been in since.)
+	if row.Pace then
+		local mine = paced[who]
+		if not mine then
+			mine = {}
+			paced[who] = mine
+		end
+		local now = os.clock()
+		if now < (mine[row.Id] or -100) + row.Pace - PACE_SLACK then
+			return
+		end
+		mine[row.Id] = now
+	end
+	shoot(player, row, from, look, who)
+	flush()
+end
+
+-- The popper's second input: "Drive" { career = "Weird", pop = true }. Only a fighter on their
+-- feet with that gun in their hand, and no faster than its PopGap.
+function Weird.onRequest(player: Player, value: any): boolean?
+	if typeof(value) ~= "table" or value.career ~= W.Request then
+		return nil
+	end
+	local row = ROW.BrawlPopper
+	if value.pop ~= true or not row or not Game or not brawl() then
+		return true
+	end
+	local Items = Game.Items
+	if
+		player:GetAttribute(ATTR) ~= true
+		or not Items.canAct(player)
+		or player:GetAttribute("Ragdoll")
+		or Items.equipped(player) ~= row.Id
+		or not Game.Data.ownsGear(player, row.Id)
+	then
+		return true
+	end
+	local now = os.clock()
+	if now - (popAt[player] or -100) < row.PopGap then
+		return true
+	end
+	popAt[player] = now
+	pop(player, player)
+	return true
+end
+
+-- In the hand ----------------------------------------------------------------------------------------
+
+local function mark(part: BasePart, name: string, at: CFrame)
+	local a = Instance.new("Attachment")
+	a.Name = name
+	a.CFrame = part.CFrame:ToObjectSpace(at)
+	a.Parent = part
+end
+
+local function handOf(character: Model): (BasePart?, boolean)
+	local h = character:FindFirstChildOfClass("Humanoid")
+	local isR6 = h ~= nil and h.RigType == Enum.HumanoidRigType.R6
+	local hand = character:FindFirstChild(if isR6 then "Right Arm" else "RightHand")
+	return (if hand and hand:IsA("BasePart") then hand else nil), isR6
+end
+
+-- `row`'s gun into `character`'s hand while it's theirs: "Held<Id>" as every held prop is, with
+-- the marks client/Avatar's two hands and client/Gun's muzzle look for.
+local function hold(character: Model, hand: BasePart, isR6: boolean, row: any)
+	local owner = Players:GetPlayerFromCharacter(character)
+	if not owner or not Game.Data.ownsGear(owner, row.Id) or character:FindFirstChild("Held" .. row.Id) then
+		return
+	end
+	local m, handle, tip = Looks.build(row.Id)
+	if not (m and handle and tip) then
+		return
+	end
+	m.Name = "Held" .. row.Id
+	m:SetAttribute("Item", row.Id)
+	local frame = (if isR6 then CFrame.new(0, -0.95, 0) else CFrame.new(0, -0.2, 0)) * GUN_FRAME
+	local pivot = hand.CFrame * frame
+	m:PivotTo(pivot)
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+		end
+	end
+	local w = Instance.new("Weld")
+	w.Name = "HeldGrip"
+	w.Part0 = hand
+	w.Part1 = handle
+	w.C0 = frame
+	w.C1 = handle.CFrame:ToObjectSpace(pivot)
+	w.Parent = handle
+	mark(handle, "AimGrip", pivot)
+	mark(handle, "AimSupport", pivot * CFrame.new(0, tip.Y - 0.26, tip.Z * 0.45))
+	mark(handle, "Muzzle", pivot * CFrame.new(tip))
+	m.Parent = character
+end
+
+-- Theirs or not any more: into the hand, or out of it.
+local function carry(p: Player, row: any)
+	local c = p.Character
+	if not c then
+		return
+	end
+	if Game.Data.ownsGear(p, row.Id) then
+		local hand, isR6 = handOf(c)
+		if hand then
+			local ok, err = pcall(hold, c, hand, isR6, row)
+			if not ok then
+				warn("[Career/BrawlWeird] the " .. row.Id .. " in hand failed:", err)
+			end
+		end
+	else
+		local held = c:FindFirstChild("Held" .. row.Id)
+		if held then
+			held:Destroy()
+		end
+	end
+end
+
+-- The loan: all of them while the brawl has `p` (its "Brawl" attribute), none the moment it hasn't.
+local function lend(p: Player)
+	local want = if p:GetAttribute(ATTR) == true then true else nil
+	for _, row in ROWS do
+		local attr = Config.gearAttr(row.Id)
+		if p:GetAttribute(attr) ~= want then
+			p:SetAttribute(attr, want)
+		end
+	end
+end
+
+local function watch(p: Player)
+	for _, row in ROWS do
+		p:GetAttributeChangedSignal(Config.gearAttr(row.Id)):Connect(function()
+			carry(p, row)
+		end)
+	end
+	p:GetAttributeChangedSignal(ATTR):Connect(function()
+		lend(p)
+	end)
+	lend(p)
+end
+
+-- A still copy of each for the hotbar square's picture (client UI/ItemView), and its muzzle.
+local function publish()
+	local folder = ReplicatedStorage:FindFirstChild("ItemModels")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "ItemModels"
+		folder.Parent = ReplicatedStorage
+	end
+	for _, row in ROWS do
+		local m, _, tip = Looks.build(row.Id)
+		if m and tip then
+			tips[row.Id] = tip
+			if folder:FindFirstChild(row.Id) then
+				m:Destroy()
+			else
+				m.Parent = folder
+			end
+		end
+	end
+end
+
+function Weird.start(_out: any?)
+	drop()
+end
+
+function Weird.clear()
+	drop()
+end
+
+function Weird.stop()
+	drop()
+end
+
+function Weird.init(game_: any, _out: any?, _ctx: any?)
+	if inited or not W.On then
+		return
+	end
+	inited = true
+	Game = game_
+	-- (What each takes off a rival: into the brawl's own table, by name, so Career/Brawl's hit and
+	-- splash count them as they do every other weapon's.)
+	if B.Hit then
+		for name, amount in W.Hit do
+			if B.Hit[name] == nil then
+				B.Hit[name] = amount
+			end
+		end
+	end
+	publish()
+	for _, row in ROWS do
+		if Game.Gun then
+			Game.Gun.arsenalFor[row.Arsenal] = fire
+		end
+		Game.Items.registerProp(row.Id, function(character: Model, hand: BasePart, isR6: boolean)
+			hold(character, hand, isR6, row)
+		end)
+	end
+	for _, p in Players:GetPlayers() do
+		watch(p)
+	end
+	Players.PlayerAdded:Connect(watch)
+	Players.PlayerRemoving:Connect(function(p)
+		paced[p] = nil
+		popAt[p] = nil
+	end)
+end
+
+-- Debug --------------------------------------------------------------------------------------------------
+--   night career weird                        the switch, who has them, what's out (rounds, heads, orbs,
+--                                             discs, lines, fans, fuse orbs, rings), what's been fired and
+--                                             landed
+--   night career weird numbers                every row's numbers and what each takes off a rival
+--   night career weird "fire <id> [at|ground|sky] [times] [gap]"   that gun fired from your head, by this
+--                                             part's own hook (no click, no gun in hand): at the nearest
+--                                             stand-in (at), at the ground where a mirror would send it on
+--                                             to them (ground), or up over them (sky); `times` shots `gap`
+--                                             seconds apart (1; the gun's own pace)
+--   night career weird pop                    the popper's command, as yours, whatever is in your hand
+--   night career weird "blow [aimed]"         every fuse orb of yours set off now (aimed: one shot of each
+--                                             goes at the nearest rival outside its blast)
+--   night career weird "ring <hole|tube> [narrow|wide]"   one ring sent down on the nearest stand-in from
+--                                             the sky, so placed that it passes them at its narrowest or its
+--                                             widest (wide) with them dead centre in its hole (hole) or on
+--                                             its tube (tube); what it took off them is printed a moment
+--                                             after it has passed
+--   night career weird "storm <id|all> [shooters] [seconds]"   stand-in shooters round you (4, for 6 s)
+--                                             each firing that gun (all: one of each) at its own pace at
+--                                             the nearest rival: what four fighters firing at once cost.
+--                                             The hits are yours.
+--   night career weird "trial <id> <studs> [speed] [seconds] [lead] [up]"   how much lands on someone
+--                                             crossing the sky: the nearest stand-in is flown from side to
+--                                             side `studs` in front of you (`up` studs over your head) at
+--                                             `speed` studs/s (110) for `seconds` (8) while that gun fires
+--                                             at its own pace from your head, aimed where they are (lead 0)
+--                                             or where they'll be when it gets there (lead 1). Then...
+--   night career weird result                 ...what it took off them: the total, and a second
+--   night career weird clear                  the storm or the trial over, everything out gone
+
+local function count(t: { [any]: any }): number
+	local n = 0
+	for _ in t do
+		n += 1
+	end
+	return n
+end
+
+local function paceOf(row: any): number
+	return row.Pace or row.Cooldown
+end
+
+local function rowNamed(name: string?): any
+	local want = string.lower(name or "")
+	for _, row in ROWS do
+		local id = string.lower(row.Id)
+		if want == id or "brawl" .. want == id or want == string.lower(row.Name) then
+			return row
+		end
+	end
+	return nil
+end
+
+local function debugNumbers(): { string }
+	local out = {}
+	for _, row in ROWS do
+		local skip = { Id = true, Arsenal = true, HoldAs = true, Name = true, Title = true, Icon = true, Hint = true }
+		for _, k in { "Description", "Price", "Only", "Unlimited", "Auto", "Damage", "HeadDamage", "StunHit" } do
+			skip[k] = true
+		end
+		for _, k in { "Noise", "Force", "Lift", "Length", "Kick", "OwnLight" } do
+			skip[k] = true
+		end
+		local fields = {}
+		for k, v in row do
+			if not skip[k] then
+				table.insert(fields, k .. "=" .. tostring(v))
+			end
+		end
+		table.sort(fields)
+		table.insert(
+			out,
+			string.format(
+				"%s (%s): one every %.2fs · %s · hint %d chars",
+				row.Id,
+				row.Title,
+				paceOf(row),
+				table.concat(fields, " "),
+				utf8.len(row.Hint) or #row.Hint
+			)
+		)
+	end
+	local hits = {}
+	for name in W.Hit do
+		table.insert(hits, name .. "=" .. tostring(B.Hit and B.Hit[name]))
+	end
+	table.sort(hits)
+	table.insert(out, "hits: " .. table.concat(hits, " "))
+	return out
+end
+
+-- The nearest rival to `from` (a stand-in first), as Brawl.rivals lists them.
+local function nearestRival(Br: any, player: Player, from: Vector3): any
+	local best: any, bestD = nil, math.huge
+	for _, r in Br.rivals(player) do
+		local d = (r.root.Position - from).Magnitude
+		if d > 1 and d < bestD then
+			best, bestD = r, d
+		end
+	end
+	return best
+end
+
+-- The ground under `p` (the world's own, by this part's ray).
+local function groundUnder(p: Vector3): Vector3
+	local hit = workspace:Raycast(p + Vector3.new(0, 2, 0), Vector3.new(0, -600, 0), wallParams)
+	return if hit then hit.Position else p - Vector3.new(0, 3, 0)
+end
+
+local function debugFire(player: Player, head: BasePart, words: { string }): any
+	local Br = brawl()
+	local row = rowNamed(words[2])
+	if not Br or not row then
+		return "fire: needs a brawl and a gun's id (fire BrawlDisc)"
+	end
+	refreshWalls()
+	local how = string.lower(words[3] or "at")
+	local times = math.clamp(math.floor(tonumber(words[4]) or 1), 1, 200)
+	local gap = math.max(tonumber(words[5]) or paceOf(row), 0.03)
+	local target = nearestRival(Br, player, head.Position)
+	local h = target and target.model:FindFirstChildOfClass("Humanoid")
+	local before = if h then h.Health else nil
+	local function look(): Vector3
+		local from = head.Position
+		if not target then
+			return head.CFrame.LookVector
+		end
+		local to: Vector3 = target.root.Position
+		if how == "ground" then
+			-- (Where a mirror lying on the ground would send it on to them.)
+			local g0, g1 = groundUnder(from), groundUnder(to)
+			local h0, h1 = math.max(from.Y - g0.Y, 0.5), math.max(to.Y - g1.Y, 0.5)
+			to = g0:Lerp(g1, h0 / (h0 + h1))
+		elseif how == "sky" then
+			to += Vector3.new(0, (to - from).Magnitude * 0.8 + 30, 0)
+		end
+		return (to - from).Unit
+	end
+	task.spawn(function()
+		for i = 1, times do
+			if not head.Parent or not brawl() then
+				break
+			end
+			if paced[player] then
+				paced[player][row.Id] = nil -- (the command's own pace, not the gun's)
+			end
+			local ok, err = pcall(fire, player, row, head.Position, look(), true, 1)
+			if not ok then
+				warn("[Career/BrawlWeird] fire:", err)
+				break
+			end
+			if i < times then
+				task.wait(gap)
+			end
+		end
+	end)
+	return {
+		Fired = row.Id,
+		How = how,
+		Times = times,
+		Gap = gap,
+		At = if not target
+			then "nobody: down your look"
+			elseif typeof(target.who) == "Instance" and target.who:IsA("Player") then "a player"
+			else target.model.Name,
+		Away = if target then math.floor((target.root.Position - head.Position).Magnitude + 0.5) else nil,
+		Before = before,
+		After = if h then h.Health else nil, -- (what struck at once; what flies lands later)
+	}
+end
+
+-- Every fuse orb of `player`'s set off now. `aimed`: one shot of each goes straight at the nearest
+-- rival outside that orb's blast.
+local function debugBlow(player: Player, aimed: boolean): any
+	local Br = brawl()
+	local row = ROW.BrawlFuse
+	if not Br or not row then
+		return "blow: needs a brawl and the fuse orb"
+	end
+	refreshWalls()
+	local now = os.clock()
+	local out = {}
+	for id, k in fuses do
+		if k.as == player then
+			local at = fuseAt(k, now)
+			local toward: Vector3? = nil
+			local away = math.huge
+			local inside, beyond = 0, 0
+			for _, r in Br.rivals(player) do
+				local d = (r.root.Position - at).Magnitude
+				if d <= row.Radius + BODY_SLACK then
+					inside += 1
+				else
+					beyond += 1
+					if aimed and d < away and d < row.ShardReach and not walled(at, r.root.Position) then
+						toward, away = r.root.Position, d
+					end
+				end
+			end
+			blow(Br, id, k, at, toward)
+			table.insert(
+				out,
+				string.format(
+					"orb %d blown with %.1fs left: %d rival(s) inside its blast (%d studs), %d outside%s",
+					id,
+					k.blowAt - now,
+					inside,
+					row.Radius,
+					beyond,
+					if toward then string.format(", one shot sent at the one %d studs off", away) else ""
+				)
+			)
+		end
+	end
+	flush()
+	return if #out > 0 then out else "blow: no fuse orb of yours is out"
+end
+
+-- One ring sent down on the nearest stand-in so that it passes them at its narrowest or widest,
+-- with them dead centre in its hole or on its tube.
+local function debugRing(player: Player, words: { string }): any
+	local Br = brawl()
+	local row = ROW.BrawlRing
+	if not Br or not row then
+		return "ring: needs a brawl and the ring laser"
+	end
+	local where = string.lower(words[2] or "hole")
+	local wide = string.lower(words[3] or "narrow") == "wide"
+	if where ~= "hole" and where ~= "tube" then
+		return "ring hole|tube [narrow|wide]"
+	end
+	local c = player.Character
+	local me = c and c:FindFirstChild("HumanoidRootPart")
+	local target: any = nil
+	local best = math.huge
+	for _, r in Br.rivals(player) do
+		local gap = if me and me:IsA("BasePart") then (r.root.Position - me.Position).Magnitude else 0
+		if typeof(r.who) == "Instance" and not r.who:IsA("Player") and gap < best then
+			target, best = r, gap
+		end
+	end
+	local h = target and target.model:FindFirstChildOfClass("Humanoid")
+	if not target or not h then
+		return "ring: needs a stand-in (night career brawl standin)"
+	end
+	refreshWalls()
+	-- (Its way: down out of the sky, a little off straight down. How far up it starts decides how
+	-- old it is as it passes them, and so how wide: the ring's own sum, for the id it'll be given.)
+	local id = seq + 1
+	local dir = Vector3.new(0.2, -1, 0.1).Unit
+	local phase = (id * row.Ripple) % 1
+	local want = if wide then 0.25 else 0.75 -- (of a period: the sum's crest and its trough)
+	local age = ((want - phase) % 1) * row.Period
+	if age * row.Speed < 60 then
+		age += row.Period
+	end
+	local radius = W.ringRadius(row, age, id)
+	local p: Vector3 = target.root.Position
+	local side = -dir:Cross(Vector3.zAxis).Unit -- (square to its way, and a little up: clear of the ground)
+	local through = if where == "tube" then p + side * radius else p
+	local start = through - dir * (age * row.Speed)
+	local before = h.Health
+	local reach: number = row.Tube * 0.5 + row.Body
+	ringOut(player, row, start, dir, player)
+	flush()
+	task.delay(age + 0.3, function()
+		print(
+			string.format(
+				"[Career/BrawlWeird] ring %d (%s, %s): the tube's circle %.1f studs out as it passed, "
+					.. "the stand-in %.1f studs from the ring's middle · health %d → %d",
+				id,
+				where,
+				if wide then "widest" else "narrowest",
+				radius,
+				if where == "tube" then radius else 0,
+				before,
+				h.Health
+			)
+		)
+	end)
+	return {
+		Ring = id,
+		Case = where .. ", " .. (if wide then "widest" else "narrowest"),
+		TubeCircle = math.floor(radius * 10 + 0.5) / 10,
+		StandInFromMiddle = if where == "tube" then math.floor(radius * 10 + 0.5) / 10 else 0,
+		HitsWithin = string.format("%.1f to %.1f studs from the middle", radius - reach, radius + reach),
+		PassesIn = math.floor(age * 100 + 0.5) / 100,
+		Before = before,
+	}
+end
+
+local function debugStorm(player: Player, head: BasePart, words: { string }): string
+	local Br = brawl()
+	if not Br then
+		return "storm: no brawl on"
+	end
+	local which: { any } = {}
+	for _, row in ROWS do
+		if words[2] == "all" or rowNamed(words[2]) == row then
+			table.insert(which, row)
+		end
+	end
+	if #which == 0 then
+		return "storm: which gun? (all, or a row's id)"
+	end
+	local shooters = math.clamp(math.floor(tonumber(words[3]) or 4), 1, 8)
+	local secs = math.clamp(tonumber(words[4]) or 6, 1, 120)
+	storm += 1
+	local mine = storm
+	local t0 = os.clock()
+	for gi, row in which do
+		for k = 1, shooters do
+			task.spawn(function()
+				local a = (k - 1 + (gi - 1) / #which) / shooters * math.pi * 2
+				while storm == mine and os.clock() - t0 < secs and head.Parent and brawl() do
+					local from = head.Position + Vector3.new(math.cos(a) * 7, 1.5, math.sin(a) * 7)
+					local look = head.CFrame.LookVector
+					local best = math.huge
+					for _, r in Br.rivals(player) do
+						local gap = r.root.Position - from
+						if gap.Magnitude < best and gap.Magnitude > 1 then
+							best, look = gap.Magnitude, gap.Unit
+						end
+					end
+					if row.Id == "BrawlGeyser" then
+						look = (look - Vector3.new(0, 0.9, 0)).Unit -- (at the ground between them)
+					end
+					local ok, err = pcall(fire, player, row, from, look, true, 1, "storm" .. gi .. "." .. k)
+					if not ok then
+						warn("[Career/BrawlWeird] storm:", err)
+						return
+					end
+					task.wait(paceOf(row))
+				end
+			end)
+		end
+	end
+	return string.format("storm: %d shooter(s) × %d gun(s) for %ds", shooters, #which, secs)
+end
+
+local function flat(v: Vector3): Vector3
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 0.1 then f.Unit else Vector3.zAxis
+end
+
+local function debugTrial(player: Player, head: BasePart, words: { string }): string
+	local Br = brawl()
+	local row = rowNamed(words[2])
+	local dist = tonumber(words[3])
+	if not Br or not row or not dist then
+		return "trial: needs a brawl, a gun's id and how far (trial BrawlSwerve 80)"
+	end
+	local speed = math.clamp(tonumber(words[4]) or 110, 0, 400)
+	local secs = math.clamp(tonumber(words[5]) or 8, 1, 60)
+	local lead = math.clamp(tonumber(words[6]) or 0, 0, 1)
+	local up = tonumber(words[7]) or 0
+	-- (The nearest stand-in: a fighter that isn't a player.)
+	local target: any = nil
+	local best = math.huge
+	for _, r in Br.rivals(player) do
+		local gap = (r.root.Position - head.Position).Magnitude
+		if typeof(r.who) == "Instance" and not r.who:IsA("Player") and gap < best then
+			target, best = r, gap
+		end
+	end
+	local h = target and target.model:FindFirstChildOfClass("Humanoid")
+	if not target or not h then
+		return "trial: needs a stand-in (night career brawl standin)"
+	end
+	local look = flat(head.CFrame.LookVector)
+	local side = look:Cross(Vector3.yAxis).Unit
+	local centre = head.Position + look * dist + Vector3.new(0, up, 0)
+	local half = 45 -- studs either side of dead ahead that they fly to
+	storm += 1
+	local mine = storm
+	lastTrial = "running"
+	task.spawn(function()
+		-- (What lands is counted off their health every frame and given straight back, so they
+		-- never fall: Career/Brawl holds a fighter's MaxHealth to its own, so it can't be raised.)
+		local took = 0
+		h.Health = h.MaxHealth
+		local t0 = os.clock()
+		local last = t0
+		local x, way = -half, 1
+		local nextShot = t0
+		local shots = 0
+		local flies: number = row.Speed or row.LaySpeed or 2000
+		local tail = math.min(row.Life or row.Fuse or 0.6, 6) + 0.4 -- (what's out when the firing stops still lands)
+		while storm == mine and os.clock() - t0 < secs + tail and target.model.Parent and brawl() do
+			local now = os.clock()
+			if h.Health < h.MaxHealth then
+				took += h.MaxHealth - h.Health
+				h.Health = h.MaxHealth
+			end
+			x += way * speed * (now - last)
+			last = now
+			if x > half then
+				x, way = half, -1
+			elseif x < -half then
+				x, way = -half, 1
+			end
+			local pos = centre + side * x
+			target.model:PivotTo(CFrame.new(pos))
+			while now - t0 < secs and now >= nextShot do
+				nextShot += paceOf(row)
+				local from = head.Position
+				local at = pos + side * (way * speed * ((pos - from).Magnitude / flies) * lead)
+				local ok, err = pcall(fire, player, row, from, (at - from).Unit, true, 1, "trial")
+				if not ok then
+					warn("[Career/BrawlWeird] trial:", err)
+					storm += 1
+				end
+				shots += 1
+			end
+			RunService.Heartbeat:Wait()
+		end
+		if h.Health < h.MaxHealth then
+			took += h.MaxHealth - h.Health
+			h.Health = h.MaxHealth
+		end
+		lastTrial = {
+			Gun = row.Id,
+			Studs = dist,
+			Speed = speed,
+			Lead = lead,
+			Seconds = secs,
+			Shots = shots,
+			Took = math.floor(took + 0.5),
+			ASecond = math.floor(took / secs * 10 + 0.5) / 10,
+		}
+		print(
+			string.format(
+				"[Career/BrawlWeird] trial %s at %d studs, %d studs/s, lead %.1f: %d off them in %ds (%.1f a second)",
+				row.Id,
+				dist,
+				speed,
+				lead,
+				lastTrial.Took,
+				secs,
+				lastTrial.ASecond
+			)
+		)
+	end)
+	return string.format("trial: %s at %d studs, %d studs/s, lead %.1f, for %ds", row.Id, dist, speed, lead, secs)
+end
+
+function Weird.debug(d: { [string]: any })
+	if not RunService:IsStudio() then
+		return
+	end
+	d.weird = function(player: Player, arg: any): any
+		if not W.On or not Game then
+			return "BRAWL_WEIRD_GUNS is off"
+		end
+		local words = string.split(tostring(arg or "state"), " ")
+		local cmd = string.lower(words[1] or "")
+		if cmd == "numbers" then
+			return debugNumbers()
+		elseif cmd == "clear" or cmd == "stop" then
+			drop()
+			return "cleared"
+		elseif cmd == "result" then
+			return lastTrial or "no trial yet"
+		elseif cmd == "pop" then
+			return string.format("pop: %d orb(s) burst", pop(player, player))
+		elseif cmd == "blow" then
+			return debugBlow(player, string.lower(words[2] or "") == "aimed")
+		elseif cmd == "ring" then
+			return debugRing(player, words)
+		elseif cmd == "fire" or cmd == "storm" or cmd == "trial" then
+			local c = player.Character
+			local head = c and c:FindFirstChild("Head")
+			if not head or not head:IsA("BasePart") then
+				return cmd .. ": no body"
+			end
+			if cmd == "fire" then
+				return debugFire(player, head, words)
+			end
+			return if cmd == "storm" then debugStorm(player, head, words) else debugTrial(player, head, words)
+		elseif cmd ~= "state" and cmd ~= "" then
+			return "weird state|numbers|fire <id> [at|ground|sky] [times] [gap]|pop|blow [aimed]|ring <hole|tube> "
+				.. "[narrow|wide]|storm <id|all> [shooters] [seconds]|trial <id> <studs> [speed] [seconds] [lead] [up]"
+				.. "|result|clear"
+		end
+		local have = {}
+		for i, p in Players:GetPlayers() do
+			local n, held = 0, 0
+			for _, row in ROWS do
+				if Game.Data.ownsGear(p, row.Id) then
+					n += 1
+				end
+				if p.Character and p.Character:FindFirstChild("Held" .. row.Id) then
+					held += 1
+				end
+			end
+			table.insert(
+				have,
+				string.format(
+					"player %d: %d theirs, %d in hand, fighter %s, holding %s",
+					i,
+					n,
+					held,
+					tostring(p:GetAttribute(ATTR)),
+					tostring(p:GetAttribute("Equipped"))
+				)
+			)
+		end
+		local rounds, heads = 0, 0
+		for _, h in homers do
+			if h.kind == "swerve" then
+				rounds += 1
+			else
+				heads += 1
+			end
+		end
+		local now = os.clock()
+		local stuck = 0
+		for _, o in orbs do
+			if o.d >= o.len then
+				stuck += 1
+			end
+		end
+		local oldestLine: number? = nil
+		local fuseLeft: { number } = {}
+		if lines[1] then
+			oldestLine = math.floor((lines[1].untilT - now) * 10 + 0.5) / 10
+		end
+		for _, k in fuses do
+			table.insert(fuseLeft, math.floor((k.blowAt - now) * 10 + 0.5) / 10)
+		end
+		table.sort(fuseLeft)
+		local fired = {}
+		for what, n in tally do
+			table.insert(fired, what .. "=" .. n)
+		end
+		table.sort(fired)
+		return {
+			On = W.On,
+			Brawl = brawl() ~= nil,
+			Guns = #ROWS,
+			Have = have,
+			SwerveRounds = rounds,
+			SwarmHeads = heads,
+			Orbs = count(orbs),
+			OrbsStuck = stuck,
+			Discs = count(discs),
+			Lines = #lines,
+			OldestLineLeft = oldestLine,
+			Fans = #fans,
+			FuseOrbs = count(fuses),
+			FuseLeft = table.concat(fuseLeft, " "),
+			Rings = count(rings),
+			Stepping = stepConn ~= nil,
+			Fired = table.concat(fired, " · "),
+		}
+	end
+end
+
+return Weird

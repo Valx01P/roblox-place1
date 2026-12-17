@@ -1809,6 +1809,26 @@ for _, gun in require(script.Parent.CareerBrawlGuns).Rows do
 	end
 end
 
+-- The town brawl's weird guns (Shared.CareerBrawlWeird's BRAWL_WEIRD_GUNS, 2026-12-17; none with it
+-- off): rows as the brawl's own guns' above, on the same terms. Whose they are is server
+-- Career/BrawlWeird's.
+for _, gun in require(script.Parent.CareerBrawlWeird).Rows do
+	if not Config.Guns[gun.Id] then
+		Config.Guns[gun.Id] = gun
+		Config.Items[gun.Id] = {
+			Icon = gun.Icon,
+			Name = gun.Name,
+			Hint = gun.Hint,
+			Attr = Config.gearAttr(gun.Id),
+			Use = true,
+			Cooldown = gun.Cooldown,
+			Gear = true,
+			Only = gun.Only,
+		}
+		table.insert(Config.ItemOrder, gun.Id)
+	end
+end
+
 -- The town brawl's turrets (Shared.BrawlTurrets, 2026-12-16): four squares on a fighter's hotbar,
 -- last in it, on nobody else and never saved. None with BRAWL_TURRETS off (its lists are empty).
 do

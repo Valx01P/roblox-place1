@@ -1,0 +1,600 @@
+-- ModuleScript → ReplicatedStorage.Shared.CareerBrawlWeird
+-- The town brawl's weird guns: nine more weapons that are a fighter's while a brawl is on and
+-- nowhere else, beside the five of Shared.CareerBrawlGuns. Requires nothing (Shared.Config
+-- requires it).
+--
+-- 2026-12-17, the owner: "and maybe also some guns in brawl mode that are weird, maybe they have
+-- curved shoots that curve towards the enemy, or they can richotchet off the ground, like imagine
+-- the super last ricotcheting from the ground and up to the enemy, or a gun where you can shoot
+-- multiple high speed energy balls and then you can explode them on command mid air, or you can
+-- shoot circular energy discs that deal devasting damage and are huge (but circular), or some gun
+-- that you shoot and it leaves a trail mid air that persists for 1 minute and the other player
+-- can take damage from it and it might be purple colored, or a energy weapon they can shoot
+-- directly at the ground and it reflects upward as a wide spread into a ton of bullets, or a gun
+-- that might shoot multiple energy beams in all directions that try and go towards the player,
+-- ideally with some trails in the air and these are big and visually spectacular".
+-- The same day: "or a gun that it shoots a massive ball of energy in the air and it persists for
+-- 5 seconds until it automatically blows up, this would be fun for players using these multiple
+-- weapons in fast switching to attack in creative ways", "the explosion form the blowing up would
+-- release energy shots in multiple random directions aside from just the blast", "i'd also prefer
+-- faster fire rate on all of them, and stupid long range, like whole map range", "when im flying
+-- super fast, sometimes my shots come from a position i just left, which looks buggy", "and
+-- remember, this is brawl mode only", and the ninth: "another cool gun would be one that shoots
+-- giant laser donuts like Os, so in theory a player could fly thru them to dodge it, the benefit
+-- of this gun is it's rapid fire and the donuts take up a large area", "like a giant oscilatting
+-- donut laser".
+--
+-- The one switch for all nine. `false`: the brawl exactly as it was before them: no rows, no
+-- hotbar squares, nothing lent, no key listed, the server part not listed (Server.Nights.Career's
+-- PARTS) and the client part inert.
+local BRAWL_WEIRD_GUNS = true
+-- One of them out and the rest kept: its id here (`BrawlDisc = true`). It has no row then, so no
+-- square, nothing lent and nothing fired.
+local LEAVE_OUT: { [string]: boolean } = {}
+
+-- Where they live (as the first five's do):
+--   • Rows below, as Config.Guns' rows. Shared.Config adds each to Config.Guns, Config.Items and
+--     the end of Config.ItemOrder, and NOT to Config.Gear: never sold, saved or handed to a tester.
+--   • Whose they are: the player attribute "Gear_<Id>", true only while the fighter's "Brawl"
+--     attribute is (server Career/BrawlWeird sets and clears it).
+--   • What a shot does: server Career/BrawlWeird (server/Gun's arsenalFor hooks, by each row's
+--     Arsenal word). Every hit is Career/Brawl's with the shooter named, over Brawl.rivals: none
+--     of them can reach its owner. The server decides every hit by its own maths on lines and
+--     points; nothing in the air is a part.
+--   • What a shot looks and sounds like: client Career/BrawlWeird, off the one event below.
+--   • In the hand: server Career/BrawlWeirdLooks.
+-- Each is Unlimited (no rounds, no reload) and fires for as long as the button's held (Auto).
+-- Switching is free: every row's Cooldown is short (server/Gun holds one clock for whatever is in
+-- hand, so a long one would hold the next gun's first shot back), and a slow weapon keeps its own
+-- pace in its row's Pace instead, a clock of its own that the other guns never wait on. What is in
+-- the air belongs to the fighter, not to the gun in their hand: it flies, hangs, counts down and
+-- hits whatever they switch to.
+-- Reach: every one of them crosses the town (2,000 studs a side).
+-- Damage is sized for a fighter of 100 health (Shared.Nights.Career's Brawl.Health as the first
+-- five were sized), whatever a brawl's health is multiplied by.
+
+-- Their colours, one each. (The first five's are red, green, violet, cyan and orange. Fourteen
+-- weapons don't fit fourteen hues: the trail's purple is the owner's word and sits by the nova's
+-- violet, and the rings' scarlet by the flak's red; a line and a ring aren't taken for either.)
+local COLORS = {
+	Swerve = Color3.fromRGB(255, 214, 50), -- gold: rounds that bend
+	SwerveCore = Color3.fromRGB(255, 247, 200),
+	Ricochet = Color3.fromRGB(255, 60, 140), -- rose: the laser that banks
+	RicochetCore = Color3.fromRGB(255, 222, 236),
+	Popper = Color3.fromRGB(165, 255, 20), -- lime: the orbs burst on command
+	PopperCore = Color3.fromRGB(242, 255, 205),
+	Disc = Color3.fromRGB(0, 232, 160), -- teal: the discs
+	DiscCore = Color3.fromRGB(215, 255, 244),
+	Trail = Color3.fromRGB(176, 48, 255), -- purple, the owner's word: the lines that hang
+	TrailCore = Color3.fromRGB(238, 205, 255),
+	Geyser = Color3.fromRGB(255, 60, 215), -- magenta: the fan off the ground
+	GeyserCore = Color3.fromRGB(255, 222, 250),
+	Swarm = Color3.fromRGB(60, 110, 255), -- sapphire: the beams that hunt
+	SwarmCore = Color3.fromRGB(216, 228, 255),
+	Fuse = Color3.fromRGB(226, 236, 255), -- white: the orb on a fuse, cool at first...
+	FuseHot = Color3.fromRGB(255, 255, 255), -- ...white-hot at its end
+	FuseDeep = Color3.fromRGB(150, 168, 222),
+	Ring = Color3.fromRGB(255, 48, 48), -- scarlet: the rings
+	RingCore = Color3.fromRGB(255, 176, 150),
+}
+
+local ACROSS = 2200 -- studs: across the town and some
+
+local ROWS: { any } = {
+	-- CURVING. Rounds, each up to Spread degrees off the aim, that turn after the nearest rival
+	-- within Cone degrees of their way and Seek studs, Turn degrees a second at the most. One ends
+	-- on the first rival it passes within Touch studs of (Hit.BrawlSwerve), on whatever it strikes
+	-- or after Life seconds. At most Live of one fighter's in the air (the oldest goes out).
+	{
+		Id = "BrawlSwerve",
+		Arsenal = "BrawlSwerve",
+		HoldAs = "Rifle",
+		Name = "SWERVE",
+		Title = "Swerve gun",
+		Icon = "🌙",
+		Description = "A stream of gold rounds that bend in the air toward whoever is nearest "
+			.. "their way. Brawl only.",
+		Hint = "Hold click: rounds that bend toward a rival",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.09,
+		Spread = 3.5,
+		Range = ACROSS,
+		Speed = 520, -- studs/s
+		Life = 4.2, -- seconds: about 2,180 studs
+		Turn = 220, -- degrees a second
+		Cone = 70, -- degrees either side of its way that it looks for someone
+		Seek = 900, -- studs
+		Touch = 4, -- studs from its path to a rival's middle
+		Live = 50,
+		Damage = 1, -- (a row's fields the game's guns all have: nothing of these reads them)
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 3.0,
+		Kick = 0.35,
+		OwnLight = true,
+	},
+	-- THE LASER THAT BANKS. A beam, up to Spread degrees off the aim, that strikes at once: along
+	-- its line to the first thing solid, then off that surface, up to Bounces times, ACROSS studs
+	-- in all. Each bounce leaves as a mirror would send it, leant up to Bend degrees toward the
+	-- nearest rival in sight of that spot within BounceSeek studs: off the ground and up to them.
+	-- Every rival within Touch studs of any leg takes Hit.BrawlRicochet, once a shot.
+	{
+		Id = "BrawlRicochet",
+		Arsenal = "BrawlRicochet",
+		HoldAs = "Rifle",
+		Name = "RICOCHET",
+		Title = "Ricochet laser",
+		Icon = "📐",
+		Description = "A thick rose laser that banks off the ground and the walls, each bounce "
+			.. "leaning toward a rival. Brawl only.",
+		Hint = "Hold click: a laser that banks off surfaces toward a rival",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.14,
+		Spread = 1.2,
+		Range = ACROSS,
+		Bounces = 3,
+		Bend = 40, -- degrees
+		BounceSeek = 500, -- studs
+		Touch = 3, -- studs from a leg's line to a rival's middle
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 3.2,
+		Kick = 0.3,
+		OwnLight = true,
+	},
+	-- BURST ON COMMAND. Orbs, each up to Spread degrees off the aim, Speed studs/s straight on for
+	-- Life seconds; one that meets something solid stays on it. One bursts by itself on the first
+	-- rival it passes within Touch studs of: Hit.BrawlPopper at its middle to Hit.BrawlPopperRim
+	-- at Radius studs, not through a wall. The second input (Pop below) bursts every one of the
+	-- fighter's that is still out, at once, while the gun is in hand: each rival takes the nearest
+	-- orb's burst and PopExtra more for every other orb of that command within reach of them,
+	-- PopMost in all. One never burst goes out at the end of its Life and hurts nobody. At most
+	-- Live of one fighter's out (the oldest goes out).
+	{
+		Id = "BrawlPopper",
+		Arsenal = "BrawlPopper",
+		HoldAs = "Rifle",
+		Name = "POPPER",
+		Title = "Popper",
+		Icon = "🟢",
+		Description = "A stream of fast lime orbs that wait for your word: the second button "
+			.. "bursts every one of them where it is. Brawl only.",
+		Hint = "Hold click: energy orbs · R-click or R: burst them all",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.11,
+		Spread = 2.5,
+		Range = ACROSS,
+		Speed = 380, -- studs/s
+		Life = 5.6, -- seconds: about 2,130 studs
+		Touch = 3.5,
+		Radius = 16, -- a burst's
+		PopExtra = 5,
+		PopMost = 45,
+		PopGap = 0.2, -- seconds between two commands
+		Live = 24,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.7,
+		Kick = 0.45,
+		OwnLight = true,
+	},
+	-- DISCS. A disc Radius studs to its rim, face on to its way, Speed studs/s straight on to the
+	-- first thing solid its middle meets or Life seconds. It goes through fighters: every rival it
+	-- passes over takes Hit.BrawlDisc, once a disc. One every Pace seconds; at most Live of one
+	-- fighter's in the air (the oldest goes out).
+	{
+		Id = "BrawlDisc",
+		Arsenal = "BrawlDisc",
+		HoldAs = "Rifle",
+		Name = "DISCS",
+		Title = "Disc launcher",
+		Icon = "⭕",
+		Description = "Huge teal discs of light, sixteen studs across, that cut through every "
+			.. "rival in their way. Brawl only.",
+		Hint = "Hold click: a huge disc that cuts through everyone",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Pace = 0.5,
+		Range = ACROSS,
+		Speed = 230, -- studs/s: faster than a broom flat out
+		Life = 9.5, -- seconds: about 2,185 studs
+		Radius = 8,
+		Live = 12,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.6,
+		Kick = 1.0,
+		OwnLight = true,
+	},
+	-- THE TRAIL. A bolt that draws a line from the muzzle to the first thing solid (Reach studs
+	-- at the most) at LaySpeed studs/s, and the line stays: Hang seconds in the air. A rival
+	-- within Touch studs of what's been drawn takes Hit.BrawlTrail, once every Tick seconds
+	-- however many lines they're in. One every Pace seconds; at most Live lines of one fighter's
+	-- and Total of everyone's (at either, the oldest goes out to make room).
+	{
+		Id = "BrawlTrail",
+		Arsenal = "BrawlTrail",
+		HoldAs = "Rifle",
+		Name = "TRAIL",
+		Title = "Trail gun",
+		Icon = "🟣",
+		Description = "Draws purple lines across the sky that hang there a minute and burn any "
+			.. "rival who touches one. Brawl only.",
+		Hint = "Hold click: purple lines that hang a minute and burn",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Pace = 0.3,
+		Range = ACROSS,
+		Reach = ACROSS,
+		LaySpeed = 1400, -- studs/s
+		Hang = 60, -- seconds, the owner's
+		Touch = 3.5,
+		Tick = 0.25,
+		Live = 12,
+		Total = 48,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.8,
+		Kick = 0.4,
+		OwnLight = true,
+	},
+	-- OFF THE GROUND. A bolt along the aim to the first thing solid; a rival it passes within
+	-- BoltTouch studs of on the way takes Hit.BrawlGeyserBolt and it ends there. Where it strikes
+	-- the ground (or a wall, or a roof), Bullets rounds leave that surface in a fan: Cone degrees
+	-- either side of the way a mirror would send the bolt, leant toward straight out of the
+	-- surface by Lean. Each flies Speed studs/s to the first thing solid or Reach studs; a rival
+	-- one passes within Touch studs of takes Hit.BrawlGeyser, Most of one fan's at the most. One
+	-- every Pace seconds.
+	{
+		Id = "BrawlGeyser",
+		Arsenal = "BrawlGeyser",
+		HoldAs = "Rifle",
+		Name = "GEYSER",
+		Title = "Geyser",
+		Icon = "⛲",
+		Description = "Fire it at the ground: the bolt comes back up as a wide fan of forty "
+			.. "magenta rounds. Brawl only.",
+		Hint = "Hold click at the ground: a fan of bolts bursts upward",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Pace = 0.3,
+		Range = ACROSS,
+		BoltTouch = 3,
+		Bullets = 40,
+		Cone = 38, -- degrees
+		Lean = 0.5,
+		Speed = 900, -- studs/s
+		Reach = 1100, -- studs
+		Touch = 3.5,
+		Most = 5,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.5,
+		Kick = 0.8,
+		OwnLight = true,
+	},
+	-- BEAMS THAT HUNT. Beams heads leave the muzzle every way at once (spread evenly over the whole
+	-- sphere, turned a new way each time; one that would start into the ground starts off it
+	-- instead), fly straight Out seconds, then turn after a rival, Turn degrees a second at the
+	-- most: whoever is nearest the aim when it's fired, else whoever is nearest the head. One ends
+	-- on the first rival it passes within Touch studs of (Hit.BrawlSwarm), on whatever it strikes
+	-- or after Life seconds. One volley every Pace seconds; at most Live heads of one fighter's in
+	-- the air (the oldest go out).
+	{
+		Id = "BrawlSwarm",
+		Arsenal = "BrawlSwarm",
+		HoldAs = "Rifle",
+		Name = "SWARM",
+		Title = "Swarm beams",
+		Icon = "🎇",
+		Description = "Eight sapphire beams thrown out every way at once that swing round and "
+			.. "hunt a rival down, their trails left in the sky. Brawl only.",
+		Hint = "Hold click: eight beams fly out, then hunt a rival",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Pace = 0.6,
+		Range = ACROSS,
+		Beams = 8,
+		Speed = 420, -- studs/s
+		Life = 5.2, -- seconds: about 2,180 studs
+		Out = 0.18, -- seconds
+		Turn = 220, -- degrees a second
+		Touch = 3.5,
+		Live = 32,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.6,
+		Kick = 0.7,
+		OwnLight = true,
+	},
+	-- THE ORB ON A FUSE. One massive orb: it leaves at Launch studs/s, slows to a stop over Brake
+	-- seconds (Launch × Brake / 2 studs out, or short of the first thing solid) and hangs there.
+	-- Fuse seconds after it was fired it blows up by itself: Hit.BrawlFuse at its middle to
+	-- Hit.BrawlFuseRim at Radius studs, not through a wall, and Shards shots thrown out of it every
+	-- way at random, each ShardSpeed studs/s to the first thing solid or ShardReach studs; a rival
+	-- one passes within ShardTouch studs of takes Hit.BrawlFuseShard, ShardMost of one orb's at the
+	-- most. Before that, a rival inside the orb is burned (Hit.BrawlFuseTouch every Tick seconds)
+	-- and doesn't set it off. It swells from Size to SizeEnd studs across as the fuse runs down. One
+	-- every Pace seconds; at most Live of one fighter's out (a new one sets the oldest off).
+	{
+		Id = "BrawlFuse",
+		Arsenal = "BrawlFuse",
+		HoldAs = "Rifle",
+		Name = "FUSE",
+		Title = "Fuse orb",
+		Icon = "⏳",
+		Description = "A massive white orb that hangs where it stops, swells for five seconds, "
+			.. "then blows and throws shots every way. Brawl only.",
+		Hint = "Hold click: a big orb that blows in 5 s and throws shots",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Pace = 1.2,
+		Range = ACROSS,
+		Launch = 300, -- studs/s
+		Brake = 1.2, -- seconds: 180 studs out
+		Fuse = 5, -- seconds, the owner's
+		Size = 14, -- studs across, fired...
+		SizeEnd = 22, -- ...and as it blows
+		Tick = 0.25,
+		Radius = 36, -- the blast's
+		Shards = 36,
+		ShardSpeed = 650, -- studs/s
+		ShardReach = 1300, -- studs
+		ShardTouch = 5,
+		ShardMost = 2,
+		Live = 4,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.4,
+		Kick = 1.2,
+		OwnLight = true,
+	},
+	-- RINGS. A giant ring (a donut: a tube round a hole), face on to its way, Speed studs/s straight
+	-- on to the first thing solid its middle meets or Life seconds, each up to Spread degrees off
+	-- the aim. It oscillates: the circle its tube runs round swells and shrinks about Radius by
+	-- Swing studs, once every Period seconds (`ringRadius` below, the one sum the server tests and
+	-- every client draws), each ring Ripple of a period on from the one before it, so a stream of
+	-- them ripples. The tube is Tube studs thick and it alone hurts: a rival whose middle comes
+	-- within Tube / 2 + Body studs of that circle takes Hit.BrawlRing, once a ring. The hole is
+	-- safe (11 studs from its middle at its narrowest, 21 at its widest, for a body's middle), and
+	-- so is everywhere outside it. It goes on through fighters. At most Live of one fighter's in
+	-- the air (the oldest goes out): every one fired flat out for its whole Life.
+	{
+		Id = "BrawlRing",
+		Arsenal = "BrawlRing",
+		HoldAs = "Rifle",
+		Name = "RINGS",
+		Title = "Ring laser",
+		Icon = "🍩",
+		Description = "A rapid stream of giant scarlet laser rings that swell and shrink as they "
+			.. "fly. The tube burns; the hole in the middle is safe. Brawl only.",
+		Hint = "Hold click: giant pulsing rings · the hole is safe",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.12,
+		Spread = 3,
+		Range = ACROSS,
+		Speed = 420, -- studs/s
+		Life = 5.3, -- seconds: about 2,225 studs
+		Radius = 20, -- studs from its middle to the tube's middle, about which it swings...
+		Swing = 5, -- ...this far either way: 15 at its narrowest, 25 at its widest
+		Period = 1.0, -- seconds a swing
+		Ripple = 0.21, -- of a period, from one ring to the next
+		Tube = 5, -- studs thick
+		Body = 1.5, -- studs: a body's middle may be this far outside the tube
+		Live = 44,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.5,
+		Kick = 0.4,
+		OwnLight = true,
+	},
+}
+
+-- What a hit takes off a rival (Shared.Nights.Career's Brawl.Hit: server Career/BrawlWeird adds
+-- these to it by name). Sized for a fighter of 100.
+local HIT: { [string]: number } = {
+	BrawlSwerve = 5, -- a round (eleven a second)
+	BrawlRicochet = 8, -- a shot's beam, once a rival (seven a second)
+	BrawlPopper = 22, -- an orb's burst at its middle...
+	BrawlPopperRim = 8, -- ...and at its rim
+	BrawlDisc = 65, -- a disc, once a rival: devastating, and two a second
+	BrawlTrail = 7, -- a quarter second in a line (28 a second for staying in one)
+	BrawlGeyser = 7, -- a round of the fan (five of one fan's at the most: 35)
+	BrawlGeyserBolt = 14, -- the bolt itself, on someone in its way
+	BrawlSwarm = 6, -- a beam (eight a volley: 48 if every one arrives)
+	BrawlFuse = 60, -- the orb's blast at its middle...
+	BrawlFuseRim = 20, -- ...and at its rim
+	BrawlFuseShard = 12, -- one of the shots it throws (two of one orb's at the most)
+	BrawlFuseTouch = 8, -- a quarter second inside the orb before it blows
+	BrawlRing = 10, -- a ring's tube, once a rival (eight rings a second; the hole takes nothing)
+}
+
+local on = BRAWL_WEIRD_GUNS
+local rows: { any } = {}
+local byId: { [string]: any } = {}
+if on then
+	for _, row in ROWS do
+		if not LEAVE_OUT[row.Id] then
+			table.insert(rows, row)
+			byId[row.Id] = row
+		end
+	end
+end
+
+-- `n` lines spread evenly over the whole sphere (a Fibonacci lattice), before they're turned.
+local function sphere(n: number): { Vector3 }
+	local list = table.create(n)
+	local golden = math.pi * (3 - math.sqrt(5))
+	for i = 0, n - 1 do
+		local y = 1 - (i + 0.5) * 2 / n
+		local r = math.sqrt(math.max(0, 1 - y * y))
+		local a = golden * i
+		list[i + 1] = Vector3.new(math.cos(a) * r, y, math.sin(a) * r)
+	end
+	return list
+end
+
+-- `n` lines spread evenly over a cone `half` degrees either side of -Z (a frame's look), before
+-- they're turned: the geyser's fan, the same on the server and every client.
+local function cone(n: number, half: number): { Vector3 }
+	local list = table.create(n)
+	local golden = math.pi * (3 - math.sqrt(5))
+	local low = math.cos(math.rad(half))
+	for i = 0, n - 1 do
+		local z = 1 - (i + 0.5) / n * (1 - low)
+		local r = math.sqrt(math.max(0, 1 - z * z))
+		local a = golden * i
+		list[i + 1] = Vector3.new(math.cos(a) * r, math.sin(a) * r, -z)
+	end
+	return list
+end
+
+-- The geyser's fan off a surface: `lines` (cone's) turned by `turn`, and any of them that would
+-- start into the surface (`normal`: straight out of it) sent off it instead, as a mirror would.
+local function fanWays(lines: { Vector3 }, turn: CFrame, normal: Vector3): { Vector3 }
+	local list = table.create(#lines)
+	for i, line in lines do
+		local dir = turn:VectorToWorldSpace(line)
+		local out = dir:Dot(normal)
+		if out < 0.04 then
+			dir = (dir + normal * (math.abs(out) + 0.04 - out)).Unit
+		end
+		list[i] = dir
+	end
+	return list
+end
+
+-- `dir` turned towards `want` (both unit) by `most` radians at the most: the steering of
+-- everything here that turns, the server's and every client's.
+local function turn(dir: Vector3, want: Vector3, most: number): Vector3
+	local angle = math.acos(math.clamp(dir:Dot(want), -1, 1))
+	if angle <= most then
+		return want
+	end
+	local axis = dir:Cross(want)
+	if axis.Magnitude < 1e-4 then
+		-- (dead behind it: round any way)
+		axis = dir:Cross(if math.abs(dir.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis)
+	end
+	return CFrame.fromAxisAngle(axis.Unit, most):VectorToWorldSpace(dir).Unit
+end
+
+-- How far the fuse orb of `row` has gone `t` seconds after it was fired, with nothing in its way:
+-- Launch studs/s slowing evenly to a stop at Brake seconds.
+local function fuseOut(row: any, t: number): number
+	local brake: number = row.Brake
+	local k = math.clamp(t, 0, brake)
+	return row.Launch * (k - k * k / (2 * brake))
+end
+
+-- ...and how many studs across it is then.
+local function fuseSize(row: any, t: number): number
+	local k = math.clamp(t / row.Fuse, 0, 1)
+	return row.Size + (row.SizeEnd - row.Size) * k * k
+end
+
+-- How far the tube of ring `id` (the server's number for it) of `row` is from the ring's middle
+-- `age` seconds after it was fired: what the server tests and every client draws.
+local function ringRadius(row: any, age: number, id: number): number
+	return row.Radius + row.Swing * math.sin(math.pi * 2 * (age / row.Period + (id * row.Ripple) % 1))
+end
+
+local popper = byId.BrawlPopper ~= nil
+
+return {
+	On = on,
+	Rows = rows, -- (none with the switch off; less whatever LEAVE_OUT names)
+	Row = byId,
+	Hit = if on then HIT else {},
+	Colors = COLORS,
+	Event = "BrawlWeird", -- (Net.Event's kind: everything the server tells the clients about these)
+	-- The popper's second input: "Drive" { career = Request, pop = true } from the client (server
+	-- Career/BrawlWeird's onRequest), on these keys while that gun is in hand. Free there: a brawl
+	-- has no reloads (UI/Hotbar's R passes with nothing to change), and client Career/Carry's throw
+	-- on the same three is bound over this only while something is carried.
+	Request = "Weird",
+	Pop = {
+		Keys = { Enum.KeyCode.R, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2 },
+	},
+	-- Its row for the list of controls (UI/KeyList's KEYS holds this very table). "never": not
+	-- listed. Client Career/BrawlWeird sets its `when` to "job" while a brawl is on and back to
+	-- "never" when it isn't, so the line stands in a brawl and on no other job. Left alone it is
+	-- "job" (listed on any job) with the gun in the build, "never" without.
+	KeyRow = { 2, if popper then "job" else "never", "R-click / R", "LT", "burst your orbs (POPPER)" },
+	-- Where client/Avatar holds a gun, from the eyes along the aim (its GUN_HOLD, by the row's
+	-- HoldAs; Shared.CareerBrawlGuns keeps the same two): the muzzle a shot leaves from is this and
+	-- the model's own tip.
+	Holds = {
+		Rifle = CFrame.new(0.3, -0.55, -0.85),
+		Minigun = CFrame.new(0.34, -0.8, -0.6),
+	},
+	sphere = sphere,
+	cone = cone,
+	fanWays = fanWays,
+	turn = turn,
+	fuseOut = fuseOut,
+	fuseSize = fuseSize,
+	ringRadius = ringRadius,
+}

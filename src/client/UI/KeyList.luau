@@ -164,6 +164,10 @@ KeyList.KEYS = {
 		"LT",
 		"a turret: take its kind back",
 	},
+	-- (The brawl's popper, Shared.CareerBrawlWeird: its second button, with that gun in hand. The
+	-- row is that module's own table: client Career/BrawlWeird sets its `when` to "job" while a
+	-- brawl is on and to "never" when it isn't, so it stands in a brawl and on no other job.)
+	require(ReplicatedStorage.Shared.CareerBrawlWeird).KeyRow,
 	{ 2, "job", "B", "D-pad right", "bag" },
 	-- (Career/BagBar's KEYS_SELECT: with the bag up a number key marks a square, X takes it out.)
 	{ 2, "job", "1–0 then X", "", "bag: mark · take out" },

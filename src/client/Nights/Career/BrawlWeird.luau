@@ -1,0 +1,1832 @@
+-- ModuleScript → Client.Nights.Career.BrawlWeird
+-- The town brawl's weird guns on your side (the switch, the rows and every number:
+-- Shared.CareerBrawlWeird; what a shot does: server Career/BrawlWeird). Inert with the switch
+-- off, and nothing is made until one of them is fired in a brawl.
+--   • Your click (client/Gun's Gun.onArsenalFor, after it has sent the shot): the muzzle's flash,
+--     the shot's sound and the kick at once, for the three that fire as fast as they're clicked
+--     (the swerve gun, the ricochet laser, the popper). The five with a pace of their own (a row's
+--     Pace) flash when the server says the shot went: it alone knows which click that was.
+--   • What flies is drawn off the server's word (kind Shared.CareerBrawlWeird.Event; listed in
+--     server Career/BrawlWeird), yours as everybody's, so it is seen where it truly went.
+--   • Where a shot leaves from. 2026-12-17, the owner: "when im flying super fast, sometimes my
+--     shots come from a position i just left, which looks buggy". The server's word says where
+--     the shot began as the server had the shooter; here it is drawn leaving the muzzle of that
+--     shooter's gun as THIS screen has it at that moment (client/Gun.muzzleOf: your own hands
+--     where you are now; anybody else's where you see them), and what flies comes onto its true
+--     path over OFF_TIME. A beam's first leg and a line's near end start at that muzzle too.
+--   • Each weapon in its own colour (Shared's Colors), bright enough to read across town:
+--       the swerve gun      gold: a bolt with a ribbon behind it that shows the bend
+--       the ricochet laser  rose: a thick beam in legs, a flash at every bounce
+--       the popper          lime: an orb with a wake; a shell of light where each bursts
+--       the disc launcher   teal: a disc sixteen studs across, face on, two bars turning in it,
+--                           a crossed ribbon behind it
+--       the trail gun       purple: a line drawn across the sky that stays, sparks running
+--                           down it, fading in its last seconds
+--       the geyser          magenta: the bolt down, a shell of light where it lands, forty
+--                           streaks up off the surface
+--       the swarm           sapphire: eight heads, each leaving a long ribbon that hangs
+--       the fuse orb        white: a massive orb that swells, beats faster and ticks as its five
+--                           seconds run down, then a blast and its shots, each with a tail
+--       the ring laser      scarlet: a giant ring face on to its way, a thick bright tube round a
+--                           clear dark hole, swelling and shrinking as it flies by the very sum
+--                           the server tests (Shared's ringRadius) and brightening as it swells
+--   • The popper's second input: the keys in Shared's Pop, bound only while that gun is in your
+--     hand in a brawl; a press asks the server to burst your orbs. Its line in the list of
+--     controls (UI/KeyList) is Shared's KeyRow, shown only while a brawl is on.
+-- Cheap by construction: everything seen or heard is one of a fixed number of instances made once
+-- and used again (CAPS below), parked far overhead between uses and moved in one
+-- workspace:BulkMoveTo a frame. With a pool in use a new effect is simply not drawn. Nothing is
+-- made per shot, the frame's step runs only while something is out, and the lot (the folder
+-- workspace.BrawlWeirdFx) is destroyed when the brawl ends or the server says "clear". The
+-- sounds are the game's own (Shared.Sounds), pitched: no new asset.
+
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Sounds = require(ReplicatedStorage.Shared.Sounds)
+local W = require(ReplicatedStorage.Shared.CareerBrawlWeird)
+local Gun = require(script.Parent.Parent.Parent.Gun)
+
+local BrawlWeird = {}
+
+local FOLDER = "BrawlWeirdFx"
+local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
+local AWAY = CFrame.new(0, 30000, 0) -- where a pooled part waits between uses
+local LATE = 0.6 -- seconds past its time a thing is kept for the server's word, then dropped
+local OFF_TIME = 0.3 -- seconds a thing takes to come from the muzzle on this screen onto its true path
+local OFF_MOST = 60 -- studs: a muzzle further than this from where the server had the shot isn't used
+local LINE_FADE = 4 -- the last seconds of a line's minute, in which it fades
+local NEON = Enum.Material.Neon
+local BALL = Enum.PartType.Ball
+local CYL = Enum.PartType.Cylinder
+local STREAK_LONG = 22 -- studs: one of the geyser's rounds
+local SHARD_LONG = 12 -- ...and one of a fuse orb's shots
+local RING_HANDLE = 4 / 3 -- a half circle as one curve: its two handles this many radii long
+local RING_SEGMENTS = 24
+local POP_ACTION = "BrawlWeirdPop"
+local C = W.Colors
+local ROW: { [string]: any } = W.Row
+
+-- How many of each there can be at once (four fighters firing one of these each fit inside them).
+local CAPS: { [string]: number } = {
+	ring = 180, -- (44 a fighter)
+	round = 230, -- the swerve gun's rounds in the air (50 a fighter, and those just ended)
+	head = 176, -- the swarm's heads (32 a fighter, and those whose ribbons still hang)
+	orb = 104, -- the popper's (24 a fighter)
+	disc = 48, -- (12 a fighter)
+	line = 48, -- the trail gun's (the server keeps to 48 in all)
+	leg = 40, -- a beam's leg: the ricochet laser's, the geyser's bolt
+	streak = 680, -- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter)
+	shard = 260, -- a fuse orb's shots (36 an orb)
+	fuse = 16, -- (4 a fighter)
+	ball = 28, -- a burst's shell of light
+	light = 14,
+}
+-- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
+-- the clip's first seconds only (`cut`), how far it carries.
+local VOICES: { [string]: any } = {
+	SwerveFire = { sound = "RifleShot", n = 4, volume = 0.12, low = 1.7, high = 1.9, cut = 0.25, far = 220 },
+	RicoFire = { sound = "TeslaCrack", n = 4, volume = 0.2, low = 2.4, high = 2.8, far = 240 },
+	RicoBounce = { sound = "TeslaCrack", n = 3, volume = 0.14, low = 3.0, high = 3.4, far = 220 },
+	OrbFire = { sound = "Swing", n = 4, volume = 0.2, low = 1.6, high = 1.8, far = 180 },
+	OrbBurst = { sound = "CareerBlast", n = 5, volume = 0.24, low = 2.3, high = 2.7, far = 320 },
+	DiscFire = { sound = "Swing", n = 3, volume = 0.32, low = 0.45, high = 0.52, far = 240 },
+	DiscHit = { sound = "TeslaCrack", n = 3, volume = 0.3, low = 1.2, high = 1.4, far = 260 },
+	LineFire = { sound = "Swing", n = 3, volume = 0.22, low = 2.1, high = 2.4, far = 200 },
+	LineBurn = { sound = "TeslaCrack", n = 2, volume = 0.14, low = 2.6, high = 3.0, far = 160 },
+	GeyserFire = { sound = "PistolShot", n = 3, volume = 0.22, low = 1.25, high = 1.4, cut = 1.2, far = 260 },
+	GeyserBurst = { sound = "TeslaCrack", n = 3, volume = 0.28, low = 0.9, high = 1.1, far = 280 },
+	SwarmFire = { sound = "TeslaCrack", n = 3, volume = 0.28, low = 0.7, high = 0.8, far = 260 },
+	SwarmOut = { sound = "Swing", n = 3, volume = 0.24, low = 0.8, high = 0.9, far = 220 },
+	FuseFire = { sound = "PistolShot", n = 2, volume = 0.24, low = 0.42, high = 0.48, cut = 2.0, far = 280 },
+	FuseTick = { sound = "Click", n = 4, volume = 0.16, low = 1, high = 1, far = 220 },
+	FuseBlow = { sound = "CareerBlast", n = 3, volume = 0.4, low = 0.75, high = 0.9, far = 520 },
+	RingFire = { sound = "TeslaCrack", n = 4, volume = 0.15, low = 1.45, high = 1.7, far = 240 },
+	RingHit = { sound = "TeslaCrack", n = 3, volume = 0.26, low = 0.95, high = 1.1, far = 260 },
+}
+-- A muzzle's flash by gun: its colour, how many sparks, the light's reach and level and how long,
+-- and what's heard.
+local SHOTS: { [string]: any } = {
+	BrawlSwerve = { C.Swerve, 5, 10, 2.5, 0.05, { "SwerveFire" } },
+	BrawlRicochet = { C.Ricochet, 6, 12, 3, 0.06, { "RicoFire" } },
+	BrawlPopper = { C.Popper, 6, 12, 3, 0.06, { "OrbFire" } },
+	BrawlDisc = { C.Disc, 10, 18, 4, 0.1, { "DiscFire" } },
+	BrawlTrail = { C.Trail, 7, 12, 3, 0.08, { "LineFire" } },
+	BrawlGeyser = { C.Geyser, 8, 14, 3.5, 0.08, { "GeyserFire" } },
+	BrawlSwarm = { C.Swarm, 10, 18, 4, 0.12, { "SwarmFire", "SwarmOut" } },
+	BrawlFuse = { C.Fuse, 10, 18, 4, 0.12, { "FuseFire" } },
+	BrawlRing = { C.Ring, 6, 12, 3, 0.06, { "RingFire" } },
+}
+
+local player = Players.LocalPlayer
+local gs = Net.gameState()
+local rng = Random.new()
+local inited = false
+local controls: any = nil -- (client Controls, from the night's ctx: is a panel up, is the pointer free)
+-- Everything that's been made, while there's anything: the folder, the host part, the pools and
+-- what's in use. nil between brawls.
+local fx: any = nil
+local conn: RunService.RBXScriptConnection? = nil
+local popBound = false
+local lattices: { [string]: { Vector3 } } = {}
+local movedParts: { BasePart } = {}
+local movedTo: { CFrame } = {}
+
+local function running(): boolean
+	return gs:GetAttribute("CareerBrawl") == true and gs:GetAttribute("CareerPhase") == "Heist"
+end
+
+-- What things are made of ------------------------------------------------------------------------
+
+local function fade(a: number, b: number): NumberSequence
+	return NumberSequence.new({ NumberSequenceKeypoint.new(0, a), NumberSequenceKeypoint.new(1, b) })
+end
+
+local function newPart(name: string, size: Vector3, color: Color3, material: Enum.Material, shape: Enum.PartType?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	if shape then
+		p.Shape = shape
+	end
+	p.CFrame = AWAY
+	return p
+end
+
+-- A particle emitter that only ever bursts (Rate 0) unless told otherwise.
+local function emitter(parent: Instance, props: { [string]: any }): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Rate = 0
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	for k, v in props do
+		(e :: any)[k] = v
+	end
+	e.Parent = parent
+	return e
+end
+
+local function pin(s: any, name: string): Attachment
+	local a = Instance.new("Attachment")
+	a.Name = name
+	a.Parent = s.host
+	return a
+end
+
+-- A ribbon behind a part, between two marks `half` either side of its middle along `axis`. With
+-- `flat`, a ribbon lying as those two marks do (seen from its side, not turned to the camera).
+local function trail(
+	part: BasePart,
+	axis: Vector3,
+	half: number,
+	life: number,
+	color: ColorSequence,
+	flat: boolean?
+): Trail
+	local a0 = Instance.new("Attachment")
+	a0.Position = axis * half
+	a0.Parent = part
+	local a1 = Instance.new("Attachment")
+	a1.Position = axis * -half
+	a1.Parent = part
+	local t = Instance.new("Trail")
+	t.Attachment0 = a0
+	t.Attachment1 = a1
+	t.Lifetime = life
+	t.Color = color
+	t.Transparency = fade(0.1, 1)
+	t.WidthScale = fade(1, 0.25)
+	t.LightEmission = 0.8
+	t.LightInfluence = 0
+	t.FaceCamera = not flat
+	t.MinLength = 0.2
+	t.Enabled = false
+	t.Parent = part
+	return t
+end
+
+-- A band of light between two marks: a beam's leg, a line that hangs.
+local function band(s: any, a0: Attachment, a1: Attachment, color: Color3, width: number, see: number): Beam
+	local b = Instance.new("Beam")
+	b.Attachment0 = a0
+	b.Attachment1 = a1
+	b.Color = ColorSequence.new(color)
+	b.Width0 = width
+	b.Width1 = width
+	b.Transparency = NumberSequence.new(see)
+	b.LightEmission = 1
+	b.LightInfluence = 0
+	b.Brightness = 2
+	b.FaceCamera = true
+	b.Segments = 1
+	b.Enabled = false
+	b.Parent = s.host
+	return b
+end
+
+local FLASH_MINE, FLASH_THEIRS = fade(0.42, 0), fade(1.5, 0) -- (a muzzle's flash: yours, anybody else's)
+
+-- The pooled things: made when there's none free, up to CAPS of each.
+local MAKE: { [string]: (s: any) -> any } = {}
+
+function MAKE.round(s: any): any
+	local p = newPart("Round", Vector3.new(0.9, 0.9, 5), C.Swerve, NEON)
+	local t = trail(p, Vector3.yAxis, 1.1, 0.45, ColorSequence.new(C.Swerve))
+	t.LightEmission = 0.6
+	p.Parent = s.folder
+	return { part = p, trails = { t }, rest = 0.45 }
+end
+
+function MAKE.head(s: any): any
+	local p = newPart("Head", Vector3.new(1.5, 1.5, 1.5), C.SwarmCore, NEON, BALL)
+	local wide = trail(p, Vector3.yAxis, 1.0, 1.3, ColorSequence.new(C.Swarm))
+	wide.Transparency = fade(0.3, 1)
+	local core = trail(p, Vector3.yAxis, 0.32, 1.3, ColorSequence.new(C.SwarmCore, C.Swarm))
+	core.Transparency = fade(0, 1)
+	p.Parent = s.folder
+	return { part = p, trails = { wide, core }, rest = 1.3 }
+end
+
+function MAKE.orb(s: any): any
+	local p = newPart("Orb", Vector3.new(2.6, 2.6, 2.6), C.Popper, NEON, BALL)
+	local t = trail(p, Vector3.yAxis, 1.1, 0.3, ColorSequence.new(C.Popper))
+	t.LightEmission = 0.6
+	local wake = emitter(p, {
+		Texture = SPARKLE,
+		Color = ColorSequence.new(C.Popper),
+		Size = fade(0.9, 0),
+		Lifetime = NumberRange.new(0.3, 0.55),
+		Speed = NumberRange.new(0, 2),
+		SpreadAngle = Vector2.new(180, 180),
+		Rate = 18,
+		Enabled = false,
+	})
+	p.Parent = s.folder
+	return { part = p, trails = { t }, wake = wake, rest = 0.28 }
+end
+
+-- A disc: its face (a flat cylinder, its axis down its way), a white middle, a pale rim behind
+-- it, two bars that turn in it, and a crossed ribbon behind.
+function MAKE.disc(s: any): any
+	local wide: number = (ROW.BrawlDisc and ROW.BrawlDisc.Radius or 8) * 2
+	local face = newPart("Disc", Vector3.new(0.4, wide, wide), C.Disc, NEON, CYL)
+	face.Transparency = 0.4
+	local core = newPart("DiscCore", Vector3.new(0.6, wide * 0.36, wide * 0.36), C.DiscCore, NEON, CYL)
+	local rim = newPart("DiscRim", Vector3.new(0.2, wide * 1.12, wide * 1.12), C.Disc, NEON, CYL)
+	rim.Transparency = 0.8
+	local bars = {
+		newPart("DiscBar", Vector3.new(wide * 0.98, 0.5, 0.7), C.DiscCore, NEON),
+		newPart("DiscBar", Vector3.new(wide * 0.98, 0.5, 0.7), C.DiscCore, NEON),
+	}
+	local color = ColorSequence.new(C.DiscCore, C.Disc)
+	local trails = {
+		trail(face, Vector3.yAxis, wide * 0.5, 0.45, color, true),
+		trail(face, Vector3.zAxis, wide * 0.5, 0.45, color, true),
+	}
+	for _, t in trails do
+		t.Transparency = fade(0.45, 1)
+		t.WidthScale = fade(1, 0.6)
+	end
+	for _, p in { face, core, rim, bars[1], bars[2] } do
+		p.Parent = s.folder
+	end
+	return { face = face, core = core, rim = rim, bars = bars, trails = trails }
+end
+
+-- A line that hangs: a bright core, a wide glow, and sparks running down it.
+function MAKE.line(s: any): any
+	local a0, a1 = pin(s, "Line"), pin(s, "Line")
+	local core = band(s, a0, a1, C.TrailCore, 0.8, 0)
+	local glow = band(s, a0, a1, C.Trail, 3.6, 0.45)
+	local run = band(s, a0, a1, C.Trail, 5.2, 0.2)
+	run.Texture = SPARKLE
+	run.TextureMode = Enum.TextureMode.Wrap
+	run.TextureLength = 16
+	run.TextureSpeed = 0.7
+	return { a0 = a0, a1 = a1, beams = { core, glow, run }, see = { 0, 0.45, 0.2 } }
+end
+
+-- A beam's leg: a white-hot core in a wide glow.
+function MAKE.leg(s: any): any
+	local a0, a1 = pin(s, "Leg"), pin(s, "Leg")
+	return {
+		a0 = a0,
+		a1 = a1,
+		core = band(s, a0, a1, C.RicochetCore, 1.1, 0),
+		glow = band(s, a0, a1, C.Ricochet, 3.6, 0.4),
+	}
+end
+
+function MAKE.streak(s: any): any
+	local p = newPart("Streak", Vector3.new(0.75, 0.75, STREAK_LONG), C.Geyser, NEON)
+	p.Parent = s.folder
+	return p
+end
+
+function MAKE.shard(s: any): any
+	local p = newPart("Shard", Vector3.new(1.3, 1.3, SHARD_LONG), C.FuseHot, NEON)
+	local t = trail(p, Vector3.yAxis, 1.0, 0.32, ColorSequence.new(C.FuseHot, C.FuseDeep))
+	p.Parent = s.folder
+	return { part = p, trail = t }
+end
+
+-- The fuse orb: a white-hot middle, a pale shell round it, a shimmer round that, a light, motes.
+function MAKE.fuse(s: any): any
+	local core = newPart("FuseCore", Vector3.one, C.FuseHot, NEON, BALL)
+	local shell = newPart("FuseShell", Vector3.one, C.FuseDeep, NEON, BALL)
+	shell.Transparency = 0.55
+	local halo = newPart("FuseHalo", Vector3.one, C.Fuse, Enum.Material.ForceField, BALL)
+	local light = Instance.new("PointLight")
+	light.Color = C.Fuse
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = core
+	local motes = emitter(core, {
+		Texture = SPARKLE,
+		Color = ColorSequence.new(C.FuseHot, C.FuseDeep),
+		Size = fade(1.8, 0),
+		Lifetime = NumberRange.new(0.4, 0.8),
+		Speed = NumberRange.new(10, 24),
+		SpreadAngle = Vector2.new(180, 180),
+		Rate = 26,
+		Enabled = false,
+	})
+	for _, p in { core, shell, halo } do
+		p.Parent = s.folder
+	end
+	return { core = core, shell = shell, halo = halo, light = light, motes = motes }
+end
+
+-- A ring: a hub (its face square to its way) with a mark either side of it, and between the two
+-- marks a half circle over and a half circle under, twice: a white-hot core in a thick tube. Its
+-- size is set by `ringShape`.
+function MAKE.ring(s: any): any
+	local hub = newPart("Ring", Vector3.one, Color3.new(), Enum.Material.SmoothPlastic)
+	hub.Transparency = 1
+	local turned = CFrame.Angles(0, 0, math.pi / 2) -- (a mark's own X up the hub's Y: the way a curve leaves it)
+	local a0 = Instance.new("Attachment")
+	a0.CFrame = CFrame.new(1, 0, 0) * turned
+	a0.Parent = hub
+	local a1 = Instance.new("Attachment")
+	a1.CFrame = CFrame.new(-1, 0, 0) * turned
+	a1.Parent = hub
+	local tube: number = if ROW.BrawlRing then ROW.BrawlRing.Tube else 5
+	local function half(color: Color3, width: number, see: number): Beam
+		local b = Instance.new("Beam")
+		b.Attachment0 = a0
+		b.Attachment1 = a1
+		b.Color = ColorSequence.new(color)
+		b.Width0 = width
+		b.Width1 = width
+		b.Transparency = NumberSequence.new(see)
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.Brightness = 1.4
+		b.FaceCamera = true
+		b.Segments = RING_SEGMENTS
+		b.Enabled = false
+		b.Parent = hub
+		return b
+	end
+	local item = {
+		hub = hub,
+		a0 = a0,
+		a1 = a1,
+		over = { half(C.Ring, tube, 0), half(C.RingCore, tube * 0.24, 0.2) },
+		under = { half(C.Ring, tube, 0), half(C.RingCore, tube * 0.24, 0.2) },
+	}
+	hub.Parent = s.folder
+	return item
+end
+
+function MAKE.ball(s: any): any
+	local p = newPart("Burst", Vector3.one, C.Popper, NEON, BALL)
+	p.Parent = s.folder
+	return p
+end
+
+function MAKE.light(s: any): any
+	local a = pin(s, "Flash")
+	local light = Instance.new("PointLight")
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = a
+	return { att = a, light = light }
+end
+
+-- What only ever bursts where it's put: a few of each, used in turn.
+local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
+	Muzzle = {
+		n = 6,
+		make = function(s: any): any
+			local a = pin(s, "Muzzle")
+			return {
+				att = a,
+				flash = emitter(a, {
+					Texture = SPARKLE,
+					Size = fade(1.5, 0),
+					Lifetime = NumberRange.new(0.04, 0.1),
+					Speed = NumberRange.new(8, 22),
+					SpreadAngle = Vector2.new(24, 24),
+				}),
+			}
+		end,
+	},
+	Spark = {
+		n = 14,
+		make = function(s: any): any
+			local a = pin(s, "Spark")
+			return {
+				att = a,
+				sparks = emitter(a, {
+					Texture = SPARKLE,
+					Size = fade(0.7, 0),
+					Lifetime = NumberRange.new(0.14, 0.34),
+					Speed = NumberRange.new(10, 26),
+					SpreadAngle = Vector2.new(180, 180),
+					Drag = 4,
+				}),
+			}
+		end,
+	},
+	-- (Something bursting: a ring of sparks thrown out and a white middle.)
+	Burst = {
+		n = 12,
+		make = function(s: any): any
+			local a = pin(s, "Burst")
+			return {
+				att = a,
+				ring = emitter(a, {
+					Texture = SPARKLE,
+					Size = fade(1.1, 0),
+					Lifetime = NumberRange.new(0.3, 0.6),
+					Speed = NumberRange.new(18, 40),
+					SpreadAngle = Vector2.new(180, 180),
+					Drag = 3,
+				}),
+				core = emitter(a, {
+					Texture = SPARKLE,
+					Size = fade(6, 0),
+					Lifetime = NumberRange.new(0.1, 0.2),
+					Speed = NumberRange.new(0, 2),
+					SpreadAngle = Vector2.new(180, 180),
+					Rotation = NumberRange.new(0, 360),
+				}),
+			}
+		end,
+	},
+	-- (The fuse orb going up: more of it, further, and what's left hanging a moment.)
+	Blast = {
+		n = 3,
+		make = function(s: any): any
+			local a = pin(s, "Blast")
+			return {
+				att = a,
+				ring = emitter(a, {
+					Texture = SPARKLE,
+					Color = ColorSequence.new(C.FuseHot, C.FuseDeep),
+					Size = fade(2.4, 0),
+					Lifetime = NumberRange.new(0.5, 1.1),
+					Speed = NumberRange.new(40, 110),
+					SpreadAngle = Vector2.new(180, 180),
+					Drag = 2.5,
+				}),
+				core = emitter(a, {
+					Texture = SPARKLE,
+					Color = ColorSequence.new(C.FuseHot),
+					Size = fade(22, 0),
+					Lifetime = NumberRange.new(0.14, 0.26),
+					Speed = NumberRange.new(0, 3),
+					SpreadAngle = Vector2.new(180, 180),
+					Rotation = NumberRange.new(0, 360),
+				}),
+			}
+		end,
+	},
+}
+
+-- State ------------------------------------------------------------------------------------------
+
+local function state(): any
+	if fx then
+		return fx
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = FOLDER
+	folder.Parent = workspace
+	-- (Everything that isn't a part of its own hangs off this one: marks set by WorldPosition.)
+	local host = newPart("Host", Vector3.one, Color3.new(), Enum.Material.SmoothPlastic)
+	host.Transparency = 1
+	host.CFrame = CFrame.identity
+	host.Parent = folder
+	fx = {
+		folder = folder,
+		host = host,
+		pools = {},
+		rigs = {},
+		voices = {},
+		homers = {}, -- the server's id → a round or a head in the air
+		orbs = {},
+		discs = {},
+		lines = {},
+		fuses = {},
+		rings = {},
+		frame = 0,
+		streaks = {},
+		legs = {},
+		balls = {},
+		lights = {},
+		resting = {}, -- what has ended and waits for its ribbon to fade before it's used again
+	}
+	return fx
+end
+
+-- Everything gone: the brawl's over (or the server dropped what was out).
+local function shut()
+	if conn then
+		conn:Disconnect()
+		conn = nil
+	end
+	local s = fx
+	fx = nil
+	if s then
+		s.folder:Destroy()
+	end
+end
+
+local function take(s: any, name: string): any?
+	local pool = s.pools[name]
+	if not pool then
+		pool = { free = {}, made = 0 }
+		s.pools[name] = pool
+	end
+	local n = #pool.free
+	if n > 0 then
+		local x = pool.free[n]
+		pool.free[n] = nil
+		return x
+	end
+	if pool.made >= CAPS[name] then
+		return nil
+	end
+	pool.made += 1
+	return MAKE[name](s)
+end
+
+local function give(s: any, name: string, x: any)
+	table.insert(s.pools[name].free, x)
+end
+
+local function rig(s: any, name: string): any
+	local r = s.rigs[name]
+	if not r then
+		r = { list = {}, at = 0 }
+		s.rigs[name] = r
+	end
+	local def = RIGS[name]
+	r.at = r.at % def.n + 1
+	local x = r.list[r.at]
+	if not x then
+		x = def.make(s)
+		r.list[r.at] = x
+	end
+	return x
+end
+
+-- A frame facing down `dir`, at the origin (add a point to put it there).
+local function facing(dir: Vector3): CFrame
+	return CFrame.lookAt(Vector3.zero, dir, if math.abs(dir.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis)
+end
+
+local function lattice(kind: string, n: number, half: number?): { Vector3 }
+	local key = kind .. n .. ":" .. (half or 0)
+	local list = lattices[key]
+	if not list then
+		list = if kind == "cone" then W.cone(n, half or 30) else W.sphere(n)
+		lattices[key] = list
+	end
+	return list
+end
+
+-- Where a shot of `shooter`'s gun `id` leaves from on this screen: that gun's muzzle as it's held
+-- here and now; where the server had it (`from`) for a shooter with no body here, or one whose
+-- body is nowhere near that.
+local function leaves(shooter: any, id: string, from: Vector3): Vector3
+	if typeof(shooter) == "Instance" and shooter:IsA("Player") then
+		local at = Gun.muzzleOf(shooter, id)
+		if at and (at - from).Magnitude <= OFF_MOST then
+			return at
+		end
+	end
+	return from
+end
+
+-- How far off its true place thing `k` is still drawn, `now`: all of `k.off` as it leaves the
+-- muzzle, none OFF_TIME later.
+local function offset(k: any, now: number): Vector3
+	local off: Vector3? = k.off
+	if not off then
+		return Vector3.zero
+	end
+	local a = (now - k.t0) / OFF_TIME
+	if a >= 1 then
+		k.off = nil
+		return Vector3.zero
+	end
+	return off * ((1 - a) * (1 - a))
+end
+
+-- Effects ----------------------------------------------------------------------------------------
+
+local step: (dt: number) -> ()
+
+local function wake()
+	if not conn then
+		conn = RunService.RenderStepped:Connect(function(dt)
+			step(dt)
+		end)
+	end
+end
+
+local function sound(s: any, name: string, at: Vector3, pitch: number?)
+	local def = VOICES[name]
+	local v = s.voices[name]
+	if not v then
+		v = { list = {}, at = 0 }
+		s.voices[name] = v
+	end
+	v.at = v.at % def.n + 1
+	local voice = v.list[v.at]
+	if not voice then
+		local id = Sounds[def.sound]
+		if typeof(id) ~= "string" or id == "" then
+			return
+		end
+		local a = pin(s, name)
+		local snd = Instance.new("Sound")
+		snd.Name = name
+		snd.SoundId = id
+		snd.Volume = def.volume
+		snd.RollOffMode = Enum.RollOffMode.InverseTapered
+		snd.RollOffMinDistance = 14
+		snd.RollOffMaxDistance = def.far
+		if def.cut then
+			snd.PlaybackRegionsEnabled = true
+			snd.PlaybackRegion = NumberRange.new(0, def.cut)
+		end
+		snd.Parent = a
+		voice = { att = a, sound = snd }
+		v.list[v.at] = voice
+	end
+	voice.att.WorldPosition = at
+	voice.sound.PlaybackSpeed = pitch or rng:NextNumber(def.low, def.high)
+	voice.sound:Play()
+end
+
+local function spark(s: any, at: Vector3, color: Color3, n: number)
+	local r = rig(s, "Spark")
+	r.att.WorldPosition = at
+	r.sparks.Color = ColorSequence.new(color)
+	r.sparks:Emit(n)
+end
+
+local function flash(s: any, at: Vector3, color: Color3, range: number, bright: number, life: number)
+	local l = take(s, "light")
+	if not l then
+		return
+	end
+	l.att.WorldPosition = at
+	l.light.Color = color
+	l.light.Range = range
+	l.light.Brightness = bright
+	l.light.Enabled = true
+	table.insert(s.lights, { rig = l, t0 = os.clock(), life = life, bright = bright })
+	wake()
+end
+
+-- A ball of light out from `at`: `r0` studs to `r1` over `life`, fading as it goes from `see`
+-- (0: solid; 0.35 unless told).
+local function ball(s: any, at: Vector3, color: Color3, r0: number, r1: number, life: number, see: number?)
+	local p = take(s, "ball")
+	if not p then
+		return
+	end
+	local from = see or 0.35
+	p.Color = color
+	p.Size = Vector3.one * (r0 * 2)
+	p.Transparency = from
+	p.CFrame = CFrame.new(at)
+	table.insert(s.balls, { part = p, t0 = os.clock(), life = life, r0 = r0, r1 = r1, see = from })
+	wake()
+end
+
+-- Something bursting at `at`: sparks thrown out, a white middle, a shell of light to `reach`.
+local function burst(s: any, at: Vector3, color: Color3, core: Color3, reach: number, n: number)
+	local r = rig(s, "Burst")
+	r.att.WorldPosition = at
+	r.ring.Color = ColorSequence.new(core, color)
+	r.core.Color = ColorSequence.new(core)
+	r.ring:Emit(n)
+	r.core:Emit(2)
+	ball(s, at, color, reach * 0.25, reach, 0.28)
+	flash(s, at, color, math.min(reach * 2.2, 60), 5, 0.2)
+end
+
+-- A beam's leg from `a` to `b`, gone in `life`.
+local function leg(s: any, a: Vector3, b: Vector3, core: Color3, glow: Color3, wide: number, life: number)
+	local l = take(s, "leg")
+	if not l then
+		return
+	end
+	l.a0.WorldPosition = a
+	l.a1.WorldPosition = b
+	l.core.Color = ColorSequence.new(core)
+	l.glow.Color = ColorSequence.new(glow)
+	l.core.Width0, l.core.Width1 = wide * 0.3, wide * 0.3
+	l.glow.Width0, l.glow.Width1 = wide, wide
+	l.core.Transparency = NumberSequence.new(0)
+	l.glow.Transparency = NumberSequence.new(0.4)
+	l.core.Enabled = true
+	l.glow.Enabled = true
+	table.insert(s.legs, { leg = l, t0 = os.clock(), life = life })
+	wake()
+end
+
+-- A streak from `from` down `dir` for `len` studs at `speed`: one of `pool`'s (`tail` studs
+-- long), parked again when its head gets there. `land(s, at)`: what it does where it ends.
+local function streak(
+	s: any,
+	pool: string,
+	from: Vector3,
+	dir: Vector3,
+	len: number,
+	speed: number,
+	tail: number,
+	land: ((s: any, at: Vector3) -> ())?
+): boolean
+	local item = take(s, pool)
+	if not item then
+		return false
+	end
+	local part: BasePart = if typeof(item) == "Instance" then item else item.part
+	local rot = facing(dir)
+	if typeof(item) ~= "Instance" then
+		part.CFrame = rot + from
+		item.trail:Clear()
+		item.trail.Enabled = true
+	end
+	table.insert(s.streaks, {
+		item = item,
+		part = part,
+		pool = pool,
+		from = from,
+		dir = dir,
+		rot = rot,
+		len = len,
+		t0 = os.clock(),
+		speed = speed,
+		tail = tail,
+		land = land,
+	})
+	return true
+end
+
+-- A shot leaving a muzzle at `at` down `dir`: its flash and its sound.
+local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, shooter: any)
+	local shot = SHOTS[id]
+	if not shot then
+		return
+	end
+	for _, name in shot[6] do
+		sound(s, name, at)
+	end
+	local r = rig(s, "Muzzle")
+	-- (An attachment's emitter throws along its +Y: turned down the barrel.)
+	r.att.WorldCFrame = (facing(dir) + at) * CFrame.Angles(-math.pi / 2, 0, 0)
+	r.flash.Color = ColorSequence.new(shot[1])
+	-- (Your own is a couple of studs from your eye: small, or it hides who you're aiming at.)
+	local mine = shooter == player
+	r.flash.Size = if mine then FLASH_MINE else FLASH_THEIRS
+	r.flash:Emit(if mine then math.min(shot[2], 3) else shot[2])
+	flash(s, at, shot[1], shot[3], shot[4], shot[5])
+end
+
+-- The server's word that a shot of `id` went, drawn leaving `start`: anybody else's flashes now;
+-- so does your own of a gun with a pace of its own, and kicks (the click couldn't tell which of
+-- them the server would take).
+local function went(s: any, id: string, shooter: any, start: Vector3, dir: Vector3)
+	local row = ROW[id]
+	if shooter ~= player then
+		shotFx(s, id, start, dir, shooter)
+	elseif row and row.Pace then
+		shotFx(s, id, start, dir, shooter)
+		Gun.kick(row)
+	end
+end
+
+-- What has ended and has a ribbon: out of sight where it is, its ribbon left to fade, then back
+-- to its pool.
+local function rest(s: any, pool: string, item: any, at: Vector3?)
+	if at then
+		item.part.CFrame = CFrame.new(at)
+	end
+	item.part.Transparency = 1
+	for _, t in item.trails do
+		t.Enabled = false
+	end
+	if item.wake then
+		item.wake.Enabled = false
+	end
+	table.insert(s.resting, { item = item, pool = pool, untilT = os.clock() + item.rest + 0.05 })
+	wake()
+end
+
+-- ...and one of them going out again.
+local function rouse(item: any, at: CFrame)
+	item.part.Transparency = 0
+	item.part.CFrame = at
+	for _, t in item.trails do
+		t:Clear()
+		t.Enabled = true
+	end
+	if item.wake then
+		item.wake.Enabled = true
+	end
+end
+
+local function endHomer(s: any, id: number, at: Vector3?)
+	local k = s.homers[id]
+	if k then
+		s.homers[id] = nil
+		rest(s, k.pool, k.item, at)
+	end
+end
+
+local function endOrb(s: any, id: number)
+	local k = s.orbs[id]
+	if k then
+		s.orbs[id] = nil
+		rest(s, "orb", k.item, nil)
+	end
+end
+
+local function endDisc(s: any, id: number)
+	local k = s.discs[id]
+	if k then
+		s.discs[id] = nil
+		local d = k.item
+		for _, t in d.trails do
+			t.Enabled = false
+		end
+		for _, p in { d.face, d.core, d.rim, d.bars[1], d.bars[2] } do
+			p.CFrame = AWAY
+		end
+		give(s, "disc", d)
+	end
+end
+
+local function endLine(s: any, id: number)
+	local k = s.lines[id]
+	if k then
+		s.lines[id] = nil
+		for _, b in k.item.beams do
+			b.Enabled = false
+		end
+		give(s, "line", k.item)
+	end
+end
+
+local function endFuse(s: any, id: number)
+	local k = s.fuses[id]
+	if k then
+		s.fuses[id] = nil
+		local f = k.item
+		f.light.Enabled = false
+		f.motes.Enabled = false
+		for _, p in { f.core, f.shell, f.halo } do
+			p.CFrame = AWAY
+		end
+		give(s, "fuse", f)
+	end
+end
+
+local function endRing(s: any, id: number)
+	local k = s.rings[id]
+	if k then
+		s.rings[id] = nil
+		local item = k.item
+		for i = 1, 2 do
+			item.over[i].Enabled = false
+			item.under[i].Enabled = false
+		end
+		item.hub.CFrame = AWAY
+		give(s, "ring", item)
+	end
+end
+
+-- Ring `id` as it is `age` seconds after it was fired: its two marks out to the tube's circle
+-- (Shared's ringRadius, the sum the server tests), the half circles' handles with them, and the
+-- tube brighter the wider it is.
+local function ringShape(item: any, row: any, age: number, id: number)
+	local r: number = W.ringRadius(row, age, id)
+	local handle = r * RING_HANDLE
+	item.a0.Position = Vector3.new(r, 0, 0)
+	item.a1.Position = Vector3.new(-r, 0, 0)
+	local bright = 1.6 + 0.6 * (r - row.Radius) / row.Swing
+	for i = 1, 2 do
+		local over, under = item.over[i], item.under[i]
+		over.CurveSize0, over.CurveSize1 = handle, -handle
+		under.CurveSize0, under.CurveSize1 = -handle, handle
+	end
+	item.over[1].Brightness = bright
+	item.under[1].Brightness = bright
+end
+
+-- Every frame, while there's anything -------------------------------------------------------------
+
+function step(dt: number)
+	local s = fx
+	if not s then
+		return
+	end
+	local now = os.clock()
+	local n = 0
+	table.clear(movedParts)
+	table.clear(movedTo)
+
+	for id, k in s.homers do
+		local age = now - k.t0
+		if age > k.life + LATE then
+			endHomer(s, id, nil)
+			continue
+		end
+		local target: BasePart? = k.target
+		if target and target.Parent and now >= k.turnAt then
+			local want = target.Position - k.pos
+			if want.Magnitude > 0.5 then
+				k.dir = W.turn(k.dir, want.Unit, k.turn * dt)
+			end
+		end
+		if age < k.life then
+			k.pos += k.dir * (k.speed * dt)
+		end
+		n += 1
+		movedParts[n] = k.item.part
+		movedTo[n] = facing(k.dir) + (k.pos + offset(k, now))
+	end
+
+	for id, k in s.orbs do
+		local age = now - k.t0
+		if age > k.life then
+			-- (Never burst: it goes out.)
+			spark(s, k.from + k.dir * k.len, C.Popper, 6)
+			endOrb(s, id)
+			continue
+		end
+		n += 1
+		movedParts[n] = k.item.part
+		movedTo[n] = CFrame.new(k.from + k.dir * math.min(age * k.speed, k.len) + offset(k, now))
+	end
+
+	for id, k in s.discs do
+		local d = (now - k.t0) * k.speed
+		if d >= k.len then
+			-- (The end of its way. Short of its whole flight: it broke on something.)
+			local at = k.from + k.dir * k.len
+			if k.len < k.full - 2 then
+				burst(s, at, C.Disc, C.DiscCore, k.wide * 0.6, 26)
+				sound(s, "DiscHit", at)
+			end
+			endDisc(s, id)
+			continue
+		end
+		local at = k.from + k.dir * d + offset(k, now)
+		local rot = k.rot + at
+		local spin = (now - k.t0) * 9
+		local item = k.item
+		movedParts[n + 1], movedTo[n + 1] = item.face, rot * k.axle
+		movedParts[n + 2], movedTo[n + 2] = item.core, rot * k.axle
+		movedParts[n + 3], movedTo[n + 3] = item.rim, rot * k.axle * CFrame.new(-0.4, 0, 0)
+		movedParts[n + 4], movedTo[n + 4] = item.bars[1], rot * CFrame.Angles(0, 0, spin)
+		movedParts[n + 5], movedTo[n + 5] = item.bars[2], rot * CFrame.Angles(0, 0, spin + math.pi / 2)
+		n += 5
+	end
+
+	for id, k in s.fuses do
+		local t = now - k.t0
+		local row = k.row
+		if t > row.Fuse + LATE then
+			endFuse(s, id)
+			continue
+		end
+		local a = math.clamp(t / row.Fuse, 0, 1)
+		local at = k.from + k.dir * math.min(W.fuseOut(row, t), k.len) + offset(k, now)
+		-- (It beats: once a second at first, seven times a second at its end, a tick a beat.)
+		local was = k.phase
+		k.phase += dt * (1 + 6 * a * a)
+		if math.floor(k.phase) > math.floor(was) then
+			sound(s, "FuseTick", at, 1.1 + 1.5 * a)
+		end
+		local beat = math.sin(k.phase * math.pi * 2)
+		local wide = W.fuseSize(row, t)
+		local item = k.item
+		item.core.Size = Vector3.one * (wide * (0.56 + 0.12 * a) * (1 + 0.1 * beat))
+		item.shell.Size = Vector3.one * (wide * (1 + 0.03 * beat))
+		item.halo.Size = Vector3.one * (wide * (1.14 + 0.06 * beat))
+		item.shell.Color = C.FuseDeep:Lerp(C.FuseHot, a * a)
+		item.shell.Transparency = 0.6 - 0.3 * a - 0.1 * beat
+		item.light.Brightness = 2 + 5 * a + 1.5 * beat
+		item.light.Range = math.min(60, wide * 2.4)
+		local cf = CFrame.new(at)
+		movedParts[n + 1], movedTo[n + 1] = item.core, cf
+		movedParts[n + 2], movedTo[n + 2] = item.shell, cf
+		movedParts[n + 3], movedTo[n + 3] = item.halo, cf
+		n += 3
+	end
+
+	s.frame += 1
+	for id, k in s.rings do
+		local age = now - k.t0
+		local d = age * k.speed
+		if d >= k.len then
+			-- (The end of its way. Short of its whole flight: its middle met something.)
+			if k.len < k.full - 2 then
+				local at = k.from + k.dir * k.len
+				spark(s, at, C.Ring, 12)
+				flash(s, at, C.Ring, 30, 4, 0.15)
+			end
+			endRing(s, id)
+			continue
+		end
+		n += 1
+		movedParts[n] = k.item.hub
+		movedTo[n] = k.rot + (k.from + k.dir * d + offset(k, now))
+		-- (Its size: every other frame, half of them a frame.)
+		if (id + s.frame) % 2 == 0 then
+			ringShape(k.item, k.row, age, id)
+		end
+	end
+
+	local streaks = s.streaks
+	for i = #streaks, 1, -1 do
+		local k = streaks[i]
+		local head = (now - k.t0) * k.speed
+		n += 1
+		movedParts[n] = k.part
+		if head >= k.len then
+			movedTo[n] = AWAY
+			if k.item ~= k.part then
+				k.item.trail.Enabled = false
+			end
+			give(s, k.pool, k.item)
+			if k.land then
+				k.land(s, k.from + k.dir * k.len)
+			end
+			streaks[i] = streaks[#streaks]
+			streaks[#streaks] = nil
+		else
+			-- (its middle: half its length behind its head, and never behind where it left from)
+			movedTo[n] = k.rot + (k.from + k.dir * math.max(head - k.tail * 0.5, math.min(k.tail, k.len) * 0.5))
+		end
+	end
+
+	if n > 0 then
+		workspace:BulkMoveTo(movedParts, movedTo, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+
+	for id, k in s.lines do
+		local age = now - k.t0
+		local left = k.untilT - now
+		if left <= 0 then
+			endLine(s, id)
+			continue
+		end
+		if not k.drawn then
+			-- (Being drawn: its far end runs out along it; its near end comes off the muzzle.)
+			local out = math.min(k.len, age * k.speed)
+			k.item.a0.WorldPosition = k.from + offset(k, now)
+			k.item.a1.WorldPosition = k.from + k.dir * out
+			if out >= k.len and not k.off then
+				k.drawn = true
+				k.item.a0.WorldPosition = k.from
+			end
+		end
+		if left < k.fade then
+			-- (Its last seconds: it thins out, flickering.)
+			local a = 1 - left / k.fade
+			local flicker = if a > 0.5 and math.floor(now * 14) % 2 == 0 then 0.25 else 0
+			for i, b in k.item.beams do
+				local see: number = k.item.see[i]
+				b.Transparency = NumberSequence.new(math.min(1, see + (1 - see) * a + flicker))
+			end
+		end
+	end
+
+	local resting = s.resting
+	for i = #resting, 1, -1 do
+		local k = resting[i]
+		if now >= k.untilT then
+			k.item.part.CFrame = AWAY
+			give(s, k.pool, k.item)
+			resting[i] = resting[#resting]
+			resting[#resting] = nil
+		end
+	end
+
+	local legs = s.legs
+	for i = #legs, 1, -1 do
+		local k = legs[i]
+		local a = (now - k.t0) / k.life
+		if a >= 1 then
+			k.leg.core.Enabled = false
+			k.leg.glow.Enabled = false
+			give(s, "leg", k.leg)
+			legs[i] = legs[#legs]
+			legs[#legs] = nil
+		else
+			k.leg.core.Transparency = NumberSequence.new(a * a)
+			k.leg.glow.Transparency = NumberSequence.new(0.4 + 0.6 * a)
+		end
+	end
+
+	local balls = s.balls
+	for i = #balls, 1, -1 do
+		local k = balls[i]
+		local a = (now - k.t0) / k.life
+		if a >= 1 then
+			k.part.CFrame = AWAY
+			give(s, "ball", k.part)
+			balls[i] = balls[#balls]
+			balls[#balls] = nil
+		else
+			local r = k.r0 + (k.r1 - k.r0) * (1 - (1 - a) * (1 - a))
+			k.part.Size = Vector3.one * (r * 2)
+			k.part.Transparency = k.see + (1 - k.see) * a
+		end
+	end
+
+	local lights = s.lights
+	for i = #lights, 1, -1 do
+		local k = lights[i]
+		local a = (now - k.t0) / k.life
+		if a >= 1 then
+			k.rig.light.Enabled = false
+			give(s, "light", k.rig)
+			lights[i] = lights[#lights]
+			lights[#lights] = nil
+		else
+			k.rig.light.Brightness = k.bright * (1 - a)
+		end
+	end
+
+	if
+		conn
+		and n == 0
+		and #resting == 0
+		and #legs == 0
+		and #balls == 0
+		and #lights == 0
+		and not next(s.homers)
+		and not next(s.orbs)
+		and not next(s.discs)
+		and not next(s.fuses)
+		and not next(s.rings)
+		and not next(s.lines)
+	then
+		conn:Disconnect()
+		conn = nil
+	end
+end
+
+-- The server's word ------------------------------------------------------------------------------
+
+local function isPart(x: any): boolean
+	return typeof(x) == "Instance" and x:IsA("BasePart")
+end
+
+-- A round of the swerve gun's or a head of the swarm's into the air.
+local function homer(
+	s: any,
+	id: number,
+	pool: string,
+	row: any,
+	start: Vector3,
+	from: Vector3,
+	way: Vector3,
+	target: any
+)
+	endHomer(s, id, nil)
+	local item = take(s, pool)
+	if not item then
+		return
+	end
+	rouse(item, facing(way) + start)
+	local now = os.clock()
+	s.homers[id] = {
+		item = item,
+		pool = pool,
+		pos = from,
+		dir = way,
+		speed = row.Speed,
+		turn = math.rad(row.Turn),
+		turnAt = now + (row.Out or 0),
+		target = if isPart(target) then target else nil,
+		t0 = now,
+		life = row.Life,
+		off = start - from,
+	}
+end
+
+local function onSwerve(id: any, shooter: any, from: any, way: any, target: any)
+	local row = ROW.BrawlSwerve
+	if not row or type(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(way) ~= "Vector3" then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	homer(s, id, "round", row, start, from, way, target)
+	wake()
+end
+
+local function onSwarm(first: any, shooter: any, from: any, ways: any, target: any)
+	local row = ROW.BrawlSwarm
+	if not row or type(first) ~= "number" or typeof(from) ~= "Vector3" or type(ways) ~= "table" then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, Vector3.yAxis)
+	if shooter ~= player then
+		ball(s, start, C.Swarm, 1, 9, 0.3, 0.5) -- (your own would white out your view)
+	end
+	for i, way in ways do
+		if i > 16 or typeof(way) ~= "Vector3" then
+			break
+		end
+		homer(s, first + i - 1, "head", row, start, from, way, target)
+	end
+	wake()
+end
+
+local function onAims(list: any)
+	local s = fx
+	if not s or type(list) ~= "table" then
+		return
+	end
+	for i = 1, #list - 1, 2 do
+		local k = s.homers[list[i]]
+		if k then
+			k.target = if isPart(list[i + 1]) then list[i + 1] else nil
+		end
+	end
+end
+
+local function onEnds(list: any)
+	if type(list) ~= "table" then
+		return
+	end
+	local s = state()
+	for i = 1, #list - 2, 3 do
+		local id, at, onSomeone = list[i], list[i + 1], list[i + 2]
+		local k = s.homers[id]
+		if k and typeof(at) == "Vector3" then
+			local heads = k.pool == "head"
+			local color = if heads then C.Swarm else C.Swerve
+			local core = if heads then C.SwarmCore else C.SwerveCore
+			if onSomeone then
+				spark(s, at, core, if heads then 16 else 10)
+				if heads then
+					flash(s, at, color, 20, 4, 0.15)
+				end
+			else
+				spark(s, at, color, if heads then 8 else 4)
+			end
+			endHomer(s, id, at)
+		end
+	end
+end
+
+local function onRico(shooter: any, points: any, hits: any)
+	local row = ROW.BrawlRicochet
+	if not row or type(points) ~= "table" or #points < 2 or typeof(points[1]) ~= "Vector3" then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, points[1])
+	if typeof(points[2]) == "Vector3" and (points[2] - start).Magnitude > 0.5 then
+		went(s, row.Id, shooter, start, (points[2] - start).Unit)
+	end
+	local a = start
+	for i = 2, math.min(#points, 8) do
+		local b = points[i]
+		if typeof(b) ~= "Vector3" then
+			break
+		end
+		leg(s, a, b, C.RicochetCore, C.Ricochet, 3.6, 0.2)
+		if i < #points then
+			-- (A bounce: a flash on the surface, a crack.)
+			spark(s, b, C.RicochetCore, 9)
+			flash(s, b, C.Ricochet, 18, 4, 0.14)
+			if i == 2 then
+				sound(s, "RicoBounce", b)
+			end
+		else
+			spark(s, b, C.Ricochet, 5)
+		end
+		a = b
+	end
+	if type(hits) == "table" then
+		for i, at in hits do
+			if i > 8 or typeof(at) ~= "Vector3" then
+				break
+			end
+			spark(s, at, C.RicochetCore, 14)
+		end
+	end
+end
+
+local function onOrb(id: any, shooter: any, from: any, way: any, len: any)
+	local row = ROW.BrawlPopper
+	if
+		not row
+		or type(id) ~= "number"
+		or typeof(from) ~= "Vector3"
+		or typeof(way) ~= "Vector3"
+		or type(len) ~= "number"
+	then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	endOrb(s, id)
+	local item = take(s, "orb")
+	if not item then
+		return
+	end
+	rouse(item, CFrame.new(start))
+	s.orbs[id] = {
+		item = item,
+		from = from,
+		dir = way,
+		len = len,
+		speed = row.Speed,
+		t0 = os.clock(),
+		life = row.Life,
+		off = start - from,
+	}
+	wake()
+end
+
+local function orbBurst(s: any, at: Vector3, loud: boolean)
+	local row = ROW.BrawlPopper
+	burst(s, at, C.Popper, C.PopperCore, if row then row.Radius else 16, 20)
+	if loud then
+		sound(s, "OrbBurst", at)
+	end
+end
+
+local function onOrbEnds(list: any)
+	if type(list) ~= "table" then
+		return
+	end
+	local s = state()
+	for i = 1, #list - 2, 3 do
+		local id, at, burstIt = list[i], list[i + 1], list[i + 2]
+		if s.orbs[id] and typeof(at) == "Vector3" then
+			endOrb(s, id)
+			if burstIt then
+				orbBurst(s, at, true)
+			else
+				spark(s, at, C.Popper, 6)
+			end
+		end
+	end
+end
+
+local function onPop(_shooter: any, ids: any, ats: any)
+	if type(ids) ~= "table" or type(ats) ~= "table" then
+		return
+	end
+	local s = state()
+	for i, id in ids do
+		local at = ats[i]
+		endOrb(s, id)
+		if typeof(at) == "Vector3" then
+			orbBurst(s, at, i <= 5) -- (five voices: the rest of them are seen)
+		end
+	end
+end
+
+local function onDisc(id: any, shooter: any, from: any, way: any, len: any)
+	local row = ROW.BrawlDisc
+	if
+		not row
+		or type(id) ~= "number"
+		or typeof(from) ~= "Vector3"
+		or typeof(way) ~= "Vector3"
+		or type(len) ~= "number"
+	then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	endDisc(s, id)
+	local item = take(s, "disc")
+	if not item then
+		return
+	end
+	local rot = facing(way)
+	local axle = CFrame.Angles(0, math.pi / 2, 0) -- (a cylinder's axis, its X, down the disc's way)
+	item.face.CFrame = (rot + start) * axle
+	for _, t in item.trails do
+		t:Clear()
+		t.Enabled = true
+	end
+	s.discs[id] = {
+		item = item,
+		from = from,
+		dir = way,
+		rot = rot,
+		axle = axle,
+		len = len,
+		full = row.Speed * row.Life,
+		wide = row.Radius * 2,
+		speed = row.Speed,
+		t0 = os.clock(),
+		off = start - from,
+	}
+	wake()
+end
+
+local function onLine(id: any, shooter: any, from: any, way: any, len: any, seconds: any)
+	local row = ROW.BrawlTrail
+	if not row or type(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(way) ~= "Vector3" then
+		return
+	end
+	if type(len) ~= "number" or type(seconds) ~= "number" then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	endLine(s, id)
+	local item = take(s, "line")
+	if not item then
+		return
+	end
+	item.a0.WorldPosition = start
+	item.a1.WorldPosition = start
+	for i, b in item.beams do
+		b.Transparency = NumberSequence.new(item.see[i])
+		b.Enabled = true
+	end
+	local now = os.clock()
+	s.lines[id] = {
+		item = item,
+		from = from,
+		dir = way,
+		len = len,
+		speed = row.LaySpeed,
+		t0 = now,
+		untilT = now + seconds,
+		fade = math.min(LINE_FADE, seconds * 0.5),
+		off = start - from,
+		drawn = false,
+	}
+	wake()
+end
+
+local function onLineEnd(id: any)
+	local s = fx
+	local k = s and s.lines[id]
+	if k then
+		-- (Put out before its minute: it fades in a moment.)
+		k.fade = 0.35
+		k.untilT = math.min(k.untilT, os.clock() + 0.35)
+	end
+end
+
+local function onGeyser(shooter: any, muzzle: any, at: any, turn: any, normal: any, lens: any)
+	local row = ROW.BrawlGeyser
+	if not row or typeof(muzzle) ~= "Vector3" or typeof(at) ~= "Vector3" then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, muzzle)
+	if (at - start).Magnitude > 0.5 then
+		went(s, row.Id, shooter, start, (at - start).Unit)
+	end
+	leg(s, start, at, C.GeyserCore, C.Geyser, 3, 0.18)
+	local n: number = row.Bullets
+	if
+		typeof(turn) ~= "CFrame"
+		or typeof(normal) ~= "Vector3"
+		or typeof(lens) ~= "buffer"
+		or buffer.len(lens) < n * 2
+	then
+		spark(s, at, C.Geyser, 8) -- (it found no surface, or someone was in its way)
+		return
+	end
+	-- Off the surface: a shell of light, and the fan.
+	burst(s, at, C.Geyser, C.GeyserCore, 9, 24)
+	sound(s, "GeyserBurst", at)
+	local sparks = 0
+	local function wall(s2: any, where: Vector3)
+		spark(s2, where, C.Geyser, 5)
+	end
+	for i, dir in W.fanWays(lattice("cone", n, row.Cone), turn, normal) do
+		local len = buffer.readu16(lens, (i - 1) * 2)
+		if len > 3 then
+			-- (One that stopped on something near sparks there: eight of them at the most.)
+			local land = nil
+			if len < 400 and sparks < 8 then
+				sparks += 1
+				land = wall
+			end
+			if not streak(s, "streak", at, dir, len, row.Speed, STREAK_LONG, land) then
+				break
+			end
+		end
+	end
+	wake()
+end
+
+local function onFuse(id: any, shooter: any, from: any, way: any, len: any)
+	local row = ROW.BrawlFuse
+	if
+		not row
+		or type(id) ~= "number"
+		or typeof(from) ~= "Vector3"
+		or typeof(way) ~= "Vector3"
+		or type(len) ~= "number"
+	then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	endFuse(s, id)
+	local item = take(s, "fuse")
+	if not item then
+		return
+	end
+	item.light.Enabled = true
+	item.motes.Enabled = true
+	s.fuses[id] = {
+		item = item,
+		row = row,
+		from = from,
+		dir = way,
+		len = len,
+		t0 = os.clock(),
+		phase = 0,
+		off = start - from,
+	}
+	wake()
+end
+
+local function onFuseEnd(id: any, at: any, ways: any, lens: any)
+	local row = ROW.BrawlFuse
+	if not row or type(id) ~= "number" or typeof(at) ~= "Vector3" then
+		return
+	end
+	local s = state()
+	endFuse(s, id)
+	if type(ways) ~= "table" or typeof(lens) ~= "buffer" then
+		return -- (dropped, not blown)
+	end
+	-- The blast...
+	local r = rig(s, "Blast")
+	r.att.WorldPosition = at
+	r.ring:Emit(60)
+	r.core:Emit(3)
+	ball(s, at, C.FuseHot, row.SizeEnd * 0.5, row.Radius, 0.45, 0.25)
+	ball(s, at, C.FuseDeep, row.SizeEnd * 0.3, row.Radius * 0.7, 0.6, 0.5)
+	flash(s, at, C.Fuse, 60, 9, 0.4)
+	sound(s, "FuseBlow", at)
+	-- ...and its shots, thrown out every way.
+	local sparks = 0
+	local function wall(s2: any, where: Vector3)
+		spark(s2, where, C.FuseHot, 6)
+	end
+	for i, dir in ways do
+		if i > 64 or typeof(dir) ~= "Vector3" or buffer.len(lens) < i * 2 then
+			break
+		end
+		local len = buffer.readu16(lens, (i - 1) * 2)
+		if len > 3 then
+			local land = nil
+			if len < 500 and sparks < 10 then
+				sparks += 1
+				land = wall
+			end
+			if not streak(s, "shard", at, dir, len, row.ShardSpeed, SHARD_LONG, land) then
+				break
+			end
+		end
+	end
+	wake()
+end
+
+local function onRing(id: any, shooter: any, from: any, way: any, len: any)
+	local row = ROW.BrawlRing
+	if
+		not row
+		or type(id) ~= "number"
+		or typeof(from) ~= "Vector3"
+		or typeof(way) ~= "Vector3"
+		or type(len) ~= "number"
+	then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	endRing(s, id)
+	local item = take(s, "ring")
+	if not item then
+		return
+	end
+	local rot = facing(way)
+	ringShape(item, row, 0, id)
+	item.hub.CFrame = rot + start
+	for i = 1, 2 do
+		item.over[i].Enabled = true
+		item.under[i].Enabled = true
+	end
+	s.rings[id] = {
+		item = item,
+		row = row,
+		from = from,
+		dir = way,
+		rot = rot,
+		len = len,
+		full = row.Speed * row.Life,
+		speed = row.Speed,
+		t0 = os.clock(),
+		off = start - from,
+	}
+	wake()
+end
+
+-- Something of a colour struck someone: a spark on them, and a sound for those that carry one.
+local function onSparks(list: any)
+	if type(list) ~= "table" then
+		return
+	end
+	local s = state()
+	local heard: { [string]: boolean } = {}
+	for i = 1, #list - 1, 2 do
+		local at, colour = list[i], list[i + 1]
+		if typeof(at) == "Vector3" and type(colour) == "string" then
+			spark(s, at, C[colour .. "Core"] or C[colour] or C.FuseHot, 14)
+			local voice = if colour == "Disc"
+				then "DiscHit"
+				elseif colour == "Trail" then "LineBurn"
+				elseif colour == "Ring" then "RingHit"
+				else nil
+			if voice and not heard[voice] then
+				heard[voice] = true
+				sound(s, voice, at)
+			end
+			if colour == "Disc" then
+				flash(s, at, C.Disc, 24, 5, 0.16)
+			end
+		end
+	end
+end
+
+-- Your hands --------------------------------------------------------------------------------------
+
+-- client/Gun's hook: your click with one of these out, the shot already sent.
+local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3, _empty: boolean)
+	if not running() or gun.Pace then
+		return -- (one with a pace of its own flashes on the server's word: `went`)
+	end
+	shotFx(state(), gun.Id, muzzle, look, player)
+	Gun.kick(gun)
+end
+
+-- The popper's second input: a press with that gun in your hand in a brawl asks the server to
+-- burst your orbs. Anything else: the key is somebody else's.
+local function popInput(_name: string, input: Enum.UserInputState, _object: InputObject): Enum.ContextActionResult
+	local row = ROW.BrawlPopper
+	if input ~= Enum.UserInputState.Begin or not row or not running() then
+		return Enum.ContextActionResult.Pass
+	end
+	if player:GetAttribute("Equipped") ~= row.Id then
+		return Enum.ContextActionResult.Pass
+	end
+	if controls and (controls.isCursorFree() or controls.isMenuOpen()) then
+		return Enum.ContextActionResult.Pass -- (a panel's up, or the pointer's free: that click isn't this)
+	end
+	Net.Request:FireServer("Drive", { career = W.Request, pop = true })
+	return Enum.ContextActionResult.Sink
+end
+
+-- ...bound only while it could mean something, so the keys are free the rest of the time.
+local function bindPop()
+	local row = ROW.BrawlPopper
+	local want = row ~= nil and running() and player:GetAttribute("Equipped") == row.Id
+	if want and not popBound then
+		popBound = true
+		ContextActionService:BindAction(POP_ACTION, popInput, true, table.unpack(W.Pop.Keys))
+		ContextActionService:SetTitle(POP_ACTION, "Burst")
+		ContextActionService:SetPosition(POP_ACTION, UDim2.new(1, -310, 1, -250))
+	elseif not want and popBound then
+		popBound = false
+		ContextActionService:UnbindAction(POP_ACTION)
+	end
+end
+
+-- Its line in the list of controls (UI/KeyList holds Shared's KeyRow): there while a brawl is on.
+local function listKey()
+	if ROW.BrawlPopper then
+		W.KeyRow[2] = if gs:GetAttribute("CareerBrawl") == true then "job" else "never"
+	end
+end
+
+local HANDLERS: { [string]: (...any) -> () } = {
+	swerve = onSwerve,
+	swarm = onSwarm,
+	aims = onAims,
+	ends = onEnds,
+	rico = onRico,
+	orb = onOrb,
+	orbEnds = onOrbEnds,
+	pop = onPop,
+	disc = onDisc,
+	line = onLine,
+	lineEnd = onLineEnd,
+	geyser = onGeyser,
+	fuse = onFuse,
+	fuseEnd = onFuseEnd,
+	ring = onRing,
+	sparks = onSparks,
+}
+
+function BrawlWeird.init(ctx: any)
+	if inited or not W.On then
+		return
+	end
+	inited = true
+	controls = if type(ctx) == "table" then ctx.Controls else nil
+	if controls and not (type(controls.isCursorFree) == "function" and type(controls.isMenuOpen) == "function") then
+		controls = nil
+	end
+	for _, row in W.Rows do
+		Gun.onArsenalFor[row.Arsenal] = fired
+	end
+	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, ...)
+		if kind ~= W.Event then
+			return
+		end
+		if what == "clear" then
+			shut()
+			return
+		elseif not running() then
+			return -- (a word that came in after the brawl ended: nothing's drawn for it)
+		end
+		if what == "discEnd" or what == "ringEnd" then
+			local id = ...
+			if fx then
+				if what == "discEnd" then
+					endDisc(fx, id)
+				else
+					endRing(fx, id)
+				end
+			end
+			return
+		end
+		local handle = HANDLERS[what]
+		if handle then
+			handle(...)
+		end
+	end)
+	local function check()
+		listKey()
+		bindPop()
+		if not running() then
+			shut()
+		end
+	end
+	gs:GetAttributeChangedSignal("CareerBrawl"):Connect(check)
+	gs:GetAttributeChangedSignal("CareerPhase"):Connect(check)
+	player:GetAttributeChangedSignal("Equipped"):Connect(bindPop)
+	check()
+end
+
+return BrawlWeird
