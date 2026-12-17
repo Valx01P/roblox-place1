@@ -562,8 +562,9 @@ end
 local rise: (f: Fighter, serial: number) -> ()
 local practiceBack: (f: Fighter) -> CFrame? -- (where one of practice's targets stands up: below)
 
--- `f` falls: `by` (if anyone, and not themself) gets the kill.
-local function fall(f: Fighter, by: Fighter?)
+-- `f` falls: `by` (if anyone, and not themself) gets the kill. (`wait`: Career/BrawlNuke's, through
+-- fellAll: if the kill wins the match, the truck goes home that many seconds on, not at once.)
+local function fall(f: Fighter, by: Fighter?, wait: number?)
 	if f.down then
 		return
 	end
@@ -616,7 +617,11 @@ local function fall(f: Fighter, by: Fighter?)
 	if by and by ~= f and by.kills >= goal and not over and not practising then
 		over = true
 		if ctx and typeof(ctx.brawlOver) == "function" then
-			task.defer(ctx.brawlOver)
+			if wait and wait > 0 then
+				task.delay(wait, ctx.brawlOver)
+			else
+				task.defer(ctx.brawlOver)
+			end
 		end
 		return
 	end
@@ -711,6 +716,37 @@ function Brawl.hurt(victim: any, amount: number, by: any?, weapon: string?): boo
 	return true
 end
 local hurt = Brawl.hurt
+
+-- Career/BrawlNuke (Shared.BrawlNuke, 2026-12-17, the owner: "it kills everyone"): every fighter
+-- on their feet falls at once, `by`'s doing, wherever they are and whatever protects them (the
+-- seconds after a fall, a dodge, its being their own). Not through hurt, which spares all three.
+-- The others first, a kill of `by`'s each (and the match theirs at the count, as for any kill,
+-- though the truck waits `wait` seconds so the blast that won it is seen); then `by`, a death and
+-- nobody's kill. `by` nil or gone from the brawl: nobody's kills. Returns who fell, in that order.
+function Brawl.fellAll(by: any?, wait: number?): { { key: Instance, name: string, practice: boolean } }
+	local fell = {}
+	if not on or over then
+		return fell
+	end
+	local a = if by then find(by) else nil
+	local list: { Fighter } = {}
+	for _, f in fighters do
+		if f ~= a and not f.down then
+			table.insert(list, f)
+		end
+	end
+	table.sort(list, function(x: Fighter, y: Fighter)
+		return x.name < y.name
+	end)
+	if a and not a.down then
+		table.insert(list, a)
+	end
+	for _, f in list do
+		fall(f, a, wait)
+		table.insert(fell, { key = f.key, name = f.name, practice = f.practice == true })
+	end
+	return fell
+end
 
 function Brawl.on(): boolean
 	return on

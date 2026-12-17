@@ -52,7 +52,10 @@
 --   (boards: a bite that takes boards off too, the fire bolt's; punch: { cf, half, lo, hi,
 --   speed, square? }, a car's own shape cut out of what's there, PUNCH below) · Demolish.stats() ·
 --   Demolish.fallen(part) -> boolean (a piece come off, flying or settled) ·
---   Demolish.floor(part) -> boolean (a foundation, a slab, a porch)
+--   Demolish.floor(part) -> boolean (a foundation, a slab, a porch) ·
+--   Demolish.raze(model, most?) -> parts hidden, pieces left (Career/BrawlNuke, 2026-12-17: a
+--   whole building hidden where it stands, nothing thrown; put back as anything hidden is) ·
+--   Demolish.hide(parts) -> parts hidden (the same for loose parts that are no building's)
 --   • 2026-12-14, the owner: "also the grenades should explode houses and stuff like furniture".
 --     Career/Grenades calls blast() for what a player throws or fires (the hand grenade, and
 --     Career/Arsenal's plasma grenade, rocket and plasma bomb): its GRENADES_DEMOLISH and WRECK.
@@ -1645,6 +1648,206 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 	return n
 end
 
+-- Hidden whole (Demolish.raze and Demolish.hide, below) ---------------------------------------------------
+
+-- What shows on a part whatever its Transparency is (a hidden bed's textures were left hanging
+-- where it had stood, and a station's sign in the air): off too, and back on in the morning.
+local faces: { [Instance]: any } = {}
+-- (Every part hidden as no piece's, hideLoose below: a second call leaves it be. Hidden twice, the
+-- morning would put it back hidden.)
+local hid: { [BasePart]: boolean } = {}
+local function facesOff(parts: { BasePart })
+	for _, p in parts do
+		for _, d in p:GetDescendants() do
+			if faces[d] ~= nil then
+				continue
+			elseif d:IsA("Decal") then -- (a Texture is one)
+				faces[d] = d.Transparency
+				d.Transparency = 1
+			elseif
+				d:IsA("LayerCollector")
+				or d:IsA("ParticleEmitter")
+				or d:IsA("Beam")
+				or d:IsA("Trail")
+				or d:IsA("Fire")
+				or d:IsA("Smoke")
+			then
+				faces[d] = (d :: any).Enabled;
+				(d :: any).Enabled = false
+			end
+		end
+	end
+end
+
+local function facesOn()
+	table.clear(hid)
+	for d, was in faces do
+		if d.Parent then
+			if d:IsA("Decal") then
+				d.Transparency = was
+			else
+				(d :: any).Enabled = was
+			end
+		end
+	end
+	table.clear(faces)
+end
+
+-- `parts` hidden where they are, as one piece that nothing else here knows of.
+local function hideLoose(parts: { BasePart }, cf: CFrame, size: Vector3, under: { Instance }?): number
+	if #parts == 0 and not under then
+		return 0
+	end
+	for _, p in parts do
+		hid[p] = true
+	end
+	local u: Unit = {
+		parts = parts,
+		main = parts[1],
+		cf = cf,
+		size = size,
+		kind = "piece",
+		big = false,
+		state = "gone",
+		t0 = 0,
+		count = 0,
+	}
+	table.insert(touched, u)
+	promptsOff(u, under or parts)
+	hideParts(u, parts)
+	facesOff(parts)
+	return #parts
+end
+
+local function rest(b: Building): number
+	local G = groundY()
+	local top = b.model
+	local grown: { [Instance]: boolean } = {}
+	local list: { BasePart } = {}
+	for _, d in top:GetDescendants() do
+		-- (Seen or not: an unseen wall, a stair's guard, a lamp's unseen holder would be left
+		-- in the air, solid or lit.)
+		if not d:IsA("BasePart") or unitOf[d] or hid[d] then
+			continue
+		elseif
+			d.Transparency >= 1
+			and not (d.CanCollide or d.CanQuery or d.CanTouch)
+			and d:FindFirstChildWhichIsA("Instance") == nil
+		then
+			continue -- (nothing of it to hide: a sliver of a pane broken since, hidden as it was made)
+		end
+		local cf, size = d.CFrame, d.Size
+		local h = halfOf(cf, size)
+		local bottom, high = cf.Position.Y - h.Y, cf.Position.Y + h.Y
+		if high < G + 0.3 or (bottom < G + GROUND_SLACK and h.Y * 2 < FLAT and (h.X * 2) * (h.Z * 2) > FLAT_AREA) then
+			continue -- (a basement's; a floor, a porch, a lot)
+		end
+		-- (A foundation, a tree, a hedge: by its own name or anything's over it, as index() reads them.)
+		local keep = false
+		local x: Instance? = d
+		while x and x ~= top do
+			local known = grown[x]
+			if known == nil then
+				known = SKIP_NAMES[x.Name] == true and x.Name ~= "Inside" and x.Name ~= "CareerSlivers"
+				grown[x] = known
+			end
+			if known then
+				keep = true
+				break
+			end
+			x = x.Parent
+		end
+		if not keep then
+			table.insert(list, d)
+		end
+	end
+	-- (Every prompt in it off: there's no door left to open.)
+	return hideLoose(list, b.cf, b.size, { top })
+end
+
+-- Parts that are no building's (a hedge, a field's fence, a shed out of town), hidden the same
+-- way and put back with everything else. Returns how many.
+function Demolish.hide(parts: { BasePart }): number
+	if not inited or not heist() or typeof(parts) ~= "table" then
+		return 0
+	end
+	local list: { BasePart } = {}
+	for _, p in parts do
+		if typeof(p) == "Instance" and p:IsA("BasePart") and p.Parent and not unitOf[p] and not hid[p] then
+			table.insert(list, p)
+		end
+	end
+	if #list == 0 then
+		return 0
+	end
+	return hideLoose(list, list[1].CFrame, list[1].Size)
+end
+
+-- Career/BrawlNuke (Shared.BrawlNuke, 2026-12-17, the owner: "destroys everything in the map,
+-- just obliterated"): a whole building gone, with nothing thrown. Every piece of `model` (a child
+-- of Houses or Landmarks) that still stands is hidden where it is, as a piece that left the world
+-- is (till the morning's clear(), or the town's rebuild), its lamps out and its prompts off: what
+-- a blast could take, the low furniture only a car's punch takes, and, once those are gone, what
+-- nothing here ever moves and would be left standing or hanging in the air with no house round it
+-- (`rest`: a wall longer than HUGE, a safe, a window's boards, a cell). What stays is the ground's
+-- own (a basement, a floor, a porch, a lot, a foundation), what grows (a yard's trees are the
+-- caller's to fell), and what's already in the air or lying about: the caller throws what it
+-- wants seen with blast() first. `most`: parts hidden a call at the most (call again while the
+-- second number isn't 0); 0: only look it over, so the first look isn't paid for at the moment it
+-- goes. Returns the parts hidden, and the pieces still standing after.
+function Demolish.raze(model: Instance, most: number?): (number, number)
+	if not inited or not heist() or typeof(model) ~= "Instance" or not model.Parent then
+		return 0, 0
+	end
+	refreshList()
+	for _, b in buildings do
+		if b.model ~= model then
+			continue
+		end
+		index(b)
+		local cap = most or math.huge
+		local n, left = 0, 0
+		for _, u in b.units :: { Unit } do
+			if u.state ~= "whole" then
+				continue
+			elseif n >= cap then
+				left += 1
+				continue
+			end
+			local alive: { BasePart } = {}
+			for _, p in u.parts do
+				if p.Parent then
+					table.insert(alive, p)
+				end
+			end
+			if #alive > 0 then
+				if u.kind == "pane" then
+					-- (What hangs on a pane and is no piece of its own, its bars and its slivers: gone
+					-- with it, as they are when it's broken.)
+					for _, d in u.main:GetDescendants() do
+						if d:IsA("BasePart") then
+							table.insert(alive, d)
+							hid[d] = true -- (no piece of its own: `rest` leaves it be, as hidden once)
+						end
+					end
+				end
+				table.insert(touched, u)
+				promptsOff(u, alive)
+				hideParts(u, alive)
+				facesOff(alive)
+				n += #alive
+			end
+			u.state = "gone"
+		end
+		if left == 0 and cap > 0 then
+			caving[b] = nil -- (nothing left standing to come down)
+			n += rest(b)
+		end
+		return n, left
+	end
+	return 0, 0
+end
+
 -- The debris coming down ---------------------------------------------------------------------------------
 
 local function step(dt: number)
@@ -1734,6 +1937,7 @@ local function restore()
 	table.clear(touched)
 	table.clear(loose)
 	looseParts = 0
+	facesOn()
 	clearRubble()
 	clearStubs()
 end
@@ -1773,6 +1977,8 @@ function Demolish.rebuild(_out: any?)
 	table.clear(touched)
 	table.clear(loose)
 	looseParts = 0
+	table.clear(faces)
+	table.clear(hid)
 	clearRubble()
 	clearStubs(true)
 	table.clear(buildings)

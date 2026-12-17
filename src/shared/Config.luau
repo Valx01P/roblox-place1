@@ -1872,6 +1872,18 @@ for _, gun in require(script.Parent.BrawlBurger).Rows do
 	end
 end
 
+-- The town brawl's nuke (Shared.BrawlNuke's BRAWL_NUKE, 2026-12-17): one square on a fighter's
+-- hotbar, and the one that stands in its place once it's used. No gun: a thing to click, as the
+-- turrets' squares below. On nobody else, never saved; none with the switch off (its lists are
+-- empty).
+do
+	local BrawlNuke = require(script.Parent.BrawlNuke)
+	for _, id in BrawlNuke.ItemOrder do
+		Config.Items[id] = BrawlNuke.Items[id]
+		table.insert(Config.ItemOrder, id)
+	end
+end
+
 -- The town brawl's turrets (Shared.BrawlTurrets, 2026-12-16): four squares on a fighter's hotbar,
 -- last in it, on nobody else and never saved. None with BRAWL_TURRETS off (its lists are empty).
 do

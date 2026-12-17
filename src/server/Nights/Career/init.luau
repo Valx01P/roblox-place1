@@ -183,6 +183,11 @@ end
 if Shared.Brawl and require(ReplicatedStorage.Shared.BrawlBurger).On then
 	table.insert(PARTS, "BrawlBurger")
 end
+-- (The brawl's nuke, Shared.BrawlNuke's BRAWL_NUKE, 2026-12-17: the same. After Brawl, Turrets and
+-- Demolish, which it asks.)
+if Shared.Brawl and require(ReplicatedStorage.Shared.BrawlNuke).On then
+	table.insert(PARTS, "BrawlNuke")
+end
 -- (The map on screen and the others' marks, 2026-12-16: Config.MiniMap, BigMap, PlayerMarks,
 -- TruckMark. Listed only while one of them is on: the town's picture for the clients (GameState
 -- CareerMap), and `night career map`. It changes nothing in play.)
