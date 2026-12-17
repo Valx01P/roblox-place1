@@ -7546,3 +7546,84 @@ switch.
   the console clean. Nothing lands during a roll, so rolling without a stop is being
   untouchable for as long: the owner's call, and it holds in a brawl too. Not tried: two
   players, a real connection's lag, a pad, a phone. `false`: the 1 s cooldown, as it was.
+- **2026-12-16. Where everyone is: marks, a minimap, a big map on M.** The owner: "in brawl
+  mode we should have some indicator where the other players are, same with regular mode, so
+  if a teammate dies we know where to go to pick them up, maybe you can add a mini map or map
+  as well by pressing m that also shows where other players are at too and a mini map hud,
+  some ideas", then "also make it so you can go to the truck and see a marker for that".
+  Built by a background agent (`Config.PlayerMarks`, `TruckMark`, `MiniMap`, `BigMap` in
+  `src/shared/Config.luau`; client `Career/Crew`, `Career/Map`, server `Career/TownMap`):
+  - A mark over every other player with the distance in metres (3 studs a metre): crew pale
+    blue; down a red cross with a pulsing ring and the bleed-out countdown; dead a grey x; out
+    of hearts the x and "OUT"; rivals in a brawl red. One out of view is an arrow at the
+    screen's edge. A standing crew mate within 16 studs has no mark; a fallen one always
+    has. Marks show through walls. The truck has its own ("TRUCK · 26 m") on a regular job.
+  - The minimap, top left, north up, your arrow turning with the view: 180 studs each way (90
+    at base camp), the town's roads and buildings drawn once a town from the layout plan,
+    far marks held at its edge. Under the brawl's board in a brawl.
+  - M (a pad's View, a click or tap on the minimap) opens the big map: the town's roads with
+    their names, the buildings, everyone and the truck, a legend. M again closes it. **The
+    police music moved from M to N** (the chip shows the key).
+  - Seen in the lead's test window: the minimap and its M chip; the big map open with the
+    road names and my arrow, closed again on M; N turned the music's chip to OFF; 70 studs
+    from the truck, "TRUCK · 26 m" as an arrow at the screen's edge and a stand-in crew mate's
+    mark with "10 m" over it and its dot on the minimap; in a brawl the minimap under the
+    board and a red arrow "415 m" for the rival. Console clean. The agent's stand-in
+    (`night career map "standin <studs>|up|down|dead|out|off"`, Studio only) showed the down,
+    dead and out marks. Not tried: a real second player, a pad, a phone, a small window.
+    Each switch `false`: that part gone, and with `BigMap` off M is the music's again.
+- **2026-12-16. Every control on screen, under the minimap.** The owner: "also ensure all the
+  game controls are shown below the map on the top left, so players know them, so players
+  wont miss the tab to dodge roll, and stuff like that, it shouldn't just be before they
+  start a game with friends in the lobby or whatever, so it shouldnt show where it says
+  night shift either, since it'll just be on the top left of the screen below the mini map".
+  `Config.ControlsList` (client `UI/KeyList`): two quiet columns under the minimap, the key in
+  gold and what it does in grey, on a half see-through shade (without one the small text was
+  lost over lit ground). The rows follow what you are doing: on foot, in a car, on the
+  scooter, in the helicopter, with a pack; job-only rows go at base camp. It moves beside the
+  corner's panels when under them would reach the hearts. A pad shows its buttons; a phone
+  has no list (its buttons are on screen). The lobby's grey lines and the controls line on
+  the NIGHT SHIFT card are gone: this is the one list, `KeyList.KEYS`, and every new key goes
+  there. Seen by the lead: the list on a job, in a brawl (beside the board) and with the map
+  open; "Tab roll · spam it", "M map", "N chase music", "1-0 then X bag: mark · take out".
+  The agent saw the lobby, base camp, the scooter's rows and the card without its line. Not
+  tried: a pad, a phone, the car's and helicopter's rows live. `false`: the lobby's lines and
+  the card's line, no list in play.
+- **2026-12-16. No friendly fire; in a brawl your own blast spares you.** The owner: "also in
+  brawl mode your attacks shouldnt kill you, and in regular mode, turn off friendly fire, we
+  shouldnt have that, especially since both players start with bats". Built by a background
+  agent: one gate, `Harm.spares(by, victim, how)` in `src/server/Harm.luau`, asked wherever a
+  player's doing reaches a player (the bat and the fists, rounds, the axe, every blast, the
+  plasma burst, a scooter, pack or car into someone, the riders of a car a mate blew up).
+  `NO_FRIENDLY_FIRE`: outside the brawl nothing of a crew mate's hurts or floors you (your
+  own blast still does); `LOBBY_TOO`: the lobby as well; `RAMS_TOO`: a mate's car shoves you
+  aside without laying you flat; `BRAWL_SPARES_OWN`: in a brawl your own blast does nothing
+  to you (rivals' still do). Seen by the lead: on a job my own grenade at 10 studs took 100
+  to 89 health; counted as a mate's (`night career harm "mate on"`, Studio only), the same
+  blast took nothing; in a brawl my grenade 4 studs away felled the stand-in (a kill for me)
+  and left me at 100; the stand-in's blow then took 100 to 70. Console clean. **Not tried:
+  anything between two real players** (a bat, a punch, a gun or an axe on a mate, a vehicle
+  into one): those rest on the one gate. Each switch `false`: as it was.
+  - "also when i died with my scooter i couldnt use it again", "like ever since i got killed
+    in brawl mode, i cant click anything, it's weird": **not reproduced, nothing changed.**
+    The agent died and fell fourteen ways (on the scooter, in a car, in third person, as the
+    brawl ended, on a regular job after a brawl) and clicks, the scooter and the store worked
+    after each. Weak points found by reading, unproven: with the mouse pointer freed (the key
+    over Tab) the hotbar ignores every click until Status next turns Alive, which a brawl's
+    fall never does; a fighter felled while hidden keeps `Hidden`; a body that fails to load
+    on getting up leaves Status Dead. Needs the owner's next sighting: what was on screen,
+    and whether the pointer was showing.
+- **2026-12-16. The grenade looks like a grenade.** The owner: "also update the grenade
+  model, it sucks, it's too simple looking". It was a ball with a stub and a strip.
+  `GRENADE_DETAIL` (server `Career/Grenades`): the round body with a seam, a yellow marking
+  band and a dark one, a plug underneath, the fuse on top (collar, body, striker cap), and in
+  the hand the safety lever bent over the top and down the side, the pin and its pull ring;
+  thrown, the pin is pulled and the lever gone. Built from parts, no new asset. **Found on
+  the way:** in the air it had always been a bare ball. The pieces were welded on before the
+  ball was stood at its start, and a `WeldConstraint` made off the map holds the gap its
+  parts have when they reach it, so the pieces stayed thousands of studs away; the smoke
+  bomb's cap and the molotov's rag the same. Each is now stood at its start first. Seen by
+  the lead: the one in the hand from both sides (picture), and a thrown one 0.2 s into its
+  flight with every piece in its place on the ball (before the fix: 4,344 studs off);
+  console clean. Not looked at: the smoke bomb and the bottle in flight (the same fix).
+  `false`: the old look.

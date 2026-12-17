@@ -58,7 +58,15 @@ Screen and sound:
 - First person shows your arms and what they hold, never your own chest or legs (2026-12-16):
   "in first person we dont want to see our own body".
 - The police chase music can be switched off by each player: a chip in the bottom right corner
-  (a click, or M), saved with their data (2026-12-15).
+  (a click, or N since 2026-12-16: M is the map), saved with their data (2026-12-15).
+- Players always know where the others and the truck are (2026-12-16): a mark over each
+  player (down, dead and out read differently), an arrow at the screen's edge for one out of
+  view, a minimap in the top left corner and a big map on M. "so if a teammate dies we know
+  where to go to pick them up".
+- Every control is listed on screen under the minimap the whole time (2026-12-16): "so players
+  wont miss the tab to dodge roll". The list is one table, `KeyList.KEYS` in
+  `src/client/UI/KeyList.luau`: a new key, or one that moves, gets its row there in the same
+  change. Nothing else on screen lists controls (not the lobby, not the NIGHT SHIFT card).
 
 Looks:
 
@@ -79,6 +87,10 @@ Play:
 - Up to 4 players a game. A car seats 4, the helicopter 2, a moped 2.
 - Controls stay simple: one key for one thing, "as long as it says e you're good to go", a door
   always opens from the inside.
+- No friendly fire outside the town brawl (2026-12-16): "in regular mode, turn off friendly
+  fire, we shouldnt have that, especially since both players start with bats". And in a brawl
+  "your attacks shouldnt kill you". One gate asks for every weapon: `Harm.spares` in
+  `src/server/Harm.luau`; a new weapon that can reach a player asks it too.
 - Choosing is not dropping (2026-12-16): with the bag on the hotbar (B) a number key only marks
   a square, and X, the drop key, takes the marked thing out. "when we ... select an item with
   the 1-0, then it shouldnt drop them".
@@ -267,6 +279,11 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   RobloxStudio <file>`: it stops at the start page. `qa.sh` runs Studio's own binary on the file
   instead (`-localPlaceFile <file> -task EditFile`), which is also how to open a build for the
   owner to play.
+- A `WeldConstraint` made off the map holds whatever gap its two parts have when they reach
+  the map. Stand the root part where it starts BEFORE welding pieces onto it: pieces built at
+  the origin and a root moved afterwards end up welded thousands of studs apart (the thrown
+  grenade, smoke can and bottle flew as bare bodies until 2026-12-16). Check a built thing a
+  moment after it is on the map, not only in the hand.
 - In Studio 0.751 the movement keys (W, the arrows) sent through the bridge do not move a
   player, and a script's `Humanoid.Jump = true` does not jump (2026-12-16). Space, M and the
   other keys the game binds still work. Put the player somewhere from the server
