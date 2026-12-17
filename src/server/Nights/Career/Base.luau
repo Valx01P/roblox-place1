@@ -27,6 +27,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Haul = require(ReplicatedStorage.Shared.CareerHaul) -- (2026-12-16: the sell crate's way in)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Nature = require(script.Parent.Parent.Parent.Map.Nature)
 local TruckLook = require(script.Parent.Parent.Parent.Map.TruckLook)
@@ -50,6 +51,7 @@ local ROAD_X = 4775 -- the drive in: from the gate north to the corner's edge
 local HOME = CFrame.lookAt(Vector3.new(4748, TOP, 775), Vector3.new(4747, TOP, 775)) -- (cab faces west)
 local CRATE_AT = Vector3.new(4801, TOP, 766)
 local CRATE_SIZE = Vector3.new(16, 4.5, 12) -- outside: x, wall height, z
+local CRATE_T = 0.6 -- its floor's and its walls' thickness
 local HEAP_AT = Vector3.new(4778, TOP, 776) -- where a job's haul is unloaded (behind the ramp)
 
 local WARM = Color3.fromRGB(255, 222, 176)
@@ -778,7 +780,12 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 	local DARKWOOD = Color3.fromRGB(92, 70, 46)
 	local sx, sy, sz = CRATE_SIZE.X, CRATE_SIZE.Y, CRATE_SIZE.Z
 	local base = CFrame.new(CRATE_AT)
-	local T = 0.6
+	local T = CRATE_T
+	-- (2026-12-16, Shared.CareerHaul's BASE_BAG, where the owner's words are: a way in through the
+	-- west wall, `gate` across and `gateAt` south of its middle. A step in empties your bag into
+	-- the crate: Career/Storage. Off: the closed box it was.)
+	local gate = if Haul.BASE_BAG then Haul.Crate.Gate else 0
+	local gateAt = if Haul.BASE_BAG then Haul.Crate.GateAt else 0
 	part(m, Vector3.new(sx, T, sz), base * CFrame.new(0, T / 2, 0), DARKWOOD, M.WoodPlanks, { Name = "Floor" })
 	-- Walls: three planks each, with a gap between them.
 	local function wall(size: Vector3, offset: Vector3, name: string)
@@ -796,7 +803,15 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 	end
 	wall(Vector3.new(sx, 0, T), Vector3.new(0, 0, -(sz - T) / 2), "WallN")
 	wall(Vector3.new(sx, 0, T), Vector3.new(0, 0, (sz - T) / 2), "WallS")
-	wall(Vector3.new(T, 0, sz - 2 * T), Vector3.new(-(sx - T) / 2, 0, 0), "WallW")
+	if gate > 0 then
+		-- (the west wall in two, north and south of the way in)
+		local inner = (sz - 2 * T) / 2
+		local north, south = inner + (gateAt - gate / 2), inner - (gateAt + gate / 2)
+		wall(Vector3.new(T, 0, north), Vector3.new(-(sx - T) / 2, 0, -inner + north / 2), "WallW")
+		wall(Vector3.new(T, 0, south), Vector3.new(-(sx - T) / 2, 0, inner - south / 2), "WallW")
+	else
+		wall(Vector3.new(T, 0, sz - 2 * T), Vector3.new(-(sx - T) / 2, 0, 0), "WallW")
+	end
 	wall(Vector3.new(T, 0, sz - 2 * T), Vector3.new((sx - T) / 2, 0, 0), "WallE")
 	for _, cx in { -1, 1 } do
 		for _, cz in { -1, 1 } do
@@ -813,25 +828,75 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 	-- The sign on its west side (the side you carry things up to): what's in it.
 	local plate = part(
 		m,
-		Vector3.new(0.1, 1.6, 5.4),
-		base * CFrame.new(-sx / 2 - 0.08, sy * 0.55, 0),
+		Vector3.new(0.1, if gate > 0 then 2 else 1.6, 5.4),
+		-- (with the way in: hung over it, under the gate's beam, clear of a head)
+		if gate > 0
+			then base * CFrame.new(-sx / 2 - 0.12, 7.4, gateAt)
+			else base * CFrame.new(-sx / 2 - 0.08, sy * 0.55, 0),
 		Color3.fromRGB(40, 36, 32),
 		M.SmoothPlastic,
 		{ Name = "Sign", CanCollide = false }
 	)
 	local gui = surface(plate, Enum.NormalId.Left, 50)
 	text(gui, {
-		Size = UDim2.fromScale(1, 0.48),
-		Position = UDim2.fromScale(0, 0.04),
+		Size = UDim2.fromScale(1, if gate > 0 then 0.4 else 0.48),
+		Position = UDim2.fromScale(0, if gate > 0 then 0.02 else 0.04),
 		Text = "SELL CRATE",
 	})
 	crateSign = text(gui, {
-		Size = UDim2.fromScale(1, 0.4),
-		Position = UDim2.fromScale(0, 0.54),
+		Size = UDim2.fromScale(1, if gate > 0 then 0.3 else 0.4),
+		Position = UDim2.fromScale(0, if gate > 0 then 0.42 else 0.54),
 		Text = "empty",
 		TextColor3 = Color3.fromRGB(196, 186, 160),
 		Font = Enum.Font.SpecialElite,
 	})
+	if gate > 0 then
+		text(gui, {
+			Size = UDim2.fromScale(0.96, 0.22),
+			Position = UDim2.fromScale(0.02, 0.75),
+			Text = "WALK IN · YOUR BAG DROPS IN",
+			TextColor3 = Color3.fromRGB(226, 186, 72),
+		})
+		-- The way in: two posts and a beam over it (the sign hangs from that), a plank ramp up
+		-- onto the crate's floor, a yellow sill.
+		local wx = -(sx - T) / 2
+		for _, side in { -1, 1 } do
+			part(
+				m,
+				Vector3.new(0.7, 9, 0.7),
+				base * CFrame.new(wx, 4.5, gateAt + side * (gate / 2 + 0.35)),
+				YELLOW,
+				M.Wood,
+				{ Name = "GatePost" }
+			)
+		end
+		part(
+			m,
+			Vector3.new(0.7, 0.6, gate + 1.4),
+			base * CFrame.new(wx, 8.7, gateAt),
+			DARKWOOD,
+			M.Wood,
+			{ Name = "GateBeam" }
+		)
+		local run = 2.4
+		local tilt = math.atan2(T, run)
+		part(
+			m,
+			Vector3.new(math.sqrt(run * run + T * T), 0.2, gate - 0.1),
+			base * CFrame.new(-sx / 2 - run / 2, T / 2, gateAt) * CFrame.Angles(0, 0, tilt) * CFrame.new(0, -0.1, 0),
+			WOOD,
+			M.WoodPlanks,
+			{ Name = "GateRamp" }
+		)
+		part(
+			m,
+			Vector3.new(0.5, 0.06, gate - 0.1),
+			base * CFrame.new(-sx / 2 + 0.3, T + 0.03, gateAt),
+			YELLOW,
+			M.SmoothPlastic,
+			{ Name = "GateSill", CanCollide = false, CanQuery = false, CastShadow = false }
+		)
+	end
 	-- What counts as in it: the inside, and a little over the walls (a heap).
 	local volCF = base * CFrame.new(0, T + 3.2, 0)
 	local volSize = Vector3.new(sx - 2 * T - 0.2, 6.4, sz - 2 * T - 0.2)
@@ -1988,6 +2053,28 @@ function Base.pullLever(): boolean
 		leverBusy = false
 	end)
 	return true
+end
+
+-- (Shared.CareerHaul's BASE_BAG; nil with it off.) The sell crate's inside, for Career/Storage:
+-- `inside(pos)`, is a body's middle in it; and the space a bag emptied there is stood in
+-- (Career/Stack's: `frame`, `lo`, `hi`, `face`): its floor but for the way in from the gate, its
+-- z from the far (east) wall toward the gate, things facing the gate.
+function Base.crateSpace(): { [string]: any }?
+	if not Haul.BASE_BAG then
+		return nil
+	end
+	local C = Haul.Crate
+	local hx, hz = CRATE_SIZE.X / 2 - CRATE_T, CRATE_SIZE.Z / 2 - CRATE_T
+	return {
+		frame = CFrame.new(CRATE_AT) * CFrame.Angles(0, -math.pi / 2, 0),
+		lo = Vector3.new(-(hz - 0.1), CRATE_T, -(hx - 0.1)),
+		hi = Vector3.new(hz - 0.1, CRATE_T + C.High, hx - C.Lane),
+		face = math.pi,
+		inside = function(pos: Vector3): boolean
+			local p = pos - CRATE_AT
+			return math.abs(p.X) < hx and math.abs(p.Z) < hz and p.Y > 0 and p.Y < 9
+		end,
+	}
 end
 
 -- Every loot model (tag "CareerLoot") with a part inside the crate.

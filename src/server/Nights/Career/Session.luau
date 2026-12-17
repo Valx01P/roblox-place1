@@ -296,7 +296,8 @@ local function baseLootLeft(): number
 end
 
 local function baseGoal()
-	if baseLootLeft() > 0 then
+	-- (Shared.CareerHaul, 2026-12-16: what's in the crew's bags at base camp is to sell too)
+	if baseLootLeft() > 0 or (tonumber(call("Storage", "toSell")) or 0) > 0 then
 		Game.Nights.setMarkers({ B.crateModel })
 		Game.Nights.setGoal(
 			"Sell the haul: into the crate, then the lever",

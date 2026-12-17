@@ -53,6 +53,14 @@
 --     truck (Storage.stowed), which Career/TruckLoad then stands in the box as the objects they
 --     are. Switch off: 20 slots, and nothing calls unloadTrunk.
 --
+--   • 2026-12-16 (Shared.CareerHaul's BASE_BAG, where the owner's words are): at base camp a
+--     thing is bagged as on a job (Career/Loot), comes out of the bag again the same ways (the
+--     hotbar's bag page, the bag column's drop), and a step into the sell crate (Base.crateSpace:
+--     its gate, its inside) empties the whole bag into it, each thing stood there as the object it
+--     is (Storage.bagIntoCrate, Career/Stack) for the lever to sell. What the crate has no room
+--     for stays in the bag. Loot models made at base out of a bag are Storage's to clear away at
+--     a session's start (madeAtBase). Switch off: none of it.
+--
 -- A model may carry a BasePart named "CareerTrunk" (car) / "CareerBack" or "LoadZone" (truck: Base's
 -- cargo box) as the volume, and the truck a "BackPrompt" part where its prompts sit. Otherwise it's
 -- worked out from the model: the car's rear third (front = its root's -Z), the truck's rear 60%
@@ -69,6 +77,8 @@ local Haul = require(ReplicatedStorage.Shared.CareerHaul) -- (2026-12-16: the tr
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local TruckLoad = require(script.Parent.TruckLoad) -- (2026-12-15: the truck's load as the things lying in it)
+local Base = require(script.Parent.Base) -- (2026-12-16: the sell crate's inside, Base.crateSpace)
+local Stack = require(script.Parent.Stack) -- (2026-12-16: a bag's things stood in the crate)
 
 local Storage = {}
 
@@ -359,6 +369,16 @@ function Storage.dropBag(player: Player, cf: CFrame?)
 	end
 end
 
+-- Loot models made at base camp out of a bag (Shared.CareerHaul's BASE_BAG: taken out of it into
+-- somebody's hands, dropped, emptied into the sell crate). They're in nobody else's books, so a
+-- session's start clears away what's left of them (Storage.reset).
+local madeAtBase: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+function Storage.madeAtBase(m: any)
+	if typeof(m) == "Instance" and m:IsA("Model") and not heist() then
+		madeAtBase[m] = true
+	end
+end
+
 -- Inventory: dropping, gear in the world ------------------------------------------------------------
 -- (See the header. Shared.Nights.Career has the kit's rules: kitList, droppable, brings, the
 -- attributes.)
@@ -442,9 +462,10 @@ local function syncHeld(player: Player)
 end
 Storage.syncHeld = syncHeld
 
--- Not while seated, hidden, down or carrying something heavy; only on a heist.
-local function canDrop(player: Player): (boolean, string?)
-	if not heist() then
+-- Not while seated, hidden, down or carrying something heavy; only on a heist. (`loot`: a thing
+-- out of the bag, which at base camp is put down too: Shared.CareerHaul's BASE_BAG.)
+local function canDrop(player: Player, loot: boolean?): (boolean, string?)
+	if not heist() and not (loot and Haul.BASE_BAG and gs:GetAttribute("CareerPhase") == "Base") then
 		return false, nil
 	end
 	local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -879,7 +900,7 @@ end
 -- Drop the bag's entry `index` (its `name` too, in case the bag's moved on since): its model, in
 -- front of you, to be taken again.
 function Storage.dropLoot(player: Player, index: any, name: any): boolean
-	local ok, why = canDrop(player)
+	local ok, why = canDrop(player, true)
 	if not ok then
 		if why then
 			notify(player, why)
@@ -908,7 +929,7 @@ function Storage.dropLoot(player: Player, index: any, name: any): boolean
 	end
 	local e = table.remove(b, i) :: Entry
 	mirrorBag(player)
-	K.Loot.spawnAt(e, at, { heist = true })
+	Storage.madeAtBase(K.Loot.spawnAt(e, at, { heist = heist() })) -- (at base camp: its own folder)
 	sfx("CareerThud", at.Position, { Volume = 0.45 })
 	return true
 end
@@ -1082,6 +1103,12 @@ end
 function Storage.reset(_difficulty: any)
 	Storage.forgiveGear()
 	TruckLoad.reset() -- (nor in the truck: what rode home in it last session)
+	for m in madeAtBase do -- (nor out of a bag at base camp)
+		if m.Parent then
+			m:Destroy()
+		end
+	end
+	table.clear(madeAtBase)
 end
 
 -- (Career's init hook, after Loot's: its ctx, for the truck's home at base.)
@@ -1682,6 +1709,96 @@ function Storage.takeBag(player: Player): { Entry }
 	return b
 end
 
+-- Base camp's bag (Shared.CareerHaul's BASE_BAG) -----------------------------------------------------
+
+local inCrate: { [Player]: boolean } = {}
+local crateFull: { [Player]: number } = {}
+
+-- `player`'s whole bag into the sell crate: each thing stood in it as the object it is (the base
+-- camp's loot, for the lever to sell), against the far wall first, the way in left clear. What
+-- there's no room for stays in the bag. How many went and what they're worth.
+function Storage.bagIntoCrate(player: Player): (number, number)
+	local space = if Haul.BASE_BAG then Base.crateSpace() else nil
+	local b = Storage.bagOf(player)
+	if not space or #b == 0 or gs:GetAttribute("CareerPhase") ~= "Base" then
+		return 0, 0
+	end
+	local models, stood, left = Stack.place(K, table.clone(b), {
+		frame = space.frame,
+		lo = space.lo,
+		hi = space.hi,
+		face = space.face,
+		heist = false,
+	})
+	bags[player] = left
+	mirrorBag(player)
+	for _, m in models do
+		madeAtBase[m] = true
+	end
+	local n, worth = #stood, total(stood)
+	if n > 0 then
+		sfx("CareerCrateThud", space.frame.Position + Vector3.new(0, 2, 0), { Volume = 0.5 })
+		notify(
+			player,
+			string.format(
+				"Dropped %d %s in the sell crate · %s.%s",
+				n,
+				if n == 1 then "thing" else "things",
+				money(worth),
+				if #left > 0 then string.format(" No room for the other %d: still in your bag.", #left) else ""
+			)
+		)
+	elseif os.clock() - (crateFull[player] or 0) > 4 then
+		crateFull[player] = os.clock()
+		notify(player, "The crate's full. Pull the lever, then step in again.")
+	end
+	return n, worth
+end
+
+-- Who's stepped into the crate since the last look: their bag goes in. Once a step: somebody
+-- standing in it who bags a thing out of it keeps it till they step out and in again.
+local function crateStep()
+	local space = if gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") == "Base"
+		then Base.crateSpace()
+		else nil
+	if not space then
+		if next(inCrate) then
+			table.clear(inCrate)
+		end
+		return
+	end
+	for _, p in Players:GetPlayers() do
+		local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		local within = r ~= nil
+			and r:IsA("BasePart")
+			and p:GetAttribute("Status") == "Alive"
+			and space.inside(r.Position) == true
+		if within and not inCrate[p] then
+			inCrate[p] = true
+			Storage.bagIntoCrate(p)
+		elseif not within and inCrate[p] then
+			inCrate[p] = nil
+		end
+	end
+end
+
+-- What's still to be sold that isn't the haul lying about (Session's baseGoal): the things in the
+-- crew's bags, and what's come out of a bag at base camp and lies there still.
+function Storage.toSell(): number
+	local n = 0
+	for _, p in Players:GetPlayers() do
+		if inCareerRound(p) then
+			n += #Storage.bagOf(p)
+		end
+	end
+	for m in madeAtBase do
+		if m.Parent then
+			n += 1
+		end
+	end
+	return n
+end
+
 -- (Career's onPlayerDied hook: the bag spills where you went down.)
 -- (Shared.Economy's DOWN_KEEPS_BAG, 2026-12-15: it doesn't. A fall leaves the bag on them:
 -- server/Round has marked them "Dead" by now. The same hook from somebody going back to the lobby,
@@ -1765,7 +1882,24 @@ function Storage.setup(k: any)
 		fullNote[player] = nil
 		nextDrop[player] = nil
 		gearNotes[player] = nil
+		inCrate[player] = nil
+		crateFull[player] = nil
 	end)
+	-- (Shared.CareerHaul's BASE_BAG: who's stepped into the sell crate)
+	if Haul.BASE_BAG then
+		local since = 0
+		RunService.Heartbeat:Connect(function(dt)
+			since += dt
+			if since < Haul.Crate.Tick then
+				return
+			end
+			since = 0
+			local ok, err = pcall(crateStep)
+			if not ok then
+				warn("[Career/Storage] crate:", err)
+			end
+		end)
+	end
 	-- (Out of career mode the torch is always in hand again: Night 1's never changes.)
 	gs:GetAttributeChangedSignal("Mode"):Connect(function()
 		for _, p in Players:GetPlayers() do
@@ -1799,7 +1933,9 @@ function Storage.setup(k: any)
 	end)
 end
 
--- Studio: `night career trunk` (every trunk: how many in it, of how many, worth what) · `trunk <n>`
+-- Studio: `night career crate` (what's in the sell crate, your bag, whether you're in it) ·
+-- `crate drop` (your bag into it now, as a step in does) ·
+-- `night career trunk` (every trunk: how many in it, of how many, worth what) · `trunk <n>`
 -- (n things, any kinds, into the crew's car's trunk, or the nearest car's) · `trunk Id,Id,...`
 -- (those) · `trunk clear` ·
 -- `night career kit` (your kit, the loot bag, what's out or lost) · `kit lose <id>` (lost for
@@ -1807,6 +1943,47 @@ end
 -- `drop held` (as the inventory does) · `drop settle` (7 AM's verdict on what's dropped, now).
 function Storage.debug(d: { [string]: any })
 	TruckLoad.debug(d) -- (`career truck ...`)
+	d.crate = function(player: Player, arg: any): string
+		local b = ctxRef and ctxRef.base
+		if not b or typeof(b.crateCF) ~= "CFrame" then
+			return "no crate"
+		end
+		local went = ""
+		if tostring(arg or "") == "drop" then
+			local n, worth = Storage.bagIntoCrate(player)
+			went = string.format("dropped %d (%s) · ", n, money(worth))
+		end
+		local n, worth, gear = 0, 0, 0
+		for _, m in Base.crateContents(b.crateCF, b.crateSize) do
+			if m:GetAttribute("GearId") ~= nil then
+				gear += 1
+			else
+				n += 1
+				worth += math.max(0, tonumber(m:GetAttribute("Value")) or 0)
+			end
+		end
+		local made = 0
+		for m in madeAtBase do
+			if m.Parent then
+				made += 1
+			end
+		end
+		local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local space = Base.crateSpace()
+		return string.format(
+			"%scrate: %d to sell, %s (and %d of the crew's gear) · your bag %d/%d, %s · you're %s it · %d made at base out of bags · %d still to sell off the heap",
+			went,
+			n,
+			money(worth),
+			gear,
+			#Storage.bagOf(player),
+			Storage.bagSize(player),
+			money(total(Storage.bagOf(player))),
+			if not space then "(BASE_BAG off) outside" elseif r and space.inside(r.Position) then "in" else "outside",
+			made,
+			Storage.toSell()
+		)
+	end
 	d.trunk = function(player: Player, arg: any): string
 		local what = tostring(arg or "")
 		-- (the crew's car, else the nearest trunk to you)

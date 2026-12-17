@@ -35,6 +35,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local Haul = require(ReplicatedStorage.Shared.CareerHaul) -- (2026-12-16: the bag at base camp)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
@@ -1903,6 +1904,13 @@ local function folder(name: string): Folder
 	return f :: Folder
 end
 
+-- Does E put a thing in the bag just now? On a job; and at base camp too (Shared.CareerHaul's
+-- BASE_BAG, 2026-12-16, where the owner's words are: to be carried to the sell crate in the bag).
+local function bagging(): boolean
+	local p = phase()
+	return p == "Heist" or (Haul.BASE_BAG and p == "Base")
+end
+
 local function label(model: Model): string
 	if model:GetAttribute("GearId") ~= nil then
 		return model.Name -- (dropped gear: never sold, no price on it)
@@ -1935,9 +1943,8 @@ local function refreshPrompt(prompt: ProximityPrompt, model: Model)
 		prompt.HoldDuration = 0 -- (a press: grabbing is instant)
 		return
 	end
-	local heist = phase() == "Heist"
 	local big = model:GetAttribute("Size") == "L"
-	prompt.ActionText = if heist and not big then "Take" else "Carry"
+	prompt.ActionText = if bagging() and not big then "Take" else "Carry"
 	prompt.HoldDuration = 0 -- (a press: grabbing is instant)
 end
 
@@ -1977,9 +1984,9 @@ local function onTake(player: Player, model: Model)
 		Handling.noteHandsFull(player)
 		return
 	end
-	if phase() ~= "Heist" or model:GetAttribute("Size") == "L" then
-		-- (too big for a bag, or at the base camp: carry it. Heavy on a job: the Heavy lifting
-		-- upgrade or the tonic first, Handling.canLift)
+	if not bagging() or model:GetAttribute("Size") == "L" then
+		-- (too big for a bag, or at the base camp with BASE_BAG off: carry it. Heavy on a job: the
+		-- Heavy lifting upgrade or the tonic first, Handling.canLift)
 		if phase() == "Heist" then
 			if not Handling.canLift(player, model) then
 				Handling.noteTooHeavy(player)

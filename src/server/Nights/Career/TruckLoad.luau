@@ -20,7 +20,8 @@
 --     taken up as an entry with the value it carries, so the sale is of exactly what lay there.
 --   • The bag's page (client Career/BagBar → "Drive" { career = "BagTake", loot = index, name }):
 --     that thing out of your bag and into your hands, as its model, to be thrown or set down.
---     Refused with your hands full, seated, hidden or down, and off a job.
+--     Refused with your hands full, seated, hidden or down, and off a job (at base camp it
+--     works too with Shared.CareerHaul's BASE_BAG, 2026-12-16).
 --   • The ride (Shared.CareerTruck's RIDES_HOME, where the owner's words are): at 7 AM what lies
 --     in the box isn't taken up and heaped at base (TruckLoad.haul, the switch off) but stays the
 --     objects it is (TruckLoad.pack: anchored, out of the heist's folder into the base camp's so
@@ -702,7 +703,7 @@ function TruckLoad.bagTake(player: Player, index: any, name: any): boolean
 	local root = c and c:FindFirstChild("HumanoidRootPart")
 	local H = K.Handling
 	if
-		not heist()
+		not (heist() or (Haul.BASE_BAG and gs:GetAttribute("CareerPhase") == "Base"))
 		or not hum
 		or not (root and root:IsA("BasePart"))
 		or player:GetAttribute("Status") ~= "Alive"
@@ -737,7 +738,8 @@ function TruckLoad.bagTake(player: Player, index: any, name: any): boolean
 		return false
 	end
 	-- (in front of you at the waist: the hold lifts it to where it's carried)
-	local m = K.Loot.spawnAt(e, root.CFrame * CFrame.new(0, -0.6, -2.8), { heist = true })
+	local m = K.Loot.spawnAt(e, root.CFrame * CFrame.new(0, -0.6, -2.8), { heist = heist() })
+	K.Storage.madeAtBase(m) -- (at base camp: Storage's to clear away at the next session)
 	H.grab(player, m, true) -- (failing that it lies at your feet, to be picked up)
 	return true
 end

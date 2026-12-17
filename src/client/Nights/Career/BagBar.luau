@@ -17,6 +17,9 @@
 --   • B is the flashlight's crank too (client/Controls: held). In a Career round a tap, let go
 --     within Load.Tap, is the bag's; held longer it's the crank as ever, that much later.
 --     Off a job, and with the switch off, B is the crank's alone.
+--   • At base camp too (2026-12-16, Shared.CareerHaul's BASE_BAG, where the owner's words are): a
+--     thing bagged there comes out of the bag the same way. With that switch off the squares give
+--     nothing out off a job, as it was.
 --   • A pad: d-pad right is the chip's press; with the bag up the bumpers step a mark along the
 --     full squares and R2 takes the marked one. Touch: tap the chip, tap a square.
 -- Inert unless Shared.CareerTruck.PHYSICAL.
@@ -27,6 +30,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CareerIcons = require(ReplicatedStorage.Shared.CareerIcons)
+local Haul = require(ReplicatedStorage.Shared.CareerHaul)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Truck = require(ReplicatedStorage.Shared.CareerTruck)
@@ -113,7 +117,8 @@ local function handsFree(): boolean
 	local ok, holding = pcall(function()
 		return carry ~= nil and (require(carry) :: any).isHolding()
 	end)
-	return gs:GetAttribute("CareerPhase") == "Heist"
+	local phase = gs:GetAttribute("CareerPhase")
+	return (phase == "Heist" or (Haul.BASE_BAG and phase == "Base"))
 		and h ~= nil
 		and h.Health > 0
 		and h.SeatPart == nil

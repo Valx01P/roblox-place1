@@ -1,7 +1,8 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerHaul
--- Getting the haul home (2026-12-16): the car's trunk and the drop-off bay by the truck. Each
--- switch here is one thing the owner asked for, on its own; the server's Career/Storage,
--- Career/TruckLoad and Career/Layby read them.
+-- Getting the haul home (2026-12-16): the car's trunk and the drop-off bay by the truck, the bag
+-- at base camp and the sell crate's way in. Each switch here is one thing the owner asked for, on
+-- its own; the server's Career/Storage, Career/TruckLoad, Career/Layby, Career/Loot and
+-- Career/Base read them, and the client's Career/BagBar.
 --
 -- The owner, 2026-12-16: "also make it, so that if you drive the car, then you can just put as
 -- much as you want in it, like up to 100 items, and then you can park the car in the drop off
@@ -38,6 +39,32 @@ Haul.Bay = {
 	Rest = 1, -- seconds a car has stood still in it before it's unloaded
 	Still = 0.15, -- studs: moved less than this from where it stopped, it's standing still
 	Tick = 0.25, -- seconds between looks
+}
+
+-- The owner, 2026-12-16: "also in the base camp, you should be able to pick up items in your
+-- inventory so you can step in the drop off box and drop them all".
+--
+--   • BASE_BAG = true:
+--       - At base camp E on a thing bags it, as on a job: the same key, the same slots, a big
+--         thing still carried in both hands, and with a full bag it's carried. The bag's page on
+--         the hotbar (B) and the bag's column work there too: a thing taken out of the bag comes
+--         into your hands, or lies in front of you.
+--       - The sell crate has a way in: a gate in its west wall under its sign, a plank ramp up to
+--         it. Stepping in empties your whole bag into the crate, each thing stood on its floor as
+--         the object it is (server Career/Stack: against the far wall first, the way in left
+--         clear), for the lever to sell as it sells anything lying in there. One line says how
+--         many went in and what they're worth. What the crate has no room for stays in your bag.
+--     false: at base camp E carries a thing in your hands, the bag gives nothing out there, and
+--     the crate is the closed box things are thrown into, as it was.
+Haul.BASE_BAG = true
+
+-- The sell crate's way in, and where a bag's things are stood in it.
+Haul.Crate = {
+	Gate = 4.2, -- studs across
+	GateAt = 0.6, -- studs south of the west wall's middle (clear of the lever's conduit)
+	Lane = 4.2, -- studs in from the gate kept clear of what a bag drops
+	High = 3.4, -- studs over the crate's floor its things are stood at the most (the walls: 3.9)
+	Tick = 0.2, -- seconds between looks at who's stepped in
 }
 
 -- The stack in the truck's cargo box, in the truck's frame: along the right wall, from clear of
