@@ -37,12 +37,34 @@
 -- Dice: its own, from the town's seed (the same town, the same field); the town's stream isn't
 -- drawn from, so everything else stands where it stood (seed 40227: the town's parts are the
 -- old count plus the field's, to the part).
+-- The ladder (LADDER_CLIMBS below): it stands against the roof's edge and is climbed, by players
+-- only. Nothing of it is solid here on the server: its rails and rungs are trim as they always
+-- were, and what's climbed is a truss each player's own screen stands in its place (client
+-- Career/Ladders, from the part tagged LADDER_TAG). So to a creature, an officer, a resident and
+-- a car it is what it was, nothing: no path changes, nobody walks into it, nobody climbs it.
+-- The roof it leads to is the four tin sheets, solid as they always were (8 studs over the yard
+-- along the back, 11.7 along the front): nothing here can break them (Career/Demolish takes
+-- buildings, and the farm isn't one).
+
+local CollectionService = game:GetService("CollectionService")
 
 local Layout = require(script.Parent.Layout)
 local Parts = require(script.Parent.Parts)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
 local Field = {}
+
+-- The lean-to's ladder is a real ladder (2026-12-16, the owner: "also the ladder in the scare crow
+-- field has no collision"). true: it leans on the roof's edge instead of the plate under it, its
+-- rails stand a little over the edge with no rung between them there, and a player climbs it
+-- onto the roof and down again (the header has how, and why nobody else can).
+-- false: today's ladder exactly: trim leaning on the front plate, walked through, its top under
+-- the tin. (Either way the field's dice fall the same: nothing else in it moves.)
+local LADDER_CLIMBS = true
+local LADDER_TAG = "CareerLadder" -- (client Career/Ladders stands a truss where a part has it)
+local LADDER_LEAN = 14 -- degrees off plumb (a ladder's one in four)
+local LADDER_OVER = 2.6 -- studs its rails stand over the roof's edge
+local LADDER_WIDE = 2 -- studs between its rails (a truss is 2 across)
 
 local M = Parts.M
 local C = Parts.C
@@ -202,6 +224,58 @@ local function roundBale(parent: Instance, at: Vector3, yaw: number, rng: Random
 	return bale
 end
 
+-- The lean-to's ladder, climbed (LADDER_CLIMBS): against the roof's edge at `eave` (a point on
+-- the edge's top; `out`: level, straight away from the roof), its foot on the ground at height
+-- `floor`. Its rails and rungs are trim (`shades`: their colours, the two rails then the rungs),
+-- wide enough to step between where the rails stand over the edge. What's climbed is a truss, a
+-- part every humanoid climbs by itself, on the keyboard, a gamepad's stick and a touch screen's
+-- alike (a ladder of rungs is climbed only if their spacing and depth pass the humanoid's own
+-- test, which a leaning ladder of thin rungs doesn't do reliably, and its solid rails would be
+-- something for a car and a creature to meet). The truss isn't here: the part tagged LADDER_TAG
+-- only says where it goes (its place and size), and client Career/Ladders stands one there on
+-- each player's own screen: behind the rungs, its top a short step over the tin so the climb
+-- ends on the roof, its foot in the ground. (2 across and an even number of studs long.)
+local function ladder(m: Model, eave: Vector3, out: Vector3, floor: number, shades: { Color3 })
+	local lean = math.rad(LADDER_LEAN)
+	local up = (Vector3.yAxis * math.cos(lean) - out * math.sin(lean)).Unit
+	local rest = eave + out * (0.15 / math.cos(lean) + 0.05) -- (the rails' middle line: their backs on the edge)
+	local toEdge = (rest.Y - floor) / math.cos(lean) -- (along it, from the foot to the roof's edge)
+	local reach = toEdge + LADDER_OVER
+	local frame = CFrame.lookAt(rest - up * toEdge, rest) -- (at its foot: -Z up the ladder, +Y out from the roof)
+	for i, x in { -LADDER_WIDE / 2, LADDER_WIDE / 2 } do
+		deco(
+			m,
+			Vector3.new(0.22, 0.3, reach),
+			frame * CFrame.new(x, 0, -reach / 2),
+			shades[i],
+			M.Wood,
+			{ Name = "Ladder" }
+		)
+	end
+	-- (Rungs up to the roof's edge and none over it: there you step between the rails.)
+	for k = 1, math.floor((toEdge - 0.3) / 1.4) do
+		deco(
+			m,
+			Vector3.new(LADDER_WIDE, 0.18, 0.18),
+			frame * CFrame.new(0, 0, -k * 1.4),
+			shades[3 + (k - 1) % (#shades - 2)],
+			M.Wood,
+			{ Name = "Rung" }
+		)
+	end
+	local top = toEdge + 0.3
+	local long = 2 * math.ceil((top + 0.5) / 2)
+	local mark = deco(
+		m,
+		Vector3.new(2, long, 2),
+		frame * CFrame.new(0, -0.95, long / 2 - top) * CFrame.Angles(-math.pi / 2, 0, 0),
+		shades[1],
+		M.Wood,
+		{ Name = "LadderClimb", Transparency = 1 }
+	)
+	CollectionService:AddTag(mark, LADDER_TAG)
+end
+
 -- The lean-to: `frame` on the ground at its middle, its open front toward local +Z.
 local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 	local m = Parts.model("LeanTo", parent)
@@ -249,10 +323,15 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 	end
 	-- The roof: four sheets of tin, each a shade of its own and none lying quite true; the third
 	-- has slipped down the slope and sits askew.
+	-- (Stood on, 2026-12-16: every sheet is solid and stays so. Each laps the next by 0.6, which
+	-- is more than the slipped one's skew opens: measured from above, no crack between two sheets
+	-- is a tenth of a stud wide. The notch the slipped sheet leaves is at the front edge, over the
+	-- plate: stepping into it is stepping off the roof's edge, in plain sight.)
+	local sheets: { Part } = {}
 	for i = 0, 3 do
 		local slipped = i == 2
 		local rusty = i == 1 or slipped
-		part(
+		sheets[i + 1] = part(
 			m,
 			Vector3.new(L / 4 + 0.6, 0.16, slope + 2.8),
 			frame
@@ -325,12 +404,15 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 	end
 	bale(frame * CFrame.new(-9.6, 1, -D / 2 + 5.6) * CFrame.Angles(0, 0.5, 0))
 	bale(frame * CFrame.new(-3.8, 1, 0.8) * CFrame.Angles(0, 1.25, 0))
+	-- (With the roof stood on, LADDER_CLIMBS, they're a stud shorter: at nine studs and more their
+	-- tops came up through the tin, which nobody saw from the ground.)
+	local plank, plankY = if LADDER_CLIMBS then 8 else 9, if LADDER_CLIMBS then 3.8 else 4.3
 	for k = 0, 2 do
 		deco(
 			m,
-			Vector3.new(1, 9 + k * 0.4, 0.22),
+			Vector3.new(1, plank + k * 0.4, 0.22),
 			frame
-				* CFrame.new(8.6 + k * 1.25, 4.3, -D / 2 + 1.6)
+				* CFrame.new(8.6 + k * 1.25, plankY, -D / 2 + 1.6)
 				* CFrame.Angles(math.rad(-13 - k * 2), 0, math.rad((rng:NextNumber() - 0.5) * 5)),
 			wood(0.3),
 			M.WoodPlanks,
@@ -346,29 +428,42 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 		M.SmoothPlastic,
 		{ Name = "Tyre", Shape = Enum.PartType.Cylinder }
 	)
-	-- A ladder leaning on the front plate; a pitchfork left standing in the open bale.
-	local foot, top = frame * CFrame.new(9.6, 0, D / 2 + 3.4), frame * CFrame.new(9.6, HF + 0.5, D / 2 + 0.35)
-	local lean = CFrame.lookAt(foot.Position, top.Position)
-	local reach = (top.Position - foot.Position).Magnitude
-	for _, x in { -0.75, 0.75 } do
-		deco(
-			m,
-			Vector3.new(0.22, 0.3, reach),
-			lean * CFrame.new(x, 0, -reach / 2),
-			wood(0.2),
-			M.Wood,
-			{ Name = "Ladder" }
-		)
-	end
-	for k = 1, 7 do
-		deco(
-			m,
-			Vector3.new(1.5, 0.18, 0.18),
-			lean * CFrame.new(0, 0, -reach * k / 8),
-			wood(0.2),
-			M.Wood,
-			{ Name = "Rung" }
-		)
+	-- A ladder; a pitchfork left standing in the open bale.
+	if LADDER_CLIMBS then
+		-- Against the edge of the roof's last sheet, and climbed. (The nine shades the old ladder
+		-- drew, in its order: the field's dice fall as they did.)
+		local shades: { Color3 } = {}
+		for i = 1, 9 do
+			shades[i] = wood(0.2)
+		end
+		local tin = sheets[4]
+		local eave = tin.CFrame * Vector3.new(9.6 - (L / 2 - L / 8), tin.Size.Y / 2, tin.Size.Z / 2)
+		ladder(m, eave, frame.ZVector, frame.Position.Y, shades)
+	else
+		-- Leaning on the front plate, its top under the tin: to look at only.
+		local foot, top = frame * CFrame.new(9.6, 0, D / 2 + 3.4), frame * CFrame.new(9.6, HF + 0.5, D / 2 + 0.35)
+		local lean = CFrame.lookAt(foot.Position, top.Position)
+		local reach = (top.Position - foot.Position).Magnitude
+		for _, x in { -0.75, 0.75 } do
+			deco(
+				m,
+				Vector3.new(0.22, 0.3, reach),
+				lean * CFrame.new(x, 0, -reach / 2),
+				wood(0.2),
+				M.Wood,
+				{ Name = "Ladder" }
+			)
+		end
+		for k = 1, 7 do
+			deco(
+				m,
+				Vector3.new(1.5, 0.18, 0.18),
+				lean * CFrame.new(0, 0, -reach * k / 8),
+				wood(0.2),
+				M.Wood,
+				{ Name = "Rung" }
+			)
+		end
 	end
 	local fork = frame * CFrame.new(-3.6, 1.9, 0.9) * CFrame.Angles(math.rad(14), 0, math.rad(-9))
 	deco(
