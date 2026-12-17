@@ -14,6 +14,11 @@
 --     pale blue, a rival's red; a red dot in a ring that pulses for one who's down; a grey × for
 --     one who's dead or out of hearts) and the truck (a small warm block, turned as it stands).
 --     Nothing a job is about finding out: no loot, nobody who lives, guards, patrols or hunts.
+--   • The drop boxes (2026-12-16, Shared.CareerHaul's DROP_BOXES): the crew's own, like the
+--     truck, so they're marked: a small green diamond where each stands (GameState
+--     CareerDropBoxes, server Career/DropBoxes: written when they go up, gone when they do). The
+--     big map shows them all, and DROP BOX in its key; the minimap those in its reach and,
+--     when none is, the nearest one held at its edge on the side it lies.
 --   • The minimap (Config.MiniMap): the screen's top left corner, under Roblox's own buttons
 --     (in a town brawl under its board, or beside it on a small screen). North is at the top and
 --     you're in the middle; RADIUS studs each way (BASE_RADIUS at base camp, whose yard is
@@ -44,6 +49,7 @@ local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 local Map = {}
 
 local ATTR = "CareerMap"
+local BOXES_ATTR = "CareerDropBoxes" -- (server Career/DropBoxes: JSON, the world [x, z] of each)
 local KEY = Enum.KeyCode.M
 local PAD = Enum.KeyCode.ButtonSelect -- (a pad's View button: nothing else of the game's is on it)
 local ACTION = "CareerBigMap"
@@ -69,17 +75,19 @@ local ROAD = Color3.fromRGB(72, 70, 68)
 local BUILDING = Color3.fromRGB(132, 122, 108)
 local NAME = Color3.fromRGB(178, 170, 156)
 local GOLD = Color3.fromRGB(255, 196, 90) -- (the hotbar's key caps)
+local DROP_BOX = Color3.fromRGB(92, 232, 150) -- (the green of a drop box's beacon)
 local GLYPH = Enum.Font.BuilderSansBold
 
 type View = { x0: number, z0: number, scale: number } -- world x/z → px: (x - x0) * scale
 type Pin = { holder: Frame, dot: Frame, ring: Frame, ringStroke: UIStroke, sign: TextLabel }
-type Layer = { frame: Frame, me: TextLabel, truck: Frame, pins: { Pin } }
+type Layer = { frame: Frame, me: TextLabel, truck: Frame, pins: { Pin }, boxes: { Frame } }
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
 local pic: any = nil -- the picture, decoded (nil: none yet)
 local picSerial = 0
 local townBox: { number }? = nil -- { x0, z0, x1, z1 }: what the big map shows of the town
+local dropBoxes: { Vector3 } = {} -- where the town's drop boxes stand (none: {})
 
 -- The picture -----------------------------------------------------------------------------------------
 
@@ -141,6 +149,22 @@ local function readPicture()
 	end)
 	townBox = if found then box else nil
 	picSerial += 1
+end
+
+local function readBoxes()
+	local raw = gs:GetAttribute(BOXES_ATTR)
+	local list: { Vector3 } = {}
+	local ok, data = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if typeof(raw) == "string" and ok and typeof(data) == "table" then
+		for _, b in data do
+			if typeof(b) == "table" and typeof(b[1]) == "number" and typeof(b[2]) == "number" then
+				table.insert(list, Vector3.new(b[1], 0, b[2]))
+			end
+		end
+	end
+	dropBoxes = list
 end
 
 -- Is `at` in base camp's yard (or just outside its fence)?
@@ -408,7 +432,24 @@ local function newLayer(parent: Instance, big: boolean): Layer
 		ZIndex = 3,
 		Parent = frame,
 	})
-	return { frame = frame, me = me, truck = truck, pins = {} }
+	return { frame = frame, me = me, truck = truck, pins = {}, boxes = {} }
+end
+
+-- A drop box's mark: a small green diamond.
+local function newBoxPin(parent: Instance): Frame
+	local f = Theme.new("Frame", {
+		Name = "DropBox",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(7, 7),
+		Rotation = 45,
+		BackgroundColor3 = DROP_BOX,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 1,
+		Parent = parent,
+	})
+	Theme.new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1, Transparency = 0.4, Parent = f })
+	return f
 end
 
 -- (x, y) held inside a w × h map, EDGE px in: its own place, or the edge on the side it lies.
@@ -449,6 +490,49 @@ local function mark(layer: Layer, view: View, ox: number, oy: number, w: number,
 		layer.truck.BackgroundTransparency = if far then 0.25 elseif long > 16 then 0.6 else 0
 	end
 	layer.truck.Visible = cf ~= nil
+	-- The drop boxes: each in its place; on the minimap one out of reach isn't shown, but for
+	-- the nearest when none is in reach (held at the edge, smaller: the way to it).
+	local nearest, nearestD = 0, math.huge
+	local anyIn = false
+	local shownBox = 0
+	for i, p in dropBoxes do
+		local x, y, far = at(p)
+		if mine then
+			local d = (Vector3.new(mine.X, 0, mine.Z) - p).Magnitude
+			if d < nearestD then
+				nearest, nearestD = i, d
+			end
+		end
+		if not far then
+			anyIn = true
+			shownBox += 1
+			local pin = layer.boxes[shownBox]
+			if not pin then
+				pin = newBoxPin(layer.frame)
+				layer.boxes[shownBox] = pin
+			end
+			pin.Position = UDim2.fromOffset(x, y)
+			pin.Size = if big then UDim2.fromOffset(8, 8) else UDim2.fromOffset(7, 7)
+			pin.BackgroundTransparency = 0
+			pin.Visible = true
+		end
+	end
+	if not anyIn and nearest > 0 then
+		local x, y = at(dropBoxes[nearest])
+		shownBox += 1
+		local pin = layer.boxes[shownBox]
+		if not pin then
+			pin = newBoxPin(layer.frame)
+			layer.boxes[shownBox] = pin
+		end
+		pin.Position = UDim2.fromOffset(x, y)
+		pin.Size = UDim2.fromOffset(5, 5)
+		pin.BackgroundTransparency = 0.2
+		pin.Visible = true
+	end
+	for i = shownBox + 1, #layer.boxes do
+		layer.boxes[i].Visible = false
+	end
 	-- The others.
 	local n = 0
 	local pulse = (os.clock() % 1.2) / 1.2
@@ -504,6 +588,8 @@ function Map.init()
 	local playerGui = player:WaitForChild("PlayerGui")
 	gs:GetAttributeChangedSignal(ATTR):Connect(readPicture)
 	readPicture()
+	gs:GetAttributeChangedSignal(BOXES_ATTR):Connect(readBoxes)
+	readBoxes()
 
 	local toggle: () -> () = function() end
 
@@ -810,8 +896,15 @@ function Map.init()
 			table.insert(parts, swatch(K.Gone, "×", "DEAD"))
 		end
 		table.insert(parts, swatch(K.Truck, "■", "TRUCK"))
+		if #dropBoxes > 0 then
+			table.insert(parts, swatch(DROP_BOX, "◆", "DROP BOX"))
+		end
 		label.Text = table.concat(parts, "      ")
 	end
+	gs:GetAttributeChangedSignal(BOXES_ATTR):Connect(function()
+		readBoxes() -- (whichever of the two listeners runs first)
+		legend()
+	end)
 
 	local function setOpen(want: boolean)
 		local screen = bigGui
