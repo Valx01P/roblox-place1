@@ -8295,3 +8295,45 @@ switch.
   - Not tried: a second real player (does a guest see the host's pick), someone joining late,
     by ear, touch, a gamepad, a slow machine, a live server.
     `BRAWL_WEATHER = false`: two times (night, day) and no weather, as it was.
+- **2026-12-17. The brawl's clone ring (`BRAWL_CLONES`).** The owner: "another cool thing
+  would be a clone ring, that makes 2 clones of you that follow you in midair or wherever,
+  and they copy your moves, gun shots, and whatever else, its an equippable ring, only in
+  brawl mode, that way players can spam even more attacks in the sky haha". An agent's work
+  on the branch `clones`, checked again by the lead. The switch and every number are in
+  `src/shared/BrawlClones.luau`.
+  - A square on a brawl's hotbar (after the rides', CLONE RING; CLONES OUT while worn): press
+    it and two clones of you stand 7 studs out to your sides and 6 ahead, lit in one pale blue;
+    press it again and they go. Your hands stay free. Lent while a brawl is on, like the
+    rest: never sold or saved, and refused anywhere else.
+  - They keep their places on foot, in the air, on a pack, the broom or the carpet, and they
+    wear what you wear, hold what you hold and ride what you ride. They are nothing solid:
+    nobody walks into one, no round stops at one, they can't be hurt.
+  - What you fire, throw or swing, each clone does again from where it stands, for real: the
+    server's own shot with its own damage (`Share = 1`: all of it, so three of you do three
+    times the damage), and whoever falls to a clone fell to you. A clone turns its shot to
+    what yours struck; when yours struck nothing it fires beside yours.
+  - Seen by the lead, a tester alone. At base camp: "can't: not a fighter in a town brawl".
+    In a brawl, on: two bodies of 27 parts each, in my hat, at the places the server gives.
+    The pistol at a target 14 studs off: 300 to 240 a shot (mine and "clone 1 ... −20
+    (280 → 260)", "clone 2 ... −20 (260 → 240)"), and the last one "clone 2 ... (20 → down)":
+    my kills 1. A rocket: each clone's own blast, −100 and −100, kills 2. The ring's own
+    key, pressed for real: CLONES OUT to CLONE RING and no bodies, and back. Two real clicks
+    with the pistol in hand: four clone shots, all at the spot mine struck. On the broom with
+    Shift held at 212 studs/s: both clones on brooms of their own beside me, their straw lit
+    as mine (`RIDE_BLAZE`). Back at base camp: "off: the job's over", no square, no bodies.
+    Console clean.
+  - The agent's own run, not repeated by the lead: a clone's throw and swing, the flamer, the
+    brawl's own guns, the switch off (no square, every shot one), the clones away while the
+    wearer is down or in a seat, their places held to 0.0001 studs at 212 studs/s.
+  - Known and left, the agent's list: a minigun's flashes are brighter in first person with
+    the ring on; the debug list logs a clone's shot while a gun that spins up is still winding
+    (no round is fired); a clone's body shows through a wall; `Share` below 1 would not reach
+    fire left burning on the ground; a charged gun's glow is on the real gun only. The lead's
+    own: with three lit brooms close together a pale shirt whites out under a Shift run.
+  - Judgement calls: all of a shot's damage for a clone (one number); the square's picture is
+    the ring emoji; clones are drawn on each player's own machine and only the shots are the
+    server's.
+  - Not tried: a second real player (what a rival sees and takes, a guest's own ring), by
+    ear, a gamepad or touch, a slow machine with several rings out, a live server. The guns
+    still being made on other branches are not wired to it yet.
+    `BRAWL_CLONES = false`: no square, no clones.

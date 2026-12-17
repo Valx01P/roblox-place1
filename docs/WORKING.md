@@ -218,7 +218,11 @@ Money:
   go through, 2026-12-17: "like the jetpack and rotor pack do"; one code path for all four in
   the packs' modules), a car, a moped and an attack helicopter from hotbar squares, and
   turrets to drop (10 a fighter; R with a turret's square in hand takes back all of that
-  kind, 2026-12-17): each its own shared module with one switch. The turrets' reach and fire
+  kind, 2026-12-17), and a clone ring (two clones that fire what you fire, 2026-12-17: "that
+  way players can spam even more attacks in the sky"; `night career clones` lists their
+  shots): each its own shared module with one switch. A new brawl weapon asks the ring's
+  shared module in one line where its shot is taken (`BrawlClones.gun`, `BrawlClones.again`,
+  as `src/server/Gun.luau` and `Arsenal.luau` do), or the clones won't fire it. The turrets' reach and fire
   rate are right as they are (2026-12-17: "turrets are fine as is, no need to change them").
 - A boost shows on the thing itself (2026-12-17: "some effect for the broom or carpet, like
   how the jetpack actually has its rockets turn on"): something lights for everyone, and the
