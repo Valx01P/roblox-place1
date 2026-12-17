@@ -8464,3 +8464,51 @@ switch.
   three shots drawn as mine and six clone shots fired. The ring's clones do not fire the
   guns of these two branches yet (S-LASER, SPIRAL, GIANT and the thirteen weird ones):
   each needs its one line.
+- **2026-12-17. The clone ring fires the brawl's newer guns.** The owner's ring ("it makes 2
+  clones of you that follow you in midair or wherever, and they copy your moves, gun shots,
+  and whatever else") now covers the sixteen guns added after it: S-LASER, SPIRAL, GIANT and
+  the thirteen weird ones. Each clone fires from its own place, as the wearer: hits and kills
+  are the wearer's. One switch still, `BRAWL_CLONES`.
+  - Held beams (S-LASER, SPIRAL): each clone holds a beam of its own while the wearer holds
+    theirs, turned onto the point the wearer's is on when that is 4 studs or more from the
+    clone and within 60 degrees of the wearer's line, beside it otherwise; off with the
+    button or the ring.
+  - Charged (GIANT, CLUSTER): the charge glows at each clone's gun and all three go off
+    together. A clone's giant beam hurts and wrecks nothing: one line of town a charge.
+    Three plasma balls leave together; three fields a fighter stays the count for all three.
+  - The weird guns' counts (rounds in the air, cubes, lines, fields) are one count for the
+    three, and R / R-click sets off what all three threw. At full rate three streams share
+    one cap, so rounds go out sooner: the agent has RINGS reaching about 1,000 studs with
+    the ring on, against 2,900 without.
+  - Sounds: a clone's shot is at 0.55 of the gun's own, and silent for a brawl gun that
+    fires again within 0.2 s; a beam's and a charge's copies make none.
+  - Fix with it: a click of a gun still winding up (minigun, napalm minigun) no longer
+    logs a shot for each clone.
+  - Seen by the lead on the merged tree, ring on: a real held button with S-LASER showed a
+    beam from each clone's gun, and with a target 14 studs off each clone's beam took 37
+    from it in 31 ticks; one click each of DISCS (65 from each clone), HOMING (30 each),
+    SWERVE (5 each) and TRIANGLES (7 each), the last bringing the target down with the kill
+    on the wearer's row; a real five-second hold of GIANT showed "CHARGING 52%" with a glow
+    at both clones' guns and logged a beam from each; one real click of POPPER gave three
+    orbs and one real R burst all three. At base camp after: ring off, no clone bodies,
+    three hotbar pages, console clean.
+  - The agent's own run, not repeated by the lead: all sixteen with each clone's hits in the
+    log, the cubes' set-off, three plasma fields from one charge, the ring taken off mid-hold,
+    `BRAWL_CLONES = false` live (one of each), and the cost on one client: about 1 to 2 ms a
+    frame more with the ring on for SPIRAL held, a giant beam into open air and a plasma
+    charge, 2 to 4 ms for RINGS.
+  - Known and left: three giant beams crossing one fighter are about 3 x 200 against 300
+    health, a kill from full in one charge. The older five brawl guns still count a clone as
+    its own shooter (SEEKER's 9 in the air and the napalm's 8 patches are per clone). On the
+    wearer's own screen, three giant beams into the ground close by wash the view brighter
+    than one does.
+  - Not tried: a second real player, four ringed fighters at once, by ear, a beam held while
+    flying fast, touch.
+- **2026-12-17. Test windows make no sound.** The owner: "ensure while you test the audio on
+  roblox is 0, so i can hear my meetings without that noise" and "mute all future test
+  windows as well". `tools/studio/qa.sh` builds one script more into a test window's place,
+  `tools/studio/QaMute.client.luau`, which plays every sound into a group of volume 0 and
+  holds every speech voice at 0; the game itself is unchanged and no Studio setting is
+  touched. Seen: a window opened by it answers "[QaMute] sound off", a sound and a speech
+  voice made afterwards were silent at once, and a voice set to 1.5 and to 0.8 read 0.
+  Not heard by anyone: the tools cannot listen.

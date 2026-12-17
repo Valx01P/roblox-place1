@@ -227,7 +227,16 @@ Money:
   way players can spam even more attacks in the sky"; `night career clones` lists their
   shots): each its own shared module with one switch. A new brawl weapon asks the ring's
   shared module in one line where its shot is taken (`BrawlClones.gun`, `BrawlClones.again`,
-  as `src/server/Gun.luau` and `Arsenal.luau` do), or the clones won't fire it. The turrets' reach and fire
+  as `src/server/Gun.luau` and `Arsenal.luau` do), or the clones won't fire it; what it
+  launches is marked as it goes (`BrawlClones.mark`) and lands through `BrawlClones.run`, so
+  the hit is the clone's in the log and the wearer's on the board. A held beam and a
+  charge's glow are drawn at each clone by `BrawlClones.twins`. To check a gun with the ring
+  on, fire it through the click path (`brawl "use <id>"` or a real click): the `brawlguns`
+  and `weird` `fire` commands go round it and no clone fires. A clone's held beam turns onto
+  the point the wearer's own client says its beam is on, so with `use` (no client) and with
+  the test view's beam ending on the ground at 8 studs the clones' beams run beside the
+  wearer's: hold the real button and jump to see them turn onto a target 14 studs off.
+  The turrets' reach and fire
   rate are right as they are (2026-12-17: "turrets are fine as is, no need to change them").
 - A boost shows on the thing itself (2026-12-17: "some effect for the broom or carpet, like
   how the jetpack actually has its rockets turn on"): something lights for everyone, and the
