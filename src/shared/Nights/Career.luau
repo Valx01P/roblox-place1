@@ -182,6 +182,13 @@ local PVP = true
 -- fade home: base camp and the next job are the night as it was.
 -- `false`: no choice on the card, every brawl at night, as it was.
 local BRAWL_DAY = true
+-- 2026-12-17, the owner: "also in brawl mode, players should have like three times the hp they
+-- normally do, so matches dont end too quickly". A fighter's health is BRAWL_HEALTH_X times what
+-- it was (100): the shares below (BRAWL.Hit, BRAWL.Blast) are plain numbers and stay as they
+-- are, so everything takes that many times as long to bring someone down: a pistol fifteen
+-- rounds for five, a grenade at your feet a third of you. The targets of a brawl on your own
+-- have the same. `1`: 100 again, as it was.
+local BRAWL_HEALTH_X = 3
 -- 2026-12-17, the owner: "since im testing now with no friends, can you make it so i can enter
 -- brawl mode still so i can see the weapons and test it out", then "just make it a testing flag
 -- or something so in the future it's easy to switch to". The flag is Config.TestBrawlTargets
@@ -203,7 +210,7 @@ local BRAWL_DAY = true
 local BRAWL = {
 	Id = "Brawl", -- the job's id (Heists below)
 	Attr = "Brawl", -- player attribute: true while you're a fighter in one
-	Health = 100, -- everyone's, whatever their Conditioning
+	Health = 100 * BRAWL_HEALTH_X, -- everyone's, whatever their Conditioning (BRAWL_HEALTH_X: above)
 	Kills = 10, -- the first to this many ends it, unless the host picks another of...
 	Targets = { 3, 5, 10, 15, 20, 30 }, -- ...these on the card (nil: nothing to pick, always Kills)
 	Times = if BRAWL_DAY then { "Night", "Day" } else nil, -- BRAWL_DAY: the card's other pick (nil: none, always night)
