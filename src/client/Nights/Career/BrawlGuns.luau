@@ -70,6 +70,22 @@
 --                           stands for its Lasts and collapses over its Fade. It doesn't follow
 --                           the gun: it's where it was fired. What it wrecks is the server's
 --                           (Career/Demolish, Career/Ram: drawn as they always are).
+--                           HELD ON (Shared's GIANT_SUSTAINED: the server's word has the seconds
+--                           it's on for). The same beam, and now it is the gun's: every frame it
+--                           leaves the gun as you see it. YOUR OWN goes to what your crosshair is
+--                           on (the ground there, or its range), you tell the server where it's
+--                           pointed ("Drive" { career = "BrawlGiant", at }), and it's drawn thin
+--                           enough to see through (GIANT.mine): you look down it for five seconds
+--                           and have to see what it's on. ANYBODY ELSE'S is swung to where the
+--                           server has its far end (their attribute, Shared's GiantAt). It breathes
+--                           while it's on, whoever's in it sparks, and it dies away at its time or
+--                           at the server's word that it's off ("giantOff"). A FRESH PRESS of your
+--                           button while yours is on ends it: one made after the button has been
+--                           seen up since the beam came on (UI/Hotbar's isHeld, each frame), so
+--                           not the button still down from the charge; the server's told ({ stop =
+--                           true }) and yours dies away at once. Your bar: FIRING, the seconds
+--                           left, CLICK TO STOP. A clone ring's clones hold a copy each
+--                           (Shared.BrawlClones' `twins`), turned to where yours ends.
 -- How far they reach is the server's measure of the town (Shared's BRAWL_GUN_REACH: the GameState
 -- attribute Shared's ReachAttr, set on the rows here by Shared's `reach`). A far round is drawn
 -- arriving no later than the row's RoundTime (faster, and its streak as much longer); a nova's
@@ -180,6 +196,7 @@ local VOICES: { [string]: any } = {
 	GiantFire = { sound = "TeslaCrack", n = 2, volume = 0.9, low = 0.3, high = 0.36, far = 2400, near = 160 },
 	GiantBoom = { sound = "CareerBlast", n = 2, volume = 0.75, low = 0.5, high = 0.58, far = 2400, near = 160 },
 	GiantLost = { sound = "Swing", n = 2, volume = 0.3, low = 0.36, high = 0.44, far = 220 },
+	GiantOut = { sound = "Swing", n = 2, volume = 0.5, low = 0.3, high = 0.36, far = 900 }, -- (one held on, going out)
 }
 -- A blast of the napalm minigun's (Shared's NAPALM_MG_BLASTS), thinned so a stream of them from
 -- every fighter at once stays cheap: all of it (the swell, the gobs, the smoke) for one every
@@ -264,6 +281,16 @@ local GIANT = {
 	gather = 0.32, -- seconds a glint takes to fall in
 	out = 0.14, -- seconds it takes to die away
 	whine = { sound = "TeslaHum", volume = 0.75, mine = 0.42, low = 0.5, high = 3.1, far = 460 },
+	-- Held on (Shared's GIANT_SUSTAINED).
+	turn = 24, -- how fast somebody else's swings to where the server has its far end (a second)
+	sparks = 0.12, -- seconds between two sparks off someone it's on
+	breath = 0.06, -- × its width: how far it swells and sinks while it's on...
+	breathSpeed = 7, -- ...radians a second
+	-- How clear each of its tubes is (and the round head on each): as it's made, and YOUR OWN while
+	-- it's held on, which you look down the middle of for its five seconds: a haze you see the
+	-- town and whoever's in it through, not a white disc over your crosshair.
+	clear = { core = 0, sheath = 0.56, aura = 0.82, pulse = 0.25 },
+	mine = { core = 0.35, sheath = 0.88, aura = 0.95, pulse = 0.93, thin = 0.22 }, -- (thin: × its white middle's width)
 }
 local LASER_STEP = "BrawlGunsLaser" -- (the render step that draws them, after the camera and the bodies)
 local GIANT_STEP = "BrawlGunsGiant" -- (...and the giant laser's charges and beams)
@@ -281,7 +308,7 @@ local spinConns: { RBXScriptConnection } = {}
 local laserBound = false
 local giantBound = false -- (the giant laser's own render step is bound)
 local giantGui: any = nil -- (...your own bar under the crosshair: { gui, holder, word, fill })
-local giantUi: any = nil -- (...and what it's showing once the charge is over: { firedAt } or { lostAt })
+local giantUi: any = nil -- (...and what it's showing once the charge is over: { firedAt, lasts?, total? } or { lostAt })
 local laserSkipAt = -10
 local laserBodies: { BasePart } = {} -- (every body but yours: who a beam can cross)
 local myLaserAt = -10 -- (when your own beam was last on)
@@ -2213,7 +2240,10 @@ end
 -- (Shared's BRAWL_GIANT_LASER. fx.charges: a shooter → { rig, since (the server's time the charge
 -- began), outAt, phase, sparkAt }; fx.giants: the beams that are out, each { rig, row, mine, from,
 -- dir, len, to, mouth, mouthWide, long, rot, ground, t0, phase }. Both drawn in a render step of
--- their own, bound while there's either, or your own bar is up.)
+-- their own, bound while there's either, or your own bar is up. A beam held on, Shared's
+-- GIANT_SUSTAINED, has besides: held, lasts (the seconds it's on: less once it's told off), shooter
+-- (the Player it's turned with: nil, the debug command's stand-ins', which stay where they were
+-- put), aimed (yours, by your own aim), apex (the gun), up, stopped, sentAt, sparkAt, twins.)
 
 local giantStep: (dt: number) -> ()
 local GIANT_LOST = 0.7 -- seconds CHARGE LOST stays up
@@ -2301,10 +2331,15 @@ local function giantBarDraw(s: any, now: number): boolean
 		giantUi = nil
 	elseif row and giantUi and giantUi.firedAt then
 		local t = now - giantUi.firedAt
-		if t < row.Lasts then
+		local lasts: number = giantUi.lasts or row.Lasts -- (held on, Shared's GIANT_SUSTAINED: its seconds)
+		if t < lasts and giantUi.total then
+			-- (...the seconds it has left, the bar running down with them, and how to end it.)
+			text = string.format("FIRING  %.1fs  ·  CLICK TO STOP", lasts - t)
+			share, color = 1 - t / giantUi.total, C.GiantCore
+		elseif t < lasts then
 			text, share, color = "FIRING", 1, C.GiantCore
-		elseif t < row.Lasts + row.Rest then
-			text, share = "COOLING", 1 - (t - row.Lasts) / row.Rest
+		elseif t < lasts + row.Rest then
+			text, share = "COOLING", 1 - (t - lasts) / row.Rest
 			color = Color3.fromRGB(110, 124, 150)
 		end
 	elseif giantUi and giantUi.lostAt and now - giantUi.lostAt < GIANT_LOST then
@@ -2455,12 +2490,55 @@ local function onGiantLost(shooter: any)
 	end
 end
 
+-- A rig of the giant laser's as it's handed out to a beam held on (Shared's GIANT_SUSTAINED):
+-- `mine`: your own, by your own aim: thin enough to see through, and no funnel (onGiant's).
+local function giantRigOn(r: any, mine: boolean)
+	local clear = if mine then GIANT.mine else GIANT.clear
+	r.core.Transparency = clear.core
+	r.sheath.Transparency = clear.sheath
+	r.aura.Transparency = clear.aura
+	for i, h in r.heads do
+		h.part.Transparency = if i == 1 then clear.core elseif i == 2 then clear.sheath else clear.aura
+	end
+	for _, p in r.pulses do
+		p.Transparency = clear.pulse
+	end
+	for _, c in r.cone do
+		c.beam.Enabled = not mine
+	end
+	r.fromLight.Enabled = true
+end
+
+-- A clone ring's clone's copy of a held beam put away (`t`: Shared.BrawlClones' `twins`).
+local function giantTwinEnd(s: any, t: any)
+	local r = t.rig
+	giantRigOn(r, false) -- (as it was made, for whoever has it next)
+	for _, p in r.parts do
+		p.CFrame = AWAY
+	end
+	for _, c in r.cone do
+		c.beam.Enabled = false
+	end
+	r.flow.Enabled = false
+	r.fromLight.Enabled = false
+	r.toLight.Enabled = false
+	r.sparks.Enabled = false
+	r.smoke.Enabled = false
+	give(s, "giant", r)
+end
+
 -- Beam `i` of fx.giants put away.
 local function giantEnd(s: any, i: number)
 	local k = s.giants[i]
 	s.giants[i] = s.giants[#s.giants]
 	s.giants[#s.giants] = nil
+	for _, t in rawget(k, "twins") or {} do
+		giantTwinEnd(s, t) -- (a clone ring's clones' copies of one held on, with it)
+	end
 	local r = k.rig
+	if k.held then
+		giantRigOn(r, false) -- (as it was made, for whoever has it next)
+	end
 	for _, p in r.parts do
 		p.CFrame = AWAY
 	end
@@ -2485,11 +2563,15 @@ local function giantDraw(k: any, now: number)
 	local t = now - k.t0
 	local swell = math.clamp(t / row.Swell, 0, 1)
 	local size = GIANT.thread + (1 - GIANT.thread) * (1 - (1 - swell) ^ 3)
-	local live = t <= row.Lasts
+	local lasts: number = k.lasts or row.Lasts -- (held on, Shared's GIANT_SUSTAINED: its own seconds)
+	local live = t <= lasts
 	if not live then
-		size *= math.max(0, 1 - (t - row.Lasts) / row.Fade)
+		size *= math.max(0, 1 - (t - lasts) / row.Fade)
 	end
 	local flick = 1 + 0.05 * math.sin(now * 53 + k.phase) + 0.03 * math.sin(now * 131 + k.phase * 2)
+	if k.held then
+		flick += GIANT.breath * math.sin(now * GIANT.breathSpeed + k.phase) -- (...and it breathes)
+	end
 	local scale = size * flick
 	local wide = row.Width * 2 * scale -- (studs across, where it's at its full width)
 	if k.long > 0 then
@@ -2539,14 +2621,16 @@ end
 
 -- The server's word that a giant laser went off: its line from `from` to `to` (`muzzle`: where
 -- the server has the gun). The funnel leaves the gun as you see it; YOUR OWN leaves your own gun
--- as you hold it in this frame, whole (client/Gun's OWN_SHOT_ORIGIN).
-local function onGiant(shooter: any, from: any, to: any, muzzle: any)
+-- as you hold it in this frame, whole (client/Gun's OWN_SHOT_ORIGIN). `seconds`: it's held on that
+-- long (Shared's GIANT_SUSTAINED), and it's the gun's from the next frame on (giantHeld); `own`:
+-- on the server's own line, the debug command's: yours too is drawn as anybody else's then.
+local function onGiant(shooter: any, from: any, to: any, muzzle: any, seconds: any, own: any)
 	local row = ROW.BrawlGiant
 	if not row or typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
 		return
 	end
 	local s = state()
-	local mine = shooter == player
+	local mine = shooter == player and own ~= true
 	-- (A clone ring's clone's. Your own clones' look as your own does, a step from your eye, and
 	-- are no shot of your hand's: no kick, no bar, and from where the server has them.)
 	local clone = Clones.firing(shooter)
@@ -2598,6 +2682,14 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 		k.long = 0
 	end
 	table.insert(s.giants, k)
+	if BG.GiantSustained and type(seconds) == "number" then
+		k.held, k.lasts = true, seconds
+		k.shooter = if theirs then shooter else nil
+		k.aimed = mine and not clone -- (yours: by your own aim, and thin enough to see through)
+		k.apex = apex
+		k.sentAt, k.sparkAt = -10, now
+		giantRigOn(r, k.aimed)
+	end
 	-- What never changes while it's out: where everything is.
 	r.from.WorldPosition = apex
 	r.mouth.WorldPosition = k.mouth
@@ -2651,14 +2743,260 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 	end
 	if mine and not clone then
 		giantUi = { firedAt = now }
+		if k.held then
+			giantUi.lasts, giantUi.total = k.lasts, k.lasts
+		end
 		Gun.kick(row)
 	end
 	giantDraw(k, now)
 	giantBind()
 end
 
+-- The giant laser held on (Shared's GIANT_SUSTAINED) -------------------------------------------------
+
+-- (The ground and nothing else: what the server's own line ends on.)
+local giantGround = RaycastParams.new()
+giantGround.FilterType = Enum.RaycastFilterType.Include
+giantGround.IgnoreWater = true
+giantGround.FilterDescendantsInstances = { workspace.Terrain }
+
+-- Where a line from `from` down `dir` ends as the server's does: on the ground (true), or at the
+-- row's Range.
+local function giantReach(row: any, from: Vector3, dir: Vector3): (Vector3, boolean)
+	local hit = workspace:Raycast(from, dir * row.Range, giantGround)
+	if hit then
+		return hit.Position, true
+	end
+	return from + dir * row.Range, false
+end
+
+-- Held beam `k` (or a clone's copy of one) put where it is this frame: from the gun at k.apex to
+-- k.to. (What onGiant sets once, for a beam that stays where it was fired.)
+local function giantPut(k: any)
+	local row = k.row
+	local r = k.rig
+	local d = k.to - k.apex
+	local len = math.max(d.Magnitude, 1)
+	local dir: Vector3 = if d.Magnitude > 0.01 then d.Unit else k.dir
+	local flare = math.min(row.Flare, len)
+	k.from, k.dir, k.len = k.apex, dir, len
+	k.mouth = k.apex + dir * flare
+	k.mouthWide = BG.giantRadius(row, flare) * 2
+	k.long = math.min(len - flare, GIANT.longest)
+	if k.long < 1 then
+		k.long = 0
+	end
+	k.rot = facing(dir) * CFrame.Angles(0, math.pi / 2, 0) -- (a cylinder's axis, its X, down the beam)
+	r.from.WorldPosition = k.apex
+	r.mouth.WorldPosition = k.mouth
+	r.to.WorldPosition = k.to
+	local mid = if k.long > 0 then k.rot + (k.mouth + dir * (k.long * 0.5)) else AWAY
+	r.core.CFrame = mid
+	r.sheath.CFrame = mid
+	r.aura.CFrame = mid
+	if k.long <= 0 then
+		for _, p in r.pulses do
+			p.CFrame = AWAY
+		end
+	end
+	for _, h in r.heads do
+		h.part.CFrame = CFrame.new(k.mouth)
+	end
+	r.flow.Enabled = k.long > 0
+	local gun = if k.mine then AWAY else CFrame.new(k.apex)
+	r.bulb.CFrame = gun
+	r.bloom.CFrame = gun
+	local ends = if k.ground then CFrame.new(k.to) else AWAY
+	r.flare.CFrame = ends
+	r.flareBloom.CFrame = ends
+	r.toLight.Enabled = k.ground
+	if not k.ground then
+		r.sparks.Enabled = false
+		r.smoke.Enabled = false
+	end
+end
+
+-- Your own held beam `k` (or your clone's copy of it), drawn: its white middle and the round head
+-- on that brought down to GIANT.mine.thin of their width. You look down it: a bright thread where
+-- your crosshair is, in a haze as wide as the beam is.
+local function giantThin(k: any)
+	local r = k.rig
+	local thin = GIANT.mine.thin
+	local size = r.core.Size
+	r.core.Size = Vector3.new(size.X, size.Y * thin, size.Z * thin)
+	local head = r.heads[1].part
+	head.Size = head.Size * thin
+end
+
+-- Your own held beam `k` ends at a fresh press of your button: it dies away from now, your bar
+-- goes to COOLING, and the server's told (its Rest begins then).
+local function giantStop(k: any, now: number)
+	if k.stopped then
+		return
+	end
+	k.stopped = true
+	k.lasts = math.min(k.lasts, now - k.t0)
+	if giantUi and giantUi.lasts then
+		giantUi.lasts = math.min(giantUi.lasts, now - giantUi.firedAt)
+	end
+	Net.Request:FireServer("Drive", { career = "BrawlGiant", stop = true })
+end
+
+-- A fresh press of your button with your own beam `k` held on. One sooner than the row's Lose
+-- after it came on is the charge's own (a charge kept up by tapping: its next tap): not a stop,
+-- and the button counts as down again.
+local function giantPress(k: any, now: number)
+	if now - k.t0 < k.row.Lose then
+		k.up = false
+		return
+	end
+	giantStop(k, now)
+end
+
+-- client/Gun's hook: your click with the giant laser out (a held button's, every tenth of a
+-- second, or a fresh press's). With your beam held on, a fresh one ends it: the button has been
+-- seen up since the beam came on (giantHeld looks every frame), or isn't down at all (a key's or
+-- a pad's click, which is always a press of its own).
+local function giantClick()
+	local s = fx
+	if not s or not BG.GiantSustained then
+		return
+	end
+	local hotbar = ctx and ctx.Hotbar
+	local down = hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true
+	local now = os.clock()
+	for _, k in s.giants do
+		if k.aimed and not k.stopped and now - k.t0 < k.lasts and (k.up or not down) then
+			giantPress(k, now)
+		end
+	end
+end
+
+-- Held beam `k` this frame: where the gun is and where it's pointed now, and then it's drawn as
+-- any (giantDraw), with a copy of it at each of a clone ring's clones. Whoever's in it sparks.
+local function giantHeld(s: any, k: any, dt: number, now: number)
+	local row = k.row
+	local shooter: Player? = k.shooter
+	local live = now - k.t0 < k.lasts
+	local c = shooter and shooter.Character
+	local head = c and c:FindFirstChild("Head")
+	if shooter and not (shooter.Parent and head and head:IsA("BasePart")) then
+		k.lasts = math.min(k.lasts, now - k.t0) -- (gone: it dies away where it was)
+		live = false
+		shooter = nil
+	end
+	if shooter and head and head:IsA("BasePart") then
+		local cam = workspace.CurrentCamera
+		k.apex = Gun.muzzleOf(shooter, row.Id) or head.Position
+		if not live then
+			k.to = k.apex + k.dir * k.len -- (dying away: down the line it had)
+		elseif k.aimed and cam then
+			-- Yours: to what your crosshair is on (the camera's line from where it passes your head,
+			-- as a shot's), and the server's told where that is, a point far down it.
+			local look = cam.CFrame.LookVector
+			local origin = cam.CFrame.Position
+			local start = origin + look * math.max(0, (head.Position - origin):Dot(look))
+			k.to, k.ground = giantReach(row, start, look)
+			if now - k.sentAt >= row.AimEvery then
+				k.sentAt = now
+				Net.Request:FireServer("Drive", { career = "BrawlGiant", at = start + look * row.Range })
+			end
+			-- (Your button: seen up, and then down again, is a fresh press.)
+			local hotbar = ctx and ctx.Hotbar
+			if not (hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true) then
+				k.up = true
+			elseif k.up and not k.stopped then
+				giantPress(k, now)
+			end
+			Gun.drawnFrom(row.Id, k.apex)
+		else
+			-- Somebody else's (and yours, on the server's own line): swung to where the server has
+			-- its far end.
+			local at = shooter:GetAttribute(BG.GiantAt)
+			local want: Vector3 = (if typeof(at) == "Vector3" then at else k.to) - k.apex
+			if want.Magnitude > 1 then
+				want = want.Unit
+				k.dir = if k.dir:Dot(want) < 0.5 then want else k.dir:Lerp(want, 1 - math.exp(-dt * GIANT.turn)).Unit
+			end
+			k.to, k.ground = giantReach(row, k.apex, k.dir)
+		end
+		giantPut(k)
+	end
+	giantDraw(k, now)
+	if k.aimed then
+		giantThin(k)
+	end
+	if shooter then
+		-- (A clone ring's clones hold one each: the same beam from each clone's gun, turned to where
+		-- this one ends as the server turns theirs. Shared.BrawlClones.)
+		local function make(): any?
+			local r = take(s, "giant")
+			if r then
+				giantRigOn(r, k.aimed)
+			end
+			return r
+		end
+		local function done(t: any)
+			giantTwinEnd(s, t)
+		end
+		for _, t in Clones.twins(k, shooter, make, done) do
+			t.apex = k.apex + t.twin
+			if live or not t.way then
+				local want = Clones.turned(t.apex, k.dir, k.to)
+				local near = t.way ~= nil and t.way:Dot(want) > 0.5
+				t.way = if near then t.way:Lerp(want, 1 - math.exp(-dt * GIANT.turn)).Unit else want
+			end
+			t.to, t.ground = giantReach(row, t.apex, t.way)
+			giantPut(t)
+			giantDraw(t, now)
+			if k.aimed then
+				giantThin(t)
+			end
+		end
+	end
+	if live and now - k.sparkAt >= GIANT.sparks then
+		k.sparkAt = now
+		laserLook(now)
+		local n = 0
+		for _, root in laserBodies do
+			if n >= 4 then
+				break
+			end
+			if root.Parent and root.Parent ~= c then
+				local off, on = BG.beamNear(k.from, k.dir, k.len, root.CFrame)
+				if off and on and off <= BG.giantRadius(row, (on - k.from).Magnitude) then
+					n += 1
+					spark(s, root.Position, C.Giant, 6)
+				end
+			end
+		end
+	elseif not live and not k.outSaid then
+		k.outSaid = true
+		sound(s, "GiantOut", k.apex or k.from)
+	end
+end
+
+-- The server's word that `shooter`'s held beam is off (its time, a fresh click, another weapon
+-- out, its fighter down): it dies away from now.
+local function onGiantOff(shooter: any)
+	local s = fx
+	if not s then
+		return
+	end
+	local now = os.clock()
+	local whose = if typeof(shooter) == "Instance" and shooter:IsA("Player") then shooter else nil
+	for _, k in s.giants do
+		if k.held and k.shooter == whose then
+			k.lasts = math.min(k.lasts, now - k.t0)
+		end
+	end
+	if whose == player and giantUi and giantUi.lasts then
+		giantUi.lasts = math.min(giantUi.lasts, now - giantUi.firedAt)
+	end
+end
+
 -- Every frame while there's a charge, a beam or your own bar (its own render step: giantBind).
-function giantStep(_dt: number)
+function giantStep(dt: number)
 	local s = fx
 	local now = os.clock()
 	local busy = false
@@ -2685,8 +3023,11 @@ function giantStep(_dt: number)
 		end
 		for i = #s.giants, 1, -1 do
 			local k = s.giants[i]
-			if now - k.t0 >= row.Lasts + row.Fade then
+			if now - k.t0 >= (k.lasts or row.Lasts) + row.Fade then
 				giantEnd(s, i)
+			elseif k.held then
+				busy = true
+				giantHeld(s, k, dt, now) -- (Shared's GIANT_SUSTAINED: it's the gun's, wherever that points)
 			else
 				busy = true
 				giantDraw(k, now)
@@ -3283,6 +3624,7 @@ local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3,
 		return
 	end
 	if gun.ChargeUp then
+		giantClick() -- (Shared's GIANT_SUSTAINED: a fresh press while your beam is on ends it)
 		return -- (the giant laser: a held button's click. Its charge is drawn off the server's word.)
 	end
 	if gun.Beam then
@@ -3413,7 +3755,9 @@ function BrawlGuns.init(context: any)
 		elseif what == "alight" then
 			onAlight(a, b)
 		elseif what == "giant" then
-			onGiant(a, b, c, d)
+			onGiant(a, b, c, d, e, f)
+		elseif what == "giantOff" then
+			onGiantOff(a)
 		elseif what == "giantLost" then
 			onGiantLost(a)
 		end

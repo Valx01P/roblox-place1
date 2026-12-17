@@ -58,6 +58,19 @@ local BRAWL_SPIRAL_LASER = true
 -- `false`: no such gun: no row, no hotbar square, nothing lent, nothing charged, fired or drawn.
 local BRAWL_GIANT_LASER = true
 
+-- 2026-12-17, the owner: "also the mega laser that takes two secs to charge, should fire for five
+-- secs continously as the mega laser once you charge it, unless you click again to stop it". The
+-- giant laser's charge is as it was; the beam it lets go then stays on for the row's Sustain
+-- seconds with no button held, and it's the gun's: it follows its fighter's aim, as every held
+-- laser here does. A rival takes the row's Burn for each second they're inside it, and what the
+-- town is made of is wrecked where the beam is as it moves. A fresh press of the button ends it
+-- at once (one made after the button has been up: the button still down from the charge
+-- doesn't), as do taking out another weapon, going down and the brawl ending. (GIANT_ROW's own
+-- header below, and server Career/BrawlGuns'.)
+-- `false`: the gun as it was: one beam on a fixed line for the row's Lasts (a second), and
+-- Hit.BrawlGiant once off whoever's in it.
+local GIANT_SUSTAINED = true
+
 -- 2026-12-17, the owner: "i feel like all the weapons we made for the brawl mode should also have
 -- much longer range", and then: "stupid long range, like whole map range". Every one of them
 -- reaches right across the town: its reach is the playable box's own diagonal, corner to corner
@@ -520,6 +533,35 @@ end
 --   Knock    studs a second: what stands in the street is knocked down as by a car going that fast
 --            (PropSlack: studs past the beam's edge that one's middle may be)
 --   Car      what a car, a police car, a pump or the helicopter in it takes (CarSlack: as PropSlack)
+-- GIANT_SUSTAINED (the switch at the top). The charge is as above. The beam it lets go is on for
+-- Sustain seconds with no button held, and it's the gun's: its line is from the eyes down the aim
+-- its fighter's client says it has (AimEvery seconds apart: a direction and no more), found again
+-- every frame, to the ground or Range studs. Every Looks seconds each rival inside it takes that
+-- tick's share of Burn: Burn a second on its line, down to Rim of that at its edge, wall or no
+-- wall, never its owner (Burn 200: a fighter of 300 held on its line is down in a second and a
+-- half). It ends at Sustain, at a fresh press of the button (the client's word of one made after
+-- the button has been up: the button still down from the charge isn't one), when another weapon
+-- is taken out, when its fighter goes down, and with the brawl. Then Rest seconds, however it
+-- ended. What it wrecks is looked for where the beam is, again and again as it moves (`Wreck`):
+--   Sweep    seconds between two looks at the town along the beam
+--   Again    seconds before a stretch the beam is still on is blasted again, and a car in it hit
+--            again (a stretch a blast found nothing left in isn't blasted again by that beam)
+--   Hedges   seconds between two looks at the hedges it crosses
+--   AFrame, Ms   as above, each frame the beam is on: the blasts a frame, and their milliseconds
+--   HeldAir  no blast that could put more than this many pieces in the air (in place of Air: a
+--            beam that's on for five seconds keeps that many flying the whole time, and what a
+--            frame costs goes by how many are)
+--   Awake    while the server has more than this many parts moving (the engine's own count: what's
+--            thrown, and what HeldAir's count leaves out, a blast's panes in shards, a hedge's
+--            bits, what stood in the street, whoever else's wrecking), no blast and no hedge cut,
+--            till some of it lies still. (What stands in the street still goes down: server
+--            Career/Ram lets a dozen of those fly at once and no more.)
+--   Slow     seconds: ...and nothing new is wrecked at all, what stands in the street included,
+--            while the server's frames run longer than this (their average over about a third
+--            of a second). What's loose costs what the machine under it makes it cost: this is
+--            the one budget that's measured as it goes.
+--   Most     pieces one firing loosens at the most: with HeldAir, the ceiling on what one firing
+--            can wreck (Front and For aren't used: the wrecking goes where the beam is, while it's on)
 local GIANT_ROW = {
 	Id = "BrawlGiant",
 	Arsenal = "BrawlGiant",
@@ -548,6 +590,9 @@ local GIANT_ROW = {
 	Fade = 0.4,
 	Looks = 0.1,
 	Rim = 0.5,
+	Sustain = 5, -- GIANT_SUSTAINED: seconds the beam stays on once it's charged...
+	Burn = 200, -- ...what a rival on its line takes for each second inside it (in ticks, Looks apart)...
+	AimEvery = 0.066, -- ...and how often its fighter's client says where it's pointed
 	Wreck = {
 		Step = 18,
 		Radius = 18,
@@ -565,6 +610,12 @@ local GIANT_ROW = {
 		PropSlack = 2,
 		Car = 150,
 		CarSlack = 4,
+		Sweep = 0.15, -- (GIANT_SUSTAINED's six)
+		Again = 1,
+		Hedges = 0.5,
+		HeldAir = 200,
+		Awake = 350,
+		Slow = 0.028,
 	},
 	Damage = 3,
 	HeadDamage = 3,
@@ -576,6 +627,13 @@ local GIANT_ROW = {
 	Kick = 3,
 	OwnLight = true,
 }
+if GIANT_SUSTAINED then
+	-- (What its store card and the line over the hotbar say, with the beam held on.)
+	GIANT_ROW.Description = "Hold the button two seconds to charge it. Then a beam thirty studs across and as "
+		.. "long as the town stays on for five seconds and follows your aim: it goes through walls and "
+		.. "wrecks what it passes over. Click again to stop it early. Brawl only."
+	GIANT_ROW.Hint = "Hold click 2s: a 5-second giant beam · click again: stop" -- (one line: 60 characters at the most)
+end
 if BRAWL_AIR_GUNS and BRAWL_GIANT_LASER then
 	table.insert(ROWS, GIANT_ROW)
 	-- On the beam's line: what five seconds of the super laser held on someone takes, at once.
@@ -882,6 +940,10 @@ return {
 	GiantLaser = BRAWL_AIR_GUNS and BRAWL_GIANT_LASER,
 	GiantCharge = "BrawlGiantCharge",
 	giantRadius = giantRadius,
+	-- GIANT_SUSTAINED: its beam is held on and follows the aim; the attribute on a player while
+	-- theirs is on (where the server has its far end: every client but its own turns it to that).
+	GiantSustained = BRAWL_AIR_GUNS and BRAWL_GIANT_LASER and GIANT_SUSTAINED,
+	GiantAt = "BrawlGiantAt",
 	aimFrame = aimFrame,
 	spiralRadius = spiralRadius,
 	spiralTurns = spiralTurns,
