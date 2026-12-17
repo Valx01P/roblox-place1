@@ -17,6 +17,18 @@
 -- inert.
 local BRAWL_AIR_GUNS = true
 
+-- 2026-12-17, the owner: "also the napalm minigun should shoot out blasts the size of the regular
+-- napalm gun, it's basically a full auto napalm". Every round of the napalm minigun's is a blast
+-- of the napalm launcher's size (NAPALM_BLASTS below, laid over its row): it bursts where it
+-- lands as a glob of the launcher's does, catching every rival within the launcher's own burst
+-- radius (Config.Guns.NapalmLauncher.GlobRadius: server and client Career/BrawlGuns read it there,
+-- so the two stay one size), and the fire it leaves on the ground is as wide as the launcher's
+-- patch (Config.Flame.PatchRadius). One blast a tick where there were two small rounds.
+-- `false`: the rounds and the patches exactly as they were: two small burning rounds a tick that
+-- hurt only the body they land on, a 3 stud patch for 3 seconds, the old numbers and the old
+-- look (the row as written below, and Hit.BrawlNapalm 4).
+local NAPALM_MG_BLASTS = true
+
 -- Where they live:
 --   • Rows below, as Config.Guns' (the fields server/Gun.use, client/Gun.fire, client/Avatar and
 --     UI/Hotbar read). Shared.Config adds each to Config.Guns, Config.Items and the end of
@@ -248,6 +260,50 @@ local HIT: { [string]: number } = {
 	BrawlNapalm = 4, -- a round (two a tick, fourteen ticks a second), and then the fire
 }
 
+-- NAPALM_MG_BLASTS: what's laid over the napalm minigun's row and its share of a rival's health.
+-- After SpinUp, every Cooldown it throws Pellets blasts, each up to Spread degrees off the aim,
+-- straight and at once to the first thing in the way (Range studs at the most): not lobbed as
+-- the launcher's glob is, so it still lands on someone crossing the sky. A blast goes off where
+-- it lands, or beside the first rival its line passes within Fuse studs of (so a near miss in the
+-- air still catches them). It takes Hit.BrawlNapalm off the fighter it landed on and off anyone
+-- at its middle, down to BlastRim of that at the launcher's burst radius, not through a wall;
+-- whoever it catches is alight Burn seconds. Landed on the world it leaves fire there, as wide as
+-- the launcher's patch, that burns any rival in it (the brawl's Fire, a quarter second) for
+-- PatchLife seconds. Never its owner.
+-- What's capped, for the server's and every client's sake (a full auto stream of the launcher's
+-- fires would be hundreds of them): one new fire every PatchGap seconds a fighter, none within
+-- PatchApart studs of another of theirs (that one's kept going instead: the launcher's own rule,
+-- Config.Flame.PatchMerge), Patches of one fighter's at once (the oldest goes out), and each
+-- burns PatchLife seconds where the launcher's burns a minute. A fire is three numbers on the
+-- server and nothing in the place; the clients draw it from a fixed pool.
+local NAPALM_BLASTS = {
+	Description = "Six barrels pouring out napalm: every round bursts as big as the launcher's. "
+		.. "What it lands on burns, and so does whoever is near. Brawl only.",
+	Hint = "Hold click: spin up, then full auto napalm blasts", -- (one line: 60 characters at the most)
+	Blast = true,
+	Pellets = 1,
+	BlastRim = 0.4, -- × a blast's share, at its rim
+	Fuse = 4, -- studs from a rival's middle that set one off as it passes
+	PatchLife = 8,
+	PatchGap = 0.25,
+	PatchApart = 5,
+	Patches = 10,
+}
+-- A blast at its middle, down to BlastRim of it at the rim: one a tick, fourteen ticks a second, and
+-- then the fire. (The launcher's one glob takes 25, three or four times a second.)
+local NAPALM_BLAST_HIT = 5
+
+if BRAWL_AIR_GUNS and NAPALM_MG_BLASTS then
+	for _, row in ROWS do
+		if row.Id == "BrawlNapalm" then
+			for k, v in NAPALM_BLASTS do
+				row[k] = v
+			end
+		end
+	end
+	HIT.BrawlNapalm = NAPALM_BLAST_HIT
+end
+
 local byId: { [string]: any } = {}
 if BRAWL_AIR_GUNS then
 	for _, row in ROWS do
@@ -286,6 +342,7 @@ end
 
 return {
 	On = BRAWL_AIR_GUNS,
+	NapalmBlasts = BRAWL_AIR_GUNS and NAPALM_MG_BLASTS, -- (the napalm minigun's rounds are blasts)
 	Rows = if BRAWL_AIR_GUNS then ROWS else {},
 	Row = byId, -- (by id; empty with the switch off)
 	Hit = if BRAWL_AIR_GUNS then HIT else {},

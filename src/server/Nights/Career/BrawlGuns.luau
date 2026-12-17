@@ -31,6 +31,13 @@
 --                       lands on the world may leave a patch of fire there that burns any rival
 --                       in it the same way. A patch is three numbers here and nothing in the
 --                       place: the clients draw it. Few of them: the row's Patches a fighter.
+--                       With Shared's NAPALM_MG_BLASTS (2026-12-17, the owner: "the napalm minigun
+--                       should shoot out blasts the size of the regular napalm gun, it's basically
+--                       a full auto napalm") every round is a blast of the launcher's size
+--                       instead: it goes off where it lands, or beside the first rival it passes
+--                       within the row's Fuse of, and takes its share off every rival within the
+--                       launcher's burst radius (not through a wall), each of them alight; the
+--                       fire it leaves is as wide as the launcher's patch.
 -- What's in the air or burning is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlGuns.Event; client Career/BrawlGuns draws
@@ -75,6 +82,12 @@ local FIRE_TOLD = 0.4 -- seconds between two words to the clients about one figh
 -- A patch burns whoever's middle is within its reach, flat, and no more than this far under it or
 -- over it (server/Flame's own rule for its patches: someone stood on one has their middle 3 up).
 local PATCH_UNDER, PATCH_OVER = 2, 6
+-- The napalm launcher's own sizes, which a blast of the napalm minigun's takes (Shared's
+-- NAPALM_MG_BLASTS): how far its burst reaches, and how wide the fire it leaves is.
+local GLOB: any = Config.Guns.NapalmLauncher or {}
+local BLAST_RADIUS: number = GLOB.GlobRadius or 5
+local FIRE_RADIUS: number = (Config.Flame and Config.Flame.PatchRadius) or 3.5
+local BLAST_OFF = 0.6 -- studs off what it landed on that a blast's middle is (server/Flame's, for a glob)
 
 local Game: any = nil
 local inited = false
@@ -95,6 +108,7 @@ local fireAt = 0 -- (when the patches next burn whoever's in them)
 local stepConn: RBXScriptConnection? = nil
 local storm = 0 -- (the debug command's run: a new one, or `stop`, ends the last)
 local lastTrial: any = nil
+local lastBlast: any = nil -- (the debug command's: the napalm minigun's last blast)
 local tally: { [string]: number } = {}
 
 -- Helpers ----------------------------------------------------------------------------------------------
@@ -331,7 +345,7 @@ end
 
 -- A round of `by`'s landed on the world at `at`: a patch of fire there, by the row's rules (one
 -- new one every PatchGap, none within PatchApart of another of theirs, Patches at once).
-local function stick(by: Player, as: any, row: any, at: Vector3)
+local function stick(by: Player, as: any, row: any, at: Vector3, reach: number?)
 	local now = os.clock()
 	if now < (patchAt[as] or 0) then
 		return
@@ -360,7 +374,7 @@ local function stick(by: Player, as: any, row: any, at: Vector3)
 		by = by,
 		as = as,
 		at = at,
-		reach = row.PatchRadius,
+		reach = reach or row.PatchRadius,
 		untilT = now + row.PatchLife,
 	})
 	used("napalm patches")
@@ -368,9 +382,90 @@ local function stick(by: Player, as: any, row: any, at: Vector3)
 	arm()
 end
 
+-- A blast of `by`'s napalm minigun went off at `at` (Shared's NAPALM_MG_BLASTS): the row's share
+-- off the fighter it landed on (`direct`: their Brawl.rivals `who`) and off every rival within
+-- the launcher's burst radius of it, less towards the rim (the row's BlastRim there), not through
+-- a wall; each of them alight. How many it caught.
+local function blast(Br: any, by: Player, row: any, at: Vector3, direct: any?): number
+	refreshWalls()
+	local caught = 0
+	local who: { string } = {}
+	for _, r in Br.rivals(by) do
+		local d = (r.root.Position - at).Magnitude
+		local square = direct ~= nil and r.who == direct
+		if square or (d <= BLAST_RADIUS + BODY_SLACK and not (d > 2.5 and walled(at, r.root.Position))) then
+			local k = if square then 0 else math.clamp(d / BLAST_RADIUS, 0, 1)
+			local share = 1 + ((row.BlastRim or 1) - 1) * k
+			caught += 1
+			used("napalm blasts on someone")
+			Br.hit(by, r.who, row.Id, share)
+			alight(by, row, r)
+			if #who < 6 then
+				table.insert(who, string.format("%s %.1f studs off, %.0f%% of a blast", r.model.Name, d, share * 100))
+			end
+		end
+	end
+	lastBlast = { at = at, t = os.clock(), caught = caught, who = who, direct = direct ~= nil }
+	return caught
+end
+
+-- NAPALM_MG_BLASTS: `n` blasts, each up to the row's Spread off `look`, straight to the first
+-- thing in the way. Where each went off: on what it struck, or beside the first rival its line
+-- passed within the row's Fuse of.
+local function napalmBlasts(
+	Br: any,
+	player: Player,
+	row: any,
+	from: Vector3,
+	look: Vector3,
+	inRound: boolean,
+	n: number,
+	as: any
+)
+	local Gun = Game.Gun
+	local ends = table.create(n)
+	for i = 1, n do
+		local dir = Gun.spread(look, row.Spread)
+		local hit = Gun.cast(player, from, dir * row.Range)
+		local stop = if hit then hit.position else from + dir * row.Range
+		local direct: any = nil
+		if hit and hit.kind == "Player" then
+			local r = rivalOf(Br, player, hit)
+			direct = r and r.who
+		end
+		local at: Vector3? = nil
+		local near = if direct == nil and (row.Fuse or 0) > 0
+			then fused(Br, player, from, stop, row.Fuse, true)
+			else nil
+		if direct ~= nil then
+			at = stop
+		elseif near then
+			at = near -- (in the air, beside them: it never got to what was behind)
+		elseif hit then
+			-- (What a round does to anything that isn't a fighter is as it was: a car, a turret.)
+			Gun.resolve(player, row, hit, dir, from, inRound, true)
+			at = stop + hit.normal * BLAST_OFF
+			if hit.kind == "World" then
+				stick(player, as, row, hit.position, FIRE_RADIUS)
+			end
+		end
+		if at then
+			used("napalm blasts")
+			blast(Br, player, row, at, direct)
+		end
+		ends[i] = at or stop
+	end
+	used("napalm rounds", n)
+	Net.Event:FireAllClients(EVENT, "napalm", shown(as), muzzleOf(row, from, look), ends, 0)
+end
+
 local function napalm(player: Player, row: any, from: Vector3, look: Vector3, inRound: boolean, n: number, as: any)
 	local Br = brawl()
 	if not Br then
+		return
+	end
+	if row.Blast then
+		napalmBlasts(Br, player, row, from, look, inRound, n, as)
 		return
 	end
 	local ends, bodies = rounds(player, row, from, look, inRound, n, function(hit: any)
@@ -876,6 +971,13 @@ end
 --                                             or where they'll be when it gets there (lead 1). Then...
 --   night career brawlguns result             ...what it took off them: the total, and a second
 --   night career brawlguns stop               the storm or the trial over, everything in the air gone
+--   night career brawlguns "fire <id> [seconds] [head]"   that gun held on the nearest stand-in where it
+--                                             stands, at its own pace from your head, for `seconds` (2):
+--                                             how far off it is, the shots, its health before and after
+--   night career brawlguns blast              the napalm minigun's blasts (Shared's NAPALM_MG_BLASTS): the
+--                                             sizes it takes from the launcher, its last blast (where, who
+--                                             it caught and how much of it), who's alight, and every fire
+--                                             burning: where, how wide, how long it has left
 
 local function flat(v: Vector3): Vector3
 	local f = Vector3.new(v.X, 0, v.Z)
@@ -921,12 +1023,19 @@ local function debugNumbers(): { string }
 						row.Live
 					)
 					elseif row.Burn then string.format(
-						" · alight %.1fs · patch %ds, reach %d, %d a fighter, one every %.1fs",
+						" · alight %.1fs · patch %ds, reach %.1f, %d a fighter, one every %.2fs%s",
 						row.Burn,
 						row.PatchLife,
-						row.PatchRadius,
+						if row.Blast then FIRE_RADIUS else row.PatchRadius,
 						row.Patches,
-						row.PatchGap
+						row.PatchGap,
+						if row.Blast
+							then string.format(
+								" · every round a blast %.1f studs round it, fuse %.1f",
+								BLAST_RADIUS,
+								row.Fuse or 0
+							)
+							else ""
 					)
 					else ""
 			)
@@ -1094,6 +1203,155 @@ local function debugTrial(player: Player, head: BasePart, words: { string }): st
 	return string.format("trial: %s at %d studs, %d studs/s, lead %.1f, for %ds", row.Id, dist, speed, lead, secs)
 end
 
+-- The nearest stand-in to `head`: a fighter that isn't a player.
+local function debugTarget(Br: any, player: Player, head: BasePart): any?
+	local target: any = nil
+	local best = math.huge
+	for _, r in Br.rivals(player) do
+		local gap = (r.root.Position - head.Position).Magnitude
+		if typeof(r.who) == "Instance" and not r.who:IsA("Player") and gap < best then
+			target, best = r, gap
+		end
+	end
+	return target
+end
+
+local function debugFire(player: Player, head: BasePart, words: { string }): any
+	local Br = brawl()
+	local row = nil
+	for _, r in ROWS do
+		if string.lower(words[2] or "") == string.lower(r.Id) then
+			row = r
+		end
+	end
+	if not Br or not row then
+		return "fire: needs a brawl and a gun's id (fire BrawlNapalm 2)"
+	end
+	local target = debugTarget(Br, player, head)
+	local h = target and target.model:FindFirstChildOfClass("Humanoid")
+	if not target or not h then
+		return "fire: needs a stand-in (night career brawl standin)"
+	end
+	local at: any = target.model:FindFirstChild(if words[4] == "head" then "Head" else "Chest")
+	if not at or not at:IsA("BasePart") then
+		at = target.root
+	end
+	local secs = math.clamp(tonumber(words[3]) or 2, 0.05, 30)
+	local before = h.Health
+	local away = (at.Position - head.Position).Magnitude
+	storm += 1
+	local mine = storm
+	local t0 = os.clock()
+	local nextShot = t0
+	local shots = 0
+	while storm == mine and os.clock() - t0 < secs and head.Parent and target.model.Parent and brawl() do
+		local now = os.clock()
+		while now - t0 < secs and now >= nextShot do
+			nextShot += row.Cooldown
+			local from = head.Position
+			local ok, err =
+				pcall(fire, player, row, from, (at.Position - from).Unit, true, math.max(1, row.Pellets or 1))
+			if not ok then
+				warn("[Career/BrawlGuns] fire:", err)
+				storm += 1
+			end
+			shots += 1
+		end
+		RunService.Heartbeat:Wait()
+	end
+	-- (What's in the air when the firing stops still lands.)
+	local tail = if row.Life then math.min(row.Life, away / math.max(row.Speed or 1, 1)) + 0.3 else 0.3
+	task.wait(tail)
+	return {
+		Gun = row.Id,
+		Away = math.floor(away * 10 + 0.5) / 10,
+		Seconds = secs,
+		Shots = shots,
+		Before = math.floor(before * 10 + 0.5) / 10,
+		After = math.floor(h.Health * 10 + 0.5) / 10,
+	}
+end
+
+local function debugBlast(): any
+	local row = BG.Row.BrawlNapalm
+	if not row then
+		return "no napalm minigun"
+	end
+	local now = os.clock()
+	local fires = {}
+	for _, p in patches do
+		table.insert(
+			fires,
+			string.format(
+				"%.1f, %.1f, %.1f · %.1f studs wide round it · %.1fs left",
+				p.at.X,
+				p.at.Y,
+				p.at.Z,
+				p.reach,
+				math.max(0, p.untilT - now)
+			)
+		)
+	end
+	local lit = {}
+	for _, b in burns do
+		table.insert(lit, string.format("%s %.1fs left", b.root.Parent and b.root.Parent.Name or "?", b.untilT - now))
+	end
+	local last = "none yet"
+	if lastBlast then
+		last = string.format(
+			"%.1fs ago at %.0f, %.0f, %.0f%s · caught %d%s",
+			now - lastBlast.t,
+			lastBlast.at.X,
+			lastBlast.at.Y,
+			lastBlast.at.Z,
+			if lastBlast.direct then " (on a fighter)" else "",
+			lastBlast.caught,
+			if #lastBlast.who > 0 then ": " .. table.concat(lastBlast.who, " | ") else ""
+		)
+	end
+	return {
+		Blasts = BG.NapalmBlasts,
+		ASecond = string.format(
+			"%.1f (%d every %.2fs)",
+			(row.Pellets or 1) / row.Cooldown,
+			row.Pellets or 1,
+			row.Cooldown
+		),
+		BlastRadius = if row.Blast
+			then string.format(
+				"%.1f (the launcher's GlobRadius; a body's middle may be %.1f past it)",
+				BLAST_RADIUS,
+				BODY_SLACK
+			)
+			else "none: a round hurts the body it lands on",
+		Share = if row.Blast
+			then string.format(
+				"%s at its middle to %s at its rim",
+				tostring(B.Hit and B.Hit[row.Id]),
+				tostring(B.Hit and B.Hit[row.Id] and B.Hit[row.Id] * (row.BlastRim or 1))
+			)
+			else string.format("%s a round", tostring(B.Hit and B.Hit[row.Id])),
+		Fuse = row.Fuse or 0,
+		FireRadius = if row.Blast then FIRE_RADIUS else row.PatchRadius,
+		FireLife = row.PatchLife,
+		FiresAFighter = row.Patches,
+		FireEvery = row.PatchGap,
+		FireApart = row.PatchApart,
+		Last = last,
+		Alight = lit,
+		Fires = fires,
+		Fired = string.format(
+			"blasts=%d · on someone=%d · rounds=%d · fires lit=%d · burns=%d · fire burns=%d",
+			tally["napalm blasts"] or 0,
+			tally["napalm blasts on someone"] or 0,
+			tally["napalm rounds"] or 0,
+			tally["napalm patches"] or 0,
+			tally["napalm burns"] or 0,
+			tally["napalm patch burns"] or 0
+		),
+	}
+end
+
 function BrawlGuns.debug(d: { [string]: any })
 	if not RunService:IsStudio() then
 		return
@@ -1111,11 +1369,16 @@ function BrawlGuns.debug(d: { [string]: any })
 			return "stopped"
 		elseif cmd == "result" then
 			return lastTrial or "no trial yet"
-		elseif cmd == "storm" or cmd == "trial" then
+		elseif cmd == "blast" then
+			return debugBlast()
+		elseif cmd == "storm" or cmd == "trial" or cmd == "fire" then
 			local c = player.Character
 			local head = c and c:FindFirstChild("Head")
 			if not head or not head:IsA("BasePart") then
 				return cmd .. ": no body"
+			end
+			if cmd == "fire" then
+				return debugFire(player, head, words)
 			end
 			return if cmd == "storm" then debugStorm(player, head, words) else debugTrial(player, head, words)
 		end

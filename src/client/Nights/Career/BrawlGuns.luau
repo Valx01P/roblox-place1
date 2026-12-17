@@ -20,7 +20,11 @@
 --       the napalm minigun  orange: its barrels turning (the held model's Motor6D), every round a
 --                           burning streak with a tail of flame, a lick of fire where it lands;
 --                           the patches it leaves and whoever it set alight burn till the server's
---                           time for them is up
+--                           time for them is up. With Shared's NAPALM_MG_BLASTS every round
+--                           is a ball of burning napalm that bursts where it ends as the
+--                           launcher's glob does (a swell of flame, fire, gobs of it thrown out,
+--                           smoke, a flash), and the fire it leaves stands as wide as the
+--                           launcher's patch
 -- Cheap by construction: everything seen or heard is one of a fixed number of instances made once
 -- and used again (CAPS below), parked far overhead between uses and moved in one
 -- workspace:BulkMoveTo a frame. With every pool in use a new effect is simply not drawn. Nothing is
@@ -57,6 +61,9 @@ local CAPS: { [string]: number } = {
 	tracer = 128, -- the scatter gun's rounds in the air
 	bolt = 320, -- the nova's
 	ember = 72, -- the napalm minigun's
+	glob = 40, -- ...and its blasts in the air (Shared's NAPALM_MG_BLASTS)
+	swell = 14, -- a blast's swell of flame
+	bed = 44, -- the fire a blast leaves, the launcher's patch wide (the server keeps to 10 a fighter)
 	shell = 20,
 	orb = 40,
 	ball = 10, -- a burst's shell of light
@@ -77,7 +84,19 @@ local VOICES: { [string]: any } = {
 	SeekFire = { sound = "Swing", n = 3, volume = 0.28, low = 1.25, high = 1.45, far = 180 },
 	SeekBurst = { sound = "TeslaCrack", n = 4, volume = 0.34, low = 1.9, high = 2.3, far = 240 },
 	NapalmPop = { sound = "RifleShot", n = 4, volume = 0.09, low = 0.72, high = 0.82, cut = 0.3, far = 200 },
+	-- (A blast's whoomph: the launcher's own, quieter, there being fourteen of them a second.)
+	NapalmBurst = { sound = "Swing", n = 4, volume = 0.2, low = 0.4, high = 0.47, far = 220 },
 }
+-- A blast of the napalm minigun's (Shared's NAPALM_MG_BLASTS), thinned so a stream of them from
+-- every fighter at once stays cheap: all of it (the swell, the gobs, the smoke) for one every
+-- BLAST_FULL seconds and the fire alone for the ones between; a flash of light and a whoomph no
+-- more often than BLAST_LIGHT and BLAST_HEARD; and at most BED_LIT of the fires they leave carry
+-- a light of their own.
+local BLAST_FULL = 0.045
+local BLAST_LIGHT = 0.1
+local BLAST_HEARD = 0.14
+local BED_LIT = 6
+local BLAST_SWELL = { 0.6, 2.5, 0.3 } -- its swell of flame: studs out at first, at the last, seconds (the launcher's)
 local ROAR = { sound = "FlameLoop", volume = 0.3, speed = 0.9, far = 200 } -- (a napalm minigun firing)
 
 local player = Players.LocalPlayer
@@ -195,6 +214,30 @@ local function flames(a: Attachment, size: number, rate: number, wide: number): 
 	})
 end
 
+-- Flames off the whole of a bed (a part: server/Flame's own for a patch, so a fire of the napalm
+-- minigun's stands as wide as the launcher's).
+local function bedFlames(part: BasePart, rate: number, size: number, life: number): ParticleEmitter
+	return emitter(part, {
+		Texture = FIRE,
+		Color = blend(C.NapalmCore, C.Napalm, C.NapalmDeep),
+		Size = fade(size, size * 0.25),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(0.2, 0.1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Lifetime = NumberRange.new(life * 0.6, life),
+		Speed = NumberRange.new(2, 5),
+		SpreadAngle = Vector2.new(18, 18),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.new(0, 5, 0),
+		RotSpeed = NumberRange.new(-60, 60),
+		Rotation = NumberRange.new(0, 360),
+		Rate = rate,
+		Enabled = false,
+	})
+end
+
 local FLASH_MINE, FLASH_THEIRS = fade(0.42, 0), fade(1.4, 0) -- (a muzzle's flash: yours, anybody else's)
 
 -- The pooled things: made when there's none free, up to CAPS of each. (One with a trail is a
@@ -218,6 +261,75 @@ function MAKE.ember(s: any): any
 	local t = trail(p, 0.4, 0.14, blend(C.Napalm, C.NapalmDeep))
 	p.Parent = s.folder
 	return { part = p, trail = t }
+end
+
+-- A blast of the napalm minigun's in the air (Shared's NAPALM_MG_BLASTS): a ball of burning napalm
+-- wrapped in its own flames, as the launcher's glob is.
+function MAKE.glob(s: any): any
+	local p = newPart("Glob", Vector3.new(1.3, 1.3, 1.3), C.Napalm:Lerp(C.NapalmCore, 0.4), NEON, Enum.PartType.Ball)
+	local t = trail(p, 0.62, 0.16, blend(C.NapalmCore, C.Napalm, C.NapalmDeep))
+	local wrap = emitter(p, {
+		Texture = FIRE,
+		Color = blend(C.NapalmCore, C.Napalm),
+		Size = fade(2.1, 0.7),
+		Transparency = fade(0.15, 1),
+		Lifetime = NumberRange.new(0.1, 0.2),
+		Speed = NumberRange.new(0.5, 2),
+		SpreadAngle = Vector2.new(180, 180),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-200, 200),
+		LockedToPart = true,
+		Rate = 36,
+		Enabled = false,
+	})
+	p.Parent = s.folder
+	return { part = p, trail = t, wrap = wrap }
+end
+
+-- ...its swell of flame as it bursts...
+function MAKE.swell(s: any): any
+	local p = newPart("Swell", Vector3.one, C.Napalm, NEON, Enum.PartType.Ball)
+	p.Parent = s.folder
+	return p
+end
+
+-- ...and the fire it leaves: a bed the launcher's patch wide with flames off the whole of it, a
+-- few tall ones, embers, and a light over it (lit for BED_LIT of them at the most).
+function MAKE.bed(s: any): any
+	local p = newPart("FireBed", Vector3.new(3.2, 0.6, 3.2), Color3.new(), Enum.Material.SmoothPlastic)
+	p.Transparency = 1
+	local up = Instance.new("Attachment")
+	up.Position = Vector3.new(0, 2.5, 0)
+	up.Parent = p
+	local light = Instance.new("PointLight")
+	light.Color = C.Napalm
+	light.Range = 26
+	light.Brightness = 1.8
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = up
+	local bed = {
+		part = p,
+		light = light,
+		lit = false,
+		fire = bedFlames(p, 24, 2.4, 1.2),
+		tongues = bedFlames(p, 7, 3.6, 1.5),
+		sparks = emitter(p, {
+			Texture = SPARKLE,
+			Color = ColorSequence.new(C.NapalmCore),
+			Size = fade(0.16, 0.04),
+			Lifetime = NumberRange.new(1.2, 2.4),
+			Speed = NumberRange.new(3, 7),
+			SpreadAngle = Vector2.new(30, 30),
+			EmissionDirection = Enum.NormalId.Top,
+			Acceleration = Vector3.new(0, 2, 0),
+			Drag = 1,
+			Rate = 4,
+			Enabled = false,
+		}),
+	}
+	p.Parent = s.folder
+	return bed
 end
 
 function MAKE.shell(s: any): any
@@ -388,6 +500,54 @@ local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 			}
 		end,
 	},
+	-- (A blast of the napalm minigun's going off, Shared's NAPALM_MG_BLASTS: the launcher's burst.)
+	Blast = {
+		n = 12,
+		make = function(s: any): any
+			local a = pin(s, "NapalmBlast")
+			return {
+				att = a,
+				fire = emitter(a, {
+					Texture = FIRE,
+					Color = blend(C.NapalmCore, C.Napalm, C.NapalmDeep),
+					Size = fade(2.6, 0.5),
+					Transparency = fade(0.05, 1),
+					Lifetime = NumberRange.new(0.3, 0.7),
+					Speed = NumberRange.new(5, 12),
+					SpreadAngle = Vector2.new(75, 75),
+					Acceleration = Vector3.new(0, 9, 0),
+					Drag = 2.5,
+					RotSpeed = NumberRange.new(-120, 120),
+					Rotation = NumberRange.new(0, 360),
+				}),
+				-- (Burning gobs of it thrown out, falling back.)
+				gobs = emitter(a, {
+					Texture = FIRE,
+					Color = blend(C.Napalm, C.NapalmDeep),
+					Size = fade(0.8, 0.3),
+					Transparency = fade(0.1, 0.9),
+					Lifetime = NumberRange.new(0.6, 1.1),
+					Speed = NumberRange.new(12, 22),
+					SpreadAngle = Vector2.new(60, 60),
+					Acceleration = Vector3.new(0, -workspace.Gravity * 0.35, 0),
+					Drag = 0.6,
+				}),
+				smoke = emitter(a, {
+					Texture = SMOKE,
+					Color = ColorSequence.new(Color3.fromRGB(44, 40, 38)),
+					Size = fade(1.5, 5.5),
+					Transparency = fade(0.45, 1),
+					Lifetime = NumberRange.new(1.2, 2.2),
+					Speed = NumberRange.new(1.5, 4),
+					SpreadAngle = Vector2.new(50, 50),
+					Acceleration = Vector3.new(0, 3, 0),
+					Drag = 1.2,
+					LightEmission = 0,
+					LightInfluence = 1,
+				}),
+			}
+		end,
+	},
 	Flak = {
 		n = 6,
 		make = function(s: any): any
@@ -490,6 +650,10 @@ local function state(): any
 		roars = {}, -- a shooter (or "nobody") → { roar, last }
 		spins = {}, -- a shooter → { motor, angle, speed, last }
 		tracers = 0,
+		lit = 0, -- (how many of the napalm minigun's fires carry a light: BED_LIT at the most)
+		blastAt = -1, -- (when a blast last got all of its look, its light, its sound)
+		blastLit = -1,
+		blastHeard = -1,
 	}
 	return fx
 end
@@ -624,16 +788,29 @@ local function flash(s: any, at: Vector3, color: Color3, range: number, bright: 
 end
 
 -- A shell of light out from `at`: `r0` studs to `r1` over `life`, fading as it goes.
-local function ball(s: any, at: Vector3, color: Color3, r0: number, r1: number, life: number)
-	local p = take(s, "ball")
+-- (`pool`, `clear`: which pooled ball and how clear it is at first: a burst's shell of light, or
+-- "swell", a napalm blast's swell of flame.)
+local function ball(
+	s: any,
+	at: Vector3,
+	color: Color3,
+	r0: number,
+	r1: number,
+	life: number,
+	pool: string?,
+	clear: number?
+)
+	local from = pool or "ball"
+	local p = take(s, from)
 	if not p then
 		return
 	end
+	local c0 = clear or 0.1
 	p.Color = color
 	p.Size = Vector3.one * (r0 * 2)
-	p.Transparency = 0.1
+	p.Transparency = c0
 	p.CFrame = CFrame.new(at)
-	table.insert(s.balls, { part = p, t0 = os.clock(), life = life, r0 = r0, r1 = r1 })
+	table.insert(s.balls, { part = p, t0 = os.clock(), life = life, r0 = r0, r1 = r1, pool = from, clear = c0 })
 	wake()
 end
 
@@ -691,6 +868,9 @@ local function streak(
 		part.CFrame = rot + from
 		item.trail:Clear()
 		item.trail.Enabled = true
+		if item.wrap then
+			item.wrap.Enabled = true
+		end
 	end
 	table.insert(s.streaks, {
 		item = item,
@@ -838,6 +1018,25 @@ local function endPatch(s: any, id: number)
 		s.patches[id] = nil
 		k.patch.fire.Enabled = false
 		k.patch.sparks.Enabled = false
+		if k.pool == "bed" then
+			-- (A blast's fire, Shared's NAPALM_MG_BLASTS: its flames die away where they stand, and
+			-- the bed is taken up once they have.)
+			local bed = k.patch
+			bed.tongues.Enabled = false
+			if bed.lit then
+				bed.lit = false
+				bed.light.Enabled = false
+				s.lit -= 1
+			end
+			local folder = s.folder
+			task.delay(1.6, function()
+				if fx == s and folder.Parent then
+					bed.part.CFrame = AWAY
+					give(s, "bed", bed)
+				end
+			end)
+			return
+		end
 		give(s, "patch", k.patch)
 	end
 end
@@ -872,6 +1071,9 @@ function step(dt: number)
 			movedTo[n] = AWAY
 			if k.item ~= k.part then
 				k.item.trail.Enabled = false
+				if k.item.wrap then
+					k.item.wrap.Enabled = false
+				end
 			end
 			give(s, k.pool, k.item)
 			if k.land then
@@ -922,13 +1124,13 @@ function step(dt: number)
 		local a = (now - k.t0) / k.life
 		if a >= 1 then
 			k.part.CFrame = AWAY
-			give(s, "ball", k.part)
+			give(s, k.pool, k.part)
 			balls[i] = balls[#balls]
 			balls[#balls] = nil
 		else
 			local r = k.r0 + (k.r1 - k.r0) * (1 - (1 - a) * (1 - a))
 			k.part.Size = Vector3.one * (r * 2)
-			k.part.Transparency = 0.1 + 0.9 * a
+			k.part.Transparency = k.clear + (1 - k.clear) * a
 		end
 	end
 	local lights = s.lights
@@ -1058,6 +1260,31 @@ local function lick(s: any, at: Vector3)
 	r.fire:Emit(4)
 end
 
+-- ...or, with Shared's NAPALM_MG_BLASTS, a blast going off as the launcher's glob does: a swell
+-- of flame, fire, gobs of it thrown out and smoke, a flash and a whoomph (thinned: BLAST_FULL).
+local function burstAt(s: any, at: Vector3)
+	local now = os.clock()
+	local r = rig(s, "Blast")
+	r.att.WorldPosition = at
+	if now - s.blastAt < BLAST_FULL then
+		r.fire:Emit(5)
+		return
+	end
+	s.blastAt = now
+	r.fire:Emit(10)
+	r.gobs:Emit(5)
+	r.smoke:Emit(2)
+	ball(s, at, C.Napalm, BLAST_SWELL[1], BLAST_SWELL[2], BLAST_SWELL[3], "swell", 0.3)
+	if now - s.blastLit >= BLAST_LIGHT then
+		s.blastLit = now
+		flash(s, at, C.Napalm, 26, 4, 0.35)
+	end
+	if now - s.blastHeard >= BLAST_HEARD then
+		s.blastHeard = now
+		sound(s, "NapalmBurst", at)
+	end
+end
+
 -- Rounds drawn from a muzzle to where each ended (the scatter gun's, the napalm minigun's).
 local function onRounds(id: string, pool: string, tail: number, shooter: any, muzzle: any, ends: any, bodies: any)
 	if typeof(muzzle) ~= "Vector3" or type(ends) ~= "table" then
@@ -1083,7 +1310,7 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 			first = first or dir
 			local land = nil
 			if fiery then
-				land = if len < row.Range - 3 then lick else nil
+				land = if len >= row.Range - 3 then nil elseif row.Blast then burstAt else lick
 			elseif bit32.btest(flesh, bit32.lshift(1, i - 1)) then
 				land = sparkBody
 			elseif len < row.Range - 3 then
@@ -1223,7 +1450,24 @@ local function onPatch(id: any, at: any, seconds: any)
 	end
 	local s = state()
 	local k = s.patches[id]
-	if not k then
+	if not k and ROW.BrawlNapalm.Blast then
+		-- (A blast's fire, Shared's NAPALM_MG_BLASTS: a bed the launcher's patch wide.)
+		local bed = take(s, "bed")
+		if not bed then
+			return
+		end
+		bed.part.CFrame = CFrame.new(at + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
+		bed.fire.Enabled = true
+		bed.tongues.Enabled = true
+		bed.sparks.Enabled = true
+		if s.lit < BED_LIT then
+			s.lit += 1
+			bed.lit = true
+			bed.light.Enabled = true
+		end
+		k = { patch = bed, pool = "bed" }
+		s.patches[id] = k
+	elseif not k then
 		local p = take(s, "patch")
 		if not p then
 			return
@@ -1292,7 +1536,11 @@ function BrawlGuns.init(_ctx: any)
 		elseif what == "scatter" then
 			onRounds("BrawlScatter", "tracer", 8, a, b, c, d)
 		elseif what == "napalm" then
-			onRounds("BrawlNapalm", "ember", 3.2, a, b, c, d)
+			if ROW.BrawlNapalm.Blast then
+				onRounds("BrawlNapalm", "glob", 1.3, a, b, c, d) -- (Shared's NAPALM_MG_BLASTS)
+			else
+				onRounds("BrawlNapalm", "ember", 3.2, a, b, c, d)
+			end
 		elseif what == "nova" then
 			onNova(a, b, c, d)
 		elseif what == "spark" then
