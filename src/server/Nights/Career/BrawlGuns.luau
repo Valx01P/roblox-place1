@@ -49,6 +49,15 @@
 --                       is within the row's Width of that line, with no wall between. Two player
 --                       attributes say it's on and where it's pointed (Shared's LaserOn, LaserAt):
 --                       every client draws the beam from those.
+-- How far they reach (Shared's BRAWL_GUN_REACH, 2026-12-17, the owner: "stupid long range, like
+-- whole map range"): the town's playable box from corner to corner, measured here off the map's
+-- own Bounds whenever one is built (`measure`), set on the rows by Shared's `reach` and told to
+-- the clients on GameState. A far shot is one ray, not hundreds of short ones: a round and the
+-- beam always were; a nova's bolts are cast once each as before; a shell is cast once down its
+-- whole way when it's fired and stepped by arithmetic after that (the rivals it passes are found
+-- by their distance from each step's stretch, as they were); an orb flying straight is cast once
+-- down the rest of its way and again only when it has turned (one turning after someone takes
+-- its step's own short ray, as it always did).
 -- What's in the air or burning is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlGuns.Event; client Career/BrawlGuns draws
@@ -56,7 +65,8 @@
 --   "flak", id, shooter?, from, velocity, life        "flakEnd", id, at
 --   "scatter", shooter?, muzzle, { ends }, bodies (bit i-1: round i ended on someone)
 --   "napalm", shooter?, muzzle, { ends }, bodies      (the same, the napalm minigun's)
---   "nova", shooter?, centre, turn (CFrame), lengths (a buffer: a byte a bolt, half studs)
+--   "nova", shooter?, centre, turn (CFrame), lengths (a buffer: a byte a bolt, half studs; with
+--           Shared's BRAWL_GUN_REACH two bytes a bolt, whole studs)
 --   "spark", at                                        (a nova bolt struck someone there)
 --   "seek", id, shooter?, from, way, life, target?     "seekAim", id, at, way, target?
 --   "seekEnd", id, at, { where each arc went }
@@ -84,6 +94,7 @@ local B: any = Shared.Brawl or {}
 local ATTR: string = B.Attr or "Brawl"
 local GUN_FRAME = CFrame.Angles(-math.pi / 2, 0, 0) -- (server/Gun's: the gun's frame in the hand)
 local SEEK_GAP = 0.2 -- seconds between two looks for someone to turn after
+local SEEK_EVERY = 44 -- ...and (Shared's BRAWL_GUN_REACH: an orb far faster) the most studs it flies between two
 local AIM_AT = 120 -- studs down the aim that a shell or an orb leaves the muzzle towards
 local BODY_SLACK = 1.5 -- (Career/Brawl's: a body's middle may be this far past a burst's rim)
 local CAST_PASSES = 8
@@ -132,11 +143,24 @@ local storm = 0 -- (the debug command's run: a new one, or `stop`, ends the last
 local lastTrial: any = nil
 local lastBlast: any = nil -- (the debug command's: the napalm minigun's last blast)
 local tally: { [string]: number } = {}
+-- (The debug command's: the farthest each gun's shot has ended from where it left, and the farthest
+-- it has caught someone; and `tight`: its `fire` with no spread at all, to try a reach.)
+local farthest: { [string]: number } = {}
+local tight = false
+-- (...and what all this costs the server: the seconds spent in `step` and in each gun's shot.)
+local cost: { [string]: number } = {}
 
 -- Helpers ----------------------------------------------------------------------------------------------
 
 local function used(what: string, n: number?)
 	tally[what] = (tally[what] or 0) + (n or 1)
+end
+
+local function went(id: string, what: string, studs: number)
+	local key = id .. " " .. what
+	if studs > (farthest[key] or 0) then
+		farthest[key] = studs
+	end
 end
 
 -- Career/Brawl while a brawl is on.
@@ -200,7 +224,7 @@ local function leave(row: any, from: Vector3, look: Vector3): (Vector3, Vector3)
 	if walled(from, at) then
 		return from, look
 	end
-	return at, (from + look * AIM_AT - at).Unit
+	return at, (from + look * (row.AimAt or AIM_AT) - at).Unit
 end
 
 -- Who an event names as the shooter: the player; nil for the debug command's stand-in shooters.
@@ -288,10 +312,14 @@ local function rounds(
 	local ends = table.create(n)
 	local bodies = 0
 	for i = 1, n do
-		local dir = Gun.spread(look, row.Spread)
+		local dir = Gun.spread(look, if tight then 0 else row.Spread)
 		local hit = Gun.cast(player, from, dir * row.Range)
 		Gun.resolve(player, row, hit, dir, from, inRound, true)
 		ends[i] = if hit then hit.position else from + dir * row.Range
+		went(row.Id, "ended", (ends[i] - from).Magnitude)
+		if hit and hit.kind == "Player" then
+			went(row.Id, "caught", (ends[i] - from).Magnitude)
+		end
 		if hit and hit.kind ~= "World" and hit.kind ~= "Car" then
 			bodies += bit32.lshift(1, i - 1)
 		end
@@ -304,9 +332,13 @@ end
 
 -- The flak cannon ------------------------------------------------------------------------------------
 
-local function flakEnd(id: number, s: any, at: Vector3)
+local function flakEnd(id: number, s: any, at: Vector3, beside: boolean?)
 	shells[id] = nil
 	used("flak bursts")
+	went(s.row.Id, "ended", (at - s.start).Magnitude)
+	if beside then
+		went(s.row.Id, "caught", (at - s.start).Magnitude)
+	end
 	Net.Event:FireAllClients(EVENT, "flakEnd", id, at)
 	local Br = brawl()
 	if Br then
@@ -316,17 +348,27 @@ end
 
 local function flak(player: Player, row: any, from: Vector3, look: Vector3, as: any)
 	local start, way = leave(row, from, look)
-	way = Game.Gun.spread(way, row.Spread or 0)
+	way = Game.Gun.spread(way, if tight then 0 else row.Spread or 0)
 	seq += 1
-	shells[seq] = {
+	local shell: any = {
 		by = player,
 		row = row,
+		start = start,
 		pos = start,
 		vel = way * row.Speed,
 		die = os.clock() + row.Life,
 		job = job,
 	}
-	Clones.mark(shells[seq])
+	if row.Far then
+		-- (Shared's BRAWL_GUN_REACH: one ray down its whole way now, to the first wall: `left`
+		-- studs. From here on it's stepped by arithmetic. `leave` has just refreshed the walls.)
+		local r = workspace:Raycast(start, way * row.Range, wallParams)
+		shell.dir = way
+		shell.left = if r then (r.Position - start).Magnitude else row.Range
+		used("flak rays")
+	end
+	shells[seq] = shell
+	Clones.mark(shell)
 	used("flak shells")
 	Net.Event:FireAllClients(EVENT, "flak", seq, shown(as), start, way * row.Speed, row.Life)
 	arm()
@@ -456,7 +498,7 @@ local function napalmBlasts(
 	local Gun = Game.Gun
 	local ends = table.create(n)
 	for i = 1, n do
-		local dir = Gun.spread(look, row.Spread)
+		local dir = Gun.spread(look, if tight then 0 else row.Spread)
 		local hit = Gun.cast(player, from, dir * row.Range)
 		local stop = if hit then hit.position else from + dir * row.Range
 		local direct: any = nil
@@ -482,9 +524,12 @@ local function napalmBlasts(
 		end
 		if at then
 			used("napalm blasts")
-			blast(Br, player, row, at, direct)
+			if blast(Br, player, row, at, direct) > 0 then
+				went(row.Id, "caught", (at - from).Magnitude)
+			end
 		end
 		ends[i] = at or stop
+		went(row.Id, "ended", (ends[i] - from).Magnitude)
 	end
 	used("napalm rounds", n)
 	Net.Event:FireAllClients(EVENT, "napalm", shown(as), muzzleOf(row, from, look), ends, 0)
@@ -550,15 +595,23 @@ local function nova(player: Player, row: any, from: Vector3, as: any)
 	refreshWalls()
 	local dirs = table.create(n)
 	local lens = table.create(n)
-	local sent = buffer.create(n)
+	local far = row.Far == true -- (Shared's BRAWL_GUN_REACH: too long for a byte of half studs)
+	local sent = buffer.create(if far then n * 2 else n)
 	for i, line in lines do
 		local dir = turn:VectorToWorldSpace(line)
 		local r = workspace:Raycast(centre, dir * row.Reach, wallParams)
 		local len = if r then (r.Position - centre).Magnitude else row.Reach
-		local half = math.clamp(math.floor(len * 2 + 0.5), 0, 255)
-		buffer.writeu8(sent, i - 1, half)
+		if far then
+			local whole = math.clamp(math.floor(len + 0.5), 0, 65535)
+			buffer.writeu16(sent, (i - 1) * 2, whole)
+			lens[i] = whole
+		else
+			local half = math.clamp(math.floor(len * 2 + 0.5), 0, 255)
+			buffer.writeu8(sent, i - 1, half)
+			lens[i] = half / 2
+		end
 		dirs[i] = dir
-		lens[i] = half / 2
+		went(row.Id, "ended", lens[i])
 	end
 	seq += 1
 	novas[seq] = {
@@ -597,6 +650,7 @@ local function novaStep(Br: any, s: any, r0: number, r1: number)
 				if (rel - dir * t).Magnitude <= row.Touch then
 					s.struck[r.who] = true
 					used("nova bolts on someone")
+					went(row.Id, "caught", d)
 					Br.hit(s.by, r.who, row.Id)
 					Net.Event:FireAllClients(EVENT, "spark", r.root.Position)
 					break
@@ -643,6 +697,7 @@ local function seekEnd(id: number, o: any, at: Vector3)
 	orbs[id] = nil
 	used("seeker bursts")
 	local row = o.row
+	went(row.Id, "ended", (at - o.start).Magnitude)
 	local arcs: { Vector3 } = {}
 	local Br = brawl()
 	if Br then
@@ -660,6 +715,7 @@ local function seekEnd(id: number, o: any, at: Vector3)
 		Br.splash(o.by, row.Id, at, row.Radius)
 		if any then
 			used("seeker bursts on someone")
+			went(row.Id, "caught", (at - o.start).Magnitude)
 			local near = {}
 			for _, r in Br.rivals(o.by) do
 				local d = (r.root.Position - at).Magnitude
@@ -704,11 +760,12 @@ local function seeker(player: Player, row: any, from: Vector3, look: Vector3, as
 		by = player,
 		as = as,
 		row = row,
+		start = start,
 		pos = start,
 		dir = way,
 		die = os.clock() + row.Life,
 		target = nil :: BasePart?,
-		seekAt = os.clock() + SEEK_GAP,
+		seekAt = os.clock() + (if row.Far then math.min(SEEK_GAP, SEEK_EVERY / row.Speed) else SEEK_GAP),
 		job = job,
 	}
 	orbs[seq] = o
@@ -836,6 +893,7 @@ local function laserTick(Br: any, b: any, head: BasePart, now: number)
 	local len = (stop - from).Magnitude
 	b.ticks += 1
 	b.len, b.stop, b.on = len, stop, hit and hit.Instance
+	went(row.Id, "ended", len)
 	table.clear(b.touched)
 	local amount = (B.Hit and B.Hit[row.Id]) or 0
 	for _, r in Br.rivals(b.by) do
@@ -854,6 +912,7 @@ local function laserTick(Br: any, b: any, head: BasePart, now: number)
 					b.hits += 1
 					b.dealt += amount
 					used("laser ticks on someone")
+					went(row.Id, "caught", (at - from).Magnitude)
 				end
 				if #b.touched < 6 then
 					table.insert(b.touched, string.format("%s %.1f studs off its line", r.model.Name, off))
@@ -889,19 +948,39 @@ function step(dt: number)
 	end
 	local Gun = Game.Gun
 	local now = os.clock()
+	local air = 0
+	for _ in shells do
+		air += 1
+	end
+	for _ in orbs do
+		air += 1
+	end
+	for _ in novas do
+		air += 1
+	end
 	for id, s in shells do
 		if s.job ~= job or not s.by.Parent then
 			shells[id] = nil
 			Net.Event:FireAllClients(EVENT, "flakEnd", id, s.pos)
 			continue
 		end
-		local delta = s.vel * dt
-		local hit = if delta.Magnitude > 0.001 then Gun.cast(s.by, s.pos, delta, { passes = CAST_PASSES }) else nil
-		local stop = if hit then hit.position else s.pos + delta
-		local last = hit ~= nil or now >= s.die
+		local stop: Vector3
+		local last: boolean
+		if s.left then
+			-- (Shared's BRAWL_GUN_REACH: no ray. Its wall was found when it was fired.)
+			local go = math.min(s.row.Speed * dt, s.left)
+			s.left -= go
+			stop = s.pos + s.dir * go
+			last = s.left <= 0.01 or now >= s.die + 0.5
+		else
+			local delta = s.vel * dt
+			local hit = if delta.Magnitude > 0.001 then Gun.cast(s.by, s.pos, delta, { passes = CAST_PASSES }) else nil
+			stop = if hit then hit.position else s.pos + delta
+			last = hit ~= nil or now >= s.die
+		end
 		local near = fused(Br, s.by, s.pos, stop, s.row.Fuse, last)
 		if near or last then
-			Clones.run(s, flakEnd, id, s, near or stop)
+			Clones.run(s, flakEnd, id, s, near or stop, near ~= nil)
 		else
 			s.pos = stop
 		end
@@ -913,7 +992,7 @@ function step(dt: number)
 			continue
 		end
 		if now >= o.seekAt then
-			o.seekAt = now + SEEK_GAP
+			o.seekAt = now + (if o.row.Far then math.min(SEEK_GAP, SEEK_EVERY / o.row.Speed) else SEEK_GAP)
 			local was = o.target
 			seek(Br, o)
 			if o.target ~= was then
@@ -921,16 +1000,42 @@ function step(dt: number)
 			end
 		end
 		local target: BasePart? = o.target
+		local turning = false
 		if target and target.Parent then
 			local want = target.Position - o.pos
 			if want.Magnitude > 0.5 then
 				o.dir = BG.turn(o.dir, want.Unit, math.rad(o.row.Turn) * dt)
+				turning = true
 			end
 		end
 		local delta = o.dir * o.row.Speed * dt
-		local hit = if delta.Magnitude > 0.001 then Gun.cast(o.by, o.pos, delta, { passes = CAST_PASSES }) else nil
-		local stop = if hit then hit.position else o.pos + delta
-		local last = hit ~= nil or now >= o.die
+		local stop: Vector3
+		local last: boolean
+		if o.row.Far and not turning then
+			-- (Shared's BRAWL_GUN_REACH: flying straight. One ray down the rest of its way, to the
+			-- first wall, kept till it next turns.)
+			local go = delta.Magnitude
+			if not o.clear then
+				refreshWalls()
+				local rest = o.row.Speed * math.max(o.die - now, 0) + go
+				local r = workspace:Raycast(o.pos, o.dir * rest, wallParams)
+				o.clear = if r then (r.Position - o.pos).Magnitude else math.huge
+				used("seeker rays")
+			end
+			local struck = o.clear <= go
+			go = math.min(go, o.clear)
+			o.clear -= go
+			stop = o.pos + o.dir * go
+			last = struck or now >= o.die
+		else
+			o.clear = nil
+			local hit = if delta.Magnitude > 0.001 then Gun.cast(o.by, o.pos, delta, { passes = CAST_PASSES }) else nil
+			if o.row.Far then
+				used("seeker rays")
+			end
+			stop = if hit then hit.position else o.pos + delta
+			last = hit ~= nil or now >= o.die
+		end
 		local near = fused(Br, o.by, o.pos, stop, o.row.Fuse, last)
 		if near or last then
 			Clones.run(o, seekEnd, id, o, near or stop)
@@ -976,6 +1081,9 @@ function step(dt: number)
 			laserTick(Br, b, head, now)
 		end
 	end
+	cost.step = (cost.step or 0) + (os.clock() - now)
+	cost.steps = (cost.steps or 0) + 1
+	cost.air = math.max(cost.air or 0, air)
 	if
 		stepConn
 		and not next(shells)
@@ -997,6 +1105,7 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRo
 		return -- (they're the brawl's: with none on a click does nothing)
 	end
 	local who = if as == nil then Clones.as(player) else as -- (a clone ring's clone: a shooter of its own)
+	local t0 = os.clock()
 	if row.Id == "BrawlFlak" then
 		flak(player, row, from, look, who)
 	elseif row.Id == "BrawlScatter" then
@@ -1010,6 +1119,8 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRo
 	elseif row.Id == "BrawlLaser" then
 		laser(player, row, from, look, who)
 	end
+	cost[row.Id] = (cost[row.Id] or 0) + (os.clock() - t0)
+	cost[row.Id .. " shots"] = (cost[row.Id .. " shots"] or 0) + 1
 end
 
 -- "Drive" { career = "BrawlLaser", ... } from the client holding the super laser's button, while
@@ -1166,8 +1277,33 @@ local function publish()
 	end
 end
 
-function BrawlGuns.start(_out: any?)
+-- Shared's BRAWL_GUN_REACH: how far every gun reaches, off the map that stands: its playable box
+-- (the Neighborhood's Bounds) from corner to corner, floor to ceiling. Onto the rows here, and
+-- to every client (GameState: client Career/BrawlGuns sets its own rows by it).
+local mapBox: any = nil -- (the debug command's: what was measured)
+local function measure(out: any?)
+	if not BG.Far then
+		return
+	end
+	local b = if type(out) == "table" then out.Bounds else nil
+	if type(b) ~= "table" or typeof(b.min) ~= "Vector3" or typeof(b.max) ~= "Vector3" then
+		return
+	end
+	local studs = math.ceil((b.max - b.min).Magnitude)
+	if BG.reach(studs) then
+		mapBox = { min = b.min, max = b.max }
+		Net.gameState():SetAttribute(BG.ReachAttr, studs)
+	end
+end
+
+function BrawlGuns.start(out: any?)
 	drop()
+	measure(out)
+end
+
+-- (A new town built into the same `out`.)
+function BrawlGuns.rebuild(out: any?)
+	measure(out)
 end
 
 function BrawlGuns.clear()
@@ -1178,12 +1314,13 @@ function BrawlGuns.stop()
 	drop()
 end
 
-function BrawlGuns.init(game_: any, _out: any?, _ctx: any?)
+function BrawlGuns.init(game_: any, out: any?, _ctx: any?)
 	if inited or not BG.On then
 		return
 	end
 	inited = true
 	Game = game_
+	measure(out)
 	-- (What each takes off a rival: into the brawl's own table, by name, so Career/Brawl's shot,
 	-- hit and splash count them as they do every other weapon's.)
 	if B.Hit then
@@ -1223,9 +1360,20 @@ end
 --                                             or where they'll be when it gets there (lead 1). Then...
 --   night career brawlguns result             ...what it took off them: the total, and a second
 --   night career brawlguns stop               the storm or the trial over, everything in the air gone
---   night career brawlguns "fire <id> [seconds] [head]"   that gun held on the nearest stand-in where it
---                                             stands, at its own pace from your head, for `seconds` (2):
---                                             how far off it is, the shots, its health before and after
+--   night career brawlguns "fire <id> [seconds] [head|far] [tight]"   that gun held on the nearest stand-in
+--                                             (far: the farthest) where it stands, at its own pace from
+--                                             your head, for `seconds` (2): how far off it is, the shots,
+--                                             its health before and after. tight: with no spread at all
+--                                             (to try a reach: a cone thins out with distance)
+--   night career brawlguns cost               what they've cost the server since `cost reset`: the time in
+--                                             the step that flies and burns everything (a frame's, and the
+--                                             most shells, orbs and novas in the air at once) and in each
+--                                             gun's shot
+--   night career brawlguns reach              how far they reach (Shared's BRAWL_GUN_REACH): the map's box
+--                                             as measured, the reach that gave, what the clients were
+--                                             told, each gun's reach, speed and time in the air, the rays
+--                                             cast for what flies; and how fast each fires and what a hit
+--                                             takes (Shared's BRAWL_GUN_RATE)
 --   night career brawlguns laser              the super laser (Shared's BRAWL_SUPER_LASER): its numbers, every
 --                                             beam that's on (whose, how long, where it starts and ends,
 --                                             what its end is on, who is in it, what it has taken), the
@@ -1480,13 +1628,17 @@ local function debugTrial(player: Player, head: BasePart, words: { string }): st
 	return string.format("trial: %s at %d studs, %d studs/s, lead %.1f, for %ds", row.Id, dist, speed, lead, secs)
 end
 
--- The nearest stand-in to `head`: a fighter that isn't a player.
-local function debugTarget(Br: any, player: Player, head: BasePart): any?
+-- The nearest stand-in to `head` (`far`: the farthest): a fighter that isn't a player.
+local function debugTarget(Br: any, player: Player, head: BasePart, far: boolean?): any?
 	local target: any = nil
-	local best = math.huge
+	local best = if far then -1 else math.huge
 	for _, r in Br.rivals(player) do
 		local gap = (r.root.Position - head.Position).Magnitude
-		if typeof(r.who) == "Instance" and not r.who:IsA("Player") and gap < best then
+		if
+			typeof(r.who) == "Instance"
+			and not r.who:IsA("Player")
+			and ((far and gap > best) or (not far and gap < best))
+		then
 			target, best = r, gap
 		end
 	end
@@ -1504,7 +1656,8 @@ local function debugFire(player: Player, head: BasePart, words: { string }): any
 	if not Br or not row then
 		return "fire: needs a brawl and a gun's id (fire BrawlNapalm 2)"
 	end
-	local target = debugTarget(Br, player, head)
+	local target = debugTarget(Br, player, head, words[4] == "far")
+	local straight = words[5] == "tight"
 	local h = target and target.model:FindFirstChildOfClass("Humanoid")
 	if not target or not h then
 		return "fire: needs a stand-in (night career brawl standin)"
@@ -1526,8 +1679,10 @@ local function debugFire(player: Player, head: BasePart, words: { string }): any
 		while now - t0 < secs and now >= nextShot do
 			nextShot += row.Cooldown
 			local from = head.Position
+			tight = straight
 			local ok, err =
 				pcall(fire, player, row, from, (at.Position - from).Unit, true, math.max(1, row.Pellets or 1))
+			tight = false
 			if not ok then
 				warn("[Career/BrawlGuns] fire:", err)
 				storm += 1
@@ -1633,6 +1788,117 @@ local function debugBlast(): any
 	}
 end
 
+local function debugReach(): any
+	local function num(x: any): string
+		return if type(x) == "number" then string.format("%.4g", x) else tostring(x)
+	end
+	local guns = {}
+	local rates = {}
+	for _, row in ROWS do
+		local line: string
+		if row.Beam then
+			line = string.format("a beam %d studs long, at once", row.Range)
+		elseif row.Life then
+			line = string.format(
+				"flies %d studs: %d studs/s for %.2fs · leaves the muzzle for a point %d studs down the look",
+				math.floor(row.Speed * row.Life + 0.5),
+				row.Speed,
+				row.Life,
+				row.AimAt or AIM_AT
+			)
+		elseif row.Bolts then
+			line = string.format(
+				"bolts %d studs every way: %d studs/s, %.2fs to the end",
+				row.Reach,
+				row.Speed,
+				row.Reach / row.Speed
+			)
+		else
+			line = string.format(
+				"rounds %d studs, at once · drawn at %d studs/s%s",
+				row.Range,
+				row.RoundSpeed,
+				if row.RoundTime then string.format(", and never longer arriving than %.2fs", row.RoundTime) else ""
+			)
+		end
+		table.insert(guns, row.Id .. ": " .. line)
+		local hit = B.Hit and B.Hit[row.Id]
+		if row.Beam then
+			table.insert(
+				rates,
+				string.format(
+					"%s: a bite every %.3fs (%.1f a second) · %s a bite · %.1f a second on someone in it",
+					row.Id,
+					row.Tick,
+					1 / row.Tick,
+					num(hit),
+					(hit or 0) / row.Tick
+				)
+			)
+		else
+			local per = math.max(1, row.Pellets or 1)
+			table.insert(
+				rates,
+				string.format(
+					"%s: a shot every %.3fs (%.1f a second%s) · %s a hit%s · %.1f a second if every one lands",
+					row.Id,
+					row.Cooldown,
+					1 / row.Cooldown,
+					if per > 1
+						then string.format(", %d rounds each: %.0f rounds a second", per, per / row.Cooldown)
+						else "",
+					num(hit),
+					if B.Hit and B.Hit[row.Id .. "Rim"]
+						then string.format(" at its middle, %s at its rim", num(B.Hit[row.Id .. "Rim"]))
+						else "",
+					(hit or 0) * per / row.Cooldown
+				)
+			)
+		end
+	end
+	local map = "not measured: each gun's own"
+	if mapBox then
+		local size = mapBox.max - mapBox.min
+		map = string.format(
+			"%d × %d studs, %d tall: %d from corner to corner on the flat, %d with its height",
+			size.X,
+			size.Z,
+			size.Y,
+			math.floor(Vector3.new(size.X, 0, size.Z).Magnitude + 0.5),
+			math.ceil(size.Magnitude)
+		)
+	end
+	local far = {}
+	for _, row in ROWS do
+		table.insert(
+			far,
+			string.format(
+				"%s: a shot ended %s studs off, caught someone %s studs off",
+				row.Id,
+				num(math.floor((farthest[row.Id .. " ended"] or 0) + 0.5)),
+				num(math.floor((farthest[row.Id .. " caught"] or 0) + 0.5))
+			)
+		)
+	end
+	return {
+		Reach = BG.Far,
+		Farthest = far,
+		Map = map,
+		Studs = BG.reachNow() or "not set",
+		Clients = tostring(Net.gameState():GetAttribute(BG.ReachAttr)),
+		Guns = guns,
+		Rays = string.format(
+			"flak: %d shells, %d rays · seeker: %d orbs, %d rays",
+			tally["flak shells"] or 0,
+			tally["flak rays"] or 0,
+			tally["seeker orbs"] or 0,
+			tally["seeker rays"] or 0
+		),
+		Faster = BG.Faster,
+		Rates = rates,
+	}
+end
+
 local function debugLaser(): any
 	local row = BG.Row.BrawlLaser
 	if not row then
@@ -1710,6 +1976,36 @@ function BrawlGuns.debug(d: { [string]: any })
 			return debugBlast()
 		elseif cmd == "laser" then
 			return debugLaser()
+		elseif cmd == "reach" then
+			return debugReach()
+		elseif cmd == "cost" then
+			if words[2] == "reset" then
+				table.clear(cost)
+				return "cost: from now"
+			end
+			local shots = {}
+			for _, row in ROWS do
+				local n = cost[row.Id .. " shots"] or 0
+				table.insert(
+					shots,
+					string.format(
+						"%s: %d shots, %.1f microseconds each",
+						row.Id,
+						n,
+						if n > 0 then (cost[row.Id] or 0) / n * 1e6 else 0
+					)
+				)
+			end
+			local steps = cost.steps or 0
+			return {
+				Step = string.format(
+					"%d frames, %.3f ms each · %d in the air at the most",
+					steps,
+					if steps > 0 then (cost.step or 0) / steps * 1000 else 0,
+					cost.air or 0
+				),
+				Shots = shots,
+			}
 		elseif cmd == "storm" or cmd == "trial" or cmd == "fire" then
 			local c = player.Character
 			local head = c and c:FindFirstChild("Head")

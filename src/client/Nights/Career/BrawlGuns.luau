@@ -37,6 +37,10 @@
 --                           at }) and the moment it's up ({ off = true }). ANYBODY ELSE'S is drawn
 --                           from their gun as you see it towards the point the server has for it
 --                           (their attributes, Shared's LaserOn and LaserAt), swung smoothly to it.
+-- How far they reach is the server's measure of the town (Shared's BRAWL_GUN_REACH: the GameState
+-- attribute Shared's ReachAttr, set on the rows here by Shared's `reach`). A far round is drawn
+-- arriving no later than the row's RoundTime (faster, and its streak as much longer); a nova's
+-- bolts, a shell and an orb fly at the rows' own far greater speeds.
 -- Cheap by construction: everything seen or heard is one of a fixed number of instances made once
 -- and used again (CAPS below), parked far overhead between uses and moved in one
 -- workspace:BulkMoveTo a frame. With every pool in use a new effect is simply not drawn. Nothing is
@@ -65,20 +69,31 @@ local LATE = 0.6 -- seconds past its time a shell or an orb is kept for the serv
 local QUIET = 0.2 -- seconds after a napalm minigun's last tick that its roar stops and its barrels slow
 local SPIN = 30 -- radians a second its barrels turn at, firing
 local NOVA_CLEAR, NOVA_CLEAR_MINE = 3, 10 -- studs from a nova's middle that its bolts are first drawn: anybody's, yours
+-- Shared's BRAWL_GUN_REACH (every gun reaches across the town, and what flies is far faster):
+local NOVA_TAIL = if BG.Far then 50 else 5 -- studs long a nova's bolt is drawn (at ten times the speed, ten times as long)
+-- ...and the shell or the orb drawn here can be a frame or a hitch of the network behind the
+-- server's when its word comes that it has burst, which at these speeds is many studs short of
+-- where. So it flies on to there and bursts on arrival: when it's more than CATCH studs short,
+-- and less than CATCH_MOST seconds of flight (farther than that it's simply ended, as it always
+-- was).
+local CATCH, CATCH_MOST = 6, 0.4
 local NEON = Enum.Material.Neon
 local C = BG.Colors
 local ROW: { [string]: any } = BG.Row
 
+local MORE = BG.Far or BG.Faster < 1
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
 local CAPS: { [string]: number } = {
-	tracer = 128, -- the scatter gun's rounds in the air
-	bolt = 320, -- the nova's
+	-- (More of some with Shared's BRAWL_GUN_RATE or BRAWL_GUN_REACH, MORE: more are fired, and
+	-- what flies the whole town is in the air longer. Nothing is made till it's needed.)
+	tracer = if MORE then 192 else 128, -- the scatter gun's rounds in the air
+	bolt = if MORE then 640 else 320, -- the nova's
 	ember = 72, -- the napalm minigun's
 	glob = 40, -- ...and its blasts in the air (Shared's NAPALM_MG_BLASTS)
 	swell = 14, -- a blast's swell of flame
 	bed = 44, -- the fire a blast leaves, the launcher's patch wide (the server keeps to 10 a fighter)
-	shell = 20,
-	orb = 40,
+	shell = if MORE then 48 else 20,
+	orb = if MORE then 56 else 40,
 	ball = 10, -- a burst's shell of light
 	light = 10,
 	arc = 4,
@@ -1034,6 +1049,10 @@ local function streak(
 	end
 	local part: BasePart = if typeof(item) == "Instance" then item else item.part
 	local rot = facing(dir)
+	if BG.Far and typeof(item) == "Instance" and math.abs(part.Size.Z - tail) > 0.01 then
+		-- (Shared's BRAWL_GUN_REACH: a bare streak is as long as it's drawn fast.)
+		part.Size = Vector3.new(part.Size.X, part.Size.Y, tail)
+	end
 	if typeof(item) ~= "Instance" then
 		part.CFrame = rot + from
 		item.trail:Clear()
@@ -1616,6 +1635,39 @@ end
 
 -- Every frame, while there's anything -------------------------------------------------------------
 
+-- A shell's burst, and an orb's with its arcs on to whoever it jumped to.
+local function flakBurst(s: any, at: Vector3)
+	local row = ROW.BrawlFlak
+	local r = rig(s, "Flak")
+	r.att.WorldPosition = at
+	r.smoke:Emit(6)
+	r.fire:Emit(5)
+	r.shrapnel:Emit(18)
+	ball(s, at, C.Flak, 1.5, row.Radius * 0.85, 0.26)
+	flash(s, at, C.Flak, 36, 6, 0.22)
+	sound(s, "FlakBurst", at)
+end
+
+local function seekBurst(s: any, at: Vector3, arcs: any)
+	local row = ROW.BrawlSeeker
+	local r = rig(s, "Seek")
+	r.att.WorldPosition = at
+	r.ring:Emit(18)
+	r.core:Emit(3)
+	ball(s, at, C.Seeker, 1, row.Radius, 0.24)
+	flash(s, at, C.Seeker, 26, 5, 0.2)
+	sound(s, "SeekBurst", at)
+	if type(arcs) == "table" then
+		for i, to in arcs do
+			if i > CAPS.arc or typeof(to) ~= "Vector3" then
+				break
+			end
+			arc(s, at, to)
+			spark(s, to, C.Seeker, 10)
+		end
+	end
+end
+
 function step(dt: number)
 	local s = fx
 	if not s then
@@ -1652,7 +1704,10 @@ function step(dt: number)
 	end
 	for id, k in s.shells do
 		local t = now - k.t0
-		if t > k.life + LATE then
+		if k.endLen and k.vel.Magnitude * t >= k.endLen then
+			endShell(s, id) -- (CATCH: it has got to where the server burst it)
+			flakBurst(s, k.endAt)
+		elseif t > k.life + LATE then
 			endShell(s, id)
 		else
 			n += 1
@@ -1661,7 +1716,20 @@ function step(dt: number)
 		end
 	end
 	for id, k in s.orbs do
-		if now - k.t0 > k.life + LATE then
+		if k.endAt then
+			-- (CATCH: straight to where the server burst it, and its burst on arrival.)
+			local to = k.endAt - k.pos
+			local go = k.speed * dt
+			if to.Magnitude <= go then
+				endOrb(s, id)
+				seekBurst(s, k.endAt, k.endArcs)
+			else
+				k.pos += to.Unit * go
+				n += 1
+				movedParts[n] = k.orb.part
+				movedTo[n] = CFrame.new(k.pos)
+			end
+		elseif now - k.t0 > k.life + LATE then
 			endOrb(s, id)
 		else
 			local target: BasePart? = k.target
@@ -1796,16 +1864,19 @@ local function onFlakEnd(id: any, at: any)
 		return
 	end
 	local s = state()
+	local k = s.shells[id]
+	if BG.Far and k and not k.endLen then
+		local speed = k.vel.Magnitude
+		local gone = speed * math.min(os.clock() - k.t0, k.life)
+		local full = if speed > 1 then (at - k.from):Dot(k.vel) / speed else 0
+		if full - gone > CATCH and full - gone < speed * CATCH_MOST then
+			k.endLen, k.endAt = full, at
+			k.life = math.max(k.life, full / speed)
+			return
+		end
+	end
 	endShell(s, id)
-	local row = ROW.BrawlFlak
-	local r = rig(s, "Flak")
-	r.att.WorldPosition = at
-	r.smoke:Emit(6)
-	r.fire:Emit(5)
-	r.shrapnel:Emit(18)
-	ball(s, at, C.Flak, 1.5, row.Radius * 0.85, 0.26)
-	flash(s, at, C.Flak, 36, 6, 0.22)
-	sound(s, "FlakBurst", at)
+	flakBurst(s, at)
 end
 
 -- Where a round of the scatter gun's ended: a spark, hot if it was on someone.
@@ -1872,6 +1943,14 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 		if len > 2 then
 			local dir = d / len
 			first = first or dir
+			-- (Shared's BRAWL_GUN_REACH: a far one is drawn faster, to arrive no later than
+			-- the row's RoundTime, and a bare streak as much longer.)
+			local speed = row.RoundSpeed
+			local long = tail
+			if row.RoundTime and len > speed * row.RoundTime then
+				speed = len / row.RoundTime
+				long = tail * speed / row.RoundSpeed
+			end
 			local land = nil
 			if fiery then
 				land = if len >= row.Range - 3 then nil elseif row.Blast then burstAt else lick
@@ -1880,7 +1959,7 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 			elseif len < row.Range - 3 then
 				land = sparkWall
 			end
-			local p = streak(s, pool, from, dir, len, row.RoundSpeed, tail, land)
+			local p = streak(s, pool, from, dir, len, speed, long, land)
 			if not p then
 				break
 			end
@@ -1899,7 +1978,13 @@ end
 local function onNova(shooter: any, centre: any, turn: any, lens: any)
 	local row = ROW.BrawlNova
 	local n = row.Bolts
-	if typeof(centre) ~= "Vector3" or typeof(turn) ~= "CFrame" or typeof(lens) ~= "buffer" or buffer.len(lens) < n then
+	local far = row.Far == true -- (Shared's BRAWL_GUN_REACH: two bytes a bolt, whole studs)
+	if
+		typeof(centre) ~= "Vector3"
+		or typeof(turn) ~= "CFrame"
+		or typeof(lens) ~= "buffer"
+		or buffer.len(lens) < (if far then n * 2 else n)
+	then
 		return
 	end
 	local s = state()
@@ -1924,7 +2009,7 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 		spark(s2, at, C.NovaGlow, 5)
 	end
 	for i = 1, n do
-		local len = buffer.readu8(lens, i - 1) / 2
+		local len = if far then buffer.readu16(lens, (i - 1) * 2) else buffer.readu8(lens, i - 1) / 2
 		if len > clear + 2 then
 			-- (One that stopped on a wall sparks there: ten of them at the most.)
 			local land = nil
@@ -1933,7 +2018,7 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 				land = wall
 			end
 			local dir = turn:VectorToWorldSpace(lines[i])
-			if not streak(s, "bolt", centre + dir * clear, dir, len - clear, row.Speed, 5, land) then
+			if not streak(s, "bolt", centre + dir * clear, dir, len - clear, row.Speed, NOVA_TAIL, land) then
 				break
 			end
 		end
@@ -1988,24 +2073,16 @@ local function onSeekEnd(id: any, at: any, arcs: any)
 		return
 	end
 	local s = state()
-	endOrb(s, id)
-	local row = ROW.BrawlSeeker
-	local r = rig(s, "Seek")
-	r.att.WorldPosition = at
-	r.ring:Emit(18)
-	r.core:Emit(3)
-	ball(s, at, C.Seeker, 1, row.Radius, 0.24)
-	flash(s, at, C.Seeker, 26, 5, 0.2)
-	sound(s, "SeekBurst", at)
-	if type(arcs) == "table" then
-		for i, to in arcs do
-			if i > CAPS.arc or typeof(to) ~= "Vector3" then
-				break
-			end
-			arc(s, at, to)
-			spark(s, to, C.Seeker, 10)
+	local k = s.orbs[id]
+	if BG.Far and k and not k.endAt then
+		local gap = (at - k.pos).Magnitude
+		if gap > CATCH and gap < k.speed * CATCH_MOST then
+			k.endAt, k.endArcs = at, arcs
+			return
 		end
 	end
+	endOrb(s, id)
+	seekBurst(s, at, arcs)
 end
 
 local function onPatch(id: any, at: any, seconds: any)
@@ -2095,6 +2172,14 @@ function BrawlGuns.init(context: any)
 	end
 	inited = true
 	ctx = context
+	if BG.Far then
+		-- (Shared's BRAWL_GUN_REACH: how far every gun reaches, as the server measured the town.)
+		local function far()
+			BG.reach(gs:GetAttribute(BG.ReachAttr))
+		end
+		far()
+		gs:GetAttributeChangedSignal(BG.ReachAttr):Connect(far)
+	end
 	if BG.SuperLaser then
 		local function watch(p: Player)
 			p:GetAttributeChangedSignal(BG.LaserOn):Connect(function()

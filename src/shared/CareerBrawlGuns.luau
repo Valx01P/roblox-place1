@@ -36,6 +36,28 @@ local NAPALM_MG_BLASTS = true
 -- `false`: no such gun: no row, no hotbar square, nothing lent, nothing fired or drawn.
 local BRAWL_SUPER_LASER = true
 
+-- 2026-12-17, the owner: "i feel like all the weapons we made for the brawl mode should also have
+-- much longer range", and then: "stupid long range, like whole map range". Every one of them
+-- reaches right across the town: its reach is the playable box's own diagonal, corner to corner
+-- and floor to ceiling, measured off the map that stands (server Career/BrawlGuns reads the
+-- Neighborhood's Bounds and calls `setReach` below; it tells the clients on GameState, ReachAttr, and
+-- client Career/BrawlGuns calls it too), not a number written here. What would end a shot short
+-- of that keeps up (FAR below, laid over the rows): what flies, flies fast enough to cross the
+-- town in a second or two and stays in the air for as long as that takes; a round is drawn
+-- arriving no later than it did at its old full range.
+-- `false`: every reach, speed and time in the air exactly as it was (the rows as written below),
+-- and the server and the clients step and draw them as they did.
+local BRAWL_GUN_REACH = true
+
+-- 2026-12-17, the owner: "i'd also prefer faster fire rate on all of them". Each fires two thirds
+-- again as fast: the gap between two shots (its Cooldown; the super laser's Tick, its beam's bite)
+-- is FASTER of what it was. So that what a gun takes off someone in a second is what it was, each
+-- hit's share (Hit below) is FASTER of what it was too; the fire the napalm leaves is the brawl's
+-- own and isn't touched.
+-- `false`: every Cooldown, the laser's Tick and every share exactly as written below.
+local BRAWL_GUN_RATE = true
+local FASTER = 0.6
+
 -- Where they live:
 --   • Rows below, as Config.Guns' (the fields server/Gun.use, client/Gun.fire, client/Avatar and
 --     UI/Hotbar read). Shared.Config adds each to Config.Guns, Config.Items and the end of
@@ -258,6 +280,7 @@ local ROWS: { any } = {
 -- What a hit takes off a rival's 100 (Shared.Nights.Career's Brawl.Hit: server Career/BrawlGuns
 -- adds these to it by name, so Career/Brawl's own shot, hit and splash count them). The napalm's
 -- fire is the brawl's own "Fire" (5 a quarter second), as every other fire there.
+-- (As written, at each gun's rate as written. With BRAWL_GUN_RATE each is FASTER of this, below.)
 local HIT: { [string]: number } = {
 	BrawlFlak = 24, -- a shell's burst at its middle (five a second)...
 	BrawlFlakRim = 8, -- ...and at its rim
@@ -365,6 +388,88 @@ if BRAWL_AIR_GUNS and NAPALM_MG_BLASTS then
 	HIT.BrawlNapalm = NAPALM_BLAST_HIT
 end
 
+-- BRAWL_GUN_RATE: every gap and every share, FASTER of itself. (The laser's Cooldown is only how
+-- often a held button says it's still down: its Tick is what bites.)
+if BRAWL_AIR_GUNS and BRAWL_GUN_RATE then
+	for _, row in ROWS do
+		if row.Beam then
+			row.Tick *= FASTER
+		else
+			row.Cooldown *= FASTER
+		end
+	end
+	for name, amount in HIT do
+		HIT[name] = amount * FASTER
+	end
+end
+
+-- BRAWL_GUN_REACH: what's laid over each row. `Far` marks it (the server's and the clients' own
+-- ways of stepping and drawing a far shot go by it). How far each reaches isn't here: `setReach`
+-- below sets it from the map. Until that's known each flies as far as it did (Life: its old
+-- distance at its new speed).
+--   the flak cannon     Speed 420 → 1400 studs/s
+--   the nova            Speed 200 → 2000 studs/s
+--   the seeker          Speed 220 → 900 studs/s, and Turn with it (240 → 980 degrees a second: the
+--                       same circle it can turn in, 52 studs round)
+--   the scatter gun, the napalm minigun   RoundTime: the most seconds a round is drawn taking to
+--                       arrive (what it took to its old full range); a farther one is drawn faster
+local FAR: { [string]: any } = {
+	BrawlFlak = { Far = true, Speed = 1400, Life = 420 * 0.7 / 1400 },
+	BrawlScatter = { Far = true, RoundTime = 200 / 700 },
+	BrawlNova = { Far = true, Speed = 2000 },
+	BrawlSeeker = { Far = true, Speed = 900, Turn = 980, Life = 220 * 2.2 / 900 },
+	BrawlNapalm = { Far = true, RoundTime = 170 / 420 },
+	BrawlLaser = { Far = true },
+}
+local FAR_ON = BRAWL_AIR_GUNS and BRAWL_GUN_REACH
+if FAR_ON then
+	for _, row in ROWS do
+		for k, v in FAR[row.Id] or {} do
+			row[k] = v
+		end
+	end
+end
+
+-- No more of a fighter's orbs go out early than did: as many may be in the air at once (Live) as
+-- are fired in the time one flies, whatever the two switches have made of those.
+local function live(row: any)
+	if row.Live and row.Life then
+		row.Live0 = row.Live0 or row.Live
+		row.Live = math.max(row.Live0, math.ceil(row.Life / row.Cooldown))
+	end
+end
+if BRAWL_AIR_GUNS and (BRAWL_GUN_REACH or BRAWL_GUN_RATE) then
+	for _, row in ROWS do
+		live(row)
+	end
+end
+
+-- BRAWL_GUN_REACH: every gun reaches `studs` (the town's playable box, corner to corner). Called
+-- with the map's own measure by the server and by every client: a round's Range, the laser's, how
+-- far a nova's bolts go (Reach), how long a shell or an orb stays in the air (Life: as long as it
+-- takes at its Speed), and how far down the aim one of those is pointed from the muzzle (AimAt:
+-- half way, so it's never farther off the crosshair's line than the muzzle is from the eye).
+-- False (and nothing changed) with the switch off or for a measure that isn't one.
+local reachNow: number? = nil
+local function setReach(studs: any): boolean
+	if not FAR_ON or type(studs) ~= "number" or not (studs >= 100 and studs <= 20000) then
+		return false
+	end
+	reachNow = studs
+	for _, row in ROWS do
+		row.Range = studs
+		if row.Reach then
+			row.Reach = studs
+		end
+		if row.Life then
+			row.Life = studs / row.Speed
+			row.AimAt = studs / 2
+			live(row)
+		end
+	end
+	return true
+end
+
 local byId: { [string]: any } = {}
 if BRAWL_AIR_GUNS then
 	for _, row in ROWS do
@@ -464,6 +569,15 @@ return {
 	beamEnd = beamEnd,
 	beamNear = beamNear,
 	NapalmBlasts = BRAWL_AIR_GUNS and NAPALM_MG_BLASTS, -- (the napalm minigun's rounds are blasts)
+	-- BRAWL_GUN_REACH: on; `reach(studs)` sets every gun's from the map's measure; what it was
+	-- last given (nil: not yet); and the GameState attribute the server tells the clients it on.
+	Far = FAR_ON,
+	reach = setReach,
+	reachNow = function(): number?
+		return reachNow
+	end,
+	ReachAttr = "BrawlGunReach",
+	Faster = if BRAWL_AIR_GUNS and BRAWL_GUN_RATE then FASTER else 1, -- (BRAWL_GUN_RATE: × every gap and share)
 	Rows = if BRAWL_AIR_GUNS then ROWS else {},
 	Row = byId, -- (by id; empty with the switch off)
 	Hit = if BRAWL_AIR_GUNS then HIT else {},
