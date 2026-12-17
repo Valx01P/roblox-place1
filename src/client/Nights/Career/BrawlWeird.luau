@@ -5,7 +5,8 @@
 --   • Your click (client/Gun's Gun.onArsenalFor, after it has sent the shot): the muzzle's flash,
 --     the shot's sound and the kick at once, for the three that fire as fast as they're clicked
 --     (the swerve gun, the ricochet laser, the popper). Those with a pace of their own (a row's
---     Pace) flash when the server says the shot went: it alone knows which click that was.
+--     Pace) or a charge (its Charge) flash when the server says the shot went: it alone knows
+--     which click that was.
 --   • What flies is drawn off the server's word (kind Shared.CareerBrawlWeird.Event; listed in
 --     server Career/BrawlWeird), yours as everybody's, so it is seen where it truly went.
 --   • Where a shot leaves from. 2026-12-17, the owner: "when im flying super fast, sometimes my
@@ -41,6 +42,15 @@
 --                           client share), a fan of light behind each beam as it sweeps
 --       the homing launcher amber: a rocket on a tongue of flame, a long ribbon of pale smoke
 --                           behind it that shows every turn it made, a blast where it bursts
+--       the plasma bomb     indigo round hot pink: plasma gathering at the muzzle for the five
+--                           seconds of the charge, sparks drawn into it, a hum that climbs; a giant
+--                           ball that flies out, hovers and bursts; four dozen small ones thrown
+--                           out of the burst to hang through that sky, each a shell of light and a
+--                           crack when it goes off, the waves rippling out from the middle by the
+--                           very sum the server tests (Shared's fieldAt, on the clock the server
+--                           and every client share)
+--   • Your own charge on your own screen: a bar under the crosshair that fills over the five
+--     seconds, says so if the charge is lost, and counts down the wait before the next.
 --   • The second input (the popper's orbs burst, the cube gun's cubes spin): the keys in Shared's
 --     Pop, bound only while one of those two is in your hand in a brawl; a press asks the server.
 --     Its line in the list of controls (UI/KeyList) is Shared's KeyRow, shown only while a brawl
@@ -78,6 +88,7 @@ local CYL = Enum.PartType.Cylinder
 local AXES = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
 local STREAK_LONG = 22 -- studs: one of the geyser's rounds
 local SHARD_LONG = 12 -- ...and one of a fuse orb's shots
+local METER = "BrawlWeirdCharge" -- (the ScreenGui: your own charge)
 local RING_HANDLE = 4 / 3 -- a half circle as one curve: its two handles this many radii long
 local RING_SEGMENTS = 24
 local POP_ACTION = "BrawlWeirdPop"
@@ -99,7 +110,10 @@ local CAPS: { [string]: number } = {
 	streak = 880, -- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter)
 	shard = 440, -- a fuse orb's shots (36 an orb)
 	fuse = 16, -- (4 a fighter)
-	ball = 64, -- a burst's shell of light
+	plasma = 8, -- the plasma bomb's giant ball (2 a fighter)
+	bomb = 780, -- ...and its small ones (64 a field, 3 fields a fighter)
+	charge = 6, -- a plasma bomb charging at a muzzle
+	ball = 120, -- a burst's shell of light
 	light = 14,
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
@@ -133,6 +147,12 @@ local VOICES: { [string]: any } = {
 	RocketFire = { sound = "FlameLoop", n = 4, volume = 0.3, low = 1.3, high = 1.5, cut = 0.6, far = 260 },
 	RocketOut = { sound = "Swing", n = 3, volume = 0.24, low = 0.55, high = 0.65, far = 220 },
 	RocketBlast = { sound = "CareerBlast", n = 5, volume = 0.3, low = 1.25, high = 1.5, far = 420 },
+	PlasmaFire = { sound = "PistolShot", n = 2, volume = 0.32, low = 0.32, high = 0.38, cut = 2.2, far = 420 },
+	PlasmaOut = { sound = "Swing", n = 2, volume = 0.4, low = 0.3, high = 0.36, far = 320 },
+	PlasmaTick = { sound = "TeslaCrack", n = 3, volume = 0.24, low = 1, high = 1, far = 420 },
+	PlasmaBlow = { sound = "CareerBlast", n = 3, volume = 0.55, low = 0.5, high = 0.6, far = 1400 },
+	PlasmaPop = { sound = "CareerBlast", n = 6, volume = 0.2, low = 1.7, high = 2.3, far = 460 },
+	PlasmaLost = { sound = "Click", n = 2, volume = 0.22, low = 0.5, high = 0.6, far = 140 },
 }
 -- A muzzle's flash by gun: its colour, how many sparks, the light's reach and level and how long,
 -- and what's heard.
@@ -149,6 +169,7 @@ local SHOTS: { [string]: any } = {
 	BrawlCube = { C.Cube, 8, 14, 3.5, 0.08, { "CubeFire" } },
 	BrawlTri = { C.Tri, 6, 12, 3, 0.06, { "TriFire" } },
 	BrawlRocket = { C.Rocket, 9, 16, 4, 0.1, { "RocketFire", "RocketOut" } },
+	BrawlPlasma = { C.PlasmaCore, 14, 26, 6, 0.2, { "PlasmaFire", "PlasmaOut" } },
 }
 
 local player = Players.LocalPlayer
@@ -436,6 +457,96 @@ function MAKE.fuse(s: any): any
 	return { core = core, shell = shell, halo = halo, light = light, motes = motes }
 end
 
+-- The plasma bomb's giant ball: the fuse orb's parts in plasma's colours, with more coming off it.
+function MAKE.plasma(s: any): any
+	local core = newPart("PlasmaCore", Vector3.one, C.PlasmaHot, NEON, BALL)
+	local shell = newPart("PlasmaShell", Vector3.one, C.Plasma, NEON, BALL)
+	shell.Transparency = 0.5
+	local halo = newPart("PlasmaHalo", Vector3.one, C.PlasmaCore, Enum.Material.ForceField, BALL)
+	local light = Instance.new("PointLight")
+	light.Color = C.Plasma
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = core
+	local motes = emitter(core, {
+		Texture = SPARKLE,
+		Color = ColorSequence.new(C.PlasmaCore, C.Plasma),
+		Size = fade(3.4, 0),
+		Lifetime = NumberRange.new(0.5, 1),
+		Speed = NumberRange.new(18, 44),
+		SpreadAngle = Vector2.new(180, 180),
+		Rate = 44,
+		Enabled = false,
+	})
+	for _, p in { core, shell, halo } do
+		p.Parent = s.folder
+	end
+	return { core = core, shell = shell, halo = halo, light = light, motes = motes }
+end
+
+-- One of its small bombs: a hot pink ball in a shimmer of indigo, a ribbon behind it while it's
+-- thrown.
+function MAKE.bomb(s: any): any
+	local row = ROW.BrawlPlasma
+	local wide: number = if row then row.BombSize else 7
+	local p = newPart("PlasmaBomb", Vector3.one * wide, C.PlasmaCore, NEON, BALL)
+	local t = trail(p, Vector3.yAxis, wide * 0.4, 0.35, ColorSequence.new(C.PlasmaCore, C.Plasma))
+	local glow = emitter(p, {
+		Texture = SPARKLE,
+		Color = ColorSequence.new(C.Plasma, C.PlasmaCore),
+		Size = fade(wide * 2.2, 0),
+		Lifetime = NumberRange.new(0.5, 0.9),
+		Speed = NumberRange.new(0, 2),
+		SpreadAngle = Vector2.new(180, 180),
+		Rotation = NumberRange.new(0, 360),
+		LightEmission = 0.7,
+		LockedToPart = true,
+		Rate = 5,
+		Enabled = false,
+	})
+	p.Parent = s.folder
+	return { part = p, trail = t, glow = glow }
+end
+
+-- A plasma bomb charging at a muzzle: a ball that grows, sparks drawn into it from all round (an
+-- unseen shell they start on), a light, and the hum (the Tesla gun's coil, climbing).
+local PULL = fade(1.3, 0.3) -- (the sparks' size; your own charge's, by your eye)
+local PULL_MINE = fade(0.3, 0.08)
+function MAKE.charge(s: any): any
+	local core = newPart("Charge", Vector3.one, C.PlasmaCore, NEON, BALL)
+	local shell = newPart("ChargeShell", Vector3.one * 10, C.Plasma, NEON, BALL)
+	shell.Transparency = 1
+	local pull = emitter(shell, {
+		Texture = SPARKLE,
+		Color = ColorSequence.new(C.Plasma, C.PlasmaCore),
+		Size = PULL,
+		Lifetime = NumberRange.new(0.36, 0.4),
+		Speed = NumberRange.new(12, 12),
+		Shape = Enum.ParticleEmitterShape.Sphere,
+		ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+		LockedToPart = true,
+		Enabled = false,
+	})
+	local light = Instance.new("PointLight")
+	light.Color = C.Plasma
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = core
+	local hum = Instance.new("Sound")
+	hum.Name = "ChargeHum"
+	hum.SoundId = if typeof(Sounds.TeslaHum) == "string" then Sounds.TeslaHum else ""
+	hum.Looped = true
+	hum.Volume = 0.1
+	hum.RollOffMode = Enum.RollOffMode.InverseTapered
+	hum.RollOffMinDistance = 12
+	hum.RollOffMaxDistance = 300
+	hum.Parent = core
+	core.Parent = s.folder
+	shell.Parent = s.folder
+	return { core = core, shell = shell, pull = pull, light = light, hum = hum }
+end
+
 -- A ring: a hub (its face square to its way) with a mark either side of it, and between the two
 -- marks a half circle over and a half circle under, twice: a white-hot core in a thick tube. Its
 -- size is set by `ringShape`.
@@ -718,6 +829,13 @@ local function state(): any
 		fuses = {},
 		rings = {},
 		cubes = {},
+		fields = {}, -- the plasma bombs' small ones, by their giant ball's id
+		charges = {}, -- plasma bombs charging, by the server's id
+		mine = nil, -- (your own charge's id)
+		readyAt = nil, -- (the shared clock's time your next charge can begin)
+		waitFor = 1,
+		lostAt = nil,
+		meter = nil, -- (the bar on your screen)
 		cubeLights = 0,
 		frame = 0,
 		streaks = {},
@@ -739,6 +857,9 @@ local function shut()
 	fx = nil
 	if s then
 		s.folder:Destroy()
+		if s.meter then
+			s.meter.gui:Destroy()
+		end
 	end
 end
 
@@ -1006,7 +1127,7 @@ local function went(s: any, id: string, shooter: any, start: Vector3, dir: Vecto
 	local row = ROW[id]
 	if shooter ~= player then
 		shotFx(s, id, start, dir, shooter)
-	elseif row and row.Pace then
+	elseif row and (row.Pace or row.Charge) then
 		shotFx(s, id, start, dir, shooter)
 		Gun.kick(row)
 	end
@@ -1094,7 +1215,7 @@ local function endFuse(s: any, id: number)
 		for _, p in { f.core, f.shell, f.halo } do
 			p.CFrame = AWAY
 		end
-		give(s, "fuse", f)
+		give(s, k.pool, f)
 	end
 end
 
@@ -1228,6 +1349,166 @@ local function triShape(item: any, row: any, dist: number)
 	end
 end
 
+-- The plasma bomb ---------------------------------------------------------------------------------
+
+-- A small bomb going off at `at`: a shell of light out to its blast's reach, sparks, and (`loud`)
+-- a flash and its crack.
+local function plasmaPop(s: any, row: any, at: Vector3, loud: boolean)
+	local r = rig(s, "Burst")
+	r.att.WorldPosition = at
+	r.ring.Color = ColorSequence.new(C.PlasmaHot, C.PlasmaCore)
+	r.core.Color = ColorSequence.new(C.PlasmaHot)
+	r.ring:Emit(9)
+	r.core:Emit(1)
+	ball(s, at, C.Plasma, row.BombRadius * 0.25, row.BombRadius, 0.3, 0.3)
+	if loud then
+		ball(s, at, C.PlasmaCore, row.BombRadius * 0.1, row.BombRadius * 0.5, 0.22, 0.1)
+		flash(s, at, C.PlasmaCore, 50, 5, 0.2)
+		sound(s, "PlasmaPop", at)
+	end
+end
+
+-- Small bomb `i` of field `f` goes off at `at` on the shared clock: seen and heard, gone from
+-- its place, and due back when it has formed again.
+local function fieldPop(s: any, f: any, i: number, at: number, loud: boolean)
+	f.ready[i] = at + f.row.Reform
+	table.insert(f.backI, i)
+	table.insert(f.backT, f.ready[i])
+	local item = f.items[i]
+	if item then
+		item.part.CFrame = AWAY
+		item.glow.Enabled = false
+	end
+	plasmaPop(s, f.row, f.pos[i], loud)
+end
+
+-- Field `id` over. `finale`: every small bomb of it still whole goes off as it ends.
+local function endField(s: any, id: number, finale: boolean)
+	local f = s.fields[id]
+	if not f then
+		return
+	end
+	s.fields[id] = nil
+	local now = workspace:GetServerTimeNow()
+	local loud = 0
+	for i, item in f.items do
+		if finale and now >= f.ready[i] then
+			loud += 1
+			plasmaPop(s, f.row, f.pos[i], loud <= 5)
+		end
+		item.part.CFrame = AWAY
+		item.glow.Enabled = false
+		item.trail.Enabled = false
+		give(s, "bomb", item)
+	end
+end
+
+local function endCharge(s: any, id: number): any
+	local c = s.charges[id]
+	if not c then
+		return nil
+	end
+	s.charges[id] = nil
+	local item = c.item
+	item.hum:Stop()
+	item.pull.Enabled = false
+	item.light.Enabled = false
+	item.core.CFrame = AWAY
+	item.shell.CFrame = AWAY
+	give(s, "charge", item)
+	if s.mine == id then
+		s.mine = nil
+	end
+	return c
+end
+
+-- The bar on your own screen (made the first time it's wanted, gone with everything else).
+local function meterOf(s: any): any
+	if s.meter then
+		return s.meter
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = METER
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 4
+	local back = Instance.new("Frame")
+	back.Name = "Bar"
+	back.AnchorPoint = Vector2.new(0.5, 0)
+	back.Position = UDim2.new(0.5, 0, 0.5, 58)
+	back.Size = UDim2.fromOffset(230, 9)
+	back.BackgroundColor3 = Color3.fromRGB(16, 12, 34)
+	back.BackgroundTransparency = 0.3
+	back.BorderSizePixel = 0
+	back.Parent = gui
+	local edge = Instance.new("UIStroke")
+	edge.Color = C.Plasma
+	edge.Thickness = 1.5
+	edge.Parent = back
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = C.PlasmaCore
+	fill.BorderSizePixel = 0
+	fill.Parent = back
+	local label = Instance.new("TextLabel")
+	label.Name = "Says"
+	label.AnchorPoint = Vector2.new(0.5, 1)
+	label.Position = UDim2.new(0.5, 0, 0.5, 53)
+	label.Size = UDim2.fromOffset(320, 18)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 14
+	label.TextColor3 = C.PlasmaHot
+	label.TextStrokeColor3 = Color3.fromRGB(20, 10, 44)
+	label.TextStrokeTransparency = 0.35
+	label.Text = ""
+	label.Parent = gui
+	gui.Parent = player:FindFirstChildOfClass("PlayerGui")
+	s.meter = { gui = gui, fill = fill, label = label }
+	return s.meter
+end
+
+-- Your own charge on your screen: filling while you hold it, a word if it's lost, and with the
+-- plasma bomb in your hand the wait before the next. True while there is (or will be) anything
+-- to show.
+local function meterStep(s: any, now: number): boolean
+	local serverNow = workspace:GetServerTimeNow()
+	local c = s.mine and s.charges[s.mine]
+	local text: string? = nil
+	local full, color = 0, C.PlasmaCore
+	local keep = false
+	if c then
+		full = math.clamp((serverNow - c.when) / c.secs, 0, 1)
+		text = if full >= 1
+			then "PLASMA BOMB  ·  AWAY"
+			else string.format("PLASMA BOMB  ·  %.1f s", (1 - full) * c.secs)
+	elseif s.lostAt and now - s.lostAt < 0.9 then
+		text = "CHARGE LOST"
+		color = Color3.fromRGB(150, 150, 170)
+	elseif s.readyAt and serverNow < s.readyAt then
+		keep = true -- (shown again the moment the gun is back in hand)
+		if player:GetAttribute("Equipped") == "BrawlPlasma" then
+			full = 1 - (s.readyAt - serverNow) / s.waitFor
+			color = C.Plasma
+			text = string.format("RECHARGING  ·  %d s", math.ceil(s.readyAt - serverNow))
+		end
+	else
+		s.readyAt = nil
+		s.lostAt = nil
+	end
+	if text then
+		local m = meterOf(s)
+		m.gui.Enabled = true
+		m.fill.Size = UDim2.fromScale(full, 1)
+		m.fill.BackgroundColor3 = color
+		m.label.Text = text
+	elseif s.meter then
+		s.meter.gui.Enabled = false
+	end
+	return text ~= nil or keep
+end
+
 -- Every frame, while there's anything -------------------------------------------------------------
 
 function step(dt: number)
@@ -1305,25 +1586,26 @@ function step(dt: number)
 	for id, k in s.fuses do
 		local t = now - k.t0
 		local row = k.row
-		if t > row.Fuse + LATE then
+		if t > k.fuse + LATE then
 			endFuse(s, id)
 			continue
 		end
-		local a = math.clamp(t / row.Fuse, 0, 1)
+		local a = math.clamp(t / k.fuse, 0, 1)
 		local at = k.from + k.dir * W.fuseOut(row, t, k.len) + offset(k, now)
-		-- (It beats: once a second at first, seven times a second at its end, a tick a beat.)
+		-- (It beats: once a second at first, seven times a second at its end, a tick a beat. The
+		-- plasma bomb's giant ball: three to nine.)
 		local was = k.phase
-		k.phase += dt * (1 + 6 * a * a)
+		k.phase += dt * (k.beat + 6 * a * a)
 		if math.floor(k.phase) > math.floor(was) then
-			sound(s, "FuseTick", at, 1.1 + 1.5 * a)
+			sound(s, k.tick, at, 1.1 + 1.5 * a)
 		end
 		local beat = math.sin(k.phase * math.pi * 2)
-		local wide = W.fuseSize(row, t)
+		local wide = W.fuseSize(row, t, k.fuse)
 		local item = k.item
 		item.core.Size = Vector3.one * (wide * (0.56 + 0.12 * a) * (1 + 0.1 * beat))
 		item.shell.Size = Vector3.one * (wide * (1 + 0.03 * beat))
 		item.halo.Size = Vector3.one * (wide * (1.14 + 0.06 * beat))
-		item.shell.Color = C.FuseDeep:Lerp(C.FuseHot, a * a)
+		item.shell.Color = k.deep:Lerp(k.hot, a * a)
 		item.shell.Transparency = 0.6 - 0.3 * a - 0.1 * beat
 		item.light.Brightness = 2 + 5 * a + 1.5 * beat
 		item.light.Range = math.min(60, wide * 2.4)
@@ -1425,9 +1707,94 @@ function step(dt: number)
 		end
 	end
 
+	if next(s.fields) or next(s.charges) then
+		local serverNow = workspace:GetServerTimeNow()
+		for id, f in s.fields do
+			local row = f.row
+			local t = serverNow - f.when
+			if t >= row.Hang then
+				endField(s, id, true) -- (its minute's up: what's whole goes off)
+				continue
+			end
+			if not f.placed then
+				-- (Thrown out of the burst to their places.)
+				local a = math.clamp((now - f.t0) / row.Throw, 0, 1)
+				local out = 1 - (1 - a) * (1 - a)
+				for i, item in f.items do
+					n += 1
+					movedParts[n] = item.part
+					movedTo[n] = CFrame.new(f.at:Lerp(f.pos[i], out))
+				end
+				if a >= 1 then
+					f.placed = true
+					for _, item in f.items do
+						item.trail.Enabled = false
+					end
+				end
+				continue
+			end
+			-- (The waves, by the sum the server keeps: out from the middle, one after another.)
+			while f.wave <= f.waves do
+				local i = f.order[f.cursor]
+				if t < W.fieldAt(row, f.wave, f.ripple[i]) then
+					break
+				end
+				if serverNow >= f.ready[i] then
+					fieldPop(s, f, i, serverNow, f.cursor % 4 == 1)
+				end
+				f.cursor += 1
+				if f.cursor > #f.order then
+					f.cursor = 1
+					f.wave += 1
+				end
+			end
+			-- (Those that have formed again: back in their places.)
+			while f.backAt <= #f.backI and serverNow >= f.backT[f.backAt] do
+				local i = f.backI[f.backAt]
+				f.backAt += 1
+				local item = f.items[i]
+				if item and serverNow >= f.ready[i] then
+					item.glow.Enabled = true
+					n += 1
+					movedParts[n] = item.part
+					movedTo[n] = CFrame.new(f.pos[i])
+				end
+			end
+		end
+		for id, c in s.charges do
+			local a = (serverNow - c.when) / c.secs
+			if a > 1 + 1.5 / c.secs then
+				endCharge(s, id) -- (the server never said how it ended)
+				continue
+			end
+			a = math.clamp(a, 0, 1)
+			-- (At the muzzle of their gun as this screen has it; where it last was without one.)
+			local at: Vector3? = if c.shooter then Gun.muzzleOf(c.shooter, "BrawlPlasma") else nil
+			if at then
+				c.at = at
+			end
+			local item = c.item
+			local beat = 1 + 0.1 * math.sin(now * (12 + 30 * a))
+			-- (Your own is a couple of studs from your eye: small and dim, or it hides who you're
+			-- aiming at.)
+			item.core.Size = Vector3.one * ((if c.mine then 0.2 + 0.35 * a else 1.2 + 5.3 * a) * beat)
+			item.pull.Rate = if c.mine then 8 + 22 * a else 14 + 60 * a
+			item.light.Range = 8 + 24 * a
+			item.light.Brightness = if c.mine then 0.5 + 1.5 * a else 1 + 5 * a
+			item.hum.PlaybackSpeed = 1.2 + 2.2 * a
+			item.hum.Volume = (if c.mine then 0.5 else 1) * (0.1 + 0.4 * a)
+			local cf = CFrame.new(c.at)
+			movedParts[n + 1], movedTo[n + 1] = item.core, cf
+			movedParts[n + 2], movedTo[n + 2] = item.shell, cf
+			n += 2
+		end
+	end
+
 	if n > 0 then
 		workspace:BulkMoveTo(movedParts, movedTo, Enum.BulkMoveMode.FireCFrameChanged)
 	end
+
+	local metered = (s.mine or s.readyAt or s.lostAt) and meterStep(s, now)
 
 	for id, k in s.lines do
 		local age = now - k.t0
@@ -1528,6 +1895,9 @@ function step(dt: number)
 		and not next(s.rings)
 		and not next(s.cubes)
 		and not next(s.lines)
+		and not next(s.fields)
+		and not next(s.charges)
+		and not metered
 	then
 		conn:Disconnect()
 		conn = nil
@@ -1911,8 +2281,10 @@ local function onGeyser(shooter: any, muzzle: any, at: any, turn: any, normal: a
 	wake()
 end
 
-local function onFuse(id: any, shooter: any, from: any, way: any, len: any)
-	local row = ROW.BrawlFuse
+-- A fuse orb, or with `gun` (a row's id) and `secs` (how long until it bursts) the plasma bomb's
+-- giant ball.
+local function onFuse(id: any, shooter: any, from: any, way: any, len: any, gun: any, secs: any)
+	local row = ROW[if type(gun) == "string" then gun else "BrawlFuse"]
 	if
 		not row
 		or type(id) ~= "number"
@@ -1922,11 +2294,16 @@ local function onFuse(id: any, shooter: any, from: any, way: any, len: any)
 	then
 		return
 	end
+	local giant = row.Bombs ~= nil
+	if (gun ~= nil) ~= giant or (giant and type(secs) ~= "number") then
+		return
+	end
 	local s = state()
 	local start = leaves(shooter, row.Id, from)
 	went(s, row.Id, shooter, start, way)
 	endFuse(s, id)
-	local item = take(s, "fuse")
+	local pool = if giant then "plasma" else "fuse"
+	local item = take(s, pool)
 	if not item then
 		return
 	end
@@ -1934,11 +2311,17 @@ local function onFuse(id: any, shooter: any, from: any, way: any, len: any)
 	item.motes.Enabled = true
 	s.fuses[id] = {
 		item = item,
+		pool = pool,
 		row = row,
 		from = from,
 		dir = way,
 		len = len,
 		t0 = os.clock(),
+		fuse = if giant then secs else row.Fuse, -- (seconds, all it has)
+		deep = if giant then C.Plasma else C.FuseDeep,
+		hot = if giant then C.PlasmaCore else C.FuseHot,
+		tick = if giant then "PlasmaTick" else "FuseTick",
+		beat = if giant then 3 else 1,
 		phase = 0,
 		off = start - from,
 	}
@@ -1958,6 +2341,8 @@ local function onFuseEnd(id: any, at: any, ways: any, lens: any)
 	-- The blast...
 	local r = rig(s, "Blast")
 	r.att.WorldPosition = at
+	r.ring.Color = ColorSequence.new(C.FuseHot, C.FuseDeep)
+	r.core.Color = ColorSequence.new(C.FuseHot)
 	r.ring:Emit(60)
 	r.core:Emit(3)
 	ball(s, at, C.FuseHot, row.SizeEnd * 0.5, row.Radius, 0.45, 0.25)
@@ -1983,6 +2368,162 @@ local function onFuseEnd(id: any, at: any, ways: any, lens: any)
 			if not streak(s, "shard", at, dir, len, row.ShardSpeed, SHARD_LONG, land) then
 				break
 			end
+		end
+	end
+	wake()
+end
+
+-- The plasma bomb's giant ball `id` burst at `at`, `when` on the shared clock: its blast, and the
+-- small bombs thrown out to `pos`.
+local function onField(id: any, at: any, when: any, pos: any)
+	local row = ROW.BrawlPlasma
+	if not row or type(id) ~= "number" or typeof(at) ~= "Vector3" or type(when) ~= "number" or type(pos) ~= "table" then
+		return
+	end
+	local s = state()
+	endFuse(s, id)
+	endField(s, id, false)
+	-- The burst...
+	local r = rig(s, "Blast")
+	r.att.WorldPosition = at
+	r.ring.Color = ColorSequence.new(C.PlasmaHot, C.Plasma)
+	r.core.Color = ColorSequence.new(C.PlasmaHot)
+	r.ring:Emit(70)
+	r.core:Emit(3)
+	ball(s, at, C.PlasmaHot, row.SizeEnd * 0.5, row.Radius * 0.55, 0.4, 0.05)
+	ball(s, at, C.PlasmaCore, row.SizeEnd * 0.5, row.Radius * 0.8, 0.6, 0.3)
+	ball(s, at, C.Plasma, row.SizeEnd * 0.5, row.Radius, 0.85, 0.4)
+	flash(s, at, C.PlasmaCore, 60, 10, 0.5)
+	sound(s, "PlasmaBlow", at)
+	-- ...and what it throws out.
+	local items, places, ripple, ready, order = {}, {}, {}, {}, {}
+	for i = 1, math.min(#pos, row.Bombs) do
+		local p = pos[i]
+		local item = if typeof(p) == "Vector3" then take(s, "bomb") else nil
+		if not item then
+			break
+		end
+		item.part.CFrame = CFrame.new(at)
+		item.trail:Clear()
+		item.trail.Enabled = true
+		item.glow.Enabled = true
+		items[i] = item
+		places[i] = p
+		ripple[i] = (p - at).Magnitude / row.Spread
+		ready[i] = when + row.Arm
+		order[i] = i
+	end
+	if #order == 0 then
+		return
+	end
+	table.sort(order, function(a: number, b: number): boolean
+		return ripple[a] < ripple[b]
+	end)
+	s.fields[id] = {
+		row = row,
+		at = at,
+		when = when,
+		t0 = os.clock(),
+		items = items,
+		pos = places,
+		ripple = ripple, -- (how far out each hangs, 0 to 1: when in a wave it goes off)
+		ready = ready, -- (when each is whole: the shared clock's)
+		order = order, -- (nearest the middle first)
+		wave = 1,
+		cursor = 1,
+		waves = W.fieldWaves(row),
+		backI = {}, -- (those that went off, in the order they did...)
+		backT = {}, -- (...and when each is due back)
+		backAt = 1,
+		placed = false,
+	}
+	wake()
+end
+
+-- Small bombs set off by someone near: { field, bomb, ... }.
+local function onPops(list: any)
+	local s = fx
+	if not s or type(list) ~= "table" then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	for k = 1, #list - 1, 2 do
+		local f = s.fields[list[k]]
+		local i = list[k + 1]
+		if f and type(i) == "number" and f.pos[i] then
+			fieldPop(s, f, i, now, true)
+		end
+	end
+end
+
+local function onFieldEnd(id: any, finale: any)
+	if fx and type(id) == "number" then
+		endField(fx, id, finale == true)
+	end
+end
+
+-- A plasma bomb's charge begun at `at`, `when` on the shared clock, `secs` long.
+local function onCharge(id: any, shooter: any, at: any, when: any, secs: any)
+	if
+		not ROW.BrawlPlasma
+		or type(id) ~= "number"
+		or typeof(at) ~= "Vector3"
+		or type(when) ~= "number"
+		or type(secs) ~= "number"
+	then
+		return
+	end
+	local s = state()
+	endCharge(s, id)
+	local item = take(s, "charge")
+	if not item then
+		return
+	end
+	local mine = shooter == player
+	-- (The shell its sparks start on, and the sparks: smaller for your own, which is by your eye.)
+	local round = if mine then 2.2 else 10
+	item.shell.Size = Vector3.one * round
+	item.pull.Speed = NumberRange.new(round * 1.2)
+	item.pull.Size = if mine then PULL_MINE else PULL
+	item.core.Transparency = if mine then 0.35 else 0
+	item.pull.Enabled = true
+	item.light.Enabled = true
+	item.hum.PlaybackSpeed = 1.2
+	item.hum.Volume = 0.1
+	item.hum:Play()
+	s.charges[id] = {
+		item = item,
+		shooter = if typeof(shooter) == "Instance" and shooter:IsA("Player") then shooter else nil,
+		at = at,
+		when = when,
+		secs = math.max(secs, 0.1),
+		mine = mine,
+	}
+	if mine then
+		s.mine = id
+		s.lostAt = nil
+	end
+	wake()
+end
+
+-- ...and over: the ball left (`fired`: then `wait` seconds before your next can begin), or lost.
+local function onChargeEnd(id: any, fired: any, wait: any)
+	local s = fx
+	local c = if s and type(id) == "number" then endCharge(s, id) else nil
+	if not c then
+		return
+	end
+	if fired == true then
+		if c.mine and type(wait) == "number" and wait > 0 then
+			s.readyAt = workspace:GetServerTimeNow() + wait
+			s.waitFor = wait
+		end
+	else
+		-- (Lost: it gutters out.)
+		spark(s, c.at, C.Plasma, 12)
+		sound(s, "PlasmaLost", c.at)
+		if c.mine then
+			s.lostAt = os.clock()
 		end
 	end
 	wake()
@@ -2153,8 +2694,8 @@ end
 
 -- client/Gun's hook: your click with one of these out, the shot already sent.
 local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3, _empty: boolean)
-	if not running() or gun.Pace then
-		return -- (one with a pace of its own flashes on the server's word: `went`)
+	if not running() or gun.Pace or gun.Charge then
+		return -- (one with a pace of its own, or a charge, flashes on the server's word: `went`)
 	end
 	shotFx(state(), gun.Id, muzzle, look, player)
 	Gun.kick(gun)
@@ -2217,6 +2758,11 @@ local HANDLERS: { [string]: (...any) -> () } = {
 	geyser = onGeyser,
 	fuse = onFuse,
 	fuseEnd = onFuseEnd,
+	field = onField,
+	pops = onPops,
+	fieldEnd = onFieldEnd,
+	charge = onCharge,
+	chargeEnd = onChargeEnd,
 	ring = onRing,
 	cube = onCube,
 	cubesOn = onCubesOn,

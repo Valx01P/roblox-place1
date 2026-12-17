@@ -25,6 +25,8 @@
 --                       last, the biggest standing round the muzzle
 --   the homing launcher an olive shoulder tube, flared at the back, two amber bands round it, a
 --                       rocket's amber nose in its mouth, a seeker's eye in a pod on its left
+--   the plasma bomb     a glass ball of indigo with a pink heart in it between two collars, a
+--                       short fat barrel in three indigo coils, a dish round a pink mouth
 -- (Nothing stands on top of one: held to the eye, that's between you and who you're aiming at.)
 -- BrawlWeirdLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
@@ -462,6 +464,28 @@ function BUILD.BrawlRocket(piece: Piece): (Part, Vector3)
 	piece("Eye", Vector3.new(0.13, 0.13, 0.13), CFrame.new(-0.34, bore - 0.02, -1.37), C.RocketCore, NEON, BALL)
 	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.12, -1.05), BLACK, SMOOTH)
 	return handle, Vector3.new(0, bore, -2.2)
+end
+
+function BUILD.BrawlPlasma(piece: Piece): (Part, Vector3)
+	local bore = 0.3
+	local handle = furniture(piece, GRAPHITE)
+	piece("Body", Vector3.new(0.34, 0.36, 0.86), CFrame.new(0, 0.16, -0.2), DARK, METAL)
+	-- (The chamber: plasma in a glass ball, held between two collars.)
+	local chamber = piece("Chamber", Vector3.new(0.6, 0.6, 0.6), CFrame.new(0, bore, -0.95), C.Plasma, GLASS, BALL)
+	chamber.Transparency = 0.45
+	local heart = piece("Heart", Vector3.new(0.32, 0.32, 0.32), CFrame.new(0, bore, -0.95), C.PlasmaCore, NEON, BALL)
+	glow(heart, C.Plasma, 10)
+	for _, z in { -0.64, -1.26 } do
+		piece("Collar", Vector3.new(0.1, 0.54, 0.54), CFrame.new(0, bore, z) * ALONG, STEEL, METAL, CYL)
+	end
+	piece("Barrel", Vector3.new(0.76, 0.3, 0.3), CFrame.new(0, bore, -1.66) * ALONG, DARK, METAL, CYL)
+	for _, z in { -1.44, -1.62, -1.8 } do
+		piece("Coil", Vector3.new(0.06, 0.4, 0.4), CFrame.new(0, bore, z) * ALONG, C.Plasma, NEON, CYL)
+	end
+	piece("Dish", Vector3.new(0.07, 0.64, 0.64), CFrame.new(0, bore, -2.04) * ALONG, STEEL, METAL, CYL)
+	piece("Mouth", Vector3.new(0.1, 0.36, 0.36), CFrame.new(0, bore, -2.07) * ALONG, C.PlasmaCore, NEON, CYL)
+	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.12, -1.0), BLACK, SMOOTH)
+	return handle, Vector3.new(0, bore, -2.16)
 end
 
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)

@@ -8,7 +8,9 @@
 -- theory a player could fly thru them", "a floating laser bomb, that is like a cube and shoots a
 -- laser from every side ... activate them ... and they start spinning", "shoots triangles rapidly
 -- and as they get further in distance they expand ... a triangle hole in them", "an automatic
--- homing rocket launcher for middair ... it can be dodged though"). Listed in
+-- homing rocket launcher for middair ... it can be dodged though", "another 5 sec charge and it
+-- shoots a giant plasma bomb into the sky that hoves for a second that explodes and releases dozens
+-- of smaller plasma bombs ... covering a huge area of the sky for a minute"). Listed in
 -- Career's PARTS only while that switch and the brawl are on, after Career/Brawl. Nothing here
 -- touches the first five (Career/BrawlGuns): this is its own part, with its own loan, event and
 -- debug command.
@@ -56,13 +58,20 @@
 --                       it locked on as it left, with only so much turning in it (Shared's
 --                       `steer`); it bursts (Brawl.splash) on the first rival within Touch of
 --                       the step, on a wall, or at its time
+--   the plasma bomb     the hook is called for as long as the button's held, and that is the charge:
+--                       begun by the first call, kept by each one after it, lost when they stop,
+--                       and at its time the giant ball leaves: the fuse orb's stepping to where it
+--                       hovers, then a burst (Brawl.splash) and a field of points, the small bombs.
+--                       Every step each rival in a field is set against its points (one within
+--                       Trip goes off), and the waves go off by Shared's `fieldAt`; a small bomb's
+--                       blast is Brawl.splash, asked only with a rival in its reach
 -- Switching guns changes none of it: what's out is the fighter's, whatever is in their hand. Only
 -- firing a gun, and the popper's command, ask which gun that is.
 -- Caps (a fighter's own oldest goes out to make room, unless said): 54 rounds of the swerve
 -- gun's, 44 orbs, 20 discs, 12 lines (48 of everyone's), 80 swarm heads, 4 fuse orbs (a fifth
 -- sets the oldest off), 48 rings, 12 cubes, 52 triangles, 24 rockets (the oldest bursts where it
 -- is): what a fighter firing flat out puts in the air in the time one of them takes to cross the
--- town.
+-- town. And 3 plasma fields, 64 small bombs each (a fourth burst ends the oldest).
 -- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlWeird.Event; client Career/BrawlWeird draws
@@ -80,8 +89,17 @@
 --   "disc", id, shooter?, from, way, length                    "discEnd", id
 --   "line", id, shooter?, from, way, length, seconds           "lineEnd", id
 --   "geyser", shooter?, muzzle, at, turn?, normal?, lengths?   (no turn: the bolt found no surface)
---   "fuse", id, shooter?, from, way, length
+--   "fuse", id, shooter?, from, way, length, gun?, seconds?   (gun, seconds: the plasma bomb's giant
+--                                                              ball, and how long until it bursts)
 --   "fuseEnd", id, at, { ways }, lengths                       (it blew: the blast and its shots)
+--   "charge", id, shooter?, at, when, seconds                  (a plasma bomb's charge begun: `when`
+--                                                              is the server's time)
+--   "chargeEnd", id, fired, wait                               (lost, or the ball left: then the
+--                                                              seconds before the next can begin)
+--   "field", id, at, when, { places }                          (giant ball `id` burst at `at`: the
+--                                                              small bombs and where each hangs)
+--   "pops", { field, bomb, ... }                               (small bombs set off by someone near)
+--   "fieldEnd", id, finale                                     (a field over before its time)
 --   "ring", id, shooter?, from, way, length, gun?              "ringEnd", id
 --                                                              (gun: the row's id when it's not the
 --                                                              ring laser's: a triangle)
@@ -140,6 +158,8 @@ local fans: { any } = {} -- the geyser's fans and the fuse orbs' shots: lines ou
 local fuses: { [number]: any } = {}
 local rings: { [number]: any } = {}
 local cubes: { [number]: any } = {}
+local fields: { [number]: any } = {} -- the plasma bombs' fields of small bombs, by their giant ball's id
+local charges: { [any]: any } = {} -- who → the plasma bomb's charge they hold, or their wait after one
 local paced: { [any]: { [string]: number } } = {} -- who → a paced gun's id → when it last fired
 local popAt: { [any]: number } = {} -- who → when they last gave the command
 local stung: { [any]: number } = {} -- a rival → when a line last burned them
@@ -156,6 +176,7 @@ local outAims: { any } = {}
 local outOrbEnds: { any } = {}
 local outSparks: { any } = {}
 local outCubeEnds: { number } = {}
+local outPops: { number } = {}
 
 -- Helpers ----------------------------------------------------------------------------------------------
 
@@ -328,6 +349,10 @@ local function flush()
 		Net.Event:FireAllClients(EVENT, "cubeEnds", outCubeEnds)
 		outCubeEnds = {}
 	end
+	if #outPops > 0 then
+		Net.Event:FireAllClients(EVENT, "pops", outPops)
+		outPops = {}
+	end
 end
 
 local step: (dt: number) -> ()
@@ -340,6 +365,16 @@ local function arm()
 	end
 end
 
+-- Is anyone's plasma bomb charging (not: waiting out the gap after one)?
+local function charging(): boolean
+	for _, c in charges do
+		if not c.waitUntil then
+			return true
+		end
+	end
+	return false
+end
+
 local function idle(): boolean
 	return not next(homers)
 		and not next(orbs)
@@ -347,8 +382,10 @@ local function idle(): boolean
 		and not next(fuses)
 		and not next(rings)
 		and not next(cubes)
+		and not next(fields)
 		and #lines == 0
 		and #fans == 0
+		and not charging()
 end
 
 -- Everything out gone, here and on every client.
@@ -364,12 +401,15 @@ local function drop()
 	table.clear(fuses)
 	table.clear(rings)
 	table.clear(cubes)
+	table.clear(fields)
+	table.clear(charges)
 	table.clear(zapped)
 	table.clear(paced)
 	table.clear(popAt)
 	table.clear(stung)
 	table.clear(wasAt)
 	outEnds, outAims, outOrbEnds, outSparks, outCubeEnds = {}, {}, {}, {}, {}
+	outPops = {}
 	if stepConn then
 		stepConn:Disconnect()
 		stepConn = nil
@@ -995,9 +1035,115 @@ local function fuseAt(k: any, now: number): Vector3
 	return k.from + k.dir * W.fuseOut(k.row, now - k.t0, k.len)
 end
 
+-- The plasma bomb's fields ----------------------------------------------------------------------------
+
+-- Small bomb `i` of field `f` goes off: it is whole again Reform seconds on, and its blast is on
+-- whoever of `rivals` is in its reach. (Brawl.splash is asked only then: a blast on nobody is no
+-- attack, and a field goes on bursting long after its owner has done anything.) True: on someone.
+local function fieldBlast(Br: any, f: any, i: number, now: number, rivals: { any }): boolean
+	local row = f.row
+	local at: Vector3 = f.pos[i]
+	f.ready[i] = now + row.Reform
+	for _, r in rivals do
+		if (r.root.Position - at).Magnitude <= row.BombRadius + BODY_SLACK then
+			Br.splash(f.by, row.Id .. "Bomb", at, row.BombRadius)
+			used("plasma small bombs on someone")
+			return true
+		end
+	end
+	return false
+end
+
+-- Field `id` over. `finale`: every small bomb of it still whole goes off as it ends.
+local function fieldOut(Br: any, id: number, finale: boolean)
+	local f = fields[id]
+	if not f then
+		return
+	end
+	fields[id] = nil
+	if finale then
+		local now = os.clock()
+		local rivals = Br.rivals(f.by)
+		for i in f.pos do
+			if now >= f.ready[i] then
+				fieldBlast(Br, f, i, now, rivals)
+			end
+		end
+	end
+	Net.Event:FireAllClients(EVENT, "fieldEnd", id, finale)
+end
+
+-- Giant ball `k` bursts at `at`: its blast, and the field of small bombs it throws out.
+local function plasmaBurst(Br: any, id: number, k: any, at: Vector3)
+	fuses[id] = nil
+	local row = k.row
+	used("plasma bombs burst")
+	if os.clock() >= wallsAt then
+		refreshWalls()
+	end
+	Br.splash(k.by, row.Id, at, row.Radius)
+	-- (No more than Fields of one fighter's at once: the oldest ends, all of it going off.)
+	local first, have = oldest(fields, k.as)
+	if first and have >= row.Fields then
+		used("plasma fields ended at the cap")
+		fieldOut(Br, first, true)
+	end
+	local now = os.clock()
+	local n: number = row.Bombs
+	local turn = anyTurn()
+	local pos, ripple, ready, order = table.create(n), table.create(n), table.create(n), table.create(n)
+	local reach = 0
+	for i, line in lattice("sphere", n) do
+		-- (Scattered evenly through the ball of sky, none in the burst's own middle. Into open air
+		-- only: one thrown at something solid goes up instead, and stops short of what's still in
+		-- its way.)
+		local dir = turn:VectorToWorldSpace(line)
+		local far: number = row.Spread * math.max(0.2, rng:NextNumber() ^ (1 / 3))
+		local wall = workspace:Raycast(at, dir * (far + 6), wallParams)
+		if wall then
+			dir = Vector3.new(dir.X, math.abs(dir.Y) + 0.35, dir.Z).Unit
+			wall = workspace:Raycast(at, dir * (far + 6), wallParams)
+			if wall then
+				far = math.max(0, (wall.Position - at).Magnitude - 6)
+			end
+		end
+		pos[i] = at + dir * far
+		ripple[i] = far / row.Spread
+		ready[i] = now + row.Arm
+		order[i] = i
+		reach = math.max(reach, far)
+	end
+	table.sort(order, function(a: number, b: number): boolean
+		return ripple[a] < ripple[b]
+	end)
+	fields[id] = {
+		by = k.by,
+		as = k.as,
+		row = row,
+		at = at,
+		t0 = now,
+		pos = pos,
+		ripple = ripple, -- (how far out each hangs, 0 to 1: when in a wave it goes off)
+		ready = ready, -- (when each is whole: os.clock's)
+		order = order, -- (nearest the middle first)
+		wave = 1,
+		cursor = 1,
+		waves = W.fieldWaves(row),
+		reach = reach + row.Trip + BODY_SLACK,
+		job = job,
+	}
+	used("plasma fields")
+	Net.Event:FireAllClients(EVENT, "field", id, at, workspace:GetServerTimeNow(), pos)
+	arm()
+end
+
 -- Orb `k` blows at `at`: the blast, and its shots thrown out every way at random. (`toward`, the
--- debug command's: one of them goes that way exactly.)
+-- debug command's: one of them goes that way exactly.) The plasma bomb's giant ball: its burst.
 local function blow(Br: any, id: number, k: any, at: Vector3, toward: Vector3?)
+	if k.row.Bombs then
+		plasmaBurst(Br, id, k, at)
+		return
+	end
 	fuses[id] = nil
 	local row = k.row
 	used("fuse orbs blown")
@@ -1040,12 +1186,13 @@ local function fuse(player: Player, row: any, from: Vector3, look: Vector3, as: 
 	local wall = workspace:Raycast(start, way * (far + half), wallParams)
 	local len = if wall then math.max(0, (wall.Position - start).Magnitude - half) else far
 	local now = os.clock()
-	local first, n = oldest(fuses, as)
+	local first, n = oldest(fuses, as, row.Id)
 	if first and n >= row.Live then
 		blow(Br, first, fuses[first], fuseAt(fuses[first], now)) -- (a new one sets the oldest off)
 	end
 	seq += 1
 	fuses[seq] = {
+		kind = row.Id,
 		by = player,
 		as = as,
 		row = row,
@@ -1053,6 +1200,7 @@ local function fuse(player: Player, row: any, from: Vector3, look: Vector3, as: 
 		dir = way,
 		len = len,
 		t0 = now,
+		fuse = row.Fuse, -- (seconds, all it has)
 		blowAt = now + row.Fuse,
 		burnAt = {},
 		job = job,
@@ -1060,6 +1208,117 @@ local function fuse(player: Player, row: any, from: Vector3, look: Vector3, as: 
 	used("fuse orbs")
 	Net.Event:FireAllClients(EVENT, "fuse", seq, shown(as), start, way, len)
 	arm()
+end
+
+-- The plasma bomb ------------------------------------------------------------------------------------
+
+-- The giant ball of `as`'s leaves `from` down `look`: to where it hovers (see the row), there
+-- Hover seconds, then its burst. Returns its id, where it hovers and how long until it bursts.
+local function plasmaOut(
+	Br: any,
+	player: Player,
+	row: any,
+	from: Vector3,
+	look: Vector3,
+	as: any
+): (number, Vector3, number)
+	local start, way = leave(row, from, look)
+	local half: number = row.Size * 0.5
+	-- (Beside the first rival near its aim, however far; with nobody there, Out studs out; short
+	-- of whatever is in its way by half its width.)
+	local far: number = abreast(Br.rivals(player), start, way, row.Near, row.Range) or row.Out
+	local wall = workspace:Raycast(start, way * (far + half), wallParams)
+	if wall then
+		far = math.max(0, (wall.Position - start).Magnitude - half)
+	end
+	local at = start + way * far
+	-- (Into the sky: with ground less than Clear studs under that, and open air over it, it
+	-- climbs to Clear over the ground instead.)
+	local ground = workspace:Raycast(at, Vector3.new(0, -row.Clear, 0), wallParams)
+	if ground then
+		local lift = row.Clear - (at.Y - ground.Position.Y)
+		if lift > 0 and not workspace:Raycast(at, Vector3.new(0, lift + half, 0), wallParams) then
+			at += Vector3.new(0, lift, 0)
+		end
+	end
+	local line = at - start
+	local len = line.Magnitude
+	if len > 1 then
+		way = line.Unit
+		local hit = workspace:Raycast(start, way * (len + half), wallParams)
+		if hit then
+			len = math.max(0, (hit.Position - start).Magnitude - half)
+		end
+	else
+		len = 0
+	end
+	local now = os.clock()
+	local first, n = oldest(fuses, as, row.Id)
+	if first and n >= row.Live then
+		blow(Br, first, fuses[first], fuseAt(fuses[first], now))
+	end
+	seq += 1
+	local secs = W.fuseTime(row, len) + row.Hover
+	fuses[seq] = {
+		kind = row.Id,
+		by = player,
+		as = as,
+		row = row,
+		from = start,
+		dir = way,
+		len = len,
+		t0 = now,
+		fuse = secs,
+		blowAt = now + secs,
+		burnAt = {},
+		job = job,
+	}
+	used("plasma bombs")
+	Net.Event:FireAllClients(EVENT, "fuse", seq, shown(as), start, way, len, row.Id, secs)
+	arm()
+	return seq, start + way * len, secs
+end
+
+-- The hook, called for as long as the button's held with this gun in hand (once a Cooldown): the
+-- first call begins the charge, each one after it keeps it, and the one that finds it Charge
+-- seconds old lets the ball go down the aim of that moment. (`step` loses a charge whose calls
+-- have stopped for Hold seconds.) Then nothing for Wait seconds: the next charge begins with the
+-- first call after that.
+local function plasma(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local now = os.clock()
+	local c = charges[as]
+	if c and c.waitUntil then
+		if now < c.waitUntil then
+			return
+		end
+		c = nil
+	end
+	if not c then
+		seq += 1
+		charges[as] = { id = seq, by = player, as = as, row = row, t0 = now, last = now, job = job }
+		used("plasma charges begun")
+		Net.Event:FireAllClients(
+			EVENT,
+			"charge",
+			seq,
+			shown(as),
+			muzzleOf(row, from, look),
+			workspace:GetServerTimeNow(),
+			row.Charge
+		)
+		arm()
+		return
+	end
+	c.last = now
+	if now - c.t0 >= row.Charge - PACE_SLACK then
+		c.waitUntil = now + row.Wait
+		Net.Event:FireAllClients(EVENT, "chargeEnd", c.id, true, row.Wait)
+		plasmaOut(Br, player, row, from, look, as)
+	end
 end
 
 -- The ring laser -------------------------------------------------------------------------------------
@@ -1552,14 +1811,77 @@ function step(dt: number)
 			continue
 		end
 		-- (Before it blows: whoever is inside it is burned, and doesn't set it off.)
-		local reach = W.fuseSize(row, now - k.t0) * 0.5 + BODY_SLACK
+		local reach = W.fuseSize(row, now - k.t0, k.fuse) * 0.5 + BODY_SLACK
 		for _, r in rivalsOf(k.by) do
 			if (r.root.Position - at).Magnitude <= reach and now - (k.burnAt[r.who] or 0) >= row.Tick then
 				k.burnAt[r.who] = now
-				used("fuse orb burns")
+				used(if row.Bombs then "plasma ball burns" else "fuse orb burns")
 				Br.hit(k.by, r.who, row.Id .. "Touch")
-				spark(r.root.Position, "Fuse")
+				spark(r.root.Position, if row.Bombs then "Plasma" else "Fuse")
 			end
+		end
+	end
+
+	for id, f in fields do
+		if f.job ~= job or not f.by.Parent then
+			fieldOut(Br, id, false)
+			continue
+		end
+		local row = f.row
+		local t = now - f.t0
+		if t >= row.Hang then
+			fieldOut(Br, id, true) -- (its minute's up: what's whole goes off, and the clients' with it)
+			continue
+		end
+		local rivals = rivalsOf(f.by)
+		-- (The waves: each small bomb at its own moment of each, the ones nearest the middle first.)
+		while f.wave <= f.waves do
+			local i = f.order[f.cursor]
+			if t < W.fieldAt(row, f.wave, f.ripple[i]) then
+				break
+			end
+			if now >= f.ready[i] then
+				used("plasma small bombs gone off in a wave")
+				fieldBlast(Br, f, i, now, rivals)
+			end
+			f.cursor += 1
+			if f.cursor > #f.order then
+				f.cursor = 1
+				f.wave += 1
+			end
+		end
+		-- (Whoever is in the field: a small bomb they have come within Trip of goes off.)
+		for _, r in rivals do
+			local p = r.root.Position
+			if (p - f.at).Magnitude > f.reach then
+				continue
+			end
+			for i, at in f.pos do
+				if now >= f.ready[i] and (p - at).Magnitude <= row.Trip then
+					used("plasma small bombs tripped")
+					fieldBlast(Br, f, i, now, rivals)
+					table.insert(outPops, id)
+					table.insert(outPops, i)
+				end
+			end
+		end
+	end
+
+	for who, c in charges do
+		if c.job ~= job or not c.by.Parent then
+			charges[who] = nil
+			if not c.waitUntil then
+				Net.Event:FireAllClients(EVENT, "chargeEnd", c.id, false, 0)
+			end
+		elseif c.waitUntil then
+			if now >= c.waitUntil then
+				charges[who] = nil
+			end
+		elseif now - c.last > c.row.Hold then
+			-- (The button let go, another gun taken out, or down: the charge is lost.)
+			charges[who] = nil
+			used("plasma charges lost")
+			Net.Event:FireAllClients(EVENT, "chargeEnd", c.id, false, 0)
 		end
 	end
 
@@ -1583,6 +1905,7 @@ local FIRE: { [string]: (Player, any, Vector3, Vector3, any) -> () } = {
 	BrawlCube = cube,
 	BrawlTri = ring,
 	BrawlRocket = rocket,
+	BrawlPlasma = plasma,
 }
 
 -- server/Gun.use's hook, the same for all of them: (player, row, from, look, inRound, rounds).
@@ -1802,13 +2125,14 @@ function Weird.init(game_: any, _out: any?, _ctx: any?)
 	Players.PlayerRemoving:Connect(function(p)
 		paced[p] = nil
 		popAt[p] = nil
+		charges[p] = nil
 	end)
 end
 
 -- Debug --------------------------------------------------------------------------------------------------
 --   night career weird                        the switch, who has them, what's out (rounds, heads,
---                                             rockets, orbs, discs, lines, fans, fuse orbs, rings, cubes),
---                                             what's been fired and landed
+--                                             rockets, orbs, discs, lines, fans, fuse orbs, rings, cubes,
+--                                             plasma charges, balls, fields), what's been fired and landed
 --   night career weird numbers                every row's numbers and what each takes off a rival
 --   night career weird "fire <id> [at|ground|sky] [times] [gap]"   that gun fired from your head, by this
 --                                             part's own hook (no click, no gun in hand): at the nearest
@@ -1818,6 +2142,12 @@ end
 --   night career weird pop                    the popper's command, as yours, whatever is in your hand
 --   night career weird "blow [aimed]"         every fuse orb of yours set off now (aimed: one shot of each
 --                                             goes at the nearest rival outside its blast)
+--   night career weird "plasma [at]"          a plasma bomb's giant ball let go now, no charge, from your
+--                                             head at the nearest stand-in (down your look with none)
+--   night career weird "plasma field [up] [seconds]"   a burst at once `up` studs (100: clear of the
+--                                             burst's own blast, inside its field) over the nearest
+--                                             stand-in; after `seconds` (20) what the field took off them
+--                                             is printed
 --   night career weird "cube"                 every cube out: whose, waiting or spinning, how long it has
 --                                             left, and what each of its six beams is on right now
 --   night career weird "cube place [up]"      a cube of yours put at rest `up` studs (40) over the nearest
@@ -1887,13 +2217,13 @@ local function debugNumbers(): { string }
 		for _, k in { "Noise", "Force", "Lift", "Length", "Kick", "OwnLight" } do
 			skip[k] = true
 		end
-		local fields = {}
+		local listed = {}
 		for k, v in row do
 			if not skip[k] then
-				table.insert(fields, k .. "=" .. tostring(v))
+				table.insert(listed, k .. "=" .. tostring(v))
 			end
 		end
-		table.sort(fields)
+		table.sort(listed)
 		table.insert(
 			out,
 			string.format(
@@ -1901,7 +2231,7 @@ local function debugNumbers(): { string }
 				row.Id,
 				row.Title,
 				paceOf(row),
-				table.concat(fields, " "),
+				table.concat(listed, " "),
 				utf8.len(row.Hint) or #row.Hint
 			)
 		)
@@ -2007,7 +2337,7 @@ local function debugBlow(player: Player, aimed: boolean): any
 	local now = os.clock()
 	local out = {}
 	for id, k in fuses do
-		if k.as == player then
+		if k.as == player and not k.row.Bombs then
 			local at = fuseAt(k, now)
 			local toward: Vector3? = nil
 			local away = math.huge
@@ -2040,6 +2370,93 @@ local function debugBlow(player: Player, aimed: boolean): any
 	end
 	flush()
 	return if #out > 0 then out else "blow: no fuse orb of yours is out"
+end
+
+-- The plasma bomb with no charge: its giant ball let go now, or a field burst at once over the
+-- nearest stand-in and what it took off them.
+local function debugPlasma(player: Player, head: BasePart, words: { string }): any
+	local Br = brawl()
+	local row = ROW.BrawlPlasma
+	if not Br or not row then
+		return "plasma: needs a brawl and the plasma bomb"
+	end
+	refreshWalls()
+	local target: any = nil
+	local best = math.huge
+	for _, r in Br.rivals(player) do
+		local gap = (r.root.Position - head.Position).Magnitude
+		if typeof(r.who) == "Instance" and not r.who:IsA("Player") and gap < best then
+			target, best = r, gap
+		end
+	end
+	if string.lower(words[2] or "at") ~= "field" then
+		local look = if target then (target.root.Position - head.Position).Unit else head.CFrame.LookVector
+		local id, at, secs = plasmaOut(Br, player, row, head.Position, look, player)
+		flush()
+		return {
+			Ball = id,
+			At = if target then target.model.Name else "nobody: down your look",
+			Away = if target then math.floor(best + 0.5) else nil,
+			HoversAt = string.format("%d, %d, %d", at.X, at.Y, at.Z),
+			HoversFromYou = math.floor((at - head.Position).Magnitude + 0.5),
+			BurstsIn = math.floor(secs * 100 + 0.5) / 100,
+		}
+	end
+	local h = target and target.model:FindFirstChildOfClass("Humanoid")
+	if not target or not h then
+		return "plasma field: needs a stand-in (night career brawl standin)"
+	end
+	local up = tonumber(words[3]) or 100
+	local secs = math.clamp(tonumber(words[4]) or 20, 1, 70)
+	local at: Vector3 = target.root.Position + Vector3.new(0, up, 0)
+	seq += 1
+	local id = seq
+	local before: number = h.Health
+	local least = before
+	local seen = h.HealthChanged:Connect(function(now: number)
+		least = math.min(least, now)
+	end)
+	local tripped, waved, struck =
+		tally["plasma small bombs tripped"] or 0,
+		tally["plasma small bombs gone off in a wave"] or 0,
+		tally["plasma small bombs on someone"] or 0
+	plasmaBurst(Br, id, { by = player, as = player, row = row }, at)
+	flush()
+	local f = fields[id]
+	local near = math.huge
+	if f then
+		for _, p in f.pos do
+			near = math.min(near, (p - target.root.Position).Magnitude)
+		end
+	end
+	task.delay(secs, function()
+		seen:Disconnect()
+		print(
+			string.format(
+				"[Career/BrawlWeird] plasma field %d, %ds: the stand-in %d studs under its middle (the "
+					.. "nearest small bomb %.0f studs from them) health %d → %d at its least · small bombs "
+					.. "tripped %d · gone off in waves %d · blasts on someone %d",
+				id,
+				secs,
+				up,
+				near,
+				before,
+				least,
+				(tally["plasma small bombs tripped"] or 0) - tripped,
+				(tally["plasma small bombs gone off in a wave"] or 0) - waved,
+				(tally["plasma small bombs on someone"] or 0) - struck
+			)
+		)
+	end)
+	return string.format(
+		"plasma field %d: burst %d studs over %s · %d small bombs, the nearest %.0f studs from them · %d waves",
+		id,
+		up,
+		target.model.Name,
+		if f then #f.pos else 0,
+		near,
+		if f then f.waves else 0
+	)
 end
 
 -- The cubes: listed (what each beam is on), one placed, a stand-in put out of reach, set off.
@@ -2539,7 +2956,7 @@ function Weird.debug(d: { [string]: any })
 			return debugTri(player, words)
 		elseif cmd == "cube" then
 			return debugCube(player, words)
-		elseif cmd == "fire" or cmd == "storm" or cmd == "trial" then
+		elseif cmd == "fire" or cmd == "storm" or cmd == "trial" or cmd == "plasma" then
 			local c = player.Character
 			local head = c and c:FindFirstChild("Head")
 			if not head or not head:IsA("BasePart") then
@@ -2547,11 +2964,14 @@ function Weird.debug(d: { [string]: any })
 			end
 			if cmd == "fire" then
 				return debugFire(player, head, words)
+			elseif cmd == "plasma" then
+				return debugPlasma(player, head, words)
 			end
 			return if cmd == "storm" then debugStorm(player, head, words) else debugTrial(player, head, words)
 		elseif cmd ~= "state" and cmd ~= "" then
 			return "weird state|numbers|fire <id> [at|ground|sky] [times] [gap]|pop|blow [aimed]|ring <hole|tube> "
 				.. "[narrow|wide]|tri <hole|bar> [studs]|cube [place [up]|far [seconds]|on]"
+				.. "|plasma [at|field [up] [seconds]]"
 				.. "|storm <id|all> [shooters] [seconds] [on] [sky]"
 				.. "|trial <id> <studs> [speed] [seconds] [lead] [up] [half]|result|clear"
 		end
@@ -2604,7 +3024,9 @@ function Weird.debug(d: { [string]: any })
 			oldestLine = math.floor((lines[1].untilT - now) * 10 + 0.5) / 10
 		end
 		for _, k in fuses do
-			table.insert(fuseLeft, math.floor((k.blowAt - now) * 10 + 0.5) / 10)
+			if not k.row.Bombs then
+				table.insert(fuseLeft, math.floor((k.blowAt - now) * 10 + 0.5) / 10)
+			end
 		end
 		table.sort(fuseLeft)
 		local spinning = 0
@@ -2617,6 +3039,28 @@ function Weird.debug(d: { [string]: any })
 		for _, k in rings do
 			if k.tri then
 				triangles += 1
+			end
+		end
+		local balls = 0
+		for _, k in fuses do
+			if k.row.Bombs then
+				balls += 1
+			end
+		end
+		local held, waiting = 0, 0
+		for _, c in charges do
+			if c.waitUntil then
+				waiting += 1
+			else
+				held += 1
+			end
+		end
+		local whole = 0
+		for _, f in fields do
+			for i in f.pos do
+				if now >= f.ready[i] then
+					whole += 1
+				end
 			end
 		end
 		local fired = {}
@@ -2639,7 +3083,12 @@ function Weird.debug(d: { [string]: any })
 			Lines = #lines,
 			OldestLineLeft = oldestLine,
 			Fans = #fans,
-			FuseOrbs = count(fuses),
+			FuseOrbs = count(fuses) - balls,
+			PlasmaCharging = held,
+			PlasmaWaiting = waiting,
+			PlasmaBalls = balls,
+			PlasmaFields = count(fields),
+			PlasmaSmallBombsWhole = whole,
 			FuseLeft = table.concat(fuseLeft, " "),
 			Rings = count(rings) - triangles,
 			Triangles = triangles,

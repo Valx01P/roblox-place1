@@ -1,5 +1,5 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerBrawlWeird
--- The town brawl's weird guns: twelve more weapons that are a fighter's while a brawl is on and
+-- The town brawl's weird guns: thirteen more weapons that are a fighter's while a brawl is on and
 -- nowhere else, beside the five of Shared.CareerBrawlGuns. Requires nothing (Shared.Config
 -- requires it).
 --
@@ -32,9 +32,11 @@
 -- they can cover so much, they are purpleish, and they grow as the distance does", and the twelfth:
 -- "another thing that would be cool, is an automatic homing rocket launcher for middair, obviously,
 -- it can be dodged though, but if a player isnt moving in middair, that's an easy target in
--- theory".
+-- theory", and the thirteenth: "another weapon would be another 5 sec charge and it shoots a giant
+-- plasma bomb into the sky that hoves for a second that explodes and releases dozens of smaller
+-- plasma bombs and explosions middair, basically covering a huge area of the sky for a minute".
 --
--- The one switch for all twelve. `false`: the brawl exactly as it was before them: no rows, no
+-- The one switch for all thirteen. `false`: the brawl exactly as it was before them: no rows, no
 -- hotbar squares, nothing lent, no key listed, the server part not listed (Server.Nights.Career's
 -- PARTS) and the client part inert.
 local BRAWL_WEIRD_GUNS = true
@@ -73,7 +75,8 @@ local LEAVE_OUT: { [string]: boolean } = {}
 -- violet, the rings' scarlet by the flak's red and the cubes' green by the scatter gun's; a line,
 -- a ring and a cube's beams aren't taken for any of those. The triangles are "purpleish", the
 -- owner's word again: a lighter, pinker purple than the trail's, and no line is a triangle. The
--- rockets burn amber, by the first five's orange, and are the only thing here that leaves smoke.)
+-- rockets burn amber, by the first five's orange, and are the only thing here that leaves smoke.
+-- Plasma is two colours at once, a hot pink heart in an indigo shell, and nothing else is.)
 local COLORS = {
 	Swerve = Color3.fromRGB(255, 214, 50), -- gold: rounds that bend
 	SwerveCore = Color3.fromRGB(255, 247, 200),
@@ -102,6 +105,9 @@ local COLORS = {
 	Rocket = Color3.fromRGB(255, 150, 40), -- amber: a rocket's flame...
 	RocketCore = Color3.fromRGB(255, 240, 205),
 	RocketSmoke = Color3.fromRGB(226, 228, 234), -- ...and the smoke it leaves
+	Plasma = Color3.fromRGB(110, 70, 255), -- electric indigo: plasma's shell...
+	PlasmaCore = Color3.fromRGB(255, 110, 210), -- ...round a hot pink heart...
+	PlasmaHot = Color3.fromRGB(255, 228, 246), -- ...white-hot at its middle
 }
 
 local ACROSS = 2900 -- studs: the town from corner to corner, and some
@@ -640,6 +646,80 @@ local ROWS: { any } = {
 		Kick = 0.9,
 		OwnLight = true,
 	},
+	-- THE PLASMA CLUSTER BOMB. The fuse orb's bigger relative, and charged: hold the button Charge
+	-- seconds (the plasma gathers at the muzzle for everyone to see and hear, and the firer's own
+	-- screen counts it down; move as you like; let go for Hold seconds, switch guns or fall and the
+	-- charge is lost) and a giant ball of plasma leaves down the aim by itself. It flies as the
+	-- fuse orb does (`fuseOut`) to where it hovers: Out studs out, on to beside the first rival its
+	-- aim passes within Near studs of however far off they are, short of anything solid in its
+	-- way, and never lower than Clear studs over the ground under it (it climbs to that: into the
+	-- sky). There it hovers Hover seconds, swelling from Size to SizeEnd studs across (a rival
+	-- inside it is burned, Hit.BrawlPlasmaTouch every Tick seconds), and bursts: Hit.BrawlPlasma at
+	-- its middle to Hit.BrawlPlasmaRim at Radius studs, not through a wall.
+	-- The burst throws Bombs small plasma bombs out over Throw seconds, every way, to hang
+	-- scattered through a ball of sky Spread studs in radius (none into the ground or a wall: one
+	-- thrown at something solid goes up instead, and stops short of what's still in its way). That
+	-- field stands Hang seconds. A small bomb goes off when a rival comes within Trip studs of it,
+	-- and all of them go off in a wave every Wave seconds (the first Arm seconds after the burst;
+	-- `fieldAt` below, the one sum the server tests and every client draws), rippling out from the
+	-- middle over Ripple seconds; one that has gone off forms again Reform seconds later, until the
+	-- field's time is up, when every one still whole goes off together. A small bomb's blast:
+	-- Hit.BrawlPlasmaBomb at its middle to Hit.BrawlPlasmaBombRim at BombRadius studs, not through
+	-- a wall. None of it touches the one who fired it. After a bomb leaves, the next charge can
+	-- begin Wait seconds later, whatever is in hand meanwhile. At most Fields of one fighter's
+	-- fields at once (a new burst ends the oldest: its bombs all go off).
+	{
+		Id = "BrawlPlasma",
+		Arsenal = "BrawlPlasma",
+		HoldAs = "Rifle",
+		Name = "CLUSTER",
+		Title = "Plasma cluster bomb",
+		Icon = "🎆",
+		Description = "Hold the trigger five seconds: a giant ball of plasma flies into the sky, hovers "
+			.. "a second and bursts into dozens of small ones that mine that sky for a minute. Brawl only.",
+		Hint = "Hold 5 s: a plasma bomb that mines the sky for a minute",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Range = ACROSS,
+		Charge = 5, -- seconds the button's held, the owner's
+		Hold = 0.5, -- seconds without the button and the charge is lost
+		Wait = 15, -- seconds after one leaves before the next charge can begin
+		Out = 420, -- studs: where it hovers with nobody near its aim
+		Near = 150, -- studs: a rival this near its aim and it flies on to beside them
+		Fly = 700, -- studs/s on its way there, taken end to end...
+		Quick = 0.6, -- ...and never less than this long getting there
+		Clear = 90, -- studs over the ground, at the least, that it hovers
+		Hover = 1, -- seconds, the owner's
+		Size = 26, -- studs across as it leaves...
+		SizeEnd = 36, -- ...and as it bursts
+		Tick = 0.25,
+		Radius = 60, -- the burst's
+		Bombs = 64, -- small ones a burst throws: "dozens"
+		BombSize = 7, -- studs across
+		Spread = 130, -- studs: the field's radius
+		Throw = 0.9, -- seconds they take to fly out to their places
+		Arm = 2, -- seconds after the burst before the first wave, and before one can be tripped
+		Wave = 4, -- seconds from one wave to the next: fifteen in the minute
+		Ripple = 1.5, -- seconds a wave takes from the field's middle to its edge
+		Reform = 1.5, -- seconds before one that went off is whole again
+		Trip = 20, -- studs: a rival this near a small bomb sets it off
+		BombRadius = 36, -- a small bomb's blast
+		Hang = 60, -- seconds the field stands: the owner's minute
+		Fields = 3, -- of one fighter's at once
+		Live = 2, -- of one fighter's giant balls in the air (a third sets the oldest off)
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.5,
+		Kick = 1.6,
+		OwnLight = true,
+	},
 }
 
 -- What a hit takes off a rival (Shared.Nights.Career's Brawl.Hit: server Career/BrawlWeird adds
@@ -663,6 +743,11 @@ local HIT: { [string]: number } = {
 	BrawlTri = 7, -- a triangle's bars, once a rival (ten triangles a second; the hole takes nothing)
 	BrawlRocket = 30, -- a rocket's blast at its middle (the one it burst on; three and a bit a second)...
 	BrawlRocketRim = 10, -- ...and at its rim
+	BrawlPlasma = 70, -- the giant ball's burst at its middle...
+	BrawlPlasmaRim = 20, -- ...and at its rim
+	BrawlPlasmaTouch = 8, -- a quarter second inside the giant ball before it bursts
+	BrawlPlasmaBomb = 22, -- one of the small bombs' blasts at its middle...
+	BrawlPlasmaBombRim = 8, -- ...and at its rim (14 for one tripped from as far off as it can be)
 }
 
 local on = BRAWL_WEIRD_GUNS
@@ -745,18 +830,36 @@ local function steer(dir: Vector3, want: Vector3, most: number, left: number): (
 	return turn(dir, want, by), left - by
 end
 
--- How far the fuse orb of `row` has gone `t` seconds after it was fired, on its way to where it
--- hangs `len` studs out: fast at first and slowing evenly to a stop there, len / Fly seconds
--- after it left (Quick at the least). What the server tests and every client draws.
+-- How long the fuse orb (or the plasma bomb's giant ball) of `row` takes to get to where it hangs
+-- `len` studs out...
+local function fuseTime(row: any, len: number): number
+	return math.max(row.Quick, len / row.Fly)
+end
+
+-- ...and how far it has gone `t` seconds after it was fired: fast at first and slowing evenly to
+-- a stop there. What the server tests and every client draws.
 local function fuseOut(row: any, t: number, len: number): number
-	local k = math.clamp(t / math.max(row.Quick, len / row.Fly), 0, 1)
+	local k = math.clamp(t / fuseTime(row, len), 0, 1)
 	return len * (2 * k - k * k)
 end
 
--- ...and how many studs across it is then.
-local function fuseSize(row: any, t: number): number
-	local k = math.clamp(t / row.Fuse, 0, 1)
+-- ...and how many studs across it is then, `fuse` seconds being all it has (the fuse orb: its
+-- row's Fuse; the giant ball: its flight and its hover).
+local function fuseSize(row: any, t: number, fuse: number): number
+	local k = math.clamp(t / fuse, 0, 1)
 	return row.Size + (row.SizeEnd - row.Size) * k * k
+end
+
+-- A plasma field's waves: how many there are in its time...
+local function fieldWaves(row: any): number
+	return math.floor((row.Hang - row.Arm - row.Ripple) / row.Wave) + 1
+end
+
+-- ...and how long after the burst a small bomb goes off in wave `wave` (1, 2, ...), `ripple` being
+-- how far out from the field's middle it hangs (0 at the middle, 1 at Spread studs). What the
+-- server tests and every client draws.
+local function fieldAt(row: any, wave: number, ripple: number): number
+	return row.Arm + (wave - 1) * row.Wave + ripple * row.Ripple
 end
 
 -- How far the tube of ring `id` (the server's number for it) of `row` is from the ring's middle
@@ -863,8 +966,11 @@ return {
 	fanWays = fanWays,
 	turn = turn,
 	steer = steer,
+	fuseTime = fuseTime,
 	fuseOut = fuseOut,
 	fuseSize = fuseSize,
+	fieldWaves = fieldWaves,
+	fieldAt = fieldAt,
 	ringRadius = ringRadius,
 	triRadius = triRadius,
 	triBar = triBar,
