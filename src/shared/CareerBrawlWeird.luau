@@ -859,6 +859,27 @@ if BRAWL_WEIRD_RATE then
 	end
 end
 
+-- BRAWL_CUBES_MINUTE: as many cubes as you like, each for a minute. The owner, 2026-12-17: "also
+-- we should be able to put as many cubes as we want, they should wear off in a minute tho", and
+-- "like per each fired". Off: twelve a fighter (Live), 45 seconds waiting (Placed), 12 spinning
+-- (Spins), as it was. On:
+--   Minute    seconds a cube lasts from the moment it was fired, at rest or spinning. One that's
+--             set off spins for what's left of its own minute.
+--   Most      a ceiling, not a rule of the game: this many of one fighter's out at once (their
+--             clone ring's clones' count as theirs), and MostAll in the whole brawl. Past either
+--             the oldest goes out, as it did at twelve. See the numbers in docs/CAREER.md.
+local BRAWL_CUBES_MINUTE = true
+local CUBES: { [string]: any } = {
+	BrawlCube = { Minute = 60, Most = 150, MostAll = 300 },
+}
+if BRAWL_CUBES_MINUTE then
+	for _, row in ROWS do
+		for k, v in CUBES[row.Id] or {} do
+			row[k] = v
+		end
+	end
+end
+
 local on = BRAWL_WEIRD_GUNS
 local rows: { any } = {}
 local byId: { [string]: any } = {}

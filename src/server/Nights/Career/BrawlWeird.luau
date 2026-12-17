@@ -1480,11 +1480,38 @@ end
 
 -- A cube of `as`'s out of `start`, to come to rest `len` studs down `way`.
 local function cubeOut(player: Player, row: any, start: Vector3, way: Vector3, len: number, as: any): number
-	local first, n = oldest(cubes, as)
-	if first and n >= row.Live then
-		cubes[first] = nil
-		table.insert(outCubeEnds, first)
-		used("cubes retired at the cap")
+	if row.Minute then
+		-- (Shared's BRAWL_CUBES_MINUTE: no count of them is a rule; a ceiling keeps the frame.
+		-- A fighter's are theirs and their clones' together. Past Most of theirs, or MostAll of
+		-- everyone's, the oldest of those goes out.)
+		local mine, all = 0, 0
+		local firstMine: number? = nil
+		local firstAll: number? = nil
+		for id, k in cubes do
+			all += 1
+			if not firstAll or id < firstAll then
+				firstAll = id
+			end
+			if k.by == player then
+				mine += 1
+				if not firstMine or id < firstMine then
+					firstMine = id
+				end
+			end
+		end
+		local out = if mine >= row.Most then firstMine elseif all >= row.MostAll then firstAll else nil
+		if out then
+			cubes[out] = nil
+			table.insert(outCubeEnds, out)
+			used("cubes retired at the ceiling")
+		end
+	else
+		local first, n = oldest(cubes, as)
+		if first and n >= row.Live then
+			cubes[first] = nil
+			table.insert(outCubeEnds, first)
+			used("cubes retired at the cap")
+		end
 	end
 	seq += 1
 	local now = os.clock()
@@ -1496,7 +1523,8 @@ local function cubeOut(player: Player, row: any, start: Vector3, way: Vector3, l
 		at = start + way * len,
 		base = W.cubeBase(way),
 		arrive = arrive,
-		die = arrive + row.Placed,
+		-- (BRAWL_CUBES_MINUTE: a minute from when it was fired, whatever it does in it.)
+		die = if row.Minute then now + row.Minute else arrive + row.Placed,
 		spinAt = nil :: number?, -- (os.clock's)
 		spun = 0,
 		job = job,
@@ -1537,7 +1565,9 @@ local function setOff(player: Player, as: any): number
 		if k.as == as and k.job == job and not k.spinAt then
 			local at = math.max(now, k.arrive)
 			k.spinAt = at
-			k.die = at + row.Spins
+			if not row.Minute then
+				k.die = at + row.Spins -- (BRAWL_CUBES_MINUTE: it spins for what's left of its minute)
+			end
 			table.insert(list, id)
 			table.insert(list, server + (at - now))
 		end
@@ -2525,6 +2555,22 @@ local function debugCube(player: Player, words: { string }): any
 	end)
 	if what == "on" then
 		return string.format("cube on: %d cube(s) set off", setOff(player, player))
+	elseif what == "many" then
+		-- (`cube many <n> [spread]`: n cubes at once, scattered `spread` studs round you, 10 to
+		-- 60 studs up: what a frame costs with that many out.)
+		local n = math.clamp(math.floor(tonumber(words[3]) or 50), 1, 1000)
+		local spread = math.clamp(tonumber(words[4]) or 150, 10, 1000)
+		for _ = 1, n do
+			local at = here
+				+ Vector3.new(rng:NextNumber(-spread, spread), rng:NextNumber(10, 60), rng:NextNumber(-spread, spread))
+			cubeOut(player, row, at, anyTurn().LookVector, 0, player)
+		end
+		flush()
+		local out = 0
+		for _ in cubes do
+			out += 1
+		end
+		return string.format("cube many: %d fired, %d out", n, out)
 	elseif what == "place" then
 		local target = standIns[1]
 		if not target then

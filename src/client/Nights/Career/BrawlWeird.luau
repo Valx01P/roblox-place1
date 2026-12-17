@@ -121,7 +121,8 @@ end
 local CAPS: { [string]: number } = {
 	ring = live("BrawlRing", 48) + 4, -- (48 a fighter)
 	tri = live("BrawlTri", 52) + 4, -- the triangle laser's (52 a fighter)
-	cube = 52, -- (12 a fighter)
+	-- (12 a fighter; with Shared's BRAWL_CUBES_MINUTE, the whole brawl's ceiling)
+	cube = if ROW.BrawlCube and ROW.BrawlCube.MostAll then ROW.BrawlCube.MostAll + 8 else 52,
 	-- the swerve gun's rounds in the air (54 a fighter, and those just ended)
 	round = live("BrawlSwerve", 54) + ended("BrawlSwerve", 0.95, 34),
 	-- the swarm's heads (80 a fighter, and those whose ribbons still hang)
@@ -1798,10 +1799,14 @@ function step(dt: number)
 					cubeWide(k.item, near)
 				end
 			end
-			local cf = W.cubeTurn(k.row, id, k.base, spun) + k.pos
-			movedParts[n + 1], movedTo[n + 1] = k.item.shell, cf
-			movedParts[n + 2], movedTo[n + 2] = k.item.core, cf
-			n += 2
+			-- (Shared's BRAWL_CUBES_MINUTE: there can be hundreds. One at rest where it has been
+			-- for a second isn't moved again till it's set off.)
+			if not (k.row.Minute and k.rested and spun <= 0 and age > k.len / k.speed + 1) then
+				local cf = W.cubeTurn(k.row, id, k.base, spun) + k.pos
+				movedParts[n + 1], movedTo[n + 1] = k.item.shell, cf
+				movedParts[n + 2], movedTo[n + 2] = k.item.core, cf
+				n += 2
+			end
 		end
 	end
 
@@ -2782,7 +2787,8 @@ local function onCube(id: any, shooter: any, from: any, way: any, len: any)
 		base = base,
 		pos = start,
 		t0 = os.clock(),
-		gone = len / row.Speed + row.Placed + row.Spins + 2, -- (the server says when; this is if it never does)
+		-- (the server says when; this is if it never does. Shared's BRAWL_CUBES_MINUTE: a minute.)
+		gone = if row.Minute then row.Minute + 2 else len / row.Speed + row.Placed + row.Spins + 2,
 		rested = false,
 		spinning = false,
 		off = start - from,
