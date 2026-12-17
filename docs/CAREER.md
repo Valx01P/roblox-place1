@@ -7702,3 +7702,96 @@ switch.
     pieces $835. Console clean. The agent's notes: the climb slips now and then on the lean
     (14 degrees) and catches again; which things lie in the spots is not the same from one
     run of a seed to the next (the spots are). Not tried: a pad or a phone on the ladder.
+- **2026-12-16. Guns shoot from the scooter.** The owner: "also add it so you can shoot guns
+  on a scooter". Built by a background agent, `SCOOTER_GUNS` in `src/shared/Nights/Career.luau`
+  (server and client `Career/Scooter`, client `Avatar` and `UI/Hotbar`). The only thing that
+  stopped it was the server's rule that anything but the scooter in hand folds it. Riding,
+  pick a gun of yours on the hotbar and the ride goes on: both hands hold the gun, a click
+  fires where you look, A and D still steer, and the scooter stops turning to follow the
+  view, so you ride one way and shoot another. Space, the tricks, Shift and the headlight
+  are what they were. The gun's square again, or the scooter's, puts the hands back on the
+  bars; a click then folds it as always. Only guns: the bat, the flashlight, tools and
+  throwables still fold it. Getting on still takes the scooter in hand. The list under the
+  minimap has its row ("1-0 a gun: shoot · again: bars").
+  - Seen by the lead: on the scooter with the pistol drawn, still riding; three shots at a
+    wall left a bullet hole at the crosshair (picture); in the open, 180 studs ridden at up
+    to 61 studs/s (44 mph on its gauge) firing twice on the way, health untouched; the
+    pistol's key again: scooter in hand, still riding; a click: folded. Console clean. The
+    agent fired six guns from it with their rounds counted, jumped and spun with the pistol
+    out, and took pictures in first and third person.
+  - Not tried: A and D with a gun out by real keys, a reload while riding, a second player's
+    view of it, a pad, a phone, R6 bodies, a rocket's blast beside the rider, the switch off
+    in a running game. `false`: as it was.
+  - Found on the way and fixed by the lead: the MENU chip (the night's end, above) sat under
+    the scooter's speed panel. It now stands clear of the scooter's and the packs' gauges,
+    beside the music's chip (seen: the chip above the panel).
+- **2026-12-16. Nitro sneakers.** The owner: "add some sneakers that let you run super fast in
+  the game and jump super fast, like pure nitrogen". Built by the same agent,
+  `NITRO_SNEAKERS` in the same file (client `Controls`, server `Career/Body` and
+  `Career/Upgrades`, `Shared.Economy`): gear bought once at the store for $100,000 and kept
+  for good, with a "Bring tonight" box. No hotbar square and no key: worn whenever brought,
+  at base camp too. Your legs are the nitrogen's all night: a run of 36 studs/s (20 plain)
+  and a jump of 19 studs (4.5 plain). Only the legs: none of the rest of a breath of
+  nitrogen, and a run still spends stamina. With the Running shoes the run reaches 44; the
+  Spring heels add nothing to the jump. A landing from 22 studs or less takes no health in
+  them, so their own jump never hurts on the flat. On the scooter the pace and the jump stay
+  the scooter's. The agent's calls, each easy to change: the price; no model on the feet
+  and no picture yet; and **left at base in a town brawl**, where every tool is lent to
+  everyone and a pair can't be taken off (two lines under the gear entry undo that).
+  - Seen by the lead as a tester: "nitro sneakers on"; a run by real keys topped 36.0
+    studs/s; a jump in the open rose 19.17 studs and took no health; in a brawl "left at
+    base", 20.0 and 4.5; on again after it. The agent bought a pair at the store screen as
+    a regular player ($150,000 to $50,000), unticked and ticked the box, and reloaded the
+    record with the pair in it.
+  - Not tried: a real save (a local place has none), the switch off, a pad, a phone. A
+    tester's window now starts on nitro legs: `night career legs nosneakers` takes them off.
+    `false`: no sneakers; a record that holds a pair keeps it, but a save made while it is
+    off does not write it out again, so turn it off only before anyone has bought one.
+- **2026-12-16. The town brawl by night or by day.** The owner: "also in brawl mode, players
+  should be able to fight in night or day time, right now it's night by default". Built by a
+  background agent, `BRAWL_DAY` in `src/shared/Nights/Career.luau` (server `Career/Brawl` and
+  `Career/Session`, client `Career/Session` and `Career/World`): the host picks NIGHT or DAY
+  on the brawl's card, beside the count. A day brawl is the same match in daylight for
+  everyone in it: the sun up (it stays at early afternoon), a blue sky, no night fog, every
+  lamp out of doors and every shop sign off, and farmland past the town's edge for whoever
+  flies. It lasts exactly as long: the job's own clock is untouched and shown twelve hours
+  on, 11 AM to 7 PM. Everything is put back under the fade home. The goal line now gives
+  the count the host picked (it always said "first to 10").
+  - Seen by the lead: DAY picked at base camp, the brawl started: "11:06 AM", the town in
+    sunlight (picture), 446 lamps and lenses out; after the brawl 0 out and base camp as
+    ever. The agent compared a night brawl and a regular job before and after: the same
+    pictures and the same lights. Console clean.
+  - Not tried: a guest who is not the host (their arrows hidden, their ask refused: read
+    only), two players, lower graphics levels. `false`: no choice, every brawl at night.
+- **2026-12-16. Five guns for the brawl alone, the napalm minigun among them.** The owner:
+  "also brawl mode is way more fun in mid air, so if you can add some more guns in brawl mode
+  only that shoot everywhere in 3d dimensions or have really high spread or fire right or
+  cool visual effects, some energy, explosive, ballistic, which would make air battles
+  between pvp players more fun", and "ensure you're adding really fun brawl mode only
+  weapons, infinite ammo of course like the rest, for like fast paced high velocity battles
+  in the air, ground, and such, that's really visually stunning and fun", "and that there is
+  a napalm minigun, the goal of these new weapons is high fire rate, and spread so they are
+  actually feasible in a fast moving air battle and can actually hit their mark sometimes,
+  and look visually spectacular as well". Built by a background agent, `BRAWL_AIR_GUNS` in
+  `src/shared/CareerBrawlGuns.luau` (server `Career/BrawlGuns` and `BrawlGunLooks`, client
+  `Career/BrawlGuns`). In every fighter's hands while a brawl is on and nowhere else: never
+  sold, saved or handed to a tester. Endless rounds, no reload, hold to fire, and none can
+  hurt its owner. On the hotbar's third and fourth pages:
+  - FLAK (explosive, red): 5 shells a second that burst beside the first rival within 10
+    studs, on a wall, or at the end of their flight.
+  - SCATTER (ballistic, green): 80 rounds a second in an 8 degree cone.
+  - NOVA (energy, violet): bolts in every direction, for close work (90 studs).
+  - SEEKER (energy, cyan): orbs that turn after the nearest rival and arc to two more.
+  - NAPALM MG (fire, orange): six turning barrels, about 29 burning rounds a second after a
+    short spin-up; a rival hit burns, and a round on the ground leaves a patch that burns
+    rivals in it for 3 seconds (8 patches a fighter at most).
+  - The agent measured each on a stand-in flown past at 110 studs/s: at 40 studs between 24
+    and 55 health a second landed, the seeker and the napalm still landing at 100 studs.
+    With 20 stand-in shooters the frame rate went from 26 to 24.
+  - Seen by the lead, in a day brawl, each held on a stand-in 3.5 studs ahead: the napalm
+    minigun, 74 rounds, 21 on it, 8 burns, a patch, the stand-in down and the kill mine
+    (picture); the nova 100 to 10; the seeker finished it (6 orbs); the flak 100 to 54; the
+    scatter finished it (104 rounds). Three kills, my health 100 throughout; after the
+    brawl none of the five left on me. Console clean.
+  - Not tried: a second real player (how another's gun looks and sounds), lag, the sound by
+    ear, the seeker's arc to a second rival, the switch off. `false`: the brawl as it was.

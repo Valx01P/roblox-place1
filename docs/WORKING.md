@@ -160,6 +160,9 @@ Money:
   the owner's words: a place a player walks into holds something, and a thing that looks
   usable is.
 - The brawl (players against players): everything unlocked, endless ammo, no reloads.
+  It has guns of its own (2026-12-16: "really fun brawl mode only weapons, infinite ammo of
+  course like the rest", "high fire rate, and spread", "visually spectacular"): lent while a
+  brawl is on, never sold or saved. The host picks night or day for it.
 
 Limits on content:
 
@@ -221,6 +224,10 @@ Limits on content:
   weapon, endless rounds, $100,000, the 2,000 health bar), run `night career econ tester` in
   it, or start it with `QA_TESTER=1 sh tools/studio/qa.sh <tree> <name>`. Don't turn
   `Config.TestUnlock` on for it.
+  A tester wears the nitro sneakers (run 36, jump 19): `night career legs nosneakers` takes
+  them off for a test of plain legs.
+- A debug command's words after the first go as one quoted argument:
+  `dbg.py night career brawl "time day"`, `loot "audit Field"`.
 - A local test place has no saves, and real purchases can't run in it
   (`Config.RobuxStudioStandIn` stands in). `night career econ` prints how the session's load
   went; `econ record`, `econ reload` and `econ load <json>` try a record without a data store.
@@ -308,10 +315,10 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   it with lune is fine.
 - Studio's bridge wants `screen_capture` told whose view it takes (2026-12-16): `studio.py
   shot` sends the Client's and falls back to Edit's; `STUDIO_DM` names another.
-- A store order is taken only from the truck's computer. To buy in a test without the screen,
-  set the player attribute `AtComputer` from the Server, fire the store's own request from the
-  Client (`Remotes.Request:FireServer("Drive", { career = "Gear", id = "Scooter" })`), and
-  clear the attribute. Orders closer together than 0.4 s are dropped.
+- A store order is taken only from the truck's computer. To buy in a test, open the store
+  with `night career shop gear` and work it with `shopkey up|down|left|right|enter`. (Setting
+  `AtComputer` in one bridge call and ordering in the next no longer works: the session
+  clears the attribute within 0.6 s.) Orders closer together than 0.4 s are dropped.
 - Item pictures (`assets/icons/<Id>.png`, 512x512, the object alone on near black) show in the
   game only once uploaded as Images and listed in `Config.IconImages`. The upload goes through
   the bridge's `open_cloud_invoke` from a folder the owner has approved (`get_permissions`
