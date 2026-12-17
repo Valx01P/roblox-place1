@@ -1,0 +1,123 @@
+-- ModuleScript → Server.Harm
+-- Who a player's own doing can reach: the one gate asked by every line that lets a player's
+-- weapon, tool, blast or vehicle hurt, knock flat or throw another player. The lines are theirs
+-- (server/Items' bat and punch, server/Gun's round on a friend, Career/Tools' axe, Career/
+-- Grenades' blast and so every grenade, rocket, bomb, strike, pump, car and helicopter that goes
+-- up, Career/Arsenal's plasma burst, Career/Scooter and Career/Packs ridden or flown into
+-- someone, Vehicles/FreeCar's car into someone on foot and its riders when a weapon blows it);
+-- the answer is here.
+--   • On a job, at base camp and in the lobby (NO_FRIENDLY_FIRE): nothing of one player's lands
+--     on another. What's theirs lands on themself as it always did: your own grenade at your
+--     feet, the crash you rode into, the car you were driving when it went up.
+--   • Whose a blast is: whoever the game already names for it (`by`: who threw it, who shot the
+--     pump or the car, who was driving the car or flying the helicopter that went up). With
+--     nobody named (the police's own, a runaway with no driver) nothing here applies.
+--   • Only players. A resident, a guard, an officer, a creature: nothing about them is asked
+--     here, and what they do to a player isn't either.
+--   • A town brawl (Career/Brawl, the player attribute Shared.Brawl.Attr): rivals hurt each other
+--     by the brawl's own table, and nothing of this module stands in the way.
+--   Harm.spares(by, victim, how?) -> boolean   true: `by`'s doing is nothing to `victim`, do
+--                                              nothing to them. `how` "ram": a vehicle (RAMS_TOO).
+--   Harm.debug(d)                              night career harm [state | mate on | mate off]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+
+local Harm = {}
+
+-- 2026-12-16, the owner: "in regular mode, turn off friendly fire, we shouldnt have that,
+-- especially since both players start with bats". Outside a town brawl one player's bat, punch,
+-- axe, round, blast, plasma burst, scooter, pack or car does nothing to another: no health off,
+-- nobody knocked flat, nobody thrown. A swing or a round still stops on them; it lands on
+-- nothing. `false`: friendly fire exactly as it was: a bat, three punches, the axe or a round
+-- lays a friend flat, a mate's blast takes their health and throws them, a mate's car, scooter
+-- or pack knocks them down.
+local NO_FRIENDLY_FIRE = true
+-- The lobby is covered by it too (the bat everyone starts with is in their hands there, among
+-- strangers). `false`: in the lobby alone a bat or three punches still lay another player flat,
+-- as they did.
+local LOBBY_TOO = true
+-- So is being run into: a mate's car at speed puts you at its side (what it always did to
+-- someone it couldn't knock down) instead of laying you flat, and a mate's scooter or pack
+-- into you throws them alone. `false`: vehicles alone knock a crew mate flat, as they did.
+local RAMS_TOO = true
+
+local B = CareerShared.Brawl -- (nil with Shared's PVP off: there's never a brawl)
+
+-- (Studio's test hand, `night career harm mate on`: that player's own doing is asked about as
+-- if a crew mate had done it. One player is all a test place has.)
+local asMate: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+local function isPlayer(x: any): boolean
+	return typeof(x) == "Instance" and x:IsA("Player")
+end
+
+local function fighting(p: Instance): boolean
+	return B ~= nil and p:GetAttribute(B.Attr) == true
+end
+
+-- The rule itself. `own`: it's their own doing; `brawl`: either of them is a fighter in a town
+-- brawl; `lobby`: the one it would land on is in the lobby.
+local function decide(own: boolean, brawl: boolean, lobby: boolean, how: string?): boolean
+	if brawl then
+		return false -- (the brawl's own to count)
+	end
+	if own or not NO_FRIENDLY_FIRE then
+		return false -- (your own, or friendly fire left on: as it always was)
+	end
+	if lobby and not LOBBY_TOO then
+		return false
+	end
+	if how == "ram" and not RAMS_TOO then
+		return false
+	end
+	return true
+end
+
+local function lobbyOf(p: Instance): boolean
+	local status = p:GetAttribute("Status")
+	return status == nil or status == "Lobby"
+end
+
+function Harm.spares(by: any, victim: any, how: string?): boolean
+	if not isPlayer(by) or not isPlayer(victim) then
+		return false -- (nobody's doing, or not a player's, or not a player it would land on)
+	end
+	local own = by == victim and not asMate[by]
+	return decide(own, fighting(by) or fighting(victim), lobbyOf(victim), how)
+end
+
+-- Studio --------------------------------------------------------------------------------------------
+
+function Harm.debug(d: { [string]: any })
+	d.harm = function(p: Player, arg: any): any
+		local words = string.split(string.lower(tostring(arg or "state")), " ")
+		if words[1] == "mate" then
+			if not RunService:IsStudio() then
+				return "harm mate: Studio only"
+			end
+			if words[2] == "on" then
+				asMate[p] = true
+			elseif words[2] == "off" then
+				asMate[p] = nil
+			end
+		end
+		local brawl, lobby = fighting(p), lobbyOf(p)
+		return {
+			NoFriendlyFire = NO_FRIENDLY_FIRE,
+			LobbyToo = LOBBY_TOO,
+			RamsToo = RAMS_TOO,
+			Status = p:GetAttribute("Status"),
+			InBrawl = brawl,
+			-- (What the gate answers right now, where this player stands. "Spared": nothing lands.)
+			MineOnMe = if Harm.spares(p, p) then "spared" else "lands",
+			MatesOnMe = if decide(false, brawl, lobby, nil) then "spared" else "lands",
+			MatesRamOnMe = if decide(false, brawl, lobby, "ram") then "spared" else "lands",
+			TestHand = if asMate[p] then "on: my own counts as a mate's" else "off",
+		}
+	end
+end
+
+return Harm

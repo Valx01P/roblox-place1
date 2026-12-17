@@ -43,6 +43,7 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: the caster's burst misses someone mid-roll)
+local Harm = require(script.Parent.Parent.Parent.Harm) -- (whose burst lands on a player: friendly fire)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Armed = require(script.Parent.Armed)
 local Handling = require(script.Parent.Handling)
@@ -845,7 +846,8 @@ local function burst(player: Player, row: any, pos: Vector3, hit: any, dir: Vect
 		end
 	end
 	-- (You and yours: a little, at its middle. In a town brawl, Career/Brawl, the burst is a
-	-- weapon on a rival instead, and nothing on you.)
+	-- weapon on a rival instead, and nothing on you. With friendly fire off, server/Harm, it's
+	-- you alone: nothing on yours.)
 	local fight = Game.Brawl ~= nil
 		and Game.Brawl.splash(player, row.Id, at, radius, if row.Fragment then row.Share else nil)
 	for _, p in if fight then {} else Players:GetPlayers() do
@@ -860,6 +862,7 @@ local function burst(player: Player, row: any, pos: Vector3, hit: any, dir: Vect
 			and not h.SeatPart
 			and p:GetAttribute("Status") == "Alive"
 			and not p:GetAttribute("Hidden")
+			and not Harm.spares(player, p)
 		then
 			local d = (r.Position - at).Magnitude
 			-- (Not someone mid dodge roll, server/Dodge.)

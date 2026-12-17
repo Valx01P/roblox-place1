@@ -48,6 +48,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Flame = require(script.Parent.Flame)
+local Harm = require(script.Parent.Harm) -- (whose round lands on a player: friendly fire)
 
 local Gun = {}
 
@@ -1346,12 +1347,14 @@ end
 
 -- A friend in the same place as you (lobby with lobby, survivors with survivors): flat on their
 -- back from across the room, and not a scratch. True if they went down. (Not out of something's
--- grip: that's the struggle's business, server/Struggle.)
+-- grip: that's the struggle's business, server/Struggle. Not with friendly fire off, server/
+-- Harm: the round stops on them and does nothing, a "Body" to the clients.)
 local function hitFriend(shooter: Player, victim: Player, gun, look: Vector3): boolean
 	if
 		not Game.Items.canAct(victim)
 		or victim:GetAttribute("Status") ~= shooter:GetAttribute("Status")
 		or victim:GetAttribute("Grabbed")
+		or Harm.spares(shooter, victim)
 	then
 		return false
 	end

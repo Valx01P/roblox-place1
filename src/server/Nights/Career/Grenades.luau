@@ -16,7 +16,9 @@
 --         distance 1.6 times over), knocked flat within 14;
 --       players: up to 70% of their max health within 12 (less through a wall, a third in a car;
 --         it only kills someone already hurt), thrown flat
---         ("Knocked flat by the blast."); "Caught in a blast" if it kills;
+--         ("Knocked flat by the blast."); "Caught in a blast" if it kills. A blast that's a
+--         player's (`by`) does this to them alone, never to another player (server/Harm's
+--         NO_FRIENDLY_FIRE; off, to every player in reach as it did);
 --       windows within 16 break (outward from the blast); safes within 6 of a rich home or the
 --         mansion are blown open (Career/Tools.blowSafe). Boards don't care, unless the wall
 --         they're on goes (below).
@@ -47,6 +49,7 @@ local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a blast does nothing to someone mid-roll)
+local Harm = require(script.Parent.Parent.Parent.Harm) -- (whose blast lands on a player: friendly fire)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
@@ -347,8 +350,11 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 		local h = c and c:FindFirstChildOfClass("Humanoid")
 		local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local last = p:GetAttribute("BlastAt")
+		-- (...or server/Harm's: with friendly fire off a blast that's a player's is nothing to any
+		-- other player. The one whose it is, `by`, takes it as ever.)
 		local spared = (opts and typeof(opts.spare) == "table" and table.find(opts.spare, p) ~= nil)
 			or (typeof(last) == "number" and workspace:GetServerTimeNow() - last < BLAST_GRACE)
+			or Harm.spares(by, p)
 		if
 			h
 			and r

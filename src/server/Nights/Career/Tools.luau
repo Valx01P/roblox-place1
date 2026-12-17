@@ -22,7 +22,8 @@
 --     Only a vault's rings (AXE_BREAKS). The blow is Noise "Axe" (90). A car takes it as the bat's
 --     (a locked parked one: the glass in, open, the alarm). As a weapon it's the bat, a beat
 --     slower: creatures, the teacher (killable in Career) and police officers take 2; residents,
---     guests and guards are knocked out, never killed; a friend is knocked flat. Glass breaks (a
+--     guests and guards are knocked out, never killed; a friend is knocked flat (only with
+--     friendly fire on: server/Harm's NO_FRIENDLY_FIRE; off, nothing). Glass breaks (a
 --     storefront's pane at the second blow: Handling.strikeWindow); a safe only rings. A mailbox
 --     or a bin on a job takes it as the bat's (Career/Ram.blow: thrown, and heard). A blow that
 --     meets none of those but plain building (a wall, a roof's edge, a fence, furniture), on a job,
@@ -64,6 +65,7 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
 local Motion = require(ServerScriptService.Server.Motion)
+local Harm = require(ServerScriptService.Server.Harm) -- (whose blow lands on a player: friendly fire)
 
 local Tools = {}
 
@@ -1768,13 +1770,19 @@ local function hitPerson(model: Model, from: Vector3, by: Player, push: Vector3)
 	end
 end
 
+-- (A player the axe would land on: server/Harm. With friendly fire off, nobody.)
 local function playerInFront(player: Player, from: BasePart, look: Vector3, range: number): (Player?, number)
 	local best, bestD = nil, range
 	if Game and Game.Brawl and Game.Brawl.on() then
 		return nil, bestD -- (a town brawl: the axe on a rival is Career/Brawl's to count, Brawl.melee)
 	end
 	for _, other in Players:GetPlayers() do
-		if other ~= player and other:GetAttribute("Status") == "Alive" and not other:GetAttribute("Hidden") then
+		if
+			other ~= player
+			and other:GetAttribute("Status") == "Alive"
+			and not other:GetAttribute("Hidden")
+			and not Harm.spares(player, other)
+		then
 			local r = rootOf(other)
 			local h = other.Character and other.Character:FindFirstChildOfClass("Humanoid")
 			if r and h and h.Health > 0 then

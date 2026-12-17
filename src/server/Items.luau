@@ -10,7 +10,9 @@
 -- flashlight to go back to leaves them empty too (Items.equip).
 -- With nothing in them the click is a punch (`punch` below: three knock a person out, a creature
 -- takes a fifth of the bat's damage, a window breaks as under the bat; Config.Punch).
--- The bat knocks a friend into a real limp ragdoll for a moment (no damage, but it's loud).
+-- The bat knocks a friend into a real limp ragdoll for a moment (no damage, but it's loud):
+-- only with friendly fire on (server/Harm's NO_FRIENDLY_FIRE: off, a swing at a friend is a
+-- swing at nothing, and so is a punch).
 -- Career: on the nitrogen the bat kills people (Bystanders.kill) and hits creatures for
 -- Tonic.BatDamage; both hands on something heavy (CarryingHeavy) nothing's used or switched.
 
@@ -24,6 +26,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Dodge = require(script.Parent.Dodge) -- (the dodge roll: nobody mid-roll is knocked flat)
+local Harm = require(script.Parent.Harm) -- (whose blow lands on a player: friendly fire)
 
 local Items = {}
 
@@ -500,14 +503,20 @@ end
 
 -- Using what you hold ------------------------------------------------------------------------
 
--- The nearest other player in front of `from` within range (and not hiding).
+-- The nearest other player in front of `from` within range (and not hiding), that a blow of
+-- `player`'s would land on (server/Harm: with friendly fire off, nobody).
 local function victimInFront(player: Player, from: BasePart, look: Vector3, range: number): Player?
 	if Game and Game.Brawl and Game.Brawl.on() then
 		return nil -- (a town brawl: a blow on a rival is Career/Brawl's to count, Brawl.melee below)
 	end
 	local best, bestD = nil, range
 	for _, other in Players:GetPlayers() do
-		if other ~= player and canAct(other) and other:GetAttribute("Status") == player:GetAttribute("Status") then
+		if
+			other ~= player
+			and canAct(other)
+			and other:GetAttribute("Status") == player:GetAttribute("Status")
+			and not Harm.spares(player, other)
+		then
 			local r = root(other)
 			if r then
 				local offset = r.Position - from.Position

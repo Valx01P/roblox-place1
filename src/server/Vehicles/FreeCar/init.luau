@@ -29,6 +29,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Rig = require(script.Rig)
 local Sim = require(script.Sim)
+local Harm = require(script.Parent.Parent.Harm) -- (who a car knocks flat or throws: friendly fire)
 
 local T = Vehicles.Car
 local W = Vehicles.Water
@@ -1329,10 +1330,12 @@ end
 
 -- A rider when it goes up: thrown clear and flung (a ragdoll), most of their health gone
 -- (Wreck.RiderShare of their max). Only someone already hurt dies of it; their body goes limp and
--- is flung the same way.
-local function throwRider(p: Player, at: Vector3, vel: Vector3)
+-- is flung the same way. `by`: whose weapon blew it, if one did (a crash has nobody). With
+-- friendly fire off, server/Harm, a crew mate's weapon costs a rider nothing: they're out of
+-- it, on their feet beside it.
+local function throwRider(p: Player, at: Vector3, vel: Vector3, by: Player?)
 	local char, h, root = bodyOf(p)
-	if not char or not h or not root or h.Health <= 0 then
+	if not char or not h or not root or h.Health <= 0 or Harm.spares(by, p) then
 		return
 	end
 	local away = Vector3.new(root.Position.X - at.X, 0, root.Position.Z - at.Z)
@@ -1468,7 +1471,7 @@ local function explode(c: any, at: Vector3, speed: number, n: Vector3?, by: Play
 	tumble(c, vel, n)
 	hoodSmoke(c, true)
 	for _, p in thrown do
-		throwRider(p, at, vel)
+		throwRider(p, at, vel, by)
 	end
 	callback(c.opts.onExplode, c.api, at, speed, thrown, driver, by)
 	for _, fn in explodeHandlers do
@@ -1808,7 +1811,9 @@ local function pedestrians(c: any, now: number)
 		end
 		local driver = driverOf(c)
 		local knocked = false
-		if speed > 9 and Game and Game.Items then
+		-- (Not a crew mate of whoever's driving, with friendly fire off, server/Harm: they're
+		-- shoved aside, as below. A car with nobody to answer for it knocks anyone flat.)
+		if speed > 9 and Game and Game.Items and not Harm.spares(driver, p, "ram") then
 			local away = hrp.Position - s.pos
 			away = Vector3.new(away.X, 0, away.Z)
 			away = if away.Magnitude > 0.1 then away.Unit else (flat :: CFrame).LookVector

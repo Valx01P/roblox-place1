@@ -28,7 +28,8 @@
 --            (SCOOTER_KNOCKS; never the big one or the teacher). A whole pane (CareerWindow / CarSmash) at GLASS
 --            breaks (Handling.breakWindow) and you go through it, thrown.
 --     hit    a person at HIT_SPEED or more: knocked flat (Bystanders.bonk: a resident, a guard,
---            the police all take it as being hit; a player: Items.ragdoll), and you're thrown.
+--            the police all take it as being hit; a player: Items.ragdoll, only with friendly
+--            fire on: server/Harm's NO_FRIENDLY_FIRE and RAMS_TOO), and you're thrown.
 --     bail   landed far too hard: thrown, a little hurt. (Until 2026-12-13 landing mid-trick
 --            too: a trick now holds the rider up until it's round, the client's FLOAT.)
 --     trick  Spin | Whip | Flip: player attr CareerScooterTrick = "<kind>:<dir>:<n>", so every
@@ -67,6 +68,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Harm = require(script.Parent.Parent.Parent.Harm) -- (who it knocks flat: friendly fire)
 
 local Scooter = {}
 
@@ -1109,8 +1111,16 @@ local function onHit(p: Player, r: Ride, value: any)
 			and victim ~= p
 			and victim.Character
 			and victim.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		-- (Not at base camp, `gentle`: the rider alone comes off.)
-		if victim and vr and (vr.Position - root.Position).Magnitude < reach and Game.Items and not gentle() then
+		-- (Not at base camp, `gentle`: the rider alone comes off. Nor with friendly fire off,
+		-- server/Harm: a crew mate ridden into stays on their feet.)
+		if
+			victim
+			and vr
+			and (vr.Position - root.Position).Magnitude < reach
+			and Game.Items
+			and not gentle()
+			and not Harm.spares(p, victim, "ram")
+		then
 			local away = flat(vr.Position - root.Position) or way
 			local impulse = way * (speed * 0.7) + away * 10 + Vector3.new(0, 18 + speed * 0.2, 0)
 			knocked = if Game.Brawl and Game.Brawl.on()

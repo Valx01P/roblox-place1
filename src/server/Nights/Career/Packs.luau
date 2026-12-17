@@ -26,7 +26,8 @@
 -- studs/s or more, your client says what your body's about to meet ("Drive" { career = "Pack", act
 -- = "ram", part, at, vel, normal }); its speed never counts past the best the server saw of you in
 -- the last second (PackCrash.Slack), nor the place past PackCrash.Far of your body. By what it is:
---     a person (a resident, a guard, the police: Bystanders.bonk; a player: Items.ragdoll) is
+--     a person (a resident, a guard, the police: Bystanders.bonk; a player: Items.ragdoll, only
+--            with friendly fire on: server/Harm's NO_FRIENDLY_FIRE and RAMS_TOO) is
 --            knocked flat and thrown on; a creature takes the scooter's blow and is floored
 --            (Scooter.knockCreature: its rules, never the big one). You pay PackCrash.Person.
 --     a pane breaks (Handling.breakWindow) and you're through it: PackCrash.Light.
@@ -73,6 +74,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local PackLooks = require(script.Parent.PackLooks)
+local Harm = require(script.Parent.Parent.Parent.Harm) -- (who it knocks flat: friendly fire)
 
 local Packs = {}
 
@@ -693,6 +695,9 @@ local function knockWho(
 	local impulse = way * throw + away * 10 + Vector3.new(0, 18 + throw * 0.25, 0)
 	if Game.Brawl and Game.Brawl.on() then
 		return Game.Brawl.ram(p, victim, "Pack") -- (a town brawl: flown into, it's off their health)
+	end
+	if Harm.spares(p, victim, "ram") then
+		return false -- (friendly fire off, server/Harm: a crew mate flown into stays on their feet)
 	end
 	local gear = Shared.GearById and Shared.GearById[f.id]
 	local name = string.lower((gear and gear.name) or "pack")
