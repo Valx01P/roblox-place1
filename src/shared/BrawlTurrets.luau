@@ -177,26 +177,34 @@ local T = {
 -- The squares (Config takes them in as its own: Config.Items, Config.ItemOrder). Attr is the
 -- brawl's own attribute, so they're on a fighter for exactly as long as the brawl has them, on
 -- nobody else, and nothing of them is saved; Only keeps them to a Career round.
+-- (Each square's one line over the hotbar, UI/HUD: what a click does, and with TURRET_RECALL
+-- the key that takes them back. One line each: 2026-12-17, "the instruction text should always
+-- be one line".)
+local RECALL_HINT = if TURRET_RECALL then " · R: take back all of this kind" else ""
 local Items: { [string]: any } = {
 	BrawlTurretLaser = {
 		Icon = "🔴",
 		Name = "T-LASER",
-		Hint = "Click: drop a laser turret · its beam burns hotter as it holds",
+		Hint = "Click: drop a laser turret"
+			.. (if TURRET_RECALL then RECALL_HINT else " · its beam burns hotter as it holds"),
 	},
 	BrawlTurretGun = {
 		Icon = "🟡",
 		Name = "T-GUN",
-		Hint = "Click: drop a machine gun turret · a fast stream of tracers",
+		Hint = "Click: drop a machine gun turret"
+			.. (if TURRET_RECALL then RECALL_HINT else " · a fast stream of tracers"),
 	},
 	BrawlTurretPlasma = {
 		Icon = "🟢",
 		Name = "T-PLASMA",
-		Hint = "Click: drop a plasma turret · bolts fanned across the sky",
+		Hint = "Click: drop a plasma turret"
+			.. (if TURRET_RECALL then RECALL_HINT else " · bolts fanned across the sky"),
 	},
 	BrawlTurretFire = {
 		Icon = "🟠",
 		Name = "T-FIRE",
-		Hint = "Click: drop a fire turret · a jet of flame at whoever comes near",
+		Hint = "Click: drop a fire turret"
+			.. (if TURRET_RECALL then RECALL_HINT else " · a jet of flame at whoever comes near"),
 	},
 }
 local ItemOrder: { string } = {}

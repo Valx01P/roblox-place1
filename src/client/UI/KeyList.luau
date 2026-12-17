@@ -71,6 +71,7 @@ local MUSIC = if Config.BigMap then "N" else "M"
 --   "round"    in a round, however you're moving (not the lobby)
 --   "work"     on foot in a round (base camp and a job)
 --   "job"      on foot on a job (a town brawl is one)
+--   "brawl"    on foot in a town brawl only (the player attribute Brawl)
 --   "pack"     on foot with a flying pack on your back
 --   "fly"      on a town brawl's broom or carpet (the player attribute BrawlRide)
 --   "car" / "scooter" / "heli"   in a car's seat (a moped's too), riding the scooter, in the helicopter
@@ -155,15 +156,13 @@ KeyList.KEYS = {
 	{ 2, "work", "Click", "RT", "pick up · put down" },
 	{ 2, "work", "R-click / R", "LT", "throw" },
 	-- (Shared.BrawlTurrets' TURRET_RECALL, client Career/Turrets: in a town brawl, with one of the
-	-- turret squares in hand, every turret of that kind that's yours is taken back. "job" is the
-	-- nearest `when` there is: a brawl is a job, and so the row is on an ordinary job's list too,
-	-- which is why it says whose key it is.)
+	-- turret squares in hand, every turret of that kind that's yours is taken back.)
 	{
 		2,
-		if require(ReplicatedStorage.Shared.BrawlTurrets).Recall then "job" else "never",
+		if require(ReplicatedStorage.Shared.BrawlTurrets).Recall then "brawl" else "never",
 		"R",
 		"LT",
-		"brawl turret: recall its kind",
+		"a turret: take its kind back",
 	},
 	{ 2, "job", "B", "D-pad right", "bag" },
 	-- (Career/BagBar's KEYS_SELECT: with the bag up a number key marks a square, X takes it out.)
@@ -282,16 +281,18 @@ function KeyList.init()
 		ride: string,
 		pack: boolean,
 		fly: boolean,
+		brawl: boolean,
 		size: number
 	)
 		local now = string.format(
-			"%s|%s|%s|%s|%s|%s|%d",
+			"%s|%s|%s|%s|%s|%s|%s|%d",
 			tostring(pad),
 			tostring(lobby),
 			tostring(job),
 			ride,
 			tostring(pack),
 			tostring(fly),
+			tostring(brawl),
 			size
 		)
 		if now == said then
@@ -308,6 +309,7 @@ function KeyList.init()
 				or (when == "round" and not lobby)
 				or (when == "work" and ride == "foot" and not lobby)
 				or (when == "job" and ride == "foot" and job)
+				or (when == "brawl" and ride == "foot" and brawl)
 				or (when == "pack" and ride == "foot" and pack)
 				or (when == "fly" and fly)
 				or when == ride
@@ -389,6 +391,7 @@ function KeyList.init()
 			riding(),
 			body ~= nil and body:FindFirstChild("CareerPackWorn") ~= nil,
 			player:GetAttribute("BrawlRide") ~= nil,
+			player:GetAttribute("Brawl") == true,
 			if view.Y >= 900 then 12 else 11
 		)
 		place(view)

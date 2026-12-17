@@ -8170,3 +8170,31 @@ switch.
     items · page back / next".
   - Not tried: a gamepad (the bumpers are as they were), a touch screen.
     `Config.HotbarPageBack = false`: the one PAGE chip and Q, as it was.
+- **2026-12-17. R takes back all your turrets of the kind in hand (`TURRET_RECALL`).** The
+  owner: "also a player should be able to press something to remove all their turrets for a
+  given kind, like recall them, in case they wanna quickly remove them". An agent's work on the
+  branch `turrets`, checked again by the lead; the switch is in `src/shared/BrawlTurrets.luau`.
+  - In a town brawl, with one of the four turret squares in hand, R (a pad's left trigger)
+    takes back every turret of that kind that is yours, at one press. The server does it, and
+    only for the square it knows is in your hands: each goes by the end every turret takes, so
+    the count toward the ten is right at once and a new one can be dropped straight away.
+    Nobody scores, nothing is said in words: a disc and a line in the kind's colour close on
+    each spot, with one sound. Rounds already in the air fly on. With none out, nothing.
+  - R stays what it was wherever something else has it: the brawl helicopter's rocket, the
+    throw of a carried thing. With anything but a turret square in hand it is passed on.
+  - The square's line over the hotbar says it ("Click: drop a laser turret · R: take back all
+    of this kind") and the list of keys has a row in a brawl only ("a turret: take its kind
+    back": a new kind of row, `brawl`, for a key that is only a brawl's).
+  - Seen by the lead with the real keys: three gun turrets and two laser turrets dropped by
+    clicks, "you: Gun 3, Laser 2, Total 5"; R with the laser square in hand, "Kind Laser, By
+    you, Removed 2", "you: Total 3, Gun 3"; a click at once, "Laser 1"; R with a gun in hand,
+    nothing gone. The row in the list in a brawl, and not at base camp or on a job. Console
+    clean. The agent's own run, among others: ten out at the cap all taken back and one
+    dropped at once; a stand-in's turrets of the same kind left alone; requests sent by hand
+    for another square or with no brawl on refused; the switch off, no key, no row.
+  - Judgement calls: one press and no hold (a slip costs a few clicks); only the kind in hand,
+    no key for all kinds; none from the helicopter's seat or while down; everyone sees the
+    turrets go; no touch button.
+  - Not tried: a second real player, a real gamepad, by ear, a live server. The turrets'
+    reach is as it was (laser 150 studs, gun 135, plasma 115, fire 50).
+    `TURRET_RECALL = false`: no key, no row, the squares' lines as they were.

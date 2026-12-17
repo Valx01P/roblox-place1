@@ -212,7 +212,8 @@ Money:
   course like the rest", "high fire rate, and spread", "visually spectacular"): lent while a
   brawl is on, never sold or saved. The host picks night or day for it. Fighters are also
   lent a broom and a carpet to fly, a car, a moped and an attack helicopter from hotbar
-  squares, and turrets to drop (10 a fighter): each its own shared module with one switch.
+  squares, and turrets to drop (10 a fighter; R with a turret's square in hand takes back all
+  of that kind, 2026-12-17): each its own shared module with one switch.
 
 Limits on content:
 
