@@ -211,9 +211,11 @@ Money:
   It has guns of its own (2026-12-16: "really fun brawl mode only weapons, infinite ammo of
   course like the rest", "high fire rate, and spread", "visually spectacular"): lent while a
   brawl is on, never sold or saved. The host picks night or day for it. Fighters are also
-  lent a broom and a carpet to fly, a car, a moped and an attack helicopter from hotbar
-  squares, and turrets to drop (10 a fighter; R with a turret's square in hand takes back all
-  of that kind, 2026-12-17): each its own shared module with one switch.
+  lent a broom and a carpet to fly (Shift runs, and at speed they go through what the packs
+  go through, 2026-12-17: "like the jetpack and rotor pack do"; one code path for all four in
+  the packs' modules), a car, a moped and an attack helicopter from hotbar squares, and
+  turrets to drop (10 a fighter; R with a turret's square in hand takes back all of that
+  kind, 2026-12-17): each its own shared module with one switch.
 
 Limits on content:
 
@@ -271,7 +273,11 @@ Limits on content:
   difference, read again); nothing tilts it, and it points about 30 degrees down. So to throw
   a thing into something with walls, stand above the wall (on the truck's ramp, on the sell
   crate's wall), and a gun's click lands on the ground some 8 studs ahead: fire at a brawl's
-  target with `brawl "use <Item>"`. A player set down somewhere keeps the camera's direction,
+  target with `brawl "use <Item>"`. A thing flown goes where the view looks, so W with Space
+  held flies about level, at 0.87 of its speed (broom 130, carpet 91, jetpack 95; with Shift
+  it sinks): to fly into a wall, cast rays around you at your own height from the Client,
+  turn to one that hits a house 100 studs or more off, and read `night career broom` or
+  `pack info` for "flew into". A player set down somewhere keeps the camera's direction,
   and under a job's opening fade they are held still for 3.4 seconds before their body turns
   to it.
 - Never set a `settings()` value through the bridge (2026-12-16: an agent set

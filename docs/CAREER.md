@@ -8198,3 +8198,36 @@ switch.
   - Not tried: a second real player, a real gamepad, by ear, a live server. The turrets'
     reach is as it was (laser 150 studs, gun 135, plasma 115, fire 50).
     `TURRET_RECALL = false`: no key, no row, the squares' lines as they were.
+- **2026-12-17. The broom and the carpet run with Shift and go through things (`RIDE_RUN`,
+  `RIDE_RAM`).** The owner: "also the carpet and broomstick should have a shift run mode for
+  the air to go faster and they both should also break thru houses and whatever else like the
+  jetpack and rotor pack do". An agent's work on the branch `rides`, checked again by the
+  lead; both switches are in `src/shared/BrawlRides.luau`, a commit each.
+  - Shift was already faster on both (broom 150 to 210 studs/s, carpet 105 to 140) but nothing
+    showed it. Now it is a run you feel: broom 245, carpet 170, the view widens with the speed
+    (70 degrees up to 84), the air past you is louder and higher, and everyone sees the
+    rider's sparks. The squares' lines say "Shift: faster".
+  - Flown fast enough (broom 115 studs/s or more, carpet 80), a ride goes through what a pack
+    goes through, at a pack's cost: a house's wall, window, door, porch rail, a fence, a lamp
+    post, a pitched roof, a hedge (a wall: 20% of the speed kept from you, 0.3 s carried on,
+    2 to 4 health). The packs' own code does it, shared now, so the four behave alike. Too
+    slow, or into the truck's steel, a flat ceiling slab or a tree's trunk, a ride stops as
+    before. The broom's blow on a rival is as it was.
+  - Seen by the lead with the real keys, a tester alone in a brawl. The test view is fixed 30
+    degrees down, so level flight is W with Space held, at that share of the speed: the broom
+    130 studs/s, and 217 with Shift (the view at 79 degrees, back to 70 after); "a building
+    (Roof) at 130 studs/s: 20% of the speed, 0.30 s carried on, 3 hp" and on out the far side.
+    The carpet 91, and 150 with Shift (view 80); "something light (Pier) at 91", "a building
+    (PorchRail) at 91 ... 2 hp", "a building (Wall) at 82 ... 2 hp", through house H1 and out.
+    The jetpack after the change, 95 studs/s through house H15: "a building (Wall) at 95",
+    "a building (Wall) at 87", 2 hp each. Console clean.
+  - The agent's own run, not repeated by the lead: fences, lamp posts, hedges, doors and
+    windows on both rides; what stops them (above); the rotor pack; each ride with both
+    switches off (210 and 140 again, nothing gives).
+  - Judgement calls: the two speeds; the thresholds (a share of flat out, as a pack's is); a
+    carpet into a rival lands a pack's blow; a dive into a roof takes the whole roof and a
+    safe just behind a broken wall is passed through (as the packs do).
+  - Not tried: a second real player (the carpet's blow, the sparks seen by another), the full
+    245 and 170 with a level view, by ear, each switch alone, a gamepad, a live server.
+    `RIDE_RUN = false`: 210 and 140, no wider view. `RIDE_RAM = false`: a ride stops at
+    everything, as it did.
