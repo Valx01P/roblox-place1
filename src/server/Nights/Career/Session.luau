@@ -34,6 +34,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Haul = require(ReplicatedStorage.Shared.CareerHaul) -- (2026-12-16: the bag comes home on you)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 
@@ -672,10 +673,20 @@ returnToBase = function(why: string)
 	-- into the haul with the truck's own load; it used to be emptied out there by endHeist below
 	-- and counted in `lost`. Only loot is ever in a bag.)
 	local fromBags = 0
+	-- (Shared.CareerHaul's BAG_ON_YOU, 2026-12-16: it isn't emptied into the haul any more. It
+	-- stays in their bag, home with them, to be dropped in the sell crate: Storage.bagHome.)
+	local onThem, onThemWorth = 0, 0
 	if Config.Economy.BAG_RIDES_HOME and not brawl and has("Storage", "takeBag") then
 		for _, p in participants() do
 			if outBag[p] then
 				continue -- (OUT_AT_SEVEN_LOSES_BAG: theirs stays out there, emptied by endHeist below)
+			end
+			if Haul.BAG_ON_YOU and has("Storage", "bagHome") then
+				for _, e in call("Storage", "bagHome", p) or {} do
+					onThem += 1
+					onThemWorth += tonumber(typeof(e) == "table" and e.value) or 0
+				end
+				continue
 			end
 			local bag = call("Storage", "takeBag", p)
 			for _, e in if typeof(bag) == "table" then bag else {} do
@@ -683,7 +694,7 @@ returnToBase = function(why: string)
 				fromBags += 1
 			end
 		end
-		lost = math.max(0, lost - fromBags)
+		lost = math.max(0, lost - fromBags - onThem)
 	end
 	call("Storage", "endHeist")
 	call("Storage", "clearTruck")
@@ -750,6 +761,16 @@ returnToBase = function(why: string)
 	if fromBags > 0 then
 		-- (BAG_RIDES_HOME: how many of them rode home in a bag, not in the truck)
 		line ..= string.format(" %d of them from the crew's bags.", fromBags)
+	end
+	if onThem > 0 then
+		-- (BAG_ON_YOU: what's still in the crew's bags, and where it goes)
+		line ..= string.format(
+			" %d %s%s home in the crew's bags, about %s worth: walk into the sell crate to drop them in.",
+			onThem,
+			if #items == 0 then "" else "more ",
+			if onThem == 1 then "thing came" else "things came",
+			Config.money(onThemWorth)
+		)
 	end
 	if lost > 0 then
 		line ..= string.format(" %d left out there.", lost)

@@ -58,6 +58,25 @@ Haul.Bay = {
 --     the crate is the closed box things are thrown into, as it was.
 Haul.BASE_BAG = true
 
+-- The owner, 2026-12-16: "and whatever items you had in your inventory bag from the heist persist
+-- in that bag also, so you can drop them off at base camp, even if you didnt make it to the truck
+-- with them, because they were on your character".
+--
+--   • BAG_ON_YOU = true (it needs Shared.Economy's BAG_RIDES_HOME, and is of use with BASE_BAG):
+--     at 7 AM what's in the bag of somebody who's up stays in their bag, wherever in town they
+--     were when the truck left. Back at base camp it's still there (the bag's column, the hotbar's
+--     bag page), to be walked into the sell crate, or taken out and thrown in by hand. The line at
+--     base says how many things came home in the crew's bags and what they're worth. A bag still
+--     full when the next job starts stays full: it's theirs till it's sold, dropped, or the
+--     session ends.
+--     Somebody out of hearts as the truck leaves still loses theirs (Shared.Economy's
+--     OUT_AT_SEVEN_LOSES_BAG, the owner's words of 2026-12-15: these don't unsay them), and a
+--     town brawl's 7 AM is what it was: what's bagged in a brawl is emptied out when it ends.
+--     What was already in a bag when the brawl started (brought from base camp) is left in it.
+--     false: as it was since 2026-12-15 (BAG_RIDES_HOME): the bags of whoever's up are emptied at
+--     7 AM into the haul, heaped behind the truck's ramp at base with the rest.
+Haul.BAG_ON_YOU = true
+
 -- The sell crate's way in, and where a bag's things are stood in it.
 Haul.Crate = {
 	Gate = 4.2, -- studs across

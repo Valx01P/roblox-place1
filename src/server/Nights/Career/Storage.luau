@@ -61,6 +61,12 @@
 --     for stays in the bag. Loot models made at base out of a bag are Storage's to clear away at
 --     a session's start (madeAtBase). Switch off: none of it.
 --
+--   • 2026-12-16 (Shared.CareerHaul's BAG_ON_YOU, where the owner's words are): at 7 AM Session
+--     asks Storage.bagHome for the bag of each of the crew who's up, where it used to ask
+--     takeBag: the bag is marked and left as it is, the morning's sweeps (endHeist, Loot's
+--     clearHeist: clearBags) pass it by, and the mark goes when the phase is "Base" again. A
+--     session's end or start empties every bag, marked or not.
+--
 -- A model may carry a BasePart named "CareerTrunk" (car) / "CareerBack" or "LoadZone" (truck: Base's
 -- cargo box) as the volume, and the truck a "BackPrompt" part where its prompts sit. Otherwise it's
 -- worked out from the model: the car's rear third (front = its root's -Z), the truck's rear 60%
@@ -328,10 +334,38 @@ function Storage.clearBag(player: Player)
 	mirrorBag(player)
 end
 
+-- (Shared.CareerHaul's BAG_ON_YOU: bags marked at 7 AM to come home on their owners)
+local comingHome: { [Player]: boolean } = {}
+-- (and what was in each bag as a town brawl started, Storage.start: brought from base camp, so
+-- home again when the brawl's over. What's bagged in the brawl is emptied out as it always was.
+-- Kept till the phase is "Base" again: 7 AM empties the bags twice, endHeist and Loot.clearHeist.)
+local broughtIn: { [Player]: { Entry } } = {}
+
 function Storage.clearBags()
 	for _, p in Players:GetPlayers() do
-		Storage.clearBag(p)
+		local kept = broughtIn[p]
+		if comingHome[p] then
+			continue
+		elseif kept then
+			local b = {}
+			for _, e in Storage.bagOf(p) do
+				if table.find(kept, e) then
+					table.insert(b, e)
+				end
+			end
+			bags[p] = b
+			mirrorBag(p)
+		else
+			Storage.clearBag(p)
+		end
 	end
+end
+
+-- 7 AM (Session, in place of takeBag): `player`'s bag comes home on them. It's left as it is and
+-- passed by till the truck's back at base; what's in it is returned to be counted.
+function Storage.bagHome(player: Player): { Entry }
+	comingHome[player] = true
+	return table.clone(Storage.bagOf(player))
 end
 
 -- Dead or cuffed: what was in your bag spills out where you fell (on a heist; otherwise it's
@@ -1103,6 +1137,9 @@ end
 function Storage.reset(_difficulty: any)
 	Storage.forgiveGear()
 	TruckLoad.reset() -- (nor in the truck: what rode home in it last session)
+	table.clear(comingHome) -- (nor in a bag)
+	table.clear(broughtIn)
+	Storage.clearBags()
 	for m in madeAtBase do -- (nor out of a bag at base camp)
 		if m.Parent then
 			m:Destroy()
@@ -1125,6 +1162,17 @@ end
 -- truck's back at base (an order by the bench) rides along in it, where it lay.
 local ridesAlong: (home: CFrame) -> ()
 function Storage.start(_out: any)
+	-- (Shared.CareerHaul's BAG_ON_YOU, and BASE_BAG's bag filled at base camp: a town brawl leaves
+	-- alone what was in a bag before it.)
+	table.clear(broughtIn)
+	if (Haul.BAG_ON_YOU or Haul.BASE_BAG) and gs:GetAttribute("CareerBrawl") then
+		for _, p in Players:GetPlayers() do
+			local b = Storage.bagOf(p)
+			if #b > 0 then
+				broughtIn[p] = table.clone(b)
+			end
+		end
+	end
 	local home = ctxRef and ctxRef.base and ctxRef.base.home
 	if typeof(home) == "CFrame" then
 		ridesAlong(home)
@@ -1879,6 +1927,8 @@ function Storage.setup(k: any)
 		local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		Storage.dropBag(player, r and r.CFrame)
 		bags[player] = nil
+		comingHome[player] = nil
+		broughtIn[player] = nil
 		fullNote[player] = nil
 		nextDrop[player] = nil
 		gearNotes[player] = nil
@@ -1907,6 +1957,17 @@ function Storage.setup(k: any)
 		end
 	end)
 	gs:GetAttributeChangedSignal("CareerPhase"):Connect(function()
+		-- (BAG_ON_YOU: home, the bags are their owners' again; the session over, they're empty)
+		local phase = gs:GetAttribute("CareerPhase")
+		if phase ~= "Return" and next(comingHome) then
+			table.clear(comingHome)
+		end
+		if (phase == "Base" or phase == nil) and next(broughtIn) then
+			table.clear(broughtIn)
+		end
+		if phase == nil then
+			Storage.clearBags()
+		end
 		for _, c in cars do
 			refreshPhase(c)
 		end
