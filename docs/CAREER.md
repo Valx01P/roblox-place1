@@ -8092,3 +8092,81 @@ switch.
     ammo", 120 rounds in the truck. Console clean but for an old line about an asset's type.
   - Not tried: a gamepad or a touch screen, the pranks' list (there are none), a Robux
     order. `Config.StoreByPrice = false`: every list in its own order, as it was.
+- **2026-12-17. A brawl fighter has three times the health (`BRAWL_HEALTH_X`).** The owner:
+  "also in brawl mode, players should have like three times the hp they normally do, so matches
+  dont end too quickly". One multiplier beside `BRAWL_DAY` in `src/shared/Nights/Career.luau`:
+  `BRAWL.Health` is 100 times it, 300.
+  - What each weapon takes (`BRAWL.Hit`, `BRAWL.Blast`) is unchanged, so everything takes three
+    times as long: a pistol fifteen rounds where it took five, a grenade at your feet a third of
+    the bar. The targets of a brawl on your own have the same 300. A job's health is untouched.
+  - Seen by the lead in a brawl alone: `brawl state` gave the player and all three targets
+    "300 of 300", and the board read HEALTH 300.
+  - Not tried: a full fight to a fall at 300. `BRAWL_HEALTH_X = 1`: 100 again, as it was.
+- **2026-12-17. A brawl on your own says so on the board (`Practice.OnBoard`).** The owner:
+  "also just put the instructions below the town brawl modal with the number of targets".
+  - Under the health bar the brawl's board carries, for as long as the targets are out: "On
+    your own: 3 targets to shoot at. It runs till 7 AM, or end it from the menu (P)." (7 PM by
+    day; the number is the server's, GameState `BrawlPractice`). The board is that much taller
+    and the list of keys stands under it. The notice that used to pop up 9 seconds in is gone:
+    the board has it the whole time.
+  - Seen by the lead: the three lines under HEALTH 300, the board 264 by 216. `brawl "practice
+    off"`: the lines gone, the board 98 tall; on again: back. A fresh brawl watched for 40
+    seconds: the old notice never showed. Console clean but for an old line about an asset.
+  - Not tried: a day brawl's wording on the screen, a second player arriving.
+    `OnBoard = false` under `Practice` in `src/shared/Nights/Career.luau`: the board as it
+    was and the notice back.
+- **2026-12-17. The minimap stands in the bottom right corner, MENU and MUSIC to its left
+  (`Config.MiniMapCorner`).** The owner: "and move the minimap to the bottom right, move the p
+  and n buttons to be to the left of it or somethin".
+  - On a keyboard-and-mouse screen the minimap is in the corner itself and the two chips (P
+    MENU, N MUSIC) are to its left: on its foot, level with the hotbar's squares, where a full
+    hotbar page leaves them room, otherwise level with its top, over the hotbar's row. While a
+    speedometer or a pack's gauge has the corner, the minimap and the chips stand over it. The
+    bag's column on the right edge ends above the minimap (its slots thin to fit). The list of
+    keys has the top left corner to itself, under a brawl's board. A touch screen is as it was:
+    its own buttons have that corner.
+  - Who stands where is one small module, `src/client/UI/Corner.luau`; the minimap
+    (`Career/Map`), the chips (`Career/Heat`, `Career/Session`), the bag (`Career/Bag`) and the
+    list of keys (`UI/KeyList`) ask it.
+  - Seen by the lead at 1529 by 719: on a job the minimap at the corner, MENU and MUSIC
+    beside it 24 px clear of the hotbar, the bag's column ending 24 px above it; riding the
+    scooter and flying a pack, the gauge in the corner, the minimap over it, the chips to the
+    minimap's left, the bag's eight slots thinned to end above it; in a brawl the same with the
+    board and the keys on the left.
+  - Not tried: a narrower window (where the chips go level with the minimap's top), a touch
+    screen, a gamepad, the car's and the helicopter's gauges. `Config.MiniMapCorner = false`:
+    the minimap top left with the keys under it and the chips in the corner, as it was.
+- **2026-12-17. What is in your hand says one line, just over the hotbar (`HINT_OVER_BAR`).**
+  The owner: "also when i click turret, it gives me some instruction text, other items do that
+  too, like the scooter, i dont really like where that instruction text appears, it should
+  appear just above the main inventory ui, and the instruction text should always be one line
+  for every weapon".
+  - Before: the line stood beside the charge meter in the bottom left corner, and over a full
+    hotbar it was lifted to float from the bar's left end; the scooter's ran to some 190
+    letters, across most of the screen. Now it is one line centred just over the hotbar, never
+    wrapped: its letters come down from 15 px to 9 to fit a narrow screen, and past that it is
+    cut. The flashlight's own word (its keys, a low or dead battery) is that same line. "Hidden"
+    and "Crouching" stand one line higher while it shows. A click with something that has no
+    use of its own lights the line for a moment and no longer puts a second copy in the middle
+    of the screen.
+  - Every line was shortened to fit at full size: the scooter ("Click: ride · again: fold it ·
+    Space: jump · Shift: faster · F: light"; its tricks are in the list of keys while you
+    ride), the four turrets, the brawl's car, moped and helicopter, the broom and the carpet,
+    the packs, the mask, the medkit, the oxygen, the plasma grenade, the orbital beacon. A gun,
+    the bat or the axe in hand still says nothing (2026-12-13).
+  - Seen by the lead: the laser turret in hand, "Click: drop a laser turret · its beam burns
+    hotter as it holds", 15 px, one line, 6 px over the hotbar and centred on it; the scooter's
+    line the same; the flashlight's "Click / F: flashlight on · F again: medium" there too.
+  - Not tried: the click that lights the line, a low battery's wording, a narrow screen.
+    `HINT_OVER_BAR = false` in `src/client/UI/HUD.luau`: the place by the charge meter and the
+    click's notice, as they were (the shorter wording stays).
+- **2026-12-17. The hotbar pages back as well as on (`Config.HotbarPageBack`).** The owner:
+  "also it'd be cool if there was instead of a switch page button, a page forward and back".
+  - Two chips at the bar's end where the one PAGE chip was: BACK (Z) and NEXT (Q, with the
+    count). A key or a click each; both go round past the ends. Each is 40 px wide where the
+    one was 52, so the bar still ends short of the speedometer. Z was free on foot.
+  - Seen by the lead with the real keys and the mouse: Q 1/3, 2/3, 3/3, 1/3; Z 1/3 to 3/3 to
+    2/3; a click on BACK 2/3 to 1/3, on NEXT 1/3 to 2/3. The list of keys reads "1–0 · Z / Q
+    items · page back / next".
+  - Not tried: a gamepad (the bumpers are as they were), a touch screen.
+    `Config.HotbarPageBack = false`: the one PAGE chip and Q, as it was.

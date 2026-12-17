@@ -9,7 +9,7 @@ line that no longer holds is removed or rewritten, never left beside its replace
 detail, measurements and one-off fixes go in `docs/CAREER.md`, not here: this file stays short
 enough to read before every piece of work.
 
-Last reviewed: 2026-12-16.
+Last reviewed: 2026-12-17.
 
 ## Part 1: the owner's preferences
 
@@ -72,12 +72,27 @@ Screen and sound:
   (a click, or N since 2026-12-16: M is the map), saved with their data (2026-12-15).
 - Players always know where the others and the truck are (2026-12-16): a mark over each
   player (down, dead and out read differently), an arrow at the screen's edge for one out of
-  view, a minimap in the top left corner and a big map on M. "so if a teammate dies we know
-  where to go to pick them up".
-- Every control is listed on screen under the minimap the whole time (2026-12-16): "so players
-  wont miss the tab to dodge roll". The list is one table, `KeyList.KEYS` in
+  view, a minimap and a big map on M. "so if a teammate dies we know where to go to pick them
+  up".
+- The minimap is in the bottom right corner with the MENU (P) and MUSIC (N) chips to its left
+  (2026-12-17): "move the minimap to the bottom right, move the p and n buttons to be to the
+  left of it". `src/client/UI/Corner.luau` says who stands where in that corner (a gauge, the
+  minimap, the chips, the bag's column above): anything new there asks it instead of placing
+  itself. `Config.MiniMapCorner`.
+- Every control is listed on screen in the top left corner the whole time (2026-12-16): "so
+  players wont miss the tab to dodge roll". The list is one table, `KeyList.KEYS` in
   `src/client/UI/KeyList.luau`: a new key, or one that moves, gets its row there in the same
   change. Nothing else on screen lists controls (not the lobby, not the NIGHT SHIFT card).
+- What is in hand says one line, just over the hotbar (2026-12-17): "it should appear just
+  above the main inventory ui, and the instruction text should always be one line". An
+  item's `Hint` is written to fit that line at full size: about 65 letters at the most, keys
+  first. A gun, the bat or the axe in hand says nothing. `HINT_OVER_BAR` in
+  `src/client/UI/HUD.luau`.
+- Words that stay true for a while go where the player already looks, not in a popup
+  (2026-12-17): "just put the instructions below the town brawl modal". A brawl on your own
+  says so on the brawl's board.
+- The hotbar pages both ways (2026-12-17): Z back, Q on, a chip each.
+  `Config.HotbarPageBack`.
 - A count over someone knocked out or tied hangs at one height over the floor, wherever the
   body lies (2026-12-16): "it should always have a fixed height above npcs and not move even
   if they're on the ground". Anything new that floats over a body that can fall does the same.
@@ -190,7 +205,9 @@ Money:
   (2026-12-16: "the ladder in the scare crow field has no collision"). The lead's reading, not
   the owner's words: a place a player walks into holds something, and a thing that looks
   usable is.
-- The brawl (players against players): everything unlocked, endless ammo, no reloads.
+- The brawl (players against players): everything unlocked, endless ammo, no reloads, and
+  three times the health (2026-12-17: "so matches dont end too quickly"; `BRAWL_HEALTH_X`, a
+  new weapon's damage is still sized against the old 100).
   It has guns of its own (2026-12-16: "really fun brawl mode only weapons, infinite ammo of
   course like the rest", "high fire rate, and spread", "visually spectacular"): lent while a
   brawl is on, never sold or saved. The host picks night or day for it. Fighters are also
