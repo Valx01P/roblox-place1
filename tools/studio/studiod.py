@@ -17,6 +17,7 @@ class Bridge:
         self.proc = None
         self.studio_id = None
         self.want = None      # the window name last asked for with __studio__ (None: whichever is first)
+        self.picked = False   # a window has been picked with __studio__ since the daemon started
         self.missing = None   # that name, while no open window has it: calls are refused, not re-aimed
         self.needs_id = set()
         self.start()
@@ -96,6 +97,12 @@ class Bridge:
             self.start()
         ours = tool in self.needs_id and "studio_id" not in args
         if ours:
+            # A call that names no window (no STUDIO_ID) goes nowhere until a window has been
+            # picked with __studio__. Until 2026-12-17 it went to the first window listed, which
+            # is whatever the owner has open: a helper that forgot STUDIO_ID read that window's
+            # console.
+            if not self.picked:
+                return {"error": {"message": "no window named: nothing was sent. Pass STUDIO_ID=<id from list_roblox_studios>, or pick the daemon's own window with __studio__"}}
             if self.missing and not self.find_studio(self.missing):
                 return {"error": {"message": "no Studio window named %r is open; nothing was sent (pick one with __studio__)" % self.missing}}
             if not self.studio_id and not self.find_studio(self.want):
@@ -132,6 +139,7 @@ def serve():
                 buf += d
             req = json.loads(buf)
             if req.get("tool") == "__studio__":
+                b.picked = True
                 b.studio_id = None
                 b.want = req.get("args", {}).get("name") or None
                 b.missing = None

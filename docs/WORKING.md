@@ -302,6 +302,9 @@ Limits on content:
   `pack info` for "flew into". A player set down somewhere keeps the camera's direction,
   and under a job's opening fade they are held still for 3.4 seconds before their body turns
   to it.
+- Every Studio call names its window with `STUDIO_ID`. One without it is refused by the
+  bridge daemon (2026-12-17; before that it went to the first window listed, the owner's,
+  and an agent's mistyped command read that window's console).
 - Never set a `settings()` value through the bridge (2026-12-16: an agent set
   `settings().Network.IncomingReplicationLag` to show a delay). Studio saves it at once for
   every window on the machine, the owner's included. Simulate a slow connection in the game's

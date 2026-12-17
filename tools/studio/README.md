@@ -19,6 +19,12 @@ automation and the enemy-model steps. They talk to Studio through its own MCP se
 | `loot_gen.py gen\|fix\|shot\|keep\|drop\|list\|export [Id ...]` | Loot models from Studio's mesh generator: prompts in `assets/loot/prompts.json`, templates in `ServerStorage.CreatorStore.Loot`. Edit mode, needs `STUDIO_ID`. |
 | `cover_cam.luau` | Run in the Client of a test window (`studio.py lua Client tools/studio/cover_cam.luau`): a camera for cover pictures. While the camera's `CoverMode` attribute is set the HUD is off and the frame is drawn from a camera placed by attributes, and the game goes on steering by its own. Its header lists the attributes; `docs/WORKING.md` (Cover pictures) has the method. |
 
+Every call says which Studio window it is for. With one window open and no test windows, pick
+it once after starting the daemon: `python3 tools/studio/studio.py __studio__ '{}'` (the first
+window listed; `'{"name":"<part of its name>"}'` for a named one). With test windows, put
+`STUDIO_ID=<id>` on each call (`qa.sh` writes the id to `build/<name>.id`). A call with neither
+is refused and nothing is sent.
+
 ## Adding or replacing an enemy body
 
 1. Get a one-piece, T-posed mesh into `Workspace` as a Model named `<Name>Static` (5.6 studs tall,
@@ -87,9 +93,11 @@ there are no doubled templates to clear (step 6).
   (a square's own key again, or `away`, puts the item away: empty hands).
 - **A playtest that leaves the owner's Studio window alone**: build the place and open it as a
   local file, `open -a RobloxStudio "$PWD/build/heist.rbxl"`. That is a second Studio process
-  (`ps -axo pid,command | grep localPlaceFile` shows it). The daemon keeps talking to the window
-  it found first: `studio.py list_roblox_studios '{}'` lists them and
-  `studio.py __studio__ '{"name":"heist"}'` switches to the one whose name holds that text.
+  (`ps -axo pid,command | grep localPlaceFile` shows it). A call says which window it is for:
+  `STUDIO_ID=<id>` on the call (below), or the daemon's own window, picked once with
+  `studio.py __studio__ '{"name":"heist"}'` (the one whose name holds that text;
+  `studio.py list_roblox_studios '{}'` lists them). Since 2026-12-17 a call with neither is
+  refused and nothing is sent: until then it went to the first window listed, the owner's.
   A name no open window has is refused, and so is every call after it until a window is picked:
   the daemon never sends a call to another window in its place. (Until 2026-12-14 it fell back to
   the first window, and a "stop the playtest" meant for a test window that was not open yet
