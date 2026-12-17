@@ -7524,3 +7524,12 @@ switch.
   `TAKEN_KEEPS_BAG` (server `Career/Creatures`): the bag goes to the cell with you, untouched,
   as going down already leaves it. Seen in the lead's test window: a full bag of 8, `night
   career cell take`, the player in the cell with 8 of 8. `false`: as it was.
+- **2026-12-16. E does not put down what you carry.** The owner: "also make it so you cant
+  press e to drop stuff, as that can be annoying if someone is picking up and dropping stuff".
+  E picked a thing up and, pressed again, set it down, so two quick presses at a prompt left
+  it on the floor. `E_THROWS = false` (client `Career/Carry`): with something in your hands E
+  is only the prompts' key; the click (R2, the Use button) sets it down and right-click / R
+  throws it, and the hint under the aim dot reads "Click · put down     Right-click / R ·
+  throw". Seen in the lead's test window: a wallet in the hands, E pressed twice, the wallet
+  still held; one click, the wallet on the ground 2.7 studs away; the console clean. `true`:
+  E does what the click does, as it did.

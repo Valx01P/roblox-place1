@@ -82,6 +82,9 @@ Play:
 - Choosing is not dropping (2026-12-16): with the bag on the hotbar (B) a number key only marks
   a square, and X, the drop key, takes the marked thing out. "when we ... select an item with
   the 1-0, then it shouldnt drop them".
+- E never puts down what you carry (2026-12-16): "make it so you cant press e to drop stuff, as
+  that can be annoying if someone is picking up and dropping stuff". E picks up and works the
+  prompts; the click sets the thing down and right-click / R throws it.
 - The lobby holds the flashlight and the bat only (2026-12-16): "no other loot in your
   inventory, like before you enter a game with friends". What a player owns is on them at
   base camp, and nothing is sold in the lobby.

@@ -12,11 +12,12 @@
 --     throw, and the regular left click will just drop it, so vice verse of what it's doing
 --     now"): the two have changed places. The click (R2, the Use button, and E) sets it down at
 --     your feet; right-click / R / L2 (the touch button reads "Throw") throws it.
+--     2026-12-16 (E_THROWS off): E no longer sets it down; the click, R2 and the Use button do.
 --   • "climb" from the server: a short lift over a broken window's sill to the other side.
 --   • The bag prompts ("CareerBagPrompt": the trunk's "Load bag", the truck's "Unload bag") read
 --     "(n)" with what's in your bag, and hide while it's empty.
 --   • A quiet hint under the aim dot: "Click · pick up", "Click · throw   R · put down"
---     (CLICK_DROPS: "Click / E · put down     Right-click / R · throw").
+--     (CLICK_DROPS: "Click · put down     Right-click / R · throw"; "Click / E" with E_THROWS).
 --   • Phase 2: a press that isn't Carry's goes on to Career/Throw (the grenade's aim). The tool
 --     prompts ("CareerToolPrompt", server Career/Tools and Handling) follow what you brought:
 --     shown while On and you have the Tool; without it, shown only if it has a Need (no hold: E
@@ -76,7 +77,11 @@ local THROW_ACTION = "CareerThrow"
 -- that picked it up never throws it). false: E is only the prompts' key, as before.
 -- (2026-12-15, Shared.CareerCarry's CLICK_DROPS: E still does what the click does, which is now
 -- to set the thing down.)
-local E_THROWS = true
+-- (2026-12-16, the owner: "also make it so you cant press e to drop stuff, as that can be
+-- annoying if someone is picking up and dropping stuff". Off: with something in your hands E is
+-- only the prompts' key; the click sets it down and right-click / R throws it, and the hint no
+-- longer names E. `true`: E does what the click does, as it did.)
+local E_THROWS = false
 local THROW_KEY_ACTION = "CareerThrowKey"
 -- How far in front of the camera, and how low, by what it is.
 local HOLD = {
