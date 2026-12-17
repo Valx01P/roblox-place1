@@ -1098,6 +1098,18 @@ function Upgrades.debug(d: { [string]: any })
 					)
 					else ""
 			end
+			-- (E.PRICES_EASY: each price beside the row's own old one is a fifth of 2026-12-16's.)
+			table.insert(
+				out,
+				string.format(
+					"PRICES_EASY %s (x %.2f of 2026-12-16's) · the revive fee %s · the orbital controller %s, a beacon %s",
+					tostring(E.PRICES_EASY),
+					E.EasyShare,
+					Config.money(E.ReviveFee),
+					Config.money(E.Orbit.Controller),
+					Config.money(E.Orbit.Beacon)
+				)
+			)
 			for _, gun in Config.Gear do
 				row(gun.Id, gun.Was, tostring(gun.Price) .. audited("Guns", gun.Id))
 			end

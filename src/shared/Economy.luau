@@ -29,6 +29,9 @@
 -- expected, and about $10,600 more in the safes; an ordinary home $856, a rich one $3,751, the
 -- mansion $56,269, the tech shop $13,063, the police station $11,553, the abandoned house $10,456.
 -- The three sums above still stand. With PRICE_AUDIT the AK-47 comes with the first jobs.)
+-- (2026-12-17, PRICES_EASY below: the owner sets the prices by "peeps will only [make] like 2k a
+-- night", so every price is a fifth: a pistol is one such night, the AK-47 two and a half, the
+-- dearest things twelve.)
 
 local Economy = {}
 
@@ -382,6 +385,55 @@ for name, list in OWNER do
 		end
 	end
 end
+-- PRICES_EASY (2026-12-17, the owner: "make the prices more reasonable in the regular game for
+-- everything, assuming peeps will only like 2k a night, we dont want to torture them, like the
+-- pistol should only be 2k now, the ak47, 5k, and so on, just bring prices down a lot more", and:
+-- "update all the prices and in-game dollar costs accordingly based on the scaling i established
+-- for the ak47 and pistol, so like an 80% price reducition for everything i guess"). true: every
+-- dollar price is EasyShare, a fifth, of what the tables, the audit and the owner's own list
+-- above make it: every gun, gun light, tool, pack, upgrade level and prank, the orbital strike's
+-- controller and its beacons, and the revive fee. The pistol's $10,000 is $2,000 and the AK-47's
+-- $25,000 is $5,000, as asked; the dearest things, the fire staff and the jetpack, are $24,000.
+-- A box of rounds follows its gun's price as it always did (BoxShare), so it is a fifth too.
+-- Rounded to a number a till shows well: the nearest $100 from $1,000 up, $10 from $100, $5
+-- under that, and never less than $5. What a job pays and the $200 a new player starts with are
+-- not prices and are as they were (the bat and the scooter, $150 and $50 to fit that $200, are
+-- $30 and $10). Laid on last, over everything. `false`: every price as it stood on 2026-12-16.
+Economy.PRICES_EASY = true
+Economy.EasyShare = 0.2
+local function eased(price: number): number
+	local p = price * Economy.EasyShare
+	local step = if p >= 1000 then 100 elseif p >= 100 then 10 else 5
+	return math.max(5, math.floor(p / step + 0.5) * step)
+end
+-- (What the easy prices changed, for `night career econ prices` and the report: the price each
+-- thing had under them. Filled whether the switch is on or not; a list for an upgrade or a prank.)
+Economy.Easy = { Guns = {}, Perks = {}, Gear = {}, Upgrades = {}, Pranks = {}, Fees = {} }
+for name, prices in { Guns = GUNS, Perks = PERKS, Gear = GEAR } :: { [string]: { [string]: number } } do
+	for id, price in prices do
+		Economy.Easy[name][id] = price
+		if Economy.PRICES_EASY then
+			prices[id] = eased(price)
+		end
+	end
+end
+for name, lists in { Upgrades = UPGRADES, Pranks = PRANKS } :: { [string]: { [string]: { number } } } do
+	for id, list in lists do
+		Economy.Easy[name][id] = table.clone(list)
+		if Economy.PRICES_EASY then
+			for i, price in list do
+				list[i] = eased(price)
+			end
+		end
+	end
+end
+Economy.Easy.Fees =
+	{ Revive = Economy.ReviveFee, OrbitController = Economy.Orbit.Controller, OrbitBeacon = Economy.Orbit.Beacon }
+if Economy.PRICES_EASY then
+	Economy.ReviveFee = eased(Economy.ReviveFee) -- $5,000 → $1,000 (then $2,000, $4,000 ...)
+	Economy.Orbit.Controller = eased(Economy.Orbit.Controller) -- $50,000 → $10,000
+	Economy.Orbit.Beacon = eased(Economy.Orbit.Beacon) -- $2,000 → $400 a strike
+end
 Economy.Prices = { Guns = GUNS, Perks = PERKS, Pranks = PRANKS, Gear = GEAR, Upgrades = UPGRADES }
 -- (What a job pays, for the report and `night career econ prices`: the sums above.)
 Economy.Income = { New = 1500, Mid = 6000, Geared = 25000 }
@@ -434,8 +486,25 @@ local ROBUX_POINTS_399 = {
 	{ Robux = 24, From = 10000, Cash = 10000 },
 	{ Robux = 12, From = 0, Cash = 5000 },
 }
-Economy.RobuxPoints = if Economy.ROBUX_TOP_299
-	then {
+-- 2026-12-17, the owner, with the easy prices above: "and robux prices for them all as well, so
+-- max price for anything, 99 robux", then of a big order of rounds, first "at most like 499",
+-- "nah, 299 even for the max bullets tbh" and last "nah, nvm, max for anything 99 robux". true:
+-- four prices, 12, 24, 49 and 99, and nothing costs more, an order of rounds of any size
+-- included. Every price is two steps under the mapping of 2026-12-16 (299 -> 99, 199 -> 49,
+-- 99 -> 24, and 49, 24 and 12 are 12), read from the easy cash prices: $20,000 and over is 99,
+-- $16,000 is 49, $12,000 is 24 and everything under that is 12. So the 199, 299 and 399 rows of
+-- Config.RobuxProducts need no product. `false`: the mapping under it (ROBUX_TOP_299's), whose
+-- cash steps are the 2026-12-16 prices': turn PRICES_EASY off with it.
+Economy.ROBUX_TOP_99 = true
+local ROBUX_POINTS_99 = {
+	{ Robux = 99, From = 20000, Cash = 20000 },
+	{ Robux = 49, From = 16000, Cash = 16000 },
+	{ Robux = 24, From = 12000, Cash = 12000 },
+	{ Robux = 12, From = 0, Cash = 6000 },
+}
+Economy.RobuxPoints = if Economy.ROBUX_TOP_99
+	then ROBUX_POINTS_99
+	elseif Economy.ROBUX_TOP_299 then {
 		{ Robux = 299, From = 100000, Cash = 100000 },
 		{ Robux = 199, From = 80000, Cash = 80000 },
 		{ Robux = 99, From = 60000, Cash = 60000 },

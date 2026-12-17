@@ -1199,7 +1199,9 @@ Config.RobuxBuy = true
 -- "instead of making the most expensive items in the game cost 399, make them cost 299, and
 -- everything goes down a tier"): Shared.Economy's RobuxPoints says which a thing costs. The 399
 -- row is kept for Economy.ROBUX_TOP_299 switched off; while it's on nothing costs 399 and that
--- row needs no product.
+-- row needs no product. And on 2026-12-17, "max for anything 99 robux" (Economy.ROBUX_TOP_99):
+-- four prices now, 12, 24, 49 and 99, so only those four rows need a product; the 199, 299 and
+-- 399 rows are kept for that switch turned off.
 -- A thing is on Robux sale once the row for its price has a ProductId and Roblox has given that
 -- product's price (server/Trolls reads it with GetProductInfo and publishes it as the GameState
 -- attribute RobuxPrice_<Robux>): the price a player is shown is Roblox's, never the number here.
