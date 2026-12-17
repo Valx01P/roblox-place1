@@ -831,8 +831,8 @@ end
 --   HOMING     0.3 → 0.15 s (3.3 → 6.7 rockets)
 --   RINGS      0.12 → 0.08 s (8 → 12.5)
 -- Left as they were, and why: TRAIL (twelve lines that hang a minute: a faster gun only reaches
--- twelve sooner), CUBES (0.35 s is 170 a minute, which is what BRAWL_CUBES_MINUTE's ceiling
--- holds), CLUSTER (one ball a charge, and a wait after).
+-- twelve sooner), CUBES (0.35 s is 172 in a minute, which is what BRAWL_CUBES_MINUTE's ceiling
+-- holds for one fighter), CLUSTER (one ball a charge, and a wait after).
 -- A paced gun fires on the click's own clock (Cooldown 0.15 s), so a Pace is a whole number of
 -- those.
 local BRAWL_WEIRD_RATE = true
@@ -868,10 +868,14 @@ end
 --             set off spins for what's left of its own minute.
 --   Most      a ceiling, not a rule of the game: this many of one fighter's out at once (their
 --             clone ring's clones' count as theirs), and MostAll in the whole brawl. Past either
---             the oldest goes out, as it did at twelve. See the numbers in docs/CAREER.md.
+--             the oldest goes out, as it did at twelve. One fighter holding the button for the
+--             whole minute fires 172, so without the ring theirs never reach Most: every one
+--             has its minute. What the ceilings are for is the frame: a cube at rest is cheap
+--             and one spinning is not (on the test Mac 300 at rest added 4 ms to a 19 ms frame,
+--             300 all spinning 16 ms, 500 all spinning 26 ms; the server under 1 ms at any of them).
 local BRAWL_CUBES_MINUTE = true
 local CUBES: { [string]: any } = {
-	BrawlCube = { Minute = 60, Most = 150, MostAll = 300 },
+	BrawlCube = { Minute = 60, Most = 180, MostAll = 300 },
 }
 if BRAWL_CUBES_MINUTE then
 	for _, row in ROWS do
