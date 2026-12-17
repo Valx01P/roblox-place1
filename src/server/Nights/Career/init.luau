@@ -130,6 +130,11 @@ end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
 end
+-- (The brawl's own guns, Shared.CareerBrawlGuns' BRAWL_AIR_GUNS, 2026-12-16. Listed only while
+-- they're on and there's a brawl to have them in; after Brawl, whose fighters they're lent to.)
+if Shared.Brawl and require(ReplicatedStorage.Shared.CareerBrawlGuns).On then
+	table.insert(PARTS, "BrawlGuns")
+end
 -- (The map on screen and the others' marks, 2026-12-16: Config.MiniMap, BigMap, PlayerMarks,
 -- TruckMark. Listed only while one of them is on: the town's picture for the clients (GameState
 -- CareerMap), and `night career map`. It changes nothing in play.)
