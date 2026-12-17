@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Theme)
 local Cutscene = require(script.Parent.Parent.Cutscene)
@@ -27,6 +28,43 @@ local SHOWN = 0.5 -- transparency when fully shown (on screen)
 local OFFSCREEN = 0.72 -- transparency at the screen edge
 
 type Dot = { frame: Frame, value: ValueBase? }
+
+-- Where a world point goes on the screen: its own place while it's in view, else pinned inside
+-- the screen's edge on the side you'd turn to (flipped when it's behind the camera, where the
+-- projection mirrors). `left`, `top`, `right`, `bottom`: px kept clear of each edge. `strict`: a
+-- point in view but out in that margin is pinned as well (client Career/Crew: the others' marks
+-- keep off the HUD round the edges). Returns the place, whether that's the point's own, and the
+-- way to it from the screen's middle (a pinned mark's arrow).
+function Markers.project(
+	cam: Camera,
+	at: Vector3,
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	strict: boolean?
+): (Vector2, boolean, Vector2)
+	local view = cam.ViewportSize
+	local p, onScreen = cam:WorldToViewportPoint(at)
+	local centre = view / 2
+	local dir = Vector2.new(p.X, p.Y) - centre
+	if onScreen and p.Z > 0 then
+		local inMargin = strict and (p.X < left or p.X > view.X - right or p.Y < top or p.Y > view.Y - bottom)
+		if not inMargin then
+			return Vector2.new(p.X, p.Y), true, if dir.Magnitude > 1e-3 then dir.Unit else Vector2.new(0, 1)
+		end
+	end
+	if p.Z < 0 then
+		dir = -dir
+	end
+	if dir.Magnitude < 1e-3 then
+		dir = Vector2.new(0, 1)
+	end
+	local halfX = centre.X - (if dir.X > 0 then right else left)
+	local halfY = centre.Y - (if dir.Y > 0 then bottom else top)
+	local k = math.min(halfX / math.max(math.abs(dir.X), 1e-3), halfY / math.max(math.abs(dir.Y), 1e-3))
+	return centre + dir * k, false, dir.Unit
+end
 
 function Markers.init()
 	local player = Players.LocalPlayer
@@ -64,6 +102,11 @@ function Markers.init()
 		elseif v:IsA("ObjectValue") then
 			local part = v.Value
 			if part and part:IsA("BasePart") and part:IsDescendantOf(workspace) then
+				-- (Config.TruckMark: on a job the crew's truck has a mark of its own, client
+				-- Career/Crew, and not this dot under it.)
+				if Config.TruckMark and part:FindFirstAncestor("CareerTruck") then
+					return nil
+				end
 				return part.Position
 			end
 		end
@@ -80,7 +123,6 @@ function Markers.init()
 			and root ~= nil
 			and not Cutscene.active()
 		local cam = workspace.CurrentCamera
-		local view = cam.ViewportSize
 		local breathe = 0.06 * math.sin(os.clock() * 1.6)
 		for i = 1, math.max(#list, #dots) do
 			local d = dots[i]
@@ -99,27 +141,9 @@ function Markers.init()
 			end
 			local dist = (at - root.Position).Magnitude
 			local close = 1 - math.clamp((dist - NEAR) / (FADE_IN - NEAR), 0, 1) -- 0 far .. 1 right there
-			local p, onScreen = cam:WorldToViewportPoint(at)
-			local base = SHOWN
-			local pos: Vector2
-			if onScreen and p.Z > 0 then
-				pos = Vector2.new(p.X, p.Y)
-			else
-				-- Off screen: pin to the edge in the direction of the target (flipped when it's
-				-- behind the camera, where the projection mirrors).
-				local centre = view / 2
-				local dir = Vector2.new(p.X, p.Y) - centre
-				if p.Z < 0 then
-					dir = -dir
-				end
-				if dir.Magnitude < 1e-3 then
-					dir = Vector2.new(0, 1)
-				end
-				local half = centre - Vector2.new(EDGE, EDGE)
-				local k = math.min(half.X / math.max(math.abs(dir.X), 1e-3), half.Y / math.max(math.abs(dir.Y), 1e-3))
-				pos = centre + dir * k
-				base = OFFSCREEN
-			end
+			-- (Off screen: pinned to the edge in the direction of the target.)
+			local pos, onScreen = Markers.project(cam, at, EDGE, EDGE, EDGE, EDGE)
+			local base = if onScreen then SHOWN else OFFSCREEN
 			local t = base + NEAR_DIM * close
 			local size = SIZE + (NEAR_SIZE - SIZE) * close
 			d.frame.Size = UDim2.fromOffset(size, size)
