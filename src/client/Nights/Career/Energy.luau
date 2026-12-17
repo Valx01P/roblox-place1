@@ -86,6 +86,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: what a player's shot leaves in the air)
 
 local Energy = {}
 
@@ -1136,9 +1137,14 @@ local function shot(id: any, from: any, vel: any, gravity: any, life: any, look:
 	if type(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(vel) ~= "Vector3" then
 		return
 	end
+	-- (client/Trails' GUN_TRAILS: a player's leaves a ribbon behind it. Theirs are numbered below
+	-- zero by server Career/Arsenal's `launch`, the officers' above.)
+	local players = Trails.On and id < 0
 	if look == "rocket" then
+		local body = rocketBody(from, vel)
 		flying[id] = {
-			ball = rocketBody(from, vel),
+			ball = body,
+			far = if players then Trails.follow(body, MOTOR, 3.5, 1.1) else nil,
 			from = from,
 			vel = vel,
 			gravity = if type(gravity) == "number" then gravity else 0,
@@ -1205,6 +1211,7 @@ local function shot(id: any, from: any, vel: any, gravity: any, life: any, look:
 	end
 	flying[id] = {
 		ball = ball,
+		far = if players then Trails.follow(ball, PLASMA, if big then 4 else 3, 1) else nil,
 		from = from,
 		vel = vel,
 		gravity = if type(gravity) == "number" then gravity else 0,
@@ -1221,8 +1228,9 @@ local function shotEnd(id: any, _pos: any)
 	local s = flying[id]
 	if s then
 		flying[id] = nil
-		if s.nose then
-			-- (A rocket: the body's gone, its smoke hangs where it flew a moment longer.)
+		if s.nose or s.far then
+			-- (A rocket: the body's gone, its smoke hangs where it flew a moment longer. And
+			-- with client/Trails' GUN_TRAILS a player's ball: its ribbon hangs as long.)
 			s.ball.Transparency = 1
 			for _, d in s.ball:GetDescendants() do
 				if d:IsA("ParticleEmitter") or d:IsA("PointLight") then
@@ -1231,6 +1239,7 @@ local function shotEnd(id: any, _pos: any)
 					d:Stop()
 				end
 			end
+			Trails.rest(s.far)
 			Debris:AddItem(s.ball, 1.6)
 		else
 			s.ball:Destroy()
@@ -1502,6 +1511,19 @@ function Energy.init(ctx)
 	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any, e: any, f: any)
 		if kind ~= "CareerEnergy" then
 			return
+		end
+		if what == "prism" and f == true and Trails.On and typeof(a) == "Vector3" and typeof(b) == "Vector3" then
+			-- (client/Trails' GUN_TRAILS. `f`: a player's prism laser, server Career/Arsenal's. Its
+			-- beam's line and each ray's hang after their flash.)
+			Trails.shot(a, b, PRISM, 0.6)
+			if type(c) == "table" then
+				for i, to in c do
+					if i > 8 or typeof(to) ~= "Vector3" then
+						break
+					end
+					Trails.shot(b, to, PRISM, 0.6)
+				end
+			end
 		end
 		local ok, err = pcall(function()
 			if what == "arc" then

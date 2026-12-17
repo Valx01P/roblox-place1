@@ -899,6 +899,7 @@ local function throwFrom(
 	local ball = if smoke then canModel(from) elseif molotov then bottleModel(from) else grenadeModel(from, plasma)
 	ball:SetAttribute("Thrower", if player then player.UserId else 0)
 	ball:SetAttribute("Kind", kind or "Grenade")
+	ball:AddTag("CareerThrown") -- (client/Trails' GUN_TRAILS: how a client finds it, for the arc it leaves)
 	if plasma then
 		plasmaLook(ball)
 	end

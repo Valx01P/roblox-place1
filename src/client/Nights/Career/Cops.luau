@@ -42,6 +42,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: the line a player's bolt leaves)
 
 local CopsFx = {}
 
@@ -828,13 +829,27 @@ end
 
 function CopsFx.init(ctx)
 	Audio = ctx.Audio
-	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any)
+	local linedAt = 0
+	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any, e: any)
 		if kind ~= "CareerCops" then
 			return
 		end
 		local ok, err = pcall(function()
 			if what == "shot" then
 				shot(a, b, c, d)
+				-- (client/Trails' GUN_TRAILS. `e`: it's a player's, server Career/Arsenal's laser
+				-- rifle or laser minigun. Its line hangs in the bolt's colour; the minigun's, a
+				-- dozen a second at the most and shorter-lived.)
+				local g: any = if typeof(d) == "string" then SHOT[d] else nil
+				local now = os.clock()
+				if e == true and Trails.On and g and typeof(a) == "Vector3" and typeof(b) == "Vector3" then
+					if not g.twin then
+						Trails.shot(a, b, g.laser or Trails.Colors.Other)
+					elseif now - linedAt >= 0.08 then
+						linedAt = now
+						Trails.shot(a, b, g.laser or Trails.Colors.Other, 0.45)
+					end
+				end
 			elseif what == "spin" then
 				spin(a, b)
 			elseif what == "radio" then

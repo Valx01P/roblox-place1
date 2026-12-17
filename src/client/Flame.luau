@@ -44,6 +44,7 @@ local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's fire is drawn from the clone)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Trails = require(script.Parent.Trails) -- (GUN_TRAILS: the ribbon a glob leaves in the air)
 
 local Flame = {}
 
@@ -722,6 +723,7 @@ local function newGlob(id: number?, from: Vector3, vel: Vector3, start: Vector3?
 		drawn += 1
 		local p, l = globPart(g.at)
 		g.part, g.light = p, l
+		Trails.follow(p, Trails.Colors.Napalm, 3) -- (its arc, by day and by night: its smoke is dark)
 		local A = deps and deps.Audio
 		if hissing < MAX_HISS and A then
 			local s = A.loopAt(NAPALM.Sound, p, {

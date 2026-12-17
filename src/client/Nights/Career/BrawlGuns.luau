@@ -91,6 +91,7 @@ local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local BG = require(ReplicatedStorage.Shared.CareerBrawlGuns)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones fire these too)
 local Gun = require(script.Parent.Parent.Parent.Gun)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: what a round leaves in the air)
 
 local BrawlGuns = {}
 
@@ -370,6 +371,25 @@ local function trail(part: BasePart, half: number, life: number, color: ColorSeq
 	return t
 end
 
+-- client/Trails' GUN_TRAILS, for a bare streak (a part with no table of its own): its ribbon,
+-- made the first time that part flies with one. `farTrail` starts it behind `part` as it leaves
+-- from `at`.
+local farOf: { [BasePart]: any } = {}
+local ROUND_RIBBONS = 4 -- every this many of a scatter volley's rounds has one
+local NOVA_RIBBONS = 6 -- ...and of a nova's bolts
+local function farTrail(part: BasePart, color: Color3, wide: number, life: number, at: CFrame)
+	if not Trails.On then
+		return
+	end
+	local h = farOf[part]
+	if not h then
+		h = Trails.behind(part, color, wide, life)
+		farOf[part] = h
+	end
+	part.CFrame = at -- (a bare streak is still parked till the step moves it: its ribbon starts here)
+	Trails.wake(h)
+end
+
 -- Flames standing on a mark: what a patch and a fighter alight are made of.
 local function flames(a: Attachment, size: number, rate: number, wide: number): ParticleEmitter
 	return emitter(a, {
@@ -457,7 +477,7 @@ function MAKE.glob(s: any): any
 		Enabled = false,
 	})
 	p.Parent = s.folder
-	return { part = p, trail = t, wrap = wrap }
+	return { part = p, trail = t, wrap = wrap, far = Trails.behind(p, C.Napalm, 3, 0.8) }
 end
 
 -- ...its swell of flame as it bursts...
@@ -510,7 +530,7 @@ function MAKE.shell(s: any): any
 	local p = newPart("Shell", Vector3.new(0.7, 0.7, 0.7), C.Flak, NEON, Enum.PartType.Ball)
 	local t = trail(p, 0.32, 0.22, blend(C.FlakCore, C.Flak, Color3.fromRGB(110, 100, 96)))
 	p.Parent = s.folder
-	return { part = p, trail = t }
+	return { part = p, trail = t, far = Trails.behind(p, C.Flak) }
 end
 
 function MAKE.orb(s: any): any
@@ -527,7 +547,7 @@ function MAKE.orb(s: any): any
 		Enabled = false,
 	})
 	p.Parent = s.folder
-	return { part = p, trail = t, wake = wake }
+	return { part = p, trail = t, wake = wake, far = Trails.behind(p, C.Seeker, 4, 1.1) }
 end
 
 function MAKE.ball(s: any): any
@@ -1291,6 +1311,7 @@ local function shut()
 	if s then
 		s.folder:Destroy()
 	end
+	table.clear(farOf)
 end
 
 local function take(s: any, name: string): any?
@@ -1498,6 +1519,7 @@ local function streak(
 		if item.wrap then
 			item.wrap.Enabled = true
 		end
+		Trails.wake(item.far)
 	end
 	table.insert(s.streaks, {
 		item = item,
@@ -1639,6 +1661,7 @@ local function endShell(s: any, id: number)
 	if k then
 		s.shells[id] = nil
 		k.shell.trail.Enabled = false
+		Trails.rest(k.shell.far)
 		k.shell.part.CFrame = AWAY
 		give(s, "shell", k.shell)
 	end
@@ -1650,6 +1673,7 @@ local function endOrb(s: any, id: number)
 		s.orbs[id] = nil
 		k.orb.trail.Enabled = false
 		k.orb.wake.Enabled = false
+		Trails.rest(k.orb.far)
 		k.orb.part.CFrame = AWAY
 		give(s, "orb", k.orb)
 	end
@@ -1922,6 +1946,9 @@ local function laserTheirs(s: any, k: any, shooter: Player, muzzle: Vector3, dt:
 	return BG.beamEnd(muzzle, k.dir, row.Range, laserParams, row.SeeThrough)
 end
 
+local LASER_GHOST = 0.16 -- seconds between the lines a held beam leaves where it was (GUN_TRAILS)
+local LASER_GHOST_LIFE = 0.6 -- ...and how long each hangs
+
 -- Beam `k` drawn from `from` to `to` (`on`: it ends on something). `own`: it's yours by your own
 -- aim, and this much of its size (LASER.own); nil for anybody else's.
 local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean, own: number?, now: number)
@@ -1941,6 +1968,12 @@ local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean
 		size *= left
 	end
 	local live = not k.outAt
+	if Trails.On and live and w >= 1 and now - (k.ghostAt or 0) >= LASER_GHOST then
+		-- (client/Trails' GUN_TRAILS: where the beam was a moment ago, a few times a second. As
+		-- it's swung it leaves a fan of them behind it.)
+		k.ghostAt = now
+		Trails.shot(from, to, color, LASER_GHOST_LIFE)
+	end
 	if w >= 1 and live and not k.lit then
 		-- (It reaches its full size: a crack, a flash, a swell off the muzzle.)
 		k.lit = true
@@ -2718,6 +2751,9 @@ function step(dt: number)
 				if k.item.wrap then
 					k.item.wrap.Enabled = false
 				end
+				Trails.rest(k.item.far)
+			else
+				Trails.rest(farOf[k.part])
 			end
 			give(s, k.pool, k.item)
 			if k.land then
@@ -2913,6 +2949,7 @@ local function onFlak(id: any, shooter: any, from: any, vel: any, life: any)
 	shell.part.CFrame = CFrame.new(from + (lead or Vector3.zero))
 	shell.trail:Clear()
 	shell.trail.Enabled = true
+	Trails.wake(shell.far)
 	s.shells[id] = { shell = shell, from = from, vel = vel, t0 = os.clock(), life = life, lead = lead, blend = slide }
 	wake()
 end
@@ -3025,6 +3062,9 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 			if not fiery then
 				s.tracers += 1
 				p.Color = if s.tracers % 4 == 0 then C.TracerHot else C.Tracer
+				if i % ROUND_RIBBONS == 1 then
+					farTrail(p, C.Tracer, 3, 0.7, facing(dir) + from) -- (client/Trails' GUN_TRAILS: behind two of a volley's eight)
+				end
 			end
 		end
 	end
@@ -3090,8 +3130,12 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 				land = wall
 			end
 			local dir = turn:VectorToWorldSpace(lines[i])
-			if not streak(s, "bolt", centre + dir * clear, dir, len - clear, row.Speed, NOVA_TAIL, land) then
+			local bolt = streak(s, "bolt", centre + dir * clear, dir, len - clear, row.Speed, NOVA_TAIL, land)
+			if not bolt then
 				break
+			end
+			if i % NOVA_RIBBONS == 1 then
+				farTrail(bolt, C.Nova, 3, 0.7, facing(dir) + (centre + dir * clear)) -- (client/Trails' GUN_TRAILS: behind ten of its sixty)
 			end
 		end
 	end
@@ -3117,6 +3161,7 @@ local function onSeek(id: any, shooter: any, from: any, way: any, life: any, tar
 	orb.trail:Clear()
 	orb.trail.Enabled = true
 	orb.wake.Enabled = true
+	Trails.wake(orb.far)
 	s.orbs[id] = {
 		orb = orb,
 		pos = from,

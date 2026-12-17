@@ -73,6 +73,7 @@ local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local W = require(ReplicatedStorage.Shared.CareerBrawlWeird)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones fire these too)
 local Gun = require(script.Parent.Parent.Parent.Gun)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: what a round leaves in the air)
 
 local BrawlWeird = {}
 
@@ -314,6 +315,28 @@ end
 
 local FLASH_MINE, FLASH_THEIRS = fade(0.42, 0), fade(1.5, 0) -- (a muzzle's flash: yours, anybody else's)
 
+-- client/Trails' GUN_TRAILS. FAR_LIFE: how long a round's ribbon hangs behind it (and how long
+-- one that has ended rests where it is before it's pooled again, for its ribbon to fade there).
+-- `farTrail`: a ribbon behind a streak's part (a geyser's round, a fuse orb's shot), made the
+-- first time that part flies with one. One in GEYSER_RIBBONS of a fan's rounds has one, one in
+-- SHARD_RIBBONS of an orb's shots, and every RING_RIBBONS-th ring or triangle.
+local FAR_LIFE = 0.9
+local GEYSER_RIBBONS = 5
+local SHARD_RIBBONS = 4
+local RING_RIBBONS = 2
+local farOf: { [BasePart]: any } = {}
+local function farTrail(part: BasePart, color: Color3, wide: number, life: number)
+	if not Trails.On then
+		return
+	end
+	local h = farOf[part]
+	if not h then
+		h = Trails.behind(part, color, wide, life)
+		farOf[part] = h
+	end
+	Trails.wake(h)
+end
+
 -- The pooled things: made when there's none free, up to CAPS of each.
 local MAKE: { [string]: (s: any) -> any } = {}
 
@@ -322,7 +345,12 @@ function MAKE.round(s: any): any
 	local t = trail(p, Vector3.yAxis, 1.1, 0.45, ColorSequence.new(C.Swerve))
 	t.LightEmission = 0.6
 	p.Parent = s.folder
-	return { part = p, trails = { t }, rest = 0.45 }
+	return {
+		part = p,
+		trails = { t },
+		rest = if Trails.On then FAR_LIFE else 0.45,
+		far = Trails.behind(p, C.Swerve, 4, FAR_LIFE),
+	}
 end
 
 function MAKE.head(s: any): any
@@ -377,7 +405,13 @@ function MAKE.orb(s: any): any
 		Enabled = false,
 	})
 	p.Parent = s.folder
-	return { part = p, trails = { t }, wake = wake, rest = 0.28 }
+	return {
+		part = p,
+		trails = { t },
+		wake = wake,
+		rest = if Trails.On then FAR_LIFE else 0.28,
+		far = Trails.behind(p, C.Popper, 4, FAR_LIFE),
+	}
 end
 
 -- A disc: its face (a flat cylinder, its axis up with Shared's DISC_FLAT and down its way
@@ -600,6 +634,7 @@ function MAKE.ring(s: any): any
 		a1 = a1,
 		over = { half(C.Ring, tube, 0, GLOW_EMIT), half(C.RingCore, tube * 0.24, 0.2, CORE_EMIT) },
 		under = { half(C.Ring, tube, 0, GLOW_EMIT), half(C.RingCore, tube * 0.24, 0.2, CORE_EMIT) },
+		far = Trails.behind(hub, C.Ring, 3, FAR_LIFE), -- (behind its middle: the line it flew)
 	}
 	hub.Parent = s.folder
 	return item
@@ -640,7 +675,14 @@ function MAKE.tri(s: any): any
 		cores[i] = bar(i, C.TriCore, 0.3, 1.2, CORE_EMIT)
 	end
 	hub.Parent = s.folder
-	return { hub = hub, marks = marks, glows = glows, cores = cores, wide = 0 }
+	return {
+		hub = hub,
+		marks = marks,
+		glows = glows,
+		cores = cores,
+		wide = 0,
+		far = Trails.behind(hub, C.Tri, 3, FAR_LIFE), -- (behind its middle: the line it flew)
+	}
 end
 
 -- A cube: its shell and its white middle, a beam (a core in a glow) from its middle out of each
@@ -877,6 +919,7 @@ local function shut()
 			s.meter.gui:Destroy()
 		end
 	end
+	table.clear(farOf)
 end
 
 local function take(s: any, name: string): any?
@@ -1092,7 +1135,8 @@ local function streak(
 	len: number,
 	speed: number,
 	tail: number,
-	land: ((s: any, at: Vector3) -> ())?
+	land: ((s: any, at: Vector3) -> ())?,
+	far: Color3?
 ): boolean
 	local item = take(s, pool)
 	if not item then
@@ -1104,6 +1148,11 @@ local function streak(
 		part.CFrame = rot + from
 		item.trail:Clear()
 		item.trail.Enabled = true
+	end
+	if far then
+		-- (client/Trails' GUN_TRAILS: this one with a ribbon behind it.)
+		part.CFrame = rot + from
+		farTrail(part, far, 3, 0.7)
 	end
 	table.insert(s.streaks, {
 		item = item,
@@ -1168,6 +1217,7 @@ local function rest(s: any, pool: string, item: any, at: Vector3?)
 	if item.wake then
 		item.wake.Enabled = false
 	end
+	Trails.rest(item.far)
 	table.insert(s.resting, { item = item, pool = pool, untilT = os.clock() + item.rest + 0.05 })
 	wake()
 end
@@ -1183,6 +1233,7 @@ local function rouse(item: any, at: CFrame)
 	if item.wake then
 		item.wake.Enabled = true
 	end
+	Trails.wake(item.far)
 end
 
 local function endHomer(s: any, id: number, at: Vector3?)
@@ -1257,6 +1308,7 @@ local function endRing(s: any, id: number)
 				item.under[i].Enabled = false
 			end
 		end
+		Trails.rest(item.far)
 		item.hub.CFrame = AWAY
 		give(s, if k.tri then "tri" else "ring", item)
 	end
@@ -1741,6 +1793,7 @@ function step(dt: number)
 			if k.item ~= k.part then
 				k.item.trail.Enabled = false
 			end
+			Trails.rest(farOf[k.part])
 			give(s, k.pool, k.item)
 			if k.land then
 				k.land(s, k.from + k.dir * k.len)
@@ -2115,6 +2168,7 @@ local function onRico(shooter: any, points: any, hits: any)
 			break
 		end
 		leg(s, a, b, C.RicochetCore, C.Ricochet, 3.6, 0.2)
+		Trails.shot(a, b, C.Ricochet) -- (GUN_TRAILS: each leg's line hangs after its flash)
 		if i < #points then
 			-- (A bounce: a flash on the surface, a crack.)
 			spark(s, b, C.RicochetCore, 9)
@@ -2315,6 +2369,7 @@ local function onGeyser(shooter: any, muzzle: any, at: any, turn: any, normal: a
 		went(s, row.Id, shooter, start, (at - start).Unit)
 	end
 	leg(s, start, at, C.GeyserCore, C.Geyser, 3, 0.18)
+	Trails.shot(start, at, C.Geyser) -- (GUN_TRAILS: the bolt's line hangs after its flash)
 	local n: number = row.Bullets
 	if
 		typeof(turn) ~= "CFrame"
@@ -2341,7 +2396,8 @@ local function onGeyser(shooter: any, muzzle: any, at: any, turn: any, normal: a
 				sparks += 1
 				land = wall
 			end
-			if not streak(s, "streak", at, dir, len, row.Speed, STREAK_LONG, land) then
+			local far = if Trails.On and i % GEYSER_RIBBONS == 1 then C.Geyser else nil
+			if not streak(s, "streak", at, dir, len, row.Speed, STREAK_LONG, land, far) then
 				break
 			end
 		end
@@ -2377,6 +2433,8 @@ local function onFuse(id: any, shooter: any, from: any, way: any, len: any, gun:
 	end
 	item.light.Enabled = true
 	item.motes.Enabled = true
+	-- (GUN_TRAILS: the line it's thrown out along, to where it will hang.)
+	Trails.shot(start, from + way * len, if giant then C.Plasma else C.FuseDeep)
 	s.fuses[id] = {
 		item = item,
 		pool = pool,
@@ -2433,7 +2491,8 @@ local function onFuseEnd(id: any, at: any, ways: any, lens: any)
 				sparks += 1
 				land = wall
 			end
-			if not streak(s, "shard", at, dir, len, row.ShardSpeed, SHARD_LONG, land) then
+			local far = if Trails.On and i % SHARD_RIBBONS == 1 then C.FuseDeep else nil
+			if not streak(s, "shard", at, dir, len, row.ShardSpeed, SHARD_LONG, land, far) then
 				break
 			end
 		end
@@ -2640,6 +2699,9 @@ local function onRing(id: any, shooter: any, from: any, way: any, len: any, gun:
 		end
 	end
 	item.hub.CFrame = rot + start
+	if id % RING_RIBBONS == 0 then
+		Trails.wake(item.far)
+	end
 	s.rings[id] = {
 		item = item,
 		row = row,
@@ -2680,6 +2742,7 @@ local function onCube(id: any, shooter: any, from: any, way: any, len: any)
 	local base = W.cubeBase(way)
 	item.shell.CFrame = base + start
 	item.core.CFrame = base + start
+	Trails.shot(start, from + way * len, C.Cube) -- (GUN_TRAILS: the line it's thrown out along)
 	s.cubes[id] = {
 		item = item,
 		row = row,

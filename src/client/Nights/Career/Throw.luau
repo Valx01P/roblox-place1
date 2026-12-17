@@ -34,6 +34,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: the arc a thrown thing leaves)
 
 local Throw = {}
 
@@ -822,6 +823,28 @@ end
 function Throw.init(c: any)
 	ctx = c
 	makeHint()
+	if Trails.On then
+		-- (client/Trails' GUN_TRAILS: a player's thrown ball, server Career/Grenades', leaves its
+		-- arc in the air behind it. The officers' don't: Thrower 0.)
+		local function thrown(ball: Instance)
+			local by = ball:GetAttribute("Thrower")
+			if ball:IsA("BasePart") and type(by) == "number" and by ~= 0 then
+				local colors = Trails.Colors
+				local plasma = ball:GetAttribute("Look") == "Plasma"
+				local fire = ball:GetAttribute("Kind") == "Molotov"
+				Trails.follow(
+					ball,
+					if plasma then colors.PlasmaGrenade elseif fire then colors.Napalm else colors.Grenade,
+					2.5,
+					1
+				)
+			end
+		end
+		CollectionService:GetInstanceAddedSignal("CareerThrown"):Connect(thrown)
+		for _, ball in CollectionService:GetTagged("CareerThrown") do
+			thrown(ball)
+		end
+	end
 	UserInputService.InputEnded:Connect(function(input)
 		if not aiming then
 			return

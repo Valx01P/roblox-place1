@@ -39,6 +39,7 @@ local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: the line a discharge leaves)
 
 local Tesla = {}
 
@@ -659,6 +660,17 @@ function Tesla.init(ctx: any)
 		local ok, err = pcall(function()
 			if what == "arc" then
 				arc(a, b, c, d, e)
+				if Trails.On and typeof(a) == "Vector3" and type(b) == "table" then
+					-- (client/Trails' GUN_TRAILS: from the muzzle to where each of its bolts
+					-- ended, a line that hangs after the lightning has gone.)
+					for i, points in b do
+						local last = if type(points) == "table" then points[#points] else nil
+						if i > 4 or typeof(last) ~= "Vector3" then
+							break
+						end
+						Trails.shot(a, last, ARC_GLOW, 0.7)
+					end
+				end
 			elseif what == "forks" then
 				forks(a, b, c, d, e)
 			end

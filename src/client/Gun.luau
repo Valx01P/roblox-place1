@@ -55,6 +55,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Controls = require(script.Parent.Controls)
 local Flame = require(script.Parent.Flame)
+local Trails = require(script.Parent.Trails) -- (GUN_TRAILS: the line a shot leaves in the air)
 
 local Gun = {}
 
@@ -417,6 +418,8 @@ local function puff(at: Vector3, normal: Vector3?, color: Color3)
 	end)
 end
 
+local BURST_LINE = 0.45 -- seconds a burst gun's line hangs (client/Trails' GUN_TRAILS)
+
 -- A faint streak down the shot's path, gone in a blink.
 local function tracer(from: Vector3, to: Vector3)
 	local d = to - from
@@ -431,6 +434,17 @@ local function tracer(from: Vector3, to: Vector3)
 	task.delay(0.12, function()
 		p:Destroy()
 	end)
+end
+
+-- The line gun `id`'s round took from `from` to `to`. client/Trails' GUN_TRAILS: a line of the
+-- gun's colour that hangs for a moment (`life` seconds: a fast gun's, shorter); with that off, the
+-- old faint streak.
+local function line(id: string, from: Vector3, to: Vector3, life: number?)
+	if Trails.On then
+		Trails.shot(from, to, (Trails.Colors :: any)[id] or Trails.Colors.Other, life)
+	else
+		tracer(from, to)
+	end
 end
 
 -- Bullet holes -------------------------------------------------------------------------------------
@@ -906,18 +920,19 @@ local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal
 			else Vector3.zAxis
 		flash(start, dir, bigGun(id))
 		if typeof(to) == "Vector3" then
-			tracer(start, to)
+			line(id, start, to)
 		end
 		deps.Avatar.kick(shooter)
 		-- (Carries about as far as the noise the monster hears, and then some.)
 		shot(gun, start, { Volume = 0.8, RollOffMinDistance = 30, RollOffMaxDistance = gun.Noise * 3.5 })
 	end
-	if mine and typeof(to) == "Vector3" and deps.Avatar.isShoulderView() then
+	if mine and typeof(to) == "Vector3" and (Trails.On or deps.Avatar.isShoulderView()) then
 		-- (Over the shoulder you can see the line it took: a faint streak from your muzzle.
-		-- OWN_SHOT_ORIGIN: from your muzzle wherever the server has you.)
+		-- OWN_SHOT_ORIGIN: from your muzzle wherever the server has you. With client/Trails'
+		-- GUN_TRAILS the line is drawn in first person too: it starts clear of your eye.)
 		local muzzle = muzzleOf(shooter, id)
 		local start = if muzzle and (OWN_SHOT_ORIGIN or (muzzle - from).Magnitude < 6) then muzzle else from
-		tracer(start, to)
+		line(id, start, to)
 		Gun.drawnFrom(id, start)
 	end
 	if typeof(to) == "Vector3" and what ~= "Miss" then
@@ -973,17 +988,22 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 			whir(shooter, gun, root, nil)
 		end
 	end
-	local streaks = not mine or deps.Avatar.isShoulderView()
+	local streaks = not mine or Trails.On or deps.Avatar.isShoulderView()
 	if mine and streaks then
 		Gun.drawnFrom(id, start)
 	end
 	local puffed = false
+	local lined = false
 	local t = os.clock()
 	for _, h in hits do
 		if typeof(h) ~= "table" or typeof(h.to) ~= "Vector3" then
 			continue
 		end
-		if streaks then
+		if streaks and Trails.On and not lined then
+			-- (client/Trails' GUN_TRAILS: one line a tick, short-lived: it fires 25 times a second.)
+			lined = true
+			line(id, start, h.to, BURST_LINE)
+		elseif streaks and (not mine or deps.Avatar.isShoulderView()) then
 			tracer(start, h.to)
 		end
 		if not puffed and h.what ~= "Miss" then

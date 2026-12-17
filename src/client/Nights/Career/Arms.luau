@@ -20,6 +20,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's bolt is drawn from the clone)
 local Gun = require(script.Parent.Parent.Parent.Gun)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: the ribbon a bolt leaves in the air)
 
 local Arms = {}
 
@@ -212,6 +213,7 @@ local function flyBolt(from: Vector3, to: Vector3, speed: number)
 	end
 	local p, l = boltPart(from)
 	live += 1
+	Trails.follow(p, Trails.Colors.FireStaff, 3)
 	sound("Swing", from, { Volume = 0.45, PlaybackSpeed = 0.7, RollOffMaxDistance = 80 })
 	local t0 = os.clock()
 	local conn: RBXScriptConnection
@@ -229,7 +231,8 @@ local function flyBolt(from: Vector3, to: Vector3, speed: number)
 				e.Enabled = false
 			end
 		end
-		task.delay(0.5, function()
+		-- (client/Trails' GUN_TRAILS: its ribbon hangs longer than its embers did.)
+		task.delay(if Trails.On then 1 else 0.5, function()
 			p:Destroy()
 		end)
 	end

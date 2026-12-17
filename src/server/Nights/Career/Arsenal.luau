@@ -752,7 +752,9 @@ local function lasers(player: Player, row: any, from: Vector3, look: Vector3, li
 		if i == 1 then
 			-- (The police's own bolt and its sound: client Career/Cops. The minigun's other barrel
 			-- is drawn with the first, as theirs is.)
-			Net.Event:FireAllClients("CareerCops", "shot", start, to, hit ~= nil, row.Built)
+			-- (The last word, `true`: a player's. client/Trails' GUN_TRAILS leaves a line behind
+			-- a player's bolt and not an officer's, and nothing else here says whose it is.)
+			Net.Event:FireAllClients("CareerCops", "shot", start, to, hit ~= nil, row.Built, true)
 		end
 		if live and hit and row.Burn and rng:NextNumber() < row.Burn then
 			sear(player, row, hit, from)
@@ -777,7 +779,7 @@ local function prism(player: Player, row: any, from: Vector3, look: Vector3, liv
 			named(row, Gun.resolve, player, row, stopped, look, from, live, true)
 		end
 		used("prism beams whole")
-		Net.Event:FireAllClients("CareerEnergy", "prism", start, stopped.position, {}, {})
+		Net.Event:FireAllClients("CareerEnergy", "prism", start, stopped.position, {}, {}, nil, true) -- (true: a player's)
 		local broken = Split.batch(row)
 		Split.ray(broken, player, row, stopped, look, live, 7)
 		Split.send(broken)
@@ -798,7 +800,7 @@ local function prism(player: Player, row: any, from: Vector3, look: Vector3, liv
 			Split.ray(broken, player, row, hit, dir, live, i)
 		end
 		used("prism rays", row.Rays)
-		Net.Event:FireAllClients("CareerEnergy", "prism", start, split, ends, landed)
+		Net.Event:FireAllClients("CareerEnergy", "prism", start, split, ends, landed, nil, true) -- (true: a player's)
 		Split.send(broken)
 	end
 	if live then
