@@ -509,6 +509,20 @@ function Clones.init(c: any)
 		end
 	end)
 	C.drawn = drawn
+	-- (shared BrawlClones' `later`: a drawing put off keeps whose shot it was when its word came.)
+	C.wrap = function(fn: () -> ()): () -> ()
+		local f = firing
+		local p, i = if f then f.p else nil, if f then f.i else nil
+		return function()
+			local was = firing
+			firing = if p and i then { p = p, i = i, at = os.clock() } else nil
+			local ok, err = pcall(fn)
+			firing = was
+			if not ok then
+				error(err, 0)
+			end
+		end
+	end
 	Net.Event.OnClientEvent:Connect(function(kind: any, who: any, i: any)
 		if kind ~= C.Event then
 			return

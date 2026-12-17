@@ -164,6 +164,19 @@ function C.loud(gun: any): number
 	return if gun and gun.SpinUp then 0 else C.Loud
 end
 
+-- A shot's drawing put off to later in the frame (client/Gun's Gun.late, OWN_SHOT_ORIGIN: your own
+-- shots wait for the frame's render step): `later(fn)` is `fn` to be run then as whoever's shot
+-- is being drawn NOW, a clone's or nobody's, whatever the server has said since. Without it a
+-- wearer's own client drew its clones' shots as the wearer's own, from the wearer's gun, since
+-- the word that the clones were done had come in before the frame's render step. (Client
+-- Career/Clones sets `wrap`; unset, `fn` itself.)
+C.wrap = nil :: ((fn: () -> ()) -> () -> ())?
+
+function C.later(fn: () -> ()): () -> ()
+	local f = C.wrap
+	return if f then f(fn) else fn
+end
+
 -- Whether `player` wears the ring.
 function C.worn(player: Instance): boolean
 	return C.On and player:GetAttribute(C.Attr) == true

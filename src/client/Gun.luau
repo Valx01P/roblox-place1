@@ -306,7 +306,8 @@ local function runLate()
 end
 
 function Gun.late(fn: () -> ())
-	table.insert(lateQueue, fn)
+	-- (The clone ring: drawn then as whoever's shot it is now, a clone's or your own.)
+	table.insert(lateQueue, Clones.later(fn))
 	if #lateQueue > 200 then
 		runLate()
 	end
