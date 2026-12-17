@@ -210,7 +210,10 @@ Money:
   new weapon's damage is still sized against the old 100).
   It has guns of its own (2026-12-16: "really fun brawl mode only weapons, infinite ammo of
   course like the rest", "high fire rate, and spread", "visually spectacular"): lent while a
-  brawl is on, never sold or saved. The host picks night or day for it. Fighters are also
+  brawl is on, never sold or saved. The host picks the time of day and the weather for it on
+  the card (2026-12-17: "a night time rainy hurricane battle for instance"; `BRAWL_WEATHER`,
+  numbers in `src/shared/BrawlWeather.luau`): weather is looks and sound, and only a
+  hurricane's wind moves anybody, a little, while flying (`WIND_PUSH`). Fighters are also
   lent a broom and a carpet to fly (Shift runs, and at speed they go through what the packs
   go through, 2026-12-17: "like the jetpack and rotor pack do"; one code path for all four in
   the packs' modules), a car, a moped and an attack helicopter from hotbar squares, and
@@ -270,8 +273,9 @@ Limits on content:
   `mouseButtonUp`, `mouseButtonClick` with `"mouse_button":"left"`, `scrollUp`, `scrollDown`,
   `wait`; an `instance_path` starts with `LocalPlayer.`, `game.` or `Workspace.`). No input at
   the operating-system level and no whole-screen captures: pictures come from `studio.py shot`.
-  A click's x and y are the screen's own (a button's `AbsolutePosition` plus half its size),
-  not a saved picture's. A prompt is worked by the real E key with the thing ahead in the
+  A click's x and y are a button's `AbsolutePosition` plus half its size, as read: not a
+  saved picture's, and nothing added for the top bar (58 px added on 2026-12-17 put every
+  click on the row below). A prompt is worked by the real E key with the thing ahead in the
   view: a script's `InputHoldBegin` did not fire one. The view turns with the real Left and
   Right arrow keys, about 120 degrees a second (read the camera's look, hold the key for the
   difference, read again); nothing tilts it, and it points about 30 degrees down. So to throw
@@ -303,7 +307,12 @@ Limits on content:
   `brawl "standin off"` removes them; one that respawns indoors is behind cover. A brawl with
   one player now has three targets of its own (`Config.TestBrawlTargets`):
   `brawl "practice off"` empties the town for a test that wants it empty, and `brawl practice`
-  says how it stands. The board's card starts a brawl from base camp: `brawl "press start"`.
+  says how it stands. The board's card starts a brawl from base camp: `brawl "press start"`
+  (wait 7 seconds after `phase base` first; fighters are held still for the first 16 seconds
+  of a brawl). To see the card itself, stand inside the truck facing the `JobBoard` part and
+  hold the real E for 0.9 seconds. `night career weather` works the weather: `state`,
+  `pick <weather>`, `force <time> <weather>` in a running brawl, `strike [studs]`,
+  `wind <degrees>`, `tune <path> <value>`, `list`.
 - A hotbar square pressed while its thing is in hand puts it away: read `Equipped` before the
   click. Q turns the page; the page count grows with what is lent.
 - The Workspace is a Model: a walk up `FindFirstAncestorWhichIsA("Model")` ends there, and

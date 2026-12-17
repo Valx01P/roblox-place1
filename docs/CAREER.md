@@ -8256,3 +8256,42 @@ switch.
   - The turrets: asked whether they should get the brawl guns' longer reach and faster fire,
     the owner said "nah, turrets are fine as is, no need to change them, they're really good
     haha". Nothing of theirs changes.
+- **2026-12-17. The brawl's host picks the time of day and the weather (`BRAWL_WEATHER`,
+  `WIND_PUSH`).** The owner: "it'd also be cool, if for the brawl mode before it starts, you
+  can customize if you want the map to be night, day, noon, foggy, rainy, thunderstorm, or
+  hurricane, or something cool like that, so like you could have a night time rainy hurricane
+  battle for instance and that would just be epic". An agent's work on the branch `weather`,
+  checked again by the lead. `BRAWL_WEATHER` is in `src/shared/Nights/Career.luau` beside
+  `BRAWL_DAY`; `WIND_PUSH` is in `src/shared/BrawlWeather.luau`, its own commit; every
+  number is in that file.
+  - The brawl's card on the job board has two more rows under FIRST TO, each with arrows:
+    the time (NIGHT, DAY, NOON, DUSK) and the weather (CLEAR, FOG, RAIN, THUNDERSTORM,
+    HURRICANE). Any time goes with any weather; the host's pick, for that brawl only, saved
+    nowhere. The brawl's board says which under its title ("DUSK · HURRICANE").
+  - Weather is seen and heard, and hurts nobody: fog closes the view, rain falls (not
+    indoors) and drums on roofs, a thunderstorm's bolts come down round the fighters with
+    thunder after, a hurricane's rain slants with leaves and debris on a wind that blows one
+    way all match. A plain night and a plain day are drawn exactly as before.
+  - `WIND_PUSH`: in a hurricane, whoever is flying (a pack, the broom, the carpet, the
+    oxygen) is carried about 16 studs/s the way the wind blows, and an arrow on the board shows the
+    way. Not on foot, not in a car or the helicopter, not under a roof. The lead's request
+    left this open, so it has its own switch.
+  - Seen by the lead, a tester alone. The card's arrows by real clicks: the time NOON to DAY
+    to NIGHT and back to DAY, the weather THUNDERSTORM to RAIN to HURRICANE (it stops at the
+    ends), FIRST TO 10 to 15; START THE BRAWL then began a noon thunderstorm (clock 12.00,
+    clouds 0.96). A dusk hurricane: the board "DUSK · HURRICANE" and "WIND ↗", clock 17.72,
+    full cloud, no stars, rain streaks slanting; hovering on the broom 108 studs up, "drifting
+    -12.4, 0.3, 12.1 studs/s (flat 17.3)" with the wind at 135 degrees. Forced in turn and
+    looked at: night thunderstorm (clock 0.20, no stars, rain), day fog (grey-green, the far
+    houses gone), noon rain. Back at base camp the lighting read value for value what it read
+    before the first brawl (clock 9.20, brightness 2.40, clouds 0.42/0.32, stars 4500, bloom
+    0.28). Console clean.
+  - The agent's own run, not repeated by the lead: each switch off (`BRAWL_WEATHER` off: the
+    card's night or day pick as it was; `WIND_PUSH` off: no drift, no arrow); how far you
+    can see (fog about 150 studs, hurricane 200, thunderstorm 300; rain's 400 is a guess); no
+    rain under a roof; a night hurricane's frame time 23 to 28 ms against a clear night's 25
+    to 28 on this machine.
+  - Known and left: rivals' markers show through fog; leaves pass through walls.
+  - Not tried: a second real player (does a guest see the host's pick), someone joining late,
+    by ear, touch, a gamepad, a slow machine, a live server.
+    `BRAWL_WEATHER = false`: two times (night, day) and no weather, as it was.
