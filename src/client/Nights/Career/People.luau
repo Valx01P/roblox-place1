@@ -946,7 +946,8 @@ type Speaker = {
 }
 local speakers: { [BasePart]: Speaker } = {}
 local SPEAKER_RANGE = 230
-local MUSIC_VOLUME = 1.1
+-- (2026-12-16, the owner: "cut the party music and police music by 50%". It was 1.1.)
+local MUSIC_VOLUME = 0.55
 
 local occParams = RaycastParams.new()
 occParams.FilterType = Enum.RaycastFilterType.Exclude

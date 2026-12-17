@@ -24,7 +24,8 @@ local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Heat = {}
 
-local MUSIC_VOL = 0.25
+-- (2026-12-16, the owner: "cut the party music and police music by 50%". It was 0.25.)
+local MUSIC_VOL = 0.125
 local FADE_IN = 1.5
 local FADE_OUT = 3
 local SPOTTED_FOR = 2.5 -- seconds "Spotted by the police." holds before the countdown
