@@ -554,8 +554,103 @@ end
 
 -- The throw ------------------------------------------------------------------------------------------
 
-local function grenadeModel(): BasePart
+-- The frag grenade's look (2026-12-16, the owner: "also update the grenade model, it sucks, it's
+-- too simple looking"). It was a ball with a stub and a strip. Now: the round body with its seam,
+-- a yellow marking band and a dark one, a plug underneath; the fuse on top (collar, body, striker
+-- cap); and, while it's in the hand, the safety lever bent over the top and down the side, the pin
+-- through the fuse and its pull ring. Thrown, the pin's pulled and the lever's gone, as it would
+-- be. One list of pieces for both, about the body's middle, +Y the fuse's way; `add` is the
+-- hand's piece or the ball's bit. `false`: the ball, the stub and the strip, as it was.
+local GRENADE_DETAIL = true
+local FRAG_R = 0.325 -- the body's radius (the thrown ball's own size: 0.65 across)
+local FRAG = {
+	seam = Color3.fromRGB(56, 62, 38),
+	mark = Color3.fromRGB(214, 176, 44),
+	plug = Color3.fromRGB(42, 46, 38),
+	collar = Color3.fromRGB(66, 68, 62),
+	fuse = Color3.fromRGB(122, 122, 114),
+	cap = Color3.fromRGB(92, 96, 86),
+	lever = Color3.fromRGB(126, 130, 110),
+	steel = Color3.fromRGB(196, 196, 190),
+}
+type Add = (
+	name: string,
+	size: Vector3,
+	offset: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?
+) -> any
+local function fragLook(add: Add, held: boolean)
+	local cyl = Enum.PartType.Cylinder
+	local metal = Enum.Material.Metal
+	local upright = CFrame.Angles(0, 0, math.rad(90)) -- (a cylinder's length along +Y)
+	-- A ring round the body at height `y`, just proud of it.
+	local function ring(name: string, y: number, thick: number, color: Color3)
+		local low = math.abs(y) - thick / 2
+		local r = math.sqrt(math.max(FRAG_R * FRAG_R - low * low, 0.01)) + 0.006
+		add(name, Vector3.new(thick, r * 2, r * 2), CFrame.new(0, y, 0) * upright, color, metal, cyl)
+	end
+	ring("Seam", 0, 0.035, FRAG.seam)
+	ring("Mark", 0.17, 0.03, FRAG.mark)
+	ring("Band", -0.17, 0.03, FRAG.seam)
+	add("Plug", Vector3.new(0.04, 0.2, 0.2), CFrame.new(0, -FRAG_R + 0.012, 0) * upright, FRAG.plug, metal, cyl)
+	add("Collar", Vector3.new(0.08, 0.3, 0.3), CFrame.new(0, 0.33, 0) * upright, FRAG.collar, metal, cyl)
+	add("Fuse", Vector3.new(0.16, 0.2, 0.2), CFrame.new(0, 0.45, 0) * upright, FRAG.fuse, metal, cyl)
+	add("Striker", Vector3.new(0.26, 0.06, 0.18), CFrame.new(0, 0.56, 0), FRAG.cap, metal)
+	if not held then
+		return
+	end
+	-- The safety lever: over the top, bent down, then down the body's side.
+	add("Lever", Vector3.new(0.2, 0.03, 0.13), CFrame.new(0.2, 0.585, 0), FRAG.lever, metal)
+	add(
+		"LeverBend",
+		Vector3.new(0.19, 0.03, 0.13),
+		CFrame.new(0.335, 0.5025, 0) * CFrame.Angles(0, 0, math.rad(-67)),
+		FRAG.lever,
+		metal
+	)
+	add(
+		"LeverArm",
+		Vector3.new(0.55, 0.03, 0.13),
+		CFrame.new(0.3575, 0.15, 0) * CFrame.Angles(0, 0, math.rad(-92.65)),
+		FRAG.lever,
+		metal
+	)
+	-- The pin through the fuse, and its pull ring hanging off the end (six short rods).
+	add(
+		"Pin",
+		Vector3.new(0.4, 0.035, 0.035),
+		CFrame.new(0, 0.47, -0.06) * CFrame.Angles(0, math.rad(90), 0),
+		FRAG.steel,
+		metal,
+		cyl
+	)
+	local rr = 0.11
+	local centre = Vector3.new(0, 0.47 - rr, -0.26)
+	for k = 0, 5 do
+		local mid = math.rad(60 * k + 30)
+		local at = centre + Vector3.new(math.cos(mid), math.sin(mid), 0) * (rr * math.cos(math.rad(30)))
+		add(
+			"Ring",
+			Vector3.new(rr + 0.02, 0.028, 0.028),
+			CFrame.new(at) * CFrame.Angles(0, 0, mid + math.rad(90)),
+			FRAG.steel,
+			metal,
+			cyl
+		)
+	end
+end
+
+-- (`plain`: the old ball, stub and strip, which the plasma's glow is laid over.)
+-- (`at`, for this and the can and the bottle below: where it starts. The ball is stood there
+-- BEFORE its pieces are welded on. A WeldConstraint made off the map holds whatever gap its two
+-- parts have when they reach the map, so pieces built at the origin and a ball moved afterwards
+-- were welded thousands of studs apart: until 2026-12-16 every one of the three flew as its bare
+-- body, the fuse, the cap, the rag left behind.)
+local function grenadeModel(at: CFrame, plain: boolean?): BasePart
 	local ball = Instance.new("Part")
+	ball.CFrame = at
 	ball.Name = "Grenade"
 	ball.Shape = Enum.PartType.Ball
 	ball.Size = Vector3.new(0.65, 0.65, 0.65)
@@ -566,13 +661,20 @@ local function grenadeModel(): BasePart
 	ball.CastShadow = true
 	-- (dense and springy: it bounces off a wall and rolls, it doesn't skate)
 	ball.CustomPhysicalProperties = PhysicalProperties.new(3, 0.5, 0.38, 1, 40)
-	local function bit(name: string, size: Vector3, offset: CFrame, color: Color3, shape: Enum.PartType?)
+	local function bit(
+		name: string,
+		size: Vector3,
+		offset: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	)
 		local q = Instance.new("Part")
 		q.Name = name
 		q.Size = size
 		q.CFrame = ball.CFrame * offset
 		q.Color = color
-		q.Material = Enum.Material.Metal
+		q.Material = material
 		q.CanCollide = false
 		q.CanQuery = false
 		q.CanTouch = false
@@ -587,25 +689,32 @@ local function grenadeModel(): BasePart
 		w.Parent = q
 		q.Parent = ball
 	end
+	if GRENADE_DETAIL and not plain then
+		fragLook(bit, false)
+		return ball
+	end
 	bit(
 		"Fuse",
 		Vector3.new(0.2, 0.22, 0.22),
 		CFrame.new(0, 0.36, 0) * CFrame.Angles(0, 0, math.rad(90)),
 		Color3.fromRGB(110, 110, 104),
+		Enum.Material.Metal,
 		Enum.PartType.Cylinder
 	)
 	bit(
 		"Lever",
 		Vector3.new(0.08, 0.5, 0.12),
 		CFrame.new(0.2, 0.18, 0) * CFrame.Angles(0, 0, math.rad(-12)),
-		Color3.fromRGB(96, 98, 90)
+		Color3.fromRGB(96, 98, 90),
+		Enum.Material.Metal
 	)
 	return ball
 end
 
 -- A smoke bomb: a grey can with a cap and a pull ring, rolling where it lands.
-local function canModel(): BasePart
+local function canModel(at: CFrame): BasePart
 	local can = Instance.new("Part")
+	can.CFrame = at
 	can.Name = "SmokeBomb"
 	can.Shape = Enum.PartType.Cylinder
 	can.Size = Vector3.new(0.9, 0.5, 0.5)
@@ -638,8 +747,9 @@ local function canModel(): BasePart
 end
 
 -- A molotov: a green glass bottle, its neck stuffed with a rag that burns while it flies.
-local function bottleModel(): BasePart
+local function bottleModel(at: CFrame): BasePart
 	local body = Instance.new("Part")
+	body.CFrame = at
 	body.Name = "Molotov"
 	body.Shape = Enum.PartType.Cylinder
 	body.Size = Vector3.new(0.75, 0.38, 0.38)
@@ -777,11 +887,12 @@ local function throwFrom(
 ): BasePart
 	local smoke = kind == "SmokeBomb"
 	local molotov = kind == "Molotov"
-	local ball = if smoke then canModel() elseif molotov then bottleModel() else grenadeModel()
-	ball.CFrame = CFrame.new(start) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+	local plasma = toss ~= nil and toss.look == "plasma" and not smoke and not molotov
+	local from = CFrame.new(start) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+	local ball = if smoke then canModel(from) elseif molotov then bottleModel(from) else grenadeModel(from, plasma)
 	ball:SetAttribute("Thrower", if player then player.UserId else 0)
 	ball:SetAttribute("Kind", kind or "Grenade")
-	if toss and toss.look == "plasma" and not smoke and not molotov then
+	if plasma then
 		plasmaLook(ball)
 	end
 	ball.Parent = root or workspace
@@ -1054,6 +1165,12 @@ function Grenades.init(game_: any, _out: any?, ctx: any?)
 		Game.Items.registerProp(ITEM, function(character: Model, hand: BasePart, isR6: boolean)
 			local grip = if isR6 then CFrame.new(0, -1.0, -0.1) else CFrame.new(0, -0.35, -0.1)
 			local _, piece = Game.Items.prop(character, ITEM, hand, grip)
+			if GRENADE_DETAIL then
+				local d = FRAG_R * 2
+				piece("Body", Vector3.new(d, d, d), CFrame.new(), OLIVE, Enum.Material.Metal, Enum.PartType.Ball)
+				fragLook(piece, true)
+				return
+			end
 			piece("Body", Vector3.new(0.6, 0.6, 0.6), CFrame.new(), OLIVE, Enum.Material.Metal, Enum.PartType.Ball)
 			piece(
 				"Fuse",
