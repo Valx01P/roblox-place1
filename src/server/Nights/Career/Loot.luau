@@ -19,7 +19,8 @@
 --     better build, docs/LOOT-MODELS.md) wears that instead, while Shared.CareerLooks says so:
 --     its switch off, or the kind listed there, and it's the old look again.
 --   • spawnHeist(out) fills Neighborhood's room spots (a weighted pick by the room's name, so
---     the kitchen has the microwave), and puts the throwable rocks down at out.Rocks.
+--     the kitchen has the microwave), and puts the throwable rocks down at out.Rocks. Then the
+--     field's (out.Field, Neighborhood/Field's FIELD_LOOT: a place as a house is, kind "Farm").
 --   • Phase 2: 60-odd kinds. Each belongs to some kinds of building (`places`: the tech shop's
 --     electronics, the mansion's gold, the hood's cheap stuff, the party's speakers; plain
 --     household things by default) and turns up elsewhere only rarely. A value is its base ×
@@ -64,6 +65,9 @@ local TIER = {
 	Police = 3,
 	Abandoned = 4,
 	Mansion = 5,
+	-- (The field by the lay-by, Neighborhood/Field's FIELD_LOOT: farm things are cheap, so at × 2
+	-- its eleven spots come to about what an ordinary home holds.)
+	Farm = 2,
 }
 -- What a plain home has (a kind with no `places` of its own).
 local HOUSEHOLD = { "Home", "Hood", "Rich", "Party", "Apartment", "Mansion" }
@@ -2304,7 +2308,8 @@ end
 -- off the premium list, every spot full). With Career/LootPlaces on: each spot by what it stands
 -- on. (Career/LootAudit reads the same list.)
 function Loot.spotsOf(house: any, room: any): { any }
-	if Places.ON then
+	-- (A place LootPlaces stocks whatever its switch says: the field, which has no old way.)
+	if Places.ON or Places.OWN[house.kind] then
 		return Places.spots(house, room, Loot.premiumOdds)
 	end
 	local place = if typeof(house.kind) == "string" then house.kind else "Home"
@@ -2329,33 +2334,55 @@ function Loot.spotsOf(house: any, room: any): { any }
 	return list
 end
 
--- Fill every house's room loot spots (Neighborhood's out.Houses) and lay out out.Rocks.
--- Returns how many items and rocks went down.
+-- Every place of a town that holds loot, in the order it's laid: its houses (out.Houses), then
+-- the field (out.Field: Neighborhood/Field's FIELD_LOOT). (Career/LootAudit counts the same list.)
+function Loot.places(out: any): { any }
+	local list = {}
+	if typeof(out) == "table" then
+		for _, house in if typeof(out.Houses) == "table" then out.Houses else {} do
+			table.insert(list, house)
+		end
+		if typeof(out.Field) == "table" then
+			table.insert(list, out.Field)
+		end
+	end
+	return list
+end
+
+-- Fills one place's loot spots, room by room. Returns how many items went down.
+local function fill(house: any): number
+	local items = 0
+	local tier = Loot.tierOf(house)
+	for _, room in house.rooms or {} do
+		for _, s in Loot.spotsOf(house, room) do
+			-- (the dice as they always fell: the spot's chance, the pick, then the slant)
+			if rng:NextNumber() < s.fill then
+				local kind = weighted(s.weights, s.total)
+				if not kind and not Places.ON then
+					kind = CATALOGUE[1]
+				end
+				if kind then
+					-- (small things land at a slant; the big ones keep the spot's facing: off a wall)
+					local at = if kind.size == "L" or s.straight
+						then s.cf
+						else s.cf * CFrame.Angles(0, rng:NextNumber(-0.6, 0.6), 0)
+					Loot.spawnAt(kind.id, at, { heist = true, house = house.id, tier = tier })
+					items += 1
+				end
+			end
+		end
+	end
+	return items
+end
+
+-- Fill every house's room loot spots (Neighborhood's out.Houses) and lay out out.Rocks, then
+-- the field's spots (out.Field). Returns how many items and rocks went down.
 function Loot.spawnHeist(out: any): (number, number)
 	Loot.town = out -- (the debug audit's: Career/LootAudit)
 	Loot.clearHeist(true)
 	local items, rocks = 0, 0
 	for _, house in (out and out.Houses) or {} do
-		local tier = Loot.tierOf(house)
-		for _, room in house.rooms or {} do
-			for _, s in Loot.spotsOf(house, room) do
-				-- (the dice as they always fell: the spot's chance, the pick, then the slant)
-				if rng:NextNumber() < s.fill then
-					local kind = weighted(s.weights, s.total)
-					if not kind and not Places.ON then
-						kind = CATALOGUE[1]
-					end
-					if kind then
-						-- (small things land at a slant; the big ones keep the spot's facing: off a wall)
-						local at = if kind.size == "L" or s.straight
-							then s.cf
-							else s.cf * CFrame.Angles(0, rng:NextNumber(-0.6, 0.6), 0)
-						Loot.spawnAt(kind.id, at, { heist = true, house = house.id, tier = tier })
-						items += 1
-					end
-				end
-			end
-		end
+		items += fill(house)
 	end
 	-- Tools left lying in a house (house.spareTools: the abandoned house's crowbar, so nobody's
 	-- boarded in): nobody's, so whoever picks one up has it (Storage.pickUpGear).
@@ -2384,6 +2411,11 @@ function Loot.spawnHeist(out: any): (number, number)
 			Loot.spawnRock(cf)
 			rocks += 1
 		end
+	end
+	-- The field by the lay-by (2026-12-16, Neighborhood/Field's FIELD_LOOT): off the same dice, in
+	-- the same way, and last of all, so every draw before it falls as it did without it.
+	if out and typeof(out.Field) == "table" then
+		items += fill(out.Field)
 	end
 	return items, rocks
 end

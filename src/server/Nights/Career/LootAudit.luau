@@ -7,8 +7,8 @@
 --                                        tables expect there (pieces, dollars), what lies there now
 --                                        (pieces, dollars), its safes and what they'd spill; then
 --                                        the same summed by kind of place
---   night career loot "audit <id>"       one place (a house id, "GasStation", "Mansion"...; or a
---                                        kind of place: the first there), room by room: the spots,
+--   night career loot "audit <id>"       one place (a house id, "GasStation", "Mansion", "Field"
+--                                        ...; or a kind of place: the first there), room by room: the spots,
 --                                        the expected dollars, the likeliest kinds with their
 --                                        share and mean value, and what lies in the room now
 --   night career loot "audit kinds <kind of place>"   every kind that can turn up in that kind of
@@ -457,10 +457,10 @@ end
 
 -- `arg`: what follows "audit" ("" | "<id or kind>" | "kinds <kind>").
 function Audit.run(Loot: any, out: any, arg: string?): any
-	local houses = if typeof(out) == "table" and typeof(out.Houses) == "table" then out.Houses else nil
-	if not houses then
+	if not (typeof(out) == "table" and typeof(out.Houses) == "table") then
 		return "no town yet (start a heist first)"
 	end
+	local houses = Loot.places(out) -- (the houses, then the field: Neighborhood/Field's FIELD_LOOT)
 	local what = string.match(arg or "", "^%s*(.-)%s*$") or ""
 	if what == "" then
 		return summary(Loot, houses)

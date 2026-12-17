@@ -45,6 +45,13 @@
 -- The roof it leads to is the four tin sheets, solid as they always were (8 studs over the yard
 -- along the back, 11.7 along the front): nothing here can break them (Career/Demolish takes
 -- buildings, and the farm isn't one).
+-- Loot (FIELD_LOOT below): the field is a place that holds loot, as a house is. Field.build hands
+-- back its record (`out.Field`: id "Field", kind "Farm", its rooms "lean-to", "roof", "yard" and
+-- "field", each spot marked with what it stands on); Career/Loot fills it after the houses, off
+-- the same dice, and Career/LootPlaces' Farm rules say what suits each spot. Where the spots
+-- are: fixed places on what's built here (a bale's top, the tyre, the tin, the trailer's deck),
+-- and for the three on the ground (by the old car, the scarecrow, the lone tree) the first of a
+-- few tries with nothing solid over it, so the same town has the same spots.
 
 local CollectionService = game:GetService("CollectionService")
 
@@ -59,12 +66,24 @@ local Field = {}
 -- rails stand a little over the edge with no rung between them there, and a player climbs it
 -- onto the roof and down again (the header has how, and why nobody else can).
 -- false: today's ladder exactly: trim leaning on the front plate, walked through, its top under
--- the tin. (Either way the field's dice fall the same: nothing else in it moves.)
+-- the tin. (Either way the field's dice fall the same: nothing else in it moves. With it false
+-- the roof is out of a plain jump's reach again, so FIELD_LOOT lays nothing up there: the
+-- field's other nine spots, about $480.)
 local LADDER_CLIMBS = true
 local LADDER_TAG = "CareerLadder" -- (client Career/Ladders stands a truss where a part has it)
 local LADDER_LEAN = 14 -- degrees off plumb (a ladder's one in four)
 local LADDER_OVER = 2.6 -- studs its rails stand over the roof's edge
 local LADDER_WIDE = 2 -- studs between its rails (a truss is 2 across)
+
+-- Loot in the field (2026-12-16, the owner: "it'd be nice if there was some loot there as well
+-- though", "instead of just an empty field"). true: a job lays a few farm things in the lean-to
+-- (on the bales, on the tyre, on its floor), a cash box and maybe a tool up on its roof, and one
+-- thing each on the hay trailer, by the old car, at the scarecrow's foot and at the lone tree's:
+-- about what an ordinary home holds in all (Career/Loot's TIER.Farm, Career/LootPlaces' Farm
+-- rules; `night career loot "audit Field"` counts it).
+-- false: no loot in the field, as it was: Field.build hands back no record, and nothing else is
+-- laid or counted differently.
+local FIELD_LOOT = true
 
 local M = Parts.M
 local C = Parts.C
@@ -81,6 +100,11 @@ export type Ctx = {
 	blocked: (x: number, z: number, margin: number) -> boolean,
 	oldCar: (parent: Instance, cf: CFrame) -> (),
 }
+
+-- A place a job's loot can lie (FIELD_LOOT): which of the field's rooms it's in, what it stands
+-- on (Career/LootPlaces' Farm rules go by both), and where: the thing's base centre, its front
+-- -Z. `ground`: it's on the ground there (Field.build sets its height).
+type Spot = { room: string, on: string, cf: CFrame, ground: boolean? }
 
 local function V2(x: number, z: number): Vector2
 	return Vector2.new(x, z)
@@ -276,9 +300,12 @@ local function ladder(m: Model, eave: Vector3, out: Vector3, floor: number, shad
 	CollectionService:AddTag(mark, LADDER_TAG)
 end
 
--- The lean-to: `frame` on the ground at its middle, its open front toward local +Z.
-local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
+-- The lean-to: `frame` on the ground at its middle, its open front toward local +Z. Also where
+-- loot can lie in it and on its roof.
+local function leanTo(parent: Instance, frame: CFrame, rng: Random): (Model, { Spot })
 	local m = Parts.model("LeanTo", parent)
+	local spots: { Spot } = {}
+	local facing = frame.Rotation * CFrame.Angles(0, math.pi, 0) -- (a thing's front to the open side)
 	local L, D = 28, 15 -- long, deep
 	local HF, HB = 10.4, 7.4 -- the eave at the open front, and at the back
 	local function wood(k: number?): Color3
@@ -387,8 +414,8 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 	end
 	-- In it: square bales stacked against the back wall (three, two, one), one pulled out and
 	-- one fallen open on the floor; planks leaning in the far corner; two old tyres.
-	local function bale(cf: CFrame)
-		part(
+	local function bale(cf: CFrame): Part
+		return part(
 			m,
 			Vector3.new(4.4, 2, 2.3),
 			cf * CFrame.Angles(0, math.rad((rng:NextNumber() - 0.5) * 8), 0),
@@ -397,13 +424,27 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 			{ Name = "HayBale" }
 		)
 	end
+	-- (Loot: `x` along a bale from its middle, on its top.)
+	local function onBale(b: Part, x: number)
+		table.insert(
+			spots,
+			{ room = "lean-to", on = "bale", cf = CFrame.new(b.CFrame * Vector3.new(x, 1, 0)) * facing }
+		)
+	end
 	for row = 0, 2 do
 		for k = 0, 2 - row do
-			bale(frame * CFrame.new(-11.2 + (k + row * 0.5) * 4.6, 1 + row * 2, -D / 2 + 2.3))
+			local b = bale(frame * CFrame.new(-11.2 + (k + row * 0.5) * 4.6, 1 + row * 2, -D / 2 + 2.3))
+			if row == 0 and k == 2 then
+				onBale(b, 1.05) -- (the stack's bottom step: the half of this one the row above leaves bare)
+			end
 		end
 	end
-	bale(frame * CFrame.new(-9.6, 1, -D / 2 + 5.6) * CFrame.Angles(0, 0.5, 0))
+	onBale(bale(frame * CFrame.new(-9.6, 1, -D / 2 + 5.6) * CFrame.Angles(0, 0.5, 0)), 0)
 	bale(frame * CFrame.new(-3.8, 1, 0.8) * CFrame.Angles(0, 1.25, 0))
+	-- (Loot: on the floor beside the open bale, and at the planks' foot.)
+	for _, at in { Vector3.new(-0.3, 0, 1.6), Vector3.new(9.8, 0, -2.9) } do
+		table.insert(spots, { room = "lean-to", on = "floor", cf = CFrame.new(frame * at) * facing, ground = true })
+	end
 	-- (With the roof stood on, LADDER_CLIMBS, they're a stud shorter: at nine studs and more their
 	-- tops came up through the tin, which nobody saw from the ground.)
 	local plank, plankY = if LADDER_CLIMBS then 8 else 9, if LADDER_CLIMBS then 3.8 else 4.3
@@ -420,6 +461,10 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 		)
 	end
 	Parts.disc(m, (frame * CFrame.new(11.4, 0.45, 3.2)).Position, 3.1, 0.9, RUBBER, M.SmoothPlastic, { Name = "Tyre" })
+	table.insert(
+		spots,
+		{ room = "lean-to", on = "tyre", cf = CFrame.new(frame * Vector3.new(11.4, 0.9, 3.2)) * facing }
+	)
 	part(
 		m,
 		Vector3.new(0.9, 3.1, 3.1),
@@ -465,6 +510,22 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 			)
 		end
 	end
+	-- (Loot on the roof: what's kept up there out of sight, at the far end from the ladder and
+	-- down the slope; and what was left by the sheet that slipped. Each lies on its sheet, tilted
+	-- as the sheet is. Only with the ladder climbed: without it there's no way up for a plain
+	-- jump, and what nobody can reach isn't laid.)
+	local function onTin(i: number, x: number, z: number, on: string, yaw: number)
+		local tin = sheets[i]
+		table.insert(spots, {
+			room = "roof",
+			on = on,
+			cf = tin.CFrame * CFrame.new(x, tin.Size.Y / 2, z) * CFrame.Angles(0, math.rad(yaw), 0),
+		})
+	end
+	if LADDER_CLIMBS then
+		onTin(1, -1.2, -4.5, "stash", -90)
+		onTin(2, 0.8, 2, "tools", -120)
+	end
 	local fork = frame * CFrame.new(-3.6, 1.9, 0.9) * CFrame.Angles(math.rad(14), 0, math.rad(-9))
 	deco(
 		m,
@@ -496,7 +557,7 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): Model
 		{ Name = "Bulb", Shape = Enum.PartType.Ball }
 	)
 	Parts.pointLight(bulb, 34, 1.15, C.Warm, false)
-	return m
+	return m, spots
 end
 
 -- Sawn logs between two stakes: `frame` on the ground at its middle, the logs along local X,
@@ -537,8 +598,9 @@ local function woodPile(parent: Instance, frame: CFrame, rng: Random): Model
 end
 
 -- A flat hay trailer down on its drawbar, two round bales on it: `frame` on the ground under
--- its middle, the drawbar toward local -Z.
-local function trailer(parent: Instance, frame: CFrame, rng: Random, twine: boolean): Model
+-- its middle, the drawbar toward local -Z. Also where loot can lie on it: the bare end of its
+-- deck, behind the bales.
+local function trailer(parent: Instance, frame: CFrame, rng: Random, twine: boolean): (Model, Spot)
 	local m = Parts.model("HayTrailer", parent)
 	local body = frame * CFrame.new(0, 2.7, 0) * CFrame.Angles(math.rad(-3.5), 0, 0)
 	part(m, Vector3.new(6.6, 0.4, 13), body, Parts.jitter(rng, GREY_WOOD, 0.15), M.WoodPlanks, { Name = "Deck" })
@@ -609,7 +671,8 @@ local function trailer(parent: Instance, frame: CFrame, rng: Random, twine: bool
 			Vector3.new(5.6, 4.6, 4.6)
 		)
 	end
-	return m
+	return m,
+		{ room = "yard", on = "trailer", cf = body * CFrame.new(0.5, 0.2, 5.6) * CFrame.Angles(0, math.rad(190), 0) }
 end
 
 -- A round stock tank standing on `at` (the ground), water in it.
@@ -748,8 +811,16 @@ end
 
 -- The fill ---------------------------------------------------------------------------------------------
 
--- Builds it under `parent` (the town's Extras). Returns how many parts, trees and lights it made.
-function Field.build(parent: Instance, ctx: Ctx): (number, number, number)
+-- (What's solid, for a loot spot on the ground: parts that collide, and the ground itself.)
+local clearCast = RaycastParams.new()
+clearCast.FilterType = Enum.RaycastFilterType.Exclude
+clearCast.RespectCanCollide = true
+clearCast.IgnoreWater = true
+
+-- Builds it under `parent` (the town's Extras). Returns how many parts, trees and lights it made,
+-- and the field as a place that holds loot (FIELD_LOOT; nil with it off): a record shaped as a
+-- house's is to Career/Loot ({ id, kind, rooms = { { name, floor, loot, marks } } }).
+function Field.build(parent: Instance, ctx: Ctx): (number, number, number, { [string]: any }?)
 	local rng = Random.new(ctx.seed * 7 + 1931)
 	local had = 0 -- (the fence folder's own parts: the fence along the road, the nine bales)
 	for _, d in ctx.fence:GetDescendants() do
@@ -829,11 +900,13 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number)
 	-- (Not "Yard": that's a building's lot to Career/Ram, whose little things a car drives through.)
 	local yard = Parts.folder("Farmyard", farm)
 	local shed = frame(591, 63, -7)
-	leanTo(yard, shed, rng)
+	local _, spots = leanTo(yard, shed, rng)
 	woodPile(yard, shed * CFrame.new(-18.4, 0, -1.5), rng)
 	Nature.stump(yard, (shed * CFrame.new(-19, 0, 8)).Position, rng)
-	trailer(yard, frame(572, 93, 28), rng, ctx.twine)
-	ctx.oldCar(yard, frame(608, 88, -64))
+	local _, onDeck = trailer(yard, frame(572, 93, 28), rng, ctx.twine)
+	table.insert(spots, onDeck)
+	local car = frame(608, 88, -64)
+	ctx.oldCar(yard, car)
 	fenceRun(V2(623, 38), V2(623, 94))
 	fenceRun(V2(621, 108), V2(588, 108), true)
 	trough(yard, at(618, 76), rng)
@@ -926,7 +999,8 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number)
 	end
 	scarecrow(farm, frame(SCARECROW.X, SCARECROW.Y, 200), rng)
 	-- The lone tree, the stones the plough turned up heaped at its foot.
-	if tree(LONE_TREE.X, LONE_TREE.Y, "dead") then
+	local loneTree = tree(LONE_TREE.X, LONE_TREE.Y, "dead")
+	if loneTree then
 		for _, o in { { 6, 3 }, { -5, 5 } } do
 			Nature.rock(floor, at(LONE_TREE.X + o[1], LONE_TREE.Y + o[2], -0.5), rng)
 		end
@@ -1032,6 +1106,76 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number)
 		end
 	end
 
+	-- Loot --------------------------------------------------------------------------------------------
+	-- The field as a place that holds loot (FIELD_LOOT): the spots on what's built, and three on
+	-- the ground. Nothing here draws dice.
+	local loot: { [string]: any }? = nil
+	if FIELD_LOOT then
+		-- A spot on the ground: the first of `tries` (x, z off `from`) with nothing solid over it
+		-- (a box as wide as a cooler, let down from 7 studs up, meets nothing before the ground).
+		local function onGround(room: string, on: string, from: CFrame, tries: { { number } })
+			for _, o in tries do
+				local p = from * Vector3.new(o[1], 0, o[2])
+				local x, z = p.X - ctx.O.X, p.Z - ctx.O.Z
+				local hit = workspace:Blockcast(
+					CFrame.new(at(x, z, 7)),
+					Vector3.new(2.6, 0.2, 2.6),
+					Vector3.new(0, -6.6, 0),
+					clearCast
+				)
+				if (not hit or hit.Instance == workspace.Terrain) and not ctx.blocked(x, z, 0) then
+					table.insert(spots, {
+						room = room,
+						on = on,
+						cf = CFrame.new(p) * from.Rotation * CFrame.Angles(0, math.rad(o[3] or 0), 0),
+						ground = true,
+					})
+					return
+				end
+			end
+		end
+		-- (By the old car's door, on the yard's side of it or the other; before the scarecrow; at
+		-- the lone tree's foot, between its stones.)
+		onGround("yard", "car", car, { { -4.8, 0.6, 90 }, { -4.8, -2.6, 90 }, { 4.8, 0.6, -90 }, { 4.8, -2.6, -90 } })
+		onGround(
+			"field",
+			"scarecrow",
+			frame(SCARECROW.X, SCARECROW.Y, 200),
+			{ { 0.8, -1.9 }, { -1, -1.9 }, { 1.9, -0.4 }, { -1.9, -0.4 } }
+		)
+		if loneTree then
+			onGround("field", "tree", frame(LONE_TREE.X, LONE_TREE.Y, 0), {
+				{ 2.4, 2.8, 140 },
+				{ -2.6, 2.6, 220 },
+				{ 3.4, -1, 80 },
+				{ -3.4, -0.6, 280 },
+				{ 0.4, 4, 180 },
+				{ 0.2, -4, 0 },
+				{ 4.6, 3.4, 130 },
+				{ -4.4, 3.6, 230 },
+			})
+		end
+		local rooms = {}
+		for i, name in { "lean-to", "roof", "yard", "field" } do
+			local room = { name = name, floor = if i == 2 then 2 else 1, loot = {}, marks = {} }
+			for _, s in spots do
+				if s.room == name then
+					local cf = s.cf
+					if s.ground then
+						local l = cf.Position - ctx.O
+						cf = cf.Rotation + at(l.X, l.Z)
+					end
+					table.insert(room.loot, cf)
+					table.insert(room.marks, s.on)
+				end
+			end
+			if #room.loot > 0 then
+				table.insert(rooms, room)
+			end
+		end
+		loot = { id = "Field", kind = "Farm", rooms = rooms }
+	end
+
 	local parts, lights = -had, 0
 	for _, holder in { farm, ctx.fence } do
 		for _, d in holder:GetDescendants() do
@@ -1042,7 +1186,7 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number)
 			end
 		end
 	end
-	return parts, planted, lights
+	return parts, planted, lights, loot
 end
 
 return Field

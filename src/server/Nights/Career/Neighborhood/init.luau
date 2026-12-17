@@ -2098,8 +2098,10 @@ end
 
 -- Extras: the lay-by's drum, the field, the rail line, the road closed sign, the boundary -------------
 
-local function extras(town: Town, parent: Instance, rng: Random)
+-- (Returns the field as a place that holds loot, if it is one: Field.build's record, for out.Field.)
+local function extras(town: Town, parent: Instance, rng: Random): { [string]: any }?
 	local plan = town.plan
+	local fieldLoot: { [string]: any }? = nil
 	local G = town.G
 	-- (The lay-by's lamp is one of the plan's.)
 	-- (Loose, as a bin is: a car bowls it over, and it's walked into. Career/Ram's LOOSE_CLUTTER.)
@@ -2182,7 +2184,7 @@ local function extras(town: Town, parent: Instance, rng: Random)
 			end
 			return false
 		end
-		local ok, parts, trees, lights = pcall(Field.build, parent, {
+		local ok, parts, trees, lights, loot = pcall(Field.build, parent, {
 			O = O,
 			seed = town.seed,
 			fence = f,
@@ -2194,6 +2196,7 @@ local function extras(town: Town, parent: Instance, rng: Random)
 			oldCar = oldCar,
 		})
 		if ok then
+			fieldLoot = loot
 			print(string.format("[Career] the field: %d parts, %d trees, %d light", parts, trees, lights))
 		else
 			warn("[Career] the field failed: " .. tostring(parts))
@@ -2344,6 +2347,7 @@ local function extras(town: Town, parent: Instance, rng: Random)
 	wall(W(mx, h / 2 - 10, PLAY.z1), Vector3.new(sx + 4, h, 2))
 	wall(W(PLAY.x0, h / 2 - 10, mz), Vector3.new(2, h, sz + 4))
 	wall(W(PLAY.x1, h / 2 - 10, mz), Vector3.new(2, h, sz + 4))
+	return fieldLoot
 end
 
 -- Road graph -------------------------------------------------------------------------------------------
@@ -2664,7 +2668,9 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 	end
 	task.wait()
 
-	extras(town, Parts.folder("Extras", folder), rng)
+	-- (The field as a place that holds loot, Neighborhood/Field's FIELD_LOOT: shaped as a house is
+	-- to Career/Loot, and kept apart from out.Houses, which are buildings to everyone else.)
+	out.Field = extras(town, Parts.folder("Extras", folder), rng)
 
 	-- The plots for L, then the road graph (every road, the courts' rings, the station's mouth).
 	local plots = makePlots(town)

@@ -5,7 +5,9 @@
 -- loot makes sense"). The switch is Shared.Nights.Career's LOOT_REALISTIC (here: Places.ON).
 --
 -- Off, nothing here is used: Career/Loot fills every spot of a room from one weighted list, as it
--- did (a kind out of its room at a fifth of its weight, out of its kind of place at 3%).
+-- did (a kind out of its room at a fifth of its weight, out of its kind of place at 3%). But for
+-- the field by the lay-by (Places.OWN: the Farm rules below, 2026-12-16): it never held loot
+-- before, so it has no old way to go back to, and is stocked from here either way.
 --
 -- On, Career/Loot asks here what a spot can hold (Places.spots), and a spot knows what it is on:
 --   • A shop, the station and the mansion's show rooms are stocked by hand (RULES): each fixture
@@ -358,6 +360,9 @@ local FEW = { 0.4, 0.7 }
 -- What a shop's back-office desk holds: the float, the day's envelope, the owner's own things.
 local OFFICE: Stock = { CashBox = 3, CashEnvelope = 3, Laptop = 2, Phone = 2, Tablet = 1 }
 local TILL: Stock = { Till = 1 }
+-- What's kept up on the lean-to's roof (the Farm rules): a cash box, the best thing in the
+-- field. (The box is one of the new kinds above: with the switch off there's none, so a tin.)
+local STASH: Stock = if Places.ON then { CashBox = 1 } else { CashTin = 1 }
 
 -- The first rule whose `room` is in the room's name and whose `on` is the spot's (none: any spot)
 -- stocks the spot. `fill`: its chance (0.8). `straight`: the thing keeps the spot's facing.
@@ -669,7 +674,64 @@ local RULES: { [string]: { Rule } } = {
 		},
 		{ room = "security", stock = { Laptop = 4, Tablet = 3, Phone = 3, Camera = 3, Headphones = 2 } },
 	},
+	-- The field by the lay-by (2026-12-16, the owner: "it'd be nice if there was some loot there
+	-- as well though", "instead of just an empty field"; Neighborhood/Field's FIELD_LOOT makes the
+	-- spots and marks what each stands on). What a farm yard has lying about: tools, car things,
+	-- a cooler, an old radio; small money where somebody hid it or dropped it. Each spot holds
+	-- something nine times in ten, and the roof's cash box always: eleven spots, about ten
+	-- pieces, about $850 at Career/Loot's TIER.Farm, a third of it the box (`loot "audit Field"`).
+	Farm = {
+		-- (the roof: the box kept out of sight; a tool left where the sheet slipped)
+		{ room = "roof", on = "stash", fill = 1, straight = true, stock = STASH },
+		{ room = "roof", fill = 0.9, stock = { Toolbox = 3, Drill = 3 } },
+		-- (the lean-to: on the bales, on the old tyre, on its floor)
+		{
+			room = "lean-to",
+			on = "bale",
+			fill = 0.9,
+			stock = { Drill = 3, ToolSet = 3, JumperCables = 3, OldRadio = 3, Toolbox = 2, MotorOil = 2, Batteries = 2 },
+		},
+		{
+			room = "lean-to",
+			on = "tyre",
+			fill = 0.9,
+			stock = { MotorOil = 4, JumperCables = 3, ToolSet = 2, Batteries = 1 },
+		},
+		{
+			room = "lean-to",
+			fill = 0.9,
+			stock = { Toolbox = 4, Cooler = 4, MotorOil = 3, JumperCables = 2, OldRadio = 1, Extinguisher = 1 },
+		},
+		-- (the yard: on the hay trailer's deck; dropped by the old car's door)
+		{
+			room = "yard",
+			on = "trailer",
+			fill = 0.9,
+			straight = true,
+			stock = { Cooler = 3, Toolbox = 2, OldRadio = 2, JumperCables = 1 },
+		},
+		{
+			room = "yard",
+			fill = 0.9,
+			stock = { JumperCables = 4, MotorOil = 4, Wallet = 2, LooseCash = 2, Toolbox = 1 },
+		},
+		-- (out in the field: a radio left on to keep the crows off, somebody's lunch; under the
+		-- stones at the lone tree, what was buried there)
+		{
+			room = "field",
+			on = "tree",
+			fill = 0.9,
+			stock = { CashTin = 5, PocketWatch = 2, CoinJar = 2, Cooler = 1 },
+		},
+		{
+			room = "field",
+			fill = 0.9,
+			stock = { OldRadio = 4, Cooler = 2, LooseCash = 2, PocketWatch = 1, Wallet = 1 },
+		},
+	},
 }
+-- The kinds of place stocked from RULES whatever the switch says: every spot of theirs has a rule.
+Places.OWN = { Farm = true } :: { [string]: boolean }
 
 -- What a place's safe holds instead of a home's (Career/Tools spills "safe" picks): a shop's
 -- takings; the jeweller's best pieces.
@@ -738,7 +800,8 @@ local function stockOdds(stock: Stock): ({ number }, number)
 			if i then
 				w[i] = weight
 				t += weight
-			else
+			elseif Places.ON then
+				-- (Off, the new kinds above aren't in the catalogue: a Places.OWN place does without.)
 				warn("[Career] LootPlaces: no kind " .. id)
 			end
 		end
