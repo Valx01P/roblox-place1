@@ -86,8 +86,10 @@ local COLORS = {
 	PopperCore = Color3.fromRGB(242, 255, 205),
 	Disc = Color3.fromRGB(0, 232, 160), -- teal: the discs
 	DiscCore = Color3.fromRGB(215, 255, 244),
-	Trail = Color3.fromRGB(176, 48, 255), -- purple, the owner's word: the lines that hang
-	TrailCore = Color3.fromRGB(238, 205, 255),
+	-- (Purple with little red in it: a beam is drawn lighter and redder than its colour against a
+	-- day sky, and 176, 48, 255 came out pink there. Seen by day, 2026-12-17.)
+	Trail = Color3.fromRGB(100, 22, 240), -- purple, the owner's word: the lines that hang
+	TrailCore = Color3.fromRGB(200, 170, 255),
 	Geyser = Color3.fromRGB(255, 60, 215), -- magenta: the fan off the ground
 	GeyserCore = Color3.fromRGB(255, 222, 250),
 	Swarm = Color3.fromRGB(60, 110, 255), -- sapphire: the beams that hunt
@@ -100,8 +102,8 @@ local COLORS = {
 	CubeBeam = Color3.fromRGB(125, 255, 125), -- (a beam's middle: light, and still green)
 	Ring = Color3.fromRGB(255, 48, 48), -- scarlet: the rings
 	RingCore = Color3.fromRGB(255, 176, 150),
-	Tri = Color3.fromRGB(190, 78, 255), -- amethyst, "purpleish": the triangles
-	TriCore = Color3.fromRGB(236, 208, 255),
+	Tri = Color3.fromRGB(118, 40, 255), -- amethyst, "purpleish": the triangles
+	TriCore = Color3.fromRGB(196, 160, 255),
 	Rocket = Color3.fromRGB(255, 150, 40), -- amber: a rocket's flame...
 	RocketCore = Color3.fromRGB(255, 240, 205),
 	RocketSmoke = Color3.fromRGB(226, 228, 234), -- ...and the smoke it leaves

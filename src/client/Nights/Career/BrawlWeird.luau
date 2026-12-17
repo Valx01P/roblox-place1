@@ -330,10 +330,10 @@ end
 function MAKE.rocket(s: any): any
 	local p = newPart("Rocket", Vector3.new(2, 2, 8), C.Rocket, NEON)
 	local flame = trail(p, Vector3.yAxis, 1.5, 0.28, ColorSequence.new(C.RocketCore, C.Rocket))
-	local smoke = trail(p, Vector3.yAxis, 2.4, 1.6, ColorSequence.new(C.RocketSmoke, Color3.fromRGB(150, 152, 160)))
+	local smoke = trail(p, Vector3.yAxis, 3.4, 1.6, ColorSequence.new(C.RocketSmoke, Color3.fromRGB(150, 152, 160)))
 	smoke.LightEmission = 0
-	smoke.Transparency = fade(0.1, 1)
-	smoke.WidthScale = fade(1, 3.2)
+	smoke.Transparency = fade(0, 1)
+	smoke.WidthScale = fade(1, 3)
 	smoke.Texture = SMOKE -- (puffs along it: smoke, not a band of light)
 	smoke.TextureMode = Enum.TextureMode.Wrap
 	smoke.TextureLength = 18
