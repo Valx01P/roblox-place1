@@ -12,6 +12,10 @@
 --   the seeker          two rails with a cyan orb riding between them
 --   the napalm minigun  six barrels round a spindle that turn (a Motor6D, Shared's Spin: the
 --                       client's Transform), a fuel tank under it with a hose, a pilot flame
+--   the super laser     (Shared's BRAWL_SUPER_LASER) carried at the hip as the minigun is: an
+--                       ivory body, a lit magenta rod in an open cage of four rails through three
+--                       focusing rings to a white lens, a power cell on its left, cooling fins on
+--                       its right
 -- BrawlGunLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
 local Shared = require(game:GetService("ReplicatedStorage").Shared.CareerBrawlGuns)
@@ -305,6 +309,47 @@ function BUILD.BrawlNapalm(piece: Piece): (Part, Vector3)
 	flame.Rate = 14
 	flame.Parent = pilot
 	return handle, Vector3.new(0, bore, -2.72)
+end
+
+function BUILD.BrawlLaser(piece: Piece): (Part, Vector3)
+	local bore = 0.24
+	local handle = grip(piece)
+	piece("Spade", Vector3.new(0.14, 0.34, 0.42), CFrame.new(0, 0.14, 0.42), BLACK, SMOOTH)
+	piece("SpadePad", Vector3.new(0.16, 0.4, 0.06), CFrame.new(0, 0.14, 0.65), DARK, RUBBER)
+	piece("Body", Vector3.new(0.3, 0.36, 0.96), CFrame.new(0, 0.22, -0.24), IVORY, SMOOTH)
+	piece("BodyUnder", Vector3.new(0.24, 0.1, 0.9), CFrame.new(0, 0.02, -0.3), DARK, METAL)
+	piece("BodyBand", Vector3.new(0.31, 0.06, 0.5), CFrame.new(0, 0.3, -0.3), C.Laser, NEON)
+	-- The emitter: a lit rod in an open cage of four rails, through three rings, to the lens.
+	local rod = piece("Rod", Vector3.new(1.6, 0.13, 0.13), CFrame.new(0, bore, -1.5) * ALONG, C.Laser, NEON, CYL)
+	glow(rod, C.Laser, 7)
+	for i = 0, 3 do
+		local a = i * math.pi / 2 + math.pi / 4
+		piece(
+			"Rail",
+			Vector3.new(0.05, 0.05, 1.6),
+			CFrame.new(math.cos(a) * 0.17, bore + math.sin(a) * 0.17, -1.5),
+			DARK,
+			METAL
+		)
+	end
+	for i = 0, 2 do
+		local z = -0.86 - i * 0.56
+		piece("Ring", Vector3.new(0.1, 0.5, 0.5), CFrame.new(0, bore, z) * ALONG, STEEL, METAL, CYL)
+		piece("RingLight", Vector3.new(0.03, 0.53, 0.53), CFrame.new(0, bore, z - 0.06) * ALONG, C.Laser, NEON, CYL)
+	end
+	piece("Collar", Vector3.new(0.16, 0.56, 0.56), CFrame.new(0, bore, -2.34) * ALONG, BLACK, METAL, CYL)
+	local lens = piece("Lens", Vector3.new(0.34, 0.34, 0.34), CFrame.new(0, bore, -2.42), C.LaserCore, NEON, BALL)
+	glow(lens, C.Laser, 9)
+	-- (Low on its left and right: nothing stands on top, between your eye and who you're aiming at.)
+	piece("Cell", Vector3.new(0.5, 0.17, 0.17), CFrame.new(-0.21, 0.2, -0.3) * ALONG, C.Laser, NEON, CYL)
+	piece("CellCapBack", Vector3.new(0.08, 0.21, 0.21), CFrame.new(-0.21, 0.2, -0.02) * ALONG, DARK, METAL, CYL)
+	piece("CellCapFront", Vector3.new(0.08, 0.21, 0.21), CFrame.new(-0.21, 0.2, -0.58) * ALONG, DARK, METAL, CYL)
+	for i = 0, 3 do
+		piece("Fin", Vector3.new(0.12, 0.24, 0.03), CFrame.new(0.2, 0.22, -0.08 - i * 0.14), STEEL, METAL)
+	end
+	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.1, -1.1), BLACK, SMOOTH)
+	piece("ForegripMount", Vector3.new(0.1, 0.12, 0.2), CFrame.new(0, 0.05, -1.1), DARK, METAL)
+	return handle, Vector3.new(0, bore, -2.6)
 end
 
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)

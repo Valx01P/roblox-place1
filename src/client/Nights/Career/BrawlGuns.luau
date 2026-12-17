@@ -25,6 +25,18 @@
 --                           launcher's glob does (a swell of flame, fire, gobs of it thrown out,
 --                           smoke, a flash), and the fire it leaves stands as wide as the
 --                           launcher's patch
+--       the super laser     magenta (Shared's BRAWL_SUPER_LASER): one beam a shooter, drawn here
+--                           every frame, not off an event: a white-hot core in two sheaths of
+--                           its colour, glints streaming along it, bulges racing down it, a
+--                           bulb at the muzzle, and where it ends on something a flare, sparks,
+--                           smoke and light; whoever it crosses sparks. It swells from a thread
+--                           over the row's WindUp and collapses the moment it's let go.
+--                           YOUR OWN is drawn from your own gun to what your crosshair is on, this
+--                           frame, for as long as the button is down (UI/Hotbar's isHeld), and you
+--                           tell the server where it's pointed ("Drive" { career = "BrawlLaser",
+--                           at }) and the moment it's up ({ off = true }). ANYBODY ELSE'S is drawn
+--                           from their gun as you see it towards the point the server has for it
+--                           (their attributes, Shared's LaserOn and LaserAt), swung smoothly to it.
 -- Cheap by construction: everything seen or heard is one of a fixed number of instances made once
 -- and used again (CAPS below), parked far overhead between uses and moved in one
 -- workspace:BulkMoveTo a frame. With every pool in use a new effect is simply not drawn. Nothing is
@@ -32,6 +44,7 @@
 -- lot (the folder workspace.BrawlGunsFx) is destroyed when the brawl ends or the server says
 -- "clear". The sounds are the game's own (Shared.Sounds), pitched: no new asset.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -72,6 +85,7 @@ local CAPS: { [string]: number } = {
 	patch = 36, -- fire left burning (the server keeps to 8 a fighter)
 	burn = 6, -- fighters alight
 	roar = 5, -- napalm miniguns heard at once
+	laser = 8, -- super lasers on at once (a beam a shooter)
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
 -- the clip's first seconds only (`cut`: the gun clips hold several shots), how far it carries.
@@ -86,6 +100,9 @@ local VOICES: { [string]: any } = {
 	NapalmPop = { sound = "RifleShot", n = 4, volume = 0.09, low = 0.72, high = 0.82, cut = 0.3, far = 200 },
 	-- (A blast's whoomph: the launcher's own, quieter, there being fourteen of them a second.)
 	NapalmBurst = { sound = "Swing", n = 4, volume = 0.2, low = 0.4, high = 0.47, far = 220 },
+	-- (The super laser reaching its full size, and going out.)
+	LaserFire = { sound = "TeslaCrack", n = 3, volume = 0.42, low = 0.5, high = 0.6, far = 360 },
+	LaserOut = { sound = "Swing", n = 3, volume = 0.2, low = 0.75, high = 0.9, far = 240 },
 }
 -- A blast of the napalm minigun's (Shared's NAPALM_MG_BLASTS), thinned so a stream of them from
 -- every fighter at once stays cheap: all of it (the swell, the gobs, the smoke) for one every
@@ -98,6 +115,33 @@ local BLAST_HEARD = 0.14
 local BED_LIT = 6
 local BLAST_SWELL = { 0.6, 2.5, 0.3 } -- its swell of flame: studs out at first, at the last, seconds (the launcher's)
 local ROAR = { sound = "FlameLoop", volume = 0.3, speed = 0.9, far = 200 } -- (a napalm minigun firing)
+-- The super laser's beam (Shared's BRAWL_SUPER_LASER).
+local LASER = {
+	core = 0.9, -- studs across: its white-hot middle...
+	sheath = 1.9, -- ...the colour round that...
+	aura = 3.4, -- ...and the faint glow round both
+	flow = 2.6, -- the ribbon of glints that streams along it
+	-- Your own leaves the gun a few studs from your eye and runs away down your look: you see it
+	-- end on, and at its full size it's a wall of colour over whoever it's on. So it's this much
+	-- of it (the core, the sheath, the ribbon: in first person, over the shoulder), with no aura
+	-- and no bloom at the muzzle; where it ends is drawn whole, as anybody's.
+	own = 0.36,
+	ownBehind = 0.6,
+	thread = 0.1, -- × while it winds up, at first
+	out = 0.1, -- seconds it takes to collapse once it's let go
+	longest = 2040, -- studs a part may be long (a beam past that keeps its ribbon and its end)
+	pulses = 3, -- the bulges racing down it...
+	pulseSpeed = 420, -- ...studs a second...
+	pulseSpan = 150, -- ...and how far apart they start over
+	turn = 24, -- how fast somebody else's swings to where the server has it pointed (a second)
+	sparks = 0.07, -- seconds between two sparks off someone it's crossing
+	tap = 0.25, -- seconds yours stays on after a click that wasn't a held button (a key, a pad)
+	echo = 0.6, -- seconds after yours goes out that the server's word of it is not drawn as another
+	skip = 0.5, -- seconds between two looks for who's about (what it never stops on)
+	hum = { sound = "TeslaHum", volume = 0.5, mine = 0.28, low = 0.9, high = 2.3, far = 420 },
+	sear = { sound = "FlameLoop", volume = 0.4, speed = 1.7, far = 260 },
+}
+local LASER_STEP = "BrawlGunsLaser" -- (the render step that draws them, after the camera and the bodies)
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
@@ -109,6 +153,11 @@ local inited = false
 local fx: any = nil
 local conn: RBXScriptConnection? = nil
 local spinConns: { RBXScriptConnection } = {}
+local laserBound = false
+local laserSkipAt = -10
+local laserBodies: { BasePart } = {} -- (every body but yours: who a beam can cross)
+local myLaserAt = -10 -- (when your own beam was last on)
+local ctx: any = nil
 local spheres: { [number]: { Vector3 } } = {}
 local movedParts: { BasePart } = {}
 local movedTo: { CFrame } = {}
@@ -444,6 +493,122 @@ function MAKE.roar(s: any): any
 	return { att = a, sound = snd }
 end
 
+-- A super laser's beam: everything one is made of, parked till it's on.
+function MAKE.laser(s: any): any
+	local function tube(name: string, color: Color3, clear: number): Part
+		local p = newPart(name, Vector3.one, color, NEON, Enum.PartType.Cylinder)
+		p.Transparency = clear
+		p.Parent = s.folder
+		return p
+	end
+	local function orb(name: string, color: Color3, clear: number): Part
+		local p = newPart(name, Vector3.one, color, NEON, Enum.PartType.Ball)
+		p.Transparency = clear
+		p.Parent = s.folder
+		return p
+	end
+	local function loop(def: any, on: Attachment): Sound
+		local id = Sounds[def.sound]
+		local snd = Instance.new("Sound")
+		snd.Name = def.sound
+		snd.SoundId = if typeof(id) == "string" then id else ""
+		snd.Looped = true
+		snd.Volume = def.volume
+		snd.RollOffMode = Enum.RollOffMode.InverseTapered
+		snd.RollOffMinDistance = 14
+		snd.RollOffMaxDistance = def.far
+		snd.Parent = on
+		return snd
+	end
+	local from = pin(s, "LaserFrom")
+	local to = pin(s, "LaserTo")
+	local flow = Instance.new("Beam")
+	flow.Name = "LaserFlow"
+	flow.Attachment0 = from
+	flow.Attachment1 = to
+	flow.Texture = SPARKLE
+	flow.TextureMode = Enum.TextureMode.Wrap
+	flow.TextureLength = 7
+	flow.TextureSpeed = 9
+	flow.Color = blend(C.LaserCore, C.Laser)
+	flow.Transparency = NumberSequence.new(0.1)
+	flow.LightEmission = 1
+	flow.LightInfluence = 0
+	flow.FaceCamera = true
+	flow.Segments = 1
+	flow.Enabled = false
+	flow.Parent = s.host
+	local function light(on: Attachment, range: number, bright: number): PointLight
+		local l = Instance.new("PointLight")
+		l.Color = C.Laser
+		l.Range = range
+		l.Brightness = bright
+		l.Shadows = false
+		l.Enabled = false
+		l.Parent = on
+		return l
+	end
+	local pulses = table.create(LASER.pulses)
+	for i = 1, LASER.pulses do
+		pulses[i] = tube("LaserPulse", C.LaserCore, 0.25)
+	end
+	return {
+		core = tube("LaserCore", C.LaserCore, 0),
+		sheath = tube("LaserSheath", C.Laser, 0.6),
+		aura = tube("LaserAura", C.Laser, 0.87),
+		pulses = pulses,
+		bulb = orb("LaserBulb", C.LaserCore, 0),
+		bloom = orb("LaserBloom", C.Laser, 0.6),
+		flare = orb("LaserFlare", C.LaserCore, 0),
+		flareBloom = orb("LaserFlareBloom", C.Laser, 0.62),
+		from = from,
+		to = to,
+		flow = flow,
+		fromLight = light(from, 16, 2),
+		toLight = light(to, 24, 3),
+		-- (Winding up: glints gathering at the muzzle.)
+		charge = emitter(from, {
+			Texture = SPARKLE,
+			Color = blend(C.LaserCore, C.Laser),
+			Size = fade(0.5, 0),
+			Lifetime = NumberRange.new(0.12, 0.25),
+			Speed = NumberRange.new(3, 9),
+			SpreadAngle = Vector2.new(180, 180),
+			Rate = 60,
+			Enabled = false,
+		}),
+		-- (Where it ends on something: sparks thrown off, and what it's burning smoking.)
+		sparks = emitter(to, {
+			Texture = SPARKLE,
+			Color = blend(C.LaserCore, C.Laser),
+			Size = fade(0.9, 0),
+			Lifetime = NumberRange.new(0.2, 0.5),
+			Speed = NumberRange.new(18, 42),
+			SpreadAngle = Vector2.new(180, 180),
+			Drag = 3,
+			Acceleration = Vector3.new(0, -30, 0),
+			Rate = 70,
+			Enabled = false,
+		}),
+		smoke = emitter(to, {
+			Texture = SMOKE,
+			Color = ColorSequence.new(Color3.fromRGB(52, 44, 52)),
+			Size = fade(1.4, 5),
+			Transparency = fade(0.5, 1),
+			Lifetime = NumberRange.new(0.8, 1.5),
+			Speed = NumberRange.new(2, 5),
+			SpreadAngle = Vector2.new(60, 60),
+			Acceleration = Vector3.new(0, 4, 0),
+			LightEmission = 0,
+			LightInfluence = 1,
+			Rate = 10,
+			Enabled = false,
+		}),
+		hum = loop(LASER.hum, from),
+		sear = loop(LASER.sear, to),
+	}
+end
+
 -- What only ever bursts where it's put: a few of each, used in turn.
 local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 	Muzzle = {
@@ -649,6 +814,7 @@ local function state(): any
 		burns = {}, -- a fighter's root → { burn, untilT }
 		roars = {}, -- a shooter (or "nobody") → { roar, last }
 		spins = {}, -- a shooter → { motor, angle, speed, last }
+		lasers = {}, -- a shooter → their super laser's beam (the section of that name)
 		tracers = 0,
 		lit = 0, -- (how many of the napalm minigun's fires carry a light: BED_LIT at the most)
 		blastAt = -1, -- (when a blast last got all of its look, its light, its sound)
@@ -668,6 +834,10 @@ local function shut()
 		c:Disconnect()
 	end
 	table.clear(spinConns)
+	if laserBound then
+		laserBound = false
+		RunService:UnbindFromRenderStep(LASER_STEP)
+	end
 	local s = fx
 	fx = nil
 	if s then
@@ -1048,6 +1218,400 @@ local function endBurn(s: any, root: any)
 		k.burn.fire.Enabled = false
 		give(s, "burn", k.burn)
 	end
+end
+
+-- The super laser --------------------------------------------------------------------------------
+-- (Shared's BRAWL_SUPER_LASER. One beam a shooter, in fx.lasers by who it's fired by:
+-- { rig, mine, t0, lit, outAt, fedAt, sawHeld, sentAt, sparkAt, dir, lastDir, lastLen, lastOn,
+-- phase }. `mine`: drawn by your own aim while your button's down; otherwise by the two
+-- attributes the server keeps on its shooter.)
+
+local laserParams = RaycastParams.new()
+laserParams.FilterType = Enum.RaycastFilterType.Exclude
+laserParams.RespectCanCollide = true
+laserParams.IgnoreWater = true
+
+-- Who's about, looked for every LASER.skip seconds: what a beam never stops on (every body, the
+-- turrets, the creatures, the fire, these effects) and the bodies one can cross.
+local function laserLook(now: number)
+	if now - laserSkipAt < LASER.skip then
+		return
+	end
+	laserSkipAt = now
+	local skip: { Instance } = {}
+	table.clear(laserBodies)
+	local function body(m: Instance?)
+		if not m then
+			return
+		end
+		table.insert(skip, m)
+		local root = m:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			table.insert(laserBodies, root)
+		end
+	end
+	for _, p in Players:GetPlayers() do
+		body(p.Character)
+		-- (What they're sat on, a moped's saddle: no wall to their own beam, as on the server.)
+		local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		local seat = h and h.SeatPart
+		local ride = if seat and seat:GetAttribute("GunSeat") then seat:FindFirstAncestorOfClass("Model") else nil
+		if ride then
+			table.insert(skip, ride)
+		end
+	end
+	for _, m in CollectionService:GetTagged("BrawlStandIn") do
+		body(m)
+	end
+	for _, name in { "Minions", "Flames", "BrawlTurrets", FOLDER } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(skip, f)
+		end
+	end
+	laserParams.FilterDescendantsInstances = skip
+end
+
+-- `shooter`'s beam put away.
+local function laserEnd(s: any, shooter: any)
+	local k = s.lasers[shooter]
+	if not k then
+		return
+	end
+	s.lasers[shooter] = nil
+	local r = k.rig
+	for _, p in { r.core, r.sheath, r.aura, r.bulb, r.bloom, r.flare, r.flareBloom } do
+		p.CFrame = AWAY
+	end
+	for _, p in r.pulses do
+		p.CFrame = AWAY
+	end
+	r.flow.Enabled = false
+	r.fromLight.Enabled = false
+	r.toLight.Enabled = false
+	r.charge.Enabled = false
+	r.sparks.Enabled = false
+	r.smoke.Enabled = false
+	r.hum:Stop()
+	r.sear:Stop()
+	give(s, "laser", r)
+end
+
+-- Beam `k` let go: it collapses over LASER.out, and is then put away.
+local function laserOut(s: any, k: any, now: number)
+	if k.outAt then
+		return
+	end
+	k.outAt = now
+	k.rig.charge.Enabled = false
+	k.rig.sparks.Enabled = false
+	k.rig.smoke.Enabled = false
+	if k.lit and k.at then
+		sound(s, "LaserOut", k.at)
+	end
+end
+
+local laserStep: (dt: number) -> ()
+
+-- `shooter`'s beam comes on, `age` seconds into its wind-up. `mine`: by your own aim.
+local function laserOn(s: any, shooter: Player, mine: boolean, age: number): any?
+	local k = s.lasers[shooter]
+	if not k then
+		local r = take(s, "laser")
+		if not r then
+			return nil
+		end
+		k = { rig = r, phase = rng:NextNumber(0, 6) }
+		s.lasers[shooter] = k
+	end
+	local now = os.clock()
+	k.mine = mine
+	k.t0 = now - age
+	k.lit = false
+	k.outAt = nil
+	k.fedAt = now
+	k.sawHeld = false
+	k.sentAt = -10
+	k.sparkAt = -10
+	k.dir = nil
+	if not laserBound then
+		laserBound = true
+		-- (After the camera, client Avatar's own step (Camera + 10) and a ride's (Camera + 12): the
+		-- gun is where this frame shows it, so the beam leaves its muzzle and not where it was.)
+		RunService:BindToRenderStep(LASER_STEP, Enum.RenderPriority.Camera.Value + 14, function(dt: number)
+			laserStep(dt)
+		end)
+	end
+	return k
+end
+
+-- Your own beam this frame, from your gun at `muzzle`: nil once it's let go (the server's told).
+-- Else where it ends and on what: what your crosshair is on. Every so often the server's told
+-- where it's pointed: the first body it crosses, or where it ends.
+local function laserMine(s: any, k: any, head: BasePart, muzzle: Vector3, now: number): (Vector3?, any)
+	local row = ROW.BrawlLaser
+	local hotbar = ctx and ctx.Hotbar
+	local held = hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true
+	if held then
+		k.sawHeld = true
+	end
+	local cam = workspace.CurrentCamera
+	local c = head.Parent
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	-- (Held: for as long as the button is down and its clicks keep going out, UI/Hotbar's. A click
+	-- that wasn't a held button, a key or a pad's: a moment.)
+	local still = cam ~= nil
+		and h ~= nil
+		and h.Health > 0
+		and player:GetAttribute("Equipped") == row.Id
+		and (if k.sawHeld then held and now - k.fedAt <= row.Linger + 0.15 else now - k.fedAt <= LASER.tap)
+	myLaserAt = now
+	if not still or not cam then
+		laserOut(s, k, now)
+		Net.Request:FireServer("Drive", { career = "BrawlLaser", off = true })
+		return nil, nil
+	end
+	local look = cam.CFrame.LookVector
+	local origin = cam.CFrame.Position
+	-- (The camera's line from where it passes your head, in first person and over the shoulder
+	-- alike: where server/Gun starts a shot.)
+	local start = origin + look * math.max(0, (head.Position - origin):Dot(look))
+	local stop, hit = BG.beamEnd(start, look, row.Range, laserParams, row.SeeThrough)
+	if now - k.sentAt >= row.AimEvery then
+		k.sentAt = now
+		local at = stop
+		local d = stop - muzzle
+		local len = d.Magnitude
+		if len > 0.5 then
+			local dir = d / len
+			local nearest = math.huge
+			for _, root in laserBodies do
+				if root.Parent and root.Parent ~= c then
+					local off, on = BG.beamNear(muzzle, dir, len, root.CFrame)
+					if off and on and off <= row.Width then
+						local along = (on - muzzle).Magnitude
+						if along < nearest then
+							nearest, at = along, on
+						end
+					end
+				end
+			end
+		end
+		Net.Request:FireServer("Drive", { career = "BrawlLaser", at = at })
+	end
+	return stop, hit
+end
+
+-- Somebody's beam this frame, from their gun at `muzzle` as you see it, swung towards the point
+-- the server has for it: nil once the server says it's off. (Yours too, when the server fired it:
+-- the debug command.)
+local function laserTheirs(s: any, k: any, shooter: Player, muzzle: Vector3, dt: number, now: number): (Vector3?, any)
+	local row = ROW.BrawlLaser
+	local at = shooter:GetAttribute(BG.LaserAt)
+	if shooter:GetAttribute(BG.LaserOn) == nil or typeof(at) ~= "Vector3" then
+		laserOut(s, k, now)
+		return nil, nil
+	end
+	local want = at - muzzle
+	if want.Magnitude > 1 then
+		want = want.Unit
+		if not k.dir or k.dir:Dot(want) < 0.5 then
+			k.dir = want
+		else
+			k.dir = k.dir:Lerp(want, 1 - math.exp(-dt * LASER.turn)).Unit
+		end
+	end
+	if not k.dir then
+		return nil, nil
+	end
+	return BG.beamEnd(muzzle, k.dir, row.Range, laserParams, row.SeeThrough)
+end
+
+-- Beam `k` drawn from `from` to `to` (`on`: it ends on something). `own`: it's yours by your own
+-- aim, and this much of its size (LASER.own); nil for anybody else's.
+local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean, own: number?, now: number)
+	local row = ROW.BrawlLaser
+	local r = k.rig
+	local d = to - from
+	local len = math.max(d.Magnitude, 0.1)
+	local dir = d / len
+	-- (How wound up it is, and how far gone once it's let go.)
+	local w = math.clamp((now - k.t0) / math.max(row.WindUp, 0.01), 0, 1)
+	local size = LASER.thread + (1 - LASER.thread) * w * w * w
+	if k.outAt then
+		size *= math.max(0, 1 - (now - k.outAt) / LASER.out)
+	end
+	local live = not k.outAt
+	if w >= 1 and live and not k.lit then
+		-- (It reaches its full size: a crack, a flash, a swell off the muzzle.)
+		k.lit = true
+		sound(s, "LaserFire", from)
+		flash(s, from, C.Laser, 34, 6, 0.2)
+		if not own then
+			ball(s, from, C.Laser, 0.8, 4, 0.22)
+		end
+	end
+	local flick = 1 + 0.07 * math.sin(now * 61 + k.phase) + 0.04 * math.sin(now * 147 + k.phase * 2)
+	local wide = size * flick * (own or 1)
+	local rot = facing(dir) * CFrame.Angles(0, math.pi / 2, 0) -- (a cylinder's axis, its X, down the beam)
+	local long = math.min(len, LASER.longest)
+	local mid = rot + (from + dir * (long * 0.5))
+	r.core.Size = Vector3.new(long, LASER.core * wide, LASER.core * wide)
+	r.core.CFrame = mid
+	r.sheath.Size = Vector3.new(long, LASER.sheath * wide, LASER.sheath * wide)
+	r.sheath.CFrame = mid
+	r.aura.Size = Vector3.new(long, LASER.aura * wide, LASER.aura * wide)
+	r.aura.CFrame = if own then AWAY else mid
+	local span = math.min(LASER.pulseSpan, long)
+	for i, p in r.pulses do
+		if k.lit and live and span > 12 then
+			local along = ((now - k.t0) * LASER.pulseSpeed + (i - 1) * span / #r.pulses) % span
+			local fat = LASER.sheath * wide * (1.05 + 0.4 * math.sin(math.pi * along / span))
+			p.Size = Vector3.new(2.4, fat, fat)
+			p.CFrame = rot + (from + dir * along)
+		else
+			p.CFrame = AWAY
+		end
+	end
+	r.from.WorldPosition = from
+	r.to.WorldPosition = to
+	r.flow.Width0 = LASER.flow * wide
+	r.flow.Width1 = LASER.flow * wide
+	r.flow.Enabled = true
+	r.bulb.Size = Vector3.one * (LASER.core * 1.5 * wide)
+	r.bulb.CFrame = CFrame.new(from)
+	r.bloom.Size = Vector3.one * (LASER.sheath * 1.5 * wide)
+	r.bloom.CFrame = if own then AWAY else CFrame.new(from)
+	r.fromLight.Brightness = 2 * size
+	r.fromLight.Enabled = true
+	r.charge.Enabled = live and not k.lit
+	-- (Where it ends on something. Its end is far from your eye whoever's it is: full size.)
+	local burning = on and k.lit
+	if burning then
+		local swell = size * flick * (1 + 0.15 * math.sin(now * 37 + k.phase))
+		local at = CFrame.new(to - dir * 0.3)
+		r.flare.Size = Vector3.one * (LASER.core * 2.6 * swell)
+		r.flare.CFrame = at
+		r.flareBloom.Size = Vector3.one * (LASER.aura * 1.5 * swell)
+		r.flareBloom.CFrame = at
+		r.toLight.Brightness = 3 * size
+	else
+		r.flare.CFrame = AWAY
+		r.flareBloom.CFrame = AWAY
+	end
+	r.toLight.Enabled = burning
+	r.sparks.Enabled = burning and live
+	r.smoke.Enabled = burning and live
+	if burning and live then
+		if not r.sear.IsPlaying then
+			r.sear.PlaybackSpeed = LASER.sear.speed
+			r.sear:Play()
+		end
+	elseif r.sear.IsPlaying then
+		r.sear:Stop()
+	end
+	if not r.hum.IsPlaying then
+		r.hum:Play()
+	end
+	r.hum.PlaybackSpeed = LASER.hum.low
+		+ (LASER.hum.high - LASER.hum.low) * w
+		+ (if k.lit then 0.06 * math.sin(now * 9 + k.phase) else 0)
+	r.hum.Volume = (if k.mine then LASER.hum.mine else LASER.hum.volume) * (0.35 + 0.65 * size)
+end
+
+-- Every frame while a beam is on (its own render step: laserOn).
+function laserStep(dt: number)
+	local s = fx
+	if not s or not next(s.lasers) then
+		if laserBound then
+			laserBound = false
+			RunService:UnbindFromRenderStep(LASER_STEP)
+		end
+		return
+	end
+	local row = ROW.BrawlLaser
+	local now = os.clock()
+	local on = running()
+	laserLook(now)
+	for shooter, k in s.lasers do
+		local c = shooter.Character
+		local head = c and c:FindFirstChild("Head")
+		if
+			not on
+			or not shooter.Parent
+			or not (head and head:IsA("BasePart"))
+			or (k.outAt and now - k.outAt >= LASER.out)
+		then
+			laserEnd(s, shooter)
+			continue
+		end
+		local muzzle: Vector3 = Gun.muzzleOf(shooter, row.Id) or head.Position
+		local to: Vector3? = nil
+		local hit: any = nil
+		if not k.outAt then
+			if k.mine then
+				to, hit = laserMine(s, k, head, muzzle, now)
+			else
+				to, hit = laserTheirs(s, k, shooter, muzzle, dt, now)
+			end
+		end
+		if to then
+			local d = to - muzzle
+			-- (Its end is behind the muzzle: the barrel's through a wall. A stub, then.)
+			if d.Magnitude < 0.6 then
+				to = muzzle + (if d.Magnitude > 0.01 then d.Unit else head.CFrame.LookVector) * 0.6
+				d = to - muzzle
+			end
+			k.lastDir, k.lastLen, k.lastOn = d.Unit, d.Magnitude, hit ~= nil
+		elseif k.lastDir then
+			to = muzzle + k.lastDir * k.lastLen -- (going out: down the line it had)
+		else
+			laserEnd(s, shooter)
+			continue
+		end
+		k.at = muzzle
+		local own: number? = nil
+		if k.mine then
+			own = if ctx and ctx.Avatar and ctx.Avatar.isShoulderView() then LASER.ownBehind else LASER.own
+		end
+		laserDraw(s, k, muzzle, to :: Vector3, k.lastOn == true, own, now)
+		-- (Whoever it's crossing sparks.)
+		if k.lit and not k.outAt and now - k.sparkAt >= LASER.sparks then
+			k.sparkAt = now
+			local n = 0
+			for _, root in laserBodies do
+				if n >= 3 then
+					break
+				end
+				if root.Parent and root.Parent ~= c then
+					local off = BG.beamNear(muzzle, k.lastDir, k.lastLen, root.CFrame)
+					if off and off <= row.Width then
+						n += 1
+						spark(s, root.Position, C.Laser, 5)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- A player's LaserOn attribute came on (the server's word that their beam is on): drawn by it,
+-- unless it's yours and you're drawing it by your own aim already.
+local function laserTold(p: Player)
+	local row = ROW.BrawlLaser
+	local told = p:GetAttribute(BG.LaserOn)
+	if not row or typeof(told) ~= "number" or not running() then
+		return -- (off: its beam sees so itself, the next frame)
+	end
+	local s = state()
+	local k = s.lasers[p]
+	if k and not k.outAt then
+		return
+	end
+	if p == player and os.clock() - myLaserAt < LASER.echo then
+		return -- (yours, just let go: the server's word of it trails your own by a moment)
+	end
+	laserOn(s, p, false, math.clamp(workspace:GetServerTimeNow() - told, 0, row.WindUp))
 end
 
 -- Every frame, while there's anything -------------------------------------------------------------
@@ -1507,15 +2071,41 @@ local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3,
 	if not running() then
 		return
 	end
+	if gun.Beam then
+		-- (The super laser: a held button's click. Its beam comes on, or is kept on; it's drawn
+		-- every frame from here on, not off this.)
+		local s = state()
+		local k = s.lasers[player]
+		if not (k and k.mine and not k.outAt) then
+			k = laserOn(s, player, true, 0)
+		end
+		if k then
+			k.fedAt = os.clock()
+		end
+		Gun.kick(gun)
+		return
+	end
 	shotFx(state(), gun.Id, muzzle, look, player)
 	Gun.kick(gun)
 end
 
-function BrawlGuns.init(_ctx: any)
+function BrawlGuns.init(context: any)
 	if inited or not BG.On then
 		return
 	end
 	inited = true
+	ctx = context
+	if BG.SuperLaser then
+		local function watch(p: Player)
+			p:GetAttributeChangedSignal(BG.LaserOn):Connect(function()
+				laserTold(p)
+			end)
+		end
+		for _, p in Players:GetPlayers() do
+			watch(p)
+		end
+		Players.PlayerAdded:Connect(watch)
+	end
 	for _, row in BG.Rows do
 		Gun.onArsenalFor[row.Arsenal] = fired
 	end

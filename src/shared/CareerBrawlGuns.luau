@@ -29,6 +29,13 @@ local BRAWL_AIR_GUNS = true
 -- look (the row as written below, and Hit.BrawlNapalm 4).
 local NAPALM_MG_BLASTS = true
 
+-- 2026-12-17, the owner: "another cool weapon would be the super laser only for brawl mode, that
+-- shots just one huge continous laser blast while you hold your click". A sixth gun, the brawl's
+-- alone and lent with the other five by the same rules (LASER_ROW below): one thick beam from the
+-- gun along the aim for exactly as long as the button is down.
+-- `false`: no such gun: no row, no hotbar square, nothing lent, nothing fired or drawn.
+local BRAWL_SUPER_LASER = true
+
 -- Where they live:
 --   • Rows below, as Config.Guns' (the fields server/Gun.use, client/Gun.fire, client/Avatar and
 --     UI/Hotbar read). Shared.Config adds each to Config.Guns, Config.Items and the end of
@@ -57,6 +64,8 @@ local COLORS = {
 	Napalm = Color3.fromRGB(255, 140, 40), -- orange fire: the napalm minigun's rounds...
 	NapalmCore = Color3.fromRGB(255, 220, 120), -- ...their middles...
 	NapalmDeep = Color3.fromRGB(205, 52, 20), -- ...and where the flames go out
+	Laser = Color3.fromRGB(255, 50, 200), -- magenta: the super laser's beam...
+	LaserCore = Color3.fromRGB(255, 240, 252), -- ...and its white-hot middle
 }
 
 local ROWS: { any } = {
@@ -260,6 +269,58 @@ local HIT: { [string]: number } = {
 	BrawlNapalm = 4, -- a round (two a tick, fourteen ticks a second), and then the fire
 }
 
+-- BRAWL_SUPER_LASER. ENERGY, one beam. For as long as the button is held: after WindUp seconds
+-- (it swells from a thread to its full size) one beam from the gun along the aim to the first
+-- thing it can't shine through, Range studs at the most. It goes through fighters, so everyone it
+-- crosses is in it, and through what can be seen through (anything SeeThrough clear or more: a
+-- pane, a wire fence), not through a wall. Every Tick seconds the server takes Hit.BrawlLaser off
+-- each rival whose body (its middle, its head or its legs) is within Width studs of the beam's
+-- line, with no wall between the line and them; every Land seconds what its end is on takes
+-- Damage as a round's would (a car, a creature). Never its owner. It's off the moment the button
+-- is let go (the client says so), or Linger seconds after the last word that it's still down.
+-- Cooldown is only how often a held button says that; AimEvery, how often it says where the beam
+-- is pointed.
+local LASER_ROW = {
+	Id = "BrawlLaser",
+	Arsenal = "BrawlLaser",
+	-- (At the hip, low on the right: held to the eye its beam would leave down your line of sight
+	-- and hide whoever it's on.)
+	HoldAs = "Minigun",
+	HoldNudge = Vector3.new(0.12, -0.1, 0),
+	Name = "S-LASER",
+	Title = "Super laser",
+	Icon = "🔆",
+	Description = "One huge beam for as long as you hold the button, through everyone it crosses. Brawl only.",
+	Hint = "Hold click: one huge laser beam for as long as you hold", -- (one line: 60 characters at the most)
+	Price = 0,
+	Only = "Career",
+	Unlimited = true,
+	Auto = true,
+	Beam = true,
+	Cooldown = 0.1,
+	Range = 400,
+	WindUp = 0.3,
+	Tick = 0.05,
+	Width = 2,
+	SeeThrough = 0.3,
+	Land = 0.25,
+	Linger = 0.35,
+	AimEvery = 0.066,
+	Damage = 3,
+	HeadDamage = 3,
+	StunHit = 0.2,
+	Noise = 300,
+	Force = 10,
+	Lift = 5,
+	Length = 2.7,
+	Kick = 0.1,
+	OwnLight = true,
+}
+if BRAWL_AIR_GUNS and BRAWL_SUPER_LASER then
+	table.insert(ROWS, LASER_ROW)
+	HIT.BrawlLaser = 2 -- a twentieth of a second in the beam: 40 a second held on someone
+end
+
 -- NAPALM_MG_BLASTS: what's laid over the napalm minigun's row and its share of a rival's health.
 -- After SpinUp, every Cooldown it throws Pellets blasts, each up to Spread degrees off the aim,
 -- straight and at once to the first thing in the way (Range studs at the most): not lobbed as
@@ -340,8 +401,68 @@ local function turn(dir: Vector3, want: Vector3, most: number): Vector3
 	return CFrame.fromAxisAngle(axis.Unit, most):VectorToWorldSpace(dir).Unit
 end
 
+-- The super laser's line from `from` down `dir` (a unit) for `reach` studs: where it stops, and
+-- what on (nil: nothing in its way). `params` says what it never meets (bodies) and is added to
+-- as it goes: it shines on through anything `see` clear or more, which `met` (if given) is told of.
+-- The server's and every client's, so the beam that's drawn ends where the one that hurts does.
+local function beamEnd(
+	from: Vector3,
+	dir: Vector3,
+	reach: number,
+	params: RaycastParams,
+	see: number,
+	met: { Instance }?
+): (Vector3, RaycastResult?)
+	local last: RaycastResult? = nil
+	for _ = 1, 8 do
+		local r = workspace:Raycast(from, dir * reach, params)
+		if not r then
+			return from + dir * reach, nil
+		end
+		last = r
+		local part = r.Instance
+		if part:IsA("BasePart") and part.Transparency >= see then
+			params:AddToFilter(part)
+			if met then
+				table.insert(met, part)
+			end
+		else
+			return r.Position, r
+		end
+	end
+	return if last then last.Position else from + dir * reach, last
+end
+
+-- How far a body is from that line (`from` down `dir` for `len` studs): the least of its middle,
+-- its head and its legs (`root`: its middle, and which way is up for it), and where on the line
+-- that is. Nil for one behind where the line starts.
+local BODY = { 0, 1.6, -2 } -- studs up from a body's middle: there, its head, its legs
+local function beamNear(from: Vector3, dir: Vector3, len: number, root: CFrame): (number?, Vector3?)
+	local best: number? = nil
+	local at: Vector3? = nil
+	for _, up in BODY do
+		local rel = root.Position + root.UpVector * up - from
+		local along = rel:Dot(dir)
+		if along > -1 then
+			local on = from + dir * math.clamp(along, 0, len)
+			local off = (rel + from - on).Magnitude
+			if not best or off < best then
+				best, at = off, on
+			end
+		end
+	end
+	return best, at
+end
+
 return {
 	On = BRAWL_AIR_GUNS,
+	SuperLaser = BRAWL_AIR_GUNS and BRAWL_SUPER_LASER, -- (the sixth gun is there)
+	-- The super laser, on a player while their beam is on (the server sets them, every client
+	-- draws by them): the server's time it came on, and the point its line is aimed through.
+	LaserOn = "BrawlLaserOn",
+	LaserAt = "BrawlLaserAt",
+	beamEnd = beamEnd,
+	beamNear = beamNear,
 	NapalmBlasts = BRAWL_AIR_GUNS and NAPALM_MG_BLASTS, -- (the napalm minigun's rounds are blasts)
 	Rows = if BRAWL_AIR_GUNS then ROWS else {},
 	Row = byId, -- (by id; empty with the switch off)

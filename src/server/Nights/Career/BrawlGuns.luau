@@ -38,6 +38,17 @@
 --                       within the row's Fuse of, and takes its share off every rival within the
 --                       launcher's burst radius (not through a wall), each of them alight; the
 --                       fire it leaves is as wide as the launcher's patch.
+--   the super laser     (Shared's BRAWL_SUPER_LASER, 2026-12-17, the owner: "one huge continous
+--                       laser blast while you hold your click") one beam a shooter, on for as long
+--                       as the held button's clicks keep coming (server/Gun.use has checked each)
+--                       and off the moment the client says the button's up. Its line is the
+--                       server's own: from where the server has their head, towards the point the
+--                       client says the beam is aimed through (a direction and nothing more: no
+--                       origin of the client's is used), to the first thing it can't shine through.
+--                       On its own clock, the row's Tick: Hit.BrawlLaser off every rival whose body
+--                       is within the row's Width of that line, with no wall between. Two player
+--                       attributes say it's on and where it's pointed (Shared's LaserOn, LaserAt):
+--                       every client draws the beam from those.
 -- What's in the air or burning is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlGuns.Event; client Career/BrawlGuns draws
@@ -88,6 +99,12 @@ local GLOB: any = Config.Guns.NapalmLauncher or {}
 local BLAST_RADIUS: number = GLOB.GlobRadius or 5
 local FIRE_RADIUS: number = (Config.Flame and Config.Flame.PatchRadius) or 3.5
 local BLAST_OFF = 0.6 -- studs off what it landed on that a blast's middle is (server/Flame's, for a glob)
+-- The super laser (Shared's BRAWL_SUPER_LASER).
+local AIM_OLD = 0.4 -- seconds a client's word of where its beam is pointed holds; then it's down the last click's look
+local AIM_GAP = 0.03 -- ...and the least between two of them that are listened to
+local AIM_NEAR = 4 -- studs: a point nearer the head than this gives no direction (the look, then)
+local BEAM_BACK = 0.6 -- studs short of the beam's end that the look for a wall to a rival starts
+local TURRETS = "BrawlTurrets" -- (the folder Career/Turrets stands them in: a beam goes through one, as through a body)
 
 local Game: any = nil
 local inited = false
@@ -105,6 +122,11 @@ local patches: { any } = {} -- { id, by, as, at, reach, untilT }
 local burns: { [any]: any } = {} -- who → { by, root, untilT, nextAt, told }
 local patchAt: { [any]: number } = {} -- shooter → when they may next light a new one
 local fireAt = 0 -- (when the patches next burn whoever's in them)
+-- The super laser's beams: who one's fired as → { by, as, row, from, look, at?, atT, since, last,
+-- nextAt, landAt, job, ticks, hits, dealt, len, stop, on, touched }.
+local lasers: { [any]: any } = {}
+local shone: { Instance } = {} -- (what a beam has shone through lately: its casts skip them at once)
+local lastLaser: any = nil -- (the debug command's: the last beam that went off)
 local stepConn: RBXScriptConnection? = nil
 local storm = 0 -- (the debug command's run: a new one, or `stop`, ends the last)
 local lastTrial: any = nil
@@ -201,6 +223,15 @@ local function drop()
 	job += 1
 	storm += 1
 	local any = next(shells) ~= nil or next(orbs) ~= nil or next(novas) ~= nil or next(burns) ~= nil or #patches > 0
+	for _, b in lasers do
+		local p = if typeof(b.as) == "Instance" then b.as else nil
+		if p and p.Parent then
+			p:SetAttribute(BG.LaserOn, nil)
+			p:SetAttribute(BG.LaserAt, nil)
+		end
+	end
+	table.clear(lasers)
+	table.clear(shone)
 	table.clear(shells)
 	table.clear(orbs)
 	table.clear(novas)
@@ -688,6 +719,166 @@ local function seeker(player: Player, row: any, from: Vector3, look: Vector3, as
 	arm()
 end
 
+-- The super laser -------------------------------------------------------------------------------------
+
+-- What a beam never meets: every body (a player's, a stand-in's), a turret, the creatures, the
+-- fire, and whatever one has shone through lately.
+local beamParams = RaycastParams.new()
+beamParams.FilterType = Enum.RaycastFilterType.Exclude
+beamParams.RespectCanCollide = true
+beamParams.IgnoreWater = true
+
+local function beamSkip(Br: any)
+	if #shone > 48 then
+		table.clear(shone)
+	end
+	local skip: { Instance } = table.clone(shone)
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(skip, p.Character)
+		end
+	end
+	for _, r in Br.rivals(nil) do
+		table.insert(skip, r.model)
+	end
+	for _, name in { "Minions", "Flames", TURRETS } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(skip, f)
+		end
+	end
+	beamParams.FilterDescendantsInstances = skip
+end
+
+-- The beam `key` is fired as goes off (`why`, for the debug command).
+local function laserOff(key: any, why: string)
+	local b = lasers[key]
+	if not b then
+		return
+	end
+	lasers[key] = nil
+	local p = shown(b.as)
+	if p and p.Parent then
+		p:SetAttribute(BG.LaserOn, nil)
+		p:SetAttribute(BG.LaserAt, nil)
+	end
+	lastLaser = {
+		Why = why,
+		Seconds = math.floor((os.clock() - b.since) * 100 + 0.5) / 100,
+		Ticks = b.ticks,
+		Hits = b.hits,
+		Dealt = b.dealt,
+		Length = math.floor(b.len + 0.5),
+	}
+end
+
+-- A click of a held button with the laser out (server/Gun.use's, checked): its beam comes on, or
+-- stays on, pointed down `look` till its client says where exactly.
+local function laser(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local now = os.clock()
+	local p = shown(as)
+	local b = lasers[as]
+	if not b then
+		b = {
+			by = player,
+			as = as,
+			row = row,
+			since = now,
+			nextAt = now + row.WindUp,
+			landAt = now + row.WindUp,
+			atT = -10,
+			job = job,
+			ticks = 0,
+			hits = 0,
+			dealt = 0,
+			len = 0,
+			touched = {},
+		}
+		lasers[as] = b
+		used("laser beams")
+		if p then
+			p:SetAttribute(BG.LaserAt, from + look * row.Range)
+			p:SetAttribute(BG.LaserOn, workspace:GetServerTimeNow())
+		end
+	end
+	b.last = now
+	b.from = from
+	b.look = look
+	if p and now - b.atT > AIM_OLD then
+		p:SetAttribute(BG.LaserAt, from + look * row.Range) -- (no word of its own from the client: down the look)
+	end
+	arm()
+end
+
+-- One tick of beam `b`, its shooter's head at `head`: the line, and everyone in it.
+local function laserTick(Br: any, b: any, head: BasePart, now: number)
+	local row = b.row
+	-- (A player's: from where the server has their head. The debug command's stand-in shooters:
+	-- from where they were put.)
+	local from: Vector3 = if shown(b.as) then head.Position else b.from
+	local dir: Vector3 = b.look
+	if b.at and now - b.atT <= AIM_OLD then
+		local to = b.at - from
+		if to.Magnitude > AIM_NEAR then
+			dir = to.Unit
+		end
+	end
+	beamSkip(Br)
+	-- (Fired from a moped's saddle, Career/Moped's GunSeat: the moped under them is no wall to it,
+	-- as it's none to a round: server/Gun.cast.)
+	local rider = head.Parent and head.Parent:FindFirstChildOfClass("Humanoid")
+	local seat = rider and rider.SeatPart
+	local ride = if seat and seat:GetAttribute("GunSeat") then seat:FindFirstAncestorOfClass("Model") else nil
+	if ride then
+		beamParams:AddToFilter(ride)
+	end
+	local stop, hit = BG.beamEnd(from, dir, row.Range, beamParams, row.SeeThrough, shone)
+	local len = (stop - from).Magnitude
+	b.ticks += 1
+	b.len, b.stop, b.on = len, stop, hit and hit.Instance
+	table.clear(b.touched)
+	local amount = (B.Hit and B.Hit[row.Id]) or 0
+	for _, r in Br.rivals(b.by) do
+		local off, at = BG.beamNear(from, dir, len, r.root.CFrame)
+		if off and at and off <= row.Width then
+			-- (Not through a wall: looked for from the line, a little short of where it ended.)
+			local back = from + dir * math.min((at - from).Magnitude, math.max(len - BEAM_BACK, 0))
+			local gap = r.root.Position - back
+			local clear = true
+			if gap.Magnitude > 1 then
+				local _, wall = BG.beamEnd(back, gap.Unit, gap.Magnitude * 0.95, beamParams, row.SeeThrough, shone)
+				clear = wall == nil
+			end
+			if clear then
+				if Br.hit(b.by, r.who, row.Id) then
+					b.hits += 1
+					b.dealt += amount
+					used("laser ticks on someone")
+				end
+				if #b.touched < 6 then
+					table.insert(b.touched, string.format("%s %.1f studs off its line", r.model.Name, off))
+				end
+			end
+		end
+	end
+	-- What its end is on that isn't a fighter or the world (a car, a creature): as a round's would,
+	-- every Land seconds. (server/Gun's own cast names it; a pane on the way is shone through here
+	-- too, not broken.)
+	if hit and now >= b.landAt then
+		b.landAt = now + row.Land
+		local Gun = Game.Gun
+		local landed = Gun.cast(b.by, from, dir * (len + 1), {
+			glass = function(part: BasePart): boolean
+				return part.Transparency >= row.SeeThrough
+			end,
+		})
+		if landed and landed.kind ~= "Player" and landed.kind ~= "World" then
+			Gun.resolve(b.by, row, landed, dir, from, b.by:GetAttribute("Status") == "Alive", true)
+			used("laser ends on a car or a creature")
+		end
+	end
+end
+
 -- In the air -----------------------------------------------------------------------------------------
 
 function step(dt: number)
@@ -772,7 +963,28 @@ function step(dt: number)
 		fireAt = now + FIRE_TICK
 		burn(Br, now)
 	end
-	if stepConn and not next(shells) and not next(orbs) and not next(novas) and not next(burns) and #patches == 0 then
+	for key, b in lasers do
+		local c = b.by.Character
+		local head = c and c:FindFirstChild("Head")
+		if b.job ~= job or not b.by.Parent or not (head and head:IsA("BasePart")) then
+			laserOff(key, "its shooter's gone")
+		elseif now - b.last > b.row.Linger then
+			laserOff(key, "no word from the button")
+		elseif now >= b.nextAt then
+			-- (Its own clock. A stall isn't made up for: one tick, and on from now.)
+			b.nextAt = math.max(b.nextAt + b.row.Tick, now)
+			laserTick(Br, b, head, now)
+		end
+	end
+	if
+		stepConn
+		and not next(shells)
+		and not next(orbs)
+		and not next(novas)
+		and not next(burns)
+		and not next(lasers)
+		and #patches == 0
+	then
 		stepConn:Disconnect()
 		stepConn = nil
 	end
@@ -795,7 +1007,47 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRo
 		seeker(player, row, from, look, who)
 	elseif row.Id == "BrawlNapalm" then
 		napalm(player, row, from, look, inRound, n, who)
+	elseif row.Id == "BrawlLaser" then
+		laser(player, row, from, look, who)
 	end
+end
+
+-- "Drive" { career = "BrawlLaser", ... } from the client holding the super laser's button, while
+-- its beam is on (the held clicks, each checked by server/Gun.use, are what keep it on):
+--   at = Vector3   the point its beam is aimed through. A direction for the server's own line
+--                  from where it has their head, and nothing more: never where the line starts.
+--   off = true     the button's up: the beam is off now.
+function BrawlGuns.onRequest(player: Player, value: any): boolean?
+	if typeof(value) ~= "table" or value.career ~= "BrawlLaser" then
+		return nil
+	end
+	local b = lasers[player]
+	if not b then
+		return true
+	end
+	if value.off == true then
+		laserOff(player, "the button's up")
+		return true
+	end
+	local at = value.at
+	local now = os.clock()
+	local c = player.Character
+	local head = c and c:FindFirstChild("Head")
+	if
+		typeof(at) == "Vector3"
+		and at.X == at.X
+		and at.Y == at.Y
+		and at.Z == at.Z
+		and now - b.atT >= AIM_GAP
+		and head
+		and head:IsA("BasePart")
+		and (at - head.Position).Magnitude <= b.row.Range + 60
+	then
+		b.at = at
+		b.atT = now
+		player:SetAttribute(BG.LaserAt, at)
+	end
+	return true
 end
 
 -- In the hand ----------------------------------------------------------------------------------------
@@ -974,6 +1226,11 @@ end
 --   night career brawlguns "fire <id> [seconds] [head]"   that gun held on the nearest stand-in where it
 --                                             stands, at its own pace from your head, for `seconds` (2):
 --                                             how far off it is, the shots, its health before and after
+--   night career brawlguns laser              the super laser (Shared's BRAWL_SUPER_LASER): its numbers, every
+--                                             beam that's on (whose, how long, where it starts and ends,
+--                                             what its end is on, who is in it, what it has taken), the
+--                                             last one that went off and why, and each player's two
+--                                             attributes (what every client draws from)
 --   night career brawlguns blast              the napalm minigun's blasts (Shared's NAPALM_MG_BLASTS): the
 --                                             sizes it takes from the launcher, its last blast (where, who
 --                                             it caught and how much of it), who's alight, and every fire
@@ -987,6 +1244,26 @@ end
 local function debugNumbers(): { string }
 	local out = {}
 	for _, row in ROWS do
+		if row.Beam then
+			table.insert(
+				out,
+				string.format(
+					"%s (%s): one beam while the button's held · range %d · winds up %.1fs · a tick every %.2fs "
+						.. "(%.0f a second) · %.1f studs round its line · through what's %.1f clear or more · off %.2fs "
+						.. "after the last click",
+					row.Id,
+					row.Title,
+					row.Range,
+					row.WindUp,
+					row.Tick,
+					1 / row.Tick,
+					row.Width,
+					row.SeeThrough,
+					row.Linger
+				)
+			)
+			continue
+		end
 		local per = math.max(1, row.Pellets or row.Bolts or 1)
 		table.insert(
 			out,
@@ -1259,7 +1536,11 @@ local function debugFire(player: Player, head: BasePart, words: { string }): any
 		end
 		RunService.Heartbeat:Wait()
 	end
-	-- (What's in the air when the firing stops still lands.)
+	-- (What's in the air when the firing stops still lands. A beam: off with the last click, as
+	-- its client's word that the button's up does.)
+	if row.Beam then
+		laserOff(player, "the debug command's time is up")
+	end
 	local tail = if row.Life then math.min(row.Life, away / math.max(row.Speed or 1, 1)) + 0.3 else 0.3
 	task.wait(tail)
 	return {
@@ -1352,6 +1633,62 @@ local function debugBlast(): any
 	}
 end
 
+local function debugLaser(): any
+	local row = BG.Row.BrawlLaser
+	if not row then
+		return "no super laser (Shared's BRAWL_SUPER_LASER is off)"
+	end
+	local function at(v: Vector3?): string
+		return if v then string.format("%.1f, %.1f, %.1f", v.X, v.Y, v.Z) else "?"
+	end
+	local now = os.clock()
+	local on = {}
+	for _, b in lasers do
+		local c = b.by.Character
+		local head = c and c:FindFirstChild("Head")
+		table.insert(on, {
+			Whose = if shown(b.as) then "a player's" else tostring(b.as),
+			OnFor = math.floor((now - b.since) * 100 + 0.5) / 100,
+			WoundUp = now - b.since >= row.WindUp,
+			From = at(if head and head:IsA("BasePart") then head.Position else b.from),
+			End = at(b.stop),
+			Length = math.floor(b.len * 10 + 0.5) / 10,
+			EndsOn = if b.on then b.on:GetFullName() else "nothing (its range, or not ticked yet)",
+			AimedBy = if b.at and now - b.atT <= AIM_OLD then "its client's point" else "the last click's look",
+			In = table.clone(b.touched),
+			Ticks = b.ticks,
+			Hits = b.hits,
+			Dealt = b.dealt,
+		})
+	end
+	local attrs = {}
+	for _, p in Players:GetPlayers() do
+		table.insert(
+			attrs,
+			string.format(
+				"a player: %s=%s %s=%s",
+				BG.LaserOn,
+				tostring(p:GetAttribute(BG.LaserOn)),
+				BG.LaserAt,
+				tostring(p:GetAttribute(BG.LaserAt))
+			)
+		)
+	end
+	return {
+		Range = row.Range,
+		WindUp = row.WindUp,
+		Tick = row.Tick,
+		ATick = B.Hit and B.Hit[row.Id],
+		ASecond = ((B.Hit and B.Hit[row.Id]) or 0) / row.Tick,
+		Width = row.Width,
+		SeeThrough = row.SeeThrough,
+		Linger = row.Linger,
+		On = on,
+		Last = lastLaser or "none yet",
+		Attributes = attrs,
+	}
+end
+
 function BrawlGuns.debug(d: { [string]: any })
 	if not RunService:IsStudio() then
 		return
@@ -1371,6 +1708,8 @@ function BrawlGuns.debug(d: { [string]: any })
 			return lastTrial or "no trial yet"
 		elseif cmd == "blast" then
 			return debugBlast()
+		elseif cmd == "laser" then
+			return debugLaser()
 		elseif cmd == "storm" or cmd == "trial" or cmd == "fire" then
 			local c = player.Character
 			local head = c and c:FindFirstChild("Head")
@@ -1419,6 +1758,7 @@ function BrawlGuns.debug(d: { [string]: any })
 			Novas = count(novas),
 			Patches = #patches,
 			Alight = count(burns),
+			Beams = count(lasers),
 			Stepping = stepConn ~= nil,
 			Fired = table.concat(fired, " · "),
 		}
