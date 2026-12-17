@@ -74,12 +74,15 @@
 --                           it's on for). The same beam, and now it is the gun's: every frame it
 --                           leaves the gun as you see it. YOUR OWN goes to what your crosshair is
 --                           on (the ground there, or its range), you tell the server where it's
---                           pointed ("Drive" { career = "BrawlGiant", at }), and it's drawn thin
---                           enough to see through (GIANT.mine): you look down it for five seconds
---                           and have to see what it's on. ANYBODY ELSE'S is swung to where the
---                           server has its far end (their attribute, Shared's GiantAt). It breathes
---                           while it's on, whoever's in it sparks, and it dies away at its time or
---                           at the server's word that it's off ("giantOff"). A FRESH PRESS of your
+--                           pointed ("Drive" { career = "BrawlGiant", at }), and by your eye (first
+--                           person and over the shoulder) it's drawn thin enough to see through
+--                           (GIANT.mine): you look down it for five seconds and have to see what
+--                           it's on. From the cinematic view's far lens it's whole, as anybody's
+--                           (`near`, asked every frame: the view key works while it's on).
+--                           ANYBODY ELSE'S is swung to where the server has its far end (their
+--                           attribute, Shared's GiantAt). It breathes while it's on, whoever's in
+--                           it sparks, and it dies away at its time or at the server's word that
+--                           it's off ("giantOff"). A FRESH PRESS of your
 --                           button while yours is on ends it: one made after the button has been
 --                           seen up since the beam came on (UI/Hotbar's isHeld, each frame), so
 --                           not the button still down from the charge; the server's told ({ stop =
@@ -2491,9 +2494,10 @@ local function onGiantLost(shooter: any)
 end
 
 -- A rig of the giant laser's as it's handed out to a beam held on (Shared's GIANT_SUSTAINED):
--- `mine`: your own, by your own aim: thin enough to see through, and no funnel (onGiant's).
-local function giantRigOn(r: any, mine: boolean)
-	local clear = if mine then GIANT.mine else GIANT.clear
+-- `thin`: your own, by your eye (first person and over the shoulder): thin enough to see through,
+-- and no funnel (onGiant's). Not in the cinematic view: whole there, as anybody's.
+local function giantRigOn(r: any, thin: boolean)
+	local clear = if thin then GIANT.mine else GIANT.clear
 	r.core.Transparency = clear.core
 	r.sheath.Transparency = clear.sheath
 	r.aura.Transparency = clear.aura
@@ -2504,7 +2508,7 @@ local function giantRigOn(r: any, mine: boolean)
 		p.Transparency = clear.pulse
 	end
 	for _, c in r.cone do
-		c.beam.Enabled = not mine
+		c.beam.Enabled = not thin
 	end
 	r.fromLight.Enabled = true
 end
@@ -2685,10 +2689,10 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any, seconds: a
 	if BG.GiantSustained and type(seconds) == "number" then
 		k.held, k.lasts = true, seconds
 		k.shooter = if theirs then shooter else nil
-		k.aimed = mine and not clone -- (yours: by your own aim, and thin enough to see through)
+		k.aimed = mine and not clone -- (yours: by your own aim; by your eye, thin enough to see through)
 		k.apex = apex
 		k.sentAt, k.sparkAt = -10, now
-		giantRigOn(r, k.aimed)
+		giantRigOn(r, k.aimed and near)
 	end
 	-- What never changes while it's out: where everything is.
 	r.from.WorldPosition = apex
@@ -2803,7 +2807,7 @@ local function giantPut(k: any)
 		h.part.CFrame = CFrame.new(k.mouth)
 	end
 	r.flow.Enabled = k.long > 0
-	local gun = if k.mine then AWAY else CFrame.new(k.apex)
+	local gun = if k.near then AWAY else CFrame.new(k.apex)
 	r.bulb.CFrame = gun
 	r.bloom.CFrame = gun
 	local ends = if k.ground then CFrame.new(k.to) else AWAY
@@ -2816,9 +2820,9 @@ local function giantPut(k: any)
 	end
 end
 
--- Your own held beam `k` (or your clone's copy of it), drawn: its white middle and the round head
--- on that brought down to GIANT.mine.thin of their width. You look down it: a bright thread where
--- your crosshair is, in a haze as wide as the beam is.
+-- Your own held beam `k` (or your clone's copy of it), drawn by your eye: its white middle and the
+-- round head on that brought down to GIANT.mine.thin of their width. You look down it: a bright
+-- thread where your crosshair is, in a haze as wide as the beam is.
 local function giantThin(k: any)
 	local r = k.rig
 	local thin = GIANT.mine.thin
@@ -2885,6 +2889,16 @@ local function giantHeld(s: any, k: any, dt: number, now: number)
 		live = false
 		shooter = nil
 	end
+	-- (Yours, and the view key pressed while it's on: by your eye it's thin and has no funnel; from
+	-- the cinematic view's far lens it's whole, as anybody's. onGiant's `near`, asked again.)
+	local byEye = k.mine and not farView()
+	if byEye ~= k.near then
+		k.near = byEye
+		giantRigOn(k.rig, k.aimed and byEye)
+		for _, t in rawget(k, "twins") or {} do
+			giantRigOn(t.rig, k.aimed and byEye)
+		end
+	end
 	if shooter and head and head:IsA("BasePart") then
 		local cam = workspace.CurrentCamera
 		k.apex = Gun.muzzleOf(shooter, row.Id) or head.Position
@@ -2923,7 +2937,7 @@ local function giantHeld(s: any, k: any, dt: number, now: number)
 		giantPut(k)
 	end
 	giantDraw(k, now)
-	if k.aimed then
+	if k.aimed and k.near then
 		giantThin(k)
 	end
 	if shooter then
@@ -2932,7 +2946,7 @@ local function giantHeld(s: any, k: any, dt: number, now: number)
 		local function make(): any?
 			local r = take(s, "giant")
 			if r then
-				giantRigOn(r, k.aimed)
+				giantRigOn(r, k.aimed and k.near)
 			end
 			return r
 		end
@@ -2949,7 +2963,7 @@ local function giantHeld(s: any, k: any, dt: number, now: number)
 			t.to, t.ground = giantReach(row, t.apex, t.way)
 			giantPut(t)
 			giantDraw(t, now)
-			if k.aimed then
+			if k.aimed and k.near then
 				giantThin(t)
 			end
 		end
