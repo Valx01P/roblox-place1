@@ -48,7 +48,8 @@ local BRAWL_SPIRAL_LASER = true
 -- 2026-12-17, the owner: "another cool weapon would be like a super gigantic laser, that you have
 -- to charge for 5 seconds and it releases a huge massive width / area lasers, and it can also
 -- destroy buidlings and whatever". An eighth gun, the brawl's alone and lent with the others by
--- the same rules (GIANT_ROW below): the button held for five seconds charges it, where everyone
+-- the same rules (GIANT_ROW below): the button held for ChargeUp seconds charges it (five as asked,
+-- two since the same day: "the giant should take 2 secs to charge"), where everyone
 -- can see and hear it coming, and then it lets go one beam thirty studs across and as long as the
 -- town along the aim, for a moment. Every rival inside it is hurt, through walls, and what the
 -- town is made of in its path is broken by the game's own ways of breaking it (server
@@ -492,7 +493,8 @@ if BRAWL_AIR_GUNS and BRAWL_GUN_RATE then
 end
 
 -- BRAWL_GIANT_LASER. ENERGY, one enormous beam after a long charge. (Here, after BRAWL_GUN_RATE's
--- overlay: nothing of this is a rate to be made faster. The five seconds are the owner's.)
+-- overlay: nothing of this is a rate to be made faster. The charge's seconds are the owner's:
+-- five at first, then "the giant should take 2 secs to charge, as well as the other gun".)
 -- The charge: the button held (its clicks, Cooldown apart, each checked by server/Gun.use) for
 -- ChargeUp seconds by the server's clock. Moving and flying go on as ever. Lose seconds with no
 -- click (the button let go, another weapon taken out, the fighter down) and the charge is lost,
@@ -526,16 +528,16 @@ local GIANT_ROW = {
 	Name = "GIANT",
 	Title = "Giant laser",
 	Icon = "🔷",
-	Description = "Hold the button five seconds to charge it, then one beam thirty studs across and as "
+	Description = "Hold the button two seconds to charge it, then one beam thirty studs across and as "
 		.. "long as the town: it goes through walls and wrecks what it passes through. Brawl only.",
-	Hint = "Hold click 5 seconds: one giant beam that wrecks buildings", -- (one line: 60 characters at the most)
+	Hint = "Hold click 2 seconds: one giant beam that wrecks buildings", -- (one line: 60 characters at the most)
 	Price = 0,
 	Only = "Career",
 	Unlimited = true,
 	Auto = true,
 	Cooldown = 0.1,
 	Range = 400,
-	ChargeUp = 5,
+	ChargeUp = 2, -- seconds the button's held (5 until 2026-12-17: the owner's "2 secs for both to charge")
 	Lose = 0.4,
 	Rest = 2,
 	Width = 15,

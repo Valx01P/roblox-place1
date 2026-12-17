@@ -67,7 +67,7 @@ local SKIP_EVERY = 0.25 -- s between looks at what a beam's clone's place is nev
 local REACH = 600 -- studs a wearer's line is followed for what it struck, for a row with no Range
 local TURN = math.cos(math.rad(C.Turn)) -- (shared BrawlClones' Turn, as a dot of two looks)
 -- The shots that leave later than the click (Career/Arsenal: a charge, the Tesla gun's hold;
--- Career/BrawlGuns' giant laser and Career/BrawlWeird's plasma bomb, five seconds of charge): each
+-- Career/BrawlGuns' giant laser and Career/BrawlWeird's plasma bomb, a charge held): each
 -- hands itself here as it leaves. And the orbital strike, which isn't copied.
 local LATER = { Tesla = true, Lance = true, Bomb = true, Orbit = true, BrawlGiant = true, BrawlPlasma = true }
 
