@@ -8613,3 +8613,26 @@ switch.
   above a level teal plate over the road with its ribbon back to the gun, and from the
   shooter's eyes a thin plate through the target's chest; two targets brought down and both
   kills counted. Console clean. Not seen: a rival above or below a disc missed, by ear.
+- **2026-12-17. The Thunderbolt fires three times as fast (`BOLT_RATE`).** The owner, of the
+  brawl's new guns: "also the fire rate of all those new weapons should be much higher", "like
+  the brawl mode weapons i mean". The lead's own change, since the branch that raises the
+  weird guns' rates was cut before this gun existed. A bolt every 0.12 s with the button held
+  (8.3 a second) where it was one every 0.35. The lead's call, as for the weird guns: what a
+  bolt takes is unchanged (30 of 300, once a shot), so held on someone it does three times
+  the harm a second. So that no more lightning is lit at once than was, a bolt is seen for
+  0.10 s (0.26 before) and is not struck a second time along a new path: the next bolt is its
+  flicker. The cracks are quieter and a thunder is heard at most every 0.33 s, as often as
+  the slower gun's. The switch is in `src/shared/BrawlBolt.luau`, its own commit: `false`
+  gives the 0.35 s gun exactly.
+  - Seen by the lead: 30 bolts in a hold of about 3.6 s with the real button; from outside,
+    green trunks and forks across the street; the stand-in and the three targets each brought
+    down. With the clone ring on, 192 bolts in a hold (64 clicks, three bolts each), the
+    clones' logged as theirs ("Target 1 −30 (270 → 240)"). Console clean.
+  - Measured on this Mac with four other Studio windows working, so only each run's own idle
+    is a fair comparison: one fighter firing 30.8 ms a frame against 28.0 to 29.0 idle; four
+    firing beside the camera 32.5 and 34.4; the ring's three 32.9 against 30.9. The server
+    0.46 ms a shot, 1.96 at the worst. The drawing pools are the slower gun's: with four
+    firing beside you 2 to 4 pieces in a hundred are not drawn, with the ring 6.
+  - Tried and dropped: a bolt seen for 0.15 s left one piece in seven undrawn with four
+    firing; pools twice the size drew them all but cost 9 to 11 ms a frame.
+  - Not tried: by ear (test windows are silent), a second real player, by day.
