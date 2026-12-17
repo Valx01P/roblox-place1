@@ -118,6 +118,31 @@ local MONSTER_MASK = true
 -- all. `false`: the skimmer's the hotbar item it was (sold with the gear, a "Bring tonight" box,
 -- held in your hand, a click runs a card), and the monster mask's square comes after it.
 local SKIMMER_PERK = true
+-- The nitro sneakers (2026-12-16, the owner: "add some sneakers that let you run super fast in
+-- the game and jump super fast, like pure nitrogen"). Gear like any other piece (a tool: bought
+-- once at the store, saved, kept for good, a "Bring tonight" box), worn on your feet whenever
+-- you bring them: no hotbar square, no key, nothing to switch on. While they're on you your
+-- legs are the nitrogen's, all night and with no clock on it: you run Tonic.Run times your
+-- running speed and jump Tonic.Jump studs (SNEAKERS and sneakersOn below; client Controls is
+-- the run and the jump, server Career/Body the landing).
+-- Only the legs. None of the rest of a breath: no pane broken by running at it, no round
+-- shrugged off, no harder bat, no heavy lifting, no wind saved (a run still spends stamina), no
+-- cold cast on the screen, and not its way with a fall (2.5 storeys free and half after): a
+-- landing from SNEAKERS.Free studs or less takes nothing, so their own jump never hurts on the
+-- flat, and anything higher takes all it would from anybody.
+-- With the Running shoes, the Spring heels and a breath of nitrogen it's the nitrogen's own
+-- rule, so never slower or lower than any one of them alone. The run: 36 studs/s bare; the
+-- shoes' first three levels are counted in and multiplied as a breath counts them (up to 44),
+-- and the levels past those add nothing to that (by themselves they top out at 36). The jump:
+-- 19 studs, the same as the heels' last level, which adds nothing. A breath on top changes
+-- neither number: it brings everything else it does. On the scooter the pace and the jump are
+-- the scooter's, as they are with the shoes and the heels. In a town brawl nobody has a pair
+-- (the line under the gear entry).
+-- The one switch. `false`: no sneakers: no gear entry (so nothing in the store and nothing a
+-- tester is handed) and nobody's legs any different. (A record that holds a pair keeps it: the
+-- row comes back with the switch. But a save made while it's off doesn't write it out again,
+-- as with any gear switched off: turn it off only before anyone has bought one, or for a test.)
+local NITRO_SNEAKERS = true
 
 -- The town brawl (2026-12-14, the owner: "also it'd be funny to add a pvp mode, where players can
 -- just fight each other on the town map", then "in pvp mode, each player will have access to all
@@ -1994,6 +2019,42 @@ if ARSENAL then
 		cap = ARSENAL_GRENADE.cap,
 	})
 end
+-- The nitro sneakers (NITRO_SNEAKERS, the top): what client Controls and server Career/Body go
+-- by. Worn whenever they're brought: nothing is switched and nothing is written but the gear's
+-- own attributes (CareerTool_NitroSneakers, CareerKit_NitroSneakers).
+local SNEAKERS = {
+	id = "NitroSneakers",
+	-- Studs a landing may be from and take nothing (server Career/Body). Their jump is Tonic.Jump,
+	-- 19, and a fall starts to count at a storey and a half, 16.5: without this every jump on
+	-- level ground would cost a point of health. Two storeys: the jump, and a kerb or a slope
+	-- under it. From there up the fall is anybody's (the most this forgives is 2 health).
+	Free = 22,
+}
+-- (In the store after the packs: the other things that get you about.)
+if NITRO_SNEAKERS then
+	local at = #GEAR
+	for i, g in GEAR do
+		if g.id == "Scooter" or g.id == "RotorPack" or g.id == "Jetpack" then
+			at = i
+		end
+	end
+	table.insert(GEAR, at + 1, {
+		-- (Worn, never held: no hotbar square. Shared.Economy's GEAR has its price and why.)
+		id = SNEAKERS.id,
+		kind = "tool",
+		name = "Nitro sneakers",
+		desc = "High-tops with a tank of pure nitrogen in each sole. Wear them and your legs are on "
+			.. "it all night: you run that fast and jump that high, with no breath to take and no "
+			.. "clock on it. Nothing to hold, nothing to press.",
+		price = 100000,
+	})
+	-- (Left at base in a town brawl, theirs or not, as BRAWL.Leave's own are: a brawl lends every
+	-- tool to everyone, and a pair can't be taken off, so every fighter would be on nitrogen from
+	-- the first second to the last. A breath of it is there for whoever wants that, and never
+	-- runs out. Take these two lines out and everyone fights in a pair.)
+	local left: { [string]: boolean } = BRAWL.Leave
+	left[SNEAKERS.id] = true
+end
 -- (Shared.Economy's prices over every row above, the packs' and the plasma grenades' too. With
 -- Economy.PRICES off nothing changes: each price is the one its row was written with.)
 Economy.gear(GEAR)
@@ -2089,6 +2150,11 @@ local function brings(player: Instance, gid: string): boolean
 		return true
 	end
 	return player:GetAttribute(kitAttr(gid)) ~= false and player:GetAttribute(outAttr(gid)) ~= true
+end
+
+-- The nitro sneakers are on `player`'s feet: theirs, and brought. Never with the switch off.
+local function sneakersOn(player: Instance): boolean
+	return NITRO_SNEAKERS and brings(player, SNEAKERS.id)
 end
 
 -- Its "Bring tonight" box is ticked (true or nil: brought).
@@ -2839,6 +2905,9 @@ return {
 	-- The monster mask (MASK above): nil with MONSTER_MASK off; maskOn: is it on their face.
 	Mask = if MONSTER_MASK then MASK else nil,
 	maskOn = maskOn,
+	-- The nitro sneakers (SNEAKERS above): nil with NITRO_SNEAKERS off; sneakersOn: on their feet.
+	Sneakers = if NITRO_SNEAKERS then SNEAKERS else nil,
+	sneakersOn = sneakersOn,
 	SkimmerPerk = SKIMMER_PERK, -- (the skimmer's an ability, run by standing still: server Career/Hacker)
 	fireReach = fireReach, -- (how far thrown fire may fly: the fireballs, the fire staff)
 	WallsStopHands = WALLS_STOP_HANDS, -- (a building between you and loot: no "E", no take, no grab)

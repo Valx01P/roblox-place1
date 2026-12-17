@@ -257,6 +257,14 @@ local GEAR: { [string]: number } = {
 	SpellBook = 18000, -- 1200
 	RotorPack = 60000, -- 3000 (the "helicopter backpack")
 	Jetpack = 130000, -- 6500
+	-- (2026-12-16, new: "add some sneakers that let you run super fast in the game and jump super
+	-- fast, like pure nitrogen"; its row's own price too. One buy is the top of both ladders,
+	-- Speed's 65,300 and Jump's 25,300 (90,600 together: 36 studs/s and 19 studs), and with the
+	-- shoes' first three levels (3,300) it runs at 44, which no ladder reaches: so more than the
+	-- two put together. The nitrogen it stands in for is 1,000 a breath of three minutes: a
+	-- hundred breaths. Under the jetpack's 120,000, which flies; four geared jobs. At 100,000
+	-- it's the top Robux price too.)
+	NitroSneakers = 100000,
 	ZipTie = 100, -- 50, five
 	SmokeBomb = 300, -- 100, two
 	Medkit = 300, -- 150, one

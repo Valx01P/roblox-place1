@@ -8,8 +8,9 @@
 --   down (a ladder, the lift over a sill: no more than its speed could have built), water, or
 --   while seated, riding, ragdolled, down, hidden, grabbed, anchored or in a cutscene. Under
 --   the nitrogen (CareerTonicUntil = the server time it wears off) nothing up to
---   TONIC_FREE storeys, half above. A fall that kills: DeathCause "Fell" (not Attacked: Round
---   gets them up at the safest spawn).
+--   TONIC_FREE storeys, half above. In the nitro sneakers (Shared.sneakersOn) nothing from
+--   Shared.Sneakers.Free studs or less, their own jump with a little over, and all of it above.
+--   A fall that kills: DeathCause "Fell" (not Attacked: Round gets them up at the safest spawn).
 --   Recovery (Shared "Regen"): after `after` s without losing health, `regen[level]` health a
 --   second, on top of the body's own; never the downed or the dead, and the wounded only once
 --   their wound is healing (Career/Wounds' WOUND_HEALS: the player attribute CareerHealing).
@@ -148,6 +149,11 @@ local function hurtFor(p: Player, storeys: number): number
 	local tonic = p:GetAttribute("CareerTonicUntil")
 	local dosed = typeof(tonic) == "number" and tonic > serverNow()
 	if dosed and storeys <= TONIC_FREE then
+		return 0
+	end
+	-- (The nitro sneakers: their own jump is over the storey and a half a fall counts from.)
+	local S = Shared.Sneakers
+	if S and Shared.sneakersOn(p) and storeys * STOREY <= S.Free then
 		return 0
 	end
 	local hp = 0

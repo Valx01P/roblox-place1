@@ -264,6 +264,9 @@ end
 -- at heavy level 1 (Heavy lifting 1, no tonic): HEAVY_WALK of your pace and no running; level 2:
 -- as you are. The tonic: running × Tonic.Run, jumps Tonic.Jump high, no wind lost, and a faint
 -- cold cast over everything while it lasts (fading out its last few seconds).
+-- The nitro sneakers (Shared.Nights.Career's NITRO_SNEAKERS, sneakersOn): the tonic's run and its
+-- jump for as long as they're on your feet, by the same sums, and nothing else of it: the wind's
+-- still spent, and there's no cast.
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local HEAVY_WALK = 0.6
 local TINT_FADE = 3 -- seconds before the tonic ends that its cast starts to go
@@ -271,16 +274,16 @@ local tonicTint: ColorCorrectionEffect? = nil
 local tintTween: Tween? = nil
 local tintOn = false
 
--- (burdened: slow and no running; tonic: on), on a Career job only.
-local function careerLegs(): (boolean, boolean)
+-- (burdened: slow and no running; tonic: on; sneakers: on your feet), on a Career job only.
+local function careerLegs(): (boolean, boolean, boolean)
 	if gs:GetAttribute("Mode") ~= "Career" or status() ~= "Alive" then
-		return false, false
+		return false, false, false
 	end
 	local tonic = CareerShared.tonicActive(player)
 	local burdened = player:GetAttribute("CarryingHeavy") == true
 		and gs:GetAttribute("CareerPhase") == "Heist"
 		and CareerShared.heavyLevel(player) < 2
-	return burdened, tonic
+	return burdened, tonic, CareerShared.sneakersOn(player)
 end
 
 local function setTint(on: boolean)
@@ -357,7 +360,7 @@ function Controls.init()
 		local snared = player:GetAttribute("Snared") == true
 		local limping = player:GetAttribute("Limping") == true
 		-- (Career: something heavy in both hands, the nitrogen: careerLegs above.)
-		local burdened, tonic = careerLegs()
+		local burdened, tonic, sneakers = careerLegs()
 		local untilT = player:GetAttribute("CareerTonicUntil")
 		setTint(tonic and typeof(untilT) == "number" and untilT - workspace:GetServerTimeNow() > TINT_FADE)
 		local wantSprint = sprintHeld
@@ -396,9 +399,10 @@ function Controls.init()
 			speed = Config.CrouchSpeed
 		elseif sprinting then
 			speed = Config.RunSpeed + runBonus
-			if tonic then
+			if tonic or sneakers then
 				-- (The nitrogen's × counts the shoes' first three levels, as it always did; shoes
-				-- past that run as fast as it by themselves, and it adds nothing to those.)
+				-- past that run as fast as it by themselves, and it adds nothing to those. The
+				-- nitro sneakers: the same sum, breath or no breath.)
 				local T = CareerShared.Tonic
 				speed = math.max(speed, (Config.RunSpeed + math.min(runBonus, T.Shoes or runBonus)) * T.Run)
 			end
@@ -426,8 +430,8 @@ function Controls.init()
 		local jumpUp = tonumber(player:GetAttribute("CareerJumpHeight")) or 0
 		if crouching or snared or Dodge.isRolling() then
 			h.JumpHeight = 0
-		elseif tonic then
-			-- (over an estate wall, up to a first-floor sill)
+		elseif tonic or sneakers then
+			-- (over an estate wall, up to a first-floor sill; the nitro sneakers: the same)
 			h.JumpHeight = math.max(CareerShared.Tonic.Jump, jumpUp)
 		else
 			h.JumpHeight = if status() == "Lobby" then 7.2 else math.max(4.5, jumpUp)

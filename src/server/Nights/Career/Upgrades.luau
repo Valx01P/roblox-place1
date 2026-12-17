@@ -839,6 +839,9 @@ function Upgrades.debug(d: { [string]: any })
 	-- `career legs [n | max | reset | speed=n | jump=n]`: the running shoes' and the spring heels'
 	-- levels (n: both, as far as each goes), put to work at once on a job night. Says where they
 	-- stand: the levels, and what the client's legs read.
+	-- `career legs sneakers` / `nosneakers`: a pair of the nitro sneakers (Shared's
+	-- NITRO_SNEAKERS), theirs and brought / not theirs. The line ends with whether they're on,
+	-- and the run and the jump client Controls comes to with everything counted.
 	d.legs = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or ""))
 		local id, lv = string.match(what, "^(%a+)=(%d+)$")
@@ -854,19 +857,44 @@ function Upgrades.debug(d: { [string]: any })
 				Game.Data.setCareerLevel(player, uid, math.clamp(tonumber(lv) or 0, 0, top))
 			end
 		end
+		local S = Shared.Sneakers
+		if S and what == "sneakers" then
+			Shared.give(player, S.id)
+			player:SetAttribute(Shared.kitAttr(S.id), true)
+		elseif S and what == "nosneakers" then
+			player:SetAttribute(Shared.toolAttr(S.id), nil)
+			player:SetAttribute(Shared.kitAttr(S.id), nil)
+		end
 		local gs = ReplicatedStorage:FindFirstChild("GameState")
 		if what ~= "" and gs and gs:GetAttribute("Mode") == "Career" then
 			Upgrades.apply(player)
 		end
+		-- (The sums client Controls does: the nitrogen's, with a breath on or the sneakers.)
+		local T = Shared.Tonic
+		local runBonus = tonumber(player:GetAttribute("RunBonus")) or 0
+		local jumpUp = tonumber(player:GetAttribute("CareerJumpHeight")) or 0
+		local worn = Shared.sneakersOn(player)
+		local run, jump = Config.RunSpeed + runBonus, math.max(4.5, jumpUp)
+		if worn or Shared.tonicActive(player) then
+			run = math.max(run, (Config.RunSpeed + math.min(runBonus, T.Shoes or runBonus)) * T.Run)
+			jump = math.max(T.Jump, jumpUp)
+		end
 		return string.format(
-			"legs: Speed %d/%d (walk +%s, run +%s) · Jump %d/%d (jump height %s)",
+			"legs: Speed %d/%d (walk +%s, run +%s) · Jump %d/%d (jump height %s) · nitro sneakers %s · a run %.1f studs/s, a jump %.1f studs",
 			Upgrades.level(player, "Speed"),
 			#byId.Speed.prices,
 			tostring(player:GetAttribute("WalkBonus") or 0),
 			tostring(player:GetAttribute("RunBonus") or 0),
 			Upgrades.level(player, "Jump"),
 			#byId.Jump.prices,
-			tostring(player:GetAttribute("CareerJumpHeight") or "plain")
+			tostring(player:GetAttribute("CareerJumpHeight") or "plain"),
+			if not S
+				then "switched off"
+				elseif worn then "on"
+				elseif Shared.owns(player, S.id) then "left at base"
+				else "not theirs",
+			run,
+			jump
 		)
 	end
 	-- `career econ [...]`: the economy (Shared.Economy; Config's testing switches), to see and to try.
