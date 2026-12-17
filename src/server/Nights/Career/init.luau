@@ -139,6 +139,11 @@ if Shared.Brawl then
 end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
+	-- (The brawl's turrets, Shared.BrawlTurrets' BRAWL_TURRETS, 2026-12-16. Listed only while both
+	-- are on, and after Brawl, which it hangs its own on.)
+	if require(ReplicatedStorage.Shared.BrawlTurrets).On then
+		table.insert(PARTS, "Turrets")
+	end
 end
 -- (The brawl's own guns, Shared.CareerBrawlGuns' BRAWL_AIR_GUNS, 2026-12-16. Listed only while
 -- they're on and there's a brawl to have them in; after Brawl, whose fighters they're lent to.)

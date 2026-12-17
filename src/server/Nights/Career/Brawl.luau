@@ -84,6 +84,12 @@ local Harm = require(ServerScriptService.Server.Harm) -- (a fighter's own blast:
 
 local Brawl = {}
 
+-- What stands in the fight and isn't a fighter (a turret: Career/Turrets sets this at its init;
+-- nil without it, BRAWL_TURRETS off): is(x) the thing a model is, list(by) every one that isn't
+-- `by`'s as Brawl.rivals lists a fighter, hurt(thing, amount, by, weapon), fires(weapon) whether
+-- that's one's own fire, own(owner) the models of `owner`'s.
+Brawl.things = nil :: any
+
 local B: any = Shared.Brawl or {} -- (nil with PVP off: this module isn't loaded then)
 local HIT: { [string]: number } = B.Hit or {}
 local BLAST: { [string]: any } = B.Blast or {}
@@ -475,6 +481,10 @@ local function others(f: Fighter?): { Vector3 }
 			end
 		end
 	end
+	-- (...and where a rival's turrets hang, Career/Turrets: nobody stands up in their sights.)
+	for _, t in if Brawl.things then Brawl.things.list(f) else {} do
+		table.insert(list, t.root.Position)
+	end
 	return list
 end
 
@@ -618,18 +628,25 @@ end
 -- The one way in: `amount` off `victim`'s health, `by`'s doing. True if it landed.
 function Brawl.hurt(victim: any, amount: number, by: any?, weapon: string?): boolean
 	local f = find(victim)
-	if not on or over or not f or not (amount > 0) then
+	local things = Brawl.things
+	local thing = if things and not f then things.is(victim) else nil -- (a turret, Career/Turrets)
+	if not on or over or not (f or thing) or not (amount > 0) then
 		return false
 	end
 	local a = if by then find(by) else nil
-	if a == f and Harm.spares(f.key, f.key) then
+	if f and a == f and Harm.spares(f.key, f.key) then
 		return false -- (their own doing, server/Harm's BRAWL_SPARES_OWN: nothing to them)
 	end
-	if a and a.down then
+	-- (A turret's own fire lands whatever's become of whoever dropped it, and isn't them attacking.)
+	local fired = things ~= nil and things.fires(weapon)
+	if a and a.down and not fired then
 		return false -- (nothing a fallen fighter does lands)
 	end
-	if a and a ~= f and a.shield > 0 then
+	if a and a ~= f and a.shield > 0 and not fired then
 		protect(a, false) -- (you attacked: your own protection's over)
+	end
+	if not f then
+		return things.hurt(thing, amount, by, weapon) -- (its own health: Career/Turrets keeps it)
 	end
 	if f.down or f.shield > 0 then
 		return false
@@ -658,6 +675,11 @@ function Brawl.on(): boolean
 	return on
 end
 
+-- On, and not won yet (Career/Turrets: the turrets go as the last kill lands).
+function Brawl.live(): boolean
+	return on and not over
+end
+
 -- `player` attacked (server/Gun.use: a gun fired): the protection they came back with is over.
 function Brawl.attacked(player: Player)
 	local f = fighters[player]
@@ -682,9 +704,11 @@ end
 function Brawl.shot(by: Player, hit: any, gun: any, headshot: (Model, BasePart, Vector3) -> boolean): string
 	local f = find(hit.who)
 	local c = if f then body(f) else nil
-	if f and c and f ~= fighters[by] then
+	-- (A turret, Career/Turrets: a round's share off it as off a body; it has no head.)
+	local thing = not f and Brawl.things ~= nil and Brawl.things.is(hit.who) ~= nil
+	if (f and c and f ~= fighters[by]) or thing then
 		local amount = HIT[gun.Id] or (tonumber(gun.Damage) or 1) * 10
-		if typeof(hit.part) == "Instance" and hit.part.Parent and headshot(c, hit.part, hit.position) then
+		if c and typeof(hit.part) == "Instance" and hit.part.Parent and headshot(c, hit.part, hit.position) then
 			amount *= B.Head
 		end
 		-- (What a shot breaks into, Shared's ARSENAL_SPLIT: a fragment's row is its parent's with
@@ -696,7 +720,7 @@ function Brawl.shot(by: Player, hit: any, gun: any, headshot: (Model, BasePart, 
 		if gun.Quick then
 			amount *= B.Tap or 0.5
 		end
-		hurt(f, math.max(1, math.floor(amount + 0.5)), by, gun.Id)
+		hurt(f or hit.who, math.max(1, math.floor(amount + 0.5)), by, gun.Id)
 	end
 	return "Body"
 end
@@ -717,6 +741,10 @@ function Brawl.rivals(by: any?): { { who: Instance, model: Model, root: BasePart
 			end
 		end
 	end
+	-- (...and every turret that isn't theirs, Career/Turrets: fire, a burst and a swing reach it.)
+	for _, t in if Brawl.things then Brawl.things.list(a or by) else {} do
+		table.insert(list, t)
+	end
 	return list
 end
 
@@ -724,6 +752,9 @@ end
 function Brawl.hit(by: any?, who: any, weapon: string, scale: number?): boolean
 	local f = find(who)
 	local amount = HIT[weapon]
+	if not f and amount and Brawl.things and Brawl.things.is(who) then
+		return hurt(who, amount * (scale or 1), by, weapon) -- (a turret, Career/Turrets)
+	end
 	if not f or not amount then
 		return false
 	end
@@ -789,6 +820,15 @@ function Brawl.blast(by: any?, pos: Vector3, radius: number, opts: { [string]: a
 			amount *= BLAST.Wall or 0.4
 		end
 		hurt(f, math.floor(amount + 0.5), by, key)
+	end
+	-- (And every turret that isn't theirs, Career/Turrets: the same shares, the same wall.)
+	for _, t in if Brawl.things then Brawl.things.list(a or by) else {} do
+		local d = (t.root.Position - pos).Magnitude
+		if d <= radius then
+			local k = math.clamp((d - core) / math.max(radius - core, 0.1), 0, 1)
+			local wall = if d > core and walled(pos, t.root.Position) then BLAST.Wall or 0.4 else 1
+			hurt(t.who, math.floor((row[1] + (row[2] - row[1]) * k) * wall + 0.5), by, key)
+		end
 	end
 	return true
 end

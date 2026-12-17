@@ -1210,6 +1210,11 @@ local function cast(shooter: Player, from: Vector3, reach: Vector3, opts: CastOp
 			table.insert(ignore, x)
 		end
 	end
+	-- (...and the shooter's own turrets there, Career/Turrets, are no wall to their rounds.)
+	local things = Game.Brawl and Game.Brawl.things
+	for _, x in if things then things.own(shooter) else {} do
+		table.insert(ignore, x)
+	end
 	local npcs = if Game.Bystanders then Game.Bystanders.shootable() else {} -- (down ones too)
 	for _ = 1, (opts and opts.passes) or 12 do
 		castParams.FilterDescendantsInstances = ignore

@@ -1766,6 +1766,16 @@ for _, gun in require(script.Parent.CareerBrawlGuns).Rows do
 	end
 end
 
+-- The town brawl's turrets (Shared.BrawlTurrets, 2026-12-16): four squares on a fighter's hotbar,
+-- last in it, on nobody else and never saved. None with BRAWL_TURRETS off (its lists are empty).
+do
+	local BrawlTurrets = require(script.Parent.BrawlTurrets)
+	for _, id in BrawlTurrets.ItemOrder do
+		Config.Items[id] = BrawlTurrets.Items[id]
+		table.insert(Config.ItemOrder, id)
+	end
+end
+
 -- The economy (Shared.Economy, 2026-12-14) ---------------------------------------------------------
 -- Its prices over the game's own, now that every gun is in (a night's too): each gun's and each
 -- gun light's Price, each prank's Packs. Every row keeps its old number as `Was`. Economy.PRICES
