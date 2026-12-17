@@ -78,13 +78,13 @@ if R.On then
 			Icon = "🧹",
 			Name = "BROOM",
 			OnName = "ON BROOM",
-			Hint = "Its square: on and off · fly where you look · Space up · C down · Sprint: faster · E: off",
+			Hint = "Its square: on, off · Space up · C down · Shift: faster · E: off",
 		},
 		Carpet = {
 			Icon = "🟥",
 			Name = "CARPET",
 			OnName = "ON CARPET",
-			Hint = "Its square: on and off · fly where you look · Space up · C down · Sprint: faster · E: off",
+			Hint = "Its square: on, off · Space up · C down · Shift: faster · E: off",
 		},
 	}
 	local at = 0

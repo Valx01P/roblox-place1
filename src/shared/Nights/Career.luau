@@ -42,7 +42,9 @@ local SCOOTER_TRICK_CHAIN = true
 -- BOOST_TOP), and the words on the hotbar below say so. `false`: 50 at the most and Shift only
 -- drifts, as it was.
 local SCOOTER_BOOST = true
-local SCOOTER_SHIFT = if SCOOTER_BOOST then "Shift: faster, in a turn a drift" else "Shift drift"
+-- (2026-12-17, the owner: "the instruction text should always be one line": the scooter's line
+-- on the screen is its first keys only; the tricks are in the list of keys while you ride.)
+local SCOOTER_SHIFT = if SCOOTER_BOOST then "Shift: faster" else "Shift: drift"
 -- The scooter at base camp (2026-12-15, the owner: "also you should be able to use your scooter at
 -- base camp"). Ridden round the yard as on a job: the same square, the same click, the same jumps
 -- and tricks. There a throw takes no health, nobody ridden into is knocked down and nothing hears
@@ -62,7 +64,6 @@ local SCOOTER_AT_BASE = true
 -- steering, the lit square and the pose; client Avatar.rideGun: the arms). The one switch.
 -- `false`: as it was, anything but the scooter in your hand folds it under you.
 local SCOOTER_GUNS = true
-local SCOOTER_GUN_HINT = if SCOOTER_GUNS then " · guns shoot from it" else ""
 local SCOOTER_GUN_DESC = if SCOOTER_GUNS then ", and your guns shoot from it" else ""
 
 -- The rotor pack (2026-12-14, the owner: "also another cool thing the player might buy, like the
@@ -1147,7 +1148,7 @@ local ORBIT_ROW = {
 		Economy.Orbit.ComesWith,
 		Economy.Orbit.Carry
 	),
-	Hint = string.format("Aim: the line is where it lands · Click: call it · %d seconds · get clear", ORBIT.Delay),
+	Hint = string.format("Aim: the line is where it lands · Click: call it · %d s · get clear", ORBIT.Delay),
 	Price = Economy.Orbit.Controller,
 	Only = "Career",
 	Rounds = Economy.Orbit.ComesWith,
@@ -1912,7 +1913,7 @@ if PACKS.RotorPack then
 		Icon = "🚁",
 		Name = "ROTOR PACK",
 		OnName = "ROTOR ON", -- (its square's label while it's on: UI/Hotbar)
-		Hint = "Its square, or J: on and off · fly where you look · Space up · C down",
+		Hint = "Its square or J: on, off · fly where you look · Space up · C down",
 	})
 end
 if PACKS.Jetpack then
@@ -1930,7 +1931,7 @@ if PACKS.Jetpack then
 		Icon = "🚀",
 		Name = "JETPACK",
 		OnName = "JET ON",
-		Hint = "Its square, or J: on and off · fly where you look · Space up · C down · Sprint: rockets",
+		Hint = "Its square or J: on, off · Space up · C down · Shift: rockets",
 	})
 end
 -- The monster mask (MONSTER_MASK, the top): what server and client Career/Mask go by. Worn as a
@@ -1968,7 +1969,7 @@ if MONSTER_MASK then
 		Icon = "🎭",
 		Name = "MASK",
 		OnName = "MASK ON", -- (its square's label while it's on your face: UI/Hotbar)
-		Hint = "Its square: on and off · while it's on, what's out in the dark lets you be till you hurt it",
+		Hint = "Its square: on, off · the dark lets you be till you hurt it",
 	})
 end
 -- (ARSENAL: the plasma grenade's hotbar entry, after everything else of the night's.)
@@ -1977,7 +1978,7 @@ local function arsenalItems(items: { [string]: any }): { [string]: any }
 		items[ARSENAL_GRENADE.item] = {
 			Icon = "🟢",
 			Name = "PLASMA",
-			Hint = "Hold click: aim · let go: throw · twice a grenade's blast: throw it far",
+			Hint = "Hold click: aim · let go: throw · a big blast: throw it far",
 			Attr = "CareerCount_" .. ARSENAL_GRENADE.id,
 			Only = "Career",
 			Use = true,
@@ -2826,7 +2827,7 @@ return {
 		CareerMedkit = {
 			Icon = "🩹",
 			Name = "MEDKIT",
-			Hint = "Click: patch yourself up when you're hit · hold E on a downed friend",
+			Hint = "Click: patch yourself up · hold E on a downed friend",
 			Attr = "CareerCount_Medkit",
 			Only = "Career",
 			Use = true,
@@ -2844,7 +2845,7 @@ return {
 		CareerOxygen = {
 			Icon = "🫁",
 			Name = "OXYGEN",
-			Hint = "Click: the mask on, a breath · then fly where you look · click: fire",
+			Hint = "Click: mask on, a breath · fly where you look · click: fire",
 			Attr = "CareerCount_Oxygen",
 			Only = "Career",
 			Use = true,
@@ -2863,21 +2864,7 @@ return {
 		CareerScooter = {
 			Icon = "🛴",
 			Name = "SCOOTER",
-			Hint = if SCOOTER_TRICKS_SIMPLE and SCOOTER_TRICK_CHAIN
-				then "Click: ride · again: fold it · Space: jump, in the air: spin or backflip, again: the other · mid-trick you bounce off walls · "
-					.. SCOOTER_SHIFT
-					.. " · F light"
-					.. SCOOTER_GUN_HINT
-				elseif
-					SCOOTER_TRICKS_SIMPLE
-				then "Click: ride · again: fold it · Space: jump, in the air: spin (off a height: a backflip first) · mid-trick you bounce off walls · "
-					.. SCOOTER_SHIFT
-					.. " · F light"
-					.. SCOOTER_GUN_HINT
-				else "Click: ride · again: fold it · Space: jump, in the air: spin · Q spin, Z whip, R flip · mid-trick you bounce off walls · "
-					.. SCOOTER_SHIFT
-					.. " · F light"
-					.. SCOOTER_GUN_HINT,
+			Hint = "Click: ride · again: fold it · Space: jump · " .. SCOOTER_SHIFT .. " · F: light",
 			Attr = "CareerTool_Scooter",
 			Kit = "CareerKit_Scooter",
 			Only = "Career",
@@ -2904,7 +2891,7 @@ return {
 			then {
 				Icon = "🔑",
 				Name = "HELI KEY",
-				Hint = "The police helicopter's, up on the station's roof · E at its door",
+				Hint = "The police helicopter's, on the station's roof · E at its door",
 				Only = "Career",
 			}
 			else nil,

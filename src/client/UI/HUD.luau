@@ -34,6 +34,7 @@ local staminaShown = 0
 local lastRun = 0
 local windHint: TextLabel
 local carryLabel: TextLabel
+local itemLine: TextLabel -- (HINT_OVER_BAR: what's in your hand, its one line over the hotbar)
 local coinLabel: TextLabel
 local notifyHolder: Frame
 local feedHolder: Frame
@@ -51,6 +52,34 @@ local healthLabel: TextLabel
 local METER = Color3.fromRGB(214, 204, 184)
 local QUIET = Color3.fromRGB(150, 144, 136)
 local QUIET_WARN = Color3.fromRGB(196, 120, 100)
+
+-- Where the line about what's in your hand stands (2026-12-17, the owner: "when i click turret,
+-- it gives me some instruction text, other items do that too, like the scooter, i dont really
+-- like where that instruction text appears, it should appear just above the main inventory ui,
+-- and the instruction text should always be one line for every weapon").
+-- true: one line just over the hotbar, in its middle; never wrapped (the letters come down from
+-- Most px to Least to fit a narrow screen, then it's cut short). A click with something that has
+-- no use of its own lights that line a moment (`HUD.hintPulse`) and puts no second copy of it
+-- in the middle of the screen. The line of what you're doing (crouching, hidden) stands over it.
+-- The light's own word (its key, a low or dead battery, winding) is that same line, said ahead
+-- of the thing in your hand: it used to float over a full hotbar's left end.
+-- false: beside the charge meter in the bottom left corner (lifted over a full hotbar's left
+-- end), and the click's notice, as they were.
+local HINT_OVER_BAR = true
+local ITEM_LINE = {
+	Tall = 18, -- px, the line's box
+	Most = 15, -- px, its letters...
+	Least = 9, -- ...and the least they come down to
+	Wide = 680, -- px across at the most (and never wider than the screen less Side each side)
+	Side = 24,
+	Gap = 6, -- px between it and the hotbar's top
+	Lit = 1.4, -- seconds a click lights it
+	Color = Color3.fromRGB(206, 199, 188), -- (the list of keys' own grey: read over the world)
+	LitColor = Color3.fromRGB(255, 210, 140),
+	WarnColor = Color3.fromRGB(232, 150, 124), -- (the charge meter's warning, a little brighter)
+}
+local itemLit = 0 -- os.clock() the line is lit until
+local itemFit = { text = "", wide = 0 } -- what its letters were last sized for
 
 -- The health bar (2026-12-15, the owner: "i thought the hearts were the hp, as i dont see a
 -- healthbar for us, in any case i was referring to give us a hugge healthbar so i dont die
@@ -312,6 +341,25 @@ local function build()
 	end
 	windHint = quiet(0)
 	carryLabel = quiet(-18)
+	itemLine = Theme.new("TextLabel", {
+		Name = "ItemLine",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -84),
+		Size = UDim2.fromOffset(ITEM_LINE.Wide, ITEM_LINE.Tall),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamMedium,
+		TextSize = ITEM_LINE.Most,
+		TextColor3 = ITEM_LINE.Color,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextStrokeTransparency = 0.5, -- (it stands over the world)
+		TextWrapped = false,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		Text = "",
+		Visible = false,
+		Parent = gui,
+	})
 
 	-- Coins (top right).
 	local coinPanel = Theme.panel({
@@ -478,6 +526,17 @@ local function hearts(left: number, max: number): string
 		string.rep("♡", HEARTS_SHOWN - full),
 		if left > full then string.format("<font color='#c8483f'> +%dx</font>", left - full) else ""
 	)
+end
+
+-- A click with what's in your hand that has no use of its own: its line over the hotbar is lit a
+-- moment. false: there's no such line showing (HINT_OVER_BAR off, or nothing to say), and the
+-- asker (UI/Hotbar) puts its notice up as it always did.
+function HUD.hintPulse(): boolean
+	if not HINT_OVER_BAR or not itemLine or not itemLine.Visible then
+		return false
+	end
+	itemLit = os.clock() + ITEM_LINE.Lit
+	return true
 end
 
 function HUD.notify(text: string, color: Color3?, seconds: number?)
@@ -1238,18 +1297,21 @@ function HUD.init(
 		staminaFill.BackgroundTransparency = 1 - 0.7 * staminaShown
 		staminaFill.Size = UDim2.fromScale(math.clamp(getStamina(), 0, 1), 1)
 		windHint.TextColor3 = if battery < 25 then QUIET_WARN else QUIET
+		-- (What the light has to say: by the charge meter, or with HINT_OVER_BAR on the one line
+		-- over the hotbar, ahead of what's in your hand.)
+		local lightLine = ""
 		if winding then
-			windHint.Text = "Winding... (makes noise!)"
+			lightLine = "Winding... (makes noise!)"
 		elseif battery <= 0 then
-			windHint.Text = if night.WindEnabled == false
+			lightLine = if night.WindEnabled == false
 				then "Battery dead. Find batteries."
 				else "Battery dead! Hold B to wind it up"
 		elseif battery < 25 then
-			windHint.Text = if night.WindEnabled == false then "Battery low..." else "Battery low. Hold B to wind"
+			lightLine = if night.WindEnabled == false then "Battery low..." else "Battery low. Hold B to wind"
 		else
 			-- (Nothing for a weapon in hand, 2026-12-13: picking one puts no words on the screen.)
 			local held = player:GetAttribute("Equipped") or "Flashlight"
-			windHint.Text = if player:GetAttribute("FlashlightOn")
+			lightLine = if player:GetAttribute("FlashlightOn")
 					or (Config.isWeapon(held) and held ~= Config.Hands) -- (empty hands: the headlamp's hint still)
 					or not Config.lightSource(player, held)
 					or player:GetAttribute("FreeCarSeat") == 1 -- (driving: the headlights, not your torch)
@@ -1260,16 +1322,18 @@ function HUD.init(
 				elseif Config.headlamp(player, held) then "F: headlamp on"
 				else "F: gun light on"
 		end
+		windHint.Text = if HINT_OVER_BAR then "" else lightLine
 		-- Carried items show on the hotbar now; this line just explains the one in your hand. Not a
 		-- weapon, though: a gun, the bat or the axe in hand says nothing (its square, the store and
 		-- the inventory card have the keys).
 		local equipped = player:GetAttribute("Equipped") or "Flashlight"
 		local info = Config.Items[equipped]
-		carryLabel.Text = if info
+		local carried = if info
 				and equipped ~= "Flashlight"
 				and not Config.isWeapon(equipped)
 			then info.Icon .. " " .. info.Hint
 			else ""
+		carryLabel.Text = if HINT_OVER_BAR then "" else carried
 		-- A full hotbar (ten squares and the page chip, or a narrow screen) reaches these two lines
 		-- and covered them: when it would, they sit just over its top instead, from its left edge
 		-- (clear of the hearts).
@@ -1300,6 +1364,47 @@ function HUD.init(
 		if windHint.Position.X.Offset ~= hintX or windHint.Position.Y.Offset ~= -lift then
 			windHint.Position = UDim2.new(0, hintX, 1, -lift)
 			carryLabel.Position = UDim2.new(0, hintX, 1, -18 - lift)
+		end
+		-- What's in your hand, its one line just over the hotbar (HINT_OVER_BAR). The light's own
+		-- word (its key, a low battery) is said there too, and first: it's the shorter-lived one.
+		local warned = lightLine ~= "" and battery < 25
+		local line = if lightLine ~= "" then lightLine else carried
+		local lined = HINT_OVER_BAR and line ~= "" and statusPanel.Visible
+		if itemLine.Visible ~= lined then
+			itemLine.Visible = lined
+		end
+		if lined then
+			local origin = gui.AbsolutePosition
+			local wide = math.max(120, math.min(ITEM_LINE.Wide, gui.AbsoluteSize.X - ITEM_LINE.Side * 2))
+			local x, y = gui.AbsoluteSize.X / 2, gui.AbsoluteSize.Y - 84
+			if hotbar and hotbar:IsA("GuiObject") and hotbar.Visible and hotbar.AbsoluteSize.X > 0 then
+				x = hotbar.AbsolutePosition.X - origin.X + hotbar.AbsoluteSize.X / 2
+				y = hotbar.AbsolutePosition.Y - origin.Y - ITEM_LINE.Gap
+			end
+			-- (Kept on the screen, whatever the hotbar's place.)
+			x = math.clamp(x, wide / 2 + ITEM_LINE.Side, gui.AbsoluteSize.X - wide / 2 - ITEM_LINE.Side)
+			x, y = math.floor(x + 0.5), math.floor(y + 0.5)
+			if itemLine.Position.X.Offset ~= x or itemLine.Position.Y.Offset ~= y then
+				itemLine.Position = UDim2.fromOffset(x, y)
+			end
+			if itemFit.text ~= line or itemFit.wide ~= wide then
+				-- (One line, always: the letters come down until it fits, and then it's cut.)
+				itemFit.text, itemFit.wide = line, wide
+				local size = ITEM_LINE.Most
+				while
+					size > ITEM_LINE.Least
+					and TextService:GetTextSize(line, size, itemLine.Font, Vector2.new(4000, 100)).X > wide
+				do
+					size -= 1
+				end
+				itemLine.Size = UDim2.fromOffset(wide, ITEM_LINE.Tall)
+				itemLine.TextSize = size
+				itemLine.Text = line
+			end
+			itemLine.TextColor3 = if warned
+				then ITEM_LINE.WarnColor
+				elseif os.clock() < itemLit then ITEM_LINE.LitColor
+				else ITEM_LINE.Color
 		end
 
 		-- The health bar (HEALTH_BAR): the body's health while you're up in Career.
@@ -1361,6 +1466,12 @@ function HUD.init(
 		end
 
 		-- (In a vent client/Crawl shows its own line: W / S crawl · E climb out.)
+		-- (With what's in your hand saying its line over the hotbar, HINT_OVER_BAR, this one
+		-- stands over that.)
+		local hintY = if itemLine.Visible then -90 - ITEM_LINE.Tall - 2 else -90
+		if hint.Position.Y.Offset ~= hintY then
+			hint.Position = UDim2.new(0.5, 0, 1, hintY)
+		end
 		local crawling = player:GetAttribute("Crawling") ~= nil
 		if player:GetAttribute("Hidden") and not crawling then
 			hint.Text = "HIDDEN. Stay quiet... (E / Space to leave)"

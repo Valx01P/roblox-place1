@@ -712,7 +712,11 @@ local function attempt(how: string)
 		Net.Request:FireServer("Use", cam and cam.CFrame.LookVector)
 	elseif info and fresh and not Config.isWeapon(item) then
 		-- (Never for a weapon: picking one up or clicking with it puts no words on the screen.)
-		deps.HUD.notify(info.Icon .. " " .. info.Hint, Color3.fromRGB(255, 210, 140))
+		-- (2026-12-17: its line stands over the hotbar already, UI/HUD's HINT_OVER_BAR: the click
+		-- lights that. With no such line showing, the notice, as it was.)
+		if not (typeof(deps.HUD.hintPulse) == "function" and deps.HUD.hintPulse()) then
+			deps.HUD.notify(info.Icon .. " " .. info.Hint, Color3.fromRGB(255, 210, 140))
+		end
 	end
 end
 

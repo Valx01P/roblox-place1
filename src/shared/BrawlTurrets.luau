@@ -163,22 +163,22 @@ local Items: { [string]: any } = {
 	BrawlTurretLaser = {
 		Icon = "🔴",
 		Name = "T-LASER",
-		Hint = "Click: a laser turret, where you are · a beam that tracks, and burns hotter the longer it's on you",
+		Hint = "Click: drop a laser turret · its beam burns hotter as it holds",
 	},
 	BrawlTurretGun = {
 		Icon = "🟡",
 		Name = "T-GUN",
-		Hint = "Click: a machine gun turret, where you are · a fast stream of tracers",
+		Hint = "Click: drop a machine gun turret · a fast stream of tracers",
 	},
 	BrawlTurretPlasma = {
 		Icon = "🟢",
 		Name = "T-PLASMA",
-		Hint = "Click: a plasma scatter turret, where you are · bursts of bolts fanned across the sky",
+		Hint = "Click: drop a plasma turret · bolts fanned across the sky",
 	},
 	BrawlTurretFire = {
 		Icon = "🟠",
 		Name = "T-FIRE",
-		Hint = "Click: a fire turret, where you are · a long jet of flame at whoever comes near",
+		Hint = "Click: drop a fire turret · a jet of flame at whoever comes near",
 	},
 }
 local ItemOrder: { string } = {}

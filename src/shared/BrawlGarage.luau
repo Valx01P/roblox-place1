@@ -94,19 +94,19 @@ if G.On then
 			Icon = "🚗",
 			Name = "CAR",
 			OnName = "CAR · OUT",
-			Hint = "Its square: a car in front of you · again: it comes to you · E at a door: in",
+			Hint = "Its square: a car · again: it comes to you · E at a door: in",
 		},
 		Moped = {
 			Icon = "🛵",
 			Name = "MOPED",
 			OnName = "MOPED · OUT",
-			Hint = "Its square: a moped in front of you · again: it comes to you · E: ride",
+			Hint = "Its square: a moped · again: it comes to you · E: ride",
 		},
 		Heli = {
 			Icon = "🚁",
 			Name = "HELI",
 			OnName = "HELI · OUT",
-			Hint = "Its square: an attack helicopter beside you · again: it comes to you · click: guns · R: rocket",
+			Hint = "Its square: a helicopter · again: it comes · click: guns · R: rocket",
 		},
 	}
 	local at = 0
