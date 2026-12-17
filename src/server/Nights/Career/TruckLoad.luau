@@ -152,11 +152,12 @@ function TruckLoad.lying(): { Model }
 end
 
 -- What Storage holds for the truck with no place in the box (Shared.CareerHaul's DROP_OFF: a
--- trunk the bay emptied into it, not stood yet or with no room in the stack), less any dropped
--- gear among it (never the haul's: Storage.settleGear's).
+-- trunk the bay emptied into it, not stood yet or with no room in the stack; its DROP_BOXES: what
+-- the town's drop boxes took, the same), less any dropped gear among it (never the haul's:
+-- Storage.settleGear's).
 local function stowed(): { any }
 	local list = {}
-	if Haul.DROP_OFF and heist() and typeof(K.Storage.stowed) == "function" then
+	if (Haul.DROP_OFF or Haul.DROP_BOXES) and heist() and typeof(K.Storage.stowed) == "function" then
 		for _, e in K.Storage.stowed() do
 			if e.gear == nil then
 				table.insert(list, e)
@@ -597,7 +598,7 @@ end
 -- while it runs: one worker. It stops by itself when the job's over; what it hasn't stood by then
 -- is still Storage's, and comes home as that.
 function TruckLoad.stand()
-	if standing or not K or not (TruckLoad.PHYSICAL and Haul.DROP_OFF) then
+	if standing or not K or not (TruckLoad.PHYSICAL and (Haul.DROP_OFF or Haul.DROP_BOXES)) then
 		return
 	end
 	standing = true

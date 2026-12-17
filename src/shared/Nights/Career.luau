@@ -13,6 +13,8 @@ end
 -- (The one require: Shared.Economy, plain numbers that require nothing: what the gear and the
 -- upgrades below cost now. Each row keeps the price it was written with: Economy.PRICES.)
 local Economy = require(script.Parent.Parent.Economy)
+-- (And Shared.CareerHaul, as plain: the drop boxes' switch, perk id and price, 2026-12-16.)
+local Haul = require(script.Parent.Parent.CareerHaul)
 
 -- The scooter's tricks, made simple (2026-12-14, the owner: "for the skate board tricks, there
 -- shouldn't be all these other commands, its just you press space while you're already up and you
@@ -2436,6 +2438,22 @@ if MOPEDS then
 		prices = { 3000 },
 	})
 end
+-- (2026-12-16, the owner: "you can also add a perk that adds indestructible drop boxes spread
+-- somewhat evenly across the neighborhood, that lets you unload your loot into them by dropping
+-- it in". Shared.CareerHaul's DROP_BOXES, where the rest of his words and the numbers are. One
+-- level, bought like Hotwiring; server Career/DropBoxes stands the boxes in a job's town when
+-- anybody in the crew has it. With the switch off the row stays, since a record may hold its
+-- level, and isn't sold: `unsold`.)
+table.insert(UPGRADES, {
+	id = Haul.Boxes.Perk,
+	name = "Drop boxes",
+	desc = "Drop boxes stand along the town's roads on every job, for your whole crew. Unload your "
+		.. "bag into one with E, or drop or throw a thing in. Every "
+		.. Haul.Boxes.Beat
+		.. " seconds what's in them is in the truck.",
+	prices = { Haul.Boxes.Price },
+	unsold = if Haul.DROP_BOXES then nil else true,
+})
 
 if Economy.HEARTS_FROM_ONE then
 	-- (2026-12-15, the owner: "you can buy hp, starting from 1 hp, to the max of 5hp". Shared.

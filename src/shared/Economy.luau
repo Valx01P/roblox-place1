@@ -298,6 +298,10 @@ local UPGRADES: { [string]: { number } } = {
 	Locksmith = { 1500, 5000 }, -- 300, 800
 	Spotter = { 1200 }, -- 280
 	Rider = { 3000 }, -- (2026-12-15: riding a moped, Shared.Nights.Career's MOPEDS. Between Hotwiring and the scooter)
+	-- (2026-12-16: the drop boxes along a town's roads, Shared.CareerHaul's DROP_BOXES and its
+	-- Boxes.Price. For the whole crew, and it saves the walk to the truck all night: over the
+	-- moped, under the biggest bag's last level.)
+	DropBoxes = { 6000 },
 }
 -- PRICE_AUDIT: what's laid over the tables above, by the table and the id (2026-12-14's → the
 -- audit's). The damage a second is a round's Damage over the seconds between two with the button

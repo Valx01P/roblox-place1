@@ -1589,7 +1589,16 @@ function Storage.unloadCar(player: Player)
 	sfx("CareerThud", rearPoint(truck), { Volume = 0.7, PlaybackSpeed = 0.85 })
 end
 
--- Handling: a loot model let go at `pos`. True if it went into a trunk or the truck (and is gone).
+-- Career/DropBoxes' say on a loot model let go at `pos` that's in neither the truck nor a trunk
+-- (Shared.CareerHaul's DROP_BOXES): true, a drop box took it and the model's gone.
+local letGo: ((model: Model, pos: Vector3, by: Player?) -> boolean)? = nil
+
+function Storage.onLetGo(fn: (model: Model, pos: Vector3, by: Player?) -> boolean)
+	letGo = fn
+end
+
+-- Handling: a loot model let go at `pos`. True if it went into a trunk, the truck or a drop box
+-- (and is gone).
 function Storage.tryStore(model: Instance, pos: Vector3, by: Player?): boolean
 	if not heist() or not model:IsA("Model") or not CollectionService:HasTag(model, "CareerLoot") then
 		return false
@@ -1620,6 +1629,14 @@ function Storage.tryStore(model: Instance, pos: Vector3, by: Player?): boolean
 			sfx("CareerThud", pos, { Volume = 0.6 })
 			return true
 		end
+	end
+	-- (Shared.CareerHaul's DROP_BOXES: not the truck's and no trunk's, so a drop box's if it's at one)
+	if letGo then
+		local ok, took = pcall(letGo, model, pos, by)
+		if not ok then
+			warn("[Career/Storage] a drop box's catch:", took)
+		end
+		return ok and took == true
 	end
 	return false
 end
@@ -1853,6 +1870,41 @@ function Storage.unloadTrunk(model: Model): (number, number)
 		TruckLoad.stand() -- (stood in the box, a few at a time)
 	end
 	return #items, total(items)
+end
+
+-- The drop boxes' (Shared.CareerHaul's DROP_BOXES; server Career/DropBoxes) ---------------------------
+
+-- "Unload bag" at a drop box: `player`'s whole bag, handed over and emptied. Nil: not now (not on
+-- a job, down, in a seat, both hands full, or nothing in it: they're told).
+function Storage.bagOut(player: Player): { Entry }?
+	if not heist() or not canUse(player) or handsFull(player) then
+		return nil
+	end
+	if #Storage.bagOf(player) == 0 then
+		notify(player, "Your bag's empty.")
+		return nil
+	end
+	return Storage.takeBag(player)
+end
+
+-- What the drop boxes took, into the truck: held for it as a trunk the bay emptied into it is
+-- (counted on the clock's line, home with it), and stood in its cargo box a few at a time
+-- (`stand` false: left held, for the truck that's leaving this minute: Session's 7 AM, the phase
+-- "Return" by then). False with no truck: nothing went, and the entries are still the caller's.
+-- An entry is a box's until it's the truck's, never both.
+function Storage.stow(entries: { Entry }, stand: boolean?): boolean
+	local to = truck
+	if not to or not to.model.Parent then
+		return false
+	end
+	for _, e in entries do
+		table.insert(to.items, e)
+	end
+	mirrorBox(to)
+	if TruckLoad.PHYSICAL and stand ~= false and heist() then
+		TruckLoad.stand()
+	end
+	return true
 end
 
 -- 7 am (Session): whatever's still in a bag or the car didn't make it. (The truck's separate:

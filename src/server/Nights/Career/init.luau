@@ -120,6 +120,12 @@ end
 if Shared.Moped then
 	table.insert(PARTS, "Moped")
 end
+-- (The drop boxes along a job's roads, Shared.CareerHaul's DROP_BOXES, 2026-12-16. Listed only
+-- while it's on; after Parked, Layby and Moped, whose cars, bay and mopeds its spots stay clear
+-- of, and Storage, which it gives its say on a thing let go.)
+if require(ReplicatedStorage.Shared.CareerHaul).DROP_BOXES then
+	table.insert(PARTS, "DropBoxes")
+end
 -- (The orbital strike, Shared's ORBITAL_STRIKE, 2026-12-15. Listed only while it's on; after
 -- Grenades and Demolish, whose blasts it calls, and before Brawl.)
 if Shared.Orbit then

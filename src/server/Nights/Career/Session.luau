@@ -664,6 +664,11 @@ returnToBase = function(why: string)
 	-- home too. Taken here, before the car goes; into the haul below.)
 	local trunk = if Haul.TRUNK_COMES_HOME and not brawl then call("Storage", "trunkHome") else nil
 	dropCar()
+	-- (Shared.CareerHaul's DROP_BOXES, 2026-12-16: what's still in the town's drop boxes as the
+	-- truck leaves goes with it. Into what the truck holds, here, before that's taken up.)
+	if Haul.DROP_BOXES and not brawl then
+		call("DropBoxes", "takeAll")
+	end
 	local items = call("Storage", "truckItems")
 	items = if typeof(items) == "table" then items else {}
 	-- Dropped gear in the truck goes back to whoever it's whose; the rest of what was dropped is

@@ -182,4 +182,66 @@ Haul.Stack = {
 	Pace = 0.06, -- ...every this many seconds (a hundred in under a second, and no one long frame)
 }
 
+-- The owner, 2026-12-16: "you can also add a perk that adds indestructible drop boxes spread
+-- somewhat evenly across the neighborhood, that lets you unload your loot into them by dropping
+-- it in, and they count the loot as stored for the night as if it was in the truck every 15
+-- seconds, so loot placed in every 15 seconds dissappears, it will be in the truck when you go
+-- back to base camp, these are placed on the side of the road were reasonable, not too near the
+-- truck".
+--
+--   • DROP_BOXES = true:
+--       - The store sells a perk, "Drop boxes" (Shared.Nights.Career's UPGRADES, id Boxes.Perk;
+--         one level, Boxes.Price). Bought once and kept, like Hotwiring: the level is saved with
+--         the rest of the upgrades (server/Data: Career.DropBoxes = 1 in the player's record).
+--       - On a job, when anybody in the crew has it, steel drop boxes stand along the town's
+--         roads for the whole crew (server Career/DropBoxes; where they go is Career/BoxSites'):
+--         on the shoulder beside the carriageway, their mouths to the road, by rule for whatever
+--         town the seed made. Up to Boxes.Count of them, Boxes.Apart studs or more from each
+--         other and Boxes.FromTruck or more from the truck; never at a junction, in a turning
+--         circle, across a driveway's or a front walk's mouth, in front of a storefront or a
+--         gate, on a parked car's spot, on a lamp post or a street sign, or by a front door.
+--         They go where the buildings are: each is put where the building worst off for a box
+--         (or the truck) is best served, till every building has one within Boxes.Near or
+--         there are Boxes.Count. Bought in the middle of a job, they're there at once.
+--       - Loot goes in three ways: E at a box unloads your whole bag into it ("Unload bag", as a
+--         trunk's "Load bag"); a thing in your hands let go at a box is dropped in; a thing
+--         thrown at a box, or left lying against one, is in it. Loot only: dropped gear isn't
+--         taken. Nothing is taken back out.
+--       - Every Boxes.Beat seconds (one clock for every box, a row of lamps on each counting it
+--         up) whatever is in the boxes is in the truck: stood in its cargo box as the things
+--         they are (server Career/Stack, as the drop-off bay's), so it counts on the clock's
+--         "Truck $..." line, rides home and is sold as anything carried to the truck is. What's
+--         still in a box as the truck leaves goes with it.
+--       - A box can't be broken or moved: it's no building (blasts and demolition are for
+--         those), no prop a car knocks over, and a car that drives into one is stopped as by a
+--         kerb, with no wear and no fire.
+--       - Each is lit and signed to be found in the dark, and marked on the map.
+--       - None in a town brawl (nothing is hauled there).
+--     false: no boxes in any town, the perk isn't sold (the row stays in the list, so a record
+--     that holds its level keeps it), and loot reaches the truck carried, thrown or by the car
+--     and the bay, as it did.
+Haul.DROP_BOXES = true
+
+Haul.Boxes = {
+	Perk = "DropBoxes", -- the upgrade's id (the saved key Career.DropBoxes, the attribute CareerDropBoxes)
+	Price = 6000, -- dollars, once (Shared.Economy's UPGRADES holds the same)
+	Count = 10, -- boxes in a town at the most
+	Apart = 150, -- studs between two boxes at the least
+	FromTruck = 180, -- studs from the truck to the nearest box at the least
+	Near = 100, -- studs: a building this near a box, or the truck, needs no other
+	Beat = 15, -- seconds between takes
+	Lamps = 5, -- lamps in the row that counts a beat up (one more lit every Beat / Lamps seconds)
+	Wide = 4.2, -- the box: studs along the road...
+	Deep = 2.4, -- ...across it...
+	High = 4.6, -- ...and up, to its roof
+	Out = 12.8, -- studs from the road's centre line to the box's middle (the carriageway ends at 11)
+	Step = 8, -- studs along a road between the spots looked at
+	Corner = 28, -- studs from a junction's middle that no box stands
+	Mouth = 10, -- studs from a driveway's or a front walk's mouth
+	Door = 16, -- studs from the spot in front of a building's front door
+	Reach = 2, -- studs round a box (and 3 over it) that a thing let go is still dropped in
+	Prompt = 8, -- studs "Unload bag" reaches
+	Show = 6, -- parcels shown in its mouth at the most
+}
+
 return Haul
