@@ -16,6 +16,13 @@
 --   • what's heard: a loop on the nearest few that are firing (T.Loud), a clank and sparks as
 --     one is hit, the burst and the crash as one goes ("BrawlTurret" "pop").
 --   • a small white mark over your own, so you know which are with you.
+--   • the recall (Shared.BrawlTurrets' TURRET_RECALL, 2026-12-17): while you're a fighter, R (a
+--     pad's left trigger) with one of the four squares in hand asks the server to take back
+--     every turret of that kind that's yours ("Drive" { career = "Turrets", act = "recall",
+--     item }). With anything else in hand the key is passed on untouched: it stays whatever
+--     else's it is. What went is drawn when the server says so ("BrawlTurret" "recall"): a disc
+--     of the kind's colour closing on each, a thin line of light going up, one quiet sound for
+--     the lot. No words.
 -- Nothing is made per shot: tracers and bolts are parts kept and used again, moved all at once
 -- (BulkMoveTo) by the one render step, which is only connected while there's a turret or a shot.
 -- Past T.Far from the camera a turret's fire isn't drawn and its head turns a few times a second.
@@ -23,6 +30,7 @@
 -- Inert with BRAWL_TURRETS off.
 
 local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -47,6 +55,8 @@ local LIGHT = 1.1 -- a turret's own light, and how far it reaches
 local LIGHT_RANGE = 15
 local MAX_SHOTS = { Gun = 220, Plasma = 200 } -- tracers and bolts in the air at once, at the most
 local FX = "BrawlTurretFx"
+local RECALL = "BrawlTurretRecall" -- the recall key's action
+local STUDIO = RunService:IsStudio()
 
 type View = {
 	model: Model,
@@ -105,6 +115,11 @@ type Shot = {
 }
 
 local Audio: any = nil
+local Hotbar: any = nil
+local Controls: any = nil
+local recallBound = false
+local askedAt = -99
+local keyPresses = 0
 local inited = false
 local me = Players.LocalPlayer
 local views: { [Instance]: View } = {}
@@ -822,6 +837,68 @@ local function pop(pos: Vector3, kind: string, how: string)
 	end
 end
 
+-- Taken back (TS.Recall; the server's "recall"): where each of that kind hung, a disc of its colour
+-- closes on the spot and a thin line of light goes up from it, with a few sparks. One quiet sound
+-- for the lot, at the nearest of them: ten at once would be a noise.
+local function recalled(kind: string, places: { any })
+	local spec = KINDS[kind]
+	local cam = workspace.CurrentCamera
+	if not spec or not cam then
+		return
+	end
+	local eye = cam.CFrame.Position
+	local flat = CFrame.Angles(0, 0, math.rad(90)) -- (a cylinder's round faces, turned to face up and down)
+	local near: Vector3?, nearD = nil, math.huge
+	for i, pos in places do
+		if i > T.Cap then
+			break -- (a fighter never has more out)
+		end
+		local away = if typeof(pos) == "Vector3" then (pos - eye).Magnitude else math.huge
+		if away > T.Far then
+			continue
+		end
+		if away < nearD then
+			near, nearD = pos, away
+		end
+		local disc = Instance.new("Part")
+		disc.Name = "Recall"
+		disc.Shape = Enum.PartType.Cylinder
+		disc.Material = Enum.Material.Neon
+		disc.Color = spec.Color
+		-- (Wide and faint, then small and bright: its light gathered to a point, not a plate in the air.)
+		disc.Size = Vector3.new(0.15, 10, 10)
+		disc.Transparency = 0.82
+		plain(disc)
+		disc.CFrame = CFrame.new(pos) * flat
+		disc.Parent = fx()
+		TweenService:Create(disc, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Size = Vector3.new(0.15, 0.8, 0.8),
+			Transparency = 0.15,
+		}):Play()
+		Debris:AddItem(disc, 0.32)
+		local line = Instance.new("Part")
+		line.Name = "RecallLine"
+		line.Shape = Enum.PartType.Cylinder
+		line.Material = Enum.Material.Neon
+		line.Color = spec.Color
+		line.Size = Vector3.new(3.6, 0.6, 0.6)
+		line.Transparency = 0.2
+		plain(line)
+		line.CFrame = CFrame.new(pos) * flat
+		line.Parent = fx()
+		TweenService:Create(line, TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(11, 0.1, 0.1),
+			CFrame = CFrame.new(pos + Vector3.new(0, 5, 0)) * flat,
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(line, 0.4)
+		puff(kind, pos, 8)
+	end
+	if near and Audio and nearD < 160 then
+		Audio.playAt("Swing", near, { Volume = 0.25, PlaybackSpeed = 1.5, RollOffMaxDistance = 120 })
+	end
+end
+
 -- A plasma burst: the server's own bolts, from its aim and its seed.
 local function burst(model: any, aim: any, seed: any)
 	local v = if typeof(model) == "Instance" then views[model] else nil
@@ -1112,12 +1189,106 @@ function step(dt: number)
 	end
 end
 
+-- The recall's key --------------------------------------------------------------------------------
+
+-- The square in your hands, if it's a turret's and you're a fighter with your hands free: its
+-- kind and the item. Nil with anything else: the key isn't the recall's then.
+local function inHand(): (string?, string?)
+	if me:GetAttribute(T.Attr) ~= true or me:GetAttribute("CarryingHeavy") == true then
+		return nil, nil
+	end
+	local item: any = nil
+	if Hotbar and typeof(Hotbar.equipped) == "function" then
+		item = Hotbar.equipped() -- (what you just picked, before the server has said so too)
+	else
+		item = me:GetAttribute("Equipped")
+	end
+	local kind = if typeof(item) == "string" then TS.KindOf[item] else nil
+	return kind, if kind then item else nil
+end
+
+-- Able to ask, as a brawl square's own press is (client Career/BrawlGarage's canPress): up and in
+-- play, not in a scene, at the computer or under a card that takes the keys.
+local function canAsk(): boolean
+	if
+		me:GetAttribute("Status") ~= "Alive"
+		or me:GetAttribute("Hidden")
+		or me:GetAttribute("Ragdoll")
+		or me:GetAttribute("AtComputer")
+	then
+		return false
+	end
+	local c = me.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if not h or h.Health <= 0 then
+		return false
+	end
+	local C = Controls
+	return not (C and ((C.inScene and C.inScene()) or (C.isMenuOpen and C.isMenuOpen())))
+end
+
+-- (Studio: what became of the key's last press, for a test to read. workspace BrawlTurretsRecallKey.)
+local function keySaid(what: string)
+	if STUDIO then
+		keyPresses += 1
+		workspace:SetAttribute("BrawlTurretsRecallKey", string.format("%d %s", keyPresses, what))
+	end
+end
+
+-- T.RecallKey / T.RecallPad. With a turret's square in hand it's the recall's alone (asked of the
+-- server, no more often than T.RecallGap); with anything else it's passed on as if this weren't
+-- here (R is a gun's reload, UI/Hotbar's, and whatever else's).
+local function recallKey(_: string, state: Enum.UserInputState): Enum.ContextActionResult
+	local kind, item = inHand()
+	if not kind then
+		if state == Enum.UserInputState.Begin then
+			keySaid("passed on")
+		end
+		return Enum.ContextActionResult.Pass
+	end
+	if state == Enum.UserInputState.Begin then
+		local now = os.clock()
+		if not canAsk() then
+			keySaid("not able")
+		elseif now - askedAt < T.RecallGap then
+			keySaid("too soon")
+		else
+			askedAt = now
+			Net.Request:FireServer("Drive", { career = "Turrets", act = "recall", item = item })
+			keySaid("asked " .. kind)
+		end
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+-- Bound for exactly as long as you're a fighter: outside a brawl the key isn't here at all.
+local function bindRecall()
+	local on = me:GetAttribute(T.Attr) == true
+	if on == recallBound then
+		return
+	end
+	recallBound = on
+	if on then
+		-- (At the hotbar's own level, as its reload: what's above it keeps the key. The brawl
+		-- helicopter's rocket, a carried thing's throw, a scooter's trick.)
+		ContextActionService:BindAction(RECALL, recallKey, false, T.RecallKey, T.RecallPad)
+	else
+		ContextActionService:UnbindAction(RECALL)
+	end
+end
+
 function Turrets.init(ctx: any)
 	if inited or not TS.On then
 		return
 	end
 	inited = true
 	Audio = ctx and ctx.Audio
+	Hotbar = ctx and ctx.Hotbar
+	Controls = ctx and ctx.Controls
+	if TS.Recall then
+		me:GetAttributeChangedSignal(T.Attr):Connect(bindRecall)
+		bindRecall()
+	end
 	CollectionService:GetInstanceAddedSignal(T.Tag):Connect(add)
 	CollectionService:GetInstanceRemovedSignal(T.Tag):Connect(drop)
 	for _, m in CollectionService:GetTagged(T.Tag) do
@@ -1131,6 +1302,8 @@ function Turrets.init(ctx: any)
 			burst(a, b, c)
 		elseif what == "pop" and typeof(a) == "Vector3" and typeof(b) == "string" then
 			pop(a, b, tostring(c))
+		elseif what == "recall" and typeof(a) == "string" and typeof(b) == "table" then
+			recalled(a, b)
 		end
 	end)
 end

@@ -154,6 +154,17 @@ KeyList.KEYS = {
 	{ 2, "foot", "R", "", "reload" },
 	{ 2, "work", "Click", "RT", "pick up · put down" },
 	{ 2, "work", "R-click / R", "LT", "throw" },
+	-- (Shared.BrawlTurrets' TURRET_RECALL, client Career/Turrets: in a town brawl, with one of the
+	-- turret squares in hand, every turret of that kind that's yours is taken back. "job" is the
+	-- nearest `when` there is: a brawl is a job, and so the row is on an ordinary job's list too,
+	-- which is why it says whose key it is.)
+	{
+		2,
+		if require(ReplicatedStorage.Shared.BrawlTurrets).Recall then "job" else "never",
+		"R",
+		"LT",
+		"brawl turret: recall its kind",
+	},
 	{ 2, "job", "B", "D-pad right", "bag" },
 	-- (Career/BagBar's KEYS_SELECT: with the bag up a number key marks a square, X takes it out.)
 	{ 2, "job", "1–0 then X", "", "bag: mark · take out" },

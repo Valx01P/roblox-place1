@@ -14,6 +14,7 @@
 -- the air. It hangs there, turns to whichever rival it can see inside its range and fires until
 -- something destroys it: every weapon of the brawl hurts it, a rival flown or driven into it
 -- breaks it, another turret shoots it. Nothing runs out; past Cap the oldest of yours goes.
+-- R with a square in hand takes back every one of yours of its kind (TURRET_RECALL below).
 -- A turret's hits are its owner's (server Career/Brawl.hurt, so a kill is theirs).
 --   server Career/Turrets   the part: the drop, the one loop that aims and fires all of them,
 --                           what hurts one, `night career turrets`
@@ -26,6 +27,19 @@
 -- the server's part isn't listed (Career's PARTS) so nothing asks Career/Brawl for anything, and
 -- the client's part returns at once. Nothing else in the game changes with it either way.
 local BRAWL_TURRETS = true
+
+-- TURRET_RECALL (2026-12-17, the owner: "also a player should be able to press something to
+-- remove all their turrets for a given kind, like recall them, in case they wanna quickly remove
+-- them"). With one of the four squares in hand, R (a pad's left trigger: T.RecallKey, T.RecallPad)
+-- takes back every turret of that kind that's yours, at once. The client only asks ("Drive"
+-- { career = "Turrets", act = "recall", item }); the server takes them by the same end as any
+-- other (server Career/Turrets' `retire`), so from that moment they don't count toward Cap and a
+-- new one can be dropped; every client sees each close up and go in its kind's colour. Nobody's
+-- kill, no score, no words on the screen; with none of that kind out, nothing at all.
+-- false: as it was until then. No key is bound, the server answers no such request, the key list
+-- (client UI/KeyList) has no row for it, and a turret only goes when it's destroyed, when its
+-- owner drops one too many, or when the brawl ends.
+local TURRET_RECALL = true
 
 local function deg(d: number): number
 	return math.rad(d)
@@ -58,6 +72,10 @@ local T = {
 	Own = 240, -- studs from which your own turrets carry their small white mark (the clients')
 	Far = 420, -- studs from the camera past which a turret's fire isn't drawn (the clients')
 	Loud = 6, -- turrets heard at once: the nearest firing ones (the clients')
+	-- The recall (TURRET_RECALL above): its key, a pad's button, and the seconds between two asks.
+	RecallKey = Enum.KeyCode.R,
+	RecallPad = Enum.KeyCode.ButtonL2,
+	RecallGap = 0.4,
 	-- A rival's body into it: going Speed studs/s or more through Reach studs of its middle (Seated:
 	-- in or on something ridden) takes Min of its health, up to Max at Full, once every Gap seconds.
 	Ram = { Speed = 40, Full = 90, Min = 30, Max = 70, Reach = 4.5, Seated = 9, Gap = 0.6 },
@@ -197,6 +215,7 @@ end
 local Turrets = {}
 
 Turrets.On = BRAWL_TURRETS
+Turrets.Recall = BRAWL_TURRETS and TURRET_RECALL
 Turrets.T = T
 Turrets.Items = if BRAWL_TURRETS then Items else {}
 Turrets.ItemOrder = if BRAWL_TURRETS then ItemOrder else {}

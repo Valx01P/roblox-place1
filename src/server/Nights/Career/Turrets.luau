@@ -41,6 +41,13 @@
 --   • Gone: at no health (a burst the clients draw), when its owner has one too many, when its
 --     owner is no fighter any more (left, or the brawl's over), and all of them at the brawl's
 --     end (clear, stop, reset, or the loop finding no brawl on).
+--   • Taken back (Shared.BrawlTurrets' TURRET_RECALL, 2026-12-17): a fighter's R with one of the
+--     squares in hand asks ("Drive" { career = "Turrets", act = "recall", item }) for every one
+--     of theirs of that kind to go at once. The server looks only in its own list of that
+--     fighter's turrets, and only with the brawl on, them a fighter and able as for a click, and
+--     that very square in their hands (`onRequest`, `recall`). Each goes by `retire`, as any
+--     other; the clients are told once where they were ("BrawlTurret" "recall"). It's nobody's
+--     kill and nothing's scored; with none of that kind out nothing is done or sent.
 --
 -- Studio: `night career turrets <cmd>`: see Turrets.debug at the foot.
 
@@ -333,6 +340,48 @@ local function clearOwner(owner: Instance)
 		if bolts[i].owner == owner then
 			table.remove(bolts, i)
 		end
+	end
+end
+
+-- Taken back -----------------------------------------------------------------------------------------
+
+type Recall = {
+	by: Instance,
+	item: string, -- the square the client said was in their hands
+	kind: string?,
+	ids: { number }, -- the ones that went, the oldest first
+	why: string?, -- why none did
+	at: number,
+}
+
+local recallAt: { [Player]: number } = {}
+local recalls = { asked = 0, done = 0, gone = 0 } -- (the debug's: requests, the ones that took any, turrets taken)
+local lastRecall: Recall? = nil
+
+-- Every one of `owner`'s turrets of `kind`, gone at once, by the same end as any other (`retire`):
+-- their ids, the oldest first. Only `owner`'s own list is looked in. The clients are told once
+-- where they were (a disc of the kind's colour closing on each); with none, nothing is sent.
+local function recall(owner: Instance, kind: string): { number }
+	local ids: { number } = {}
+	local at: { Vector3 } = {}
+	for _, t in table.clone(owned[owner] or {}) do
+		if t.kind == kind then
+			table.insert(ids, t.id)
+			table.insert(at, t.pos)
+			retire(t, nil)
+		end
+	end
+	if #at > 0 then
+		Net.Event:FireAllClients(T.Event, "recall", kind, at)
+	end
+	return ids
+end
+
+local function forget(player: Player)
+	clearOwner(player)
+	recallAt[player] = nil
+	if lastRecall and lastRecall.by == player then
+		lastRecall = nil
 	end
 end
 
@@ -1062,8 +1111,59 @@ function Turrets.init(game_: any, _out: any?, _context: any?)
 			watch(p)
 		end
 		Players.PlayerAdded:Connect(watch)
-		Players.PlayerRemoving:Connect(clearOwner)
+		Players.PlayerRemoving:Connect(forget)
 	end
+end
+
+-- The recall's key (client Career/Turrets, TS.Recall): { career = "Turrets", act = "recall", item }.
+-- `item` is the square the client says is in their hands. Every turret of that square's kind that
+-- is `player`'s goes, and only if the server finds it so too: the brawl on, them a fighter, able
+-- as for a click (Items.use's own: up, not limp, hands free) and that square in their hands. A
+-- press that fails any of it does nothing and says nothing; so does one with none of that kind out.
+-- It's no attack (the protection you came back with stays) and nobody's kill.
+function Turrets.onRequest(player: Player, value: any): boolean?
+	if not TS.Recall or typeof(value) ~= "table" or value.career ~= "Turrets" then
+		return nil
+	end
+	if value.act ~= "recall" then
+		return true
+	end
+	local now = os.clock()
+	local item = value.item
+	local kind: string? = if typeof(item) == "string" then TS.KindOf[item] else nil
+	local row: Recall = { by = player, item = tostring(item), kind = kind, ids = {}, at = now }
+	recalls.asked += 1
+	lastRecall = row
+	-- (The client keeps its asks T.RecallGap apart: less the network's slack here.)
+	if now - (recallAt[player] or -99) < T.RecallGap * 0.6 then
+		row.why = "too soon after the last"
+		return true
+	end
+	recallAt[player] = now
+	if not brawl() then
+		row.why = "no brawl on"
+	elseif not fights(player) then
+		row.why = "not a fighter"
+	elseif not kind then
+		row.why = "not a turret's square"
+	elseif
+		not Game.Items.canAct(player)
+		or player:GetAttribute("Ragdoll")
+		or player:GetAttribute("CarryingHeavy") == true
+	then
+		row.why = "not able (down, limp or hands full)"
+	elseif Game.Items.equipped(player) ~= item then
+		row.why = "that square isn't in their hands"
+	else
+		row.ids = recall(player, kind)
+		if #row.ids == 0 then
+			row.why = "none of that kind out"
+		else
+			recalls.done += 1
+			recalls.gone += #row.ids
+		end
+	end
+	return true
 end
 
 function Turrets.start(_out: any?)
@@ -1079,7 +1179,7 @@ function Turrets.reset(_difficulty: any?)
 end
 
 function Turrets.onPlayerLeft(player: Player)
-	clearOwner(player)
+	forget(player)
 end
 
 -- Studio ---------------------------------------------------------------------------------------------
@@ -1101,6 +1201,52 @@ local function describe(t: Turret, from: Vector3?): { [string]: any }
 		On = if on then (on:GetAttribute("BrawlName") or on.Name) else nil,
 		Heat = if t.kind == "Laser" then math.floor(t.heat * 100 + 0.5) / 100 else nil,
 		HpBar = t.model:GetAttribute("HpBar"),
+	}
+end
+
+-- Whose `owner` is, for the debug's answers: the one asking is "you".
+local function nameOf(owner: Instance, asker: Player?): string
+	if owner == asker then
+		return "you"
+	end
+	return if owner:IsA("Player") then owner.Name else owner:GetAttribute("BrawlName") or owner.Name
+end
+
+-- What's out: for each fighter with any, how many of each kind and in all (what counts toward Cap).
+local function outBy(asker: Player?): { [string]: { [string]: number } }
+	local owners = {}
+	for owner, mine in owned do
+		local row: { [string]: number } = { Total = #mine }
+		for _, t in mine do
+			row[t.kind] = (row[t.kind] or 0) + 1
+		end
+		owners[nameOf(owner, asker)] = row
+	end
+	return owners
+end
+
+-- The recall as it stands: how many were asked for, how many took any, the last one, what's out.
+local function recallSaid(asker: Player?): { [string]: any }
+	local r = lastRecall
+	return {
+		Recall = TS.Recall,
+		Asked = recalls.asked,
+		Done = recalls.done,
+		Gone = recalls.gone,
+		Last = if r
+			then {
+				By = nameOf(r.by, asker),
+				Item = r.item,
+				Kind = r.kind,
+				Removed = #r.ids,
+				Ids = table.concat(r.ids, " "),
+				Why = r.why,
+				Ago = math.floor((os.clock() - r.at) * 10 + 0.5) / 10,
+			}
+			else "none yet",
+		Out = outBy(asker),
+		Count = #list,
+		Cap = T.Cap,
 	}
 end
 
@@ -1215,6 +1361,16 @@ end
 --                           across its sight, high over you (0: stood still, `passes` seconds):
 --                           what would have landed. `bench` alone: every result so far
 --   clear                   all of them gone
+-- The recall (TS.Recall); these three answer with no brawl on too:
+--   out                     what's out, by whose it is and by kind (and in all: what counts toward
+--                           the ceiling); the one asking is "you"
+--   recall <Kind> [asis]    that kind's square into your hands and the key's own request, as the
+--                           client sends it: the server's checks and all (`asis`: what's in your
+--                           hands stays there, so it's refused unless that's the square). Answers
+--                           as `last`
+--   last                    the recall: requests so far (Asked), the ones that took any (Done),
+--                           turrets taken (Gone), the last request (whose, the square, the kind,
+--                           how many went and their ids, or why none did), and what's out now
 function Turrets.debug(d: { [string]: any })
 	if not RunService:IsStudio() then
 		return
@@ -1228,7 +1384,28 @@ function Turrets.debug(d: { [string]: any })
 		local from = if myRoot then myRoot.Position else nil
 		if not TS.On then
 			return "BRAWL_TURRETS is off"
-		elseif not Br then
+		end
+		-- (The recall's: answered with no brawl on too, where that nothing went is the answer.)
+		if cmd == "out" then
+			return { Out = outBy(player), Count = #list, Cap = T.Cap }
+		elseif cmd == "last" then
+			return recallSaid(player)
+		elseif cmd == "recall" then
+			local spec = KINDS[a or ""]
+			if not TS.Recall then
+				return "TURRET_RECALL is off"
+			elseif not spec then
+				return "recall: a kind (" .. table.concat(T.Order, ", ") .. ")"
+			end
+			if b ~= "asis" then
+				Game.Items.equip(player, spec.Item)
+			end
+			Turrets.onRequest(player, { career = "Turrets", act = "recall", item = spec.Item })
+			local said = recallSaid(player)
+			said.InHand = Game.Items.equipped(player)
+			return said
+		end
+		if not Br then
 			return "turrets: no brawl on (night career brawl start)"
 		end
 		local function standIn(): Instance?
@@ -1437,6 +1614,7 @@ function Turrets.debug(d: { [string]: any })
 		end
 		return "turrets state|use <Kind>|drop <Kind> [standin] [ahead] [up]|many <n> [Kind|mix] [mine]|shoot <Item> [id]"
 			.. "|hit <Weapon> [id]|blast <Key> [studs]|ram [speed]|dry on|off|perf|bench <Kind> <studs> <speed> [passes]|clear"
+			.. "|out|recall <Kind> [asis]|last"
 	end
 end
 
