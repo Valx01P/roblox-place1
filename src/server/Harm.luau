@@ -15,7 +15,10 @@
 --   • Only players. A resident, a guard, an officer, a creature: nothing about them is asked
 --     here, and what they do to a player isn't either.
 --   • A town brawl (Career/Brawl, the player attribute Shared.Brawl.Attr): rivals hurt each other
---     by the brawl's own table, and nothing of this module stands in the way.
+--     by the brawl's own table, and nothing of this module stands in the way of that. What's
+--     your own there does nothing to you (BRAWL_SPARES_OWN; Career/Brawl.hurt asks): your
+--     grenade, rocket, bomb or strike going off beside you, a pump or a car you blew. A fall
+--     and a crash are nobody's attack, and take what they took.
 --   Harm.spares(by, victim, how?) -> boolean   true: `by`'s doing is nothing to `victim`, do
 --                                              nothing to them. `how` "ram": a vehicle (RAMS_TOO).
 --   Harm.debug(d)                              night career harm [state | mate on | mate off]
@@ -43,6 +46,13 @@ local LOBBY_TOO = true
 -- someone it couldn't knock down) instead of laying you flat, and a mate's scooter or pack
 -- into you throws them alone. `false`: vehicles alone knock a crew mate flat, as they did.
 local RAMS_TOO = true
+-- 2026-12-16, the owner: "also in brawl mode your attacks shouldnt kill you". In a town brawl
+-- nothing of a fighter's own comes off their own health: their blast beside them (a grenade, a
+-- plasma grenade and its charges, a rocket, a plasma bomb and its bomblets, the orbital strike,
+-- a pump or a car they set off) costs them nothing and never fells them. Rivals take it as they
+-- did. `false`: your own blast catches you in a brawl exactly as it did, by Shared.Brawl.Blast's
+-- table, and at none you fall (a death for you, nobody's kill).
+local BRAWL_SPARES_OWN = true
 
 local B = CareerShared.Brawl -- (nil with Shared's PVP off: there's never a brawl)
 
@@ -62,7 +72,7 @@ end
 -- brawl; `lobby`: the one it would land on is in the lobby.
 local function decide(own: boolean, brawl: boolean, lobby: boolean, how: string?): boolean
 	if brawl then
-		return false -- (the brawl's own to count)
+		return own and BRAWL_SPARES_OWN -- (a rival's is the brawl's own to count)
 	end
 	if own or not NO_FRIENDLY_FIRE then
 		return false -- (your own, or friendly fire left on: as it always was)
@@ -109,6 +119,7 @@ function Harm.debug(d: { [string]: any })
 			NoFriendlyFire = NO_FRIENDLY_FIRE,
 			LobbyToo = LOBBY_TOO,
 			RamsToo = RAMS_TOO,
+			BrawlSparesOwn = BRAWL_SPARES_OWN,
 			Status = p:GetAttribute("Status"),
 			InBrawl = brawl,
 			-- (What the gate answers right now, where this player stands. "Spared": nothing lands.)

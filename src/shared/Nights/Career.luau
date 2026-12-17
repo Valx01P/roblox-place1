@@ -164,7 +164,8 @@ local BRAWL = {
 	},
 	-- A blast: this much within Core studs of its middle, falling to Rim of it at its own edge (the
 	-- blast's radius on a job: a grenade's 12 studs, × its scale), × Wall behind one. Your own
-	-- catches you too (not the oxygen's fireball: it never has).
+	-- does nothing to you (2026-12-16: server/Harm's BRAWL_SPARES_OWN; off, your own catches
+	-- you too, all but the oxygen's fireball, which never has).
 	Blast = {
 		Core = 3,
 		Wall = 0.4,

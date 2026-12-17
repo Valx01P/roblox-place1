@@ -16,11 +16,14 @@
 --   • A hit: Brawl.hurt(victim, amount, by?, weapon?), the one way in. Every weapon's line calls it
 --     through shot / hit / splash / blast / melee / ram / hazard with its number from Shared.Brawl
 --     .Hit or .Blast. A hit from a fallen fighter doesn't land; nothing lands on a fallen or a
---     protected one.
+--     protected one; and nothing of a fighter's own lands on them (2026-12-16, the owner: "in
+--     brawl mode your attacks shouldnt kill you": server/Harm's BRAWL_SPARES_OWN, asked in
+--     Brawl.hurt; off, your own blast takes your health as a rival's would).
 --   • A fall: limp where you are for Down seconds (Items.ragdoll, kind "Brawl": the client says
---     nothing), a death for you and a kill for whoever did it (nobody, when it was your own blast
---     or a drop). Then back on your feet at a spawn point, full health, protected for Shield
---     seconds or until you attack (a gun fired, a swing, a blast or fire of yours landing).
+--     nothing), a death for you and a kill for whoever did it (nobody, when it was a drop, or
+--     your own blast with BRAWL_SPARES_OWN off). Then back on your feet at a spawn point, full
+--     health, protected for Shield seconds or until you attack (a gun fired, a swing, a blast
+--     or fire of yours landing).
 --   • Spawn points (scout): the town's road nodes, the middle of each long stretch of road, and
 --     each house's curb and front, kept only on open ground: something to stand on at that height,
 --     nothing over it, nothing solid in the way, outside every house's rooms, Apart studs from the
@@ -68,6 +71,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local HpBar = require(ServerScriptService.Server.HpBar)
 local Dodge = require(ServerScriptService.Server.Dodge) -- (the dodge roll: no blow lands on a fighter mid-roll)
+local Harm = require(ServerScriptService.Server.Harm) -- (a fighter's own blast: nothing to them)
 
 local Brawl = {}
 
@@ -607,6 +611,9 @@ function Brawl.hurt(victim: any, amount: number, by: any?, weapon: string?): boo
 		return false
 	end
 	local a = if by then find(by) else nil
+	if a == f and Harm.spares(f.key, f.key) then
+		return false -- (their own doing, server/Harm's BRAWL_SPARES_OWN: nothing to them)
+	end
 	if a and a.down then
 		return false -- (nothing a fallen fighter does lands)
 	end
