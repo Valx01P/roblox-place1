@@ -42,6 +42,7 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
+local CineView = require(script.Parent.CineView) -- (the view key's third stop: the cinematic view)
 
 local Avatar = {}
 
@@ -1356,7 +1357,9 @@ local function firstPersonBody(rig: Rig)
 		return
 	end
 	local hideAll = player:GetAttribute("Hidden") == true or cameraLocked() or seatedSelf(rig)
-	local firstPerson = (cam.CFrame.Position - head.Position).Magnitude < 2
+	-- (The cinematic view: the game's own camera isn't the picture, so one a wall has pushed up
+	-- to your head hides nothing.)
+	local firstPerson = not CineView.live() and (cam.CFrame.Position - head.Position).Magnitude < 2
 	if not firstPerson and not hideAll then
 		-- (Third person: all of you shows. Roblox's camera writes these only when the zoom moves,
 		-- so a body hidden a moment ago (a seat, a hiding place, a cutscene) stayed invisible.
@@ -1472,6 +1475,13 @@ local ZOOM_MIN, ZOOM_MAX = 0.5, 14
 local THIRD_PERSON_ZOOM = 8
 local freeCamera = false
 local zoomToken = 0
+-- The cinematic view (2026-12-17; the switch, the owner's words and the lens: client/CineView):
+-- V's third stop, where it's offered. Underneath it the game's own camera is third person's, held
+-- at THIRD_PERSON_ZOOM and never drawn; the frame is drawn from CineView's far lens. Chosen
+-- (cineOn) isn't always drawn: whatever takes the over-the-shoulder view away (a seat, down,
+-- limp, hidden, a cutscene: wantShoulder) shows the game's own camera till it's over.
+local cineOn = false
+local cineTurn: Humanoid? = nil -- (whose body is turned to the aim here while it's drawn: farView)
 
 local function setRange(lo: number, hi: number)
 	-- Order matters: Min may never exceed Max, even for a moment.
@@ -1543,6 +1553,7 @@ local function limpView()
 	if not cam or cam.CameraType ~= Enum.CameraType.Custom or not h or h.SeatPart then
 		return
 	end
+	CineView.back() -- (this runs on the server's news: the cinematic view's lens may still be in the camera)
 	local dist = (cam.CFrame.Position - cam.Focus.Position).Magnitude
 	limpFrom = if dist < 1.6 then ZOOM_MIN else math.clamp(dist, ZOOM_MIN, ZOOM_MAX)
 	-- (As zoomTo, but it reopens no nearer than LIMP_MIN while they're limp.)
@@ -1561,7 +1572,8 @@ end
 -- Is the local camera currently in first person (zoomed fully in)?
 function Avatar.isFirstPerson(): boolean
 	local cam = workspace.CurrentCamera
-	if not cam or freeCamera then
+	-- (The cinematic view: never, even with the game's own camera pushed up to your head by a wall.)
+	if not cam or freeCamera or CineView.live() then
 		return false
 	end
 	return (cam.CFrame.Position - cam.Focus.Position).Magnitude < 1.6
@@ -1570,6 +1582,7 @@ end
 -- Spectate/escape call this with false; returning to play snaps back to first person.
 function Avatar.setFirstPerson(on: boolean)
 	limpFrom = nil -- (the camera's taken, or handed back in first person: no going back to before a blast)
+	cineOn = false -- (...nor to the cinematic view)
 	if on then
 		freeCamera = false
 		zoomTo(ZOOM_MIN)
@@ -1622,6 +1635,7 @@ local SEATED_EYE = Vector3.new(0, -0.5, -0.1)
 local SHOULDER = Vector3.new(2.1, 0.35, 0)
 local gameSettings = UserSettings():GetService("UserGameSettings")
 local shoulderOn = false
+local crosshairOn = false -- (the ShoulderView attribute: over the shoulder with the crosshair your aim)
 
 local function wantShoulder(rig: Rig): boolean
 	local cam = workspace.CurrentCamera
@@ -1640,23 +1654,95 @@ local function wantShoulder(rig: Rig): boolean
 end
 
 -- (After the default camera's update, every frame: it sets these its own way out of first person.)
-local function setShoulder(on: boolean)
+-- `far`: over the shoulder underneath the cinematic view. The mouse turns the aim as ever, but the
+-- engine turns a body to the camera it draws from, the far lens: so not by the camera at all
+-- (farView turns it to the aim), and no crosshair, the middle of that picture not being the aim.
+local function setShoulder(on: boolean, far: boolean?)
 	if on then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		gameSettings.RotationType = Enum.RotationType.CameraRelative
+		gameSettings.RotationType = if far then Enum.RotationType.MovementRelative else Enum.RotationType.CameraRelative
 	elseif shoulderOn and not Avatar.isFirstPerson() then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		gameSettings.RotationType = Enum.RotationType.MovementRelative
 	end
-	if on ~= shoulderOn then
-		shoulderOn = on
-		player:SetAttribute("ShoulderView", if on then true else nil) -- (local only: never replicates)
+	shoulderOn = on
+	local crosshair = on and not far
+	if crosshair ~= crosshairOn then
+		crosshairOn = crosshair
+		player:SetAttribute("ShoulderView", if crosshair then true else nil) -- (local only: never replicates)
 	end
 end
 
--- Over the shoulder right now (client/Gun aims from the head then)?
+-- Over the shoulder right now (client/Gun aims from the head then)? Under the cinematic view too:
+-- a shot is aimed there as it is over the shoulder.
 function Avatar.isShoulderView(): boolean
 	return shoulderOn
+end
+
+-- Is this frame drawn from the cinematic view's far lens (client/CineView)? Your own shots are
+-- drawn whole then, as anybody's: nothing of them is by your eye.
+function Avatar.isCinematic(): boolean
+	return CineView.live()
+end
+
+-- The cinematic view, a frame of it (after the default camera's update, as shoulderPull).
+local CINE_TURNS = {
+	[Enum.HumanoidStateType.Running] = true,
+	[Enum.HumanoidStateType.RunningNoPhysics] = true,
+	[Enum.HumanoidStateType.Jumping] = true,
+	[Enum.HumanoidStateType.Freefall] = true,
+	[Enum.HumanoidStateType.Landed] = true,
+}
+
+-- Out of it: your body's turning is the engine's again.
+local function farViewOff()
+	local h = cineTurn
+	cineTurn = nil
+	-- (On the scooter the turning is the scooter's: Career/Scooter gives it back itself.)
+	if h and h.Parent and player:GetAttribute("CareerScooter") == nil then
+		h.AutoRotate = true
+	end
+	CineView.stop()
+end
+
+local function farView(rig: Rig, dt: number)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		farViewOff()
+		return
+	end
+	-- (The game's own camera stays third person's underneath: the wheel can't take it into first.)
+	if player.CameraMinZoomDistance ~= THIRD_PERSON_ZOOM or player.CameraMaxZoomDistance ~= THIRD_PERSON_ZOOM then
+		player.CameraMode = Enum.CameraMode.Classic
+		zoomToken += 1 -- (nobody's about to open the range again)
+		setRange(THIRD_PERSON_ZOOM, THIRD_PERSON_ZOOM)
+	end
+	-- Your body faces your aim, as over the shoulder: turned here, on your feet or in the air (a
+	-- thing that flies you turns you itself, by the same camera; so does the scooter).
+	local h = rig.humanoid
+	if player:GetAttribute("CareerScooter") == nil then
+		cineTurn = h
+		if h.AutoRotate then
+			h.AutoRotate = false
+		end
+		local root = rig.root
+		if root and not h.PlatformStand and CINE_TURNS[h:GetState()] then
+			local look = cam.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude > 0.05 then
+				local at = root.Position
+				root.CFrame = CFrame.lookAt(at, at + flat)
+			end
+		end
+	end
+	local head = rig.character:FindFirstChild("Head")
+	local ok, err = pcall(CineView.step, cam, rig.character, if head and head:IsA("BasePart") then head else nil, dt)
+	if not ok then
+		warn("[Avatar] the cinematic view:", err)
+		cineOn = false
+		farViewOff()
+		zoomTo(THIRD_PERSON_ZOOM)
+	end
 end
 
 -- Aiming up, over the shoulder (2026-12-13). The default camera swings round a point by your
@@ -1736,6 +1822,7 @@ local function lockSeatedView(seated: boolean)
 	end
 	seatLocked = want
 	if want then
+		cineOn = false -- (a seat is first person: out of the cinematic view for good)
 		zoomToken += 1
 		if Seated.vehicle(player.Character) then
 			player.CameraMode = Enum.CameraMode.Classic
@@ -1765,7 +1852,9 @@ local function lockSeatedView(seated: boolean)
 	end
 end
 
--- V: first person <-> third person. Returns true when now in third person.
+-- V: first person <-> third person; where the cinematic view is offered (client/CineView: a town
+-- brawl) it's the stop after third, and from it the key goes back to first. Returns true when
+-- now out of first person.
 function Avatar.toggleView(): boolean
 	if freeCamera then
 		return true
@@ -1776,7 +1865,20 @@ function Avatar.toggleView(): boolean
 	if limpFrom then
 		return true -- (knocked flat by a blast: third person till they're up, limpView)
 	end
+	if cineOn then
+		cineOn = false
+		zoomTo(ZOOM_MIN)
+		return false
+	end
 	local third = Avatar.isFirstPerson()
+	if not third and CineView.offered() then
+		-- (From third person. Its range is pinned where third person's zoom snaps to: farView.)
+		cineOn = true
+		player.CameraMode = Enum.CameraMode.Classic
+		zoomToken += 1
+		setRange(THIRD_PERSON_ZOOM, THIRD_PERSON_ZOOM)
+		return true
+	end
 	zoomTo(if third then THIRD_PERSON_ZOOM else ZOOM_MIN)
 	return third
 end
@@ -1788,6 +1890,7 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 	player.CharacterAdded:Connect(function()
 		-- every spawn (lobby, round start) begins in first person, looking at the ground ahead
 		limpFrom = nil
+		cineOn = false
 		if not freeCamera then
 			task.defer(zoomTo, ZOOM_MIN)
 		end
@@ -1832,23 +1935,39 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 				elseif rig.player == player then
 					lockSeatedView(false)
 					setShoulder(false)
+					if cineTurn or CineView.live() then
+						farViewOff()
+					end
 				end
 				heldVisibility(rig)
 				if rig.player == player and rig.humanoid.Health > 0 then
 					-- (Seated, the eye drops to where a sitting driver's is: the top of the car's
 					-- own steering wheel shows at the bottom of the view.)
 					local shoulder = wantShoulder(rig)
-					setShoulder(shoulder)
-					if shoulder then
+					if cineOn and not CineView.offered() then
+						-- (The brawl's over: third person, as the game's own camera has been all along.)
+						cineOn = false
+						zoomTo(THIRD_PERSON_ZOOM)
+					end
+					local far = cineOn and shoulder
+					setShoulder(shoulder, far)
+					if far then
+						farView(rig, dt)
+					elseif cineTurn or CineView.live() then
+						farViewOff()
+					end
+					if shoulder and not far then
 						shoulderPull(rig, dt)
 					else
 						aimPull = nil
 					end
 					-- (Mid dodge roll in first person the eye ducks with the body: rollDip, 0 otherwise.)
+					-- (The cinematic view, `far`: no offset, so the aim's line runs through your head, as a
+					-- shot does.)
 					rig.humanoid.CameraOffset = if rig.humanoid.SeatPart
 						then SEATED_EYE
 						elseif Avatar.isFirstPerson() then Vector3.new(0, -rig.rollDip, -0.35)
-						elseif shoulder then SHOULDER
+						elseif shoulder and not far then SHOULDER
 						else Vector3.zero
 				end
 			end
@@ -1858,6 +1977,9 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 		end
 		if not localRig and shoulderOn then
 			setShoulder(false)
+		end
+		if not localRig and (cineTurn or CineView.live()) then
+			farViewOff()
 		end
 		-- Share where we're looking so others see the flashlight arm move.
 		local t = os.clock()

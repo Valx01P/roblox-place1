@@ -91,7 +91,8 @@ KeyList.KEYS = {
 		if Config.DodgeSpam then "roll · spam it" else "roll",
 	},
 	{ 1, "foot", "Hold Alt", "Hold RS", "free look" },
-	{ 1, "foot", "V / T", "D-pad up", "1st / 3rd person" },
+	-- (client/CineView's own row: "1st / 3rd person", and in a town brawl "1st / 3rd / cinematic".)
+	require(script.Parent.Parent.CineView).KeyRow,
 	{ 1, "pack", "J", "D-pad left", "pack on / off" }, -- (client Career/Packs; flying: Space up, C down, Shift rockets)
 	-- In a car, a moped (client Vehicles/FreeCar).
 	{ 1, "car", "W / S", "RT / LT", "gas · brake" },

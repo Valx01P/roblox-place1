@@ -14,6 +14,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Theme)
 local Cutscene = require(script.Parent.Parent.Cutscene)
+local CineView = require(script.Parent.Parent.CineView)
 
 local Markers = {}
 
@@ -45,7 +46,8 @@ function Markers.project(
 	strict: boolean?
 ): (Vector2, boolean, Vector2)
 	local view = cam.ViewportSize
-	local p, onScreen = cam:WorldToViewportPoint(at)
+	-- (Through the lens this frame is drawn from: the cinematic view's is not the camera's own.)
+	local p, onScreen = CineView.toViewport(cam, at)
 	local centre = view / 2
 	local dir = Vector2.new(p.X, p.Y) - centre
 	if onScreen and p.Z > 0 then
