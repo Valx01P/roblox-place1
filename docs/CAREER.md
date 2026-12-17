@@ -7795,3 +7795,89 @@ switch.
     brawl none of the five left on me. Console clean.
   - Not tried: a second real player (how another's gun looks and sounds), lag, the sound by
     ear, the seeker's arc to a second rival, the switch off. `false`: the brawl as it was.
+- **2026-12-16. The brawl's broom and carpet.** The owner: "you can also make it so they can
+  ride a broomstick or flying carpet and fight from that in the air, another flying craft,
+  but only for brawl mode, just fun". Built by a background agent, `BRAWL_RIDES` in
+  `src/shared/BrawlRides.luau` (server and client `Career/BrawlRides`): two squares lent to
+  every fighter while a brawl is on (BROOM and CARPET, the last two of the hotbar's second
+  page). The square gets you on and off; E gets off too. You fly where you look, Space up, C
+  down, Shift faster, and what you hold stays in your hands, so every weapon fires from it.
+  The broom is the fast one (150 studs/s, 210 with Shift) and rams a rival at speed for 30;
+  the carpet is steadier (105, 140). Neither can be destroyed, and both hover when you let
+  go. Their keys are in the list under the minimap while you ride.
+  - Seen by the lead in a day brawl: the broom's square, "ON BROOM", 89 studs risen and 292
+    flown at up to 182 studs/s by real keys; the napalm minigun fired from it (26 rounds)
+    with the ride going on; E: off. The carpet rose 54 studs; its square again: off.
+  - To know: getting off in the air is a fall. The lead's first step off the carpet, 54
+    studs up, was a death. Not tried: the broom's ram, two players, a pad, a phone.
+    `false`: no such squares.
+- **2026-12-16. A car, a moped and an attack helicopter from the brawl's hotbar.** The owner:
+  "players in brawl mode should also be able to spawn the generic brown car (max one existing
+  at a time per player, but infinitely respawns if destroyed), a moped, and attack
+  helicopter, it will be an inventory item that they can click and use, these will have more
+  hp than the regular versions". Built by the same agent, `BRAWL_GARAGE` in
+  `src/shared/BrawlGarage.luau` (server and client `Career/BrawlGarage`; small openings in
+  `Career/Moped`, `Career/Chopper` and `Career/Arsenal`): three squares at the start of the
+  third page, CAR, MOPED and HELI. The first press stands yours in front of you; a later
+  press brings it to you with the health it has; destroyed, the next press stands a fresh
+  one. One of each a fighter. Health: the car 300 (a job's 100), the moped 200 (a job's
+  can't be destroyed), the helicopter 300 (a job's 100), olive, with nose guns on the click
+  and **rockets on R** (the pilot's, one every 1.2 s). A car at speed takes 40 off a rival,
+  a moped 20. A vehicle that goes up puts its riders out first, then its blast is the
+  destroyer's. Anyone may get into anyone's. All of it is gone when the brawl ends.
+  - Seen by the lead: on a regular job the squares refused ("not a fighter in a town
+    brawl"); in a brawl the car stood at 300, took three 100-point hits, went up, and the
+    next press stood a fresh one at 300; the moped stood at 200; the helicopter stood at
+    300, lifted 91 studs on Space, flew 276 studs by real W at up to 89 studs/s and fired a
+    rocket on R (picture: the trail from its pod); after the brawl no vehicle and no square
+    left. Console clean after the fixes below.
+  - To know: the helicopter needs a clearing about 36 studs across and level. Elsewhere the
+    press is refused ("no room for it here"); a survey of the town found room at about half
+    of the ground points. Not tried by the lead: driving the car and the moped by real
+    keys, the nose guns by a real click, a ram, two players (taking another's vehicle, the
+    credit for one destroyed with someone in it), a pad, a phone. `false`: no such squares.
+  - **Found on the way, in every helicopter, and fixed by the lead:**
+    - `src/client/CarGrass.luau` took the whole Workspace for "the car" whenever you sat in
+      a seat that stands in the open while any car or moped stood anywhere: the Workspace
+      is a Model too. Its box is the whole map, so every 0.12 s of a helicopter's flight
+      raised "Region is too large" after measuring every part there is. It now stops at
+      the Workspace. Seen: 5 drive seats in the world, 276 studs flown, no error.
+    - The list under the minimap showed the car's keys in a helicopter (the helicopter
+      carries the vehicle mark too). It asks for the helicopter first now (seen: "W / S
+      nose · tail first … R rocket (a brawl's)").
+    - The music's chip and the MENU chip were under the car's and the helicopter's gauges.
+      One rule now lifts both clear of whichever gauge shows (client `Career/Heat`'s
+      `cornerRaise`; seen over the helicopter's panel).
+- **2026-12-16. Turrets you drop in a brawl.** The owner: "and maybe make it so they can drop
+  turrets that float in the air where dropped and shoot at the other player until they're
+  destroyed, as many as they want, and they can be laser turrets, machine gun turrets, plasma
+  scattering turrets, fire turrets, whatever". Built by a background agent, `BRAWL_TURRETS`
+  in `src/shared/BrawlTurrets.luau` (server and client `Career/Turrets`, shapes in
+  `BrawlTurretLooks`; `Career/Brawl` learns that a turret can be hit): four squares at the
+  end of the hotbar, T-LASER, T-GUN, T-PLASMA and T-FIRE. Take one in hand and click: it
+  hangs in the air where you are, arms in 0.7 s, and fires at rivals it can see until it is
+  destroyed or the match ends. Walls are cover; a rival just back on their feet is left
+  alone; a dodge roll slips its rounds. Each has its own health (60 to 90) and any weapon
+  wears it down; your own rounds pass through your own. Kills are the dropper's.
+  - Laser: a beam that burns harder the longer it holds (5 to 15 a second), 150 studs.
+  - Gun: 11 rounds a second, 135 studs. Plasma: fans of 7 bolts every 1.15 s, 115 studs.
+  - Fire: a jet, 28 a second, 50 studs.
+  - **"as many as they want" has a ceiling: 10 a fighter** (40 with four), the agent's call
+    for the server's sake; the next drop retires that fighter's oldest. With 40 firing the
+    agent measured the server's step at 0.47 ms and the frame unchanged. The number is one
+    line (`T.Cap`).
+  - Seen by the lead, a stand-in 14 studs off in the open, one turret each time: the gun
+    felled it inside 4 seconds, the laser took 100 to 32 in 5, the plasma and the fire
+    felled it; three kills mine, my health 100. One dropped with the stand-in inside the
+    boarded house did nothing: no line to it. After the brawl: no turret, no square.
+    Console clean.
+  - Not tried by the lead: shooting a rival's turret down (the agent did, with sixteen
+    weapons), a turret against someone flying, two players, the sounds by ear.
+    `false`: no turrets.
+  - The agent also fixed, in its own commit, a crash older than the turrets: the prism
+    laser's split failed ("Character is not a valid member of Model") when a ray struck a
+    brawl's stand-in (`Career/ArsenalSplit`).
+- **2026-12-16. Where the brawl's things are on the hotbar** (as a fighter with everything,
+  five pages on Q): page 2: 9 BROOM, 0 CARPET. Page 3: 1 CAR, 2 MOPED, 3 HELI. Page 4: 4
+  FLAK, 5 SCATTER, 6 NOVA, 7 SEEKER, 8 NAPALM MG, 9 T-LASER, 0 T-GUN. Page 5: 1 T-PLASMA, 2
+  T-FIRE. Seen by the lead with all of it merged.

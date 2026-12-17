@@ -162,7 +162,9 @@ Money:
 - The brawl (players against players): everything unlocked, endless ammo, no reloads.
   It has guns of its own (2026-12-16: "really fun brawl mode only weapons, infinite ammo of
   course like the rest", "high fire rate, and spread", "visually spectacular"): lent while a
-  brawl is on, never sold or saved. The host picks night or day for it.
+  brawl is on, never sold or saved. The host picks night or day for it. Fighters are also
+  lent a broom and a carpet to fly, a car, a moped and an attack helicopter from hotbar
+  squares, and turrets to drop (10 a fighter): each its own shared module with one switch.
 
 Limits on content:
 
@@ -228,6 +230,12 @@ Limits on content:
   them off for a test of plain legs.
 - A debug command's words after the first go as one quoted argument:
   `dbg.py night career brawl "time day"`, `loot "audit Field"`.
+- In a brawl test, `brawl standin` stands a target 14 studs ahead of you and
+  `brawl "standin off"` removes them; one that respawns indoors is behind cover.
+- A hotbar square pressed while its thing is in hand puts it away: read `Equipped` before the
+  click. Q turns the page; the page count grows with what is lent.
+- The Workspace is a Model: a walk up `FindFirstAncestorWhichIsA("Model")` ends there, and
+  `FindFirstChild(name, true)` on it searches the whole map. Stop the walk at `workspace`.
 - A local test place has no saves, and real purchases can't run in it
   (`Config.RobuxStudioStandIn` stands in). `night career econ` prints how the session's load
   went; `econ record`, `econ reload` and `econ load <json>` try a record without a data store.
