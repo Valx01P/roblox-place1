@@ -12,7 +12,9 @@
 --   you have, the trolls with charges left among it, and no square or key ever asks.
 -- More than ten squares (2026-12-13): the bar shows a page of ten at a time, the number keys pick
 -- from the page shown, and a chip at the bar's end (the key's cap, "PAGE", "1/2") turns it: Q
--- (PAGE_KEY), or a click / tap on the chip. The page follows what's in your hands (the bumpers,
+-- (PAGE_KEY), or a click / tap on the chip. With Config.HotbarPageBack (2026-12-17) that chip
+-- reads NEXT and a twin before it, BACK (Z, BACK_KEY), turns it the other way; both go round
+-- past the ends. The page follows what's in your hands (the bumpers,
 -- the light's key, a buy), so every square is a key or two away. (Not the mouse wheel: that's the camera's
 -- zoom, first person out to third.)
 -- The bar shrinks to fit narrow screens. Gamepad: L1/R1 cycle (landing on something to buy
@@ -200,7 +202,14 @@ local KEYS = {
 -- priority, and spectating rebinds it while you're down; neither has a hotbar to page.)
 local PAGE_SIZE = #KEYS
 local PAGE_KEY = Enum.KeyCode.Q
+-- Config.HotbarPageBack (2026-12-17): a second chip and key, a page back. (Z: free on foot. The
+-- scooter's old whip took it in the air, at its own higher priority, as its spin takes Q.)
+local PAGE_BACK = Config.HotbarPageBack == true
+local BACK_KEY = Enum.KeyCode.Z
 local CHIP_W = 52 -- the page chip at the bar's end
+-- (With two of them, PAGE_BACK, each is narrower: the bar is 36 px wider for the second, not 60,
+-- and still ends short of the speedometer in the corner on a 1,500 px screen.)
+local PAGE_W = if Config.HotbarPageBack == true then 40 else CHIP_W
 local TROLL_STROKE = Color3.fromRGB(110, 50, 110)
 local TROLL_TEXT = Color3.fromRGB(255, 160, 210)
 local GOLD = Color3.fromRGB(255, 196, 90)
@@ -230,6 +239,8 @@ local divider: Frame
 local chip: TextButton -- the page chip: PAGE_KEY's cap, "PAGE", "1/2" (shown past one page)
 local chipKey: TextLabel
 local chipPage: TextLabel
+local chipBack: TextButton? = nil -- (PAGE_BACK: the page chip's twin before it, BACK_KEY's cap, "BACK")
+local backLabel = BACK_KEY.Name
 local page = 1 -- the page of squares shown (1 = the first PAGE_SIZE)
 local focusItem: string? = nil -- what the page last followed, and where in the list it was
 local focusAt = 0
@@ -535,8 +546,9 @@ function Hotbar.items(): ({ string }, number, number)
 end
 
 -- PAGE_KEY, or a click on the page chip: the next page of squares, round to the first again.
+-- `step` -1 (BACK_KEY, the BACK chip: PAGE_BACK): the one before, round to the last.
 -- False (and nothing done) with one page or no bar.
-local function flipPage(): boolean
+local function flipPage(step: number?): boolean
 	if side.on then
 		Hotbar.side(false) -- (back from the side's squares to the items)
 		return true
@@ -545,7 +557,7 @@ local function flipPage(): boolean
 	if not bar.Visible or pages <= 1 then
 		return false
 	end
-	page = page % pages + 1
+	page = (page - 1 + (step or 1)) % pages + 1
 	deps.Audio.play("Click", { Volume = 0.25, PlaybackSpeed = 0.8 })
 	return true
 end
@@ -868,6 +880,7 @@ local function sideRefresh(): boolean
 		-- (the page chip's twin, so the two always look alike)
 		local twin = chip:Clone()
 		twin.Name = "Side"
+		twin.Size = UDim2.fromOffset(CHIP_W, SLOT) -- (its own width, whatever the page chips')
 		twin.LayoutOrder = 1001
 		twin.Word.Text = def.title
 		twin.Activated:Connect(function()
@@ -921,13 +934,16 @@ local function sideRefresh(): boolean
 	chip.Visible = true
 	chipKey.Text = if keys then pageLabel else "›"
 	chipPage.Text = string.format("%d/%d", page, pages)
+	if chipBack then
+		chipBack.Visible = false -- (one way back to the items is enough)
+	end
 	-- (for a test to read: "<full> of <squares>, page <n>")
 	local state = string.format("%d of %d, page %d", #list, total, side.page)
 	if bar:GetAttribute("Side") ~= state then
 		bar:SetAttribute("Side", state)
 	end
 	local cam = workspace.CurrentCamera
-	local width = shown * (SLOT + GAP) + 2 * (CHIP_W + GAP)
+	local width = shown * (SLOT + GAP) + (PAGE_W + GAP) + (CHIP_W + GAP)
 	barScale.Scale = if cam then math.clamp((cam.ViewportSize.X - 24) / width, 0.4, 1) else 1
 	for i, s in slots do
 		local at = first + i
@@ -1013,6 +1029,12 @@ local function refresh()
 		local keys = not Theme.isTouch() and not string.find(last.Name, "Gamepad", 1, true)
 		chipKey.Text = if keys then pageLabel else "›"
 		chipPage.Text = string.format("%d/%d", page, pages)
+		if chipBack then
+			(chipBack :: any).Key.Text = if keys then backLabel else "‹"
+		end
+	end
+	if chipBack then
+		chipBack.Visible = chip.Visible
 	end
 	-- (for a test to read: "<squares> <page>/<pages>", e.g. "23 2/3")
 	local paged = string.format("%d %d/%d", #list, page, pages)
@@ -1023,7 +1045,8 @@ local function refresh()
 	local cam = workspace.CurrentCamera
 	local width = shown * (SLOT + GAP)
 		+ (if divider.Visible then 2 + GAP else 0)
-		+ (if chip.Visible then CHIP_W + GAP else 0)
+		+ (if chip.Visible then PAGE_W + GAP else 0)
+		+ (if chipBack and chipBack.Visible then PAGE_W + GAP else 0)
 		+ (if side.chip and side.chip.Visible then CHIP_W + GAP else 0)
 	barScale.Scale = if cam then math.clamp((cam.ViewportSize.X - 24) / width, 0.4, 1) else 1
 	local equipped = Hotbar.equipped()
@@ -1136,6 +1159,14 @@ local function bind()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, PAGE_KEY)
+	if PAGE_BACK then
+		ContextActionService:BindAction("GigglesPageBack", function(_, state)
+			if state == Enum.UserInputState.Begin and flipPage(-1) then
+				return Enum.ContextActionResult.Sink
+			end
+			return Enum.ContextActionResult.Pass
+		end, false, BACK_KEY)
+	end
 	ContextActionService:BindAction("GigglesLight", function(_, state, input)
 		if state == Enum.UserInputState.Begin then
 			if input.KeyCode == VIEW_KEY then
@@ -1254,7 +1285,7 @@ function Hotbar.init(dependencies)
 	-- cap, "PAGE", and "1/2". A click or a tap turns the page too.
 	chip = Theme.new("TextButton", {
 		Name = "Page",
-		Size = UDim2.fromOffset(CHIP_W, SLOT),
+		Size = UDim2.fromOffset(PAGE_W, SLOT),
 		BackgroundColor3 = C.Panel,
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
@@ -1306,7 +1337,30 @@ function Hotbar.init(dependencies)
 		Text = "",
 		Parent = chip,
 	})
-	chip.Activated:Connect(flipPage)
+	chip.Activated:Connect(function()
+		flipPage()
+	end)
+	if PAGE_BACK then
+		-- (Its twin, one place before it: BACK_KEY's cap, "BACK", an arrow. The page chip is
+		-- NEXT beside it and keeps the count.)
+		local back = chip:Clone()
+		back.Name = "PageBack"
+		back.LayoutOrder = 999
+		back.Word.Text = "BACK"
+		back.Count.Text = "◀"
+		back.Activated:Connect(function()
+			flipPage(-1)
+		end)
+		back.Parent = bar
+		chipBack = back
+		chip.Word.Text = "NEXT"
+		local got, back1 = pcall(function()
+			return UserInputService:GetStringForKeyCode(BACK_KEY)
+		end)
+		if got and typeof(back1) == "string" and back1 ~= "" then
+			backLabel = string.upper(back1)
+		end
+	end
 	-- (the key's own letter on this keyboard's layout, if the engine knows it)
 	local ok, letter = pcall(function()
 		return UserInputService:GetStringForKeyCode(PAGE_KEY)
@@ -1323,6 +1377,8 @@ function Hotbar.init(dependencies)
 			return
 		elseif a == "page" then
 			flipPage()
+		elseif a == "pageback" then
+			flipPage(if PAGE_BACK then -1 else 1)
 		elseif a == "away" then
 			Hotbar.putAway()
 		elseif a == "use" then

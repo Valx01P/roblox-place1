@@ -223,6 +223,12 @@ Config.MiniMapCorner = true
 -- `false`: no big map and no key for it, and M is the police music's again.
 Config.BigMap = true
 
+-- The hotbar's pages (client UI/Hotbar), 2026-12-17, the owner: "it'd be cool if there was instead
+-- of a switch page button, a page forward and back". true: two chips at the bar's end, BACK (Z)
+-- and NEXT (Q), each a key and a click: one page back, one page on, round past either end.
+-- `false`: the one PAGE chip and Q, forward only, as it was (and Z is nothing's key on foot).
+Config.HotbarPageBack = true
+
 -- The controls, on screen ----------------------------------------------------
 -- 2026-12-16, the owner: "also ensure all the game controls are shown below the map on the top
 -- left, so players know them, so players wont miss the tab to dodge roll, and stuff like that, it

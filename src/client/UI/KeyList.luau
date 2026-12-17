@@ -141,7 +141,14 @@ KeyList.KEYS = {
 	{ 2, "foot", "Click", "RT", "use what's in hand" },
 	{ 2, "foot", "F", "", "flashlight" },
 	{ 2, "foot", "Hold B", "Hold X", "wind the light" },
-	{ 2, "foot", "1–0 · Q", "LB / RB", "items · more" },
+	-- (UI/Hotbar's pages: Q on, and with Config.HotbarPageBack Z back.)
+	{
+		2,
+		"foot",
+		if Config.HotbarPageBack then "1–0 · Z / Q" else "1–0 · Q",
+		"LB / RB",
+		if Config.HotbarPageBack then "items · page back / next" else "items · more",
+	},
 	{ 2, "foot", "E", "X", "take · use" },
 	{ 2, "foot", "G", "Y", "a second prompt" },
 	{ 2, "foot", "R", "", "reload" },
