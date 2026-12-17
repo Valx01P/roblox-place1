@@ -7881,3 +7881,51 @@ switch.
   five pages on Q): page 2: 9 BROOM, 0 CARPET. Page 3: 1 CAR, 2 MOPED, 3 HELI. Page 4: 4
   FLAK, 5 SCATTER, 6 NOVA, 7 SEEKER, 8 NAPALM MG, 9 T-LASER, 0 T-GUN. Page 5: 1 T-PLASMA, 2
   T-FIRE. Seen by the lead with all of it merged.
+- **2026-12-16. Hauling: a trunk of 100, a drop-off bay, the bag at base camp, the car that
+  comes back.** Five things the owner asked for in one go, built by a background agent, each
+  a switch in `src/shared/CareerHaul.luau` (new server `Career/Stack` and `Career/Layby`;
+  changes in `Career/Storage`, `TruckLoad`, `Base`, `Session`, `Loot`, `Wrecks`):
+  - `DROP_OFF`. "if you drive the car, then you can just put as much as you want in it, like
+    up to 100 items, and then you can park the car in the drop off zone near the truck and it
+    automatically unloads them all". A trunk holds 100 (it was 20; every trunk, not only the
+    crew's car). A marked bay stands beside the truck (14 by 28 studs, checked for flat free
+    ground in three towns). A car that stops in it for a second is emptied into the truck:
+    the things are stood in rows along the truck's wall with the aisle clear, counted on
+    the clock's line, with one line saying what went over and what it is worth. Driving
+    through it without stopping unloads nothing. What the truck's stack has no room for is
+    still counted and comes home. No bay in a brawl.
+  - `BASE_BAG`. "also in the base camp, you should be able to pick up items in your
+    inventory so you can step in the drop off box and drop them all". At base camp E bags a
+    thing as on a job (a big thing is still carried), the bag's page and list work there,
+    and the sell crate has a gate in its west wall with a plank ramp: a step in empties the
+    whole bag into the crate for the lever to sell.
+  - `BAG_ON_YOU`. "and whatever items you had in your inventory bag from the heist persist
+    in that bag also, so you can drop them off at base camp, even if you didnt make it to
+    the truck with them, because they were on your character". The bag comes home on you,
+    still in the bag (it used to be heaped behind the truck). A bag still full at the next
+    job stays full, and what was in it before a town brawl is still there after. **Kept as
+    it was:** someone out of hearts when the truck leaves still loses the bag
+    (`OUT_AT_SEVEN_LOSES_BAG`, the owner's earlier rule).
+  - `CAR_COMES_BACK`. "also make it so the car the player vehicles, when they explode, they
+    just respawn near the truck, and the car doesnt lose all its loot, that way some smart
+    players can just use that as a hack to quickly transport loot LOL". The crew's own car
+    that blows up is back 4 seconds later by the truck with everything in its trunk, on a
+    spot clear of the bay, the road and any fire (the agent found the new car catching fire
+    from the old wreck, and fixed it). Only the crew's car: a stolen or police car that goes
+    up is still gone with its trunk spilt, since bringing back a car that can be sold would
+    be money from nothing.
+  - `TRUNK_COMES_HOME`. "also when the night ends, all the loot in the player's brown car
+    doesn't dissappear". When the truck leaves, whatever is in the crew's car's trunk comes
+    home wherever the car stood, and is stood on the pad behind the truck's ramp with the
+    rest of the haul (on the ground in rows now, not hung in the air in layers).
+  - Seen by the lead in one run: 30 things ($910) put in the trunk and the car set in the
+    bay: trunk 0 of 100, the truck 30 things, $910. Ten more with the car outside the bay,
+    the car blown up: back 4.0 s later with 10 of 10 ($381). Then the night ended **from
+    the menu** (P, END THE NIGHT, HEAD HOME) with the bag full: at base camp the bag still
+    8 of 8 ($352), and 50 things worth $1,676 standing there, the truck's $1,295 and the
+    trunk's $381 to the dollar. A walk through the crate's gate: bag 0 of 8, the crate 8 to
+    sell, $352; sold. E on a thing on the pad: into the bag. Console clean.
+  - Not tried: two players or two cars in the bay, a car really driven in by the keys (it
+    was set down and pushed by debug), the lever pulled by hand, a stolen car's trunk of
+    100, a player out of hearts at 7 AM with a bag. Each switch `false`: that part as it
+    was.

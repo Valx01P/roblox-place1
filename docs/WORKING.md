@@ -148,9 +148,15 @@ Money:
 - Out of hearts, a player can pay to get back up, in cash or Robux; the fee doubles with each
   paid revive in a job.
 - Going down never empties the loot bag, and neither does being taken by the cultists
-  (2026-12-16: "if you get kidnapped by the cultists, you shouldnt lose your loot"). At 7 AM
-  the bags of players who are up come home with the truck; a player who is out of hearts loses
-  theirs.
+  (2026-12-16: "if you get kidnapped by the cultists, you shouldnt lose your loot"). When the
+  truck leaves, the bags of players who are up come home on them, still in the bag
+  (2026-12-16: "whatever items you had in your inventory bag from the heist persist in that
+  bag"); a player who is out of hearts loses theirs.
+- Loot is easy to move in bulk (2026-12-16): a trunk holds 100, a car parked in the bay by
+  the truck is emptied into it, the crew's car that blows up comes back by the truck with its
+  trunk, the trunk's things come home when the truck leaves, and at base camp E bags things
+  and a step into the sell crate empties the bag. The switches are in
+  `src/shared/CareerHaul.luau`.
 - The crew can end a night early (2026-12-16): at the truck's board, or from the MENU chip (P)
   wherever they stand. "so players dont have to go to the truck to end the night". It goes
   home by the 7 AM way, after a notice anyone can call off: one player never takes the rest
