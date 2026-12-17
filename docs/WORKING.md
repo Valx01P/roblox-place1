@@ -280,6 +280,14 @@ Limits on content:
 - Every call names its window: `export STUDIO_ID=$(cat build/<name>.id)`. A call with no id can
   land in the owner's window.
 - A playtest keeps the code it started with: rerun `qa.sh` to test a change.
+- **A test window makes no sound.** The owner, 2026-12-17: "ensure while you test the audio on
+  roblox is 0, so i can hear my meetings without that noise" and "mute all future test windows
+  as well". `qa.sh` builds `tools/studio/QaMute.client.luau` into the window's place (not into
+  the game) and says `[QaMute] sound off` when the playtest is up; if it says `SOUND IS ON`,
+  stop and fix that before firing anything. A window opened any other way: run that file on its
+  Client after every Play. Never mute by a Studio setting (`settings()`, `UserSettings()`, the
+  volume slider): those are saved for every window on the machine, the owner's included.
+  `QA_SOUND=1` is for the owner asking to hear a test window, nothing else.
 - Game state comes from the debug hook, `tools/studio/dbg.py night career <command>`. Never
   `require` a game module through `studio.py lua` in a running playtest (`CLAUDE.md`).
 - Real input goes through the Studio bridge into the test window only: `user_keyboard_input`

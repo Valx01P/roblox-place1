@@ -8,6 +8,10 @@
 #   QA_TESTER=1 in the environment: once the heist has started, the session is made a tester's
 #   (`night career econ tester`: every weapon, endless rounds, $100,000, the 2,000 health bar).
 #   Without it the window is a brand-new regular player, as the game is since 2026-12-16.
+#   The window makes no sound: the place it is built from has one script more than the tree's,
+#   QaMute.client.luau beside this file, which holds every sound in each of its playtests at
+#   volume 0 (the owner, 2026-12-17: "mute all future test windows"). QA_SOUND=1 in the
+#   environment leaves it out. No Studio setting is used for it: those are saved for every window.
 #   The window's id is written to TREE/build/NAME.id. Name it on every later call:
 #     export STUDIO_ID=$(cat build/NAME.id)
 #   NAME must not be heist or heist-test: those windows are the owner's. Nothing here reaches any
@@ -50,7 +54,29 @@ if [ "$MODE" = "close" ]; then
   exit 0
 fi
 mkdir -p build
-~/.rokit/bin/rojo build default.project.json -o "build/$NAME.rbxl" 2>&1 | tail -1
+# The project the window's place is built from: the tree's own, and for a silent window (every
+# one, without QA_SOUND) a copy of it in build/ with QaMute as a LocalScript in ReplicatedFirst.
+PROJECT=default.project.json
+if [ -z "$QA_SOUND" ]; then
+  python3 -c '
+import json, os, sys
+mute, out = sys.argv[1], sys.argv[2]
+p = json.load(open("default.project.json"))
+def rel(node):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "$path" and isinstance(v, str) and not os.path.isabs(v):
+                node[k] = "../" + v
+            else:
+                rel(v)
+rel(p["tree"])
+first = p["tree"].setdefault("ReplicatedFirst", {"$className": "ReplicatedFirst"})
+first["QaMute"] = {"$path": os.path.relpath(mute, os.path.dirname(os.path.abspath(out)))}
+json.dump(p, open(out, "w"), indent=2)
+' "$HERE/QaMute.client.luau" "build/$NAME.project.json" && PROJECT="build/$NAME.project.json"
+  [ "$PROJECT" = default.project.json ] && echo "qa.sh: could not write the silent project: THIS WINDOW WILL MAKE SOUND"
+fi
+~/.rokit/bin/rojo build "$PROJECT" -o "build/$NAME.rbxl" 2>&1 | tail -1
 # (Studio 0.751, 2026-12-15: `open -a RobloxStudio <file>` now stops at Studio's start page with
 # no place open, and `open --args` never reaches Studio. Its own binary run on the file is what
 # Studio itself does for a local place. STUDIO_BIN: another install's path.)
@@ -80,6 +106,12 @@ echo "window $NAME.rbxl id: $ID"
 nap 6
 python3 "$HERE/studio.py" start_stop_play '{"is_start":true}' 2>&1 | tail -1
 nap 14
+if [ -z "$QA_SOUND" ]; then
+  # (Run once more from here: it says whether the window is silent, and silences it if the
+  # script in the place did not run.)
+  python3 "$HERE/studio.py" lua Client "$HERE/QaMute.client.luau" 2>&1 | grep -o "\[QaMute\].*" | tail -1 \
+    | grep . || echo "qa.sh: SOUND IS ON in $NAME.rbxl: QaMute did not answer"
+fi
 python3 "$HERE/dbg.py" start Career 2>&1 | tail -1
 nap 8
 python3 "$HERE/dbg.py" night career phase heist 2>&1 | tail -1
