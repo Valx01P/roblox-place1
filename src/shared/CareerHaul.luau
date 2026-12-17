@@ -134,6 +134,31 @@ Haul.Car = {
 	},
 }
 
+-- The owner, 2026-12-16: "also when the night ends, all the loot in the player's brown car
+-- doesn't dissappear".
+--
+--   • TRUNK_COMES_HOME = true: when the truck leaves (7 AM, or sooner with nobody left out there)
+--     everything in the trunk of the crew's own car comes home with the crew, wherever in town
+--     the car stood, a hundred things or one. The car itself doesn't come to base camp (a new
+--     one stands in the lay-by each job), so its trunk's things are unloaded behind the truck's
+--     ramp with the rest of the haul, as what the truck brings home that didn't lie in its box
+--     always is, and are sold through the crate like anything else. The line at base counts
+--     them in the haul and says how many came out of the car's trunk.
+--     A trunk can be a hundred things, so what's unloaded behind the ramp is no longer hung
+--     in the air in layers of 25 (Base.heapSpots): it's stood on the pad there, each thing on
+--     the ground or on another, in rows from the far side of the pad (Heap; server Career/Stack,
+--     Storage.heapHome), the walk from the ramp to the sell crate left clear the longest.
+--     Not a stolen car's trunk, a police car's or the helicopter's hold: those are emptied out
+--     there, as they were. Dropped gear in the trunk is as it was (Storage.settleGear's rules).
+--     A town brawl's 7 AM is unchanged.
+--     false: what's in the car when the truck leaves is left out there, and what the truck
+--     brings home loose is laid out behind the ramp in the layers it was.
+Haul.TRUNK_COMES_HOME = true
+
+-- The pad behind the truck's ramp at base camp where what came home loose is stood (about
+-- Base's HEAP_AT, the world's axes): its size, and how high things are stood on each other.
+Haul.Heap = { Wide = 12, Deep = 12, High = 4.5 }
+
 -- The sell crate's way in, and where a bag's things are stood in it.
 Haul.Crate = {
 	Gate = 4.2, -- studs across

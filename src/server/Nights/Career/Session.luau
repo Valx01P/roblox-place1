@@ -551,6 +551,9 @@ local function unload(items: { any })
 		return
 	end
 	local spots = Base.heapSpots(#items)
+	-- (Shared.CareerHaul's TRUNK_COMES_HOME, 2026-12-16: what came home loose is stood on the pad
+	-- behind the ramp, Storage.heapHome; `spots` are for what that had no room for.)
+	local stood = if Haul.TRUNK_COMES_HOME then call("Storage", "heapHome", items) else nil
 	for i, it in items do
 		if typeof(it) == "table" and it.gear ~= nil then
 			continue -- (gear is never loot to sell: Storage.settleGear handed it back)
@@ -563,7 +566,7 @@ local function unload(items: { any })
 			end
 			continue
 		end
-		local m = call("Loot", "spawnAt", it, spots[i])
+		local m = (typeof(stood) == "table" and stood[it]) or call("Loot", "spawnAt", it, spots[i])
 		if typeof(m) ~= "Instance" and typeof(it) == "table" and it.id then
 			m = call("Loot", "spawnAt", it.id, spots[i]) -- (in case it wants the id)
 		end
@@ -657,6 +660,9 @@ returnToBase = function(why: string)
 	freezeAll(true)
 	-- What came home, and what didn't.
 	local lost = leftBehind()
+	-- (Shared.CareerHaul's TRUNK_COMES_HOME, 2026-12-16: what's in the trunk of the crew's car comes
+	-- home too. Taken here, before the car goes; into the haul below.)
+	local trunk = if Haul.TRUNK_COMES_HOME and not brawl then call("Storage", "trunkHome") else nil
 	dropCar()
 	local items = call("Storage", "truckItems")
 	items = if typeof(items) == "table" then items else {}
@@ -696,6 +702,14 @@ returnToBase = function(why: string)
 		end
 		lost = math.max(0, lost - fromBags - onThem)
 	end
+	-- (TRUNK_COMES_HOME: the car's trunk, into the haul with the truck's own load. It used to be
+	-- emptied out there by endHeist below and counted in `lost`.)
+	local fromTrunk = 0
+	for _, e in if typeof(trunk) == "table" then trunk else {} do
+		table.insert(items, e)
+		fromTrunk += 1
+	end
+	lost = math.max(0, lost - fromTrunk)
 	call("Storage", "endHeist")
 	call("Storage", "clearTruck")
 	-- Clear the street. (The teacher's gone till the new town's up: his walk is the new one's.)
@@ -761,6 +775,10 @@ returnToBase = function(why: string)
 	if fromBags > 0 then
 		-- (BAG_RIDES_HOME: how many of them rode home in a bag, not in the truck)
 		line ..= string.format(" %d of them from the crew's bags.", fromBags)
+	end
+	if fromTrunk > 0 then
+		-- (TRUNK_COMES_HOME: how many of them came out of the car's trunk)
+		line ..= string.format(" %d of them out of the car's trunk.", fromTrunk)
 	end
 	if onThem > 0 then
 		-- (BAG_ON_YOU: what's still in the crew's bags, and where it goes)

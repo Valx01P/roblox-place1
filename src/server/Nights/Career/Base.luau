@@ -2077,6 +2077,21 @@ function Base.crateSpace(): { [string]: any }?
 	}
 end
 
+-- (Shared.CareerHaul's TRUNK_COMES_HOME.) The pad behind the truck's ramp, for Career/Storage:
+-- the space what came home loose is stood in (Career/Stack's): about HEAP_AT on the world's
+-- axes, filled from its far side (the high z: away from the walk between the ramp and the sell
+-- crate's gate) and from the end away from the ramp, things facing that walk.
+function Base.heapSpace(): { [string]: any }
+	local H = Haul.Heap
+	return {
+		frame = CFrame.new(HEAP_AT),
+		lo = Vector3.new(-H.Wide / 2, 0, -H.Deep / 2),
+		hi = Vector3.new(H.Wide / 2, H.High, H.Deep / 2),
+		face = 0,
+		fromFar = true,
+	}
+end
+
 -- Every loot model (tag "CareerLoot") with a part inside the crate.
 function Base.crateContents(cf: CFrame, size: Vector3): { Model }
 	local params = OverlapParams.new()

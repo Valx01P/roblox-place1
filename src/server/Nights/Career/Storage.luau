@@ -73,6 +73,12 @@
 --     moves it into the new car's trunk when that stands by the truck (Storage.moveTrunk: the
 --     same entries, the wreck left with no trunk at all).
 --
+--   • 2026-12-16 (Shared.CareerHaul's TRUNK_COMES_HOME, where the owner's words are): at 7 AM
+--     Session asks Storage.trunkHome before the car goes: the loot in the crew's own car's trunk
+--     ("CareerCar": sealed or not), handed over for the haul and out of the trunk. And at base
+--     its unload asks Storage.heapHome: what came home loose is stood on the pad behind the ramp
+--     (Career/Stack), not hung there in layers.
+--
 -- A model may carry a BasePart named "CareerTrunk" (car) / "CareerBack" or "LoadZone" (truck: Base's
 -- cargo box) as the volume, and the truck a "BackPrompt" part where its prompts sit. Otherwise it's
 -- worked out from the model: the car's rear third (front = its root's -Z), the truck's rear 60%
@@ -1707,6 +1713,75 @@ function Storage.truckModel(): Model?
 	return truck and truck.model
 end
 
+-- 7 AM (Session, before the car goes; Shared.CareerHaul's TRUNK_COMES_HOME): the loot in the
+-- trunk of the crew's own car (the one tagged "CareerCar"; a wreck's sealed trunk the new car
+-- hasn't come for is that still), handed over for the haul and taken out of the trunk. Dropped
+-- gear stays in it, for the morning's own rules. `peek`: only counted, nothing taken.
+function Storage.trunkHome(peek: boolean?): { Entry }
+	local out: { Entry } = {}
+	for model, c in cars do
+		if not CollectionService:HasTag(model, "CareerCar") then
+			continue
+		end
+		local stay: { Entry } = {}
+		for _, e in c.items do
+			table.insert(if e.gear == nil then out else stay, e)
+		end
+		if not peek then
+			c.items = stay
+			if model.Parent then
+				mirrorBox(c)
+			end
+		end
+	end
+	return out
+end
+
+-- 7 AM, at base camp (Session's unload; Shared.CareerHaul's TRUNK_COMES_HOME): what the truck
+-- brought home that didn't ride lying in its box (a trunk's things, what its stack had no room
+-- for, a bag emptied into the haul) is stood on the pad behind its ramp as the things they are:
+-- each on the ground or on another, big ones first, in rows (Base.heapSpace, Career/Stack).
+-- Returns the model each entry became; an entry with none (no room on the pad) is Session's to
+-- lay out as it always did.
+function Storage.heapHome(items: { any }): { [any]: Model }
+	local made: { [any]: Model } = {}
+	if not Haul.TRUNK_COMES_HOME or not K then
+		return made
+	end
+	local loose: { any } = {}
+	for _, it in items do
+		if typeof(it) == "table" and it.gear == nil and typeof(it.rode) ~= "Instance" then
+			table.insert(loose, it)
+		end
+	end
+	if #loose == 0 then
+		return made
+	end
+	local rank = { L = 1, M = 2, S = 3 }
+	table.sort(loose, function(a, b)
+		local ra, rb = rank[a.size] or 2, rank[b.size] or 2
+		if ra ~= rb then
+			return ra < rb
+		elseif a.id ~= b.id then
+			return tostring(a.id) < tostring(b.id)
+		end
+		return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
+	end)
+	local space = Base.heapSpace()
+	local models, stood = Stack.place(K, loose, {
+		frame = space.frame,
+		lo = space.lo,
+		hi = space.hi,
+		face = space.face,
+		fromFar = space.fromFar,
+		heist = false,
+	})
+	for i, m in models do
+		made[stood[i]] = m
+	end
+	return made
+end
+
 -- The crew's car, back (Shared.CareerHaul's CAR_COMES_BACK; Career/Layby) ----------------------------
 
 -- `model`'s trunk shut on what's in it (a wreck burning): nothing goes in or comes out, its
@@ -2037,7 +2112,8 @@ end
 -- `crate drop` (your bag into it now, as a step in does) ·
 -- `night career trunk` (every trunk: how many in it, of how many, worth what) · `trunk <n>`
 -- (n things, any kinds, into the crew's car's trunk, or the nearest car's) · `trunk Id,Id,...`
--- (those) · `trunk clear` ·
+-- (those) · `trunk clear` · `trunk home` (what would come home out of the crew's car's trunk if
+-- the truck left now: nothing's taken) ·
 -- `night career kit` (your kit, the loot bag, what's out or lost) · `kit lose <id>` (lost for
 -- good, to try buying it again) · `kit find <id>` (yours again) · `drop <id>` / `drop loot [n]` /
 -- `drop held` (as the inventory does) · `drop settle` (7 AM's verdict on what's dropped, now).
@@ -2101,6 +2177,16 @@ function Storage.debug(d: { [string]: any })
 			if dist < near then
 				box, near = c, dist
 			end
+		end
+		if what == "home" then
+			local list = Storage.trunkHome(true)
+			return string.format(
+				"TRUNK_COMES_HOME %s · if the truck left now: %d %s, %s, out of the crew's car's trunk and into the haul",
+				tostring(Haul.TRUNK_COMES_HOME),
+				#list,
+				if #list == 1 then "thing" else "things",
+				money(total(list))
+			)
 		end
 		if what ~= "" and not box then
 			return "no trunk"
