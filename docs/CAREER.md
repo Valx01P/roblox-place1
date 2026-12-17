@@ -8512,3 +8512,12 @@ switch.
   touched. Seen: a window opened by it answers "[QaMute] sound off", a sound and a speech
   voice made afterwards were silent at once, and a voice set to 1.5 and to 0.8 read 0.
   Not heard by anyone: the tools cannot listen.
+- **2026-12-17. GIANT and CLUSTER charge in two seconds.** The owner: "the giant should take 2
+  secs to charge, as well as the other gun, 2 secs for both to charge". `ChargeUp = 2` on the
+  giant laser's row and `Charge = 2` on the plasma cluster bomb's (both were 5); the
+  descriptions and hints say two. Nothing else of either changed, so each comes round
+  sooner: the giant about every 5 seconds (2 of charge, 1 of beam, 2 of rest) where it was
+  8, with the same damage and the same wrecking a beam; the bomb's 15 seconds before the
+  next and its three fields a fighter stand. Seen by the lead with the real button held:
+  the beam went off and the bomb left between 1.7 and 2.6 seconds after the press, and the
+  bomb burst into its field. Not seen: the hint line on the screen.
