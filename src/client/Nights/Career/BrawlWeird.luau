@@ -342,10 +342,12 @@ local FLASH_MINE, FLASH_THEIRS = fade(0.42, 0), fade(1.5, 0) -- (a muzzle's flas
 -- client/Trails' GUN_TRAILS. FAR_LIFE: how long a round's ribbon hangs behind it (and how long
 -- one that has ended rests where it is before it's pooled again, for its ribbon to fade there).
 -- `farTrail`: a ribbon behind a streak's part (a geyser's round, a fuse orb's shot), made the
--- first time that part flies with one. One in GEYSER_RIBBONS of a fan's rounds has one, one in
--- SHARD_RIBBONS of an orb's shots, and every RING_RIBBONS-th ring or triangle.
+-- first time that part flies with one. One in GEYSER_RIBBONS of a fan's rounds has one (three of
+-- a fan's forty with Shared's BRAWL_WEIRD_RATE, eight without: twice the fans, so four geysers at
+-- once keep under half of client/Trails' ribbons), one in SHARD_RIBBONS of an orb's shots, and
+-- every RING_RIBBONS-th ring or triangle.
 local FAR_LIFE = 0.9
-local GEYSER_RIBBONS = 5
+local GEYSER_RIBBONS = if W.Quick then 14 else 5
 local SHARD_RIBBONS = 4
 local RING_RIBBONS = 2
 local farOf: { [BasePart]: any } = {}
