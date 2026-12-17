@@ -154,12 +154,20 @@ Config.DodgeRoll = true
 -- `true`: the roll is the second press of jump in the air (Space, a pad's A, a phone's jump
 -- button) and Tab frees the pointer, as it was.
 Config.DodgeOnJump = false
+-- Rolls chain (2026-12-16, the owner: "also make it so you can spam the dodge rolls, no delay").
+-- `true`: nothing to wait for between rolls. The next may start the moment one ends, and a press
+-- made while you roll is kept and starts the next as that one ends, so the key pressed over and
+-- over is roll after roll with no step between. (Nothing lands on you in a roll, so rolling
+-- without a stop is being untouchable for as long: the owner's call.) `false`: Dodge.Cooldown
+-- from a roll's end before the next, and a press made during a roll is dropped, as it was.
+Config.DodgeSpam = true
 -- ...and its numbers, all of them:
 Config.Dodge = {
 	Time = 0.5, -- seconds a roll lasts: the burst, the turn, and the window nothing lands in
 	Speed = 36, -- studs/s along the ground at its fastest (a run is 20)...
 	Ease = 0.45, -- ...held for the first of it, then down to a walk's pace over this last share of Time
-	Cooldown = 1, -- seconds from a roll's end before the next may start (the server's to say)
+	Cooldown = 1, -- seconds from a roll's end before the next may start (the server's to say; DodgeSpam: none)
+	ChainSlack = 0.2, -- DodgeSpam: seconds before a roll's end the server already takes the ask for the next (the network's jitter)
 	Whoosh = 0.16, -- how loud its whoosh is (Sounds.Swing; the bat's is 0.3)...
 	WhooshPitch = 0.8, -- ...and its pitch
 	Keep = 0.25, -- seconds a second press that came before your feet had left the ground still counts

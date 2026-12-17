@@ -90,8 +90,8 @@ Play:
   base camp, and nothing is sold in the lobby.
 - Tab is a dodge roll (2026-12-16), from the ground or the air ("that way you can roll without"
   jumping first): a short burst the way you were going, and "they cant be hit in this state".
-  The server opens that window, and a cooldown stops it being chained. The key over Tab frees
-  the mouse pointer.
+  The server opens that window. Rolls chain (2026-12-16, `Config.DodgeSpam`): "you can spam the
+  dodge rolls, no delay". The key over Tab frees the mouse pointer.
 - Breaking things is clean: a car goes through a house "like going through butter" and can back
   out again, and nothing broken is left glowing.
 - People notice by sight, never by ordinary sound, and going by is not suspicious. Open or

@@ -20,6 +20,8 @@
 --     and nothing with a panel up or a text box in hand. The server has the last word: it gets
 --     "Dodge", and its yes is your attribute `Rolls` ticking up. The roll starts at the press all
 --     the same; one the server hasn't answered in Config.Dodge.Confirm seconds stops there.
+--     (Config.DodgeSpam, 2026-12-16: no wait after a roll, and a press made during one, of the
+--     key or of jump, is kept and starts the next from the very step that one ends in.)
 --   • The burst: Config.Dodge.Time seconds along the way you were going (where you're steering:
 --     the humanoid's move direction; steering nowhere, the way you're moving, if you are; standing
 --     still, the way your body faces), flat out at Config.Dodge.Speed and
@@ -82,6 +84,7 @@ local readyAt = 0 -- os.clock() the next press may roll
 local jumped = false -- off the ground by a jump, not off an edge
 local lastPress = -10
 local wantUntil = 0 -- a press that came early: tried again until then
+local queued: string? = nil -- Config.DodgeSpam: a press made during a roll ("key" / "jump"): the next roll's
 local lastAsk = 0 -- (a phone's jump button: os.clock() it last asked to jump)
 local rollsSeen = 0
 
@@ -185,7 +188,8 @@ local function stop()
 		return
 	end
 	rolling = nil
-	readyAt = os.clock() + D.Cooldown + MARGIN
+	-- (Config.DodgeSpam: nothing to wait for. The server takes the next ask a little early.)
+	readyAt = os.clock() + (if Config.DodgeSpam then 0 else D.Cooldown + MARGIN)
 	local _, h, root = body()
 	local t = os.clock() - r.t0
 	if t < D.Time then
@@ -205,6 +209,7 @@ end
 local function start(dir: Vector3, asked: boolean)
 	rolling = { t0 = os.clock(), dir = dir, confirmed = not asked, blocked = false }
 	wantUntil = 0
+	queued = nil
 	Avatar.roll()
 end
 
@@ -241,8 +246,20 @@ local function press()
 	local now = os.clock()
 	local quick = now - lastPress < QUICK
 	lastPress = now
-	if not try() and quick and not rolling and now >= readyAt then
+	if try() then
+		return
+	end
+	if rolling and Config.DodgeSpam then
+		queued = "jump" -- (pressed while rolling: the next roll, as this one ends)
+	elseif quick and not rolling and now >= readyAt then
 		wantUntil = now + D.Keep -- (a double press quicker than the jump: kept till your feet are off)
+	end
+end
+
+-- The roll's own key. (Config.DodgeSpam: pressed while rolling, it's the next roll's.)
+local function pressKey()
+	if not try(true) and rolling and Config.DodgeSpam then
+		queued = "key"
 	end
 end
 
@@ -283,7 +300,13 @@ local function step(dt: number)
 	local c, h, root = body()
 	local t = os.clock() - r.t0
 	if not c or not h or not root or t >= D.Time or (not r.confirmed and t >= D.Confirm) or cannot(h, root) ~= nil then
+		local again = queued
+		queued = nil
 		stop()
+		-- (Config.DodgeSpam: a press made during that roll is the next one, from this same step.)
+		if again and t >= D.Time then
+			try(again == "key")
+		end
 		return
 	end
 	if r.blocked then
@@ -335,6 +358,7 @@ local function watch(c: Model)
 	jumped = false
 	rolling = nil
 	wantUntil = 0
+	queued = nil
 	local h = c:WaitForChild("Humanoid", 10)
 	if not h or not h:IsA("Humanoid") then
 		return
@@ -393,7 +417,7 @@ function Dodge.init(d: any)
 		-- The roll's own key, and on a phone its own button (left of Crouch).
 		ContextActionService:BindActionAtPriority("GigglesRoll", function(_, state: Enum.UserInputState)
 			if state == Enum.UserInputState.Begin then
-				try(true)
+				pressKey()
 			end
 			return Enum.ContextActionResult.Sink
 		end, true, PRIORITY, D.Key)

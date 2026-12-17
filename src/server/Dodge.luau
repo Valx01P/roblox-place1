@@ -9,6 +9,8 @@
 --     not hidden or crawling, not in a cutscene or at the truck's computer, not in a lobby truck,
 --     not hauling something heavy they can't run with; and not sooner than Config.Dodge.Cooldown
 --     after their last roll ended. Anything else is refused, and counted (`night career dodge`).
+--     (Config.DodgeSpam, 2026-12-16: no cooldown, and an ask that comes in a roll's last
+--     Dodge.ChainSlack seconds ends that roll and starts the next. Earlier than that: "rolling".)
 --   • The window: Config.Dodge.Time from the yes. The player's attribute `Rolls` ticks up (every
 --     client turns their body on it: client/Avatar; their own client takes it as the yes), a quiet
 --     whoosh goes out, and until it closes Dodge.refuse answers true to whatever asks.
@@ -45,6 +47,11 @@ Dodge.FIELD = "DodgeField" -- the ForceField's name on a rolling body (Career/Bo
 
 local D = Config.Dodge
 local gs = Net.gameState()
+
+-- Seconds from a roll's end before the next (Config.DodgeSpam: none).
+local function cooldown(): number
+	return if Config.DodgeSpam then 0 else D.Cooldown
+end
 
 type Window = {
 	untilT: number, -- os.clock() it closes
@@ -159,7 +166,7 @@ local function close(p: Player, w: Window)
 	if w.field then
 		w.field:Destroy()
 	end
-	readyAt[p] = os.clock() + D.Cooldown
+	readyAt[p] = os.clock() + cooldown()
 end
 
 -- The window, `seconds` long (Config.Dodge.Time; a test's own).
@@ -170,7 +177,7 @@ local function start(p: Player, seconds: number)
 	end
 	local w: Window = { untilT = os.clock() + seconds, field = nil, conns = {}, once = {} }
 	open[p] = w
-	readyAt[p] = w.untilT + D.Cooldown
+	readyAt[p] = w.untilT + cooldown()
 	local field = Instance.new("ForceField")
 	field.Name = Dodge.FIELD
 	field.Visible = false
@@ -211,9 +218,17 @@ function Dodge.request(p: Player, seconds: number?): (boolean, string?)
 	local t = tallyOf(p)
 	t.asked += 1
 	local why: string? = nil
+	local going = open[p]
 	if not Config.DodgeRoll then
 		why = "DodgeRoll is off"
-	elseif open[p] then
+	elseif going and Config.DodgeSpam and going.untilT - os.clock() <= D.ChainSlack then
+		-- (Config.DodgeSpam: the ask for the next roll, come as this one ends or a moment before.
+		-- This one closes here and the next opens: no step between them, and never two at once.)
+		why = cannot(p)
+		if not why then
+			close(p, going)
+		end
+	elseif going then
 		why = "rolling"
 	else
 		why = cannot(p)

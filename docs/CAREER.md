@@ -7533,3 +7533,16 @@ switch.
   throw". Seen in the lead's test window: a wallet in the hands, E pressed twice, the wallet
   still held; one click, the wallet on the ground 2.7 studs away; the console clean. `true`:
   E does what the click does, as it did.
+- **2026-12-16. Dodge rolls chain.** The owner: "also make it so you can spam the dodge rolls,
+  no delay". A roll had a 1 s wait after it, and a press made during a roll was dropped.
+  `Config.DodgeSpam = true` (`src/shared/Config.luau`): no wait; a press made while you roll
+  (Tab, a phone's Roll button, a pad's A in the air) is kept and starts the next roll in the
+  step the first ends in, the way you are steering then; the server takes the ask for the
+  next roll in the last `Dodge.ChainSlack` (0.2 s) of the one before, closes that one and
+  opens the next, so the network's jitter never refuses a chained roll and two never run at
+  once. Seen in the lead's test window: 20 taps of Tab in 3 s, twice: 16 rolls asked, 16
+  granted, none refused; three in a row covered 50 studs in 1.6 s at 20 to 46 studs/s with
+  no stop between (the dip is each roll's ease down to a walk), until a fence stopped it;
+  the console clean. Nothing lands during a roll, so rolling without a stop is being
+  untouchable for as long: the owner's call, and it holds in a brawl too. Not tried: two
+  players, a real connection's lag, a pad, a phone. `false`: the 1 s cooldown, as it was.
