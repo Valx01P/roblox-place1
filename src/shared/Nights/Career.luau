@@ -227,6 +227,12 @@ local BRAWL = {
 		-- and only then does your body turn to where you're looking.
 		Settle = 4,
 		Say = 9, -- seconds after you arrive that you're told they're out (the title card's gone by 5)
+		-- 2026-12-17, the owner: "just put the instructions below the town brawl modal with the
+		-- number of targets". true: what a brawl on your own is, and how many targets are out,
+		-- is the last lines of the brawl's board (client Career/Brawl, off GameState's
+		-- BrawlPractice) for as long as they're out, and nothing pops up to say it.
+		-- false: the board as it was, and the notice Say seconds in.
+		OnBoard = true,
 	},
 	DayShift = 12 * 60, -- game minutes a day brawl's clock is shown ahead of the job's own (11 AM to 7 PM)
 	Down = 5, -- seconds limp where you fell

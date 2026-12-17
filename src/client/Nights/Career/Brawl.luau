@@ -9,6 +9,10 @@
 --   • Under them, yourself: your health as a bar and a number (your own Humanoid's: the brawl
 --     keeps its health there), or "DOWN · 4" counting to when you're back (player attr
 --     BrawlBackAt), or "PROTECTED" while nothing can touch you (BrawlSafe).
+--   • Under that, in a brawl on your own (Shared.Brawl.Practice's OnBoard, 2026-12-17, the owner:
+--     "just put the instructions below the town brawl modal with the number of targets"): how
+--     many targets are out, when it ends and how to end it (GameState BrawlPractice, the
+--     server's count while they're out; BrawlDay for the hour). The board is that much taller.
 -- Read from what the server replicates: each player's BrawlKills / BrawlDeaths (set only on a
 -- fighter), GameState's BrawlTarget, and in Studio the stand-in rivals' models (tag BrawlStandIn,
 -- the same attributes and BrawlName).
@@ -18,6 +22,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
@@ -35,6 +40,8 @@ local WIDTH = 264
 local ROW = 24
 local HEAD = 34
 local FOOT = 40
+local NOTE_SIZE = 12 -- px, the letters of a brawl on your own's lines under the health
+local NOTE_GAP = 10 -- px between the health bar and them
 local GOLD = C.Coin
 local LOW = Color3.fromRGB(214, 62, 52)
 local HALF = Color3.fromRGB(232, 190, 72)
@@ -50,7 +57,7 @@ local gui: ScreenGui? = nil
 local panel: Frame? = nil
 local target: TextLabel? = nil
 local rows: { Row } = {}
-local foot: { bar: Frame, fill: Frame, text: TextLabel }? = nil
+local foot: { bar: Frame, fill: Frame, text: TextLabel, note: TextLabel }? = nil
 local shown = ""
 
 local function build()
@@ -128,7 +135,23 @@ local function build()
 		Text = "",
 		Parent = p,
 	})
-	foot = { bar = bar, fill = fill, text = text }
+	-- (A brawl on your own: the header. Empty and hidden otherwise.)
+	local note = Theme.label({
+		Name = "Note",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 12, 1, -10),
+		Size = UDim2.new(1, -24, 0, 0),
+		Font = Theme.Body,
+		TextSize = NOTE_SIZE,
+		TextColor3 = C.Muted,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		RichText = false,
+		Text = "",
+		Visible = false,
+		Parent = p,
+	})
+	foot = { bar = bar, fill = fill, text = text, note = note }
 end
 
 local function rowAt(i: number): Row
@@ -222,7 +245,18 @@ local function draw()
 	end
 	local list = entries()
 	-- The rows, only when something in them changed.
-	local key = tostring(gs:GetAttribute("BrawlTarget"))
+	-- (On your own: what the board's last lines say. Nothing with anyone else in it.)
+	local out = gs:GetAttribute("BrawlPractice")
+	local words = ""
+	if B and B.Practice and B.Practice.OnBoard == true and typeof(out) == "number" and out > 0 then
+		words = string.format(
+			"On your own: %d %s to shoot at. It runs till %s, or end it from the menu (P).",
+			out,
+			if out == 1 then "target" else "targets",
+			if gs:GetAttribute("BrawlDay") == true then "7 PM" else "7 AM"
+		)
+	end
+	local key = tostring(gs:GetAttribute("BrawlTarget")) .. "|" .. words
 	for _, e in list do
 		key ..= string.format("|%s:%d:%d", e.name, e.kills, e.deaths)
 	end
@@ -250,7 +284,19 @@ local function draw()
 		for i = #list + 1, #rows do
 			rows[i].frame.Visible = false
 		end
-		p.Size = UDim2.fromOffset(WIDTH, HEAD + math.max(1, #list) * ROW + FOOT)
+		-- (The lines of a brawl on your own, under the health: the board grows by their height.)
+		local extra = 0
+		if words ~= "" then
+			local tall =
+				math.ceil(TextService:GetTextSize(words, NOTE_SIZE, Theme.Body, Vector2.new(WIDTH - 24, 400)).Y)
+			extra = tall + NOTE_GAP
+			f.note.Size = UDim2.new(1, -24, 0, tall)
+		end
+		f.note.Text = words
+		f.note.Visible = words ~= ""
+		f.bar.Position = UDim2.new(0, 12, 1, -12 - extra)
+		f.text.Position = UDim2.new(0, 12, 1, -21 - extra)
+		p.Size = UDim2.fromOffset(WIDTH, HEAD + math.max(1, #list) * ROW + FOOT + extra)
 	end
 	-- Yourself.
 	local c = player.Character

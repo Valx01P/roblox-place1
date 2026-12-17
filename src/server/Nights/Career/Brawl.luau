@@ -150,6 +150,7 @@ local arrived = false
 local readyAt = 0 -- (os.clock() the targets may be stood: Practice.Settle after the arrival)
 local sayAt = 0
 local said = false
+local told = false -- (...and the notice sent: only with PRACTICE.OnBoard off, the board has it)
 local lookAt = 0
 local practiceOn = true
 
@@ -1201,7 +1202,8 @@ local function practice(now: number)
 			drop(f)
 		end
 		if practising then
-			practising, said = false, false
+			practising, said, told = false, false, false
+			gs:SetAttribute("BrawlPractice", nil)
 			local n = 0
 			for _, f in fighters do
 				n += if f.player then 1 else 0
@@ -1224,9 +1226,14 @@ local function practice(now: number)
 		practising = true
 		lookAt = 0
 		Game.Nights.setGoal(Brawl.goalLine() or "")
+		-- (The board's last lines, client Career/Brawl: how many are out. PRACTICE.OnBoard.)
+		gs:SetAttribute("BrawlPractice", PRACTICE.Count)
 	end
 	if not said and now >= sayAt and who.player then
 		said = true
+	end
+	if PRACTICE.OnBoard ~= true and said and not told and who.player then
+		told = true
 		Game.Nights.notify(
 			who.player,
 			string.format(
@@ -1544,7 +1551,8 @@ function Brawl.clear()
 	end
 	on, over = false, false
 	sunny = false
-	practising, arrived, said = false, false, false
+	practising, arrived, said, told = false, false, false, false
+	gs:SetAttribute("BrawlPractice", nil)
 	daylight(false)
 	gs:SetAttribute("BrawlDay", nil)
 	local list = {}
