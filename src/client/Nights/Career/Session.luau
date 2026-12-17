@@ -6,6 +6,10 @@
 --   • the job picker (the board in the truck, "CareerJobs"): a quiet panel, the cursor free
 --   • on a job, the same board's "END THE NIGHT?" ("CareerEndAsk"; server Session's END_EARLY):
 --     HEAD HOME / NOT YET, then "Heading home in 6" where the clock is while the crew's notice runs
+--   • on a job or in a town brawl, the MENU chip in the bottom right corner (server Session's
+--     END_MENU: there while GameState CareerEndMenu is): a click, a tap, MENU_KEY or a pad's
+--     MENU_PAD opens a small pop-up, END THE NIGHT / KEEP PLAYING (CALL IT OFF while the notice
+--     runs); END THE NIGHT is the same question as the board's, asked from wherever you stand
 --   • the shop computer on the desk by the site office ("CareerShop"): the camera eases onto its
 --     screen and the store opens as a website in a browser window (each section a list on the
 --     left, the picked item's page on the right: picture, line, price, ORDER), UPGRADES (levels), GEAR
@@ -224,6 +228,13 @@ end
 local panelGui: ScreenGui
 local jobsPanel: Frame
 local endPanel: Frame -- (on a job: the board's "end the night?", server Session's END_EARLY)
+local endHead: TextLabel -- (its three lines and NOT YET: the menu asks the same question its own way)
+local endWhat: TextLabel
+local endNote: TextLabel
+local endStay: TextButton
+local endNight = "" -- (what the question says of a job; a town brawl's is askEnd's)
+local endFromMenu = false -- (asked from the menu, server Session's END_MENU: no board to stand at)
+local menuPanel: Frame -- (END_MENU: the pop-up)
 local openPanel: Frame? = nil
 local openNear: (() -> BasePart?)? = nil
 local shopRefresh: { () -> () } = {}
@@ -236,6 +247,10 @@ local function closePanel()
 	openPanel.Visible = false
 	openPanel = nil
 	openNear = nil
+	local picked = GuiService.SelectedObject -- (a pad's highlight on one of its buttons)
+	if picked and picked:IsDescendantOf(panelGui) then
+		GuiService.SelectedObject = nil
+	end
 	if ctx and ctx.Controls then
 		ctx.Controls.setCursorFree(false)
 	end
@@ -262,8 +277,8 @@ local function openPanelFor(panel: Frame, near: () -> BasePart?)
 	end
 end
 
-local function heading(parent: Instance, text: string, order: number)
-	Theme.label({
+local function heading(parent: Instance, text: string, order: number): TextLabel
+	return Theme.label({
 		Size = UDim2.new(1, 0, 0, 34),
 		Font = Theme.Title,
 		TextSize = 28,
@@ -448,6 +463,7 @@ local function buildEndNight()
 		then "The truck goes home now, with what's loaded in it and what's in the bags of everyone on their feet."
 			.. (if E.OUT_AT_SEVEN_LOSES_BAG then " Whoever is out of hearts loses their bag, as at 7 AM." else "")
 		else "The truck goes home now with what's loaded in it. What's still in a bag stays out there."
+	endNight = comes .. " Everyone is back on their feet at base camp, hearts and all."
 	endPanel = Theme.panel({
 		Name = "EndNight",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -458,16 +474,16 @@ local function buildEndNight()
 	})
 	Theme.padding(endPanel, 18)
 	list(endPanel, 10)
-	heading(endPanel, "END THE NIGHT?", 1)
-	Theme.reading({
+	endHead = heading(endPanel, "END THE NIGHT?", 1)
+	endWhat = Theme.reading({
 		Name = "What",
 		Size = UDim2.new(1, 0, 0, 92),
 		TextColor3 = OFF,
-		Text = comes .. " Everyone is back on their feet at base camp, hearts and all.",
+		Text = endNight,
 		LayoutOrder = 2,
 		Parent = endPanel,
 	})
-	Theme.label({
+	endNote = Theme.label({
 		Name = "Notice",
 		Size = UDim2.new(1, 0, 0, 20),
 		Font = Theme.Body,
@@ -490,7 +506,7 @@ local function buildEndNight()
 	if edge then
 		edge.Color = C.Accent -- (the one that does something: the thin red line)
 	end
-	local stay = quietButton(row, "NOT YET", {
+	endStay = quietButton(row, "NOT YET", {
 		Name = "Stay",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
@@ -502,7 +518,7 @@ local function buildEndNight()
 			return
 		end
 		click()
-		send("Drive", { career = "EndNight" })
+		send("Drive", { career = "EndNight", menu = if endFromMenu then true else nil })
 		closePanel()
 	end
 	function boardKeys.notyet()
@@ -511,8 +527,9 @@ local function buildEndNight()
 			closePanel()
 		end
 	end
-	go.MouseButton1Click:Connect(boardKeys.home)
-	stay.MouseButton1Click:Connect(boardKeys.notyet)
+	-- (Activated: a click, a tap, or a pad's A on the one it has picked)
+	go.Activated:Connect(boardKeys.home)
+	endStay.Activated:Connect(boardKeys.notyet)
 end
 
 local function coins(): number
@@ -2608,6 +2625,261 @@ local function registerAreas()
 	end)
 end
 
+-- The menu (server Session's END_MENU; 2026-12-16, the owner: "so players dont have to go to the
+-- truck to end the night, make it so there's some way or thing they can click to see the
+-- options, so they can end the night from some menu pop up"). A chip in the bottom right corner,
+-- left of the police music's and in its look, while a job or a town brawl runs and the server
+-- says the menu is on (GameState CareerEndMenu): MENU_KEY's cap and MENU. A click on it (the
+-- cursor key frees the mouse), a tap, MENU_KEY or a pad's MENU_PAD opens the pop-up; the same
+-- again, KEEP PLAYING, Backspace / Esc or a pad's B shuts it. The cursor is free while it's up
+-- and locked again after. It never opens over the job board's panels, the store, a cutscene,
+-- the opening or another card (Controls.isMenuOpen), nor while a line is being typed.
+--   END THE NIGHT (END THE BRAWL in one): the board's own question (endPanel), saying what comes
+--     home and what's lost; its HEAD HOME sends "Drive" { career = "EndNight", menu = true }.
+--   CALL IT OFF, in its place while the crew's notice runs: "Drive" { career = "EndNightOff" }.
+--   KEEP PLAYING: shuts it.
+-- The server decides all of it and says why not on the screen. No chip and no key without
+-- CareerEndMenu (END_MENU false there).
+local MENU_KEY = Enum.KeyCode.P
+local MENU_PAD = Enum.KeyCode.ButtonSelect
+local MENU_ACTION = "CareerMenu"
+local CHIP_W, CHIP_H = 56, 64 -- (the police music's chip, Career/Heat: it stands beside it)
+local GOLD = Color3.fromRGB(255, 196, 90) -- (the hotbar's key caps)
+local menuChip: TextButton
+local menuLine: TextLabel
+local menuEnd: TextButton
+local menuOff: TextButton
+local menuKeep: TextButton
+
+local function nowhere(): BasePart?
+	return nil
+end
+
+-- A pad's highlight on `button` (nothing with a mouse or a finger: they point).
+local function pick(button: GuiButton)
+	local last = UserInputService:GetLastInputType()
+	if string.sub(last.Name, 1, 7) == "Gamepad" then
+		GuiService.SelectedObject = button
+	end
+end
+
+-- Is the menu there to open: a job or a brawl running, the server's say, nothing playing.
+local function menuLive(): boolean
+	return here()
+		and gs:GetAttribute("Phase") == "Playing"
+		and gs:GetAttribute("CareerPhase") == "Heist"
+		and gs:GetAttribute("CareerEndMenu") == true
+		and not player:GetAttribute("InCutscene")
+end
+
+-- What the pop-up offers now: the way home, or, with the notice running, its call-off.
+local function refreshMenu()
+	local departs = gs:GetAttribute("CareerDeparts") or 0
+	local left = departs - workspace:GetServerTimeNow()
+	local leaving = departs > 0 and left > 0
+	local brawl = gs:GetAttribute("CareerBrawl") == true
+	menuEnd.Text = if brawl then "END THE BRAWL" else "END THE NIGHT"
+	menuEnd.Visible = not leaving
+	menuOff.Visible = leaving
+	menuLine.Text = if leaving
+		then string.format(
+			if brawl
+				then "The brawl ends in %d. Anyone in it can call it off."
+				else "The truck heads home in %d. Anyone in the crew can call it off.",
+			math.ceil(left)
+		)
+		elseif brawl then "The brawl runs to its count or to 7 AM, unless the crew ends it here."
+		else "The truck leaves at 7 AM, unless the crew ends the night here."
+	local on = GuiService.SelectedObject -- (a pad's highlight: off a button that just went)
+	if on and on:IsDescendantOf(menuPanel) and not (on :: GuiObject).Visible then
+		GuiService.SelectedObject = menuKeep
+	end
+end
+
+-- The question, from the board (`fromMenu` false: E at it again shuts it, walking off does) or
+-- from the menu (wherever they stand).
+local function askEnd(fromMenu: boolean)
+	local brawl = gs:GetAttribute("CareerBrawl") == true
+	local secs = Config.Career.DepartDelay
+	endHead.Text = if brawl then "END THE BRAWL?" else "END THE NIGHT?"
+	endWhat.Text = if brawl
+		then "The brawl stops here and the truck takes everyone back to base camp. The score stands as it is."
+		else endNight
+	endNote.Text = if not fromMenu
+		then string.format("The crew gets %d seconds' notice. The board calls it off.", secs)
+		elseif brawl then string.format(
+			"Everyone gets %d seconds' notice. Anyone can call it off from the menu.",
+			secs
+		)
+		else string.format("The crew gets %d seconds' notice. The menu or the board calls it off.", secs)
+	if fromMenu and openPanel == endPanel then
+		return
+	end
+	endFromMenu = fromMenu
+	openPanelFor(endPanel, if fromMenu then nowhere else jobBoard)
+	if openPanel == endPanel then
+		pick(endStay)
+	end
+end
+
+local function toggleMenu()
+	if openPanel == menuPanel or (openPanel == endPanel and endFromMenu) then
+		click()
+		closePanel()
+		return
+	end
+	if
+		not menuLive()
+		or openPanel ~= nil
+		or atComputer
+		or player:GetAttribute("AtComputer") == true
+		or (ctx and ctx.Controls and ctx.Controls.isMenuOpen())
+		or UserInputService:GetFocusedTextBox() ~= nil
+	then
+		return
+	end
+	click()
+	refreshMenu()
+	openPanelFor(menuPanel, nowhere)
+	pick(menuKeep)
+end
+
+local function buildMenu()
+	menuPanel = Theme.panel({
+		Name = "Menu",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(360, 226),
+		Visible = false,
+		Parent = panelGui,
+	})
+	Theme.padding(menuPanel, 18)
+	list(menuPanel, 10)
+	heading(menuPanel, "MENU", 1)
+	menuLine = Theme.label({
+		Name = "Line",
+		Size = UDim2.new(1, 0, 0, 40),
+		Font = Theme.Body,
+		TextSize = 15,
+		TextColor3 = MUTED,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true,
+		Text = "",
+		LayoutOrder = 2,
+		Parent = menuPanel,
+	})
+	menuEnd = quietButton(menuPanel, "END THE NIGHT", { Name = "End", Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 3 })
+	local edge = menuEnd:FindFirstChildOfClass("UIStroke")
+	if edge then
+		edge.Color = C.Accent -- (the one that does something: the thin red line)
+	end
+	menuOff = quietButton(menuPanel, "CALL IT OFF", {
+		Name = "Off",
+		Size = UDim2.new(1, 0, 0, 40),
+		LayoutOrder = 3,
+		Visible = false,
+	})
+	menuKeep = quietButton(menuPanel, "KEEP PLAYING", {
+		Name = "Keep",
+		Size = UDim2.new(1, 0, 0, 40),
+		LayoutOrder = 4,
+		Modal = true,
+	})
+	boardKeys.menu = toggleMenu
+	boardKeys["end"] = function()
+		if openPanel ~= menuPanel or not menuEnd.Visible then
+			return
+		end
+		click()
+		if alive() then
+			askEnd(true)
+		else
+			-- (down or out: nothing to confirm; the server says who has to call it)
+			send("Drive", { career = "EndNight", menu = true })
+			closePanel()
+		end
+	end
+	function boardKeys.calloff()
+		if openPanel == menuPanel and menuOff.Visible then
+			click()
+			send("Drive", { career = "EndNightOff" })
+			closePanel()
+		end
+	end
+	function boardKeys.keep()
+		if openPanel == menuPanel then
+			click()
+			closePanel()
+		end
+	end
+	menuEnd.Activated:Connect(boardKeys["end"])
+	menuOff.Activated:Connect(boardKeys.calloff)
+	menuKeep.Activated:Connect(boardKeys.keep)
+
+	local touch = Theme.isTouch()
+	menuChip = Theme.new("TextButton", {
+		Name = "Menu",
+		-- (Beside the police music's chip, Career/Heat: on a touch screen that's under the money.)
+		AnchorPoint = if touch then Vector2.new(1, 0) else Vector2.new(1, 1),
+		Position = if touch then UDim2.new(1, -16 - CHIP_W - 8, 0, 136) else UDim2.new(1, -18 - CHIP_W - 8, 1, -14),
+		Size = UDim2.fromOffset(CHIP_W, CHIP_H),
+		BackgroundColor3 = C.Panel,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		Visible = false,
+		Parent = hud,
+	})
+	Theme.corner(menuChip, 9)
+	Theme.stroke(menuChip, C.Stroke, 2)
+	local cap = Theme.label({
+		Name = "Key",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 9),
+		Size = UDim2.fromOffset(26, 22),
+		BackgroundColor3 = C.PanelLight,
+		BackgroundTransparency = 0,
+		Font = Theme.Bold,
+		TextSize = 15,
+		TextColor3 = GOLD,
+		TextWrapped = false,
+		Text = "P",
+		Parent = menuChip,
+	})
+	Theme.corner(cap, 5)
+	Theme.stroke(cap, C.Muted, 1)
+	-- (the key's own letter on this keyboard's layout, if the engine knows it)
+	local ok, letter = pcall(function()
+		return UserInputService:GetStringForKeyCode(MENU_KEY)
+	end)
+	if ok and typeof(letter) == "string" and letter ~= "" then
+		cap.Text = string.upper(letter)
+	end
+	cap.Visible = not touch -- (no keyboard: a tap on the chip opens it)
+	Theme.label({
+		Name = "Word",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = if touch then UDim2.new(0.5, 0, 0.5, 8) else UDim2.new(0.5, 0, 1, -9),
+		Size = UDim2.new(1, 0, 0, 16),
+		Font = Theme.Bold,
+		TextSize = 13,
+		TextColor3 = C.Text,
+		TextWrapped = false,
+		Text = "MENU",
+		Parent = menuChip,
+	})
+	menuChip.Activated:Connect(toggleMenu)
+	ContextActionService:BindAction(MENU_ACTION, function(_, state)
+		if state ~= Enum.UserInputState.Begin or not menuLive() then
+			return Enum.ContextActionResult.Pass
+		end
+		toggleMenu()
+		return Enum.ContextActionResult.Sink
+	end, false, MENU_KEY, MENU_PAD)
+end
+
 function Session.init(c)
 	ctx = c
 	hud = Theme.screen("CareerHUD", 6)
@@ -2669,6 +2941,7 @@ function Session.init(c)
 	panelGui = Theme.screen("CareerPanels", 20)
 	buildJobs()
 	buildEndNight()
+	buildMenu()
 	buildShop()
 	registerAreas()
 	-- The store's pictures, in long before the computer's first used: from the moment a Career
@@ -2692,7 +2965,7 @@ function Session.init(c)
 			end
 		elseif kind == "CareerEndAsk" then
 			if here() and alive() and gs:GetAttribute("CareerPhase") == "Heist" then
-				openPanelFor(endPanel, jobBoard)
+				askEnd(false)
 			end
 		elseif kind == "CareerShop" then
 			openComputer(a) -- (`a`: a section to open on, from the server's debug; nil from the prompt)
@@ -2709,6 +2982,11 @@ function Session.init(c)
 		if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Escape then
 			closePanel()
 			closeComputer()
+		elseif
+			input.KeyCode == Enum.KeyCode.ButtonB
+			and (openPanel == menuPanel or (openPanel == endPanel and endFromMenu))
+		then
+			closePanel() -- (a pad's B: back out of the menu)
 		end
 	end)
 	-- (Esc opens the game menu: off the computer then too.)
@@ -2729,7 +3007,15 @@ function Session.init(c)
 			task.wait(0.2)
 			updateClock()
 			checkComputer()
-			if openPanel then
+			menuChip.Visible = menuLive() and not atComputer -- (the store is the whole screen's)
+			if openPanel == menuPanel then
+				-- (the menu is anyone's, on their feet or not: it shuts with what it's for)
+				if menuLive() then
+					refreshMenu()
+				else
+					closePanel()
+				end
+			elseif openPanel then
 				local board = openNear and openNear()
 				local r = myRoot()
 				-- (The job picker is base camp's; the question on a job is the job's, and goes
