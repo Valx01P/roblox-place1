@@ -237,6 +237,8 @@ type Craft = {
 	roll: number,
 	rotor: number, -- 0 still .. 1 lifting
 	hp: number,
+	hpMax: number?, -- its full health when that isn't H.Hp (Chopper.stand: a town brawl's)
+	blastMax: number?, -- ...and the most a blast beside it takes (nil: all of it)
 	input: { f: number, t: number, u: number, at: number, fire: boolean, aim: Vector3?, look: Vector3? }, -- (look: LookFly)
 	auto: { f: number, t: number, u: number, untilT: number, look: Vector3? }?, -- (career chopper hold)
 	muzzles: { Attachment }, -- its pods' (none: unarmed)
@@ -1147,10 +1149,11 @@ local function hurt(c: Craft, amount: number, by: Player?)
 	if c.state ~= "Whole" or amount <= 0 then
 		return
 	end
+	local full = c.hpMax or H.Hp
 	c.hp = math.max(0, c.hp - amount)
-	setAttr(c, "Hp", math.floor(c.hp / H.Hp * 100 + 0.5) / 100)
-	setAttr(c, "HpBar", c.hp / H.Hp)
-	if c.hp <= H.Hp * H.SmokeBelow then
+	setAttr(c, "Hp", math.floor(c.hp / full * 100 + 0.5) / 100)
+	setAttr(c, "HpBar", c.hp / full)
+	if c.hp <= full * H.SmokeBelow then
 		local smoke = c.model:FindFirstChild("Smoke", true)
 		if smoke and smoke:IsA("ParticleEmitter") then
 			smoke.Enabled = true
@@ -1204,7 +1207,7 @@ local function onBlast(pos: Vector3, by: Player?)
 		end
 		local d = (c.root.Position - pos).Magnitude
 		local amount = if d <= WR.BlastNear
-			then math.huge
+			then (c.blastMax or math.huge)
 			elseif d <= WR.BlastFar then WR.BlastHp * (1 - (d - WR.BlastNear) / (WR.BlastFar - WR.BlastNear))
 			else 0
 		if amount > 0 then
@@ -1896,9 +1899,10 @@ function Chopper.init(game_: any, out: any, context: any)
 	hook()
 end
 
--- Is there room for one at `at` (its skids' frame, on the ground)? Level ground that isn't a road,
--- and nothing solid a stud or more over it within the rotor's reach or along the tail.
-local function roomAt(at: CFrame): boolean
+-- Is there room for one at `at` (its skids' frame, on the ground)? Level ground that isn't a road
+-- (`roads`: a road will do, Chopper.stand's), and nothing solid a stud or more over it within the
+-- rotor's reach or along the tail.
+local function roomAt(at: CFrame, roads: boolean?): boolean
 	local level: number? = nil
 	for _, o in
 		{ Vector3.zero, Vector3.new(7, 0, 7), Vector3.new(-7, 0, 7), Vector3.new(7, 0, -7), Vector3.new(-7, 0, -7) }
@@ -1907,8 +1911,8 @@ local function roomAt(at: CFrame): boolean
 		if not r then
 			return false
 		end
-		local roads = r.Instance:FindFirstAncestor("Roads")
-		if (roads and roads:IsA("Folder")) or math.abs(r.Position.Y - at.Position.Y) > 1.2 then
+		local road = if roads then nil else r.Instance:FindFirstAncestor("Roads")
+		if (road and road:IsA("Folder")) or math.abs(r.Position.Y - at.Position.Y) > 1.2 then
 			return false
 		end
 		level = r.Position.Y
@@ -2095,6 +2099,59 @@ function Chopper.stop()
 	end
 end
 
+-- (Career/BrawlGarage, 2026-12-16: a town brawl's own, where the part isn't started. One that
+-- flies at `at` (its skids' frame, on the ground) with `o.hp` for its health (`o.left` of it
+-- left; `o.blast`: the most a blast beside it takes): no key, no alarm, no hold, and nobody's to
+-- keep (only the station's, flown off its roof, is ever granted). Its model, or nil where there's
+-- no room or nothing flies (HELI_STEAL). Chopper.unstand takes that one away, whole or wrecked.)
+function Chopper.stand(at: CFrame, o: { [string]: any }): Model?
+	local top = ctx and ctx.root
+	refilter()
+	if not STEAL or not top or not roomAt(at, true) then
+		return nil
+	end
+	local c = body(at, "Starter")
+	if typeof(o.hp) == "number" and o.hp > 0 then
+		c.hpMax = o.hp
+		c.hp = math.clamp(if typeof(o.left) == "number" then o.left else o.hp, 1, o.hp)
+	end
+	c.blastMax = if typeof(o.blast) == "number" then o.blast else nil
+	fit(c)
+	add(c, top:FindFirstChild("Heist") or top)
+	setAttr(c, "Hp", math.floor(c.hp / (c.hpMax or H.Hp) * 100 + 0.5) / 100) -- (what's left of it, on its bar)
+	setAttr(c, "HpBar", c.hp / (c.hpMax or H.Hp))
+	if not conn then
+		conn = RunService.Heartbeat:Connect(heartbeat)
+	end
+	return c.model
+end
+
+-- (...and `player` sat in seat `i` of that one, as its door does: Career/BrawlGarage's debug.)
+function Chopper.seat(model: Instance, player: Player, i: number): boolean
+	local c = byModel[model :: Model]
+	return c ~= nil and board(c, player, math.clamp(i, 1, #SEATS))
+end
+
+function Chopper.unstand(model: Instance)
+	local c = byModel[model :: Model]
+	if not c then
+		return
+	end
+	for i = #SEATS, 1, -1 do
+		local p = c.riders[i]
+		if p then
+			release(c, p, "exit")
+		end
+	end
+	byModel[c.model] = nil
+	local i = table.find(crafts, c)
+	if i then
+		table.remove(crafts, i)
+	end
+	c.model:Destroy()
+	refilter()
+end
+
 function Chopper.onPlayerDied(player: Player)
 	local r = riders[player]
 	if r then
@@ -2165,7 +2222,7 @@ local function describe(c: Craft, r: any?): string
 		if STEAL then (if c.locked then "locked" else "unlocked") else "not flown (HELI_STEAL is off)",
 		if c.taken then ", the alarm raised for it" else "",
 		c.hp,
-		H.Hp,
+		c.hpMax or H.Hp,
 		c.rotor * 100,
 		Vector3.new(c.vel.X, c.vy, c.vel.Z).Magnitude,
 		c.top,

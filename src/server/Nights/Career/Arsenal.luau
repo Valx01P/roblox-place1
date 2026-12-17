@@ -1655,6 +1655,19 @@ local function drop()
 	end
 end
 
+-- (Career/BrawlGarage, 2026-12-16: the brawl helicopter's rockets. The launcher's own rocket,
+-- `by`'s, from `from` along `look` (unit): its flight, its blast and what it does to a car are
+-- the row's. False when there's no such row or no game yet.)
+function Arsenal.rocketFrom(by: Player, from: Vector3, look: Vector3): boolean
+	for _, row in GUNS do
+		if row.Id == "RocketLauncher" and Game then
+			rocket(by, row, from, look, true)
+			return true
+		end
+	end
+	return false
+end
+
 function Arsenal.start(_out: any?)
 	drop()
 end

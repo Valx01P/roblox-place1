@@ -132,6 +132,11 @@ end
 if Shared.Brawl then
 	table.insert(PARTS, "BrawlRides")
 end
+-- (The brawl's car, moped and attack helicopter, each from a square: shared BrawlGarage's
+-- BRAWL_GARAGE, 2026-12-16. With its switch off the part does nothing.)
+if Shared.Brawl then
+	table.insert(PARTS, "BrawlGarage")
+end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
 end

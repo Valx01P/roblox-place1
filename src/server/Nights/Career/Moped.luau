@@ -519,7 +519,8 @@ local function stepOff(c: any, player: Player)
 end
 
 -- A moped at `at` (on the ground, nose its LookVector), `kind` "Town" (by a house) or "Crew".
-local function standOne(at: CFrame, paint: number, kind: string): Entry?
+-- (`extra`: FreeCar options laid over its own, Moped.stand's: a town brawl's has health.)
+local function standOne(at: CFrame, paint: number, kind: string, extra: { [string]: any }?): Entry?
 	local fc = freeCar()
 	local parent = folder
 	if not fc or not parent then
@@ -528,7 +529,7 @@ local function standOne(at: CFrame, paint: number, kind: string): Entry?
 	local tpl = MopedLook.build(paint)
 	local e: Entry
 	local lamp = false -- was its lamp on when the rider last got off? (it stands dark)
-	local ok, car = pcall(fc.spawn, tpl, at, {
+	local opts: { [string]: any } = {
 		group = GROUP,
 		parent = parent,
 		maxSpeed = M.Speed,
@@ -580,7 +581,11 @@ local function standOne(at: CFrame, paint: number, kind: string): Entry?
 			end
 			stepOff(c, player)
 		end,
-	})
+	}
+	for k, v in extra or {} do
+		opts[k] = v
+	end
+	local ok, car = pcall(fc.spawn, tpl, at, opts)
 	tpl:Destroy()
 	if not ok or not car then
 		warn("[Career/Moped] FreeCar.spawn failed:", car)
@@ -1042,6 +1047,21 @@ end
 -- (Others: is this model one of them?)
 function Moped.is(model: Instance): boolean
 	return entries[model :: Model] ~= nil
+end
+
+-- (Career/BrawlGarage, 2026-12-16: a town brawl's own. One of the crew's kind at `at`, anyone's
+-- to ride, never anyone's to keep: nothing is granted for it and nothing is saved. `extra`:
+-- FreeCar options over its own. Its car, or nil. Moped.unstand takes that one away.)
+function Moped.stand(at: CFrame, paint: number, extra: { [string]: any }?): any
+	local e = if M then standOne(at, paint, "Crew", extra) else nil
+	return if e then e.car else nil
+end
+
+function Moped.unstand(model: Instance)
+	local e = entries[model :: Model]
+	if e then
+		remove(e)
+	end
 end
 
 function Moped.debug(d: { [string]: any })
