@@ -1600,6 +1600,9 @@ local function buildShop()
 	local up = section(body, "UPGRADES")
 	local upRow = 0
 	for _, u in Shared.Upgrades do
+		if u.unsold then
+			continue -- (Shared: Second chance while the truck's mode gives every heart)
+		end
 		local opts = {
 			name = u.name,
 			desc = u.desc,

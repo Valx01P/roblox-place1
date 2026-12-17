@@ -414,6 +414,10 @@ local function startHeist(id: string)
 	if S.brawl then
 		arrive = call("Brawl", "arrive", participants()) or arrive -- (apart, out in the town)
 	end
+	-- (2026-12-16, the owner: "the 3 hearts in easy mode is per rural town, not the entire game".
+	-- Every job starts with the mode's hearts again, whatever went at camp since the truck came
+	-- home with them; the brawl has its own rule, Career/Brawl.)
+	local hearts = (S.diff and S.diff.Lives) or 1
 	for i, p in participants() do
 		if Game.Survivors.isAlive(p) then
 			Game.Survivors.unhide(p, true)
@@ -422,6 +426,11 @@ local function startHeist(id: string)
 				c:PivotTo(arrive[(i - 1) % #arrive + 1])
 			end
 			p:SetAttribute("Battery", Config.BatteryMax)
+			if not S.brawl then
+				local lives = mods.Upgrades.lives(p, hearts)
+				p:SetAttribute("Lives", lives)
+				p:SetAttribute("LivesMax", lives)
+			end
 		end
 	end
 	S.heist = id

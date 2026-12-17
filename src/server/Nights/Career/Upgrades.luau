@@ -289,8 +289,8 @@ end
 -- The next level of `id`: its price, or nil when it's maxed.
 function Upgrades.price(player: Player, id: string): number?
 	local u = byId[id]
-	if not u then
-		return nil
+	if not u or u.unsold then
+		return nil -- (unsold: Shared's Second chance while the truck's mode gives every heart)
 	end
 	return u.prices[Upgrades.level(player, id) + 1]
 end

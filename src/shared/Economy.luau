@@ -78,7 +78,14 @@ Economy.BULK_ROUNDS = true
 -- panel in the lobby (client UI/Tents) no longer draws a mode's hearts, since a mode gives none.
 -- `false`: today's rule exactly: a job's lives are the mode's (Easy 3, Medium 2, Hard 1) plus the
 -- upgrade's two levels, and the panel draws them.
-Economy.HEARTS_FROM_ONE = true
+-- (2026-12-16, the owner, after a first night with a friend: "my friend, even tho we scheduled on
+-- easy mode, wasn't able to revive after being downed for the night, he should have 3 revives",
+-- "it says out of hearts for me, you should have 3 hearts if on easy mode, each is a life if you
+-- die". Off: with LIVES_MODE_CAP below, a job's hearts are the truck's mode's for everyone, Easy
+-- 3, Medium 2, Hard 1, with nothing bought; Second chance adds none and is not sold (Shared.
+-- Nights.Career's `unsold`), and a level a record holds stays in the record. `true` is the
+-- 2026-12-15 rule above: one heart to start, the rest bought.)
+Economy.HEARTS_FROM_ONE = false
 Economy.HeartsStart = 1
 Economy.HeartsMax = 5
 -- The truck's mode is the most hearts there are (2026-12-15, the owner, of the request above and

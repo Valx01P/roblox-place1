@@ -2359,10 +2359,13 @@ if Economy.HEARTS_FROM_ONE then
 	end
 elseif Economy.LIVES_MODE_CAP then
 	-- (LIVES_MODE_CAP without HEARTS_FROM_ONE: a job's hearts are the mode's, and nothing adds to them.)
+	-- (2026-12-16: so it isn't sold. `unsold`: the store has no row for it and the server takes no
+	-- order for it, Upgrades.price; the row stays in this list, since a record may hold its level.)
 	for _, u in UPGRADES do
 		if u.id == "Lives" then
 			u.desc = "The truck's mode sets your hearts on a job: 3 on Easy, 2 on Medium, 1 on Hard. "
 				.. "This adds none."
+			u.unsold = true
 		end
 	end
 end
