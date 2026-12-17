@@ -183,6 +183,23 @@ local PVP = true
 -- fade home: base camp and the next job are the night as it was.
 -- `false`: no choice on the card, every brawl at night, as it was.
 local BRAWL_DAY = true
+-- 2026-12-17, the owner: "it'd also be cool, if for the brawl mode before it starts, you can
+-- customize if you want the map to be night, day, noon, foggy, rainy, thunderstorm, or hurricane,
+-- or something cool like that, so like you could have a night time rainy hurricane battle for
+-- instance and that would just be epic". Two picks on the brawl's card, both the host's and both
+-- by the count's rules (theirs alone, everyone at the board reads the same, kept for the session,
+-- saved nowhere): the time of day, which is BRAWL_DAY's own pick with more to choose from
+-- (BRAWL.Times: NIGHT, DAY, NOON, DUSK), and under it the weather (BRAWL.Weathers: CLEAR, FOG,
+-- RAIN, THUNDERSTORM, HURRICANE; server Career/BrawlWeather keeps it, GameState BrawlWeather).
+-- Any time goes with any weather, and the brawl's board says which two it is. What each looks
+-- and sounds like, in numbers, is Shared.BrawlWeather; client Career/BrawlWeather draws the rain,
+-- the wind and the lightning, for everyone in the brawl alike and for nobody else. It is seen and
+-- heard only: no shot, hit or health is touched, and nobody is moved by it. All of it is put
+-- back under the fade home.
+-- `false`: the card has its NIGHT / DAY pick exactly as it was and nothing else: no weather row,
+-- no line on the board, server Career/BrawlWeather not loaded and the client's doing nothing, no
+-- attribute set. (With BRAWL_DAY off as well there is no pick at all, as before.)
+local BRAWL_WEATHER = true
 -- 2026-12-17, the owner: "also in brawl mode, players should have like three times the hp they
 -- normally do, so matches dont end too quickly". A fighter's health is BRAWL_HEALTH_X times what
 -- it was (100): the shares below (BRAWL.Hit, BRAWL.Blast) are plain numbers and stay as they
@@ -214,7 +231,13 @@ local BRAWL = {
 	Health = 100 * BRAWL_HEALTH_X, -- everyone's, whatever their Conditioning (BRAWL_HEALTH_X: above)
 	Kills = 10, -- the first to this many ends it, unless the host picks another of...
 	Targets = { 3, 5, 10, 15, 20, 30 }, -- ...these on the card (nil: nothing to pick, always Kills)
-	Times = if BRAWL_DAY then { "Night", "Day" } else nil, -- BRAWL_DAY: the card's other pick (nil: none, always night)
+	-- BRAWL_DAY: the card's other pick (nil: none, always night). BRAWL_WEATHER: more of them.
+	Times = if not BRAWL_DAY
+		then nil
+		elseif BRAWL_WEATHER then { "Night", "Day", "Noon", "Dusk" }
+		else { "Night", "Day" },
+	-- BRAWL_WEATHER: the card's third pick (nil: none, always clear). Shared.BrawlWeather has each one's numbers.
+	Weathers = if BRAWL_WEATHER then { "Clear", "Fog", "Rain", "Thunderstorm", "Hurricane" } else nil,
 	-- The targets of a tester's brawl with nobody else in it (Config.TestBrawlTargets: above).
 	Practice = {
 		Count = 3, -- targets out at once
@@ -3140,6 +3163,12 @@ return {
 		CareerPackChop = id(123796710194563), -- Whoosh Swinging Sound, pitched down · one rotor blade going by, once for each (Swing's)
 		CareerPackJet = id(4772620521), -- Steam Hiss, pitched down and up · the jetpack's rockets, looped on the wearer: a hiss on the pilot flames, a roar lit (FlameLoop's)
 		CareerPackBurst = id(9125484367), -- Deep Hits Big Reverberant Booms Rumbling, pitched up, quiet · the rockets catching (CareerBlast's)
+		-- The town brawl's weather (Shared.BrawlWeather; client Career/BrawlWeather). The two rains were
+		-- this repo's own until the horror game left with them on 2026-12-13; the rest are in the game.
+		BrawlRain = id(9112854438), -- Rain On Leaves 1 (ProSoundEffects) · rain out of doors, looped
+		BrawlRainRoof = id(9112853653), -- Rain Hitting Roof 2 (ProSoundEffects) · ...and under a roof, looped, muffled
+		BrawlGale = id(9116258071), -- Leaves Rustle Wind Blowing Through Trees 1, pitched down, loud · a storm's wind, looped (WoodsWind's)
+		BrawlGaleRoar = id(4772620521), -- Steam Hiss, pitched right down · the roar under a hurricane's wind, looped (FlameLoop's)
 		-- The orbital strike (ids already in the game)
 		CareerOrbitBeep = id(9119717523), -- Switch Click On Or Off Toggle Button 2, pitched right up · the count's beeps, and the button (Click's)
 		CareerOrbitTone = id(4227579935), -- Fluorescent Light Hum (loop), pitched up as it comes · the rising tone (LightHum's)

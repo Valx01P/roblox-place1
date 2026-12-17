@@ -56,6 +56,10 @@
 --     BrawlDay is true while a day brawl runs (set at its start, under the fade out, and gone at
 --     its clear, under the fade home): the clients' sky, grade and clock go by it (client
 --     Career/Session and Career/World). Here, `daylight` puts the town's lamps out and back.
+--     With Shared's BRAWL_WEATHER the pick has more in it (Noon, Dusk): any of them but Night is
+--     a day's pick, `picked` says which, and the lamps stay lit for one whose row keeps them, or
+--     under a weather dark enough to bring them on (Shared.BrawlWeather's lampsOut: Dusk; a
+--     thunderstorm, a hurricane). The weather itself is server Career/BrawlWeather's.
 --   • What a brawl passes over elsewhere, each by one line that asks Game.Brawl or reads GameState's
 --     CareerBrawl: a blow that knocks a crew member flat (Items' victimInFront, Tools' playerInFront,
 --     Packs, Scooter) and the pranks (Trolls.use), the police (Cops.dispatch / alert / alarm), a
@@ -91,6 +95,7 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local HpBar = require(ServerScriptService.Server.HpBar)
 local Dodge = require(ServerScriptService.Server.Dodge) -- (the dodge roll: no blow lands on a fighter mid-roll)
 local Harm = require(ServerScriptService.Server.Harm) -- (a fighter's own blast: nothing to them)
+local Weather = require(ReplicatedStorage.Shared.BrawlWeather) -- (which times of day and weathers put the lamps out)
 
 local Brawl = {}
 
@@ -139,6 +144,7 @@ local ticking: RBXScriptConnection? = nil
 local rng = Random.new()
 local goal: number = B.Kills or 10 -- the kills this match goes to (the count: `choose`)
 local day = false -- the host's other pick: this session's brawls are by day (`chooseTime`)
+local picked = "Night" -- ...and which of B.Times that is (Shared's BRAWL_WEATHER: Noon and Dusk are a day's too)
 local sunny = false -- this match is by day (`day` as it stood at its start; GameState BrawlDay)
 local hooked = false
 -- Practice (the header): its numbers, whether its targets are out, whether the fighters have been
@@ -1332,8 +1338,9 @@ local function tell()
 	local h = host()
 	gs:SetAttribute("BrawlTarget", goal)
 	gs:SetAttribute("BrawlHost", if h then h.UserId else 0)
-	gs:SetAttribute("BrawlTime", if not B.Times then nil elseif day then "Day" else "Night")
+	gs:SetAttribute("BrawlTime", if not B.Times then nil elseif day then picked else "Night")
 end
+Brawl.host = host -- (server Career/BrawlWeather: the weather is theirs to pick too)
 
 -- The host's pick: `n` if the card offers it, Shared.Brawl.Kills if it doesn't. False (and
 -- nothing changed) when it isn't theirs to make, a match is on, or there's nothing to pick.
@@ -1353,12 +1360,14 @@ end
 -- The host's other pick: by day if `t` is "Day" and the card offers it, by night for anything
 -- else. False (and nothing changed) by `choose`'s rules: it isn't theirs to make, there's nothing
 -- to pick, or a match is on (or on its way out there: GameState CareerBrawl).
+-- (Shared's BRAWL_WEATHER: any of B.Times but Night is a day's pick, and `picked` is which.)
 function Brawl.chooseTime(player: Player, t: any): boolean
 	if on or gs:GetAttribute("CareerBrawl") == true or not B.Times or host() ~= player then
 		tell()
 		return false
 	end
-	day = t == "Day" and table.find(B.Times, "Day") ~= nil
+	picked = if typeof(t) == "string" and t ~= "Night" and table.find(B.Times, t) then t else "Night"
+	day = picked ~= "Night"
 	tell()
 	return true
 end
@@ -1426,6 +1435,21 @@ local function daylight(yes: boolean)
 	end
 end
 
+-- Studio (server Career/BrawlWeather's `weather force`): the time of day changed with a match
+-- under way, so each one can be looked at without a restart. The pick, this match's sun and the
+-- lamps all follow, as a start with that pick would have left them. Returns the time it is now.
+function Brawl.forceTime(t: any): string
+	picked = if typeof(t) == "string" and t ~= "Night" and B.Times and table.find(B.Times, t) then t else "Night"
+	day = picked ~= "Night"
+	if on then
+		sunny = day
+		gs:SetAttribute("BrawlDay", if sunny then true else nil)
+		daylight(sunny and Weather.lampsOut(picked, gs:GetAttribute(Weather.Pick)))
+	end
+	tell()
+	return picked
+end
+
 -- The part's hooks ----------------------------------------------------------------------------------
 
 function Brawl.init(game_: any, out_: any?, context: any?)
@@ -1459,7 +1483,8 @@ function Brawl.start(out: any?)
 	sunny = day and B.Times ~= nil
 	if sunny then
 		gs:SetAttribute("BrawlDay", true)
-		daylight(true)
+		-- (Lit all the same for a day's pick that keeps its lamps, Dusk, and under a storm.)
+		daylight(Weather.lampsOut(picked, gs:GetAttribute(Weather.Pick)))
 	end
 	table.clear(usedAt)
 	spots = scout(map)
@@ -1573,7 +1598,7 @@ end
 function Brawl.reset(_difficulty: any?)
 	Brawl.clear()
 	goal = B.Kills -- (a new session: the count it starts at)
-	day = false -- (...and by night)
+	day, picked = false, "Night" -- (...and by night)
 	tell()
 end
 
@@ -1659,7 +1684,7 @@ end
 --   score <n>             your kills set to n
 --   target [n]            the count: as the host's arrow on the card would ask for `n` (Brawl.choose),
 --                         then the count as it stands and whose it is to change
---   time [night|day]      the time of day: as the host's arrow on the card would ask for it
+--   time [night|day|...]  the time of day (any of Shared.Brawl.Times): as the host's arrow on the card would ask for it
 --                         (Brawl.chooseTime), then the pick as it stands, whether this match is by
 --                         day, and how many lamps and lenses `daylight` has out
 --   press <less|more|night|day|start>  the card's own arrows and its button, pressed on your client
@@ -1875,12 +1900,16 @@ function Brawl.debug(d: { [string]: any })
 				if took == nil then "" elseif took then " · taken" else " · refused"
 			)
 		elseif cmd == "time" then
-			local took = if a ~= nil
-				then Brawl.chooseTime(player, if string.lower(a) == "day" then "Day" else "Night")
-				else nil
+			local want = "Night"
+			for _, name in B.Times or {} do
+				if a ~= nil and string.lower(name) == string.lower(a) then
+					want = name -- (any of the card's: Shared's BRAWL_WEATHER has more than the two)
+				end
+			end
+			local took = if a ~= nil then Brawl.chooseTime(player, want) else nil
 			return string.format(
 				"time %s · this match by day: %s · %d lamps and lenses out · host %s%s",
-				if day then "Day" else "Night",
+				if day then picked else "Night",
 				tostring(sunny),
 				#dimmed,
 				tostring(gs:GetAttribute("BrawlHost")),

@@ -20,6 +20,10 @@
 --     daylight. One grade for the street, the woods and indoors (DAY), no dawn and no walk of
 --     the sky (the sky is Career/Session's, as base camp's morning is), birdsong for crickets, no
 --     dog, no owl, no lamp buzz or stutter (the server has the lamps out: Career/Brawl).
+--   • a brawl's time and weather (Shared.Nights.Career's BRAWL_WEATHER): its look's grade over
+--     the street's, the woods' and a room's (client Career/BrawlWeather's look: the air's
+--     thickness and colour, the light), and its say on the beds: the crickets and the birds
+--     turned down or off under rain, no dog and no owl in a storm.
 -- Inert outside the Career box (x 3000..5000, z -1000..1000).
 
 local CollectionService = game:GetService("CollectionService")
@@ -31,6 +35,7 @@ local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local NightReady = require(script.Parent.Parent.Parent.NightReady)
+local BrawlWeather = require(script.Parent.BrawlWeather) -- (Shared's BRAWL_WEATHER: a brawl's look)
 
 local World = {}
 
@@ -335,6 +340,10 @@ local DAY = {
 local DAY_DUST = 6
 
 local dawnK = -1
+-- (Shared's BRAWL_WEATHER: the look the grades were last made with, and what it leaves of the
+-- crickets and the birds and whether it hushes the dog and the owl. Nil, 1, 1 and false without.)
+local lookWas: any = nil
+local crickets, birds, hushed = 1, 1, false
 local function register()
 	local k = math.max(dawnK, 0)
 	local street = if day then DAY else lerpGrade(STREET, DAWN, k)
@@ -344,12 +353,22 @@ local function register()
 		room = table.clone(DAY)
 		room.dustRate = DAY_DUST
 	end
+	-- (A brawl's time and weather over them: the same air and light on the street, in the woods
+	-- and through a room's windows.)
+	local look = lookWas
+	if look then
+		street, woods = look.grade(street), look.grade(woods)
+		room = if room then look.grade(room) else nil
+	end
+	crickets = if look then look.crickets else 1
+	birds = if look then look.birds else 1
+	hushed = look ~= nil and look.quiet == true
 	Areas.register({
 		name = "CareerStreet",
 		contains = function(p: Vector3): boolean
 			return zoneOf(p) == "Street"
 		end,
-		woods = if day then 0 else 0.55, -- (the crickets: none by day)
+		woods = if day then 0 else 0.55 * crickets, -- (the crickets: none by day)
 		reverb = Enum.ReverbType.Plain,
 		priority = 2,
 		grade = street,
@@ -359,7 +378,7 @@ local function register()
 		contains = function(p: Vector3): boolean
 			return zoneOf(p) == "Woods"
 		end,
-		woods = if day then 0 else 1,
+		woods = if day then 0 else crickets,
 		reverb = Enum.ReverbType.Forest,
 		priority = 2,
 		grade = woods,
@@ -372,7 +391,7 @@ local function register()
 				local z, out = zoneOf(p)
 				return z == "Indoor" and out == outside
 			end,
-			woods = if day then 0 else 0.12,
+			woods = if day then 0 else 0.12 * crickets,
 			reverb = Enum.ReverbType.LivingRoom,
 			priority = 5,
 			grade = room or indoors(if outside == "Street" then street else woods),
@@ -390,8 +409,9 @@ local function updateDawn()
 		k = math.clamp((clock - 330) / 90, 0, 1)
 	end
 	k = math.floor(k * 20 + 0.5) / 20 -- (re-register only in steps)
-	if k ~= dawnK or sunUp ~= day then
-		dawnK, day = k, sunUp
+	local look = BrawlWeather.look() -- (Shared's BRAWL_WEATHER: nil for a plain night or day)
+	if k ~= dawnK or sunUp ~= day or look ~= lookWas then
+		dawnK, day, lookWas = k, sunUp, look
 		cacheP = nil -- (zoneOf's lid is the day's)
 		register()
 	end
@@ -586,7 +606,7 @@ local function startBeds()
 		if not dayCamp then
 			return 0
 		end
-		return if z == "Indoor" then 0.09 else 0.25
+		return (if z == "Indoor" then 0.09 else 0.25) * birds
 	end)
 end
 
@@ -606,8 +626,8 @@ local function unsteady(t: number, p: Vector3)
 end
 
 local function oneShots(t: number, z: string?, p: Vector3)
-	if not z or z == "Indoor" or dayCamp or player:GetAttribute("Status") == "Dead" then
-		return -- (base camp by day: birdsong only)
+	if not z or z == "Indoor" or dayCamp or hushed or player:GetAttribute("Status") == "Dead" then
+		return -- (base camp by day: birdsong only; a storm in a brawl: nothing's out in it)
 	end
 	local function around(r0: number, r1: number, up: number): Vector3
 		local a = math.random() * math.pi * 2

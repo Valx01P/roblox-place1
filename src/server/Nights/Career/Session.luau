@@ -904,7 +904,8 @@ end
 
 -- `target`: a brawl's count, when it comes with the start (the host's only: Brawl.choose).
 -- `time`: its time of day, the same way (Shared's BRAWL_DAY: Brawl.chooseTime).
-local function pick(player: Player, id: any, target: any?, time: any?)
+-- `weather`: its weather, the same way (Shared's BRAWL_WEATHER: Career/BrawlWeather's choose).
+local function pick(player: Player, id: any, target: any?, time: any?, weather: any?)
 	if S.phase ~= "Base" or S.departing or townBusy() or not Game.Survivors.isAlive(player) then
 		return
 	end
@@ -917,6 +918,9 @@ local function pick(player: Player, id: any, target: any?, time: any?)
 	end
 	if info.brawl and time ~= nil then
 		call("Brawl", "chooseTime", player, time)
+	end
+	if info.brawl and weather ~= nil then
+		call("BrawlWeather", "choose", player, weather)
 	end
 	S.departing = true
 	S.heist = info.id
@@ -1125,7 +1129,7 @@ end
 -- OFF), LogOff (off the shop computer). True if it was one of these.
 function Session.onRequest(player: Player, value: { [string]: any }): boolean
 	if value.career == "Pick" then
-		pick(player, value.id, value.target, value.time)
+		pick(player, value.id, value.target, value.time, value.weather)
 		return true
 	elseif value.career == "EndNight" then
 		endEarly(player, value.menu == true)

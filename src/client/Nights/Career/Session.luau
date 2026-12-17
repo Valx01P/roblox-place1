@@ -27,6 +27,9 @@
 --     the clock twelve hours on, and, for as long as GameState BrawlDay is set, the day's sky held
 --     over the whole town as base camp's morning is (BRAWL_SKY) with farmland past its edge
 --     (`fields`); the colour and the air are client Career/World's DAY grade
+--   • a brawl's time and weather (Shared's BRAWL_WEATHER): the card laid out for three picks with
+--     the weather's row (client Career/BrawlWeather's card), and its look held by the same `sky`
+--     as a day brawl's: the sun where its time has it, the clouds and the stars its weather's
 -- Everything here is inert unless GameState.Mode == "Career".
 
 local CollectionService = game:GetService("CollectionService")
@@ -45,6 +48,7 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
 local Corner = require(script.Parent.Parent.Parent.UI.Corner)
 local StorePics = require(script.Parent.StorePics)
+local BrawlWeather = require(script.Parent.BrawlWeather) -- (Shared's BRAWL_WEATHER: the card's third pick, a brawl's look)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Session = {}
@@ -397,7 +401,10 @@ end
 -- written is GameState BrawlTime, the pick as the server has it. `blurb` is the card's lines: the
 -- last says when a brawl ends, 7 AM, or by day 7 PM (the heist's `noteDay`).
 local function brawlTime(): string
-	return if gs:GetAttribute("BrawlTime") == "Day" then "Day" else "Night"
+	local t = gs:GetAttribute("BrawlTime")
+	local times = Shared.Brawl and Shared.Brawl.Times
+	-- (Shared's BRAWL_WEATHER: more than the two. Anything not on the card is Night, as it was.)
+	return if typeof(t) == "string" and t ~= "Night" and times and table.find(times, t) then t else "Night"
 end
 
 local function brawlTimes(card: Frame, blurb: TextLabel, h: { [string]: any })
@@ -435,7 +442,8 @@ local function brawlTimes(card: Frame, blurb: TextLabel, h: { [string]: any })
 		label.Text = string.upper(times[i])
 		less.Visible = mine() and i > 1
 		more.Visible = mine() and i < #times
-		blurb.Text = h.blurb .. "\n" .. ((if times[i] == "Day" then h.noteDay else nil) or h.note or "")
+		-- (Every time but Night is a day's: its clock ends at 7 PM. Shared's BRAWL_WEATHER.)
+		blurb.Text = h.blurb .. "\n" .. ((if times[i] ~= "Night" then h.noteDay else nil) or h.note or "")
 	end
 	local function ask(to: string?)
 		if to and to ~= brawlTime() and table.find(times, to) and mine() then
@@ -443,11 +451,10 @@ local function brawlTimes(card: Frame, blurb: TextLabel, h: { [string]: any })
 			send("Drive", { career = "BrawlTime", time = to })
 		end
 	end
-	function boardKeys.night()
-		ask("Night")
-	end
-	function boardKeys.day()
-		ask("Day")
+	for _, name in times do -- (boardKeys.night, boardKeys.day, and whatever else the card has)
+		boardKeys[string.lower(name)] = function()
+			ask(name)
+		end
 	end
 	less.MouseButton1Click:Connect(function()
 		ask(times[at() - 1])
@@ -515,6 +522,19 @@ local function buildJobs()
 		if timed then
 			brawlTimes(card, blurb, h)
 		end
+		-- (Shared's BRAWL_WEATHER: the weather's row, and the card laid out for the three picks in
+		-- one column over the button. Client Career/BrawlWeather; nothing with the switch off.)
+		local weathered = h.brawl == true and Shared.Brawl ~= nil and Shared.Brawl.Weathers ~= nil
+		if weathered then
+			BrawlWeather.card(card, {
+				button = quietButton,
+				keys = boardKeys,
+				click = click,
+				send = send,
+				go = go,
+				blurb = blurb,
+			})
+		end
 		local function take()
 			click()
 			send("Drive", {
@@ -522,6 +542,7 @@ local function buildJobs()
 				id = h.id,
 				target = if counted then brawlTarget() else nil,
 				time = if timed then brawlTime() else nil,
+				weather = if weathered then BrawlWeather.picked() else nil,
 			})
 			closePanel()
 		end
@@ -2834,9 +2855,13 @@ local function fields(on: boolean)
 end
 
 -- (`values`: DAY, or a day brawl's BRAWL_SKY.)
-local function sky(on: boolean, values: { [string]: any }?)
-	backdrop(on)
-	fields(on and values == BRAWL_SKY)
+-- (`look`, Shared's BRAWL_WEATHER: a brawl's time and weather, client Career/BrawlWeather's look.
+-- `values` is then its own, and the clouds, the sun's rays and the stars are as it has them. A
+-- night's weather keeps the woods' backdrop and has no fields: nobody sees that far.)
+local function sky(on: boolean, values: { [string]: any }?, look: any?)
+	local sun = look == nil or look.sun == true
+	backdrop(on and sun)
+	fields(on and (values == BRAWL_SKY or (look ~= nil and sun)))
 	if not on then
 		for id, h in held do
 			pcall(function()
@@ -2851,15 +2876,37 @@ local function sky(on: boolean, values: { [string]: any }?)
 	end
 	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds")
 	if clouds and (tonumber(gs:GetAttribute("Rain")) or 0) <= 0.01 then -- (a storm's sky is Rain's)
-		for k, v in DAY_CLOUDS do
+		for k, v in (if look then look.clouds else DAY_CLOUDS) or {} do
 			hold("Clouds." .. k, clouds, k, v)
 		end
 	end
 	local rays = Lighting:FindFirstChildOfClass("SunRaysEffect")
-	if rays then
-		hold("SunRays", rays, "Intensity", DAY_RAYS)
+	if rays and (look == nil or look.rays ~= nil) then
+		hold("SunRays", rays, "Intensity", if look then look.rays else DAY_RAYS)
+	end
+	local stars = Lighting:FindFirstChildOfClass("Sky")
+	if stars and look and look.stars ~= nil then
+		hold("Stars", stars, "StarCount", look.stars)
 	end
 end
+
+-- A brawl's look at `p` (Shared's BRAWL_WEATHER): the one this match has, anywhere a day brawl's
+-- sky would be held. Nil for a plain night or day, and always with the switch off.
+local function brawlLook(p: Vector3): any
+	local look = BrawlWeather.look()
+	if
+		look
+		and gs:GetAttribute("Mode") == "Career"
+		and p.X > BOX.x0 - BRAWL_BRIM
+		and p.X < BOX.x1 + BRAWL_BRIM
+		and p.Z > BOX.z0 - BRAWL_BRIM
+		and p.Z < BOX.z1 + BRAWL_BRIM
+	then
+		return look
+	end
+	return nil
+end
+local lookHeld: any = nil -- (the look whose values are held: a new one starts from the night as it was)
 
 local function registerAreas()
 	ctx.Areas.register({
@@ -2892,9 +2939,17 @@ local function registerAreas()
 	RunService.RenderStepped:Connect(function()
 		local cam = workspace.CurrentCamera
 		local brawl = cam ~= nil and brawlDay(cam.CFrame.Position)
-		local on = brawl or (cam ~= nil and daylight(cam.CFrame.Position))
+		local look = if cam then brawlLook(cam.CFrame.Position) else nil
+		local on = brawl or look ~= nil or (cam ~= nil and daylight(cam.CFrame.Position))
+		if look ~= lookHeld then
+			-- (Another look, or none: what the last one held goes back first, in this same frame.)
+			lookHeld = look
+			if next(held) ~= nil then
+				sky(false)
+			end
+		end
 		if on or next(held) ~= nil then
-			sky(on, if brawl then BRAWL_SKY else DAY)
+			sky(on, if look then look.sky(BRAWL_SKY) elseif brawl then BRAWL_SKY else DAY, look)
 		end
 	end)
 end

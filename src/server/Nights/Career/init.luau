@@ -146,6 +146,11 @@ end
 if Shared.Brawl then
 	table.insert(PARTS, "BrawlGarage")
 end
+-- (The brawl's weather, Shared's BRAWL_WEATHER, 2026-12-17: the host's pick, a match's weather and
+-- its lightning. Listed only while it's on; nothing of another part's is needed first.)
+if Shared.Brawl and Shared.Brawl.Weathers then
+	table.insert(PARTS, "BrawlWeather")
+end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
 	-- (The brawl's turrets, Shared.BrawlTurrets' BRAWL_TURRETS, 2026-12-16. Listed only while both

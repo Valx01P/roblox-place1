@@ -13,6 +13,9 @@
 --     "just put the instructions below the town brawl modal with the number of targets"): how
 --     many targets are out, when it ends and how to end it (GameState BrawlPractice, the
 --     server's count while they're out; BrawlDay for the hour). The board is that much taller.
+--   • Under the title, the time of day and the weather this brawl was given (Shared's
+--     BRAWL_WEATHER; client Career/BrawlWeather's words): "NIGHT · HURRICANE". The rows start
+--     that much lower. No line with the switch off.
 -- Read from what the server replicates: each player's BrawlKills / BrawlDeaths (set only on a
 -- fighter), GameState's BrawlTarget, and in Studio the stand-in rivals' models (tag BrawlStandIn,
 -- the same attributes and BrawlName).
@@ -27,6 +30,7 @@ local TextService = game:GetService("TextService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
+local BrawlWeather = require(script.Parent.BrawlWeather) -- (Shared's BRAWL_WEATHER: the board's line for the pick)
 
 local Brawl = {}
 
@@ -38,7 +42,8 @@ local B = Shared.Brawl
 local C = Theme.Colors
 local WIDTH = 264
 local ROW = 24
-local HEAD = 34
+local SKY = if B and B.Weathers then 15 else 0 -- px: the line for the time and the weather, under the title
+local HEAD = 34 + SKY
 local FOOT = 40
 local NOTE_SIZE = 12 -- px, the letters of a brawl on your own's lines under the health
 local NOTE_GAP = 10 -- px between the health bar and them
@@ -91,6 +96,20 @@ local function build()
 		Text = "",
 		Parent = p,
 	})
+	-- (Shared's BRAWL_WEATHER: what this brawl was given, under the title.)
+	if SKY > 0 then
+		Theme.label({
+			Name = "Sky",
+			Position = UDim2.fromOffset(12, 27),
+			Size = UDim2.new(1, -24, 0, 14),
+			Font = Theme.Bold,
+			TextSize = 11,
+			TextColor3 = C.Muted,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = "",
+			Parent = p,
+		})
+	end
 	-- (The two columns' heads, over the rows' own: kills, deaths.)
 	for name, x in { K = -78, D = -44 } do
 		Theme.label({
@@ -256,7 +275,8 @@ local function draw()
 			if gs:GetAttribute("BrawlDay") == true then "7 PM" else "7 AM"
 		)
 	end
-	local key = tostring(gs:GetAttribute("BrawlTarget")) .. "|" .. words
+	local sky = BrawlWeather.words() -- (nil with BRAWL_WEATHER off)
+	local key = tostring(gs:GetAttribute("BrawlTarget")) .. "|" .. words .. "|" .. tostring(sky)
 	for _, e in list do
 		key ..= string.format("|%s:%d:%d", e.name, e.kills, e.deaths)
 	end
@@ -265,6 +285,10 @@ local function draw()
 		local goal = tonumber(gs:GetAttribute("BrawlTarget")) or (B and B.Kills) or 0
 		if target then
 			target.Text = string.format("FIRST TO %d", goal)
+		end
+		local line = p:FindFirstChild("Sky")
+		if line and line:IsA("TextLabel") then
+			line.Text = sky or ""
 		end
 		local top = list[1]
 		local led = top ~= nil and top.kills > 0 and not (list[2] and list[2].kills == top.kills)
