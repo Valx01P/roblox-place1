@@ -21,6 +21,10 @@
 --                       widest standing round the muzzle
 --   the cube gun        a square box of a launcher with a green cube sat in its open mouth and
 --                       two more racked on its left
+--   the triangle laser  a slim barrel through three amethyst triangles, each bigger than the
+--                       last, the biggest standing round the muzzle
+--   the homing launcher an olive shoulder tube, flared at the back, two amber bands round it, a
+--                       rocket's amber nose in its mouth, a seeker's eye in a pod on its left
 -- (Nothing stands on top of one: held to the eye, that's between you and who you're aiming at.)
 -- BrawlWeirdLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
@@ -46,6 +50,7 @@ local NAVY = Color3.fromRGB(36, 44, 66)
 local IVORY = Color3.fromRGB(220, 214, 200)
 local PALE = Color3.fromRGB(176, 182, 196)
 local MIRROR = Color3.fromRGB(214, 220, 230)
+local OLIVE = Color3.fromRGB(78, 86, 62)
 local C = Shared.Colors
 
 type Piece = (
@@ -437,6 +442,26 @@ function BUILD.BrawlTri(piece: Piece): (Part, Vector3)
 	piece("Core", Vector3.new(0.12, 0.12, 0.12), CFrame.new(0, bore, -2.0), C.TriCore, NEON, BALL)
 	piece("Foregrip", Vector3.new(0.12, 0.28, 0.14), CFrame.new(0, -0.08, -0.95), BLACK, SMOOTH)
 	return handle, Vector3.new(0, bore, -2.08)
+end
+
+function BUILD.BrawlRocket(piece: Piece): (Part, Vector3)
+	local bore = 0.3
+	local handle = furniture(piece, DARK)
+	piece("Body", Vector3.new(0.3, 0.3, 0.8), CFrame.new(0, 0.14, -0.2), STEEL, METAL)
+	-- (The tube: over the shoulder, flared at the back, a rocket's nose in its mouth.)
+	piece("Tube", Vector3.new(2.5, 0.5, 0.5), CFrame.new(0, bore, -0.7) * ALONG, OLIVE, METAL, CYL)
+	piece("Flare", Vector3.new(0.22, 0.66, 0.66), CFrame.new(0, bore, 0.62) * ALONG, DARK, METAL, CYL)
+	piece("Mouth", Vector3.new(0.1, 0.58, 0.58), CFrame.new(0, bore, -1.95) * ALONG, DARK, METAL, CYL)
+	for _, z in { -0.5, -1.5 } do
+		piece("Band", Vector3.new(0.08, 0.54, 0.54), CFrame.new(0, bore, z) * ALONG, C.Rocket, NEON, CYL)
+	end
+	local nose = piece("Nose", Vector3.new(0.36, 0.36, 0.36), CFrame.new(0, bore, -2.0), C.Rocket, NEON, BALL)
+	glow(nose, C.Rocket, 9)
+	-- (The seeker: a pod on its left, an eye looking down the aim.)
+	piece("Seeker", Vector3.new(0.16, 0.18, 0.5), CFrame.new(-0.34, bore - 0.02, -1.1), DARK, METAL)
+	piece("Eye", Vector3.new(0.13, 0.13, 0.13), CFrame.new(-0.34, bore - 0.02, -1.37), C.RocketCore, NEON, BALL)
+	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.12, -1.05), BLACK, SMOOTH)
+	return handle, Vector3.new(0, bore, -2.2)
 end
 
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)

@@ -7,7 +7,8 @@
 -- persists for 5 seconds until it automatically blows up", "giant laser donuts like Os, so in
 -- theory a player could fly thru them", "a floating laser bomb, that is like a cube and shoots a
 -- laser from every side ... activate them ... and they start spinning", "shoots triangles rapidly
--- and as they get further in distance they expand ... a triangle hole in them"). Listed in
+-- and as they get further in distance they expand ... a triangle hole in them", "an automatic
+-- homing rocket launcher for middair ... it can be dodged though"). Listed in
 -- Career's PARTS only while that switch and the brawl are on, after Career/Brawl. Nothing here
 -- touches the first five (Career/BrawlGuns): this is its own part, with its own loan, event and
 -- debug command.
@@ -51,20 +52,28 @@
 --                       against its six beams as they turned in that step (`beamGap`, by Shared's
 --                       cubeTurn), and a ray from the cube to a rival a beam is on asks for a wall
 --                       between them. Set off by the popper's command with the cube gun in hand
+--   the homing launcher a rocket stepped as the swerve gun's rounds, turned after the one fighter
+--                       it locked on as it left, with only so much turning in it (Shared's
+--                       `steer`); it bursts (Brawl.splash) on the first rival within Touch of
+--                       the step, on a wall, or at its time
 -- Switching guns changes none of it: what's out is the fighter's, whatever is in their hand. Only
 -- firing a gun, and the popper's command, ask which gun that is.
 -- Caps (a fighter's own oldest goes out to make room, unless said): 54 rounds of the swerve
 -- gun's, 44 orbs, 20 discs, 12 lines (48 of everyone's), 80 swarm heads, 4 fuse orbs (a fifth
--- sets the oldest off), 48 rings, 12 cubes, 52 triangles: what a fighter firing flat out puts in
--- the air in the time one of them takes to cross the town.
+-- sets the oldest off), 48 rings, 12 cubes, 52 triangles, 24 rockets (the oldest bursts where it
+-- is): what a fighter firing flat out puts in the air in the time one of them takes to cross the
+-- town.
 -- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlWeird.Event; client Career/BrawlWeird draws
 -- them from fixed pools). `shooter` nil: the debug command's stand-in shooters.
 --   "swerve", id, shooter?, from, way, target?
 --   "swarm", firstId, shooter?, from, { ways }, target?        (ids firstId, firstId + 1, ...)
---   "aims", { id, target or false, ... }                       (who a round or a head turns after now)
---   "ends", { id, at, onSomeone, ... }                         (rounds and heads that ended)
+--   "rocket", id, shooter?, from, way, target?                 (who it locked on, if anyone)
+--   "aims", { id, target or false, ... }                       (who a round, a head or a rocket turns
+--                                                              after now)
+--   "ends", { id, at, onSomeone, ... }                         (rounds and heads that ended; a rocket
+--                                                              that burst, there)
 --   "rico", shooter?, { the muzzle, each bounce, the end }, { where it struck someone }
 --   "orb", id, shooter?, from, way, length                     "orbEnds", { id, at, burst, ... }
 --   "pop", shooter?, { ids }, { where each burst }
@@ -119,7 +128,7 @@ local seq = 0
 local tips: { [string]: Vector3 } = {} -- (a gun's muzzle in its own frame: BrawlWeirdLooks')
 local lattices: { [string]: { Vector3 } } = {}
 -- What's out, stepped while there's any.
-local homers: { [number]: any } = {} -- the swerve gun's rounds and the swarm's heads, by id
+local homers: { [number]: any } = {} -- the swerve gun's rounds, the swarm's heads and the rockets, by id
 local orbs: { [number]: any } = {} -- the popper's
 local discs: { [number]: any } = {}
 local lines: { any } = {} -- the trail gun's, oldest first
@@ -527,6 +536,77 @@ local function swarm(player: Player, row: any, from: Vector3, look: Vector3, as:
 	used("swarm volleys")
 	used("swarm heads", n)
 	Net.Event:FireAllClients(EVENT, "swarm", firstId, shown(as), start, ways, target)
+	arm()
+end
+
+-- The homing launcher --------------------------------------------------------------------------------
+
+-- Who a rocket of `row` leaving `start` down `way` locks on: the rival fighter (not a turret)
+-- most nearly on its aim within the row's Cone and in sight, one in the air before one on the
+-- ground. nil: nobody (it flies straight).
+local function lockOn(Br: any, player: Player, row: any, start: Vector3, way: Vector3): BasePart?
+	local cone = math.cos(math.rad(row.Cone))
+	local best: BasePart? = nil
+	local bestScore = math.huge
+	for _, r in Br.rivals(player) do
+		local p: Vector3 = r.root.Position
+		local rel = p - start
+		if rel.Magnitude < 1 or (Br.things and Br.things.is(r.who) ~= nil) then
+			continue
+		end
+		local ahead = rel.Unit:Dot(way)
+		if ahead < cone or walled(start, p) then
+			continue
+		end
+		local flying = workspace:Raycast(p, Vector3.new(0, -row.Air, 0), wallParams) == nil
+		local score = (if flying then 0 else 10) - ahead
+		if score < bestScore then
+			best, bestScore = r.root, score
+		end
+	end
+	return best
+end
+
+-- Rocket `id` bursts at `at` (`onSomeone`: on a rival, whose middle `at` is).
+local function rocketBurst(Br: any, id: number, h: any, at: Vector3, onSomeone: boolean)
+	used(if onSomeone then "rockets burst on someone" else "rockets burst on nobody")
+	Br.splash(h.by, h.row.Id, at, h.row.Radius)
+	homerOut(id, at, onSomeone)
+end
+
+local function rocket(player: Player, row: any, from: Vector3, look: Vector3, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local start, way = leave(row, from, look)
+	local first, n = oldest(homers, as, "rocket")
+	if first and n >= row.Live then
+		rocketBurst(Br, first, homers[first], homers[first].pos, false)
+	end
+	seq += 1
+	local now = os.clock()
+	local target = lockOn(Br, player, row, start, way)
+	homers[seq] = {
+		kind = "rocket",
+		by = player,
+		as = as,
+		row = row,
+		pos = start,
+		dir = way,
+		turn = math.rad(row.Turn),
+		steer = math.rad(row.Steer), -- (what it has left to turn with)
+		turnAt = now,
+		die = now + row.Life,
+		target = target,
+		seekAt = now + SEEK_GAP,
+		job = job,
+	}
+	used("rockets")
+	if target then
+		used("rockets locked on someone")
+	end
+	Net.Event:FireAllClients(EVENT, "rocket", seq, shown(as), start, way, target)
 	arm()
 end
 
@@ -1208,13 +1288,16 @@ function step(dt: number)
 		end
 		local row = h.row
 		local rivals = rivalsOf(h.by)
+		local isRocket = h.kind == "rocket"
 		if now >= h.seekAt then
 			h.seekAt = now + SEEK_GAP
 			local was = h.target
 			if not among(rivals, was) then
 				h.target = nil
 			end
-			seek(h, rivals)
+			if not isRocket then
+				seek(h, rivals) -- (a rocket keeps to the one it left with, or to nobody)
+			end
 			if h.target ~= was then
 				table.insert(outAims, id)
 				table.insert(outAims, h.target or false)
@@ -1224,14 +1307,30 @@ function step(dt: number)
 		if target and target.Parent and now >= h.turnAt then
 			local want = target.Position - h.pos
 			if want.Magnitude > 0.5 then
-				h.dir = W.turn(h.dir, want.Unit, h.turn * dt)
+				if h.steer then
+					h.dir, h.steer = W.steer(h.dir, want.Unit, h.turn * dt, h.steer)
+				else
+					h.dir = W.turn(h.dir, want.Unit, h.turn * dt)
+				end
 			end
 		end
 		local delta = h.dir * (row.Speed * dt)
 		local wall = workspace:Raycast(h.pos, delta, wallParams)
 		local stop = if wall then wall.Position else h.pos + delta
 		local who, at = touched(rivals, h.pos, stop, row.Touch)
-		if who and at then
+		if isRocket then
+			-- (It bursts: on the one it came near, at their middle; on what it struck, just off it;
+			-- where its fuel ran out.)
+			if who then
+				rocketBurst(Br, id, h, who.root.Position, true)
+			elseif wall then
+				rocketBurst(Br, id, h, stop + wall.Normal * OFF_WALL, false)
+			elseif now >= h.die then
+				rocketBurst(Br, id, h, stop, false)
+			else
+				h.pos = stop
+			end
+		elseif who and at then
 			used(h.kind .. " on someone")
 			Br.hit(h.by, who.who, row.Id)
 			homerOut(id, at, true)
@@ -1476,6 +1575,7 @@ local FIRE: { [string]: (Player, any, Vector3, Vector3, any) -> () } = {
 	BrawlRing = ring,
 	BrawlCube = cube,
 	BrawlTri = ring,
+	BrawlRocket = rocket,
 }
 
 -- server/Gun.use's hook, the same for all of them: (player, row, from, look, inRound, rounds).
@@ -1699,9 +1799,9 @@ function Weird.init(game_: any, _out: any?, _ctx: any?)
 end
 
 -- Debug --------------------------------------------------------------------------------------------------
---   night career weird                        the switch, who has them, what's out (rounds, heads, orbs,
---                                             discs, lines, fans, fuse orbs, rings, cubes), what's been
---                                             fired and landed
+--   night career weird                        the switch, who has them, what's out (rounds, heads,
+--                                             rockets, orbs, discs, lines, fans, fuse orbs, rings, cubes),
+--                                             what's been fired and landed
 --   night career weird numbers                every row's numbers and what each takes off a rival
 --   night career weird "fire <id> [at|ground|sky] [times] [gap]"   that gun fired from your head, by this
 --                                             part's own hook (no click, no gun in hand): at the nearest
@@ -1737,12 +1837,13 @@ end
 --                                             input as they go (every cube set spinning; orbs burst now and
 --                                             then). `sky`: they fire up and outward into open sky instead,
 --                                             so everything fired lives its whole life.
---   night career weird "trial <id> <studs> [speed] [seconds] [lead] [up]"   how much lands on someone
---                                             crossing the sky: the nearest stand-in is flown from side to
---                                             side `studs` in front of you (`up` studs over your head) at
---                                             `speed` studs/s (110) for `seconds` (8) while that gun fires
---                                             at its own pace from your head, aimed where they are (lead 0)
---                                             or where they'll be when it gets there (lead 1). Then...
+--   night career weird "trial <id> <studs> [speed] [seconds] [lead] [up] [half]"   how much lands on
+--                                             someone crossing the sky: the nearest stand-in is flown from
+--                                             side to side `studs` in front of you (`up` studs over your
+--                                             head), `half` studs (45) either side of dead ahead, at `speed`
+--                                             studs/s (110) for `seconds` (8) while that gun fires at its own
+--                                             pace from your head, aimed where they are (lead 0) or where
+--                                             they'll be when it gets there (lead 1). Then...
 --   night career weird result                 ...what it took off them: the total, and a second
 --   night career weird clear                  the storm or the trial over, everything out gone
 
@@ -2330,7 +2431,7 @@ local function debugTrial(player: Player, head: BasePart, words: { string }): st
 	local look = flat(head.CFrame.LookVector)
 	local side = look:Cross(Vector3.yAxis).Unit
 	local centre = head.Position + look * dist + Vector3.new(0, up, 0)
-	local half = 45 -- studs either side of dead ahead that they fly to
+	local half = math.clamp(tonumber(words[8]) or 45, 1, 1500) -- studs either side of dead ahead that they fly to
 	storm += 1
 	local mine = storm
 	lastTrial = "running"
@@ -2445,7 +2546,7 @@ function Weird.debug(d: { [string]: any })
 			return "weird state|numbers|fire <id> [at|ground|sky] [times] [gap]|pop|blow [aimed]|ring <hole|tube> "
 				.. "[narrow|wide]|tri <hole|bar> [studs]|cube [place [up]|far [seconds]|on]"
 				.. "|storm <id|all> [shooters] [seconds] [on] [sky]"
-				.. "|trial <id> <studs> [speed] [seconds] [lead] [up]|result|clear"
+				.. "|trial <id> <studs> [speed] [seconds] [lead] [up] [half]|result|clear"
 		end
 		local have = {}
 		for i, p in Players:GetPlayers() do
@@ -2470,10 +2571,15 @@ function Weird.debug(d: { [string]: any })
 				)
 			)
 		end
-		local rounds, heads = 0, 0
+		local rounds, heads, rockets, locked = 0, 0, 0, 0
 		for _, h in homers do
 			if h.kind == "swerve" then
 				rounds += 1
+			elseif h.kind == "rocket" then
+				rockets += 1
+				if h.target then
+					locked += 1
+				end
 			else
 				heads += 1
 			end
@@ -2518,6 +2624,8 @@ function Weird.debug(d: { [string]: any })
 			Have = have,
 			SwerveRounds = rounds,
 			SwarmHeads = heads,
+			Rockets = rockets,
+			RocketsLocked = locked,
 			Orbs = count(orbs),
 			OrbsStuck = stuck,
 			Discs = count(discs),

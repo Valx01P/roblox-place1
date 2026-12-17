@@ -1,5 +1,5 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerBrawlWeird
--- The town brawl's weird guns: eleven more weapons that are a fighter's while a brawl is on and
+-- The town brawl's weird guns: twelve more weapons that are a fighter's while a brawl is on and
 -- nowhere else, beside the five of Shared.CareerBrawlGuns. Requires nothing (Shared.Config
 -- requires it).
 --
@@ -29,9 +29,12 @@
 -- weapon would be like some energy laser gun that shoots triangles rapidly and as they get further
 -- in distance they expand, these do not oscillate, you can in theory also go thru them, given they
 -- are big enough, so they have a triangle hole in them, they grow slowly in distance though, since
--- they can cover so much, they are purpleish, and they grow as the distance does".
+-- they can cover so much, they are purpleish, and they grow as the distance does", and the twelfth:
+-- "another thing that would be cool, is an automatic homing rocket launcher for middair, obviously,
+-- it can be dodged though, but if a player isnt moving in middair, that's an easy target in
+-- theory".
 --
--- The one switch for all eleven. `false`: the brawl exactly as it was before them: no rows, no
+-- The one switch for all twelve. `false`: the brawl exactly as it was before them: no rows, no
 -- hotbar squares, nothing lent, no key listed, the server part not listed (Server.Nights.Career's
 -- PARTS) and the client part inert.
 local BRAWL_WEIRD_GUNS = true
@@ -69,7 +72,8 @@ local LEAVE_OUT: { [string]: boolean } = {}
 -- weapons don't fit sixteen hues: the trail's purple is the owner's word and sits by the nova's
 -- violet, the rings' scarlet by the flak's red and the cubes' green by the scatter gun's; a line,
 -- a ring and a cube's beams aren't taken for any of those. The triangles are "purpleish", the
--- owner's word again: a lighter, pinker purple than the trail's, and no line is a triangle.)
+-- owner's word again: a lighter, pinker purple than the trail's, and no line is a triangle. The
+-- rockets burn amber, by the first five's orange, and are the only thing here that leaves smoke.)
 local COLORS = {
 	Swerve = Color3.fromRGB(255, 214, 50), -- gold: rounds that bend
 	SwerveCore = Color3.fromRGB(255, 247, 200),
@@ -95,6 +99,9 @@ local COLORS = {
 	RingCore = Color3.fromRGB(255, 176, 150),
 	Tri = Color3.fromRGB(190, 78, 255), -- amethyst, "purpleish": the triangles
 	TriCore = Color3.fromRGB(236, 208, 255),
+	Rocket = Color3.fromRGB(255, 150, 40), -- amber: a rocket's flame...
+	RocketCore = Color3.fromRGB(255, 240, 205),
+	RocketSmoke = Color3.fromRGB(226, 228, 234), -- ...and the smoke it leaves
 }
 
 local ACROSS = 2900 -- studs: the town from corner to corner, and some
@@ -579,6 +586,60 @@ local ROWS: { any } = {
 		Kick = 0.35,
 		OwnLight = true,
 	},
+	-- THE HOMING LAUNCHER. Rockets, one every Pace seconds for as long as the button's held, Speed
+	-- studs/s on Life seconds of fuel. As one leaves it locks on the rival fighter (not a turret)
+	-- nearest its aim, within Cone degrees of it and in sight: one in the air (nothing solid within
+	-- Air studs under them) before one on the ground. It keeps that one: it never picks another,
+	-- and with nobody locked, or its fighter down, it flies straight. It steers at where they are
+	-- (no lead), Turn degrees a second at the most and Steer degrees in all (`steer` below, the
+	-- server's and every client's): a fighter flying across it at speed uses its steering up, and
+	-- it flies on by and bursts when its fuel is spent; one hovering is hit. It bursts on the first
+	-- rival it passes within Touch studs of (anyone's, a turret too), on whatever solid it strikes
+	-- (the ground counts) and at the end of its fuel: Hit.BrawlRocket at the middle of the blast to
+	-- Hit.BrawlRocketRim at Radius studs, not through a wall; a rival it burst on is at the middle.
+	-- At most Live of one fighter's in the air (the oldest bursts where it is): every one fired
+	-- flat out for its whole Life.
+	-- By the sum (a rocket at 420 studs/s that can turn 50 degrees in all, 120 a second): flown
+	-- straight across its line, 135 studs/s or more gets clear at every range (a broom's 150 does,
+	-- a carpet's 105 doesn't without its sprint); flown away from it, nothing a fighter rides does.
+	-- Hovering, a fighter within 15 degrees of the aim is hit at any range, and out to the cone's
+	-- 30 degrees from 170 studs off and further (nearer than that it can't come round in time).
+	{
+		Id = "BrawlRocket",
+		Arsenal = "BrawlRocket",
+		HoldAs = "Rifle",
+		Name = "HOMING",
+		Title = "Homing launcher",
+		Icon = "🚀",
+		Description = "Rockets, one after another, that home on a rival in the air. Hover and they "
+			.. "find you; fly across them at speed and they can't turn enough. Brawl only.",
+		Hint = "Hold click: homing rockets · fly fast across them to dodge",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.15,
+		Pace = 0.3,
+		Range = ACROSS,
+		Speed = 420, -- studs/s
+		Life = 7, -- seconds of fuel: 2,940 studs
+		Turn = 120, -- degrees a second...
+		Steer = 50, -- ...and degrees in all: what it has to turn with, from the muzzle to its end
+		Cone = 30, -- degrees either side of the aim that it locks within
+		Air = 12, -- studs of nothing under a fighter: they're flying
+		Touch = 8, -- studs from its path to a rival's middle: it bursts
+		Radius = 14, -- the blast's
+		Live = 24,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.6,
+		Kick = 0.9,
+		OwnLight = true,
+	},
 }
 
 -- What a hit takes off a rival (Shared.Nights.Career's Brawl.Hit: server Career/BrawlWeird adds
@@ -600,6 +661,8 @@ local HIT: { [string]: number } = {
 	BrawlRing = 10, -- a ring's tube, once a rival (eight rings a second; the hole takes nothing)
 	BrawlCube = 6, -- a fifth of a second in a cube's beam (30 a second at the most, however many)
 	BrawlTri = 7, -- a triangle's bars, once a rival (ten triangles a second; the hole takes nothing)
+	BrawlRocket = 30, -- a rocket's blast at its middle (the one it burst on; three and a bit a second)...
+	BrawlRocketRim = 10, -- ...and at its rim
 }
 
 local on = BRAWL_WEIRD_GUNS
@@ -670,6 +733,16 @@ local function turn(dir: Vector3, want: Vector3, most: number): Vector3
 		axis = dir:Cross(if math.abs(dir.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis)
 	end
 	return CFrame.fromAxisAngle(axis.Unit, most):VectorToWorldSpace(dir).Unit
+end
+
+-- `turn` for what has only so much turning in it (a rocket): `dir` turned towards `want` by `most`
+-- radians at the most and no more than `left`, and what's left of that afterwards.
+local function steer(dir: Vector3, want: Vector3, most: number, left: number): (Vector3, number)
+	local by = math.min(math.acos(math.clamp(dir:Dot(want), -1, 1)), most, left)
+	if by <= 1e-5 then
+		return dir, left
+	end
+	return turn(dir, want, by), left - by
 end
 
 -- How far the fuse orb of `row` has gone `t` seconds after it was fired, on its way to where it
@@ -789,6 +862,7 @@ return {
 	cone = cone,
 	fanWays = fanWays,
 	turn = turn,
+	steer = steer,
 	fuseOut = fuseOut,
 	fuseSize = fuseSize,
 	ringRadius = ringRadius,

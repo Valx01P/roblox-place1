@@ -4,7 +4,7 @@
 -- off, and nothing is made until one of them is fired in a brawl.
 --   • Your click (client/Gun's Gun.onArsenalFor, after it has sent the shot): the muzzle's flash,
 --     the shot's sound and the kick at once, for the three that fire as fast as they're clicked
---     (the swerve gun, the ricochet laser, the popper). The five with a pace of their own (a row's
+--     (the swerve gun, the ricochet laser, the popper). Those with a pace of their own (a row's
 --     Pace) flash when the server says the shot went: it alone knows which click that was.
 --   • What flies is drawn off the server's word (kind Shared.CareerBrawlWeird.Event; listed in
 --     server Career/BrawlWeird), yours as everybody's, so it is seen where it truly went.
@@ -39,6 +39,8 @@
 --                           its beams thicken and brighten and it spins by the very sum the
 --                           server tests (Shared's cubeTurn, on the clock the server and every
 --                           client share), a fan of light behind each beam as it sweeps
+--       the homing launcher amber: a rocket on a tongue of flame, a long ribbon of pale smoke
+--                           behind it that shows every turn it made, a blast where it bursts
 --   • The second input (the popper's orbs burst, the cube gun's cubes spin): the keys in Shared's
 --     Pop, bound only while one of those two is in your hand in a brawl; a press asks the server.
 --     Its line in the list of controls (UI/KeyList) is Shared's KeyRow, shown only while a brawl
@@ -88,6 +90,7 @@ local CAPS: { [string]: number } = {
 	cube = 52, -- (12 a fighter)
 	round = 250, -- the swerve gun's rounds in the air (54 a fighter, and those just ended)
 	head = 392, -- the swarm's heads (80 a fighter, and those whose ribbons still hang)
+	rocket = 124, -- (24 a fighter, and those whose smoke still hangs)
 	orb = 196, -- the popper's (44 a fighter)
 	disc = 84, -- (20 a fighter)
 	line = 48, -- the trail gun's (the server keeps to 48 in all)
@@ -126,6 +129,9 @@ local VOICES: { [string]: any } = {
 	CubeOn = { sound = "TeslaCrack", n = 4, volume = 0.3, low = 0.55, high = 0.65, far = 320 },
 	CubeZap = { sound = "TeslaCrack", n = 3, volume = 0.2, low = 1.9, high = 2.2, far = 220 },
 	CubeEnd = { sound = "CareerBlast", n = 3, volume = 0.16, low = 2.8, high = 3.2, far = 220 },
+	RocketFire = { sound = "FlameLoop", n = 4, volume = 0.3, low = 1.3, high = 1.5, cut = 0.6, far = 260 },
+	RocketOut = { sound = "Swing", n = 3, volume = 0.24, low = 0.55, high = 0.65, far = 220 },
+	RocketBlast = { sound = "CareerBlast", n = 5, volume = 0.3, low = 1.25, high = 1.5, far = 420 },
 }
 -- A muzzle's flash by gun: its colour, how many sparks, the light's reach and level and how long,
 -- and what's heard.
@@ -141,6 +147,7 @@ local SHOTS: { [string]: any } = {
 	BrawlRing = { C.Ring, 6, 12, 3, 0.06, { "RingFire" } },
 	BrawlCube = { C.Cube, 8, 14, 3.5, 0.08, { "CubeFire" } },
 	BrawlTri = { C.Tri, 6, 12, 3, 0.06, { "TriFire" } },
+	BrawlRocket = { C.Rocket, 9, 16, 4, 0.1, { "RocketFire", "RocketOut" } },
 }
 
 local player = Players.LocalPlayer
@@ -294,6 +301,25 @@ function MAKE.head(s: any): any
 	core.Transparency = fade(0, 1)
 	p.Parent = s.folder
 	return { part = p, trails = { wide, core }, rest = 1.3 }
+end
+
+-- A rocket: its hot body, a tongue of flame, and a wide ribbon of smoke from its tail that
+-- spreads as it hangs (laid over what's behind it, not added: smoke, by day and by night).
+function MAKE.rocket(s: any): any
+	local p = newPart("Rocket", Vector3.new(1.5, 1.5, 6), C.Rocket, NEON)
+	local flame = trail(p, Vector3.yAxis, 1.0, 0.2, ColorSequence.new(C.RocketCore, C.Rocket))
+	local smoke = trail(p, Vector3.yAxis, 1.7, 1.5, ColorSequence.new(C.RocketSmoke, Color3.fromRGB(150, 152, 160)))
+	smoke.LightEmission = 0
+	smoke.Transparency = fade(0.25, 1)
+	smoke.WidthScale = fade(1, 2.8)
+	for _, t in { flame, smoke } do
+		-- (from its tail, not its middle)
+		local a0, a1 = t.Attachment0 :: Attachment, t.Attachment1 :: Attachment
+		a0.Position += Vector3.new(0, 0, 3)
+		a1.Position += Vector3.new(0, 0, 3)
+	end
+	p.Parent = s.folder
+	return { part = p, trails = { flame, smoke }, rest = 1.5 }
 end
 
 function MAKE.orb(s: any): any
@@ -1220,7 +1246,11 @@ function step(dt: number)
 		if target and target.Parent and now >= k.turnAt then
 			local want = target.Position - k.pos
 			if want.Magnitude > 0.5 then
-				k.dir = W.turn(k.dir, want.Unit, k.turn * dt)
+				if k.steer then
+					k.dir, k.steer = W.steer(k.dir, want.Unit, k.turn * dt, k.steer)
+				else
+					k.dir = W.turn(k.dir, want.Unit, k.turn * dt)
+				end
 			end
 		end
 		if age < k.life then
@@ -1506,7 +1536,7 @@ local function isPart(x: any): boolean
 	return typeof(x) == "Instance" and x:IsA("BasePart")
 end
 
--- A round of the swerve gun's or a head of the swarm's into the air.
+-- A round of the swerve gun's, a head of the swarm's or a rocket into the air.
 local function homer(
 	s: any,
 	id: number,
@@ -1531,6 +1561,7 @@ local function homer(
 		dir = way,
 		speed = row.Speed,
 		turn = math.rad(row.Turn),
+		steer = if row.Steer then math.rad(row.Steer) else nil, -- (a rocket: what it has left to turn with)
 		turnAt = now + (row.Out or 0),
 		target = if isPart(target) then target else nil,
 		t0 = now,
@@ -1548,6 +1579,18 @@ local function onSwerve(id: any, shooter: any, from: any, way: any, target: any)
 	local start = leaves(shooter, row.Id, from)
 	went(s, row.Id, shooter, start, way)
 	homer(s, id, "round", row, start, from, way, target)
+	wake()
+end
+
+local function onRocket(id: any, shooter: any, from: any, way: any, target: any)
+	local row = ROW.BrawlRocket
+	if not row or type(id) ~= "number" or typeof(from) ~= "Vector3" or typeof(way) ~= "Vector3" then
+		return
+	end
+	local s = state()
+	local start = leaves(shooter, row.Id, from)
+	went(s, row.Id, shooter, start, way)
+	homer(s, id, "rocket", row, start, from, way, target)
 	wake()
 end
 
@@ -1592,7 +1635,13 @@ local function onEnds(list: any)
 	for i = 1, #list - 2, 3 do
 		local id, at, onSomeone = list[i], list[i + 1], list[i + 2]
 		local k = s.homers[id]
-		if k and typeof(at) == "Vector3" then
+		if k and typeof(at) == "Vector3" and k.pool == "rocket" then
+			-- (A rocket always bursts: on someone, on what it struck, or with its fuel spent.)
+			local row = ROW.BrawlRocket
+			burst(s, at, C.Rocket, C.RocketCore, if row then row.Radius else 14, if onSomeone then 30 else 18)
+			sound(s, "RocketBlast", at)
+			endHomer(s, id, at)
+		elseif k and typeof(at) == "Vector3" then
 			local heads = k.pool == "head"
 			local color = if heads then C.Swarm else C.Swerve
 			local core = if heads then C.SwarmCore else C.SwerveCore
@@ -2149,6 +2198,7 @@ end
 local HANDLERS: { [string]: (...any) -> () } = {
 	swerve = onSwerve,
 	swarm = onSwarm,
+	rocket = onRocket,
 	aims = onAims,
 	ends = onEnds,
 	rico = onRico,
