@@ -7,10 +7,12 @@
 --                  Config.Career.HeistMinutes real minutes)
 --   CareerDawnAt   server time the truck leaves (0 at base)
 --   CareerHeist    the job's id ("Rural") while one runs
---   CareerDeparts  server time the truck pulls out after someone picked a job (0 = not leaving)
+--   CareerDeparts  server time the truck pulls out after someone picked a job, or, on a job, heads
+--                  home early from the board (END_EARLY) (0 = not leaving)
 --   CareerNights   jobs done this session
 -- Client events: "CareerFade" (a black fade with a line or two), "CareerJobs" (open the job
--- picker), "CareerShop" (open the shop computer: player attribute AtComputer while you're on it).
+-- picker), "CareerEndAsk" (on a job: the board's "end the night?", END_EARLY), "CareerShop" (open
+-- the shop computer: player attribute AtComputer while you're on it).
 --
 -- Out and back. Picking a job (anyone, from the board in the truck) gives everyone a few seconds,
 -- then the screens go black with the truck's engine: the truck parks at the job's TruckSpot, a car
@@ -42,6 +44,26 @@ local DAWN_NOTICE = ((Config.Career.DawnNotice - START) % 1440) -- minutes into 
 local WARM = Color3.fromRGB(255, 214, 160)
 local PALE = Color3.fromRGB(220, 214, 200)
 local FADE_IN = 0.8 -- (client: black in this long, then `hold`, then out over FADE_OUT)
+-- END_EARLY (2026-12-16, the owner: "also add a way to reset the night", "also you can end the
+-- night early if you want by going to the truck and leaving on the bulletin board"; a friend out
+-- of hearts on a first night could do nothing until 7 AM). true: on a job the board in the truck
+-- reads "End the night" (E held END_HOLD seconds). Whoever is on their feet at it is asked once
+-- (client Session's panel: HEAD HOME / NOT YET), and HEAD HOME gives the whole crew the notice
+-- that picking a job gives (Config.Career.DepartDelay seconds, GameState CareerDeparts, "Heading
+-- home in 6" where the clock is, who did it in the feed). During it the board reads "Call it
+-- off" and anyone on their feet at it stops it. Nobody does: the truck goes home by the way it
+-- goes at 7 AM (returnToBase, nothing of its own): the load and the bags of whoever is up come
+-- home, whoever is out of hearts loses their bag (Shared.Economy's OUT_AT_SEVEN_LOSES_BAG),
+-- everyone is back on their feet in the truck at base camp with their hearts back, the town is
+-- built again and the board picks the next job. Anyone in the crew may, not only the host: the
+-- host may be the one lying out there. Not in a town brawl (its board stays off: the match ends
+-- at its count or at 7 AM). With the whole crew out nobody can reach the board: the truck's own
+-- wait (Session.allOut, Career/Revive.hold) is as it was, and takes over a notice that's running.
+-- `false`: the board on a job is exactly as it was: its prompt off from the moment a job is
+-- picked till the truck is home, nothing asked, nothing to call off.
+local END_EARLY = true
+local END_HOLD = 0.6 -- seconds E is held on "End the night" (picking a job: Base's 0.25)
+local END_REACH = 16 -- studs from the board the request is taken from (the client shuts its panel there)
 
 local gs = Net.gameState()
 local Game: any = nil
@@ -67,7 +89,11 @@ local S = {
 	diff = nil :: { [string]: any }?,
 	selling = false,
 	brawl = false, -- (this job is the town brawl, Shared's PVP: server Career/Brawl has the fight)
+	leaving = false, -- (END_EARLY: the notice before the truck heads home early is running)
+	leaveSerial = 0, -- (which notice: one called off and asked again is another)
 }
+-- (END_EARLY: the board's prompt as Base made it, "Pick a job", put back at base camp.)
+local BOARD = { action = "Pick a job", hold = 0.25 }
 
 -- Helpers --------------------------------------------------------------------------------------------
 
@@ -150,6 +176,16 @@ end
 
 local function participants(): { Player }
 	return Game.Nights.participants()
+end
+
+-- (END_EARLY) What the board's prompt reads and how long E is held on it. Whether it's there at
+-- all stays Base.setJobsOpen's.
+local function boardReads(action: string, hold: number)
+	local p = B and B.jobPrompt
+	if p then
+		p.ActionText = action
+		p.HoldDuration = hold
+	end
 end
 
 local function notify(player: Player?, text: string, color: Color3?)
@@ -461,6 +497,11 @@ local function startHeist(id: string)
 		Game.Nights.setGoal(string.format("Town brawl: first to %d, or 7 AM", Shared.Brawl.Kills))
 		return
 	end
+	if END_EARLY then
+		-- (the board, shut since the job was picked, is back as the way home early)
+		boardReads("End the night", END_HOLD)
+		Base.setJobsOpen(true)
+	end
 	Game.Nights.setMarkers({ B.truck.PrimaryPart })
 	Game.Nights.setGoal("Load the truck before 7 AM", "The truck leaves at seven. Whatever's in it comes with us.")
 end
@@ -526,11 +567,23 @@ returnToBase = function(why: string)
 	end
 	S.token += 1
 	local tok = S.token
+	if END_EARLY then
+		-- (the board's off for the trip, as it always was on a job; whatever notice was running
+		-- is over: this is the truck leaving, at seven, with nobody left, or early)
+		S.leaving = false
+		S.leaveSerial += 1
+		gs:SetAttribute("CareerDeparts", 0)
+		Base.setJobsOpen(false)
+		boardReads(BOARD.action, BOARD.hold)
+	end
 	setPhase("Return")
 	gs:SetAttribute("CareerDawnAt", 0)
 	local hold = 3.2
 	local title, sub = "7:00 AM", "The truck pulls out."
-	if why ~= "dawn" then
+	if why == "early" then
+		-- (END_EARLY: the hour it is, as the dawn's card gives seven)
+		title, sub = clockText(gs:GetAttribute("CareerClock") or START), "The crew calls it a night."
+	elseif why ~= "dawn" then
 		title, sub = "THE TRUCK PULLS OUT", "Nobody's left out there."
 	end
 	local brawl = S.brawl
@@ -800,6 +853,84 @@ local function pick(player: Player, id: any, target: any?)
 	end)
 end
 
+-- Ending the night early (END_EARLY) ---------------------------------------------------------------
+
+-- On their feet, within END_REACH of the board (wherever the truck is).
+local function atBoard(player: Player): boolean
+	local board = B and B.jobPrompt and B.jobPrompt.Parent
+	local c = player.Character
+	local r = c and c:FindFirstChild("HumanoidRootPart")
+	return Game.Survivors.isAlive(player)
+		and typeof(board) == "Instance"
+		and board:IsA("BasePart")
+		and r ~= nil
+		and r:IsA("BasePart")
+		and (r.Position - board.Position).Magnitude <= END_REACH
+end
+
+-- Is the board's way home there to use: the switch, a job running, not a town brawl.
+local function canEndEarly(): boolean
+	return END_EARLY and S.phase == "Heist" and not S.brawl
+end
+
+-- The notice is off and the night goes on. `by`: who stopped it at the board (the crew is told);
+-- nil: nobody did (the whole crew went out during it: the truck's own wait has it from here).
+local function callOff(by: Player?)
+	if not S.leaving then
+		return
+	end
+	S.leaving = false
+	S.leaveSerial += 1
+	gs:SetAttribute("CareerDeparts", 0)
+	if S.phase == "Heist" then
+		boardReads("End the night", END_HOLD)
+	end
+	if by then
+		Game.Nights.feed(string.format("%s called it off.", by.DisplayName))
+		notify(nil, "The truck stays. The night goes on.", WARM)
+	end
+end
+
+-- HEAD HOME on the board's panel (the request { career = "EndNight" }): the crew's notice, then the
+-- truck goes home as it does at 7 AM. Refused: no job running, a town brawl, a notice already
+-- running, down or dead, or not at the board. Returns what it did, for the debug hook.
+local function endEarly(player: Player): string
+	if not canEndEarly() then
+		return "refused: no job to end (phase " .. S.phase .. (if S.brawl then ", a town brawl)" else ")")
+	elseif S.leaving then
+		return "refused: already heading home"
+	elseif not atBoard(player) then
+		return "refused: not on their feet at the board"
+	end
+	S.leaving = true
+	S.leaveSerial += 1
+	local mine, tok = S.leaveSerial, S.token
+	local secs = Config.Career.DepartDelay
+	gs:SetAttribute("CareerDeparts", workspace:GetServerTimeNow() + secs)
+	boardReads("Call it off", BOARD.hold)
+	Game.Nights.feed(string.format("%s is ending the night.", player.DisplayName))
+	notify(nil, string.format("The truck heads home in %d seconds. The board calls it off.", secs), WARM)
+	task.delay(secs, function()
+		if S.token == tok and S.phase == "Heist" and S.leaving and S.leaveSerial == mine then
+			returnToBase("early")
+		end
+	end)
+	return string.format("heading home in %d s", secs)
+end
+
+-- E at the board on a job: the question for whoever pressed it, or, with the notice running, the
+-- call-off.
+local function boardOnJob(player: Player)
+	if not canEndEarly() or not Game.Survivors.isAlive(player) then
+		return
+	end
+	if S.leaving then
+		callOff(player)
+	else
+		Net.Event:FireClient(player, "CareerEndAsk")
+	end
+end
+
 -- The truck's computer takes orders at base and on a job, wherever the truck is.
 local function storeOpen(): boolean
 	-- (Not in a town brawl: the kit's a loan there, and an order would be put back with it.)
@@ -849,11 +980,14 @@ logOffAll = function()
 	end
 end
 
--- "Drive" tables with `career` (client Session): Pick { id }, LogOff (off the shop computer). True
--- if it was one of these.
+-- "Drive" tables with `career` (client Session): Pick { id }, EndNight (END_EARLY: HEAD HOME on
+-- the board's panel), LogOff (off the shop computer). True if it was one of these.
 function Session.onRequest(player: Player, value: { [string]: any }): boolean
 	if value.career == "Pick" then
 		pick(player, value.id, value.target)
+		return true
+	elseif value.career == "EndNight" then
+		endEarly(player)
 		return true
 	elseif value.career == "LogOff" then
 		player:SetAttribute("AtComputer", nil)
@@ -875,9 +1009,12 @@ function Session.init(game_, context, modules: { [string]: any }, base, baseOut,
 	else
 		warn("[Career] FreeCar missing:", fc)
 	end
+	BOARD.action, BOARD.hold = B.jobPrompt.ActionText, B.jobPrompt.HoldDuration
 	B.jobPrompt.Triggered:Connect(function(p)
 		if S.phase == "Base" and not S.departing and not townBusy() and Game.Survivors.isAlive(p) then
 			Net.Event:FireClient(p, "CareerJobs")
+		elseif S.phase == "Heist" then
+			boardOnJob(p) -- (END_EARLY: the way home early, or its call-off)
 		end
 	end)
 	-- The shop computer: AtComputer while you're on it (client Controls: clicks don't leak), off
@@ -950,6 +1087,9 @@ function Session.reset(difficulty)
 	S.nights = 0
 	S.selling = false
 	S.brawl = false
+	S.leaving = false
+	S.leaveSerial += 1
+	boardReads(BOARD.action, BOARD.hold)
 	gs:SetAttribute("CareerBrawl", nil)
 	dropCar()
 	clearBaseLoot()
@@ -1004,6 +1144,9 @@ function Session.stop()
 	S.departing = false
 	S.heist = nil
 	S.brawl = false
+	S.leaving = false
+	S.leaveSerial += 1
+	boardReads(BOARD.action, BOARD.hold)
 	gs:SetAttribute("CareerBrawl", nil)
 	setPhase(nil)
 	gs:SetAttribute("CareerClock", nil)
@@ -1018,6 +1161,9 @@ function Session.allOut()
 	if S.phase ~= "Heist" or S.brawl then -- (nobody's caught in a brawl: Career/Brawl stands them up)
 		return
 	end
+	-- (END_EARLY: a notice that was running is dropped without a word: with nobody left to call
+	-- it off, when the truck leaves is the wait's below, exactly as it was.)
+	callOff(nil)
 	-- (Shared.Economy's REVIVE_FEE: the truck waits Economy.ReviveWait seconds for one of them to
 	-- pay their way back up, Career/Revive.hold. Nobody does: it goes home, as it does below.)
 	if Config.Economy.REVIVE_FEE and has("Revive", "hold") then
@@ -1165,10 +1311,49 @@ end
 -- stands, the punches on them that count; `put`: empty hands; `punch`: they take one from you
 -- wherever you're facing: server/Items.debugHands), `jobs` (the board's panel, as its prompt opens
 -- it: stand within 16 studs of the board, or the client shuts it), `pick <id>` (a job picked, as
--- its card's button does: the truck leaves in Config.Career.DepartDelay).
+-- its card's button does: the truck leaves in Config.Career.DepartDelay), `endnight [tp | e | go |
+-- press home|notyet]` (END_EARLY, the board's way home on a job: where it stands; `tp`: you, into
+-- the truck by the board; `e`: E at the board as its prompt sends it, the question or, with the
+-- notice running, the call-off; `go`: HEAD HOME as the panel's button sends it; `press`: that
+-- button, or NOT YET, on your screen as if clicked).
 function Session.debug(player: Player, sub: string, arg: any): any
 	if sub == "town" then
 		return debugTown(arg)
+	elseif sub == "endnight" then
+		local words = string.split(string.lower(tostring(arg or "")), " ")
+		local did = ""
+		if words[1] == "tp" then
+			local c = player.Character
+			local to = Base.truckSpawns()[1]
+			if c and to and Game.Survivors.isAlive(player) then
+				c:PivotTo(to)
+				did = "in the truck || "
+			else
+				did = "tp: not on their feet || "
+			end
+		elseif words[1] == "e" then
+			boardOnJob(player)
+			did = "E at the board || "
+		elseif words[1] == "go" then
+			did = endEarly(player) .. " || "
+		elseif words[1] == "press" then
+			Net.Event:FireClient(player, "CareerJobsKey", words[2] or "home")
+			task.wait(0.5)
+			did = "pressed " .. (words[2] or "home") .. " || "
+		end
+		local left = (gs:GetAttribute("CareerDeparts") or 0) - workspace:GetServerTimeNow()
+		return did
+			.. string.format(
+				'END_EARLY %s · phase %s%s · %s · the board reads "%s" (%s, E held %.2f s) · you: %s',
+				tostring(END_EARLY),
+				S.phase,
+				if S.brawl then " (a town brawl)" else "",
+				if S.leaving then string.format("heading home in %.1f s", left) else "no notice running",
+				B.jobPrompt.ActionText,
+				if B.jobPrompt.Enabled then "on" else "off",
+				B.jobPrompt.HoldDuration,
+				if atBoard(player) then "at the board" else "not at the board"
+			)
 	elseif sub == "jobs" then
 		Net.Event:FireClient(player, "CareerJobs")
 		return "jobs"

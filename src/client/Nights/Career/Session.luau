@@ -4,6 +4,8 @@
 --     under it; at base, "Leaving in 6" once someone's picked a job
 --   • the black fades out to a job and home at 7 AM ("CareerFade"), the truck's engine under them
 --   • the job picker (the board in the truck, "CareerJobs"): a quiet panel, the cursor free
+--   • on a job, the same board's "END THE NIGHT?" ("CareerEndAsk"; server Session's END_EARLY):
+--     HEAD HOME / NOT YET, then "Heading home in 6" where the clock is while the crew's notice runs
 --   • the shop computer on the desk by the site office ("CareerShop"): the camera eases onto its
 --     screen and the store opens as a website in a browser window (each section a list on the
 --     left, the picked item's page on the right: picture, line, price, ORDER), UPGRADES (levels), GEAR
@@ -144,6 +146,14 @@ local function updateClock()
 			table.insert(parts, "Truck " .. commas(tv))
 		end
 		sub = table.concat(parts, "  ·  ")
+		-- (Server Session's END_EARLY: the crew's notice before the truck heads home early, where
+		-- base camp's "Leaving in 6" stands. Never set on a job with that switch off.)
+		local departs = gs:GetAttribute("CareerDeparts") or 0
+		local left = departs - workspace:GetServerTimeNow()
+		if departs > 0 and left > 0 then
+			main = string.format("Heading home in %d", math.ceil(left))
+			clockLabel.TextColor3 = OFF
+		end
 	elseif show and phase == "Base" then
 		local departs = gs:GetAttribute("CareerDeparts") or 0
 		local left = departs - workspace:GetServerTimeNow()
@@ -213,6 +223,7 @@ end
 
 local panelGui: ScreenGui
 local jobsPanel: Frame
+local endPanel: Frame -- (on a job: the board's "end the night?", server Session's END_EARLY)
 local openPanel: Frame? = nil
 local openNear: (() -> BasePart?)? = nil
 local shopRefresh: { () -> () } = {}
@@ -424,6 +435,84 @@ local function buildJobs()
 		click()
 		closePanel()
 	end)
+end
+
+-- The board on a job (server Session's END_EARLY; "CareerEndAsk" from its prompt): one question,
+-- so the truck never leaves on a stray E. HEAD HOME asks the server ("Drive" { career =
+-- "EndNight" }), which gives the whole crew its notice and can still be called off at the board;
+-- NOT YET, Esc, E at the board again or walking off shuts it. What it says about the bags follows
+-- the rules as they stand (Shared.Economy's BAG_RIDES_HOME and OUT_AT_SEVEN_LOSES_BAG).
+local function buildEndNight()
+	local E = Config.Economy
+	local comes = if E.BAG_RIDES_HOME
+		then "The truck goes home now, with what's loaded in it and what's in the bags of everyone on their feet."
+			.. (if E.OUT_AT_SEVEN_LOSES_BAG then " Whoever is out of hearts loses their bag, as at 7 AM." else "")
+		else "The truck goes home now with what's loaded in it. What's still in a bag stays out there."
+	endPanel = Theme.panel({
+		Name = "EndNight",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(480, 262),
+		Visible = false,
+		Parent = panelGui,
+	})
+	Theme.padding(endPanel, 18)
+	list(endPanel, 10)
+	heading(endPanel, "END THE NIGHT?", 1)
+	Theme.reading({
+		Name = "What",
+		Size = UDim2.new(1, 0, 0, 92),
+		TextColor3 = OFF,
+		Text = comes .. " Everyone is back on their feet at base camp, hearts and all.",
+		LayoutOrder = 2,
+		Parent = endPanel,
+	})
+	Theme.label({
+		Name = "Notice",
+		Size = UDim2.new(1, 0, 0, 20),
+		Font = Theme.Body,
+		TextSize = 15,
+		TextColor3 = MUTED,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = string.format("The crew gets %d seconds' notice. The board calls it off.", Config.Career.DepartDelay),
+		LayoutOrder = 3,
+		Parent = endPanel,
+	})
+	local row = Theme.new("Frame", {
+		Name = "Buttons",
+		Size = UDim2.new(1, 0, 0, 38),
+		BackgroundTransparency = 1,
+		LayoutOrder = 4,
+		Parent = endPanel,
+	})
+	local go = quietButton(row, "HEAD HOME", { Name = "Go", Size = UDim2.fromOffset(170, 38) })
+	local edge = go:FindFirstChildOfClass("UIStroke")
+	if edge then
+		edge.Color = C.Accent -- (the one that does something: the thin red line)
+	end
+	local stay = quietButton(row, "NOT YET", {
+		Name = "Stay",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(170, 38),
+		Modal = true,
+	})
+	function boardKeys.home()
+		if openPanel ~= endPanel then
+			return
+		end
+		click()
+		send("Drive", { career = "EndNight" })
+		closePanel()
+	end
+	function boardKeys.notyet()
+		if openPanel == endPanel then
+			click()
+			closePanel()
+		end
+	end
+	go.MouseButton1Click:Connect(boardKeys.home)
+	stay.MouseButton1Click:Connect(boardKeys.notyet)
 end
 
 local function coins(): number
@@ -2579,6 +2668,7 @@ function Session.init(c)
 	})
 	panelGui = Theme.screen("CareerPanels", 20)
 	buildJobs()
+	buildEndNight()
 	buildShop()
 	registerAreas()
 	-- The store's pictures, in long before the computer's first used: from the moment a Career
@@ -2599,6 +2689,10 @@ function Session.init(c)
 		elseif kind == "CareerJobs" then
 			if here() then
 				openPanelFor(jobsPanel, jobBoard)
+			end
+		elseif kind == "CareerEndAsk" then
+			if here() and alive() and gs:GetAttribute("CareerPhase") == "Heist" then
+				openPanelFor(endPanel, jobBoard)
 			end
 		elseif kind == "CareerShop" then
 			openComputer(a) -- (`a`: a section to open on, from the server's debug; nil from the prompt)
@@ -2638,10 +2732,14 @@ function Session.init(c)
 			if openPanel then
 				local board = openNear and openNear()
 				local r = myRoot()
+				-- (The job picker is base camp's; the question on a job is the job's, and goes
+				-- once somebody's answered it: the notice is running.)
+				local asking = openPanel == endPanel
 				if
 					not here()
 					or not alive()
-					or gs:GetAttribute("CareerPhase") ~= "Base"
+					or gs:GetAttribute("CareerPhase") ~= (if asking then "Heist" else "Base")
+					or (asking and (gs:GetAttribute("CareerDeparts") or 0) > 0)
 					or (board and r and (board.Position - r.Position).Magnitude > 16)
 				then
 					closePanel()
