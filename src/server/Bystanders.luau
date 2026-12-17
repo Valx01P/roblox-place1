@@ -102,6 +102,14 @@ local DOWN_TIME = 2.8 -- limp on the ground
 -- (an officer staggered a moment) carries nothing.
 local WAKE_TAG = "WakeTimer"
 local WAKE_SHOWN = 3
+-- (2026-12-16, the owner: "when an npc is zip tied or knocked out with a bat, the time they are
+-- knocked out, the number, should be floating directly above them in a more obvious way".) A
+-- bat's first blow only knocks someone over (opts.stagger: a resident 2.4 s, a guard 2 s), and
+-- that fall carried no number: hit once with the bat, they lay there with nothing over them.
+-- Knocked over for STAGGER_SHOWN seconds or more, they carry the same marks for that fall (the
+-- count over them: 3, 2, 1, up). An officer's moment on the ground (under 2 s) still carries
+-- nothing. math.huge: no number over someone only knocked over, as it was.
+local STAGGER_SHOWN = 2
 local STAGGER_WINDOW = 25 -- (opts.stagger) a second bat blow this soon after the first knocks them out
 local WALL_MARGIN = 1.6 -- a wander goal's middle stays this far off any wall
 local NEAR = 11 -- a "near" line when someone walks up this close
@@ -975,9 +983,9 @@ local function unLimp(b: B)
 end
 
 -- When they come round, for whoever watches (client WakeTimers): `seconds` from now, or nil for
--- no longer out (up, dead, or down too short a time to count).
-local function waking(model: Model, seconds: number?)
-	if seconds and seconds >= WAKE_SHOWN then
+-- no longer out (up, dead, or down too short a time to count: under `least`, WAKE_SHOWN unless given).
+local function waking(model: Model, seconds: number?, least: number?)
+	if seconds and seconds >= (least or WAKE_SHOWN) then
 		model:SetAttribute("WakeFor", seconds)
 		model:SetAttribute("WakeAt", workspace:GetServerTimeNow() + seconds)
 		CollectionService:AddTag(model, WAKE_TAG)
@@ -1149,6 +1157,7 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 	local token = b.downToken
 	if soft then
 		task.delay(b.stagger, getUp, b, by, token)
+		waking(model, b.stagger, STAGGER_SHOWN) -- (only knocked over: the count for that, if it's long enough)
 	else
 		task.delay(b.downTime, getUp, b, by, token)
 		waking(model, b.downTime)
