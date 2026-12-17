@@ -5,8 +5,10 @@
 --   • Who gets them. The perk "Drop boxes" (Shared.Nights.Career's UPGRADES, id Boxes.Perk; one
 --     level, bought at the truck's computer like any upgrade and saved with them). When anybody
 --     in the crew has it, the boxes stand in the job's town for the whole crew: looked for as the
---     job starts, and once a second after that while there are none, so a perk bought out there
---     brings them at once. Once up they stay till the truck leaves. None in a town brawl.
+--     job starts, and once a second after that while there are none, so one who joins out there
+--     with it brings them at once. Once up they stay till the truck leaves. None in a town brawl.
+--     The crew's told once: Boxes.Say seconds into a job that starts with them (its title card
+--     has gone by then), at once when they come up later.
 --   • Where. Career/BoxSites has the rule (the plan's roads, both shoulders; where the buildings
 --     are; apart from each other and from the truck). Its last word on each spot is this part's
 --     look at the ground itself (`survey`): there is ground under every corner and it's flat,
@@ -98,6 +100,7 @@ local boxes: { Box } = {}
 local armed = false -- (a job that may have boxes: from its start to the truck's leaving)
 local gaveUp = false -- (looked, and no spot would do: not looked for again tonight)
 local nextLook = 0
+local sayAt: number? = nil -- (when the crew's told the boxes are out: never under a job's title card)
 local beatAt = 0
 local lit = -1
 local tickConn: RBXScriptConnection? = nil
@@ -734,6 +737,7 @@ local function wipe()
 	end
 	table.clear(boxes)
 	lit = -1
+	sayAt = nil
 	publish()
 end
 
@@ -802,7 +806,8 @@ local function place(): number
 end
 
 -- Looked for while a job that may have them has none: is the perk in the crew?
-local function look(announce: boolean)
+-- (`after`: seconds till the crew's told. A job's start: Boxes.Say, the title card's in the way.)
+local function look(after: number)
 	if not armed or gaveUp or #boxes > 0 then
 		return
 	end
@@ -822,16 +827,7 @@ local function look(announce: boolean)
 		warn("[Career/DropBoxes] no boxes in this town: " .. last.why)
 		return
 	end
-	if announce then
-		tell(
-			nil,
-			string.format(
-				"Drop boxes are out along the roads: %d of them, marked on your map. What's in them is in the truck every %d seconds.",
-				n,
-				B.Beat
-			)
-		)
-	end
+	sayAt = os.clock() + after
 end
 
 local function step()
@@ -842,9 +838,20 @@ local function step()
 	if #boxes == 0 then
 		if now >= nextLook then
 			nextLook = now + 1
-			look(true)
+			look(0)
 		end
 		return
+	end
+	if sayAt and now >= sayAt then
+		sayAt = nil
+		tell(
+			nil,
+			string.format(
+				"Drop boxes are out along the roads: %d of them, marked on your map. What's in them is in the truck every %d seconds.",
+				#boxes,
+				B.Beat
+			)
+		)
 	end
 	local phase = now - beatAt
 	if phase >= B.Beat then
@@ -917,7 +924,7 @@ function DropBoxes.start(_out: any?)
 	end
 	armed = true
 	nextLook = os.clock() + 1
-	look(true)
+	look(B.Say)
 end
 
 function DropBoxes.clear()

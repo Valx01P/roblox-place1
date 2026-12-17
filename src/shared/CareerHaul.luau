@@ -242,6 +242,7 @@ Haul.Boxes = {
 	Reach = 2, -- studs round a box (and 3 over it) that a thing let go is still dropped in
 	Prompt = 8, -- studs "Unload bag" reaches
 	Show = 6, -- parcels shown in its mouth at the most
+	Say = 9, -- seconds into a job that the crew's told the boxes are out (the title card's gone by 5)
 }
 
 return Haul
