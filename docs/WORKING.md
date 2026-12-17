@@ -100,6 +100,13 @@ Play:
 - E never puts down what you carry (2026-12-16): "make it so you cant press e to drop stuff, as
   that can be annoying if someone is picking up and dropping stuff". E picks up and works the
   prompts; the click sets the thing down and right-click / R throws it.
+- A throw leaves the hand on the press, and what is held shows where it would land
+  (2026-12-16): "make the throwing mechanic smoother, like it feels a little delayed or not
+  smooth, and ideally we can see the trajectory it's going to throw". The thrower's machine
+  flies the thing and the server checks its path; the switches are `Carry.SMOOTH` and
+  `Carry.ARC` in `src/shared/CareerCarry.luau`. Anything new that reads a thrown thing on the
+  server (a box that counts what lands in it, a hit) gets it late and at rest: read
+  `night career flown` after a test throw.
 - The lobby holds the flashlight and the bat only (2026-12-16): "no other loot in your
   inventory, like before you enter a game with friends". What a player owns is on them at
   base camp, and nothing is sold in the lobby.
@@ -224,7 +231,13 @@ Limits on content:
   A click's x and y are the screen's own (a button's `AbsolutePosition` plus half its size),
   not a saved picture's. A prompt is worked by the real E key with the thing ahead in the
   view: a script's `InputHoldBegin` did not fire one. The first-person view can't be turned
-  from the bridge, so stand the player where the thing lies along the camera's look.
+  from the bridge, so stand the player where the thing lies along the camera's look. That
+  look points about 30 degrees down: to throw a thing into something with walls, stand above
+  the wall (on the truck's ramp, on the sell crate's wall).
+- Never set a `settings()` value through the bridge (2026-12-16: an agent set
+  `settings().Network.IncomingReplicationLag` to show a delay). Studio saves it at once for
+  every window on the machine, the owner's included. Simulate a slow connection in the game's
+  own debug code instead (`night career flown "lag <ms>"` holds the throw's requests).
 - Keep Studio processes few (six at once was the working limit on one machine), and close a
   test window when its job is done. Close only a process you started, by its own id.
 - Judge lighting with Studio's Quality Level at 21 (`README.md`).

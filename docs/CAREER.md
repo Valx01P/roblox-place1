@@ -7929,3 +7929,49 @@ switch.
     was set down and pushed by debug), the lever pulled by hand, a stolen car's trunk of
     100, a player out of hearts at 7 AM with a bag. Each switch `false`: that part as it
     was.
+- **2026-12-16. A throw that leaves the hand on the press, and an arc that shows where it
+  lands.** The owner: "also make the throwing mechanic smoother, like it feels a little
+  delayed or not smooth, and ideally we can see the trajectory it's going to throw". Two
+  switches in `src/shared/CareerCarry.luau`, each its own commit (work by an agent in its own
+  worktree, checked again by the lead).
+  - `Carry.SMOOTH`. What the delay was: the press only asked the server. The thing hung in
+    the hand for the round trip, snapped 0.3 to 0.5 studs to where the server let go of it,
+    then stood still for 4 to 11 frames while its physics passed from the holder's machine to
+    the server. Now the holder's machine, which already had the thing's physics while it was
+    held, throws it on the press and flies it until it lies still. The agent's numbers in
+    Studio, a toaster at 46 studs/s: first movement 124 to 187 ms after the press before, 19
+    to 53 ms now (the next drawn frame); in flight after 283 to 434 ms before, on that same
+    frame now; frames standing still 4 to 11 before, none now. With the server holding
+    requests 300 ms, as a slow connection would: 741 ms before, 38 ms now. How far a throw
+    goes is unchanged.
+  - The server still decides. It refuses what it refused; it traces the throw's path itself
+    and takes the thing back if it leaves that path (5 studs of room, 15 past or aside, 5
+    seconds at most); it breaks the windows, makes the thud and its noise, counts what lies
+    in the truck and anchors the thing at rest. A thrower's machine that lies about its own
+    speed gets the old throw, thrown by the server. The agent tried four cheats from the
+    client (a false speed of 150 studs/s, a fling at 300, holding the thing level in the
+    air, a false jump): each was refused or taken back.
+  - `Carry.ARC`. While something is in your hands a faint arc runs from it to where it would
+    first come down, with a ring there: the grenade's arc and ring, fainter, traced with the
+    throw's own numbers. It is there the whole time a thing is held, so the throw stays one
+    press with nothing added before it; only the holder sees it. What you hold is half
+    see-through on your own screen (`Carry.Arc.See`; 0 is solid), since it otherwise hides
+    its own arc. The agent's numbers: the thing first struck 0.05 to 0.83 studs from the
+    arc's end on open ground and came to rest 0.3 to 2.4 studs from the ring; into the truck
+    1.1 to 1.4 studs off, since the arc does not know the cargo box slows things. The arc
+    costs 0.07 ms a frame.
+  - Seen by the lead on the merged code, with the haul's changes under it: a phone taken out
+    of the bag showed the arc and the ring on the ground; right-click and R each threw it
+    ("thrown at 46.0 studs/s, on its thrower's machine", a thud 0.11 s later, the server's
+    again once it lay still); E left a held thing in the hands and a click set it down
+    without a throw. From the truck's ramp the ring lay on the cargo floor, and the thrown
+    earbuds were counted: "1 in the box, $49 · truck says 1, $49". At base camp, from the
+    top of the sell crate's wall, the ring lay in the crate and the thrown wallet was
+    counted: "crate: 1 to sell, $25". Console clean.
+  - Not tried: what a second player sees of a throw, a real online connection (only a
+    held-back server was simulated), a gamepad or a touch screen, rocks and a knock-out by a
+    rock, a hit on a guard, a camera or a speaker (only a resident was hit), a far throw on a
+    very slow connection (the 18-stud "too far from the holder" rule could drop the thing
+    first). `night career flown` says what became of the last throw; `flown off`, `flown "arc
+    off"` and `flown "lag <ms>"` switch things for a session. Either switch `false`: that
+    part as it was.
