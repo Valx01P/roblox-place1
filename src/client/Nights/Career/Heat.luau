@@ -19,6 +19,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
@@ -43,7 +44,10 @@ local C = Theme.Colors
 -- attribute "PoliceMusicOff" (server/Data), changed through Request "PoliceMusic".
 -- `false`: no chip and no key, and the cue plays for everyone as before (a saved "off" isn't read).
 local MUSIC_SWITCH = true
-local MUSIC_KEY = Enum.KeyCode.M
+-- (2026-12-16, the owner: "maybe you can add a mini map or map as well by pressing m". M is the
+-- big map's while Config.BigMap is on (client Career/Map), and this is the key beside it; the
+-- chip's cap says which. With the big map off the key is M, as it was.)
+local MUSIC_KEY = if Config.BigMap then Enum.KeyCode.N else Enum.KeyCode.M
 local CHIP_W, CHIP_H = 56, 64 -- (the hotbar's squares are 64 high: its chip stands level with them)
 local GOLD = Color3.fromRGB(255, 196, 90) -- (the hotbar's key caps)
 local OFF_TEXT = Color3.fromRGB(226, 84, 70)
@@ -293,7 +297,7 @@ local function buildMusicChip(gui: ScreenGui)
 		TextSize = 15,
 		TextColor3 = GOLD,
 		TextWrapped = false,
-		Text = "M",
+		Text = MUSIC_KEY.Name,
 		Parent = chip,
 	})
 	Theme.corner(cap, 5)
