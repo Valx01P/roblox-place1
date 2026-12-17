@@ -182,6 +182,24 @@ local PVP = true
 -- fade home: base camp and the next job are the night as it was.
 -- `false`: no choice on the card, every brawl at night, as it was.
 local BRAWL_DAY = true
+-- 2026-12-17, the owner: "since im testing now with no friends, can you make it so i can enter
+-- brawl mode still so i can see the weapons and test it out", then "just make it a testing flag
+-- or something so in the future it's easy to switch to". The flag is Config.TestBrawlTargets
+-- (Shared.Config, with the other testing switches); BRAWL.Practice below holds its numbers. One
+-- player could always start the brawl (its card asks for nobody else), but then there was nothing
+-- to hit: no rival for a round, a blast, a turret or a seeker to find. With the flag on, while a
+-- brawl has one player in it and they're a tester (anyone in Studio, the game's owner on a live
+-- server), Practice.Count targets stand out there for them (server Career/Brawl's practice): the
+-- block figures the brawl's own tests use, each a fighter in every table, so every weapon and
+-- every turret takes them as it takes a rival. They never move or fight back.
+--   - The first stand in front of where you arrive, Rings studs off; one that falls is back
+--     Down seconds later where it stood, with no protection.
+--   - They keep up: a target further than Far studs from you (you drove or flew off) is moved
+--     to open ground near you, and one that falls further than Keep from you comes back near you.
+--   - Their falls count on the board, but the count doesn't end it: a brawl on your own runs to
+--     7 AM (a day one's 7 PM), or till you end it from the menu (P).
+--   - A second player turning up ends it: the targets go, the score starts again at nothing and
+--     the count is the count. Alone again, they're back.
 local BRAWL = {
 	Id = "Brawl", -- the job's id (Heists below)
 	Attr = "Brawl", -- player attribute: true while you're a fighter in one
@@ -189,6 +207,20 @@ local BRAWL = {
 	Kills = 10, -- the first to this many ends it, unless the host picks another of...
 	Targets = { 3, 5, 10, 15, 20, 30 }, -- ...these on the card (nil: nothing to pick, always Kills)
 	Times = if BRAWL_DAY then { "Night", "Day" } else nil, -- BRAWL_DAY: the card's other pick (nil: none, always night)
+	-- The targets of a tester's brawl with nobody else in it (Config.TestBrawlTargets: above).
+	Practice = {
+		Count = 3, -- targets out at once
+		Rings = { 16, 30, 46 }, -- studs from you that the first, second and third are stood
+		Fan = 28, -- degrees to either side of your look that the second and third stand
+		Apart = 8, -- studs between two targets at the least
+		Down = 3, -- seconds one lies where it fell
+		Keep = 90, -- studs: one that falls further from you than this comes back near you
+		Far = 160, -- studs: one on its feet further from you than this is moved near you
+		-- Seconds after you arrive that they're stood: you're held still under the fade for 3.4,
+		-- and only then does your body turn to where you're looking.
+		Settle = 4,
+		Say = 9, -- seconds after you arrive that you're told they're out (the title card's gone by 5)
+	},
 	DayShift = 12 * 60, -- game minutes a day brawl's clock is shown ahead of the job's own (11 AM to 7 PM)
 	Down = 5, -- seconds limp where you fell
 	Shield = 3, -- seconds nothing touches you once you're back, or until you attack

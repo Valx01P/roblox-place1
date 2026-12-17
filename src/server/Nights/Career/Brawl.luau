@@ -67,6 +67,16 @@
 -- a rival's body does (Gun.cast finds it as a "Player": Gun's `owner`), falls, scores for whoever
 -- felled it and comes back. It never moves or attacks by itself (`brawl hurt` is its blow).
 --
+--   • Practice (Config.TestBrawlTargets; 2026-12-17, the owner: "since im testing now with no
+--     friends, can you make it so i can enter brawl mode still so i can see the weapons and test
+--     it out", "just make it a testing flag"): while a brawl has one player in it and they're a
+--     tester, Shared.Brawl.Practice.Count of those stand-ins are out for them as targets
+--     ("Target 1"...). Stood on their rings in front of the player once they've arrived; back
+--     Practice.Down seconds after a fall, unprotected, where they stood (near the player, when
+--     that's further than Practice.Keep from them); moved near the player when left further than
+--     Practice.Far behind. Their falls count, but the count ends nothing while they're out. A
+--     second player ends it (the targets go, the scores start again); alone again, it's back.
+--
 -- Studio: `night career brawl <cmd> [arg]`: see Brawl.debug at the foot.
 
 local CollectionService = game:GetService("CollectionService")
@@ -112,6 +122,8 @@ type Fighter = {
 	fireAt: number, -- os.clock() a rival's fire last burned them
 	frozen: boolean?,
 	stood: CFrame?, -- (a stand-in's: where it stood before it fell)
+	practice: boolean?, -- (a stand-in that's one of practice's targets)
+	slot: number?, -- (...and which: its ring, 1 the nearest)
 }
 
 local gs = Net.gameState()
@@ -129,6 +141,17 @@ local goal: number = B.Kills or 10 -- the kills this match goes to (the count: `
 local day = false -- the host's other pick: this session's brawls are by day (`chooseTime`)
 local sunny = false -- this match is by day (`day` as it stood at its start; GameState BrawlDay)
 local hooked = false
+-- Practice (the header): its numbers, whether its targets are out, whether the fighters have been
+-- stood in the town yet (Brawl.arrive: nothing's put out at base camp), when its line is due and
+-- whether it's been said, when it next looks, and Studio's own switch for a session.
+local PRACTICE: any = B.Practice
+local practising = false
+local arrived = false
+local readyAt = 0 -- (os.clock() the targets may be stood: Practice.Settle after the arrival)
+local sayAt = 0
+local said = false
+local lookAt = 0
+local practiceOn = true
 
 -- Helpers --------------------------------------------------------------------------------------------
 
@@ -529,6 +552,7 @@ end
 -- The fight ------------------------------------------------------------------------------------------
 
 local rise: (f: Fighter, serial: number) -> ()
+local practiceBack: (f: Fighter) -> CFrame? -- (where one of practice's targets stands up: below)
 
 -- `f` falls: `by` (if anyone, and not themself) gets the kill.
 local function fall(f: Fighter, by: Fighter?)
@@ -545,8 +569,9 @@ local function fall(f: Fighter, by: Fighter?)
 	end
 	publish(f)
 	protect(f, true)
+	local lies: number = if f.practice and PRACTICE then PRACTICE.Down else B.Down
 	if f.key.Parent then
-		f.key:SetAttribute("BrawlBackAt", workspace:GetServerTimeNow() + B.Down)
+		f.key:SetAttribute("BrawlBackAt", workspace:GetServerTimeNow() + lies)
 	end
 	bar(f)
 	local h = humOf(f)
@@ -579,21 +604,28 @@ local function fall(f: Fighter, by: Fighter?)
 			CFrame.new(cf.Position - Vector3.new(0, 2.4, 0)) * cf.Rotation * CFrame.Angles(math.rad(90), 0, 0)
 		)
 	end
-	if by and by ~= f and by.kills >= goal and not over then
+	-- (Practice: the count ends nothing while the targets are out. 7 AM does, or the menu.)
+	if by and by ~= f and by.kills >= goal and not over and not practising then
 		over = true
 		if ctx and typeof(ctx.brawlOver) == "function" then
 			task.defer(ctx.brawlOver)
 		end
 		return
 	end
-	task.delay(B.Down + 0.15, rise, f, serial)
+	task.delay(lies + 0.15, rise, f, serial)
 end
 
 rise = function(f: Fighter, serial: number)
 	if not on or over or fighters[f.key] ~= f or f.serial ~= serial or not f.down then
 		return
 	end
-	local _, cf = spotFor(f)
+	local cf: CFrame? = nil
+	if f.practice then
+		cf = practiceBack(f) -- (a target: where it stood, or near whoever it's out for)
+	else
+		local _, at = spotFor(f)
+		cf = at
+	end
 	local p = f.player
 	if p then
 		if not p.Parent then
@@ -617,11 +649,11 @@ rise = function(f: Fighter, serial: number)
 		f.model:PivotTo(cf or f.stood or f.model:GetPivot())
 	end
 	f.down = false
-	f.shield = os.clock() + B.Shield
+	f.shield = if f.practice then 0 else os.clock() + B.Shield
 	if f.key.Parent then
 		f.key:SetAttribute("BrawlBackAt", nil)
 	end
-	protect(f, true)
+	protect(f, not f.practice) -- (a target's there to be hit: nothing protects it)
 	heal(f)
 end
 
@@ -933,6 +965,306 @@ local function drop(f: Fighter)
 	end
 end
 
+-- Stand-ins and practice -----------------------------------------------------------------------------
+
+-- The stand-in rival (the header): a block figure, anchored, with a Humanoid for its health.
+local function buildStandIn(cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "BrawlStandIn"
+	local function piece(name: string, size: Vector3, off: Vector3, color: Color3, seen: boolean): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Anchored = true
+		p.CanCollide = false -- (walked through, and no wall to a weapon's own wall check: as a body isn't)
+		p.CanTouch = false
+		p.Transparency = if seen then 0 else 1
+		p.CFrame = cf * CFrame.new(off)
+		p.Parent = m
+		return p
+	end
+	local shirt, skin, legs = Color3.fromRGB(214, 120, 44), Color3.fromRGB(196, 170, 140), Color3.fromRGB(52, 56, 64)
+	local root = piece("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.zero, shirt, false)
+	piece("Chest", Vector3.new(2, 2, 1), Vector3.zero, shirt, true) -- (a "Torso" the Humanoid would make solid)
+	piece("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 1.6, 0), skin, true)
+	piece("Left Arm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 0, 0), shirt, true)
+	piece("Right Arm", Vector3.new(1, 2, 1), Vector3.new(1.5, 0, 0), shirt, true)
+	piece("Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -2, 0), legs, true)
+	piece("Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, -2, 0), legs, true)
+	m.PrimaryPart = root
+	local h = Instance.new("Humanoid")
+	h.EvaluateStateMachine = false -- (or it makes the limbs solid again, whatever they say)
+	h.RequiresNeck = false
+	h.BreakJointsOnDeath = false
+	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	h.MaxHealth = B.Health
+	h.Health = B.Health
+	h.Parent = m
+	m:SetAttribute(RIVAL_ATTR, true)
+	CollectionService:AddTag(m, STAND_IN_TAG)
+	m.Parent = workspace
+	return m
+end
+
+local function standIns(): { Fighter }
+	local list = {}
+	for _, f in fighters do
+		if f.model then
+			table.insert(list, f)
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.name < b.name
+	end)
+	return list
+end
+
+-- A stand-in at `cf`, a fighter in every table (the header). `slot`: one of practice's targets.
+local function standIn(cf: CFrame, name: string, slot: number?): Fighter
+	local model = buildStandIn(cf)
+	local f: Fighter = {
+		key = model,
+		model = model,
+		name = name,
+		kills = 0,
+		deaths = 0,
+		down = false,
+		shield = 0,
+		serial = 0,
+		fireAt = 0,
+		practice = if slot then true else nil,
+		slot = slot,
+	}
+	fighters[model] = f
+	model:SetAttribute("BrawlName", f.name)
+	publish(f)
+	bar(f)
+	return f
+end
+
+-- A tester, as Shared.Config's testing switches mean it: anyone in Studio, the game's owner on a
+-- live server.
+local function tester(p: Player): boolean
+	return RunService:IsStudio() or (game.CreatorType == Enum.CreatorType.User and p.UserId == game.CreatorId)
+end
+
+-- Whoever practice is for: the one player in the brawl, if there's one only, they're a tester and
+-- the flag's on (Config.TestBrawlTargets; `practiceOn`: Studio's own switch for a session).
+local function alone(): Fighter?
+	if Config.TestBrawlTargets ~= true or not PRACTICE or not practiceOn or not on or over or not arrived then
+		return nil
+	end
+	if os.clock() < readyAt then
+		return nil -- (just stood in the town: their body hasn't turned to where they're looking yet)
+	end
+	local one: Fighter? = nil
+	for _, f in fighters do
+		if f.player then
+			if one then
+				return nil
+			end
+			one = f
+		end
+	end
+	return if one and one.player and tester(one.player) then one else nil
+end
+
+local function targets(): { Fighter }
+	local list = {}
+	for _, f in fighters do
+		if f.practice then
+			table.insert(list, f)
+		end
+	end
+	table.sort(list, function(a, b)
+		return (a.slot or 0) < (b.slot or 0)
+	end)
+	return list
+end
+
+-- Degrees a target's place is turned off where it's wanted, in the order they're tried.
+local TURNS = { 0, 25, -25, 50, -50, 80, -80, 115, -115, 150, -150, 180 }
+
+-- Open ground for target `slot` by `who`: on its ring in front of them (the second and third
+-- fanned to either side), turned round the ring till there's somewhere to stand, the first of
+-- those they can see; with nowhere on the ring, the nearest of the brawl's own spots. `taken`:
+-- where the other targets are.
+local function near(who: Fighter, slot: number, taken: { Vector3 }): CFrame?
+	local root = rootOf(who)
+	if not root then
+		return nil
+	end
+	local from = root.Position
+	local look = flat(root.CFrame.LookVector)
+	look = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
+	local rings: { number } = PRACTICE.Rings
+	local dist = rings[(slot - 1) % #rings + 1]
+	local fan = if slot % 3 == 2 then PRACTICE.Fan elseif slot % 3 == 0 then -PRACTICE.Fan else 0
+	-- (The ground's height at `p`: the nearest spot's, which is 3 over it. They may be on a roof,
+	-- or flying, so their own height says nothing.)
+	local function ground(p: Vector3): number
+		local best, gap = from.Y - 3, math.huge
+		for _, cf in spots do
+			local d = flat(cf.Position - p).Magnitude
+			if d < gap then
+				best, gap = cf.Position.Y - 3, d
+			end
+		end
+		return best
+	end
+	local function free(at: Vector3): boolean
+		for _, p in taken do
+			if (p - at).Magnitude < PRACTICE.Apart then
+				return false
+			end
+		end
+		return true
+	end
+	local eye = from + Vector3.new(0, 1.5, 0)
+	local unseen: Vector3? = nil
+	for _, turn in TURNS do
+		local dir = CFrame.Angles(0, math.rad(fan + turn), 0):VectorToWorldSpace(look)
+		local p = from + dir * dist
+		local at = standAt(Vector3.new(p.X, ground(p), p.Z))
+		if at and free(at) then
+			if not walled(eye, at + Vector3.new(0, 1.5, 0)) then
+				return CFrame.lookAt(at, Vector3.new(from.X, at.Y, from.Z))
+			end
+			unseen = unseen or at
+		end
+	end
+	if unseen then
+		return CFrame.lookAt(unseen, Vector3.new(from.X, unseen.Y, from.Z))
+	end
+	local best: CFrame?, gap = nil, math.huge
+	for _, cf in spots do
+		local d = flat(cf.Position - from).Magnitude
+		if d >= rings[1] / 2 and d < gap and free(cf.Position) then
+			best, gap = cf, d
+		end
+	end
+	if best then
+		local to = flat(from - best.Position)
+		return if to.Magnitude > 1 then CFrame.lookAt(best.Position, best.Position + to.Unit) else best
+	end
+	return nil
+end
+
+-- Where the other targets are (but `f`), for `near`.
+local function elsewhere(f: Fighter?): { Vector3 }
+	local list = {}
+	for _, o in targets() do
+		local r = rootOf(o)
+		if o ~= f and r then
+			table.insert(list, if o.down and o.stood then o.stood.Position else r.Position)
+		end
+	end
+	return list
+end
+
+-- A fallen target's place to stand up: where it stood, or near whoever it's out for when that's
+-- further than Practice.Keep from them (they've moved on).
+practiceBack = function(f: Fighter): CFrame?
+	local who = alone()
+	local root = if who then rootOf(who) else nil
+	if not who or not root or not f.stood then
+		return f.stood
+	end
+	if flat(f.stood.Position - root.Position).Magnitude <= PRACTICE.Keep then
+		return f.stood
+	end
+	return near(who, f.slot or 1, elsewhere(f)) or f.stood
+end
+
+-- What the goal's line says while the targets are out (Session's, at a brawl's start; nil: its own).
+function Brawl.goalLine(): string?
+	if not practising then
+		return nil
+	end
+	return string.format(
+		"Town brawl on your own: targets to shoot at, till %s or the menu (P)",
+		if sunny then "7 PM" else "7 AM"
+	)
+end
+
+-- step's: the targets out while there's one player in it, gone when there isn't (the header).
+local function practice(now: number)
+	if not PRACTICE then
+		return
+	end
+	local who = alone()
+	if not who then
+		for _, f in targets() do
+			drop(f)
+		end
+		if practising then
+			practising, said = false, false
+			local n = 0
+			for _, f in fighters do
+				n += if f.player then 1 else 0
+			end
+			if n >= 2 and on and not over then
+				-- (Somebody to fight: the match starts here, at nothing each.)
+				for _, f in fighters do
+					f.kills, f.deaths = 0, 0
+					publish(f)
+				end
+				Game.Nights.notify(nil, "Somebody to fight. The targets are gone and the score starts again.")
+				Game.Nights.setGoal(
+					string.format("Town brawl: first to %d, or %s", goal, if sunny then "7 PM" else "7 AM")
+				)
+			end
+		end
+		return
+	end
+	if not practising then
+		practising = true
+		lookAt = 0
+		Game.Nights.setGoal(Brawl.goalLine() or "")
+	end
+	if not said and now >= sayAt and who.player then
+		said = true
+		Game.Nights.notify(
+			who.player,
+			string.format(
+				"Nobody else is in this brawl, so targets are out to shoot at. It runs till %s, or end it from the menu (P).",
+				if sunny then "7 PM" else "7 AM"
+			)
+		)
+	end
+	if now < lookAt then
+		return
+	end
+	lookAt = now + 1
+	-- (All of them out...)
+	local have: { [number]: Fighter } = {}
+	for _, f in targets() do
+		have[f.slot or 0] = f
+	end
+	for slot = 1, PRACTICE.Count do
+		if not have[slot] then
+			local cf = near(who, slot, elsewhere(nil))
+			if cf then
+				have[slot] = standIn(cf, "Target " .. slot, slot)
+			end
+		end
+	end
+	-- (...and none left behind.)
+	local root = rootOf(who)
+	for _, f in have do
+		local r = rootOf(f)
+		if root and r and f.model and not f.down and flat(r.Position - root.Position).Magnitude > PRACTICE.Far then
+			local cf = near(who, f.slot or 1, elsewhere(f))
+			if cf then
+				f.model:PivotTo(cf)
+			end
+		end
+	end
+end
+
 local acc = 0
 local function step(dt: number)
 	acc += dt
@@ -971,6 +1303,7 @@ local function step(dt: number)
 			bar(f)
 		end
 	end
+	practice(now)
 end
 
 -- The count ------------------------------------------------------------------------------------------
@@ -1137,6 +1470,11 @@ end
 -- Session, at a brawl's start: where each of `list` (its participants, in its order) stands
 -- first: apart, each as far as can be from those placed before.
 function Brawl.arrive(list: { Player }): { CFrame }?
+	if on then
+		arrived = true -- (practice: from here the fighters are in the town, not at base camp)
+		readyAt = os.clock() + (if PRACTICE then PRACTICE.Settle else 0)
+		sayAt = os.clock() + (if PRACTICE then PRACTICE.Say else 0)
+	end
 	if not on or #spots == 0 then
 		return nil
 	end
@@ -1173,7 +1511,12 @@ end
 
 -- The fade home's line: who won it and by how much (Session puts the title over it).
 function Brawl.verdict(why: string?): string
-	local list = ranked()
+	local list = {}
+	for _, f in ranked() do
+		if not f.practice then -- (practice's targets aren't in it)
+			table.insert(list, f)
+		end
+	end
 	local first, second = list[1], list[2]
 	local lead = if why ~= "dawn" then "" elseif sunny then "7:00 PM. " else "7:00 AM. "
 	local function kills(n: number): string
@@ -1201,6 +1544,7 @@ function Brawl.clear()
 	end
 	on, over = false, false
 	sunny = false
+	practising, arrived, said = false, false, false
 	daylight(false)
 	gs:SetAttribute("BrawlDay", nil)
 	local list = {}
@@ -1260,61 +1604,6 @@ end
 
 -- Studio ---------------------------------------------------------------------------------------------
 
--- The stand-in rival (the header): a block figure, anchored, with a Humanoid for its health.
-local function buildStandIn(cf: CFrame): Model
-	local m = Instance.new("Model")
-	m.Name = "BrawlStandIn"
-	local function piece(name: string, size: Vector3, off: Vector3, color: Color3, seen: boolean): Part
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Size = size
-		p.Color = color
-		p.Material = Enum.Material.SmoothPlastic
-		p.Anchored = true
-		p.CanCollide = false -- (walked through, and no wall to a weapon's own wall check: as a body isn't)
-		p.CanTouch = false
-		p.Transparency = if seen then 0 else 1
-		p.CFrame = cf * CFrame.new(off)
-		p.Parent = m
-		return p
-	end
-	local shirt, skin, legs = Color3.fromRGB(214, 120, 44), Color3.fromRGB(196, 170, 140), Color3.fromRGB(52, 56, 64)
-	local root = piece("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.zero, shirt, false)
-	piece("Chest", Vector3.new(2, 2, 1), Vector3.zero, shirt, true) -- (a "Torso" the Humanoid would make solid)
-	piece("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 1.6, 0), skin, true)
-	piece("Left Arm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 0, 0), shirt, true)
-	piece("Right Arm", Vector3.new(1, 2, 1), Vector3.new(1.5, 0, 0), shirt, true)
-	piece("Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -2, 0), legs, true)
-	piece("Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, -2, 0), legs, true)
-	m.PrimaryPart = root
-	local h = Instance.new("Humanoid")
-	h.EvaluateStateMachine = false -- (or it makes the limbs solid again, whatever they say)
-	h.RequiresNeck = false
-	h.BreakJointsOnDeath = false
-	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	h.MaxHealth = B.Health
-	h.Health = B.Health
-	h.Parent = m
-	m:SetAttribute(RIVAL_ATTR, true)
-	CollectionService:AddTag(m, STAND_IN_TAG)
-	m.Parent = workspace
-	return m
-end
-
-local function standIns(): { Fighter }
-	local list = {}
-	for _, f in fighters do
-		if f.model then
-			table.insert(list, f)
-		end
-	end
-	table.sort(list, function(a, b)
-		return a.name < b.name
-	end)
-	return list
-end
-
 local function round(v: Vector3): string
 	return string.format("%.0f, %.0f, %.0f", v.X, v.Y, v.Z)
 end
@@ -1348,6 +1637,8 @@ end
 --   end                   the truck home now (as a fighter reaching the target does)
 --   state                 on, the target, every fighter (score, health, where, protected), the spots
 --   spots                 every spawn point: where, and how far from you
+--   practice [on|off]    practice's targets (Config.TestBrawlTargets): how it stands, and off or
+--                         on for this session (off: a test that wants the town empty)
 --   standin [near|far|off]  a stand-in rival 14 studs in front of you (near, the default), at a
 --                         spawn point (far), or all of them gone (off)
 --   face [head]           turn to the nearest stand-in; returns the look to its middle (or head)
@@ -1423,6 +1714,36 @@ function Brawl.debug(d: { [string]: any })
 				)
 			end
 			return list
+		elseif cmd == "practice" then
+			-- (Config.TestBrawlTargets: Studio's own switch for this session, and how it stands.)
+			if a == "on" or a == "off" then
+				practiceOn = a == "on"
+				lookAt = 0
+			end
+			local list = {}
+			for _, f in targets() do
+				local r = rootOf(f)
+				table.insert(
+					list,
+					string.format(
+						"%s %s%s, %d falls",
+						f.name,
+						if r and from then string.format("%.0f away", flat(r.Position - from).Magnitude) else "nowhere",
+						if f.down then " (down)" else "",
+						f.deaths
+					)
+				)
+			end
+			return string.format(
+				"practice: the flag %s · this session %s · %s · you're %s · the count %s · %d targets%s",
+				tostring(Config.TestBrawlTargets == true),
+				if practiceOn then "on" else "off",
+				if not on then "no brawl on" elseif arrived then "the fighters are in the town" else "not arrived yet",
+				if tester(player) then "a tester" else "no tester",
+				if practising then "ends nothing" else string.format("ends it at %d", goal),
+				#list,
+				if #list > 0 then ": " .. table.concat(list, " | ") else ""
+			)
 		elseif cmd == "standin" then
 			if not on then
 				return "standin: no brawl on"
@@ -1449,23 +1770,7 @@ function Brawl.debug(d: { [string]: any })
 			if not cf then
 				return "standin: nowhere to put one"
 			end
-			local n = #standIns() + 1
-			local model = buildStandIn(cf)
-			local f: Fighter = {
-				key = model,
-				model = model,
-				name = "Stand-in " .. n,
-				kills = 0,
-				deaths = 0,
-				down = false,
-				shield = 0,
-				serial = 0,
-				fireAt = 0,
-			}
-			fighters[model] = f
-			model:SetAttribute("BrawlName", f.name)
-			publish(f)
-			bar(f)
+			local f = standIn(cf, "Stand-in " .. (#standIns() + 1))
 			return describe(f, from)
 		elseif cmd == "face" or cmd == "use" then
 			local target = nearest()
@@ -1612,7 +1917,7 @@ function Brawl.debug(d: { [string]: any })
 				Items = table.concat(hands, ","),
 			}
 		end
-		return "brawl start|end|state|spots|standin [near|far|off]|face|use <Item> [head]|hit <Weapon>|blast <Key> [studs]|hurt <n>|score <n>|target [n]|time [night|day]|press <key>|kit"
+		return "brawl start|end|state|spots|practice [on|off]|standin [near|far|off]|face|use <Item> [head]|hit <Weapon>|blast <Key> [studs]|hurt <n>|score <n>|target [n]|time [night|day]|press <key>|kit"
 	end
 end
 

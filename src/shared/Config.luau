@@ -524,6 +524,17 @@ Config.SaveNotice = true
 -- (Rider, 2026-12-15: riding a moped, Shared.Nights.Career's MOPEDS. What's bought is a tester's by
 -- default; with that switch off there's no such perk and this names nothing.)
 Config.TestCareerPerks = { Hotwire = 1, Rider = 1 }
+-- 2026-12-17, the owner: "since im testing now with no friends, can you make it so i can enter
+-- brawl mode still so i can see the weapons and test it out", then "just make it a testing flag
+-- or something so in the future it's easy to switch to". A tester who starts the town brawl with
+-- nobody else in it has targets to shoot at: three block figures by them that every weapon and
+-- turret takes as a rival, that come back when they fall and keep up as the tester moves, and
+-- whose falls never end the match (Shared.Nights.Career's BRAWL.Practice has the numbers; server
+-- Career/Brawl's practice). A tester as the switches above mean it: anyone in Studio, the game's
+-- owner on a live server. It hands out nothing and touches no record, so unlike those it can stay
+-- on in what is pushed. `false`: a brawl on your own is the empty town, as it was. (Starting the
+-- brawl alone never needed a flag: the board's TOWN BRAWL card asks for nobody else.)
+Config.TestBrawlTargets = true
 Config.Rewards = {
 	Participate = 5, -- (Round: a night that ends in a results card; a Career session has none)
 	Escape = 25, -- (Nights.escape)

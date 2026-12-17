@@ -525,7 +525,8 @@ local function startHeist(id: string)
 		-- (The count as the host left it, and the hour it ends at as the clock shows it: a day brawl's is PM.)
 		local count = tonumber(gs:GetAttribute("BrawlTarget")) or Shared.Brawl.Kills
 		local ends = if gs:GetAttribute("BrawlDay") == true then "7 PM" else "7 AM"
-		Game.Nights.setGoal(string.format("Town brawl: first to %d, or %s", count, ends))
+		-- (A tester on their own: the targets' line, Career/Brawl's practice.)
+		Game.Nights.setGoal(call("Brawl", "goalLine") or string.format("Town brawl: first to %d, or %s", count, ends))
 		return
 	end
 	if END_EARLY then
