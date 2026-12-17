@@ -7,6 +7,9 @@
 --     again to throw. The arc uses the same Shared Grenades numbers, your own velocity and
 --     workspace.Gravity as the server's ball, and skips the panes (it goes through glass).
 --     Carry's Hotbar.intercept hands the press here (Throw.intercept) when it isn't Carry's own.
+--     2026-12-16: the same line and ring, fainter, are Career/Carry's arc for what's in your
+--     hands (Throw.line / Throw.lineOff; Shared.CareerCarry's ARC, where the owner's words are),
+--     so the two read as one. A grenade being aimed has them first.
 --   • "CareerBlast" (pos, radius): a short fireball and flash, smoke, sparks, the boom and what
 --     comes down after, and the camera shaken by how close you were.
 --   • Safes and steel doors ("CareerTorchable") with the "Torching" attribute: sparks and a hard
@@ -179,6 +182,23 @@ local function build()
 	ring = r
 end
 
+-- How see-through the line and the ring are: the grenade's own, or `extra` fainter (Carry's).
+local faint = 0
+local function arcStyle(extra: number)
+	if extra == faint then
+		return
+	end
+	faint = extra
+	for i, b in beams do
+		local t0 = 0.35 + 0.45 * (i - 1) / SEGMENTS + extra
+		local t1 = 0.35 + 0.45 * i / SEGMENTS + extra
+		b.Transparency = NumberSequence.new(math.min(t0, 0.97), math.min(t1, 0.97))
+	end
+	if ring then
+		ring.Transparency = math.min(0.35 + extra, 0.9)
+	end
+end
+
 local function showArc(on: boolean)
 	for _, b in beams do
 		b.Enabled = false
@@ -246,12 +266,9 @@ local function trace(): ({ Vector3 }, RaycastResult?)
 	return path, nil
 end
 
-local function drawArc()
-	local path, hit = trace()
-	if #path < 2 then
-		showArc(false)
-		return
-	end
+-- The line over `path` and the ring where it ends, flat on what it meets there (`at` and its
+-- `normal`; nil: no ring).
+local function lay(path: { Vector3 }, at: Vector3?, normal: Vector3?)
 	-- (SEGMENTS beams over the path, evenly by index)
 	local n = #path
 	for i = 1, SEGMENTS + 1 do
@@ -265,13 +282,46 @@ local function drawArc()
 		b.Enabled = true
 	end
 	if ring and ringPart then
-		if hit then
-			local up = hit.Normal
-			ringPart.CFrame = CFrame.lookAt(hit.Position + up * 0.06, hit.Position + up * 1.06)
+		if at and normal then
+			ringPart.CFrame = CFrame.lookAt(at + normal * 0.06, at + normal * 1.06)
 			ring.Visible = true
 		else
 			ring.Visible = false
 		end
+	end
+end
+
+local function drawArc()
+	local path, hit = trace()
+	if #path < 2 then
+		showArc(false)
+		return
+	end
+	arcStyle(0)
+	lay(path, if hit then hit.Position else nil, if hit then hit.Normal else nil)
+end
+
+-- Career/Carry's arc for what's in your hands (Shared.CareerCarry's ARC): `path`, the ring at
+-- `at`, `extra` more see-through than the grenade's. False: not drawn (a grenade's being aimed).
+function Throw.line(path: { Vector3 }, at: Vector3?, normal: Vector3?, extra: number): boolean
+	if aiming or #path < 2 then
+		return false
+	end
+	build()
+	arcStyle(extra)
+	lay(path, at, normal)
+	return true
+end
+
+function Throw.lineOff()
+	if aiming then
+		return
+	end
+	for _, b in beams do
+		b.Enabled = false
+	end
+	if ring then
+		ring.Visible = false
 	end
 end
 

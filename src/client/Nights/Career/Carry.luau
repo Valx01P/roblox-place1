@@ -18,6 +18,10 @@
 --     and the server told. It goes on flying on this machine till it lies still (fly: the lob's
 --     landing, a pane in its way, the truck's box, by the server's own numbers), so it leaves
 --     the hand at once and flies in one path. The server watches it and can take it back ("took").
+--     2026-12-16 (Shared.CareerCarry's ARC): while something's in your hands a faint arc runs
+--     from it to where it'd first come down, thrown now, with a ring there (arc: the grenade's
+--     line and ring, Career/Throw's). It's there the whole time, so the throw stays one press.
+--     What you hold is part see-through on your own screen meanwhile (see), or it hides its arc.
 --   • "climb" from the server: a short lift over a broken window's sill to the other side.
 --   • The bag prompts ("CareerBagPrompt": the trunk's "Load bag", the truck's "Unload bag") read
 --     "(n)" with what's in your bag, and hide while it's empty.
@@ -259,6 +263,49 @@ type Flight = {
 }
 local flying: { [Instance]: Flight } = {}
 local rng = Random.new()
+-- (Feel.ARC) The line: its points, what its look passes, and whether it's drawn.
+local arcOn = false
+local arcPath: { Vector3 } = {}
+local arcSkip: { Instance } = {}
+local arcDirty = false
+local arcParams = RaycastParams.new()
+arcParams.FilterType = Enum.RaycastFilterType.Exclude
+arcParams.RespectCanCollide = true
+local arcCost: { n: number, sum: number, max: number }? = nil -- (`career flown probe`: what the line costs a frame)
+local seeThrough: { Instance } = {} -- (Feel.Arc.See: the parts of what you hold that are see-through here)
+local seeMore: RBXScriptConnection? = nil
+
+-- What's in your hands (`obj`) part see-through on this screen alone, so its arc shows through it;
+-- nil, or the arc off: whatever was is solid again.
+local function see(obj: Instance?)
+	if seeMore then
+		seeMore:Disconnect()
+		seeMore = nil
+	end
+	for _, p in seeThrough do
+		if p.Parent then
+			(p :: any).LocalTransparencyModifier = 0
+		end
+	end
+	table.clear(seeThrough)
+	local by = Feel.Arc.See
+	if not obj or not Feel.ARC or by <= 0 then
+		return
+	end
+	local function one(d: Instance)
+		if d:IsA("BasePart") or d:IsA("Decal") then
+			(d :: any).LocalTransparencyModifier = by
+			table.insert(seeThrough, d)
+		end
+	end
+	one(obj)
+	for _, d in obj:GetDescendants() do
+		one(d)
+	end
+	-- (a thing handed to you the moment it's made, out of the bag: its parts get here after it)
+	seeMore = obj.DescendantAdded:Connect(one)
+end
+
 -- (Right-click, R, L2, the touch button. Feel.CLICK_DROPS: the throw. Before: the gentle one,
 -- the click threw.)
 local function throwInput(_, state: Enum.UserInputState)
@@ -293,6 +340,15 @@ local function startHolding(obj: Instance)
 	pending = nil
 	heldSince = os.clock()
 	flying[obj] = nil -- (caught again: it isn't flying)
+	arcSkip = { obj } -- (what the arc's look passes: the thing, you, the camera's own parts)
+	if player.Character then
+		table.insert(arcSkip, player.Character)
+	end
+	if workspace.CurrentCamera then
+		table.insert(arcSkip, workspace.CurrentCamera)
+	end
+	arcDirty = true
+	see(obj)
 	heldKind = kindOf(obj)
 	local size = if obj:IsA("Model") then obj:GetExtentsSize() elseif obj:IsA("BasePart") then obj.Size else Vector3.one
 	heldRadius = math.clamp(math.max(size.X, size.Y, size.Z) / 2, 0.3, 2.5)
@@ -323,6 +379,7 @@ end
 
 local function stopHolding()
 	held = nil
+	see(nil)
 	ContextActionService:UnbindAction(THROW_ACTION)
 	ContextActionService:UnbindAction(THROW_KEY_ACTION)
 end
@@ -704,7 +761,7 @@ end
 
 -- The grenade's aim (Career/Throw): the press is its own when it isn't Carry's.
 local throwMod: any = nil
-local function throwIntercept(repeated: boolean): boolean
+local function throwModule(): any
 	if throwMod == nil then
 		local mod = script.Parent:FindFirstChild("Throw")
 		local ok, m = pcall(function()
@@ -712,11 +769,93 @@ local function throwIntercept(repeated: boolean): boolean
 		end)
 		throwMod = if ok and typeof(m) == "table" then m else false
 	end
-	if throwMod and typeof(throwMod.intercept) == "function" then
-		local ok, res = pcall(throwMod.intercept, repeated)
+	return throwMod
+end
+
+local function throwIntercept(repeated: boolean): boolean
+	local mod = throwModule()
+	if mod and typeof(mod.intercept) == "function" then
+		local ok, res = pcall(mod.intercept, repeated)
 		return ok and res == true
 	end
 	return false
+end
+
+-- The arc (Feel.ARC) --------------------------------------------------------------------------------
+
+-- (Feel.path's: a whole pane it's fast enough to break, it goes through, slower, as the real one
+-- does. The rest of the line looks past that pane: the filter's set afresh the next frame.)
+local function arcThrough(part: BasePart, speed: number): number?
+	if speed >= Feel.Air.Break and CollectionService:HasTag(part, WINDOW_TAG) and wholePane(part) then
+		arcDirty = true
+		return Feel.Air.Through
+	end
+	return nil
+end
+
+-- Where what you hold would go, thrown now along `look` with you moving at `own`: its middle's
+-- path up to the first thing it'd touch (into arcPath), then where the ring goes on that and
+-- which way that faces (nil: nothing within Arc.Time). The throw's own numbers: Feel.velocity,
+-- the world's gravity, and through a whole pane as the real one goes (Feel.path).
+local function trace(h: BasePart, look: Vector3, own: Vector3): (Vector3?, Vector3?)
+	if arcDirty then
+		arcDirty = false
+		arcParams.FilterDescendantsInstances = arcSkip
+	end
+	table.clear(arcPath)
+	local vel = Feel.velocity(heldKind, look, own)
+	local mid, hit = Feel.path(h.Position, h.CFrame.Rotation, h.Size, vel, arcParams, arcThrough, arcPath)
+	if not hit then
+		return nil, nil
+	end
+	-- (the ring under its middle, on what it touches: a box touches with a corner, off to one side)
+	return mid - hit.Normal * (mid - hit.Position):Dot(hit.Normal), hit.Normal
+end
+
+local function arcOff()
+	if arcOn then
+		arcOn = false
+		local mod = throwModule()
+		if mod and typeof(mod.lineOff) == "function" then
+			mod.lineOff()
+		end
+	end
+end
+
+-- Each frame, after the camera: the line for what's in your hands. Nothing held (hands empty,
+-- down, seated: steer has let go of it by now), no line.
+local function arc()
+	local obj = held
+	local mod = if Feel.ARC and obj and not climbing then throwModule() else nil
+	local h = if obj then handleOf(obj) else nil
+	local cam = workspace.CurrentCamera
+	local c = player.Character
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not mod or typeof(mod.line) ~= "function" or not h or h.Anchored or not cam or not root then
+		arcOff()
+		return
+	end
+	local cost = arcCost
+	local t0 = if cost then os.clock() else 0
+	local at, normal = trace(h, cam.CFrame.LookVector, root.AssemblyLinearVelocity)
+	if mod.line(arcPath, at, normal, Feel.Arc.Faint) == true then
+		arcOn = true
+	else
+		arcOff()
+	end
+	if cost then
+		-- (`career flown probe`: the line's cost a frame, on the hint's gui every 120 frames)
+		local ms = (os.clock() - t0) * 1000
+		cost.n += 1
+		cost.sum += ms
+		cost.max = math.max(cost.max, ms)
+		if cost.n >= 120 and hint and hint.Parent then
+			hint.Parent:SetAttribute("ArcMs", cost.sum / cost.n)
+			hint.Parent:SetAttribute("ArcMsMax", cost.max)
+			hint.Parent:SetAttribute("ArcPoints", #arcPath)
+			cost.n, cost.sum, cost.max = 0, 0, 0
+		end
+	end
 end
 
 -- Hotbar.addIntercept: the click is ours while holding or aiming at something holdable.
@@ -890,10 +1029,12 @@ local function frame(dt: number)
 			stopHolding()
 		end
 		aimed = nil
+		arcOff()
 		refreshHint()
 		return
 	end
 	steer()
+	arc()
 	tonicSmash(dt)
 	wallT += dt
 	if wallT >= WALL_EVERY then
@@ -1397,6 +1538,11 @@ function Carry.init(ctx: any)
 				end
 			elseif what == "smooth" then
 				Feel.SMOOTH = a == true -- (the server's debug, `career flown on|off`)
+			elseif what == "arc" then
+				Feel.ARC = a == true -- (`career flown "arc on|off"`)
+				see(held)
+			elseif what == "probe" then
+				arcCost = if a == true then { n = 0, sum = 0, max = 0 } else nil
 			end
 		end)
 	end)

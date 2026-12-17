@@ -2525,14 +2525,22 @@ end
 -- `career flown`: what became of your last throw (who threw it, the server or your own machine,
 -- and why; when the server saw your velocity; the thud; where it came to rest; when the server
 -- took it back) · `career flown off` / `on`: Shared.CareerCarry's SMOOTH for this session, on the
--- server and on every client · `career flown "lag <ms>"`: this file's requests wait that long
--- first, as on a slow connection (0: off).
+-- server and on every client · `career flown "arc off"` / `"arc on"`: its ARC, on every client ·
+-- `career flown probe` / `"probe off"`: every client measures what its arc costs a frame ·
+-- `career flown "lag <ms>"`: this file's requests wait that long first, as on a slow connection
+-- (0: off).
 function Handling.debug(d: { [string]: any })
 	d.flown = function(player: Player, arg: any): string
 		local what = string.lower(tostring(arg or ""))
 		if what == "on" or what == "off" then
 			Feel.SMOOTH = what == "on"
 			remote:FireAllClients("smooth", Feel.SMOOTH)
+		elseif what == "arc on" or what == "arc off" then
+			remote:FireAllClients("arc", what == "arc on")
+		elseif what == "probe" or what == "probe off" then
+			-- (the client's CareerCarry gui then carries ArcMs / ArcMsMax / ArcPoints: what the
+			-- arc costs a frame, in milliseconds, over each 120 frames)
+			remote:FireAllClients("probe", what == "probe")
 		elseif string.sub(what, 1, 3) == "lag" then
 			debugLag = math.clamp(tonumber(string.sub(what, 5)) or 0, 0, 1000) / 1000
 		end

@@ -32,12 +32,21 @@
 --     anchors it once it's still.
 --     false: as it was till 2026-12-16. The press only asks; the server lets go of it, takes its
 --     physics over and throws it a frame later, and the thrower sees that after the round trip.
+--   • ARC = true: while something is in your hands a faint arc runs from it to where it would
+--     first come down if you threw it now, with a ring there (the grenade's arc and ring, client
+--     Career/Throw, fainter). The same velocity and gravity as the throw, so it goes where the
+--     line showed. Only you see it, and it's there the whole time so the throw stays one press.
+--     What you hold is in the way of its own arc (it's held in the middle of the screen, and it
+--     comes down just under where you look), so on your own screen it's part see-through while
+--     you hold it (Arc.See; 0 there: solid, and the arc only shows round a small thing's edges).
+--     false: no arc and nothing see-through, as it was till 2026-12-16.
 
 local Carry = {}
 
 Carry.CLICK_DROPS = true
 Carry.LOB = true
 Carry.SMOOTH = true
+Carry.ARC = true
 
 -- The throw as it was till 2026-12-15 (LOB off): along your look with a touch of lift.
 Carry.Flat = {
@@ -83,7 +92,7 @@ function Carry.lob(kind: string, look: Vector3, own: Vector3): Vector3
 end
 
 -- The same for whichever throw is on (LOB, or the one before it): what the server throws it at,
--- and what the thrower's own machine throws it at (SMOOTH).
+-- what the thrower's own machine throws it at (SMOOTH) and what the arc is drawn from (ARC).
 function Carry.velocity(kind: string, look: Vector3, own: Vector3): Vector3
 	if Carry.LOB then
 		return Carry.lob(kind, look, own)
@@ -148,10 +157,12 @@ Carry.Fly = {
 	Panes = 160, -- studs round the throw that whole panes are looked for in
 }
 
--- How a throw's path is traced (Carry.path).
+-- ARC: how the line is traced. Its look is the grenade's (client Career/Throw), fainter.
 Carry.Arc = {
 	Step = 1 / 30, -- seconds between two points of it
 	Time = 2.5, -- seconds of flight it's traced for, at the most
+	Faint = 0.1, -- added to the grenade arc's transparency
+	See = 0.5, -- how see-through what you hold is on your own screen, so the arc shows through it (0: solid)
 }
 
 -- Where a throw goes: the thing's box (`size`, turned as `rot`) leaves `from` at `vel` under the
@@ -161,8 +172,8 @@ Carry.Arc = {
 -- it's fast enough to break: Air.Through), nil: that stops it. What it goes through is added to
 -- `params`' filter: set that afresh before the next path.
 -- Returns its middle as it touches (or where the path ends), what it touched there (nil:
--- nothing), and how high its middle got. The server takes how far a throw may carry from this
--- (Career/Handling).
+-- nothing), and how high its middle got. The arc is drawn from this (client Career/Carry) and
+-- the server takes how far a throw may carry from it (Career/Handling).
 function Carry.path(
 	from: Vector3,
 	rot: CFrame,
