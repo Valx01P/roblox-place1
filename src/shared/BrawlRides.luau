@@ -9,6 +9,9 @@
 --   • Flown as a pack is (client Career/Flight): forward goes where you look, Space up, C down,
 --     Sprint held goes faster (RIDE_RUN: a run you feel). Both hands stay free: every weapon
 --     fires from it with its own aim.
+--   • Into things as a pack goes (RIDE_RAM): at its Ram or more a ride is through a pane, a fence,
+--     a lamp post, a building's wall, pitched roof or door, and a tree, a rock, a safe, steel or
+--     a slab stops it, by the packs' own path.
 --   • The broom: fast and twitchy, leans hard into it, and flown into a rival at RamSpeed or more
 --     it's a blow (the brawl's own for a pack: Shared.Brawl.Hit.Pack). The carpet: slower, slow to
 --     wind up, all but level whatever you do: something to stand on and shoot from.
@@ -32,6 +35,13 @@ local BRAWL_RIDES = true
 -- a whoosh at the press, and Shift already held as you get on counts. false: Shift on a ride as
 -- it was (210 / 140; the view, the wind and the press as they were).
 local RIDE_RUN = true
+-- 2026-12-17, the owner: "they both should also break thru houses and whatever else like the
+-- jetpack and rotor pack do". Flown at its Ram studs/s or more, a ride goes through what a pack
+-- goes through and is stopped by what stops a pack, by the packs' own path and at the packs' own
+-- costs (server Career/Packs' header, "Into things", and its Packs.crash; client Career/Packs'
+-- look ahead; Shared.Nights.Career's PackCrash). false: a ride breaks nothing: whatever you fly
+-- into stops you, as it did.
+local RIDE_RAM = true
 
 local R = {
 	On = BRAWL_RIDES and Career.Brawl ~= nil,
@@ -56,6 +66,11 @@ local R = {
 			RamSpeed = 70, -- studs/s: into a rival this fast or faster, it's a blow...
 			RamReach = 5, -- ...within this many studs of the way you came...
 			RamGap = 1, -- ...and no more than one a rival in this many seconds
+			-- Going this fast or faster, what you fly into gives (RIDE_RAM). The share of flat out a
+			-- pack's Ram is of its Speed: under what's left of flat out with the view tipped down
+			-- (130), so simply flying into a wall goes through it; a wall's fifth off leaves enough
+			-- for the next (120); and drifting up to one, or setting off beside it, breaks nothing.
+			Ram = if RIDE_RAM then 115 else nil,
 		},
 		Carpet = {
 			id = "Carpet",
@@ -69,6 +84,7 @@ local R = {
 			Boost = if RIDE_RUN then 170 else 140,
 			BoostRamp = 0.45,
 			BoostLean = 11,
+			Ram = if RIDE_RAM then 80 else nil, -- (as the broom's: view tipped down 91, a wall later 84)
 		},
 	},
 	-- How a run feels to its rider (RIDE_RUN; nil: none of it).

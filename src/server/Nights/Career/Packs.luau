@@ -49,6 +49,10 @@
 -- building still in your way for PackCrash.Ahead studs on (what the bite left standing, what it
 -- threw loose). Your own client lets your body through them for a moment (PackCrash.Through);
 -- nobody else's game is touched.
+--   A town brawl's broom and carpet go into things by this same path (2026-12-17, shared
+-- BrawlRides' RIDE_RAM, the owner: "they both should also break thru houses and whatever else
+-- like the jetpack and rotor pack do"): Career/BrawlRides keeps its rider as a Flyer (below) and
+-- hands the rider's client's word to Packs.crash with the ride's own Ram and top speed.
 --
 --   The rockets (a jetpack's: Shared's Boost, Fuel, Refill). Its wearer's client says when Sprint
 -- is held in the air ("Drive" { career = "Pack", act = "boost", on }); lit, player attr
@@ -102,6 +106,19 @@ local C = Shared.PackCrash -- (into things: the header)
 local CRASH_LOG = 6 -- of the things a player flew into, kept for `career pack info`
 
 type Worn = { id: string, char: Model, torso: BasePart, size: Vector3, model: Model, weld: Weld }
+-- What flies into things (the header's "Into things"): a pack's Flight below is one, and so is a
+-- town brawl's rider on a broom or a carpet (Career/BrawlRides' own record: Packs.crash).
+export type Flyer = {
+	id: string, -- (a pack's gear id, or a ride's)
+	char: Model,
+	hum: Humanoid,
+	root: BasePart,
+	peak: number, -- studs/s: the best the server saw of the body in the last second
+	ramAt: number, -- (when its client last said it flew into something)
+	body: Model, -- (what Career/Ram takes for the car: Packs.bodyFor)
+	crashes: number, -- things that gave to it
+	let: number, -- ...and the standing pieces its client was told to let it through
+}
 type Flight = {
 	id: string,
 	char: Model,
@@ -567,7 +584,7 @@ end
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Exclude
 overlap.MaxParts = 80
-local function standing(f: Flight, part: BasePart, at: Vector3, dir: Vector3, wall: boolean): { BasePart }
+local function standing(f: Flyer, part: BasePart, at: Vector3, dir: Vector3, wall: boolean): { BasePart }
 	local out: { BasePart } = {}
 	local function take(d: Instance)
 		if
@@ -616,7 +633,7 @@ end
 -- (theirs goes through both: PackCrash.Through).
 local function pay(
 	p: Player,
-	f: Flight,
+	f: Flyer,
 	cost: any,
 	slow: number,
 	speed: number,
@@ -650,15 +667,7 @@ local function pay(
 end
 
 -- Somebody in the way: flat, and thrown on. True if they went down.
-local function knockWho(
-	p: Player,
-	f: Flight,
-	kind: string,
-	who: Model,
-	part: BasePart,
-	at: Vector3,
-	v: Vector3
-): boolean
+local function knockWho(p: Player, f: Flyer, kind: string, who: Model, part: BasePart, at: Vector3, v: Vector3): boolean
 	local root = f.root
 	local speed = v.Magnitude
 	if kind == "creature" then
@@ -704,13 +713,14 @@ local function knockWho(
 	return Game.Items.ragdoll(victim, impulse, 1.4, p.DisplayName .. "'s " .. name, "Car") == true
 end
 
-local function onRam(p: Player, value: any)
-	local f = on[p]
+-- `f` flew into what its client says (`value`: part, at, vel, normal), the header's "Into
+-- things". `ram`: the studs/s it takes (nil: it breaks nothing); `top`: the fastest `f` flies
+-- right now (a pack's Speed, or its Boost with the rockets lit; a ride's the same way).
+local function crash(p: Player, f: Flyer, value: any, ram: number?, top: number)
 	local t = os.clock()
-	if not f or phase() ~= "Heist" or not Shared.packFlying(p) or t - f.ramAt < C.Gap * 0.5 then
+	if t - f.ramAt < C.Gap * 0.5 then
 		return
 	end
-	local ram = Shared.Packs[f.id].Ram
 	local part, at, vel, normal = value.part, value.at, value.vel, value.normal
 	if
 		not ram
@@ -729,8 +739,6 @@ local function onRam(p: Player, value: any)
 	f.ramAt = t
 	-- (No faster than the server saw of you, about; no farther off than a body could have met.)
 	local root = f.root
-	local P = Shared.Packs[f.id]
-	local top = if P.Boost and (f.boost or t - f.boostEnd < 0.6) then P.Boost else P.Speed -- (rockets lit, or only just out)
 	local speed = math.min(vel.Magnitude, f.peak + C.Slack, top + C.Slack)
 	if speed < ram or (at - root.Position).Magnitude > C.Far + speed * 0.25 then
 		return
@@ -787,6 +795,38 @@ local function onRam(p: Player, value: any)
 		sfx("CareerThud", root.Position, { Volume = 0.6, RollOffMaxDistance = 70 })
 		noise(root.Position, C.Noise, "Crash", p)
 	end
+end
+
+-- A pack's wearer's client: it's about to meet something, going its pack's Ram or more.
+local function onRam(p: Player, value: any)
+	local f = on[p]
+	if not f or phase() ~= "Heist" or not Shared.packFlying(p) then
+		return
+	end
+	local P = Shared.Packs[f.id]
+	local top = if P.Boost and (f.boost or os.clock() - f.boostEnd < 0.6) then P.Boost else P.Speed -- (rockets lit, or only just out)
+	crash(p, f, value, P.Ram, top)
+end
+
+-- Something else of the game's that flies a body into things as a pack does (a town brawl's broom
+-- or carpet: Career/BrawlRides, shared BrawlRides' RIDE_RAM): `f` is its own record of the flyer
+-- (a Flyer: its `body` from Packs.bodyFor, its `peak` kept as a pack's is), `ram` and `top` its
+-- own numbers. Judged, broken, paid for and logged exactly as a pack's is (`career pack info` and
+-- Packs.crashes have what it met). On a job only, as a pack.
+function Packs.crash(p: Player, f: Flyer, value: any, ram: number?, top: number)
+	if typeof(value) ~= "table" or phase() ~= "Heist" then
+		return
+	end
+	local ok, err = pcall(crash, p, f, value, ram, top)
+	if not ok then
+		warn("[Career/Packs] crash:", err)
+	end
+end
+Packs.bodyFor = bodyFor
+
+-- The last things `p` flew into, oldest first (a pack's or a ride's: `career pack info`'s lines).
+function Packs.crashes(p: Player): { string }
+	return crashLog[p] or {}
 end
 
 function Packs.onRequest(player: Player, value: any): boolean?
@@ -867,6 +907,9 @@ function Packs.init(game_: any, _out: any?, context: any?)
 	inited = true
 	Game = game_
 	ctx = context
+	Players.PlayerRemoving:Connect(function(p)
+		crashLog[p] = nil -- (a ride's crashes are logged here too, with every pack's switch off)
+	end)
 	if #Shared.PackOrder == 0 then
 		return -- (every pack's switch is off: nothing to wear, nothing to keep)
 	end

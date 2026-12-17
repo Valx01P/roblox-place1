@@ -21,6 +21,10 @@
 --     The sweep looks past what won't stop you: the ground or a ceiling met at a glance
 --     (PackCrash.Skim: low along a street the next thing is the mailbox, not the road), what's
 --     down, loose or let through already.
+--     A town brawl's broom and carpet fly into things by this same path (2026-12-17, shared
+--     BrawlRides' RIDE_RAM; client Career/BrawlRides): Packs.crashFor names their flights,
+--     Packs.crashStep is the look ahead with the ride's own Ram and its own request's name, and
+--     Packs.staggerWord the stagger in its word to Flight.step.
 --   • The rockets (a jetpack's: Shared's Boost and Fuel). Sprint held while it's flying you (Shift,
 --     a pad's left stick pressed; on touch the Run button) lights them: you go Boost flat out
 --     where you look, forward held or not, and the tank runs down; let go, or dry, and they're
@@ -156,6 +160,10 @@ local pendingLift = false
 local crashAt = 0 -- (when your client last told the server of something in your way)
 local fastAt = 0 -- (when you were last going your pack's Ram or more)
 local staggerFrom, staggerUntil = 0, 0 -- (a crash's stagger: carried on, wobbling)
+-- (What else flies you into things as a pack does, a town brawl's ride: its flights, and whether
+-- you're on one right now. Packs.crashFor; empty and nil with nothing of the kind.)
+local alsoSpecs: { [Flight.Spec]: boolean } = {}
+local alsoOn: (() -> boolean)? = nil
 local word: Flight.Step = {} -- (this frame's word to Flight.step)
 local boostHeld = false -- (Sprint, held while a jetpack's flying you)
 local boosting = false -- (the rockets, as your own client has them)
@@ -267,6 +275,10 @@ end
 local ghosted: { [Instance]: boolean } = {}
 local watched: { [Instance]: boolean } = {}
 local ghostAt = 0
+-- A pack's on (or you're on something else that flies you into things: Packs.crashFor).
+local function crashing(): boolean
+	return Shared.packOn(player) ~= nil or (alsoOn ~= nil and alsoOn())
+end
 local function ghost(d: Instance)
 	if d:IsA("BasePart") and d.CanCollide then
 		d.CanCollide = false
@@ -279,7 +291,7 @@ local function ghostFolder(f: Instance)
 	if not ghosted[f] then
 		ghosted[f] = true
 		f.DescendantAdded:Connect(function(d)
-			if Shared.packOn(player) then
+			if crashing() then
 				ghost(d)
 			end
 		end)
@@ -289,7 +301,7 @@ local function ghostFolder(f: Instance)
 			end
 		end)
 	end
-	if Shared.packOn(player) then
+	if crashing() then
 		for _, d in f:GetDescendants() do
 			ghost(d)
 		end
@@ -327,7 +339,9 @@ local function ghostDebris()
 end
 
 -- Going your pack's Ram or more: what's about to be in your body's way, told to the server (the
--- header's "Into things"). One word a Gap; the server's the judge of what gives.
+-- header's "Into things"). One word a Gap; the server's the judge of what gives. `ram`: the
+-- studs/s it takes (a pack's Ram; nil: it breaks nothing); `career`: whose request it is ("Pack";
+-- a town brawl's ride's own: its server part hands the word to the packs' judge).
 local crashParams = RaycastParams.new()
 crashParams.FilterType = Enum.RaycastFilterType.Exclude
 -- (What it has looked past, kept for PASSED_FOR seconds: the ground, what's down or thrown, what
@@ -336,8 +350,7 @@ crashParams.FilterType = Enum.RaycastFilterType.Exclude
 local PASSED_FOR, PASSED_MAX, SWEEPS = 0.5, 60, 8
 local passed: { Instance } = {}
 local passedAt = 0
-local function crashStep(P: any, c: Model, r: BasePart)
-	local ram = P.Ram
+local function crashStep(ram: number?, c: Model, r: BasePart, career: string)
 	local now = os.clock()
 	if not ram then
 		return
@@ -387,7 +400,7 @@ local function crashStep(P: any, c: Model, r: BasePart)
 		else
 			crashAt = now
 			Net.Request:FireServer("Drive", {
-				career = "Pack",
+				career = career,
 				act = "ram",
 				part = part,
 				at = res.Position,
@@ -448,7 +461,11 @@ end
 -- The server's answer to it (Event "PackCrash"): `slow` of your speed gone, `stagger` seconds
 -- carried on the way you were going, `who` and `through` out of it.
 local function onCrash(slow: any, stagger: any, who: any, through: any)
-	if not flyingSpec() then
+	local flown = flyingSpec() ~= nil
+	for spec in alsoSpecs do
+		flown = flown or Flight.is(spec)
+	end
+	if not flown then
 		return
 	end
 	passThrough({ who })
@@ -489,11 +506,24 @@ local function boostStep(P: any, dt: number, flying: boolean): boolean
 	return boosting
 end
 
+-- A crash's stagger in a frame's word to Flight.step (`w`): carried on and thrown about (it dies
+-- away). True while there's one; false, and `w` is left as it was.
+local function staggerWord(w: Flight.Step): boolean
+	local now = os.clock()
+	if now >= staggerUntil then
+		return false
+	end
+	local k = (staggerUntil - now) / math.max(staggerUntil - staggerFrom, 0.05)
+	local a = math.rad(CRASH.Wobble) * k
+	w.coast = true
+	w.tilt = CFrame.Angles(math.sin(now * 31) * a * 0.6, 0, math.sin(now * 23 + 1) * a)
+	return true
+end
+
 -- This frame's word to Flight.step: the rockets lit, you go their speed where you look; staggered,
 -- you're carried on and thrown about (it dies away).
 local function stepWord(P: any, lit: boolean): Flight.Step?
-	local now = os.clock()
-	local staggered = now < staggerUntil
+	local staggered = os.clock() < staggerUntil
 	if not staggered and not lit then
 		return nil
 	end
@@ -501,12 +531,7 @@ local function stepWord(P: any, lit: boolean): Flight.Step?
 	if lit then
 		word.speed, word.ramp, word.lean, word.thrust = P.Boost, P.BoostRamp, P.BoostLean, true
 	end
-	if staggered then
-		local k = (staggerUntil - now) / math.max(staggerUntil - staggerFrom, 0.05)
-		local a = math.rad(CRASH.Wobble) * k
-		word.coast = true
-		word.tilt = CFrame.Angles(math.sin(now * 31) * a * 0.6, 0, math.sin(now * 23 + 1) * a)
-	end
+	staggerWord(word)
 	return word
 end
 
@@ -528,7 +553,7 @@ local function fly(dt: number)
 		elseif Flight.step(dt, stepWord(P, lit)) and on then
 			local c, _, r = bodyOf()
 			if c and r then
-				crashStep(P, c, r)
+				crashStep(P.Ram, c, r, "Pack")
 			end
 		end
 		return
@@ -1050,6 +1075,37 @@ local function stepViews(dt: number)
 	end
 end
 
+-- Into things, for whatever else flies you into them as a pack does (the header: a town brawl's
+-- broom and carpet, client Career/BrawlRides) --------------------------------------------------------
+
+-- The server's answer to a crash (Event "PackCrash"), listened for: once, whoever asks first.
+local crashHeard = false
+local function crashInit()
+	if crashHeard then
+		return
+	end
+	crashHeard = true
+	Net.Event.OnClientEvent:Connect(function(kind: string, slow: any, stagger: any, who: any, through: any)
+		if kind == "PackCrash" then
+			onCrash(slow, stagger, who, through)
+		end
+	end)
+end
+
+-- `specs` are flights that go into things too, and `on` says whether you're on one: the server's
+-- answer counts while one of them is flying you, and what a hit brought down lets you through
+-- while `on()` (as while a pack's on). Their owner calls Packs.crashStep after each Flight.step
+-- and puts Packs.staggerWord in its word to the next.
+function Packs.crashFor(specs: { [any]: Flight.Spec }, on: () -> boolean)
+	for _, spec in specs do
+		alsoSpecs[spec] = true
+	end
+	alsoOn = on
+	crashInit()
+end
+Packs.crashStep = crashStep
+Packs.staggerWord = staggerWord
+
 -- Contract -----------------------------------------------------------------------------------------
 
 function Packs.init(c: any)
@@ -1091,11 +1147,7 @@ function Packs.init(c: any)
 			burnEnd = os.clock()
 		end
 	end)
-	Net.Event.OnClientEvent:Connect(function(kind: string, slow: any, stagger: any, who: any, through: any)
-		if kind == "PackCrash" then
-			onCrash(slow, stagger, who, through)
-		end
-	end)
+	crashInit()
 	RunService.RenderStepped:Connect(function(dt)
 		local ok, err = pcall(fly, dt)
 		if not ok then

@@ -12,12 +12,22 @@
 --     body, the brawl's end: off it, wherever you are.
 --   • The broom into a rival at its RamSpeed or more: the brawl's blow for a pack (Brawl.ram).
 --     The way you came since the last tick is what's measured, so a fast pass isn't missed.
+--   • Into things (shared BrawlRides' RIDE_RAM, a ride's Ram): going that fast or faster, its
+--     rider's client says what the body's about to meet ("Drive" { career = "BrawlRide", act =
+--     "ram", part, at, vel, normal }: client Career/Packs' own look ahead) and that word goes to
+--     Career/Packs' crash, the packs' own judge (its header's "Into things"): the same things
+--     give, the same things stop you, the same costs (Shared.PackCrash), the same answer to the
+--     client (Event "PackCrash"). The rider's record here is that judge's Flyer: the best speed
+--     seen of the body in the last second, the body Career/Ram measures. One thing isn't asked of
+--     it: a rival's body met by a ride with a blow of its own (the broom) is that blow's alone.
 --   • Flying on one isn't falling (shared Nights/Career's `flying` reads BrawlRide), so Career/Body
 --     takes nothing for the height while you're on it and counts the drop from where you got off.
 --
--- Studio: `night career broom` (what you're on, how fast, the blows) · `career broom on
--- [broom|carpet]` / `off` (as the square does). From tools/studio/dbg.py the words after `broom`
--- are one argument: `dbg.py night career broom "on carpet"`.
+-- Studio: `night career broom` (what you're on, how fast and the best of the last second, whether
+-- Sprint's held, the blows, what it takes to break something and the last things you flew into
+-- with what each cost) · `career broom on [broom|carpet]` / `off` (as the square does). From
+-- tools/studio/dbg.py the words after `broom` are one argument: `dbg.py night career broom "on
+-- carpet"`.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,6 +42,7 @@ local Rides = {}
 local TICK = 0.1
 local TOGGLE_GAP = 0.3 -- s between one player's presses
 local JUMP = 60 -- studs in a tick: moved by something else (a respawn), nothing's measured across it
+local PEAK_FALL = 30 -- studs/s a second: how fast the best speed seen is forgotten (Career/Packs' own)
 local BLOCKERS = {
 	"Ragdoll",
 	"Hidden",
@@ -71,6 +82,14 @@ type Riding = {
 	rams: { [Instance]: number }, -- when each rival last took the broom
 	hits: number,
 	best: number, -- studs/s, the fastest this ride
+	-- (Into things, RIDE_RAM: the rest of what Career/Packs' crash reads of a flyer, its Flyer.)
+	peak: number, -- studs/s, the best of the last second
+	ramAt: number, -- (when the client last said it flew into something)
+	body: Model?, -- (what Career/Ram takes for the car: Packs.bodyFor; nil: this ride breaks nothing)
+	crashes: number, -- things that gave to it, this ride
+	let: number, -- ...and the standing pieces its client was told to let it through
+	boost: boolean, -- Sprint's held, by its client's word
+	boostEnd: number, -- when it was last let go
 }
 
 local Game: any = nil
@@ -499,6 +518,13 @@ local function mount(p: Player, id: string): (boolean, string)
 		warn("[Career/BrawlRides] build failed:", model)
 		return false, "build failed"
 	end
+	-- (Into things: the body Career/Ram is given in a car's place, the packs' own. None, and the
+	-- ride breaks nothing: RIDE_RAM off, or no Career/Packs to judge it.)
+	local Packs = if R.Rides[id].Ram then sibling("Packs") else nil
+	local body: Model? = nil
+	if Packs and typeof(Packs.bodyFor) == "function" and typeof(Packs.crash) == "function" then
+		body = Packs.bodyFor(p)
+	end
 	local seat, c0 = seatOf(id, c, h, root)
 	model.Name = R.Worn
 	model:SetAttribute("Ride", id)
@@ -523,6 +549,13 @@ local function mount(p: Player, id: string): (boolean, string)
 		rams = {},
 		hits = 0,
 		best = 0,
+		peak = 0,
+		ramAt = 0,
+		body = body,
+		crashes = 0,
+		let = 0,
+		boost = false,
+		boostEnd = -99,
 	}
 	lastWhat[p] = "on: " .. id
 	p:SetAttribute(R.Boost, nil)
@@ -580,7 +613,7 @@ local function ram(p: Player, r: Riding, ride: any, from: Vector3, to: Vector3, 
 	end
 end
 
-local function keep(r: Riding, p: Player, t: number)
+local function keep(r: Riding, p: Player, t: number, dt: number)
 	local c, h, root = bodyOf(p)
 	local why: string? = nil
 	if not c or c ~= r.char or not h or h ~= r.hum or h.Health <= 0 or not root or root ~= r.root then
@@ -602,11 +635,36 @@ local function keep(r: Riding, p: Player, t: number)
 	local at = body.Position
 	local speed = body.AssemblyLinearVelocity.Magnitude
 	r.best = math.max(r.best, speed)
+	r.peak = math.max(speed, r.peak - dt * PEAK_FALL) -- (as a pack's: what a crash's speed is held to)
 	local ride = R.Rides[r.id]
 	if ride.RamSpeed and speed >= ride.RamSpeed then
 		ram(p, r, ride, r.last, at, t)
 	end
 	r.last = at
+end
+
+-- Into things (the header; shared BrawlRides' RIDE_RAM): the rider's client's word that the body's
+-- about to meet something, handed to the packs' own judge with the ride's numbers.
+local function onRam(p: Player, value: any)
+	local r = on[p]
+	local ride = r and R.Rides[r.id]
+	local Packs = sibling("Packs")
+	if not r or not ride or not ride.Ram or not r.body or not Packs or not fighter(p) then
+		return
+	end
+	-- (A rival's body, and a ride with a blow of its own, the broom: that blow is the one they
+	-- take, in `keep`, once a RamGap. Asked of the packs' judge as well it would land twice.)
+	local part = value.part
+	if ride.RamSpeed and typeof(part) == "Instance" then
+		for _, rival in Game.Brawl.rivals(p) do
+			if part:IsDescendantOf(rival.model) then
+				return
+			end
+		end
+	end
+	-- (Sprint held, or only just let go: its Boost is the fastest it could be going.)
+	local top = if r.boost or os.clock() - r.boostEnd < 0.6 then ride.Boost else ride.Speed
+	Packs.crash(p, r, value, ride.Ram, top)
 end
 
 -- The squares: a fighter's while a brawl's on, nobody's the rest of the time.
@@ -644,10 +702,11 @@ function Rides.init(game_: any, _out: any?, _context: any?)
 		if acc < TICK then
 			return
 		end
+		local span = acc
 		acc = 0
 		local t = os.clock()
 		for p, r in table.clone(on) do
-			local ok, err = pcall(keep, r, p, t)
+			local ok, err = pcall(keep, r, p, t, span)
 			if not ok then
 				warn("[Career/BrawlRides] keeper:", err)
 				dismount(p, "error")
@@ -697,7 +756,20 @@ function Rides.onRequest(player: Player, value: any): boolean?
 		dismount(player, "off")
 	elseif act == "boost" then
 		-- (Sprint held on it: everyone's sparks. The speed itself is its rider's own client's.)
-		player:SetAttribute(R.Boost, if on[player] and value.on == true then true else nil)
+		local r = on[player]
+		local lit = r ~= nil and value.on == true
+		if r and r.boost ~= lit then
+			r.boost = lit
+			if not lit then
+				r.boostEnd = os.clock() -- (a crash's speed is taken up to its Boost a moment longer)
+			end
+		end
+		player:SetAttribute(R.Boost, if lit then true else nil)
+	elseif act == "ram" then
+		local ok, err = pcall(onRam, player, value)
+		if not ok then
+			warn("[Career/BrawlRides] ram:", err)
+		end
 	end
 	return true
 end
@@ -770,9 +842,29 @@ function Rides.debug(d: { [string]: any })
 					tostring(player:GetAttribute(R.Boost))
 				)
 			)
+			table.insert(
+				lines,
+				if ride.Ram and r.body
+					then string.format(
+						"into things: through them at %d studs/s or more, as a pack (Sprint %s, by its client's word) · best of the last second %.0f · %d gave this ride, %d standing pieces let through",
+						ride.Ram,
+						if r.boost then "held" else "not held",
+						r.peak,
+						r.crashes,
+						r.let
+					)
+					else "into things: it breaks nothing (shared BrawlRides' RIDE_RAM is off, or there's no Career/Packs)"
+			)
 		else
 			table.insert(lines, "on nothing")
 		end
+		-- (What you flew into, on a ride or with a pack: Career/Packs keeps the one log.)
+		local Packs = sibling("Packs")
+		local log = if Packs and typeof(Packs.crashes) == "function" then Packs.crashes(player) else {}
+		table.insert(
+			lines,
+			"flew into (the last few, oldest first): " .. (if #log > 0 then table.concat(log, " | ") else "nothing yet")
+		)
 		return table.concat(lines, "\n")
 	end
 end

@@ -12,6 +12,11 @@
 --     A run you feel (shared BrawlRides' RIDE_RUN, its Run): past flat out the view widens and
 --     the air rushes louder, by how far toward its Boost the ride is going; a whoosh at the
 --     press; and Shift held from before you got on counts (its press went to your legs).
+--   • Into things (shared BrawlRides' RIDE_RAM, a ride's Ram): as a pack goes, by the packs' own
+--     path (client Career/Packs' header, "Into things"): going its Ram or more, Packs.crashStep
+--     looks ahead and tells the server ("Drive" { career = "BrawlRide", act = "ram", ... }), and
+--     the server's answer (Event "PackCrash": Packs' own listener) takes its share off your
+--     speed, carries you on wobbling (Packs.staggerWord) and lets you through what's left.
 --   • Everyone's: the rider's legs are posed on it (astride the broom, a wide stance on the
 --     carpet: the joints' Transform, after the Animator), the carpet's rows ripple, and the sparks,
 --     the glow and the wake go by how fast it's flying and whether Sprint's held (BrawlRideBoost).
@@ -25,6 +30,7 @@ local UserInputService = game:GetService("UserInputService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local R = require(ReplicatedStorage.Shared.BrawlRides)
 local Flight = require(script.Parent.Flight)
+local Packs = require(script.Parent.Packs) -- (into things: the packs' own look ahead and stagger)
 
 local Rides = {}
 
@@ -224,16 +230,32 @@ local function fly(dt: number)
 		if have ~= want or not armed() or not ride then
 			Flight.disengage()
 			runView(dt, 0, true)
-		elseif RUN then
-			-- (How far past flat out it's going, of the way to its Boost: the view, the wind.)
-			local over = (Flight.velocity().Magnitude - ride.Speed) / math.max(ride.Boost - ride.Speed, 1)
-			runView(dt, math.clamp(over, 0, 1))
+		elseif RUN or ride.Ram then
+			-- This frame's word to Flight.step: Sprint held, its Boost; a run's wind (RIDE_RUN);
+			-- staggered by a crash, carried on and thrown about (RIDE_RAM: the packs' own).
+			local say = fast
 			word.speed, word.ramp, word.lean, word.thrust = nil, nil, nil, nil
+			word.gust, word.gustPitch, word.coast, word.tilt = nil, nil, nil, nil
 			if fast then
 				word.speed, word.ramp, word.lean, word.thrust = ride.Boost, ride.BoostRamp, ride.BoostLean, true
 			end
-			word.gust, word.gustPitch = RUN.Wind * runK, RUN.WindPitch * runK
-			Flight.step(dt, if fast or runK > 0.004 then word else nil)
+			if RUN then
+				-- (How far past flat out it's going, of the way to its Boost: the view, the wind.)
+				local over = (Flight.velocity().Magnitude - ride.Speed) / math.max(ride.Boost - ride.Speed, 1)
+				runView(dt, math.clamp(over, 0, 1))
+				word.gust, word.gustPitch = RUN.Wind * runK, RUN.WindPitch * runK
+				say = say or runK > 0.004
+			end
+			if ride.Ram and Packs.staggerWord(word) then
+				say = true
+			end
+			if Flight.step(dt, if say then word else nil) and ride.Ram then
+				-- (Going its Ram or more: what the body's about to meet, told to the server.)
+				local c, _, r = bodyOf()
+				if c and r then
+					Packs.crashStep(ride.Ram, c, r, "BrawlRide")
+				end
+			end
 		elseif fast then
 			word.speed, word.ramp, word.lean, word.thrust = ride.Boost, ride.BoostRamp, ride.BoostLean, true
 			Flight.step(dt, word)
@@ -446,6 +468,16 @@ function Rides.init(c: any)
 		return -- (BRAWL_RIDES is off, or there's no brawl in this build: nothing here)
 	end
 	Flight.init(ctx)
+	-- (Into things, RIDE_RAM: the packs' answer to a crash counts while a ride flies you, and
+	-- what a hit brought down lets you through while you're on one.)
+	for _, ride in R.Rides do
+		if ride.Ram then
+			Packs.crashFor(SPECS, function(): boolean
+				return R.on(player) ~= nil
+			end)
+			break
+		end
+	end
 	local hotbar = ctx.Hotbar
 	if hotbar and typeof(hotbar.addSwitch) == "function" then
 		for id, ride in R.Rides do
