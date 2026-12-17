@@ -612,9 +612,11 @@ function Clones.debug(d: { [string]: any })
 					table.insert(at, tostring(i) .. " " .. round(root.Position + C.offset(root.CFrame, i)))
 				end
 				line ..= string.format(
-					"\n  body at %s going %.0f studs/s · clones at: %s",
+					"\n  body at %s going %.0f studs/s · clones %s: %s",
 					round(root.Position),
 					root.AssemblyLinearVelocity.Magnitude,
+					-- (Away while the wearer's down or sat in something: no bodies, no shots.)
+					if C.out(p) then "at" else "away, their places would be",
 					table.concat(at, " · ")
 				)
 			end
