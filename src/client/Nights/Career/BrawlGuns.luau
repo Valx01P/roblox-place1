@@ -47,6 +47,7 @@ local AWAY = CFrame.new(0, 30000, 0) -- where a pooled part waits between uses
 local LATE = 0.6 -- seconds past its time a shell or an orb is kept for the server's word, then dropped
 local QUIET = 0.2 -- seconds after a napalm minigun's last tick that its roar stops and its barrels slow
 local SPIN = 30 -- radians a second its barrels turn at, firing
+local NOVA_CLEAR, NOVA_CLEAR_MINE = 3, 10 -- studs from a nova's middle that its bolts are first drawn: anybody's, yours
 local NEON = Enum.Material.Neon
 local C = BG.Colors
 local ROW: { [string]: any } = BG.Row
@@ -54,7 +55,7 @@ local ROW: { [string]: any } = BG.Row
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
 local CAPS: { [string]: number } = {
 	tracer = 128, -- the scatter gun's rounds in the air
-	bolt = 200, -- the nova's
+	bolt = 320, -- the nova's
 	ember = 72, -- the napalm minigun's
 	shell = 20,
 	orb = 40,
@@ -194,25 +195,27 @@ local function flames(a: Attachment, size: number, rate: number, wide: number): 
 	})
 end
 
+local FLASH_MINE, FLASH_THEIRS = fade(0.42, 0), fade(1.4, 0) -- (a muzzle's flash: yours, anybody else's)
+
 -- The pooled things: made when there's none free, up to CAPS of each. (One with a trail is a
 -- table with its `part` and `trail`; a bare streak is the part itself.)
 local MAKE: { [string]: (s: any) -> any } = {}
 
 function MAKE.tracer(s: any): any
-	local p = newPart("Tracer", Vector3.new(0.16, 0.16, 8), C.Tracer, NEON)
+	local p = newPart("Tracer", Vector3.new(0.22, 0.22, 8), C.Tracer, NEON)
 	p.Parent = s.folder
 	return p
 end
 
 function MAKE.bolt(s: any): any
-	local p = newPart("Bolt", Vector3.new(0.3, 0.3, 5), C.Nova, NEON)
+	local p = newPart("Bolt", Vector3.new(0.3, 0.3, 5), C.NovaGlow:Lerp(C.Nova, 0.3), NEON)
 	p.Parent = s.folder
 	return p
 end
 
 function MAKE.ember(s: any): any
-	local p = newPart("Ember", Vector3.new(0.36, 0.36, 3.2), C.Napalm, NEON)
-	local t = trail(p, 0.3, 0.16, blend(C.NapalmCore, C.Napalm, C.NapalmDeep))
+	local p = newPart("Ember", Vector3.new(0.46, 0.46, 3.2), C.Napalm:Lerp(C.NapalmDeep, 0.35), NEON)
+	local t = trail(p, 0.4, 0.14, blend(C.Napalm, C.NapalmDeep))
 	p.Parent = s.folder
 	return { part = p, trail = t }
 end
@@ -801,7 +804,10 @@ local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, shooter: an
 	-- (An attachment's emitter throws along its +Y: turned down the barrel.)
 	r.att.WorldCFrame = (facing(dir) + at) * CFrame.Angles(-math.pi / 2, 0, 0)
 	r.flash.Color = ColorSequence.new(color)
-	r.flash:Emit(n)
+	-- (Your own is a couple of studs from your eye: small, or it hides who you're aiming at.)
+	local mine = shooter == player
+	r.flash.Size = if mine then FLASH_MINE else FLASH_THEIRS
+	r.flash:Emit(if mine then math.min(n, 3) else n)
 	flash(s, at, color, range, bright, life)
 end
 
@@ -1106,11 +1112,17 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 		return
 	end
 	local s = state()
-	if shooter ~= player then
+	-- (Your own leaves from the middle of you, where your eye is: its bolts are first drawn well
+	-- clear of your head and it has no shell of light, or every nova would white out your view.)
+	local mine = shooter == player
+	local clear = if mine then NOVA_CLEAR_MINE else NOVA_CLEAR
+	if mine then
+		flash(s, centre, C.NovaGlow, 20, 2, 0.2)
+	else
 		shotFx(s, row.Id, centre, Vector3.yAxis, shooter)
+		ball(s, centre, C.NovaGlow, 1, 11, 0.3)
+		flash(s, centre, C.NovaGlow, 32, 5, 0.25)
 	end
-	ball(s, centre, C.NovaGlow, 1, 11, 0.3)
-	flash(s, centre, C.NovaGlow, 32, 5, 0.25)
 	local lines = spheres[n]
 	if not lines then
 		lines = BG.sphere(n)
@@ -1122,14 +1134,15 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 	end
 	for i = 1, n do
 		local len = buffer.readu8(lens, i - 1) / 2
-		if len > 3 then
+		if len > clear + 2 then
 			-- (One that stopped on a wall sparks there: ten of them at the most.)
 			local land = nil
 			if len < row.Reach - 1 and sparks < 10 then
 				sparks += 1
 				land = wall
 			end
-			if not streak(s, "bolt", centre, turn:VectorToWorldSpace(lines[i]), len, row.Speed, 5, land) then
+			local dir = turn:VectorToWorldSpace(lines[i])
+			if not streak(s, "bolt", centre + dir * clear, dir, len - clear, row.Speed, 5, land) then
 				break
 			end
 		end

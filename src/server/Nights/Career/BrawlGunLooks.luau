@@ -4,9 +4,10 @@
 -- the gun's own frame (the grip at the origin, the barrel along -Z, up +Y: server/Gun's), every
 -- part welded to its "Grip". Each carries its weapon's colour (Shared's Colors).
 --   the flak cannon     a fat barrel in an olive jacket with a hazard band, a slotted brake, a
---                       box of red-tipped shells on top
+--                       box of red-tipped shells slung on its left
 --   the scatter gun     seven thin barrels in two brass clamps, a brass drum under it, a green
---                       feed light
+--                       feed light down its left
+-- (Nothing stands on top of one: held to the eye, that's between you and who you're aiming at.)
 --   the nova            a rod in three coils to a violet orb with four prongs round it
 --   the seeker          two rails with a cyan orb riding between them
 --   the napalm minigun  six barrels round a spindle that turn (a Motor6D, Shared's Spin: the
@@ -143,9 +144,11 @@ function BUILD.BrawlFlak(piece: Piece): (Part, Vector3)
 	piece("Brake", Vector3.new(0.34, 0.46, 0.46), CFrame.new(0, bore, -2.3) * ALONG, DARK, METAL, CYL)
 	piece("BrakeSlot", Vector3.new(0.5, 0.07, 0.12), CFrame.new(0, bore, -2.3), BLACK, SMOOTH)
 	piece("Bore", Vector3.new(0.03, 0.22, 0.22), CFrame.new(0, bore, -2.47) * ALONG, BLACK, SMOOTH, CYL)
-	piece("ShellBox", Vector3.new(0.22, 0.3, 0.52), CFrame.new(0, 0.54, -0.3), OLIVE_DARK, METAL)
+	-- (Slung low on the left: anything on top of a gun stands between your eye and who you're
+	-- aiming at.)
+	piece("ShellBox", Vector3.new(0.16, 0.24, 0.46), CFrame.new(-0.2, 0.18, -0.3), OLIVE_DARK, METAL)
 	for i = 1, 3 do
-		piece("Shell", Vector3.new(0.13, 0.13, 0.13), CFrame.new(0, 0.71, -0.62 + i * 0.16), C.Flak, NEON, BALL)
+		piece("Shell", Vector3.new(0.1, 0.1, 0.1), CFrame.new(-0.2, 0.32, -0.58 + i * 0.14), C.Flak, NEON, BALL)
 	end
 	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.06, -1.0), BLACK, SMOOTH)
 	return handle, Vector3.new(0, bore, -2.5)
@@ -172,7 +175,7 @@ function BUILD.BrawlScatter(piece: Piece): (Part, Vector3)
 	piece("ClampA", Vector3.new(0.09, 0.42, 0.42), CFrame.new(0, bore, -0.86) * ALONG, BRASS, METAL, CYL)
 	piece("ClampB", Vector3.new(0.09, 0.42, 0.42), CFrame.new(0, bore, -1.7) * ALONG, BRASS, METAL, CYL)
 	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.08, -1.25), BLACK, SMOOTH)
-	piece("Feed", Vector3.new(0.26, 0.05, 0.3), CFrame.new(0, 0.37, -0.3), C.Tracer, NEON)
+	piece("Feed", Vector3.new(0.04, 0.05, 0.3), CFrame.new(-0.13, 0.28, -0.3), C.Tracer, NEON)
 	piece("Sight", Vector3.new(0.05, 0.12, 0.05), CFrame.new(0, 0.5, -1.7), C.Tracer, NEON)
 	return handle, Vector3.new(0, bore, -1.98)
 end
@@ -225,8 +228,8 @@ function BUILD.BrawlSeeker(piece: Piece): (Part, Vector3)
 	end
 	local orb = piece("Orb", Vector3.new(0.22, 0.22, 0.22), CFrame.new(0, bore, -1.15), C.Seeker, NEON, BALL)
 	glow(orb, C.Seeker, 7)
-	piece("Cell", Vector3.new(0.4, 0.2, 0.2), CFrame.new(0, 0.44, -0.2) * ALONG, C.Seeker, NEON, CYL)
-	piece("CellCap", Vector3.new(0.5, 0.16, 0.16), CFrame.new(0, 0.44, -0.2) * ALONG, DARK, METAL, CYL)
+	piece("Cell", Vector3.new(0.34, 0.13, 0.13), CFrame.new(-0.17, 0.24, -0.2) * ALONG, C.Seeker, NEON, CYL)
+	piece("CellCap", Vector3.new(0.42, 0.1, 0.1), CFrame.new(-0.17, 0.24, -0.2) * ALONG, DARK, METAL, CYL)
 	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.06, -0.95), BLACK, SMOOTH)
 	return handle, Vector3.new(0, bore, -2.15)
 end

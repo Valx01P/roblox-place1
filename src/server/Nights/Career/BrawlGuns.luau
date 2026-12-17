@@ -1017,14 +1017,14 @@ local function debugTrial(player: Player, head: BasePart, words: { string }): st
 	local side = look:Cross(Vector3.yAxis).Unit
 	local centre = head.Position + look * dist + Vector3.new(0, up, 0)
 	local half = 45 -- studs either side of dead ahead that they fly to
-	local full = 1e7
 	storm += 1
 	local mine = storm
 	lastTrial = "running"
 	task.spawn(function()
-		local was = { h.MaxHealth, h.Health }
-		h.MaxHealth = full
-		h.Health = full
+		-- (What lands is counted off their health every frame and given straight back, so they
+		-- never fall: Career/Brawl holds a fighter's MaxHealth to its own, so it can't be raised.)
+		local took = 0
+		h.Health = h.MaxHealth
 		local t0 = os.clock()
 		local last = t0
 		local x, way = -half, 1
@@ -1033,6 +1033,10 @@ local function debugTrial(player: Player, head: BasePart, words: { string }): st
 		local tail = (row.Life or 0.6) + 0.4 -- (what's in the air when the firing stops still lands)
 		while storm == mine and os.clock() - t0 < secs + tail and target.model.Parent and brawl() do
 			local now = os.clock()
+			if h.Health < h.MaxHealth then
+				took += h.MaxHealth - h.Health
+				h.Health = h.MaxHealth
+			end
 			x += way * speed * (now - last)
 			last = now
 			if x > half then
@@ -1056,9 +1060,10 @@ local function debugTrial(player: Player, head: BasePart, words: { string }): st
 			end
 			RunService.Heartbeat:Wait()
 		end
-		local took = full - h.Health
-		h.MaxHealth = was[1]
-		h.Health = was[2]
+		if h.Health < h.MaxHealth then
+			took += h.MaxHealth - h.Health
+			h.Health = h.MaxHealth
+		end
 		lastTrial = {
 			Gun = row.Id,
 			Studs = dist,
