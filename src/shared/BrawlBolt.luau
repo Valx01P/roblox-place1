@@ -12,6 +12,15 @@
 -- the server part not listed (Server.Nights.Career's PARTS) and the client part inert.
 local BRAWL_BOLT = true
 
+-- 2026-12-17, the owner, of the brawl's new guns: "also the fire rate of all those new weapons
+-- should be much higher", "like the brawl mode weapons i mean". Three times the bolts: one
+-- every 0.12 s with the button held, where it was one every 0.35. What a bolt takes off a
+-- rival is as it was, so the gun does three times its harm a second. A bolt is seen for less
+-- (Life below) and isn't struck a second time along a new path: the next bolt is its flicker,
+-- so no more lightning is lit at once than was, and its thunder is heard no more often than it
+-- was. `false`: 0.35 again, with the bolt's old life, its second strike and a thunder each.
+local BOLT_RATE = true
+
 -- Where it lives (as the brawl's other guns, Shared.CareerBrawlGuns: the same shape, apart):
 --   • The row below, as Config.Guns'. Shared.Config adds it to Config.Guns, Config.Items and the
 --     end of Config.ItemOrder, and NOT to Config.Gear: never sold, saved, handed to a tester or
@@ -97,7 +106,8 @@ local ROW = {
 	Only = "Career",
 	Unlimited = true,
 	Auto = true,
-	Cooldown = 0.35, -- seconds between two bolts, held down: nearly three a second
+	-- Seconds between two bolts, held down: eight a second with BOLT_RATE, nearly three without.
+	Cooldown = if BOLT_RATE then 0.12 else 0.35,
 	Range = TREE.Reach, -- (client/Gun aims the over-the-shoulder view this far)
 	Damage = 1, -- (a row's fields the game's guns all have: nothing of this gun reads them)
 	HeadDamage = 1,
@@ -325,6 +335,11 @@ return {
 	Row = if BRAWL_BOLT then ROW else nil,
 	Rows = if BRAWL_BOLT then { ROW } else {},
 	Hit = HIT,
+	-- BOLT_RATE's, for client Career/BrawlBolt: whether it's on, the seconds a bolt is seen, and
+	-- how far into that it's struck again along a new path (not at all at the fast pace).
+	Fast = BOLT_RATE,
+	Life = if BOLT_RATE then 0.1 else 0.26,
+	Again = if BOLT_RATE then nil else 0.11,
 	Tree = TREE,
 	Colors = COLORS,
 	Event = "BrawlBolt", -- (Net.Event's kind: everything the server tells the clients about it)

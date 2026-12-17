@@ -41,8 +41,11 @@ local BrawlBolt = {}
 local FOLDER = "BrawlBoltFx"
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 local AWAY = CFrame.new(0, 30000, 0) -- where a pooled piece waits between bolts
-local LIFE = 0.26 -- seconds a bolt is seen...
-local AGAIN = 0.11 -- ...and how far into that it's struck again along a new path
+-- (Shared's BOLT_RATE: three times the bolts, each seen for less and none struck twice, the
+-- cracks quieter and a thunder no more often than the slower gun's.)
+local FAST: boolean = Bolt.Fast == true
+local LIFE: number = Bolt.Life or 0.26 -- seconds a bolt is seen...
+local AGAIN: number? = Bolt.Again -- ...and how far into that it's struck again along a new path (nil: it isn't)
 local LAP = 0.9 -- of a piece's length from one corner to the next: each laps over the last a little
 local SWAY = 0.2 -- of a piece's length that a corner sits off the straight stretch, at the most...
 local SWAY_MOST = 3.5 -- ...and never more than these studs (under the server's Touch)
@@ -53,7 +56,8 @@ local C = Bolt.Colors
 -- or from your eye, whichever is more), the core `core` studs thick in a glow `glow` wide, `cap`
 -- of them at once, `near` in the deeper green. (A bolt with the whole sky to itself is some 470
 -- pieces, two thirds of them the two longest; one that strikes the ground in front of you is
--- about 230. A bolt is out before its owner's next, so the caps are several fighters' at once.)
+-- about 230. A fighter has one bolt lit, two for a moment at BOLT_RATE's pace, so the caps are
+-- several fighters' at once.)
 local PIECES = {
 	{ len = 4, to = 14, core = 0.12, glow = 0.55, cap = 160, near = true },
 	{ len = 8, to = 60, core = 0.3, glow = 1.3, cap = 220, near = true },
@@ -71,11 +75,28 @@ local LIGHTS = 6 -- flashes lit at once
 local ENDS = 8 -- branches of one bolt that spark where they struck the world
 local FORKS = 6 -- ...and forks of one that spark where they split
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
--- the clip's first seconds only, how far it carries.
+-- the clip's first seconds only, how far it carries, and `gap`: the least seconds between two
+-- of it heard here.
 local VOICES: { [string]: any } = {
-	Crack = { sound = "TeslaCrack", n = 3, volume = 0.34, low = 0.55, high = 0.7, far = 420 },
-	Snap = { sound = "TeslaCrack", n = 3, volume = 0.22, low = 1.5, high = 1.9, far = 300 },
-	Thunder = { sound = "Thunder", n = 3, volume = 0.26, low = 1.5, high = 1.9, cut = 2.6, far = 900 },
+	Crack = {
+		sound = "TeslaCrack",
+		n = 3,
+		volume = if FAST then 0.24 else 0.34,
+		low = 0.55,
+		high = 0.7,
+		far = 420,
+	},
+	Snap = { sound = "TeslaCrack", n = 3, volume = if FAST then 0.16 else 0.22, low = 1.5, high = 1.9, far = 300 },
+	Thunder = {
+		sound = "Thunder",
+		n = 3,
+		volume = 0.26,
+		low = 1.5,
+		high = 1.9,
+		cut = 2.6,
+		far = 900,
+		gap = if FAST then 0.33 else nil,
+	},
 }
 
 local player = Players.LocalPlayer
@@ -303,8 +324,15 @@ local function sound(s: any, name: string, at: Vector3)
 	local def = VOICES[name]
 	local v = s.voices[name]
 	if not v then
-		v = { list = {}, at = 0 }
+		v = { list = {}, at = 0, last = 0 }
 		s.voices[name] = v
+	end
+	if def.gap then
+		local now = os.clock()
+		if now - v.last < def.gap then
+			return
+		end
+		v.last = now
 	end
 	v.at = v.at % def.n + 1
 	local voice = v.list[v.at]
@@ -503,7 +531,7 @@ function step()
 			end
 			bolts[i] = bolts[#bolts]
 			bolts[#bolts] = nil
-		elseif age >= AGAIN and not b.again then
+		elseif AGAIN and age >= AGAIN and not b.again then
 			-- (The same bolt along a new path: lightning's flicker.)
 			b.again = true
 			local t = os.clock()
