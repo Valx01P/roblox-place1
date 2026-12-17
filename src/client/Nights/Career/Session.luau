@@ -43,7 +43,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
-local Heat = require(script.Parent.Heat)
+local Corner = require(script.Parent.Parent.Parent.UI.Corner)
 local StorePics = require(script.Parent.StorePics)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
@@ -3285,10 +3285,8 @@ function Session.init(c)
 			-- (Clear of the gauges that take the same corner while you ride, drive or fly, as the
 			-- music's chip beside it is: Career/Heat's cornerRaise. The chip was under them.)
 			if menuChip.Visible and not Theme.isTouch() then
-				local raise = Heat.cornerRaise()
-				menuChip.Position = if raise > 0
-					then UDim2.new(1, -24 - CHIP_W - 8, 1, -raise)
-					else UDim2.new(1, -18 - CHIP_W - 8, 1, -14)
+				-- (...or beside the minimap, when that's in this corner: UI/Corner has all of it.)
+				menuChip.Position = Corner.chip(2)
 			end
 			if openPanel == menuPanel then
 				-- (the menu is anyone's, on their feet or not: it shuts with what it's for)

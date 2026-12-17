@@ -19,7 +19,9 @@
 --     CareerDropBoxes, server Career/DropBoxes: written when they go up, gone when they do). The
 --     big map shows them all, and DROP BOX in its key; the minimap those in its reach and,
 --     when none is, the nearest one held at its edge on the side it lies.
---   • The minimap (Config.MiniMap): the screen's top left corner, under Roblox's own buttons
+--   • The minimap (Config.MiniMap): the screen's bottom right corner on a keyboard-and-mouse
+--     screen (Config.MiniMapCorner, 2026-12-17: client UI/Corner has where, and what's beside
+--     it); with that off, or on a touch screen, the top left corner, under Roblox's own buttons
 --     (in a town brawl under its board, or beside it on a small screen). North is at the top and
 --     you're in the middle; RADIUS studs each way (BASE_RADIUS at base camp, whose yard is
 --     small). A mark further off than that is held at the map's edge, smaller, on the side it
@@ -43,6 +45,7 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Crew = require(script.Parent.Crew)
+local Corner = require(script.Parent.Parent.Parent.UI.Corner)
 local Cutscene = require(script.Parent.Parent.Parent.Cutscene)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
@@ -952,7 +955,8 @@ function Map.init()
 		end)
 	end
 
-	-- The minimap's place and size: under a brawl's board (beside it on a short screen).
+	-- The minimap's place and size: the bottom right corner (Config.MiniMapCorner: UI/Corner
+	-- says where), or the top left one, under a brawl's board (beside it on a short screen).
 	local function placeMini()
 		local panel, scale = mini, miniScale
 		local cam = workspace.CurrentCamera
@@ -962,6 +966,12 @@ function Map.init()
 		local vh = cam.ViewportSize.Y
 		local k = if vh < 560 then 0.72 elseif vh < 760 then 0.86 else 1
 		scale.Scale = k
+		if Corner.on() then
+			panel.AnchorPoint = Vector2.new(1, 1)
+			panel.Position = Corner.mini()
+			return
+		end
+		panel.AnchorPoint = Vector2.zero
 		local x, y = MINI_AT.X, MINI_AT.Y
 		local board = brawlBoard()
 		if board then

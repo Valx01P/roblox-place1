@@ -206,6 +206,16 @@ Config.TruckMark = true
 -- about finding out is on it: no loot, nobody who lives, guards, patrols or hunts there.
 -- `false`: no minimap, the corner as it was.
 Config.MiniMap = true
+-- Where the minimap stands (2026-12-17, the owner: "move the minimap to the bottom right, move
+-- the p and n buttons to be to the left of it or somethin"). true: on a keyboard-and-mouse
+-- screen it's in the screen's bottom right corner, the MUSIC (N) and MENU (P) chips to its left
+-- (level with its top where a full hotbar leaves no room on its foot), over the speedometer or
+-- a pack's gauge while one shows, and the bag's column on that edge ends above it: client UI/Corner has who
+-- stands where. The list of keys takes the top left corner (under a brawl's board). A touch
+-- screen keeps it top left: its own buttons have that corner.
+-- `false`: top left again, under Roblox's own buttons (under or beside a brawl's board), the
+-- keys under it and the chips in the bottom right corner, exactly as it was.
+Config.MiniMapCorner = true
 -- The big map (client Career/Map): M (a pad's View button, a tap on the minimap; a MAP chip in
 -- its corner on a touch screen when the minimap's off) opens the same map large, in the middle
 -- of the screen, with the roads' names; the same again shuts it. You go on moving under it.

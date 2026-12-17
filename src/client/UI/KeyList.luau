@@ -320,6 +320,9 @@ function KeyList.init()
 				and panel:IsA("GuiObject")
 				and panel.Visible
 				and panel.AbsoluteSize.Y > 0
+				-- (Not one that stands across the screen: the minimap in the bottom right corner,
+				-- Config.MiniMapCorner. The list keeps under what's in its own corner.)
+				and panel.AbsolutePosition.X + inset.X < view.X / 2
 			then
 				bottom = math.max(bottom, panel.AbsolutePosition.Y + panel.AbsoluteSize.Y + inset.Y)
 				right = math.max(right, panel.AbsolutePosition.X + panel.AbsoluteSize.X + inset.X)

@@ -32,6 +32,7 @@ local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local CareerIcons = require(ReplicatedStorage.Shared.CareerIcons)
 local LootView = require(script.Parent.LootView)
 local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
+local Corner = require(script.Parent.Parent.Parent.UI.Corner)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
 local Bag = {}
@@ -59,6 +60,7 @@ local EDGE = 18 -- from the screen's right edge (the dollars' margin; touch: TOU
 local TOUCH_EDGE = 6 -- (right of the touch buttons: the jump button stops 50 short of the edge)
 local TOP = 108 -- under the dollars (UI/HUD, top right)
 local BOTTOM = 140 -- over the car's and the scooter's speedometer (bottom right)
+local CORNER_GAP = 10 -- over the minimap, when that's in the corner under the column (UI/Corner)
 local TOUCH_BOTTOM = 104 -- over the jump button
 local TIP_GAP = 8 -- between a slot and what it says
 local TAP_TIME = 3 -- seconds a touch's first tap stays armed (the second drops it)
@@ -322,7 +324,9 @@ local function place(size: number, filled: number, touch: boolean): (number, num
 		local cam = workspace.CurrentCamera
 		screen = if cam then cam.ViewportSize else Vector2.new(1280, 720)
 	end
-	local bottom = if touch then TOUCH_BOTTOM else BOTTOM
+	-- (The minimap in the corner under it, Config.MiniMapCorner, and whatever it's stacked with:
+	-- the column ends over that. UI/Corner's `top` is 0 with the minimap elsewhere.)
+	local bottom = if touch then TOUCH_BOTTOM else math.max(BOTTOM, Corner.top() + CORNER_GAP)
 	-- (a phone's short screen: at least the middle 45% of it, over the buttons' tops if need be)
 	local band = math.max(screen.Y - TOP - bottom, math.floor(screen.Y * 0.45))
 	local full, thin, s = fit(size, filled, band)
@@ -563,6 +567,19 @@ function Bag.init(ctx_: any)
 	end
 	-- (a window resized, a phone turned: the column fits again)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refresh)
+	-- (...and when what's in the corner under it grows or goes: the minimap showing, a gauge
+	-- coming up under it. Looked at twice a second; nothing's drawn unless it changed.)
+	task.spawn(function()
+		local last = Corner.top()
+		while true do
+			task.wait(0.5)
+			local top = Corner.top()
+			if top ~= last then
+				last = top
+				refresh()
+			end
+		end
+	end)
 	-- (the loot models arrive a moment after the night starts: draw them then)
 	ReplicatedStorage.ChildAdded:Connect(function(c)
 		if c.Name == "CareerLootModels" then
