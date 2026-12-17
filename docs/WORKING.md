@@ -149,8 +149,9 @@ Play:
   passive, and brings nobody, until attacked. Monsters lose interest when you are indoors,
   flying or busy with the police. Police and monsters fight each other. The teacher ("Murphy")
   is out of the game (2026-12-15): a realistic human figure "probably wouldn't pass a check".
-- The monster mask (2026-12-16, $2,000, worn like a pack): "all monsters are passive to you and
-  wont attack unless you attack first". The cultists are people and are not covered.
+- The monster mask (2026-12-16, cheap: $400 at the easy prices, worn like a pack): "all
+  monsters are passive to you and wont attack unless you attack first". The cultists are
+  people and are not covered.
 - The card skimmer is a perk, not an item (2026-12-16): "i dont like having that as an item
   ... if you have it unlocked you can crack credit cards". It has no hotbar square.
 - Police: accuracy never improves with the tier ("we dont want players to get killed too
@@ -159,16 +160,24 @@ Play:
 
 Money:
 
-- Prices are a grind on purpose, and the strongest items cost far more.
+- Prices are set for a player who makes about $2,000 a night (2026-12-17: "assuming peeps
+  will only like 2k a night, we dont want to torture them, like the pistol should only be 2k
+  now, the ak47, 5k", "an 80% price reducition for everything"). Every dollar price is a fifth
+  of what it was on 2026-12-16 (`Economy.PRICES_EASY` in `src/shared/Economy.luau`, laid over
+  the older tables): the pistol $2,000, the AK-47 $5,000, the dearest things $24,000. The
+  strongest items still cost the most. A new thing is priced on the 2026-12-16 scale in its
+  table there and comes out a fifth; `night career econ prices` lists every price.
 - What is bought is kept: weapons and gear are never sold, lost or dropped. "only loot should
   be droppable".
 - Ammo is bought, in generous boxes, ×1, ×10 or ×100.
-- The orbital strike (2026-12-15): the controller is $50,000, and a strike is cheap to call:
-  "make the orbital strike beacon cost like 2k instead of 10k each".
+- The orbital strike (2026-12-15): the controller costs as much as a minigun and a strike is
+  cheap to call ("make the orbital strike beacon cost like 2k instead of 10k each"): $10,000
+  and $400 a strike at the easy prices.
 - Every store item has a cash button and a Robux button. Enter buys with cash when there is
-  enough, otherwise it offers Robux. The Robux prices are 12, 24, 49, 99, 199 and 299
-  (2026-12-16): "instead of making the most expensive items in the game cost 399, make them
-  cost 299, and everything goes down a tier", "the lower prices encourage players to buy more".
+  enough, otherwise it offers Robux. The Robux prices are 12, 24, 49 and 99, and nothing
+  costs more, a big order of rounds included (2026-12-17: "max for anything 99 robux";
+  `Economy.ROBUX_TOP_99`). "the lower prices encourage players to buy more". Each price is one
+  Developer Product the owner makes; four are needed.
 - Hearts are lives, and the truck's mode gives them, to everyone, again on every job
   (2026-12-16): Easy 3, Medium 2, Hard 1. "you should have 3 hearts if on easy mode, each is a
   life if you die", "the 3 hearts in easy mode is per rural town, not the entire game". Nobody
@@ -176,8 +185,9 @@ Money:
 - Health is separate: it has its own bar on the HUD, is what a player buys more of ("you can
   buy more hp"), and "slowly recovers when not in combat, perks can upgrade its recovery
   speed" (2026-12-16): a bullet wound heals too, once the player has been let be.
-- A new player can afford a start (2026-12-16): the bat is $150 and the scooter $50, the $200
-  they begin with. "so they can buy a scooter and a bat".
+- A new player can afford a start (2026-12-16): "so they can buy a scooter and a bat" with
+  the $200 they begin with. At the easy prices the bat is $30 and the scooter $10, so the
+  $200 buys the first tools as well.
 - Out of hearts, a player can pay to get back up, in cash or Robux; the fee doubles with each
   paid revive in a job.
 - Going down never empties the loot bag, and neither does being taken by the cultists
@@ -243,14 +253,16 @@ Money:
 - A boost shows on the thing itself (2026-12-17: "some effect for the broom or carpet, like
   how the jetpack actually has its rockets turn on"): something lights for everyone, and the
   rider sees it too, in first person as well.
-- The view key has a third stop in a town brawl, the cinematic view (2026-12-17: "we can see
+- The view key has a third stop, the cinematic view (2026-12-17: "we can see
   ourselves from a distance shooting at an angle, so we can see the lasers we're shooting",
   "like the one we use to go into third person, it has to toggle thru this mode as well"):
   first person, third person, cinematic. `src/client/CineView.luau` holds its switch
-  (`CINEMATIC_VIEW`), the lens's numbers and `CINEMATIC_ANYWHERE`, which offers it outside a
-  brawl. Underneath it the game's own camera is the over-the-shoulder one and is never drawn,
-  so aiming and what a click sends are third person's. A gun's own-eye look (a small flash,
-  no bulb) asks `Avatar.isCinematic()` and draws whole in that view.
+  (`CINEMATIC_VIEW`), the lens's numbers and `CINEMATIC_ANYWHERE`, on since the same day
+  ("cinematic view should also be allowed in the regular heist mode"): the key stops on it
+  wherever it works, not only in a brawl. Underneath it the game's own camera is the
+  over-the-shoulder one and is never drawn, so aiming and what a click sends are third
+  person's. A gun's own-eye look (a small flash, no bulb) asks `Avatar.isCinematic()` and
+  draws whole in that view.
 
 Limits on content:
 

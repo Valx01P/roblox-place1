@@ -8686,3 +8686,67 @@ switch.
     lens instead of the camera for that frame (`CineView.back()` is there for one).
   - Not tried: aiming with a real mouse (the bridge turns the view by keys and by writing
     the camera), walking, the dodge roll, by ear, a gamepad, a second player.
+- **2026-12-17. The cinematic view is offered in a heist too (`CINEMATIC_ANYWHERE`).** The
+  owner: "cinematic view should also be allowed in the regular heist mode". The switch in
+  `src/client/CineView.luau` is on: the view key stops on the cinematic view wherever it
+  works (a heist, base camp, the lobby, a town brawl), and the key list reads "1st / 3rd /
+  cinematic" everywhere. Indoors the lens is pulled in by every wall, as close as 2.2 studs.
+  - Found by the lead in that test and fixed: standing behind the truck with the lens over
+    its cargo box, the lens was raised through the box's roof and showed the roof with the
+    player hidden under its edge. The ray that keeps the lens off what is under it began a
+    stud above the lens, so it found the roof the lens was under. It begins at the lens now,
+    and a raised lens that would have something solid between it and the player is not
+    raised.
+  - Seen by the lead: in a heist three presses went first, third, cinematic and a fourth
+    back to first; from the lens, me beside the truck and the drop-off bay; with the AK-47 in
+    hand the line and the ring down the street; after the fix, in the same spot, the lens
+    under the box's roof looking out of its open back at me, with head, waist and feet all in
+    its sight. Console clean.
+  - Known and left: with something big close on your right the view is a close one or looks
+    out of a doorway; the lens does not change sides. The guns of a heist (the AK-47's
+    streaks, the arsenal's shots) were not gone through for their own-eye looks as the
+    brawl's were. Not tried: indoors, a prompt worked from this view, a creature's grab or a
+    hiding place while in it (each takes the over-the-shoulder view away, by the code).
+- **2026-12-17. Every price is a fifth, and nothing costs more than 99 Robux (`PRICES_EASY`,
+  `ROBUX_TOP_99`).** The owner: "make the prices more reasonable in the regular game for
+  everything, assuming peeps will only like 2k a night, we dont want to torture them, like the
+  pistol should only be 2k now, the ak47, 5k, and so on, just bring prices down a lot more,
+  and robux prices for them all as well", then "update all the prices and in-game dollar
+  costs accordingly based on the scaling i established for the ak47 and pistol, so like an
+  80% price reducition for everything i guess". Of the Robux: "max price for anything, 99
+  robux, except if they buy like a huge quantity of bullets", then "nah, 299 even for the max
+  bullets tbh", and last "nah, nvm, max for anything 99 robux". Both switches are in
+  `src/shared/Economy.luau`, laid over the older tables, one commit.
+  - Dollars: every price is 0.2 of what it was on 2026-12-16, rounded to the nearest $100
+    from $1,000, $10 from $100 and $5 under that. Guns: pistol 2,000; AK-47 5,000; electric
+    lance 6,000; flamethrower and minigun 10,000; prism laser and plasma caster 12,000;
+    napalm launcher, laser rifle and tesla gun 14,000; rocket launcher and laser minigun
+    18,000; plasma bomb launcher 20,000; fire staff 24,000. Gear: flashlight and scooter 10;
+    zip ties 20; bat 30; smoke bombs and medkit 60; crowbar 80; grenades 90; molotovs 100;
+    lockpick 120; window cutter 140; skimmer and monster mask 400; blowtorch 500; plasma
+    grenades 800; nitrogen 1,000; axe 1,600; pure oxygen 3,000; spell book 8,000; helicopter
+    backpack 16,000; nitro sneakers 20,000; jetpack 24,000. Gun light 100, super flashlight
+    240. The upgrades' levels a fifth each (Speed 80 to 4,800, Bag 60 to 1,800, Armor 200 to
+    3,000, the drop boxes 1,200). The orbital strike's controller 10,000 and a strike 400.
+    The revive fee 1,000, doubling. A box of rounds is 1% of its gun's price as before, so a
+    fifth as well (the pistol's 84 rounds $20).
+  - Not changed, the lead's reading: what a job pays, and the $200 a new player starts with
+    (they are not prices). So the $200 now buys the bat, the scooter, a crowbar and zip ties.
+  - Robux: four prices, 12, 24, 49 and 99. Each thing is two steps under where it was
+    (299 to 99, 199 to 49, 99 to 24, and 49, 24 and 12 to 12), read from the new dollar
+    prices: $20,000 and over is 99, $16,000 is 49, $12,000 is 24, the rest 12. At 99: the
+    fire staff, the plasma bomb launcher, the jetpack, the nitro sneakers, and the three
+    biggest orders of rounds (the staff's, the plasma bomb's, a hundred orbital strikes). At
+    49: the rocket launcher, the laser minigun, the helicopter backpack. At 24: the five
+    $12,000 and $14,000 guns. Everything else 12. Only four Developer Products are needed
+    now (12, 24, 49, 99); they are still the owner's to make.
+  - Seen by the lead: `night career econ prices` in a running game lists every price above;
+    `econ "robux prices"` counts 113 things at 12, 10 at 24, 5 at 49, 7 at 99 and none over,
+    "every price has a row". As a regular new player with $200 at the truck's computer: the
+    scooter $10, zip ties $20, the bat $30 with a "12 ROBUX" button beside it, smoke bombs
+    $60; Enter on the bat, "Order placed · Bat", the balance $170; the weapons list reads gun
+    light $100, super flashlight $240, 9mm Pistol $2,000, AK-47 $5,000, electric lance
+    $6,000. Console clean.
+  - Not tried: a Robux purchase (no product exists yet), a revive paid at the new fee, an
+    order of rounds. The packs of cash for Robux (`Config.CoinPacks`, offered nowhere since
+    each thing has its own Robux button) are as they were.
