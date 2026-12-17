@@ -505,8 +505,9 @@ local function countHoles()
 	end
 end
 
--- A hole in `on` at `at`, flat on the face the round came in by.
-local function hole(on: any, at: Vector3, normal: any)
+-- A hole in `on` at `at`, flat on the face the round came in by (`scale` times a round's: what
+-- a cheeseburger leaves, client Career/BrawlBurger).
+local function hole(on: any, at: Vector3, normal: any, scale: number?)
 	if
 		typeof(on) ~= "Instance"
 		or not on:IsA("BasePart")
@@ -544,7 +545,7 @@ local function hole(on: any, at: Vector3, normal: any)
 		h = table.remove(spareHoles)
 	end
 	local use: Hole = if h and h.part.Parent then h else newHole()
-	local size = HOLE_SIZE * (0.8 + math.random() * 0.4)
+	local size = HOLE_SIZE * (scale or 1) * (0.8 + math.random() * 0.4)
 	local up = if math.abs(n.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis
 	local cf = CFrame.lookAt(at + n * 0.03, at + n * 1.03, up) * CFrame.Angles(0, 0, math.random() * math.pi * 2)
 	local c = on.Color
@@ -561,6 +562,8 @@ local function hole(on: any, at: Vector3, normal: any)
 	table.insert(holes, use)
 	countHoles()
 end
+
+Gun.hole = hole -- (client Career/BrawlBurger: where a burger lands, the mark a round leaves)
 
 -- Every frame: a hole whose time's up fades and is put away; one whose surface has gone, at once.
 local function tickHoles()

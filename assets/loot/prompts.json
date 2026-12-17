@@ -668,6 +668,15 @@
 				0,
 				0
 			]
+		},
+		"Cheeseburger": {
+			"prompt": "A cheeseburger that is a wide, squat stack: a broad golden bun with sesame seeds, one thick dark brown char-grilled beef patty, a bright yellow slice of melted cheese draped over the patty with all four corners hanging down, a ruffle of green lettuce and a slice of red tomato, on a flat bottom bun. No wrapper, no plate, no toothpick.",
+			"size": [
+				1.6,
+				1.2,
+				1.6
+			],
+			"tris": 1200
 		}
 	}
 }

@@ -125,6 +125,14 @@ two cups; the body, the lens barrel and the grip) and small true details up clos
 seams, the lens rings, the dials). A code build meets it with the same two things: a silhouette
 no box has, and the details a hand would find on the real thing (keys, ports, hinges, lenses).
 
+One template in the store's `Loot` folder is not loot: `Cheeseburger` (2026-12-17, 1,200
+triangles, its prompt in `assets/loot/prompts.json` with the rest). It is what the town brawl's
+cheeseburger gun throws (`Shared.BrawlBurger`, server `Career/BrawlBurgerLook`): no pack lists
+it, so it never turns up in a house. It was made here because this is the game's one way of
+making a mesh. Three were rolled and the widest kept; the store went from 4,122 descendants to
+4,124, and the store as it was before is
+`backup/creatorstore/CreatorStore.before-loot-20261217-1144.rbxm`.
+
 The safes that stand in buildings are `Career/SafeLook` (below). A model keeps the contract in
 `Career/Loot`'s header whichever way it is made: `LootLooks.build(id)` returns the model with
 its base centre on its pivot, front -Z, and the part to be its Handle; `Loot` welds it, hangs
