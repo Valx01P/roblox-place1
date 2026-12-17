@@ -11,7 +11,9 @@
 --     else who walks in; never the crew);
 --   • the shell burning for a minute, then a black husk, there for the rest of the night;
 --   • the riders alight as they're thrown (the dead burn on, charred after a few seconds);
---   • whatever was in the trunk thrown out round it (Storage.spillCar, when it's there).
+--   • whatever was in the trunk thrown out round it (Storage.spillCar, when it's there). Not the
+--     crew's own car's on a job (2026-12-16, Shared.CareerHaul's CAR_COMES_BACK): that trunk is
+--     kept shut and moved into the new car Career/Layby stands by the truck (Layby.carLost).
 -- Players' weapons blow it too (FreeCar.weaponHit: past its hp, or at once on a dead engine; only
 -- crashes ever just kill the engine). From here: a grenade's blast (or another car going up)
 -- close by (Grenades.onExplode: inside BlastNear it goes up, out to BlastFar it's hurt; a beat after
@@ -184,8 +186,16 @@ local function onExplode(car: any, at: Vector3, _speed: number, riders: { Player
 			end)
 		end
 	end
+	-- (2026-12-16, Shared.CareerHaul's CAR_COMES_BACK: the crew's own car keeps its trunk shut on
+	-- what's in it, and Career/Layby stands a new one by the truck with all of it. True: it has.)
+	local Layby = sibling("Layby")
+	local kept = false
+	if Layby and typeof(Layby.carLost) == "function" then
+		local ok, res = pcall(Layby.carLost, car, at)
+		kept = ok and res == true
+	end
 	local Storage = sibling("Storage")
-	if Storage and typeof(Storage.spillCar) == "function" then
+	if not kept and Storage and typeof(Storage.spillCar) == "function" then
 		pcall(Storage.spillCar, model, at)
 	end
 	Net.Event:FireAllClients("Sfx", "CareerCarDoor", at, { Volume = 1, PlaybackSpeed = 0.5 }) -- (the doors blown off)

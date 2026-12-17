@@ -67,6 +67,12 @@
 --     clearHeist: clearBags) pass it by, and the mark goes when the phase is "Base" again. A
 --     session's end or start empties every bag, marked or not.
 --
+--   • 2026-12-16 (Shared.CareerHaul's CAR_COMES_BACK, where the owner's words are): the crew's
+--     car gone up, Career/Layby has its trunk sealed where spillCar would have thrown it out
+--     (Storage.sealTrunk: nothing in, nothing out, no prompts, passed by the drop-off bay), and
+--     moves it into the new car's trunk when that stands by the truck (Storage.moveTrunk: the
+--     same entries, the wreck left with no trunk at all).
+--
 -- A model may carry a BasePart named "CareerTrunk" (car) / "CareerBack" or "LoadZone" (truck: Base's
 -- cargo box) as the volume, and the truck a "BackPrompt" part where its prompts sit. Otherwise it's
 -- worked out from the model: the car's rear third (front = its root's -Z), the truck's rear 60%
@@ -127,6 +133,7 @@ type Box = {
 	prompts: { ProximityPrompt },
 	anchor: BasePart?, -- (made here, the truck's)
 	conns: { RBXScriptConnection },
+	sealed: boolean?, -- (Storage.sealTrunk: a burning wreck's trunk, shut on what's in it)
 }
 
 local K: any = nil
@@ -1280,7 +1287,7 @@ local function mirrorBox(box: Box)
 		p.ObjectText = text
 	end
 	if box.kind == "car" and box.prompts[2] then
-		box.prompts[2].Enabled = heist() and n > 0
+		box.prompts[2].Enabled = heist() and n > 0 and not box.sealed
 	end
 end
 
@@ -1306,7 +1313,7 @@ local function boxPrompt(
 end
 
 local function refreshPhase(box: Box)
-	local on = heist()
+	local on = heist() and not box.sealed
 	for i, p in box.prompts do
 		p:SetAttribute("On", on)
 		-- (the bag prompts' Enabled is each client's: On + something in your bag. "Unload car" is
@@ -1487,7 +1494,7 @@ local function handsFull(player: Player): boolean
 end
 
 function Storage.loadBag(player: Player, box: any)
-	if not heist() or not canUse(player) or handsFull(player) then
+	if not heist() or box.sealed or not canUse(player) or handsFull(player) then
 		return
 	end
 	local b = Storage.bagOf(player)
@@ -1507,7 +1514,7 @@ function Storage.loadBag(player: Player, box: any)
 end
 
 function Storage.takeOut(player: Player, box: any)
-	if not heist() or not canUse(player) or #box.items == 0 or handsFull(player) then
+	if not heist() or box.sealed or not canUse(player) or #box.items == 0 or handsFull(player) then
 		return
 	end
 	local e = box.items[#box.items]
@@ -1589,7 +1596,7 @@ function Storage.tryStore(model: Instance, pos: Vector3, by: Player?): boolean
 		table.insert(list, c)
 	end
 	for _, box in list do
-		if box.model.Parent and inside(box, pos) then
+		if box.model.Parent and not box.sealed and inside(box, pos) then
 			if box.kind == "truck" and TruckLoad.PHYSICAL then
 				TruckLoad.entering(model) -- (it stays what it is, lying in the box: loaded while it does)
 				return false
@@ -1700,13 +1707,45 @@ function Storage.truckModel(): Model?
 	return truck and truck.model
 end
 
+-- The crew's car, back (Shared.CareerHaul's CAR_COMES_BACK; Career/Layby) ----------------------------
+
+-- `model`'s trunk shut on what's in it (a wreck burning): nothing goes in or comes out, its
+-- prompts are off, the drop-off bay passes it by. How many things are in it (nil: no trunk).
+function Storage.sealTrunk(model: Model): number?
+	local box = cars[model]
+	if not box then
+		return nil
+	end
+	box.sealed = true
+	refreshPhase(box)
+	return #box.items
+end
+
+-- Everything in `from`'s trunk into `to`'s, the entries themselves, and `from` is left with no
+-- trunk at all (as spillCar leaves a wreck). How many went; nil, and nothing touched, if either
+-- has no trunk.
+function Storage.moveTrunk(from: Model, to: Model): number?
+	local a, b = cars[from], cars[to]
+	if not a or not b or a == b then
+		return nil
+	end
+	local items = a.items
+	a.items = {}
+	for _, e in items do
+		table.insert(b.items, e)
+	end
+	mirrorBox(b)
+	Storage.spillCar(from, from:GetPivot().Position) -- (nothing left in it to spill: its trunk goes)
+	return #items
+end
+
 -- The drop-off bay (Shared.CareerHaul's DROP_OFF; Career/Layby) --------------------------------------
 
 -- Every trunk there is, and how many things are in each.
 function Storage.trunks(): { { model: Model, count: number } }
 	local list = {}
 	for model, c in cars do
-		if model.Parent then
+		if model.Parent and not c.sealed then
 			table.insert(list, { model = model, count = #c.items })
 		end
 	end

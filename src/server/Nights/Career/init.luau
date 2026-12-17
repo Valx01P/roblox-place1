@@ -20,7 +20,8 @@
 --   Ram          what a car's driven into: street furniture knocked down (a lamp's light with it), a
 --                building's wall broken in (Demolish's bite), a pump set off, a police car hurt
 --   Parked       cars on driveways to steal (lockpick or a bat through the glass, Hotwiring), the chop spot
---   Layby        the lay-by by the truck on a job: the drop-off bay a parked car's trunk is unloaded from (Shared.CareerHaul)
+--   Layby        the lay-by by the truck on a job: the drop-off bay a parked car's trunk is unloaded from, and the
+--                crew's car back there with its trunk when it's gone up (Shared.CareerHaul)
 --   BaseCars     base camp's parked cars, live Career cars (shot, burnt, blown up; new at 7 AM), the truck's show
 --   Chopper      the station's helicopter, parked on its helipad (Neighborhood/PoliceStation's STATION_ROOF)
 --   Hacker       the Hacking perk: stolen cards run for cash, the card skimmer, the town's ATM (client Career/Hacker)
@@ -198,6 +199,7 @@ local ctx = {
 	inTruck = Base.inTruck,
 	phase = Session.phase, -- "Base" | "Heist" | "Return"
 	car = Session.car, -- the job's FreeCar (or nil)
+	newCar = Session.newCar, -- (at): a new job car stood there, the old one gone up (Career/Layby)
 	payOut = Session.payOut, -- (puller, total, count, what?): split between the crew (Career/Parked)
 	benchDrop = Base.benchDrop, -- (): CFrame? on the truck's floor by the workbench (a buy with no room)
 	profile = nil :: any, -- (set below: Night.monster)

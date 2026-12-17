@@ -77,6 +77,63 @@ Haul.BASE_BAG = true
 --     7 AM into the haul, heaped behind the truck's ramp at base with the rest.
 Haul.BAG_ON_YOU = true
 
+-- The owner, 2026-12-16: "also make it so the car the player vehicles, when they explode, they
+-- just respawn near the truck, and the car doesnt lose all its loot, that way some smart players
+-- can just use that as a hack to quickly transport loot LOL".
+--
+--   • CAR_COMES_BACK = true: when the crew's car goes up on a job (a crash, a blast, fire, shot
+--     to bits), its trunk isn't thrown out round the wreck: it's shut on what's in it, and
+--     Car.Wait seconds on a new car of the same kind stands by the truck, whole, nobody in it,
+--     with every thing that was in the trunk in its trunk (server Career/Layby, Storage.moveTrunk:
+--     the entries themselves, moved once). It stands on the spot the car starts every job on,
+--     beside the drop-off bay and not in it (parking in the bay is still what unloads it), or on
+--     the next of Car.Spots that is flat, free and clear of the road, the truck's ramp, the chop
+--     spot's tarp and the bay, and out of reach of a wreck's burning fuel (a car that goes up in
+--     the lay-by itself comes back further off, on the grass beside it: left standing in that
+--     fire the new one would go up too). The burnt shell stays where it burnt till 7 AM, as
+--     wrecks do, with no trunk. One line tells the crew. Whoever was in it takes what the blast
+--     does, as before. No ground free anywhere by the truck: the trunk is thrown out round the
+--     wreck after all, as it was, so nothing in it is lost.
+--     Only the crew's own car: a car stolen off a driveway (or a police car driven off) that goes
+--     up is still gone, its trunk spilt round it (a stolen car is itself something to sell at the
+--     chop spot, and a burnt one isn't: bringing it back whole would be money from nothing). The
+--     crew's moped has no trunk and nothing blows it up; the helicopter is left as it was.
+--     A car that sinks or falls out of the world was never lost: FreeCar puts the same car, trunk
+--     and all, back on its spot by the truck.
+--     false: the crew's car goes up like any other: the trunk spilt round the wreck, no new car.
+Haul.CAR_COMES_BACK = true
+
+Haul.Car = {
+	Wait = 4, -- seconds from the blast to the new car
+	Fire = 24, -- studs from where a car went up that its fuel can set another alight (15 of fuel, 8 of heat)
+	Burns = 75, -- seconds that fuel spreads and burns (Career/Wrecks: a minute, and a little)
+	Heat = 14, -- studs from a spot's middle that no patch of fire may burn
+	-- Where it's stood, { x, z } off the spot it starts the job on (x to the truck's right, z
+	-- toward the road), the first that's free: by its own spot first, then further off along
+	-- the lay-by and on the grass in front of the truck.
+	Spots = {
+		{ 0, 0 },
+		{ 0, -12 },
+		{ 11, 0 },
+		{ 11, -12 },
+		{ -11, -12 },
+		{ 0, 12 },
+		{ 11, 12 },
+		{ 22, 0 },
+		{ 22, -12 },
+		{ 22, 12 },
+		{ 0, -36 },
+		{ 11, -36 },
+		{ -11, -38 },
+		{ 22, -36 },
+		{ -38, -44 },
+		{ -27, -46 },
+		{ -55, -42 },
+		{ 0, -50 },
+		{ -38, -58 },
+	},
+}
+
 -- The sell crate's way in, and where a bag's things are stood in it.
 Haul.Crate = {
 	Gate = 4.2, -- studs across

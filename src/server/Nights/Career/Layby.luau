@@ -18,15 +18,40 @@
 --     worth. Whoever is or isn't sitting in it. A car only driven through is never still, so it
 --     keeps its trunk; an emptied trunk has nothing to unload again; two cars in the bay are each
 --     their own. No bay in a town brawl (nothing is hauled there).
+--   • The crew's car, back (CAR_COMES_BACK). Career/Wrecks asks Layby.carLost as a Career car
+--     goes up, before it throws the trunk out. If it's the crew's own, on a job: the trunk is
+--     sealed on what's in it (Storage.sealTrunk) and, Car.Wait seconds on, a new car stands by
+--     the truck (ctx.newCar: Session's own way of standing the job's car, so it's the job's car
+--     from then on) with the trunk's things moved into its trunk (Storage.moveTrunk), and the
+--     crew's told. Where: the spot the job's car starts on, else the next of Car.Spots (offsets
+--     from it in the truck's frame) that's flat, has nothing and nobody standing in it, no car
+--     within 13 studs, and is off the road, clear of the truck and its ramp, the chop spot's tarp
+--     and the drop-off bay. Beside the bay, never in it: parking in the bay is what unloads.
+--     And clear of fire: not within Car.Fire studs of where a car went up in the last Car.Burns
+--     seconds (its fuel spreads and burns that long, and a car left standing in it goes up:
+--     Career/Wrecks), nor with a patch burning Car.Heat studs from its middle. So a car that
+--     goes up in the lay-by itself comes back further off, on the grass by it.
+--     No ground free anywhere, or no car to be had: the trunk is thrown out round the wreck after
+--     all, as it always was, so nothing in it is lost. The wreck is left with no trunk and is the
+--     crew's car no more (its name and tag). 7 AM in between: nothing comes back to a town
+--     nobody's in (the token), and the sealed trunk is the morning's like any trunk.
+--     Any other car going up (stolen, the police's) is Wrecks' as before: false from here.
 -- Studio: `night career bay` (where the bay is and why, every trunk and whether it's parked in
 -- it) · `bay sites` (every spot it could have taken, with what's wrong with each) · `bay park`
 -- (the crew's car set down in the bay, nobody in it) · `bay through [studs/s]` (the crew's car
 -- put behind the bay's road end and sent along it at that pace, 30: how long it was over the pad
--- and whether its trunk went) · `bay off` (the car back on the spot it started on).
+-- and whether its trunk went) · `bay roll [studs/s]` (the crew's car set down just behind the
+-- road end and sent off once at that pace, 14, to roll in and stop by itself: where it stopped
+-- and whether its trunk went) · `bay off` (the car back on the spot it started on) ·
+-- `night career carback` (the crew's car, its trunk, what the last comeback did) · `carback boom`
+-- (the crew's car goes up now, as a 60 studs/s crash) · `carback spots` (every spot a new car
+-- could be stood on, with what's wrong with each).
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Haul = require(ReplicatedStorage.Shared.CareerHaul)
@@ -48,6 +73,11 @@ local bay: Bay? = nil
 local resting: { [Model]: { at: Vector3, t: number } } = setmetatable({}, { __mode = "k" }) :: any
 local tickConn: RBXScriptConnection? = nil
 local lastRun = "" -- (`bay through`: what the last run showed)
+local back = { token = 0, times = 0, last = "" } -- (the crew's car coming back: one night's)
+-- (where a Career car's gone up lately: its burning fuel spreads round there, Career/Wrecks)
+local blasts: { { at: Vector3, t: number } } = {}
+local FreeCar: any = nil
+local Flame: any = nil
 
 local function heist(): boolean
 	return gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") == "Heist"
@@ -60,6 +90,24 @@ local function sibling(name: string): any?
 	end
 	local ok, m = pcall(require, mod)
 	return if ok and typeof(m) == "table" then m else nil
+end
+
+local function freeCar(): any
+	if FreeCar == nil then
+		local mod = ServerScriptService.Server:FindFirstChild("Vehicles")
+		mod = mod and mod:FindFirstChild("FreeCar")
+		local ok, m = pcall(require, mod)
+		FreeCar = if ok and typeof(m) == "table" then m else false
+	end
+	return FreeCar or nil
+end
+
+local function flame(): any
+	if Flame == nil then
+		local ok, m = pcall(require, ServerScriptService.Server:FindFirstChild("Flame"))
+		Flame = if ok and typeof(m) == "table" then m else false
+	end
+	return Flame or nil
 end
 
 local function sfx(name: string, at: Vector3, props: { [string]: any }?)
@@ -109,16 +157,16 @@ end
 
 -- The drop-off bay -------------------------------------------------------------------------------------
 
--- The spot (`x`, `z`: the bay's middle in the truck's frame) as it is now: where the bay would lie
--- and everything that's wrong with it (`bad` 0: nothing).
-local function survey(out: any, x: number, z: number): Site?
+-- The spot (`x`, `z`: its middle in the truck's frame; `hw`, `hl`: half across and half along) as
+-- it is now: where a bay, or with `car` the crew's car, would lie there, and everything that's
+-- wrong with it (`bad` 0: nothing).
+local function survey(out: any, x: number, z: number, hw: number, hl: number, car: boolean?): Site?
 	local truck = truckOf()
 	if not truck then
 		return nil
 	end
 	local frame = truck:GetPivot()
-	local hw, hl = B.Wide / 2, B.Long / 2
-	local skip = bodies()
+	local skip: { Instance } = if car then {} else bodies() -- (a car isn't stood on somebody)
 	table.insert(skip, truck)
 	local why: { string } = {}
 	local bad = 0
@@ -166,7 +214,7 @@ local function survey(out: any, x: number, z: number): Site?
 	over.RespectCanCollide = true
 	local solid: { [string]: boolean } = {}
 	local count = 0
-	for _, p in workspace:GetPartBoundsInBox(cf * CFrame.new(0, 3.3, 0), Vector3.new(B.Wide, 5.6, B.Long), over) do
+	for _, p in workspace:GetPartBoundsInBox(cf * CFrame.new(0, 3.3, 0), Vector3.new(hw * 2, 5.6, hl * 2), over) do
 		if p ~= workspace.Terrain then
 			local m = p:FindFirstAncestorOfClass("Model")
 			local name = if m then m.Name else p.Name
@@ -192,8 +240,42 @@ local function survey(out: any, x: number, z: number): Site?
 			table.insert(why, "over the chop spot's tarp")
 		end
 	end
-	-- (where the crew's car starts the job, and comes back to)
-	if out and typeof(out.CarSpot) == "CFrame" then
+	if car then
+		-- (never in the drop-off bay, and no car where a car stands)
+		local b = bay
+		if b and math.abs(x - b.site.x) < hw + B.Wide / 2 + 1 and math.abs(z - b.site.z) < hl + B.Long / 2 + 1 then
+			bad += 500
+			table.insert(why, "in the drop-off bay")
+		end
+		local fc = freeCar()
+		for _, other in if fc then fc.all("Career") else {} do -- (Session's group: the cars, wrecks too)
+			if flat(other.position() - centre).Magnitude < 13 then
+				bad += 200
+				table.insert(why, "a car stands there")
+				break
+			end
+		end
+		-- (nor where a wreck's fuel burns or is still to spread: a car standing in it goes up too,
+		-- Career/Wrecks' heat, and the new one would be gone as soon as it came)
+		local C = Haul.Car
+		local now = os.clock()
+		for _, bl in blasts do
+			if now - bl.t < C.Burns and flat(bl.at - centre).Magnitude < C.Fire then
+				bad += 300
+				table.insert(why, "a wreck's burning fuel reaches it")
+				break
+			end
+		end
+		local fl = flame()
+		if fl and typeof(fl.heatAt) == "function" then
+			local ok, n = pcall(fl.heatAt, Vector3.new(centre.X, high, centre.Z), C.Heat)
+			if ok and typeof(n) == "number" and n > 0 then
+				bad += 300
+				table.insert(why, "fire burns there")
+			end
+		end
+	elseif out and typeof(out.CarSpot) == "CFrame" then
+		-- (where the crew's car starts the job, and comes back to)
 		local c = cf:PointToObjectSpace(out.CarSpot.Position)
 		if math.abs(c.X) < hw + 6 and math.abs(c.Z) < hl + 12 then
 			bad += 300
@@ -208,7 +290,7 @@ local function choose(out: any): (Site?, { Site })
 	local all: { Site } = {}
 	local best: Site? = nil
 	for _, s in B.Spots do
-		local site = survey(out, s[1], s[2])
+		local site = survey(out, s[1], s[2], B.Wide / 2, B.Long / 2)
 		if site then
 			table.insert(all, site)
 			if not best or site.bad < best.bad then
@@ -431,6 +513,129 @@ local function step()
 	end
 end
 
+-- The crew's car, back ----------------------------------------------------------------------------------
+
+-- Where a new car can stand: the job's own car spot, then Car.Spots off it. Every one looked at,
+-- and the first with nothing wrong with it (nil: none).
+local function carSpots(out: any): (Site?, { Site })
+	local all: { Site } = {}
+	local truck = truckOf()
+	if not truck or not out or typeof(out.CarSpot) ~= "CFrame" then
+		return nil, all
+	end
+	local home = truck:GetPivot():PointToObjectSpace(out.CarSpot.Position)
+	local best: Site? = nil
+	for _, o in Haul.Car.Spots do
+		local site = survey(out, home.X + o[1], home.Z + o[2], 5.5, 11.5, true)
+		if site then
+			-- (as the job's car stands: the way its own spot faces)
+			site.cf = CFrame.new(site.cf.Position) * out.CarSpot.Rotation
+			table.insert(all, site)
+			if not best and site.bad == 0 then
+				best = site
+			end
+		end
+	end
+	return best, all
+end
+
+-- `wreck` was the crew's car, `had` things sealed in its trunk: the new one, by the truck.
+local function comeBack(wreck: Model, had: number, t0: number)
+	local Storage = sibling("Storage")
+	if not Storage or not heist() or gs:GetAttribute("CareerBrawl") then
+		return
+	end
+	local function spill(why: string)
+		-- (no new car: thrown out round the wreck after all, as it always was. Nothing's lost.)
+		back.last = "no new car (" .. why .. "): the trunk spilt round the wreck"
+		warn("[Career/Layby] the crew's car didn't come back: " .. why)
+		if wreck.Parent then
+			pcall(Storage.spillCar, wreck, wreck:GetPivot().Position)
+		end
+	end
+	local site = carSpots(ctx.out)
+	if not site then
+		return spill("no free ground by the truck")
+	end
+	local car = ctx.newCar(site.cf)
+	if not car or not car.Model then
+		return spill("it couldn't be made")
+	end
+	local moved = if wreck.Parent then Storage.moveTrunk(wreck, car.Model) else nil
+	wreck.Name = "CareerCarWreck" -- (the crew's car no more)
+	CollectionService:RemoveTag(wreck, "CareerCar")
+	wreck:SetAttribute("CareerCar", nil)
+	back.times += 1
+	back.last = string.format(
+		"back %.1f s after the blast at (%.0f, %.0f) in the truck's frame with %d of the %d things that were in its trunk",
+		os.clock() - t0,
+		site.x,
+		site.z,
+		moved or 0,
+		had
+	)
+	sfx("CareerCarDoor", car.Model:GetPivot().Position, { Volume = 0.5 })
+	if Game and Game.Nights then
+		Game.Nights.notify(
+			nil,
+			if had > 0
+				then "Your car is back by the truck with everything in its trunk."
+				else "Your car is back by the truck.",
+			QUIET
+		)
+	end
+end
+
+-- Career/Wrecks, as a Career car goes up (before it throws the trunk out): is it the crew's own,
+-- and is it coming back? True: its trunk is sealed and Layby's from here; Wrecks leaves it be.
+function Layby.carLost(car: any, at: Vector3?): boolean
+	if not Haul.CAR_COMES_BACK or not ctx or not heist() or gs:GetAttribute("CareerBrawl") then
+		return false
+	end
+	-- (any Career car's: where its fuel burns for the next minute, for where a new car's stood)
+	local now = os.clock()
+	for i = #blasts, 1, -1 do
+		if now - blasts[i].t > Haul.Car.Burns then
+			table.remove(blasts, i)
+		end
+	end
+	if typeof(at) == "Vector3" then
+		table.insert(blasts, { at = at, t = now })
+	end
+	local mine = typeof(ctx.car) == "function" and ctx.car() or nil
+	local model = typeof(car) == "table" and car.Model or nil
+	local Storage = sibling("Storage")
+	if
+		not mine
+		or typeof(model) ~= "Instance"
+		or mine.Model ~= model
+		or typeof(ctx.newCar) ~= "function"
+		or not Storage
+		or typeof(Storage.sealTrunk) ~= "function"
+		or typeof(Storage.moveTrunk) ~= "function"
+	then
+		return false
+	end
+	local had = Storage.sealTrunk(model) or 0
+	back.token += 1
+	local tok = back.token
+	local t0 = os.clock()
+	back.last = string.format("gone up with %d in its trunk: a new one in %g s", had, Haul.Car.Wait)
+	task.delay(Haul.Car.Wait, function()
+		if back.token ~= tok then
+			return -- (the job's over: nothing comes back to a town nobody's in)
+		end
+		local ok, err = pcall(comeBack, model, had, t0)
+		if not ok then
+			warn("[Career/Layby] the car coming back:", err)
+			if model.Parent and heist() then
+				pcall(Storage.spillCar, model, model:GetPivot().Position)
+			end
+		end
+	end)
+	return true
+end
+
 -- Lifecycle ------------------------------------------------------------------------------------------
 
 local function wipe()
@@ -439,6 +644,9 @@ local function wipe()
 		bay = nil
 	end
 	table.clear(resting)
+	table.clear(blasts)
+	back.token += 1 -- (no car comes back after this)
+	back.times = 0
 end
 
 function Layby.init(game_: any, _out: any?, ctx_: any?)
@@ -508,6 +716,50 @@ local function describeSite(s: Site): string
 end
 
 function Layby.debug(d: { [string]: any })
+	d.carback = function(_player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		if not Haul.CAR_COMES_BACK then
+			return "CAR_COMES_BACK is off"
+		end
+		local out = ctx and ctx.out
+		if what == "spots" then
+			local _, all = carSpots(out)
+			local rows = {}
+			for i, s in all do
+				rows[i] = describeSite(s)
+			end
+			return if #rows > 0 then table.concat(rows, " | ") else "no truck, or no car spot in this town"
+		end
+		local car = ctx and typeof(ctx.car) == "function" and ctx.car() or nil
+		if not car or not car.Model or not car.Model.Parent then
+			return "no car on this job · " .. back.last
+		end
+		local m: Model = car.Model
+		local line = string.format(
+			"%s%s · trunk %s, $%s",
+			m.Name,
+			if car.isBurnt() then " (burnt)" else "",
+			tostring(m:GetAttribute("StoredCount")),
+			tostring(m:GetAttribute("StoredValue"))
+		)
+		if what == "boom" then
+			if car.isBurnt() then
+				return "it's burnt already · " .. line
+			end
+			car.explode(60)
+			return "boom · it had: " .. line
+		end
+		local truck = truckOf()
+		local at = if truck then truck:GetPivot():PointToObjectSpace(car.position()) else Vector3.zero
+		return string.format(
+			"%s · at (%.0f, %.0f) in the truck's frame · back %d time(s) tonight · last: %s",
+			line,
+			at.X,
+			at.Z,
+			back.times,
+			if back.last ~= "" then back.last else "-"
+		)
+	end
 	d.bay = function(_player: Player, arg: any): string
 		local what, rest = string.match(string.lower(tostring(arg or "")), "^(%a*)%s*(.*)$")
 		local out = ctx and ctx.out

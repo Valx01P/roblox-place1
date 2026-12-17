@@ -1319,6 +1319,18 @@ function Session.car(): any
 	return S.car
 end
 
+-- (Shared.CareerHaul's CAR_COMES_BACK, 2026-12-16; Career/Layby through ctx.newCar: the crew's car
+-- went up, and a new one is stood at `at`, the job's car from now on. Only on a job that has one;
+-- nil otherwise, or if it couldn't be made.)
+function Session.newCar(at: CFrame): any
+	local old = S.car
+	if S.phase ~= "Heist" or S.brawl or not old or typeof(at) ~= "CFrame" then
+		return nil
+	end
+	spawnCar(at)
+	return if S.car ~= old then S.car else nil
+end
+
 function Session.spawns(): { CFrame }
 	return Base.truckSpawns()
 end
