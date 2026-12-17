@@ -41,6 +41,17 @@ Last reviewed: 2026-12-16.
   flashlight and $200. Never push a change that hands the owner anything, resets a record or
   drops a saved key. A session a test switch touched is never saved
   (`Config.TestNeverSaved`).
+- **The store lists by price (2026-12-17).** "the price of items should be listed from
+  smallest to greatest ... for all the gear, weapons, whatever". Every list at the truck's
+  computer is laid cheapest first by `byPrice` (`Config.StoreByPrice`); a new row needs no
+  place of its own, only its price. A row's place never changes while the computer is on.
+- **Something only wanted for testing is a testing flag (2026-12-17).** "just make it a
+  testing flag or something so in the future it's easy to switch to". One line in
+  `src/shared/Config.luau` beside the other `Config.Test...` switches, for a tester only
+  (anyone in Studio, the game's owner on a live server). The first is
+  `Config.TestBrawlTargets`: a tester alone in the town brawl has three targets to shoot at.
+  A flag that hands out nothing and touches no record may stay on in what is pushed; the
+  three above may not.
 - **Progress is saved only where there is a data store:** the place on Roblox opened in
   Studio (Place1, with Studio Access to API Services on) and a live server. A local file
   saves nothing and says so on the screen. Test windows are local files and must stay so:
@@ -237,10 +248,14 @@ Limits on content:
   the operating-system level and no whole-screen captures: pictures come from `studio.py shot`.
   A click's x and y are the screen's own (a button's `AbsolutePosition` plus half its size),
   not a saved picture's. A prompt is worked by the real E key with the thing ahead in the
-  view: a script's `InputHoldBegin` did not fire one. The first-person view can't be turned
-  from the bridge, so stand the player where the thing lies along the camera's look. That
-  look points about 30 degrees down: to throw a thing into something with walls, stand above
-  the wall (on the truck's ramp, on the sell crate's wall).
+  view: a script's `InputHoldBegin` did not fire one. The view turns with the real Left and
+  Right arrow keys, about 120 degrees a second (read the camera's look, hold the key for the
+  difference, read again); nothing tilts it, and it points about 30 degrees down. So to throw
+  a thing into something with walls, stand above the wall (on the truck's ramp, on the sell
+  crate's wall), and a gun's click lands on the ground some 8 studs ahead: fire at a brawl's
+  target with `brawl "use <Item>"`. A player set down somewhere keeps the camera's direction,
+  and under a job's opening fade they are held still for 3.4 seconds before their body turns
+  to it.
 - Never set a `settings()` value through the bridge (2026-12-16: an agent set
   `settings().Network.IncomingReplicationLag` to show a delay). Studio saves it at once for
   every window on the machine, the owner's included. Simulate a slow connection in the game's
@@ -257,7 +272,10 @@ Limits on content:
 - A debug command's words after the first go as one quoted argument:
   `dbg.py night career brawl "time day"`, `loot "audit Field"`.
 - In a brawl test, `brawl standin` stands a target 14 studs ahead of you and
-  `brawl "standin off"` removes them; one that respawns indoors is behind cover.
+  `brawl "standin off"` removes them; one that respawns indoors is behind cover. A brawl with
+  one player now has three targets of its own (`Config.TestBrawlTargets`):
+  `brawl "practice off"` empties the town for a test that wants it empty, and `brawl practice`
+  says how it stands. The board's card starts a brawl from base camp: `brawl "press start"`.
 - A hotbar square pressed while its thing is in hand puts it away: read `Equipped` before the
   click. Q turns the page; the page count grows with what is lent.
 - The Workspace is a Model: a walk up `FindFirstAncestorWhichIsA("Model")` ends there, and

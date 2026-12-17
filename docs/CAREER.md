@@ -8023,3 +8023,72 @@ switch.
     `night career boxes [sites | check | beat | go <n> [studs]]` reads and works them in a
     test. The switch `false`: no boxes and the perk isn't sold; a record that holds it keeps
     it.
+- **2026-12-17. A brawl on your own has targets: the testing flag `Config.TestBrawlTargets`.**
+  The owner: "since im testing now with no friends, can you make it so i can enter brawl mode
+  still so i can see the weapons and test it out", then "just make it a testing flag or
+  something so in the future it's easy to switch to".
+  - One player could already start the brawl: the board's TOWN BRAWL card asks for nobody
+    else. Seen by the lead as a lone regular player with $200: E at the job board, PICK A JOB,
+    START THE BRAWL, and the town with the whole kit on five hotbar pages. What was missing
+    was anything to hit: no rival for a round, a blast, a turret or a seeker to find.
+  - The flag is one line in `src/shared/Config.luau`, beside the other testing switches, and
+    is on. While a brawl has one player in it and they are a tester (anyone in Studio, the
+    game's owner on a live server), three targets stand out there for them: the block figures
+    the brawl's own tests use, each a fighter in every table, so every weapon and every turret
+    takes them as it takes a rival. They never move or fight back. The numbers are
+    `BRAWL.Practice` in `src/shared/Nights/Career.luau`; the code is the practice part of
+    `src/server/Nights/Career/Brawl.luau`.
+  - They stand 16, 30 and 46 studs in front of where you look, 4 seconds after you arrive
+    (you are held still under the fade for 3.4, and only then does your body turn to the
+    camera: stood sooner, they were 45 degrees to one side). One that falls is back 3 seconds
+    later where it stood, with no protection. One left more than 160 studs behind is moved to
+    open ground near you, so they keep up with a car, a broom or the helicopter.
+  - Their falls count on the board, but the count ends nothing while they are out: the brawl
+    runs to 7 AM (a day one's 7 PM) or until it is ended from the menu (P). The line at the
+    start says so. A second player turning up ends it: the targets go, the score starts again
+    at nothing and the count is the count. Alone again, they are back.
+    (The line was seen 9 seconds after arriving: "Nobody else is in this brawl, so targets
+    are out to shoot at. It runs till 7 AM, or end it from the menu (P).")
+  - Unlike `TestUnlock`, `TestCoins` and `TestFresh` it hands out nothing and touches no
+    record, so it can stay on in what is pushed. Another player alone in a brawl on a live
+    server still gets the empty town.
+  - Seen by the lead: the brawl started alone both by the card's real click and by debug,
+    "3 targets: Target 1 16 away | Target 2 30 away | Target 3 46 away", all three in the
+    picture straight ahead, on the board and red on the minimap. Five pistol rounds took
+    Target 1 from 100 to down; 3 seconds later it stood again. Ten grenade blasts more: 11
+    falls, 11 kills against a count of 10, and the brawl still on. The player set down 260
+    studs away: within 2.6 seconds the three were 16, 30 and 46 studs off again. `brawl
+    "practice off"`: no targets and "the count ends it at 10"; on again: back. Ended from the
+    menu (P, END THE BRAWL, HEAD HOME): base camp, no figure left in the world, no brawl
+    attribute on the player, health 100. Console clean but for an old line about an asset's
+    type.
+  - Not tried: on a live server (the owner check there is the one `Data.load` uses), a second
+    player arriving in the middle, a turret or the brawl's own guns on a target with the flag
+    (they were tried on the same figure on 2026-12-16), a target placed while the player
+    flies. The board still reads FIRST TO 10 while the count ends nothing.
+    `Config.TestBrawlTargets = false`: a brawl on your own is the empty town, as it was.
+- **2026-12-17. The store lists everything from the cheapest to the dearest
+  (`Config.StoreByPrice`).** The owner: "and another thing a player mentioned to me is in the
+  computer, the price of items should be listed from smallest to greatest, which is a good
+  idea", "for all the gear, weapons, whatever". One switch in `src/shared/Config.luau`; the
+  ordering is `byPrice` in `src/client/Nights/Career/Session.luau`.
+  - Every list at the truck's computer runs from its cheapest row to its dearest, two of a
+    price in the list's own order. UPGRADES by a row's first level (a perk's gear, the card
+    skimmer, by its own price). GEAR by its price, a pack's for what comes in packs. WEAPONS
+    is one list of the guns, the gun lights and the rows of rounds, a row of rounds by one
+    box's price, so the rounds and the lights come before the guns. PRANKS, if they are ever
+    back, by their cheapest pack.
+  - A row's place is fixed while the computer is on. An upgrade is placed by its first
+    level, not by the level it sells next, so a row never moves from under a second click;
+    the cost is that an upgrade bought up a few levels shows a higher price than its
+    neighbours. Only what the store shows is ordered: the lists themselves, the hotbar and
+    every save are as they were.
+  - Seen by the lead, read off the rows as laid out. A regular player: UPGRADES $300, $300,
+    $400, $400, $500, $600, $800, $900, $1,000, $1,200, $1,500, $1,500, $1,500, the card
+    skimmer (locked), $2,500, $3,000, $6,000. GEAR from the flashlight and the scooter at
+    $50 up to the jetpack at $120,000. A tester, who owns every gun: WEAPONS from "9mm Pistol
+    ammo $100" through the lights and the other rounds to the guns, $10,000 to the fire
+    staff's $120,000. The second row picked by the keys and ordered: "Order placed · AK-47
+    ammo", 120 rounds in the truck. Console clean but for an old line about an asset's type.
+  - Not tried: a gamepad or a touch screen, the pranks' list (there are none), a Robux
+    order. `Config.StoreByPrice = false`: every list in its own order, as it was.
