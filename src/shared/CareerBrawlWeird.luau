@@ -43,6 +43,12 @@ local BRAWL_WEIRD_GUNS = true
 -- One of them out and the rest kept: its id here (`BrawlDisc = true`). It has no row then, so no
 -- square, nothing lent and nothing fired.
 local LEAVE_OUT: { [string]: boolean } = {}
+-- 2026-12-17, the owner, of the disc launcher: "when you shoot the discs, they should be
+-- horizontal facing towards you, like imagine if you threw a plate". A disc flies flat, its
+-- rim to either side of its way and its face up, and what it cuts is that shape: anyone within
+-- its rim to the side and within the row's Flat studs above or below it. `false`: face on to its
+-- way as it was first made, cutting anyone within its rim any way round.
+local DISC_FLAT = true
 
 -- Where they live (as the first five's do):
 --   • Rows below, as Config.Guns' rows. Shared.Config adds each to Config.Guns, Config.Items and
@@ -232,10 +238,11 @@ local ROWS: { any } = {
 		Kick = 0.45,
 		OwnLight = true,
 	},
-	-- DISCS. A disc Radius studs to its rim, face on to its way, Speed studs/s straight on to the
-	-- first thing solid its middle meets or Life seconds. It goes through fighters: every rival it
-	-- passes over takes Hit.BrawlDisc, once a disc. One every Pace seconds; at most Live of one
-	-- fighter's in the air (the oldest goes out).
+	-- DISCS. A disc Radius studs to its rim, flat as a plate thrown (DISC_FLAT above; face on to
+	-- its way without it), Speed studs/s straight on to the first thing solid its middle meets or
+	-- Life seconds. It goes through fighters: every rival it passes over takes Hit.BrawlDisc, once
+	-- a disc: flat, a body's middle within its rim to the side and Flat studs above or below. One
+	-- every Pace seconds; at most Live of one fighter's in the air (the oldest goes out).
 	{
 		Id = "BrawlDisc",
 		Arsenal = "BrawlDisc",
@@ -256,6 +263,7 @@ local ROWS: { any } = {
 		Speed = 300, -- studs/s: faster than a broom at a sprint
 		Life = 9.7, -- seconds: 2,910 studs
 		Radius = 8,
+		Flat = 4.5, -- studs over or under a flat disc that a body's middle is still cut (DISC_FLAT)
 		Live = 20,
 		Damage = 1,
 		HeadDamage = 1,
@@ -922,6 +930,13 @@ local function cubeTurn(row: any, id: number, base: CFrame, t: number): CFrame
 	return base * over * CFrame.Angles(0, spun, 0)
 end
 
+-- Which way is up for a disc flying down `way` (DISC_FLAT): the face of a plate thrown that way,
+-- as near straight up as its way allows. What the server tests by and every client draws by.
+local function discUp(way: Vector3): Vector3
+	local up = if math.abs(way.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis
+	return CFrame.lookAt(Vector3.zero, way, up).UpVector
+end
+
 local popper = byId.BrawlPopper ~= nil
 local cubes = byId.BrawlCube ~= nil
 
@@ -932,6 +947,8 @@ return {
 	Hit = if on then HIT else {},
 	Colors = COLORS,
 	Event = "BrawlWeird", -- (Net.Event's kind: everything the server tells the clients about these)
+	DiscFlat = DISC_FLAT, -- (the disc launcher's discs fly flat, as a plate thrown)
+	discUp = discUp,
 	-- The second input, the one "set them off" button of the set: "Drive" { career = Request, pop =
 	-- true } from the client (server Career/BrawlWeird's onRequest), on these keys while the popper
 	-- (its orbs burst) or the cube gun (its cubes spin) is in hand. Free there: a brawl has no

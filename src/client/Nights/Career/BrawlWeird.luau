@@ -19,8 +19,9 @@
 --       the swerve gun      gold: a bolt with a ribbon behind it that shows the bend
 --       the ricochet laser  rose: a thick beam in legs, a flash at every bounce
 --       the popper          lime: an orb with a wake; a shell of light where each bursts
---       the disc launcher   teal: a disc sixteen studs across, face on, two bars turning in it,
---                           a crossed ribbon behind it
+--       the disc launcher   teal: a disc sixteen studs across, flat as a plate thrown (Shared's
+--                           DISC_FLAT; face on without it), two bars turning in it, a ribbon
+--                           as wide as it is behind it
 --       the trail gun       purple: a line drawn across the sky that stays, sparks running
 --                           down it, fading in its last seconds
 --       the geyser          magenta: the bolt down, a shell of light where it lands, forty
@@ -371,8 +372,9 @@ function MAKE.orb(s: any): any
 	return { part = p, trails = { t }, wake = wake, rest = 0.28 }
 end
 
--- A disc: its face (a flat cylinder, its axis down its way), a white middle, a pale rim behind
--- it, two bars that turn in it, and a crossed ribbon behind.
+-- A disc: its face (a flat cylinder, its axis up with Shared's DISC_FLAT and down its way
+-- without), a white middle, a pale rim under it (behind it), two bars that turn in it, and a
+-- ribbon behind (two, crossed, when it's face on: flat, the one along its way has no width).
 function MAKE.disc(s: any): any
 	local wide: number = (ROW.BrawlDisc and ROW.BrawlDisc.Radius or 8) * 2
 	local face = newPart("Disc", Vector3.new(0.4, wide, wide), C.Disc, NEON, CYL)
@@ -1610,8 +1612,11 @@ function step(dt: number)
 		movedParts[n + 1], movedTo[n + 1] = item.face, rot * k.axle
 		movedParts[n + 2], movedTo[n + 2] = item.core, rot * k.axle
 		movedParts[n + 3], movedTo[n + 3] = item.rim, rot * k.axle * CFrame.new(-0.4, 0, 0)
-		movedParts[n + 4], movedTo[n + 4] = item.bars[1], rot * CFrame.Angles(0, 0, spin)
-		movedParts[n + 5], movedTo[n + 5] = item.bars[2], rot * CFrame.Angles(0, 0, spin + math.pi / 2)
+		-- (The bars turn in the disc's own face: about its way, or flat about its up.)
+		local turn = if k.flat then CFrame.Angles(0, spin, 0) else CFrame.Angles(0, 0, spin)
+		local quarter = if k.flat then CFrame.Angles(0, math.pi / 2, 0) else CFrame.Angles(0, 0, math.pi / 2)
+		movedParts[n + 4], movedTo[n + 4] = item.bars[1], rot * turn
+		movedParts[n + 5], movedTo[n + 5] = item.bars[2], rot * turn * quarter
 		n += 5
 	end
 
@@ -2216,7 +2221,10 @@ local function onDisc(id: any, shooter: any, from: any, way: any, len: any)
 		return
 	end
 	local rot = facing(way)
-	local axle = CFrame.Angles(0, math.pi / 2, 0) -- (a cylinder's axis, its X, down the disc's way)
+	-- (A cylinder's axis is its X: up for a flat disc, Shared's DISC_FLAT, as a plate thrown,
+	-- and down the disc's way for one that's face on.)
+	local flat: boolean = W.DiscFlat == true
+	local axle = if flat then CFrame.Angles(0, 0, math.pi / 2) else CFrame.Angles(0, math.pi / 2, 0)
 	item.face.CFrame = (rot + start) * axle
 	for _, t in item.trails do
 		t:Clear()
@@ -2228,6 +2236,7 @@ local function onDisc(id: any, shooter: any, from: any, way: any, len: any)
 		dir = way,
 		rot = rot,
 		axle = axle,
+		flat = flat,
 		len = len,
 		full = row.Speed * row.Life,
 		wide = row.Radius * 2,

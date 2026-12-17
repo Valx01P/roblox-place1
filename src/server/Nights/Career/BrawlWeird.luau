@@ -239,6 +239,17 @@ local function segDist(a: Vector3, b: Vector3, p: Vector3): number
 	return (p - (a + ab * k)).Magnitude
 end
 
+-- Is `p` (a body's middle) cut by a flat disc that flew the stretch `a` to `b`, its face `up`
+-- (Shared's DISC_FLAT): within `rim` studs of the stretch to the side, and `flat` over or under.
+local function discCuts(a: Vector3, b: Vector3, p: Vector3, up: Vector3, rim: number, flat: number): boolean
+	local ab = b - a
+	local len2 = ab:Dot(ab)
+	local k = if len2 > 1e-6 then math.clamp((p - a):Dot(ab) / len2, 0, 1) else 0
+	local off = p - (a + ab * k)
+	local high = off:Dot(up)
+	return math.abs(high) <= flat and (off - up * high).Magnitude <= rim
+end
+
 -- How near the stretch `p1` to `q1` comes to the stretch `p2` to `q2`.
 local function segSegDist(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3): number
 	local d1, d2, r = q1 - p1, q2 - p2, p1 - p2
@@ -844,6 +855,7 @@ local function disc(player: Player, row: any, from: Vector3, look: Vector3, as: 
 		row = row,
 		from = start,
 		dir = way,
+		up = if W.DiscFlat then W.discUp(way) else nil, -- (flat: which way its face is)
 		len = len,
 		t0 = os.clock(),
 		d = 0,
@@ -1664,7 +1676,14 @@ function step(dt: number)
 		k.d = math.min((now - k.t0) * row.Speed, k.len)
 		local b = k.from + k.dir * k.d
 		for _, r in rivalsOf(k.by) do
-			if not k.struck[r.who] and segDist(a, b, r.root.Position) <= row.Radius + BODY_SLACK then
+			if k.struck[r.who] then
+				continue
+			end
+			local p: Vector3 = r.root.Position
+			local rim: number = row.Radius + BODY_SLACK
+			-- (Flat, Shared's DISC_FLAT: a plate's shape. Else anyone within its rim, any way round.)
+			local cut = if k.up then discCuts(a, b, p, k.up, rim, row.Flat or rim) else segDist(a, b, p) <= rim
+			if cut then
 				k.struck[r.who] = true
 				used("discs on someone")
 				Clones.run(k, Br.hit, k.by, r.who, row.Id)
