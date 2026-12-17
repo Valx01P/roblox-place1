@@ -6,9 +6,11 @@
 -- beams in all directions that try and go towards the player", "a massive ball of energy ...
 -- persists for 5 seconds until it automatically blows up", "giant laser donuts like Os, so in
 -- theory a player could fly thru them", "a floating laser bomb, that is like a cube and shoots a
--- laser from every side ... activate them ... and they start spinning"). Listed in Career's PARTS
--- only while that switch and the brawl are on, after Career/Brawl. Nothing here touches the first
--- five (Career/BrawlGuns): this is its own part, with its own loan, event and debug command.
+-- laser from every side ... activate them ... and they start spinning", "shoots triangles rapidly
+-- and as they get further in distance they expand ... a triangle hole in them"). Listed in
+-- Career's PARTS only while that switch and the brawl are on, after Career/Brawl. Nothing here
+-- touches the first five (Career/BrawlGuns): this is its own part, with its own loan, event and
+-- debug command.
 --
 -- Whose they are. A fighter has them for exactly as long as Career/Brawl has them enrolled: this
 -- follows the player's "Brawl" attribute and sets or clears each "Gear_<Id>" with it. The rows
@@ -42,7 +44,9 @@
 --   the fuse orb        a point that slows to a stop along a line cast once; at its time, a blast
 --                       (Brawl.splash) and Shards lines cast once and stepped as the geyser's fan
 --   the ring laser      a ring's line cast once; every step each rival's own step is set against
---                       the ring's (`tubeGap`): on the tube, once a ring; in the hole, nothing
+--                       the ring's (`outlineGap`): on the tube, once a ring; in the hole, nothing
+--   the triangle laser  the ring laser's code with another outline: three bars, their size by how
+--                       far the triangle has flown (Shared's triRadius), not by its age
 --   the laser cubes     a cube's line cast once; at rest, every step each rival's own step is set
 --                       against its six beams as they turned in that step (`beamGap`, by Shared's
 --                       cubeTurn), and a ray from the cube to a rival a beam is on asks for a wall
@@ -51,7 +55,7 @@
 -- firing a gun, and the popper's command, ask which gun that is.
 -- Caps (a fighter's own oldest goes out to make room, unless said): 50 rounds of the swerve
 -- gun's, 24 orbs, 12 discs, 12 lines (48 of everyone's), 32 swarm heads, 4 fuse orbs (a fifth
--- sets the oldest off), 44 rings, 12 cubes.
+-- sets the oldest off), 44 rings, 12 cubes, 48 triangles.
 -- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlWeird.Event; client Career/BrawlWeird draws
@@ -68,7 +72,9 @@
 --   "geyser", shooter?, muzzle, at, turn?, normal?, lengths?   (no turn: the bolt found no surface)
 --   "fuse", id, shooter?, from, way, length
 --   "fuseEnd", id, at, { ways }, lengths                       (it blew: the blast and its shots)
---   "ring", id, shooter?, from, way, length                    "ringEnd", id
+--   "ring", id, shooter?, from, way, length, gun?              "ringEnd", id
+--                                                              (gun: the row's id when it's not the
+--                                                              ring laser's: a triangle)
 --   "cube", id, shooter?, from, way, length                    "cubeEnds", { ids }
 --   "cubesOn", { id, when, ... }                               (set off: `when` is the server's time,
 --                                                              workspace:GetServerTimeNow(), it spins from)
@@ -954,16 +960,26 @@ end
 
 -- The ring laser -------------------------------------------------------------------------------------
 
--- How near a body came to a ring's tube in a step. `rel0`, `rel1`: where the body was from the
--- ring's middle at the step's start and at its end (both of them moving); `dir`: the ring's way
--- (its face is square to it); `r0`, `r1`: the tube's circle then. Looked at where the body passed
--- through the ring's face, if it did in this step, and at both ends of the step: a ring can't step
--- over a body, and a body that went through the hole is measured in the hole.
-local function tubeGap(rel0: Vector3, rel1: Vector3, dir: Vector3, r0: number, r1: number): number
+-- How near a body came to a flat shot's outline in a step (a ring's tube, a triangle's bars).
+-- `rel0`, `rel1`: where the body was from the shot's middle at the step's start and at its end
+-- (both of them moving); `dir`: the shot's way (its face is square to it); `r0`, `r1`: its size
+-- then; `across(k, flat, r)`: how far a point in its face, `flat` from its middle, is from the
+-- outline at size `r`. Looked at where the body passed through the face, if it did in this step,
+-- and at both ends of the step: a shot can't step over a body, and a body that went through the
+-- hole is measured in the hole.
+local function outlineGap(
+	k: any,
+	rel0: Vector3,
+	rel1: Vector3,
+	dir: Vector3,
+	r0: number,
+	r1: number,
+	across: (any, Vector3, number) -> number
+): number
 	local function at(s: number): number
 		local rel = rel0:Lerp(rel1, s)
 		local along = rel:Dot(dir)
-		local out = (rel - dir * along).Magnitude - (r0 + (r1 - r0) * s)
+		local out = across(k, rel - dir * along, r0 + (r1 - r0) * s)
 		return math.sqrt(out * out + along * along)
 	end
 	local a0, a1 = rel0:Dot(dir), rel1:Dot(dir)
@@ -974,21 +990,46 @@ local function tubeGap(rel0: Vector3, rel1: Vector3, dir: Vector3, r0: number, r
 	return gap
 end
 
--- A ring out of `start` down `way` (no aim's spread: `ring` below adds it), as `as`'s.
+-- A ring: from the circle its tube runs round.
+local function ringAcross(_k: any, flat: Vector3, r: number): number
+	return flat.Magnitude - r
+end
+
+-- A triangle: from the nearest of its three bars' lines (`k.right`, `k.up`: its face's own axes).
+local TRI: { Vector3 } = W.TriCorners
+local function triAcross(k: any, flat: Vector3, r: number): number
+	local x, y = flat:Dot(k.right), flat:Dot(k.up)
+	local best = math.huge
+	for i = 1, 3 do
+		local a, b = TRI[i], TRI[i % 3 + 1]
+		local ax, ay = a.X * r, a.Y * r
+		local ex, ey = b.X * r - ax, b.Y * r - ay
+		local t = math.clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey), 0, 1)
+		local dx, dy = x - (ax + ex * t), y - (ay + ey * t)
+		best = math.min(best, dx * dx + dy * dy)
+	end
+	return math.sqrt(best)
+end
+
+-- A ring (or a triangle: `row.Shape`) out of `start` down `way` (no aim's spread: `ring` below
+-- adds it), as `as`'s. Each kind keeps its own count toward its own cap.
 local function ringOut(player: Player, row: any, start: Vector3, way: Vector3, as: any): number
 	local full: number = row.Speed * row.Life
 	local wall = workspace:Raycast(start, way * full, wallParams)
 	local len = if wall then (wall.Position - start).Magnitude else full
-	local first, n = oldest(rings, as)
+	local first, n = oldest(rings, as, row.Id)
 	if first and n >= row.Live then
 		rings[first] = nil
 		Net.Event:FireAllClients(EVENT, "ringEnd", first)
 	end
 	seq += 1
-	rings[seq] = {
+	local tri = row.Shape == "Triangle"
+	local k: any = {
 		by = player,
 		as = as,
+		kind = row.Id,
 		row = row,
+		tri = tri,
 		from = start,
 		dir = way,
 		len = len,
@@ -998,8 +1039,13 @@ local function ringOut(player: Player, row: any, start: Vector3, way: Vector3, a
 		struck = {},
 		job = job,
 	}
-	used("rings")
-	Net.Event:FireAllClients(EVENT, "ring", seq, shown(as), start, way, len)
+	if tri then
+		local face = W.faceOn(way, W.triRoll(row, seq))
+		k.right, k.up = face.RightVector, face.UpVector
+	end
+	rings[seq] = k
+	used(if tri then "triangles" else "rings")
+	Net.Event:FireAllClients(EVENT, "ring", seq, shown(as), start, way, len, if tri then row.Id else nil)
 	arm()
 	return seq
 end
@@ -1266,9 +1312,20 @@ function step(dt: number)
 		k.age = now - k.t0
 		k.d = math.min(k.age * row.Speed, k.len)
 		local c0, c1 = k.from + k.dir * d0, k.from + k.dir * k.d
-		local r0, r1 = W.ringRadius(row, age0, id), W.ringRadius(row, k.age, id)
-		local reach: number = row.Tube * 0.5 + row.Body
-		local far: number = row.Radius + row.Swing + reach + LEAP
+		-- (Its size at the step's two ends, how near its outline a body's middle is hit, and how far
+		-- from its middle anyone need be looked at: a ring's by its age, a triangle's by how far
+		-- it has flown.)
+		local r0: number, r1: number, reach: number, far: number
+		if k.tri then
+			r0, r1 = W.triRadius(row, d0), W.triRadius(row, k.d)
+			reach = W.triBar(row, r1) * 0.5 + row.Body
+			far = r1 + reach + LEAP
+		else
+			r0, r1 = W.ringRadius(row, age0, id), W.ringRadius(row, k.age, id)
+			reach = row.Tube * 0.5 + row.Body
+			far = row.Radius + row.Swing + reach + LEAP
+		end
+		local across = if k.tri then triAcross else ringAcross
 		for _, r in rivalsOf(k.by) do
 			if k.struck[r.who] then
 				continue
@@ -1283,11 +1340,11 @@ function step(dt: number)
 			if (p - was).Magnitude > LEAP then
 				was = p
 			end
-			if tubeGap(was - c0, p - c1, k.dir, r0, r1) <= reach then
+			if outlineGap(k, was - c0, p - c1, k.dir, r0, r1, across) <= reach then
 				k.struck[r.who] = true
-				used("rings on someone")
+				used(if k.tri then "triangles on someone" else "rings on someone")
 				Br.hit(k.by, r.who, row.Id)
-				spark(p, "Ring")
+				spark(p, if k.tri then "Tri" else "Ring")
 			end
 		end
 		if k.d >= k.len then
@@ -1396,6 +1453,7 @@ local FIRE: { [string]: (Player, any, Vector3, Vector3, any) -> () } = {
 	BrawlFuse = fuse,
 	BrawlRing = ring,
 	BrawlCube = cube,
+	BrawlTri = ring,
 }
 
 -- server/Gun.use's hook, the same for all of them: (player, row, from, look, inRound, rounds).
@@ -1645,6 +1703,11 @@ end
 --                                             widest (wide) with them dead centre in its hole (hole) or on
 --                                             its tube (tube); what it took off them is printed a moment
 --                                             after it has passed
+--   night career weird "tri <hole|bar> [studs]"   one triangle sent down on the nearest stand-in from the
+--                                             sky, so placed that it has flown `studs` (600) as it passes
+--                                             them with them dead centre in its hole (hole) or on the middle
+--                                             of a bar (bar); its size then and what it took off them are
+--                                             printed a moment after it has passed
 --   night career weird "storm <id|all> [shooters] [seconds] [on] [sky]"   stand-in shooters round you
 --                                             (4, for 6 s) each firing that gun (all: one of each) at its
 --                                             own pace at the nearest rival: what four fighters firing at
@@ -2075,6 +2138,78 @@ local function debugRing(player: Player, words: { string }): any
 	}
 end
 
+-- One triangle sent down on the nearest stand-in so that it has flown `studs` when it passes
+-- them, with them dead centre in its hole or on the middle of one of its bars.
+local function debugTri(player: Player, words: { string }): any
+	local Br = brawl()
+	local row = ROW.BrawlTri
+	if not Br or not row then
+		return "tri: needs a brawl and the triangle laser"
+	end
+	local where = string.lower(words[2] or "hole")
+	if where ~= "hole" and where ~= "bar" then
+		return "tri hole|bar [studs]"
+	end
+	local flown = math.clamp(tonumber(words[3]) or 600, 20, row.Speed * row.Life - 20)
+	local c = player.Character
+	local me = c and c:FindFirstChild("HumanoidRootPart")
+	local target: any = nil
+	local best = math.huge
+	for _, r in Br.rivals(player) do
+		local gap = if me and me:IsA("BasePart") then (r.root.Position - me.Position).Magnitude else 0
+		if typeof(r.who) == "Instance" and not r.who:IsA("Player") and gap < best then
+			target, best = r, gap
+		end
+	end
+	local h = target and target.model:FindFirstChildOfClass("Humanoid")
+	if not target or not h then
+		return "tri: needs a stand-in (night career brawl standin)"
+	end
+	refreshWalls()
+	local id = seq + 1
+	local dir = Vector3.new(0.2, -1, 0.1).Unit
+	local radius = W.triRadius(row, flown)
+	local bar = W.triBar(row, radius)
+	local reach: number = bar * 0.5 + row.Body
+	-- (The middle of the bar opposite its first corner: half its size from its middle, the other
+	-- way, in its own face as it'll be turned.)
+	local face = W.faceOn(dir, W.triRoll(row, id))
+	local p: Vector3 = target.root.Position
+	local through = if where == "bar" then p + face.UpVector * (radius * 0.5) else p
+	local start = through - dir * flown
+	local before = h.Health
+	ringOut(player, row, start, dir, player)
+	flush()
+	task.delay(flown / row.Speed + 0.3, function()
+		print(
+			string.format(
+				"[Career/BrawlWeird] triangle %d (%s, %d studs flown): its corners %.1f studs out and its "
+					.. "bars %.1f from its middle as it passed, the stand-in %.1f studs from its middle "
+					.. "· health %d → %d",
+				id,
+				where,
+				flown,
+				radius,
+				radius * 0.5,
+				if where == "bar" then radius * 0.5 else 0,
+				before,
+				h.Health
+			)
+		)
+	end)
+	return {
+		Triangle = id,
+		Case = where,
+		Flown = flown,
+		Corners = math.floor(radius * 10 + 0.5) / 10,
+		BarsFromMiddle = math.floor(radius * 5 + 0.5) / 10,
+		BarThick = math.floor(bar * 10 + 0.5) / 10,
+		HitsWithinOfABar = math.floor(reach * 10 + 0.5) / 10,
+		PassesIn = math.floor(flown / row.Speed * 100 + 0.5) / 100,
+		Before = before,
+	}
+end
+
 local function debugStorm(player: Player, head: BasePart, words: { string }): string
 	local Br = brawl()
 	if not Br then
@@ -2270,6 +2405,8 @@ function Weird.debug(d: { [string]: any })
 			return debugBlow(player, string.lower(words[2] or "") == "aimed")
 		elseif cmd == "ring" then
 			return debugRing(player, words)
+		elseif cmd == "tri" then
+			return debugTri(player, words)
 		elseif cmd == "cube" then
 			return debugCube(player, words)
 		elseif cmd == "fire" or cmd == "storm" or cmd == "trial" then
@@ -2284,7 +2421,7 @@ function Weird.debug(d: { [string]: any })
 			return if cmd == "storm" then debugStorm(player, head, words) else debugTrial(player, head, words)
 		elseif cmd ~= "state" and cmd ~= "" then
 			return "weird state|numbers|fire <id> [at|ground|sky] [times] [gap]|pop|blow [aimed]|ring <hole|tube> "
-				.. "[narrow|wide]|cube [place [up]|far [seconds]|on]"
+				.. "[narrow|wide]|tri <hole|bar> [studs]|cube [place [up]|far [seconds]|on]"
 				.. "|storm <id|all> [shooters] [seconds] [on] [sky]"
 				.. "|trial <id> <studs> [speed] [seconds] [lead] [up]|result|clear"
 		end
@@ -2341,6 +2478,12 @@ function Weird.debug(d: { [string]: any })
 				spinning += 1
 			end
 		end
+		local triangles = 0
+		for _, k in rings do
+			if k.tri then
+				triangles += 1
+			end
+		end
 		local fired = {}
 		for what, n in tally do
 			table.insert(fired, what .. "=" .. n)
@@ -2361,7 +2504,8 @@ function Weird.debug(d: { [string]: any })
 			Fans = #fans,
 			FuseOrbs = count(fuses),
 			FuseLeft = table.concat(fuseLeft, " "),
-			Rings = count(rings),
+			Rings = count(rings) - triangles,
+			Triangles = triangles,
 			Cubes = count(cubes),
 			CubesSpinning = spinning,
 			Stepping = stepConn ~= nil,

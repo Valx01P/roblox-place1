@@ -1,5 +1,5 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerBrawlWeird
--- The town brawl's weird guns: ten more weapons that are a fighter's while a brawl is on and
+-- The town brawl's weird guns: eleven more weapons that are a fighter's while a brawl is on and
 -- nowhere else, beside the five of Shared.CareerBrawlGuns. Requires nothing (Shared.Config
 -- requires it).
 --
@@ -25,9 +25,13 @@
 -- donut laser", and the tenth: "another gun that would be cool is one that when shot, shoots like
 -- a floating laser bomb, that is like a cube and shoots a laser from every side and you drop as
 -- many of them as you want, and then you can activate them or something and they start spinning
--- so the lasers rapidly move everywhere as they go with the cube".
+-- so the lasers rapidly move everywhere as they go with the cube", and the eleventh: "another cool
+-- weapon would be like some energy laser gun that shoots triangles rapidly and as they get further
+-- in distance they expand, these do not oscillate, you can in theory also go thru them, given they
+-- are big enough, so they have a triangle hole in them, they grow slowly in distance though, since
+-- they can cover so much, they are purpleish, and they grow as the distance does".
 --
--- The one switch for all ten. `false`: the brawl exactly as it was before them: no rows, no
+-- The one switch for all eleven. `false`: the brawl exactly as it was before them: no rows, no
 -- hotbar squares, nothing lent, no key listed, the server part not listed (Server.Nights.Career's
 -- PARTS) and the client part inert.
 local BRAWL_WEIRD_GUNS = true
@@ -56,10 +60,11 @@ local LEAVE_OUT: { [string]: boolean } = {}
 -- Damage is sized for a fighter of 100 health (Shared.Nights.Career's Brawl.Health as the first
 -- five were sized), whatever a brawl's health is multiplied by.
 
--- Their colours, one each. (The first five's are red, green, violet, cyan and orange. Fifteen
--- weapons don't fit fifteen hues: the trail's purple is the owner's word and sits by the nova's
+-- Their colours, one each. (The first five's are red, green, violet, cyan and orange. Sixteen
+-- weapons don't fit sixteen hues: the trail's purple is the owner's word and sits by the nova's
 -- violet, the rings' scarlet by the flak's red and the cubes' green by the scatter gun's; a line,
--- a ring and a cube's beams aren't taken for any of those.)
+-- a ring and a cube's beams aren't taken for any of those. The triangles are "purpleish", the
+-- owner's word again: a lighter, pinker purple than the trail's, and no line is a triangle.)
 local COLORS = {
 	Swerve = Color3.fromRGB(255, 214, 50), -- gold: rounds that bend
 	SwerveCore = Color3.fromRGB(255, 247, 200),
@@ -83,6 +88,8 @@ local COLORS = {
 	CubeBeam = Color3.fromRGB(125, 255, 125), -- (a beam's middle: light, and still green)
 	Ring = Color3.fromRGB(255, 48, 48), -- scarlet: the rings
 	RingCore = Color3.fromRGB(255, 176, 150),
+	Tri = Color3.fromRGB(196, 96, 255), -- amethyst, "purpleish": the triangles
+	TriCore = Color3.fromRGB(236, 208, 255),
 }
 
 local ACROSS = 2200 -- studs: across the town and some
@@ -511,6 +518,57 @@ local ROWS: { any } = {
 		Kick = 0.6,
 		OwnLight = true,
 	},
+	-- TRIANGLES. The rings' cousin: a flat triangle (three bars round a three-cornered hole), face
+	-- on to its way, Speed studs/s straight on to the first thing solid its middle meets or Life
+	-- seconds, each up to Spread degrees off the aim. It does not pulse: its size is how far it has
+	-- flown and nothing else (`triRadius` below, the one sum the server tests and every client
+	-- draws): its corners Start studs from its middle at the muzzle and Grow studs further out for
+	-- every stud it flies, up to Most (it gets there at the end of its reach). Each is turned Twist
+	-- degrees on from the one before it and keeps that turn (`triRoll`), so a stream of them winds.
+	-- The bars alone hurt (`triBar`: Bar studs thick, and BarGrow of the triangle's size thicker):
+	-- a rival whose middle comes within half that and Body studs of a bar's line takes Hit.BrawlTri,
+	-- once a triangle. The hole is safe and so is everywhere outside it: tight for the first 300
+	-- studs or so (a wide bullet), 7 studs of safe middle at 600 studs, 13 at 1,000 and 27 at 2,000,
+	-- for a body's middle. It goes on through fighters. At most Live of one fighter's in the air
+	-- (the oldest goes out): every one fired flat out for its whole Life.
+	{
+		Id = "BrawlTri",
+		Arsenal = "BrawlTri",
+		HoldAs = "Rifle",
+		Name = "TRIANGLES",
+		Title = "Triangle laser",
+		Icon = "🔺",
+		Description = "A rapid stream of purple laser triangles that grow the further they fly. The "
+			.. "bars burn; the hole in the middle is safe. Brawl only.",
+		Hint = "Hold click: triangles that grow as they fly · hole is safe",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		Cooldown = 0.1,
+		Spread = 2.5,
+		Range = ACROSS,
+		Speed = 460, -- studs/s
+		Life = 4.8, -- seconds: about 2,210 studs
+		Shape = "Triangle", -- (what server and client Career/BrawlWeird's ring code makes of this row)
+		Start = 3, -- studs from its middle to a corner as it leaves the muzzle...
+		Grow = 0.03, -- ...and this many more for every stud flown (14 studs a second)...
+		Most = 66, -- ...up to this: a triangle 114 studs a side
+		Twist = 20, -- degrees, from one triangle to the next
+		Bar = 3, -- studs thick...
+		BarGrow = 0.05, -- ...and this much of its size thicker (6.3 at its biggest)
+		Body = 1.5, -- studs: a body's middle may be this far outside a bar
+		Live = 48,
+		Damage = 1,
+		HeadDamage = 1,
+		StunHit = 0.2,
+		Noise = 300,
+		Force = 10,
+		Lift = 5,
+		Length = 2.5,
+		Kick = 0.35,
+		OwnLight = true,
+	},
 }
 
 -- What a hit takes off a rival (Shared.Nights.Career's Brawl.Hit: server Career/BrawlWeird adds
@@ -531,6 +589,7 @@ local HIT: { [string]: number } = {
 	BrawlFuseTouch = 8, -- a quarter second inside the orb before it blows
 	BrawlRing = 10, -- a ring's tube, once a rival (eight rings a second; the hole takes nothing)
 	BrawlCube = 6, -- a fifth of a second in a cube's beam (30 a second at the most, however many)
+	BrawlTri = 7, -- a triangle's bars, once a rival (ten triangles a second; the hole takes nothing)
 }
 
 local on = BRAWL_WEIRD_GUNS
@@ -623,6 +682,36 @@ local function ringRadius(row: any, age: number, id: number): number
 	return row.Radius + row.Swing * math.sin(math.pi * 2 * (age / row.Period + (id * row.Ripple) % 1))
 end
 
+-- How far the corners of a triangle of `row` are from its middle when it has flown `dist` studs:
+-- what the server tests and every client draws. How far it has flown and nothing else.
+local function triRadius(row: any, dist: number): number
+	return math.min(row.Start + row.Grow * dist, row.Most)
+end
+
+-- ...how thick its bars are at that size...
+local function triBar(row: any, radius: number): number
+	return row.Bar + row.BarGrow * radius
+end
+
+-- ...and how triangle `id` (the server's number for it) is turned about its way, in radians.
+local function triRoll(row: any, id: number): number
+	return math.rad((id * row.Twist) % 120)
+end
+
+-- A triangle's corners in its own frame, a stud out from its middle (the first one up).
+local TRI_CORNERS = {
+	Vector3.new(0, 1, 0),
+	Vector3.new(-math.sqrt(3) / 2, -0.5, 0),
+	Vector3.new(math.sqrt(3) / 2, -0.5, 0),
+}
+
+-- The frame a flat shot flies in: its face square to `way` (its -Z), its +Y as near up as that
+-- allows, turned `roll` radians about its way.
+local function faceOn(way: Vector3, roll: number): CFrame
+	local up = if math.abs(way.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
+	return CFrame.lookAt(Vector3.zero, way, up) * CFrame.Angles(0, 0, roll)
+end
+
 -- How a cube sits when it comes to rest: level, its front face down the heading of `way` (the
 -- aim it was fired along).
 local function cubeBase(way: Vector3): CFrame
@@ -693,6 +782,11 @@ return {
 	fuseOut = fuseOut,
 	fuseSize = fuseSize,
 	ringRadius = ringRadius,
+	triRadius = triRadius,
+	triBar = triBar,
+	triRoll = triRoll,
+	TriCorners = TRI_CORNERS,
+	faceOn = faceOn,
 	cubeBase = cubeBase,
 	cubeTurn = cubeTurn,
 }

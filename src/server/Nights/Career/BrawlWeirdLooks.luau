@@ -408,6 +408,37 @@ function BUILD.BrawlCube(piece: Piece): (Part, Vector3)
 	return handle, Vector3.new(0, bore, -1.8)
 end
 
+function BUILD.BrawlTri(piece: Piece): (Part, Vector3)
+	local bore = 0.2
+	local handle = furniture(piece, GRAPHITE)
+	piece("Body", Vector3.new(0.26, 0.34, 0.8), CFrame.new(0, 0.2, -0.2), DARK, METAL)
+	piece("Barrel", Vector3.new(1.45, 0.12, 0.12), CFrame.new(0, bore, -1.28) * ALONG, STEEL, METAL, CYL)
+	-- (A triangle of three bars round the barrel, square to it, a corner up: `r` from the bore to
+	-- a corner. Three of them, each bigger than the one behind it, as its shots grow.)
+	local function frame(z: number, r: number, thick: number, lit: boolean)
+		for i = 1, 3 do
+			local a = math.rad(150 + 120 * (i - 1)) -- (the middle of a side: half way between two corners)
+			local p = piece(
+				"Bar",
+				Vector3.new(r * math.sqrt(3) + thick, thick, thick),
+				CFrame.new(math.cos(a) * r * 0.5, bore + math.sin(a) * r * 0.5, z)
+					* CFrame.Angles(0, 0, a + math.pi / 2),
+				C.Tri,
+				NEON
+			)
+			if lit and i == 1 then
+				glow(p, C.Tri, 8)
+			end
+		end
+	end
+	frame(-0.92, 0.17, 0.04, false)
+	frame(-1.45, 0.25, 0.05, false)
+	frame(-2.0, 0.35, 0.06, true)
+	piece("Core", Vector3.new(0.12, 0.12, 0.12), CFrame.new(0, bore, -2.0), C.TriCore, NEON, BALL)
+	piece("Foregrip", Vector3.new(0.12, 0.28, 0.14), CFrame.new(0, -0.08, -0.95), BLACK, SMOOTH)
+	return handle, Vector3.new(0, bore, -2.08)
+end
+
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)
 	local make = BUILD[id]
 	if not make then

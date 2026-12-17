@@ -30,6 +30,10 @@
 --       the ring laser      scarlet: a giant ring face on to its way, a thick bright tube round a
 --                           clear dark hole, swelling and shrinking as it flies by the very sum
 --                           the server tests (Shared's ringRadius) and brightening as it swells
+--       the triangle laser  amethyst: a flat triangle of three bright bars round a clear hole, face
+--                           on to its way, small at the muzzle and bigger the further it has
+--                           flown by the very sum the server tests (Shared's triRadius), each
+--                           turned a little on from the last so a stream of them winds
 --       the laser cubes     green: a glowing cube with a white middle that flies out and stops,
 --                           a thin beam out of each face while it waits; set off, it flares,
 --                           its beams thicken and brighten and it spins by the very sum the
@@ -80,6 +84,7 @@ local ROW: { [string]: any } = W.Row
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
 local CAPS: { [string]: number } = {
 	ring = 180, -- (44 a fighter)
+	tri = 196, -- the triangle laser's (48 a fighter)
 	cube = 52, -- (12 a fighter)
 	round = 230, -- the swerve gun's rounds in the air (50 a fighter, and those just ended)
 	head = 176, -- the swarm's heads (32 a fighter, and those whose ribbons still hang)
@@ -114,6 +119,8 @@ local VOICES: { [string]: any } = {
 	FuseBlow = { sound = "CareerBlast", n = 3, volume = 0.4, low = 0.75, high = 0.9, far = 520 },
 	RingFire = { sound = "TeslaCrack", n = 4, volume = 0.15, low = 1.45, high = 1.7, far = 240 },
 	RingHit = { sound = "TeslaCrack", n = 3, volume = 0.26, low = 0.95, high = 1.1, far = 260 },
+	TriFire = { sound = "TeslaCrack", n = 4, volume = 0.13, low = 2.0, high = 2.3, far = 240 },
+	TriHit = { sound = "TeslaCrack", n = 3, volume = 0.24, low = 1.5, high = 1.7, far = 260 },
 	CubeFire = { sound = "Swing", n = 3, volume = 0.26, low = 0.7, high = 0.8, far = 200 },
 	CubeSet = { sound = "Click", n = 4, volume = 0.22, low = 0.7, high = 0.8, far = 180 },
 	CubeOn = { sound = "TeslaCrack", n = 4, volume = 0.3, low = 0.55, high = 0.65, far = 320 },
@@ -133,6 +140,7 @@ local SHOTS: { [string]: any } = {
 	BrawlFuse = { C.Fuse, 10, 18, 4, 0.12, { "FuseFire" } },
 	BrawlRing = { C.Ring, 6, 12, 3, 0.06, { "RingFire" } },
 	BrawlCube = { C.Cube, 8, 14, 3.5, 0.08, { "CubeFire" } },
+	BrawlTri = { C.Tri, 6, 12, 3, 0.06, { "TriFire" } },
 }
 
 local player = Players.LocalPlayer
@@ -230,7 +238,7 @@ local function trail(
 end
 
 -- How much of a wide band of colour is added to what's behind it (the rest is laid over it): the
--- coloured part of a line, a ring or a cube's beam. Low, so that each keeps its own
+-- coloured part of a line, a ring, a triangle or a cube's beam. Low, so that each keeps its own
 -- colour against a bright sky and where many cross: at 1 a noon sky turned every one of them
 -- white, and four dozen cubes' beams turned the whole picture white (seen 2026-12-17). Their pale
 -- middles stay at CORE_EMIT.
@@ -437,6 +445,44 @@ function MAKE.ring(s: any): any
 	}
 	hub.Parent = s.folder
 	return item
+end
+
+-- A triangle: a hub (its face square to its way, turned as that triangle is) with a mark at each
+-- corner and a bar between each two, twice: a pale core in a thick bar. Its size is set by
+-- `triShape`.
+function MAKE.tri(s: any): any
+	local hub = newPart("Tri", Vector3.one, Color3.new(), Enum.Material.SmoothPlastic)
+	hub.Transparency = 1
+	local marks: { Attachment } = {}
+	for i = 1, 3 do
+		local a = Instance.new("Attachment")
+		a.Position = W.TriCorners[i]
+		a.Parent = hub
+		marks[i] = a
+	end
+	local function bar(i: number, color: Color3, see: number, bright: number, emit: number): Beam
+		local b = Instance.new("Beam")
+		b.Attachment0 = marks[i]
+		b.Attachment1 = marks[i % 3 + 1]
+		b.Color = ColorSequence.new(color)
+		b.Transparency = NumberSequence.new(see)
+		b.LightEmission = emit
+		b.LightInfluence = 0
+		b.Brightness = bright
+		b.FaceCamera = true
+		b.Segments = 1
+		b.Enabled = false
+		b.Parent = hub
+		return b
+	end
+	local glows: { Beam } = {}
+	local cores: { Beam } = {}
+	for i = 1, 3 do
+		glows[i] = bar(i, C.Tri, 0.05, 1.5, GLOW_EMIT)
+		cores[i] = bar(i, C.TriCore, 0.15, 1.3, CORE_EMIT)
+	end
+	hub.Parent = s.folder
+	return { hub = hub, marks = marks, glows = glows, cores = cores, wide = 0 }
 end
 
 -- A cube: its shell and its white middle, a beam (a core in a glow) from its middle out of each
@@ -1026,12 +1072,19 @@ local function endRing(s: any, id: number)
 	if k then
 		s.rings[id] = nil
 		local item = k.item
-		for i = 1, 2 do
-			item.over[i].Enabled = false
-			item.under[i].Enabled = false
+		if k.tri then
+			for i = 1, 3 do
+				item.glows[i].Enabled = false
+				item.cores[i].Enabled = false
+			end
+		else
+			for i = 1, 2 do
+				item.over[i].Enabled = false
+				item.under[i].Enabled = false
+			end
 		end
 		item.hub.CFrame = AWAY
-		give(s, "ring", item)
+		give(s, if k.tri then "tri" else "ring", item)
 	end
 end
 
@@ -1124,6 +1177,24 @@ local function ringShape(item: any, row: any, age: number, id: number)
 	end
 	item.over[1].Brightness = bright
 	item.under[1].Brightness = bright
+end
+
+-- A triangle when it has flown `dist` studs: its three marks out to its corners (Shared's
+-- triRadius, the sum the server tests), and its bars as thick as that size makes them.
+local function triShape(item: any, row: any, dist: number)
+	local r: number = W.triRadius(row, dist)
+	for i = 1, 3 do
+		item.marks[i].Position = W.TriCorners[i] * r
+	end
+	local wide: number = W.triBar(row, r)
+	if math.abs(wide - item.wide) > 0.15 then
+		item.wide = wide
+		for i = 1, 3 do
+			local g: Beam, c: Beam = item.glows[i], item.cores[i]
+			g.Width0, g.Width1 = wide, wide
+			c.Width0, c.Width1 = wide * 0.3, wide * 0.3
+		end
+	end
 end
 
 -- Every frame, while there's anything -------------------------------------------------------------
@@ -1236,8 +1307,8 @@ function step(dt: number)
 			-- (The end of its way. Short of its whole flight: its middle met something.)
 			if k.len < k.full - 2 then
 				local at = k.from + k.dir * k.len
-				spark(s, at, C.Ring, 12)
-				flash(s, at, C.Ring, 30, 4, 0.15)
+				spark(s, at, k.color, 12)
+				flash(s, at, k.color, 30, 4, 0.15)
 			end
 			endRing(s, id)
 			continue
@@ -1245,8 +1316,12 @@ function step(dt: number)
 		n += 1
 		movedParts[n] = k.item.hub
 		movedTo[n] = k.rot + (k.from + k.dir * d + offset(k, now))
-		-- (Its size: every other frame, half of them a frame.)
-		if (id + s.frame) % 2 == 0 then
+		-- (Its size: a ring's every other frame, a triangle's every third, some of them a frame.)
+		if k.tri then
+			if (id + s.frame) % 3 == 0 then
+				triShape(k.item, k.row, d)
+			end
+		elseif (id + s.frame) % 2 == 0 then
 			ringShape(k.item, k.row, age, id)
 		end
 	end
@@ -1857,8 +1932,9 @@ local function onFuseEnd(id: any, at: any, ways: any, lens: any)
 	wake()
 end
 
-local function onRing(id: any, shooter: any, from: any, way: any, len: any)
-	local row = ROW.BrawlRing
+-- A ring, or with `gun` (a row's id) that gun's flat shot: a triangle.
+local function onRing(id: any, shooter: any, from: any, way: any, len: any, gun: any)
+	local row = ROW[if type(gun) == "string" then gun else "BrawlRing"]
 	if
 		not row
 		or type(id) ~= "number"
@@ -1868,24 +1944,40 @@ local function onRing(id: any, shooter: any, from: any, way: any, len: any)
 	then
 		return
 	end
+	local tri = row.Shape == "Triangle"
+	if (gun ~= nil) ~= tri then
+		return
+	end
 	local s = state()
 	local start = leaves(shooter, row.Id, from)
 	went(s, row.Id, shooter, start, way)
 	endRing(s, id)
-	local item = take(s, "ring")
+	local item = take(s, if tri then "tri" else "ring")
 	if not item then
 		return
 	end
-	local rot = facing(way)
-	ringShape(item, row, 0, id)
-	item.hub.CFrame = rot + start
-	for i = 1, 2 do
-		item.over[i].Enabled = true
-		item.under[i].Enabled = true
+	local rot: CFrame
+	if tri then
+		rot = W.faceOn(way, W.triRoll(row, id))
+		triShape(item, row, 0)
+		for i = 1, 3 do
+			item.glows[i].Enabled = true
+			item.cores[i].Enabled = true
+		end
+	else
+		rot = facing(way)
+		ringShape(item, row, 0, id)
+		for i = 1, 2 do
+			item.over[i].Enabled = true
+			item.under[i].Enabled = true
+		end
 	end
+	item.hub.CFrame = rot + start
 	s.rings[id] = {
 		item = item,
 		row = row,
+		tri = tri,
+		color = if tri then C.Tri else C.Ring,
 		from = from,
 		dir = way,
 		rot = rot,
@@ -1987,6 +2079,7 @@ local function onSparks(list: any)
 				then "DiscHit"
 				elseif colour == "Trail" then "LineBurn"
 				elseif colour == "Ring" then "RingHit"
+				elseif colour == "Tri" then "TriHit"
 				elseif colour == "Cube" then "CubeZap"
 				else nil
 			if voice and not heard[voice] then
