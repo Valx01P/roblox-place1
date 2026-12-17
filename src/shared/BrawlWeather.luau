@@ -137,8 +137,8 @@ W.Times = {
 --   Lightning  a bolt every Every[1]..Every[2] seconds, Near..Far studs from a fighter
 --   Sight    studs, about, at which a fighter standing in the road is lost to the eye in it
 --            (read off pictures of stand-ins at 50, 100, 150, 200 and 300 studs, 2026-12-17: a
---            note, nothing reads it but `weather list`. A rival's marker shows at any range, as
---            it always did.)
+--            note, nothing reads it but `weather list`. Rain's is a guess past the last of them,
+--            which still showed faintly. A rival's marker shows at any range, as it always did.)
 W.Weathers = {
 	Clear = {},
 	-- Fog: thick and still. Fighters lose each other at range; up close nothing changes.
