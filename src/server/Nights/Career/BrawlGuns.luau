@@ -245,8 +245,8 @@ local charges: { [any]: any } = {}
 local giantRest: { [any]: number } = {}
 local giants: { any } = {}
 -- (Shared's GIANT_SUSTAINED: the beams held on: who one's fired as → { by, as, row, from, dir, len,
--- to, ground, t0, untilT, nextAt, at, own, job, rec, cells, queue, spot, sweepAt, hedgeAt, knocked,
--- cars, twins }.)
+-- to, ground, t0, untilT, nextAt, at, own, job, rec, cells, queue, spot, hits, sweepAt, hedgeAt,
+-- knocked, cars, slow, twins }.)
 local holds: { [any]: any } = {}
 local lastGiant: any = nil -- (the debug command's: the last beam, and the last charge lost)
 local lastLost: any = nil
@@ -381,6 +381,8 @@ local function drop()
 		if p and p.Parent then
 			p:SetAttribute(BG.GiantAt, nil)
 		end
+		g.rec.Ended = "the brawl ended" -- (for the debug command)
+		g.rec.Seconds = math.floor((os.clock() - g.t0) * 100 + 0.5) / 100
 	end
 	table.clear(holds)
 	for _, b in lasers do
@@ -1616,10 +1618,10 @@ end
 -- giantWreck's (the box round the beam, asked for what's a building's), and what stands in the
 -- street and the cars by arithmetic. What stands in the street goes now, once a beam; the hedges
 -- it crosses, every Wreck.Hedges; neither while the server's frames run long (Wreck.Slow), and
--- no hedge while enough is moving (Wreck.Awake). The buildings and the cars are this look's list
--- for giantBites (`queue`, in place of the last look's): a stretch of the town no blast of this
--- beam has touched first, the nearest first; one that has, once Wreck.Again has gone by, till a
--- blast finds nothing left in it.
+-- no hedge while enough is moving (Wreck.Awake). The buildings are this look's list for
+-- giantBites (`queue`, in place of the last look's): a stretch of the town no blast of this beam
+-- has touched first, the nearest first; one that has, once Wreck.Again has gone by, till a blast
+-- finds nothing left in it. And the cars in it that are due a hit, a list of their own (`hits`).
 local function giantSweep(g: any, now: number)
 	local row = g.row
 	local W = row.Wreck
@@ -1627,6 +1629,7 @@ local function giantSweep(g: any, now: number)
 	local flat = Vector3.new(g.dir.X, 0, g.dir.Z)
 	flat = if flat.Magnitude > 0.05 then flat.Unit else Vector3.zAxis
 	local queue: { any } = {}
+	local hits: { any } = {} -- (the cars: a list of their own, which no blast that's waiting holds up)
 	local hedges: { BasePart } = {}
 	-- (The server's frames are long: nothing in the street goes at this look. Or enough is moving:
 	-- no hedge is cut. What stands in the street still goes then: server Career/Ram lets a dozen
@@ -1771,7 +1774,7 @@ local function giantSweep(g: any, now: number)
 			local along = giantBeside(g, m:GetPivot().Position, W.CarSlack)
 			local part = m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
 			if along and part and not (seat and seat:IsDescendantOf(m)) then
-				table.insert(queue, { along = math.min(along, g.len), car = part, model = m, n = 0 })
+				table.insert(hits, { car = part, model = m })
 			end
 		end
 	end
@@ -1784,13 +1787,13 @@ local function giantSweep(g: any, now: number)
 		end
 		return a.along < b.along
 	end)
-	g.queue, g.spot = queue, 1
+	g.queue, g.spot, g.hits = queue, 1, hits
 end
 
--- This frame's share of what held beam `g` wrecks: the next of its last look's list, within the
--- row's Wreck.AFrame and Wreck.Ms, no blast that could put more than Wreck.HeldAir in the air, and
--- none while the server's frames run longer than Wreck.Slow or it has more than Wreck.Awake
--- parts moving.
+-- This frame's share of what held beam `g` wrecks: the cars due a hit, then the next of its last
+-- look's list, within the row's Wreck.AFrame and Wreck.Ms, no blast that could put more than
+-- Wreck.HeldAir in the air, and none while the server's frames run longer than Wreck.Slow or it
+-- has more than Wreck.Awake parts moving.
 local function giantBites(g: any, now: number)
 	local row = g.row
 	local W = row.Wreck
@@ -1806,20 +1809,25 @@ local function giantBites(g: any, now: number)
 	local awake = workspace:GetNumAwakeParts()
 	rec.AwakeMost = math.max(rec.AwakeMost, awake)
 	local spent, n = 0, 0
+	-- The cars first: Wreck.Car off one throws nothing, and waits for nothing that's flying.
+	while #g.hits > 0 and n < W.AFrame and spent < W.Ms / 1000 do
+		local sp = table.remove(g.hits)
+		local t0 = os.clock()
+		if sp.car.Parent then
+			g.cars[sp.model] = now
+			local ok, err = pcall(Game.Gun.carHit, sp.car, W.Car, g.by)
+			if not ok then
+				warn("[Career/BrawlGuns] the giant laser on a car failed:", err)
+			end
+			rec.Cars += 1
+		end
+		spent += os.clock() - t0
+		n += 1
+	end
 	while g.spot <= #g.queue and n < W.AFrame and spent < W.Ms / 1000 do
 		local sp = g.queue[g.spot]
 		local t0 = os.clock()
-		if sp.car then
-			g.spot += 1
-			if sp.car.Parent then
-				g.cars[sp.model] = now
-				local ok, err = pcall(Game.Gun.carHit, sp.car, W.Car, g.by)
-				if not ok then
-					warn("[Career/BrawlGuns] the giant laser on a car failed:", err)
-				end
-				rec.Cars += 1
-			end
-		elseif not Demolish or typeof(Demolish.blast) ~= "function" or rec.Loosened >= W.Most then
+		if not Demolish or typeof(Demolish.blast) ~= "function" or rec.Loosened >= W.Most then
 			g.spot += 1
 			rec.Left += 1
 			continue
@@ -1970,6 +1978,7 @@ local function giantHold(player: Player, row: any, from: Vector3, look: Vector3,
 		spot = 1,
 		knocked = {},
 		cars = {},
+		hits = {},
 		slow = 0,
 	}
 	groundParams.FilterDescendantsInstances = { workspace.Terrain }
