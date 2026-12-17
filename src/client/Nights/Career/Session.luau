@@ -43,6 +43,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local ItemView = require(script.Parent.Parent.Parent.UI.ItemView)
+local Heat = require(script.Parent.Heat)
 local StorePics = require(script.Parent.StorePics)
 local Theme = require(script.Parent.Parent.Parent.UI.Theme)
 
@@ -3207,21 +3208,12 @@ function Session.init(c)
 			updateClock()
 			checkComputer()
 			menuChip.Visible = menuLive() and not atComputer -- (the store is the whole screen's)
-			-- (Clear of the scooter's and the packs' gauges, as the music's chip beside it is,
-			-- Career/Heat: they take the same corner while you ride or fly, and the chip was
-			-- under the scooter's.)
+			-- (Clear of the gauges that take the same corner while you ride, drive or fly, as the
+			-- music's chip beside it is: Career/Heat's cornerRaise. The chip was under them.)
 			if menuChip.Visible and not Theme.isTouch() then
-				local raised = false
-				local pg = player:FindFirstChildOfClass("PlayerGui")
-				for _, path in { { "CareerScooterHUD", "Speedo" }, { "CareerPackHUD", "Pack" } } do
-					local g = pg and pg:FindFirstChild(path[1])
-					local panel = g and g:FindFirstChild(path[2])
-					if panel and panel:IsA("GuiObject") and panel.Visible then
-						raised = true
-					end
-				end
-				menuChip.Position = if raised
-					then UDim2.new(1, -24 - CHIP_W - 8, 1, -120)
+				local raise = Heat.cornerRaise()
+				menuChip.Position = if raise > 0
+					then UDim2.new(1, -24 - CHIP_W - 8, 1, -raise)
 					else UDim2.new(1, -18 - CHIP_W - 8, 1, -14)
 			end
 			if openPanel == menuPanel then

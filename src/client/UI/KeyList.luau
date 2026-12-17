@@ -174,9 +174,8 @@ local function riding(): string
 		return "scooter"
 	end
 	local body = player.Character
-	if Seated.vehicle(body) then
-		return "car"
-	end
+	-- (The helicopter first: it carries the "Vehicle" mark too, Shared.Seated's, and with the
+	-- car asked first its seat showed the car's keys.)
 	local h = body and body:FindFirstChildOfClass("Humanoid")
 	local seat = h and h.SeatPart
 	local model = seat and seat:FindFirstAncestorWhichIsA("Model")
@@ -185,6 +184,9 @@ local function riding(): string
 			return "heli"
 		end
 		model = model:FindFirstAncestorWhichIsA("Model")
+	end
+	if Seated.vehicle(body) then
+		return "car"
 	end
 	return "foot"
 end

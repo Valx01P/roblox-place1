@@ -19,10 +19,14 @@ local MARGIN = 2 -- studs round the car's box
 local AHEAD = 0.35 -- seconds of travel flattened ahead of it
 
 -- The car a seat belongs to: whichever of its first two Model ancestors has a DriveSeat in it.
+-- Never the Workspace: it is a Model too, the second such ancestor of any seat that stands in
+-- the open (the helicopter's, a bench's), and it "has a DriveSeat" whenever a car stands
+-- anywhere. Taken for the car, its box is the whole map: "Region is too large", every EVERY
+-- seconds of a helicopter's flight (found 2026-12-16, in the brawl's helicopter).
 local function carOf(seat: BasePart?): Model?
 	local m = seat and seat:FindFirstAncestorWhichIsA("Model")
 	for _ = 1, 2 do
-		if not m then
+		if not m or m == workspace then
 			return nil
 		end
 		if m:FindFirstChild("DriveSeat", true) then

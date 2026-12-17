@@ -195,6 +195,28 @@ local function crackle()
 	end
 end
 
+-- The gauges that take the bottom right corner while you ride, drive or fly, each a panel 24 px
+-- off the corner: how far up from the screen's foot a chip must sit to stand clear of whichever
+-- is showing (0: none is). This module's chip and client Career/Session's MENU chip both ask.
+local CORNER = {
+	{ "CareerScooterHUD", "Speedo" },
+	{ "CareerPackHUD", "Pack" },
+	{ "FreeCarHUD", "Speedo" },
+	{ "ChopperHUD", "Panel" },
+}
+function Heat.cornerRaise(): number
+	local raise = 0
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	for _, path in CORNER do
+		local g = pg and pg:FindFirstChild(path[1])
+		local panel = g and g:FindFirstChild(path[2])
+		if panel and panel:IsA("GuiObject") and panel.Visible then
+			raise = math.max(raise, math.ceil(panel.AbsoluteSize.Y) + 32)
+		end
+	end
+	return raise
+end
+
 local function update()
 	local now = serverNow()
 	local heist = inHeist()
@@ -228,22 +250,15 @@ local function update()
 		end
 	end
 	setMusic(wanted and not musicOff)
-	-- The switch's chip: in the career mode, clear of the scooter's and the packs' gauges (they
-	-- take the same corner while you ride or fly).
+	-- The switch's chip: in the career mode, clear of the gauges that take the same corner while
+	-- you ride, drive or fly (the scooter's, a pack's, a car's, the helicopter's: 24 px off the
+	-- corner, each its own height. The car's and the helicopter's covered it until 2026-12-16).
 	local chip = musicChip
 	if chip then
 		chip.Visible = gs:GetAttribute("Mode") == "Career"
 		if chip.Visible and not Theme.isTouch() then
-			local raised = false
-			local pg = player:FindFirstChildOfClass("PlayerGui")
-			for _, path in { { "CareerScooterHUD", "Speedo" }, { "CareerPackHUD", "Pack" } } do
-				local g = pg and pg:FindFirstChild(path[1])
-				local panel = g and g:FindFirstChild(path[2])
-				if panel and panel:IsA("GuiObject") and panel.Visible then
-					raised = true
-				end
-			end
-			chip.Position = if raised then UDim2.new(1, -24, 1, -120) else UDim2.new(1, -18, 1, -14)
+			local raise = Heat.cornerRaise()
+			chip.Position = if raise > 0 then UDim2.new(1, -24, 1, -raise) else UDim2.new(1, -18, 1, -14)
 		end
 	end
 end
