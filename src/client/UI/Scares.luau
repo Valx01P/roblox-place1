@@ -527,11 +527,17 @@ local function intro(mode: string)
 		end
 		blackoutText.Text = string.upper(d.Name or mode)
 		blackoutText.TextColor3 = d.Color
-		blackoutSub.Text = d.Blurb
-			.. "\n\n"
-			.. (
-				d.Controls or "Click / F light · hold B wind · 1-0 items (Q: more) · Shift run · C crouch · E hide"
-			)
+		-- (The controls under the mode's name, till 2026-12-16: with Config.ControlsList on they
+		-- are UI/KeyList's, on screen the whole time you play, and the card has the name and
+		-- the blurb alone.)
+		blackoutSub.Text = if Config.ControlsList
+			then d.Blurb
+			else d.Blurb
+				.. "\n\n"
+				.. (
+					d.Controls
+					or "Click / F light · hold B wind · 1-0 items (Q: more) · Shift run · C crouch · E hide"
+				)
 		task.wait(Config.introNameTime(mode))
 		if mine ~= introToken then
 			return

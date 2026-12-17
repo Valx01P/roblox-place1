@@ -3,6 +3,8 @@
 -- next (get into a truck; its panel, UI/Tents, takes over once you're in one); the rest are the
 -- controls. (Players read "truck"; the code's names for the party pads are still "tent": the
 -- "Tent" attribute read below, UI/Tents, server/Tents.)
+-- With Config.ControlsList on (2026-12-16) the controls aren't said here: UI/KeyList's list,
+-- the same one a round has, stands under the top line (it finds this module's frame, "Lines").
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -78,6 +80,7 @@ end
 function Lobby.init()
 	local gui = Theme.screen("Lobby", 3)
 	holder = Theme.new("Frame", {
+		Name = "Lines", -- (UI/KeyList puts its list under this)
 		Position = UDim2.fromOffset(24, 64), -- (under Roblox's own buttons)
 		Size = UDim2.fromOffset(170, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
@@ -86,11 +89,13 @@ function Lobby.init()
 	})
 	Theme.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = holder })
 	statusLabel = line(1, 14, Color3.fromRGB(196, 186, 170), 0.1)
-	local controls = line(2, 12, Color3.fromRGB(150, 144, 136), 0.25)
-	controls.Text = controlsText()
-	Brightness.onChanged(function()
+	if not Config.ControlsList then
+		local controls = line(2, 12, Color3.fromRGB(150, 144, 136), 0.25)
 		controls.Text = controlsText()
-	end)
+		Brightness.onChanged(function()
+			controls.Text = controlsText()
+		end)
+	end
 
 	for _, attr in { "Status", "Tent" } do
 		player:GetAttributeChangedSignal(attr):Connect(refresh)

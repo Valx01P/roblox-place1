@@ -1,0 +1,338 @@
+-- ModuleScript → Client.UI.KeyList
+-- The game's controls, on screen the whole time you play (2026-12-16, the owner: "also ensure all
+-- the game controls are shown below the map on the top left, so players know them, so players
+-- wont miss the tab to dodge roll, and stuff like that, it shouldn't just be before they start a
+-- game with friends in the lobby or whatever, so it shouldnt show where it says night shift
+-- either, since it'll just be on the top left of the screen below the mini map").
+-- Config.ControlsList; off, init does nothing (UI/Lobby and UI/Scares say the controls as before).
+--
+--   • One list, KeyList.KEYS below: what the code binds today, a row a key. EVERY NEW KEY GOES IN
+--     THAT TABLE (and a key that moves is changed there): it is the only place the controls are
+--     written for players.
+--   • Where: the screen's top left, straight under the minimap (client Career/Map), under a town
+--     brawl's board and the minimap in a brawl, under the lobby's status line in the lobby (which
+--     has no minimap). With nothing in the corner it sits where the minimap would. If it would
+--     reach down into what stands bottom left (the pouch's counts, the hearts), it stands beside
+--     the corner's panels instead, level with their top. Placed four times a second from those
+--     panels' own places: it is never over them.
+--   • What: small quiet text in two columns: the key in a warm colour, what it does in grey.
+--     Getting about on the left, your hands on the right. Behind it a faint dark shade you see
+--     the world through (SHADE): without one the small letters were lost over lit ground (a
+--     street lamp on gravel, seen live), with it they read there and at night alike.
+--   • The rows follow what you're doing, so the list stays short: on foot, in a car, on the
+--     scooter, in the helicopter; a job's own keys only on a job; the pack's with one on your
+--     back. On a pad the same rows say the pad's buttons (a row with none is left out). On a
+--     phone (touch only) there is no list: its buttons are on the screen already, each with its
+--     name.
+--   • Shown in the lobby and in a round while you're up; not on a card or in a cutscene, at the
+--     store's computer, or while you're dead and watching (client/Spectate says its own keys).
+-- The text is set only when what it should say changes (what you're doing, pad or keys, the
+-- screen's height): nothing is drawn a frame.
+
+local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Seated = require(ReplicatedStorage.Shared.Seated)
+local Cutscene = require(script.Parent.Parent.Cutscene)
+local Theme = require(script.Parent.Theme)
+
+local KeyList = {}
+
+-- A key's name as the list says it.
+local NAMES: { [Enum.KeyCode]: string } = {
+	[Enum.KeyCode.Backquote] = "~ / `", -- (the key left of 1: a ` alone is too small to see)
+	[Enum.KeyCode.LeftAlt] = "Alt",
+	[Enum.KeyCode.LeftShift] = "Shift",
+	[Enum.KeyCode.LeftControl] = "Ctrl",
+}
+local function cap(key: Enum.KeyCode): string
+	return NAMES[key] or key.Name
+end
+
+-- (Keys that a switch moves: Config.Dodge's roll and the key that frees the pointer, client
+-- Controls and Dodge; the big map's M and the police music's key beside it, client Career/Map
+-- and Career/Heat.)
+local ROLL = if Config.DodgeOnJump then "Space ×2" else cap(Config.Dodge.Key)
+local POINTER = if Config.DodgeRoll and not Config.DodgeOnJump then cap(Config.Dodge.CursorKey) else "Tab"
+local MUSIC = if Config.BigMap then "N" else "M"
+
+-- THE LIST. Every control the game has, a row each:
+--   { column, when, the keyboard's key, a pad's button ("": none), what it does }
+-- column: 1 getting about, 2 your hands. when:
+--   "any"      always
+--   "foot"     on foot (the lobby and a round)
+--   "round"    in a round, however you're moving (not the lobby)
+--   "work"     on foot in a round (base camp and a job)
+--   "job"      on foot on a job (a town brawl is one)
+--   "pack"     on foot with a flying pack on your back
+--   "car" / "scooter" / "heli"   in a car's seat (a moped's too), riding the scooter, in the helicopter
+--   "never"    its switch is off
+-- A NEW KEY, OR ONE THAT MOVES: ADD OR CHANGE ITS ROW HERE. Nothing else on screen lists them.
+KeyList.KEYS = {
+	-- On foot: getting about (client Controls, Dodge, FreeLook, UI/Hotbar's T, Avatar's V).
+	{ 1, "foot", "WASD", "L stick", "move" },
+	{ 1, "foot", "Shift", "LS click", "run" },
+	{ 1, "foot", "C", "B", "crouch" },
+	{ 1, "foot", "Space", "A", "jump" },
+	{ 1, if Config.DodgeRoll then "foot" else "never", ROLL, "A in the air", "roll · spam it" },
+	{ 1, "foot", "Hold Alt", "Hold RS", "free look" },
+	{ 1, "foot", "V / T", "D-pad up", "1st / 3rd person" },
+	{ 1, "pack", "J", "D-pad left", "pack on / off" }, -- (client Career/Packs; flying: Space up, C down, Shift rockets)
+	-- In a car, a moped (client Vehicles/FreeCar).
+	{ 1, "car", "W / S", "RT / LT", "gas · brake" },
+	{ 1, "car", "A / D", "L stick", "steer" },
+	{ 1, "car", "Shift", "A", "handbrake" },
+	{ 1, "car", "L", "D-pad down", "lights" },
+	{ 1, "car", "H", "Y", "horn" },
+	{ 1, "car", "E / Space", "X", "get out" },
+	-- On the scooter (client Career/Scooter).
+	{ 1, "scooter", "W / S", "L stick", "go · brake" },
+	{ 1, "scooter", "A / D", "L stick", "steer" },
+	{ 1, "scooter", "Space", "A", "jump · again: trick" },
+	{ 1, "scooter", "Shift", "LS click", "drift · boost" },
+	{ 1, "scooter", "F", "D-pad right", "headlight" },
+	{ 1, "scooter", "Click", "RT", "fold it away" },
+	-- In the helicopter (client Career/Chopper).
+	{ 1, "heli", "W / S", "L stick", "nose · tail first" },
+	{ 1, "heli", "A / D", "L stick", "turn" },
+	{ 1, "heli", "Space", "RT", "up" },
+	{ 1, "heli", "C", "LT", "down" },
+	{ 1, "heli", "Click", "RT", "fire (an armed one)" },
+	{ 1, "heli", "E", "X", "get out" },
+	-- Always (client Career/Map and Heat, Brightness, Controls).
+	{ 1, if Config.BigMap then "round" else "never", "M", "View", "map" },
+	{ 1, "round", MUSIC, "", "chase music" },
+	{ 1, "any", "K", "", "brightness" },
+	{ 1, "any", POINTER, "", "free the mouse" },
+	-- Your hands (UI/Hotbar, client Controls and Gun, the prompts; client Career/Carry, Throw,
+	-- BagBar and Inventory on a job).
+	{ 2, "foot", "Click", "RT", "use what's in hand" },
+	{ 2, "foot", "F", "", "flashlight" },
+	{ 2, "foot", "Hold B", "Hold X", "wind the light" },
+	{ 2, "foot", "1–0 · Q", "LB / RB", "items · more" },
+	{ 2, "foot", "E", "X", "take · use" },
+	{ 2, "foot", "G", "Y", "a second prompt" },
+	{ 2, "foot", "R", "", "reload" },
+	{ 2, "work", "Click", "RT", "pick up · put down" },
+	{ 2, "work", "R-click / R", "LT", "throw" },
+	{ 2, "job", "B", "D-pad right", "bag" },
+	{ 2, "job", "X", "", "drop what's in hand" },
+	{ 2, "job", "I", "D-pad down", "bag list" },
+}
+
+local AT = Vector2.new(24, 64) -- (the minimap's own corner, under Roblox's buttons)
+local GAP = 8 -- px under the corner's panels
+local BESIDE = 12 -- px beside them, when under won't fit
+local FOOT = 100 -- px kept free at the screen's foot (the hearts, the charge meter)
+local BETWEEN, COLUMNS = 6, 10 -- px between a key and what it does; more than that between the two columns
+local KEY_COLOR = Color3.fromRGB(232, 202, 136)
+local DOES_COLOR = Color3.fromRGB(206, 199, 188)
+local SHADE = 0.5 -- the shade behind the list: how see-through (1: none at all, the letters alone)
+-- The corner's panels the list keeps under (or beside): the minimap, the big map's chip on a
+-- touch screen, a brawl's board, the lobby's status line.
+local STACK = { { "CareerMap", "Mini" }, { "CareerMap", "MapChip" }, { "CareerBrawl", "Board" }, { "Lobby", "Lines" } }
+
+local player = Players.LocalPlayer
+local gs = Net.gameState()
+
+-- How you're getting about right now: "foot" | "car" | "scooter" | "heli".
+local function riding(): string
+	if player:GetAttribute("CareerScooter") then
+		return "scooter"
+	end
+	local body = player.Character
+	if Seated.vehicle(body) then
+		return "car"
+	end
+	local h = body and body:FindFirstChildOfClass("Humanoid")
+	local seat = h and h.SeatPart
+	local model = seat and seat:FindFirstAncestorWhichIsA("Model")
+	while model do
+		if CollectionService:HasTag(model, "CareerChopper") then
+			return "heli"
+		end
+		model = model:FindFirstAncestorWhichIsA("Model")
+	end
+	return "foot"
+end
+
+function KeyList.init()
+	if not Config.ControlsList then
+		return
+	end
+	local playerGui = player:WaitForChild("PlayerGui")
+	local gui = Theme.screen("KeyList", 2)
+	local holder = Theme.new("Frame", {
+		Name = "Keys",
+		Position = UDim2.fromOffset(AT.X, AT.Y),
+		Size = UDim2.fromOffset(0, 0),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundColor3 = Color3.fromRGB(10, 9, 10),
+		BackgroundTransparency = SHADE,
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = gui,
+	})
+	Theme.corner(holder, 8)
+	Theme.new("UIPadding", {
+		PaddingLeft = UDim.new(0, 8),
+		PaddingRight = UDim.new(0, 8),
+		PaddingTop = UDim.new(0, 6),
+		PaddingBottom = UDim.new(0, 5),
+		Parent = holder,
+	})
+	-- (Side by side, each as wide as its longest line: keys, what they do, a gap, keys, what
+	-- they do.)
+	Theme.new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Top,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, BETWEEN),
+		Parent = holder,
+	})
+	Theme.new("Frame", {
+		Name = "Between",
+		Size = UDim2.fromOffset(COLUMNS, 1),
+		BackgroundTransparency = 1,
+		LayoutOrder = 3,
+		Parent = holder,
+	})
+	local function column(name: string, order: number, bold: boolean, color: Color3): TextLabel
+		return Theme.new("TextLabel", {
+			Name = name,
+			Size = UDim2.fromOffset(0, 0),
+			AutomaticSize = Enum.AutomaticSize.XY,
+			LayoutOrder = order,
+			BackgroundTransparency = 1,
+			Font = if bold then Enum.Font.GothamMedium else Enum.Font.Gotham,
+			TextSize = 11,
+			TextColor3 = color,
+			TextStrokeColor3 = Color3.new(0, 0, 0),
+			TextStrokeTransparency = 0.75,
+			TextXAlignment = if bold then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextWrapped = false,
+			LineHeight = 1.18,
+			Text = "",
+			Parent = holder,
+		})
+	end
+	local keys = { column("Keys1", 1, true, KEY_COLOR), column("Keys2", 4, true, KEY_COLOR) }
+	local does = { column("Does1", 2, false, DOES_COLOR), column("Does2", 5, false, DOES_COLOR) }
+
+	-- The rows for what you're doing, as text: said again only when `said` changes.
+	local said = ""
+	local function say(pad: boolean, lobby: boolean, job: boolean, ride: string, pack: boolean, size: number)
+		local now = string.format(
+			"%s|%s|%s|%s|%s|%d",
+			tostring(pad),
+			tostring(lobby),
+			tostring(job),
+			ride,
+			tostring(pack),
+			size
+		)
+		if now == said then
+			return
+		end
+		said = now
+		local left: { { string } } = { {}, {} }
+		local right: { { string } } = { {}, {} }
+		for _, row in KeyList.KEYS do
+			local col, when = row[1], row[2]
+			local key = if pad then row[4] else row[3]
+			local on = when == "any"
+				or (when == "foot" and ride == "foot")
+				or (when == "round" and not lobby)
+				or (when == "work" and ride == "foot" and not lobby)
+				or (when == "job" and ride == "foot" and job)
+				or (when == "pack" and ride == "foot" and pack)
+				or when == ride
+			if on and key ~= "" and left[col] then
+				table.insert(left[col], key)
+				table.insert(right[col], row[5])
+			end
+		end
+		for col = 1, 2 do
+			keys[col].TextSize, does[col].TextSize = size, size
+			keys[col].Text = table.concat(left[col], "\n")
+			does[col].Text = table.concat(right[col], "\n")
+		end
+	end
+
+	-- Under the corner's panels; beside them if that would reach the foot of the screen.
+	local function place(view: Vector2)
+		local inset = GuiService:GetGuiInset()
+		local bottom, right = AT.Y - GAP, AT.X - BESIDE
+		for _, path in STACK do
+			local screen = playerGui:FindFirstChild(path[1])
+			local panel = screen and screen:FindFirstChild(path[2])
+			if
+				screen
+				and screen:IsA("ScreenGui")
+				and screen.Enabled
+				and panel
+				and panel:IsA("GuiObject")
+				and panel.Visible
+				and panel.AbsoluteSize.Y > 0
+			then
+				bottom = math.max(bottom, panel.AbsolutePosition.Y + panel.AbsoluteSize.Y + inset.Y)
+				right = math.max(right, panel.AbsolutePosition.X + panel.AbsoluteSize.X + inset.X)
+			end
+		end
+		-- (The foot: the pouch's counts stand over the hearts and grow upward, client Career/Bag.)
+		local foot = view.Y - FOOT
+		local bag = playerGui:FindFirstChild("CareerBag")
+		local counts = bag and bag:FindFirstChild("Counts")
+		if bag and bag:IsA("ScreenGui") and bag.Enabled and counts and counts:IsA("GuiObject") and counts.Visible then
+			foot = math.min(foot, counts.AbsolutePosition.Y + inset.Y - GAP)
+		end
+		if bottom + GAP + holder.AbsoluteSize.Y <= foot then
+			holder.Position = UDim2.fromOffset(AT.X, bottom + GAP)
+		else
+			holder.Position = UDim2.fromOffset(right + BESIDE, AT.Y)
+		end
+	end
+
+	local t = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		t += dt
+		if t < 0.25 then
+			return
+		end
+		t = 0
+		local cam = workspace.CurrentCamera
+		local status = player:GetAttribute("Status")
+		local lobby = status == "Lobby"
+		local pad = string.find(UserInputService:GetLastInputType().Name, "Gamepad", 1, true) ~= nil
+		local on = cam ~= nil
+			and (lobby or (status == "Alive" and gs:GetAttribute("Phase") == "Playing"))
+			and (pad or not Theme.isTouch())
+			and not Cutscene.active()
+			and not player:GetAttribute("AtComputer")
+		if not on or not cam then
+			holder.Visible = false
+			return
+		end
+		local view = cam.ViewportSize
+		local body = player.Character
+		say(
+			pad,
+			lobby,
+			gs:GetAttribute("CareerPhase") == "Heist",
+			riding(),
+			body ~= nil and body:FindFirstChild("CareerPackWorn") ~= nil,
+			if view.Y >= 900 then 12 else 11
+		)
+		place(view)
+		holder.Visible = true
+	end)
+end
+
+return KeyList

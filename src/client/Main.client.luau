@@ -103,6 +103,7 @@ HUD.init(function()
 	return Controls.stamina
 end, MonsterFX.proximity, Controls.isCrouching, Controls.isSprinting)
 Lobby.init()
+require(Client.UI.KeyList).init() -- the controls, top left under the minimap, in the lobby and in a round (Config.ControlsList)
 Tents.init() -- the lobby truck's panel (host settings, START); "tents" in the code
 NightEnd.init() -- "next night / back to camp" under the results card
 require(Client.NightReady).init() -- tells the server when a (late-built) night's map has arrived

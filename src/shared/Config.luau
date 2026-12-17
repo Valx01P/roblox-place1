@@ -213,6 +213,21 @@ Config.MiniMap = true
 -- `false`: no big map and no key for it, and M is the police music's again.
 Config.BigMap = true
 
+-- The controls, on screen ----------------------------------------------------
+-- 2026-12-16, the owner: "also ensure all the game controls are shown below the map on the top
+-- left, so players know them, so players wont miss the tab to dodge roll, and stuff like that, it
+-- shouldn't just be before they start a game with friends in the lobby or whatever, so it
+-- shouldnt show where it says night shift either, since it'll just be on the top left of the
+-- screen below the mini map".
+-- Client UI/KeyList: the controls in small quiet text, two columns, in the screen's top left
+-- corner under the minimap, the whole time you play: in the lobby (under its status line), at
+-- base camp, on a job and in a town brawl. Its rows follow what you're doing (on foot, driving,
+-- on the scooter, in the helicopter) and say a pad's buttons on a pad; a phone has none (its
+-- buttons are on the screen). The list is one table, KeyList.KEYS: every new key is added there.
+-- `false`: no list in play; the lobby has its own few grey lines of controls again (UI/Lobby)
+-- and the intro card says the mode's controls under its name again (UI/Scares), as they were.
+Config.ControlsList = true
+
 -- Flashlight -----------------------------------------------------------------
 Config.BatteryMax = 100
 Config.WindRatePerSec = 10 -- battery % gained per second while holding B (loud: batteries beat it)
