@@ -250,7 +250,10 @@ local GEAR: { [string]: number } = {
 	MonsterMask = 2000, -- (2026-12-16, new: "it should only cost like 2k or something, cheap"; its row's own price too)
 	Blowtorch = 2500, -- 450
 	Axe = 4000, -- 350 ("the axe should also be a bit pricey")
-	Scooter = 5000, -- 750
+	-- (2026-12-16, the owner: "make it so a user can start with a scooter for 50 bucks, so they can
+	-- buy a scooter and a bat": with the bat's 150 it is the 200 a new player starts with. It was
+	-- 5000 here, 750 on its own row.)
+	Scooter = 50,
 	SpellBook = 18000, -- 1200
 	RotorPack = 60000, -- 3000 (the "helicopter backpack")
 	Jetpack = 130000, -- 6500
