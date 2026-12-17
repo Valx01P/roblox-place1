@@ -56,7 +56,12 @@ local LEAVE_OUT: { [string]: boolean } = {}
 -- pace in its row's Pace instead, a clock of its own that the other guns never wait on. What is in
 -- the air belongs to the fighter, not to the gun in their hand: it flies, hangs, counts down and
 -- hits whatever they switch to.
--- Reach: every one of them crosses the town (2,000 studs a side).
+-- Reach (the owner, 2026-12-17: "stupid long range, like whole map range", "again all these brawl
+-- weapons have basically map level range"): the town is 2,000 studs a side (Shared.Nights.
+-- Career's TOWN), 2,830 from corner to corner, and whatever flies flies ACROSS studs unless
+-- something solid stops it; with the button held, the caps (each row's Live) let every one fired
+-- live out that whole flight. What hangs in the air instead (a fuse orb, a cube) is sent on to
+-- beside the first rival its aim passes near, however far off they are.
 -- Damage is sized for a fighter of 100 health (Shared.Nights.Career's Brawl.Health as the first
 -- five were sized), whatever a brawl's health is multiplied by.
 
@@ -88,11 +93,11 @@ local COLORS = {
 	CubeBeam = Color3.fromRGB(125, 255, 125), -- (a beam's middle: light, and still green)
 	Ring = Color3.fromRGB(255, 48, 48), -- scarlet: the rings
 	RingCore = Color3.fromRGB(255, 176, 150),
-	Tri = Color3.fromRGB(196, 96, 255), -- amethyst, "purpleish": the triangles
+	Tri = Color3.fromRGB(190, 78, 255), -- amethyst, "purpleish": the triangles
 	TriCore = Color3.fromRGB(236, 208, 255),
 }
 
-local ACROSS = 2200 -- studs: across the town and some
+local ACROSS = 2900 -- studs: the town from corner to corner, and some
 
 local ROWS: { any } = {
 	-- CURVING. Rounds, each up to Spread degrees off the aim, that turn after the nearest rival
@@ -116,13 +121,13 @@ local ROWS: { any } = {
 		Cooldown = 0.09,
 		Spread = 3.5,
 		Range = ACROSS,
-		Speed = 520, -- studs/s
-		Life = 4.2, -- seconds: about 2,180 studs
+		Speed = 600, -- studs/s
+		Life = 4.85, -- seconds: 2,910 studs
 		Turn = 220, -- degrees a second
 		Cone = 70, -- degrees either side of its way that it looks for someone
 		Seek = 900, -- studs
 		Touch = 4, -- studs from its path to a rival's middle
-		Live = 50,
+		Live = 54,
 		Damage = 1, -- (a row's fields the game's guns all have: nothing of these reads them)
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -194,14 +199,14 @@ local ROWS: { any } = {
 		Cooldown = 0.11,
 		Spread = 2.5,
 		Range = ACROSS,
-		Speed = 380, -- studs/s
-		Life = 5.6, -- seconds: about 2,130 studs
+		Speed = 600, -- studs/s
+		Life = 4.85, -- seconds: 2,910 studs
 		Touch = 3.5,
 		Radius = 16, -- a burst's
 		PopExtra = 5,
 		PopMost = 45,
 		PopGap = 0.2, -- seconds between two commands
-		Live = 24,
+		Live = 44,
 		Damage = 1,
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -233,10 +238,10 @@ local ROWS: { any } = {
 		Cooldown = 0.15,
 		Pace = 0.5,
 		Range = ACROSS,
-		Speed = 230, -- studs/s: faster than a broom flat out
-		Life = 9.5, -- seconds: about 2,185 studs
+		Speed = 300, -- studs/s: faster than a broom at a sprint
+		Life = 9.7, -- seconds: 2,910 studs
 		Radius = 8,
-		Live = 12,
+		Live = 20,
 		Damage = 1,
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -270,7 +275,7 @@ local ROWS: { any } = {
 		Pace = 0.3,
 		Range = ACROSS,
 		Reach = ACROSS,
-		LaySpeed = 1400, -- studs/s
+		LaySpeed = 1800, -- studs/s
 		Hang = 60, -- seconds, the owner's
 		Touch = 3.5,
 		Tick = 0.25,
@@ -314,8 +319,8 @@ local ROWS: { any } = {
 		Bullets = 40,
 		Cone = 38, -- degrees
 		Lean = 0.5,
-		Speed = 900, -- studs/s
-		Reach = 1100, -- studs
+		Speed = 1800, -- studs/s
+		Reach = ACROSS, -- studs, from where the bolt landed
 		Touch = 3.5,
 		Most = 5,
 		Damage = 1,
@@ -353,12 +358,12 @@ local ROWS: { any } = {
 		Pace = 0.6,
 		Range = ACROSS,
 		Beams = 8,
-		Speed = 420, -- studs/s
-		Life = 5.2, -- seconds: about 2,180 studs
+		Speed = 500, -- studs/s
+		Life = 5.8, -- seconds: 2,900 studs
 		Out = 0.18, -- seconds
 		Turn = 220, -- degrees a second
 		Touch = 3.5,
-		Live = 32,
+		Live = 80,
 		Damage = 1,
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -369,8 +374,9 @@ local ROWS: { any } = {
 		Kick = 0.7,
 		OwnLight = true,
 	},
-	-- THE ORB ON A FUSE. One massive orb: it leaves at Launch studs/s, slows to a stop over Brake
-	-- seconds (Launch × Brake / 2 studs out, or short of the first thing solid) and hangs there.
+	-- THE ORB ON A FUSE. One massive orb: it flies down the aim, slowing all the way (`fuseOut`
+	-- below), and hangs: Out studs out with nobody about, on to beside the first rival its line
+	-- passes within Near studs of however far off they are, and short of the first thing solid.
 	-- Fuse seconds after it was fired it blows up by itself: Hit.BrawlFuse at its middle to
 	-- Hit.BrawlFuseRim at Radius studs, not through a wall, and Shards shots thrown out of it every
 	-- way at random, each ShardSpeed studs/s to the first thing solid or ShardReach studs; a rival
@@ -395,16 +401,18 @@ local ROWS: { any } = {
 		Cooldown = 0.15,
 		Pace = 1.2,
 		Range = ACROSS,
-		Launch = 300, -- studs/s
-		Brake = 1.2, -- seconds: 180 studs out
+		Out = 300, -- studs: where it hangs with nobody near its line
+		Near = 80, -- studs: a rival this near its line and it flies on to beside them
+		Fly = 900, -- studs/s on its way there, taken end to end...
+		Quick = 0.5, -- ...and never less than this long getting there
 		Fuse = 5, -- seconds, the owner's
 		Size = 14, -- studs across, fired...
 		SizeEnd = 22, -- ...and as it blows
 		Tick = 0.25,
 		Radius = 36, -- the blast's
 		Shards = 36,
-		ShardSpeed = 650, -- studs/s
-		ShardReach = 1300, -- studs
+		ShardSpeed = 1450, -- studs/s
+		ShardReach = ACROSS, -- studs
 		ShardTouch = 5,
 		ShardMost = 2,
 		Live = 4,
@@ -445,15 +453,15 @@ local ROWS: { any } = {
 		Cooldown = 0.12,
 		Spread = 3,
 		Range = ACROSS,
-		Speed = 420, -- studs/s
-		Life = 5.3, -- seconds: about 2,225 studs
+		Speed = 520, -- studs/s
+		Life = 5.6, -- seconds: 2,910 studs
 		Radius = 20, -- studs from its middle to the tube's middle, about which it swings...
 		Swing = 5, -- ...this far either way: 15 at its narrowest, 25 at its widest
 		Period = 1.0, -- seconds a swing
 		Ripple = 0.21, -- of a period, from one ring to the next
 		Tube = 5, -- studs thick
 		Body = 1.5, -- studs: a body's middle may be this far outside the tube
-		Live = 44,
+		Live = 48,
 		Damage = 1,
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -464,7 +472,8 @@ local ROWS: { any } = {
 		Kick = 0.4,
 		OwnLight = true,
 	},
-	-- LASER CUBES. A cube that flies Speed studs/s down the aim and comes to rest floating: Short
+	-- LASER CUBES. A cube that flies Speed studs/s down the aim and comes to rest floating: beside
+	-- the first rival its line passes within Near studs of however far off they are, else Short
 	-- studs short of the first thing solid on that line however far off it is, or Out studs out in
 	-- open sky. At rest it shines a beam Reach studs long out of each of its six faces (level, the
 	-- front one on down the aim; they are drawn through walls, and a wall between a cube and a rival
@@ -494,8 +503,9 @@ local ROWS: { any } = {
 		Cooldown = 0.15,
 		Pace = 0.35,
 		Range = ACROSS,
-		Speed = 520, -- studs/s on its way out
-		Out = 150, -- studs: where it stops with nothing in its way
+		Speed = 900, -- studs/s on its way out
+		Out = 150, -- studs: where it stops with nothing in its way and nobody near its line
+		Near = 120, -- studs: a rival this near its line and it flies on to beside them
 		Short = 6, -- studs short of what the aim is on
 		Size = 4.5, -- studs a side
 		Reach = 180, -- studs: a beam's length
@@ -548,17 +558,17 @@ local ROWS: { any } = {
 		Cooldown = 0.1,
 		Spread = 2.5,
 		Range = ACROSS,
-		Speed = 460, -- studs/s
-		Life = 4.8, -- seconds: about 2,210 studs
+		Speed = 560, -- studs/s
+		Life = 5.2, -- seconds: 2,910 studs
 		Shape = "Triangle", -- (what server and client Career/BrawlWeird's ring code makes of this row)
 		Start = 3, -- studs from its middle to a corner as it leaves the muzzle...
 		Grow = 0.03, -- ...and this many more for every stud flown (14 studs a second)...
-		Most = 66, -- ...up to this: a triangle 114 studs a side
+		Most = 90, -- ...up to this: a triangle 156 studs a side
 		Twist = 20, -- degrees, from one triangle to the next
 		Bar = 3, -- studs thick...
-		BarGrow = 0.05, -- ...and this much of its size thicker (6.3 at its biggest)
+		BarGrow = 0.05, -- ...and this much of its size thicker (7.5 at its biggest)
 		Body = 1.5, -- studs: a body's middle may be this far outside a bar
-		Live = 48,
+		Live = 52,
 		Damage = 1,
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -662,12 +672,12 @@ local function turn(dir: Vector3, want: Vector3, most: number): Vector3
 	return CFrame.fromAxisAngle(axis.Unit, most):VectorToWorldSpace(dir).Unit
 end
 
--- How far the fuse orb of `row` has gone `t` seconds after it was fired, with nothing in its way:
--- Launch studs/s slowing evenly to a stop at Brake seconds.
-local function fuseOut(row: any, t: number): number
-	local brake: number = row.Brake
-	local k = math.clamp(t, 0, brake)
-	return row.Launch * (k - k * k / (2 * brake))
+-- How far the fuse orb of `row` has gone `t` seconds after it was fired, on its way to where it
+-- hangs `len` studs out: fast at first and slowing evenly to a stop there, len / Fly seconds
+-- after it left (Quick at the least). What the server tests and every client draws.
+local function fuseOut(row: any, t: number, len: number): number
+	local k = math.clamp(t / math.max(row.Quick, len / row.Fly), 0, 1)
+	return len * (2 * k - k * k)
 end
 
 -- ...and how many studs across it is then.

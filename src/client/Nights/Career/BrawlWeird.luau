@@ -83,19 +83,19 @@ local ROW: { [string]: any } = W.Row
 
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
 local CAPS: { [string]: number } = {
-	ring = 180, -- (44 a fighter)
-	tri = 196, -- the triangle laser's (48 a fighter)
+	ring = 196, -- (48 a fighter)
+	tri = 212, -- the triangle laser's (52 a fighter)
 	cube = 52, -- (12 a fighter)
-	round = 230, -- the swerve gun's rounds in the air (50 a fighter, and those just ended)
-	head = 176, -- the swarm's heads (32 a fighter, and those whose ribbons still hang)
-	orb = 104, -- the popper's (24 a fighter)
-	disc = 48, -- (12 a fighter)
+	round = 250, -- the swerve gun's rounds in the air (54 a fighter, and those just ended)
+	head = 392, -- the swarm's heads (80 a fighter, and those whose ribbons still hang)
+	orb = 196, -- the popper's (44 a fighter)
+	disc = 84, -- (20 a fighter)
 	line = 48, -- the trail gun's (the server keeps to 48 in all)
 	leg = 40, -- a beam's leg: the ricochet laser's, the geyser's bolt
-	streak = 680, -- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter)
-	shard = 260, -- a fuse orb's shots (36 an orb)
+	streak = 880, -- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter)
+	shard = 440, -- a fuse orb's shots (36 an orb)
 	fuse = 16, -- (4 a fighter)
-	ball = 28, -- a burst's shell of light
+	ball = 64, -- a burst's shell of light
 	light = 14,
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
@@ -242,7 +242,7 @@ end
 -- colour against a bright sky and where many cross: at 1 a noon sky turned every one of them
 -- white, and four dozen cubes' beams turned the whole picture white (seen 2026-12-17). Their pale
 -- middles stay at CORE_EMIT.
-local GLOW_EMIT = 0.35
+local GLOW_EMIT = 0.3
 local CORE_EMIT = 0.9
 
 -- A band of light between two marks: a beam's leg, a line that hangs.
@@ -264,7 +264,8 @@ local function band(
 	b.Transparency = NumberSequence.new(see)
 	b.LightEmission = emit
 	b.LightInfluence = 0
-	b.Brightness = 2
+	-- (A coloured band no brighter than its colour: at 2 the trail's purple came out pink.)
+	b.Brightness = if emit < 0.5 then 1.15 else 2
 	b.FaceCamera = true
 	b.Segments = 1
 	b.Enabled = false
@@ -478,8 +479,8 @@ function MAKE.tri(s: any): any
 	local glows: { Beam } = {}
 	local cores: { Beam } = {}
 	for i = 1, 3 do
-		glows[i] = bar(i, C.Tri, 0.05, 1.5, GLOW_EMIT)
-		cores[i] = bar(i, C.TriCore, 0.15, 1.3, CORE_EMIT)
+		glows[i] = bar(i, C.Tri, 0, 1.1, GLOW_EMIT)
+		cores[i] = bar(i, C.TriCore, 0.3, 1.2, CORE_EMIT)
 	end
 	hub.Parent = s.folder
 	return { hub = hub, marks = marks, glows = glows, cores = cores, wide = 0 }
@@ -1169,7 +1170,7 @@ local function ringShape(item: any, row: any, age: number, id: number)
 	local handle = r * RING_HANDLE
 	item.a0.Position = Vector3.new(r, 0, 0)
 	item.a1.Position = Vector3.new(-r, 0, 0)
-	local bright = 1.6 + 0.6 * (r - row.Radius) / row.Swing
+	local bright = 1.15 + 0.3 * (r - row.Radius) / row.Swing
 	for i = 1, 2 do
 		local over, under = item.over[i], item.under[i]
 		over.CurveSize0, over.CurveSize1 = handle, -handle
@@ -1192,7 +1193,7 @@ local function triShape(item: any, row: any, dist: number)
 		for i = 1, 3 do
 			local g: Beam, c: Beam = item.glows[i], item.cores[i]
 			g.Width0, g.Width1 = wide, wide
-			c.Width0, c.Width1 = wide * 0.3, wide * 0.3
+			c.Width0, c.Width1 = wide * 0.22, wide * 0.22
 		end
 	end
 end
@@ -1275,7 +1276,7 @@ function step(dt: number)
 			continue
 		end
 		local a = math.clamp(t / row.Fuse, 0, 1)
-		local at = k.from + k.dir * math.min(W.fuseOut(row, t), k.len) + offset(k, now)
+		local at = k.from + k.dir * W.fuseOut(row, t, k.len) + offset(k, now)
 		-- (It beats: once a second at first, seven times a second at its end, a tick a beat.)
 		local was = k.phase
 		k.phase += dt * (1 + 6 * a * a)

@@ -53,9 +53,10 @@
 --                       between them. Set off by the popper's command with the cube gun in hand
 -- Switching guns changes none of it: what's out is the fighter's, whatever is in their hand. Only
 -- firing a gun, and the popper's command, ask which gun that is.
--- Caps (a fighter's own oldest goes out to make room, unless said): 50 rounds of the swerve
--- gun's, 24 orbs, 12 discs, 12 lines (48 of everyone's), 32 swarm heads, 4 fuse orbs (a fifth
--- sets the oldest off), 44 rings, 12 cubes, 48 triangles.
+-- Caps (a fighter's own oldest goes out to make room, unless said): 54 rounds of the swerve
+-- gun's, 44 orbs, 20 discs, 12 lines (48 of everyone's), 80 swarm heads, 4 fuse orbs (a fifth
+-- sets the oldest off), 48 rings, 12 cubes, 52 triangles: what a fighter firing flat out puts in
+-- the air in the time one of them takes to cross the town.
 -- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlWeird.Event; client Career/BrawlWeird draws
@@ -886,10 +887,25 @@ local function geyser(player: Player, row: any, from: Vector3, look: Vector3, as
 	Net.Event:FireAllClients(EVENT, "geyser", shown(as), start, origin, turn, normal, sent)
 end
 
+-- Where something sent out to hang in the air stops: how far down `way` from `start` the first
+-- of `rivals` that its line passes within `near` studs of is, no further off than `far`. nil:
+-- nobody is near that line.
+local function abreast(rivals: { any }, start: Vector3, way: Vector3, near: number, far: number): number?
+	local best: number? = nil
+	for _, r in rivals do
+		local rel = r.root.Position - start
+		local along = rel:Dot(way)
+		if along > 0 and along <= far and (rel - way * along).Magnitude <= near and (not best or along < best) then
+			best = along
+		end
+	end
+	return best
+end
+
 -- The fuse orb ---------------------------------------------------------------------------------------
 
 local function fuseAt(k: any, now: number): Vector3
-	return k.from + k.dir * math.min(W.fuseOut(k.row, now - k.t0), k.len)
+	return k.from + k.dir * W.fuseOut(k.row, now - k.t0, k.len)
 end
 
 -- Orb `k` blows at `at`: the blast, and its shots thrown out every way at random. (`toward`, the
@@ -930,8 +946,9 @@ local function fuse(player: Player, row: any, from: Vector3, look: Vector3, as: 
 		return
 	end
 	local start, way = leave(row, from, look)
-	-- (It stops short of whatever is in its way by half its width.)
-	local far: number = W.fuseOut(row, row.Brake)
+	-- (It hangs beside the first rival near its line, however far; with nobody there, Out studs
+	-- out. It stops short of whatever is in its way by half its width.)
+	local far: number = abreast(Br.rivals(player), start, way, row.Near, row.Range) or row.Out
 	local half: number = row.Size * 0.5
 	local wall = workspace:Raycast(start, way * (far + half), wallParams)
 	local len = if wall then math.max(0, (wall.Position - start).Magnitude - half) else far
@@ -1113,12 +1130,17 @@ local function cubeOut(player: Player, row: any, start: Vector3, way: Vector3, l
 end
 
 local function cube(player: Player, row: any, from: Vector3, look: Vector3, as: any)
-	if not brawl() then
+	local Br = brawl()
+	if not Br then
 		return
 	end
 	local start, way = leave(row, from, look)
+	-- (Beside the first rival near its line this side of anything solid; else short of that; else
+	-- Out studs out.)
 	local wall = workspace:Raycast(start, way * row.Range, wallParams)
-	local len = if wall then math.max(0, (wall.Position - start).Magnitude - row.Short) else row.Out
+	local reach: number = if wall then (wall.Position - start).Magnitude else row.Range
+	local len = abreast(Br.rivals(player), start, way, row.Near, reach)
+		or (if wall then math.max(0, reach - row.Short) else row.Out)
 	cubeOut(player, row, start, way, len, as)
 end
 
