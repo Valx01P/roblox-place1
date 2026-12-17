@@ -47,6 +47,12 @@
 --     by), it has no "Unload bag" / "Unload car" prompts, and truckItems is what lies in the box
 --     at 7 AM. The car's trunk is as it was. Switch off: everything above, as written.
 --
+--   • 2026-12-16 (Shared.CareerHaul's DROP_OFF, where the owner's words are): a trunk holds 100
+--     (Haul.Trunk), every trunk there is, and Career/Layby's drop-off bay empties one into the
+--     truck by itself: Storage.unloadTrunk, all of it at once into what Storage holds for the
+--     truck (Storage.stowed), which Career/TruckLoad then stands in the box as the objects they
+--     are. Switch off: 20 slots, and nothing calls unloadTrunk.
+--
 -- A model may carry a BasePart named "CareerTrunk" (car) / "CareerBack" or "LoadZone" (truck: Base's
 -- cargo box) as the volume, and the truck a "BackPrompt" part where its prompts sit. Otherwise it's
 -- worked out from the model: the car's rear third (front = its root's -Z), the truck's rear 60%
@@ -59,13 +65,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Economy = require(ReplicatedStorage.Shared.Economy) -- (DOWN_KEEPS_BAG: a fall and the bag)
+local Haul = require(ReplicatedStorage.Shared.CareerHaul) -- (2026-12-16: the trunk's 100, the drop-off bay)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local TruckLoad = require(script.Parent.TruckLoad) -- (2026-12-15: the truck's load as the things lying in it)
 
 local Storage = {}
 
-local CAR_SLOTS = 20
+local CAR_SLOTS = if Haul.DROP_OFF then Haul.Trunk else 20 -- (2026-12-16: 100, Shared.CareerHaul)
 local CAR_NEAR = 12 -- studs from the truck's back: "Unload car"
 local PROMPT_TAG = "CareerBagPrompt" -- client/Nights/Career/Carry adds "(n)" and hides it on an empty bag
 -- An amount as players read it: $1,000.
@@ -1618,6 +1625,47 @@ function Storage.truckModel(): Model?
 	return truck and truck.model
 end
 
+-- The drop-off bay (Shared.CareerHaul's DROP_OFF; Career/Layby) --------------------------------------
+
+-- Every trunk there is, and how many things are in each.
+function Storage.trunks(): { { model: Model, count: number } }
+	local list = {}
+	for model, c in cars do
+		if model.Parent then
+			table.insert(list, { model = model, count = #c.items })
+		end
+	end
+	return list
+end
+
+-- What Storage holds for the truck with no place in its box: the list itself (Career/TruckLoad
+-- takes each entry off it as it stands it in the box). Empty with no truck.
+function Storage.stowed(): { Entry }
+	return if truck then truck.items else {}
+end
+
+-- `model`'s trunk emptied into the truck, all of it at once: how many things went and what
+-- they're worth (0, 0: nothing in it, no truck, or not on a job). Nothing's in between: an entry
+-- is the trunk's until it's the truck's.
+function Storage.unloadTrunk(model: Model): (number, number)
+	local box = cars[model]
+	local to = truck
+	if not box or #box.items == 0 or not to or not to.model.Parent or not heist() then
+		return 0, 0
+	end
+	local items = box.items
+	box.items = {}
+	for _, e in items do
+		table.insert(to.items, e)
+	end
+	mirrorBox(box)
+	mirrorBox(to)
+	if TruckLoad.PHYSICAL then
+		TruckLoad.stand() -- (stood in the box, a few at a time)
+	end
+	return #items, total(items)
+end
+
 -- 7 am (Session): whatever's still in a bag or the car didn't make it. (The truck's separate:
 -- truckItems, settleGear, then clearTruck.) Anything dropped still pending (settleGear has had
 -- its say at 7 AM; a session ending mid-job never does) is forgiven.
@@ -1751,11 +1799,80 @@ function Storage.setup(k: any)
 	end)
 end
 
--- Studio: `night career kit` (your kit, the loot bag, what's out or lost) · `kit lose <id>` (lost for
+-- Studio: `night career trunk` (every trunk: how many in it, of how many, worth what) · `trunk <n>`
+-- (n things, any kinds, into the crew's car's trunk, or the nearest car's) · `trunk Id,Id,...`
+-- (those) · `trunk clear` ·
+-- `night career kit` (your kit, the loot bag, what's out or lost) · `kit lose <id>` (lost for
 -- good, to try buying it again) · `kit find <id>` (yours again) · `drop <id>` / `drop loot [n]` /
 -- `drop held` (as the inventory does) · `drop settle` (7 AM's verdict on what's dropped, now).
 function Storage.debug(d: { [string]: any })
 	TruckLoad.debug(d) -- (`career truck ...`)
+	d.trunk = function(player: Player, arg: any): string
+		local what = tostring(arg or "")
+		-- (the crew's car, else the nearest trunk to you)
+		local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local box: Box? = nil
+		local near = math.huge
+		for model, c in cars do
+			if not model.Parent then
+				continue
+			end
+			local dist = if r then (frameOf(c).Position - r.Position).Magnitude else 0
+			if CollectionService:HasTag(model, "CareerCar") then
+				dist = -1
+			end
+			if dist < near then
+				box, near = c, dist
+			end
+		end
+		if what ~= "" and not box then
+			return "no trunk"
+		end
+		if box and what == "clear" then
+			box.items = {}
+		elseif box and tonumber(what) then
+			for _ = 1, tonumber(what) :: number do
+				if #box.items >= (box.cap or math.huge) then
+					break
+				end
+				table.insert(box.items, K.Loot.entryFor(K.Loot.pick(nil)))
+			end
+		elseif box and what ~= "" then
+			for id in string.gmatch(what, "[^,%s]+") do
+				local kind = K.Loot.kind(id)
+				if kind and #box.items < (box.cap or math.huge) then
+					table.insert(box.items, K.Loot.entryFor(kind))
+				end
+			end
+		end
+		if box then
+			mirrorBox(box)
+		end
+		local rows = {}
+		for model, c in cars do
+			if model.Parent and (c == box or #c.items > 0) then
+				local big = 0
+				for _, e in c.items do
+					if e.size == "L" then
+						big += 1
+					end
+				end
+				table.insert(
+					rows,
+					string.format(
+						"%s%s %d/%d (%d big) %s",
+						model.Name,
+						if c == box then "*" else "",
+						#c.items,
+						c.cap or 0,
+						big,
+						money(total(c.items))
+					)
+				)
+			end
+		end
+		return if #rows > 0 then table.concat(rows, " | ") else "no trunk with anything in it"
+	end
 	d.kit = function(player: Player, arg: any): string
 		local what, id = string.match(tostring(arg or ""), "^(%a+)%s*(%w*)")
 		if what == "lose" and id and Shared.kitKind(id) then

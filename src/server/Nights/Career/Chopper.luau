@@ -85,7 +85,7 @@
 --   stands beside the crew's car (besideCar: the first clear ground of BESIDE, nose the car's
 --   way): no key, no alarm, anyone in the crew flies it. The station's own is still on its
 --   roof, locked, its key in the building: two in a town, each as it is. Either one's hold is a
---   car's trunk (Storage.attachCar: 20 slots, "Load bag" and "Take out" at the hatch behind the
+--   car's trunk (Storage.attachCar: its slots, "Load bag" and "Take out" at the hatch behind the
 --   cabin, "Unload car" at the truck); the station's opens with its lock.
 --   And in base camp (the owner: "it'll be in the base camp also, but not rideable there"):
 --   once anyone at base has it, the same body stands in the parking row between the sedan and
@@ -753,7 +753,7 @@ local function add(c: Craft, parent: Instance)
 	refilter()
 end
 
--- Its hold: a car's trunk (Storage: 20 slots, "Load bag" and "Take out" at the hatch behind the
+-- Its hold: a car's trunk (Storage: its slots, "Load bag" and "Take out" at the hatch behind the
 -- cabin, and "Unload car" at the truck). Opened once: a locked one's stays shut.
 local function openHold(c: Craft)
 	if c.hold then

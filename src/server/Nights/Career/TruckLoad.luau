@@ -32,6 +32,15 @@
 --     lifted onto it, one with more than Ride.Gap of air under it is lowered onto what's below.
 --     All of it anchored throughout: nothing's thrown about. Base.truckSpawns' spots are passed
 --     through Base.standClear (set here): nobody's stood where a thing lies.
+--   • The drop-off bay (2026-12-16, Shared.CareerHaul's DROP_OFF, where the owner's words are): a
+--     trunk emptied into the truck (Storage.unloadTrunk, by Career/Layby's bay) is in the truck at
+--     once, as entries Storage holds for it (Storage.stowed: counted on the clock's line with
+--     what lies in the box, home at 7 AM with it). TruckLoad.stand then stands them in the box as
+--     the objects they are, a few every Stack.Pace seconds, big ones first, in a tidy stack along
+--     the right wall (Career/Stack; the left of the floor stays clear to walk in). Each is taken
+--     off Storage's list as it's stood, so a thing is always one or the other and counted once.
+--     What the stack has no room for stays stowed: it comes home all the same, and is unloaded
+--     behind the ramp at base camp with the rest of what Storage held (Session's unload).
 -- Studio: `night career truck` (what lies in the box, each with its place in the truck's frame
 -- and the gap under it) · `truck load <Id,Id,...|n>` (those put down in the box one by one, let
 -- fall) · `truck out [n]` (the nth knocked out of the back) · `truck take [n]` (the bag's nth
@@ -41,7 +50,8 @@
 -- where each lies) · `truck diff` (each against that: how far it's moved in the truck's frame,
 -- how far it's turned, the gap under it) · `truck tocrate [all]` (all of it into the sell crate;
 -- `all`: everything lying at base camp) ·
--- `truck stand` (where the crew would be stood, in the truck's frame).
+-- `truck stand` (where the crew would be stood, in the truck's frame) · `truck stow <n|Id,Id,...>`
+-- (those stowed in the truck as a trunk's are, then stood in the box: how many the stack takes).
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -49,9 +59,11 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Haul = require(ReplicatedStorage.Shared.CareerHaul) -- (2026-12-16: the drop-off bay's stack)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Truck = require(ReplicatedStorage.Shared.CareerTruck)
 local Base = require(script.Parent.Base)
+local Stack = require(script.Parent.Stack)
 
 local TruckLoad = {}
 
@@ -138,28 +150,51 @@ function TruckLoad.lying(): { Model }
 	return list
 end
 
--- The truck's Stored / StoredValue / StoredCount: what lies in it (the clock's "Truck $..." line).
+-- What Storage holds for the truck with no place in the box (Shared.CareerHaul's DROP_OFF: a
+-- trunk the bay emptied into it, not stood yet or with no room in the stack), less any dropped
+-- gear among it (never the haul's: Storage.settleGear's).
+local function stowed(): { any }
+	local list = {}
+	if Haul.DROP_OFF and heist() and typeof(K.Storage.stowed) == "function" then
+		for _, e in K.Storage.stowed() do
+			if e.gear == nil then
+				table.insert(list, e)
+			end
+		end
+	end
+	return list
+end
+
+-- The truck's Stored / StoredValue / StoredCount: what lies in it (the clock's "Truck $..." line),
+-- and what's stowed in it.
 local function mirror(list: { Model })
 	local truck: Model? = K.Storage.truckModel()
 	if not truck then
 		return
 	end
+	local held = stowed()
 	local value = 0
 	for _, m in list do
 		value += math.max(0, tonumber(m:GetAttribute("Value")) or 0)
 	end
-	local key = string.format("%s %d %d", truck:GetFullName(), #list, value)
+	for _, e in held do
+		value += math.max(0, tonumber(e.value) or 0)
+	end
+	local key = string.format("%s %d %d %d", truck:GetFullName(), #list, #held, value)
 	if key == mirrored then
 		return
 	end
 	mirrored = key
-	local rows = table.create(#list)
+	local rows = table.create(#list + #held)
 	for i, m in list do
 		rows[i] = { id = m:GetAttribute("LootId"), name = m.Name, value = m:GetAttribute("Value") }
 	end
+	for _, e in held do
+		table.insert(rows, { id = e.id, name = e.name, value = e.value })
+	end
 	truck:SetAttribute("Stored", HttpService:JSONEncode(rows))
 	truck:SetAttribute("StoredValue", value)
-	truck:SetAttribute("StoredCount", #list)
+	truck:SetAttribute("StoredCount", #list + #held)
 end
 
 -- (Storage's mirrorBox, for the truck: a phase change, a new truck.)
@@ -528,6 +563,126 @@ local function standClear(list: { CFrame }, at: CFrame): { CFrame }
 	return out
 end
 
+-- The drop-off bay's stack (Shared.CareerHaul's DROP_OFF) -------------------------------------------
+
+local standing = false
+local toldOver = 0 -- (how many the crew's been told the stack couldn't take)
+local noRoom: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any -- entries the stack couldn't take
+local RANK = { L = 1, M = 2, S = 3 }
+
+-- The stack's space: along the right wall, on the floor's top, in the truck's frame.
+local function stackSpace(truck: Model): any
+	local S = Haul.Stack
+	local frame = truck:GetPivot()
+	local _, top = floorOf()
+	local y = if top then frame:PointToObjectSpace(Vector3.new(frame.Position.X, top, frame.Position.Z)).Y else 3.6
+	return {
+		frame = frame,
+		lo = Vector3.new(S.X0, y, S.Z0),
+		hi = Vector3.new(S.X1, y + S.High, S.Z1),
+		heist = heist(),
+		face = math.pi / 2, -- (its front to the aisle)
+	}
+end
+
+-- What Storage holds for the truck is stood in its box, Stack.Batch things every Stack.Pace
+-- seconds till there's nothing left to try (see the header). Safe to call at any time, and again
+-- while it runs: one worker. It stops by itself when the job's over; what it hasn't stood by then
+-- is still Storage's, and comes home as that.
+function TruckLoad.stand()
+	if standing or not K or not (TruckLoad.PHYSICAL and Haul.DROP_OFF) then
+		return
+	end
+	standing = true
+	task.spawn(function()
+		local S = Haul.Stack
+		local ok, err = pcall(function()
+			while heist() do
+				local truck: Model? = K.Storage.truckModel()
+				if not truck or not truck.Parent then
+					break
+				end
+				local list: { any } = K.Storage.stowed()
+				local todo = {}
+				for _, e in list do
+					if not noRoom[e] then
+						table.insert(todo, e)
+					end
+				end
+				if #todo == 0 then
+					break
+				end
+				table.sort(todo, function(a, b)
+					local ra, rb = RANK[a.size] or 2, RANK[b.size] or 2
+					if ra ~= rb then
+						return ra < rb
+					elseif a.id ~= b.id then
+						return tostring(a.id) < tostring(b.id)
+					end
+					return (tonumber(a.value) or 0) > (tonumber(b.value) or 0)
+				end)
+				local some = table.move(todo, 1, math.min(#todo, S.Batch), 1, {})
+				local models, stood, left = Stack.place(K, some, stackSpace(truck))
+				for i, m in models do
+					local at = table.find(list, stood[i])
+					if at then
+						table.remove(list, at)
+						pile[m] = wholeOf(m)
+					else
+						m:Destroy() -- (no longer Storage's to hand over: never twice)
+					end
+				end
+				for _, e in left do
+					noRoom[e] = true
+				end
+				TruckLoad.mirror()
+				task.wait(S.Pace)
+			end
+		end)
+		standing = false
+		if not ok then
+			warn("[Career/TruckLoad] stand:", err)
+		end
+		-- (the crew's told once what the stack couldn't take)
+		local over = 0
+		if heist() then
+			for _, e in K.Storage.stowed() do
+				if noRoom[e] and e.gear == nil then
+					over += 1
+				end
+			end
+		end
+		local grew = over > toldOver
+		toldOver = over
+		if grew and K.Game and K.Game.Nights then
+			pcall(
+				K.Game.Nights.notify,
+				nil,
+				string.format(
+					"The truck's stack is full: %d more %s stowed in it, and %s out behind the ramp at base camp.",
+					over,
+					if over == 1 then "thing is" else "things are",
+					if over == 1 then "comes" else "come"
+				),
+				Color3.fromRGB(220, 212, 196)
+			)
+		end
+	end)
+end
+
+-- (Studio, Career/Layby's `bay`: is the stack still being stood, and how many it couldn't take.)
+function TruckLoad.standState(): (boolean, number)
+	local over = 0
+	if K and typeof(K.Storage.stowed) == "function" then
+		for _, e in K.Storage.stowed() do
+			if noRoom[e] then
+				over += 1
+			end
+		end
+	end
+	return standing, over
+end
+
 -- A session's start (Storage.reset): nothing's in the truck from the last one.
 function TruckLoad.reset()
 	for m in rode do
@@ -734,6 +889,46 @@ function TruckLoad.debug(d: { [string]: any })
 				rows[i] = string.format("(%.1f, %.1f, %.1f)", p.X, p.Y, p.Z)
 			end
 			return "stood at " .. table.concat(rows, " ")
+		end
+		if what == "stow" then
+			-- (as the drop-off bay does with a trunk: stowed in the truck, then stood in the box)
+			local list: { any } = K.Storage.stowed()
+			local n = tonumber(rest)
+			local added = 0
+			if n then
+				for _ = 1, n do
+					table.insert(list, K.Loot.entryFor(K.Loot.pick(nil)))
+					added += 1
+				end
+			else
+				for id in string.gmatch(rest, "[^,%s]+") do
+					local kind = K.Loot.kind(id)
+					if kind then
+						table.insert(list, K.Loot.entryFor(kind))
+						added += 1
+					end
+				end
+			end
+			TruckLoad.mirror()
+			TruckLoad.stand()
+			local t0 = os.clock()
+			while standing and os.clock() - t0 < 20 do
+				task.wait(0.1)
+			end
+			local _, over = TruckLoad.standState()
+			local share, high = Stack.fill(stackSpace(truck))
+			return string.format(
+				"stowed %d · %d lying in the box now, %d still stowed (%d of them the stack couldn't take) · truck says %s, $%s · the stack: %.0f%% of its floor, %.1f studs high · %.2f s",
+				added,
+				#TruckLoad.lying(),
+				#list,
+				over,
+				tostring(truck:GetAttribute("StoredCount")),
+				tostring(truck:GetAttribute("StoredValue")),
+				share * 100,
+				high,
+				os.clock() - t0
+			)
 		end
 		if what == "load" then
 			local ids = {}

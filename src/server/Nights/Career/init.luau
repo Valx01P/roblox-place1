@@ -20,6 +20,7 @@
 --   Ram          what a car's driven into: street furniture knocked down (a lamp's light with it), a
 --                building's wall broken in (Demolish's bite), a pump set off, a police car hurt
 --   Parked       cars on driveways to steal (lockpick or a bat through the glass, Hotwiring), the chop spot
+--   Layby        the lay-by by the truck on a job: the drop-off bay a parked car's trunk is unloaded from (Shared.CareerHaul)
 --   BaseCars     base camp's parked cars, live Career cars (shot, burnt, blown up; new at 7 AM), the truck's show
 --   Chopper      the station's helicopter, parked on its helipad (Neighborhood/PoliceStation's STATION_ROOF)
 --   Hacker       the Hacking perk: stolen cards run for cash, the card skimmer, the town's ATM (client Career/Hacker)
@@ -93,6 +94,7 @@ local PARTS = {
 	"Pumps", -- (the gas station's pumps going up: after Grenades and Demolish, whose blast and debris it sets off)
 	"Ram", -- (what a car's driven into: after Demolish, whose bite it takes and whose morning comes first, and Pumps)
 	"Parked", -- (cars on driveways to steal, the chop spot: after Wrecks and Storage)
+	"Layby", -- (the drop-off bay by the truck: after Parked, whose chop spot it stays clear of)
 	"BaseCars", -- (base camp's parked cars, live, the truck's show: after Wrecks, whose hp they get, and Grenades)
 	"Chopper", -- (the station's helicopter, on its roof: after Cops, whose station it is)
 	"Hacker", -- (cards run for cash, the skimmer, the ATM: after Loot, whose cards it counts, and Cops)
