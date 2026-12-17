@@ -17,6 +17,10 @@
 --   • A clone's shot: the server says whose clone the shots that follow are (Event "BrawlClone",
 --     player, index; then with nothing), and shared BrawlClones' `firing` and `held` give the
 --     modules that draw a shot from its shooter that clone's body in the shooter's place.
+--   • What's at a wearer's gun for many frames and is no part of their body (a held beam, a
+--     charge's glow: Career/BrawlGuns', Career/BrawlWeird's): shared BrawlClones' `twins` gives
+--     the module that draws it a copy to draw for each clone on show, with where that clone is
+--     from its wearer this frame.
 --
 -- workspace.BrawlClones (this client's): attributes Wearers (bodies on show for), Builds (copies
 -- made so far), Parts (parts moved a frame) for a look from Studio.
@@ -79,7 +83,9 @@ local inited = false
 local folder: Folder? = nil
 local views: { [Player]: View } = {}
 local builds = 0
-local firing: { p: Player, i: number, at: number }? = nil
+local STALE = 0.5 -- s: a word of whose clone is firing that's older than this is nobody's
+local firing: { p: Player, i: number, quiet: boolean, at: number }? = nil
+local NONE: { any } = table.freeze({})
 local frame = 0
 
 -- The switch ---------------------------------------------------------------------------------------
@@ -473,15 +479,54 @@ end
 -- Whose shot is being drawn ------------------------------------------------------------------------
 
 -- shared BrawlClones' `drawn`: is the shot being drawn now one of `shooter`'s clones' (nil:
--- anybody's), and that clone's body when it's on show here.
-local function drawn(shooter: any): (boolean, Model?)
+-- anybody's), that clone's body when it's on show here, and whether its gunshot makes no sound.
+local function drawn(shooter: any): (boolean, Model?, boolean?)
 	local f = firing
-	if not f or (shooter ~= nil and f.p ~= shooter) or os.clock() - f.at > 0.5 then
-		return false, nil
+	if not f or (shooter ~= nil and f.p ~= shooter) or os.clock() - f.at > STALE then
+		return false, nil, nil
 	end
 	local v = views[f.p]
 	local b = v and v.shown and v.bodies[f.i]
-	return true, if b then b.model else nil
+	return true, if b then b.model else nil, f.quiet
+end
+
+-- shared BrawlClones' `copies`: the copies of `k` (something drawn at `shooter`'s gun every frame)
+-- to draw this frame, one a clone of theirs on show here. Made with `rigFor()`'s rig the first frame
+-- its clone's there, handed to `done` the first frame it isn't.
+local function twins(k: any, shooter: any, rigFor: () -> any?, done: (any) -> ()): { any }
+	local v: View? = if typeof(shooter) == "Instance" then views[shooter :: Player] else nil
+	local list: { [number]: any }? = rawget(k, "twins")
+	local on = v ~= nil and v.shown and v.root.Parent ~= nil
+	for i, t in list or NONE do
+		if not (on and v and v.bodies[i]) then
+			(list :: any)[i] = nil
+			done(t)
+		end
+	end
+	if not on or not v then
+		return NONE
+	end
+	if not list then
+		list = {}
+		k.twins = list
+	end
+	local out = {}
+	local cf = v.root.CFrame
+	for i in v.bodies do
+		local t = list[i]
+		if not t then
+			local rig = rigFor()
+			if rig then
+				t = setmetatable({ rig = rig, clone = i }, { __index = k })
+				list[i] = t
+			end
+		end
+		if t then
+			t.twin = C.offset(cf, i)
+			table.insert(out, t)
+		end
+	end
+	return out
 end
 
 function Clones.init(c: any)
@@ -509,13 +554,16 @@ function Clones.init(c: any)
 		end
 	end)
 	C.drawn = drawn
+	C.copies = twins
 	-- (shared BrawlClones' `later`: a drawing put off keeps whose shot it was when its word came.)
 	C.wrap = function(fn: () -> ()): () -> ()
 		local f = firing
-		local p, i = if f then f.p else nil, if f then f.i else nil
+		if f and os.clock() - f.at > STALE then
+			f = nil -- (a word that old is nobody's by now: it isn't brought back)
+		end
 		return function()
 			local was = firing
-			firing = if p and i then { p = p, i = i, at = os.clock() } else nil
+			firing = if f then { p = f.p, i = f.i, quiet = f.quiet, at = os.clock() } else nil
 			local ok, err = pcall(fn)
 			firing = was
 			if not ok then
@@ -523,14 +571,14 @@ function Clones.init(c: any)
 			end
 		end
 	end
-	Net.Event.OnClientEvent:Connect(function(kind: any, who: any, i: any)
+	Net.Event.OnClientEvent:Connect(function(kind: any, who: any, i: any, quiet: any)
 		if kind ~= C.Event then
 			return
 		end
 		firing = if typeof(who) == "Instance"
 				and who:IsA("Player")
 				and typeof(i) == "number"
-			then { p = who, i = i, at = os.clock() }
+			then { p = who, i = i, quiet = quiet == true, at = os.clock() }
 			else nil
 	end)
 	Players.PlayerRemoving:Connect(function(p)

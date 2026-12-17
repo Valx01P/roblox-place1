@@ -898,6 +898,9 @@ local function laserOff(key: any, why: string)
 		return
 	end
 	lasers[key] = nil
+	for _, twin in Clones.keys(key) do
+		laserOff(twin, why) -- (a clone ring's clones' beams go off with their wearer's)
+	end
 	local p = shown(b.as)
 	if p and p.Parent then
 		p:SetAttribute(BG.LaserOn, nil)
@@ -943,6 +946,7 @@ local function laser(player: Player, row: any, from: Vector3, look: Vector3, as:
 			touched = {},
 		}
 		lasers[as] = b
+		Clones.mark(b) -- (a clone ring's clone's: its ticks are the clone's, from the clone's place)
 		used(if row.Spiral then "spiral beams" else "laser beams")
 		if p then
 			p:SetAttribute(BG.LaserAt, from + look * row.Range)
@@ -974,6 +978,8 @@ local function laserTick(Br: any, b: any, head: BasePart, now: number)
 			dir = to.Unit
 		end
 	end
+	-- (A clone ring's clone's: from where it stands now, turned to what its wearer's is aimed at.)
+	from, dir = Clones.beam(b, head, from, dir, b.by:GetAttribute(BG.LaserAt))
 	beamSkip(Br)
 	-- (Fired from a moped's saddle, Career/Moped's GunSeat: the moped under them is no wall to it,
 	-- as it's none to a round: server/Gun.cast.)
@@ -1436,15 +1442,23 @@ local function giantFire(Br: any, player: Player, row: any, from: Vector3, look:
 		rec = rec,
 	}
 	table.insert(giants, g)
-	lastGiant = rec
+	-- (A clone ring's clone's beam, fired beside its wearer's: who's in it is hurt, as the clone's,
+	-- and it wrecks nothing. One line of town a charge, not three.)
+	local own = Clones.as(player) == player
+	Clones.mark(g)
+	if own then
+		lastGiant = rec
+	end
 	giantRest[as] = now + row.Lasts + row.Rest
 	used("giant beams")
 	went(row.Id, "ended", len)
 	Net.Event:FireAllClients(EVENT, "giant", shown(as), from, g.to, muzzleOf(row, from, look))
 	giantLook(Br, g)
-	local ok, err = pcall(giantWreck, g)
-	if not ok then
-		warn("[Career/BrawlGuns] the giant laser's look at the town failed:", err)
+	if own then
+		local ok, err = pcall(giantWreck, g)
+		if not ok then
+			warn("[Career/BrawlGuns] the giant laser's look at the town failed:", err)
+		end
 	end
 	rec.FireMs = (os.clock() - now) * 1000
 	arm()
@@ -1480,6 +1494,10 @@ local function giant(player: Player, row: any, from: Vector3, look: Vector3, as:
 	if now - c.since >= row.ChargeUp then
 		giantLost(as, nil)
 		giantFire(Br, player, row, from, look, as)
+		-- (A clone ring's clones' go off with it, each from its own place: Shared.BrawlClones.)
+		Clones.again(player, row, from, look, function(f: Vector3, l: Vector3)
+			giantFire(Br, player, row, f, l, as)
+		end, { marks = true })
 	end
 end
 
@@ -1623,7 +1641,7 @@ function step(dt: number)
 		elseif now >= b.nextAt then
 			-- (Its own clock. A stall isn't made up for: one tick, and on from now.)
 			b.nextAt = math.max(b.nextAt + b.row.Tick, now)
-			laserTick(Br, b, head, now)
+			Clones.run(b, laserTick, Br, b, head, now)
 		end
 	end
 	for key, c in charges do
@@ -1642,7 +1660,7 @@ function step(dt: number)
 		local W = g.row.Wreck
 		if now < g.untilT and now >= g.nextAt then
 			g.nextAt = now + g.row.Looks
-			giantLook(Br, g) -- (whoever has come into it since)
+			Clones.run(g, giantLook, Br, g) -- (whoever has come into it since)
 		end
 		if g.spot <= #g.spots then
 			-- (What a frame is, while it wrecks: the debug command's.)

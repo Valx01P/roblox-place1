@@ -89,6 +89,7 @@ local RunService = game:GetService("RunService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local BG = require(ReplicatedStorage.Shared.CareerBrawlGuns)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones fire these too)
 local Gun = require(script.Parent.Parent.Parent.Gun)
 
 local BrawlGuns = {}
@@ -118,6 +119,9 @@ local ROW: { [string]: any } = BG.Row
 local OWN_ORIGIN: boolean = Gun.OwnShotOrigin == true
 
 local MORE = BG.Far or BG.Faster < 1
+-- (The clone ring, Shared.BrawlClones: each of four fighters' clones holds a beam, a glow, a giant
+-- beam of its own beside its wearer's.)
+local TWINS = if Clones.On then 4 * Clones.Count else 0
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
 local CAPS: { [string]: number } = {
 	-- (More of some with Shared's BRAWL_GUN_RATE or BRAWL_GUN_REACH, MORE: more are fired, and
@@ -136,10 +140,10 @@ local CAPS: { [string]: number } = {
 	patch = 36, -- fire left burning (the server keeps to 8 a fighter)
 	burn = 6, -- fighters alight
 	roar = 5, -- napalm miniguns heard at once
-	laser = 8, -- super lasers on at once (a beam a shooter)
-	spiral = 5, -- ...and spiral laser miniguns (Shared's BRAWL_SPIRAL_LASER)
-	giant = 4, -- the giant laser's beams out at once (Shared's BRAWL_GIANT_LASER: a fighter's are eight seconds apart)...
-	charge = 6, -- ...and fighters charging one
+	laser = 8 + TWINS, -- super lasers on at once (a beam a shooter)
+	spiral = 5 + TWINS, -- ...and spiral laser miniguns (Shared's BRAWL_SPIRAL_LASER)
+	giant = 4 + TWINS, -- the giant laser's beams out at once (Shared's BRAWL_GIANT_LASER: a fighter's are eight seconds apart)...
+	charge = 6 + TWINS, -- ...and fighters charging one
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
 -- the clip's first seconds only (`cut`: the gun clips hold several shots), how far it carries.
@@ -1338,6 +1342,10 @@ local function wake()
 end
 
 local function sound(s: any, name: string, at: Vector3)
+	local loud = Clones.loud() -- (a clone ring's clone's shot: quieter, or of a fast gun nothing)
+	if loud <= 0 then
+		return
+	end
 	local def = VOICES[name]
 	local v = s.voices[name]
 	if not v then
@@ -1368,6 +1376,7 @@ local function sound(s: any, name: string, at: Vector3)
 		v.list[v.at] = voice
 	end
 	voice.att.WorldPosition = at
+	voice.sound.Volume = def.volume * loud
 	voice.sound.PlaybackSpeed = rng:NextNumber(def.low, def.high)
 	voice.sound:Play()
 end
@@ -1730,13 +1739,19 @@ local function laserLook(now: number)
 	laserParams.FilterDescendantsInstances = skip
 end
 
--- `shooter`'s beam put away.
-local function laserEnd(s: any, shooter: any)
-	local k = s.lasers[shooter]
+-- `shooter`'s beam put away. (`twin`: that copy of it alone, a clone ring's clone's; without one,
+-- the beam and every copy of it.)
+local function laserEnd(s: any, shooter: any, twin: any?)
+	local k = twin or s.lasers[shooter]
 	if not k then
 		return
 	end
-	s.lasers[shooter] = nil
+	if not twin then
+		s.lasers[shooter] = nil
+		for _, t in k.twins or {} do
+			laserEnd(s, shooter, t)
+		end
+	end
 	local r = k.rig
 	for _, p in r.parts do
 		p.CFrame = AWAY
@@ -1993,6 +2008,9 @@ local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean
 	r.toLight.Enabled = burning
 	r.sparks.Enabled = burning and live
 	r.smoke.Enabled = burning and live
+	if k.twin then
+		return -- (a clone ring's clone's copy: its wearer's is the one that's heard)
+	end
 	if burning and live then
 		if not r.sear.IsPlaying then
 			r.sear.PlaybackSpeed = look.sear.speed
@@ -2066,6 +2084,24 @@ function laserStep(dt: number)
 			own = if ctx and ctx.Avatar and ctx.Avatar.isShoulderView() then k.look.ownBehind else k.look.own
 		end
 		laserDraw(s, k, muzzle, to :: Vector3, k.lastOn == true, own, now)
+		-- (A clone ring's clones hold one each: the same beam from each clone's gun, turned to the
+		-- point this one is aimed through as the server turns theirs. Shared.BrawlClones.)
+		local function make(): any?
+			return take(s, k.pool)
+		end
+		local function done(t: any)
+			laserEnd(s, shooter, t)
+		end
+		for _, t in Clones.twins(k, shooter, make, done) do
+			local from = muzzle + t.twin
+			if not (k.outAt and t.way) then
+				local want = Clones.turned(from, k.lastDir, shooter:GetAttribute(BG.LaserAt))
+				local near = t.way ~= nil and t.way:Dot(want) > 0.5
+				t.way = if near then t.way:Lerp(want, 1 - math.exp(-dt * LASER.turn)).Unit else want
+			end
+			local stop, wall = BG.beamEnd(from, t.way, row.Range, laserParams, row.SeeThrough)
+			laserDraw(s, t, from, stop, wall ~= nil, nil, now)
+		end
 		if k.mine then
 			Gun.drawnFrom(row.Id, muzzle)
 		end
@@ -2239,13 +2275,19 @@ local function giantBarDraw(s: any, now: number): boolean
 	return true
 end
 
--- `shooter`'s charge put away.
-local function chargeEnd(s: any, shooter: any)
-	local k = s.charges[shooter]
+-- `shooter`'s charge put away. (`twin`: that copy of it alone, a clone ring's clone's; without
+-- one, the charge and every copy of it.)
+local function chargeEnd(s: any, shooter: any, twin: any?)
+	local k = twin or s.charges[shooter]
 	if not k then
 		return
 	end
-	s.charges[shooter] = nil
+	if not twin then
+		s.charges[shooter] = nil
+		for _, t in k.twins or {} do
+			chargeEnd(s, shooter, t)
+		end
+	end
 	local r = k.rig
 	for _, p in r.parts do
 		p.CFrame = AWAY
@@ -2273,7 +2315,10 @@ local function chargeDraw(s: any, k: any, shooter: Player, row: any, server: num
 		end
 		return
 	end
-	local mine = shooter == player
+	local mine = shooter == player and not k.twin
+	if k.twin then
+		muzzle += k.twin -- (a clone ring's clone's copy: at the clone's gun, as anybody else's looks)
+	end
 	local p = math.clamp((server - k.since) / row.ChargeUp, 0, 1)
 	local left = if k.outAt then math.max(0, 1 - (now - k.outAt) / GIANT.out) else 1
 	local size = if mine then GIANT.ballMine else GIANT.ball
@@ -2295,8 +2340,8 @@ local function chargeDraw(s: any, k: any, shooter: Player, row: any, server: num
 	r.light.Range = 8 + 38 * p
 	r.light.Brightness = (1 + 6 * p) * left
 	r.light.Enabled = true
-	if not r.whine.IsPlaying then
-		r.whine:Play()
+	if not r.whine.IsPlaying and not k.twin then
+		r.whine:Play() -- (a copy's makes no sound: its wearer's is the one that's heard)
 	end
 	r.whine.PlaybackSpeed = GIANT.whine.low + (GIANT.whine.high - GIANT.whine.low) * p
 	r.whine.Volume = (if mine then GIANT.whine.mine else GIANT.whine.volume) * (0.25 + 0.75 * p) * left
@@ -2437,8 +2482,8 @@ local function giantDraw(k: any, now: number)
 	if cam then
 		r.near.WorldPosition = k.from + k.dir * math.clamp((cam.CFrame.Position - k.from):Dot(k.dir), 0, k.len)
 	end
-	r.hum.Volume = (if k.mine then GIANT.hum.mine else GIANT.hum.volume) * size
-	r.sear.Volume = GIANT.sear.volume * size
+	r.hum.Volume = (if k.mine then GIANT.hum.mine else GIANT.hum.volume) * size * k.loud
+	r.sear.Volume = GIANT.sear.volume * size * k.loud
 end
 
 -- The server's word that a giant laser went off: its line from `from` to `to` (`muzzle`: where
@@ -2451,6 +2496,9 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 	end
 	local s = state()
 	local mine = shooter == player
+	-- (A clone ring's clone's. Your own clones' look as your own does, a step from your eye, and
+	-- are no shot of your hand's: no kick, no bar, and from where the server has them.)
+	local clone = Clones.firing(shooter)
 	local theirs = typeof(shooter) == "Instance" and shooter:IsA("Player")
 	if theirs then
 		chargeEnd(s, shooter)
@@ -2463,7 +2511,7 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 	local apex: Vector3 = if typeof(muzzle) == "Vector3" then muzzle else from
 	local start: Vector3 = from
 	local seen = if theirs then Gun.muzzleOf(shooter, row.Id) else nil
-	if mine then
+	if mine and not clone then
 		if OWN_ORIGIN and seen then
 			apex, start = seen, seen
 		end
@@ -2491,6 +2539,7 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 		ground = ground,
 		t0 = now,
 		phase = rng:NextNumber(0, 6),
+		loud = Clones.loud(), -- (a clone ring's clone's: quieter)
 	}
 	if k.long < 1 then
 		k.long = 0
@@ -2547,7 +2596,7 @@ local function onGiant(shooter: any, from: any, to: any, muzzle: any)
 			end
 		end
 	end
-	if mine then
+	if mine and not clone then
 		giantUi = { firedAt = now }
 		Gun.kick(row)
 	end
@@ -2569,6 +2618,16 @@ function giantStep(_dt: number)
 			else
 				busy = true
 				chargeDraw(s, k, shooter, row, server, now)
+				-- (A clone ring's clones charge with it: the same glow at each clone's gun.)
+				local function make(): any?
+					return take(s, "charge")
+				end
+				local function done(t: any)
+					chargeEnd(s, shooter, t)
+				end
+				for _, t in Clones.twins(k, shooter, make, done) do
+					chargeDraw(s, t, shooter, row, server, now)
+				end
 			end
 		end
 		for i = #s.giants, 1, -1 do

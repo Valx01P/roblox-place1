@@ -27,11 +27,17 @@
 --                   afterwards is the fire's own, at its own rate.
 --     What's copied: every gun in the hand (server/Gun.use: the pistol, the rifle, the minigun,
 --     the flamethrower, the napalm launcher, the fire staff, the arsenal's lasers, prism, caster
---     and rockets, the brawl's own five), the arsenal's charged shots as they leave (the Tesla
---     gun's bolt and discharge, the lance, the plasma bomb), everything thrown (grenade, smoke,
---     bottle, plasma grenade), and a swing (bat, bare hands, axe: Career/Brawl's melee). What
---     isn't: a turret dropped, a vehicle or the helicopter and its guns, the orbital strike (one
---     strike is the sky's, not the hand's), and anything that isn't an attack.
+--     and rockets, the brawl's own guns: Career/BrawlGuns' and Career/BrawlWeird's), the charged
+--     shots as they leave (the Tesla gun's bolt and discharge, the lance, the plasma bomb, the
+--     giant laser's beam, the weird plasma bomb's ball: each hands itself here as it goes),
+--     everything thrown (grenade, smoke, bottle, plasma grenade), and a swing (bat, bare hands,
+--     axe: Career/Brawl's melee). What isn't: a turret dropped, a vehicle or the helicopter and
+--     its guns, the orbital strike (one strike is the sky's, not the hand's), and anything that
+--     isn't an attack.
+--   • A beam held (Career/BrawlGuns' super laser and spiral laser minigun): a clone's is a beam of
+--     its own there, kept on by the wearer's clicks as theirs is, off with theirs (`keys`), and
+--     each tick it's from where the clone stands then, turned to the point the wearer's is aimed
+--     through (`beam`: shared BrawlClones' `turned`, the rule the clients draw their copy by).
 --   • While a clone's shot is being fired the clients are told whose it is (Event "BrawlClone",
 --     player, index; then with nothing), so the shots drawn by the shooter (a tracer from their
 --     muzzle, a stream from their nozzle) are drawn from the clone's.
@@ -56,11 +62,14 @@ local TICK = 0.1
 local TOGGLE_GAP = 0.3 -- s between one player's presses
 local GROUPS_EVERY = 3 -- s between looks at the collision groups (one registered later meets ours)
 local LOG = 14 -- clone shots remembered
+local HELD = 0.6 -- s: a held beam's clicks no further apart than this are one line of that log
+local SKIP_EVERY = 0.25 -- s between looks at what a beam's clone's place is never cut short by
 local REACH = 600 -- studs a wearer's line is followed for what it struck, for a row with no Range
 local TURN = math.cos(math.rad(C.Turn)) -- (shared BrawlClones' Turn, as a dot of two looks)
--- The arsenal's shots that leave later than the click (Career/Arsenal: a charge, the Tesla gun's
--- hold): it hands them here itself as they leave. And the orbital strike, which isn't copied.
-local LATER = { Tesla = true, Lance = true, Bomb = true, Orbit = true }
+-- The shots that leave later than the click (Career/Arsenal: a charge, the Tesla gun's hold;
+-- Career/BrawlGuns' giant laser and Career/BrawlWeird's plasma bomb, five seconds of charge): each
+-- hands itself here as it leaves. And the orbital strike, which isn't copied.
+local LATER = { Tesla = true, Lance = true, Bomb = true, Orbit = true, BrawlGiant = true, BrawlPlasma = true }
 
 -- (What one clone's shot took off one fighter: `n` blows, `amount` in all, their health before
 -- the first and after the last, and whether that put them down.)
@@ -285,12 +294,40 @@ local function as(a: Acting, fn: (...any) -> ...any, ...: any): ...any
 	return table.unpack(got, 2, got.n)
 end
 
+-- The log's line for a shot of `player`'s clone `i` with `weapon` from `at`: a new one. A held
+-- button's click (`held`): the line its last click wrote, when that was a moment ago.
+local function logged(
+	player: Player,
+	i: number,
+	weapon: string,
+	at: Vector3,
+	aim: Vector3?,
+	held: boolean,
+	now: number
+): Shot
+	for k = if held then #shots else 0, 1, -1 do
+		local s = shots[k]
+		if s.i == i and s.by == player.Name and s.weapon == weapon and now - s.t < HELD then
+			s.t = now
+			return s
+		end
+	end
+	fired += 1
+	local shot: Shot = { n = fired, t = now, by = player.Name, i = i, weapon = weapon, from = at, aim = aim, took = {} }
+	table.insert(shots, shot)
+	if #shots > LOG then
+		table.remove(shots, 1)
+	end
+	return shot
+end
+
 -- Something of a player's has just been fired, thrown or swung from `from` along `look`: each of
 -- their clones that's out does `fire(from, look, i)` from its own place. `what`: the gun's row,
 -- or the weapon's name. opts.lob: it's lobbed or thrown (turned level to what the wearer's look
--- struck, its rise kept) · opts.beside: never turned (a swing) · opts.marks: the clients draw it
--- from the shooter (they're told whose clone each is) · opts.reach: how far the wearer's line is
--- followed.
+-- struck, its rise kept) · opts.beside: never turned (a swing; a held beam, turned as it burns)
+-- · opts.marks: the clients draw it from the shooter (they're told whose clone each is, and with
+-- opts.quiet that its gunshot makes no sound) · opts.held: a click of a button held (one line in
+-- the log for all of them) · opts.reach: how far the wearer's line is followed.
 function Clones.again(
 	player: Player,
 	what: any,
@@ -311,6 +348,9 @@ function Clones.again(
 	local weapon = if row then tostring(row.Id) else tostring(what)
 	local lob = opts ~= nil and opts.lob == true
 	local marks = opts ~= nil and opts.marks == true
+	local held = opts ~= nil and opts.held == true
+	local quiet = if opts and opts.quiet == true then true else nil
+	local now = os.clock()
 	local aim: Vector3? = nil
 	if not (opts and opts.beside) then
 		local reach = (opts and tonumber(opts.reach)) or (row and not lob and tonumber(row.Range)) or REACH
@@ -332,23 +372,9 @@ function Clones.again(
 				end
 			end
 		end
-		fired += 1
-		local shot: Shot = {
-			n = fired,
-			t = os.clock(),
-			by = player.Name,
-			i = i,
-			weapon = weapon,
-			from = at,
-			aim = if dir ~= look then aim else nil,
-			took = {},
-		}
-		table.insert(shots, shot)
-		if #shots > LOG then
-			table.remove(shots, 1)
-		end
+		local shot = logged(player, i, weapon, at, if dir ~= look then aim else nil, held, now)
 		if marks then
-			Net.Event:FireAllClients(C.Event, player, i)
+			Net.Event:FireAllClients(C.Event, player, i, quiet)
 		end
 		acting = { thread = coroutine.running(), by = player, i = i, shot = shot }
 		local ok, err = pcall(fire, at, dir, i)
@@ -363,15 +389,31 @@ function Clones.again(
 	end
 end
 
+-- The word clone `i` of `player`'s fires as, where a shooter is kept a count of by who they are.
+local function word(player: Player, i: number): string
+	return "clone " .. tostring(player.UserId) .. " " .. tostring(i)
+end
+
 -- Who `player`'s shot in this thread is fired as: a word of the clone's own when one of their
 -- clones is firing it (Career/BrawlGuns: what it keeps a count of each shooter's by, and a shot
 -- the clients draw from where the server says), else the player.
 function Clones.as(player: Player): any
 	local a = mine()
 	if a and a.by == player then
-		return "clone " .. tostring(player.UserId) .. " " .. tostring(a.i)
+		return word(player, a.i)
 	end
 	return player
+end
+
+-- The words `player`'s clones' shots are fired as (none for anything that isn't a player).
+function Clones.keys(player: any): { any }
+	local list = {}
+	if typeof(player) == "Instance" and player:IsA("Player") then
+		for i = 1, C.Count do
+			list[i] = word(player, i)
+		end
+	end
+	return list
 end
 
 -- Career/Brawl's `hurt`: `amount` as it lands. A clone's shot (this thread's): its Share of it.
@@ -429,10 +471,44 @@ end
 
 function Clones.run(record: any, fn: (...any) -> ...any, ...: any): ...any
 	local a = marked[record]
-	if not a then
+	if a then
+		return as(a, fn, ...)
+	end
+	local was = mine()
+	if not was then
 		return fn(...)
 	end
-	return as(a, fn, ...)
+	-- (Not a clone's, landed while a clone is firing, as when a new shot sets an old one off: it's
+	-- its wearer's own.)
+	acting = nil
+	local got = table.pack(pcall(fn, ...))
+	acting = was
+	if not got[1] then
+		error(got[2], 0)
+	end
+	return table.unpack(got, 2, got.n)
+end
+
+-- Career/BrawlGuns' held beams, each tick: the line of beam `record`, its shooter's head `head`.
+-- A clone's (marked as it came on): from where the clone stands now, turned to `at` (the point
+-- its wearer's beam is aimed through) by shared BrawlClones' `turned`; `dir` is the wearer's look
+-- at their last click. Anybody else's: as given.
+local skipList: { Instance } = {}
+local skipAt = 0
+
+function Clones.beam(record: any, head: BasePart, from: Vector3, dir: Vector3, at: any): (Vector3, Vector3)
+	local a = marked[record]
+	local root = if a then rootOf(a.by) else nil
+	if not a or not root then
+		return from, dir
+	end
+	local now = os.clock()
+	if now >= skipAt then
+		skipAt = now + SKIP_EVERY
+		skipList = bodies()
+	end
+	local place = placeOf(root, head.Position, a.i, skipList)
+	return place, C.turned(place, dir, at)
 end
 
 -- A swing (Career/Brawl's melee: the bat, bare hands, the axe) from `root` along `look`: each clone
@@ -476,14 +552,22 @@ end
 -- server/Gun.use's hand-off: gun `gun` has just been fired from `from` along `look`, and
 -- `fire(from, look)` fires it again from somewhere else.
 function Clones.gun(player: Player, gun: any, from: Vector3, look: Vector3, fire: (Vector3, Vector3) -> ())
-	if LATER[gun.Arsenal or ""] then
+	local arsenal: string? = gun.Arsenal
+	if LATER[arsenal or ""] then
 		return
 	end
+	-- (The brawl's own guns, Career/BrawlGuns' and Career/BrawlWeird's: a row's Arsenal is its id.)
+	local brawl = arsenal ~= nil and string.sub(arsenal, 1, 5) == "Brawl"
+	local beam = gun.Beam == true
 	Clones.again(player, gun, from, look, fire, {
 		lob = gun.Lob ~= nil and gun.Lob ~= false,
-		-- (Drawn by the shooter on the clients: every gun but the arsenal's and the brawl's own,
-		-- which are drawn from where the server says.)
-		marks = gun.Arsenal == nil,
+		-- (A held beam: this click keeps the clone's on, beside the wearer's; `beam` turns it.)
+		beside = beam,
+		held = beam,
+		-- (The clients are told whose clone each is: every gun but the arsenal's, which is drawn
+		-- from where the server says, and a held beam, which they draw a copy of themselves.)
+		marks = (arsenal == nil or brawl) and not beam,
+		quiet = brawl and (tonumber(gun.Pace) or tonumber(gun.Cooldown) or 1) < C.Fast,
 	})
 end
 

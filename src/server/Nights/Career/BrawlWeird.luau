@@ -118,6 +118,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local W = require(ReplicatedStorage.Shared.CareerBrawlWeird)
+-- (The clone ring: a wearer's clones fire these too, as the wearer. What's launched is marked
+-- as it goes, `Clones.mark`, and lands as the clone's that launched it, `Clones.run`.)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones)
 local Looks = require(script.Parent.BrawlWeirdLooks)
 
 local Weird = {}
@@ -510,6 +513,7 @@ local function swerve(player: Player, row: any, from: Vector3, look: Vector3, as
 		job = job,
 	}
 	homers[seq] = h
+	Clones.mark(h)
 	seek(h, Br.rivals(player))
 	used("swerve rounds")
 	Net.Event:FireAllClients(EVENT, "swerve", seq, shown(as), start, way, h.target)
@@ -576,6 +580,7 @@ local function swarm(player: Player, row: any, from: Vector3, look: Vector3, as:
 			seekAt = now + row.Out,
 			job = job,
 		}
+		Clones.mark(homers[seq])
 	end
 	used("swarm volleys")
 	used("swarm heads", n)
@@ -614,7 +619,7 @@ end
 -- Rocket `id` bursts at `at` (`onSomeone`: on a rival, whose middle `at` is).
 local function rocketBurst(Br: any, id: number, h: any, at: Vector3, onSomeone: boolean)
 	used(if onSomeone then "rockets burst on someone" else "rockets burst on nobody")
-	Br.splash(h.by, h.row.Id, at, h.row.Radius)
+	Clones.run(h, Br.splash, h.by, h.row.Id, at, h.row.Radius)
 	homerOut(id, at, onSomeone)
 end
 
@@ -646,6 +651,7 @@ local function rocket(player: Player, row: any, from: Vector3, look: Vector3, as
 		seekAt = now + SEEK_GAP,
 		job = job,
 	}
+	Clones.mark(homers[seq])
 	used("rockets")
 	if target then
 		used("rockets locked on someone")
@@ -758,6 +764,7 @@ local function popper(player: Player, row: any, from: Vector3, look: Vector3, as
 		d = 0,
 		job = job,
 	}
+	Clones.mark(orbs[seq])
 	used("popper orbs")
 	Net.Event:FireAllClients(EVENT, "orb", seq, shown(as), start, way, len)
 	arm()
@@ -843,6 +850,7 @@ local function disc(player: Player, row: any, from: Vector3, look: Vector3, as: 
 		struck = {},
 		job = job,
 	}
+	Clones.mark(discs[seq])
 	used("discs")
 	Net.Event:FireAllClients(EVENT, "disc", seq, shown(as), start, way, len)
 	arm()
@@ -891,6 +899,7 @@ local function trail(player: Player, row: any, from: Vector3, look: Vector3, as:
 		untilT = now + row.Hang,
 		job = job,
 	})
+	Clones.mark(lines[#lines])
 	used("trail lines")
 	Net.Event:FireAllClients(EVENT, "line", seq, shown(as), start, way, len, row.Hang)
 	arm()
@@ -926,6 +935,7 @@ local function fan(player: Player, weapon: string, colour: string, at: Vector3, 
 		struck = {},
 		job = job,
 	})
+	Clones.mark(fans[#fans])
 	arm()
 	return sent
 end
@@ -1046,7 +1056,7 @@ local function fieldBlast(Br: any, f: any, i: number, now: number, rivals: { any
 	f.ready[i] = now + row.Reform
 	for _, r in rivals do
 		if (r.root.Position - at).Magnitude <= row.BombRadius + BODY_SLACK then
-			Br.splash(f.by, row.Id .. "Bomb", at, row.BombRadius)
+			Clones.run(f, Br.splash, f.by, row.Id .. "Bomb", at, row.BombRadius)
 			used("plasma small bombs on someone")
 			return true
 		end
@@ -1132,6 +1142,7 @@ local function plasmaBurst(Br: any, id: number, k: any, at: Vector3)
 		reach = reach + row.Trip + BODY_SLACK,
 		job = job,
 	}
+	Clones.mark(fields[id])
 	used("plasma fields")
 	Net.Event:FireAllClients(EVENT, "field", id, at, workspace:GetServerTimeNow(), pos)
 	arm()
@@ -1188,7 +1199,7 @@ local function fuse(player: Player, row: any, from: Vector3, look: Vector3, as: 
 	local now = os.clock()
 	local first, n = oldest(fuses, as, row.Id)
 	if first and n >= row.Live then
-		blow(Br, first, fuses[first], fuseAt(fuses[first], now)) -- (a new one sets the oldest off)
+		Clones.run(fuses[first], blow, Br, first, fuses[first], fuseAt(fuses[first], now)) -- (a new one sets the oldest off)
 	end
 	seq += 1
 	fuses[seq] = {
@@ -1205,6 +1216,7 @@ local function fuse(player: Player, row: any, from: Vector3, look: Vector3, as: 
 		burnAt = {},
 		job = job,
 	}
+	Clones.mark(fuses[seq])
 	used("fuse orbs")
 	Net.Event:FireAllClients(EVENT, "fuse", seq, shown(as), start, way, len)
 	arm()
@@ -1254,8 +1266,9 @@ local function plasmaOut(
 	end
 	local now = os.clock()
 	local first, n = oldest(fuses, as, row.Id)
-	if first and n >= row.Live then
-		blow(Br, first, fuses[first], fuseAt(fuses[first], now))
+	-- (Not a clone ring's clone's, which leaves beside its wearer's: three at once, then.)
+	if first and n >= row.Live and Clones.as(player) == player then
+		Clones.run(fuses[first], blow, Br, first, fuses[first], fuseAt(fuses[first], now))
 	end
 	seq += 1
 	local secs = W.fuseTime(row, len) + row.Hover
@@ -1273,6 +1286,7 @@ local function plasmaOut(
 		burnAt = {},
 		job = job,
 	}
+	Clones.mark(fuses[seq])
 	used("plasma bombs")
 	Net.Event:FireAllClients(EVENT, "fuse", seq, shown(as), start, way, len, row.Id, secs)
 	arm()
@@ -1318,6 +1332,11 @@ local function plasma(player: Player, row: any, from: Vector3, look: Vector3, as
 		c.waitUntil = now + row.Wait
 		Net.Event:FireAllClients(EVENT, "chargeEnd", c.id, true, row.Wait)
 		plasmaOut(Br, player, row, from, look, as)
+		-- (A clone ring's clones let one go with it, each from its own place: Shared.BrawlClones.
+		-- As the wearer's: their fields count toward the wearer's Fields.)
+		Clones.again(player, row, from, look, function(f: Vector3, l: Vector3)
+			plasmaOut(Br, player, row, f, l, as)
+		end, { marks = true })
 	end
 end
 
@@ -1407,6 +1426,7 @@ local function ringOut(player: Player, row: any, start: Vector3, way: Vector3, a
 		k.right, k.up = face.RightVector, face.UpVector
 	end
 	rings[seq] = k
+	Clones.mark(k)
 	used(if tri then "triangles" else "rings")
 	Net.Event:FireAllClients(EVENT, "ring", seq, shown(as), start, way, len, if tri then row.Id else nil)
 	arm()
@@ -1469,6 +1489,7 @@ local function cubeOut(player: Player, row: any, start: Vector3, way: Vector3, l
 		spun = 0,
 		job = job,
 	}
+	Clones.mark(cubes[seq])
 	used("cubes")
 	Net.Event:FireAllClients(EVENT, "cube", seq, shown(as), start, way, len)
 	arm()
@@ -1598,7 +1619,7 @@ function step(dt: number)
 			end
 		elseif who and at then
 			used(h.kind .. " on someone")
-			Br.hit(h.by, who.who, row.Id)
+			Clones.run(h, Br.hit, h.by, who.who, row.Id)
 			homerOut(id, at, true)
 		elseif wall or now >= h.die then
 			homerOut(id, stop, false)
@@ -1623,7 +1644,7 @@ function step(dt: number)
 			-- (On someone: it bursts by itself, there.)
 			orbs[id] = nil
 			used("popper orbs burst on someone")
-			Br.splash(o.by, row.Id, at, row.Radius)
+			Clones.run(o, Br.splash, o.by, row.Id, at, row.Radius)
 			table.insert(outOrbEnds, id)
 			table.insert(outOrbEnds, at)
 			table.insert(outOrbEnds, true)
@@ -1646,7 +1667,7 @@ function step(dt: number)
 			if not k.struck[r.who] and segDist(a, b, r.root.Position) <= row.Radius + BODY_SLACK then
 				k.struck[r.who] = true
 				used("discs on someone")
-				Br.hit(k.by, r.who, row.Id)
+				Clones.run(k, Br.hit, k.by, r.who, row.Id)
 				spark(r.root.Position, "Disc")
 			end
 		end
@@ -1681,7 +1702,7 @@ function step(dt: number)
 				if segSegDist(l.from, far, was, p) <= row.Touch then
 					stung[r.who] = now
 					used("trail burns")
-					Br.hit(l.by, r.who, row.Id)
+					Clones.run(l, Br.hit, l.by, r.who, row.Id)
 					spark(p, "Trail")
 				end
 			end
@@ -1730,7 +1751,7 @@ function step(dt: number)
 			if outlineGap(k, was - c0, p - c1, k.dir, r0, r1, across) <= reach then
 				k.struck[r.who] = true
 				used(if k.tri then "triangles on someone" else "rings on someone")
-				Br.hit(k.by, r.who, row.Id)
+				Clones.run(k, Br.hit, k.by, r.who, row.Id)
 				spark(p, if k.tri then "Tri" else "Ring")
 			end
 		end
@@ -1768,7 +1789,7 @@ function step(dt: number)
 			if beamGap(row, id, k.base, t0, t1, was - k.at, p - k.at) <= row.Touch and not walled(k.at, p) then
 				zapped[r.who] = now
 				used("cube beams on someone")
-				Br.hit(k.by, r.who, row.Id)
+				Clones.run(k, Br.hit, k.by, r.who, row.Id)
 				spark(p, "Cube")
 			end
 		end
@@ -1791,7 +1812,7 @@ function step(dt: number)
 			continue
 		end
 		local r1 = math.min((now - f.t0) * f.speed, f.reach)
-		fanStep(Br, f, rivalsOf(f.by), f.reached, r1)
+		Clones.run(f, fanStep, Br, f, rivalsOf(f.by), f.reached, r1)
 		f.reached = r1
 		if r1 >= f.reach then
 			table.remove(fans, i)
@@ -1807,7 +1828,7 @@ function step(dt: number)
 		local row = k.row
 		local at = fuseAt(k, now)
 		if now >= k.blowAt then
-			blow(Br, id, k, at)
+			Clones.run(k, blow, Br, id, k, at)
 			continue
 		end
 		-- (Before it blows: whoever is inside it is burned, and doesn't set it off.)
@@ -1816,7 +1837,7 @@ function step(dt: number)
 			if (r.root.Position - at).Magnitude <= reach and now - (k.burnAt[r.who] or 0) >= row.Tick then
 				k.burnAt[r.who] = now
 				used(if row.Bombs then "plasma ball burns" else "fuse orb burns")
-				Br.hit(k.by, r.who, row.Id .. "Touch")
+				Clones.run(k, Br.hit, k.by, r.who, row.Id .. "Touch")
 				spark(r.root.Position, if row.Bombs then "Plasma" else "Fuse")
 			end
 		end
@@ -1917,8 +1938,10 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, _inR
 	end
 	local who = if as == nil then player else as
 	-- (A slow gun's own pace: the row's Cooldown is short so that switching to another gun never
-	-- waits on this one, and this is the clock that holds it, whoever's hand it's been in since.)
-	if row.Pace then
+	-- waits on this one, and this is the clock that holds it, whoever's hand it's been in since.
+	-- Not a clone ring's clone's shot, which goes with its wearer's: server/Gun asks for none
+	-- when this says no shot went, false.)
+	if row.Pace and Clones.as(player) == player then
 		local mine = paced[who]
 		if not mine then
 			mine = {}
@@ -1926,12 +1949,13 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, _inR
 		end
 		local now = os.clock()
 		if now < (mine[row.Id] or -100) + row.Pace - PACE_SLACK then
-			return
+			return false
 		end
 		mine[row.Id] = now
 	end
 	shoot(player, row, from, look, who)
 	flush()
+	return nil
 end
 
 -- The second input: "Drive" { career = "Weird", pop = true }. Only a fighter on their feet with

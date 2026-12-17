@@ -15,6 +15,12 @@
 --     real: the server's own shot, its own damage, and whoever falls to it fell to you. A clone's
 --     shot goes to the thing you hit when you hit something, and beside yours when you hit nothing.
 --     Share is how much of a shot's damage a clone's does (1: all of it).
+--   • The brawl's own guns (Career/BrawlGuns, Career/BrawlWeird) too. A beam held is a beam from
+--     each clone for as long as it's held, turned to the point yours is aimed through. What charges
+--     (the giant laser, the plasma bomb) charges at each clone's gun and goes off from all three as
+--     yours does: a clone's giant beam hurts and wrecks nothing. What a gun keeps a count of for one
+--     fighter (rounds in the air, cubes, lines, fields) is one count for the three of you, and what
+--     your second button sets off (the popper's orbs, the cubes) is everything the three threw.
 --   • They're away while you're down or in a seat (C.out) and back when you're up; off with the
 --     square, or when the brawl ends.
 
@@ -49,6 +55,9 @@ local C = {
 	Converge = 4,
 	Turn = 60,
 	Loud = 0.55, -- a clone's gunshot, of the gun's own loudness
+	-- A brawl gun that fires again within this many seconds: its clones' shots make no sound at all
+	-- (three streams of one gun are one roar: the wearer's own is the one that's heard).
+	Fast = 0.2,
 	Tint = Color3.fromRGB(96, 226, 255), -- the one colour a clone's lit in
 }
 
@@ -129,6 +138,40 @@ function C.run(record: any, fn: (...any) -> ...any, ...: any): ...any
 	return fn(...)
 end
 
+-- Career/BrawlGuns' held beams. A clone's beam is kept on by its wearer's clicks, as any shot of
+-- theirs is fired again (C.gun), and is a beam of its own on the server under the clone's own word:
+--   keys(player)  the words `player`'s clones' shots are fired as (C.as): theirs go off with it.
+--   beam(...)     each tick, the line of beam `record`. A clone's (marked as it came on): from where
+--                 the clone stands now, turned to `at`, the point its wearer's beam is aimed through
+--                 (C.turned). Anybody else's: `from` and `dir` as they were given.
+function C.keys(player: any): { any }
+	local s = C.server
+	return if s then s.keys(player) else {}
+end
+
+function C.beam(record: any, head: BasePart, from: Vector3, dir: Vector3, at: any): (Vector3, Vector3)
+	local s = C.server
+	if s then
+		return s.beam(record, head, from, dir, at)
+	end
+	return from, dir
+end
+
+-- Which way a clone at `from` points a shot its wearer points down `look`, when the wearer's is on
+-- `at` (nil: on nothing): at it, when that's Converge studs or more from the clone and no more than
+-- Turn degrees off the wearer's own line; else down `look`, beside the wearer's. (The server's
+-- rule for a beam, and each client's for the copy of it that it draws.)
+local TURN = math.cos(math.rad(C.Turn))
+function C.turned(from: Vector3, look: Vector3, at: any): Vector3
+	if typeof(at) == "Vector3" then
+		local to = at - from
+		if to.Magnitude >= C.Converge and to.Unit:Dot(look) >= TURN then
+			return to.Unit
+		end
+	end
+	return look
+end
+
 -- A client's side of a shot (client Career/Clones sets `drawn`; unset, with the switch off or on
 -- the server, nothing). While the clients are drawing a clone's shot, the modules that draw a
 -- shot from its shooter (client/Gun, client/Flame, client Career/Arms) ask:
@@ -137,8 +180,9 @@ end
 --                    in: what the wearer holds is in it under the same names ("Held<Id>", its
 --                    Muzzle). Nil when it isn't one, or the body isn't on show here.
 --   loud(gun)        how loud its gunshot is: Loud of the gun's own, and nothing for a gun that
---                    fires many times a second (the wearer's own roar is the one that's heard).
-C.drawn = nil :: ((shooter: any) -> (boolean, Model?))?
+--                    fires many times a second (the wearer's own roar is the one that's heard: a
+--                    gun that spins up, and the brawl's own that the server says are Fast).
+C.drawn = nil :: ((shooter: any) -> (boolean, Model?, boolean?))?
 
 function C.firing(shooter: any): boolean
 	local f = C.drawn
@@ -157,11 +201,32 @@ function C.held(shooter: any): Model?
 	return body
 end
 
-function C.loud(gun: any): number
-	if not C.firing(nil) then
+function C.loud(gun: any?): number
+	local f = C.drawn
+	if not f then
 		return 1
 	end
-	return if gun and gun.SpinUp then 0 else C.Loud
+	local on, _, quiet = f(nil)
+	if not on then
+		return 1
+	end
+	return if quiet or (gun and gun.SpinUp) then 0 else C.Loud
+end
+
+-- What's on show for many frames at a shooter's gun (a held beam, a charge's glow) and isn't part
+-- of their body: each clone on show has a copy of it, drawn by the module that draws the thing.
+-- `twins(k, shooter, make, done)`, asked every frame `k` (the shooter's own record of it) is drawn:
+-- the copies to draw this frame, one for each clone of `shooter` on show here. A copy is a record
+-- that reads everything it hasn't of its own from `k`; its own are `rig` (what `make()` gave: none,
+-- no copy), `twin` (where the clone is from its wearer this frame: add it to the wearer's muzzle)
+-- and `clone` (which). A copy whose clone has gone is handed to `done`. They're kept in `k.twins`,
+-- for whoever puts `k` away to put away with it. (Client Career/Clones sets `copies`; unset, none.)
+C.copies = nil :: ((k: any, shooter: any, make: () -> any?, done: (any) -> ()) -> { any })?
+
+local NONE: { any } = table.freeze({})
+function C.twins(k: any, shooter: any, make: () -> any?, done: (any) -> ()): { any }
+	local f = C.copies
+	return if f then f(k, shooter, make, done) else NONE
 end
 
 -- A shot's drawing put off to later in the frame (client/Gun's Gun.late, OWN_SHOT_ORIGIN: your own

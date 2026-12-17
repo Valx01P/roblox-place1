@@ -1096,7 +1096,8 @@ Gun.bolt = nil :: ((Player, any, Vector3, Vector3, boolean) -> ())?
 -- `rounds` of them from its cell and magazine. What the shot does is all the hook's.
 Gun.arsenal = nil :: ((Player, any, Vector3, Vector3, boolean, number) -> ())?
 -- ...and a row's own hook in its place, by its Arsenal word (Career/Orbit's "Orbit": the same
--- arguments), whichever of the two modules is set up first and with or without the other.
+-- arguments), whichever of the two modules is set up first and with or without the other. (One
+-- that returns false took nothing of the click: no shot went.)
 Gun.arsenalFor = {} :: { [string]: (Player, any, Vector3, Vector3, boolean, number) -> () }
 
 -- Where a player's round came down, in a round: (player, at, from) for every hit `resolve` is
@@ -1556,7 +1557,7 @@ end
 
 -- (The clone ring, Shared.BrawlClones, 2026-12-17: the shot itself, below Gun.use, which checks
 -- the click and then has a wearer's clones fire the same again. false: the click was good and
--- nothing went, a gun still winding up: nothing for a clone either.)
+-- nothing went, a gun still winding up or one with a pace of its own: nothing for a clone either.)
 local shoot: (Player, any, Vector3, Vector3, boolean, number, any) -> boolean?
 
 -- Studio's check (the debug `career brawlguns gap`): over the clicks since `reset`, how far the
@@ -1693,6 +1694,8 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 			local ok, err = pcall(fire, player, gun, from, look, inRound, n)
 			if not ok then
 				warn("[Gun] the " .. id .. "'s shot failed:", err)
+			elseif err == false then
+				return false -- (its hook took nothing: a pace of its own, Career/BrawlWeird's)
 			end
 		end
 		return

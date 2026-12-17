@@ -70,6 +70,7 @@ local RunService = game:GetService("RunService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local W = require(ReplicatedStorage.Shared.CareerBrawlWeird)
+local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones fire these too)
 local Gun = require(script.Parent.Parent.Parent.Gun)
 
 local BrawlWeird = {}
@@ -110,9 +111,9 @@ local CAPS: { [string]: number } = {
 	streak = 880, -- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter)
 	shard = 440, -- a fuse orb's shots (36 an orb)
 	fuse = 16, -- (4 a fighter)
-	plasma = 8, -- the plasma bomb's giant ball (2 a fighter)
+	plasma = if Clones.On then 12 else 8, -- the plasma bomb's giant ball (2 a fighter; 3 with a clone ring's clones')
 	bomb = 780, -- ...and its small ones (64 a field, 3 fields a fighter)
-	charge = 6, -- a plasma bomb charging at a muzzle
+	charge = if Clones.On then 6 + 4 * Clones.Count else 6, -- a plasma bomb charging at a muzzle (and at a clone's)
 	ball = 120, -- a burst's shell of light
 	light = 14,
 }
@@ -963,6 +964,10 @@ local function wake()
 end
 
 local function sound(s: any, name: string, at: Vector3, pitch: number?)
+	local loud = Clones.loud() -- (a clone ring's clone's shot: quieter, or of a fast gun nothing)
+	if loud <= 0 then
+		return
+	end
 	local def = VOICES[name]
 	local v = s.voices[name]
 	if not v then
@@ -993,6 +998,7 @@ local function sound(s: any, name: string, at: Vector3, pitch: number?)
 		v.list[v.at] = voice
 	end
 	voice.att.WorldPosition = at
+	voice.sound.Volume = def.volume * loud
 	voice.sound.PlaybackSpeed = pitch or rng:NextNumber(def.low, def.high)
 	voice.sound:Play()
 end
@@ -1119,7 +1125,7 @@ local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, shooter: an
 	r.att.WorldCFrame = (facing(dir) + at) * CFrame.Angles(-math.pi / 2, 0, 0)
 	r.flash.Color = ColorSequence.new(shot[1])
 	-- (Your own is a couple of studs from your eye: small, or it hides who you're aiming at.)
-	local mine = shooter == player
+	local mine = shooter == player and not Clones.firing(shooter) -- (your clone's is drawn as anyone's)
 	r.flash.Size = if mine then FLASH_MINE else FLASH_THEIRS
 	r.flash:Emit(if mine then math.min(shot[2], 3) else shot[2])
 	flash(s, at, shot[1], shot[3], shot[4], shot[5])
@@ -1130,7 +1136,7 @@ end
 -- them the server would take).
 local function went(s: any, id: string, shooter: any, start: Vector3, dir: Vector3)
 	local row = ROW[id]
-	if shooter ~= player then
+	if shooter ~= player or Clones.firing(shooter) then -- (your clone's flashes as anyone's does)
 		shotFx(s, id, start, dir, shooter)
 	elseif row and (row.Pace or row.Charge) then
 		shotFx(s, id, start, dir, shooter)
@@ -1408,23 +1414,44 @@ local function endField(s: any, id: number, finale: boolean)
 	end
 end
 
-local function endCharge(s: any, id: number): any
-	local c = s.charges[id]
+-- (`twin`: that copy of it alone, a clone ring's clone's; without one, the charge and its copies.)
+local function endCharge(s: any, id: number, twin: any?): any
+	local c = twin or s.charges[id]
 	if not c then
 		return nil
 	end
-	s.charges[id] = nil
-	local item = c.item
+	if not twin then
+		s.charges[id] = nil
+		for _, t in c.twins or {} do
+			endCharge(s, id, t)
+		end
+	end
+	local item = if twin then twin.rig else c.item
 	item.hum:Stop()
 	item.pull.Enabled = false
 	item.light.Enabled = false
 	item.core.CFrame = AWAY
 	item.shell.CFrame = AWAY
 	give(s, "charge", item)
-	if s.mine == id then
+	if s.mine == id and not twin then
 		s.mine = nil
 	end
 	return c
+end
+
+-- A clone ring's clone's copy of a charge (Shared.BrawlClones' `twins`): the ball as anybody
+-- else's looks, to be drawn at the clone's gun. It has no hum: its wearer's is the one heard.
+local function chargeTwin(s: any): any?
+	local item = take(s, "charge")
+	if item then
+		item.shell.Size = Vector3.one * 10
+		item.pull.Speed = NumberRange.new(12)
+		item.pull.Size = PULL
+		item.core.Transparency = 0
+		item.pull.Enabled = true
+		item.light.Enabled = true
+	end
+	return item
 end
 
 -- The bar on your own screen (made the first time it's wanted, gone with everything else).
@@ -1792,6 +1819,24 @@ function step(dt: number)
 			movedParts[n + 1], movedTo[n + 1] = item.core, cf
 			movedParts[n + 2], movedTo[n + 2] = item.shell, cf
 			n += 2
+			-- (A clone ring's clones charge with it: the same ball at each clone's gun.)
+			local function make(): any?
+				return chargeTwin(s)
+			end
+			local function done(t: any)
+				endCharge(s, id, t)
+			end
+			for _, t in Clones.twins(c, c.shooter, make, done) do
+				local it = t.rig
+				it.core.Size = Vector3.one * ((1.2 + 5.3 * a) * beat)
+				it.pull.Rate = 14 + 60 * a
+				it.light.Range = 8 + 24 * a
+				it.light.Brightness = 1 + 5 * a
+				local to = cf + t.twin
+				movedParts[n + 1], movedTo[n + 1] = it.core, to
+				movedParts[n + 2], movedTo[n + 2] = it.shell, to
+				n += 2
+			end
 		end
 	end
 
@@ -1981,7 +2026,7 @@ local function onSwarm(first: any, shooter: any, from: any, ways: any, target: a
 	local s = state()
 	local start = leaves(shooter, row.Id, from)
 	went(s, row.Id, shooter, start, Vector3.yAxis)
-	if shooter ~= player then
+	if shooter ~= player or Clones.firing(shooter) then
 		ball(s, start, C.Swarm, 1, 9, 0.3, 0.5) -- (your own would white out your view)
 	end
 	for i, way in ways do
