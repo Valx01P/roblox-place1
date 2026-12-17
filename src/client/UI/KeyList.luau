@@ -37,6 +37,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
 local Cutscene = require(script.Parent.Parent.Cutscene)
@@ -104,6 +105,15 @@ KeyList.KEYS = {
 	{ 1, "scooter", "Shift", "LS click", "drift · boost" },
 	{ 1, "scooter", "F", "D-pad right", "headlight" },
 	{ 1, "scooter", "Click", "RT", "fold it away" },
+	-- (Shared.Nights.Career's SCOOTER_GUNS: a gun picked while riding is fired from it; its key
+	-- again, or the scooter's, puts the hands back on the bars.)
+	{
+		1,
+		if CareerShared.ScooterGuns then "scooter" else "never",
+		"1–0",
+		"LB / RB",
+		"a gun: shoot · again: bars",
+	},
 	-- In the helicopter (client Career/Chopper).
 	{ 1, "heli", "W / S", "L stick", "nose · tail first" },
 	{ 1, "heli", "A / D", "L stick", "turn" },
