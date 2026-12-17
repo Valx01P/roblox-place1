@@ -1283,6 +1283,14 @@ local function lights(rig: Rig, dt: number)
 	end
 end
 
+-- Your own body in first person (2026-12-16, the owner: "in first person we dont want to see our
+-- own body"). "arms": on your own screen your chest and your legs aren't drawn in first person,
+-- only your arms and hands and what they hold (a gun or a flashlight isn't left floating, a punch
+-- is still seen): the rule a moped's saddle already had. "none": your arms neither, so what you
+-- hold floats (on a moped the arms still show). "all": as it was till 2026-12-16, all of you but
+-- your head and what's on it. Third person, and what everyone else sees of you, are untouched.
+local FIRST_PERSON_BODY = "arms"
+
 local function firstPersonBody(rig: Rig)
 	local cam = workspace.CurrentCamera
 	local head = rig.character:FindFirstChild("Head") :: BasePart?
@@ -1313,13 +1321,12 @@ local function firstPersonBody(rig: Rig)
 	for _, part in rig.parts do
 		if part.Parent then
 			local hidden = hideAll or part == head or part.Parent:IsA("Accessory") or part.Parent.Name == "Headlamp"
-			if
-				lap
-				and part.Parent == rig.character
-				and not string.find(part.Name, "Arm")
-				and not string.find(part.Name, "Hand")
-			then
-				hidden = true
+			if part.Parent == rig.character and (lap or FIRST_PERSON_BODY ~= "all") then
+				-- (FIRST_PERSON_BODY: the same rule off the saddle; "none" takes the arms too, but not on it)
+				local arm = string.find(part.Name, "Arm") ~= nil or string.find(part.Name, "Hand") ~= nil
+				if not arm or (FIRST_PERSON_BODY == "none" and not lap) then
+					hidden = true
+				end
 			end
 			part.LocalTransparencyModifier = if hidden then 1 else 0
 		end
