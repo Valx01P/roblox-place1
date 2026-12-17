@@ -38,14 +38,15 @@
 --     lens comes in along its own line to just short of it (at once; it eases back out), never
 --     nearer than NEAR. A post, a trunk or a rail (narrower than THIN both ways across) and
 --     anything that moves (a body, a car) is looked past. A second ray straight down from the
---     lens keeps it CLEAR over whatever is under it.
+--     lens keeps it CLEAR over whatever is under it, unless that would put something solid
+--     between you and it.
 --   • Your own shots: with the lens far off, client Career/BrawlGuns and BrawlWeird draw your own
 --     beams, flashes and charges whole, as anybody else's (Avatar.isCinematic).
 --   • Marks on the screen (UI/Markers.project: the job's, the crew's) are placed through the lens
 --     the frame is drawn from: CineView.toViewport.
 -- A frame of it: a ray from you to the lens (up to three where posts stand between), one down
--- under it, one down your aim with a gun in hand; a line's two ends and a ring moved. Nothing
--- runs, and nothing is connected, while it's off.
+-- under it (and one more while it's raised), one down your aim with a gun in hand; a line's two
+-- ends and a ring moved. Nothing runs, and nothing is connected, while it's off.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -59,10 +60,11 @@ local CineView = {}
 -- THE SWITCH (2026-12-17, the owner's words above). false: the view key flips first person and
 -- third as it always did, your own shots are drawn as they always were, and nothing here runs.
 local CINEMATIC_VIEW = true
--- Where the key stops on it. The owner asked for it for the brawl, and indoors on a heist a lens
--- this far out is pulled in by every wall: so a town brawl only (the player's Brawl attribute).
--- true: wherever the view key works (a heist, base camp, the lobby).
-local CINEMATIC_ANYWHERE = false
+-- Where the key stops on it. The owner asked for it for the brawl first, and then, the same day:
+-- "cinematic view should also be allowed in the regular heist mode". true: wherever the view key
+-- works (a heist, base camp, the lobby, a town brawl). Indoors a lens this far out is pulled in
+-- by every wall, down to NEAR. `false`: a town brawl only (the player's Brawl attribute).
+local CINEMATIC_ANYWHERE = true
 
 local DIST = 30 -- studs from you to the lens
 local NEAR = 2.2 -- ...and no nearer, whatever's in the way (client/Avatar's AIM_NEAR)
@@ -332,10 +334,19 @@ function CineView.step(cam: Camera, character: Model, head: BasePart?, dt: numbe
 	end
 	held = if limit <= held then limit else held + (limit - held) * math.min(1, dt * EASE)
 	local at = focus + out * held
-	-- What's under it.
-	local under = workspace:Raycast(at + Vector3.new(0, 1, 0), Vector3.new(0, -(CLEAR + 1), 0), sightParams)
+	-- What's under it. (Looked for from the lens itself, not from over it: a ray begun a stud
+	-- higher found the roof the lens was UNDER, in the back of the truck or under a porch, and
+	-- raised it through that roof to where you can't be seen: 2026-12-17, beside the truck.)
+	local under = workspace:Raycast(at, Vector3.new(0, -CLEAR, 0), sightParams)
 	local want = if under and solid(under.Instance) then math.max(0, under.Position.Y + CLEAR - at.Y) else 0
 	lift = if want >= lift then want else lift + (want - lift) * math.min(1, dt * EASE)
+	if lift > 0 then
+		-- (...and never raised to where something solid stands between you and it.)
+		local seen = workspace:Raycast(focus, at + Vector3.new(0, lift, 0) - focus, sightParams)
+		if seen and solid(seen.Instance) then
+			lift = 0
+		end
+	end
 	local lens = rot + (at + Vector3.new(0, lift, 0))
 	drawn = lens
 	-- What you aim by.
