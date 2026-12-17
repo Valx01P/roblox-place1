@@ -111,7 +111,7 @@ local function live(id: string, was: number): number
 end
 local function ended(id: string, rest: number, was: number): number
 	local row = ROW[id]
-	if not row or not (W.Slow or Trails.On) then
+	if not row or not (W.Slow or W.Quick or Trails.On) then
 		return was
 	end
 	return math.max(was, 4 * math.ceil(rest / (row.Pace or row.Cooldown)) + 8)
@@ -131,9 +131,11 @@ local CAPS: { [string]: number } = {
 	disc = live("BrawlDisc", 20) + 4, -- (20 a fighter)
 	line = 48, -- the trail gun's (the server keeps to 48 in all)
 	leg = 40, -- a beam's leg: the ricochet laser's, the geyser's bolt
-	streak = 880, -- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter)
-	shard = 440, -- a fuse orb's shots (36 an orb)
-	fuse = 16, -- (4 a fighter)
+	-- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter; with Shared's
+	-- BRAWL_WEIRD_RATE twice as often, each drawn STREAK_SEEN studs: 360 a fighter)
+	streak = if W.Quick then 1480 else 880,
+	shard = if W.Quick then 640 else 440, -- a fuse orb's shots (36 an orb)
+	fuse = 4 * (if ROW.BrawlFuse then ROW.BrawlFuse.Live else 4), -- (4 a fighter)
 	plasma = if Clones.On then 12 else 8, -- the plasma bomb's giant ball (2 a fighter; 3 with a clone ring's clones')
 	bomb = 780, -- ...and its small ones (64 a field, 3 fields a fighter)
 	charge = if Clones.On then 6 + 4 * Clones.Count else 6, -- a plasma bomb charging at a muzzle (and at a clone's)

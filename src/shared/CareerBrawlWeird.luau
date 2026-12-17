@@ -772,11 +772,12 @@ local HIT: { [string]: number } = {
 --   GEYSER     its fan's rounds 1,800 → 900
 --   SWARM      500 → 450
 --   FUSE       the orb on its way out 900 → 450, its shots 1,450 → 700
---   RINGS      520 → 450
 --   CUBES      on its way out 900 → 450
 --   TRIANGLES  560 → 450
 --   CLUSTER    the giant ball on its way out 700 → 450
 -- DISCS (300) and HOMING (420) were slow enough and are as they were; RICOCHET's beam is light.
+-- RINGS (520) are as they were too: a ring is a hoop ten studs across that grows, easy to follow,
+-- and a fighter's 48 in the air are already the heaviest thing a frame draws (see BRAWL_WEIRD_RATE).
 local BRAWL_ROUND_SPEED = true
 local SLOW: { [string]: any } = {
 	BrawlSwerve = { Speed = 450, Life = 6.47 },
@@ -785,7 +786,6 @@ local SLOW: { [string]: any } = {
 	BrawlGeyser = { Speed = 900 },
 	BrawlSwarm = { Speed = 450, Life = 6.45 },
 	BrawlFuse = { Fly = 450, ShardSpeed = 700 },
-	BrawlRing = { Speed = 450, Life = 6.47 },
 	BrawlCube = { Speed = 450 },
 	BrawlTri = { Speed = 450, Life = 6.47 },
 	BrawlPlasma = { Fly = 450 },
@@ -805,6 +805,51 @@ end
 if BRAWL_ROUND_SPEED then
 	for _, row in ROWS do
 		local over = SLOW[row.Id]
+		if over then
+			for k, v in over do
+				row[k] = v
+			end
+			fit(row)
+		end
+	end
+end
+
+-- BRAWL_WEIRD_RATE: they fire faster. The owner, 2026-12-17: "also the fire rate of all those new
+-- weapons should be much higher". What's laid over each row (off: every rate as it was). What a
+-- hit takes is as it was, so a gun does that much more a second (the lead's choice on the owner's
+-- behalf: these were sized against 100 health and a brawl fighter has 300). Live grows with the
+-- rate (`fit`), so a round still flies its whole way at full rate.
+--   SWERVE     a round every 0.09 → 0.05 s (11 → 20 a second)
+--   RICOCHET   0.14 → 0.07 s (7 → 14)
+--   POPPER     0.11 → 0.06 s (9 → 17)
+--   DISCS      0.5 → 0.15 s (2 → 6.7)
+--   GEYSER     0.3 → 0.15 s (3.3 → 6.7 fans)
+--   SWARM      0.6 → 0.3 s (1.7 → 3.3 volleys of eight)
+--   FUSE       1.2 → 0.6 s (0.8 → 1.7 orbs), and Live 4 → 9: each still has its five seconds
+--   TRIANGLES  0.1 → 0.07 s (10 → 14)
+--   HOMING     0.3 → 0.15 s (3.3 → 6.7 rockets)
+-- Left as they were, and why: RINGS (a fighter's 48 rings with a clone ring's two clones' were
+-- already the heaviest thing a frame draws: measured 2026-12-17, 76 ms a frame against 27 with
+-- nothing fired, and that is with or without anything this file's switches add), TRAIL (twelve
+-- lines that hang a minute: a faster gun only reaches twelve sooner), CUBES (theirs is
+-- BRAWL_CUBES_MINUTE's to say), CLUSTER (one ball a charge, and a wait after).
+-- A paced gun fires on the click's own clock (Cooldown 0.15 s), so a Pace is a whole number of
+-- those.
+local BRAWL_WEIRD_RATE = true
+local QUICK: { [string]: any } = {
+	BrawlSwerve = { Cooldown = 0.05 },
+	BrawlRicochet = { Cooldown = 0.07 },
+	BrawlPopper = { Cooldown = 0.06 },
+	BrawlDisc = { Pace = 0.15 },
+	BrawlGeyser = { Pace = 0.15 },
+	BrawlSwarm = { Pace = 0.3 },
+	BrawlFuse = { Pace = 0.6, Live = 9 },
+	BrawlTri = { Cooldown = 0.07 },
+	BrawlRocket = { Pace = 0.15 },
+}
+if BRAWL_WEIRD_RATE then
+	for _, row in ROWS do
+		local over = QUICK[row.Id]
 		if over then
 			for k, v in over do
 				row[k] = v
@@ -1028,6 +1073,7 @@ return {
 	},
 	SetOff = popper or cubes, -- (is there anything the second input sets off)
 	Slow = BRAWL_ROUND_SPEED, -- (rounds slow enough to watch, so more of them in the air)
+	Quick = BRAWL_WEIRD_RATE, -- (they fire faster, so more again)
 	-- Where client/Avatar holds a gun, from the eyes along the aim (its GUN_HOLD, by the row's
 	-- HoldAs; Shared.CareerBrawlGuns keeps the same two): the muzzle a shot leaves from is this and
 	-- the model's own tip.
