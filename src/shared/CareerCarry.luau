@@ -17,11 +17,34 @@
 --     hardly any spin, and it stays where it comes down instead of bouncing and rolling on.
 --     false: as it was. Handling's THROW speeds along your look, a touch of lift, a hard spin.
 --   Grenades, molotovs and the other thrown weapons are Career/Grenades' and Arms': not these.
+--
+-- The owner, 2026-12-16: "also make the throwing mechanic smoother, like it feels a little delayed
+-- or not smooth, and ideally we can see the trajectory it's going to throw".
+--
+--   • SMOOTH = true: the thrower's own machine throws it. On the press it lets go there and then
+--     (the hold off, its collisions on, the throw's velocity set) and it goes on flying on that
+--     machine, which had its physics while it was held, until it lies still. No wait for the
+--     server and no hand-over in the air, so it leaves the hand on the frame of the press and
+--     flies in one path. The speeds are the same ones (Carry.velocity), for everyone. The server
+--     still decides: it refuses what it refused, checks the start and the thrower's own velocity
+--     against what it saw (Carry.Fly) and takes the thing back if it leaves the path that throw
+--     allows, breaks the windows, makes the thud and its noise, counts what lies in the truck and
+--     anchors it once it's still.
+--     false: as it was till 2026-12-16. The press only asks; the server lets go of it, takes its
+--     physics over and throws it a frame later, and the thrower sees that after the round trip.
 
 local Carry = {}
 
 Carry.CLICK_DROPS = true
 Carry.LOB = true
+Carry.SMOOTH = true
+
+-- The throw as it was till 2026-12-15 (LOB off): along your look with a touch of lift.
+Carry.Flat = {
+	Speed = { Rock = 80, S = 58, M = 44, L = 28, Prop = 40 }, -- studs a second, by what it is
+	Lift = 0.12, -- added to your look's Y before it's made a unit again
+	Own = 0.5, -- of your own velocity goes with it
+}
 
 Carry.Lob = {
 	-- Studs a second it leaves your hands at, by what it is (Handling's kinds: a rock, loot by
@@ -57,6 +80,137 @@ function Carry.lob(kind: string, look: Vector3, own: Vector3): Vector3
 	local ahead = if flat.Magnitude > 1e-3 then flat.Unit else Vector3.zero
 	local dir = ahead * math.cos(up) + Vector3.yAxis * math.sin(up)
 	return dir * (L.Speed[kind] or L.Speed.Prop) + own * L.Own
+end
+
+-- The same for whichever throw is on (LOB, or the one before it): what the server throws it at,
+-- and what the thrower's own machine throws it at (SMOOTH).
+function Carry.velocity(kind: string, look: Vector3, own: Vector3): Vector3
+	if Carry.LOB then
+		return Carry.lob(kind, look, own)
+	end
+	local F = Carry.Flat
+	return (look + Vector3.new(0, F.Lift, 0)).Unit * (F.Speed[kind] or F.Speed.Prop) + own * F.Own
+end
+
+-- How it tumbles as it leaves (radians a second about each axis; `r` picks it).
+function Carry.spin(kind: string, r: Random): Vector3
+	local spin = Vector3.new(r:NextNumber(-6, 6), r:NextNumber(-6, 6), r:NextNumber(-6, 6))
+	if Carry.LOB then
+		spin *= Carry.Lob.Spin
+	end
+	return if kind == "L" then spin * 0.2 else spin
+end
+
+-- Has a lobbed thing just struck something: its velocity (`last` a frame ago, `vel` now, `dt`
+-- seconds on) changed by more in that frame than falling changes it, and against the way it was
+-- going (so never the throw's own start)?
+function Carry.struck(last: Vector3, vel: Vector3, dt: number): boolean
+	local change = vel - last + Vector3.new(0, workspace.Gravity * dt, 0)
+	return change.Magnitude > Carry.Lob.Hit and change:Dot(last) < 0
+end
+
+-- What a lob keeps of `vel` once it has struck something: it comes down and stays.
+function Carry.land(vel: Vector3): Vector3
+	local L = Carry.Lob
+	return Vector3.new(vel.X * L.Keep, if vel.Y > 0 then vel.Y * L.Hop else vel.Y, vel.Z * L.Keep)
+end
+
+-- A thing in the air, on whichever machine has its physics (server Career/Handling's step, and
+-- with SMOOTH the thrower's client Career/Carry): the same numbers on both.
+Carry.Air = {
+	Break = 20, -- studs/s: going this fast through a whole pane it breaks it
+	Through = 0.75, -- of its velocity it keeps going through the glass
+	Ahead = 30, -- its speed over this is how many studs ahead a pane is looked for (3 at the most)
+	Wait = 0.1, -- seconds after the throw before a strike counts
+	Drop = 14, -- studs/s its speed falls by in a frame: it struck something (the lob has its own, Lob.Hit)
+	Hits = 3, -- thuds a throw makes, at the most
+}
+
+-- SMOOTH: what the server lets the thrower's own machine do, and for how long.
+Carry.Fly = {
+	Held = 0.15, -- seconds in your hands before your machine may throw it (its physics is yours by then)
+	Reach = 9, -- studs from your head its start may be (what the server always allowed a throw's start)
+	OwnMax = 160, -- studs/s: nobody moves faster; a thrower who says so isn't believed
+	-- Your own velocity at the press, as your machine gives it. The server sees you a moment
+	-- late, so it needn't be one it has seen, only one you could have had:
+	OwnSlack = 14, -- studs/s between it and one the server saw (along the ground; and over what it saw up and down)
+	OwnRun = 24, -- studs/s along the ground anyone may be going unseen (Config.RunSpeed and a little)
+	OwnFall = 80, -- studs/s faster downward than the server saw (0.4 s of falling)
+	Jump = 4.5, -- studs everyone jumps (client Controls); the spring heels' and the nitrogen's count over it
+	Back = 24, -- frames of your velocity the server keeps to look for it in
+	Lead = 0.3, -- seconds the thing may be ahead of the server's clock (lag)
+	Room = 5, -- studs it may be off the path its throw allows
+	Past = 10, -- studs on from where that throw would first strike something that it may come to lie (and aside)
+	PastFlat = 4, -- × that for the throw as it was before the lob (LOB off): it bounces on
+	Max = 5, -- seconds at the most on the thrower's machine; then the server's, wherever it is
+	Glass = 1.2, -- seconds a pane it went through on your screen stays open there, unbroken by the server
+	Strike = 0.6, -- of its throw's pace it's taken to touch someone at (what the server's own throw read there)
+	Panes = 160, -- studs round the throw that whole panes are looked for in
+}
+
+-- How a throw's path is traced (Carry.path).
+Carry.Arc = {
+	Step = 1 / 30, -- seconds between two points of it
+	Time = 2.5, -- seconds of flight it's traced for, at the most
+}
+
+-- Where a throw goes: the thing's box (`size`, turned as `rot`) leaves `from` at `vel` under the
+-- world's gravity. Its middle's path, a point each Arc.Step, up to the first thing it would touch
+-- or Arc.Time (the points into `into`, if given). `params`: what's looked past (the thing, its
+-- thrower). `through(part, speed)`: what it keeps of its pace going through `part` (a whole pane
+-- it's fast enough to break: Air.Through), nil: that stops it. What it goes through is added to
+-- `params`' filter: set that afresh before the next path.
+-- Returns its middle as it touches (or where the path ends), what it touched there (nil:
+-- nothing), and how high its middle got. The server takes how far a throw may carry from this
+-- (Career/Handling).
+function Carry.path(
+	from: Vector3,
+	rot: CFrame,
+	size: Vector3,
+	vel: Vector3,
+	params: RaycastParams,
+	through: (BasePart, number) -> number?,
+	into: { Vector3 }?
+): (Vector3, RaycastResult?, number)
+	local R = Carry.Arc
+	local g = Vector3.new(0, -workspace.Gravity, 0)
+	local pos, top = from, from.Y
+	if into then
+		table.insert(into, pos)
+	end
+	local t, passed = 0, 0
+	while t < R.Time do
+		local nextVel = vel + g * R.Step
+		local d = (vel + nextVel) * 0.5 * R.Step
+		-- (its own box along the step, and its middle's line: a box that starts in something
+		-- misses that thing)
+		local box = workspace:Blockcast(CFrame.new(pos) * rot, size, d, params)
+		local ray = workspace:Raycast(pos, d, params)
+		local hit = if box and ray then (if ray.Distance < box.Distance then ray else box) else box or ray
+		if hit then
+			local part = hit.Instance
+			local keep = if passed < 40 and part:IsA("BasePart") then through(part, vel.Magnitude) else nil
+			if keep then
+				passed += 1
+				params:AddToFilter(part)
+				vel *= keep
+				continue
+			end
+			local mid = if hit == ray then hit.Position else pos + d.Unit * hit.Distance
+			if into then
+				table.insert(into, mid)
+			end
+			return mid, hit, math.max(top, mid.Y)
+		end
+		pos += d
+		vel = nextVel
+		top = math.max(top, pos.Y)
+		if into then
+			table.insert(into, pos)
+		end
+		t += R.Step
+	end
+	return pos, nil, top
 end
 
 return Carry

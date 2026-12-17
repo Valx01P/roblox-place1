@@ -11,6 +11,14 @@
 --     A thrown thing that lands thuds (noise). Once still it's anchored where it lies (not on a car,
 --     a body or anything loose: watched till it's off it). Dropped or thrown into the car's trunk
 --     or the truck's back (on a heist), it's stowed (Storage.tryStore).
+--     2026-12-16 (Shared.CareerCarry's SMOOTH, where the owner's words are): a throw is made on the
+--     thrower's own machine, on the press, and flies there (it had the thing's physics already)
+--     till it lies still; the server takes it back then and anchors it as ever. What the server
+--     still does: refuses what it refused, checks the throw (canFly: the start near the thrower
+--     and not inside anything, their own velocity one it saw them move at) and watches the flight
+--     (flightOk: no further than that throw could carry it), breaks the panes in its way, makes
+--     the thud and its noise when that machine says it struck ("struck", and once it's at rest
+--     if it never said), and counts what lies in the truck. `career flown` tells the last throw.
 --   • Windows: B tags the panes "CareerWindow". A rock or held / thrown thing going through one
 --     fast enough breaks it: shards, a crash (noise for the monsters and the residents), jagged
 --     slivers left in the frame, and an E "Climb through" prompt that lifts you to the other side
@@ -82,9 +90,9 @@ local KEEP_UP = 40 -- studs/s over the holder's own speed a held thing may move 
 local FALL_OUT = 60 -- studs under the ground it was over: fallen out of the world
 local FALL_LOOK = 1500 -- studs down a ray looks for that ground
 local UNBUMP_MAX = 6 -- seconds at most a thing let go inside you stays out of your way
-local BREAK_THROWN = 20 -- studs/s: a thrown thing through a pane breaks it
+local BREAK_THROWN = Feel.Air.Break -- studs/s: a thrown thing through a pane breaks it
 local BREAK_HELD = 24 -- swung while held
-local THROW = { Rock = 80, S = 58, M = 44, L = 28, Prop = 40 }
+local THROW = Feel.Flat.Speed -- (the throw as it was till 2026-12-15; the lob's are Feel.Lob's)
 local SETTLE_STILL = 0.8 -- seconds under 0.7 studs/s: anchored where it lies
 local SETTLE_MAX = 10
 local CLIMB_TIME = 0.7
@@ -122,6 +130,19 @@ type Thing = {
 	lob: boolean?, -- (Feel.LOB) thrown as a lob and not come down yet: the first thing it strikes stops it
 	swept: number?, -- when it last went through a pane (its own slowing there is no strike)
 	set: boolean?, -- (Feel.CLICK_DROPS) put down, not thrown: held to Feel.Set's pace till it lies still
+	-- (Feel.SMOOTH) thrown from its thrower's own machine and flying there still:
+	own: Player?, -- whose machine has its physics (nil: the server's, as ever)
+	start: Vector3?, -- where that throw began
+	launch: Vector3?, -- the velocity it began at
+	reach: number?, -- how far along the ground that throw carries it, to the first thing sure to stop it
+	top: number?, -- and how high over its start
+	good: CFrame?, -- where it last was within what that throw allows (it's put back there otherwise)
+	seen: { Vector3 }?, -- while held: its holder's velocity over the last Feel.Fly.Back frames
+	seenI: number?,
+	went: boolean?, -- the server has seen it on its way (it sees it late: at rest in its thrower's hands at first)
+	thudT: number?,
+	paced: number?, -- (the pace last noted in `career flown` as what it touched someone at)
+	log: { string }?, -- (`career flown`)
 }
 type Pane = {
 	pane: BasePart,
@@ -178,6 +199,19 @@ end
 
 local function sfx(name: string, at: Vector3, props: { [string]: any }?)
 	Net.Event:FireAllClients("Sfx", name, at, props)
+end
+
+-- The same to everyone but `but` (Feel.SMOOTH: a thrower's own machine has played it already).
+local function sfxBut(but: Player?, name: string, at: Vector3, props: { [string]: any }?)
+	if not but then
+		sfx(name, at, props)
+		return
+	end
+	for _, p in Players:GetPlayers() do
+		if p ~= but then
+			Net.Event:FireClient(p, "Sfx", name, at, props)
+		end
+	end
 end
 
 local function noise(at: Vector3, radius: number, kind: string, by: Player?)
@@ -607,9 +641,15 @@ function Handling.grab(player: Player, obj: Instance, force: boolean?): boolean
 	end
 	weld(t)
 	for _, p in t.parts do
+		-- (Feel.SMOOTH: which of its parts collide, for the holder's machine: it turns them on
+		-- again itself the moment it throws the thing, client Career/Carry)
+		if Feel.SMOOTH and t.collide[p] and p:GetAttribute("CareerSolid") ~= true then
+			p:SetAttribute("CareerSolid", true)
+		end
 		p.Anchored = false
 		p.CanCollide = false
 	end
+	t.own, t.seen, t.seenI = nil, nil, nil -- (caught in the air: whoever threw it has no more say)
 	-- What the holder's client steers: the thing's middle, kept upright (its pivot's frame).
 	local pivot = pivotOf(obj)
 	local att = Instance.new("Attachment")
@@ -750,26 +790,284 @@ local function unbump(t: Thing, player: Player)
 	end)
 end
 
+-- A throw from the thrower's own machine (Feel.SMOOTH) -------------------------------------------
+
+local lastFlight: { [Player]: { string } } = {} -- (`career flown`: what became of each one's last throw)
+
+local function note(t: Thing, text: string)
+	local log = t.log
+	if log and #log < 24 then
+		table.insert(log, string.format("%.2f s: %s", os.clock() - t.t0, text))
+	end
+end
+
+-- Is its box at `cf` in something solid (what unstick moves it out of)?
+local function stuck(t: Thing, cf: CFrame): boolean
+	local _, size = centerOf(t.obj)
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = skipFor(t.obj)
+	params.RespectCanCollide = true
+	return #workspace:GetPartBoundsInBox(cf, size * 0.8, params) > 0
+end
+
+-- What a thrown thing isn't sure to be stopped by (Feel.path, for how far the server lets a throw
+-- flown on its thrower's own machine carry): a whole pane it's fast enough to break, and anything
+-- loose or alive, which may not be in its way on that machine's screen, or gives way.
+local function passes(part: BasePart, speed: number): number?
+	local st = panes[part]
+	if st then
+		return if not st.broken and not st.boarded and speed >= BREAK_THROWN then Feel.Air.Through else nil
+	end
+	return if part.Anchored then nil else 1
+end
+
+-- Is `pos` somewhere a throw from `start` at velocity `v` couldn't have carried the thing, `age`
+-- seconds on? Along the way it was thrown: no further than it has had the time to go (and
+-- Fly.Lead more: its thrower's machine is ahead of what the server sees), nor than `reach`, where
+-- that throw first strikes something sure to stop it, and Fly.Past on (it tumbles on, back or
+-- aside); and no higher than `top`, the highest that throw goes. How far off, said; nil: it's
+-- within that.
+local function offPath(start: Vector3, v: Vector3, reach: number, top: number, pos: Vector3, age: number): string?
+	local F = Feel.Fly
+	local past = F.Room + F.Past * (if Feel.LOB then 1 else F.PastFlat)
+	local d = pos - start
+	local flat = Vector3.new(d.X, 0, d.Z)
+	local way = Vector3.new(v.X, 0, v.Z)
+	local dir = if way.Magnitude > 1e-3 then way.Unit else Vector3.zero
+	local along = flat:Dot(dir)
+	local aside = (flat - dir * along).Magnitude
+	local far = math.min(way.Magnitude * (age + F.Lead) + F.Room, reach + past)
+	if along > far or along < -past or aside > past or d.Y > top + F.Room then
+		return string.format(
+			"%.1f studs along (%.1f allowed), %.1f aside (%.1f) and %.1f up (%.1f)",
+			along,
+			far,
+			aside,
+			past,
+			d.Y,
+			top + F.Room
+		)
+	end
+	return nil
+end
+
+-- Could `player` have been moving at `own` (their velocity on their own screen at the press)?
+-- The server sees them a moment late, so `own` needn't be a velocity it has seen: along the
+-- ground it's one near one of those (`t.seen`, and now), or no faster than anyone runs; up and
+-- down it's no more than a jump of theirs over the highest of those, nor a short fall under the
+-- lowest. So a cheat's `own` gives a throw nothing a run-up or a jump at the press wouldn't.
+-- nil: yes. Else what's wrong with it.
+local function ownOff(t: Thing, player: Player, own: Vector3, root: BasePart?): string?
+	local F = Feel.Fly
+	local seen = table.clone(t.seen or {})
+	if root then
+		table.insert(seen, root.AssemblyLinearVelocity)
+	end
+	local flat = Vector3.new(own.X, 0, own.Z)
+	local near = flat.Magnitude <= F.OwnRun
+	local low, high = 0, 0
+	for _, v in seen do
+		near = near or (Vector3.new(v.X, 0, v.Z) - flat).Magnitude <= F.OwnSlack
+		low, high = math.min(low, v.Y), math.max(high, v.Y)
+	end
+	if not near then
+		return string.format("%.0f studs/s along the ground, never seen near that", flat.Magnitude)
+	end
+	-- (their jump: client Controls' numbers; the nitrogen's and the spring heels' are the server's own)
+	local jump = math.max(F.Jump, tonumber(player:GetAttribute("CareerJumpHeight")) or 0)
+	if Shared.tonicActive(player) then
+		jump = math.max(jump, Shared.Tonic.Jump)
+	end
+	local up = math.sqrt(2 * workspace.Gravity * jump)
+	if own.Y > high + F.OwnSlack + up or own.Y < low - F.OwnSlack - F.OwnFall then
+		return string.format("%.0f studs/s up, seen from %.0f to %.0f", own.Y, low, high)
+	end
+	return nil
+end
+
+-- May `player`'s own machine fly the thing it has just thrown from `at` along `throw`, itself
+-- moving at `own`? Only from where the server would have thrown it from as well: a start near
+-- the thrower (the same reach a throw's start always had), near where the server has the thing,
+-- and not inside anything (the server moves such a start out: unstick); and only at a velocity
+-- the server would have given it: its own numbers (Feel.velocity) with an `own` they could have
+-- had (ownOff). False, and why: the throw is the server's own, as it was before Feel.SMOOTH.
+local function canFly(
+	t: Thing,
+	player: Player,
+	head: BasePart?,
+	throw: Vector3?,
+	at: CFrame?,
+	own: Vector3
+): (boolean, string)
+	local F = Feel.Fly
+	if not Feel.SMOOTH then
+		return false, "SMOOTH is off"
+	end
+	if not throw or throw.Magnitude <= 0.1 or not at or not head or t.handle.Anchored then
+		return false, "no look, no start or no body"
+	end
+	local pos = at.Position
+	if pos ~= pos or at.LookVector ~= at.LookVector or own ~= own or own.Magnitude > F.OwnMax then
+		return false, "not a throw the server can read"
+	end
+	if (pos - head.Position).Magnitude >= F.Reach then
+		return false, string.format("its start is %.1f studs from its thrower", (pos - head.Position).Magnitude)
+	end
+	local root = head.Parent and head.Parent:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local wrong = ownOff(t, player, own, root)
+	if wrong then
+		return false, "its thrower moving at " .. wrong
+	end
+	if stuck(t, at) then
+		return false, "its start is inside something"
+	end
+	-- (how far that throw carries, by the server's own numbers and its own look at the world; and
+	-- where the server has the thing already: no further on than that throw has had the time for)
+	local v = Feel.velocity(t.kind, throw.Unit, own)
+	local q = RaycastParams.new()
+	q.FilterType = Enum.RaycastFilterType.Exclude
+	q.FilterDescendantsInstances = skipFor(t.obj)
+	q.RespectCanCollide = true
+	local stop, _, high = Feel.path(pos, at.Rotation, t.handle.Size, v, q, passes)
+	local reach = Vector3.new(stop.X - pos.X, 0, stop.Z - pos.Z).Magnitude
+	local top = high - pos.Y
+	local off = offPath(pos, v, reach, top, t.handle.Position, 0)
+	if off then
+		return false, "the server has it " .. off .. " from that start"
+	end
+	t.start, t.launch, t.reach, t.top = pos, v, reach, top
+	return true, ""
+end
+
+-- The server has its physics again, where it is ("keep": it lies still, or it's flown long
+-- enough). "back": and it's put back where it last was within what its throw allowed, with nothing
+-- of its pace left: it falls from there (it left that path).
+local function takeBack(t: Thing, how: "keep" | "back", why: string)
+	local p = t.own
+	t.own = nil
+	note(t, "the server's again: " .. why)
+	pcall(function()
+		t.handle:SetNetworkOwner(nil)
+	end)
+	local good = t.good
+	if how == "back" and good and t.handle.Parent and not t.handle.Anchored then
+		local function put()
+			t.handle.CFrame = good
+			t.handle.AssemblyLinearVelocity = Vector3.zero
+			t.handle.AssemblyAngularVelocity = Vector3.zero
+		end
+		put()
+		t.lob = nil
+		t.lastPos = good.Position
+		t.lastVel = Vector3.zero
+		t.speed = 0
+		task.spawn(function()
+			RunService.Heartbeat:Wait() -- (what's set the frame it changes hands is lost: again)
+			if
+				active[t.obj] == t
+				and t.mode == "flying"
+				and not t.own
+				and t.handle.Parent
+				and not t.handle.Anchored
+			then
+				put()
+				t.lastPos = good.Position
+			end
+		end)
+	end
+	if how == "back" and p and p.Parent then
+		remote:FireClient(p, "took", t.obj) -- (its machine stops flying it)
+	end
+end
+
+-- Is the thing where the throw it was given allows, this frame? False: no, and it's been taken
+-- back (takeBack). Nothing its thrower's machine does with it past this counts.
+local function flightOk(t: Thing, pos: Vector3, now: number): boolean
+	local F = Feel.Fly
+	local p = t.own
+	local start, v = t.start, t.launch
+	if not p or not p.Parent or not start or not v then
+		takeBack(t, "keep", "its thrower's gone")
+		return true
+	end
+	local age = now - t.t0
+	local off = offPath(start, v, t.reach or 0, t.top or 0, pos, age)
+	if off then
+		takeBack(t, "back", off .. ": off the path its throw allows")
+		return false
+	end
+	if age > F.Max then
+		takeBack(t, "keep", "long enough in the air")
+		return true
+	end
+	t.good = t.handle.CFrame
+	return true
+end
+
+-- (Career/TruckLoad: is `obj` flying on its thrower's own machine just now? Its pace in the
+-- truck's box is that machine's to take down then, with the same numbers: client Career/Carry.)
+function Handling.flown(obj: Instance): boolean
+	local t = active[obj]
+	return t ~= nil and t.own ~= nil
+end
+
+-- (Career/Residents' kit.thrown: how fast `obj` is taken to be going as it touches a body, a
+-- camera or a speaker, if it's flying on its thrower's own machine; nil: it isn't, read its
+-- velocity as ever. The server sees such a thing late, at rest at first, so its velocity read at
+-- the touch says nothing (measured 2026-12-16: 0 studs/s). What the server's own throw read at
+-- its first touch was 0.6 of the pace it gave the throw (27 of 46 studs/s, twice: a toaster to a
+-- head from 8 studs): Fly.Strike of this throw's, till it has struck something; after that what
+-- a thing that has come down keeps.)
+function Handling.pace(obj: Instance): number?
+	local t = active[obj]
+	local v = t and t.own and t.launch
+	if not t or not v then
+		return nil
+	end
+	local first = v.Magnitude * Feel.Fly.Strike
+	-- (its first strike may be this very touch, told of a moment before it)
+	local pace = if t.hits == 0 or (t.hits == 1 and os.clock() - (t.thudT or 0) < 0.3)
+		then first
+		else math.min(t.speed, first) * (if Feel.LOB then Feel.Lob.Keep else 1)
+	if t.paced == nil or math.abs(t.paced - pace) > 1 then
+		t.paced = pace
+		note(t, string.format("touching a body, a camera or a speaker: taken as going %.1f studs/s", pace))
+	end
+	return pace
+end
+
 -- `player` lets go of what they hold. `throw`: the look direction to throw it along. `at`: the
--- handle's CFrame on the holder's screen (trusted only near them: no lag snap-back).
-function Handling.release(player: Player, throw: Vector3?, at: CFrame?)
+-- handle's CFrame on the holder's screen (trusted only near them: no lag snap-back). `own`
+-- (Feel.SMOOTH): the holder's own velocity on their screen at the press. Their machine has thrown
+-- the thing already and goes on flying it, if the server will have that throw (canFly).
+function Handling.release(player: Player, throw: Vector3?, at: CFrame?, own: Vector3?)
 	local t = holding[player]
 	if not t then
 		return
 	end
 	local head = headOf(player)
 	clearHold(t)
-	if at and head and (at.Position - head.Position).Magnitude < 9 then
-		t.handle.CFrame = at
+	local fly, why = false, "the server's own throw"
+	if own then
+		fly, why = canFly(t, player, head, throw, at, own)
 	end
-	if head then
-		unstick(t, head.Position)
+	if not fly then
+		if at and head and (at.Position - head.Position).Magnitude < 9 then
+			t.handle.CFrame = at
+		end
+		if head then
+			unstick(t, head.Position)
+		end
 	end
 	restoreCollide(t)
 	unbump(t, player)
-	pcall(function()
-		t.handle:SetNetworkOwner(nil)
-	end)
+	if not fly then
+		pcall(function()
+			t.handle:SetNetworkOwner(nil)
+		end)
+	end
+	t.own = nil
 	t.mode = if throw then "flying" else "settle"
 	t.by = player
 	t.t0 = os.clock()
@@ -794,26 +1092,62 @@ function Handling.release(player: Player, throw: Vector3?, at: CFrame?)
 			spin *= Feel.Lob.Spin
 			t.lob = true
 		end
-		t.lastVel = v
-		t.speed = v.Magnitude
-		sfx("Swing", t.handle.Position, { Volume = 0.35, PlaybackSpeed = if t.kind == "L" then 0.75 else 1 })
-		-- (a velocity set the frame it changes hands is lost: the next frame)
-		task.spawn(function()
-			RunService.Heartbeat:Wait()
-			if t.handle.Parent and not t.handle.Anchored then
-				t.handle.AssemblyLinearVelocity = v
-				t.handle.AssemblyAngularVelocity = if t.kind == "L" then spin * 0.2 else spin
-				if t.lob then
-					-- (it's on its way from here: a slow frame mustn't read the start as a strike)
-					t.lastVel = v
-					t.t0 = os.clock()
+		local swing = { Volume = 0.35, PlaybackSpeed = if t.kind == "L" then 0.75 else 1 }
+		if fly and own and at then
+			-- (Feel.SMOOTH: it left its thrower's hands on their machine at the press, at this
+			-- velocity, and flies there. Nothing is set here: the server watches it, step.)
+			v = Feel.velocity(t.kind, throw.Unit, own)
+			t.own = player
+			t.start = at.Position
+			t.home = at.Position
+			t.floor = t.home.Y
+			t.launch = v
+			t.good = at
+			t.went = nil
+			t.thudT = nil
+			t.paced = nil
+			t.lastVel = v
+			t.speed = v.Magnitude
+			sfxBut(player, "Swing", t.handle.Position, swing) -- (the thrower heard it at the press)
+		else
+			t.lastVel = v
+			t.speed = v.Magnitude
+			sfx("Swing", t.handle.Position, swing)
+			-- (a velocity set the frame it changes hands is lost: the next frame)
+			task.spawn(function()
+				RunService.Heartbeat:Wait()
+				if t.handle.Parent and not t.handle.Anchored then
+					t.handle.AssemblyLinearVelocity = v
+					t.handle.AssemblyAngularVelocity = if t.kind == "L" then spin * 0.2 else spin
+					if t.lob then
+						-- (it's on its way from here: a slow frame mustn't read the start as a strike)
+						t.lastVel = v
+						t.t0 = os.clock()
+					end
 				end
-			end
-		end)
+			end)
+		end
+		t.log = {}
+		lastFlight[player] = t.log
+		note(
+			t,
+			string.format(
+				"%s (%s) thrown at %.1f studs/s%s",
+				t.obj.Name,
+				t.kind,
+				v.Magnitude,
+				if t.own
+					then ", on its thrower's machine"
+					elseif own then ", by the server: " .. why
+					else ", by the server"
+			)
+		)
 	else
 		t.lastVel = Vector3.zero
 		t.speed = 0
+		t.log = nil
 	end
+	t.seen, t.seenI = nil, nil
 	active[t.obj] = t
 	-- Dropped right into a trunk / the truck.
 	if K.Storage.tryStore(t.obj, t.handle.Position, player) then
@@ -868,6 +1202,7 @@ function Handling.knock(obj: Instance, vel: Vector3, by: Player?): boolean
 	pcall(function()
 		t.handle:SetNetworkOwner(nil)
 	end)
+	t.own = nil -- (knocked on while it flew on its thrower's machine: the server's from here)
 	t.mode = "flying"
 	t.by = by
 	t.t0 = os.clock()
@@ -1469,6 +1804,25 @@ function Handling.sweepPanes(from: Vector3, to: Vector3, vel: Vector3, by: Playe
 	return nil
 end
 
+-- How fast a thing in the air is going, for what it breaks. One flying on its thrower's own
+-- machine (Feel.SMOOTH) is seen here a moment late, and at first still at rest in their hands
+-- (measured 2026-12-16: 0 studs/s read for the first 0.2 s of a throw); so till it has struck
+-- something that's the pace the server gave its throw, and the way it was thrown.
+local function paceOf(t: Thing): number
+	if t.own and t.launch and t.hits == 0 then
+		return math.max(t.speed, t.launch.Magnitude)
+	end
+	return t.speed
+end
+
+local function wayOf(t: Thing, vel: Vector3): Vector3
+	local v = t.launch
+	if t.own and v and t.hits == 0 and vel.Magnitude < v.Magnitude * 0.5 then
+		return v
+	end
+	return vel
+end
+
 local function addPane(inst: Instance)
 	if not inst:IsA("BasePart") or panes[inst] then
 		return
@@ -1527,9 +1881,9 @@ local function addPane(inst: Instance)
 		end
 		local obj = Handling.holdableOf(hit)
 		local t = obj and active[obj]
-		if t and t.mode == "flying" and t.speed >= BREAK_THROWN then
-			Handling.breakWindow(inst, t.by, t.lastVel)
-			if t.handle.Parent and not t.handle.Anchored then
+		if t and t.mode == "flying" and paceOf(t) >= BREAK_THROWN then
+			Handling.breakWindow(inst, t.by, wayOf(t, t.lastVel))
+			if t.handle.Parent and not t.handle.Anchored and not t.own then
 				t.handle.AssemblyLinearVelocity = t.lastVel * 0.7
 			end
 		end
@@ -1540,10 +1894,10 @@ end
 -- Every frame ------------------------------------------------------------------------------------
 
 local function sweep(t: Thing, from: Vector3, to: Vector3, vel: Vector3, threshold: number): boolean
-	if #paneList == 0 or t.speed < threshold then
+	if #paneList == 0 or paceOf(t) < threshold then
 		return false
 	end
-	local ahead = if vel.Magnitude > 0.1 then vel.Unit * math.min(vel.Magnitude / 30, 3) else Vector3.zero
+	local ahead = if vel.Magnitude > 0.1 then vel.Unit * math.min(vel.Magnitude / Feel.Air.Ahead, 3) else Vector3.zero
 	local d = (to + ahead) - from
 	if d.Magnitude < 0.05 then
 		return false
@@ -1657,8 +2011,23 @@ local function struck(t: Thing, vel: Vector3, dt: number, now: number): boolean
 	if not t.lob or now - (t.swept or 0) <= 0.2 then
 		return false
 	end
-	local change = vel - t.lastVel + Vector3.new(0, workspace.Gravity * dt, 0)
-	return change.Magnitude > Feel.Lob.Hit and change:Dot(t.lastVel) < 0
+	return Feel.struck(t.lastVel, vel, dt)
+end
+
+-- It hit something: a thud, heard (by the people about as well). `speed`: how fast it was going.
+-- `but`: who has heard it already (Feel.SMOOTH: on the thrower's machine it sounded as it struck).
+local function thud(t: Thing, pos: Vector3, speed: number, but: Player?)
+	t.hits += 1
+	t.thudT = os.clock()
+	local loud = math.clamp(speed / 60, 0.3, 1)
+	if t.kind == "Rock" then
+		sfxBut(but, "CareerRockHit", pos, { Volume = 0.8 * loud, PlaybackSpeed = rng:NextNumber(0.9, 1.1) })
+	else
+		sfxBut(but, "CareerThud", pos, { Volume = 0.7 * loud, PlaybackSpeed = if t.kind == "L" then 0.8 else 1 })
+	end
+	noise(pos, 14 + 16 * loud, "Prop", t.by)
+	local d = pos - t.home
+	note(t, string.format("thud %.1f studs along from where it was let go", Vector3.new(d.X, 0, d.Z).Magnitude))
 end
 
 local function step(dt: number)
@@ -1700,10 +2069,29 @@ local function step(dt: number)
 					ap.MaxVelocity = want
 				end
 			end
+			if Feel.SMOOTH and root and t.mode == "held" then
+				-- (how its holder has been moving: a throw from their machine says how they
+				-- moved at the press, and it's looked for among these: ownOff)
+				local seen = t.seen or {}
+				t.seen = seen
+				t.seenI = (t.seenI or 0) % Feel.Fly.Back + 1
+				seen[t.seenI] = root.AssemblyLinearVelocity
+			end
 			t.lastVel = vel
 		else
 			local vel = t.handle.AssemblyLinearVelocity
 			local speed = vel.Magnitude
+			if t.own then
+				-- (Feel.SMOOTH: flying on its thrower's machine. Only where that throw allows.)
+				if not flightOk(t, pos, now) then
+					pos = t.handle.Position
+					vel = t.handle.AssemblyLinearVelocity
+					speed = vel.Magnitude
+				end
+				if not t.went and (speed > 5 or now - t.t0 > 1 or (t.start and (pos - t.start).Magnitude > 1)) then
+					t.went = true
+				end
+			end
 			if t.set and t.mode == "settle" and not t.handle.Anchored then
 				-- (put down, not thrown: it stays about where it was put. Slid under its holder's feet
 				-- on a slope it was shot out from under them. Feel.Set)
@@ -1718,33 +2106,35 @@ local function step(dt: number)
 				end
 			end
 			if t.mode == "flying" then
-				if sweep(t, t.lastPos, pos, vel, BREAK_THROWN) and t.handle.Parent and not t.handle.Anchored then
-					t.handle.AssemblyLinearVelocity = t.lastVel * 0.75 -- (through the glass, not off it)
-					speed = t.lastVel.Magnitude * 0.75
-					t.swept = now
-				elseif now - t.t0 > 0.1 and (t.speed - speed > 14 or struck(t, vel, dt, now)) and t.hits < 3 then
-					-- (not the first frames: the throw's velocity lands a frame late)
-					-- It hit something: a thud, heard.
-					t.hits += 1
-					local loud = math.clamp(t.speed / 60, 0.3, 1)
-					if t.kind == "Rock" then
-						sfx("CareerRockHit", pos, { Volume = 0.8 * loud, PlaybackSpeed = rng:NextNumber(0.9, 1.1) })
-					else
-						sfx(
-							"CareerThud",
-							pos,
-							{ Volume = 0.7 * loud, PlaybackSpeed = if t.kind == "L" then 0.8 else 1 }
-						)
+				local A = Feel.Air
+				if
+					sweep(t, t.lastPos, pos, wayOf(t, vel), BREAK_THROWN)
+					and t.handle.Parent
+					and not t.handle.Anchored
+				then
+					if not t.own then
+						t.handle.AssemblyLinearVelocity = t.lastVel * A.Through -- (through the glass, not off it)
+						speed = t.lastVel.Magnitude * A.Through
 					end
-					noise(pos, 14 + 16 * loud, "Prop", t.by)
+					-- (on its thrower's machine that machine took the pace off it: client Career/Carry)
+					t.swept = now
+				elseif
+					not t.own
+					and now - t.t0 > A.Wait
+					and (t.speed - speed > A.Drop or struck(t, vel, dt, now))
+					and t.hits < A.Hits
+				then
+					-- (not the first frames: the throw's velocity lands a frame late)
+					-- It hit something: a thud, heard. (On its thrower's machine that machine says
+					-- when, "struck", and takes the lob's pace off it itself.)
+					thud(t, pos, t.speed, nil)
 					if t.lob then
 						-- (a lob comes down and stays: most of its pace is gone into what it struck)
-						local L = Feel.Lob
 						t.lob = nil
-						vel = Vector3.new(vel.X * L.Keep, if vel.Y > 0 then vel.Y * L.Hop else vel.Y, vel.Z * L.Keep)
+						vel = Feel.land(vel)
 						speed = vel.Magnitude
 						t.handle.AssemblyLinearVelocity = vel
-						t.handle.AssemblyAngularVelocity *= L.Roll
+						t.handle.AssemblyAngularVelocity *= Feel.Lob.Roll
 					end
 				end
 			end
@@ -1754,7 +2144,8 @@ local function step(dt: number)
 				forget(t)
 				continue
 			end
-			if speed < 0.7 then
+			-- (one on its thrower's machine is seen here late, at rest at first: that isn't lying still)
+			if speed < 0.7 and (not t.own or t.went) then
 				t.still += dt
 			else
 				t.still = 0
@@ -1783,6 +2174,19 @@ local function step(dt: number)
 				end
 			end
 			if t.still > SETTLE_STILL or now - t.t0 > SETTLE_MAX then
+				if t.own then
+					-- (Feel.SMOOTH: it lies still on its thrower's machine. The server's from here,
+					-- where it is; and the thud it owes if that machine never said it struck anything.)
+					if t.hits == 0 and t.launch then
+						thud(t, pos, t.launch.Magnitude, nil)
+					end
+					takeBack(t, "keep", "it lies still")
+				end
+				if t.log then
+					local d = pos - t.home
+					note(t, string.format("at rest %.1f studs along", Vector3.new(d.X, 0, d.Z).Magnitude))
+					t.log = nil
+				end
 				if not onMover(t) then
 					anchor(t)
 					continue
@@ -1799,7 +2203,12 @@ end
 
 -- Requests -----------------------------------------------------------------------------------------
 
-local function onRequest(player: Player, what: any, a: any, b: any)
+-- (`career flown "lag <ms>"`, a test's: every request here waits that long before it's handled,
+-- as on a slow connection. The delay the owner felt shows in Studio that way without Studio's own
+-- network settings, which it saves for every window on the machine the moment they're changed.)
+local debugLag = 0
+
+local function onRequest(player: Player, what: any, a: any, b: any, c: any)
 	if what == "hold" then
 		if typeof(a) == "Instance" then
 			Handling.grab(player, a)
@@ -1808,7 +2217,39 @@ local function onRequest(player: Player, what: any, a: any, b: any)
 		Handling.release(player, nil, if typeof(a) == "CFrame" then a else nil)
 	elseif what == "throw" then
 		local look = if typeof(b) == "Vector3" and b.Magnitude > 0.1 then b.Unit else nil
-		Handling.release(player, look, if typeof(a) == "CFrame" then a else nil)
+		-- (Feel.SMOOTH: `c`, the thrower's own velocity at the press, says their machine has
+		-- thrown it already. Told at once if the server won't have that: "took".)
+		local own = if Feel.SMOOTH and typeof(c) == "Vector3" then c else nil
+		local obj = Handling.heldBy(player)
+		Handling.release(player, look, if typeof(a) == "CFrame" then a else nil, own)
+		if typeof(c) == "Vector3" and not (obj and Handling.flown(obj)) then
+			remote:FireClient(player, "took", obj)
+		end
+	elseif what == "struck" then
+		-- (Feel.SMOOTH: a thing flying on its thrower's machine struck something there. The thud
+		-- and its noise are made here, where the server has the thing.)
+		local t = if typeof(a) == "Instance" then active[a] else nil
+		if
+			t
+			and t.own == player
+			and t.mode == "flying"
+			and t.hits < Feel.Air.Hits
+			and os.clock() - (t.thudT or 0) > 0.1
+		then
+			t.lob = nil
+			-- (how loud: by the pace the server gave the throw, and what a lob keeps of it once
+			-- it has come down. Where: on that machine, if that's somewhere its throw could have
+			-- carried it by now; the server sees the thing a moment late, short of there)
+			local v = t.launch or Vector3.zero
+			local speed = if t.hits == 0 then v.Magnitude else v.Magnitude * (if Feel.LOB then Feel.Lob.Keep else 0.5)
+			local at = if typeof(b) == "Vector3"
+					and b == b
+					and t.start
+					and not offPath(t.start, v, t.reach or 0, t.top or 0, b, os.clock() - t.t0)
+				then b
+				else t.handle.Position
+			thud(t, at, speed, player)
+		end
 	elseif what == "smash" then
 		if typeof(a) == "Instance" and a:IsA("BasePart") then
 			tonicRequest(player, a, if typeof(b) == "Vector3" and b == b then b else nil)
@@ -1960,7 +2401,13 @@ function Handling.setup(k: any)
 		r.Parent = remotes
 	end
 	remote = r :: RemoteEvent
-	remote.OnServerEvent:Connect(onRequest)
+	remote.OnServerEvent:Connect(function(player: Player, ...: any)
+		if debugLag > 0 then
+			task.delay(debugLag, onRequest, player, ...) -- (`career flown "lag <ms>"`)
+		else
+			onRequest(player, ...)
+		end
+	end)
 	for _, inst in CollectionService:GetTagged(WINDOW_TAG) do
 		addPane(inst)
 	end
@@ -2004,6 +2451,7 @@ function Handling.setup(k: any)
 	Players.PlayerRemoving:Connect(function(p)
 		handsOff(p)
 		noted[p] = nil
+		lastFlight[p] = nil
 	end)
 	gs:GetAttributeChangedSignal("CareerPhase"):Connect(function()
 		for p in holding do
@@ -2074,7 +2522,30 @@ end
 -- `career lob "<Rock|a loot id> [degrees up] [old]"`: one of those put in your hands and thrown the
 -- way you face (the request's own path: grab, release), with the lob or, `old`, the throw as it
 -- was: how far along the ground it first struck something and came to rest, how high it went.
+-- `career flown`: what became of your last throw (who threw it, the server or your own machine,
+-- and why; when the server saw your velocity; the thud; where it came to rest; when the server
+-- took it back) · `career flown off` / `on`: Shared.CareerCarry's SMOOTH for this session, on the
+-- server and on every client · `career flown "lag <ms>"`: this file's requests wait that long
+-- first, as on a slow connection (0: off).
 function Handling.debug(d: { [string]: any })
+	d.flown = function(player: Player, arg: any): string
+		local what = string.lower(tostring(arg or ""))
+		if what == "on" or what == "off" then
+			Feel.SMOOTH = what == "on"
+			remote:FireAllClients("smooth", Feel.SMOOTH)
+		elseif string.sub(what, 1, 3) == "lag" then
+			debugLag = math.clamp(tonumber(string.sub(what, 5)) or 0, 0, 1000) / 1000
+		end
+		local log = lastFlight[player]
+		local t = holding[player]
+		return string.format(
+			"SMOOTH %s%s · holding %s · last throw: %s",
+			if Feel.SMOOTH then "on" else "off",
+			if debugLag > 0 then string.format(" · requests held %d ms", debugLag * 1000) else "",
+			if t then t.obj.Name else "nothing",
+			if log and #log > 0 then table.concat(log, " | ") else "none"
+		)
+	end
 	d.lob = function(player: Player, arg: any): string
 		local words = string.split(tostring(arg or ""), " ")
 		local what = if words[1] ~= "" then words[1] else "Toaster"

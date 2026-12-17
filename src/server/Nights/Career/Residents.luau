@@ -1512,7 +1512,12 @@ function kit.thrown(hit: BasePart): (number?, Player?)
 			if node:GetAttribute("HeldBy") ~= nil then
 				return nil, nil
 			end
-			return hit.AssemblyLinearVelocity.Magnitude, holders[node]
+			-- (2026-12-16, Shared.CareerCarry's SMOOTH: one flying on its thrower's own machine
+			-- is seen here late, its velocity at the touch still what it was in their hands.
+			-- Handling says how fast it's taken to be going instead: Handling.pace.)
+			local handling = kit.part("Handling")
+			local pace = if handling and type(handling.pace) == "function" then handling.pace(node) else nil
+			return pace or hit.AssemblyLinearVelocity.Magnitude, holders[node]
 		end
 		node = node.Parent
 	end

@@ -259,6 +259,12 @@ function TruckLoad.entering(model: Model)
 	if not h or h.Anchored then
 		return
 	end
+	-- (2026-12-16, Shared.CareerCarry's SMOOTH: thrown from its thrower's own machine and flying
+	-- there still, its pace in here is that machine's to take down, by these same numbers: client
+	-- Career/Carry's entering. It isn't the server's to set till it lies still.)
+	if K.Handling.flown and K.Handling.flown(model) then
+		return
+	end
 	local now = os.clock()
 	local vel = h.AssemblyLinearVelocity
 	local f = flights[model]

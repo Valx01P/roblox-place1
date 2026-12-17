@@ -13,6 +13,11 @@
 --     now"): the two have changed places. The click (R2, the Use button, and E) sets it down at
 --     your feet; right-click / R / L2 (the touch button reads "Throw") throws it.
 --     2026-12-16 (E_THROWS off): E no longer sets it down; the click, R2 and the Use button do.
+--     2026-12-16 (Shared.CareerCarry's SMOOTH, where the owner's words are): the throw is made
+--     here, on the press: the hold let go, its collisions on, the throw's velocity set (launch),
+--     and the server told. It goes on flying on this machine till it lies still (fly: the lob's
+--     landing, a pane in its way, the truck's box, by the server's own numbers), so it leaves
+--     the hand at once and flies in one path. The server watches it and can take it back ("took").
 --   • "climb" from the server: a short lift over a broken window's sill to the other side.
 --   • The bag prompts ("CareerBagPrompt": the trunk's "Load bag", the truck's "Unload bag") read
 --     "(n)" with what's in your bag, and hide while it's empty.
@@ -49,6 +54,7 @@ local Feel = require(ReplicatedStorage.Shared.CareerCarry) -- (2026-12-15: which
 local Net = require(ReplicatedStorage.Shared.Net)
 local Seated = require(ReplicatedStorage.Shared.Seated)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Truck = require(ReplicatedStorage.Shared.CareerTruck) -- (2026-12-16: its box slows what flies in, here too)
 
 local Carry = {}
 
@@ -70,6 +76,8 @@ local GRAB_ON_PROMPT = true
 local TAKE_REACH = 6 -- (the "Take" prompt's own reach: server Career/Loot)
 local WALL_RANGE = 12
 local WALL_EVERY = 0.2
+local TRUCK_TAG = "CareerTruck"
+local UNBUMP_MAX = 6 -- seconds at most a thing let go inside you stays out of your way (the server's)
 local THROW_ACTION = "CareerThrow"
 -- E throws what you hold, as the click does (2026-12-14, the owner: "i just grab and hold it until
 -- i press e again to throw it or click and such"), unless E has something else to do just then:
@@ -102,6 +110,8 @@ local remote: RemoteEvent? = nil
 local held: Instance? = nil
 local heldKind = "Prop"
 local heldRadius = 0.5
+local heldSince = 0
+local audio: any = nil -- (the night's Audio: the throw's swing and its thud, here at once)
 local relYaw = 0
 local pending: Instance? = nil
 local pendingT = 0
@@ -229,6 +239,26 @@ end
 
 -- Holding ------------------------------------------------------------------------------------------
 
+-- (Feel.SMOOTH) A thing this machine threw and is flying still: what server Career/Handling's
+-- step keeps of one in the air, here.
+type Flight = {
+	obj: Instance,
+	h: BasePart,
+	kind: string,
+	t0: number,
+	lastPos: Vector3,
+	lastVel: Vector3,
+	speed: number,
+	lob: boolean, -- (Feel.LOB) not come down yet: the first thing it strikes takes most of its pace
+	swept: number, -- when it last went through a pane
+	hits: number,
+	panes: { BasePart }, -- the whole panes about, and the look for one in its way
+	paneParams: RaycastParams?,
+	zone: BasePart?, -- the truck's cargo box, if it's loot (the box slows loot alone)
+	box: { t: number, vel: Vector3, struck: boolean }?, -- (server Career/TruckLoad's Flight)
+}
+local flying: { [Instance]: Flight } = {}
+local rng = Random.new()
 -- (Right-click, R, L2, the touch button. Feel.CLICK_DROPS: the throw. Before: the gentle one,
 -- the click threw.)
 local function throwInput(_, state: Enum.UserInputState)
@@ -261,6 +291,8 @@ local function startHolding(obj: Instance)
 	end
 	held = obj
 	pending = nil
+	heldSince = os.clock()
+	flying[obj] = nil -- (caught again: it isn't flying)
 	heldKind = kindOf(obj)
 	local size = if obj:IsA("Model") then obj:GetExtentsSize() elseif obj:IsA("BasePart") then obj.Size else Vector3.one
 	heldRadius = math.clamp(math.max(size.X, size.Y, size.Z) / 2, 0.3, 2.5)
@@ -307,6 +339,339 @@ function Carry.drop()
 	end
 end
 
+-- The throw from this machine (Feel.SMOOTH) ---------------------------------------------------------
+
+local function sound(name: string, at: Vector3, props: { [string]: any })
+	if audio and typeof(audio.playAt) == "function" then
+		audio.playAt(name, at, props)
+	end
+end
+
+local function sizeOf(obj: Instance): Vector3
+	if obj:IsA("Model") then
+		local _, size = obj:GetBoundingBox()
+		return size
+	end
+	return if obj:IsA("BasePart") then obj.Size else Vector3.one
+end
+
+-- The thing and everyone's bodies.
+local function bodiesAnd(obj: Instance): { Instance }
+	local list: { Instance } = { obj }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(list, p.Character)
+		end
+	end
+	return list
+end
+
+-- Somewhere it isn't inside anything solid, on the line back toward `from` (your head): the
+-- server's unstick, done here first so the throw starts where the server would start it.
+local function unstick(obj: Instance, h: BasePart, from: Vector3)
+	local size = sizeOf(obj)
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = bodiesAnd(obj)
+	params.RespectCanCollide = true
+	for _ = 1, 4 do
+		local cf = h.CFrame
+		if #workspace:GetPartBoundsInBox(cf, size * 0.8, params) == 0 then
+			return
+		end
+		local toward = from - cf.Position
+		if toward.Magnitude < 0.5 then
+			return
+		end
+		h.CFrame = cf + toward.Unit * math.min(1, toward.Magnitude)
+	end
+end
+
+-- Its parts that collide when it isn't held (the server marks them as it's taken up).
+local function solidsOf(obj: Instance): { BasePart }
+	local list = {}
+	if obj:IsA("BasePart") and obj:GetAttribute("CareerSolid") == true then
+		table.insert(list, obj)
+	end
+	for _, d in obj:GetDescendants() do
+		if d:IsA("BasePart") and d:GetAttribute("CareerSolid") == true then
+			table.insert(list, d)
+		end
+	end
+	return list
+end
+
+-- Let go inside your own body, its collisions back on would shove you or fling it: it and you
+-- don't collide till it's clear of you (the server's unbump, which gets here a round trip late).
+local function unbump(obj: Instance, solid: { BasePart })
+	local char = player.Character
+	if not char then
+		return
+	end
+	local over = OverlapParams.new()
+	over.FilterType = Enum.RaycastFilterType.Include
+	over.FilterDescendantsInstances = { char }
+	local function inside(): boolean
+		local cf: CFrame, size: Vector3
+		if obj:IsA("Model") then
+			cf, size = obj:GetBoundingBox()
+		elseif obj:IsA("BasePart") then
+			cf, size = obj.CFrame, obj.Size
+		else
+			return false
+		end
+		return #workspace:GetPartBoundsInBox(cf, size + Vector3.new(0.4, 0.4, 0.4), over) > 0
+	end
+	if not inside() then
+		return
+	end
+	local made: { Instance } = {}
+	for _, p in solid do
+		for _, b in char:GetChildren() do
+			if b:IsA("BasePart") then
+				local nc = Instance.new("NoCollisionConstraint")
+				nc.Name = "CareerUnbump"
+				nc.Part0 = p
+				nc.Part1 = b
+				nc.Parent = p
+				table.insert(made, nc)
+			end
+		end
+	end
+	task.spawn(function()
+		local t0 = os.clock()
+		repeat
+			task.wait(0.1)
+		until not obj.Parent or not char.Parent or os.clock() - t0 > UNBUMP_MAX or not inside()
+		for _, nc in made do
+			nc:Destroy()
+		end
+	end)
+end
+
+-- Is `pane` whole glass a thrown thing breaks (not broken or cut out, not boarded over)? The
+-- server's cut prompt on it is On for exactly those.
+local function wholePane(pane: Instance): boolean
+	if not pane:IsA("BasePart") or pane:GetAttribute("Broken") then
+		return false
+	end
+	local cut = pane:FindFirstChild("CutPrompt")
+	return cut == nil or cut:GetAttribute("On") ~= false
+end
+
+-- This machine throws what it holds, now: the hold let go, its collisions on, the throw's velocity
+-- set, the server told (with your own velocity: that says it's thrown already). False: not from
+-- here (hardly in your hands yet, no body): the server's asked to throw it, as before.
+local function launch(obj: Instance, h: BasePart, look: Vector3): boolean
+	local F = Feel.Fly
+	local c = player.Character
+	local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hd = head()
+	local ap = h:FindFirstChild("CareerHoldPos")
+	local ao = h:FindFirstChild("CareerHoldRot")
+	if
+		not remote
+		or not root
+		or not hd
+		or not ap
+		or not ap:IsA("AlignPosition")
+		or h.Anchored
+		or look.Magnitude < 0.1
+		or os.clock() - heldSince < F.Held
+	then
+		return false
+	end
+	local own = root.AssemblyLinearVelocity
+	local solid = solidsOf(obj)
+	-- (a thing that isn't following the hold isn't this machine's to move yet; none of its parts
+	-- marked: the server has SMOOTH off)
+	local on = ap.Attachment0
+	if own.Magnitude > F.OwnMax or #solid == 0 or not on or (on.WorldPosition - ap.Position).Magnitude > 12 then
+		return false
+	end
+	unstick(obj, h, hd.Position)
+	if (h.Position - hd.Position).Magnitude >= F.Reach then
+		return false -- (the server wouldn't start it from there)
+	end
+	ap.Enabled = false
+	if ao and ao:IsA("AlignOrientation") then
+		ao.Enabled = false
+	end
+	for _, p in solid do
+		p.CanCollide = true
+	end
+	unbump(obj, solid)
+	local v = Feel.velocity(heldKind, look.Unit, own)
+	h.AssemblyLinearVelocity = v
+	h.AssemblyAngularVelocity = Feel.spin(heldKind, rng)
+	remote:FireServer("throw", h.CFrame, look, own)
+	-- What it may meet on its way: the whole panes about, and the truck's box if it's loot.
+	local panes: { BasePart } = {}
+	for _, pane in CollectionService:GetTagged(WINDOW_TAG) do
+		if pane:IsA("BasePart") and (pane.Position - h.Position).Magnitude <= F.Panes and wholePane(pane) then
+			table.insert(panes, pane)
+		end
+	end
+	local paneParams: RaycastParams? = nil
+	if #panes > 0 then
+		paneParams = RaycastParams.new()
+		paneParams.FilterType = Enum.RaycastFilterType.Include
+		paneParams.FilterDescendantsInstances = panes
+	end
+	local zone: Instance? = nil
+	if Truck.PHYSICAL and obj:IsA("Model") and CollectionService:HasTag(obj, LOOT_TAG) then
+		local truck = CollectionService:GetTagged(TRUCK_TAG)[1]
+		zone = truck and truck:FindFirstChild("LoadZone", true)
+	end
+	flying[obj] = {
+		obj = obj,
+		h = h,
+		kind = heldKind,
+		t0 = os.clock(),
+		lastPos = h.Position,
+		lastVel = v,
+		speed = v.Magnitude,
+		lob = Feel.LOB,
+		swept = 0,
+		hits = 0,
+		panes = panes,
+		paneParams = paneParams,
+		zone = if zone and zone:IsA("BasePart") then zone else nil,
+	}
+	sound("Swing", h.Position, { Volume = 0.35, PlaybackSpeed = if heldKind == "L" then 0.75 else 1 })
+	return true
+end
+
+-- The first whole pane in `f`'s way this frame, a little ahead too (the server's sweep).
+local function paneAhead(f: Flight, pos: Vector3, vel: Vector3): BasePart?
+	local q = f.paneParams
+	if not q then
+		return nil
+	end
+	local ahead = if vel.Magnitude > 0.1 then vel.Unit * math.min(vel.Magnitude / Feel.Air.Ahead, 3) else Vector3.zero
+	local d = pos + ahead - f.lastPos
+	if d.Magnitude < 0.05 then
+		return nil
+	end
+	local hit = workspace:Raycast(f.lastPos, d, q)
+	local pane = hit and hit.Instance
+	if not pane or not pane:IsA("BasePart") or not wholePane(pane) then
+		return nil
+	end
+	-- (once: it's out of this flight's way from here)
+	local i = table.find(f.panes, pane)
+	if i then
+		table.remove(f.panes, i)
+		q.FilterDescendantsInstances = f.panes
+	end
+	return pane
+end
+
+-- Loot flying in the truck's box (server Career/TruckLoad.entering, by Shared.CareerTruck's
+-- numbers: change both together): no faster than Load.EnterMax as it comes in, the first thing it
+-- strikes in there takes most of its pace, and never faster than Load.BoxMax. So it stays in.
+local function entering(f: Flight, h: BasePart, now: number)
+	local L = Truck.Load
+	local vel = h.AssemblyLinearVelocity
+	local b = f.box
+	if not b or now - b.t > 0.3 then
+		b = { t = now, vel = vel, struck = false }
+		f.box = b
+		if vel.Magnitude > L.EnterMax then
+			vel = vel.Unit * L.EnterMax
+			h.AssemblyLinearVelocity = vel
+		end
+	elseif not b.struck then
+		local change = vel - b.vel + Vector3.new(0, workspace.Gravity * (now - b.t), 0)
+		if change.Magnitude > L.Hit and change:Dot(b.vel) < 0 then
+			b.struck = true
+			vel = Vector3.new(vel.X * L.Keep, if vel.Y > 0 then vel.Y * L.Hop else vel.Y, vel.Z * L.Keep)
+			h.AssemblyLinearVelocity = vel
+			h.AssemblyAngularVelocity *= L.Roll
+		end
+	end
+	if vel.Magnitude > L.BoxMax then
+		vel = vel.Unit * L.BoxMax
+		h.AssemblyLinearVelocity = vel
+	end
+	b.t, b.vel = now, vel
+end
+
+-- Is `pos` in the truck's cargo box (server Career/Storage's inside)?
+local function inZone(zone: BasePart, pos: Vector3): boolean
+	local p = zone.CFrame:PointToObjectSpace(pos)
+	local half = zone.Size / 2 + Vector3.new(0.5, 0.5, 0.5)
+	return math.abs(p.X) <= half.X and math.abs(p.Y) <= half.Y and math.abs(p.Z) <= half.Z
+end
+
+-- Every frame after the physics: each thing this machine threw, till it's anchored where it
+-- lies (the server does that) or the server has it back. What server Career/Handling's step does
+-- with one in the air, in its order, by the same numbers (Feel.Air, Feel.Lob).
+local function fly(dt: number)
+	if next(flying) == nil or dt <= 0 then
+		return
+	end
+	local A = Feel.Air
+	local now = os.clock()
+	for obj, f in flying do
+		local h = f.h
+		if not obj.Parent or not h.Parent or h.Anchored or now - f.t0 > Feel.Fly.Max + 1 then
+			flying[obj] = nil
+			continue
+		end
+		local pos, vel = h.Position, h.AssemblyLinearVelocity
+		local speed = vel.Magnitude
+		local pane = if f.speed >= A.Break then paneAhead(f, pos, vel) else nil
+		if pane then
+			-- (through the glass, not off it: out of its way here at once. The server breaks it
+			-- when it sees the thing go through; if it doesn't, the glass is back.)
+			local was = pane.CanCollide
+			pane.CanCollide = false
+			task.delay(Feel.Fly.Glass, function()
+				if pane.Parent and not pane:GetAttribute("Broken") then
+					pane.CanCollide = was
+				end
+			end)
+			vel = f.lastVel * A.Through
+			speed = vel.Magnitude
+			h.AssemblyLinearVelocity = vel
+			f.swept = now
+		elseif
+			now - f.t0 > A.Wait
+			and f.hits < A.Hits
+			and (f.speed - speed > A.Drop or (f.lob and now - f.swept > 0.2 and Feel.struck(f.lastVel, vel, dt)))
+		then
+			-- It hit something: the thud here at once; the server makes it for everyone else, and
+			-- its noise ("struck").
+			f.hits += 1
+			local loud = math.clamp(f.speed / 60, 0.3, 1)
+			if f.kind == "Rock" then
+				sound("CareerRockHit", pos, { Volume = 0.8 * loud, PlaybackSpeed = rng:NextNumber(0.9, 1.1) })
+			else
+				sound("CareerThud", pos, { Volume = 0.7 * loud, PlaybackSpeed = if f.kind == "L" then 0.8 else 1 })
+			end
+			if remote then
+				remote:FireServer("struck", obj, pos)
+			end
+			if f.lob then
+				-- (a lob comes down and stays: most of its pace is gone into what it struck)
+				f.lob = false
+				vel = Feel.land(vel)
+				speed = vel.Magnitude
+				h.AssemblyLinearVelocity = vel
+				h.AssemblyAngularVelocity *= Feel.Lob.Roll
+			end
+		end
+		f.speed = speed
+		f.lastVel = vel
+		local zone = f.zone
+		if zone and zone.Parent and gs:GetAttribute("CareerPhase") == "Heist" and inZone(zone, pos) then
+			entering(f, h, now)
+		end
+		f.lastPos = pos
+	end
+end
+
 function Carry.throw()
 	local obj = held
 	local cam = workspace.CurrentCamera
@@ -314,9 +679,13 @@ function Carry.throw()
 		return
 	end
 	local h = handleOf(obj)
+	local look = cam.CFrame.LookVector
 	stopHolding()
+	if Feel.SMOOTH and h and launch(obj, h, look) then
+		return -- (it's on its way on this screen, and the server's been told)
+	end
 	if remote then
-		remote:FireServer("throw", h and h.CFrame, cam.CFrame.LookVector)
+		remote:FireServer("throw", h and h.CFrame, look)
 	end
 end
 
@@ -543,6 +912,9 @@ end
 local function track(inst: Instance)
 	inst:GetAttributeChangedSignal("HeldBy"):Connect(function()
 		local by = inst:GetAttribute("HeldBy")
+		if by ~= nil then
+			flying[inst] = nil -- (someone has it: this machine isn't flying it any more)
+		end
 		if by == player.UserId then
 			startHolding(inst)
 		elseif held == inst then
@@ -892,6 +1264,7 @@ local function makeHint()
 end
 
 function Carry.init(ctx: any)
+	audio = ctx and ctx.Audio
 	if ctx and ctx.Hotbar then
 		ctx.Hotbar.addIntercept(intercept, 1) -- (first: holding, aiming at something, a throw)
 		ctx.Hotbar.onHandsFull = function()
@@ -994,6 +1367,7 @@ function Carry.init(ctx: any)
 		climbing = false
 	end)
 	RunService:BindToRenderStep("CareerCarry", Enum.RenderPriority.Camera.Value + 1, frame)
+	RunService.Heartbeat:Connect(fly) -- (Feel.SMOOTH: what this machine threw, after each physics step)
 	-- (a test's hand on the other buttons, the server's debug `career hotbarkey`: "rclick" is the
 	-- right-click / R / L2, "ekey" is E while something's held. The click itself is its "use".)
 	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
@@ -1013,6 +1387,16 @@ function Carry.init(ctx: any)
 				if me then
 					climb(me.CFrame, a, if typeof(b) == "number" then b else 0.32)
 				end
+			elseif what == "took" then
+				-- (Feel.SMOOTH: the server has the thing this machine threw, or wouldn't have
+				-- that throw at all: it's the server's to move from here)
+				if typeof(a) == "Instance" then
+					flying[a] = nil
+				else
+					table.clear(flying)
+				end
+			elseif what == "smooth" then
+				Feel.SMOOTH = a == true -- (the server's debug, `career flown on|off`)
 			end
 		end)
 	end)
