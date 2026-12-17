@@ -80,7 +80,13 @@ KeyList.KEYS = {
 	{ 1, "foot", "Shift", "LS click", "run" },
 	{ 1, "foot", "C", "B", "crouch" },
 	{ 1, "foot", "Space", "A", "jump" },
-	{ 1, if Config.DodgeRoll then "foot" else "never", ROLL, "A in the air", "roll · spam it" },
+	{
+		1,
+		if Config.DodgeRoll then "foot" else "never",
+		ROLL,
+		"A in the air",
+		if Config.DodgeSpam then "roll · spam it" else "roll",
+	},
 	{ 1, "foot", "Hold Alt", "Hold RS", "free look" },
 	{ 1, "foot", "V / T", "D-pad up", "1st / 3rd person" },
 	{ 1, "pack", "J", "D-pad left", "pack on / off" }, -- (client Career/Packs; flying: Space up, C down, Shift rockets)
@@ -122,7 +128,8 @@ KeyList.KEYS = {
 	{ 2, "work", "Click", "RT", "pick up · put down" },
 	{ 2, "work", "R-click / R", "LT", "throw" },
 	{ 2, "job", "B", "D-pad right", "bag" },
-	{ 2, "job", "X", "", "drop what's in hand" },
+	-- (Career/BagBar's KEYS_SELECT: with the bag up a number key marks a square, X takes it out.)
+	{ 2, "job", "1–0 then X", "", "bag: mark · take out" },
 	{ 2, "job", "I", "D-pad down", "bag list" },
 }
 
