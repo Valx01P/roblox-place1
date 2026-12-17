@@ -114,6 +114,8 @@ KeyList.KEYS = {
 	-- Always (client Career/Map and Heat, Brightness, Controls).
 	{ 1, if Config.BigMap then "round" else "never", "M", "View", "map" },
 	{ 1, "round", MUSIC, "", "chase music" },
+	-- (client Career/Session's END_MENU: the pop-up that ends the night from anywhere on a job.)
+	{ 1, "job", "P", "Select", "menu · end the night" },
 	{ 1, "any", "K", "", "brightness" },
 	{ 1, "any", POINTER, "", "free the mouse" },
 	-- Your hands (UI/Hotbar, client Controls and Gun, the prompts; client Career/Carry, Throw,
