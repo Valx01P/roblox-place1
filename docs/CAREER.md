@@ -8636,3 +8636,53 @@ switch.
   - Tried and dropped: a bolt seen for 0.15 s left one piece in seven undrawn with four
     firing; pools twice the size drew them all but cost 9 to 11 ms a frame.
   - Not tried: by ear (test windows are silent), a second real player, by day.
+- **2026-12-17. The cinematic view: a third stop on the view key in a town brawl
+  (`CINEMATIC_VIEW`).** The owner, of the brawl's big guns: "ideally, we can change the camera
+  angle to a version where in third person we can see ourselves from a distance shooting at
+  an angle, so we can see the lasers we're shooting, like it'd be a cool angle", and "maybe
+  make that some button, like the one we use to go into third person, it has to toggle thru
+  this mode as well, some cinematic mode". An agent's work on the branch `cam`, merged by the
+  lead; the switch is in `src/client/CineView.luau`, two commits of its own.
+  - V or T (D-pad up, the hotbar's button) goes first person, third person, cinematic, first.
+    The key list's row reads "1st / 3rd / cinematic" in a brawl. The lead's call: a town
+    brawl only, where the owner asked for it; `CINEMATIC_ANYWHERE = true` offers it wherever
+    the key works (indoors every wall pulls the lens in).
+  - The lens stands 30 studs off to your right, a little behind and above, and looks across
+    your aim: you are left of the middle and your line of fire runs away to the right. It is
+    worked out whole each frame, so it keeps up on a broom. A wall or the ground in the way
+    brings it in along its own line, never nearer than 2.2 studs; posts, rails and trunks
+    are looked past.
+  - You still play in it. Underneath, the game's own camera is the over-the-shoulder one,
+    never drawn: the far lens is put into the camera just before a frame is drawn and the
+    game's own put back after, so the mouse, flying and every click are third person's and
+    nothing sent to the server changed. The middle of the screen is no longer the aim, so
+    the crosshair is off and a thin line runs from you down your aim to a small ring where a
+    shot would land. Your body is turned to your aim by the client (the engine would turn it
+    to the lens).
+  - Your own shots are drawn whole in it, as anyone's: the S-LASER's and SPIRAL's beams, the
+    GIANT's charge and beam, the NOVA, the plasma charge, the muzzle flashes.
+  - A seat takes you out of it for good. Down in a brawl the game's own camera shows until
+    you are up again. The brawl ending puts you in third person.
+  - Seen by the lead on the merged tree: six presses in a brawl went first, third,
+    cinematic twice round, with the row reading "1st / 3rd / cinematic"; standing by a house
+    with the aim levelled down the street, my body left of the middle, the GIANT's charge a
+    blue ball at the gun with "CHARGING 94%", then its beam a blue-white tube from the gun
+    across the picture to the ring with "FIRING"; THUNDER's bolt forking from the gun across
+    the sky; the brawl ended while in it: third person, the zoom's range 0.5 to 14 again,
+    the row "1st / 3rd person", and at base camp three presses flipped first and third only.
+    Console clean.
+  - The agent's own run, not repeated by the lead: a rifle with the ring on a stand-in's
+    chest took it 300 to 48 in three clicks, and nothing with the ring beside it; on the
+    broom at 245 studs/s the lens stayed 30.00 studs off; carpet, jetpack and scooter; by day
+    and in a hurricane; against a house wall the lens at 26.3, 9.6 and 3.6 studs, never
+    through it; down and up again; the moped, the car and the helicopter each took it out;
+    a frame of it 11 to 90 millionths of a second; the switch off (the key and the looks
+    exactly as before).
+  - Known and left: with a house close on your right the lens looks over its roof and the
+    eaves can hide you; a tree between you and the lens is looked past, so its leaves can
+    too. The lens is always on the right. The mouse wheel does nothing in it. THUNDER's own
+    bolt is laid as thin by the gun as in first person. A handler of something the server
+    changes that is neither an event nor a player's or the game's attribute can read the
+    lens instead of the camera for that frame (`CineView.back()` is there for one).
+  - Not tried: aiming with a real mouse (the bridge turns the view by keys and by writing
+    the camera), walking, the dodge roll, by ear, a gamepad, a second player.

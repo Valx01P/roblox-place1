@@ -243,6 +243,14 @@ Money:
 - A boost shows on the thing itself (2026-12-17: "some effect for the broom or carpet, like
   how the jetpack actually has its rockets turn on"): something lights for everyone, and the
   rider sees it too, in first person as well.
+- The view key has a third stop in a town brawl, the cinematic view (2026-12-17: "we can see
+  ourselves from a distance shooting at an angle, so we can see the lasers we're shooting",
+  "like the one we use to go into third person, it has to toggle thru this mode as well"):
+  first person, third person, cinematic. `src/client/CineView.luau` holds its switch
+  (`CINEMATIC_VIEW`), the lens's numbers and `CINEMATIC_ANYWHERE`, which offers it outside a
+  brawl. Underneath it the game's own camera is the over-the-shoulder one and is never drawn,
+  so aiming and what a click sends are third person's. A gun's own-eye look (a small flash,
+  no bulb) asks `Avatar.isCinematic()` and draws whole in that view.
 
 Limits on content:
 
@@ -311,7 +319,11 @@ Limits on content:
   click on the row below). A prompt is worked by the real E key with the thing ahead in the
   view: a script's `InputHoldBegin` did not fire one. The view turns with the real Left and
   Right arrow keys, about 120 degrees a second (read the camera's look, hold the key for the
-  difference, read again); nothing tilts it, and it points about 30 degrees down. So to throw
+  difference, read again); no key tilts it, and it points about 30 degrees down. A Client
+  script can level it: write the camera's CFrame (8 studs behind its Focus, looking the way
+  wanted) on six Heartbeats running, then read the body's facing back to check it took (seen
+  2026-12-17 in the cinematic view, where a script can also catch the far lens in the camera:
+  the player carries `CinematicView`, `CineDist` and `CineLens` in Studio). Without that, to throw
   a thing into something with walls, stand above the wall (on the truck's ramp, on the sell
   crate's wall), and a gun's click lands on the ground some 8 studs ahead: fire at a brawl's
   target with `brawl "use <Item>"`. A thing flown goes where the view looks, so W with Space
