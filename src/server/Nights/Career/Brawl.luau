@@ -543,7 +543,7 @@ local function fall(f: Fighter, by: Fighter?)
 	local p = f.player
 	if p then
 		-- Off whatever they were on or flying, then limp.
-		for _, name in { "Packs", "Scooter", "Oxygen" } do
+		for _, name in { "Packs", "Scooter", "Oxygen", "BrawlRides" } do
 			local part = sibling(name)
 			if part and typeof(part.onPlayerDied) == "function" then
 				pcall(part.onPlayerDied, p)

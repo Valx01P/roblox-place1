@@ -1824,9 +1824,9 @@ local function packFlying(player: Instance): boolean
 end
 
 -- Up in the air by something of theirs, the oxygen or a pack: flying, not falling (server
--- Career/Body).
+-- Career/Body). (Or a town brawl's broom or carpet: player attribute BrawlRide, shared BrawlRides.)
 local function flying(player: Instance): boolean
-	return oxygenActive(player) or packFlying(player)
+	return oxygenActive(player) or packFlying(player) or player:GetAttribute("BrawlRide") ~= nil
 end
 
 -- ...and what each is as gear and on the hotbar. The GEAR entry goes in after `after` (the store

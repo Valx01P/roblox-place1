@@ -127,6 +127,11 @@ end
 if Shared.Mask then
 	table.insert(PARTS, "Mask")
 end
+-- (The brawl's flying broom and carpet, shared BrawlRides' BRAWL_RIDES, 2026-12-16. Before Brawl,
+-- whose `fall` takes a rider off one; with its switch off the part does nothing.)
+if Shared.Brawl then
+	table.insert(PARTS, "BrawlRides")
+end
 if Shared.Brawl then
 	table.insert(PARTS, "Brawl")
 end
