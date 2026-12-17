@@ -23,6 +23,10 @@
 --   • base camp by day (you come back at dawn: an area with the DAY sky and BASE_GRADE, the
 --     town's woods backdrop hidden meanwhile; no crickets: client Career/World's birdsong) and the
 --     inside of the truck
+--   • a day brawl (Shared's BRAWL_DAY): the card's NIGHT / DAY beside the count (brawlTimes),
+--     the clock twelve hours on, and, for as long as GameState BrawlDay is set, the day's sky held
+--     over the whole town as base camp's morning is (BRAWL_SKY) with farmland past its edge
+--     (`fields`); the colour and the air are client Career/World's DAY grade
 -- Everything here is inert unless GameState.Mode == "Career".
 
 local CollectionService = game:GetService("CollectionService")
@@ -135,7 +139,9 @@ local function updateClock()
 	local main, sub = "", ""
 	if show and phase == "Heist" then
 		local m = gs:GetAttribute("CareerClock") or Config.Career.StartClock
-		main = clockText(m)
+		-- (A day brawl, Shared's BRAWL_DAY: the job's clock shown twelve hours on, 11 AM to 7 PM.)
+		local day = gs:GetAttribute("BrawlDay") == true and Shared.Brawl ~= nil
+		main = clockText(if day then m + Shared.Brawl.DayShift else m)
 		-- (Warmer as the sky greys: from 5 AM on.)
 		local untilDawn = (Config.Career.EndClock - m) % 1440
 		clockLabel.TextColor3 = if untilDawn <= 120 then OFF:Lerp(DAWN, 1 - untilDawn / 120) else OFF
@@ -384,6 +390,75 @@ local function brawlCount(card: Frame, go: TextButton)
 	draw()
 end
 
+-- ...and to the count's left, the time of day (Shared's BRAWL_DAY: Shared.Brawl.Times; nothing
+-- with it nil): NIGHT or DAY, an arrow to step between them, by the count's rules. The arrows are
+-- the host's alone and each press asks the server ("Drive" { career = "BrawlTime", time }); what's
+-- written is GameState BrawlTime, the pick as the server has it. `blurb` is the card's lines: the
+-- last says when a brawl ends, 7 AM, or by day 7 PM (the heist's `noteDay`).
+local function brawlTime(): string
+	return if gs:GetAttribute("BrawlTime") == "Day" then "Day" else "Night"
+end
+
+local function brawlTimes(card: Frame, blurb: TextLabel, h: { [string]: any })
+	local times: { string } = Shared.Brawl.Times
+	local row = Theme.new("Frame", {
+		Name = "Time",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -150, 0, 0),
+		Size = UDim2.fromOffset(112, 30),
+		BackgroundTransparency = 1,
+		Parent = card,
+	})
+	local label = Theme.label({
+		Size = UDim2.fromScale(1, 1),
+		Font = Theme.Title,
+		TextSize = 18,
+		Text = "",
+		Parent = row,
+	})
+	local less = quietButton(row, "<", { Name = "Less", Size = UDim2.fromOffset(26, 30) })
+	local more = quietButton(row, ">", {
+		Name = "More",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(26, 30),
+	})
+	local function mine(): boolean
+		return gs:GetAttribute("BrawlHost") == player.UserId
+	end
+	local function at(): number
+		return table.find(times, brawlTime()) or 1
+	end
+	local function draw()
+		local i = at()
+		label.Text = string.upper(times[i])
+		less.Visible = mine() and i > 1
+		more.Visible = mine() and i < #times
+		blurb.Text = h.blurb .. "\n" .. ((if times[i] == "Day" then h.noteDay else nil) or h.note or "")
+	end
+	local function ask(to: string?)
+		if to and to ~= brawlTime() and table.find(times, to) and mine() then
+			click()
+			send("Drive", { career = "BrawlTime", time = to })
+		end
+	end
+	function boardKeys.night()
+		ask("Night")
+	end
+	function boardKeys.day()
+		ask("Day")
+	end
+	less.MouseButton1Click:Connect(function()
+		ask(times[at() - 1])
+	end)
+	more.MouseButton1Click:Connect(function()
+		ask(times[at() + 1])
+	end)
+	gs:GetAttributeChangedSignal("BrawlTime"):Connect(draw)
+	gs:GetAttributeChangedSignal("BrawlHost"):Connect(draw)
+	draw()
+end
+
 local function buildJobs()
 	local n = #Shared.Heists
 	jobsPanel = Theme.panel({
@@ -416,7 +491,7 @@ local function buildJobs()
 			Text = string.upper(h.name),
 			Parent = card,
 		})
-		Theme.label({
+		local blurb = Theme.label({
 			Position = UDim2.fromOffset(0, 30),
 			Size = UDim2.new(1, -160, 0, 50),
 			Font = Theme.Body,
@@ -435,9 +510,18 @@ local function buildJobs()
 		if counted then
 			brawlCount(card, go)
 		end
+		local timed = h.brawl == true and Shared.Brawl ~= nil and Shared.Brawl.Times ~= nil
+		if timed then
+			brawlTimes(card, blurb, h)
+		end
 		local function take()
 			click()
-			send("Drive", { career = "Pick", id = h.id, target = if counted then brawlTarget() else nil })
+			send("Drive", {
+				career = "Pick",
+				id = h.id,
+				target = if counted then brawlTarget() else nil,
+				time = if timed then brawlTime() else nil,
+			})
 			closePanel()
 		end
 		go.MouseButton1Click:Connect(take)
@@ -2473,6 +2557,11 @@ local DAY: { [string]: any } = {
 }
 local DAY_CLOUDS: { [string]: any } = { Cover = 0.42, Density = 0.32, Color = Color3.fromRGB(236, 238, 242) }
 local DAY_RAYS = 0.06
+-- A day brawl's sky (Shared's BRAWL_DAY; the owner, 2026-12-16: "players should be able to fight
+-- in night or day time"): the morning's, with the sun where the brawl's clock has it, the early
+-- afternoon (11 AM to 7 PM). The colour is client Career/World's DAY grade.
+local BRAWL_SKY: { [string]: any } = table.clone(DAY)
+BRAWL_SKY.ClockTime = 14.6
 
 -- Base camp's corner (x 4600..4950, z 600..950, docs/CAREER.md), a little over.
 local function inCorner(p: Vector3): boolean
@@ -2482,6 +2571,20 @@ end
 -- Day here: a Career session, not on a heist, and `p` in base camp's corner.
 local function daylight(p: Vector3): boolean
 	return gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") ~= "Heist" and inCorner(p)
+end
+
+-- ...or a day brawl on (GameState BrawlDay: from under the fade out to under the fade home) and
+-- `p` anywhere in the Career box (client Career/World's REGION) or a little past its sides (a
+-- camera behind someone at the ground's edge; World's DAY_BRIM), at any height: fighters fly.
+local BOX = { x0 = 3000, x1 = 5000, z0 = -1000, z1 = 1000 }
+local BRAWL_BRIM = 400
+local function brawlDay(p: Vector3): boolean
+	return gs:GetAttribute("BrawlDay") == true
+		and gs:GetAttribute("Mode") == "Career"
+		and p.X > BOX.x0 - BRAWL_BRIM
+		and p.X < BOX.x1 + BRAWL_BRIM
+		and p.Z > BOX.z0 - BRAWL_BRIM
+		and p.Z < BOX.z1 + BRAWL_BRIM
 end
 
 -- Inside the truck's cargo box the picture is the one outside it (2026-12-13, the owner: "when
@@ -2506,23 +2609,26 @@ end
 -- only if something else changes it); what was there before (the night's: Atmosphere's moon, a
 -- night's own sky) is kept and put back once it isn't day. Anything else that writes one of them
 -- meanwhile is taken as the night's.
-type Held = { inst: Instance, key: string, night: any, ours: any }
+-- (`want`: the value asked for. Base camp's morning and a day brawl's afternoon hold different
+-- ones, and going from one to the other is a new value over the same night.)
+type Held = { inst: Instance, key: string, night: any, ours: any, want: any }
 local held: { [string]: Held } = {}
 local function hold(id: string, inst: Instance, key: string, v: any)
 	local h = held[id]
 	local live = (inst :: any)[key]
-	if h and h.inst == inst and live == h.ours then
+	if h and h.inst == inst and live == h.ours and h.want == v then
 		return
 	end
 	if not h or h.inst ~= inst then
-		h = { inst = inst, key = key, night = live, ours = nil }
+		h = { inst = inst, key = key, night = live, ours = nil, want = v }
 		held[id] = h
-	else
+	elseif live ~= h.ours then
 		h.night = live -- (someone else's write)
 	end
 	local cur = h :: Held
 	(inst :: any)[key] = v
 	cur.ours = (inst :: any)[key] -- (as it reads back)
+	cur.want = v
 end
 -- The town's woods backdrop (flat dark wedges along its rim: distant pines by night) stands right
 -- by the camp's fence, and by day it reads as a row of black spikes: hidden while it's day here
@@ -2562,8 +2668,100 @@ local function backdrop(hide: boolean)
 	end
 end
 
-local function sky(on: boolean)
+-- The land past the town's edge, in a day brawl. The town's ground is a square of terrain two
+-- thousand studs across that stops dead: the night never shows it (the dark and the mist take the
+-- rim), and from a day brawl's sky, where fighters fly, it was a green square with nothing round
+-- it. So farmland runs on from under the ground's edge to where the haze takes it: flat fields,
+-- pasture mostly, some hay, a dark crop, turned earth; small by the town and the largest a part can
+-- be far off. (Fields and not one lawn: parts that far from the camera are lit in steps, and one
+-- colour showed them as square bands round the town. The same fields for everyone: one seed.)
+-- Parts on this client only, nothing to stand on, hit or aim at, there while a day brawl's sky is
+-- held and gone with it.
+local FIELD_IN = 40 -- studs in under the ground's edge (from far off the edge is drawn short of where it is)
+local FIELD_DROP = 1.5 -- below the ground's top
+local FIELD_RINGS = { { 1472, 256 }, { 2496, 512 }, { 4544, 1024 }, { 16832, 2048 } } -- { out to (studs from the middle), a field's side }
+local FIELD_COLORS: { { any } } = { -- { share, colour }
+	{ 22, Color3.fromRGB(70, 84, 54) },
+	{ 16, Color3.fromRGB(78, 92, 56) },
+	{ 14, Color3.fromRGB(62, 80, 52) },
+	{ 12, Color3.fromRGB(88, 98, 60) },
+	{ 12, Color3.fromRGB(118, 112, 70) },
+	{ 8, Color3.fromRGB(104, 104, 64) },
+	{ 10, Color3.fromRGB(54, 72, 48) },
+	{ 5, Color3.fromRGB(98, 86, 66) },
+}
+local fieldsFolder: Folder? = nil
+local function fields(on: boolean)
+	if not on then
+		if fieldsFolder then
+			fieldsFolder:Destroy()
+			fieldsFolder = nil
+		end
+		return
+	end
+	if fieldsFolder then
+		return
+	end
+	local map = workspace:FindFirstChild("Map")
+	local career = map and map:FindFirstChild("Career")
+	local hood = career and career:FindFirstChild("Neighborhood")
+	local y = (tonumber(hood and hood:GetAttribute("Ground")) or 2) - FIELD_DROP - 0.5
+	local folder = Instance.new("Folder")
+	folder.Name = "BrawlDayFields"
+	local rng = Random.new(7)
+	local shares = 0
+	for _, c in FIELD_COLORS do
+		shares += c[1]
+	end
+	local function color(): Color3
+		local r = rng:NextNumber() * shares
+		for _, c in FIELD_COLORS do
+			r -= c[1]
+			if r <= 0 then
+				return c[2]
+			end
+		end
+		return FIELD_COLORS[1][2]
+	end
+	local function fill(ax: number, bx: number, az: number, bz: number, side: number)
+		local nx = math.max(1, math.ceil((bx - ax) / side - 0.001))
+		local nz = math.max(1, math.ceil((bz - az) / side - 0.001))
+		local w, d = (bx - ax) / nx, (bz - az) / nz
+		for i = 1, nx do
+			for j = 1, nz do
+				local part = Instance.new("Part")
+				part.Name = "Field"
+				part.Anchored = true
+				part.CanCollide = false
+				part.CanQuery = false
+				part.CanTouch = false
+				part.CastShadow = false
+				part.Material = Enum.Material.Grass
+				part.Color = color()
+				part.Size = Vector3.new(w, 1, d)
+				part.Position = Vector3.new(ax + (i - 0.5) * w, y, az + (j - 0.5) * d)
+				part.Parent = folder
+			end
+		end
+	end
+	local cx, cz = (BOX.x0 + BOX.x1) / 2, (BOX.z0 + BOX.z1) / 2
+	local a = (BOX.x1 - BOX.x0) / 2 - FIELD_IN
+	for _, ring in FIELD_RINGS do
+		local b, side = ring[1], ring[2]
+		fill(cx - b, cx - a, cz - b, cz + b, side)
+		fill(cx + a, cx + b, cz - b, cz + b, side)
+		fill(cx - a, cx + a, cz - b, cz - a, side)
+		fill(cx - a, cx + a, cz + a, cz + b, side)
+		a = b
+	end
+	folder.Parent = workspace
+	fieldsFolder = folder
+end
+
+-- (`values`: DAY, or a day brawl's BRAWL_SKY.)
+local function sky(on: boolean, values: { [string]: any }?)
 	backdrop(on)
+	fields(on and values == BRAWL_SKY)
 	if not on then
 		for id, h in held do
 			pcall(function()
@@ -2573,7 +2771,7 @@ local function sky(on: boolean)
 		end
 		return
 	end
-	for k, v in DAY do
+	for k, v in values or DAY do
 		hold("Lighting." .. k, Lighting, k, v)
 	end
 	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds")
@@ -2609,7 +2807,7 @@ local function registerAreas()
 	ctx.Areas.register({
 		name = "CareerTruckDay",
 		contains = function(p: Vector3): boolean
-			return daylight(p) and inTruck(p)
+			return (daylight(p) or brawlDay(p)) and inTruck(p)
 		end,
 		grade = if TRUCK_OWN_LIGHT then TRUCK_DAY else nil,
 		woods = 0,
@@ -2618,9 +2816,10 @@ local function registerAreas()
 	})
 	RunService.RenderStepped:Connect(function()
 		local cam = workspace.CurrentCamera
-		local on = cam ~= nil and daylight(cam.CFrame.Position)
+		local brawl = cam ~= nil and brawlDay(cam.CFrame.Position)
+		local on = brawl or (cam ~= nil and daylight(cam.CFrame.Position))
 		if on or next(held) ~= nil then
-			sky(on)
+			sky(on, if brawl then BRAWL_SKY else DAY)
 		end
 	end)
 end

@@ -1652,6 +1652,24 @@ function RoomLights.debug(d: { [string]: any })
 	end
 end
 
+-- Everything the registry holds: each room's lamps (the Light, and the part it's on) and its
+-- glowing parts. (Career/Brawl's day: every lamp in town that isn't one of these is put out, and
+-- these are left to their rooms.) Empty with NIGHT_LIGHTS off.
+function RoomLights.owned(): { [Instance]: boolean }
+	local set: { [Instance]: boolean } = {}
+	for _, b in buildings do
+		for _, room in b.rooms do
+			for _, it in room.items do
+				set[it.part] = true
+				if it.light then
+					set[it.light] = true
+				end
+			end
+		end
+	end
+	return set
+end
+
 -- (For a test: the room at a point, as `describe` has it.)
 function RoomLights.describeAt(pos: Vector3): string?
 	local room = roomAt(pos)

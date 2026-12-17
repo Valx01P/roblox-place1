@@ -164,12 +164,30 @@ local NITRO_SNEAKERS = true
 -- the server's part not loaded and the client's returning at once, no attribute set, nothing on
 -- screen, and every one of those lines is passed over (Game.Brawl is nil).
 local PVP = true
+-- 2026-12-16, the owner: "also in brawl mode, players should be able to fight in night or day
+-- time, right now it's night by default". The host picks NIGHT or DAY on the brawl's card, beside
+-- the count and by the count's rules: theirs alone, everyone at the board reads the same one, kept
+-- for the session, saved nowhere, NIGHT to begin with and whenever anything else is asked for
+-- (BRAWL.Times; server Career/Brawl's chooseTime, GameState BrawlTime). A day brawl is the same
+-- match in daylight, for everyone in it (GameState BrawlDay, from under the fade out to under the
+-- fade home): the sun up and a day's sky over the whole town, with farmland past its edge for
+-- whoever flies (client Career/Session's sky and fields, and Career/World's DAY grade: no night
+-- fog, no dark grade, birds for crickets), and every lamp out of doors put out, its glass plain
+-- glass, a shop's sign off (server Career/Brawl's `daylight`; a room's own lights stay as its
+-- building has them). It lasts as long as a night one: the job's clock runs as it always does
+-- (GameState CareerClock, 11 PM to 7 AM, so whatever goes by the hour is untouched) and is shown
+-- twelve hours on, 11 AM to 7 PM (BRAWL.DayShift). Everything it changed is put back under the
+-- fade home: base camp and the next job are the night as it was.
+-- `false`: no choice on the card, every brawl at night, as it was.
+local BRAWL_DAY = true
 local BRAWL = {
 	Id = "Brawl", -- the job's id (Heists below)
 	Attr = "Brawl", -- player attribute: true while you're a fighter in one
 	Health = 100, -- everyone's, whatever their Conditioning
 	Kills = 10, -- the first to this many ends it, unless the host picks another of...
 	Targets = { 3, 5, 10, 15, 20, 30 }, -- ...these on the card (nil: nothing to pick, always Kills)
+	Times = if BRAWL_DAY then { "Night", "Day" } else nil, -- BRAWL_DAY: the card's other pick (nil: none, always night)
+	DayShift = 12 * 60, -- game minutes a day brawl's clock is shown ahead of the job's own (11 AM to 7 PM)
 	Down = 5, -- seconds limp where you fell
 	Shield = 3, -- seconds nothing touches you once you're back, or until you attack
 	Sight = 60, -- studs: you don't come back where a rival this close can see the spot, if another's free
@@ -2954,6 +2972,10 @@ return {
 				note = if BRAWL.Targets
 					then "No end to the rounds. First to the count, or 7 AM."
 					else string.format("No end to the rounds. First to %d, or 7 AM.", BRAWL.Kills),
+				-- (BRAWL_DAY: the same line for a day brawl, the card's while DAY is picked.)
+				noteDay = if BRAWL.Targets
+					then "No end to the rounds. First to the count, or 7 PM."
+					else string.format("No end to the rounds. First to %d, or 7 PM.", BRAWL.Kills),
 				button = "START THE BRAWL",
 				brawl = true,
 			}

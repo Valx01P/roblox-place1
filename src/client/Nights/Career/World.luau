@@ -16,6 +16,10 @@
 --     settles: it stutters every few seconds, then burns a little low.
 --   • the park's fountain (tag "CareerFountain" on its water): its splash looped from there,
 --     positional, fading out by about 60 studs. Each new town's fountain gets its own.
+--   • a day brawl (Shared.Nights.Career's BRAWL_DAY; GameState BrawlDay): the whole town in
+--     daylight. One grade for the street, the woods and indoors (DAY), no dawn and no walk of
+--     the sky (the sky is Career/Session's, as base camp's morning is), birdsong for crickets, no
+--     dog, no owl, no lamp buzz or stutter (the server has the lamps out: Career/Brawl).
 -- Inert outside the Career box (x 3000..5000, z -1000..1000).
 
 local CollectionService = game:GetService("CollectionService")
@@ -78,13 +82,26 @@ end
 local cacheP: Vector3? = nil
 local cacheZ: string? = nil
 local cacheOut: string? = nil
+local day = false -- (a day brawl is on, Shared's BRAWL_DAY: GameState BrawlDay, read in updateDawn)
+local DAY_BRIM = 400 -- studs past the box's sides that are the day's too (client Career/Session's BRAWL_BRIM)
 local function zoneOf(p: Vector3): (string?, string?)
 	if p == cacheP then
 		return cacheZ, cacheOut
 	end
 	local z: string? = nil
 	local out: string? = nil
-	if p.X > REGION.x0 and p.X < REGION.x1 and p.Z > REGION.z0 and p.Z < REGION.z1 and p.Y < 400 then
+	-- (By day the box has no lid and a brim: a fighter flies to 500 studs, a camera behind someone
+	-- at the ground's edge hangs out past it, and the day's sky is over all of that, Career/Session's
+	-- brawlDay. At night over 400, or past the sides, is no area, as it always was.)
+	local top = if day then math.huge else 400
+	local brim = if day then DAY_BRIM else 0
+	if
+		p.X > REGION.x0 - brim
+		and p.X < REGION.x1 + brim
+		and p.Z > REGION.z0 - brim
+		and p.Z < REGION.z1 + brim
+		and p.Y < top
+	then
 		out = "Woods"
 		if base and inRect(base :: Rect, p) then
 			out = "Street"
@@ -284,17 +301,55 @@ local function underOneSky(street: { [string]: any }, woods: { [string]: any }):
 	return g
 end
 
+-- A day brawl's town (Shared's BRAWL_DAY; 2026-12-16, the owner: "also in brawl mode, players
+-- should be able to fight in night or day time, right now it's night by default"). The sun and
+-- the sky are client Career/Session's (its BRAWL_SKY, held as base camp's morning is, and the
+-- fields past the town's edge); this is the colour and the air under them, in place of STREET,
+-- WOODS and DAWN for as long as GameState BrawlDay is set: no night tint, the place's own heavy
+-- contrast eased, the colours richer than the night's, the picture a little brighter (the town's
+-- grass and roads are dark ones, made for the night), shade that isn't black, clear air from one
+-- end of the town to the other and from high over it, with a pale haze only far off over the
+-- fields, no glow round you, no ground mist, no far blur to speak of. Set by the picture at
+-- Quality Level 21: from the street, and from 150, 300 and 400 studs up.
+local DAY = {
+	tint = Color3.new(1, 0.985, 0.95),
+	saturation = 0.32,
+	contrast = 0.04,
+	brightness = 0,
+	density = -0.3,
+	haze = -1.2,
+	fog = Color3.new(0.78, 0.8, 0.84),
+	decay = Color3.new(0.4, 0.47, 0.62),
+	ambient = 7,
+	outdoor = Vector3.new(6.6, 6.1, 5),
+	exposure = 0.42,
+	bloom = 0.35,
+	dof = 0.02,
+	fogRate = 0,
+	dustRate = 0,
+	eyes = 0,
+	baseContrast = 0.6,
+}
+-- Indoors by day: the same picture (nothing of the outside moves as you step through a door:
+-- INDOOR_OWN_LIGHT's rule), with motes in whatever light there is.
+local DAY_DUST = 6
+
 local dawnK = -1
 local function register()
 	local k = math.max(dawnK, 0)
-	local street = lerpGrade(STREET, DAWN, k)
-	local woods = underOneSky(street, lerpGrade(WOODS, DAWN, k * 0.8))
+	local street = if day then DAY else lerpGrade(STREET, DAWN, k)
+	local woods = if day then DAY else underOneSky(street, lerpGrade(WOODS, DAWN, k * 0.8))
+	local room: { [string]: any }? = nil
+	if day then
+		room = table.clone(DAY)
+		room.dustRate = DAY_DUST
+	end
 	Areas.register({
 		name = "CareerStreet",
 		contains = function(p: Vector3): boolean
 			return zoneOf(p) == "Street"
 		end,
-		woods = 0.55,
+		woods = if day then 0 else 0.55, -- (the crickets: none by day)
 		reverb = Enum.ReverbType.Plain,
 		priority = 2,
 		grade = street,
@@ -304,7 +359,7 @@ local function register()
 		contains = function(p: Vector3): boolean
 			return zoneOf(p) == "Woods"
 		end,
-		woods = 1,
+		woods = if day then 0 else 1,
 		reverb = Enum.ReverbType.Forest,
 		priority = 2,
 		grade = woods,
@@ -317,10 +372,10 @@ local function register()
 				local z, out = zoneOf(p)
 				return z == "Indoor" and out == outside
 			end,
-			woods = 0.12,
+			woods = if day then 0 else 0.12,
 			reverb = Enum.ReverbType.LivingRoom,
 			priority = 5,
-			grade = indoors(if outside == "Street" then street else woods),
+			grade = room or indoors(if outside == "Street" then street else woods),
 		})
 	end
 end
@@ -329,12 +384,15 @@ end
 local function updateDawn()
 	local clock = tonumber(gs:GetAttribute("CareerClock"))
 	local k = 0
-	if clock and clock < 720 and gs:GetAttribute("CareerPhase") ~= "Base" then
+	-- (A day brawl: no dawn. Its job clock still runs 11 PM to 7 AM; the grade is DAY throughout.)
+	local sunUp = gs:GetAttribute("BrawlDay") == true
+	if clock and clock < 720 and gs:GetAttribute("CareerPhase") ~= "Base" and not sunUp then
 		k = math.clamp((clock - 330) / 90, 0, 1)
 	end
 	k = math.floor(k * 20 + 0.5) / 20 -- (re-register only in steps)
-	if k ~= dawnK then
-		dawnK = k
+	if k ~= dawnK or sunUp ~= day then
+		dawnK, day = k, sunUp
+		cacheP = nil -- (zoneOf's lid is the day's)
 		register()
 	end
 end
@@ -381,7 +439,9 @@ local function skyStep(dt: number)
 	if career and phase == "Return" and skyFrom then
 		return
 	end
-	local heist = phase == "Heist" and career
+	-- (Not in a day brawl: its sky is held by Career/Session from start to end, and two hands on
+	-- Lighting.ClockTime would pull against each other.)
+	local heist = phase == "Heist" and career and gs:GetAttribute("BrawlDay") ~= true
 	skyGoal = if heist and clock and clock < 720 then math.clamp((clock - SKY_FROM) / (SKY_TO - SKY_FROM), 0, 1) else 0
 	local from = skyFrom
 	if not heist or (skyGoal <= 0 and skyK < 0.01) then
@@ -502,7 +562,7 @@ end
 type Bed = { sound: Sound?, cur: number, want: (z: string?) -> number }
 local beds: { Bed } = {}
 local lampD = math.huge
-local dayCamp = false -- (at base camp by day: the camera's in the base rect, no heist on)
+local dayCamp = false -- (at base camp by day: the camera's in the base rect, no heist on; or anywhere in a day brawl)
 
 local function bed(name: string, speed: number, want: (z: string?) -> number)
 	local s = Audio.loop(name, { Volume = 0, PlaybackSpeed = speed })
@@ -534,7 +594,7 @@ local nextDog, nextOwl, nextFlicker, nextLamp, nextUnsteady = 0, 0, 0, 0, 0
 
 -- The unsteady lamps within earshot-and-sight: a stutter every 2–6 s, a dim, wrong glow between.
 local function unsteady(t: number, p: Vector3)
-	if t < nextUnsteady then
+	if t < nextUnsteady or day then -- (a day brawl: the lamps are out)
 		return
 	end
 	nextUnsteady = t + rand(2, 6)
@@ -704,6 +764,9 @@ function World.init(ctx)
 		end
 	end)
 	RunService.RenderStepped:Connect(skyStep)
+	-- (A day brawl's grade at once, on and off: both happen under a black screen, and the sky,
+	-- Career/Session's, turns the same frame.)
+	gs:GetAttributeChangedSignal("BrawlDay"):Connect(updateDawn)
 	RunService.Heartbeat:Connect(function(dt)
 		local t = os.clock()
 		local p = camPos()
@@ -714,6 +777,7 @@ function World.init(ctx)
 				and base ~= nil
 				and inRect(base :: Rect, p)
 				and gs:GetAttribute("CareerPhase") ~= "Heist"
+			dayCamp = dayCamp or (day and z ~= nil)
 			if z == "Street" then
 				local _, d = nearestLamp(p)
 				lampD = d

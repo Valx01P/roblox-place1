@@ -37,7 +37,8 @@
 --   • The score: player attributes BrawlKills and BrawlDeaths (BrawlBackAt: the server time you're
 --     back, while you're down; BrawlSafe: protected), GameState BrawlTarget. Client Career/Brawl
 --     draws the board. A fighter's body carries the HpBar tag and attribute (client HealthBars).
---   • The end: a fighter at the count (ctx.brawlOver: Session's truck home), or 7 AM.
+--   • The end: a fighter at the count (ctx.brawlOver: Session's truck home), or 7 AM (a day
+--     brawl's 7 PM: the same hour of the job's clock).
 --     Brawl.verdict is the fade's line. clear() takes everything above off again.
 --   • The count (the owner: "also in the brawl mode, you should be able to choose best of how
 --     many wins"): a free-for-all on kills, so what's chosen is the kills it goes to, one of
@@ -47,6 +48,14 @@
 --     for the session, saved nowhere. GameState BrawlTarget is the count, for the card and the
 --     scoreboard; BrawlHost the UserId of whoever may change it (the party's host, Round.host;
 --     with them gone, the first of the session).
+--   • The time of day (Shared's BRAWL_DAY; 2026-12-16, the owner: "also in brawl mode, players
+--     should be able to fight in night or day time, right now it's night by default"): the
+--     host's other pick on the card, Night or Day (Shared.Brawl.Times; "Drive" { career =
+--     "BrawlTime", time }, and the one that comes with the start: Brawl.chooseTime), by the
+--     count's rules; anything else is Night. GameState BrawlTime is the pick, for the card;
+--     BrawlDay is true while a day brawl runs (set at its start, under the fade out, and gone at
+--     its clear, under the fade home): the clients' sky, grade and clock go by it (client
+--     Career/Session and Career/World). Here, `daylight` puts the town's lamps out and back.
 --   • What a brawl passes over elsewhere, each by one line that asks Game.Brawl or reads GameState's
 --     CareerBrawl: a blow that knocks a crew member flat (Items' victimInFront, Tools' playerInFront,
 --     Packs, Scooter) and the pranks (Trolls.use), the police (Cops.dispatch / alert / alarm), a
@@ -111,6 +120,8 @@ local usedAt: { [number]: number } = {}
 local ticking: RBXScriptConnection? = nil
 local rng = Random.new()
 local goal: number = B.Kills or 10 -- the kills this match goes to (the count: `choose`)
+local day = false -- the host's other pick: this session's brawls are by day (`chooseTime`)
+local sunny = false -- this match is by day (`day` as it stood at its start; GameState BrawlDay)
 local hooked = false
 
 -- Helpers --------------------------------------------------------------------------------------------
@@ -941,6 +952,7 @@ local function tell()
 	local h = host()
 	gs:SetAttribute("BrawlTarget", goal)
 	gs:SetAttribute("BrawlHost", if h then h.UserId else 0)
+	gs:SetAttribute("BrawlTime", if not B.Times then nil elseif day then "Day" else "Night")
 end
 
 -- The host's pick: `n` if the card offers it, Shared.Brawl.Kills if it doesn't. False (and
@@ -953,6 +965,85 @@ function Brawl.choose(player: Player, n: any): boolean
 	goal = if typeof(n) == "number" and table.find(B.Targets, n) then n else B.Kills
 	tell()
 	return true
+end
+
+-- The time of day ------------------------------------------------------------------------------------
+-- (Shared's BRAWL_DAY. With it off B.Times is nil: `day` stays false and nothing below runs.)
+
+-- The host's other pick: by day if `t` is "Day" and the card offers it, by night for anything
+-- else. False (and nothing changed) by `choose`'s rules: it isn't theirs to make, there's nothing
+-- to pick, or a match is on (or on its way out there: GameState CareerBrawl).
+function Brawl.chooseTime(player: Player, t: any): boolean
+	if on or gs:GetAttribute("CareerBrawl") == true or not B.Times or host() ~= player then
+		tell()
+		return false
+	end
+	day = t == "Day" and table.find(B.Times, "Day") ~= nil
+	tell()
+	return true
+end
+
+-- By day: this match, while one's on; the host's pick for the next, otherwise.
+function Brawl.day(): boolean
+	return if on then sunny else day
+end
+
+-- A lamp's glass that isn't the part its Light is on: a street lamp's and a park lamp's ("Lens"),
+-- a house's flood ("FloodLens"), its string of bulbs ("Bulb": one Light for the five), the globe
+-- on a gate's pier ("PierLamp"), a shop's sign and the gas station's price board ("LightBox").
+local LENSES = { Lens = true, FloodLens = true, Bulb = true, PierLamp = true, LightBox = true }
+local UNLIT = Color3.fromRGB(196, 194, 186) -- a lamp's glass with nothing on behind it, in the sun
+local NOT_TOWN = { BaseCamp = true, Heist = true, CareerLoot = true } -- (under the root: Career/init's SKIP_COUNT)
+-- What `daylight` put out, as it was: { a Light, its Enabled } or { a part, its Material, its Color }.
+local dimmed: { { any } } = {}
+
+-- A day brawl's town: every lamp out of doors is out (the street lamps and the park's, porch
+-- lamps, floods, the shops' wall packs and posts, a gate's, the fountain's), and the glass that
+-- glowed for it is plain glass. Not a fire's (tag FlameLight), and not a room's own
+-- (RoomLights.owned: a building's rooms are lit or dark as its kind has them, and their switches
+-- work). `false`: every one of them exactly as it was. Run at a day brawl's start and at every
+-- clear, and Brawl is the last of Career's PARTS: Demolish, Ram and RoomLights have put their own
+-- back first (a lamp knocked down in a day brawl was saved by them as it stood, out), so what's
+-- put back here is the last word.
+local function daylight(yes: boolean)
+	for _, was in dimmed do
+		local inst = was[1]
+		if inst:IsA("Light") then
+			inst.Enabled = was[2]
+		else
+			inst.Material, inst.Color = was[2], was[3]
+		end
+	end
+	table.clear(dimmed)
+	local root = ctx and ctx.root
+	if not yes or typeof(root) ~= "Instance" then
+		return
+	end
+	local rooms = sibling("RoomLights")
+	local owned: { [Instance]: boolean } = if rooms and typeof(rooms.owned) == "function" then rooms.owned() else {}
+	local function dull(p: Instance?)
+		if p and p:IsA("BasePart") and p.Material == Enum.Material.Neon and not owned[p] then
+			table.insert(dimmed, { p, p.Material, p.Color })
+			p.Material = Enum.Material.SmoothPlastic
+			p.Color = p.Color:Lerp(UNLIT, 0.75)
+		end
+	end
+	for _, child in root:GetChildren() do
+		if NOT_TOWN[child.Name] then
+			continue
+		end
+		for _, d in child:GetDescendants() do
+			if d:IsA("Light") then
+				if d.Enabled and not owned[d] and not CollectionService:HasTag(d, "FlameLight") then
+					table.insert(dimmed, { d, true })
+					d.Enabled = false
+					dull(d.Parent)
+				end
+			elseif LENSES[d.Name] then
+				dull(d)
+			end
+		end
+	end
 end
 
 -- The part's hooks ----------------------------------------------------------------------------------
@@ -985,6 +1076,11 @@ function Brawl.start(out: any?)
 		map = out
 	end
 	on, over = true, false
+	sunny = day and B.Times ~= nil
+	if sunny then
+		gs:SetAttribute("BrawlDay", true)
+		daylight(true)
+	end
 	table.clear(usedAt)
 	spots = scout(map)
 	tell()
@@ -1039,7 +1135,7 @@ end
 function Brawl.verdict(why: string?): string
 	local list = ranked()
 	local first, second = list[1], list[2]
-	local lead = if why == "dawn" then "7:00 AM. " else ""
+	local lead = if why ~= "dawn" then "" elseif sunny then "7:00 PM. " else "7:00 AM. "
 	local function kills(n: number): string
 		return string.format("%d %s", n, if n == 1 then "kill" else "kills")
 	end
@@ -1064,6 +1160,9 @@ function Brawl.clear()
 		ticking = nil
 	end
 	on, over = false, false
+	sunny = false
+	daylight(false)
+	gs:SetAttribute("BrawlDay", nil)
 	local list = {}
 	for _, f in fighters do
 		table.insert(list, f)
@@ -1082,6 +1181,7 @@ end
 function Brawl.reset(_difficulty: any?)
 	Brawl.clear()
 	goal = B.Kills -- (a new session: the count it starts at)
+	day = false -- (...and by night)
 	tell()
 end
 
@@ -1089,6 +1189,9 @@ end
 function Brawl.onRequest(player: Player, value: { [string]: any }): boolean
 	if value.career == "BrawlTarget" then
 		Brawl.choose(player, value.n)
+		return true
+	elseif value.career == "BrawlTime" then
+		Brawl.chooseTime(player, value.time)
 		return true
 	end
 	return false
@@ -1217,8 +1320,11 @@ end
 --   score <n>             your kills set to n
 --   target [n]            the count: as the host's arrow on the card would ask for `n` (Brawl.choose),
 --                         then the count as it stands and whose it is to change
---   press <less|more|start>  the card's own arrows and its button, pressed on your client (client
---                         Career/Session's boardKeys: the request goes out as a click's does)
+--   time [night|day]      the time of day: as the host's arrow on the card would ask for it
+--                         (Brawl.chooseTime), then the pick as it stands, whether this match is by
+--                         day, and how many lamps and lenses `daylight` has out
+--   press <less|more|night|day|start>  the card's own arrows and its button, pressed on your client
+--                         (client Career/Session's boardKeys: the request goes out as a click's does)
 --   kit                   the loan: how many attributes it holds for you, what a save would write
 --                         now (Data.record) and the kit on you
 function Brawl.debug(d: { [string]: any })
@@ -1258,6 +1364,8 @@ function Brawl.debug(d: { [string]: any })
 				On = on,
 				Over = over,
 				Target = goal,
+				Time = gs:GetAttribute("BrawlTime"),
+				Day = sunny,
 				Host = gs:GetAttribute("BrawlHost"),
 				Spots = #spots,
 				Fighters = list,
@@ -1413,6 +1521,18 @@ function Brawl.debug(d: { [string]: any })
 				tostring(gs:GetAttribute("BrawlHost")),
 				if took == nil then "" elseif took then " · taken" else " · refused"
 			)
+		elseif cmd == "time" then
+			local took = if a ~= nil
+				then Brawl.chooseTime(player, if string.lower(a) == "day" then "Day" else "Night")
+				else nil
+			return string.format(
+				"time %s · this match by day: %s · %d lamps and lenses out · host %s%s",
+				if day then "Day" else "Night",
+				tostring(sunny),
+				#dimmed,
+				tostring(gs:GetAttribute("BrawlHost")),
+				if took == nil then "" elseif took then " · taken" else " · refused"
+			)
 		elseif cmd == "press" then
 			Net.Event:FireClient(player, "CareerJobsKey", a)
 			return "press " .. tostring(a)
@@ -1452,7 +1572,7 @@ function Brawl.debug(d: { [string]: any })
 				Items = table.concat(hands, ","),
 			}
 		end
-		return "brawl start|end|state|spots|standin [near|far|off]|face|use <Item> [head]|hit <Weapon>|blast <Key> [studs]|hurt <n>|score <n>|kit"
+		return "brawl start|end|state|spots|standin [near|far|off]|face|use <Item> [head]|hit <Weapon>|blast <Key> [studs]|hurt <n>|score <n>|target [n]|time [night|day]|press <key>|kit"
 	end
 end
 

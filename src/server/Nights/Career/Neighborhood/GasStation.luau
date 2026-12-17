@@ -326,7 +326,8 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				math.min(z0, z1),
 				math.max(z0, z1),
 				Color3.fromRGB(236, 238, 240),
-				M.Neon
+				M.Neon,
+				{ Name = "LightBox" } -- (Brawl's daylight: off in a day brawl)
 			)
 			for _, y in { 10.7, 11.9, 13.1 } do
 				local a, c = sz + s * 0.44, sz + s * 0.47

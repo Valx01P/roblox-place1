@@ -445,7 +445,9 @@ local function startHeist(id: string)
 	-- (The town brawl: the same trip, and GameState's CareerBrawl from here to the fade home.)
 	S.brawl = Shared.Brawl ~= nil and mods.Brawl ~= nil and info.brawl == true
 	gs:SetAttribute("CareerBrawl", if S.brawl then true else nil)
-	fade(hold, string.upper(info.name), clockText(START), "CareerTruckIdle")
+	-- (A day brawl, Shared's BRAWL_DAY: the job's clock runs as ever and is shown twelve hours on.)
+	local shown = if S.brawl and call("Brawl", "day") == true then START + Shared.Brawl.DayShift else START
+	fade(hold, string.upper(info.name), clockText(shown), "CareerTruckIdle")
 	sfx("CareerTruckStart", B.truck.PrimaryPart, { Volume = 0.8 })
 	Base.setDoor(false, true)
 	task.wait(FADE_IN + 0.1)
@@ -518,7 +520,10 @@ local function startHeist(id: string)
 	gs:SetAttribute("CareerEndMenu", if END_EARLY and END_MENU then true else nil)
 	if S.brawl then
 		Game.Nights.setMarkers(nil)
-		Game.Nights.setGoal(string.format("Town brawl: first to %d, or 7 AM", Shared.Brawl.Kills))
+		-- (The count as the host left it, and the hour it ends at as the clock shows it: a day brawl's is PM.)
+		local count = tonumber(gs:GetAttribute("BrawlTarget")) or Shared.Brawl.Kills
+		local ends = if gs:GetAttribute("BrawlDay") == true then "7 PM" else "7 AM"
+		Game.Nights.setGoal(string.format("Town brawl: first to %d, or %s", count, ends))
 		return
 	end
 	if END_EARLY then
@@ -852,7 +857,8 @@ local function townBusy(): boolean
 end
 
 -- `target`: a brawl's count, when it comes with the start (the host's only: Brawl.choose).
-local function pick(player: Player, id: any, target: any?)
+-- `time`: its time of day, the same way (Shared's BRAWL_DAY: Brawl.chooseTime).
+local function pick(player: Player, id: any, target: any?, time: any?)
 	if S.phase ~= "Base" or S.departing or townBusy() or not Game.Survivors.isAlive(player) then
 		return
 	end
@@ -862,6 +868,9 @@ local function pick(player: Player, id: any, target: any?)
 	end
 	if info.brawl and target ~= nil then
 		call("Brawl", "choose", player, target)
+	end
+	if info.brawl and time ~= nil then
+		call("Brawl", "chooseTime", player, time)
 	end
 	S.departing = true
 	S.heist = info.id
@@ -1070,7 +1079,7 @@ end
 -- OFF), LogOff (off the shop computer). True if it was one of these.
 function Session.onRequest(player: Player, value: { [string]: any }): boolean
 	if value.career == "Pick" then
-		pick(player, value.id, value.target)
+		pick(player, value.id, value.target, value.time)
 		return true
 	elseif value.career == "EndNight" then
 		endEarly(player, value.menu == true)

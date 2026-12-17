@@ -312,7 +312,8 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		BZ0 - 1.3,
 		BZ0 - 1.0,
 		Color3.fromRGB(226, 232, 240),
-		M.Neon
+		M.Neon,
+		{ Name = "LightBox" } -- (Brawl's daylight: off in a day brawl)
 	)
 	Kit.dbox(b, shell, BX0 - IN, BX1 + IN, canopyY + 0.55, canopyY + 0.7, BZ0 - 1.05, BZ0 - 0.95, K.Cold, M.Neon)
 	for _, x in { -14, 14 } do

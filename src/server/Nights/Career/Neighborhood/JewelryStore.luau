@@ -343,7 +343,21 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		M.Metal
 	)
 	-- The light box (no lettering): a warm glowing panel and a thin gilt strip.
-	Kit.dbox(b, shell, -9, 9, canopyY + 0.9, canopyY + 2.6, BZ0 - 1.3, BZ0 - 1.0, Color3.fromRGB(246, 236, 214), M.Neon)
+	Kit.dbox(
+		b,
+		shell,
+		-9,
+		9,
+		canopyY + 0.9,
+		canopyY + 2.6,
+		BZ0 - 1.3,
+		BZ0 - 1.0,
+		Color3.fromRGB(246, 236, 214),
+		M.Neon,
+		{
+			Name = "LightBox", -- (Brawl's daylight: off in a day brawl)
+		}
+	)
 	Kit.dbox(b, shell, BX0 - IN, BX1 + IN, canopyY + 0.55, canopyY + 0.7, BZ0 - 1.05, BZ0 - 0.95, GOLD, M.Metal)
 	for _, x in { -12, 12 } do
 		Kit.spot(b, shell, Vector3.new(x, canopyY - 0.1, BZ0 - 2.4), Vector3.new(x, 0, BZ0 - 4), 22, 120, 1.2, {
