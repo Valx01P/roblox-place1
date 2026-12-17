@@ -210,7 +210,12 @@ Money:
   new weapon's damage is still sized against the old 100).
   It has guns of its own (2026-12-16: "really fun brawl mode only weapons, infinite ammo of
   course like the rest", "high fire rate, and spread", "visually spectacular"): lent while a
-  brawl is on, never sold or saved. The host picks the time of day and the weather for it on
+  brawl is on, never sold or saved. A hand-held brawl weapon reaches across the whole town
+  and fires fast (2026-12-17: "i'd also prefer faster fire rate on all of them, and stupid
+  long range, like whole map range", "all these brawl weapons have basically map level
+  range"); a weapon that charges loses its charge when the button is let go. Your own shots
+  are drawn from your own gun (2026-12-17: "sometimes my shots come from a position i just
+  left, which looks buggy"). The host picks the time of day and the weather for it on
   the card (2026-12-17: "a night time rainy hurricane battle for instance"; `BRAWL_WEATHER`,
   numbers in `src/shared/BrawlWeather.luau`): weather is looks and sound, and only a
   hurricane's wind moves anybody, a little, while flying (`WIND_PUSH`). Fighters are also
@@ -258,6 +263,11 @@ Limits on content:
 2. Run the four checks there (`CLAUDE.md`).
 3. Check the feature live in the lead's own test window, then read the console for errors.
    An agent's report is not a check.
+   Two branches that merge without a conflict can still break each other: read each one's
+   change to a file both touched side by side (2026-12-17: one branch put off the drawing
+   of your own shots to later in the frame, the other marked whose shot was being drawn by
+   a word sent just before it; git merged them cleanly and a clone's shot would have been
+   drawn as your own).
 4. Fast-forward `master`, append the bullets to `docs/CAREER.md`, update this file if a
    preference or technique changed, and push.
 5. `git cherry master <branch>` shows only `-`: remove the agent's worktree and branch.
@@ -316,7 +326,12 @@ Limits on content:
   of a brawl). To see the card itself, stand inside the truck facing the `JobBoard` part and
   hold the real E for 0.9 seconds. `night career weather` works the weather: `state`,
   `pick <weather>`, `force <time> <weather>` in a running brawl, `strike [studs]`,
-  `wind <degrees>`, `tune <path> <value>`, `list`.
+  `wind <degrees>`, `tune <path> <value>`, `list`. The brawl's guns: `night career
+  brawlguns` (`reach`, `gap [reset]`, `"fire <id> [seconds] [far] [tight]"`, `laser`,
+  `spiral`, `"giant [now]"`, `cost`) and `night career weird` (`numbers`,
+  `"fire <id> [at|ground|sky] [times]"`, `"plasma field"`, `clear`); both fire at the
+  nearest stand-in whatever is in hand, so a look judged from one of those has the wrong
+  gun in it: for a look, take the gun's square and hold the real button.
 - A hotbar square pressed while its thing is in hand puts it away: read `Equipped` before the
   click. Q turns the page; the page count grows with what is lent.
 - The Workspace is a Model: a walk up `FindFirstAncestorWhichIsA("Model")` ends there, and

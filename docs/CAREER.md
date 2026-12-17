@@ -8337,3 +8337,130 @@ switch.
     ear, a gamepad or touch, a slow machine with several rings out, a live server. The guns
     still being made on other branches are not wired to it yet.
     `BRAWL_CLONES = false`: no square, no clones.
+- **2026-12-17. The brawl's own guns: bigger napalm, three lasers, the whole town's reach,
+  shots from your own gun.** An agent's work on the branch `guns`, six commits, a switch
+  each, checked again by the lead. The switches are in `src/shared/CareerBrawlGuns.luau`
+  but `OWN_SHOT_ORIGIN`, which is in `src/client/Gun.luau`. The turrets are untouched ("nah,
+  turrets are fine as is").
+  - `NAPALM_MG_BLASTS`. The owner: "also the napalm minigun should shoot out blasts the size
+    of the regular napalm gun, it's basically a full auto napalm". Every round bursts 5 studs
+    round and leaves a fire 3.5 round, as the launcher's glob does; a fighter's fires are
+    capped (8 seconds each, 10 at once).
+  - `BRAWL_SUPER_LASER` (S-LASER). The owner: "another cool weapon would be the super laser
+    only for brawl mode, that shots just one huge continous laser blast while you hold your
+    click". One beam while the button is held, through fighters and wire, not walls.
+  - `BRAWL_GUN_REACH`, `BRAWL_GUN_RATE`. The owner: "i'd also prefer faster fire rate on all
+    of them, and stupid long range, like whole map range". Every hand-held brawl gun reaches
+    2096 studs, the town corner to corner, and fires at 0.6 of its old gap with 0.6 of its
+    old damage a hit: the same damage a second on a still target, more shots in the air.
+    Shells and orbs fly faster to cross it. Spread is as it was, so a cone thins with
+    distance.
+  - `OWN_SHOT_ORIGIN`. The owner: "something else that's also been annoying me, is when im
+    flying super fast, sometimes my shots come from a position i just left, which looks
+    buggy". A shot was drawn from where the server had your head, 30 to 60 studs behind you
+    at a broom's speed. Your own shots are now drawn from your own gun as it is held in that
+    frame. Who is hit is decided as before, by the server from where it has you.
+  - `BRAWL_SPIRAL_LASER` (SPIRAL). The owner: "also a spiral laser minigun would be useful,
+    like it rotates rapidly and shoots large spiraling laser beams, again all these brawl
+    weapons have basically map level range". Three gold beams twisting round the aim, turning
+    three times a second, hurting within about 7 studs of the line.
+  - `BRAWL_GIANT_LASER` (GIANT). The owner: "another cool weapon would be like a super
+    gigantic laser, that you have to charge for 5 seconds and it releases a huge massive
+    width / area lasers, and it can also destroy buidlings and whatever". Hold for 5 seconds
+    (a bar, a growing glow, a rising whine) and it fires by itself: one beam 30 studs across
+    and the town long, for a second, through walls, 200 on its line down to 100 at its edge.
+    It wrecks what it crosses by the game's own ways: buildings (the demolition's blasts),
+    street lamps and the like, hedges, cars and fuel pumps. Not trees, the ground, or
+    anything the demolition never moves. Letting go, changing weapon or going down loses
+    the charge. 3 seconds before the next charge.
+  - Seen by the lead on the merged tree, a tester alone, a target with the brawl's 300
+    health: S-LASER 300 to 232 in 2 seconds, SPIRAL 232 to 176 in 2 seconds, the napalm
+    minigun 176 to down in 2 seconds. GIANT by the real button held: "CHARGING 67%" with the
+    gun glowing, then "COOLING"; fired by the debug command it caught two targets on its
+    line, "196" and "194". SPIRAL by the real button: the twist and its flare. Third person,
+    three real clicks with the pistol: "Pistol: 3 drawn · from the muzzle 0.0 studs". Console
+    clean.
+  - The agent's own run, not repeated by the lead: hits at 1408 studs with every gun; the gap
+    between a drawn shot and the gun at 210 studs/s, about 50 studs before and 0 after, for
+    nine guns; the giant through a row of five houses, across hedges, cars and pumps; a
+    charge lost each of the three ways; the four newer switches off.
+  - Known and left: the giant through five houses took the test window's frame from 24 to
+    26 ms up to 35 to 46 ms for about 3.5 seconds (the debris; `Wreck.Air`, `Cap` and `Step`
+    on its row). What it wrecks stays wrecked until the town is next built. Your own giant
+    beam fills your view for its second. A flying target takes more from the flak cannon and
+    the seeker than before (their rounds are faster). The older brawl guns' hint lines still
+    give their old range.
+  - Not tried: a second real player, by ear, several giants at once, a rival's turret or the
+    helicopter in a giant's beam, a gamepad or touch, a live server.
+- **2026-12-17. Thirteen weird brawl guns (`BRAWL_WEIRD_GUNS`).** An agent's work on the
+  branch `weird`, nine commits, checked again by the lead. One switch, in
+  `src/shared/CareerBrawlWeird.luau`; any one gun is left out by adding its id to
+  `LEAVE_OUT` in the same file. Lent only while a brawl is on, endless, never sold or saved.
+  The server decides every hit by its own sums; nothing of yours hurts you.
+  - The owner: "maybe also some guns in brawl mode that are weird, maybe they have curved
+    shoots that curve towards the enemy, or they can richotchet off the ground", "a gun where
+    you can shoot multiple high speed energy balls and then you can explode them on command
+    mid air", "circular energy discs that deal devasting damage and are huge", "it leaves a
+    trail mid air that persists for 1 minute", "shoot directly at the ground and it reflects
+    upward as a wide spread into a ton of bullets", "multiple energy beams in all directions
+    that try and go towards the player". SWERVE (rounds that bend to a rival), RICOCHET (a
+    laser of three bounces), POPPER (orbs set off with R-click or R), DISCS (16 studs across,
+    through every fighter), TRAIL (a line that hangs a minute and burns), GEYSER (a bolt that
+    bursts into 40 rounds off the surface), SWARM (8 beams out, then after a rival).
+  - The owner: "a gun that it shoots a massive ball of energy in the air and it persists for
+    5 seconds until it automatically blows up, this would be fun for players using these
+    multiple weapons in fast switching". FUSE. Changing weapon is instant and cancels nothing
+    that is out.
+  - The owner: "giant laser donuts like Os, so in theory a player could fly thru them to
+    dodge it", "like a giant oscilatting donut laser". RINGS: the radius swings 15 to 25
+    studs each second; the hole is safe.
+  - The owner: "a floating laser bomb, that is like a cube and shoots a laser from every side
+    and you drop as many of them as you want, and then you can activate them or something and
+    they start spinning". CUBES: up to 12, six beams of 180 studs each, set spinning with
+    R-click or R for 12 seconds.
+  - The owner: "some energy laser gun that shoots triangles rapidly and as they get further
+    in distance they expand, these do not oscillate, you can in theory also go thru them,
+    given they are big enough, so they have a triangle hole in them, they grow slowly in
+    distance though, since they can cover so much, they are purpleish". TRIANGLES: corners 3
+    studs out at the gun and 0.03 more a stud flown (87 at the far side of town); too small
+    to pass at 60 studs, passable by 200.
+  - The owner: "an automatic homing rocket launcher for middair, obviously, it can be dodged
+    though, but if a player isnt moving in middair, that's an easy target in theory". HOMING:
+    locks at launch on the rival nearest the aim (one in the air first), turns 120 degrees a
+    second with 50 degrees to spend, never picks another. The agent's trials: hovering, 20 of
+    20 hit at 300 studs; crossing at 105 studs/s, 26 of 27; at 150, 7 of 27; at 210, 2 of 27.
+  - The owner: "another 5 sec charge and it shoots a giant plasma bomb into the sky that
+    hoves for a second that explodes and releases dozens of smaller plasma bombs and
+    explosions middair, basically covering a huge area of the sky for a minute". CLUSTER:
+    hold 5 seconds, the ball climbs to 90 studs or more over the ground, hovers a second and
+    bursts into 64 small bombs across 130 studs of sky that trip near a rival and go off in a
+    wave every 4 seconds for a minute. 15 seconds before the next; three fields a fighter.
+  - Everything that flies crosses the town (2,900 studs); what hangs (the fuse orb, a cube,
+    the plasma ball) is sent on to beside the first rival near the aim.
+  - Seen by the lead on the merged tree: all thirteen on the brawl's hotbar (six pages now),
+    with S-LASER, SPIRAL and GIANT. Six shots each at a target: SWERVE 300 to 270, RICOCHET
+    270 to 222, DISCS 222 to down, HOMING 300 to 120; kills counted. A plasma field "burst
+    100 studs over" the target with "64 small bombs · 15 waves". At base camp after: three
+    pages again, no brawl gear on me, nothing left in the map. Console clean.
+  - The agent's own run, not repeated by the lead: each gun's trials (the popper and the
+    cubes set off by the real R key and right-click, holes and bars of rings and triangles
+    at both sizes, the trail's minute, hits at 2,800 studs), frame times with four shooters a
+    gun, one gun left out.
+  - Known and left: every damage number is sized against 100 health, as the standing rule
+    has it, so against the brawl's 300 they take three times the hits. The purples and reds
+    of sixteen brawl weapons sit close to each other. R is the turrets' take-back with a
+    turret square in hand and the set-off with POPPER or CUBES in hand. With five or more on
+    the brawl's board the key list, two rows longer now, stands beside the board, not under
+    it.
+  - Not tried: a second real player, a gamepad's LT or the touch button for the set-off, by
+    ear, the rocket and the plasma bomb from a ride, a live server.
+    `BRAWL_WEIRD_GUNS = false`: none of them, no key row.
+- **2026-12-17. Where the clone ring met the guns.** Found by the lead in the merge, not by
+  either agent: with `OWN_SHOT_ORIGIN` a wearer's own client put off the drawing of every
+  shot marked as the wearer's to the frame's render step, by which time the server's word
+  that the clones were done had come in, so a clone's shot would have been drawn as the
+  wearer's own, from the wearer's gun. A put-off drawing now keeps whose shot it was
+  (`BrawlClones.later`, used by `Gun.late`). Seen: ring on, three real clicks, third person:
+  three shots drawn as mine and six clone shots fired. The ring's clones do not fire the
+  guns of these two branches yet (S-LASER, SPIRAL, GIANT and the thirteen weird ones):
+  each needs its one line.
