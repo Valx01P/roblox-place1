@@ -53,7 +53,10 @@ Screen and sound:
 - No text popups for small actions: "i dont want that text popup when i turn my gun flash light
   on or off, or any in general of that style". Nobody has text over their head: people speak.
 - Sounds that are loud or nag get cut (the helicopter and the rotor pack 50% quieter, the door
-  unlock, the cultists). A new sound starts modest.
+  unlock, the cultists, the chase music and the party's music by half on 2026-12-16). A new
+  sound starts modest.
+- First person shows your arms and what they hold, never your own chest or legs (2026-12-16):
+  "in first person we dont want to see our own body".
 - The police chase music can be switched off by each player: a chip in the bottom right corner
   (a click, or M), saved with their data (2026-12-15).
 
@@ -76,6 +79,9 @@ Play:
 - Up to 4 players a game. A car seats 4, the helicopter 2, a moped 2.
 - Controls stay simple: one key for one thing, "as long as it says e you're good to go", a door
   always opens from the inside.
+- Choosing is not dropping (2026-12-16): with the bag on the hotbar (B) a number key only marks
+  a square, and X, the drop key, takes the marked thing out. "when we ... select an item with
+  the 1-0, then it shouldnt drop them".
 - The lobby holds the flashlight and the bat only (2026-12-16): "no other loot in your
   inventory, like before you enter a game with friends". What a player owns is on them at
   base camp, and nothing is sold in the lobby.
@@ -112,9 +118,15 @@ Money:
   enough, otherwise it offers Robux. The Robux prices are 12, 24, 49, 99, 199 and 299
   (2026-12-16): "instead of making the most expensive items in the game cost 399, make them
   cost 299, and everything goes down a tier", "the lower prices encourage players to buy more".
-- Hearts are lives, and the truck's mode is the most anyone has: "max lives will only ever be
-  three, and that's on easy mode, medium 2, hard 1". Health is separate: it has its own bar on
-  the HUD and is what a player buys more of ("you can buy more hp").
+- Hearts are lives, and the truck's mode gives them, to everyone, again on every job
+  (2026-12-16): Easy 3, Medium 2, Hard 1. "you should have 3 hearts if on easy mode, each is a
+  life if you die", "the 3 hearts in easy mode is per rural town, not the entire game". Nobody
+  buys hearts.
+- Health is separate: it has its own bar on the HUD, is what a player buys more of ("you can
+  buy more hp"), and "slowly recovers when not in combat, perks can upgrade its recovery
+  speed" (2026-12-16): a bullet wound heals too, once the player has been let be.
+- A new player can afford a start (2026-12-16): the bat is $150 and the scooter $50, the $200
+  they begin with. "so they can buy a scooter and a bat".
 - Out of hearts, a player can pay to get back up, in cash or Robux; the fee doubles with each
   paid revive in a job.
 - Going down never empties the loot bag. At 7 AM the bags of players who are up come home with
@@ -257,6 +269,17 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   `night career scooter "press gas <s> shift <s> unshift <s> let"`.
 - `assets/CreatorStore.rbxm` is written only by Studio (`tools/studio/rbxm_export.py`); reading
   it with lune is fine.
+- Studio's bridge wants `screen_capture` told whose view it takes (2026-12-16): `studio.py
+  shot` sends the Client's and falls back to Edit's; `STUDIO_DM` names another.
+- A store order is taken only from the truck's computer. To buy in a test without the screen,
+  set the player attribute `AtComputer` from the Server, fire the store's own request from the
+  Client (`Remotes.Request:FireServer("Drive", { career = "Gear", id = "Scooter" })`), and
+  clear the attribute. Orders closer together than 0.4 s are dropped.
+- Item pictures (`assets/icons/<Id>.png`, 512x512, the object alone on near black) show in the
+  game only once uploaded as Images and listed in `Config.IconImages`. The upload goes through
+  the bridge's `open_cloud_invoke` from a folder the owner has approved (`get_permissions`
+  with the experience's id lists the scopes and the folders), and only with the owner's
+  go-ahead: an upload is permanent and is moderated.
 - Publishing an asset from Studio's scripts is not available, and Open Cloud calls through the
   bridge need scopes and an upload folder that only the owner can grant in Studio (Assistant
   Settings, MCP Permissions).

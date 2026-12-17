@@ -7455,3 +7455,66 @@ switch.
   made on (`thief-crew-simulator-cover-ideas`, with a README), not in this repo. Seen by the lead:
   every picture kept. Nothing was uploaded to Roblox: choosing and uploading is the owner's.
   How to take such pictures again is in `docs/WORKING.md` (Cover pictures).
+- **2026-12-16. After the first night with a friend: hearts, health, prices, sound, the bag's
+  keys, first person.** The owner, playing the published game with a friend, sent these while
+  playing. Each is a switch or a number; the lead tried each in its own test window as a
+  brand-new regular player on Easy.
+  - **Hearts are the truck's mode's, on every job.** "my friend, even tho we scheduled on easy
+    mode, wasn't able to revive after being downed for the night, he should have 3 revives",
+    "it says out of hearts for me, you should have 3 hearts if on easy mode, each is a life if
+    you die", "the 3 hearts in easy mode is per rural town, not the entire game".
+    `Economy.HEARTS_FROM_ONE` is now `false` (`src/shared/Economy.luau`; `LIVES_MODE_CAP` stays
+    on): Easy 3, Medium 2, Hard 1 for everyone, nothing bought. Second chance adds none, so it
+    is not sold (`unsold` on its row in `src/shared/Nights/Career.luau`: no row in the store,
+    and server `Upgrades.price` answers nil); a level a record holds stays in the record. Every
+    job starts with the mode's hearts again (server `Career/Session.startHeist`), as coming
+    home already gave them back. Seen: a new player on Easy has `Lives` 3 of 3; set to 1 at
+    base camp, the next job started at 3 of 3. `true` restores the 2026-12-15 rule.
+  - **A wound heals once you are let be.** "it'd be nice if player health slowly regenerated
+    if they're not in combat", "the player hp bar is separate and slowly recovers when not in
+    combat, perks can upgrade its recovery speed". Until now the first round through held
+    health at 35% until a medkit. `WOUND_HEALS` (server `Career/Wounds`): 10 s (`WOUND_REST`)
+    after the last round that reached them and the last health they lost, the hold comes off:
+    health climbs at the body's own 1% of max a second, the Recovery upgrade's rate on top
+    (server `Career/Body` reads the new player attribute `CareerHealing`), and at full the
+    wound is gone. Harm before then puts the hold back where the health stands. The downed
+    still bleed. Seen: held at 35 for 10 s, then 36, 38, 40 ... a point a second; 5 damage
+    while healing held it for 10 s more; at 100 `CareerWounded` cleared. `false`: as it was.
+  - **The scooter is $50.** "make it so a user can start with a scooter for 50 bucks, so they
+    can buy a scooter and a bat". `Economy`'s `GEAR.Scooter` 5000 → 50. Seen: a new player's
+    $200 bought the scooter and the bat ($150) through the store's own orders, $0 left.
+  - **The chase music and the party's music are half as loud.** "cut the party music and
+    police music by 50%". `MUSIC_VOL` 0.25 → 0.125 (client `Career/Heat`), `MUSIC_VOLUME` 1.1 →
+    0.55 (client `Career/People`). Not listened to: the numbers are what the sounds are played
+    at.
+  - **The bag's keys mark; X takes out.** "when we have the b to the bag, and we select an
+    item with the 1-0, then it shouldnt drop them, but if we press uhh, some key, it should
+    drop it, like some generic key". `KEYS_SELECT` (client `Career/BagBar`; `select` and
+    `markBadge` on a hotbar side, client `UI/Hotbar`): with the bag on the squares a key 1 to 0
+    marks its square (gold, "X DROP" in its corner; the key again unmarks it) and nothing
+    leaves the bag. X, the key that already drops the gear in your hands, takes the marked
+    thing out into your hands to be set down or thrown, and the mark stays for the next one.
+    A click or a tap on a square still takes it out at once, and a pad is as it was. Seen: 2
+    marked the purse, 8 of 8 still in the bag; X put it in the hands, 7 of 8, the mark on the
+    same square. `false`: a key takes its thing out at once, as it was.
+  - **First person: your chest and legs are not drawn.** "in first person we dont want to see
+    our own body". `FIRST_PERSON_BODY = "arms"` (client `Avatar`): on your own screen only
+    your arms and hands show, with what they hold, the rule a moped's saddle already had;
+    `"none"` hides the arms too (what you hold then floats), `"all"` is how it was. Seen: in
+    first person the torso, the legs and the feet read hidden and both arms shown, the
+    flashlight in the hand. Not looked at: a pack or armour worn on the body from first person.
+  - Judgement calls for the owner to overrule: the drop key is X; arms stay visible in first
+    person; a wound waits 10 s; Second chance is taken out of the store rather than refunded
+    (nobody's record is changed).
+- **2026-12-16. Pictures for Locksmith, Camera sense, Two wheels (and Spring heels).** The
+  owner: "we're missing the realistic images for locksmith, camera sense, and two wheels".
+  Those three upgrades, and Spring heels, have no entry in `Config.IconImages`, so their store
+  rows show the name. Four pictures in the look of the others (the object alone on near
+  black, 512x512) are in `assets/icons/`: `CareerLocksmith.png` (a brass padlock, a pick and a
+  key), `CareerSpotter.png` (a security camera with a red beam), `CareerRider.png` (a small
+  green moped), `CareerJump.png` (worn boots). Made by an image model on a GPU rented for a
+  few minutes, then darkened to the others' background. **Not in the game yet:** a picture
+  shows only once it is an Image on Roblox and its id is in `Config.IconImages` and
+  `assets/icons/asset_ids.json`. Studio's bridge has the upload scopes for this experience but
+  no approved upload folder, and creating assets on the owner's account needs the owner's
+  go-ahead, so nothing was uploaded.
