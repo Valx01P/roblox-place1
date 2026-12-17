@@ -5,7 +5,7 @@
 -- so they are actually feasible in a fast moving air battle"). Listed in Career's PARTS only
 -- while that switch and the brawl are on, after Career/Brawl.
 --
--- Whose they are. A fighter has all four for exactly as long as Career/Brawl has them enrolled:
+-- Whose they are. A fighter has all five for exactly as long as Career/Brawl has them enrolled:
 -- this follows the player's "Brawl" attribute (Brawl's own loan sets it last and clears it first)
 -- and sets or clears each "Gear_<Id>" with it. Nothing else ever sets those: the rows aren't in
 -- Config.Gear, so no store sells one, no save holds one (server/Data writes Config.Gear's), and
@@ -16,7 +16,7 @@
 -- What a shot does (server/Gun.use has checked the click, its cooldown and its spin-up, then
 -- calls the row's hook, Gun.arsenalFor by its Arsenal word). Nothing happens with no brawl on.
 -- Every hit is Career/Brawl's, with the shooter named: Brawl.shot (a round, through Gun.resolve),
--- Brawl.hit (a nova's bolt, a seeker's arc) or Brawl.splash (a shell's or an
+-- Brawl.hit (a nova's bolt, a seeker's arc, the napalm's fire) or Brawl.splash (a shell's or an
 -- orb's burst), over Brawl.rivals: so none of them can reach its owner, and Brawl's rules (the
 -- shield, a dodge, a fallen fighter) hold for all of them. They hurt fighters only: a burst does
 -- nothing to a house or a car.
@@ -26,17 +26,25 @@
 --   the nova            Bolts lines over the whole sphere, each cast once against the walls when
 --                       it's fired; the front is stepped out along them, striking a rival once
 --   the seeker          an orb stepped as the shell is, turned after a rival; its burst arcs on
--- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
+--   the napalm minigun  rounds as the scatter gun's; one that lands on a rival sets them alight
+--                       (the brawl's own "Fire" every quarter second for Burn seconds), one that
+--                       lands on the world may leave a patch of fire there that burns any rival
+--                       in it the same way. A patch is three numbers here and nothing in the
+--                       place: the clients draw it. Few of them: the row's Patches a fighter.
+-- What's in the air or burning is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlGuns.Event; client Career/BrawlGuns draws
 -- them from fixed pools):
 --   "flak", id, shooter?, from, velocity, life        "flakEnd", id, at
 --   "scatter", shooter?, muzzle, { ends }, bodies (bit i-1: round i ended on someone)
+--   "napalm", shooter?, muzzle, { ends }, bodies      (the same, the napalm minigun's)
 --   "nova", shooter?, centre, turn (CFrame), lengths (a buffer: a byte a bolt, half studs)
 --   "spark", at                                        (a nova bolt struck someone there)
 --   "seek", id, shooter?, from, way, life, target?     "seekAim", id, at, way, target?
 --   "seekEnd", id, at, { where each arc went }
---   "clear"                                            (everything in the air is gone)
+--   "patch", id, at, seconds (lit, or kept going)     "patchEnd", id (out before its time)
+--   "alight", root, seconds                            (a fighter burning)
+--   "clear"                                            (everything in the air or burning is gone)
 -- (shooter nil: the debug command's stand-in shooters, drawn as somebody else's.)
 
 local Players = game:GetService("Players")
@@ -60,6 +68,12 @@ local SEEK_GAP = 0.2 -- seconds between two looks for someone to turn after
 local AIM_AT = 120 -- studs down the aim that a shell or an orb leaves the muzzle towards
 local BODY_SLACK = 1.5 -- (Career/Brawl's: a body's middle may be this far past a burst's rim)
 local CAST_PASSES = 8
+local FIRE = "Fire" -- (Shared.Nights.Career's Brawl.Hit: a quarter second in a rival's fire)
+local FIRE_TICK = 0.25 -- seconds between two of them (Career/Brawl takes one every 0.24 at the most)
+local FIRE_TOLD = 0.4 -- seconds between two words to the clients about one fighter burning
+-- A patch burns whoever's middle is within its reach, flat, and no more than this far under it or
+-- over it (server/Flame's own rule for its patches: someone stood on one has their middle 3 up).
+local PATCH_UNDER, PATCH_OVER = 2, 6
 
 local Game: any = nil
 local inited = false
@@ -72,6 +86,11 @@ local spheres: { [number]: { Vector3 } } = {}
 local shells: { [number]: any } = {} -- id → { by, row, pos, vel, die, job }
 local orbs: { [number]: any } = {} -- id → { by, as, row, pos, dir, die, target, seekAt, job }
 local novas: { [number]: any } = {} -- id → { by, row, centre, dirs, lens, t0, reached, struck, job }
+-- The napalm's fire: the patches (oldest first) and who's alight (by Career/Brawl's key for them).
+local patches: { any } = {} -- { id, by, as, at, reach, untilT }
+local burns: { [any]: any } = {} -- who → { by, root, untilT, nextAt, told }
+local patchAt: { [any]: number } = {} -- shooter → when they may next light a new one
+local fireAt = 0 -- (when the patches next burn whoever's in them)
 local stepConn: RBXScriptConnection? = nil
 local storm = 0 -- (the debug command's run: a new one, or `stop`, ends the last)
 local lastTrial: any = nil
@@ -162,14 +181,17 @@ local function arm()
 	end
 end
 
--- Everything in the air gone, here and on every client.
+-- Everything in the air or burning gone, here and on every client.
 local function drop()
 	job += 1
 	storm += 1
-	local any = next(shells) ~= nil or next(orbs) ~= nil or next(novas) ~= nil
+	local any = next(shells) ~= nil or next(orbs) ~= nil or next(novas) ~= nil or next(burns) ~= nil or #patches > 0
 	table.clear(shells)
 	table.clear(orbs)
 	table.clear(novas)
+	table.clear(patches)
+	table.clear(burns)
+	table.clear(patchAt)
 	if stepConn then
 		stepConn:Disconnect()
 		stepConn = nil
@@ -203,7 +225,7 @@ local function fused(Br: any, by: Player, a: Vector3, b: Vector3, fuse: number, 
 	return best
 end
 
--- Rounds (the scatter gun's): `n` of them, each up to the row's Spread off
+-- Rounds (the scatter gun's, the napalm minigun's): `n` of them, each up to the row's Spread off
 -- `look`, cast and landed as any gun's (server/Gun's cast and resolve: on a rival it's
 -- Career/Brawl's shot, by the row's id). Returns where each ended and which ended on someone (bit
 -- i-1); `landed(hit)` is told of every one that ended on anything.
@@ -269,6 +291,117 @@ local function scatter(player: Player, row: any, from: Vector3, look: Vector3, i
 	local ends, bodies = rounds(player, row, from, look, inRound, n, nil)
 	used("scatter rounds", n)
 	Net.Event:FireAllClients(EVENT, "scatter", shown(as), muzzleOf(row, from, look), ends, bodies)
+end
+
+-- The napalm minigun ---------------------------------------------------------------------------------
+
+-- The fighter `hit` (server/Gun.cast's, on a player) landed on, as Career/Brawl lists `by`'s rivals.
+local function rivalOf(Br: any, by: Player, hit: any): any?
+	for _, r in Br.rivals(by) do
+		if
+			r.who == hit.who
+			or r.model == hit.who
+			or (typeof(hit.part) == "Instance" and hit.part:IsDescendantOf(r.model))
+		then
+			return r
+		end
+	end
+	return nil
+end
+
+-- A round of `by`'s landed on rival `r`: alight for the row's Burn seconds from now.
+local function alight(by: Player, row: any, r: any)
+	local now = os.clock()
+	local b = burns[r.who]
+	if not b then
+		b = { nextAt = now + FIRE_TICK, told = -10 }
+		burns[r.who] = b
+	end
+	b.by = by
+	b.root = r.root
+	b.untilT = now + row.Burn
+	if now - b.told >= FIRE_TOLD then
+		b.told = now
+		Net.Event:FireAllClients(EVENT, "alight", r.root, row.Burn)
+	end
+	arm()
+end
+
+-- A round of `by`'s landed on the world at `at`: a patch of fire there, by the row's rules (one
+-- new one every PatchGap, none within PatchApart of another of theirs, Patches at once).
+local function stick(by: Player, as: any, row: any, at: Vector3)
+	local now = os.clock()
+	if now < (patchAt[as] or 0) then
+		return
+	end
+	patchAt[as] = now + row.PatchGap
+	local mine = 0
+	local oldest: any = nil
+	for _, p in patches do
+		if p.as == as then
+			if (p.at - at).Magnitude < row.PatchApart then
+				p.untilT = now + row.PatchLife -- (that one's kept going)
+				Net.Event:FireAllClients(EVENT, "patch", p.id, p.at, row.PatchLife)
+				return
+			end
+			mine += 1
+			oldest = oldest or p
+		end
+	end
+	if oldest and mine >= row.Patches then
+		table.remove(patches, table.find(patches, oldest) :: number)
+		Net.Event:FireAllClients(EVENT, "patchEnd", oldest.id)
+	end
+	seq += 1
+	table.insert(patches, {
+		id = seq,
+		by = by,
+		as = as,
+		at = at,
+		reach = row.PatchRadius,
+		untilT = now + row.PatchLife,
+	})
+	used("napalm patches")
+	Net.Event:FireAllClients(EVENT, "patch", seq, at, row.PatchLife)
+	arm()
+end
+
+local function napalm(player: Player, row: any, from: Vector3, look: Vector3, inRound: boolean, n: number, as: any)
+	local Br = brawl()
+	if not Br then
+		return
+	end
+	local ends, bodies = rounds(player, row, from, look, inRound, n, function(hit: any)
+		if hit.kind == "Player" then
+			local r = rivalOf(Br, player, hit)
+			if r then
+				used("napalm rounds on someone")
+				alight(player, row, r)
+			end
+		elseif hit.kind == "World" then
+			stick(player, as, row, hit.position)
+		end
+	end)
+	used("napalm rounds", n)
+	Net.Event:FireAllClients(EVENT, "napalm", shown(as), muzzleOf(row, from, look), ends, bodies)
+end
+
+-- The fire's quarter second: every rival in a patch, and everyone alight.
+local function burn(Br: any, now: number)
+	for i = #patches, 1, -1 do
+		local p = patches[i]
+		if now >= p.untilT or not p.by.Parent then
+			table.remove(patches, i) -- (the clients time theirs out themselves)
+			continue
+		end
+		for _, r in Br.rivals(p.by) do
+			local off = r.root.Position - p.at
+			if off.Y > -PATCH_UNDER and off.Y < PATCH_OVER and off.X * off.X + off.Z * off.Z < p.reach * p.reach then
+				used("napalm patch burns")
+				Br.hit(p.by, r.who, FIRE)
+			end
+		end
+	end
 end
 
 -- The nova -------------------------------------------------------------------------------------------
@@ -527,13 +660,26 @@ function step(dt: number)
 			novas[id] = nil
 		end
 	end
-	if stepConn and not next(shells) and not next(orbs) and not next(novas) then
+	for who, b in burns do
+		if now >= b.untilT or not b.root.Parent or not b.by.Parent then
+			burns[who] = nil
+		elseif now >= b.nextAt then
+			b.nextAt = now + FIRE_TICK
+			used("napalm burns")
+			Br.hit(b.by, who, FIRE)
+		end
+	end
+	if now >= fireAt then
+		fireAt = now + FIRE_TICK
+		burn(Br, now)
+	end
+	if stepConn and not next(shells) and not next(orbs) and not next(novas) and not next(burns) and #patches == 0 then
 		stepConn:Disconnect()
 		stepConn = nil
 	end
 end
 
--- server/Gun.use's hook, the same for all four: (player, row, from, look, inRound, rounds).
+-- server/Gun.use's hook, the same for all five: (player, row, from, look, inRound, rounds).
 -- `as`: who it's fired as (the debug command's stand-in shooters; the player otherwise).
 local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRound: boolean, n: number, as: any?)
 	if not brawl() then
@@ -548,6 +694,8 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRo
 		nova(player, row, from, who)
 	elseif row.Id == "BrawlSeeker" then
 		seeker(player, row, from, look, who)
+	elseif row.Id == "BrawlNapalm" then
+		napalm(player, row, from, look, inRound, n, who)
 	end
 end
 
@@ -768,6 +916,14 @@ local function debugNumbers(): { string }
 						row.ArcReach,
 						row.Live
 					)
+					elseif row.Burn then string.format(
+						" · alight %.1fs · patch %ds, reach %d, %d a fighter, one every %.1fs",
+						row.Burn,
+						row.PatchLife,
+						row.PatchRadius,
+						row.Patches,
+						row.PatchGap
+					)
 					else ""
 			)
 		)
@@ -777,7 +933,7 @@ local function debugNumbers(): { string }
 		table.insert(hits, name .. "=" .. tostring(B.Hit and B.Hit[name]))
 	end
 	table.sort(hits)
-	table.insert(out, "hits: " .. table.concat(hits, " "))
+	table.insert(out, "hits: " .. table.concat(hits, " ") .. " Fire=" .. tostring(B.Hit and B.Hit[FIRE]))
 	return out
 end
 
@@ -989,6 +1145,8 @@ function BrawlGuns.debug(d: { [string]: any })
 			Shells = count(shells),
 			Orbs = count(orbs),
 			Novas = count(novas),
+			Patches = #patches,
+			Alight = count(burns),
 			Stepping = stepConn ~= nil,
 			Fired = table.concat(fired, " · "),
 		}

@@ -1,5 +1,5 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerBrawlGuns
--- The town brawl's own guns: four weapons made for a fast fight in the air, in every fighter's
+-- The town brawl's own guns: five weapons made for a fast fight in the air, in every fighter's
 -- hands while a brawl is on and nowhere else. Requires nothing (Shared.Config requires it).
 --
 -- 2026-12-16, the owner: "also brawl mode is way more fun in mid air, so if you can add some more
@@ -12,7 +12,7 @@
 -- these new weapons is high fire rate, and spread so they are actually feasible in a fast moving
 -- air battle and can actually hit their mark sometimes, and look visually spectacular as well".
 --
--- The one switch for all four. `false`: the brawl exactly as it was: no rows, no hotbar squares,
+-- The one switch for all five. `false`: the brawl exactly as it was: no rows, no hotbar squares,
 -- nothing lent, the server part not listed (Server.Nights.Career's PARTS) and the client part
 -- inert.
 local BRAWL_AIR_GUNS = true
@@ -42,6 +42,9 @@ local COLORS = {
 	NovaGlow = Color3.fromRGB(150, 80, 255), -- ...and everything round it
 	Seeker = Color3.fromRGB(70, 215, 255), -- cyan: an orb, its wake and its arcs
 	SeekerCore = Color3.fromRGB(224, 250, 255),
+	Napalm = Color3.fromRGB(255, 140, 40), -- orange fire: the napalm minigun's rounds...
+	NapalmCore = Color3.fromRGB(255, 220, 120), -- ...their middles...
+	NapalmDeep = Color3.fromRGB(205, 52, 20), -- ...and where the flames go out
 }
 
 local ROWS: { any } = {
@@ -184,10 +187,56 @@ local ROWS: { any } = {
 		Kick = 0.6,
 		OwnLight = true,
 	},
+	-- FIRE. The napalm minigun: six barrels that turn. After SpinUp seconds held, every Cooldown
+	-- it throws Pellets burning rounds, each up to Spread degrees off the aim, Range studs or to
+	-- the first thing in the way. A round takes Hit.BrawlNapalm and leaves what it lands on
+	-- burning: a rival is alight Burn seconds (the brawl's own fire, Hit.Fire a quarter second,
+	-- the shooter's doing); the ground or a wall keeps a small patch of fire PatchLife seconds,
+	-- which burns any rival within PatchRadius of it the same way. Never its owner. The patches
+	-- are few: one new one every PatchGap seconds a fighter at the most, none within PatchApart
+	-- studs of another of theirs (that one's kept going instead), Patches of one fighter's at once
+	-- (the oldest goes out).
+	{
+		Id = "BrawlNapalm",
+		Arsenal = "BrawlNapalm",
+		HoldAs = "Minigun",
+		Name = "NAPALM MG",
+		Title = "Napalm minigun",
+		Icon = "🔥",
+		Description = "Six barrels pouring out burning rounds. What they land on keeps burning a "
+			.. "few seconds, and so does whoever touches it. Brawl only.",
+		Hint = "Hold click: spin up, then a wide stream of fire that sticks where it lands",
+		Price = 0,
+		Only = "Career",
+		Unlimited = true,
+		Auto = true,
+		SpinUp = 0.3,
+		Cooldown = 0.07,
+		Pellets = 2,
+		Spread = 6.5,
+		Range = 170,
+		RoundSpeed = 420, -- studs/s: how fast a round is drawn crossing the sky
+		Burn = 1.5, -- seconds a rival a round landed on stays alight
+		PatchLife = 3,
+		PatchRadius = 3,
+		PatchGap = 0.2,
+		PatchApart = 3,
+		Patches = 8,
+		Damage = 0.2,
+		HeadDamage = 0.4,
+		StunHit = 0.1,
+		Noise = 400,
+		Force = 10,
+		Lift = 5,
+		Length = 3.3,
+		Kick = 0.3,
+		OwnLight = true,
+	},
 }
 
 -- What a hit takes off a rival's 100 (Shared.Nights.Career's Brawl.Hit: server Career/BrawlGuns
--- adds these to it by name, so Career/Brawl's own shot, hit and splash count them).
+-- adds these to it by name, so Career/Brawl's own shot, hit and splash count them). The napalm's
+-- fire is the brawl's own "Fire" (5 a quarter second), as every other fire there.
 local HIT: { [string]: number } = {
 	BrawlFlak = 24, -- a shell's burst at its middle (five a second)...
 	BrawlFlakRim = 8, -- ...and at its rim
@@ -196,6 +245,7 @@ local HIT: { [string]: number } = {
 	BrawlSeeker = 22, -- an orb's burst at its middle (three a second)...
 	BrawlSeekerRim = 9, -- ...and at its rim
 	BrawlSeekerArc = 10, -- the arc on to another rival
+	BrawlNapalm = 4, -- a round (two a tick, fourteen ticks a second), and then the fire
 }
 
 local byId: { [string]: any } = {}
@@ -241,10 +291,12 @@ return {
 	Hit = if BRAWL_AIR_GUNS then HIT else {},
 	Colors = COLORS,
 	Event = "BrawlGuns", -- (Net.Event's kind: everything the server tells the clients about these)
+	Spin = "BrawlSpin", -- (the Motor6D the napalm minigun's barrels turn on: the client's Transform)
 	-- Where client/Avatar holds a gun, from the eyes along the aim (its GUN_HOLD, by the row's
 	-- HoldAs): the muzzle a shot leaves from is this and the model's own tip.
 	Holds = {
 		Rifle = CFrame.new(0.3, -0.55, -0.85),
+		Minigun = CFrame.new(0.34, -0.8, -0.6),
 	},
 	sphere = sphere,
 	turn = turn,

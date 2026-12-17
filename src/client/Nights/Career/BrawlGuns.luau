@@ -17,10 +17,14 @@
 --       the seeker          cyan: an orb with a wake, turned after its target here by the server's
 --                           own steering (Shared's `turn`), then its burst and an arc of lightning
 --                           to each rival it jumped to
+--       the napalm minigun  orange: its barrels turning (the held model's Motor6D), every round a
+--                           burning streak with a tail of flame, a lick of fire where it lands;
+--                           the patches it leaves and whoever it set alight burn till the server's
+--                           time for them is up
 -- Cheap by construction: everything seen or heard is one of a fixed number of instances made once
 -- and used again (CAPS below), parked far overhead between uses and moved in one
 -- workspace:BulkMoveTo a frame. With every pool in use a new effect is simply not drawn. Nothing is
--- made per shot, the frame's step runs only while something is in the air, and the
+-- made per shot, the frame's step runs only while something is in the air or burning, and the
 -- lot (the folder workspace.BrawlGunsFx) is destroyed when the brawl ends or the server says
 -- "clear". The sounds are the game's own (Shared.Sounds), pitched: no new asset.
 
@@ -38,8 +42,11 @@ local BrawlGuns = {}
 local FOLDER = "BrawlGunsFx"
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
+local FIRE = "rbxasset://textures/particles/fire_main.dds"
 local AWAY = CFrame.new(0, 30000, 0) -- where a pooled part waits between uses
 local LATE = 0.6 -- seconds past its time a shell or an orb is kept for the server's word, then dropped
+local QUIET = 0.2 -- seconds after a napalm minigun's last tick that its roar stops and its barrels slow
+local SPIN = 30 -- radians a second its barrels turn at, firing
 local NEON = Enum.Material.Neon
 local C = BG.Colors
 local ROW: { [string]: any } = BG.Row
@@ -48,11 +55,15 @@ local ROW: { [string]: any } = BG.Row
 local CAPS: { [string]: number } = {
 	tracer = 128, -- the scatter gun's rounds in the air
 	bolt = 200, -- the nova's
+	ember = 72, -- the napalm minigun's
 	shell = 20,
 	orb = 40,
 	ball = 10, -- a burst's shell of light
 	light = 10,
 	arc = 4,
+	patch = 36, -- fire left burning (the server keeps to 8 a fighter)
+	burn = 6, -- fighters alight
+	roar = 5, -- napalm miniguns heard at once
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
 -- the clip's first seconds only (`cut`: the gun clips hold several shots), how far it carries.
@@ -64,17 +75,20 @@ local VOICES: { [string]: any } = {
 	NovaOut = { sound = "Swing", n = 3, volume = 0.26, low = 0.55, high = 0.65, far = 200 },
 	SeekFire = { sound = "Swing", n = 3, volume = 0.28, low = 1.25, high = 1.45, far = 180 },
 	SeekBurst = { sound = "TeslaCrack", n = 4, volume = 0.34, low = 1.9, high = 2.3, far = 240 },
+	NapalmPop = { sound = "RifleShot", n = 4, volume = 0.09, low = 0.72, high = 0.82, cut = 0.3, far = 200 },
 }
+local ROAR = { sound = "FlameLoop", volume = 0.3, speed = 0.9, far = 200 } -- (a napalm minigun firing)
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
 local rng = Random.new()
 local inited = false
 -- Everything that's been made, while there's anything: { folder, host, pools, rigs, voices, and
--- what's in use: streaks, shells, orbs, balls, lights, arcs }. nil
+-- what's in use: streaks, shells, orbs, balls, lights, arcs, patches, burns, roars, spins }. nil
 -- between brawls.
 local fx: any = nil
 local conn: RBXScriptConnection? = nil
+local spinConns: { RBXScriptConnection } = {}
 local spheres: { [number]: { Vector3 } } = {}
 local movedParts: { BasePart } = {}
 local movedTo: { CFrame } = {}
@@ -162,6 +176,24 @@ local function trail(part: BasePart, half: number, life: number, color: ColorSeq
 	return t
 end
 
+-- Flames standing on a mark: what a patch and a fighter alight are made of.
+local function flames(a: Attachment, size: number, rate: number, wide: number): ParticleEmitter
+	return emitter(a, {
+		Texture = FIRE,
+		Color = blend(C.NapalmCore, C.Napalm, C.NapalmDeep),
+		Size = fade(size, size * 0.2),
+		Transparency = fade(0.1, 1),
+		Lifetime = NumberRange.new(0.45, 0.85),
+		Speed = NumberRange.new(3, 6.5),
+		SpreadAngle = Vector2.new(wide, wide),
+		Acceleration = Vector3.new(0, 5, 0),
+		Rotation = NumberRange.new(-20, 20),
+		LightEmission = 0.9,
+		Rate = rate,
+		Enabled = false,
+	})
+end
+
 -- The pooled things: made when there's none free, up to CAPS of each. (One with a trail is a
 -- table with its `part` and `trail`; a bare streak is the part itself.)
 local MAKE: { [string]: (s: any) -> any } = {}
@@ -176,6 +208,13 @@ function MAKE.bolt(s: any): any
 	local p = newPart("Bolt", Vector3.new(0.3, 0.3, 5), C.Nova, NEON)
 	p.Parent = s.folder
 	return p
+end
+
+function MAKE.ember(s: any): any
+	local p = newPart("Ember", Vector3.new(0.36, 0.36, 3.2), C.Napalm, NEON)
+	local t = trail(p, 0.3, 0.16, blend(C.NapalmCore, C.Napalm, C.NapalmDeep))
+	p.Parent = s.folder
+	return { part = p, trail = t }
 end
 
 function MAKE.shell(s: any): any
@@ -246,6 +285,50 @@ function MAKE.arc(s: any): any
 	return { atts = atts, beams = beams }
 end
 
+-- A patch of fire: flames on a mark, and embers off them.
+function MAKE.patch(s: any): any
+	local a = pin(s, "Patch")
+	return {
+		att = a,
+		fire = flames(a, 2.6, 20, 22),
+		sparks = emitter(a, {
+			Texture = SPARKLE,
+			Color = ColorSequence.new(C.NapalmCore),
+			Size = fade(0.22, 0),
+			Lifetime = NumberRange.new(0.6, 1.2),
+			Speed = NumberRange.new(4, 9),
+			SpreadAngle = Vector2.new(35, 35),
+			Acceleration = Vector3.new(0, 3, 0),
+			Drag = 1,
+			Rate = 6,
+			Enabled = false,
+		}),
+	}
+end
+
+-- A fighter alight: flames that go where they go.
+function MAKE.burn(s: any): any
+	local a = pin(s, "Alight")
+	return { att = a, fire = flames(a, 2.2, 30, 70) }
+end
+
+-- A napalm minigun's roar while it fires.
+function MAKE.roar(s: any): any
+	local id = Sounds[ROAR.sound]
+	local a = pin(s, "Roar")
+	local snd = Instance.new("Sound")
+	snd.Name = "Roar"
+	snd.SoundId = if typeof(id) == "string" then id else ""
+	snd.Looped = true
+	snd.Volume = ROAR.volume
+	snd.PlaybackSpeed = ROAR.speed
+	snd.RollOffMode = Enum.RollOffMode.InverseTapered
+	snd.RollOffMinDistance = 12
+	snd.RollOffMaxDistance = ROAR.far
+	snd.Parent = a
+	return { att = a, sound = snd }
+end
+
 -- What only ever bursts where it's put: a few of each, used in turn.
 local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 	Muzzle = {
@@ -277,6 +360,27 @@ local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 					Speed = NumberRange.new(8, 22),
 					SpreadAngle = Vector2.new(180, 180),
 					Drag = 4,
+				}),
+			}
+		end,
+	},
+	-- (A lick of fire where a napalm round lands.)
+	Lick = {
+		n = 8,
+		make = function(s: any): any
+			local a = pin(s, "Lick")
+			return {
+				att = a,
+				fire = emitter(a, {
+					Texture = FIRE,
+					Color = blend(C.NapalmCore, C.Napalm, C.NapalmDeep),
+					Size = fade(1.9, 0.3),
+					Transparency = fade(0.1, 1),
+					Lifetime = NumberRange.new(0.18, 0.36),
+					Speed = NumberRange.new(4, 12),
+					SpreadAngle = Vector2.new(180, 180),
+					Rotation = NumberRange.new(0, 360),
+					LightEmission = 0.9,
 				}),
 			}
 		end,
@@ -378,6 +482,10 @@ local function state(): any
 		balls = {},
 		lights = {},
 		arcs = {},
+		patches = {}, -- the server's id → { patch, untilT }
+		burns = {}, -- a fighter's root → { burn, untilT }
+		roars = {}, -- a shooter (or "nobody") → { roar, last }
+		spins = {}, -- a shooter → { motor, angle, speed, last }
 		tracers = 0,
 	}
 	return fx
@@ -389,6 +497,10 @@ local function shut()
 		conn:Disconnect()
 		conn = nil
 	end
+	for _, c in spinConns do
+		c:Disconnect()
+	end
+	table.clear(spinConns)
 	local s = fx
 	fx = nil
 	if s then
@@ -593,9 +705,80 @@ local function streak(
 	return part
 end
 
+-- A napalm minigun firing at `at`: its roar kept going, and (a player's) its barrels turning.
+local function roar(s: any, shooter: any, at: Vector3)
+	local key = if typeof(shooter) == "Instance" then shooter else "nobody"
+	local now = os.clock()
+	local k = s.roars[key]
+	if not k then
+		local r = take(s, "roar")
+		if r then
+			k = { roar = r }
+			s.roars[key] = k
+		end
+	end
+	if k then
+		k.last = now
+		k.roar.att.WorldPosition = at
+		if not k.roar.sound.IsPlaying then
+			k.roar.sound:Play()
+		end
+	end
+	local c = if typeof(shooter) == "Instance" and shooter:IsA("Player") then shooter.Character else nil
+	local held = c and c:FindFirstChild("Held" .. ROW.BrawlNapalm.Id)
+	local motor = held and held:FindFirstChild(BG.Spin, true)
+	if motor and motor:IsA("Motor6D") then
+		local spin = s.spins[shooter]
+		if not spin then
+			spin = { angle = 0, speed = 0 }
+			s.spins[shooter] = spin
+		end
+		spin.motor = motor
+		spin.last = now
+		if #spinConns == 0 then
+			-- (A Motor6D's Transform only counts set before physics, and is set again after it over
+			-- whatever else posed the body this frame: client Career/Packs' rotor.)
+			table.insert(
+				spinConns,
+				RunService.Stepped:Connect(function(_, dt)
+					local live = fx
+					local t = os.clock()
+					for who, k2 in if live then live.spins else {} do
+						local want = if t - k2.last < QUIET then SPIN else 0
+						k2.speed += (want - k2.speed) * math.min(1, dt * 6)
+						if not k2.motor.Parent or (want == 0 and k2.speed < 0.4) then
+							live.spins[who] = nil
+						else
+							k2.angle = (k2.angle + k2.speed * dt) % (math.pi * 2)
+							k2.motor.Transform = CFrame.Angles(k2.angle, 0, 0)
+						end
+					end
+					if not live or not next(live.spins) then
+						for _, c2 in spinConns do
+							c2:Disconnect()
+						end
+						table.clear(spinConns)
+					end
+				end)
+			)
+			table.insert(
+				spinConns,
+				RunService.Heartbeat:Connect(function()
+					for _, k2 in if fx then fx.spins else {} do
+						if k2.motor.Parent then
+							k2.motor.Transform = CFrame.Angles(k2.angle, 0, 0)
+						end
+					end
+				end)
+			)
+		end
+	end
+	wake()
+end
+
 -- A shot leaving a muzzle at `at` down `dir`: its flash and its sound (your own: on the click;
 -- anybody else's: when the server says).
-local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, _shooter: any)
+local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, shooter: any)
 	local color, n, range, bright, life = C.Tracer, 5, 10, 2.5, 0.05
 	if id == "BrawlFlak" then
 		color, n, range, bright, life = C.Flak, 9, 16, 4, 0.08
@@ -609,6 +792,10 @@ local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, _shooter: a
 	elseif id == "BrawlSeeker" then
 		color, n, range, bright, life = C.Seeker, 7, 12, 3, 0.08
 		sound(s, "SeekFire", at)
+	elseif id == "BrawlNapalm" then
+		color, n, range, bright, life = C.Napalm, 5, 12, 3, 0.05
+		sound(s, "NapalmPop", at)
+		roar(s, shooter, at)
 	end
 	local r = rig(s, "Muzzle")
 	-- (An attachment's emitter throws along its +Y: turned down the barrel.)
@@ -636,6 +823,25 @@ local function endOrb(s: any, id: number)
 		k.orb.wake.Enabled = false
 		k.orb.part.CFrame = AWAY
 		give(s, "orb", k.orb)
+	end
+end
+
+local function endPatch(s: any, id: number)
+	local k = s.patches[id]
+	if k then
+		s.patches[id] = nil
+		k.patch.fire.Enabled = false
+		k.patch.sparks.Enabled = false
+		give(s, "patch", k.patch)
+	end
+end
+
+local function endBurn(s: any, root: any)
+	local k = s.burns[root]
+	if k then
+		s.burns[root] = nil
+		k.burn.fire.Enabled = false
+		give(s, "burn", k.burn)
 	end
 end
 
@@ -748,14 +954,39 @@ function step(dt: number)
 			lay(k.arc, k.from, k.to) -- (struck again along a new path: lightning's flicker)
 		end
 	end
+	for id, k in s.patches do
+		if now >= k.untilT then
+			endPatch(s, id)
+		end
+	end
+	for root, k in s.burns do
+		if now >= k.untilT or not root.Parent then
+			endBurn(s, root)
+		else
+			k.burn.att.WorldPosition = root.Position
+		end
+	end
+	local loud = false
+	for _, k in s.roars do
+		if k.roar.sound.IsPlaying then
+			if now - k.last > QUIET then
+				k.roar.sound:Stop()
+			else
+				loud = true
+			end
+		end
+	end
 	if
 		conn
+		and not loud
 		and #streaks == 0
 		and #balls == 0
 		and #lights == 0
 		and #arcs == 0
 		and not next(s.shells)
 		and not next(s.orbs)
+		and not next(s.patches)
+		and not next(s.burns)
 	then
 		conn:Disconnect()
 		conn = nil
@@ -814,7 +1045,14 @@ local function sparkWall(s: any, at: Vector3)
 	spark(s, at, C.Tracer, 4)
 end
 
--- Rounds drawn from a muzzle to where each ended (the scatter gun's).
+-- ...and one of the napalm minigun's: a lick of fire.
+local function lick(s: any, at: Vector3)
+	local r = rig(s, "Lick")
+	r.att.WorldPosition = at
+	r.fire:Emit(4)
+end
+
+-- Rounds drawn from a muzzle to where each ended (the scatter gun's, the napalm minigun's).
 local function onRounds(id: string, pool: string, tail: number, shooter: any, muzzle: any, ends: any, bodies: any)
 	if typeof(muzzle) ~= "Vector3" or type(ends) ~= "table" then
 		return
@@ -826,6 +1064,7 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 		from = Gun.muzzleOf(player, id) or muzzle -- (yours: from the gun as you're holding it)
 	end
 	local flesh = if type(bodies) == "number" then bodies else 0
+	local fiery = id == "BrawlNapalm"
 	local first: Vector3? = nil
 	for i, to in ends do
 		if i > 16 or typeof(to) ~= "Vector3" then
@@ -837,7 +1076,9 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 			local dir = d / len
 			first = first or dir
 			local land = nil
-			if bit32.btest(flesh, bit32.lshift(1, i - 1)) then
+			if fiery then
+				land = if len < row.Range - 3 then lick else nil
+			elseif bit32.btest(flesh, bit32.lshift(1, i - 1)) then
 				land = sparkBody
 			elseif len < row.Range - 3 then
 				land = sparkWall
@@ -846,8 +1087,10 @@ local function onRounds(id: string, pool: string, tail: number, shooter: any, mu
 			if not p then
 				break
 			end
-			s.tracers += 1
-			p.Color = if s.tracers % 4 == 0 then C.TracerHot else C.Tracer
+			if not fiery then
+				s.tracers += 1
+				p.Color = if s.tracers % 4 == 0 then C.TracerHot else C.Tracer
+			end
 		end
 	end
 	if shooter ~= player and first then
@@ -961,6 +1204,47 @@ local function onSeekEnd(id: any, at: any, arcs: any)
 	end
 end
 
+local function onPatch(id: any, at: any, seconds: any)
+	if type(id) ~= "number" or typeof(at) ~= "Vector3" or type(seconds) ~= "number" then
+		return
+	end
+	local s = state()
+	local k = s.patches[id]
+	if not k then
+		local p = take(s, "patch")
+		if not p then
+			return
+		end
+		p.att.WorldPosition = at
+		p.fire.Enabled = true
+		p.sparks.Enabled = true
+		k = { patch = p }
+		s.patches[id] = k
+	end
+	k.untilT = os.clock() + seconds
+	wake()
+end
+
+local function onAlight(root: any, seconds: any)
+	if not isPart(root) or type(seconds) ~= "number" then
+		return
+	end
+	local s = state()
+	local k = s.burns[root]
+	if not k then
+		local b = take(s, "burn")
+		if not b then
+			return
+		end
+		b.att.WorldPosition = root.Position
+		b.fire.Enabled = true
+		k = { burn = b }
+		s.burns[root] = k
+	end
+	k.untilT = os.clock() + seconds
+	wake()
+end
+
 -- client/Gun's hook: your click with one of these out, the shot already sent.
 local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3, _empty: boolean)
 	if not running() then
@@ -994,6 +1278,8 @@ function BrawlGuns.init(_ctx: any)
 			onFlakEnd(a, b)
 		elseif what == "scatter" then
 			onRounds("BrawlScatter", "tracer", 8, a, b, c, d)
+		elseif what == "napalm" then
+			onRounds("BrawlNapalm", "ember", 3.2, a, b, c, d)
 		elseif what == "nova" then
 			onNova(a, b, c, d)
 		elseif what == "spark" then
@@ -1006,6 +1292,14 @@ function BrawlGuns.init(_ctx: any)
 			onSeekAim(a, b, c, d)
 		elseif what == "seekEnd" then
 			onSeekEnd(a, b, c)
+		elseif what == "patch" then
+			onPatch(a, b, c)
+		elseif what == "patchEnd" then
+			if fx and type(a) == "number" then
+				endPatch(fx, a)
+			end
+		elseif what == "alight" then
+			onAlight(a, b)
 		end
 	end)
 	local function check()

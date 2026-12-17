@@ -9,6 +9,8 @@
 --                       feed light
 --   the nova            a rod in three coils to a violet orb with four prongs round it
 --   the seeker          two rails with a cyan orb riding between them
+--   the napalm minigun  six barrels round a spindle that turn (a Motor6D, Shared's Spin: the
+--                       client's Transform), a fuel tank under it with a hose, a pilot flame
 -- BrawlGunLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
 local Shared = require(game:GetService("ReplicatedStorage").Shared.CareerBrawlGuns)
@@ -22,6 +24,7 @@ local RUBBER = Enum.Material.Rubber
 local CYL = Enum.PartType.Cylinder
 local BALL = Enum.PartType.Ball
 local ALONG = CFrame.Angles(0, math.rad(90), 0) -- a cylinder's axis (local X) down the barrel
+local FIRE = "rbxasset://textures/particles/fire_main.dds" -- (built in)
 
 local BLACK = Color3.fromRGB(30, 30, 33)
 local STEEL = Color3.fromRGB(58, 60, 66)
@@ -33,6 +36,7 @@ local BRASS = Color3.fromRGB(186, 146, 70)
 local GRAPHITE = Color3.fromRGB(52, 50, 62)
 local NAVY = Color3.fromRGB(36, 44, 66)
 local IVORY = Color3.fromRGB(220, 214, 200)
+local TANK = Color3.fromRGB(150, 44, 30)
 local C = Shared.Colors
 
 type Piece = (
@@ -225,6 +229,79 @@ function BUILD.BrawlSeeker(piece: Piece): (Part, Vector3)
 	piece("CellCap", Vector3.new(0.5, 0.16, 0.16), CFrame.new(0, 0.44, -0.2) * ALONG, DARK, METAL, CYL)
 	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.06, -0.95), BLACK, SMOOTH)
 	return handle, Vector3.new(0, bore, -2.15)
+end
+
+function BUILD.BrawlNapalm(piece: Piece): (Part, Vector3)
+	local bore = 0.24
+	local handle = grip(piece)
+	piece("Spade", Vector3.new(0.14, 0.34, 0.42), CFrame.new(0, 0.14, 0.42), BLACK, SMOOTH)
+	piece("SpadePad", Vector3.new(0.16, 0.4, 0.06), CFrame.new(0, 0.14, 0.65), DARK, RUBBER)
+	piece("Receiver", Vector3.new(0.36, 0.38, 0.9), CFrame.new(0, bore, -0.3), STEEL, METAL)
+	piece("Motor", Vector3.new(0.46, 0.24, 0.24), CFrame.new(0.27, 0.2, -0.2) * ALONG, DARK, METAL, CYL)
+	piece("CarryHandle", Vector3.new(0.06, 0.06, 0.5), CFrame.new(0, 0.56, -0.42), BLACK, METAL)
+	piece("CarryPostBack", Vector3.new(0.06, 0.14, 0.06), CFrame.new(0, 0.47, -0.2), BLACK, METAL)
+	piece("CarryPostFront", Vector3.new(0.06, 0.14, 0.06), CFrame.new(0, 0.47, -0.64), BLACK, METAL)
+	piece("FrontGrip", Vector3.new(0.12, 0.32, 0.15), CFrame.new(0, -0.08, -1.3), BLACK, SMOOTH)
+	piece("FrontGripMount", Vector3.new(0.14, 0.08, 0.2), CFrame.new(0, 0.08, -1.3), DARK, METAL)
+	-- The fuel: a red tank slung beside the receiver, a band of the fire's colour, a hose up to it.
+	piece("Tank", Vector3.new(0.9, 0.4, 0.4), CFrame.new(-0.36, -0.02, -0.34) * ALONG, TANK, METAL, CYL)
+	piece("TankBand", Vector3.new(0.12, 0.42, 0.42), CFrame.new(-0.36, -0.02, -0.34) * ALONG, C.Napalm, NEON, CYL)
+	piece("TankCap", Vector3.new(0.06, 0.3, 0.3), CFrame.new(-0.36, -0.02, -0.82) * ALONG, DARK, METAL, CYL)
+	piece(
+		"Hose",
+		Vector3.new(0.07, 0.07, 0.4),
+		CFrame.new(-0.26, 0.2, -0.62) * CFrame.Angles(math.rad(40), 0, math.rad(30)),
+		BLACK,
+		RUBBER
+	)
+	-- The barrels: all of them on the spindle, which turns on a Motor6D about the bore.
+	local at = CFrame.new(0, bore, -1.72) * ALONG
+	local spindle = piece("Spindle", Vector3.new(1.95, 0.09, 0.09), at, DARK, METAL, CYL)
+	local fixed = spindle:FindFirstChild("Fixed")
+	if fixed then
+		fixed:Destroy() -- (its Motor6D holds it)
+	end
+	local spin = Instance.new("Motor6D")
+	spin.Name = Shared.Spin
+	spin.Part0 = handle
+	spin.Part1 = spindle
+	spin.C0 = handle.CFrame:ToObjectSpace(at)
+	spin.Parent = spindle
+	for i = 0, 5 do
+		local a = i * math.pi / 3
+		piece(
+			"Barrel",
+			Vector3.new(1.95, 0.08, 0.08),
+			CFrame.new(math.cos(a) * 0.125, bore + math.sin(a) * 0.125, -1.72) * ALONG,
+			DARK,
+			METAL,
+			CYL,
+			spindle
+		)
+	end
+	for _, z in { -0.8, -1.55, -2.58 } do
+		piece("Clamp", Vector3.new(0.07, 0.38, 0.38), CFrame.new(0, bore, z) * ALONG, STEEL, METAL, CYL, spindle)
+	end
+	-- (One clamp's notch in the fire's colour: the turning is seen.)
+	piece("Mark", Vector3.new(0.08, 0.1, 0.12), CFrame.new(0, bore + 0.19, -2.58), C.Napalm, NEON, nil, spindle)
+	-- The pilot flame under the muzzle: lit while the gun's in hand (client/Avatar's held effects).
+	local pilot =
+		piece("Pilot", Vector3.new(0.09, 0.09, 0.09), CFrame.new(0, bore - 0.24, -2.66), C.NapalmCore, NEON, BALL)
+	piece("PilotPipe", Vector3.new(0.05, 0.05, 0.5), CFrame.new(0, bore - 0.24, -2.4), DARK, METAL)
+	local flame = Instance.new("ParticleEmitter")
+	flame.Name = "PilotFlame"
+	flame.Texture = FIRE
+	flame.Color = ColorSequence.new(C.NapalmCore, C.Napalm)
+	flame.LightEmission = 1
+	flame.LightInfluence = 0
+	flame.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.28), NumberSequenceKeypoint.new(1, 0) })
+	flame.Lifetime = NumberRange.new(0.18, 0.3)
+	flame.Speed = NumberRange.new(0.6, 1.4)
+	flame.SpreadAngle = Vector2.new(20, 20)
+	flame.EmissionDirection = Enum.NormalId.Top
+	flame.Rate = 14
+	flame.Parent = pilot
+	return handle, Vector3.new(0, bore, -2.72)
 end
 
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)
