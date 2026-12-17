@@ -5,6 +5,8 @@ Shortcuts:
   studio.py lua <Edit|Server|Client> <file.luau | ->     run Luau (file, or stdin with -)
   studio.py shot <out.png> [x y z  lx ly lz]             screenshot
 Env: STUDIO_TIMEOUT (seconds, default 180), STUDIO_IMG (where an image result is written),
+     STUDIO_DM (the view `shot` takes: Client, Server or Edit; unset, the Client's in a playtest
+     and Edit's otherwise),
      STUDIO_ID (a Studio window's id from list_roblox_studios: this call goes to that window,
      whatever window the daemon is on; two sessions can then each drive their own window)
 """
@@ -36,7 +38,8 @@ def main():
         tool, args = "execute_luau", {"datamodel_type": a[1], "code": code}
     elif a[0] == "shot":
         img = a[1]
-        tool, args = "screen_capture", {"capture_id": "ScreenCapture_1"}
+        # (Since Studio's bridge of 2026-12-16 screen_capture must be told whose view it is.)
+        tool, args = "screen_capture", {"capture_id": "ScreenCapture_1", "datamodel_type": os.environ.get("STUDIO_DM", "Client")}
         if len(a) >= 8:
             args["camera_position"] = [float(x) for x in a[2:5]]
             args["look_at_position"] = [float(x) for x in a[5:8]]
@@ -52,6 +55,13 @@ def main():
     if "error" in r:
         print("ERR:", json.dumps(r["error"])[:4000]); sys.exit(4)
     res = r.get("result", {})
+    if a[0] == "shot" and "STUDIO_DM" not in os.environ and not any(c.get("type") == "image" for c in res.get("content", [])):
+        # (no playtest running: there is no Client view, so take Edit's)
+        args["datamodel_type"] = "Edit"
+        r = call(tool, args, timeout)
+        if "error" in r:
+            print("ERR:", json.dumps(r["error"])[:4000]); sys.exit(4)
+        res = r.get("result", {})
     n = 0
     for c in res.get("content", []):
         if c.get("type") == "text":
