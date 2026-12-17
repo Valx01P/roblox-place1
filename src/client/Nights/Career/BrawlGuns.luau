@@ -5,22 +5,24 @@
 --   • Your click (client/Gun's Gun.onArsenalFor, after it has sent the shot): the muzzle's flash,
 --     the shot's sound and the kick, at once. What flies is drawn off the server's word, yours as
 --     everybody's: so a round, a shell or a bolt is seen where it truly went.
---   • The server's events (kind Shared.CareerBrawlGuns.Event; listed in server Career/BrawlGuns):
---       the flak cannon   a lit shell with a smoke trail down its line, then its burst: smoke, a
---                         fireball, shrapnel, a shell of light out to its reach, a flash, a thump
---       the scatter gun   every round a bright streak crossing the sky at TracerSpeed (one in four
---                         of them hot orange), a spark where it struck
---       the nova          a violet shell bursting off the shooter and a streak down every bolt's
---                         line to where the server's cast ended it
---       the seeker        a gold orb with a wake, turned after its target here by the server's own
---                         steering (Shared's `turn`), then its burst and an arc to each rival it
---                         jumped to
+--   • The server's events (kind Shared.CareerBrawlGuns.Event; listed in server Career/BrawlGuns),
+--     each weapon in its own colour (Shared's Colors), bright enough to read across town by night
+--     or by day (neon parts and trails, not only light):
+--       the flak cannon     red: a lit shell with a trail down its line, then its burst: smoke, a
+--                           fireball, shrapnel, a shell of light out to its reach, a flash, a thump
+--       the scatter gun     green: every round a streak crossing the sky at RoundSpeed (one in
+--                           four of them white-hot), a spark where it struck
+--       the nova            violet: a shell bursting off the shooter and a streak down every
+--                           bolt's line to where the server's cast ended it
+--       the seeker          cyan: an orb with a wake, turned after its target here by the server's
+--                           own steering (Shared's `turn`), then its burst and an arc of lightning
+--                           to each rival it jumped to
 -- Cheap by construction: everything seen or heard is one of a fixed number of instances made once
--- and used again (the caps below), parked far overhead between uses and moved in one
+-- and used again (CAPS below), parked far overhead between uses and moved in one
 -- workspace:BulkMoveTo a frame. With every pool in use a new effect is simply not drawn. Nothing is
--- made per shot, the frame's step runs only while something is in the air, and the lot (the
--- folder workspace.BrawlGunsFx) is destroyed when the brawl ends or the server says "clear".
--- The sounds are the game's own (Shared.Sounds), pitched: no new asset.
+-- made per shot, the frame's step runs only while something is in the air, and the
+-- lot (the folder workspace.BrawlGunsFx) is destroyed when the brawl ends or the server says
+-- "clear". The sounds are the game's own (Shared.Sounds), pitched: no new asset.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -46,22 +48,22 @@ local ROW: { [string]: any } = BG.Row
 local CAPS: { [string]: number } = {
 	tracer = 128, -- the scatter gun's rounds in the air
 	bolt = 200, -- the nova's
-	shell = 16,
-	orb = 30,
-	ball = 8, -- a burst's shell of light
-	light = 8,
+	shell = 20,
+	orb = 40,
+	ball = 10, -- a burst's shell of light
+	light = 10,
 	arc = 4,
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
 -- the clip's first seconds only (`cut`: the gun clips hold several shots), how far it carries.
 local VOICES: { [string]: any } = {
-	FlakFire = { sound = "PistolShot", n = 3, volume = 0.42, low = 0.6, high = 0.68, cut = 1.6, far = 260 },
-	FlakBurst = { sound = "CareerBlast", n = 4, volume = 0.38, low = 1.8, high = 2.1, far = 320 },
+	FlakFire = { sound = "PistolShot", n = 3, volume = 0.3, low = 0.62, high = 0.72, cut = 1.6, far = 260 },
+	FlakBurst = { sound = "CareerBlast", n = 4, volume = 0.3, low = 1.8, high = 2.2, far = 320 },
 	Scatter = { sound = "RifleShot", n = 4, volume = 0.15, low = 1.35, high = 1.5, cut = 0.3, far = 220 },
-	Nova = { sound = "TeslaCrack", n = 3, volume = 0.42, low = 1.0, high = 1.2, far = 240 },
-	NovaOut = { sound = "Swing", n = 3, volume = 0.3, low = 0.55, high = 0.65, far = 200 },
-	SeekFire = { sound = "Swing", n = 3, volume = 0.32, low = 1.25, high = 1.45, far = 180 },
-	SeekBurst = { sound = "TeslaCrack", n = 4, volume = 0.38, low = 1.9, high = 2.3, far = 240 },
+	Nova = { sound = "TeslaCrack", n = 3, volume = 0.36, low = 1.0, high = 1.2, far = 240 },
+	NovaOut = { sound = "Swing", n = 3, volume = 0.26, low = 0.55, high = 0.65, far = 200 },
+	SeekFire = { sound = "Swing", n = 3, volume = 0.28, low = 1.25, high = 1.45, far = 180 },
+	SeekBurst = { sound = "TeslaCrack", n = 4, volume = 0.34, low = 1.9, high = 2.3, far = 240 },
 }
 
 local player = Players.LocalPlayer
@@ -69,7 +71,8 @@ local gs = Net.gameState()
 local rng = Random.new()
 local inited = false
 -- Everything that's been made, while there's anything: { folder, host, pools, rigs, voices, and
--- what's in use: streaks, shells, orbs, balls, lights, arcs }. nil between brawls.
+-- what's in use: streaks, shells, orbs, balls, lights, arcs }. nil
+-- between brawls.
 local fx: any = nil
 local conn: RBXScriptConnection? = nil
 local spheres: { [number]: { Vector3 } } = {}
@@ -86,8 +89,15 @@ local function fade(a: number, b: number): NumberSequence
 	return NumberSequence.new({ NumberSequenceKeypoint.new(0, a), NumberSequenceKeypoint.new(1, b) })
 end
 
-local function blend(a: Color3, b: Color3): ColorSequence
-	return ColorSequence.new({ ColorSequenceKeypoint.new(0, a), ColorSequenceKeypoint.new(1, b) })
+local function blend(a: Color3, b: Color3, c: Color3?): ColorSequence
+	if c then
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0, a),
+			ColorSequenceKeypoint.new(0.4, b),
+			ColorSequenceKeypoint.new(1, c),
+		})
+	end
+	return ColorSequence.new(a, b)
 end
 
 local function newPart(name: string, size: Vector3, color: Color3, material: Enum.Material, shape: Enum.PartType?): Part
@@ -152,31 +162,32 @@ local function trail(part: BasePart, half: number, life: number, color: ColorSeq
 	return t
 end
 
--- The pooled things: made when there's none free, up to CAPS of each.
+-- The pooled things: made when there's none free, up to CAPS of each. (One with a trail is a
+-- table with its `part` and `trail`; a bare streak is the part itself.)
 local MAKE: { [string]: (s: any) -> any } = {}
 
 function MAKE.tracer(s: any): any
-	local p = newPart("Tracer", Vector3.new(0.14, 0.14, 8), C.Tracer, NEON)
+	local p = newPart("Tracer", Vector3.new(0.16, 0.16, 8), C.Tracer, NEON)
 	p.Parent = s.folder
 	return p
 end
 
 function MAKE.bolt(s: any): any
-	local p = newPart("Bolt", Vector3.new(0.28, 0.28, 5), C.Nova, NEON)
+	local p = newPart("Bolt", Vector3.new(0.3, 0.3, 5), C.Nova, NEON)
 	p.Parent = s.folder
 	return p
 end
 
 function MAKE.shell(s: any): any
-	local p = newPart("Shell", Vector3.new(0.6, 0.6, 0.6), C.Flak, NEON, Enum.PartType.Ball)
-	local t = trail(p, 0.28, 0.24, blend(C.Flak, Color3.fromRGB(120, 112, 104)))
+	local p = newPart("Shell", Vector3.new(0.7, 0.7, 0.7), C.Flak, NEON, Enum.PartType.Ball)
+	local t = trail(p, 0.32, 0.22, blend(C.FlakCore, C.Flak, Color3.fromRGB(110, 100, 96)))
 	p.Parent = s.folder
 	return { part = p, trail = t }
 end
 
 function MAKE.orb(s: any): any
-	local p = newPart("Orb", Vector3.new(1.5, 1.5, 1.5), C.Seeker, NEON, Enum.PartType.Ball)
-	local t = trail(p, 0.6, 0.4, blend(C.SeekerCore, C.Seeker))
+	local p = newPart("Orb", Vector3.new(1.6, 1.6, 1.6), C.Seeker, NEON, Enum.PartType.Ball)
+	local t = trail(p, 0.65, 0.4, blend(C.SeekerCore, C.Seeker))
 	local wake = emitter(p, {
 		Texture = SPARKLE,
 		Color = ColorSequence.new(C.SeekerCore),
@@ -219,9 +230,9 @@ function MAKE.arc(s: any): any
 			b.Attachment0 = atts[i]
 			b.Attachment1 = atts[i + 1]
 			b.Color = ColorSequence.new(if wide then C.Seeker else C.SeekerCore)
-			b.Width0 = if wide then 1.1 else 0.26
+			b.Width0 = if wide then 1.2 else 0.28
 			b.Width1 = b.Width0
-			b.Transparency = NumberSequence.new(if wide then 0.75 else 0)
+			b.Transparency = NumberSequence.new(if wide then 0.7 else 0)
 			b.LightEmission = 1
 			b.LightInfluence = 0
 			b.Brightness = 3
@@ -261,7 +272,7 @@ local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 				att = a,
 				sparks = emitter(a, {
 					Texture = SPARKLE,
-					Size = fade(0.5, 0),
+					Size = fade(0.55, 0),
 					Lifetime = NumberRange.new(0.12, 0.3),
 					Speed = NumberRange.new(8, 22),
 					SpreadAngle = Vector2.new(180, 180),
@@ -278,7 +289,7 @@ local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 				att = a,
 				smoke = emitter(a, {
 					Texture = SMOKE,
-					Color = blend(Color3.fromRGB(150, 140, 128), Color3.fromRGB(70, 68, 66)),
+					Color = blend(Color3.fromRGB(150, 140, 136), Color3.fromRGB(64, 60, 60)),
 					Size = fade(3, 8.5),
 					Transparency = fade(0.3, 1),
 					Lifetime = NumberRange.new(0.7, 1.3),
@@ -292,7 +303,7 @@ local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 				}),
 				fire = emitter(a, {
 					Texture = SPARKLE,
-					Color = blend(Color3.fromRGB(255, 236, 190), C.Flak),
+					Color = blend(C.FlakCore, C.Flak),
 					Size = fade(5.5, 1),
 					Lifetime = NumberRange.new(0.12, 0.22),
 					Speed = NumberRange.new(2, 9),
@@ -301,8 +312,8 @@ local RIGS: { [string]: { n: number, make: (s: any) -> any } } = {
 				}),
 				shrapnel = emitter(a, {
 					Texture = SPARKLE,
-					Color = blend(Color3.fromRGB(255, 244, 200), C.Flak),
-					Size = fade(0.42, 0),
+					Color = blend(C.FlakCore, C.Flak),
+					Size = fade(0.45, 0),
 					Lifetime = NumberRange.new(0.35, 0.7),
 					Speed = NumberRange.new(35, 70),
 					SpreadAngle = Vector2.new(180, 180),
@@ -543,8 +554,8 @@ local function arc(s: any, from: Vector3, to: Vector3)
 	wake()
 end
 
--- A streak from `from` down `dir` for `len` studs at `speed`: a part `tail` long (the pool's
--- own), parked again when its head gets there, with a spark of `color` if it's given one.
+-- A streak from `from` down `dir` for `len` studs at `speed`: one of `pool`'s (`tail` studs
+-- long), parked again when its head gets there. `land(s, at)`: what it does where it ends.
 local function streak(
 	s: any,
 	pool: string,
@@ -553,33 +564,41 @@ local function streak(
 	len: number,
 	speed: number,
 	tail: number,
-	color: Color3?
+	land: ((s: any, at: Vector3) -> ())?
 ): BasePart?
-	local p = take(s, pool)
-	if not p then
+	local item = take(s, pool)
+	if not item then
 		return nil
 	end
+	local part: BasePart = if typeof(item) == "Instance" then item else item.part
+	local rot = facing(dir)
+	if typeof(item) ~= "Instance" then
+		part.CFrame = rot + from
+		item.trail:Clear()
+		item.trail.Enabled = true
+	end
 	table.insert(s.streaks, {
-		part = p,
+		item = item,
+		part = part,
 		pool = pool,
 		from = from,
 		dir = dir,
-		rot = facing(dir),
+		rot = rot,
 		len = len,
 		t0 = os.clock(),
 		speed = speed,
 		tail = tail,
-		spark = color,
+		land = land,
 	})
-	return p
+	return part
 end
 
 -- A shot leaving a muzzle at `at` down `dir`: its flash and its sound (your own: on the click;
 -- anybody else's: when the server says).
-local function shotFx(s: any, id: string, at: Vector3, dir: Vector3)
+local function shotFx(s: any, id: string, at: Vector3, dir: Vector3, _shooter: any)
 	local color, n, range, bright, life = C.Tracer, 5, 10, 2.5, 0.05
 	if id == "BrawlFlak" then
-		color, n, range, bright, life = C.Flak, 10, 16, 4, 0.09
+		color, n, range, bright, life = C.Flak, 9, 16, 4, 0.08
 		sound(s, "FlakFire", at)
 	elseif id == "BrawlScatter" then
 		sound(s, "Scatter", at)
@@ -639,9 +658,12 @@ function step(dt: number)
 		movedParts[n] = k.part
 		if head >= k.len then
 			movedTo[n] = AWAY
-			give(s, k.pool, k.part)
-			if k.spark then
-				spark(s, k.from + k.dir * k.len, k.spark, 5)
+			if k.item ~= k.part then
+				k.item.trail.Enabled = false
+			end
+			give(s, k.pool, k.item)
+			if k.land then
+				k.land(s, k.from + k.dir * k.len)
 			end
 			streaks[i] = streaks[#streaks]
 			streaks[#streaks] = nil
@@ -752,7 +774,7 @@ local function onFlak(id: any, shooter: any, from: any, vel: any, life: any)
 	end
 	local s = state()
 	if shooter ~= player and vel.Magnitude > 1 then
-		shotFx(s, "BrawlFlak", from, vel.Unit)
+		shotFx(s, "BrawlFlak", from, vel.Unit, shooter)
 	end
 	endShell(s, id)
 	local shell = take(s, "shell")
@@ -775,23 +797,33 @@ local function onFlakEnd(id: any, at: any)
 	local row = ROW.BrawlFlak
 	local r = rig(s, "Flak")
 	r.att.WorldPosition = at
-	r.smoke:Emit(7)
+	r.smoke:Emit(6)
 	r.fire:Emit(5)
-	r.shrapnel:Emit(20)
+	r.shrapnel:Emit(18)
 	ball(s, at, C.Flak, 1.5, row.Radius * 0.85, 0.26)
 	flash(s, at, C.Flak, 36, 6, 0.22)
 	sound(s, "FlakBurst", at)
 end
 
-local function onScatter(shooter: any, muzzle: any, ends: any, bodies: any)
+-- Where a round of the scatter gun's ended: a spark, hot if it was on someone.
+local function sparkBody(s: any, at: Vector3)
+	spark(s, at, C.TracerHot, 6)
+end
+
+local function sparkWall(s: any, at: Vector3)
+	spark(s, at, C.Tracer, 4)
+end
+
+-- Rounds drawn from a muzzle to where each ended (the scatter gun's).
+local function onRounds(id: string, pool: string, tail: number, shooter: any, muzzle: any, ends: any, bodies: any)
 	if typeof(muzzle) ~= "Vector3" or type(ends) ~= "table" then
 		return
 	end
 	local s = state()
-	local row = ROW.BrawlScatter
+	local row = ROW[id]
 	local from = muzzle
 	if shooter == player then
-		from = Gun.muzzleOf(player, row.Id) or muzzle -- (yours: from the gun as you're holding it)
+		from = Gun.muzzleOf(player, id) or muzzle -- (yours: from the gun as you're holding it)
 	end
 	local flesh = if type(bodies) == "number" then bodies else 0
 	local first: Vector3? = nil
@@ -804,13 +836,13 @@ local function onScatter(shooter: any, muzzle: any, ends: any, bodies: any)
 		if len > 2 then
 			local dir = d / len
 			first = first or dir
-			local color: Color3? = nil
+			local land = nil
 			if bit32.btest(flesh, bit32.lshift(1, i - 1)) then
-				color = C.TracerHot
+				land = sparkBody
 			elseif len < row.Range - 3 then
-				color = C.Tracer
+				land = sparkWall
 			end
-			local p = streak(s, "tracer", from, dir, len, row.TracerSpeed, 8, color)
+			local p = streak(s, pool, from, dir, len, row.RoundSpeed, tail, land)
 			if not p then
 				break
 			end
@@ -819,7 +851,7 @@ local function onScatter(shooter: any, muzzle: any, ends: any, bodies: any)
 		end
 	end
 	if shooter ~= player and first then
-		shotFx(s, row.Id, from, first)
+		shotFx(s, id, from, first, shooter)
 	end
 	wake()
 end
@@ -832,7 +864,7 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 	end
 	local s = state()
 	if shooter ~= player then
-		shotFx(s, row.Id, centre, Vector3.yAxis)
+		shotFx(s, row.Id, centre, Vector3.yAxis, shooter)
 	end
 	ball(s, centre, C.NovaGlow, 1, 11, 0.3)
 	flash(s, centre, C.NovaGlow, 32, 5, 0.25)
@@ -842,16 +874,19 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 		spheres[n] = lines
 	end
 	local sparks = 0
+	local function wall(s2: any, at: Vector3)
+		spark(s2, at, C.NovaGlow, 5)
+	end
 	for i = 1, n do
 		local len = buffer.readu8(lens, i - 1) / 2
 		if len > 3 then
 			-- (One that stopped on a wall sparks there: ten of them at the most.)
-			local color: Color3? = nil
+			local land = nil
 			if len < row.Reach - 1 and sparks < 10 then
 				sparks += 1
-				color = C.NovaGlow
+				land = wall
 			end
-			if not streak(s, "bolt", centre, turn:VectorToWorldSpace(lines[i]), len, row.Speed, 5, color) then
+			if not streak(s, "bolt", centre, turn:VectorToWorldSpace(lines[i]), len, row.Speed, 5, land) then
 				break
 			end
 		end
@@ -866,7 +901,7 @@ local function onSeek(id: any, shooter: any, from: any, way: any, life: any, tar
 	local s = state()
 	local row = ROW.BrawlSeeker
 	if shooter ~= player then
-		shotFx(s, row.Id, from, way)
+		shotFx(s, row.Id, from, way, shooter)
 	end
 	endOrb(s, id)
 	local orb = take(s, "orb")
@@ -931,7 +966,7 @@ local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3,
 	if not running() then
 		return
 	end
-	shotFx(state(), gun.Id, muzzle, look)
+	shotFx(state(), gun.Id, muzzle, look, player)
 	Gun.kick(gun)
 end
 
@@ -958,7 +993,7 @@ function BrawlGuns.init(_ctx: any)
 		elseif what == "flakEnd" then
 			onFlakEnd(a, b)
 		elseif what == "scatter" then
-			onScatter(a, b, c, d)
+			onRounds("BrawlScatter", "tracer", 8, a, b, c, d)
 		elseif what == "nova" then
 			onNova(a, b, c, d)
 		elseif what == "spark" then

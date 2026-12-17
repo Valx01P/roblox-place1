@@ -2,12 +2,13 @@
 -- What the town brawl's own guns look like (Shared.CareerBrawlGuns; server Career/BrawlGuns holds
 -- them and shows them). Built here from plain shaped parts, nothing uploaded: one Model a gun in
 -- the gun's own frame (the grip at the origin, the barrel along -Z, up +Y: server/Gun's), every
--- part welded to its "Grip".
---   the flak cannon   a fat barrel in an olive jacket with a hazard band, a slotted brake, a box
---                     of shells on top
---   the scatter gun   seven thin barrels in two brass clamps, a brass drum under it
---   the nova          a rod in three coils to a violet orb with four prongs round it
---   the seeker        two rails with a gold orb riding between them
+-- part welded to its "Grip". Each carries its weapon's colour (Shared's Colors).
+--   the flak cannon     a fat barrel in an olive jacket with a hazard band, a slotted brake, a
+--                       box of red-tipped shells on top
+--   the scatter gun     seven thin barrels in two brass clamps, a brass drum under it, a green
+--                       feed light
+--   the nova            a rod in three coils to a violet orb with four prongs round it
+--   the seeker          two rails with a cyan orb riding between them
 -- BrawlGunLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
 local Shared = require(game:GetService("ReplicatedStorage").Shared.CareerBrawlGuns)
@@ -40,10 +41,12 @@ type Piece = (
 	at: CFrame,
 	color: Color3,
 	material: Enum.Material,
-	shape: Enum.PartType?
+	shape: Enum.PartType?,
+	on: BasePart?
 ) -> Part
 
--- A new model and what adds a part to it (the first is its Grip; the rest are welded to that).
+-- A new model and what adds a part to it: the first is its Grip, the rest are welded to that (or
+-- to `on`, a part that moves by itself).
 local function begin(id: string): (Model, Piece)
 	local m = Instance.new("Model")
 	m.Name = id
@@ -54,7 +57,8 @@ local function begin(id: string): (Model, Piece)
 		at: CFrame,
 		color: Color3,
 		material: Enum.Material,
-		shape: Enum.PartType?
+		shape: Enum.PartType?,
+		on: BasePart?
 	): Part
 		local p = Instance.new("Part")
 		p.Name = name
@@ -73,10 +77,13 @@ local function begin(id: string): (Model, Piece)
 		p.Massless = true
 		p.CastShadow = false
 		p.CFrame = at
-		if handle then
-			local w = Instance.new("WeldConstraint")
-			w.Part0 = handle
+		local base: BasePart? = on or handle
+		if base then
+			local w = Instance.new("Weld")
+			w.Name = "Fixed"
+			w.Part0 = base
 			w.Part1 = p
+			w.C0 = base.CFrame:ToObjectSpace(at)
 			w.Parent = p
 		else
 			handle = p -- (no PrimaryPart: the model's pivot stays the frame's origin, Looks.build)
@@ -87,8 +94,8 @@ local function begin(id: string): (Model, Piece)
 	return m, piece
 end
 
--- What every one of them has: the grip, the trigger and its guard, a stock and its pad.
-local function furniture(piece: Piece, body: Color3): Part
+-- What every one of them has: the grip, the trigger and its guard.
+local function grip(piece: Piece): Part
 	local handle = piece(
 		"Grip",
 		Vector3.new(0.13, 0.44, 0.2),
@@ -98,6 +105,12 @@ local function furniture(piece: Piece, body: Color3): Part
 	)
 	piece("Guard", Vector3.new(0.035, 0.03, 0.2), CFrame.new(0, 0.02, -0.14), BLACK, SMOOTH)
 	piece("Trigger", Vector3.new(0.03, 0.1, 0.035), CFrame.new(0, 0.08, -0.1), DARK, METAL)
+	return handle
+end
+
+-- ...and the shouldered ones a stock and its pad.
+local function furniture(piece: Piece, body: Color3): Part
+	local handle = grip(piece)
 	piece("Stock", Vector3.new(0.13, 0.28, 0.7), CFrame.new(0, 0.15, 0.58), body, SMOOTH)
 	piece("ButtPad", Vector3.new(0.14, 0.36, 0.06), CFrame.new(0, 0.13, 0.96), DARK, RUBBER)
 	return handle
@@ -155,7 +168,8 @@ function BUILD.BrawlScatter(piece: Piece): (Part, Vector3)
 	piece("ClampA", Vector3.new(0.09, 0.42, 0.42), CFrame.new(0, bore, -0.86) * ALONG, BRASS, METAL, CYL)
 	piece("ClampB", Vector3.new(0.09, 0.42, 0.42), CFrame.new(0, bore, -1.7) * ALONG, BRASS, METAL, CYL)
 	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.08, -1.25), BLACK, SMOOTH)
-	piece("Sight", Vector3.new(0.05, 0.12, 0.05), CFrame.new(0, 0.5, -1.7), DARK, METAL)
+	piece("Feed", Vector3.new(0.26, 0.05, 0.3), CFrame.new(0, 0.37, -0.3), C.Tracer, NEON)
+	piece("Sight", Vector3.new(0.05, 0.12, 0.05), CFrame.new(0, 0.5, -1.7), C.Tracer, NEON)
 	return handle, Vector3.new(0, bore, -1.98)
 end
 

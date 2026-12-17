@@ -1,11 +1,16 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerBrawlGuns
--- The town brawl's own guns: four weapons made for a fight in the air, in every fighter's hands
--- while a brawl is on and nowhere else. Requires nothing (Shared.Config requires it).
+-- The town brawl's own guns: four weapons made for a fast fight in the air, in every fighter's
+-- hands while a brawl is on and nowhere else. Requires nothing (Shared.Config requires it).
 --
 -- 2026-12-16, the owner: "also brawl mode is way more fun in mid air, so if you can add some more
 -- guns in brawl mode only that shoot everywhere in 3d dimensions or have really high spread or
 -- fire right or cool visual effects, some energy, explosive, ballistic, which would make air
 -- battles between pvp players more fun".
+-- And the same day: "ensure you're adding really fun brawl mode only weapons, infinite ammo of
+-- course like the rest, for like fast paced high velocity battles in the air, ground, and such,
+-- that's really visually stunning and fun", "and that there is a napalm minigun, the goal of
+-- these new weapons is high fire rate, and spread so they are actually feasible in a fast moving
+-- air battle and can actually hit their mark sometimes, and look visually spectacular as well".
 --
 -- The one switch for all four. `false`: the brawl exactly as it was: no rows, no hotbar squares,
 -- nothing lent, the server part not listed (Server.Nights.Career's PARTS) and the client part
@@ -23,23 +28,27 @@ local BRAWL_AIR_GUNS = true
 --     Arsenal word). Every hit goes through Career/Brawl with the shooter named, and none of
 --     them can reach its owner.
 --   • What a shot looks and sounds like: client Career/BrawlGuns, off the one event below.
--- Each is Unlimited (no rounds, no magazine, no reload) and held as the rifle is.
+-- Each is Unlimited (no rounds, no magazine, no reload), fires for as long as the button's held
+-- (Auto), and is made to land on someone crossing the sky at speed: by its rate and its spread,
+-- by a burst's reach, or by turning after them.
 
--- Their colours (the held models, server Career/BrawlGunLooks; the effects, client).
+-- Their colours, one each (the held models, server Career/BrawlGunLooks; the effects, client).
 local COLORS = {
-	Flak = Color3.fromRGB(255, 150, 50), -- a shell's motor and its burst
-	Tracer = Color3.fromRGB(255, 226, 150), -- the scatter gun's rounds...
-	TracerHot = Color3.fromRGB(255, 120, 60), -- ...one in four of them
-	Nova = Color3.fromRGB(236, 222, 255), -- a nova bolt's core...
+	Flak = Color3.fromRGB(255, 70, 55), -- red: a shell's motor and its burst
+	FlakCore = Color3.fromRGB(255, 226, 200),
+	Tracer = Color3.fromRGB(120, 255, 100), -- green: the scatter gun's rounds...
+	TracerHot = Color3.fromRGB(232, 255, 214), -- ...one in four of them white-hot
+	Nova = Color3.fromRGB(236, 222, 255), -- violet: a nova bolt's core...
 	NovaGlow = Color3.fromRGB(150, 80, 255), -- ...and everything round it
-	Seeker = Color3.fromRGB(255, 196, 70), -- an orb, its wake and its arcs
-	SeekerCore = Color3.fromRGB(255, 244, 210),
+	Seeker = Color3.fromRGB(70, 215, 255), -- cyan: an orb, its wake and its arcs
+	SeekerCore = Color3.fromRGB(224, 250, 255),
 }
 
 local ROWS: { any } = {
-	-- EXPLOSIVE. A shell that flies straight and bursts in the air: beside the first rival it
-	-- passes within Fuse studs of, on whatever it strikes, or at the end of its flight. The burst
-	-- takes Hit.BrawlFlak at its middle down to Hit.BrawlFlakRim at Radius studs, not through a wall.
+	-- EXPLOSIVE. Shells, each up to Spread degrees off the aim, that fly straight and burst in
+	-- the air: beside the first rival one passes within Fuse studs of, on whatever it strikes, or
+	-- at the end of its flight. The burst takes Hit.BrawlFlak at its middle down to
+	-- Hit.BrawlFlakRim at Radius studs, not through a wall.
 	{
 		Id = "BrawlFlak",
 		Arsenal = "BrawlFlak",
@@ -47,18 +56,19 @@ local ROWS: { any } = {
 		Name = "FLAK",
 		Title = "Flak cannon",
 		Icon = "💥",
-		Description = "Shells that burst in the air beside whoever they pass. Brawl only.",
-		Hint = "Click: a shell that bursts beside whoever it passes · hold to keep firing",
+		Description = "A stream of shells that burst in the air beside whoever they pass. Brawl only.",
+		Hint = "Hold click: shells that burst beside whoever they pass, five a second",
 		Price = 0,
 		Only = "Career",
 		Unlimited = true,
 		Auto = true,
-		Cooldown = 0.4,
+		Cooldown = 0.2,
+		Spread = 3.5,
 		Range = 300,
-		Speed = 320, -- studs/s
-		Life = 0.9, -- seconds in the air: about 290 studs
-		Fuse = 9, -- studs from a rival's middle that set it off
-		Radius = 13, -- the burst's
+		Speed = 420, -- studs/s
+		Life = 0.7, -- seconds in the air: about 290 studs
+		Fuse = 10, -- studs from a rival's middle that set it off
+		Radius = 14, -- the burst's
 		Damage = 1, -- (a row's fields the game's guns all have: nothing of these reads them)
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -66,12 +76,12 @@ local ROWS: { any } = {
 		Force = 12,
 		Lift = 6,
 		Length = 3.3,
-		Kick = 1.6,
+		Kick = 0.9,
 		OwnLight = true,
 	},
-	-- BALLISTIC. Full auto: every Cooldown, Pellets rounds each up to Spread degrees off the aim,
-	-- Range studs or to the first thing in the way. A round takes Hit.BrawlScatter (the brawl's
-	-- Head × that in the head).
+	-- BALLISTIC. Every Cooldown, Pellets rounds each up to Spread degrees off the aim, Range studs
+	-- or to the first thing in the way. A round takes Hit.BrawlScatter (the brawl's Head × that in
+	-- the head).
 	{
 		Id = "BrawlScatter",
 		Arsenal = "BrawlScatter",
@@ -79,8 +89,8 @@ local ROWS: { any } = {
 		Name = "SCATTER",
 		Title = "Scatter gun",
 		Icon = "🎆",
-		Description = "Seven barrels and no aim to speak of: it fills the sky. Brawl only.",
-		Hint = "Hold click: a wide cone of rounds, ten bursts a second",
+		Description = "Seven barrels and no aim to speak of: it fills the sky with green. Brawl only.",
+		Hint = "Hold click: a wide cone of rounds, eighty a second",
 		Price = 0,
 		Only = "Career",
 		Unlimited = true,
@@ -89,7 +99,7 @@ local ROWS: { any } = {
 		Pellets = 8,
 		Spread = 11,
 		Range = 200,
-		TracerSpeed = 700, -- studs/s: how fast a round is drawn crossing the sky
+		RoundSpeed = 700, -- studs/s: how fast a round is drawn crossing the sky
 		Damage = 0.15, -- (a creature's health, and × 4 a car's: about the minigun's a second)
 		HeadDamage = 0.3,
 		StunHit = 0.1,
@@ -110,16 +120,16 @@ local ROWS: { any } = {
 		Name = "NOVA",
 		Title = "Nova",
 		Icon = "✨",
-		Description = "A ring of bolts thrown every way at once: up, down and behind you. Brawl only.",
-		Hint = "Click: bolts in every direction at once · hold to keep firing",
+		Description = "Rings of bolts thrown every way at once: up, down and behind you. Brawl only.",
+		Hint = "Hold click: bolts in every direction at once, a hundred a second",
 		Price = 0,
 		Only = "Career",
 		Unlimited = true,
 		Auto = true,
-		Cooldown = 0.7,
+		Cooldown = 0.4,
 		Range = 90,
-		Bolts = 48,
-		Speed = 180, -- studs/s
+		Bolts = 40,
+		Speed = 200, -- studs/s
 		Reach = 90, -- studs
 		Touch = 4.5, -- studs from a bolt's line to a rival's middle
 		Damage = 1,
@@ -129,11 +139,11 @@ local ROWS: { any } = {
 		Force = 10,
 		Lift = 5,
 		Length = 2.5,
-		Kick = 1.1,
+		Kick = 0.7,
 		OwnLight = true,
 	},
-	-- ENERGY, seeking. A slow orb that turns after the nearest rival ahead of it (within Cone
-	-- degrees of its way and Seek studs, not behind a wall), Turn degrees a second at the most. It
+	-- ENERGY, seeking. Orbs that turn after the nearest rival ahead of them (within Cone degrees
+	-- of their way and Seek studs, not behind a wall), Turn degrees a second at the most. One
 	-- bursts within Fuse studs of a rival, on whatever it strikes, or after Life seconds: Hit.
 	-- BrawlSeeker at its middle to Hit.BrawlSeekerRim at Radius studs. A burst that caught someone
 	-- arcs on to up to Arcs more rivals within ArcReach studs: Hit.BrawlSeekerArc each. At most
@@ -145,25 +155,25 @@ local ROWS: { any } = {
 		Name = "SEEKER",
 		Title = "Seeker",
 		Icon = "🌟",
-		Description = "Slow orbs that turn after whoever is flying. One that lands arcs on to the "
-			.. "rivals near it. Brawl only.",
-		Hint = "Click: an orb that turns after the nearest rival ahead · hold to keep firing",
+		Description = "Orbs that turn after whoever is flying. One that lands arcs on to the rivals "
+			.. "near it. Brawl only.",
+		Hint = "Hold click: orbs that turn after the nearest rival ahead, three a second",
 		Price = 0,
 		Only = "Career",
 		Unlimited = true,
 		Auto = true,
-		Cooldown = 0.5,
+		Cooldown = 0.3,
 		Range = 200,
-		Speed = 130, -- studs/s
-		Life = 3, -- seconds
-		Turn = 110, -- degrees a second
-		Cone = 80, -- degrees either side of its way that it looks for someone
-		Seek = 160, -- studs
-		Fuse = 4.5,
+		Speed = 150, -- studs/s
+		Life = 2.6, -- seconds
+		Turn = 150, -- degrees a second
+		Cone = 85, -- degrees either side of its way that it looks for someone
+		Seek = 170, -- studs
+		Fuse = 5,
 		Radius = 8,
 		Arcs = 2,
 		ArcReach = 40,
-		Live = 7,
+		Live = 9,
 		Damage = 1,
 		HeadDamage = 1,
 		StunHit = 0.2,
@@ -171,7 +181,7 @@ local ROWS: { any } = {
 		Force = 10,
 		Lift = 5,
 		Length = 2.9,
-		Kick = 0.9,
+		Kick = 0.6,
 		OwnLight = true,
 	},
 }
@@ -179,13 +189,13 @@ local ROWS: { any } = {
 -- What a hit takes off a rival's 100 (Shared.Nights.Career's Brawl.Hit: server Career/BrawlGuns
 -- adds these to it by name, so Career/Brawl's own shot, hit and splash count them).
 local HIT: { [string]: number } = {
-	BrawlFlak = 40, -- a shell's burst at its middle...
-	BrawlFlakRim = 12, -- ...and at its rim
+	BrawlFlak = 24, -- a shell's burst at its middle (five a second)...
+	BrawlFlakRim = 8, -- ...and at its rim
 	BrawlScatter = 5, -- a round (eight a burst, ten bursts a second)
-	BrawlNova = 30, -- a bolt, once a nova
-	BrawlSeeker = 30, -- an orb's burst at its middle...
-	BrawlSeekerRim = 12, -- ...and at its rim
-	BrawlSeekerArc = 14, -- the arc on to another rival
+	BrawlNova = 18, -- a bolt, once a nova (two and a half novas a second)
+	BrawlSeeker = 22, -- an orb's burst at its middle (three a second)...
+	BrawlSeekerRim = 9, -- ...and at its rim
+	BrawlSeekerArc = 10, -- the arc on to another rival
 }
 
 local byId: { [string]: any } = {}
@@ -231,9 +241,11 @@ return {
 	Hit = if BRAWL_AIR_GUNS then HIT else {},
 	Colors = COLORS,
 	Event = "BrawlGuns", -- (Net.Event's kind: everything the server tells the clients about these)
-	-- Where client/Avatar holds a gun held as the rifle, from the eyes along the aim (its
-	-- GUN_HOLD.Rifle): the muzzle a shot leaves from is this and the model's own tip.
-	Hold = CFrame.new(0.3, -0.55, -0.85),
+	-- Where client/Avatar holds a gun, from the eyes along the aim (its GUN_HOLD, by the row's
+	-- HoldAs): the muzzle a shot leaves from is this and the model's own tip.
+	Holds = {
+		Rifle = CFrame.new(0.3, -0.55, -0.85),
+	},
 	sphere = sphere,
 	turn = turn,
 }

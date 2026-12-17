@@ -1,8 +1,9 @@
 -- ModuleScript → Server.Nights.Career.BrawlGuns
 -- The town brawl's own guns (the switch, the rows and every number: Shared.CareerBrawlGuns;
 -- 2026-12-16, the owner: "add some more guns in brawl mode only ... which would make air battles
--- between pvp players more fun"). Listed in Career's PARTS only while that switch and the brawl
--- are on, after Career/Brawl.
+-- between pvp players more fun", and "the goal of these new weapons is high fire rate, and spread
+-- so they are actually feasible in a fast moving air battle"). Listed in Career's PARTS only
+-- while that switch and the brawl are on, after Career/Brawl.
 --
 -- Whose they are. A fighter has all four for exactly as long as Career/Brawl has them enrolled:
 -- this follows the player's "Brawl" attribute (Brawl's own loan sets it last and clears it first)
@@ -12,18 +13,19 @@
 -- attribute comes and destroyed when it goes; a still copy of each in ReplicatedStorage.ItemModels
 -- is the hotbar square's picture.
 --
--- What a shot does (server/Gun.use has checked the click and its cooldown, then calls the row's
--- hook, Gun.arsenalFor by its Arsenal word). Nothing happens with no brawl on. Every hit is
--- Career/Brawl's, with the shooter named: Brawl.shot (a round, through Gun.resolve), Brawl.hit (a
--- nova's bolt, a seeker's arc) or Brawl.splash (a shell's or an orb's burst), over Brawl.rivals:
--- so none of them can reach its owner, and Brawl's rules (the shield, a dodge, a fallen fighter)
--- hold for all of them. They hurt fighters only: a burst does nothing to a house or a car.
---   the flak cannon   a shell stepped along its line on Heartbeat; it bursts at its nearest
---                     point to a rival within Fuse studs, on what it strikes, or at its time
---   the scatter gun   Pellets rounds a click, each cast and landed as any gun's round
---   the nova          Bolts lines over the whole sphere, each cast once against the walls when
---                     it's fired; the front is stepped out along them, striking a rival once
---   the seeker        an orb stepped as the shell is, turned after a rival; its burst arcs on
+-- What a shot does (server/Gun.use has checked the click, its cooldown and its spin-up, then
+-- calls the row's hook, Gun.arsenalFor by its Arsenal word). Nothing happens with no brawl on.
+-- Every hit is Career/Brawl's, with the shooter named: Brawl.shot (a round, through Gun.resolve),
+-- Brawl.hit (a nova's bolt, a seeker's arc) or Brawl.splash (a shell's or an
+-- orb's burst), over Brawl.rivals: so none of them can reach its owner, and Brawl's rules (the
+-- shield, a dodge, a fallen fighter) hold for all of them. They hurt fighters only: a burst does
+-- nothing to a house or a car.
+--   the flak cannon     a shell stepped along its line on Heartbeat; it bursts at its nearest
+--                       point to a rival within Fuse studs, on what it strikes, or at its time
+--   the scatter gun     Pellets rounds a click, each cast and landed as any gun's round
+--   the nova            Bolts lines over the whole sphere, each cast once against the walls when
+--                       it's fired; the front is stepped out along them, striking a rival once
+--   the seeker          an orb stepped as the shell is, turned after a rival; its burst arcs on
 -- What's in the air is dropped at a job's start and end and whenever the brawl isn't on.
 --
 -- To the clients (Net.Event, kind Shared.CareerBrawlGuns.Event; client Career/BrawlGuns draws
@@ -33,7 +35,8 @@
 --   "nova", shooter?, centre, turn (CFrame), lengths (a buffer: a byte a bolt, half studs)
 --   "spark", at                                        (a nova bolt struck someone there)
 --   "seek", id, shooter?, from, way, life, target?     "seekAim", id, at, way, target?
---   "seekEnd", id, at, { where each arc went }         "clear" (everything in the air is gone)
+--   "seekEnd", id, at, { where each arc went }
+--   "clear"                                            (everything in the air is gone)
 -- (shooter nil: the debug command's stand-in shooters, drawn as somebody else's.)
 
 local Players = game:GetService("Players")
@@ -67,10 +70,11 @@ local tips: { [string]: Vector3 } = {} -- (a gun's muzzle in its own frame: Braw
 local spheres: { [number]: { Vector3 } } = {}
 -- What's in the air, stepped while there's any.
 local shells: { [number]: any } = {} -- id → { by, row, pos, vel, die, job }
-local orbs: { [number]: any } = {} -- id → { by, as, row, pos, dir, die, target, who, seekAt, job }
+local orbs: { [number]: any } = {} -- id → { by, as, row, pos, dir, die, target, seekAt, job }
 local novas: { [number]: any } = {} -- id → { by, row, centre, dirs, lens, t0, reached, struck, job }
 local stepConn: RBXScriptConnection? = nil
 local storm = 0 -- (the debug command's run: a new one, or `stop`, ends the last)
+local lastTrial: any = nil
 local tally: { [string]: number } = {}
 
 -- Helpers ----------------------------------------------------------------------------------------------
@@ -125,7 +129,7 @@ end
 -- Where the gun's muzzle is as the clients hold it: the eyes at `from`, down `look`.
 local function muzzleOf(row: any, from: Vector3, look: Vector3): Vector3
 	local up = if math.abs(look.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis
-	local held = CFrame.lookAt(from, from + look, up) * BG.Hold
+	local held = CFrame.lookAt(from, from + look, up) * (BG.Holds[row.HoldAs] or BG.Holds.Rifle)
 	if row.HoldNudge then
 		held *= CFrame.new(row.HoldNudge)
 	end
@@ -199,6 +203,37 @@ local function fused(Br: any, by: Player, a: Vector3, b: Vector3, fuse: number, 
 	return best
 end
 
+-- Rounds (the scatter gun's): `n` of them, each up to the row's Spread off
+-- `look`, cast and landed as any gun's (server/Gun's cast and resolve: on a rival it's
+-- Career/Brawl's shot, by the row's id). Returns where each ended and which ended on someone (bit
+-- i-1); `landed(hit)` is told of every one that ended on anything.
+local function rounds(
+	player: Player,
+	row: any,
+	from: Vector3,
+	look: Vector3,
+	inRound: boolean,
+	n: number,
+	landed: ((hit: any) -> ())?
+): ({ Vector3 }, number)
+	local Gun = Game.Gun
+	local ends = table.create(n)
+	local bodies = 0
+	for i = 1, n do
+		local dir = Gun.spread(look, row.Spread)
+		local hit = Gun.cast(player, from, dir * row.Range)
+		Gun.resolve(player, row, hit, dir, from, inRound, true)
+		ends[i] = if hit then hit.position else from + dir * row.Range
+		if hit and hit.kind ~= "World" and hit.kind ~= "Car" then
+			bodies += bit32.lshift(1, i - 1)
+		end
+		if hit and landed then
+			landed(hit)
+		end
+	end
+	return ends, bodies
+end
+
 -- The flak cannon ------------------------------------------------------------------------------------
 
 local function flakEnd(id: number, s: any, at: Vector3)
@@ -213,6 +248,7 @@ end
 
 local function flak(player: Player, row: any, from: Vector3, look: Vector3, as: any)
 	local start, way = leave(row, from, look)
+	way = Game.Gun.spread(way, row.Spread or 0)
 	seq += 1
 	shells[seq] = {
 		by = player,
@@ -230,19 +266,7 @@ end
 -- The scatter gun ------------------------------------------------------------------------------------
 
 local function scatter(player: Player, row: any, from: Vector3, look: Vector3, inRound: boolean, n: number, as: any)
-	local Gun = Game.Gun
-	local ends = table.create(n)
-	local bodies = 0
-	for i = 1, n do
-		local dir = Gun.spread(look, row.Spread)
-		local hit = Gun.cast(player, from, dir * row.Range)
-		local what = Gun.resolve(player, row, hit, dir, from, inRound, true)
-		ends[i] = if hit then hit.position else from + dir * row.Range
-		if hit and what ~= "World" and what ~= "Miss" then
-			bodies += bit32.lshift(1, i - 1)
-			used("scatter rounds on someone")
-		end
-	end
+	local ends, bodies = rounds(player, row, from, look, inRound, n, nil)
 	used("scatter rounds", n)
 	Net.Event:FireAllClients(EVENT, "scatter", shown(as), muzzleOf(row, from, look), ends, bodies)
 end
@@ -503,7 +527,7 @@ function step(dt: number)
 			novas[id] = nil
 		end
 	end
-	if not next(shells) and not next(orbs) and not next(novas) and stepConn then
+	if stepConn and not next(shells) and not next(orbs) and not next(novas) then
 		stepConn:Disconnect()
 		stepConn = nil
 	end
@@ -599,7 +623,7 @@ local function carry(p: Player, row: any)
 	end
 end
 
--- The loan: all four while the brawl has `p` (its "Brawl" attribute), none the moment it hasn't.
+-- The loan: all of them while the brawl has `p` (its "Brawl" attribute), none the moment it hasn't.
 local function lend(p: Player)
 	local want = if p:GetAttribute(ATTR) == true then true else nil
 	for _, row in ROWS do
@@ -692,7 +716,219 @@ end
 --                                             each firing that gun (all: one of each) at its own pace at
 --                                             the nearest rival, or down your look: what four fighters
 --                                             firing at once cost. The hits are yours.
---   night career brawlguns stop               the storm over, everything in the air gone
+--   night career brawlguns "trial <id> <studs> [speed] [seconds] [lead] [up]"   how much lands on someone
+--                                             crossing the sky: the nearest stand-in is flown from side to
+--                                             side `studs` in front of you (`up` studs over your head) at
+--                                             `speed` studs/s (110) for `seconds` (8) while that gun fires
+--                                             at its own pace from your head, aimed where they are (lead 0)
+--                                             or where they'll be when it gets there (lead 1). Then...
+--   night career brawlguns result             ...what it took off them: the total, and a second
+--   night career brawlguns stop               the storm or the trial over, everything in the air gone
+
+local function flat(v: Vector3): Vector3
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 0.1 then f.Unit else Vector3.zAxis
+end
+
+local function debugNumbers(): { string }
+	local out = {}
+	for _, row in ROWS do
+		local per = math.max(1, row.Pellets or row.Bolts or 1)
+		table.insert(
+			out,
+			string.format(
+				"%s (%s): %.1f a second (%d every %.2fs)%s · range %d%s%s%s%s",
+				row.Id,
+				row.Title,
+				per / row.Cooldown,
+				per,
+				row.Cooldown,
+				if row.Spread then string.format(" · %.1f° off the aim", row.Spread) else "",
+				row.Range,
+				if row.SpinUp then string.format(" · spins up %.1fs", row.SpinUp) else "",
+				if row.Bolts
+					then string.format(" · every way, %d/s to %d, touch %.1f", row.Speed, row.Reach, row.Touch)
+					else "",
+				if row.Life
+					then string.format(
+						" · %d/s for %.1fs, fuse %.1f, burst %d",
+						row.Speed,
+						row.Life,
+						row.Fuse,
+						row.Radius
+					)
+					else "",
+				if row.Turn
+					then string.format(
+						" · turns %d°/s, sees %d° to %d, %d arcs to %d, %d live",
+						row.Turn,
+						row.Cone,
+						row.Seek,
+						row.Arcs,
+						row.ArcReach,
+						row.Live
+					)
+					else ""
+			)
+		)
+	end
+	local hits = {}
+	for name in BG.Hit do
+		table.insert(hits, name .. "=" .. tostring(B.Hit and B.Hit[name]))
+	end
+	table.sort(hits)
+	table.insert(out, "hits: " .. table.concat(hits, " "))
+	return out
+end
+
+local function debugStorm(player: Player, head: BasePart, words: { string }): string
+	local Br = brawl()
+	if not Br then
+		return "storm: no brawl on"
+	end
+	local which: { any } = {}
+	for _, row in ROWS do
+		if words[2] == "all" or string.lower(words[2] or "") == string.lower(row.Id) then
+			table.insert(which, row)
+		end
+	end
+	if #which == 0 then
+		return "storm: which gun? (all, or a row's id)"
+	end
+	local shooters = math.clamp(math.floor(tonumber(words[3]) or 4), 1, 8)
+	local secs = math.clamp(tonumber(words[4]) or 6, 1, 60)
+	storm += 1
+	local mine = storm
+	local t0 = os.clock()
+	for gi, row in which do
+		for k = 1, shooters do
+			task.spawn(function()
+				local a = (k - 1 + (gi - 1) / #which) / shooters * math.pi * 2
+				while storm == mine and os.clock() - t0 < secs and head.Parent and brawl() do
+					local from = head.Position + Vector3.new(math.cos(a) * 7, 1.5, math.sin(a) * 7)
+					local look = head.CFrame.LookVector
+					local best = math.huge
+					for _, r in Br.rivals(player) do
+						local gap = r.root.Position - from
+						if gap.Magnitude < best and gap.Magnitude > 1 then
+							best, look = gap.Magnitude, gap.Unit
+						end
+					end
+					local n = math.max(1, row.Pellets or 1)
+					local ok, err = pcall(fire, player, row, from, look, true, n, "storm" .. gi .. "." .. k)
+					if not ok then
+						warn("[Career/BrawlGuns] storm:", err)
+						return
+					end
+					task.wait(row.Cooldown)
+				end
+			end)
+		end
+	end
+	return string.format("storm: %d shooter(s) × %d gun(s) for %ds", shooters, #which, secs)
+end
+
+local function debugTrial(player: Player, head: BasePart, words: { string }): string
+	local Br = brawl()
+	local row = nil
+	for _, r in ROWS do
+		if string.lower(words[2] or "") == string.lower(r.Id) then
+			row = r
+		end
+	end
+	local dist = tonumber(words[3])
+	if not Br or not row or not dist then
+		return "trial: needs a brawl, a gun's id and how far (trial BrawlFlak 40)"
+	end
+	local speed = math.clamp(tonumber(words[4]) or 110, 0, 400)
+	local secs = math.clamp(tonumber(words[5]) or 8, 1, 60)
+	local lead = math.clamp(tonumber(words[6]) or 0, 0, 1)
+	local up = tonumber(words[7]) or 0
+	-- (The nearest stand-in: a fighter that isn't a player.)
+	local target: any = nil
+	local best = math.huge
+	for _, r in Br.rivals(player) do
+		local gap = (r.root.Position - head.Position).Magnitude
+		if typeof(r.who) == "Instance" and not r.who:IsA("Player") and gap < best then
+			target, best = r, gap
+		end
+	end
+	local h = target and target.model:FindFirstChildOfClass("Humanoid")
+	if not target or not h then
+		return "trial: needs a stand-in (night career brawl standin)"
+	end
+	local look = flat(head.CFrame.LookVector)
+	local side = look:Cross(Vector3.yAxis).Unit
+	local centre = head.Position + look * dist + Vector3.new(0, up, 0)
+	local half = 45 -- studs either side of dead ahead that they fly to
+	local full = 1e7
+	storm += 1
+	local mine = storm
+	lastTrial = "running"
+	task.spawn(function()
+		local was = { h.MaxHealth, h.Health }
+		h.MaxHealth = full
+		h.Health = full
+		local t0 = os.clock()
+		local last = t0
+		local x, way = -half, 1
+		local nextShot = t0
+		local shots = 0
+		local tail = (row.Life or 0.6) + 0.4 -- (what's in the air when the firing stops still lands)
+		while storm == mine and os.clock() - t0 < secs + tail and target.model.Parent and brawl() do
+			local now = os.clock()
+			x += way * speed * (now - last)
+			last = now
+			if x > half then
+				x, way = half, -1
+			elseif x < -half then
+				x, way = -half, 1
+			end
+			local pos = centre + side * x
+			target.model:PivotTo(CFrame.new(pos))
+			while now - t0 < secs and now >= nextShot do
+				nextShot += row.Cooldown
+				local from = head.Position
+				local flight = if row.Life then (pos - from).Magnitude / row.Speed else 0
+				local at = pos + side * (way * speed * flight * lead)
+				local ok, err = pcall(fire, player, row, from, (at - from).Unit, true, math.max(1, row.Pellets or 1))
+				if not ok then
+					warn("[Career/BrawlGuns] trial:", err)
+					storm += 1
+				end
+				shots += 1
+			end
+			RunService.Heartbeat:Wait()
+		end
+		local took = full - h.Health
+		h.MaxHealth = was[1]
+		h.Health = was[2]
+		lastTrial = {
+			Gun = row.Id,
+			Studs = dist,
+			Speed = speed,
+			Lead = lead,
+			Seconds = secs,
+			Shots = shots,
+			Took = math.floor(took + 0.5),
+			ASecond = math.floor(took / secs * 10 + 0.5) / 10,
+		}
+		print(
+			string.format(
+				"[Career/BrawlGuns] trial %s at %d studs, %d studs/s, lead %.1f: %d off them in %ds (%.1f a second)",
+				row.Id,
+				dist,
+				speed,
+				lead,
+				lastTrial.Took,
+				secs,
+				lastTrial.ASecond
+			)
+		)
+	end)
+	return string.format("trial: %s at %d studs, %d studs/s, lead %.1f, for %ds", row.Id, dist, speed, lead, secs)
+end
+
 function BrawlGuns.debug(d: { [string]: any })
 	if not RunService:IsStudio() then
 		return
@@ -704,115 +940,19 @@ function BrawlGuns.debug(d: { [string]: any })
 		local words = string.split(tostring(arg or "state"), " ")
 		local cmd = string.lower(words[1] or "")
 		if cmd == "numbers" then
-			local out = {}
-			for _, row in ROWS do
-				table.insert(
-					out,
-					string.format(
-						"%s (%s): every %.2fs · range %d · kick %.1f%s%s%s%s",
-						row.Id,
-						row.Title,
-						row.Cooldown,
-						row.Range,
-						row.Kick,
-						if row.Pellets then string.format(" · %d rounds over %d°", row.Pellets, row.Spread) else "",
-						if row.Bolts
-							then string.format(
-								" · %d bolts, %d/s to %d, touch %.1f",
-								row.Bolts,
-								row.Speed,
-								row.Reach,
-								row.Touch
-							)
-							else "",
-						if row.Life
-							then string.format(
-								" · %d/s for %.1fs, fuse %.1f, burst %d",
-								row.Speed,
-								row.Life,
-								row.Fuse,
-								row.Radius
-							)
-							else "",
-						if row.Turn
-							then string.format(
-								" · turns %d°/s, sees %d° to %d, %d arcs to %d, %d live",
-								row.Turn,
-								row.Cone,
-								row.Seek,
-								row.Arcs,
-								row.ArcReach,
-								row.Live
-							)
-							else ""
-					)
-				)
-			end
-			local hits = {}
-			for name in BG.Hit do
-				table.insert(hits, name .. "=" .. tostring(B.Hit and B.Hit[name]))
-			end
-			table.sort(hits)
-			table.insert(out, "hits: " .. table.concat(hits, " "))
-			return out
+			return debugNumbers()
 		elseif cmd == "stop" then
 			drop()
 			return "stopped"
-		elseif cmd == "storm" then
-			local Br = brawl()
+		elseif cmd == "result" then
+			return lastTrial or "no trial yet"
+		elseif cmd == "storm" or cmd == "trial" then
 			local c = player.Character
 			local head = c and c:FindFirstChild("Head")
-			if not Br or not head or not head:IsA("BasePart") then
-				return "storm: no brawl on (or no body)"
+			if not head or not head:IsA("BasePart") then
+				return cmd .. ": no body"
 			end
-			local which: { any } = {}
-			for _, row in ROWS do
-				if words[2] == "all" or string.lower(words[2] or "") == string.lower(row.Id) then
-					table.insert(which, row)
-				end
-			end
-			if #which == 0 then
-				return "storm: which gun? (all, BrawlFlak, BrawlScatter, BrawlNova, BrawlSeeker)"
-			end
-			local shooters = math.clamp(math.floor(tonumber(words[3]) or 4), 1, 8)
-			local secs = math.clamp(tonumber(words[4]) or 6, 1, 60)
-			storm += 1
-			local mine = storm
-			local t0 = os.clock()
-			for gi, row in which do
-				for k = 1, shooters do
-					task.spawn(function()
-						local a = (k - 1 + (gi - 1) / #which) / shooters * math.pi * 2
-						while storm == mine and os.clock() - t0 < secs and head.Parent and brawl() do
-							local from = head.Position + Vector3.new(math.cos(a) * 7, 1.5, math.sin(a) * 7)
-							local look = head.CFrame.LookVector
-							local best = math.huge
-							for _, r in Br.rivals(player) do
-								local gap = r.root.Position - from
-								if gap.Magnitude < best and gap.Magnitude > 1 then
-									best, look = gap.Magnitude, gap.Unit
-								end
-							end
-							local ok, err = pcall(
-								fire,
-								player,
-								row,
-								from,
-								look,
-								true,
-								math.max(1, row.Pellets or 1),
-								"storm" .. gi .. "." .. k
-							)
-							if not ok then
-								warn("[Career/BrawlGuns] storm:", err)
-								return
-							end
-							task.wait(row.Cooldown)
-						end
-					end)
-				end
-			end
-			return string.format("storm: %d shooter(s) × %d gun(s) for %ds", shooters, #which, secs)
+			return if cmd == "storm" then debugStorm(player, head, words) else debugTrial(player, head, words)
 		end
 		local have = {}
 		for _, p in Players:GetPlayers() do
@@ -830,7 +970,7 @@ function BrawlGuns.debug(d: { [string]: any })
 				string.format("%s: %d theirs, %d in hand, fighter %s", p.Name, n, held, tostring(p:GetAttribute(ATTR)))
 			)
 		end
-		local function count(t: { [number]: any }): number
+		local function count(t: { [any]: any }): number
 			local n = 0
 			for _ in t do
 				n += 1
