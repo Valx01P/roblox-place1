@@ -1745,6 +1745,27 @@ for _, night in Config.Nights do
 	end
 end
 
+-- The town brawl's own guns (Shared.CareerBrawlGuns' BRAWL_AIR_GUNS, 2026-12-16; none with it off).
+-- Guns to fire, hold and show on the hotbar (its last squares), and nothing else: NOT in
+-- Config.Gear, so never sold, saved, handed to a tester or armed by the economy below. Whose they
+-- are ("Gear_<Id>") is server Career/BrawlGuns', for as long as a brawl has you.
+for _, gun in require(script.Parent.CareerBrawlGuns).Rows do
+	if not Config.Guns[gun.Id] then
+		Config.Guns[gun.Id] = gun
+		Config.Items[gun.Id] = {
+			Icon = gun.Icon,
+			Name = gun.Name,
+			Hint = gun.Hint,
+			Attr = Config.gearAttr(gun.Id),
+			Use = true,
+			Cooldown = gun.Cooldown,
+			Gear = true,
+			Only = gun.Only,
+		}
+		table.insert(Config.ItemOrder, gun.Id)
+	end
+end
+
 -- The economy (Shared.Economy, 2026-12-14) ---------------------------------------------------------
 -- Its prices over the game's own, now that every gun is in (a night's too): each gun's and each
 -- gun light's Price, each prank's Packs. Every row keeps its old number as `Was`. Economy.PRICES
