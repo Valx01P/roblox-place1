@@ -1500,6 +1500,28 @@ local function keysLine(): string
 	return "Arrow keys: pick  ·  Enter: order"
 end
 
+-- A list's rows as the store lays them (Config.StoreByPrice; 2026-12-17, the owner: "the price of
+-- items should be listed from smallest to greatest", "for all the gear, weapons, whatever"): the
+-- cheapest first by `price`, two of a price in the list's own order. Off: the list's own order.
+local function byPrice(rows: { any }, price: (any) -> number): { any }
+	local sorted = table.clone(rows)
+	if not Config.StoreByPrice then
+		return sorted
+	end
+	local at: { [any]: number } = {}
+	for i, r in sorted do
+		at[r] = i
+	end
+	table.sort(sorted, function(a, b)
+		local pa, pb = price(a), price(b)
+		if pa ~= pb then
+			return pa < pb
+		end
+		return at[a] < at[b]
+	end)
+	return sorted
+end
+
 local function buildShop()
 	storeGui = Theme.screen("CareerStore", 21)
 	storeGui.Enabled = false
@@ -1789,10 +1811,46 @@ local function buildShop()
 	-- Shared's SKIMMER_PERK, the card skimmer. Each stands right after the upgrade it needs, so
 	-- the rows are numbered as they're laid, not by the upgrades' own list.)
 	local up = section(body, "UPGRADES")
-	local upRow = 0
+	-- (The rows as the lists have them: each upgrade, then the gear that's its perk.)
+	local upRows: { { u: any, g: any? } } = {}
 	for _, u in Shared.Upgrades do
 		if u.unsold then
 			continue -- (Shared: Second chance while the truck's mode gives every heart)
+		end
+		table.insert(upRows, { u = u })
+		for _, g in Shared.Gear do
+			if g.perk and g.needs and g.needs.upgrade == u.id then
+				table.insert(upRows, { u = u, g = g })
+			end
+		end
+	end
+	-- (Config.StoreByPrice: by a row's first level, a perk's gear by its own price.)
+	upRows = byPrice(upRows, function(r)
+		return if r.g then (tonumber(r.g.price) or 0) else (tonumber(r.u.prices[1]) or 0)
+	end)
+	for upRow, r in upRows do
+		local u, g = r.u, r.g
+		if g then
+			-- (Bought as the gear it is, server Upgrades.buyGear: the same order, the same saved key.)
+			card(up, upRow, {
+				name = g.name,
+				desc = g.desc,
+				icon = Config.IconImages["Career" .. g.id] or Config.IconImages["Career" .. u.id],
+				buy = { kind = "Gear", id = g.id },
+			}, function(c)
+				local owned = Shared.owns(player, g.id)
+				local need = if owned then nil else Shared.gearNeeds(player, g.id)
+				c.status.Text = if need
+					then "Needs " .. need
+					elseif owned then "Bought: yours for good"
+					else "One level, kept for good"
+				orderButton(c.button, if owned or need then nil else g.price, if need then "LOCKED" else "MAXED")
+			end, function()
+				ordered(g.name, function()
+					send("Drive", { career = "Gear", id = g.id })
+				end)
+			end)
+			continue
 		end
 		local opts = {
 			name = u.name,
@@ -1800,7 +1858,6 @@ local function buildShop()
 			icon = Config.IconImages["Career" .. u.id],
 			buy = { kind = "Upgrade", id = u.id },
 		}
-		upRow += 1
 		card(up, upRow, opts, function(c)
 			local lv = tonumber(player:GetAttribute(Shared.upgradeAttr(u.id))) or 0
 			local top = #u.prices
@@ -1824,40 +1881,22 @@ local function buildShop()
 				send("Drive", { career = "Upgrade", id = u.id })
 			end)
 		end)
-		for _, g in Shared.Gear do
-			if not g.perk or not g.needs or g.needs.upgrade ~= u.id then
-				continue
-			end
-			-- (Bought as the gear it is, server Upgrades.buyGear: the same order, the same saved key.)
-			upRow += 1
-			card(up, upRow, {
-				name = g.name,
-				desc = g.desc,
-				icon = Config.IconImages["Career" .. g.id] or Config.IconImages["Career" .. u.id],
-				buy = { kind = "Gear", id = g.id },
-			}, function(c)
-				local owned = Shared.owns(player, g.id)
-				local need = if owned then nil else Shared.gearNeeds(player, g.id)
-				c.status.Text = if need
-					then "Needs " .. need
-					elseif owned then "Bought: yours for good"
-					else "One level, kept for good"
-				orderButton(c.button, if owned or need then nil else g.price, if need then "LOCKED" else "MAXED")
-			end, function()
-				ordered(g.name, function()
-					send("Drive", { career = "Gear", id = g.id })
-				end)
-			end)
-		end
 	end
 
 	-- Gear: the flashlight and the bat (again, once one's lost on a job), the tools once, the packs
 	-- as often as they fit. The flashlight, the bat and each tool have their "Bring tonight" box.
 	local gear = section(body, "GEAR")
-	for i, g in Shared.Gear do
-		if g.perk then
-			continue -- (a perk: it's with the upgrades, above)
+	local gearRows = {}
+	for _, g in Shared.Gear do
+		if not g.perk then -- (a perk: it's with the upgrades, above)
+			table.insert(gearRows, g)
 		end
+	end
+	-- (Config.StoreByPrice: by its price, a pack's for what comes in packs.)
+	gearRows = byPrice(gearRows, function(g)
+		return tonumber(g.price) or 0
+	end)
+	for i, g in gearRows do
 		local opts = {
 			name = g.name,
 			desc = g.desc,
@@ -1918,7 +1957,33 @@ local function buildShop()
 	-- Weapons: the game's own guns, the gun lights and rounds (Config; server Career/Upgrades sells
 	-- them here at the game's prices). A gun is one, in your kit.
 	local guns = section(body, "WEAPONS")
+	-- The list's rows and each one's place: the guns, the gun lights, then a row of rounds for each
+	-- gun that has them (`was`: its place in that order). Config.StoreByPrice: one list by price,
+	-- the cheapest first, a row of rounds by one box's; so the rounds and the lights come first.
+	local weaponRows: { { kind: string, of: any, was: number, price: number } } = {}
 	for i, gun in Config.Gear do
+		table.insert(weaponRows, { kind = "gun", of = gun, was = i, price = tonumber(gun.Price) or 0 })
+	end
+	for i, perk in Config.Perks do
+		table.insert(weaponRows, { kind = "light", of = perk, was = 40 + i, price = tonumber(perk.Price) or 0 })
+	end
+	if Config.Economy.AMMO then
+		for i, gun in Config.Gear do
+			if typeof(gun.Box) == "table" then
+				local price = tonumber(gun.Box.Price) or 0
+				table.insert(weaponRows, { kind = "box", of = gun, was = 50 + i, price = price })
+			end
+		end
+	end
+	local weaponAt: { [string]: { [any]: number } } = { gun = {}, light = {}, box = {} }
+	local priced = byPrice(weaponRows, function(row)
+		return row.price
+	end)
+	for i, r in priced do
+		weaponAt[r.kind][r.of] = if Config.StoreByPrice then i else r.was
+	end
+	for _, gun in Config.Gear do
+		local i = weaponAt.gun[gun]
 		local opts = {
 			name = gun.Title or gun.Name,
 			-- (the game's own line, less "yours to keep": out here it's yours till it's lost)
@@ -1951,7 +2016,7 @@ local function buildShop()
 		end)
 	end
 	-- (the gun lights: Config.Perks, fitted to what you have)
-	for i, perk in Config.Perks do
+	for _, perk in Config.Perks do
 		local title = tostring(perk.Title or perk.Name)
 		title = string.upper(string.sub(title, 1, 1)) .. string.sub(title, 2)
 		local opts = {
@@ -1960,7 +2025,7 @@ local function buildShop()
 			icon = Config.IconImages[perk.Id],
 			buy = { kind = "Perk", id = perk.Id },
 		}
-		card(guns, 40 + i, opts, function(c)
+		card(guns, weaponAt.light[perk], opts, function(c)
 			local owned = player:GetAttribute(Config.gearAttr(perk.Id)) == true
 			c.status.Text = "Kept for good"
 			orderButton(c.button, if owned then nil else perk.Price, "FITTED")
@@ -1987,7 +2052,7 @@ local function buildShop()
 		-- is whole boxes for the truck's reserve, the gun filled from it (server/Gun.topUp): the
 		-- status line says how many rounds it is, how many more come free and what's in the truck
 		-- now; the till and both buttons price all of it (Config.bulkOffer, the server's too).
-		for i, gun in Config.Gear do
+		for _, gun in Config.Gear do
 			local box = gun.Box
 			if typeof(box) ~= "table" then
 				continue
@@ -2016,7 +2081,7 @@ local function buildShop()
 				buy = { kind = "Ammo", id = gun.Id },
 				amount = amount,
 			}
-			card(guns, 50 + i, opts, function(c)
+			card(guns, weaponAt.box[gun], opts, function(c)
 				c.frame.Visible = player:GetAttribute(Config.gearAttr(gun.Id)) == true
 				if amount then
 					local n, free, price = Config.bulkOffer(player, gun, amount.mult)
@@ -2044,7 +2109,8 @@ local function buildShop()
 			end)
 		end
 	else
-		card(guns, 50, ammo, function(c)
+		-- (Config.StoreByPrice: the one box of rounds is the cheapest thing here, so the first.)
+		card(guns, if Config.StoreByPrice then 0 else 50, ammo, function(c)
 			local have = tonumber(player:GetAttribute(Config.AmmoAttr)) or 0
 			c.status.Text = string.format("Have %d / %d", have, Config.MaxAmmo)
 			orderButton(c.button, if have + pack.Count <= Config.MaxAmmo then pack.Price else nil, "FULL")
@@ -2060,7 +2126,15 @@ local function buildShop()
 	-- can pay for that fits under its cap (as the buy confirm did).
 	-- (Config.LobbyPranks off: Config.Shop is empty, so no section and nothing below to list.)
 	local pranks = if #Config.Shop > 0 then section(body, "PRANKS") else nil :: any
-	for i, troll in Config.Shop do
+	-- (Config.StoreByPrice: by a prank's cheapest pack.)
+	local prankRows = byPrice(Config.Shop, function(troll)
+		local least = math.huge
+		for _, p in troll.Packs or {} do
+			least = math.min(least, tonumber(p.Price) or math.huge)
+		end
+		return least
+	end)
+	for i, troll in prankRows do
 		local opts = {
 			name = troll.Title or troll.Name,
 			desc = troll.Description or "",

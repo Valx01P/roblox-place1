@@ -553,6 +553,22 @@ Config.Rewards = {
 -- he was (Career/Monsters' header: rare, after midnight, passive till hurt).
 Config.Teacher = false
 
+-- The store's order -------------------------------------------------------------------------------
+-- 2026-12-17, the owner: "another thing a player mentioned to me is in the computer, the price of
+-- items should be listed from smallest to greatest, which is a good idea", "for all the gear,
+-- weapons, whatever". Each list at the truck's computer (client Career/Session's store) runs
+-- from its cheapest row to its dearest: UPGRADES by a row's first level (a perk's gear by its
+-- own price), GEAR by its price (a pack's for what comes in packs), WEAPONS as one list of the
+-- guns, the gun lights and the rows of rounds (a row of rounds by one box's price, so the rounds
+-- and the lights come before the guns), PRANKS by their cheapest pack. Two of a price keep the
+-- lists' own order. The place a row has never changes
+-- while the computer is on, whatever is bought: a row doesn't move from under a second click.
+-- Only what the store shows is ordered: the lists themselves, the hotbar and every save are as
+-- they were. `false`: every list in its own order, as it was (upgrades as Shared.Nights.Career
+-- lists them, a perk's gear after what it needs, gear and guns as their lists run, the gun
+-- lights after the guns and the rounds after those).
+Config.StoreByPrice = true
+
 -- Trolls ------------------------------------------------------------------------------------------
 -- 2026-12-15, the owner: "also in the game lobby, remove the slap, scare and fart, those are
 -- vestigial" (they came with the horror game this one was split from). `false`: the three pranks
