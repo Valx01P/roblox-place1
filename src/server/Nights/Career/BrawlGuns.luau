@@ -49,6 +49,16 @@
 --                       is within the row's Width of that line, with no wall between. Two player
 --                       attributes say it's on and where it's pointed (Shared's LaserOn, LaserAt):
 --                       every client draws the beam from those.
+--   the spiral laser minigun   (Shared's BRAWL_SPIRAL_LASER, 2026-12-17, the owner: "it rotates
+--                       rapidly and shoots large spiraling laser beams") the super laser's beam in
+--                       everything but its shape and who's in it: on, aimed and off by the same
+--                       code and the same words from its client, after server/Gun's own spin-up.
+--                       Its line is the twist's middle; on its Tick, Hit.BrawlSpiral off every
+--                       rival within the row's Width of one of its three strands as they are at
+--                       that moment by the server's clock and as they've swept round since the last
+--                       tick (Shared's spiralNear: the same shape every client draws), with no wall
+--                       between the line and them. A third attribute (Shared's LaserGun) says which
+--                       of the two guns a beam that's on is.
 -- How far they reach (Shared's BRAWL_GUN_REACH, 2026-12-17, the owner: "stupid long range, like
 -- whole map range"): the town's playable box from corner to corner, measured here off the map's
 -- own Bounds whenever one is built (`measure`), set on the rows by Shared's `reach` and told to
@@ -252,6 +262,7 @@ local function drop()
 		if p and p.Parent then
 			p:SetAttribute(BG.LaserOn, nil)
 			p:SetAttribute(BG.LaserAt, nil)
+			p:SetAttribute(BG.LaserGun, nil)
 		end
 	end
 	table.clear(lasers)
@@ -818,8 +829,10 @@ local function laserOff(key: any, why: string)
 	if p and p.Parent then
 		p:SetAttribute(BG.LaserOn, nil)
 		p:SetAttribute(BG.LaserAt, nil)
+		p:SetAttribute(BG.LaserGun, nil)
 	end
 	lastLaser = {
+		Gun = b.row.Id,
 		Why = why,
 		Seconds = math.floor((os.clock() - b.since) * 100 + 0.5) / 100,
 		Ticks = b.ticks,
@@ -830,11 +843,16 @@ local function laserOff(key: any, why: string)
 end
 
 -- A click of a held button with the laser out (server/Gun.use's, checked): its beam comes on, or
--- stays on, pointed down `look` till its client says where exactly.
+-- stays on, pointed down `look` till its client says where exactly. (The spiral laser minigun's
+-- too, Shared's BRAWL_SPIRAL_LASER: `row` says which. One beam a shooter: the other gun's goes off.)
 local function laser(player: Player, row: any, from: Vector3, look: Vector3, as: any)
 	local now = os.clock()
 	local p = shown(as)
 	local b = lasers[as]
+	if b and b.row ~= row then
+		laserOff(as, "the other gun's out")
+		b = nil
+	end
 	if not b then
 		b = {
 			by = player,
@@ -852,9 +870,12 @@ local function laser(player: Player, row: any, from: Vector3, look: Vector3, as:
 			touched = {},
 		}
 		lasers[as] = b
-		used("laser beams")
+		used(if row.Spiral then "spiral beams" else "laser beams")
 		if p then
 			p:SetAttribute(BG.LaserAt, from + look * row.Range)
+			if BG.SpiralLaser then
+				p:SetAttribute(BG.LaserGun, row.Id) -- (before LaserOn: what its clients go by)
+			end
 			p:SetAttribute(BG.LaserOn, workspace:GetServerTimeNow())
 		end
 	end
@@ -896,8 +917,23 @@ local function laserTick(Br: any, b: any, head: BasePart, now: number)
 	went(row.Id, "ended", len)
 	table.clear(b.touched)
 	local amount = (B.Hit and B.Hit[row.Id]) or 0
+	-- (The spiral laser minigun's: how far round its twist is now, by the server's clock, and how
+	-- far it has turned since this beam was last looked at.)
+	local sp = row.Spiral
+	local spin, swept = 0, 0
+	if sp then
+		spin = BG.spiralSpin(sp, workspace:GetServerTimeNow())
+		swept = sp.Spin * math.clamp(now - (b.tickedAt or now), 0, 0.1)
+		b.spin = spin
+	end
+	b.tickedAt = now
 	for _, r in Br.rivals(b.by) do
-		local off, at = BG.beamNear(from, dir, len, r.root.CFrame)
+		local off: number?, at: Vector3?
+		if sp then
+			off, at = BG.spiralNear(sp, from, dir, len, spin, swept, r.root.CFrame)
+		else
+			off, at = BG.beamNear(from, dir, len, r.root.CFrame)
+		end
 		if off and at and off <= row.Width then
 			-- (Not through a wall: looked for from the line, a little short of where it ended.)
 			local back = from + dir * math.min((at - from).Magnitude, math.max(len - BEAM_BACK, 0))
@@ -911,11 +947,18 @@ local function laserTick(Br: any, b: any, head: BasePart, now: number)
 				if Br.hit(b.by, r.who, row.Id) then
 					b.hits += 1
 					b.dealt += amount
-					used("laser ticks on someone")
+					used(if sp then "spiral ticks on someone" else "laser ticks on someone")
 					went(row.Id, "caught", (at - from).Magnitude)
 				end
 				if #b.touched < 6 then
-					table.insert(b.touched, string.format("%s %.1f studs off its line", r.model.Name, off))
+					table.insert(
+						b.touched,
+						string.format(
+							if sp then "%s %.1f studs off a strand's middle" else "%s %.1f studs off its line",
+							r.model.Name,
+							off
+						)
+					)
 				end
 			end
 		end
@@ -1116,15 +1159,16 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, inRo
 		seeker(player, row, from, look, who)
 	elseif row.Id == "BrawlNapalm" then
 		napalm(player, row, from, look, inRound, n, who)
-	elseif row.Id == "BrawlLaser" then
-		laser(player, row, from, look, who)
+	elseif row.Beam then
+		laser(player, row, from, look, who) -- (the super laser, the spiral laser minigun)
 	end
 	cost[row.Id] = (cost[row.Id] or 0) + (os.clock() - t0)
 	cost[row.Id .. " shots"] = (cost[row.Id .. " shots"] or 0) + 1
 end
 
--- "Drive" { career = "BrawlLaser", ... } from the client holding the super laser's button, while
--- its beam is on (the held clicks, each checked by server/Gun.use, are what keep it on):
+-- "Drive" { career = "BrawlLaser", ... } from the client holding the super laser's button (or the
+-- spiral laser minigun's: the same words), while its beam is on (the held clicks, each checked by
+-- server/Gun.use, are what keep it on):
 --   at = Vector3   the point its beam is aimed through. A direction for the server's own line
 --                  from where it has their head, and nothing more: never where the line starts.
 --   off = true     the button's up: the beam is off now.
@@ -1384,7 +1428,14 @@ end
 --                                             beam that's on (whose, how long, where it starts and ends,
 --                                             what its end is on, who is in it, what it has taken), the
 --                                             last one that went off and why, and each player's two
---                                             attributes (what every client draws from)
+--                                             attributes (what every client draws from). The spiral
+--                                             laser minigun's beams are among them
+--   night career brawlguns spiral             the spiral laser minigun (Shared's BRAWL_SPIRAL_LASER): its
+--                                             shape (how far from the aim line a strand is and how long
+--                                             a turn of the twist is, at the gun and out to its far end),
+--                                             and, worked out with the hit test itself for someone stood
+--                                             300 studs out, what share of its ticks catch them and what
+--                                             that takes a second, by how far off the aim line they are
 --   night career brawlguns blast              the napalm minigun's blasts (Shared's NAPALM_MG_BLASTS): the
 --                                             sizes it takes from the launcher, its last blast (where, who
 --                                             it caught and how much of it), who's alight, and every fire
@@ -1415,6 +1466,22 @@ local function debugNumbers(): { string }
 					row.SeeThrough,
 					row.Linger
 				)
+					.. (
+						if row.Spiral
+							then string.format(
+								" · spins up %.1fs · %d strands %.1f studs thick, %.2f studs off the line at the gun "
+									.. "to %.1f, a turn every %d studs at the gun and %.2f more a stud, %.1f turns a second",
+								row.SpinUp or 0,
+								row.Spiral.Beams,
+								row.Spiral.Thick,
+								row.Spiral.Start,
+								row.Spiral.Radius,
+								row.Spiral.Pitch,
+								row.Spiral.Loosen,
+								row.Spiral.Spin
+							)
+							else ""
+					)
 			)
 			continue
 		end
@@ -1905,8 +1972,69 @@ local function debugReach(): any
 	}
 end
 
+-- The spiral laser minigun's shape, and what share of its ticks catch someone by how far off the
+-- aim line they are: the hit test itself (Shared's spiralNear) run over a whole turn of the twist.
+local function debugSpiral(): any
+	local row = BG.Row.BrawlSpiral
+	local sp = row and row.Spiral
+	if not sp then
+		return "no spiral laser minigun (Shared's BRAWL_SPIRAL_LASER is off)"
+	end
+	local shape = {}
+	for _, d in { 0, 10, 25, 50, 100, 300, 1000, row.Range } do
+		table.insert(
+			shape,
+			string.format(
+				"%d studs out: %.2f studs off the line · a turn every %.0f studs · %.1f turns made",
+				d,
+				BG.spiralRadius(sp, d),
+				sp.Pitch + sp.Loosen * d,
+				BG.spiralTurns(sp, d)
+			)
+		)
+	end
+	local amount = (B.Hit and B.Hit[row.Id]) or 0
+	local swept = sp.Spin * row.Tick
+	local catch = {}
+	local from, dir, out = Vector3.zero, -Vector3.zAxis, 300
+	for _, off in { 0, 2, 4, 6, 7, 8, 8.5, 9 } do
+		local hits = 0
+		local n = 240
+		for i = 0, n - 1 do
+			-- (Lying along the aim line, so their head and legs are as far off it as their middle.)
+			local root = CFrame.lookAt(Vector3.new(off, 0, -out), Vector3.new(off, 1, -out), Vector3.zAxis)
+			local least = BG.spiralNear(sp, from, dir, row.Range, i / n, swept, root)
+			if least and least <= row.Width then
+				hits += 1
+			end
+		end
+		table.insert(
+			catch,
+			string.format(
+				"%.1f studs off the line: %d%% of its ticks · %.1f a second",
+				off,
+				math.floor(hits / n * 100 + 0.5),
+				hits / n * amount / row.Tick
+			)
+		)
+	end
+	return {
+		Strands = sp.Beams,
+		Thick = sp.Thick,
+		Width = string.format("%.1f studs from a strand's middle", row.Width),
+		Spin = string.format("%.1f turns a second (%.2f of a turn between two ticks)", sp.Spin, swept),
+		SpinUp = row.SpinUp,
+		WindUp = row.WindUp,
+		Tick = row.Tick,
+		ATick = amount,
+		Range = row.Range,
+		Shape = shape,
+		Catches = catch,
+	}
+end
+
 local function debugLaser(): any
-	local row = BG.Row.BrawlLaser
+	local row = BG.Row.BrawlLaser or BG.Row.BrawlSpiral
 	if not row then
 		return "no super laser (Shared's BRAWL_SUPER_LASER is off)"
 	end
@@ -1919,9 +2047,11 @@ local function debugLaser(): any
 		local c = b.by.Character
 		local head = c and c:FindFirstChild("Head")
 		table.insert(on, {
+			Gun = b.row.Id,
+			Spin = if b.spin then string.format("%.2f of a turn round at its last tick", b.spin) else nil,
 			Whose = if shown(b.as) then "a player's" else tostring(b.as),
 			OnFor = math.floor((now - b.since) * 100 + 0.5) / 100,
-			WoundUp = now - b.since >= row.WindUp,
+			WoundUp = now - b.since >= b.row.WindUp,
 			From = at(if head and head:IsA("BasePart") then head.Position else b.from),
 			End = at(b.stop),
 			Length = math.floor(b.len * 10 + 0.5) / 10,
@@ -1938,15 +2068,18 @@ local function debugLaser(): any
 		table.insert(
 			attrs,
 			string.format(
-				"a player: %s=%s %s=%s",
+				"a player: %s=%s %s=%s %s=%s",
 				BG.LaserOn,
 				tostring(p:GetAttribute(BG.LaserOn)),
 				BG.LaserAt,
-				tostring(p:GetAttribute(BG.LaserAt))
+				tostring(p:GetAttribute(BG.LaserAt)),
+				BG.LaserGun,
+				tostring(p:GetAttribute(BG.LaserGun))
 			)
 		)
 	end
 	return {
+		Gun = row.Id, -- (whose numbers these are; the spiral laser minigun's: `brawlguns spiral`)
 		Range = row.Range,
 		WindUp = row.WindUp,
 		Tick = row.Tick,
@@ -1982,6 +2115,8 @@ function BrawlGuns.debug(d: { [string]: any })
 			return debugBlast()
 		elseif cmd == "laser" then
 			return debugLaser()
+		elseif cmd == "spiral" then
+			return debugSpiral()
 		elseif cmd == "reach" then
 			return debugReach()
 		elseif cmd == "gap" then

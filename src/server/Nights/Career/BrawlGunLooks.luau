@@ -16,6 +16,11 @@
 --                       ivory body, a lit magenta rod in an open cage of four rails through three
 --                       focusing rings to a white lens, a power cell on its left, cooling fins on
 --                       its right
+--   the spiral laser minigun   (Shared's BRAWL_SPIRAL_LASER) at the hip too: a graphite body with
+--                       a gold band, a power cell on its left and a motor on its right, and three
+--                       fat emitter barrels round a spindle that turns (the napalm minigun's
+--                       Motor6D, Shared's Spin), each ending in a lit gold lens: a beam a barrel.
+--                       They sit Shared's Spiral.Start from the bore, where the three strands begin
 -- BrawlGunLooks.build(id) -> Model?, its Grip, the muzzle (a point in that frame)
 
 local Shared = require(game:GetService("ReplicatedStorage").Shared.CareerBrawlGuns)
@@ -350,6 +355,57 @@ function BUILD.BrawlLaser(piece: Piece): (Part, Vector3)
 	piece("Foregrip", Vector3.new(0.12, 0.3, 0.14), CFrame.new(0, -0.1, -1.1), BLACK, SMOOTH)
 	piece("ForegripMount", Vector3.new(0.1, 0.12, 0.2), CFrame.new(0, 0.05, -1.1), DARK, METAL)
 	return handle, Vector3.new(0, bore, -2.6)
+end
+
+function BUILD.BrawlSpiral(piece: Piece): (Part, Vector3)
+	local bore = 0.24
+	local row = Shared.Row.BrawlSpiral
+	local ring: number = (row and row.Spiral and row.Spiral.Start) or 0.16
+	local handle = grip(piece)
+	piece("Spade", Vector3.new(0.14, 0.34, 0.42), CFrame.new(0, 0.14, 0.42), BLACK, SMOOTH)
+	piece("SpadePad", Vector3.new(0.16, 0.4, 0.06), CFrame.new(0, 0.14, 0.65), DARK, RUBBER)
+	piece("Body", Vector3.new(0.34, 0.38, 0.92), CFrame.new(0, bore, -0.28), GRAPHITE, METAL)
+	piece("BodyBand", Vector3.new(0.35, 0.07, 0.5), CFrame.new(0, 0.34, -0.3), C.Spiral, NEON)
+	piece("Motor", Vector3.new(0.44, 0.24, 0.24), CFrame.new(0.27, 0.2, -0.2) * ALONG, DARK, METAL, CYL)
+	-- (Low on its left: nothing stands on top, between your eye and who you're aiming at.)
+	piece("Cell", Vector3.new(0.5, 0.18, 0.18), CFrame.new(-0.24, 0.16, -0.3) * ALONG, C.Spiral, NEON, CYL)
+	piece("CellCapBack", Vector3.new(0.08, 0.22, 0.22), CFrame.new(-0.24, 0.16, -0.02) * ALONG, DARK, METAL, CYL)
+	piece("CellCapFront", Vector3.new(0.08, 0.22, 0.22), CFrame.new(-0.24, 0.16, -0.58) * ALONG, DARK, METAL, CYL)
+	piece("FrontGrip", Vector3.new(0.12, 0.32, 0.15), CFrame.new(0, -0.08, -1.2), BLACK, SMOOTH)
+	piece("FrontGripMount", Vector3.new(0.14, 0.08, 0.2), CFrame.new(0, 0.08, -1.2), DARK, METAL)
+	piece("Collar", Vector3.new(0.14, 0.56, 0.56), CFrame.new(0, bore, -0.78) * ALONG, STEEL, METAL, CYL)
+	-- The barrels: all three on the spindle, which turns on a Motor6D about the bore.
+	local at = CFrame.new(0, bore, -1.7) * ALONG
+	local spindle = piece("Spindle", Vector3.new(1.8, 0.1, 0.1), at, C.Spiral, NEON, CYL)
+	local fixed = spindle:FindFirstChild("Fixed")
+	if fixed then
+		fixed:Destroy() -- (its Motor6D holds it)
+	end
+	local spin = Instance.new("Motor6D")
+	spin.Name = Shared.Spin
+	spin.Part0 = handle
+	spin.Part1 = spindle
+	spin.C0 = handle.CFrame:ToObjectSpace(at)
+	spin.Parent = spindle
+	for i = 0, 2 do
+		-- (The first straight over the bore: where Shared's spiralNode starts strand 0.)
+		local a = math.pi / 2 + i * math.pi * 2 / 3
+		local x, y = math.cos(a) * ring, bore + math.sin(a) * ring
+		piece("Barrel", Vector3.new(1.8, 0.13, 0.13), CFrame.new(x, y, -1.7) * ALONG, DARK, METAL, CYL, spindle)
+		piece("Sleeve", Vector3.new(0.3, 0.17, 0.17), CFrame.new(x, y, -2.36) * ALONG, IVORY, METAL, CYL, spindle)
+		local lens =
+			piece("Lens", Vector3.new(0.16, 0.16, 0.16), CFrame.new(x, y, -2.6), C.SpiralCore, NEON, BALL, spindle)
+		if i == 0 then
+			glow(lens, C.Spiral, 9)
+		end
+	end
+	for _, z in { -0.98, -1.7 } do
+		piece("Clamp", Vector3.new(0.07, 0.5, 0.5), CFrame.new(0, bore, z) * ALONG, STEEL, METAL, CYL, spindle)
+	end
+	piece("ClampLight", Vector3.new(0.04, 0.53, 0.53), CFrame.new(0, bore, -2.2) * ALONG, C.Spiral, NEON, CYL, spindle)
+	-- (One clamp's notch in the beams' colour: the turning is seen.)
+	piece("Mark", Vector3.new(0.08, 0.1, 0.12), CFrame.new(0, bore + 0.25, -1.7), C.Spiral, NEON, nil, spindle)
+	return handle, Vector3.new(0, bore, -2.66)
 end
 
 function Looks.build(id: string): (Model?, BasePart?, Vector3?)

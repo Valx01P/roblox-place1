@@ -36,6 +36,15 @@ local NAPALM_MG_BLASTS = true
 -- `false`: no such gun: no row, no hotbar square, nothing lent, nothing fired or drawn.
 local BRAWL_SUPER_LASER = true
 
+-- 2026-12-17, the owner: "also a spiral laser minigun would be useful, like it rotates rapidly and
+-- shoots large spiraling laser beams, again all these brawl weapons have basically map level
+-- range". A seventh gun, the brawl's alone and lent with the others by the same rules (SPIRAL_ROW
+-- below): a minigun of three barrels that spin, and for as long as the button is down three thick
+-- beams that leave them and twist round the aim line, the twist turning with the barrels. It's a
+-- wide weapon: what the three beams pass through is what's hurt (`spiralNear`), not one line.
+-- `false`: no such gun: no row, no hotbar square, nothing lent, nothing fired or drawn.
+local BRAWL_SPIRAL_LASER = true
+
 -- 2026-12-17, the owner: "i feel like all the weapons we made for the brawl mode should also have
 -- much longer range", and then: "stupid long range, like whole map range". Every one of them
 -- reaches right across the town: its reach is the playable box's own diagonal, corner to corner
@@ -88,6 +97,8 @@ local COLORS = {
 	NapalmDeep = Color3.fromRGB(205, 52, 20), -- ...and where the flames go out
 	Laser = Color3.fromRGB(255, 50, 200), -- magenta: the super laser's beam...
 	LaserCore = Color3.fromRGB(255, 240, 252), -- ...and its white-hot middle
+	Spiral = Color3.fromRGB(255, 205, 40), -- gold: the spiral laser minigun's three beams...
+	SpiralCore = Color3.fromRGB(255, 250, 222), -- ...and their white-hot middles
 }
 
 local ROWS: { any } = {
@@ -344,6 +355,69 @@ if BRAWL_AIR_GUNS and BRAWL_SUPER_LASER then
 	HIT.BrawlLaser = 2 -- a twentieth of a second in the beam: 40 a second held on someone
 end
 
+-- BRAWL_SPIRAL_LASER. ENERGY, three beams in a twist. A minigun: after SpinUp seconds held (its
+-- barrels winding up, as the napalm minigun's) and for as long as the button stays down, three
+-- beams leave its three barrels and wind round the aim line as they go out, to the first thing
+-- the aim line can't shine through (Range studs at the most). Everything about being on, aimed
+-- and off is the super laser's (the same code on the server and on every client: a Beam row).
+-- Its shape, `Spiral`:
+--   Beams    how many strands, evenly round the line
+--   Start    studs from the line at the muzzle (the ring its barrels sit on)...
+--   Radius   ...opening out to this many, most of the way there within Open studs (so it's a few
+--            studs round the aim a short way from the gun and stays that wide across the town)
+--   Pitch    studs to a full turn of the twist at the muzzle, and Loosen more for every stud out
+--            (15 at the gun, 45 at 100 studs, 165 at 500: a dozen turns to the far end of the
+--            town, each as easy to see from where it is)
+--   Spin     turns a second the whole twist goes round with the barrels (by the server's clock,
+--            `spiralSpin`: so the twist that's drawn is the twist that hurts)
+--   Thick    studs across a strand is drawn at its full size
+-- Who it hurts: every Tick the server takes Hit.BrawlSpiral off each rival whose body (its
+-- middle, its head or its legs) is within Width studs of the middle of any of the three strands
+-- as they are and as they've swept round since the last Tick, with no wall between the aim line
+-- and them. Width is more than Radius, so someone dead on the aim line is always in it; the
+-- further off the line, the less of each turn a strand is on them (nothing past Radius + Width).
+local SPIRAL_ROW = {
+	Id = "BrawlSpiral",
+	Arsenal = "BrawlSpiral",
+	HoldAs = "Minigun", -- (at the hip, as the laser minigun and the super laser are)
+	HoldNudge = Vector3.new(0.12, -0.1, 0),
+	Name = "SPIRAL",
+	Title = "Spiral laser minigun",
+	Icon = "🌀",
+	Description = "Three barrels that spin and three huge laser beams that twist round your aim for as "
+		.. "long as you hold the button, right across town. Brawl only.",
+	Hint = "Hold click: spin up, then huge spiralling laser beams", -- (one line: 60 characters at the most)
+	Price = 0,
+	Only = "Career",
+	Unlimited = true,
+	Auto = true,
+	Beam = true,
+	SpinUp = 0.3,
+	Cooldown = 0.1,
+	Range = 400,
+	WindUp = 0.15,
+	Tick = 0.05,
+	Width = 4.5,
+	Spiral = { Beams = 3, Start = 0.16, Radius = 4, Open = 25, Pitch = 15, Loosen = 0.3, Spin = 3, Thick = 3 },
+	SeeThrough = 0.3,
+	Land = 0.25,
+	Linger = 0.35,
+	AimEvery = 0.066,
+	Damage = 3,
+	HeadDamage = 3,
+	StunHit = 0.2,
+	Noise = 300,
+	Force = 10,
+	Lift = 5,
+	Length = 2.8,
+	Kick = 0.12,
+	OwnLight = true,
+}
+if BRAWL_AIR_GUNS and BRAWL_SPIRAL_LASER then
+	table.insert(ROWS, SPIRAL_ROW)
+	HIT.BrawlSpiral = 1.5 -- a twentieth of a second in a strand: 30 a second on someone dead on the aim line
+end
+
 -- NAPALM_MG_BLASTS: what's laid over the napalm minigun's row and its share of a rival's health.
 -- After SpinUp, every Cooldown it throws Pellets blasts, each up to Spread degrees off the aim,
 -- straight and at once to the first thing in the way (Range studs at the most): not lobbed as
@@ -420,6 +494,7 @@ local FAR: { [string]: any } = {
 	BrawlSeeker = { Far = true, Speed = 900, Turn = 980, Life = 220 * 2.2 / 900 },
 	BrawlNapalm = { Far = true, RoundTime = 170 / 420 },
 	BrawlLaser = { Far = true },
+	BrawlSpiral = { Far = true },
 }
 local FAR_ON = BRAWL_AIR_GUNS and BRAWL_GUN_REACH
 if FAR_ON then
@@ -559,9 +634,112 @@ local function beamNear(from: Vector3, dir: Vector3, len: number, root: CFrame):
 	return best, at
 end
 
+-- BRAWL_SPIRAL_LASER: the shape of the spiral laser minigun's three beams (`sp`: its row's Spiral),
+-- the server's and every client's, so the twist that's drawn is the twist that hurts. All in the
+-- beam's own frame: `aimFrame(dir)` at where it starts, X to its right, Y up, -Z down the aim.
+local TAU = 2 * math.pi
+
+local function aimFrame(dir: Vector3): CFrame
+	return CFrame.lookAt(Vector3.zero, dir, if math.abs(dir.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis)
+end
+
+-- How far from the aim line a strand is, `d` studs out.
+local function spiralRadius(sp: any, d: number): number
+	return sp.Radius - (sp.Radius - sp.Start) * math.exp(-d / sp.Open)
+end
+
+-- How many turns the twist has made by `d` studs out (a turn takes Pitch + Loosen × d studs
+-- there), and how far out it has made `u` turns.
+local function spiralTurns(sp: any, d: number): number
+	return math.log(1 + d * sp.Loosen / sp.Pitch) / sp.Loosen
+end
+
+local function spiralAlong(sp: any, u: number): number
+	return sp.Pitch / sp.Loosen * (math.exp(sp.Loosen * u) - 1)
+end
+
+-- How far round the whole twist has gone (in turns, 0 to 1) at the server's time `now`
+-- (workspace:GetServerTimeNow(), the same on the server and on every client).
+local function spiralSpin(sp: any, now: number): number
+	return (now * sp.Spin) % 1
+end
+
+-- Strand `i` (from 0) `u` turns down the twist, not yet spun: where it is, which way and how fast
+-- it's going there (a turn), and how far out that is. Strand 0 leaves from straight over the line.
+-- (Spun: all of it turned `spin` turns clockwise about the aim, seen from behind.)
+local function spiralNode(sp: any, i: number, u: number): (Vector3, Vector3, number)
+	local d = spiralAlong(sp, u)
+	local r = spiralRadius(sp, d)
+	local a = TAU * (i / sp.Beams + u + 0.25)
+	local dd = sp.Pitch + sp.Loosen * d
+	local dr = (sp.Radius - sp.Start) / sp.Open * math.exp(-d / sp.Open) * dd
+	local c, s = math.cos(a), math.sin(a)
+	return Vector3.new(r * c, r * s, -d), Vector3.new(dr * c - r * TAU * s, dr * s + r * TAU * c, -dd), d
+end
+
+-- How far a body is from the middle of the nearest of the three strands (the twist starting at
+-- `from`, down `dir` for `len` studs, `spin` turns round; and wherever a strand has been in the
+-- last `swept` turns counts, so nothing slips between two looks): the least of its middle, its
+-- head and its legs, and the point on the aim line beside it. Nil for one behind where it starts.
+-- (A strand is looked for round the line from the body and up or down the twist from there, where
+-- it comes round to them: five places between the two, the nearest of them.)
+local function spiralNear(
+	sp: any,
+	from: Vector3,
+	dir: Vector3,
+	len: number,
+	spin: number,
+	swept: number,
+	root: CFrame
+): (number?, Vector3?)
+	local frame = aimFrame(dir)
+	local right, up = frame.RightVector, frame.UpVector
+	local between = 1 / sp.Beams
+	local best: number? = nil
+	local at: Vector3? = nil
+	for _, h in BODY do
+		local rel = root.Position + root.UpVector * h - from
+		local along = rel:Dot(dir)
+		if along > -1 then
+			local a = math.clamp(along, 0, len)
+			local over = along - a
+			local x, y = rel:Dot(right), rel:Dot(up)
+			local rho = math.sqrt(x * x + y * y)
+			local r = spiralRadius(sp, a)
+			-- (Turns round the line from the strand behind them to them; the strands come round
+			-- clockwise, so what one swept lately is ahead of it.)
+			local ahead = (math.atan2(y, x) / TAU - (0.25 + spiralTurns(sp, a) - spin)) % between
+			local gap = if ahead <= swept then 0 else math.min(ahead - swept, between - ahead)
+			local pitch = sp.Pitch + sp.Loosen * a
+			local least = math.huge
+			for k = 0, 4 do
+				local slide = k / 4 * gap * pitch
+				local f = slide * slide + rho * rho + r * r - 2 * rho * r * math.cos((1 - k / 4) * gap * TAU)
+				least = math.min(least, f)
+			end
+			local off = math.sqrt(math.max(least, 0) + over * over)
+			if not best or off < best then
+				best, at = off, from + dir * a
+			end
+		end
+	end
+	return best, at
+end
+
 return {
 	On = BRAWL_AIR_GUNS,
 	SuperLaser = BRAWL_AIR_GUNS and BRAWL_SUPER_LASER, -- (the sixth gun is there)
+	SpiralLaser = BRAWL_AIR_GUNS and BRAWL_SPIRAL_LASER, -- (...and the seventh)
+	-- (Which gun a beam that's on is, on its player with LaserOn: a row's id. Only with the
+	-- spiral laser minigun there; without it every beam is the super laser's.)
+	LaserGun = "BrawlLaserGun",
+	aimFrame = aimFrame,
+	spiralRadius = spiralRadius,
+	spiralTurns = spiralTurns,
+	spiralAlong = spiralAlong,
+	spiralSpin = spiralSpin,
+	spiralNode = spiralNode,
+	spiralNear = spiralNear,
 	-- The super laser, on a player while their beam is on (the server sets them, every client
 	-- draws by them): the server's time it came on, and the point its line is aimed through.
 	LaserOn = "BrawlLaserOn",

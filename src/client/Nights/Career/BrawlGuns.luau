@@ -37,6 +37,20 @@
 --                           at }) and the moment it's up ({ off = true }). ANYBODY ELSE'S is drawn
 --                           from their gun as you see it towards the point the server has for it
 --                           (their attributes, Shared's LaserOn and LaserAt), swung smoothly to it.
+--       the spiral laser minigun   gold (Shared's BRAWL_SPIRAL_LASER): the super laser's beam in
+--                           everything but its look, and drawn by the same code: on, aimed and
+--                           let go as that is, yours by your own aim and anybody else's by their
+--                           attributes (Shared's LaserGun says which of the two guns a beam is).
+--                           Where the super laser has its tubes this has its three strands: thick
+--                           ribbons of gold with white-hot middles that leave the gun's three
+--                           barrels thin, swell as they open out round the aim line and wind
+--                           round it to where the line ends, sparks off the end of each. The whole
+--                           twist turns with the barrels by the server's clock (Shared's
+--                           spiralSpin), so what's drawn is where the server's own twist is; it
+--                           screws out from the gun as it comes on, and whoever a strand crosses
+--                           sparks. One unseen part a beam carries every strand (Beams between
+--                           marks that never move on it): a frame moves that part and each
+--                           strand's last stretch, nothing else.
 -- How far they reach is the server's measure of the town (Shared's BRAWL_GUN_REACH: the GameState
 -- attribute Shared's ReachAttr, set on the rows here by Shared's `reach`). A far round is drawn
 -- arriving no later than the row's RoundTime (faster, and its streak as much longer); a nova's
@@ -104,6 +118,7 @@ local CAPS: { [string]: number } = {
 	burn = 6, -- fighters alight
 	roar = 5, -- napalm miniguns heard at once
 	laser = 8, -- super lasers on at once (a beam a shooter)
+	spiral = 5, -- ...and spiral laser miniguns (Shared's BRAWL_SPIRAL_LASER)
 }
 -- The sounds: Shared.Sounds' key, how many voices take turns, the level, the pitch (low to high),
 -- the clip's first seconds only (`cut`: the gun clips hold several shots), how far it carries.
@@ -121,6 +136,9 @@ local VOICES: { [string]: any } = {
 	-- (The super laser reaching its full size, and going out.)
 	LaserFire = { sound = "TeslaCrack", n = 3, volume = 0.42, low = 0.5, high = 0.6, far = 360 },
 	LaserOut = { sound = "Swing", n = 3, volume = 0.2, low = 0.75, high = 0.9, far = 240 },
+	-- (...and the spiral laser minigun's three beams coming on, and going out.)
+	SpiralFire = { sound = "TeslaCrack", n = 3, volume = 0.4, low = 0.8, high = 0.95, far = 360 },
+	SpiralOut = { sound = "Swing", n = 3, volume = 0.2, low = 1.0, high = 1.2, far = 240 },
 }
 -- A blast of the napalm minigun's (Shared's NAPALM_MG_BLASTS), thinned so a stream of them from
 -- every fighter at once stays cheap: all of it (the swell, the gobs, the smoke) for one every
@@ -158,6 +176,27 @@ local LASER = {
 	skip = 0.5, -- seconds between two looks for who's about (what it never stops on)
 	hum = { sound = "TeslaHum", volume = 0.5, mine = 0.28, low = 0.9, high = 2.3, far = 420 },
 	sear = { sound = "FlameLoop", volume = 0.4, speed = 1.7, far = 260 },
+	fire = "LaserFire", -- (VOICES: it reaches its full size, it goes out)
+	gone = "LaserOut",
+}
+-- The spiral laser minigun's beams (Shared's BRAWL_SPIRAL_LASER): what the super laser's look goes
+-- by (above), for this one, and its strands'.
+local SPIRAL = {
+	core = 0.9, -- (the bulb at its muzzle and the flare where it ends: sized as the super laser's)
+	sheath = 1.9,
+	aura = 3.4,
+	flow = 2.2, -- the ribbon of glints down the middle of the twist
+	own = 0.3, -- × your own: every strand's thickness, in first person (you look down the twist)...
+	ownBehind = 0.6, -- ...and over the shoulder
+	thread = 0.1,
+	out = 0.1,
+	per = 3, -- Beams to a turn of a strand (each a smooth third of a turn)
+	segments = 8, -- ...each drawn in this many straight pieces
+	white = 0.26, -- × a strand's thickness: its white-hot middle
+	hum = { sound = "TeslaHum", volume = 0.5, mine = 0.28, low = 1.3, high = 2.9, far = 420 },
+	sear = { sound = "FlameLoop", volume = 0.4, speed = 2.1, far = 260 },
+	fire = "SpiralFire",
+	gone = "SpiralOut",
 }
 local LASER_STEP = "BrawlGunsLaser" -- (the render step that draws them, after the camera and the bodies)
 
@@ -511,18 +550,24 @@ function MAKE.roar(s: any): any
 	return { att = a, sound = snd }
 end
 
--- A super laser's beam: everything one is made of, parked till it's on.
-function MAKE.laser(s: any): any
-	local function tube(name: string, color: Color3, clear: number): Part
-		local p = newPart(name, Vector3.one, color, NEON, Enum.PartType.Cylinder)
+-- A beam's rig: everything a super laser's is made of, parked till it's on, in `white` (its
+-- middle) and `color`, with the sounds of `look` (LASER, SPIRAL). `tubes`: with the beam itself,
+-- the super laser's three tubes and the bulges down them (the spiral laser minigun has its
+-- strands for that: `helix`).
+local function laserRig(s: any, white: Color3, color: Color3, look: any, tubes: boolean): any
+	local parts: { BasePart } = {} -- (every part of it: parked together when it's put away)
+	local function tube(name: string, c: Color3, clear: number): Part
+		local p = newPart(name, Vector3.one, c, NEON, Enum.PartType.Cylinder)
 		p.Transparency = clear
 		p.Parent = s.folder
+		table.insert(parts, p)
 		return p
 	end
-	local function orb(name: string, color: Color3, clear: number): Part
-		local p = newPart(name, Vector3.one, color, NEON, Enum.PartType.Ball)
+	local function orb(name: string, c: Color3, clear: number): Part
+		local p = newPart(name, Vector3.one, c, NEON, Enum.PartType.Ball)
 		p.Transparency = clear
 		p.Parent = s.folder
+		table.insert(parts, p)
 		return p
 	end
 	local function loop(def: any, on: Attachment): Sound
@@ -548,7 +593,7 @@ function MAKE.laser(s: any): any
 	flow.TextureMode = Enum.TextureMode.Wrap
 	flow.TextureLength = 7
 	flow.TextureSpeed = 9
-	flow.Color = blend(C.LaserCore, C.Laser)
+	flow.Color = blend(white, color)
 	flow.Transparency = NumberSequence.new(0.1)
 	flow.LightEmission = 1
 	flow.LightInfluence = 0
@@ -558,7 +603,7 @@ function MAKE.laser(s: any): any
 	flow.Parent = s.host
 	local function light(on: Attachment, range: number, bright: number): PointLight
 		local l = Instance.new("PointLight")
-		l.Color = C.Laser
+		l.Color = color
 		l.Range = range
 		l.Brightness = bright
 		l.Shadows = false
@@ -566,19 +611,22 @@ function MAKE.laser(s: any): any
 		l.Parent = on
 		return l
 	end
-	local pulses = table.create(LASER.pulses)
-	for i = 1, LASER.pulses do
-		pulses[i] = tube("LaserPulse", C.LaserCore, 0.25)
+	local pulses = {}
+	if tubes then
+		for i = 1, LASER.pulses do
+			pulses[i] = tube("LaserPulse", white, 0.25)
+		end
 	end
 	return {
-		core = tube("LaserCore", C.LaserCore, 0),
-		sheath = tube("LaserSheath", C.Laser, 0.6),
-		aura = tube("LaserAura", C.Laser, 0.87),
+		parts = parts,
+		core = if tubes then tube("LaserCore", white, 0) else nil,
+		sheath = if tubes then tube("LaserSheath", color, 0.6) else nil,
+		aura = if tubes then tube("LaserAura", color, 0.87) else nil,
 		pulses = pulses,
-		bulb = orb("LaserBulb", C.LaserCore, 0),
-		bloom = orb("LaserBloom", C.Laser, 0.6),
-		flare = orb("LaserFlare", C.LaserCore, 0),
-		flareBloom = orb("LaserFlareBloom", C.Laser, 0.62),
+		bulb = orb("LaserBulb", white, 0),
+		bloom = orb("LaserBloom", color, 0.6),
+		flare = orb("LaserFlare", white, 0),
+		flareBloom = orb("LaserFlareBloom", color, 0.62),
 		from = from,
 		to = to,
 		flow = flow,
@@ -587,7 +635,7 @@ function MAKE.laser(s: any): any
 		-- (Winding up: glints gathering at the muzzle.)
 		charge = emitter(from, {
 			Texture = SPARKLE,
-			Color = blend(C.LaserCore, C.Laser),
+			Color = blend(white, color),
 			Size = fade(0.5, 0),
 			Lifetime = NumberRange.new(0.12, 0.25),
 			Speed = NumberRange.new(3, 9),
@@ -598,7 +646,7 @@ function MAKE.laser(s: any): any
 		-- (Where it ends on something: sparks thrown off, and what it's burning smoking.)
 		sparks = emitter(to, {
 			Texture = SPARKLE,
-			Color = blend(C.LaserCore, C.Laser),
+			Color = blend(white, color),
 			Size = fade(0.9, 0),
 			Lifetime = NumberRange.new(0.2, 0.5),
 			Speed = NumberRange.new(18, 42),
@@ -622,9 +670,193 @@ function MAKE.laser(s: any): any
 			Rate = 10,
 			Enabled = false,
 		}),
-		hum = loop(LASER.hum, from),
-		sear = loop(LASER.sear, to),
+		hum = loop(look.hum, from),
+		sear = loop(look.sear, to),
 	}
+end
+
+function MAKE.laser(s: any): any
+	return laserRig(s, C.LaserCore, C.Laser, LASER, true)
+end
+
+-- A mark's frame at `pos` with its X down `way`: what a Beam bends along (out of its first mark
+-- down that mark's X, into its second down that one's).
+local function bent(pos: Vector3, way: Vector3): CFrame
+	local x = way.Unit
+	local y = x:Cross(Vector3.zAxis)
+	return CFrame.fromMatrix(pos, x, if y.Magnitude > 0.001 then y.Unit else Vector3.yAxis)
+end
+
+-- The spiral laser minigun's twist (Shared's BRAWL_SPIRAL_LASER; its shape is Shared's
+-- spiralNode): one unseen part, put at the muzzle and turned every frame, and on it each strand
+-- from the gun to the far end of the row's Range as Beams between marks that never move: SPIRAL.per
+-- of them a turn, each bent by where the strand is going at its two ends, a ribbon of the colour
+-- and a white-hot one down its middle. A strand is as long as it's drawn by how many of its Beams
+-- are on, and one more (`tip`) from the last of those to where it ends.
+local function helix(s: any, row: any): any
+	local sp = row.Spiral
+	local part = newPart("SpiralTwist", Vector3.one, Color3.new(), Enum.Material.SmoothPlastic)
+	part.Transparency = 1
+	part.Parent = s.folder
+	local per = SPIRAL.per
+	local count = math.max(1, math.ceil(BG.spiralTurns(sp, row.Range) * per))
+	local function ribbon(a0: Attachment, a1: Attachment, white: boolean): Beam
+		local b = Instance.new("Beam")
+		b.Name = if white then "StrandCore" else "Strand"
+		b.Attachment0 = a0
+		b.Attachment1 = a1
+		b.Color = ColorSequence.new(if white then C.SpiralCore else C.Spiral)
+		b.Transparency = NumberSequence.new(if white then 0 else 0.08)
+		-- (The colour laid over what's behind it, not only added to it: gold against a day's sky
+		-- as against the night; its middle all light.)
+		b.LightEmission = if white then 1 else 0.35
+		b.LightInfluence = 0
+		b.Brightness = if white then 2 else 2.2
+		b.ZOffset = if white then 0.1 else 0
+		b.FaceCamera = true
+		b.Segments = SPIRAL.segments
+		b.Enabled = false
+		b.Parent = part
+		return b
+	end
+	local strands = table.create(sp.Beams)
+	for i = 0, sp.Beams - 1 do
+		local nodes: { Attachment } = table.create(count + 1)
+		local pull: { number } = table.create(count + 1) -- (how far a Beam is bent out of each mark)
+		local wide: { number } = table.create(count + 1) -- (how thick the strand is there)
+		for j = 0, count do
+			local pos, way, d = BG.spiralNode(sp, i, j / per)
+			local a = Instance.new("Attachment")
+			a.Name = "Twist"
+			a.CFrame = bent(pos, way)
+			a.Parent = part
+			nodes[j + 1] = a
+			pull[j + 1] = way.Magnitude / (3 * per)
+			wide[j + 1] = sp.Thick * BG.spiralRadius(sp, d) / sp.Radius
+		end
+		local glow: { Beam } = table.create(count)
+		local white: { Beam } = table.create(count)
+		for j = 1, count do
+			for _, hot in { false, true } do
+				local b = ribbon(nodes[j], nodes[j + 1], hot)
+				b.CurveSize0 = pull[j]
+				b.CurveSize1 = pull[j + 1]
+				if hot then
+					white[j] = b
+				else
+					glow[j] = b
+				end
+			end
+		end
+		local tip = Instance.new("Attachment")
+		tip.Name = "TwistEnd"
+		tip.Parent = part
+		strands[i + 1] = {
+			nodes = nodes,
+			pull = pull,
+			wide = wide,
+			glow = glow,
+			white = white,
+			tip = tip,
+			tipGlow = ribbon(nodes[1], tip, false),
+			tipWhite = ribbon(nodes[1], tip, true),
+			-- (Where a strand ends on something: sparks thrown off.)
+			sparks = emitter(tip, {
+				Texture = SPARKLE,
+				Color = blend(C.SpiralCore, C.Spiral),
+				Size = fade(0.8, 0),
+				Lifetime = NumberRange.new(0.2, 0.45),
+				Speed = NumberRange.new(16, 38),
+				SpreadAngle = Vector2.new(180, 180),
+				Drag = 3,
+				Acceleration = Vector3.new(0, -30, 0),
+				Rate = 45,
+				Enabled = false,
+			}),
+		}
+	end
+	return { part = part, strands = strands, count = count, cut = 0, scale = -1 }
+end
+
+-- ...every strand `scale` of its thickness (your own is thinner: SPIRAL.own). Only when that changes.
+local function helixScale(h: any, scale: number)
+	if h.scale == scale then
+		return
+	end
+	h.scale = scale
+	for _, st in h.strands do
+		for j = 1, h.count do
+			local w0, w1 = st.wide[j] * scale, st.wide[j + 1] * scale
+			st.glow[j].Width0 = w0
+			st.glow[j].Width1 = w1
+			st.white[j].Width0 = w0 * SPIRAL.white
+			st.white[j].Width1 = w1 * SPIRAL.white
+		end
+	end
+end
+
+-- ...put away: nothing of it on.
+local function helixOff(h: any)
+	for _, st in h.strands do
+		for j = 1, h.cut do
+			st.glow[j].Enabled = false
+			st.white[j].Enabled = false
+		end
+		st.tipGlow.Enabled = false
+		st.tipWhite.Enabled = false
+		st.tipGlow.Attachment0 = st.nodes[1]
+		st.tipWhite.Attachment0 = st.nodes[1]
+		st.sparks.Enabled = false
+	end
+	h.cut = 0
+	h.part.CFrame = AWAY
+end
+
+-- ...drawn from `from` down `dir` for `len` studs, `spin` turns round (Shared's spiralSpin).
+-- `sparks`: its strands end on something.
+local function helixDraw(h: any, sp: any, from: Vector3, dir: Vector3, len: number, spin: number, sparks: boolean)
+	h.part.CFrame = (BG.aimFrame(dir) + from) * CFrame.Angles(0, 0, -spin * 2 * math.pi)
+	local per = SPIRAL.per
+	local u = BG.spiralTurns(sp, len)
+	local whole = math.clamp(math.floor(u * per), 0, h.count - 1) -- (whole Beams of a strand before its end)
+	if whole ~= h.cut then
+		for _, st in h.strands do
+			for j = math.min(whole, h.cut) + 1, math.max(whole, h.cut) do
+				st.glow[j].Enabled = j <= whole
+				st.white[j].Enabled = j <= whole
+			end
+			st.tipGlow.Attachment0 = st.nodes[whole + 1]
+			st.tipWhite.Attachment0 = st.nodes[whole + 1]
+		end
+		h.cut = whole
+	end
+	local rest = u - whole / per -- (turns from the last mark to its end)
+	for i, st in h.strands do
+		local pos, way, d = BG.spiralNode(sp, i - 1, u)
+		st.tip.CFrame = bent(pos, way)
+		local pull0 = st.pull[whole + 1] * rest * per
+		local pull1 = way.Magnitude / 3 * rest
+		local w0 = st.wide[whole + 1] * h.scale
+		local w1 = sp.Thick * BG.spiralRadius(sp, d) / sp.Radius * h.scale
+		local on = rest > 0.001
+		st.tipGlow.CurveSize0 = pull0
+		st.tipGlow.CurveSize1 = pull1
+		st.tipGlow.Width0 = w0
+		st.tipGlow.Width1 = w1
+		st.tipGlow.Enabled = on
+		st.tipWhite.CurveSize0 = pull0
+		st.tipWhite.CurveSize1 = pull1
+		st.tipWhite.Width0 = w0 * SPIRAL.white
+		st.tipWhite.Width1 = w1 * SPIRAL.white
+		st.tipWhite.Enabled = on
+		st.sparks.Enabled = sparks
+	end
+end
+
+function MAKE.spiral(s: any): any
+	local r = laserRig(s, C.SpiralCore, C.Spiral, SPIRAL, false)
+	r.helix = helix(s, ROW.BrawlSpiral)
+	return r
 end
 
 -- What only ever bursts where it's put: a few of each, used in turn.
@@ -1080,27 +1312,13 @@ local function streak(
 	return part
 end
 
--- A napalm minigun firing at `at`: its roar kept going, and (a player's) its barrels turning.
-local function roar(s: any, shooter: any, at: Vector3)
-	local key = if typeof(shooter) == "Instance" then shooter else "nobody"
+-- A player's minigun `id` firing: its barrels turning (the held model's Motor6D, Shared's Spin),
+-- for QUIET seconds past the last word of it. `turns`: not freely at SPIN but this many turns a
+-- second by the server's clock (the spiral laser minigun's: its barrels where its twist is).
+local function barrels(s: any, shooter: any, id: string, turns: number?)
 	local now = os.clock()
-	local k = s.roars[key]
-	if not k then
-		local r = take(s, "roar")
-		if r then
-			k = { roar = r }
-			s.roars[key] = k
-		end
-	end
-	if k then
-		k.last = now
-		k.roar.att.WorldPosition = at
-		if not k.roar.sound.IsPlaying then
-			k.roar.sound:Play()
-		end
-	end
 	local c = if typeof(shooter) == "Instance" and shooter:IsA("Player") then shooter.Character else nil
-	local held = c and c:FindFirstChild("Held" .. ROW.BrawlNapalm.Id)
+	local held = c and c:FindFirstChild("Held" .. id)
 	local motor = held and held:FindFirstChild(BG.Spin, true)
 	if motor and motor:IsA("Motor6D") then
 		local spin = s.spins[shooter]
@@ -1110,6 +1328,7 @@ local function roar(s: any, shooter: any, at: Vector3)
 		end
 		spin.motor = motor
 		spin.last = now
+		spin.turns = turns
 		if #spinConns == 0 then
 			-- (A Motor6D's Transform only counts set before physics, and is set again after it over
 			-- whatever else posed the body this frame: client Career/Packs' rotor.)
@@ -1119,12 +1338,19 @@ local function roar(s: any, shooter: any, at: Vector3)
 					local live = fx
 					local t = os.clock()
 					for who, k2 in if live then live.spins else {} do
-						local want = if t - k2.last < QUIET then SPIN else 0
+						local firing = t - k2.last < QUIET
+						local want = if not firing then 0 elseif k2.turns then k2.turns * math.pi * 2 else SPIN
 						k2.speed += (want - k2.speed) * math.min(1, dt * 6)
 						if not k2.motor.Parent or (want == 0 and k2.speed < 0.4) then
 							live.spins[who] = nil
 						else
-							k2.angle = (k2.angle + k2.speed * dt) % (math.pi * 2)
+							if firing and k2.turns then
+								-- (Where the twist is: the server's clock. Shared's spiralSpin.)
+								k2.speed = want
+								k2.angle = (workspace:GetServerTimeNow() * k2.turns % 1) * math.pi * 2
+							else
+								k2.angle = (k2.angle + k2.speed * dt) % (math.pi * 2)
+							end
 							k2.motor.Transform = CFrame.Angles(k2.angle, 0, 0)
 						end
 					end
@@ -1148,6 +1374,28 @@ local function roar(s: any, shooter: any, at: Vector3)
 			)
 		end
 	end
+end
+
+-- A napalm minigun firing at `at`: its roar kept going, and (a player's) its barrels turning.
+local function roar(s: any, shooter: any, at: Vector3)
+	local key = if typeof(shooter) == "Instance" then shooter else "nobody"
+	local now = os.clock()
+	local k = s.roars[key]
+	if not k then
+		local r = take(s, "roar")
+		if r then
+			k = { roar = r }
+			s.roars[key] = k
+		end
+	end
+	if k then
+		k.last = now
+		k.roar.att.WorldPosition = at
+		if not k.roar.sound.IsPlaying then
+			k.roar.sound:Play()
+		end
+	end
+	barrels(s, shooter, ROW.BrawlNapalm.Id)
 	wake()
 end
 
@@ -1244,9 +1492,11 @@ end
 
 -- The super laser --------------------------------------------------------------------------------
 -- (Shared's BRAWL_SUPER_LASER. One beam a shooter, in fx.lasers by who it's fired by:
--- { rig, mine, t0, lit, outAt, fedAt, sawHeld, sentAt, sparkAt, dir, lastDir, lastLen, lastOn,
--- phase }. `mine`: drawn by your own aim while your button's down; otherwise by the two
--- attributes the server keeps on its shooter.)
+-- { rig, pool, row, look, mine, t0, lit, outAt, fedAt, sawHeld, sentAt, sparkAt, dir, lastDir,
+-- lastLen, lastOn, phase }. `mine`: drawn by your own aim while your button's down; otherwise by
+-- the attributes the server keeps on its shooter. The spiral laser minigun's beam (Shared's
+-- BRAWL_SPIRAL_LASER) is one of these too: `row` is which gun's, `look` LASER or SPIRAL, `pool`
+-- the rig's.)
 
 local laserParams = RaycastParams.new()
 laserParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -1302,11 +1552,11 @@ local function laserEnd(s: any, shooter: any)
 	end
 	s.lasers[shooter] = nil
 	local r = k.rig
-	for _, p in { r.core, r.sheath, r.aura, r.bulb, r.bloom, r.flare, r.flareBloom } do
+	for _, p in r.parts do
 		p.CFrame = AWAY
 	end
-	for _, p in r.pulses do
-		p.CFrame = AWAY
+	if r.helix then
+		helixOff(r.helix)
 	end
 	r.flow.Enabled = false
 	r.fromLight.Enabled = false
@@ -1316,7 +1566,7 @@ local function laserEnd(s: any, shooter: any)
 	r.smoke.Enabled = false
 	r.hum:Stop()
 	r.sear:Stop()
-	give(s, "laser", r)
+	give(s, k.pool, r)
 end
 
 -- Beam `k` let go: it collapses over LASER.out, and is then put away.
@@ -1329,21 +1579,33 @@ local function laserOut(s: any, k: any, now: number)
 	k.rig.sparks.Enabled = false
 	k.rig.smoke.Enabled = false
 	if k.lit and k.at then
-		sound(s, "LaserOut", k.at)
+		sound(s, k.look.gone, k.at)
 	end
 end
 
 local laserStep: (dt: number) -> ()
 
--- `shooter`'s beam comes on, `age` seconds into its wind-up. `mine`: by your own aim.
-local function laserOn(s: any, shooter: Player, mine: boolean, age: number): any?
+-- `shooter`'s beam of gun `row` comes on, `age` seconds into its wind-up. `mine`: by your own aim.
+-- (One beam a shooter: the other gun's, still going out, is put away.)
+local function laserOn(s: any, shooter: Player, mine: boolean, age: number, row: any): any?
 	local k = s.lasers[shooter]
+	if k and k.row ~= row then
+		laserEnd(s, shooter)
+		k = nil
+	end
 	if not k then
-		local r = take(s, "laser")
+		local pool = if row.Spiral then "spiral" else "laser"
+		local r = take(s, pool)
 		if not r then
 			return nil
 		end
-		k = { rig = r, phase = rng:NextNumber(0, 6) }
+		k = {
+			rig = r,
+			pool = pool,
+			row = row,
+			look = if row.Spiral then SPIRAL else LASER,
+			phase = rng:NextNumber(0, 6),
+		}
 		s.lasers[shooter] = k
 	end
 	local now = os.clock()
@@ -1371,7 +1633,7 @@ end
 -- Else where it ends and on what: what your crosshair is on. Every so often the server's told
 -- where it's pointed: the first body it crosses, or where it ends.
 local function laserMine(s: any, k: any, head: BasePart, muzzle: Vector3, now: number): (Vector3?, any)
-	local row = ROW.BrawlLaser
+	local row = k.row
 	local hotbar = ctx and ctx.Hotbar
 	local held = hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true
 	if held then
@@ -1407,10 +1669,12 @@ local function laserMine(s: any, k: any, head: BasePart, muzzle: Vector3, now: n
 		if len > 0.5 then
 			local dir = d / len
 			local nearest = math.huge
+			-- (The spiral laser minigun's: anyone its strands can reach round the line.)
+			local reach = row.Width + (if row.Spiral then row.Spiral.Radius else 0)
 			for _, root in laserBodies do
 				if root.Parent and root.Parent ~= c then
 					local off, on = BG.beamNear(muzzle, dir, len, root.CFrame)
-					if off and on and off <= row.Width then
+					if off and on and off <= reach then
 						local along = (on - muzzle).Magnitude
 						if along < nearest then
 							nearest, at = along, on
@@ -1428,7 +1692,7 @@ end
 -- the server has for it: nil once the server says it's off. (Yours too, when the server fired it:
 -- the debug command.)
 local function laserTheirs(s: any, k: any, shooter: Player, muzzle: Vector3, dt: number, now: number): (Vector3?, any)
-	local row = ROW.BrawlLaser
+	local row = k.row
 	local at = shooter:GetAttribute(BG.LaserAt)
 	if shooter:GetAttribute(BG.LaserOn) == nil or typeof(at) ~= "Vector3" then
 		laserOut(s, k, now)
@@ -1452,57 +1716,76 @@ end
 -- Beam `k` drawn from `from` to `to` (`on`: it ends on something). `own`: it's yours by your own
 -- aim, and this much of its size (LASER.own); nil for anybody else's.
 local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean, own: number?, now: number)
-	local row = ROW.BrawlLaser
+	local row = k.row
+	local look = k.look
+	local color: Color3 = if row.Spiral then C.Spiral else C.Laser
 	local r = k.rig
 	local d = to - from
 	local len = math.max(d.Magnitude, 0.1)
 	local dir = d / len
 	-- (How wound up it is, and how far gone once it's let go.)
 	local w = math.clamp((now - k.t0) / math.max(row.WindUp, 0.01), 0, 1)
-	local size = LASER.thread + (1 - LASER.thread) * w * w * w
+	local size = look.thread + (1 - look.thread) * w * w * w
+	local left = 1
 	if k.outAt then
-		size *= math.max(0, 1 - (now - k.outAt) / LASER.out)
+		left = math.max(0, 1 - (now - k.outAt) / look.out)
+		size *= left
 	end
 	local live = not k.outAt
 	if w >= 1 and live and not k.lit then
 		-- (It reaches its full size: a crack, a flash, a swell off the muzzle.)
 		k.lit = true
-		sound(s, "LaserFire", from)
-		flash(s, from, C.Laser, 34, 6, 0.2)
+		sound(s, look.fire, from)
+		flash(s, from, color, 34, 6, 0.2)
 		if not own then
-			ball(s, from, C.Laser, 0.8, 4, 0.22)
+			ball(s, from, color, 0.8, 4, 0.22)
 		end
 	end
 	local flick = 1 + 0.07 * math.sin(now * 61 + k.phase) + 0.04 * math.sin(now * 147 + k.phase * 2)
 	local wide = size * flick * (own or 1)
-	local rot = facing(dir) * CFrame.Angles(0, math.pi / 2, 0) -- (a cylinder's axis, its X, down the beam)
-	local long = math.min(len, LASER.longest)
-	local mid = rot + (from + dir * (long * 0.5))
-	r.core.Size = Vector3.new(long, LASER.core * wide, LASER.core * wide)
-	r.core.CFrame = mid
-	r.sheath.Size = Vector3.new(long, LASER.sheath * wide, LASER.sheath * wide)
-	r.sheath.CFrame = mid
-	r.aura.Size = Vector3.new(long, LASER.aura * wide, LASER.aura * wide)
-	r.aura.CFrame = if own then AWAY else mid
-	local span = math.min(LASER.pulseSpan, long)
-	for i, p in r.pulses do
-		if k.lit and live and span > 12 then
-			local along = ((now - k.t0) * LASER.pulseSpeed + (i - 1) * span / #r.pulses) % span
-			local fat = LASER.sheath * wide * (1.05 + 0.4 * math.sin(math.pi * along / span))
-			p.Size = Vector3.new(2.4, fat, fat)
-			p.CFrame = rot + (from + dir * along)
-		else
-			p.CFrame = AWAY
+	if r.helix then
+		-- (The spiral laser minigun's: no tubes. Its three strands, as thick as they are and
+		-- screwing out from the gun as it comes on; drawn back to it as it's let go.)
+		helixScale(r.helix, own or 1)
+		helixDraw(
+			r.helix,
+			row.Spiral,
+			from,
+			dir,
+			math.max(len * w * w * left, 0.2),
+			BG.spiralSpin(row.Spiral, workspace:GetServerTimeNow()),
+			on and k.lit and live
+		)
+	else
+		local rot = facing(dir) * CFrame.Angles(0, math.pi / 2, 0) -- (a cylinder's axis, its X, down the beam)
+		local long = math.min(len, LASER.longest)
+		local mid = rot + (from + dir * (long * 0.5))
+		r.core.Size = Vector3.new(long, LASER.core * wide, LASER.core * wide)
+		r.core.CFrame = mid
+		r.sheath.Size = Vector3.new(long, LASER.sheath * wide, LASER.sheath * wide)
+		r.sheath.CFrame = mid
+		r.aura.Size = Vector3.new(long, LASER.aura * wide, LASER.aura * wide)
+		r.aura.CFrame = if own then AWAY else mid
+		local span = math.min(LASER.pulseSpan, long)
+		for i, p in r.pulses do
+			if k.lit and live and span > 12 then
+				local along = ((now - k.t0) * LASER.pulseSpeed + (i - 1) * span / #r.pulses) % span
+				local fat = LASER.sheath * wide * (1.05 + 0.4 * math.sin(math.pi * along / span))
+				p.Size = Vector3.new(2.4, fat, fat)
+				p.CFrame = rot + (from + dir * along)
+			else
+				p.CFrame = AWAY
+			end
 		end
 	end
 	r.from.WorldPosition = from
 	r.to.WorldPosition = to
-	r.flow.Width0 = LASER.flow * wide
-	r.flow.Width1 = LASER.flow * wide
+	r.flow.Width0 = look.flow * wide
+	r.flow.Width1 = look.flow * wide
 	r.flow.Enabled = true
-	r.bulb.Size = Vector3.one * (LASER.core * 1.5 * wide)
+	r.bulb.Size = Vector3.one * (look.core * 1.5 * wide)
 	r.bulb.CFrame = CFrame.new(from)
-	r.bloom.Size = Vector3.one * (LASER.sheath * 1.5 * wide)
+	r.bloom.Size = Vector3.one * (look.sheath * 1.5 * wide)
 	r.bloom.CFrame = if own then AWAY else CFrame.new(from)
 	r.fromLight.Brightness = 2 * size
 	r.fromLight.Enabled = true
@@ -1512,9 +1795,9 @@ local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean
 	if burning then
 		local swell = size * flick * (1 + 0.15 * math.sin(now * 37 + k.phase))
 		local at = CFrame.new(to - dir * 0.3)
-		r.flare.Size = Vector3.one * (LASER.core * 2.6 * swell)
+		r.flare.Size = Vector3.one * (look.core * 2.6 * swell)
 		r.flare.CFrame = at
-		r.flareBloom.Size = Vector3.one * (LASER.aura * 1.5 * swell)
+		r.flareBloom.Size = Vector3.one * (look.aura * 1.5 * swell)
 		r.flareBloom.CFrame = at
 		r.toLight.Brightness = 3 * size
 	else
@@ -1526,7 +1809,7 @@ local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean
 	r.smoke.Enabled = burning and live
 	if burning and live then
 		if not r.sear.IsPlaying then
-			r.sear.PlaybackSpeed = LASER.sear.speed
+			r.sear.PlaybackSpeed = look.sear.speed
 			r.sear:Play()
 		end
 	elseif r.sear.IsPlaying then
@@ -1535,10 +1818,10 @@ local function laserDraw(s: any, k: any, from: Vector3, to: Vector3, on: boolean
 	if not r.hum.IsPlaying then
 		r.hum:Play()
 	end
-	r.hum.PlaybackSpeed = LASER.hum.low
-		+ (LASER.hum.high - LASER.hum.low) * w
+	r.hum.PlaybackSpeed = look.hum.low
+		+ (look.hum.high - look.hum.low) * w
 		+ (if k.lit then 0.06 * math.sin(now * 9 + k.phase) else 0)
-	r.hum.Volume = (if k.mine then LASER.hum.mine else LASER.hum.volume) * (0.35 + 0.65 * size)
+	r.hum.Volume = (if k.mine then look.hum.mine else look.hum.volume) * (0.35 + 0.65 * size)
 end
 
 -- Every frame while a beam is on (its own render step: laserOn).
@@ -1551,18 +1834,18 @@ function laserStep(dt: number)
 		end
 		return
 	end
-	local row = ROW.BrawlLaser
 	local now = os.clock()
 	local on = running()
 	laserLook(now)
 	for shooter, k in s.lasers do
+		local row = k.row
 		local c = shooter.Character
 		local head = c and c:FindFirstChild("Head")
 		if
 			not on
 			or not shooter.Parent
 			or not (head and head:IsA("BasePart"))
-			or (k.outAt and now - k.outAt >= LASER.out)
+			or (k.outAt and now - k.outAt >= k.look.out)
 		then
 			laserEnd(s, shooter)
 			continue
@@ -1594,14 +1877,21 @@ function laserStep(dt: number)
 		k.at = muzzle
 		local own: number? = nil
 		if k.mine then
-			own = if ctx and ctx.Avatar and ctx.Avatar.isShoulderView() then LASER.ownBehind else LASER.own
+			own = if ctx and ctx.Avatar and ctx.Avatar.isShoulderView() then k.look.ownBehind else k.look.own
 		end
 		laserDraw(s, k, muzzle, to :: Vector3, k.lastOn == true, own, now)
 		if k.mine then
 			Gun.drawnFrom(row.Id, muzzle)
 		end
-		-- (Whoever it's crossing sparks.)
+		local sp = row.Spiral
+		if sp and not k.outAt then
+			barrels(s, shooter, row.Id, sp.Spin) -- (the spiral laser minigun's: turning with its twist)
+		end
+		-- (Whoever it's crossing sparks. The spiral laser minigun's: whoever one of its strands
+		-- has crossed since the last look, by the server's own measure.)
 		if k.lit and not k.outAt and now - k.sparkAt >= LASER.sparks then
+			local swept = if sp then sp.Spin * math.min(now - k.sparkAt, 0.1) else 0
+			local spin = if sp then BG.spiralSpin(sp, workspace:GetServerTimeNow()) else 0
 			k.sparkAt = now
 			local n = 0
 			for _, root in laserBodies do
@@ -1609,10 +1899,15 @@ function laserStep(dt: number)
 					break
 				end
 				if root.Parent and root.Parent ~= c then
-					local off = BG.beamNear(muzzle, k.lastDir, k.lastLen, root.CFrame)
+					local off: number?
+					if sp then
+						off = BG.spiralNear(sp, muzzle, k.lastDir, k.lastLen, spin, swept, root.CFrame)
+					else
+						off = BG.beamNear(muzzle, k.lastDir, k.lastLen, root.CFrame)
+					end
 					if off and off <= row.Width then
 						n += 1
-						spark(s, root.Position, C.Laser, 5)
+						spark(s, root.Position, if sp then C.Spiral else C.Laser, 5)
 					end
 				end
 			end
@@ -1623,20 +1918,22 @@ end
 -- A player's LaserOn attribute came on (the server's word that their beam is on): drawn by it,
 -- unless it's yours and you're drawing it by your own aim already.
 local function laserTold(p: Player)
-	local row = ROW.BrawlLaser
+	-- (Which of the two guns' it is: Shared's LaserGun, with the spiral laser minigun there.)
+	local gun = p:GetAttribute(BG.LaserGun)
+	local row = (if type(gun) == "string" then ROW[gun] else nil) or ROW.BrawlLaser
 	local told = p:GetAttribute(BG.LaserOn)
-	if not row or typeof(told) ~= "number" or not running() then
+	if not row or not row.Beam or typeof(told) ~= "number" or not running() then
 		return -- (off: its beam sees so itself, the next frame)
 	end
 	local s = state()
 	local k = s.lasers[p]
-	if k and not k.outAt then
+	if k and not k.outAt and k.row == row then
 		return
 	end
 	if p == player and os.clock() - myLaserAt < LASER.echo then
 		return -- (yours, just let go: the server's word of it trails your own by a moment)
 	end
-	laserOn(s, p, false, math.clamp(workspace:GetServerTimeNow() - told, 0, row.WindUp))
+	laserOn(s, p, false, math.clamp(workspace:GetServerTimeNow() - told, 0, row.WindUp), row)
 end
 
 -- Every frame, while there's anything -------------------------------------------------------------
@@ -2203,8 +2500,9 @@ local function fired(gun: any, muzzle: Vector3, _origin: Vector3, look: Vector3,
 		-- every frame from here on, not off this.)
 		local s = state()
 		local k = s.lasers[player]
-		if not (k and k.mine and not k.outAt) then
-			k = laserOn(s, player, true, 0)
+		local row = ROW[gun.Id] or gun
+		if not (k and k.mine and not k.outAt and k.row == row) then
+			k = laserOn(s, player, true, 0, row)
 		end
 		if k then
 			k.fedAt = os.clock()
@@ -2230,7 +2528,7 @@ function BrawlGuns.init(context: any)
 		far()
 		gs:GetAttributeChangedSignal(BG.ReachAttr):Connect(far)
 	end
-	if BG.SuperLaser then
+	if BG.SuperLaser or BG.SpiralLaser then
 		local function watch(p: Player)
 			p:GetAttributeChangedSignal(BG.LaserOn):Connect(function()
 				laserTold(p)
