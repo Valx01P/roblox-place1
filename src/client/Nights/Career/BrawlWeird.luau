@@ -91,6 +91,10 @@ local CYL = Enum.PartType.Cylinder
 local AXES = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
 local STREAK_LONG = 22 -- studs: one of the geyser's rounds
 local SHARD_LONG = 12 -- ...and one of a fuse orb's shots
+-- With Shared's BRAWL_ROUND_SPEED each of those is drawn for its first STREAK_SEEN studs and no
+-- farther (it hits as far as it ever did: that's the server's sum). They're a stud thick, under
+-- a pixel by then, and at half the speed twice as many would be in the air for the town's width.
+local STREAK_SEEN = 1200
 local METER = "BrawlWeirdCharge" -- (the ScreenGui: your own charge)
 local RING_HANDLE = 4 / 3 -- a half circle as one curve: its two handles this many radii long
 local RING_SEGMENTS = 24
@@ -98,16 +102,33 @@ local POP_ACTION = "BrawlWeirdPop"
 local C = W.Colors
 local ROW: { [string]: any } = W.Row
 
+-- A fighter's Live of row `id` (`was`: what it is with nothing laid over the rows), and how many
+-- of them have ended and are resting `rest` seconds where they are (Shared's BRAWL_ROUND_SPEED and
+-- client/Trails' GUN_TRAILS: more are in the air, and a ribbon hangs longer), for four fighters.
+local function live(id: string, was: number): number
+	local row = ROW[id]
+	return 4 * (if row and row.Live then row.Live else was)
+end
+local function ended(id: string, rest: number, was: number): number
+	local row = ROW[id]
+	if not row or not (W.Slow or Trails.On) then
+		return was
+	end
+	return math.max(was, 4 * math.ceil(rest / (row.Pace or row.Cooldown)) + 8)
+end
+
 -- How many of each there can be at once (four fighters firing one of these each fit inside them).
 local CAPS: { [string]: number } = {
-	ring = 196, -- (48 a fighter)
-	tri = 212, -- the triangle laser's (52 a fighter)
+	ring = live("BrawlRing", 48) + 4, -- (48 a fighter)
+	tri = live("BrawlTri", 52) + 4, -- the triangle laser's (52 a fighter)
 	cube = 52, -- (12 a fighter)
-	round = 250, -- the swerve gun's rounds in the air (54 a fighter, and those just ended)
-	head = 392, -- the swarm's heads (80 a fighter, and those whose ribbons still hang)
-	rocket = 124, -- (24 a fighter, and those whose smoke still hangs)
-	orb = 196, -- the popper's (44 a fighter)
-	disc = 84, -- (20 a fighter)
+	-- the swerve gun's rounds in the air (54 a fighter, and those just ended)
+	round = live("BrawlSwerve", 54) + ended("BrawlSwerve", 0.95, 34),
+	-- the swarm's heads (80 a fighter, and those whose ribbons still hang)
+	head = live("BrawlSwarm", 80) + 72,
+	rocket = live("BrawlRocket", 24) + 28, -- (24 a fighter, and those whose smoke still hangs)
+	orb = live("BrawlPopper", 44) + ended("BrawlPopper", 0.95, 20), -- the popper's (44 a fighter)
+	disc = live("BrawlDisc", 20) + 4, -- (20 a fighter)
 	line = 48, -- the trail gun's (the server keeps to 48 in all)
 	leg = 40, -- a beam's leg: the ricochet laser's, the geyser's bolt
 	streak = 880, -- the geyser's rounds (40 a fan, a fan every 0.3 s from each fighter)
@@ -2397,6 +2418,9 @@ local function onGeyser(shooter: any, muzzle: any, at: any, turn: any, normal: a
 				land = wall
 			end
 			local far = if Trails.On and i % GEYSER_RIBBONS == 1 then C.Geyser else nil
+			if W.Slow and len > STREAK_SEEN then
+				len, land = STREAK_SEEN, nil -- (drawn no farther: see STREAK_SEEN)
+			end
 			if not streak(s, "streak", at, dir, len, row.Speed, STREAK_LONG, land, far) then
 				break
 			end
@@ -2492,6 +2516,9 @@ local function onFuseEnd(id: any, at: any, ways: any, lens: any)
 				land = wall
 			end
 			local far = if Trails.On and i % SHARD_RIBBONS == 1 then C.FuseDeep else nil
+			if W.Slow and len > STREAK_SEEN then
+				len, land = STREAK_SEEN, nil -- (drawn no farther: see STREAK_SEEN)
+			end
 			if not streak(s, "shard", at, dir, len, row.ShardSpeed, SHARD_LONG, land, far) then
 				break
 			end

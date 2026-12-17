@@ -616,6 +616,39 @@ if FAR_ON then
 	end
 end
 
+-- BRAWL_ROUND_SPEED: the rounds fly slowly enough to be watched. The owner, 2026-12-17: "maybe
+-- bullets are a little bit too fast, because i wanna see them in the distance a bit as i shoot
+-- them, but they leave so fast LOL, especially the new ones we added". Laid over BRAWL_GUN_REACH's
+-- rows (it needs that switch: without it the rows already fly at 420, 200 and 220). Off: every
+-- speed as it was.
+--   the flak cannon     Speed 1,400 → 500 studs/s
+--   the nova            Speed 2,000 → 600 studs/s
+--   the seeker          Speed 900 → 500 studs/s, and Turn with it (980 → 545 degrees a second: the
+--                       same 52-stud circle), so it still comes round on what it could
+--   the scatter gun     drawn at 700 → 450 studs/s, and RoundTime 0.29 → 0.6 s (a round across the
+--                       town is drawn arriving that long after it was fired)
+--   the napalm minigun  drawn at 420 as it was; RoundTime 0.4 → 0.7 s
+-- The last two land at once, as they did (server/Gun's cast): only their drawing is slower. A
+-- shell or an orb is in the air longer for the same reach (Life, from `setReach`), and Live grows
+-- with it (`live` below), so none goes out early at full rate. Every one stays well over a
+-- flier's 212 studs/s. What a hit takes and how often a gun fires are untouched.
+local BRAWL_ROUND_SPEED = true
+local SLOW: { [string]: any } = {
+	BrawlFlak = { Speed = 500, Life = 420 * 0.7 / 500 },
+	BrawlScatter = { RoundSpeed = 450, RoundTime = 0.6 },
+	BrawlNova = { Speed = 600 },
+	BrawlSeeker = { Speed = 500, Turn = 545, Life = 220 * 2.2 / 500 },
+	BrawlNapalm = { RoundTime = 0.7 },
+}
+local SLOW_ON = FAR_ON and BRAWL_ROUND_SPEED
+if SLOW_ON then
+	for _, row in ROWS do
+		for k, v in SLOW[row.Id] or {} do
+			row[k] = v
+		end
+	end
+end
+
 -- No more of a fighter's orbs go out early than did: as many may be in the air at once (Live) as
 -- are fired in the time one flies, whatever the two switches have made of those.
 local function live(row: any)
@@ -866,6 +899,7 @@ return {
 	-- BRAWL_GUN_REACH: on; `reach(studs)` sets every gun's from the map's measure; what it was
 	-- last given (nil: not yet); and the GameState attribute the server tells the clients it on.
 	Far = FAR_ON,
+	Slow = SLOW_ON, -- (BRAWL_ROUND_SPEED: rounds slow enough to watch, so more of them in the air)
 	reach = setReach,
 	reachNow = function(): number?
 		return reachNow

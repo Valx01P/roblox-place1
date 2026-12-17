@@ -105,7 +105,14 @@ local QUIET = 0.2 -- seconds after a napalm minigun's last tick that its roar st
 local SPIN = 30 -- radians a second its barrels turn at, firing
 local NOVA_CLEAR, NOVA_CLEAR_MINE = 3, 10 -- studs from a nova's middle that its bolts are first drawn: anybody's, yours
 -- Shared's BRAWL_GUN_REACH (every gun reaches across the town, and what flies is far faster):
-local NOVA_TAIL = if BG.Far then 50 else 5 -- studs long a nova's bolt is drawn (at ten times the speed, ten times as long)
+-- studs long a nova's bolt is drawn (at ten times the speed, ten times as long; with Shared's
+-- BRAWL_ROUND_SPEED, at three times the speed, three times as long)
+local NOVA_TAIL = if BG.Slow then 15 elseif BG.Far then 50 else 5
+-- With BRAWL_ROUND_SPEED a bolt is drawn for its first NOVA_SEEN studs and no farther (it hits
+-- as far as it ever did: that's the server's sum). A bolt is 0.3 studs thick, a quarter of a
+-- pixel by then, and sixty of them in the air for the whole town's width at 600 studs/s would be
+-- 1,400 a fighter. This way it's the 430 it was.
+local NOVA_SEEN = 900
 -- ...and the shell or the orb drawn here can be a frame or a hitch of the network behind the
 -- server's when its word comes that it has burst, which at these speeds is many studs short of
 -- where. So it flies on to there and bursts on arrival: when it's more than CATCH studs short,
@@ -120,6 +127,7 @@ local ROW: { [string]: any } = BG.Row
 local OWN_ORIGIN: boolean = Gun.OwnShotOrigin == true
 
 local MORE = BG.Far or BG.Faster < 1
+local SLOW = BG.Slow == true
 -- (The clone ring, Shared.BrawlClones: each of four fighters' clones holds a beam, a glow, a giant
 -- beam of its own beside its wearer's.)
 local TWINS = if Clones.On then 4 * Clones.Count else 0
@@ -127,14 +135,16 @@ local TWINS = if Clones.On then 4 * Clones.Count else 0
 local CAPS: { [string]: number } = {
 	-- (More of some with Shared's BRAWL_GUN_RATE or BRAWL_GUN_REACH, MORE: more are fired, and
 	-- what flies the whole town is in the air longer. Nothing is made till it's needed.)
-	tracer = if MORE then 192 else 128, -- the scatter gun's rounds in the air
-	bolt = if MORE then 640 else 320, -- the nova's
+	-- (And more again with Shared's BRAWL_ROUND_SPEED, SLOW: a round is in the air, or drawn in
+	-- it, two or three times as long.)
+	tracer = if SLOW then 400 elseif MORE then 192 else 128, -- the scatter gun's rounds in the air
+	bolt = if SLOW then 1920 elseif MORE then 640 else 320, -- the nova's
 	ember = 72, -- the napalm minigun's
-	glob = 40, -- ...and its blasts in the air (Shared's NAPALM_MG_BLASTS)
+	glob = if SLOW then 72 else 40, -- ...and its blasts in the air (Shared's NAPALM_MG_BLASTS)
 	swell = 14, -- a blast's swell of flame
 	bed = 44, -- the fire a blast leaves, the launcher's patch wide (the server keeps to 10 a fighter)
-	shell = if MORE then 48 else 20,
-	orb = if MORE then 56 else 40,
+	shell = if SLOW then 200 elseif MORE then 48 else 20,
+	orb = if SLOW then 144 elseif MORE then 56 else 40,
 	ball = 10, -- a burst's shell of light
 	light = 10,
 	arc = 4,
@@ -3130,7 +3140,11 @@ local function onNova(shooter: any, centre: any, turn: any, lens: any)
 				land = wall
 			end
 			local dir = turn:VectorToWorldSpace(lines[i])
-			local bolt = streak(s, "bolt", centre + dir * clear, dir, len - clear, row.Speed, NOVA_TAIL, land)
+			local seen = len - clear
+			if SLOW and seen > NOVA_SEEN then
+				seen, land = NOVA_SEEN, nil -- (drawn no farther: see NOVA_SEEN)
+			end
+			local bolt = streak(s, "bolt", centre + dir * clear, dir, seen, row.Speed, NOVA_TAIL, land)
 			if not bolt then
 				break
 			end

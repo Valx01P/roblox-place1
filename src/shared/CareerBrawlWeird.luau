@@ -760,6 +760,60 @@ local HIT: { [string]: number } = {
 	BrawlPlasmaBombRim = 8, -- ...and at its rim (14 for one tripped from as far off as it can be)
 }
 
+-- BRAWL_ROUND_SPEED: the rounds fly slowly enough to be watched. The owner, 2026-12-17: "maybe
+-- bullets are a little bit too fast, because i wanna see them in the distance a bit as i shoot
+-- them, but they leave so fast LOL, especially the new ones we added". What's laid over each row
+-- (off: every speed as it was). Each still crosses the town (Life is its ACROSS studs at its new
+-- speed; `fit` below gives it the room in the air that takes), and each stays well over a flier's
+-- 212 studs/s. What a hit takes is untouched.
+--   SWERVE     600 → 450 studs/s (its Turn as it was: a tighter circle, 117 studs round for 156)
+--   POPPER     600 → 450
+--   TRAIL      its line is laid at 1,800 → 900
+--   GEYSER     its fan's rounds 1,800 → 900
+--   SWARM      500 → 450
+--   FUSE       the orb on its way out 900 → 450, its shots 1,450 → 700
+--   RINGS      520 → 450
+--   CUBES      on its way out 900 → 450
+--   TRIANGLES  560 → 450
+--   CLUSTER    the giant ball on its way out 700 → 450
+-- DISCS (300) and HOMING (420) were slow enough and are as they were; RICOCHET's beam is light.
+local BRAWL_ROUND_SPEED = true
+local SLOW: { [string]: any } = {
+	BrawlSwerve = { Speed = 450, Life = 6.47 },
+	BrawlPopper = { Speed = 450, Life = 6.47 },
+	BrawlTrail = { LaySpeed = 900 },
+	BrawlGeyser = { Speed = 900 },
+	BrawlSwarm = { Speed = 450, Life = 6.45 },
+	BrawlFuse = { Fly = 450, ShardSpeed = 700 },
+	BrawlRing = { Speed = 450, Life = 6.47 },
+	BrawlCube = { Speed = 450 },
+	BrawlTri = { Speed = 450, Life = 6.47 },
+	BrawlPlasma = { Fly = 450 },
+}
+
+-- How many of a fighter's rounds may be in the air at once (Live): as many as are fired in the
+-- time one flies, so that at full rate none goes out before it has flown its whole way. The rows
+-- above are written that way for the speeds and rates they name; a switch that slows a round or
+-- quickens a gun calls this for the row it changed. Never fewer than the row had.
+local function fit(row: any)
+	local gap: number = row.Pace or row.Cooldown
+	if row.Live and row.Life and gap then
+		row.Live = math.max(row.Live, math.ceil(row.Life / gap) * (row.Beams or 1))
+	end
+end
+
+if BRAWL_ROUND_SPEED then
+	for _, row in ROWS do
+		local over = SLOW[row.Id]
+		if over then
+			for k, v in over do
+				row[k] = v
+			end
+			fit(row)
+		end
+	end
+end
+
 local on = BRAWL_WEIRD_GUNS
 local rows: { any } = {}
 local byId: { [string]: any } = {}
@@ -973,6 +1027,7 @@ return {
 			else "burst your orbs (POPPER)",
 	},
 	SetOff = popper or cubes, -- (is there anything the second input sets off)
+	Slow = BRAWL_ROUND_SPEED, -- (rounds slow enough to watch, so more of them in the air)
 	-- Where client/Avatar holds a gun, from the eyes along the aim (its GUN_HOLD, by the row's
 	-- HoldAs; Shared.CareerBrawlGuns keeps the same two): the muzzle a shot leaves from is this and
 	-- the model's own tip.
