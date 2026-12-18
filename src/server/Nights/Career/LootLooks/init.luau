@@ -9,9 +9,9 @@
 --   • LootLooks.kindOf(id) → "mesh" | "build" | nil   which of the two it would be.
 --   • The looks come in packs, the child modules here, each `{ builds = { [id] = function },
 --     meshes = { id, ... }, tints = { [id] = Color3 } }` (any may be missing). One pack came with
---     each commit (Safe, Framed, Small, Showpieces; then Household, Heirlooms, Shops, Flat), so
---     `git revert` of one takes its file away and nothing else changes. Kit is not a pack: it's
---     what the builds are put together with.
+--     each commit (Safe, Framed, Small, Showpieces; then Household, Heirlooms, Shops, Flat;
+--     then Jewels), so `git revert` of one takes its file away and nothing else changes. Kit is
+--     not a pack: it's what the builds are put together with.
 --       builds   parts put together in code, for what the generator does badly: flat things (a
 --                phone, a television, a framed painting) and the small safe.
 --       meshes   kinds whose template is in ServerStorage.CreatorStore.Loot.<id>: made with
