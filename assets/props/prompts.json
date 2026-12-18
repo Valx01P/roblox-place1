@@ -217,6 +217,61 @@
       "fit": "exact",
       "turn": [0, 180, 0],
       "tint": true
+    },
+    "BuffetTable": {
+      "prompt": "A party buffet table: a long pale wooden table on four square legs with a white runner cloth along it, and in the middle of the table top a large glass punch bowl with a ladle standing between a tiered stand of cupcakes and a stack of white plates; both ends of the table top are empty.",
+      "size": [6.0, 3.4, 2.3],
+      "tris": 2000,
+      "fit": "exact",
+      "tops": [[-2.0, -0.7], [2.0, -0.7]],
+      "collision": "PreciseConvexDecomposition"
+    },
+    "FilingCabinet": {
+      "prompt": "A grey steel office filing cabinet: a tall narrow cabinet of four deep drawers stacked one over another, each drawer front with a chrome handle bar and a small empty label holder, a small round lock at the top corner.",
+      "size": [2.0, 4.4, 2.0],
+      "tris": 1200,
+      "fit": "exact",
+      "tint": true
+    },
+    "CellBunk": {
+      "prompt": "A prison cell bed with one single sleeping level: a low heavy grey steel platform standing on two solid steel end panels, one thin green vinyl mattress lying on top of it, a flat white pillow at one end and a folded grey blanket at the other end. Nothing above the mattress.",
+      "size": [5.8, 2.55, 2.8],
+      "turn": [0, 0, 0],
+      "tris": 1500,
+      "fit": "exact"
+    },
+    "CellToilet": {
+      "prompt": "A stainless steel prison cell toilet: a one-piece brushed steel toilet bowl with no seat and no lid, joined at its back to a square steel pedestal that has a small round steel hand basin sunk in its top and one push button.",
+      "size": [1.8, 2.8, 2.6],
+      "tris": 1500,
+      "fit": "exact"
+    },
+    "MopSink": {
+      "prompt": "A janitor's mop sink: a deep square utility sink basin of stained white fibreglass standing on four short steel legs, with a tall splash panel at its back carrying a chrome faucet with two cross handles and a short spout.",
+      "size": [2.4, 3.3, 1.4],
+      "tris": 1500,
+      "fit": "exact"
+    },
+    "Cot": {
+      "prompt": "An old army cot: a narrow iron-frame bed with round tubular rails at its head and foot, a thin stained striped mattress, and a folded dark wool blanket at its foot.",
+      "size": [2.4, 2.7, 6.2],
+      "turn": [0, 0, 0],
+      "tris": 1800,
+      "fit": "exact",
+      "collision": "PreciseConvexDecomposition"
+    },
+    "OldPail": {
+      "prompt": "An old galvanised steel pail: a dented tapered metal bucket with a rolled rim and streaks of rust, its thin wire handle lying down against the rim.",
+      "size": [1.2, 1.3, 1.2],
+      "turn": [0, 0, 0],
+      "tris": 900,
+      "fit": "exact"
+    },
+    "Boiler": {
+      "prompt": "An old coal-fired basement boiler: a squat upright cylinder of dark riveted cast iron on a low base with a domed top, a small arched firebox door with a latch low on its front, a round pressure gauge, a red valve wheel on a pipe, and two thick rusty pipes rising from its top.",
+      "size": [3.2, 6.2, 3.2],
+      "tris": 2000,
+      "fit": "exact"
     }
   }
 }
