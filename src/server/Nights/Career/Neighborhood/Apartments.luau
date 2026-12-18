@@ -13,6 +13,7 @@
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local LandmarkLooks = require(script.Parent.LandmarkLooks)
 local RoomLights = require(script.Parent.Parent.RoomLights)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
@@ -250,6 +251,16 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				C.DarkWood,
 				M.Wood,
 				{ Name = "Handrail", CanCollide = false, CastShadow = false }
+			)
+			-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "railbrackets": the rail hangs on brackets off
+			-- the wall. LandmarkLooks'.)
+			LandmarkLooks.brackets(
+				shell,
+				Kit.pos(b, SX0 + 0.2, y + 3.2, SZ0),
+				Kit.pos(b, SX0 + 0.2, floorY(k + 1) + 3.2, SZ1),
+				b.frame:VectorToWorldSpace(Vector3.new(-1, 0, 0)),
+				0.2,
+				Color3.fromRGB(44, 42, 40)
 			)
 		end
 		if k > 0 then

@@ -761,15 +761,24 @@ function NEW.counter(old, p, cf, rng, o)
 	rod(m, at(cf, sx, 3.97, 0.52), 0.12, 0.7, "z", steel, M.Metal, "Tap")
 	rod(m, at(cf, sx, 3.9, 0.2), 0.12, 0.16, "y", steel, M.Metal, "Tap")
 	trim(m, cf, sx + 0.3, 3.3, 0.82, 0.42, 0.07, 0.1, steel, M.Metal, "Tap")
-	-- (the wall cupboards over it: their own piece, on the wall where they were)
-	local wm = Parts.model("WallCabinet", p)
-	wm:SetAttribute("PropLook", "build")
+	-- (the wall cupboards over it, on the wall where they were: each its own piece, as each is its
+	-- own box on the wall. In one Model only the first of them was its body, the one part of a
+	-- piece Career/Demolish makes solid when a blast takes it: the row came down on that one
+	-- cupboard and lay askew, the others sunk in the floor or stuck in the air. "wallcupboards" in
+	-- Looks.OLD_PROPS: the row is one Model again.)
+	local apart = Looks.prop("wallcupboards")
+	local wm: Model? = nil
 	for i = 1, n do
+		if apart or not wm then
+			wm = Parts.model("WallCabinet", p)
+			wm:SetAttribute("PropLook", "build")
+		end
+		local row = wm :: Model
 		local unit =
-			item("WallCabinet", wm, at(cf, -len / 2 + dw * (i - 0.5), 6.1, 0.6), Vector3.new(dw / 2, 1, 1), false)
+			item("WallCabinet", row, at(cf, -len / 2 + dw * (i - 0.5), 6.1, 0.6), Vector3.new(dw / 2, 1, 1), false)
 		tint(unit, wash)
-		if unit and not wm.PrimaryPart then
-			wm.PrimaryPart = unit
+		if unit and not row.PrimaryPart then
+			row.PrimaryPart = unit
 		end
 	end
 	local s = spots()
@@ -1678,6 +1687,7 @@ end
 -- blocks, and a plank on edge for a rail).
 
 local PAINT = Color3.fromRGB(226, 222, 212)
+local JOINT = Color3.fromRGB(168, 164, 154) -- the shadow between two painted boards
 local NOSE, LIP = 0.16, 0.22 -- a tread's overhang; how far the string stands over the nosings at the foot
 
 -- The joinery on a flight of `n` solid blocks (Houses' `flight`: the blocks stay exactly as they
@@ -1731,6 +1741,33 @@ function PropLooks.flight(
 			M.Wood,
 			{ Name = "String" }
 		)
+		-- ("stairside": the closed side is boarded, not one flat sheet: a skirting along the floor
+		-- and the joints of upright boards a stud apart, each up to the string over it)
+		if Looks.prop("stairside") then
+			local zb = z + side * 0.045
+			trim(parent, f, (len + run) / 2, 0.21, z + side * 0.065, len + run, 0.42, 0.05, wood, M.Wood, "Skirting")
+			local boards = math.max(1, math.floor(len + 0.5))
+			for k = 0, boards do
+				local u = len * k / boards
+				local upTo = base + tall * (u / len) - 0.45
+				if upTo > 0.6 then
+					trim(parent, f, u, (0.42 + upTo) / 2, zb, 0.035, upTo - 0.42, 0.02, JOINT, SMOOTH, "BoardJoint")
+				end
+			end
+			trim(
+				parent,
+				f,
+				len + run - 0.02,
+				(0.42 + n * rise) / 2,
+				zb,
+				0.035,
+				n * rise - 0.42,
+				0.02,
+				JOINT,
+				SMOOTH,
+				"BoardJoint"
+			)
+		end
 	end
 	return true
 end

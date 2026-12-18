@@ -1,8 +1,8 @@
 -- ModuleScript → Server.Nights.Career.Neighborhood.LandmarkLooks
 -- The new looks of what the landmarks' files still laid down as boxes (2026-12-18): the police
 -- station's lobby (its front desk and gate, the waiting seats, the vending machine, the water
--- cooler, the boards, the plants) and the estate's pedestals, tables, sideboards and cellar
--- racks. The owner:
+-- cooler, the boards, the plants), the estate's pedestals, tables, sideboards and cellar racks,
+-- and a few fittings (the cellar boiler's flue, the brackets under a wall handrail). The owner:
 -- "just go through a complete pass of the entire game and all the indoor parts and make any
 -- furniture, objects in basements, attics, rooms, bathrooms, kitchens and whatever more detailed
 -- like i said, whether it's objects we can't grab, or grabbable ones, or furniture, etc, and
@@ -649,6 +649,65 @@ function LandmarkLooks.cellarRack(parent: Instance, cf: CFrame, w: number, d: nu
 					rod(m, at(cf, x + k * cw * 0.2, y + jh + 0.03, zc), 0.38, 0.06, "y", BRASS, M.Metal, "JarLid")
 				end
 			end
+		end
+	end
+	return true
+end
+
+-- Fittings ----------------------------------------------------------------------------------------------------------
+
+-- "boilerflue": the flue of the cellar's boiler, when the boiler is the generated one (its own
+-- stack turns back with an elbow, 1.15 behind its middle and 5.95 up: the old square flue hung
+-- over the middle and met nothing). `cf` is the boiler's (its front -Z), `rise` the ceiling over
+-- its floor: a sleeve over the elbow's mouth with a band, a turn, and a round flue up to a
+-- collar on the ceiling, banded twice. A detail, as the old flue hung over heads. False when
+-- this or the boiler is kept old, or the boiler's mesh isn't in the store.
+function LandmarkLooks.flue(parent: Instance, cf: CFrame, rise: number, color: Color3): boolean
+	if not (Looks.prop("boilerflue") and Looks.prop("boiler") and PropLooks.has("Boiler")) then
+		return false
+	end
+	local mat = M.CorrodedMetal
+	local m = piece("BoilerFlue", parent)
+	local Z, Y = 1.62, 6.14
+	local sleeve = at(cf, 0, 6.02, 1.28) * CFrame.Angles(math.rad(-20), 0, 0)
+	rod(m, sleeve, 0.6, 0.56, "z", color, mat, "Sleeve")
+	rod(m, at(sleeve, 0, 0, -0.26), 0.68, 0.08, "z", dark(color, 0.2), mat, "Band")
+	deco(m, Vector3.new(0.62, 0.62, 0.62), at(cf, 0, Y, Z), color, mat, { Name = "Elbow", Shape = Enum.PartType.Ball })
+	local len = rise - Y
+	m.PrimaryPart = rod(m, at(cf, 0, Y + len / 2, Z), 0.58, len, "y", color, mat, "Flue")
+	for _, y in { Y + 0.5, Y + len * 0.58 } do
+		rod(m, at(cf, 0, y, Z), 0.68, 0.1, "y", dark(color, 0.2), mat, "Band")
+	end
+	rod(m, at(cf, 0, rise - 0.04, Z), 1.1, 0.08, "y", dark(color, 0.1), mat, "Collar")
+	return true
+end
+
+-- "railbrackets": the brackets a wall handrail hangs on, one every 3.4 studs or so from `a` to
+-- `b` (the rail's two ends, the world's): a rose on the wall, an arm out from it under the rail
+-- and a short post up into the rail. `wall`: the way to the wall from the rail (a unit, the
+-- world's), `off` how far the wall's face is from the rail's middle.
+function LandmarkLooks.brackets(
+	parent: Instance,
+	a: Vector3,
+	b: Vector3,
+	wall: Vector3,
+	off: number,
+	color: Color3
+): boolean
+	if not Looks.prop("railbrackets") then
+		return false
+	end
+	local run = b - a
+	local n = math.max(2, math.floor(run.Magnitude / 3.4 + 0.5))
+	local m = piece("RailBrackets", parent)
+	for i = 1, n do
+		local p = a + run * ((i - 0.5) / n)
+		local look = CFrame.lookAt(p, p + wall)
+		local rose = rod(m, look * CFrame.new(0, -0.26, -(off - 0.025)), 0.44, 0.05, "z", color, M.Metal, "Rose")
+		rod(m, look * CFrame.new(0, -0.26, -off / 2 + 0.02), 0.1, off + 0.04, "z", color, M.Metal, "Arm")
+		rod(m, look * CFrame.new(0, -0.18, 0), 0.1, 0.2, "y", color, M.Metal, "Arm")
+		if not m.PrimaryPart then
+			m.PrimaryPart = rose
 		end
 	end
 	return true

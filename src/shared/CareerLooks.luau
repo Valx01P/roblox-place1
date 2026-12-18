@@ -61,9 +61,12 @@ end
 --     or a landmark's piece (Neighborhood/LandmarkLooks, each kept old the boxes its file lays):
 --       the police lobby's "frontdesk" (and its gate), "waitseats", "vending", "watercooler",
 --       "noticeboard", "planter"; the estate's "pedestal", "sideboard", "cellarrack"; a vault's or
---       an evidence room's "worktable"
+--       an evidence room's "worktable"; the cellar boiler's "boilerflue"; the "railbrackets" under
+--       the apartments' wall handrail
 --     or one part of a look, kept old without the rest of it:
+--       "stairside"     the boards and the skirting on a house stair's closed side (a flat sheet)
 --       "chandelier"    the estate's dining room's is the size of its others
+--       "wallcupboards" a kitchen's wall cupboards are one piece, not one each
 Looks.NEW_HOUSE_PROPS = true
 
 Looks.OLD_PROPS = {

@@ -27,6 +27,7 @@ local CollectionService = game:GetService("CollectionService")
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
+local LandmarkLooks = require(script.Parent.LandmarkLooks)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
 local Abandoned = {}
@@ -1556,15 +1557,21 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		else
 			Kit.column(b, cellar, 20, CELLAR, -9.5, 6.2, 3.2, Color3.fromRGB(70, 66, 60), M.CorrodedMetal)
 		end
-		Parts.beam(
-			cellar,
-			Kit.pos(b, 20, CELLAR + 6.2, -9.5),
-			Kit.pos(b, 20, CEIL0, -9.5),
-			0.6,
-			0.6,
-			IRON,
-			M.CorrodedMetal
-		)
+		-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "boilerflue": the generated boiler's stack turns
+		-- back toward the corner with an elbow; its flue takes that up to the ceiling. The square
+		-- flue hangs over the boiler's middle, where the old column's top was. LandmarkLooks'.)
+		local boilerAt = Kit.cf(b, 20, CELLAR, -9.5, math.pi * 0.75)
+		if not (Furniture.detailed and LandmarkLooks.flue(cellar, boilerAt, CEIL0 - CELLAR, IRON)) then
+			Parts.beam(
+				cellar,
+				Kit.pos(b, 20, CELLAR + 6.2, -9.5),
+				Kit.pos(b, 20, CEIL0, -9.5),
+				0.6,
+				0.6,
+				IRON,
+				M.CorrodedMetal
+			)
+		end
 		Kit.safe(b, cellar, CX1 - IN - 1.45, CELLAR, -4.5, math.pi / 2)
 		web(b, cellar, CX1 - IN, CZ1 - IN, -1, -1, CEIL0 - 0.7, 2.4)
 		monster(10.5, CELLAR, 9.5)
