@@ -9283,3 +9283,72 @@ switch.
     gas station's first blast had no such frame.
   - Not tried: a live server or a phone with 600 parts coming loose at once; two blasts
     close enough together to pass the cap in the air.
+- **2026-12-18. Indoors, fourth pass: the depot's yards and the trucks' insides
+  (`NEW_HOUSE_PROPS`).** The owner: "the assets need to be more refined, like i dont like
+  generic shapes, that looks bad", then "just go through a complete pass of the entire game
+  and all the indoor parts". `Map/YardLook` builds what stands in base camp's yard, the
+  lobby's yard and the backs of the trucks, for both builders (`Career/Base`,
+  `Map/TruckLobby`). Seventeen kinds, each with its own id in `Looks.OLD_PROPS`.
+  - In a truck's box: a boarded bench on three leg frames (`truckbench`), folded blankets
+    (`blankets`, a generated mesh), the dome lamp's plate, rim and conduit (`trucklamp`), the
+    lobby trucks' framed crates and a duffel (`truckcargo`), and the crew truck's workbench
+    with drawers, a shelf, a vise, a pegboard of tools over it and a stool (`truckdesk`: the
+    store never held a workbench or stool model, so these were the fall-back slabs).
+  - In a yard: battens, caps and iron bands on the three walls of the sell crate that are not
+    the way in (`sellcrate`), the lever's fittings and its conduit taken to the ground
+    (`lever`: it ended in mid-air), pallets of boards on stringers (`yardpallet`), tyres
+    (`tyres`, a generated mesh tinted dark), fittings round the skip, the dumpsters, the oil
+    drums, the barriers and the container (`skip`, `dumpster`, `oildrum`, `barrier`,
+    `container`), framed crates round the burn barrel (`seatcrate`), tape and blank labels
+    on the dock's cartons (`dockload`), and a tarp tied over a crate (`tarp`).
+  - A fitting that goes round a body a script names (the sell crate, the lever) is a Model
+    of its own beside it, so the crate's markers and the lever's prompt are as they were.
+    Everything added is trim (no collisions, rays or touches); what collides is the old
+    sizes.
+  - Neither depot has an inside, and base camp has no lockers or stash: nothing was built
+    for them. Left as they were: the generator, the depot fronts, the lot lights, the fence,
+    the exit sign, the job board, the bay signs, and the Creator Store drums, crates and
+    cars.
+  - Seen by the lead in a muted window: all the pieces stand (54 built pieces of 790 parts
+    at base camp and in the lobby, every part anchored, nothing tagged); the lever, the
+    exit sign, the job board and the computer keep their prompts; the computer seats the
+    player on the stool and opens the store, and Backspace stands them up free; a body
+    walked out along the truck's aisle, down the ramp, in through the sell crate's gate,
+    out and to the lever, every leg reached; a filled bag dropped in the crate ("8 things
+    · $319") and E at the lever sold it ($100,000 to $100,319, the sign back to "empty");
+    a brawl started from base camp and ended back in the truck; in the lobby a body walked
+    up truck 2's ramp joined it (its lamp on, the others off) and START took the party to
+    base camp. Console: only the three known asset lines.
+  - Seen by the props agent: with the same dice, everything outside the new pieces is row
+    for row the old build at base camp (771 rows) and in the lobby (1,495), and with all
+    seventeen kinds kept old both match the old build exactly. Two faults found by walking
+    a body at a piece and fixed before the commit: a bench seat of three separate boards
+    held a body at the gap (the seat is one plank again, the joins drawn on it), and the
+    stool's splayed legs let a body climb onto the workbench (only the seat collides).
+  - Cost: base camp 897 to 1,228 parts, the lobby 1,441 to 1,823; no piece over 60 parts.
+    Four generated meshes (Blanket, Duffel, TarpedCrate one roll each, Tyre three, none
+    refused); the store before them is
+    `backup/creatorstore/CreatorStore.before-props-20261218-0400.rbxm`.
+  - Known: the blankets are paler than the dark slabs they replace; the tyre's tread is
+    coarse close up; the tarp is tied over its crate's top, not draped to the ground. Not
+    tried: two players in one truck; a car driven into the yard's pallets and tyres; loot
+    dropped on the bench or the pallets; a phone.
+- **2026-12-18. The last plain pieces round the shops and the estate (`NEW_HOUSE_PROPS`).**
+  For the same request. Eight ids in `Looks.OLD_PROPS`: the gas station's ice chest
+  (`icechest`: two doors, handles, hinges, louvres), cage of gas bottles (`cylindercage`:
+  frame and bars, a padlock, three plain bottles) and air machine (`airmachine`: a gauge,
+  two buttons, a coiled hose); the electronics store's category boards (`categoryboard`: a
+  framed panel on two wires with the shape of a phone, a laptop or a screen, no letters);
+  the boutique's plinths (`plinth`), garment steamer (`steamer`) and counter wrapping
+  (`tissue`); the estate's stored boxes (`storedboxes`: five taped cartons for one block).
+  Nothing is lettered.
+  - Seen by the lead in a muted window: a grenade set off at the gas station's front tore
+    417 parts loose, the cage (8.2 studs), the ice chest (12.2) and two gondolas among them,
+    worst frame 25 ms on the server and 21 ms on the client; `debris clear` put all 17 of
+    the gas station's pieces back where they stood.
+  - Seen by the props agent on two towns (seeds 101 and 102): outside the new pieces each
+    building is the old build row for row, and with the eight kinds kept old each is exact.
+    Gas station +104 parts, tech shop +53, boutique +42, estate +24.
+  - Not tried: a body walked at these pieces (each is the old colliding part with trim
+    round it); the boutique's and the tech shop's pieces by the lead.
+  - Still to do: the loot that sits under the bar (`docs/LOOT-MODELS.md`, "What is left").

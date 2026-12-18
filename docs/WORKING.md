@@ -469,9 +469,34 @@ Limits on content:
   `shoewall`, `curtain`, `shopcounter`, `displaycase`, `cctv` (the jeweller's and the
   mansion's security desk share it), `mirror`, `frontdesk`, `waitseats`, `vending`,
   `watercooler`, `noticeboard`, `planter`, `pedestal`, `sideboard`, `cellarrack`,
-  `worktable`, `chandelier`, `boilerflue`, `railbrackets`, `stairside`, `wallcupboards`.
+  `worktable`, `chandelier`, `boilerflue`, `railbrackets`, `stairside`, `wallcupboards`,
+  `icechest`, `cylindercage`, `airmachine`, `categoryboard`, `plinth`, `steamer`, `tissue`,
+  `storedboxes`.
   A town has one of the tech shop, the jeweller's or the boutique, and always the gas
   station.
+  The yards' and the trucks' ids (`Map/YardLook`, base camp and the lobby, 2026-12-18):
+  `truckbench`, `blankets`, `trucklamp`, `truckcargo`, `truckdesk`, `sellcrate`, `lever`,
+  `yardpallet`, `tyres`, `skip`, `dumpster`, `oildrum`, `barrier`, `container`,
+  `seatcrate`, `dockload`, `tarp`.
+- A new piece that collides gets a walk test against the old build, not only a comparison
+  of parts. Two faults were caught that way on 2026-12-18: a seat made of separate boards
+  holds a body at the gap between them (keep the seat one part and draw the joins), and
+  legs that splay and collide are a ramp (make them trim).
+- A fitting that goes round a body a script names (the sell crate, the lever, the
+  container) is its own Model beside that body, so the names, tags and markers stay where
+  the scripts look.
+- A generated mesh that comes out pale is tinted in code rather than rolled again.
+- Base camp and the lobby in a test window: `night career phase base` goes back to base
+  camp from a job; `dbg.py endround` then `dbg.py vote Lobby` goes back to the lobby. A
+  body walked up a truck's ramp (`Humanoid:MoveTo`) joins that truck; START is a button
+  (click it with the bridge's mouse). To sell for real: `night career bag fill`, walk in
+  through the crate's gate, then E at the lever with the lever on screen. The store closes
+  with Backspace. The exit sign's prompt sits high: a first-person camera that looks down
+  does not have it on screen.
+- Loose pieces are anchored again once they come down: to see what a blast moved, note
+  each piece's place before and compare after, not the unanchored parts.
+  `night career grenade "boom <studs>"` goes off through a window where `demolish` stops at
+  the pane.
 - Rules for a built piece that a blast must move well: things that hang in a row on a wall
   are one Model each, never one Model a row (Demolish makes only a loose piece's main part
   solid, so a row comes down on its first unit and the rest hang or sink); a piece longer
