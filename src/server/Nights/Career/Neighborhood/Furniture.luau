@@ -20,6 +20,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Detail = require(script.Parent.FurnitureDetail)
 local Parts = require(script.Parent.Parts)
+local PropLooks = require(script.Parent.PropLooks)
 local SafeLook = require(script.Parent.Parent.SafeLook)
 
 local Furniture = {}
@@ -637,6 +638,69 @@ if DETAILED_FIXTURES then
 	for kind, build in Detail do
 		B[kind] = build
 	end
+end
+
+-- (Shared.CareerLooks' NEW_HOUSE_PROPS, 2026-12-17: the meshes and finer builds of
+-- Neighborhood/PropLooks take the places of the ones above, kind by kind, each handed the builder
+-- it replaces to fall back on. `before` is every builder as it stood without them: what
+-- `night props old` stands, and what a kind in Looks.OLD_PROPS keeps.)
+Furniture.before = table.clone(B)
+PropLooks.install(B)
+
+-- What `night props` stands in a row (Career/PropGallery): every kind once, on the footprint a
+-- room gives it, the basement's first; then the pieces only a landmark asks for by name.
+-- { name, kind, wide, deep, tall, opts }. (No safe and no party speaker: those are tagged and
+-- answered by other parts, and their looks are not this module's.)
+local GALLERY: { { any } } = {
+	{ "Heater", "heater", 2.4, 2.4, 6.2 },
+	{ "Washer", "washer", 6.2, 2.7, 3.6 },
+	{ "Boxes", "boxes", 3.2, 2.6, 3.4 },
+	{ "ShelfRack", "shelfrack", 6, 2.1, 7 },
+	{ "Workbench", "workbench", 8, 2.7, 6.5, { w = 8 } },
+	{ "PoolTable", "pooltable", 8.4, 4.8, 3.1 },
+	{ "Sofa", "sofa", 7, 3.2, 3.3 },
+	{ "Armchair", "armchair", 3.2, 3.3, 3.3 },
+	{ "CoffeeTable", "coffeetable", 4.6, 2.4, 1.6 },
+	{ "TVStand", "tvstand", 5.2, 1.9, 2.2 },
+	{ "Bookshelf", "bookshelf", 4, 1.5, 7 },
+	{ "EndTable", "endtable", 1.9, 1.9, 2.2 },
+	{ "FloorLamp", "floorlamp", 1.4, 1.4, 6.1 },
+	{ "Rug", "rug", 7, 5, 0.1 },
+	{ "Counter", "counter", 10, 2.5, 8.5, { w = 10 } },
+	{ "Fridge", "fridge", 3, 2.9, 6.8 },
+	{ "Stove", "stove", 3, 2.4, 3.9 },
+	{ "DiningTable", "diningtable", 6.4, 7.8, 3.5, { w = 6, d = 3.6, chairs = 4 } },
+	{ "Hutch", "hutch", 5, 2.1, 6.5 },
+	{ "Bed", "bed", 5.2, 7, 3.8, { w = 5 } },
+	{ "BedSingle", "bed", 3.6, 7, 3.8, { w = 3.4 } },
+	{ "Nightstand", "nightstand", 1.8, 1.7, 2.2 },
+	{ "Dresser", "dresser", 5, 1.9, 3.4, { w = 5 } },
+	{ "Wardrobe", "wardrobe", 4, 2.1, 7 },
+	{ "Desk", "desk", 4.6, 3.8, 3.5 },
+	{ "Tub", "tub", 6, 2.9, 2.4 },
+	{ "Toilet", "toilet", 1.8, 2.7, 2.8 },
+	{ "Vanity", "vanity", 3, 1.9, 6.2 },
+	{ "DJTable", "djtable", 5, 2.6, 3.4 },
+	{ "Buffet", "buffet", 6, 2.4, 3.4, { w = 6 } },
+	{ "Filing", "filing", 2, 2, 4.4 },
+	{ "Bench", "bench", 6, 1.6, 1.6 },
+	{ "Bunk", "bunk", 5.8, 2.8, 2.5 },
+	{ "CellToilet", "toilet", 1.8, 2.7, 2.8, { cell = true } },
+	{ "MopSink", "mopsink", 2.4, 1.4, 3.3 },
+	{ "Cot", "cot", 2.4, 6.2, 2.7 },
+	{ "Bucket", "bucket", 1.2, 1.2, 1.3 },
+	{ "Shackle", "shackle", 1, 1, 3.7 },
+	{ "Boiler", "boiler", 3.2, 3.2, 6.2 },
+	{ "Lantern", "lantern", 1, 1, 1.9 },
+}
+function Furniture.gallery(): { { kind: string, name: string, w: number, d: number, h: number, opts: { [string]: any }? } }
+	local list = {}
+	for _, g in GALLERY do
+		if B[g[2]] then
+			table.insert(list, { name = g[1], kind = g[2], w = g[3], d = g[4], h = g[5], opts = g[6] })
+		end
+	end
+	return list
 end
 
 -- What each loot spot stands on (2026-12-15, Shared.Nights.Career's LOOT_REALISTIC: Career/

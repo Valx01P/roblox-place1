@@ -2,6 +2,8 @@
 -- The one switch for the new looks of what's stolen (docs/LOOT-MODELS.md): the loot models (server
 -- Career/LootLooks: generated meshes and better builds), the safes (server Career/SafeLook) and the
 -- glint on loot in the dark (client Career/Glint). Server and client both read it here.
+-- And, below it, the one switch for the new looks of what the loot stands on: the houses'
+-- furniture and fittings (NEW_HOUSE_PROPS, server Neighborhood/PropLooks).
 --
 --   • NEW_LOOT_MODELS = false: everything is as it was before. Every kind of loot is its old
 --     build in Career/Loot (or its old Creator Store model), every safe is the old steel box, and
@@ -25,6 +27,31 @@ Looks.OLD = {
 -- Whether `id` (a loot kind, "TownSafe" or "Glint") wears its new look.
 function Looks.on(id: string): boolean
 	return Looks.NEW_LOOT_MODELS and Looks.OLD[id] ~= true
+end
+
+-- THE SWITCH for the furniture and fittings in the houses (2026-12-17). The owner: "in the
+-- basements and other parts of the house, the assets need to be more refined, like i dont like
+-- generic shapes, that looks bad, update them all to be better, or make custom better ones with
+-- blender or something".
+--   • NEW_HOUSE_PROPS = true: the pieces server Neighborhood/PropLooks lists wear its looks: a
+--     generated mesh (ServerStorage.CreatorStore.Props, made as the loot's are) or a finer build
+--     from parts, each on the footprint its old build had, with the same loot spots and the same
+--     draws from the room's dice, so every room is laid out and stocked as it was.
+--   • NEW_HOUSE_PROPS = false: every piece is exactly the build it was on 2026-12-17
+--     (Neighborhood/FurnitureDetail's, and under that Furniture's own). PropLooks builds
+--     nothing; the templates in the store just go unused.
+--   • OLD_PROPS: with the switch on, a kind listed here keeps its old build all the same. The
+--     names are the builders' ("washer", "armchair", "shelfrack": in lower case on the plates of
+--     `night props`).
+Looks.NEW_HOUSE_PROPS = true
+
+Looks.OLD_PROPS = {
+	-- washer = true,
+} :: { [string]: boolean }
+
+-- Whether a house's piece of kind `kind` (a furniture builder's name) wears its new look.
+function Looks.prop(kind: string): boolean
+	return Looks.NEW_HOUSE_PROPS and Looks.OLD_PROPS[kind] ~= true
 end
 
 return Looks

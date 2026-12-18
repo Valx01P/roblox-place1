@@ -554,6 +554,11 @@ Upgrades.debug(d) -- (career gear all|reset)
 require(script.Parent.Parent.Dodge).debug(d) -- (career dodge [state | roll | numbers]: server/Dodge, the engine's own)
 require(script.Parent.Parent.Harm).debug(d) -- (career harm [state | mate on | mate off]: server/Harm, friendly fire)
 each("debug", d)
+-- (`night props [lit | dark | old] [kind,...] | go | clear | list`: every kind of furniture and
+-- fitting stood in rows, Career/PropGallery. Loaded when asked for, like the loot's gallery.)
+d.props = function(player: Player, what: any, arg: any): any
+	return require(script.PropGallery).run(player, what, arg)
+end
 for _, name in PARTS do -- (a part's `debug` may be a table of helpers instead)
 	local m = mods[name]
 	if m and typeof(m.debug) == "table" then
