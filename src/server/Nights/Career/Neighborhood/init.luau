@@ -27,6 +27,7 @@ local HttpService = game:GetService("HttpService")
 local Parts = require(script.Parts)
 local Houses = require(script.Houses)
 local OutLooks = require(script.OutLooks)
+local GreenLooks = require(script.GreenLooks)
 local Furniture = require(script.Furniture)
 local Layout = require(script.Layout)
 local Field = require(script.Field)
@@ -1124,7 +1125,8 @@ local function richYard(
 		local inset = if x < 0 then 1.6 else -1.6
 		local a = (frame * CFrame.new(x + inset, 0, zf + 6)).Position
 		local b = (frame * CFrame.new(x + inset, 0, back - 4)).Position
-		Parts.hedgeClumps(
+		-- (GreenLooks' "hedge": a clipped hedge's leaves, top and stems. Kept old, a row of blocks.)
+		GreenLooks.hedge(
 			Parts.beam(
 				yard,
 				Vector3.new(a.X, ground + 2.8, a.Z),
@@ -1954,7 +1956,7 @@ local function buildPark(town: Town, parent: Instance, pk: ParkPlan, rng: Random
 	local gap = PATH_W + 2.5
 	local function hedge(a: Vector2, b: Vector2)
 		if (b - a).Magnitude >= 3 then
-			Parts.hedgeClumps(
+			GreenLooks.hedge(
 				Parts.beam(parent, at(c + a, 1.5), at(c + b, 1.5), 2.2, 3.4, C.Hedge, M.LeafyGrass, { Name = "Hedge" })
 			)
 		end

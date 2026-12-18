@@ -117,7 +117,9 @@ end
 --     builder lays):
 --       "bush" (every bush a player hides in, Map/Nature.bush: a shrub's lobes of leaf over its
 --       balls, its foot down to the ground, one in three in flower; kept old, two or three
---       balls)
+--       balls) and "hedge" (a rich lot's, the park's, the boutique's, the jeweller's and the
+--       estate's: a clipped hedge's leaves proud of both faces, its rounded top and the stems
+--       at its foot; kept old, a row of leaf blocks on a box)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

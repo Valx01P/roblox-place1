@@ -290,4 +290,90 @@ function GreenLooks.bush(m: Model, base: Vector3): boolean
 	return true
 end
 
+-- Hedges (Neighborhood's, LandmarkKit.hedge's) -------------------------------------------------------------------
+
+local BARK = Color3.fromRGB(44, 36, 29)
+
+-- "hedge": a clipped hedge where there was a row of leaf blocks on a box. `hedge` is the box
+-- (named Hedge: it collides, a car cuts its way through it, Career/Hedges), and it stays the
+-- part it was, its colour and its material too (what a car tears out of it is made of them):
+-- the inside of the hedge, seen at its foot and where a car has been through. Along it,
+-- a length at a time: a body of leaf standing proud of both faces, a rounded top as wide as the
+-- body and over the box's corners (a hedge clipped to a loaf, not to a box), and thin stems at
+-- its foot under the leaves' overhang; each length a little wider, taller and a shade off its
+-- neighbours. Its ends are cut flat, as a clipped hedge's are. All children of the box, as the
+-- old leaf blocks were, and none longer than its own length of hedge (a car's gap takes the
+-- leaves over it: Career/Hedges). Kept old: Parts.hedgeClumps' blocks.
+function GreenLooks.hedge(hedge: Part)
+	if not Looks.prop("hedge") then
+		Parts.hedgeClumps(hedge)
+		return
+	end
+	local size = hedge.Size
+	local alongX = size.X > size.Z
+	local len = if alongX then size.X else size.Z
+	local w = if alongX then size.Z else size.X
+	local h = size.Y
+	local own = diceAt(hedge.Position)
+	local green = hedge.Color
+	local cf = hedge.CFrame
+	-- (u along the hedge, y up from its middle, v across it)
+	local function at(u: number, y: number, v: number): CFrame
+		return cf * (if alongX then CFrame.new(u, y, v) else CFrame.new(v, y, u))
+	end
+	-- (a part's size from its length along the hedge, its height and its width across)
+	local function sized(l: number, t: number, a: number): Vector3
+		return if alongX then Vector3.new(l, t, a) else Vector3.new(a, t, l)
+	end
+	-- (a cylinder lying along the hedge: its axis is its own X)
+	local lying = if alongX then CFrame.identity else CFrame.Angles(0, math.rad(90), 0)
+	local n = math.max(1, math.floor(len / math.max(2.6, w * 1.3) + 0.5))
+	local each = len / n
+	for i = 1, n do
+		local u = -len / 2 + (i - 0.5) * each
+		local wide = w + 0.5 + own:NextNumber() * 0.3
+		local radius = wide / 2
+		-- (the roll's middle, as low as keeps the box's top corners inside it)
+		local mid = h / 2 - (math.sqrt(radius * radius - w * w / 4) - 0.05)
+		local foot = -h / 2 + math.min(0.5, h * 0.16) + own:NextNumber() * 0.16
+		local turn = CFrame.Angles(0, math.rad((own:NextNumber() - 0.5) * 3), 0)
+		local tone = jitter(own, green, 0.16)
+		-- (a hair longer than its length of hedge: no line of the box between two, none at an end)
+		local long = each + 0.06
+		deco(hedge, sized(long, mid - foot, wide), at(u, (mid + foot) / 2, 0) * turn, tone, GRASS, { Name = "Leaves" })
+		deco(
+			hedge,
+			Vector3.new(long, wide, wide),
+			at(u, mid, 0) * turn * lying,
+			shade(tone, 1.1),
+			GRASS,
+			{ Name = "Leaves", Shape = Enum.PartType.Cylinder }
+		)
+		-- stems at the foot, under the overhang: here and there, thin, leaning
+		for _, side in { -1, 1 } do
+			for _ = 1, own:NextInteger(0, 1) do
+				local stemH = foot + h / 2 + 0.3
+				local d = 0.1 + own:NextNumber() * 0.08
+				deco(
+					hedge,
+					Vector3.new(d, stemH, d),
+					at(
+						u + (own:NextNumber() - 0.5) * each * 0.9,
+						-h / 2 + stemH / 2 - 0.05,
+						side * (w / 2 + 0.03 + d / 2)
+					)
+						* CFrame.Angles(
+							math.rad((own:NextNumber() - 0.5) * 30),
+							own:NextNumber() * 3,
+							math.rad((own:NextNumber() - 0.5) * 30)
+						),
+					jitter(own, BARK, 0.2),
+					M.Wood,
+					{ Name = "Stem" }
+				)
+			end
+		end
+	end
+end
+
 return GreenLooks
