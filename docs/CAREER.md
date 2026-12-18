@@ -8941,3 +8941,17 @@ switch.
   (`upload_directories = []`), so nothing was uploaded: either the owner approves
   `assets/icons` in Studio's permissions and the lead uploads the five, or the owner uploads
   them and gives the five ids.
+- **2026-12-17. The sell crate's yellow gate frame no longer runs through the wood
+  (`GATE_FRAME_FITS`).** The owner: "in the base camp, the sell crate gate borders kinda
+  clip with the wood, like the yellow parts". The way in's two yellow posts shared faces
+  with what they met: the wall's planks ended flush with a post's inner side, the beam over
+  them filled the posts' own tops, and the sign hung two hundredths of a stud off the posts.
+  Now the posts are wider than the wall and stand proud of it on both sides, the planks end
+  inside them, the beam lies on top of the posts with a small overhang, and the sign hangs a
+  tenth of a stud clear. The way in is as wide as it was and the frame as tall. The switch
+  is in `src/server/Nights/Career/Base.luau`; off, the frame as it was built.
+  - Seen by the lead at base camp, in pictures from outside, at the top corner and from
+    inside the crate: yellow posts, the dark beam across their tops, the sign in front, the
+    planks running into the posts, nothing showing through anything. Console clean.
+  - Not tried: the old frame side by side in the same window (its fault was read from the
+    numbers), walking in with a full bag after the change.
