@@ -1379,7 +1379,7 @@ function Kit.ceiling(
 	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "lights": a tray round a panel; round a block, the
 	-- mansion's, a chandelier, and the block itself a globe. PropLooks'.)
 	local at = Kit.cf(b, x, yCeil - size.Y / 2 - 0.02, z, o.yaw)
-	local globe = PropLooks.chandelier(parent, at, size, on)
+	local globe = PropLooks.chandelier(parent, at, size, on, o.hoop)
 	PropLooks.troffer(parent, at, size)
 	local fixture = deco(
 		parent,

@@ -1235,40 +1235,55 @@ end
 -- on three arms and three chains, a candle on every corner (each flame glows with no Light in
 -- it: RoomLights takes it with the room), and a glass drop under the middle. Returns the size
 -- the glowing "Fixture" should be now, a globe the hoop hangs round; nil when "lights" is kept old.
-function PropLooks.chandelier(parent: Instance, cf: CFrame, size: Vector3, lit: boolean): Vector3?
+-- `hoop` (the kind "chandelier" in Looks.OLD_PROPS keeps it the size of the rest): a big room's,
+-- that many studs across: eight sides, an arm and a chain to every other one, and a second,
+-- smaller hoop of six candles standing over the first.
+function PropLooks.chandelier(parent: Instance, cf: CFrame, size: Vector3, lit: boolean, hoop: number?): Vector3?
 	if not Looks.prop("lights") or size.Y <= 0.3 then
 		return nil
 	end
-	local SIDES = 6
-	local r = math.min(size.X, size.Z) / 2
-	local half = math.pi / SIDES
-	local side = 2 * r * math.tan(half)
-	for i = 1, SIDES do
-		local a = (i - 1) * 2 * half
-		local spoke = cf * CFrame.Angles(0, a, 0)
-		trim(parent, spoke, 0, -0.1, r - 0.06, side + 0.1, 0.16, 0.12, BRASS, M.Metal, "Hoop")
-		local corner = cf * CFrame.Angles(0, a + half, 0) * CFrame.new(0, 0, r / math.cos(half) - 0.1)
-		rod(parent, corner * CFrame.new(0, 0.2, 0), 0.16, 0.44, "y", ENAMEL, SMOOTH, "Candle")
-		deco(
-			parent,
-			Vector3.new(0.3, 0.3, 0.3),
-			corner * CFrame.new(0, 0.55, 0),
-			if lit then Color3.fromRGB(255, 226, 180) else UNLIT,
-			if lit then M.Neon else SMOOTH,
-			{ Name = "Flame", Shape = Enum.PartType.Ball }
-		)
-		if i % 2 == 1 then
-			rod(parent, spoke * CFrame.new(0, -0.1, r / 2), 0.07, r - 0.2, "z", BRASS, M.Metal, "Arm")
-			-- (a chain from the hoop up to the rod the light hangs on)
+	local big = hoop ~= nil and Looks.prop("chandelier")
+	-- (a hoop of `sides` round `c`, `r` out, a candle on every corner; `chains`: an arm in to the
+	-- middle and a chain up to the rod from every other side)
+	local function tier(c: CFrame, r: number, sides: number, chains: boolean)
+		local half = math.pi / sides
+		local side = 2 * r * math.tan(half)
+		for i = 1, sides do
+			local a = (i - 1) * 2 * half
+			local spoke = c * CFrame.Angles(0, a, 0)
+			trim(parent, spoke, 0, -0.1, r - 0.06, side + 0.1, 0.16, 0.12, BRASS, M.Metal, "Hoop")
+			local corner = c * CFrame.Angles(0, a + half, 0) * CFrame.new(0, 0, r / math.cos(half) - 0.1)
+			rod(parent, corner * CFrame.new(0, 0.2, 0), 0.16, 0.44, "y", ENAMEL, SMOOTH, "Candle")
 			deco(
 				parent,
-				Vector3.new(0.05, math.sqrt((r - 0.06) ^ 2 + 1.44), 0.05),
-				spoke * CFrame.new(0, 0.5, (r - 0.06) / 2) * CFrame.Angles(-math.atan2(r - 0.06, 1.2), 0, 0),
-				BRASS,
-				M.Metal,
-				{ Name = "Chain" }
+				Vector3.new(0.3, 0.3, 0.3),
+				corner * CFrame.new(0, 0.55, 0),
+				if lit then Color3.fromRGB(255, 226, 180) else UNLIT,
+				if lit then M.Neon else SMOOTH,
+				{ Name = "Flame", Shape = Enum.PartType.Ball }
 			)
+			if i % 2 == 1 then
+				rod(parent, spoke * CFrame.new(0, -0.1, r / 2), 0.07, r - 0.2, "z", BRASS, M.Metal, "Arm")
+				if chains then
+					-- (a chain from the hoop up to the rod the light hangs on)
+					deco(
+						parent,
+						Vector3.new(0.05, math.sqrt((r - 0.06) ^ 2 + 1.44), 0.05),
+						spoke * CFrame.new(0, 0.5, (r - 0.06) / 2) * CFrame.Angles(-math.atan2(r - 0.06, 1.2), 0, 0),
+						BRASS,
+						M.Metal,
+						{ Name = "Chain" }
+					)
+				end
+			end
 		end
+	end
+	if big then
+		local r = (hoop :: number) / 2
+		tier(cf, r, 8, true)
+		tier(cf * CFrame.new(0, 0.5, 0) * CFrame.Angles(0, math.pi / 6, 0), r * 0.5, 6, false)
+	else
+		tier(cf, math.min(size.X, size.Z) / 2, 6, true)
 	end
 	rod(parent, cf * CFrame.new(0, -0.6, 0), 0.5, 0.12, "y", BRASS, M.Metal, "Boss")
 	deco(parent, Vector3.new(0.36, 0.36, 0.36), cf * CFrame.new(0, -0.84, 0), Color3.fromRGB(214, 226, 232), M.Glass, {

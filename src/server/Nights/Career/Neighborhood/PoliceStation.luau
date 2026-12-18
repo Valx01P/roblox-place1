@@ -32,6 +32,7 @@
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
+local LandmarkLooks = require(script.Parent.LandmarkLooks)
 
 local PoliceStation = {}
 
@@ -118,6 +119,11 @@ end
 -- A row of waiting-room seats along Z (z0..z1): one moulded bench on a steel frame, its back
 -- at x = `back`, facing `dir` (+1 / -1 along X), arm rests between the places.
 local function seats(b: Kit.B, parent: Instance, back: number, dir: number, z0: number, z1: number)
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "waitseats": moulded seats on a beam. LandmarkLooks'.)
+	local mid = Kit.cf(b, back + dir * 0.8, FLOOR, (z0 + z1) / 2, -dir * math.pi / 2)
+	if LandmarkLooks.seats(parent, mid, z1 - z0, K.PoliceBlue) then
+		return
+	end
 	local front = back + dir * 1.6
 	Kit.box(b, parent, back + dir * 0.3, front, FLOOR + 1.3, FLOOR + 1.7, z0, z1, K.PoliceBlue, M.SmoothPlastic, {
 		Name = "Seat",
@@ -151,6 +157,11 @@ end
 
 -- A potted plant on the floor at local (x, z).
 local function plant(b: Kit.B, parent: Instance, x: number, z: number)
+	-- ("planter": a turned pot and a rubber plant)
+	local look = { pot = Color3.fromRGB(70, 72, 76), leaf = Color3.fromRGB(40, 84, 46) }
+	if LandmarkLooks.planter(parent, Kit.cf(b, x, FLOOR, z), look) then
+		return
+	end
 	Kit.column(b, parent, x, FLOOR, z, 1.4, 1.5, Color3.fromRGB(70, 72, 76), M.Concrete)
 	for _, l in { { 0, 2.3, 0, 2.2 }, { 0.3, 3.6, -0.2, 1.6 } } do
 		local r = l[4] / 2
@@ -1142,16 +1153,39 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		local deskX = -12 -- the counter's east end: the gate from here to the wall
 		local slate, cork = Color3.fromRGB(90, 92, 98), Color3.fromRGB(150, 120, 90)
 		local paper = Color3.fromRGB(226, 226, 220)
-		Kit.box(b, inner, x0, deskX, FLOOR, FLOOR + 3.4, -5.4, -3.4, slate, M.SmoothPlastic, { Name = "FrontDesk" })
-		Kit.box(b, inner, x0, deskX + 0.05, FLOOR + 3.4, FLOOR + 3.6, -5.6, -3.2, K.Marble, M.Marble, {
-			Name = "FrontDeskTop",
-		})
-		Kit.dbox(b, inner, x0 + 0.15, deskX - 0.2, FLOOR + 0.4, FLOOR + 3.0, -5.46, -5.4, K.PoliceBlue, M.SmoothPlastic)
-		Kit.dbox(b, inner, deskX - 0.1, deskX + 0.1, FLOOR + 0.3, FLOOR + 3.2, -3.2, -0.4, slate, M.SmoothPlastic)
-		Kit.dbox(b, inner, x1 - 0.2, x1, FLOOR + 0.3, FLOOR + 3.2, -5.5, -2.7, slate, M.SmoothPlastic)
-		for _, x in { -31, -21 } do -- (a screen at each officer's place)
-			Kit.dbox(b, inner, x - 0.9, x + 0.9, FLOOR + 4.0, FLOOR + 5.2, -3.75, -3.65, C.Black, M.SmoothPlastic)
-			Kit.dbox(b, inner, x - 0.15, x + 0.15, FLOOR + 3.6, FLOOR + 4.0, -3.8, -3.6, C.Black, M.SmoothPlastic)
+		-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "frontdesk": the desk in two sections, panelled,
+		-- its drawers and doors on the staff's side, a monitor with its keyboard at each
+		-- officer's place, and the gate's leaves framed. LandmarkLooks'; else the slabs.)
+		local deskMid = (x0 + deskX) / 2
+		local deskLook =
+			{ color = slate, panel = K.PoliceBlue, top = K.Marble, screens = { -31 - deskMid, -21 - deskMid } }
+		if not LandmarkLooks.frontDesk(inner, Kit.cf(b, deskMid, FLOOR, -4.4), deskX - x0, deskLook) then
+			Kit.box(b, inner, x0, deskX, FLOOR, FLOOR + 3.4, -5.4, -3.4, slate, M.SmoothPlastic, { Name = "FrontDesk" })
+			Kit.box(b, inner, x0, deskX + 0.05, FLOOR + 3.4, FLOOR + 3.6, -5.6, -3.2, K.Marble, M.Marble, {
+				Name = "FrontDeskTop",
+			})
+			Kit.dbox(
+				b,
+				inner,
+				x0 + 0.15,
+				deskX - 0.2,
+				FLOOR + 0.4,
+				FLOOR + 3.0,
+				-5.46,
+				-5.4,
+				K.PoliceBlue,
+				M.SmoothPlastic
+			)
+			for _, x in { -31, -21 } do -- (a screen at each officer's place)
+				Kit.dbox(b, inner, x - 0.9, x + 0.9, FLOOR + 4.0, FLOOR + 5.2, -3.75, -3.65, C.Black, M.SmoothPlastic)
+				Kit.dbox(b, inner, x - 0.15, x + 0.15, FLOOR + 3.6, FLOOR + 4.0, -3.8, -3.6, C.Black, M.SmoothPlastic)
+			end
+		end
+		if not LandmarkLooks.gate(inner, Kit.cf(b, deskX, FLOOR, -3.2, -math.pi / 2), 2.8, slate, K.PoliceBlue) then
+			Kit.dbox(b, inner, deskX - 0.1, deskX + 0.1, FLOOR + 0.3, FLOOR + 3.2, -3.2, -0.4, slate, M.SmoothPlastic)
+		end
+		if not LandmarkLooks.gate(inner, Kit.cf(b, x1 - 0.1, FLOOR, -2.7, math.pi / 2), 2.8, slate, K.PoliceBlue) then
+			Kit.dbox(b, inner, x1 - 0.2, x1, FLOOR + 0.3, FLOOR + 3.2, -5.5, -2.7, slate, M.SmoothPlastic)
 		end
 		table.insert(lobbyLoot, Kit.cf(b, -26, FLOOR + 3.6, -4.4, math.pi))
 		for _, x in { -37.4, -35.2 } do -- (the desk's files, on the wall behind its far end)
@@ -1232,65 +1266,117 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		-- cooler in the corner by the street.
 		seats(b, inner, x0, 1, -16.4, -7.6)
 		seats(b, inner, GLASS_X0 - 0.7, -1, -16.4, -7.6)
-		Kit.dbox(b, inner, x0, x0 + 0.15, FLOOR + 4.4, FLOOR + 8.4, -15.5, -8.5, cork, M.Fabric)
+		-- ("noticeboard": a framed board, each sheet on a pin with what's on it drawn; "vending",
+		-- "watercooler": the machines. LandmarkLooks'; else the slabs. The sheets are where they were.)
+		local boardLook = { cork = cork, frame = C.DarkWood, paper = paper, accent = K.PoliceBlue, wanted = false }
+		local wantedLook = { cork = cork, frame = C.DarkWood, paper = paper, accent = K.PoliceBlue, wanted = true }
+		local wanted: { { number } } = {}
+		for i = 0, 3 do
+			table.insert(wanted, { -2.6 + i * 1.75, -0.45, 1.3, 2.1 })
+		end
+		if
+			not LandmarkLooks.noticeBoard(
+				inner,
+				Kit.cf(b, x0, FLOOR + 6.4, -12, -math.pi / 2),
+				7,
+				4,
+				wanted,
+				wantedLook
+			)
+		then
+			Kit.dbox(b, inner, x0, x0 + 0.15, FLOOR + 4.4, FLOOR + 8.4, -15.5, -8.5, cork, M.Fabric)
+			for i = 0, 3 do
+				local z = -14.6 + i * 1.75
+				Kit.dbox(
+					b,
+					inner,
+					x0 + 0.15,
+					x0 + 0.19,
+					FLOOR + 4.9,
+					FLOOR + 7.0,
+					z - 0.65,
+					z + 0.65,
+					paper,
+					M.SmoothPlastic
+				)
+			end
+		end
 		lettering(
 			Kit.dbox(b, inner, x0 + 0.15, x0 + 0.2, FLOOR + 7.4, FLOOR + 8.2, -14, -10, K.PoliceBlue, M.SmoothPlastic),
 			Enum.NormalId.Right,
 			"WANTED"
 		)
-		for i = 0, 3 do
-			local z = -14.6 + i * 1.75
+		local vendLook = { color = slate, glow = K.Cold, accent = K.PoliceBlue }
+		local vendAt = Kit.cf(b, x0 + 1.2, FLOOR, BZ0 + IN + 1.5, -math.pi / 2)
+		if not LandmarkLooks.vending(inner, vendAt, 3, 2.4, 6.4, vendLook) then
+			Kit.box(b, inner, x0, x0 + 2.4, FLOOR, FLOOR + 6.4, BZ0 + IN, BZ0 + IN + 3, slate, M.Metal, {
+				Name = "VendingMachine",
+			})
 			Kit.dbox(
 				b,
 				inner,
-				x0 + 0.15,
-				x0 + 0.19,
-				FLOOR + 4.9,
-				FLOOR + 7.0,
-				z - 0.65,
-				z + 0.65,
-				paper,
-				M.SmoothPlastic
+				x0 + 2.4,
+				x0 + 2.46,
+				FLOOR + 2.2,
+				FLOOR + 5.9,
+				BZ0 + IN + 0.3,
+				BZ0 + IN + 2,
+				K.Cold,
+				M.Neon
+			)
+			Kit.dbox(
+				b,
+				inner,
+				x0 + 2.4,
+				x0 + 2.46,
+				FLOOR + 0.5,
+				FLOOR + 1.5,
+				BZ0 + IN + 0.3,
+				BZ0 + IN + 2.7,
+				C.Black,
+				M.Metal
 			)
 		end
-		Kit.box(b, inner, x0, x0 + 2.4, FLOOR, FLOOR + 6.4, BZ0 + IN, BZ0 + IN + 3, slate, M.Metal, {
-			Name = "VendingMachine",
-		})
-		Kit.dbox(b, inner, x0 + 2.4, x0 + 2.46, FLOOR + 2.2, FLOOR + 5.9, BZ0 + IN + 0.3, BZ0 + IN + 2, K.Cold, M.Neon)
-		Kit.dbox(
-			b,
-			inner,
-			x0 + 2.4,
-			x0 + 2.46,
-			FLOOR + 0.5,
-			FLOOR + 1.5,
-			BZ0 + IN + 0.3,
-			BZ0 + IN + 2.7,
-			C.Black,
-			M.Metal
-		)
-		Kit.box(
-			b,
-			inner,
-			x0,
-			x0 + 1.3,
-			FLOOR,
-			FLOOR + 3.4,
-			BZ0 + IN + 3.5,
-			BZ0 + IN + 4.8,
-			C.Appliance,
-			M.SmoothPlastic,
-			{
-				Name = "WaterCooler",
-			}
-		)
-		local bottle = Kit.column(b, inner, x0 + 0.65, FLOOR + 3.4, BZ0 + IN + 4.15, 1.5, 1, K.Water, M.Glass)
-		bottle.Transparency = 0.4
+		local coolerAt = Kit.cf(b, x0 + 0.65, FLOOR, BZ0 + IN + 4.15, -math.pi / 2)
+		if not LandmarkLooks.waterCooler(inner, coolerAt, { color = C.Appliance, water = K.Water }) then
+			Kit.box(
+				b,
+				inner,
+				x0,
+				x0 + 1.3,
+				FLOOR,
+				FLOOR + 3.4,
+				BZ0 + IN + 3.5,
+				BZ0 + IN + 4.8,
+				C.Appliance,
+				M.SmoothPlastic,
+				{
+					Name = "WaterCooler",
+				}
+			)
+			local bottle = Kit.column(b, inner, x0 + 0.65, FLOOR + 3.4, BZ0 + IN + 4.15, 1.5, 1, K.Water, M.Glass)
+			bottle.Transparency = 0.4
+		end
 		-- The notice board by the door (east wall), its sheets pinned up and down.
-		Kit.dbox(b, inner, x1 - 0.15, x1, FLOOR + 4, FLOOR + 7.5, -15.5, -9.5, cork, M.Fabric)
+		local notices: { { number } } = {}
 		for i = 0, 3 do
-			local z, y = -14.6 + i * 1.4, FLOOR + 4.5 + (i % 2) * 0.6
-			Kit.dbox(b, inner, x1 - 0.19, x1 - 0.15, y, y + 1.7, z - 0.5, z + 0.5, paper, M.SmoothPlastic)
+			table.insert(notices, { 2.1 - i * 1.4, -0.4 + (i % 2) * 0.6, 1.0, 1.7 })
+		end
+		if
+			not LandmarkLooks.noticeBoard(
+				inner,
+				Kit.cf(b, x1, FLOOR + 5.75, -12.5, math.pi / 2),
+				6,
+				3.5,
+				notices,
+				boardLook
+			)
+		then
+			Kit.dbox(b, inner, x1 - 0.15, x1, FLOOR + 4, FLOOR + 7.5, -15.5, -9.5, cork, M.Fabric)
+			for i = 0, 3 do
+				local z, y = -14.6 + i * 1.4, FLOOR + 4.5 + (i % 2) * 0.6
+				Kit.dbox(b, inner, x1 - 0.19, x1 - 0.15, y, y + 1.7, z - 0.5, z + 0.5, paper, M.SmoothPlastic)
+			end
 		end
 		-- Plants: the bay's corner by the glass, the desk's west end, past the notice board.
 		plant(b, inner, GLASS_X0 - 1, BZ0 + IN + 1)
@@ -1436,9 +1522,24 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		Kit.add(evidence, s.loot)
 		Kit.add(evidence, s.big)
 	end
-	Kit.box(b, inner, -7.5, -2.5, FLOOR + 2.8, FLOOR + 3.0, 16.7, 19.3, C.Steel, M.Metal, { Name = "Table" })
-	for _, x in { -7.1, -2.9 } do
-		Kit.box(b, inner, x - 0.15, x + 0.15, FLOOR, FLOOR + 2.8, 16.9, 19.1, C.Steel, M.Metal, { Name = "TableLeg" })
+	-- ("worktable": a steel table with a rim and a mat, on four legs. LandmarkLooks'.)
+	if not LandmarkLooks.table(inner, Kit.cf(b, -5, FLOOR, 18), 5, 2.6, { color = C.Steel, metal = true }) then
+		Kit.box(b, inner, -7.5, -2.5, FLOOR + 2.8, FLOOR + 3.0, 16.7, 19.3, C.Steel, M.Metal, { Name = "Table" })
+		for _, x in { -7.1, -2.9 } do
+			Kit.box(
+				b,
+				inner,
+				x - 0.15,
+				x + 0.15,
+				FLOOR,
+				FLOOR + 2.8,
+				16.9,
+				19.1,
+				C.Steel,
+				M.Metal,
+				{ Name = "TableLeg" }
+			)
+		end
 	end
 	Kit.grid(Kit.cf(b, -5, FLOOR + 3.0, 18), 3.6, 1.6, 2, 2, evidence, rng)
 	Kit.room(b, "evidence", 0, evidence)

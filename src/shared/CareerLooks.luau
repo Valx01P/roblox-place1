@@ -58,6 +58,12 @@ end
 --       the electronics store's "displaytable", "tvbench", "pallet";
 --       the boutique's "clothesrail", "knittable", "bagwall", "shoewall", "curtain";
 --       and what more than one shop has: "shopcounter", "displaycase", "cctv", "mirror"
+--     or a landmark's piece (Neighborhood/LandmarkLooks, each kept old the boxes its file lays):
+--       the police lobby's "frontdesk" (and its gate), "waitseats", "vending", "watercooler",
+--       "noticeboard", "planter"; the estate's "pedestal", "sideboard", "cellarrack"; a vault's or
+--       an evidence room's "worktable"
+--     or one part of a look, kept old without the rest of it:
+--       "chandelier"    the estate's dining room's is the size of its others
 Looks.NEW_HOUSE_PROPS = true
 
 Looks.OLD_PROPS = {

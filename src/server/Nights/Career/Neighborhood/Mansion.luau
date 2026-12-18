@@ -16,6 +16,8 @@
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local LandmarkLooks = require(script.Parent.LandmarkLooks)
+local ShopLooks = require(script.Parent.ShopLooks)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
 local Mansion = {}
@@ -54,13 +56,18 @@ end
 
 -- A display pedestal (art, a statue) at local (x, y, z): one loot spot on top.
 local function pedestal(b: Kit.B, parent: Instance, x: number, y: number, z: number, yaw: number, loot: { CFrame })
-	Kit.box(b, parent, x - 0.8, x + 0.8, y, y + 3.4, z - 0.8, z + 0.8, K.Marble, M.Marble, { Name = "Pedestal" })
-	Kit.dbox(b, parent, x - 0.95, x + 0.95, y + 3.4, y + 3.6, z - 0.95, z + 0.95, K.PaleStone, M.Marble)
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "pedestal": a reeded column on a plinth under the
+	-- same cap. LandmarkLooks'; else the block.)
+	if not LandmarkLooks.pedestal(parent, Kit.cf(b, x, y, z), { color = K.Marble, cap = K.PaleStone }) then
+		Kit.box(b, parent, x - 0.8, x + 0.8, y, y + 3.4, z - 0.8, z + 0.8, K.Marble, M.Marble, { Name = "Pedestal" })
+		Kit.dbox(b, parent, x - 0.95, x + 0.95, y + 3.4, y + 3.6, z - 0.95, z + 0.95, K.PaleStone, M.Marble)
+	end
 	table.insert(loot, Kit.cf(b, x, y + 3.6, z, yaw))
 	Kit.mark(loot, "pedestal") -- (Kit.real: what the spot stands on, for Career/LootPlaces)
 end
 
--- A long table at local (x, z) (w along X, d along Z, 3 tall): nx × nz spots on top.
+-- A long table at local (x, z) (w along X, d along Z, 3 tall): nx × nz spots on top. `metal`:
+-- the vault's, steel.
 local function table_(
 	b: Kit.B,
 	parent: Instance,
@@ -72,26 +79,30 @@ local function table_(
 	nx: number,
 	nz: number,
 	loot: { CFrame },
-	color: Color3?
+	color: Color3?,
+	metal: boolean?
 )
 	local col = color or C.DarkWood
-	Kit.box(b, parent, x - w / 2, x + w / 2, y + 2.75, y + 3, z - d / 2, z + d / 2, col, M.Wood, { Name = "Table" })
-	for _, sx in { -1, 1 } do
-		Kit.box(
-			b,
-			parent,
-			x + sx * (w / 2 - 0.5) - 0.25,
-			x + sx * (w / 2 - 0.5) + 0.25,
-			y,
-			y + 2.75,
-			z - d / 2 + 0.3,
-			z + d / 2 - 0.3,
-			col,
-			M.Wood,
-			{
-				Name = "TableLeg",
-			}
-		)
+	-- ("worktable": a top on an apron and four legs; steel, a rimmed top with a mat. LandmarkLooks'.)
+	if not LandmarkLooks.table(parent, Kit.cf(b, x, y, z), w, d, { color = col, metal = metal }) then
+		Kit.box(b, parent, x - w / 2, x + w / 2, y + 2.75, y + 3, z - d / 2, z + d / 2, col, M.Wood, { Name = "Table" })
+		for _, sx in { -1, 1 } do
+			Kit.box(
+				b,
+				parent,
+				x + sx * (w / 2 - 0.5) - 0.25,
+				x + sx * (w / 2 - 0.5) + 0.25,
+				y,
+				y + 2.75,
+				z - d / 2 + 0.3,
+				z + d / 2 - 0.3,
+				col,
+				M.Wood,
+				{
+					Name = "TableLeg",
+				}
+			)
+		end
 	end
 	Kit.grid(Kit.cf(b, x, y + 3, z), w - 1.2, d - 0.8, nx, nz, loot, b.rng)
 end
@@ -111,7 +122,12 @@ local function cabinet(
 	loot: { CFrame },
 	color: Color3
 )
-	Kit.box(b, parent, x0, x1, y, y + h, z0, z1, color, M.Wood, { Name = "Cabinet" })
+	-- ("sideboard": doors, drawers and a top on a kick, its front the way `yaw` faces. LandmarkLooks'.)
+	local turned = math.abs(math.sin(yaw)) > 0.5
+	local cw, cd = if turned then z1 - z0 else x1 - x0, if turned then x1 - x0 else z1 - z0
+	if not LandmarkLooks.cabinet(parent, Kit.cf(b, (x0 + x1) / 2, y, (z0 + z1) / 2, yaw), cw, cd, h, color, {}) then
+		Kit.box(b, parent, x0, x1, y, y + h, z0, z1, color, M.Wood, { Name = "Cabinet" })
+	end
 	local alongX = (x1 - x0) >= (z1 - z0)
 	for i = 1, n do
 		local t = (i - 0.5) / n
@@ -819,20 +835,37 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	cabinet(b, inner, 13, BX1 - IN - 0.2, BFLOOR, BZ1 - IN - 1.6, BZ1 - IN, 3.4, 0, 3, cellarLoot, cellarCol)
 	for _, sx in { -1, 1 } do
 		-- Storage racks up the side walls (a dark wooden grid, no spots).
+		-- ("cellarrack": an open rack of bays with crates and jars in them. LandmarkLooks'.)
 		local x = sx * (BX1 - IN - 0.8)
-		Kit.box(b, inner, x - 0.8, x + 0.8, BFLOOR, BFLOOR + 7, 13.2, 19.5, cellarCol, M.Wood, { Name = "StorageRack" })
-		Kit.dbox(
-			b,
-			inner,
-			x - sx * 0.82,
-			x - sx * 0.78,
-			BFLOOR + 0.4,
-			BFLOOR + 6.6,
-			13.5,
-			19.2,
-			Color3.fromRGB(40, 54, 44),
-			M.Glass
-		)
+		if
+			not LandmarkLooks.cellarRack(inner, Kit.cf(b, x, BFLOOR, 16.35, sx * math.pi / 2), 6.3, 1.6, 7, cellarCol)
+		then
+			Kit.box(
+				b,
+				inner,
+				x - 0.8,
+				x + 0.8,
+				BFLOOR,
+				BFLOOR + 7,
+				13.2,
+				19.5,
+				cellarCol,
+				M.Wood,
+				{ Name = "StorageRack" }
+			)
+			Kit.dbox(
+				b,
+				inner,
+				x - sx * 0.82,
+				x - sx * 0.78,
+				BFLOOR + 0.4,
+				BFLOOR + 6.6,
+				13.5,
+				19.2,
+				Color3.fromRGB(40, 54, 44),
+				M.Glass
+			)
+		end
 	end
 	table_(b, inner, 0, BFLOOR, 15.6, 4.6, 2.4, 2, 1, cellarLoot, cellarCol)
 	Kit.room(b, "basement cellar", -1, cellarLoot)
@@ -842,7 +875,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	local vaultLoot: { CFrame } = {}
 	for _, sx in { -1, 1 } do
 		for _, z in { 1, 6.5 } do
-			table_(b, inner, sx * 7, BFLOOR, z, 4, 2.4, 2, 2, vaultLoot, Color3.fromRGB(60, 62, 66))
+			table_(b, inner, sx * 7, BFLOOR, z, 4, 2.4, 2, 2, vaultLoot, Color3.fromRGB(60, 62, 66), true)
 		end
 		local rack = Kit.piece(b, inner, "shelfrack", sx * 7, BFLOOR, BZ0 + IN + 1.0, 0, { w = 6 })
 		Kit.add(vaultLoot, rack.loot)
@@ -875,60 +908,78 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.corner(b, -13.6, BFLOOR, 10)
 	local secLoot: { CFrame } = {}
 	local sx0 = 12.5
-	Kit.box(
-		b,
-		inner,
-		sx0 + 0.1,
-		sx0 + 2.3,
-		BFLOOR + 2.5,
-		BFLOOR + 2.7,
-		-2,
-		6,
-		C.DarkWood,
-		M.Wood,
-		{ Name = "MonitorDesk" }
-	)
-	Kit.box(
-		b,
-		inner,
-		sx0 + 0.1,
-		sx0 + 2.1,
-		BFLOOR,
-		BFLOOR + 2.5,
-		-2,
-		-1.6,
-		C.DarkWood,
-		M.Wood,
-		{ Name = "MonitorDesk" }
-	)
-	Kit.box(b, inner, sx0 + 0.1, sx0 + 2.1, BFLOOR, BFLOOR + 2.5, 5.6, 6, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
-	for i = 0, 3 do
-		local z = -1 + i * 1.8
-		Kit.dbox(
+	-- ("cctv": the desk on two ends with a pedestal of drawers, a keyboard, a recorder, and the
+	-- four monitors on feet, their screens where they were. ShopLooks'; else the planks.)
+	if
+		not ShopLooks.cctv(inner, Kit.cf(b, sx0 + 1.2, BFLOOR, 2, -math.pi / 2), 8, { -3, -1.2, 0.6, 2.4 }, C.DarkWood)
+	then
+		Kit.box(
 			b,
 			inner,
-			sx0 + 0.3,
-			sx0 + 0.5,
-			BFLOOR + 3.3,
-			BFLOOR + 4.5,
-			z - 0.75,
-			z + 0.75,
-			C.Black,
-			M.SmoothPlastic
+			sx0 + 0.1,
+			sx0 + 2.3,
+			BFLOOR + 2.5,
+			BFLOOR + 2.7,
+			-2,
+			6,
+			C.DarkWood,
+			M.Wood,
+			{ Name = "MonitorDesk" }
 		)
-		Kit.dbox(
+		Kit.box(
 			b,
 			inner,
-			sx0 + 0.5,
-			sx0 + 0.52,
-			BFLOOR + 3.4,
-			BFLOOR + 4.4,
-			z - 0.65,
-			z + 0.65,
-			Color3.fromRGB(70, 96, 120),
-			M.Neon,
-			{ Name = "Screen" } -- (a monitor: it stays on with the room dark, Career/RoomLights)
+			sx0 + 0.1,
+			sx0 + 2.1,
+			BFLOOR,
+			BFLOOR + 2.5,
+			-2,
+			-1.6,
+			C.DarkWood,
+			M.Wood,
+			{ Name = "MonitorDesk" }
 		)
+		Kit.box(
+			b,
+			inner,
+			sx0 + 0.1,
+			sx0 + 2.1,
+			BFLOOR,
+			BFLOOR + 2.5,
+			5.6,
+			6,
+			C.DarkWood,
+			M.Wood,
+			{ Name = "MonitorDesk" }
+		)
+		for i = 0, 3 do
+			local z = -1 + i * 1.8
+			Kit.dbox(
+				b,
+				inner,
+				sx0 + 0.3,
+				sx0 + 0.5,
+				BFLOOR + 3.3,
+				BFLOOR + 4.5,
+				z - 0.75,
+				z + 0.75,
+				C.Black,
+				M.SmoothPlastic
+			)
+			Kit.dbox(
+				b,
+				inner,
+				sx0 + 0.5,
+				sx0 + 0.52,
+				BFLOOR + 3.4,
+				BFLOOR + 4.4,
+				z - 0.65,
+				z + 0.65,
+				Color3.fromRGB(70, 96, 120),
+				M.Neon,
+				{ Name = "Screen" } -- (a monitor: it stays on with the room dark, Career/RoomLights)
+			)
+		end
 	end
 	table.insert(secLoot, Kit.cf(b, sx0 + 1.4, BFLOOR + 2.7, 4.6, -math.pi / 2))
 	Kit.room(b, "basement security room", -1, secLoot)
@@ -937,11 +988,13 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- Lights. ------------------------------------------------------------------------------------------------------------------
 	local warm = Color3.fromRGB(255, 218, 176)
 	-- A chandelier hangs `drop` below the ceiling at `ceil` on a rod.
-	local function chandelier(x: number, ceil: number, z: number, range: number, drop: number)
+	-- (`hoop`, Shared.CareerLooks' "chandelier": a wider one, two tiers, that many studs across)
+	local function chandelier(x: number, ceil: number, z: number, range: number, drop: number, hoop: number?)
 		Kit.ceiling(b, inner, x, ceil - drop, z, range, {
 			panel = Vector3.new(2.6, 0.5, 2.6),
 			color = warm,
 			brightness = 1.2,
+			hoop = hoop,
 		})
 		Kit.dbox(
 			b,
@@ -959,7 +1012,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	chandelier(0, FLOOR + WALL_H, -8, 30, 1.4)
 	chandelier(0, FLOOR + WALL_H, 22, 26, 1.4)
 	chandelier(-27, FLOOR + WALL_H, -3, 28, 1.2)
-	chandelier(-27, FLOOR + WALL_H, 19, 26, 1.2)
+	chandelier(-27, FLOOR + WALL_H, 19, 26, 1.2, 4.6) -- (the dining room's, over a table 12 long)
 	Kit.ceiling(b, inner, 27, FLOOR + WALL_H, -3, 24, { color = warm })
 	Kit.ceiling(b, inner, 27, FLOOR + WALL_H, 19, 24, { color = warm })
 	chandelier(0, F2 + WALL_H, -8, 26, 1.2)

@@ -127,6 +127,9 @@ local function goods(m: Model, cf: CFrame, len: number, kind: string, base: Colo
 	end
 end
 
+-- (Neighborhood/LandmarkLooks stocks a vending machine with the same goods)
+ShopLooks.goods = goods
+
 -- The gas station ---------------------------------------------------------------------------------------------
 
 -- "gondola": a double-sided run of shop shelving `len` long (along x), 1.6 across: a kick plinth
