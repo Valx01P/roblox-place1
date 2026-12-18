@@ -1483,9 +1483,11 @@ local THIRD_PERSON_ZOOM = 8
 local BRAWL_ZOOM_FAR = true
 local BRAWL_ZOOM_MAX = 60
 -- Where: `false`, a town brawl only (the player's Brawl attribute). `true`: a heist, base camp
--- and the lobby too. (Left off: indoors every wall pulls a camera that far out straight back in,
--- and outdoors on a job it looks over a house's fence for you.)
-local ZOOM_FAR_ANYWHERE = false
+-- and the lobby too. On since 2026-12-18, the owner: "when i pinch out, i want it so we can zoom
+-- out more in third person, at least twice or three times as far potentially": the wheel went
+-- out 14 studs there, and now BRAWL_ZOOM_MAX as in a brawl. (Indoors every wall pulls a camera
+-- that far out straight back in, and outdoors on a job it looks over a house's fence for you.)
+local ZOOM_FAR_ANYWHERE = true
 local freeCamera = false
 local zoomToken = 0
 -- The cinematic view (2026-12-17; the switch, the owner's words and the lens: client/CineView):
