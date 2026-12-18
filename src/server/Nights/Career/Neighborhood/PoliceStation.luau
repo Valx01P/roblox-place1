@@ -34,6 +34,7 @@ local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
 local OutLooks = require(script.Parent.OutLooks)
+local RoomLooks = require(script.Parent.RoomLooks)
 
 local PoliceStation = {}
 
@@ -309,23 +310,37 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 	local rz = STAIR_Z0 + 0.1
 	local railEnd = STAIR_X0 + (FLOOR + H - 3.4 - FLOOR - rise) / slope -- where the top rail meets the ceiling
 	local midEnd = STAIR_X0 + (FLOOR + H - 1.7 - FLOOR - rise) / slope
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "stairrail": the posts and the two rails are round
+	-- tube, each post clamped to the stringer, a collar at the middle rail, a ball under the top
+	-- one. Neighborhood/RoomLooks'. Kept old: square sticks.)
+	local tubeRail = RoomLooks.stairRail()
 	for k = 0, 4 do
 		local x = STAIR_X0 + 0.2 + k * 2 * RUN
-		Kit.dbox(b, shell, x - 0.1, x + 0.1, nose(x) - 0.8, nose(x) + 3.4, rz - 0.1, rz + 0.1, steel, M.Metal, {
-			Name = "RailPost",
-		})
+		if tubeRail then
+			RoomLooks.railPost(shell, Kit.cf(b, x, nose(x) - 0.8, rz), 0.2, 4.2, 2.5, steel)
+		else
+			Kit.dbox(b, shell, x - 0.1, x + 0.1, nose(x) - 0.8, nose(x) + 3.4, rz - 0.1, rz + 0.1, steel, M.Metal, {
+				Name = "RailPost",
+			})
+		end
 	end
 	for _, r in { { 3.4, railEnd, 0.22 }, { 1.7, midEnd, 0.14 } } do
-		Parts.beam(
-			shell,
-			Kit.pos(b, STAIR_X0 + 0.1, nose(STAIR_X0 + 0.1) + r[1], rz),
-			Kit.pos(b, r[2], nose(r[2]) + r[1], rz),
-			r[3],
-			r[3],
-			steel,
-			M.Metal,
-			{ Name = "Rail", CanCollide = false, CastShadow = false }
-		)
+		local from = Kit.pos(b, STAIR_X0 + 0.1, nose(STAIR_X0 + 0.1) + r[1], rz)
+		local to = Kit.pos(b, r[2], nose(r[2]) + r[1], rz)
+		if tubeRail then
+			RoomLooks.rail(shell, from, to, r[3], steel, "Rail")
+		else
+			Parts.beam(
+				shell,
+				from,
+				to,
+				r[3],
+				r[3],
+				steel,
+				M.Metal,
+				{ Name = "Rail", CanCollide = false, CastShadow = false }
+			)
+		end
 	end
 	Parts.beam(
 		shell,
@@ -485,20 +500,46 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 			end
 		end
 	end
+	local pinned: { { number } } = {}
 	for i = 0, 2 do
 		local y = wy0 + 0.5 + i * 1.1
 		Kit.dbox(b, inner, wx1 - 1.5, wx1 - 0.4, y, y + 0.9, iz0 + 0.1, iz0 + 0.13, paper, M.SmoothPlastic)
+		table.insert(pinned, { (wx1 - wx0) / 2 - 0.95, y + 0.78 - wy0 })
 	end
+	-- ("whiteboard": corner pieces and clips on its frame, pens and an eraser on its tray, a
+	-- magnet on each sheet. RoomLooks'; kept old, none of them.)
+	RoomLooks.boardKit(inner, Kit.cf(b, (wx0 + wx1) / 2, wy0, iz0), wx1 - wx0, wy1 - wy0, pinned)
 	-- The key board beside it: a row of pegs over a row of pegs, a tag on most of them.
 	local kx0, kx1, ky = -36.6, -33, FLOOR + 3.9
-	Kit.dbox(b, inner, kx0, kx1, ky, ky + 2.3, iz0, iz0 + 0.12, C.DarkWood, M.Wood, { Name = "KeyBoard" })
+	-- ("keyboard": a framed board, round pegs, and on a peg a ring, a key and its tag, where the
+	-- pegs and the tags were. RoomLooks'; kept old, a slab, square sticks and flat tags.)
+	local tags = { C.Yellow, Color3.fromRGB(170, 60, 52), Color3.fromRGB(70, 110, 160), paper }
+	local hooks: { { any } } = {}
+	for row = 0, 1 do
+		for i = 0, 4 do
+			local x, y = kx0 + 0.5 + i * 0.65, ky + 1.8 - row * 1
+			local tag = if (i + row * 2) % 3 ~= 1 then tags[(i + row) % #tags + 1] else nil
+			table.insert(hooks, { x - (kx0 + kx1) / 2, y - (ky + 1.15), tag })
+		end
+	end
+	local keyBoard = RoomLooks.keyBoard(
+		inner,
+		Kit.cf(b, (kx0 + kx1) / 2, ky + 1.15, iz0),
+		kx1 - kx0,
+		2.3,
+		C.DarkWood,
+		C.Yellow,
+		hooks
+	)
+	if not keyBoard then
+		Kit.dbox(b, inner, kx0, kx1, ky, ky + 2.3, iz0, iz0 + 0.12, C.DarkWood, M.Wood, { Name = "KeyBoard" })
+	end
 	lettering(
 		Kit.dbox(b, inner, kx0 + 0.9, kx1 - 0.9, ky + 2.4, ky + 3, iz0, iz0 + 0.08, K.PoliceBlue, M.SmoothPlastic),
 		Enum.NormalId.Back,
 		"KEYS"
 	)
-	local tags = { C.Yellow, Color3.fromRGB(170, 60, 52), Color3.fromRGB(70, 110, 160), paper }
-	for row = 0, 1 do
+	for row = 0, if keyBoard then -1 else 1 do
 		for i = 0, 4 do
 			local x, y = kx0 + 0.5 + i * 0.65, ky + 1.8 - row * 1
 			Kit.dbox(b, inner, x - 0.04, x + 0.04, y - 0.04, y + 0.04, iz0 + 0.12, iz0 + 0.3, C.Yellow, M.Metal, {
@@ -528,9 +569,14 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 	for _, z in { 31.45, 33.5 } do
 		Kit.piece(b, inner, "filing", ix0 + 1, FLOOR, z, -math.pi / 2, { w = 2, d = 2, h = 4.4 })
 	end
-	Kit.dbox(b, inner, ix0, ix0 + 1.3, FLOOR + 5.7, FLOOR + 5.85, 30.7, 34.4, C.Steel, M.Metal, { Name = "Shelf" })
-	for _, z in { 31.2, 33.9 } do
-		Kit.dbox(b, inner, ix0, ix0 + 1.1, FLOOR + 5.2, FLOOR + 5.7, z - 0.05, z + 0.05, C.Steel, M.Metal)
+	-- ("wallshelf": the same shelf with a lip, on two brackets with their webs and screws.
+	-- RoomLooks'; kept old, a slab on two plates.)
+	local shelfAt = Kit.cf(b, ix0, FLOOR + 5.7, 32.55, math.pi / 2)
+	if not RoomLooks.shelf(inner, shelfAt, 3.7, 1.3, C.Steel, { -1.35, 1.35 }) then
+		Kit.dbox(b, inner, ix0, ix0 + 1.3, FLOOR + 5.7, FLOOR + 5.85, 30.7, 34.4, C.Steel, M.Metal, { Name = "Shelf" })
+		for _, z in { 31.2, 33.9 } do
+			Kit.dbox(b, inner, ix0, ix0 + 1.1, FLOOR + 5.2, FLOOR + 5.7, z - 0.05, z + 0.05, C.Steel, M.Metal)
+		end
 	end
 	for i = 0, 2 do
 		local z = 31.4 + i * 1.15
@@ -703,7 +749,9 @@ local function roofWorks(b: Kit.B, roofY: number)
 		local dir = b.frame:VectorToWorldSpace(Vector3.new(0.5, -0.32, -0.8).Unit)
 		local orange = Color3.fromRGB(226, 110, 40)
 		local at = 0.2
-		for i = 1, 4 do
+		-- ("windsock": a hoop on three stays from a swivel, the sock tapering along its length.
+		-- RoomLooks'; kept old, four drums.)
+		for i = 1, if RoomLooks.windsock(shell, from, dir, { orange, white }, steel) then 0 else 4 do
 			local l, d = 1.15, 1.5 - i * 0.24
 			local c = from + dir * (at + l / 2)
 			Parts.deco(
@@ -1116,20 +1164,36 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		ops = doors,
 		props = { Transparency = 1, CastShadow = false },
 	})
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "stationbars": the bars are round, and each cell's
+	-- front is a piece of its own with a flat against the ceiling and a bolt through each rail's
+	-- ends. Neighborhood/RoomLooks'. Kept old: square sticks, every one loose.)
+	local roundBars = RoomLooks.stationBars()
 	for i = 1, 3 do
 		local c = cx0 + cw * (i - 0.5)
 		local x0, x1 = cx0 + cw * (i - 1), cx0 + cw * i
+		local front: Model? = if roundBars then RoomLooks.barRun(inner) else nil
+		local into: Instance = front or inner
 		local n = math.floor((x1 - x0) / 0.6)
 		for k = 0, n do
 			local x = x0 + 0.15 + (x1 - x0 - 0.3) * k / n
 			local y0 = if math.abs(x - c) < 1.9 then FLOOR + 7.6 else FLOOR
-			Kit.dbox(b, inner, x - 0.08, x + 0.08, y0, FLOOR + H, cellZ - 0.08, cellZ + 0.08, K.Iron, M.Metal)
+			if front then
+				RoomLooks.thinBar(front, Kit.cf(b, x, (y0 + FLOOR + H) / 2, cellZ), 0.16, FLOOR + H - y0, K.Iron)
+			else
+				Kit.dbox(b, inner, x - 0.08, x + 0.08, y0, FLOOR + H, cellZ - 0.08, cellZ + 0.08, K.Iron, M.Metal)
+			end
 		end
 		for _, y in { FLOOR + 7.75, FLOOR + H - 0.3 } do
-			Kit.dbox(b, inner, x0, x1, y - 0.15, y + 0.15, cellZ - 0.12, cellZ + 0.12, K.Iron, M.Metal)
+			local rail = Kit.dbox(b, into, x0, x1, y - 0.15, y + 0.15, cellZ - 0.12, cellZ + 0.12, K.Iron, M.Metal)
+			if front and not front.PrimaryPart then
+				front.PrimaryPart = rail
+			end
 		end
 		for _, r in { { x0, c - 1.8 }, { c + 1.8, x1 } } do
-			Kit.dbox(b, inner, r[1], r[2], FLOOR + 0.05, FLOOR + 0.35, cellZ - 0.12, cellZ + 0.12, K.Iron, M.Metal)
+			Kit.dbox(b, into, r[1], r[2], FLOOR + 0.05, FLOOR + 0.35, cellZ - 0.12, cellZ + 0.12, K.Iron, M.Metal)
+		end
+		if front then
+			RoomLooks.barTrim(front, Kit.cf(b, (x0 + x1) / 2, FLOOR, cellZ), x1 - x0, H, { 7.75, H - 0.3 }, false, true)
 		end
 		-- A steel bunk along the back wall and a toilet beside it.
 		local bz0, bz1 = BZ1 - IN - 2.8, BZ1 - IN
@@ -1246,6 +1310,11 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 				{ Name = "Crest" }
 			)
 		end
+		-- ("crest": studs round the wall crest's rim, a ridge along each point of its star and a
+		-- boss at its heart; a round of diamonds and a roundel in the floor's. RoomLooks'; kept
+		-- old, none of them.)
+		RoomLooks.crestTrim(inner, Kit.cf(b, HALL_X, FLOOR + 9.2, wz, math.pi), 2.5, C.Yellow, K.PoliceBlue)
+		RoomLooks.crestInlay(inner, Kit.cf(b, HALL_X, FLOOR, -13.6), 5, K.PoliceBlue, K.Marble)
 		lettering(
 			Kit.dbox(
 				b,
@@ -1262,21 +1331,25 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 			Enum.NormalId.Front,
 			"POLICE"
 		)
-		Kit.dbox(
-			b,
-			inner,
-			doorX - 2.7,
-			doorX + 2.6,
-			FLOOR + 0.04,
-			FLOOR + 0.1,
-			BZ0 + IN + 0.1,
-			BZ0 + 5,
-			C.Black,
-			M.Fabric,
-			{
-				Name = "Mat",
-			}
-		)
+		-- ("doormat": the same mat with a rubber edge and ribs. RoomLooks'; kept old, a slab.)
+		local matAt = Kit.cf(b, doorX - 0.05, FLOOR + 0.04, BZ0 + (IN + 5.1) / 2)
+		if not RoomLooks.mat(inner, matAt, 5.3, 4.9 - IN, C.Black) then
+			Kit.dbox(
+				b,
+				inner,
+				doorX - 2.7,
+				doorX + 2.6,
+				FLOOR + 0.04,
+				FLOOR + 0.1,
+				BZ0 + IN + 0.1,
+				BZ0 + 5,
+				C.Black,
+				M.Fabric,
+				{
+					Name = "Mat",
+				}
+			)
+		end
 		-- The waiting bay, west of the glass: two rows of seats face to face (the east one's
 		-- back to the hall), the wanted board over the wall row, a vending machine and a water
 		-- cooler in the corner by the street.
@@ -1418,6 +1491,9 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 				Enum.NormalId.Front,
 				"STAFF ONLY"
 			)
+			-- ("staffsign": a frame round the blade's edge, a plate on the wall and a stay down to
+			-- it. RoomLooks'; kept old, none of them.)
+			RoomLooks.signTrim(inner, Kit.cf(b, x1 - 2.3, FLOOR + 7.65, DESK_BACK - 0.05), 4.6, 1.1, 0.1)
 			Kit.dbox(
 				b,
 				inner,
@@ -1582,18 +1658,22 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		for _, z in { -14, -1 } do
 			Kit.ceiling(b, inner, x, FLOOR + H + 0.6, z, 20, cold)
 			for _, s in { -1.6, 1.6 } do
-				Kit.dbox(
-					b,
-					inner,
-					x + s - 0.05,
-					x + s + 0.05,
-					FLOOR + H + 0.6,
-					hallY,
-					z - 0.05,
-					z + 0.05,
-					K.DarkAlu,
-					M.Metal
-				)
+				-- ("hangrod": round, a cup at the ceiling, a socket on the light. RoomLooks'.)
+				local rodAt = Kit.cf(b, x + s, (FLOOR + H + 0.6 + hallY) / 2, z)
+				if not RoomLooks.hangRod(inner, rodAt, 0.1, hallY - (FLOOR + H + 0.6), K.DarkAlu) then
+					Kit.dbox(
+						b,
+						inner,
+						x + s - 0.05,
+						x + s + 0.05,
+						FLOOR + H + 0.6,
+						hallY,
+						z - 0.05,
+						z + 0.05,
+						K.DarkAlu,
+						M.Metal
+					)
+				end
 			end
 		end
 	end

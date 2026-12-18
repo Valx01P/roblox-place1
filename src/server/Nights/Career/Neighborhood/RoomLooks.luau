@@ -1,7 +1,8 @@
 -- ModuleScript → Server.Nights.Career.Neighborhood.RoomLooks
 -- The last plain pieces indoors (2026-12-18, the props' third pass). The owner: "just props /
 -- decor / furniture outside or inside these buildings, we dont want just simple 3d shapes
--- everywhere of cylinders, spheres or squares". Here: the abandoned house's rooms and cellar.
+-- everywhere of cylinders, spheres or squares". Here: the abandoned house's rooms and cellar,
+-- the police station's small pieces indoors and its windsock.
 --
 -- THE SWITCH is Shared.CareerLooks' NEW_HOUSE_PROPS; each piece here has an id of its own in its
 -- OLD_PROPS, and a piece kept old is the boxes its own file lays (every function here answers
@@ -89,6 +90,23 @@ local function strut(
 	local d = b - a
 	local up = if math.abs(d.Unit.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
 	return deco(m, Vector3.new(w, w, d.Magnitude), CFrame.lookAt((a + b) / 2, b, up), color, material, { Name = name })
+end
+
+-- A round bar `d` thick from a to b: a detail.
+local function tube(
+	m: Instance,
+	a: Vector3,
+	b: Vector3,
+	d: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): Part
+	local up = if math.abs((b - a).Unit.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
+	local cf = CFrame.lookAt((a + b) / 2, b, up) * CFrame.Angles(0, math.pi / 2, 0)
+	local p = deco(m, Vector3.new((b - a).Magnitude, d, d), cf, color, material, { Name = name })
+	p.Shape = Enum.PartType.Cylinder
+	return p
 end
 
 -- The stocked models ---------------------------------------------------------------------------------------
@@ -1172,12 +1190,21 @@ end
 -- `rails`: how high its rails are over its foot. A flat on the floor under the bars (when the
 -- run stands on it: `sill`) and one against the ceiling, and a bolt through each rail near
 -- each end.
-function RoomLooks.barTrim(m: Model, cf: CFrame, len: number, tall: number, rails: { number }, sill: boolean)
+function RoomLooks.barTrim(
+	m: Model,
+	cf: CFrame,
+	len: number,
+	tall: number,
+	rails: { number },
+	sill: boolean,
+	clean: boolean?
+)
 	local flat = Color3.fromRGB(52, 50, 48)
+	local iron = if clean then M.Metal else M.CorrodedMetal -- (a kept station's are painted)
 	if sill then
-		trim(m, cf, 0, 0.03, 0, len, 0.06, 0.4, flat, M.CorrodedMetal, "Sill")
+		trim(m, cf, 0, 0.03, 0, len, 0.06, 0.4, flat, iron, "Sill")
 	end
-	trim(m, cf, 0, tall - 0.04, 0, len, 0.08, 0.4, flat, M.CorrodedMetal, "Head")
+	trim(m, cf, 0, tall - 0.04, 0, len, 0.08, 0.4, flat, iron, "Head")
 	for _, y in rails do
 		for _, s in { -1, 1 } do
 			if len > 1 then
@@ -1243,6 +1270,292 @@ function RoomLooks.pipe(parent: Instance, cf: CFrame, len: number, d: number, dr
 			"Spoke"
 		)
 	end
+	return true
+end
+
+-- The police station -----------------------------------------------------------------------------------
+
+-- "stationbars": the cells' bars are round (they are decoration there: an unseen wall holds
+-- their line), each cell's front a piece of its own (RoomLooks.barRun, .barTrim).
+function RoomLooks.stationBars(): boolean
+	return Looks.prop("stationbars")
+end
+
+-- A round bar that is decoration, its middle on `cf`.
+function RoomLooks.thinBar(parent: Instance, cf: CFrame, d: number, len: number, color: Color3): Part
+	return rod(parent, cf, d, len, "y", color, M.Metal, "Bar")
+end
+
+-- "hangrod": a rod a ceiling light hangs on, its middle on `cf`: round, a cup against the
+-- ceiling, a socket on the light. Kept old: a square stick.
+function RoomLooks.hangRod(parent: Instance, cf: CFrame, d: number, len: number, color: Color3): boolean
+	if not Looks.prop("hangrod") then
+		return false
+	end
+	local m = piece("HangRod", parent)
+	m.PrimaryPart = rod(m, cf, d, len, "y", color, M.Metal, "Rod")
+	rod(m, at(cf, 0, len / 2 - 0.04, 0), d + 0.26, 0.08, "y", color, M.Metal, "Cup")
+	rod(m, at(cf, 0, -len / 2 + 0.06, 0), d + 0.1, 0.12, "y", color, M.Metal, "Socket")
+	return true
+end
+
+-- "keyboard": the ready room's key board. `cf`: the middle of its back, on the wall, +Z out into
+-- the room; `w` by `h`. `pegs`: each peg's place on it (x, y from its middle) and, where a key
+-- hangs there, its tag's colour. A framed board, a brass strip behind each row, round pegs with
+-- a ball end, and on a peg a ring, a key and the tag (its top round, an eye in it, a blank
+-- label). The pegs and the tags are where they were. Kept old: a slab, square sticks, flat tags.
+function RoomLooks.keyBoard(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	h: number,
+	wood: Color3,
+	brass: Color3,
+	pegs: { { any } }
+): boolean
+	if not Looks.prop("keyboard") then
+		return false
+	end
+	local m = piece("KeyBoard", parent)
+	m.PrimaryPart = trim(m, cf, 0, 0, 0.06, w, h, 0.12, wood, M.Wood, "KeyBoard")
+	local edge = dark(wood, 0.25)
+	for _, s in { -1, 1 } do
+		trim(m, cf, 0, s * (h / 2 - 0.06), 0.09, w, 0.12, 0.18, edge, M.Wood, "Frame")
+		trim(m, cf, s * (w / 2 - 0.06), 0, 0.09, 0.12, h - 0.24, 0.18, edge, M.Wood, "Frame")
+	end
+	local rows: { [number]: boolean } = {}
+	local steel = Color3.fromRGB(150, 152, 156)
+	for _, p in pegs do
+		local x: number, y: number, tag: Color3? = p[1], p[2], p[3]
+		if not rows[y] then
+			rows[y] = true
+			trim(m, cf, 0, y, 0.125, w - 0.5, 0.16, 0.02, dark(brass, 0.4), M.Metal, "Strip")
+		end
+		rod(m, at(cf, x, y, 0.21), 0.07, 0.18, "z", brass, M.Metal, "Peg")
+		ball(m, at(cf, x, y + 0.015, 0.3), 0.1, brass, M.Metal, "Peg")
+		if tag then
+			rod(m, at(cf, x, y - 0.07, 0.185), 0.2, 0.025, "z", steel, M.Metal, "Ring")
+			local key = at(cf, x + 0.08, y - 0.2, 0.165) * CFrame.Angles(0, 0, 0.25)
+			rod(m, key, 0.17, 0.03, "z", brass, M.Metal, "Key")
+			trim(m, key, 0, -0.22, 0, 0.05, 0.3, 0.03, brass, M.Metal, "Key")
+			trim(m, key, 0.05, -0.32, 0, 0.07, 0.08, 0.03, brass, M.Metal, "Key")
+			trim(m, cf, x, y - 0.335, 0.22, 0.26, 0.43, 0.04, tag, SMOOTH, "KeyTag")
+			rod(m, at(cf, x, y - 0.12, 0.22), 0.26, 0.04, "z", tag, SMOOTH, "KeyTag")
+			rod(m, at(cf, x, y - 0.12, 0.2225), 0.08, 0.045, "z", SOOT, SMOOTH, "Eye")
+			trim(m, cf, x, y - 0.37, 0.2405, 0.18, 0.2, 0.005, pale(tag, 0.65), SMOOTH, "Label")
+		end
+	end
+	return true
+end
+
+-- "whiteboard": what a used board has on and round it. `cf`: the middle of the board's foot, on
+-- the wall, +Z out; `w` by `h`; `sheets`: the top middle of each sheet pinned on it. Corner
+-- pieces on its frame, two clips over it, pens and a felt eraser on its tray, a round magnet
+-- on each sheet. Beside the board, which is as it was. Kept old: none of them.
+function RoomLooks.boardKit(parent: Instance, cf: CFrame, w: number, h: number, sheets: { { number } }): boolean
+	if not Looks.prop("whiteboard") then
+		return false
+	end
+	local m = piece("BoardFittings", parent)
+	local grey = Color3.fromRGB(96, 100, 106)
+	for _, sx in { -1, 1 } do
+		for _, sy in { 0, 1 } do
+			local y = sy * h + (sy * 2 - 1) * 0.075
+			trim(m, cf, sx * (w / 2 + 0.075), y, 0.09, 0.2, 0.2, 0.2, grey, SMOOTH, "Corner")
+		end
+		trim(m, cf, sx * w * 0.3, h + 0.2, 0.03, 0.3, 0.14, 0.06, grey, M.Metal, "Clip")
+	end
+	local ty = -0.15 -- (the tray's top)
+	local inks = {
+		Color3.fromRGB(190, 52, 46),
+		Color3.fromRGB(52, 96, 170),
+		Color3.fromRGB(64, 150, 84),
+		Color3.fromRGB(40, 40, 44),
+	}
+	for i, c in inks do
+		local p = at(cf, -w / 2 + 1.2 + i * 0.62, ty + 0.05, 0.3) * CFrame.Angles(0, (i % 2 - 0.5) * 0.24, 0)
+		rod(m, p, 0.1, 0.5, "x", Color3.fromRGB(232, 232, 228), SMOOTH, "Pen")
+		rod(m, at(p, 0.3, 0, 0), 0.11, 0.14, "x", c, SMOOTH, "PenCap")
+		rod(m, at(p, -0.27, 0, 0), 0.07, 0.05, "x", c, SMOOTH, "PenEnd")
+	end
+	m.PrimaryPart =
+		trim(m, cf, w / 2 - 1.3, ty + 0.1, 0.26, 0.6, 0.16, 0.26, Color3.fromRGB(52, 70, 110), SMOOTH, "Eraser")
+	trim(m, cf, w / 2 - 1.3, ty + 0.015, 0.26, 0.62, 0.03, 0.28, Color3.fromRGB(60, 60, 62), M.Fabric, "Felt")
+	for i, sheet in sheets do
+		rod(m, at(cf, sheet[1], sheet[2], 0.145), 0.16, 0.03, "z", inks[(i - 1) % #inks + 1], SMOOTH, "Magnet")
+	end
+	return true
+end
+
+-- "crest": the lobby's crest on the wall. `cf`: its middle on the wall, +Z out; `r`: its outer
+-- disc's reach. Studs round its rim, a ridge along each point of its star, a boss at its
+-- heart. Beside the crest, which is as it was. Kept old: none of them.
+function RoomLooks.crestTrim(parent: Instance, cf: CFrame, r: number, brass: Color3, blue: Color3): boolean
+	if not Looks.prop("crest") then
+		return false
+	end
+	local m = piece("CrestFittings", parent)
+	local bright = pale(brass, 0.25)
+	for k = 0, 23 do
+		local a = k * math.pi / 12
+		ball(m, at(cf, math.cos(a) * (r - 0.17), math.sin(a) * (r - 0.17), 0.14), 0.13, bright, M.Metal, "Stud")
+	end
+	for k = 0, 7 do
+		local f = cf * CFrame.Angles(0, 0, k * math.pi / 4)
+		trim(m, f, 0, 0.98, 0.305, 0.07, 1.1, 0.03, dark(brass, 0.25), M.Metal, "Ray")
+	end
+	m.PrimaryPart = rod(m, at(cf, 0, 0, 0.31), 0.9, 0.06, "z", blue, M.Metal, "Boss")
+	rod(m, at(cf, 0, 0, 0.345), 0.6, 0.05, "z", brass, M.Metal, "Boss")
+	ball(m, at(cf, 0, 0, 0.36), 0.26, bright, M.Metal, "Boss")
+	return true
+end
+
+-- The same crest's inlay in the floor. `cf`: its middle on the floor; `r`: its outer ring's
+-- reach. A round of diamonds in the ring, a roundel at the star's heart: flat in the floor.
+function RoomLooks.crestInlay(parent: Instance, cf: CFrame, r: number, blue: Color3, stone: Color3): boolean
+	if not Looks.prop("crest") then
+		return false
+	end
+	local m = piece("CrestFittings", parent)
+	for k = 0, 15 do
+		local f = cf * CFrame.Angles(0, k * math.pi / 8, 0) * CFrame.new(0, 0.08, -(r - 0.3))
+		trim(m, f * CFrame.Angles(0, math.pi / 4, 0), 0, 0, 0, 0.3, 0.02, 0.3, stone, M.Marble, "Inlay")
+	end
+	m.PrimaryPart = rod(m, at(cf, 0, 0.14, 0), 1.3, 0.02, "y", stone, M.Marble, "Roundel")
+	rod(m, at(cf, 0, 0.145, 0), 0.8, 0.02, "y", blue, M.Marble, "Roundel")
+	return true
+end
+
+-- "wallshelf": a steel shelf on a wall. `cf`: the middle of its back edge's underside, +Z out;
+-- `len` long, `out` deep; `brackets`: where along it they are. The same shelf with a lip
+-- along its front, and under it at each place an upright on the wall, an arm, the web between
+-- them and two screws. Kept old: a slab on two plates.
+function RoomLooks.shelf(
+	parent: Instance,
+	cf: CFrame,
+	len: number,
+	out: number,
+	color: Color3,
+	brackets: { number }
+): boolean
+	if not Looks.prop("wallshelf") then
+		return false
+	end
+	local m = piece("Shelf", parent)
+	m.PrimaryPart = trim(m, cf, 0, 0.075, out / 2, len, 0.15, out, color, M.Metal, "Shelf")
+	trim(m, cf, 0, 0.09, out - 0.02, len, 0.24, 0.04, dark(color, 0.15), M.Metal, "Lip")
+	local off = { CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Name = "Web" }
+	for _, x in brackets do
+		trim(m, cf, x, -0.3, 0.03, 0.1, 0.6, 0.06, color, M.Metal, "Bracket")
+		trim(m, cf, x, -0.03, (out - 0.2) / 2, 0.1, 0.06, out - 0.2, color, M.Metal, "Bracket")
+		-- (its flat side up under the arm, its tall edge at the wall)
+		local web = cf * CFrame.new(x, -0.31, 0.06 + (out - 0.35) / 2) * CFrame.Angles(math.pi, 0, 0)
+		Parts.wedge(m, Vector3.new(0.05, 0.5, out - 0.35), web, dark(color, 0.1), M.Metal, off)
+		for _, y in { -0.12, -0.5 } do
+			rod(m, at(cf, x, y, 0.065), 0.07, 0.02, "z", pale(color, 0.3), M.Metal, "Screw")
+		end
+	end
+	return true
+end
+
+-- "doormat": the mat inside the front door. `cf`: the middle of its underside; `w` by `d`. The
+-- same mat with a rubber edge round it and ribs across it. Kept old: a flat slab.
+function RoomLooks.mat(parent: Instance, cf: CFrame, w: number, d: number, color: Color3): boolean
+	if not Looks.prop("doormat") then
+		return false
+	end
+	local m = piece("Mat", parent)
+	local rubber = Enum.Material.Rubber
+	local black = Color3.fromRGB(30, 30, 32)
+	m.PrimaryPart = trim(m, cf, 0, 0.03, 0, w, 0.06, d, color, M.Fabric, "Mat")
+	for _, s in { -1, 1 } do
+		trim(m, cf, 0, 0.04, s * (d / 2 - 0.13), w + 0.04, 0.08, 0.26, black, rubber, "Edge")
+		trim(m, cf, s * (w / 2 - 0.13), 0.04, 0, 0.26, 0.08, d - 0.52, black, rubber, "Edge")
+	end
+	local span = d - 0.9
+	local n = math.max(2, math.floor(span / 0.3))
+	for i = 0, n do
+		local z = -span / 2 + span * i / n
+		trim(m, cf, 0, 0.066, z, w - 0.8, 0.012, 0.1, Color3.fromRGB(62, 62, 66), rubber, "Rib")
+	end
+	return true
+end
+
+-- "staffsign": the blade over the staff gate. `cf`: its middle (the wall it stands out from is
+-- at +X); `w` by `h`, `t` thick. A frame round its edge, a plate on the wall, a stay down to
+-- it from the wall: nothing on its lettered face. Beside the blade, which is as it was. Kept
+-- old: none of them.
+function RoomLooks.signTrim(parent: Instance, cf: CFrame, w: number, h: number, t: number): boolean
+	if not Looks.prop("staffsign") then
+		return false
+	end
+	local m = piece("SignFittings", parent)
+	local alu = Color3.fromRGB(150, 154, 160)
+	m.PrimaryPart = trim(m, cf, 0, h / 2 + 0.04, 0, w + 0.08, 0.08, t + 0.08, alu, M.Metal, "Frame")
+	trim(m, cf, 0, -h / 2 - 0.04, 0, w + 0.08, 0.08, t + 0.08, alu, M.Metal, "Frame")
+	trim(m, cf, -w / 2 - 0.02, 0, 0, 0.04, h, t + 0.08, alu, M.Metal, "Frame")
+	trim(m, cf, w / 2 - 0.03, 0.2, 0, 0.06, h + 0.9, 0.5, alu, M.Metal, "Plate")
+	local from = (cf * CFrame.new(w / 2 - 0.06, h / 2 + 0.75, 0)).Position
+	tube(m, from, (cf * CFrame.new(-w / 4, h / 2 + 0.1, 0)).Position, 0.06, alu, M.Metal, "Stay")
+	return true
+end
+
+-- "stairrail": the roof stair's rail is round tube.
+function RoomLooks.stairRail(): boolean
+	return Looks.prop("stairrail")
+end
+
+-- A post of it, its foot on `cf`, `d` thick, `len` tall: round, clamped to the stringer by a
+-- plate and two bolts, a collar where the middle rail crosses (`mid` up), a ball under the
+-- top rail.
+function RoomLooks.railPost(parent: Instance, cf: CFrame, d: number, len: number, mid: number, color: Color3)
+	local m = piece("RailPost", parent)
+	m.PrimaryPart = rod(m, at(cf, 0, len / 2, 0), d, len, "y", color, M.Metal, "RailPost")
+	trim(m, cf, 0, 0.3, -(d / 2 + 0.03), 0.34, 0.6, 0.06, color, M.Metal, "Clamp")
+	for _, y in { 0.14, 0.46 } do
+		rod(m, at(cf, 0, y, -(d / 2 + 0.07)), 0.1, 0.04, "z", pale(color, 0.2), M.Metal, "Bolt")
+	end
+	rod(m, at(cf, 0, mid, 0), d + 0.1, 0.16, "y", color, M.Metal, "Collar")
+	ball(m, at(cf, 0, len, 0), d + 0.1, color, M.Metal, "Knuckle")
+end
+
+-- A rail of it from a to b, `d` thick: a round tube, loose as the square one was.
+function RoomLooks.rail(parent: Instance, a: Vector3, b: Vector3, d: number, color: Color3, name: string): Part
+	return tube(parent, a, b, d, color, M.Metal, name)
+end
+
+-- "windsock": the roof's windsock, hung from `from` on its mast and blown along `dir`: a
+-- steel hoop round its open mouth on three stays from a swivel, and the sock tapering evenly
+-- to its tail and sagging a little on the way (two dozen short lengths; its four stripes are
+-- as long as they were). Kept old: four drums, each smaller than the last.
+function RoomLooks.windsock(parent: Instance, from: Vector3, dir: Vector3, stripes: { Color3 }, steel: Color3): boolean
+	if not Looks.prop("windsock") then
+		return false
+	end
+	local m = piece("Windsock", parent)
+	local n, len = 24, 4.6
+	local l = len / n
+	local p = from + dir * 0.2
+	for i = 1, n do
+		local t = (i - 0.5) / n
+		local way = (dir - Vector3.yAxis * (0.3 * t * t)).Unit
+		local d = 1.3 - 0.8 * (i - 1) / (n - 1)
+		local band = stripes[(math.ceil(i * 4 / n) - 1) % #stripes + 1]
+		local q = p + way * l
+		local length = tube(m, p - way * 0.01, q + way * 0.01, d, band, M.Fabric, "Windsock")
+		if i == 1 then
+			m.PrimaryPart = length
+		end
+		p = q
+	end
+	tube(m, from + dir * 0.14, from + dir * 0.24, 1.42, steel, M.Metal, "Hoop")
+	tube(m, from + dir * 0.12, from + dir * 0.15, 1.24, SOOT, SMOOTH, "Mouth")
+	local face = CFrame.lookAt(from + dir * 0.19, from + dir * 1.19)
+	for k = 0, 2 do
+		local rim = (face * CFrame.Angles(0, 0, k * 2 * math.pi / 3) * CFrame.new(0, 0.68, 0)).Position
+		tube(m, from - dir * 0.1, rim, 0.04, steel, M.Metal, "Stay")
+	end
+	ball(m, CFrame.new(from - dir * 0.1), 0.26, steel, M.Metal, "Swivel")
 	return true
 end
 

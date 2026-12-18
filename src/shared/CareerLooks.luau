@@ -151,7 +151,18 @@ end
 --       the mobile over it), "rockingchair", "rockinghorse", "fallenbookcase" (the study's
 --       bookcase on its back, and the heaps of books), "cobweb", "tatters" (a broken
 --       window's rod, rings and strips of curtain), "cellbars" (the cellar cell's bars round,
---       each run one piece, and its corner post; kept old, square sticks), "cellarpipe"
+--       each run one piece, and its corner post; kept old, square sticks), "cellarpipe";
+--       the police station's: "stationbars" (the cells' fronts: round bars, each cell's front
+--       one piece with a flat at the ceiling and bolts; kept old, square sticks, every one
+--       loose), "hangrod" (the rods the hall's lights hang by: round, a cup at the ceiling, a
+--       socket on the light), "keyboard" (the ready room's key board: a frame, round pegs,
+--       and on a peg a ring, a key and its tag), "whiteboard" (its corner pieces, clips, pens,
+--       eraser and magnets), "crest" (studs, ridges and a boss on the wall's crest; a round of
+--       diamonds and a roundel in the floor's), "wallshelf" (the helmet shelf's lip, brackets
+--       and screws), "doormat" (its rubber edge and ribs), "staffsign" (the staff sign's
+--       frame, wall plate and stay), "stairrail" (the roof stair's posts and rails are round
+--       tube), "windsock" (the roof's: a hoop on stays and a tapering sock; kept old, four
+--       drums)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the
