@@ -2183,7 +2183,9 @@ local function extras(town: Town, parent: Instance, rng: Random): { [string]: an
 		local n = math.max(1, math.floor((x1 - x0) / 14))
 		for i = 0, n do
 			local x = x0 + (x1 - x0) * i / n
-			part(f, Vector3.new(0.6, 4.4, 0.6), CFrame.new(W(x, G + 1.8, z)), C.Fence, M.Wood, { Name = "Post" })
+			local post =
+				part(f, Vector3.new(0.6, 4.4, 0.6), CFrame.new(W(x, G + 1.8, z)), C.Fence, M.Wood, { Name = "Post" })
+			GreenLooks.fencePost(f, post, Vector3.xAxis) -- (its ridged top, lapped rail ends, long grass: "fieldfence")
 		end
 		for _, y in { 1.6, 3.2 } do
 			part(
@@ -2233,6 +2235,7 @@ local function extras(town: Town, parent: Instance, rng: Random): { [string]: an
 				)
 			end
 		end
+		GreenLooks.bale(f, bale) -- (its rolled ends, its wrap, the loose hay it lies in: "haybale")
 	end
 	if FIELD_FILLED then
 		-- Where nothing of the field's may stand: off the map's edge, base camp, the lay-by and the
@@ -2293,18 +2296,22 @@ local function extras(town: Town, parent: Instance, rng: Random): { [string]: an
 		end
 		return false
 	end
+	local ties: { BasePart }, rails: { BasePart } = {}, {}
 	local x = RAILS.x0 + 4
 	while x < RAILS.x1 - 4 do
 		if not onRoad(x) then
-			part(
-				rl,
-				Vector3.new(1.2, 0.4, 8.6),
-				CFrame.new(W(x, G + 0.1, RAILS.z)) * CFrame.Angles(0, rng:NextNumber(-0.06, 0.06), 0),
-				Parts.jitter(rng, C.DarkWood, 0.2),
-				M.Wood,
-				{
-					Name = "Tie",
-				}
+			table.insert(
+				ties,
+				part(
+					rl,
+					Vector3.new(1.2, 0.4, 8.6),
+					CFrame.new(W(x, G + 0.1, RAILS.z)) * CFrame.Angles(0, rng:NextNumber(-0.06, 0.06), 0),
+					Parts.jitter(rng, C.DarkWood, 0.2),
+					M.Wood,
+					{
+						Name = "Tie",
+					}
+				)
 			)
 		end
 		x += 7
@@ -2331,20 +2338,25 @@ local function extras(town: Town, parent: Instance, rng: Random): { [string]: an
 			local x0 = run[1]
 			while x0 < run[2] - 0.5 do
 				local x1 = math.min(x0 + 80, run[2])
-				part(
-					rl,
-					Vector3.new(x1 - x0, 0.5, 0.35),
-					CFrame.new(W((x0 + x1) / 2, G + 0.55, RAILS.z + side)),
-					rust,
-					M.CorrodedMetal,
-					{
-						Name = "Rail",
-					}
+				table.insert(
+					rails,
+					part(
+						rl,
+						Vector3.new(x1 - x0, 0.5, 0.35),
+						CFrame.new(W((x0 + x1) / 2, G + 0.55, RAILS.z + side)),
+						rust,
+						M.CorrodedMetal,
+						{
+							Name = "Rail",
+						}
+					)
 				)
 				x0 = x1
 			end
 		end
 	end
+	-- (A rail's foot and head, tie plates, the ties between and the ballast: GreenLooks' "railline".)
+	GreenLooks.railLine(rl, ties, rails)
 	for _, cut in cuts do
 		local cx = (cut[1] + cut[2]) / 2
 		for _, s in { -1, 1 } do

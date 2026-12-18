@@ -126,7 +126,18 @@ end
 --       frame, rails, braces and run-out, the seesaw's axle, handles, pads and tyres; kept
 --       old, bare bars and boards); the party house's "firepit" (boulders for its ring of
 --       blocks, ash and charcoal on the embers, round logs with sawn ends and kindling; kept
---       old, six blocks, a glowing disc and three square beams)
+--       old, six blocks, a glowing disc and three square beams); and out of town
+--       (Neighborhood/Field and Neighborhood's extras): "haybale" (a round bale's rolled
+--       ends, two more bands of wrap, the loose hay it lies in), "fieldfence" (a post's ridged
+--       top, the rail ends lapped past it, long grass at its foot), "powerline" (a pole's
+--       braces, insulator skirts, steps, earth wire and the transformer where the farm's drop
+--       leaves; its wires hung in eight runs along their curve for three), "railline" (a
+--       rail's foot and head, fishplates, tie plates, the rotting ties between the laid ones,
+--       the ballast), "haytrailer" (cross members, rims, hitch, the headboard's frame, ropes
+--       over the bales), "stocktank" (hoops, the fill pipe and its float, a drain plug,
+--       duckweed), "scarecrow" (a round hat with a band, a face, straw at neck and cuffs,
+--       the coat's collar, buttons and ragged hem, trousers) and "woodpile" (the logs' sawn
+--       ends, chips, split billets); each kept old is the bare shapes it was
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

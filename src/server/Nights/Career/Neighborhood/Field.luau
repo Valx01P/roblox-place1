@@ -55,6 +55,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 
+local GreenLooks = require(script.Parent.GreenLooks)
 local Layout = require(script.Parent.Layout)
 local Parts = require(script.Parent.Parts)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
@@ -245,6 +246,7 @@ local function roundBale(parent: Instance, at: Vector3, yaw: number, rng: Random
 			)
 		end
 	end
+	GreenLooks.bale(parent, bale) -- (its rolled ends, its wrap, the loose hay it lies in: "haybale")
 	return bale
 end
 
@@ -594,6 +596,7 @@ local function woodPile(parent: Instance, frame: CFrame, rng: Random): Model
 			{ Name = "Stake" }
 		)
 	end
+	GreenLooks.woodPile(m, frame) -- (the logs' sawn ends, chips, split billets: "woodpile")
 	return m
 end
 
@@ -671,6 +674,8 @@ local function trailer(parent: Instance, frame: CFrame, rng: Random, twine: bool
 			Vector3.new(5.6, 4.6, 4.6)
 		)
 	end
+	-- (its cross members, rims, hitch, headboard frame and ropes: GreenLooks' "haytrailer")
+	GreenLooks.trailer(m, body, (frame * CFrame.new(0, 0.2, -10.6)).Position)
 	return m,
 		{ room = "yard", on = "trailer", cf = body * CFrame.new(0.5, 0.2, 5.6) * CFrame.Angles(0, math.rad(190), 0) }
 end
@@ -678,7 +683,8 @@ end
 -- A round stock tank standing on `at` (the ground), water in it.
 local function trough(parent: Instance, at: Vector3, rng: Random): Model
 	local m = Parts.model("StockTank", parent)
-	Parts.disc(m, at + Vector3.new(0, 1.05, 0), 6.4, 2.3, Parts.jitter(rng, TIN, 0.1), M.Metal, { Name = "Tank" })
+	local tank =
+		Parts.disc(m, at + Vector3.new(0, 1.05, 0), 6.4, 2.3, Parts.jitter(rng, TIN, 0.1), M.Metal, { Name = "Tank" })
 	Parts.disc(
 		m,
 		at + Vector3.new(0, 2.14, 0),
@@ -702,6 +708,7 @@ local function trough(parent: Instance, at: Vector3, rng: Random): Model
 		CanTouch = false,
 		CastShadow = false,
 	})
+	GreenLooks.stockTank(m, at, tank) -- (its hoops, fill pipe and float, drain plug, duckweed: "stocktank")
 	return m
 end
 
@@ -721,23 +728,14 @@ local function scarecrow(parent: Instance, frame: CFrame, rng: Random): Model
 	local bar = up * CFrame.new(0, 6.7, 0) * CFrame.Angles(0, 0, math.rad(5))
 	deco(m, Vector3.new(7.4, 0.4, 0.4), bar, Parts.jitter(rng, GREY_WOOD, 0.2), M.Wood, { Name = "Crossbar" })
 	deco(m, Vector3.new(2.7, 3.6, 1.2), up * CFrame.new(0, 5.3, 0), COAT, M.Fabric, { Name = "Coat" })
+	local sleeves: { CFrame }, hands: { CFrame } = {}, {}
 	for _, s in { -1, 1 } do
-		deco(
-			m,
-			Vector3.new(2.5, 0.95, 0.95),
-			bar * CFrame.new(s * 2.5, -0.25, 0) * CFrame.Angles(0, 0, math.rad(s * -12)),
-			Parts.jitter(rng, COAT, 0.2),
-			M.Fabric,
-			{ Name = "Sleeve" }
-		)
-		deco(
-			m,
-			Vector3.new(0.7, 0.9, 0.5),
-			bar * CFrame.new(s * 3.9, -0.7, 0) * CFrame.Angles(0, 0, math.rad(s * 25)),
-			Parts.jitter(rng, C.Hay, 0.2),
-			M.Grass,
-			{ Name = "Straw" }
-		)
+		local sleeve = bar * CFrame.new(s * 2.5, -0.25, 0) * CFrame.Angles(0, 0, math.rad(s * -12))
+		local hand = bar * CFrame.new(s * 3.9, -0.7, 0) * CFrame.Angles(0, 0, math.rad(s * 25))
+		table.insert(sleeves, sleeve)
+		table.insert(hands, hand)
+		deco(m, Vector3.new(2.5, 0.95, 0.95), sleeve, Parts.jitter(rng, COAT, 0.2), M.Fabric, { Name = "Sleeve" })
+		deco(m, Vector3.new(0.7, 0.9, 0.5), hand, Parts.jitter(rng, C.Hay, 0.2), M.Grass, { Name = "Straw" })
 	end
 	local head = up * CFrame.new(0, 8.05, -0.1) * CFrame.Angles(math.rad(12), 0, math.rad(-6))
 	deco(m, Vector3.new(1.7, 1.8, 1.7), head, SACK, M.Fabric, { Name = "Head", Shape = Enum.PartType.Ball })
@@ -748,19 +746,27 @@ local function scarecrow(parent: Instance, frame: CFrame, rng: Random): Model
 		CanTouch = false,
 		CastShadow = false,
 	})
-	deco(
+	-- (GreenLooks' "scarecrow": a round crown and a band on its hat, a face, straw at the neck and
+	-- cuffs, the coat's collar, buttons and ragged hem, trousers. It says no: the box crown it had.)
+	local dressed = GreenLooks.scarecrow(
 		m,
-		Vector3.new(1.4, 1, 1.4),
-		head * CFrame.new(0, 1.2, 0),
-		Color3.fromRGB(48, 42, 36),
-		M.Fabric,
-		{ Name = "Crown" }
+		{ up = up, bar = bar, head = head, sleeves = sleeves, hands = hands, coat = COAT, hay = C.Hay }
 	)
+	if not dressed then
+		deco(
+			m,
+			Vector3.new(1.4, 1, 1.4),
+			head * CFrame.new(0, 1.2, 0),
+			Color3.fromRGB(48, 42, 36),
+			M.Fabric,
+			{ Name = "Crown" }
+		)
+	end
 	return m
 end
 
 -- A power pole standing on `base`, its crossarm square to `yaw`. Where its two wires hang from.
-local function powerPole(parent: Instance, base: Vector3, yaw: number, rng: Random): (Vector3, Vector3)
+local function powerPole(parent: Instance, base: Vector3, yaw: number, rng: Random, drop: boolean): (Vector3, Vector3)
 	local m = Parts.model("PowerPole", parent)
 	local h = 24.5 + rng:NextNumber() * 2.5
 	local cf = CFrame.new(base) * CFrame.Angles(0, yaw, 0) * wobble(rng, 3.5)
@@ -791,11 +797,17 @@ local function powerPole(parent: Instance, base: Vector3, yaw: number, rng: Rand
 			{ Name = "Insulator", Shape = Enum.PartType.Cylinder }
 		)
 	end
+	-- (its braces, insulator skirts, steps, earth wire and, where the farm's drop leaves, the
+	-- transformer: GreenLooks' "powerline")
+	GreenLooks.powerPole(m, cf, h, drop)
 	return a.Position, b.Position
 end
 
 -- A wire from a to b hanging `sag` low in the middle: three straight runs.
 local function wire(parent: Instance, a: Vector3, b: Vector3, sag: number)
+	if GreenLooks.wire(parent, a, b, sag) then
+		return -- (hung in eight runs along its curve: "powerline")
+	end
 	local drop = Vector3.new(0, sag * 0.89, 0)
 	local p1, p2 = a:Lerp(b, 1 / 3) - drop, a:Lerp(b, 2 / 3) - drop
 	for _, run in { { a, p1 }, { p1, p2 }, { p2, b } } do
@@ -870,9 +882,10 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number, { [st
 	local function fenceRun(a: Vector2, b: Vector2, down: boolean?)
 		local len = (b - a).Magnitude
 		local n = math.max(1, math.floor(len / 14 + 0.5))
+		local run = Vector3.new(b.X - a.X, 0, b.Y - a.Y).Unit
 		for i = 0, n do
 			local p = a:Lerp(b, i / n)
-			part(
+			local post = part(
 				ctx.fence,
 				Vector3.new(0.6, 4.4, 0.6),
 				CFrame.new(at(p.X, p.Y, 1.8)) * wobble(rng, 4),
@@ -880,6 +893,7 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number, { [st
 				M.Wood,
 				{ Name = "Post" }
 			)
+			GreenLooks.fencePost(ctx.fence, post, run) -- (its ridged top, lapped rail ends, long grass: "fieldfence")
 		end
 		Parts.beam(ctx.fence, at(a.X, a.Y, 1.6), at(b.X, b.Y, 1.6), 0.3, 0.45, C.Fence, M.Wood, { Name = "Rail" })
 		Parts.beam(
@@ -953,7 +967,7 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number, { [st
 	local lastA: Vector3?, lastB: Vector3? = nil, nil
 	for i, p in LINE do
 		if not ctx.blocked(p[1], p[2], 2.5) then
-			local a, b = powerPole(poles, at(p[1], p[2], -1), math.rad(p[3]), rng)
+			local a, b = powerPole(poles, at(p[1], p[2], -1), math.rad(p[3]), rng, i == 3)
 			if lastA and lastB then
 				wire(poles, lastA, a, 2.4 + rng:NextNumber())
 				if i <= 3 then
