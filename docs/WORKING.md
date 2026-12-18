@@ -9,7 +9,7 @@ line that no longer holds is removed or rewritten, never left beside its replace
 detail, measurements and one-off fixes go in `docs/CAREER.md`, not here: this file stays short
 enough to read before every piece of work.
 
-Last reviewed: 2026-12-17.
+Last reviewed: 2026-12-18.
 
 ## Part 1: the owner's preferences
 
@@ -88,10 +88,11 @@ Screen and sound:
   change. Nothing else on screen lists controls (not the lobby, not the NIGHT SHIFT card).
   In a town brawl the list stands over the brawl's board (2026-12-17: "put the control guide
   above the town brawl modal"); KeyList moves the board under itself, `KEYS_OVER_BOARD`.
-- In a town brawl the wheel zooms out to 60 studs, 14 everywhere else (2026-12-17: "make it
-  so we can zoom out more ... a greater field of view for air battles"). `BRAWL_ZOOM_FAR`,
-  `BRAWL_ZOOM_MAX` and `ZOOM_FAR_ANYWHERE` in `src/client/Avatar.luau`; whatever reopens the
-  camera's range there asks `zoomMax()`.
+- The wheel zooms out to 60 studs, in a brawl and everywhere else (2026-12-17: "make it so we
+  can zoom out more ... a greater field of view for air battles"; 2026-12-18: "when i pinch
+  out, i want it so we can zoom out more in third person, at least twice or three times as
+  far"). `BRAWL_ZOOM_FAR`, `BRAWL_ZOOM_MAX` and `ZOOM_FAR_ANYWHERE` in
+  `src/client/Avatar.luau`; whatever reopens the camera's range there asks `zoomMax()`.
 - What is in hand says one line, just over the hotbar (2026-12-17): "it should appear just
   above the main inventory ui, and the instruction text should always be one line". An
   item's `Hint` is written to fit that line at full size: about 65 letters at the most, keys
@@ -147,6 +148,12 @@ Play:
   `Carry.ARC` in `src/shared/CareerCarry.luau`. Anything new that reads a thrown thing on the
   server (a box that counts what lands in it, a hit) gets it late and at rest: read
   `night career flown` after a test throw.
+- A throw aimed up reaches a second storey, and its line ends without a ring (2026-12-18:
+  "if i wanted to throw a rock into a second story window i cant", "you dont need the circle
+  target at the end of it, the line itself is fine"). A level throw stays the short heavy lob
+  of 2026-12-15 ("like you're throwing a fat rock"): only the upward pace grows with the aim.
+  `Carry.HIGH_THROW`, `Carry.High` and `Carry.ARC_RING` in the same file; every throw's
+  velocity comes from `Carry.velocity` there, for the line, the thrower and the server.
 - The lobby holds the flashlight and the bat only (2026-12-16): "no other loot in your
   inventory, like before you enter a game with friends". What a player owns is on them at
   base camp, and nothing is sold in the lobby.
@@ -199,7 +206,9 @@ Money:
 - Ammo is bought, in generous boxes, ×1, ×10 or ×100.
 - The orbital strike (2026-12-15): the controller costs as much as a minigun and a strike is
   cheap to call ("make the orbital strike beacon cost like 2k instead of 10k each"): $10,000
-  and $400 a strike at the easy prices.
+  and $400 a strike at the easy prices. It can be spammed (2026-12-18: "the orbitals should
+  be spammable"): 0.2 seconds between calls and no wait in a brawl (`ORBIT_SPAM` in
+  `src/shared/Nights/Career.luau`). A strike still hurts whoever called it.
 - Every store item has a cash button and a Robux button. Enter buys with cash when there is
   enough, otherwise it offers Robux. The Robux prices are 12, 24, 49 and 99, and nothing
   costs more, a big order of rounds included (2026-12-17: "max for anything 99 robux";
@@ -258,7 +267,11 @@ Money:
   then (2026-12-18: "we cant charge it up easily, ensure we can charge it while moving, as
   we just need to hold the click"): the button holds the charge, its client says when it
   comes up, and clicks that arrive unevenly lose nothing (`CHARGE_BY_BUTTON` in
-  `src/shared/CareerBrawlGuns.luau`, for the giant laser and the plasma bomb). The giant
+  `src/shared/CareerBrawlGuns.luau`, for the giant laser and the plasma bomb). A button
+  that comes up for less than 0.35 seconds has not been let go, and F waits while it is
+  held (2026-12-18: "i'll be loading it middair for an attack and then it will stop";
+  `CHARGE_UP_GRACE`). Anything new that takes the hand or reads the button during a charge
+  goes through `Hotbar.upFor()`. The giant
   laser's two-second charge lets go a beam that stays on five seconds with no button held and
   follows the aim, and a fresh click ends it (2026-12-17: "should fire for five secs
   continously as the mega laser once you charge it, unless you click again to stop it";
@@ -308,7 +321,10 @@ Money:
   damage a shot is kept, so they do that much more a second. A cube lasts a minute from when
   it was fired and there is no count to keep to ("as many cubes as we want, they should wear
   off in a minute tho", "like per each fired"; `BRAWL_CUBES_MINUTE`, with ceilings of 180 a
-  fighter and 300 a brawl for the frame's sake).
+  fighter and 300 a brawl for the frame's sake). A cube's beams burn whoever they are drawn
+  across, a wall between or not (2026-12-18: "when he was going thru the lasers it made, he
+  wasn't getting hurt"; `CUBE_BEAMS_PIERCE`): what a weapon draws is what it hurts. There is
+  no NOVA gun (2026-12-18: "i dont like the nova gun"; `BRAWL_NOVA`).
 - A boost shows on the thing itself (2026-12-17: "some effect for the broom or carpet, like
   how the jetpack actually has its rockets turn on"): something lights for everyone, and the
   rider sees it too, in first person as well.
@@ -486,6 +502,16 @@ Limits on content:
   container) is its own Model beside that body, so the names, tags and markers stay where
   the scripts look.
 - A generated mesh that comes out pale is tinted in code rather than rolled again.
+- A stocked model's front is checked, not assumed (2026-12-18: the fridge's doors were on its
+  -X and every kitchen stood it sideways). Every piece is placed by its -Z; a model whose
+  front is elsewhere gets its turn in `Parts.fit`'s `FIT_TURN`, not a new file. To see a
+  model's sides without fighting the game's camera, clone it into four `ViewportFrame`s on
+  the test window's Client, one camera on each of -Z, +X, +Z and -X, and take one picture;
+  the same frames, filled with the parts near a piece and a camera overhead, show a room's
+  layout from above.
+- Only one branch at a time may export `assets/CreatorStore.rbxm` (a binary: two exports
+  cannot be merged). A piece that needs a new model while an agent holds the file goes to
+  that agent.
 - Base camp and the lobby in a test window: `night career phase base` goes back to base
   camp from a job; `dbg.py endround` then `dbg.py vote Lobby` goes back to the lobby. A
   body walked up a truck's ramp (`Humanoid:MoveTo`) joins that truck; START is a button
@@ -496,6 +522,14 @@ Limits on content:
 - `night career loot <Id>` lays one piece of that kind four studs ahead of the test player
   and E takes it. Lay and take one at a time: a pile's prompts lie on one spot, and a
   screen taken first fills the hands. `night career bag` lists the bag; B shows its icons.
+- A charge weapon is tried with the real button: `mouseButtonDown`, wait, `mouseButtonUp`
+  through the bridge, with a key or a short up-and-down in the middle, and `night career
+  weird` before and after for the charges begun, lost and let go. A bomb waits 15 seconds
+  after the last: space the trials.
+- The line for what is held is read from the Client: the `CareerArc<n>` attachments under
+  `workspace.Terrain` are its points and `CareerAimRing` in the camera is its ring. Write the
+  camera's look for eight Heartbeats, wait two frames, read the points; a real right click
+  then throws along it and `night career flown` says what the server made of it.
 - Loose pieces are anchored again once they come down: to see what a blast moved, note
   each piece's place before and compare after, not the unanchored parts.
   `night career grenade "boom <studs>"` goes off through a window where `demolish` stops at
@@ -538,9 +572,10 @@ Limits on content:
   shells: turn them off before a `brawlguns` or `weird` trial of a gun's damage, and hang the
   trial's target in the air with its `up` argument (with practice off, ten kills end the
   brawl). A brawl lasts some 13 minutes of real time; when it ends the town is rebuilt and
-  the stand-ins go (`brawl state` says). The board's card starts a brawl from base camp: `brawl "press start"`
-  (wait 7 seconds after `phase base` first; fighters are held still for the first 16 seconds
-  of a brawl). To see the card itself, stand inside the truck facing the `JobBoard` part and
+  the stand-ins go (`brawl state` says). `brawl start` starts a solo brawl from base camp
+  outright (wait 7 seconds after `phase base` first; fighters are held still for the first
+  16 seconds of a brawl); `brawl "press start"` only presses the card's button, and did not
+  start one on 2026-12-18. To see the card itself, stand inside the truck facing the `JobBoard` part and
   hold the real E for 0.9 seconds. `night career weather` works the weather: `state`,
   `pick <weather>`, `force <time> <weather>` in a running brawl, `strike [studs]`,
   `wind <degrees>`, `tune <path> <value>`, `list`. The brawl's guns: `night career

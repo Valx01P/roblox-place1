@@ -9396,3 +9396,95 @@ switch.
   still needed, either one: the owner adds `assets/icons` to the game's approved upload
   folders in Studio and lets the lead send the five uploads through the owner's window, or
   the owner imports the five and gives the ids.
+- **2026-12-18. The wheel zooms out 60 studs everywhere (`ZOOM_FAR_ANYWHERE`).** The owner:
+  "also i remember before i told you when i pinch out, i want it so we can zoom out more in
+  third person, at least twice or three times as far potentially". Outside a brawl the wheel
+  stopped at 14 studs; it now goes to `BRAWL_ZOOM_MAX`, 60, as it did in a brawl only. The
+  switch is `ZOOM_FAR_ANYWHERE` in `src/client/Avatar.luau` (false: 14 outside a brawl).
+  Seen in the lead's muted window, on a job: the range read 0.5 to 60, fourteen real wheel
+  notches put the camera 60.3 studs from the head, and the picture held the truck, a house,
+  the car and the drop-off with the player small in the middle; in a brawl the range read
+  the same. Not tried: a phone's pinch (the range is the same one), indoors at 60 studs.
+- **2026-12-18. The orbital strike can be spammed (`ORBIT_SPAM`).** The owner: "also the
+  orbitals should be spammable". A call was allowed every 1.5 seconds and a brawl made each
+  fighter wait 30; now 0.2 seconds and no brawl wait (`ORBIT_SPAM` in
+  `src/shared/Nights/Career.luau`; false: 1.5 and 30). Seen on a job: twelve real clicks in
+  about four seconds at a roof 79 studs off, twelve strikes called and landed, none refused,
+  the worst frame 29 ms on the server and 23 ms on the client; the first tore the house down
+  and the caller, 37 studs from the last marks, went from 2000 health to 250: a strike still
+  hurts whoever called it. In a brawl: five back to back, all landed, no wait set, two kills.
+  Not tried: the 0.2 seconds at its limit (the bridge clicks every third of a second), many
+  players calling at once.
+- **2026-12-18. The NOVA gun is out of the brawl (`BRAWL_NOVA`).** The owner: "also i dont
+  like the nova gun, you can get rid of it". Its row is taken out of the brawl guns' table
+  before anything reads it, so it has no hotbar square and is lent to nobody; its code stays,
+  unreached (`BRAWL_NOVA` in `src/shared/CareerBrawlGuns.luau`; true: back). Seen in a brawl:
+  22 guns lent, none of them NOVA, and none on the seven hotbar pages.
+- **2026-12-18. SWARM hits half as hard.** The owner: "also the swarm gun is pretty op, so if
+  we can just reduce the damage it does by like half, that'd be good". A beam takes 3, not 6
+  (eight a volley: 24 if all arrive; `HIT.BrawlSwarm` in `src/shared/CareerBrawlWeird.luau`).
+  Seen in a brawl: a stand-in's 300 fell in steps of 3. Its rate and its seeking are as they
+  were.
+- **2026-12-18. A cube's beams burn through walls (`CUBE_BEAMS_PIERCE`).** The owner: "also
+  for the cube gun, my friend said when he was going thru the lasers it made, he wasn't
+  getting hurt". The cause: a beam is drawn its whole length through whatever stands there,
+  but a wall anywhere between the cube and a body shielded that body, so in a town most of a
+  beam's drawn length burned nobody. Now a beam burns whoever it is drawn across
+  (`CUBE_BEAMS_PIERCE` in `src/shared/CareerBrawlWeird.luau`; false: shielded as before).
+  Seen: a stand-in under a cube in the open lost 6 every 0.2 seconds; with a solid slab
+  between them it lost the same, and the cube's readout said "a wall between: burned
+  through". A stand-in flown through one beam four times each at 60, 110 and 212 studs a
+  second lost 6 a pass every time, never missed. **One pass through one beam is 6 of a
+  fighter's 300**, so a quick crossing reads as nothing: whether a pass should bite harder
+  is the owner's to say. Not tried: the old shielding run side by side (read from the code),
+  a friend's body rather than a stand-in.
+- **2026-12-18. A charge survives a button that flutters (`CHARGE_UP_GRACE`).** The owner:
+  "also the cluster plasma bomb is still buggy when loading, like i'll be loading it middair
+  for an attack and then it will stop, which is odd". Tried in the lead's window with the
+  real mouse button, standing and on the broom 136 to 365 studs up, before any change: a
+  plain three-second hold left a bomb every time, and so did every key pressed or held mid
+  charge (Ctrl, C, Tab, V, Q, Alt, E, Space, Shift, W, X, R, Z, G, T, B, M, a right click,
+  the wheel). Two things lost the charge: **the button coming up for a tenth of a second**
+  (the charge was lost at once and a new one begun) and **the F key** (the flashlight took
+  the hand). Fixed, both: the client says the button is up only once it has stayed up 0.35
+  seconds (`CHARGE_UP_GRACE` in `src/shared/CareerBrawlGuns.luau`, for CLUSTER and GIANT; 0:
+  as before), and F does nothing while a charge weapon's button is held. Seen after: a 120
+  ms and a 250 ms flutter mid charge, one charge begun and the bomb left; F mid charge, the
+  bomb left and CLUSTER still in hand; let go at 0.9 seconds, the charge lost; up for 700 ms,
+  lost and a new one begun; GIANT with a 150 ms flutter fired on time. **Whether a flutter
+  was the owner's cause is not known**: it is the only thing found that stops a charge in
+  the air. Not tried: a trackpad, a phone, a gamepad's trigger.
+- **2026-12-18. Every fridge stood a quarter turn off (`FIT_FACES_FRONT`).** The owner: "also
+  i see a fridge in some home positioned very oddly", then "yeah man, all these fridge
+  positions are cooked in all the houses". The stocked fridge's doors are on its own -X side
+  and every piece is placed by its -Z, so each kitchen stood it with its doors along the
+  wall and a blank side to the room. The stocked model is the same in every backup since
+  2026-12-11: it was always so. `Parts.fit` now turns a model whose front is not its -Z
+  (`FIT_TURN`, the fridge only) and measures it against its box turned the same way
+  (`FIT_FACES_FRONT` in `src/server/Nights/Career/Neighborhood/Parts.luau`; false: as
+  stocked). Seen: the model drawn from its four sides (doors, handles and the note on -X
+  before); after, all 29 fridges of a town on the floor, a wall 1.4 to 1.6 studs behind
+  their middle and 2.8 to 27 studs clear before their doors (the 2.8 was a resident
+  standing there); pictures of five of them from before their doors and of three kitchens
+  from above.
+  The sofa, the bed and the safe were drawn the same way and already faced the room. Not
+  looked at one by one: the other 24 kitchens, the abandoned house's fridge (same builder).
+- **2026-12-18. A throw aimed up goes up, and its line has no ring (`HIGH_THROW`,
+  `ARC_RING`).** The owner: "also the item throwing indicator, like the trail, it cant really
+  reach high, so if i wanted to throw a rock into a second story window i cant, update, also
+  you dont need the circle target at the end of it, the line itself is fine for when you have
+  an item and want to throw it". The lob left the hands at one pace whatever the aim, so a
+  rock topped out under 6 studs over the hands. Now the more the look is over level (from 5
+  degrees, in full at 35) the more of its pace upward (`Carry.High` in
+  `src/shared/CareerCarry.luau`: a rock and small loot 1.9 times, medium 1.6, heavy 1.3).
+  Only the upward part grows, so a throw aimed level or down is the lob as it was, and one
+  aimed up comes down about 27 studs off at the most (15 before). The line, the thrower's
+  machine and the server all take it from `Carry.velocity`. The ring at the line's end is
+  off for what is in the hands; a grenade's own aim keeps its ring. Seen with a rock taken
+  by a real click, 16 studs out from a two-storey house's upstairs window (its pane 16.6 to 21.6
+  studs up): no ring; the line topped out 0.9 studs over the hands aimed level, 13.3 at 30
+  degrees, 20.9 at 50 and over; at 30 degrees it crossed the wall inside the pane, and a
+  real right click there threw the rock at 80 studs a second, **broke the pane and left the
+  rock on the upstairs floor 9 studs in**; the server kept the throw. Not tried: loot of
+  the other sizes, a throw on the run or from a flying thing, a second player watching, a
+  resident struck by a rock coming down from that height.
