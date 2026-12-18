@@ -6,7 +6,7 @@
 
 local Kit = require(script.Parent.Kit)
 
-local box, ycyl, ball = Kit.box, Kit.ycyl, Kit.ball
+local box, ycyl, ball, egg = Kit.box, Kit.ycyl, Kit.ball, Kit.egg
 local V = Vector3.new
 local rgb = Color3.fromRGB
 local SMOOTH = Enum.Material.SmoothPlastic
@@ -313,15 +313,26 @@ builds.Earbuds = function()
 	for _, s in { -1, 1 } do
 		box(m, 0.42, 0.14, 0.14, 0, 0.07, s * 0.1, shell, SMOOTH, { sh = "Cyl", rf = 0.06 })
 	end
-	-- (the lid thrown back, lined; its hinge; the tray the buds stand in)
+	-- (the lid thrown back, its top edge rounded, lined, with the two hollows the buds' heads
+	-- sit in when it's shut; its hinge; the tray the buds stand in)
 	box(m, 0.42, 0.26, 0.05, 0, 0.24, 0.17, shell, SMOOTH, { r = V(-18, 0, 0), rf = 0.06 })
+	box(m, 0.42, 0.05, 0.05, 0, 0.3636, 0.1298, shell, SMOOTH, { sh = "Cyl", rf = 0.06 })
 	box(m, 0.36, 0.2, 0.02, 0, 0.232, 0.143, rgb(70, 72, 80), SMOOTH, { r = V(-18, 0, 0) })
+	for _, s in { -1, 1 } do
+		box(m, 0.012, 0.1, 0.1, s * 0.1, 0.249, 0.131, rgb(44, 46, 54), SMOOTH, { sh = "Cyl", r = V(-18, 90, 0) })
+	end
 	box(m, 0.3, 0.045, 0.045, 0, 0.125, 0.172, rgb(150, 152, 160), METAL, { sh = "Cyl", rf = 0.2 })
 	box(m, 0.38, 0.012, 0.26, 0, 0.142, 0, rgb(20, 20, 24))
+	-- Each bud: a stem standing in its well with a metal end, the rounded head leaning forward
+	-- off its top, and the soft grey tip that goes in the ear, turned to the other bud.
+	local tip = rgb(206, 208, 214)
 	for _, s in { -1, 1 } do
 		ycyl(m, 0.012, 0.11, s * 0.1, 0.146, 0.01, rgb(60, 62, 70))
-		ball(m, 0.13, s * 0.1, 0.2, -0.01, bud, SMOOTH, 0.08)
-		box(m, 0.045, 0.1, 0.045, s * 0.1, 0.17, 0.04, bud)
+		ycyl(m, 0.12, 0.044, s * 0.1, 0.2, 0.04, bud, SMOOTH, 0.08)
+		ball(m, 0.044, s * 0.1, 0.26, 0.04, bud, SMOOTH, 0.08)
+		egg(m, 0.1, 0.088, 0.116, s * 0.1, 0.236, -0.008, bud, SMOOTH, 0.08)
+		box(m, 0.03, 0.062, 0.062, s * 0.048, 0.23, -0.014, tip, SMOOTH, { sh = "Cyl" })
+		ball(m, 0.05, s * 0.036, 0.23, -0.014, tip)
 		-- (the stem's metal end)
 		ycyl(m, 0.012, 0.062, s * 0.1, 0.156, 0.04, rgb(170, 172, 180), METAL, 0.2)
 	end
