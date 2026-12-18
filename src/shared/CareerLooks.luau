@@ -44,7 +44,14 @@ end
 --     names are the builders' ("washer", "armchair", "shelfrack": in lower case on the plates of
 --     `night props`), or PropLooks' own:
 --       "stairs"     the joinery on a house's stairs (nosings, risers, closed-in sides) and the
---                    balustrades round its stairwells; kept old, bare blocks and planks on edge
+--                    balustrades round its stairwells; kept old, bare blocks and planks on edge.
+--       "lights"     a room's ceiling light: a glass bowl on a pan, a basement's bare bulb, a
+--                    garage's shop light, the tray round a landmark's panel, the mansion's
+--                    chandeliers, the party's mirror ball; kept old, a bare glowing disc or tile
+--       "basement"   what a house's basement is fitted with (joists, a duct, pipes, the panel,
+--                    a floor drain, posts at its inner wall's openings) and that wall in painted
+--                    block; kept old, bare concrete and a smooth grey wall
+--       "garagedoor" a garage's rolled-up door (slats, its roll, guides, a chain); kept old, a slab
 Looks.NEW_HOUSE_PROPS = true
 
 Looks.OLD_PROPS = {

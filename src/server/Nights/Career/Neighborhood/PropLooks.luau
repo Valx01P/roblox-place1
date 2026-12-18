@@ -246,9 +246,9 @@ end
 
 -- The template `id` stood in `p` as the Model `name`, its base centre on `cf`, its front -Z:
 -- anchored, stripped of whatever could run, of its tags and of the generator's notes (its
--- triangle count and its tops stay). `kx`, `kz`: stretched that many times across and deep (a
--- bench made to a length). Nil without the template.
-local function stand(id: string, name: string, p: Instance, cf: CFrame, kx: number?, kz: number?): Model?
+-- triangle count and its tops stay). `kx`, `kz`, `ky`: stretched that many times across, deep
+-- and high (a bench made to a length, a cabinet to a height). Nil without the template.
+local function stand(id: string, name: string, p: Instance, cf: CFrame, kx: number?, kz: number?, ky: number?): Model?
 	local tpl = templateOf(id)
 	if not tpl then
 		return nil
@@ -273,8 +273,8 @@ local function stand(id: string, name: string, p: Instance, cf: CFrame, kx: numb
 		m:Destroy()
 		return nil
 	end
-	if (kx and kx ~= 1) or (kz and kz ~= 1) then
-		stretch(mesh, kx or 1, kz or 1)
+	if (kx and kx ~= 1) or (kz and kz ~= 1) or (ky and ky ~= 1) then
+		stretch(mesh, kx or 1, kz or 1, ky)
 	end
 	for _, d in m:GetDescendants() do
 		if d:IsA("BasePart") then
@@ -913,10 +913,10 @@ function NEW.tub(old, p, cf, rng, o)
 	return spots()
 end
 
--- The toilet: the bowl on its foot, the seat and the lid, the cistern and its lever. (A police
--- cell's steel one is the old build.)
+-- The toilet: the bowl on its foot, the seat and the lid, the cistern and its lever. `o.cell`: a
+-- police cell's, one piece with no seat and a hand basin in its back.
 function NEW.toilet(old, p, cf, rng, o)
-	if o.cell == true or not stand("Toilet", "Toilet", p, cf) then
+	if not stand("Toilet", "Toilet", p, cf) then
 		return old(p, cf, rng, o)
 	end
 	return spots()
@@ -955,6 +955,555 @@ function NEW.vanity(old, p, cf, rng, o)
 	local s = spots()
 	table.insert(s.loot, at(cf, 1, top(m, 1, 2.85), 0.2))
 	return s
+end
+
+-- The party's table --------------------------------------------------------------------------------------------
+
+-- The buffet: a long table under a runner, a punch bowl, plates and a stand of cakes in a row
+-- along its middle. (The old build's draws: its wood's shade, and the three its cups took. The
+-- two loot spots are where they were along the table, in front of the row of dishes.)
+function NEW.buffet(old, p, cf, rng, o)
+	if not has("BuffetTable") then
+		return old(p, cf, rng, o)
+	end
+	local w = o.w or 6
+	Parts.jitter(rng, C.PaleWood, 0.2)
+	for _ = 1, 3 do
+		rng:NextNumber(-0.4, 0.4)
+	end
+	local m = stand("BuffetTable", "Buffet", p, cf, w / 6) :: Model
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 3, top(m, 1, 2.51), -0.7))
+	table.insert(s.loot, at(cf, w / 3, top(m, 2, 2.51), -0.7))
+	return s
+end
+
+-- The fittings -------------------------------------------------------------------------------------------------
+-- Not furniture either: what a room is built with. Neighborhood/Houses calls these where it puts
+-- up a room's ceiling light, a basement's shell, a garage's door and the party's light, and
+-- LandmarkKit where it puts up a landmark's ceiling panel. Their kinds in Looks.OLD_PROPS:
+-- "lights", "basement", "garagedoor". Nothing in this section collides.
+
+local LIT = Color3.fromRGB(255, 232, 200) -- (Houses' own: a fixture lit, and one that isn't)
+local UNLIT = Color3.fromRGB(150, 146, 136)
+local BRONZE = Color3.fromRGB(96, 80, 60)
+local BRASS = Color3.fromRGB(176, 150, 96)
+local LUMBER = Color3.fromRGB(170, 142, 104)
+local COPPER = Color3.fromRGB(176, 110, 74)
+local IRON = Color3.fromRGB(54, 52, 50)
+local TIN = Color3.fromRGB(164, 168, 172)
+local ENAMEL = Color3.fromRGB(232, 230, 224)
+
+PropLooks.JOIST = 0.6 -- how deep a basement's joists hang under its ceiling
+
+-- Whether the fitting `kind` ("lights", "basement", "garagedoor", "stairs") wears its new look.
+function PropLooks.on(kind: string): boolean
+	return Looks.prop(kind)
+end
+
+-- A room's ceiling light on the ceiling at `cf` (the house's frame, turned as it), in place of
+-- the bare disc. Returns the part that glows, named "Fixture" as the disc was (Career/RoomLights
+-- and Career/Demolish know a ceiling light by that name and by the Light its builder puts in
+-- it): Neon when `on`, else dull. One Model with the Fixture its PrimaryPart, so it comes down
+-- in one piece. `kind`:
+--   "room"  a glass bowl on a bronze pan, a finial under it
+--   "bulb"  a basement's: a bare bulb in a porcelain holder on a board across the joists (`cf`
+--           is at the joists' underside; `turn`: the joists run along the frame's x), a pull chain
+--   "shop"  a garage's: two tubes in a white trough hung on chains, along the frame's z. (The
+--           second tube glows with no Light in it: RoomLights takes such a part with its room.)
+-- Nil when "lights" is kept old.
+function PropLooks.fitting(parent: Instance, cf: CFrame, kind: string, on: boolean, turn: boolean?): Part?
+	if not Looks.prop("lights") then
+		return nil
+	end
+	local glass, mat = if on then LIT else UNLIT, if on then M.Neon else SMOOTH
+	local m = Parts.model("CeilingLight", parent)
+	m:SetAttribute("PropLook", "build")
+	local fixture: Part
+	if kind == "bulb" then
+		local f = if turn then cf else cf * CFrame.Angles(0, math.pi / 2, 0)
+		trim(m, f, 0, -0.06, 0, 0.55, 0.12, 3.1, dark(LUMBER, 0.1), M.Wood, "Board")
+		rod(m, f * CFrame.new(0, -0.24, 0), 0.46, 0.24, "y", ENAMEL, SMOOTH, "Holder")
+		rod(m, f * CFrame.new(0, -0.43, 0), 0.26, 0.16, "y", BRASS, M.Metal, "Socket")
+		fixture = deco(m, Vector3.new(0.52, 0.52, 0.52), f * CFrame.new(0, -0.74, 0), glass, mat, {
+			Name = "Fixture",
+			Shape = Enum.PartType.Ball,
+		})
+		rod(m, f * CFrame.new(0.21, -0.8, 0), 0.03, 0.9, "y", BRASS, M.Metal, "Chain")
+		rod(m, f * CFrame.new(0.21, -1.28, 0), 0.09, 0.09, "y", BRASS, M.Metal, "Pull")
+	elseif kind == "shop" then
+		trim(m, cf, 0, -0.72, 0, 1.1, 0.16, 4.4, ENAMEL, SMOOTH, "Trough")
+		for _, side in { -1, 1 } do
+			deco(
+				m,
+				Vector3.new(0.52, 0.05, 4.4),
+				cf * CFrame.new(side * 0.74, -0.9, 0) * CFrame.Angles(0, 0, math.rad(side * 38)),
+				ENAMEL,
+				SMOOTH,
+				{ Name = "Reflector" }
+			)
+			rod(m, cf * CFrame.new(0, -0.36, side * 1.5), 0.05, 0.72, "y", IRON, M.Metal, "Chain")
+			trim(m, cf, 0, -0.84, side * 2.16, 1.0, 0.24, 0.1, TIN, M.Metal, "End")
+		end
+		fixture = rod(m, cf * CFrame.new(-0.25, -0.88, 0), 0.16, 4.1, "z", glass, mat, "Fixture")
+		rod(m, cf * CFrame.new(0.25, -0.88, 0), 0.16, 4.1, "z", glass, mat, "Tube")
+	else
+		rod(m, cf * CFrame.new(0, -0.05, 0), 2.0, 0.1, "y", BRONZE, M.Metal, "Pan")
+		fixture = deco(m, Vector3.new(1.7, 0.62, 1.7), cf * CFrame.new(0, -0.17, 0), glass, mat, { Name = "Fixture" })
+		local bowl = Instance.new("SpecialMesh")
+		bowl.MeshType = Enum.MeshType.Sphere
+		bowl.Parent = fixture
+		rod(m, cf * CFrame.new(0, -0.5, 0), 0.16, 0.12, "y", BRONZE, M.Metal, "Finial")
+	end
+	m.PrimaryPart = fixture
+	return fixture
+end
+
+-- The tray round a landmark's ceiling panel (LandmarkKit's `Kit.ceiling`: the glowing panel is
+-- `size`, centred on `cf`): four white sides standing a little proud of the glass and a bar
+-- across its middle, so a ceiling light is a fitting and not a glowing tile. A panel thicker
+-- than a tile (the mansion's chandelier) is not framed. Nothing when "lights" is kept old.
+function PropLooks.troffer(parent: Instance, cf: CFrame, size: Vector3)
+	if not Looks.prop("lights") or size.Y > 0.3 or math.min(size.X, size.Z) < 0.7 then
+		return
+	end
+	local hx, hz, t = size.X / 2, size.Z / 2, size.Y + 0.1
+	for _, s in { -1, 1 } do
+		trim(parent, cf, 0, -0.05, s * (hz + 0.05), size.X + 0.2, t, 0.1, ENAMEL, SMOOTH, "Tray")
+		trim(parent, cf, s * (hx + 0.05), -0.05, 0, 0.1, t, size.Z, ENAMEL, SMOOTH, "Tray")
+	end
+	if size.X >= size.Z then
+		trim(parent, cf, 0, -0.04, 0, 0.07, t - 0.04, size.Z, ENAMEL, SMOOTH, "Tray")
+	else
+		trim(parent, cf, 0, -0.04, 0, size.X, t - 0.04, 0.07, ENAMEL, SMOOTH, "Tray")
+	end
+end
+
+-- The mansion's chandelier round its light (LandmarkKit's `Kit.ceiling`, a panel thicker than a
+-- tile: `cf` is its middle, `size` the box the glowing block filled): a brass hoop of six sides
+-- on three arms and three chains, a candle on every corner (each flame glows with no Light in
+-- it: RoomLights takes it with the room), and a glass drop under the middle. Returns the size
+-- the glowing "Fixture" should be now, a globe the hoop hangs round; nil when "lights" is kept old.
+function PropLooks.chandelier(parent: Instance, cf: CFrame, size: Vector3, lit: boolean): Vector3?
+	if not Looks.prop("lights") or size.Y <= 0.3 then
+		return nil
+	end
+	local SIDES = 6
+	local r = math.min(size.X, size.Z) / 2
+	local half = math.pi / SIDES
+	local side = 2 * r * math.tan(half)
+	for i = 1, SIDES do
+		local a = (i - 1) * 2 * half
+		local spoke = cf * CFrame.Angles(0, a, 0)
+		trim(parent, spoke, 0, -0.1, r - 0.06, side + 0.1, 0.16, 0.12, BRASS, M.Metal, "Hoop")
+		local corner = cf * CFrame.Angles(0, a + half, 0) * CFrame.new(0, 0, r / math.cos(half) - 0.1)
+		rod(parent, corner * CFrame.new(0, 0.2, 0), 0.16, 0.44, "y", ENAMEL, SMOOTH, "Candle")
+		deco(
+			parent,
+			Vector3.new(0.3, 0.3, 0.3),
+			corner * CFrame.new(0, 0.55, 0),
+			if lit then Color3.fromRGB(255, 226, 180) else UNLIT,
+			if lit then M.Neon else SMOOTH,
+			{ Name = "Flame", Shape = Enum.PartType.Ball }
+		)
+		if i % 2 == 1 then
+			rod(parent, spoke * CFrame.new(0, -0.1, r / 2), 0.07, r - 0.2, "z", BRASS, M.Metal, "Arm")
+			-- (a chain from the hoop up to the rod the light hangs on)
+			deco(
+				parent,
+				Vector3.new(0.05, math.sqrt((r - 0.06) ^ 2 + 1.44), 0.05),
+				spoke * CFrame.new(0, 0.5, (r - 0.06) / 2) * CFrame.Angles(-math.atan2(r - 0.06, 1.2), 0, 0),
+				BRASS,
+				M.Metal,
+				{ Name = "Chain" }
+			)
+		end
+	end
+	rod(parent, cf * CFrame.new(0, -0.6, 0), 0.5, 0.12, "y", BRASS, M.Metal, "Boss")
+	deco(parent, Vector3.new(0.36, 0.36, 0.36), cf * CFrame.new(0, -0.84, 0), Color3.fromRGB(214, 226, 232), M.Glass, {
+		Name = "Drop",
+		Shape = Enum.PartType.Ball,
+		Transparency = 0.25,
+		Reflectance = 0.3,
+	})
+	return Vector3.new(1.1, 1.1, 1.1)
+end
+
+-- The party's light is a mirror ball: `cf` is where the little glowing ball hangs (Houses'
+-- "PartyGlow", which stays as it is, inside), `drop` how far under the ceiling that is. Nothing
+-- when "lights" is kept old.
+function PropLooks.mirrorBall(parent: Instance, cf: CFrame, drop: number)
+	if not Looks.prop("lights") then
+		return
+	end
+	deco(parent, Vector3.new(1.3, 1.3, 1.3), cf, Color3.fromRGB(196, 200, 210), M.Foil, {
+		Name = "MirrorBall",
+		Shape = Enum.PartType.Ball,
+		Reflectance = 0.35,
+	})
+	if drop > 0.8 then
+		rod(parent, cf * CFrame.new(0, (drop + 0.6) / 2, 0), 0.08, drop - 0.6, "y", IRON, M.Metal, "Rod")
+		rod(parent, cf * CFrame.new(0, drop - 0.12, 0), 0.5, 0.24, "y", IRON, M.Metal, "Motor")
+	end
+end
+
+-- Which way a basement's joists run (true: along the frame's x) and how deep they hang (0 when
+-- "basement" is kept old). They run across the first inner wall, which bears them; with no wall,
+-- the short way over `rect`.
+function PropLooks.joists(walls: { any }, rect: { x0: number, x1: number, z0: number, z1: number }): (number, boolean)
+	local alongX = (rect.x1 - rect.x0) <= (rect.z1 - rect.z0)
+	local w = walls[1]
+	if w then
+		alongX = math.abs(w.a.X - w.b.X) < 0.01
+	end
+	return if Looks.prop("basement") then PropLooks.JOIST else 0, alongX
+end
+
+-- What a basement is fitted with, between its concrete walls (2026-12-17, the owner on the
+-- basements: "i dont like generic shapes"; they were bare boxes of concrete): joists under the
+-- floor above, framed round the stairwell, and a rim board on the walls; a sheet-metal duct under
+-- them with two branches; pipes along one wall to a drain stack in its corner; the electrical
+-- panel with its conduits, on the wall at the foot of the stairs (or on the stairs' side where
+-- that wall is far); a floor drain at the stairs' foot; and timber posts and a header at each
+-- opening of the inner wall. `o`: the inside faces x0..z1 (the house's frame), `floor` and `ceil`
+-- heights, the inner `walls` (a, b: Vector2 of x and z; ops: its openings), `down`: the flight.
+-- Where things go: nothing stands on the floor where the furnisher may stand a piece (the stairs'
+-- kept-clear foot, a doorway's posts, and the 0.4 between a piece's back and the concrete, which
+-- the pipes and the panel keep inside), and nothing hangs lower than 6.5 over the floor nearer
+-- than 2.6 to a wall, where a 7-stud rack may stand.
+function PropLooks.basement(
+	parent: Instance,
+	frame: CFrame,
+	o: {
+		x0: number,
+		x1: number,
+		z0: number,
+		z1: number,
+		floor: number,
+		ceil: number,
+		walls: { any },
+		down: { x0: number, x1: number, z0: number, z1: number, dir: number, axis: string? }?,
+	}
+)
+	local drop, alongX = PropLooks.joists(o.walls, o)
+	if drop <= 0 then
+		return
+	end
+	local m = Parts.model("BasementFittings", parent)
+	m:SetAttribute("PropLook", "build")
+	-- (Career/Demolish leaves what carries a tag of its own alone. A basement never moves, and
+	-- neither does the ground floor these joists carry, but they reach higher than its "under the
+	-- ground" line: seen 2026-12-18, one blast at the stairs above dropped a 30-stud joist onto the
+	-- basement's floor and left another through the floor above. So the fittings stay put too.)
+	CollectionService:AddTag(m, "CareerBasement")
+	local floor, ceil = o.floor, o.ceil
+	local low = ceil - drop -- the joists' underside
+	-- (u along the joists, v across them)
+	local u0, u1 = if alongX then o.x0 else o.z0, if alongX then o.x1 else o.z1
+	local v0, v1 = if alongX then o.z0 else o.x0, if alongX then o.z1 else o.x1
+	local function cfAt(u: number, y: number, v: number): CFrame
+		return if alongX
+			then frame * CFrame.new(u, y, v)
+			else frame * CFrame.new(v, y, u) * CFrame.Angles(0, -math.pi / 2, 0)
+	end
+	local function box(
+		ua: number,
+		ub: number,
+		ya: number,
+		yb: number,
+		va: number,
+		vb: number,
+		color: Color3,
+		material: Enum.Material,
+		name: string
+	)
+		if ub - ua > 0.05 and vb - va > 0.05 then
+			deco(
+				m,
+				Vector3.new(ub - ua, yb - ya, vb - va),
+				cfAt((ua + ub) / 2, (ya + yb) / 2, (va + vb) / 2),
+				color,
+				material,
+				{ Name = name }
+			)
+		end
+	end
+	-- The stairwell's hole, and the framing round it (0.26: a doubled board).
+	local s = o.down
+	local hu0, hu1, hv0, hv1 = math.huge, -math.huge, math.huge, -math.huge
+	if s then
+		if alongX then
+			hu0, hu1, hv0, hv1 = s.x0 - 0.2, s.x1 + 0.2, s.z0 - 0.2, s.z1 + 0.2
+		else
+			hu0, hu1, hv0, hv1 = s.z0 - 0.2, s.z1 + 0.2, s.x0 - 0.2, s.x1 + 0.2
+		end
+	end
+	local TRIM = 0.26
+	-- (a board along u, or along v, left out where the hole and its framing are)
+	local function alongU(va: number, vb: number, ya: number, color: Color3, name: string, ua: number, ub: number)
+		if vb > hv0 - TRIM and va < hv1 + TRIM then
+			box(ua, math.min(ub, hu0 - TRIM), ya, ceil, va, vb, color, M.Wood, name)
+			box(math.max(ua, hu1 + TRIM), ub, ya, ceil, va, vb, color, M.Wood, name)
+		else
+			box(ua, ub, ya, ceil, va, vb, color, M.Wood, name)
+		end
+	end
+	local function alongV(ua: number, ub: number, ya: number, color: Color3, name: string, va: number, vb: number)
+		if ub > hu0 - TRIM and ua < hu1 + TRIM then
+			box(ua, ub, ya, ceil, va, math.min(vb, hv0 - TRIM), color, M.Wood, name)
+			box(ua, ub, ya, ceil, math.max(va, hv1 + TRIM), vb, color, M.Wood, name)
+		else
+			box(ua, ub, ya, ceil, va, vb, color, M.Wood, name)
+		end
+	end
+	local RIM = 0.14
+	local rimWood = dark(LUMBER, 0.14)
+	local n = math.max(2, math.floor((v1 - v0) / 2.9 + 0.5))
+	local gap = (v1 - v0) / n
+	for i = 1, n do
+		local v = v0 + gap * (i - 0.5)
+		alongU(v - 0.13, v + 0.13, low, LUMBER, "Joist", u0 + RIM, u1 - RIM)
+	end
+	alongU(v0, v0 + RIM, low, rimWood, "Rim", u0, u1)
+	alongU(v1 - RIM, v1, low, rimWood, "Rim", u0, u1)
+	alongV(u0, u0 + RIM, low, rimWood, "Rim", v0 + RIM, v1 - RIM)
+	alongV(u1 - RIM, u1, low, rimWood, "Rim", v0 + RIM, v1 - RIM)
+	if s then
+		local ua, ub = math.max(u0 + RIM, hu0 - TRIM), math.min(u1 - RIM, hu1 + TRIM)
+		if hv0 - TRIM > v0 + RIM then
+			box(ua, ub, low, ceil, hv0 - TRIM, hv0, rimWood, M.Wood, "Trimmer")
+		end
+		if hv1 + TRIM < v1 - RIM then
+			box(ua, ub, low, ceil, hv1, hv1 + TRIM, rimWood, M.Wood, "Trimmer")
+		end
+		local va, vb = math.max(v0 + RIM, hv0), math.min(v1 - RIM, hv1)
+		if hu0 - TRIM > u0 + RIM then
+			box(hu0 - TRIM, hu0, low, ceil, va, vb, rimWood, M.Wood, "Trimmer")
+		end
+		if hu1 + TRIM < u1 - RIM then
+			box(hu1, hu1 + TRIM, low, ceil, va, vb, rimWood, M.Wood, "Trimmer")
+		end
+	end
+
+	-- The duct: across the joists, 3.6 off the inner wall on its roomier side, clear of the hole.
+	local pu = (u0 + u1) / 2 - 3.6
+	local toward = 1
+	local bearing = o.walls[1]
+	if bearing then
+		pu = if alongX then bearing.a.X else bearing.a.Y
+		toward = if u1 - pu >= pu - u0 then 1 else -1
+	end
+	local du = pu + toward * 3.6
+	local da, db = v0 + 3, v1 - 3
+	if s and du + 0.8 > hu0 - 0.5 and du - 0.8 < hu1 + 0.5 then
+		if hv0 - v0 > v1 - hv1 then
+			db = hv0 - 0.8
+		else
+			da = hv1 + 0.8
+		end
+	end
+	if db - da > 4 and du - 0.8 > u0 + 2.6 and du + 0.8 < u1 - 2.6 then
+		-- (galvanised sheet, painted on: as Metal it mirrored the dark room and read as a black beam)
+		local sheet = Color3.fromRGB(178, 182, 186)
+		local tin = dark(sheet, 0.14)
+		box(du - 0.8, du + 0.8, low - 0.62, low - 0.02, da, db, sheet, SMOOTH, "Duct")
+		local seams = math.max(2, math.floor((db - da) / 4 + 0.5))
+		for i = 0, seams do
+			local v = da + (db - da) * i / seams
+			box(du - 0.84, du + 0.84, low - 0.66, low, v - 0.05, v + 0.05, tin, SMOOTH, "Seam")
+		end
+		-- (two branches off its far side, each up in a bay between two joists, to a boot at the floor)
+		for _, k in { 0.25, 0.75 } do
+			local bay = v0 + gap * math.floor((da + (db - da) * k - v0) / gap + 0.5)
+			local far = du + toward * 3
+			if far > u0 + 1 and far < u1 - 1 and (not s or bay < hv0 - 1 or bay > hv1 + 1) then
+				rod(m, cfAt(du + toward * 1.9, low - 0.06, bay), 0.5, 2.2, "x", sheet, SMOOTH, "Branch")
+				box(far - 0.3, far + 0.3, low + 0.1, ceil, bay - 0.4, bay + 0.4, tin, SMOOTH, "Boot")
+			end
+		end
+	end
+
+	-- The pipes: along the wall away from the stairs, inside the 0.4 behind a piece's back, to a
+	-- drain stack in the corner further from the stairs.
+	local farV = not s or (hv0 + hv1) / 2 < (v0 + v1) / 2
+	local vw, sv = if farV then v1 else v0, if farV then -1 else 1
+	local farU = not s or (hu0 + hu1) / 2 < (u0 + u1) / 2
+	local uc, su = if farU then u1 else u0, if farU then -1 else 1
+	local pa, pb = if farU then u0 + 0.5 else u0 + 0.9, if farU then u1 - 0.9 else u1 - 0.5
+	rod(m, cfAt((pa + pb) / 2, floor + 6.3, vw + sv * 0.2), 0.22, pb - pa, "x", IRON, M.Metal, "GasPipe")
+	for _, y in { 6.66, 6.92 } do
+		rod(m, cfAt((pa + pb) / 2, floor + y, vw + sv * 0.14), 0.12, pb - pa, "x", COPPER, M.Metal, "WaterPipe")
+	end
+	local clips = math.max(2, math.floor((pb - pa) / 5))
+	for i = 1, clips do
+		local u = pa + (pb - pa) * (i - 0.5) / clips
+		box(
+			u - 0.05,
+			u + 0.05,
+			floor + 6.12,
+			floor + 7.02,
+			vw + sv * 0.02 - 0.02,
+			vw + sv * 0.02 + 0.02,
+			TIN,
+			M.Metal,
+			"Clip"
+		)
+	end
+	local stack = cfAt(uc + su * 0.32, 0, vw + sv * 0.32)
+	rod(m, stack * CFrame.new(0, (floor + ceil) / 2, 0), 0.42, ceil - floor, "y", IRON, M.Metal, "Stack")
+	for _, y in { 2.6, 5.5 } do
+		rod(m, stack * CFrame.new(0, floor + y, 0), 0.54, 0.14, "y", dark(IRON, 0.2), M.Metal, "Hub")
+	end
+	local out = cfAt(uc + su * 0.58, floor + 1.2, vw + sv * 0.32)
+	rod(m, out, 0.36, 0.32, "x", IRON, M.Metal, "Cleanout")
+	deco(
+		m,
+		Vector3.new(0.08, 0.2, 0.2),
+		cfAt(uc + su * 0.78, floor + 1.2, vw + sv * 0.32),
+		TIN,
+		M.Metal,
+		{ Name = "Plug" }
+	)
+
+	-- The inner wall's openings: a timber post each side and a header over them, on the wall's
+	-- own ends (nothing stands within 0.5 of an opening).
+	local timber = dark(LUMBER, 0.24)
+	for _, wd in o.walls do
+		local alongZ = math.abs(wd.a.X - wd.b.X) < 0.01
+		local line = if alongZ then wd.a.X else wd.a.Y
+		for _, op in wd.ops or {} do
+			if op.kind == "arch" then
+				local half = (op.w or 4) / 2
+				local function piece(a0: number, a1: number, y0: number, y1: number, name: string)
+					local size = if alongZ
+						then Vector3.new(0.62, y1 - y0, a1 - a0)
+						else Vector3.new(a1 - a0, y1 - y0, 0.62)
+					local mid = (a0 + a1) / 2
+					local at3 = if alongZ
+						then Vector3.new(line, (y0 + y1) / 2, mid)
+						else Vector3.new(mid, (y0 + y1) / 2, line)
+					deco(m, size, frame * CFrame.new(at3), timber, M.Wood, { Name = name })
+				end
+				piece(op.c - half - 0.4, op.c - half, floor, low - 0.42, "Post")
+				piece(op.c + half, op.c + half + 0.4, floor, low - 0.42, "Post")
+				piece(op.c - half - 0.4, op.c + half + 0.4, low - 0.42, low, "Header")
+			end
+		end
+	end
+
+	-- The panel and the floor drain, by the stairs.
+	if not s then
+		return
+	end
+	local axisX = (s.axis or "x") == "x"
+	local lo, hi = if axisX then s.x0 else s.z0, if axisX then s.x1 else s.z1
+	local l0, l1 = if axisX then s.z0 else s.x0, if axisX then s.z1 else s.x1
+	local w0, w1 = if axisX then o.z0 else o.x0, if axisX then o.z1 else o.x1
+	local foot, head = if s.dir > 0 then lo else hi, if s.dir > 0 then hi else lo
+	-- (a place in the house's frame: `a` along the flight, `l` across it)
+	local function spot(a: number, y: number, l: number): Vector3
+		return if axisX then Vector3.new(a, y, l) else Vector3.new(l, y, a)
+	end
+	local clear = foot - s.dir * 1.9
+	local drain = frame * CFrame.new(spot(clear, floor, (l0 + l1) / 2))
+	rod(m, drain * CFrame.new(0, 0.02, 0), 1.0, 0.04, "y", IRON, M.Metal, "Drain")
+	rod(m, drain * CFrame.new(0, 0.03, 0), 0.76, 0.04, "y", dark(IRON, 0.35), M.Metal, "Grate")
+	for _, x in { -0.2, 0, 0.2 } do
+		trim(m, drain, x, 0.055, 0, 0.07, 0.01, 0.56, Color3.fromRGB(18, 18, 18), SMOOTH, "Slot")
+	end
+	-- (the mounting plane, and which way is out from it, across the flight)
+	local a, l, side
+	if l0 - w0 < 0.6 then
+		a, l, side = clear, w0, 1
+	elseif w1 - l1 < 0.6 then
+		a, l, side = clear, w1, -1
+	else
+		side = if w1 - l1 >= l0 - w0 then 1 else -1
+		a, l = head - s.dir * 1.0, if side > 0 then l1 + 0.09 else l0 - 0.09
+	end
+	local nx, nz = if axisX then 0 else side, if axisX then side else 0
+	-- (the panel's own frame: on the plane at the floor, its front -Z out into the room)
+	local pc = frame * CFrame.new(spot(a, floor, l)) * CFrame.Angles(0, math.atan2(-nx, -nz), 0)
+	local grey = Color3.fromRGB(112, 118, 122)
+	trim(m, pc, 0, 4.3, -0.15, 1.5, 2.2, 0.3, grey, M.Metal, "Panel")
+	trim(m, pc, 0, 4.3, -0.32, 1.3, 2.0, 0.04, pale(grey, 0.14), M.Metal, "PanelDoor")
+	trim(m, pc, 0.52, 4.3, -0.355, 0.07, 0.32, 0.04, IRON, M.Metal, "Latch")
+	trim(m, pc, -0.3, 5.0, -0.345, 0.46, 0.3, 0.012, Color3.fromRGB(214, 180, 60), SMOOTH, "Label")
+	for _, x in { -0.4, 0.1 } do
+		rod(
+			m,
+			pc * CFrame.new(x, (5.4 + ceil - floor) / 2, -0.13),
+			0.14,
+			ceil - floor - 5.4,
+			"y",
+			TIN,
+			M.Metal,
+			"Conduit"
+		)
+	end
+	rod(m, pc * CFrame.new(-0.5, 1.7, -0.13), 0.2, 3.0, "y", TIN, M.Metal, "Conduit")
+	trim(m, pc, 1.3, 4.7, -0.1, 0.5, 0.5, 0.2, grey, M.Metal, "Box")
+	rod(m, pc * CFrame.new(0.9, 4.7, -0.1), 0.1, 0.34, "x", TIN, M.Metal, "Conduit")
+end
+
+-- A garage's door, rolled up over its doorway (in place of the plain slab that hung there). `cf`
+-- is the doorway's middle on the garage's floor, on the line of the front wall's inside face, +Z
+-- into the garage; `w` the doorway's width between the side walls, `head` the height of the
+-- doorway's head and `ceil` of the ceiling. A curtain of steel slats hangs 1.4 below the head as
+-- the slab did, on a bottom bar with its seal, a lift handle and two slide bolts; over it the
+-- roll in its hood between two end plates; down each side a guide; a hand chain. False (and
+-- nothing built) when "garagedoor" is kept old.
+function PropLooks.garageDoor(parent: Instance, cf: CFrame, w: number, head: number, ceil: number): boolean
+	if not Looks.prop("garagedoor") then
+		return false
+	end
+	local steel = Color3.fromRGB(190, 186, 176)
+	local dim = dark(steel, 0.3)
+	local wide = w - 0.5
+	local z = 0.4 -- (the curtain's line: where the slab hung)
+	local y0 = head - 1.4
+	for i = 1, 4 do
+		local y = y0 + 0.18 + 0.305 * (i - 0.5)
+		local slat = if i % 2 == 0 then steel else dark(steel, 0.08)
+		trim(parent, cf, 0, y, z + (if i % 2 == 0 then 0.03 else -0.03), wide, 0.3, 0.12, slat, M.Metal, "Slat")
+	end
+	trim(parent, cf, 0, y0 + 0.09, z, wide, 0.18, 0.3, dim, M.Metal, "BottomBar")
+	trim(parent, cf, 0, y0 - 0.03, z, wide, 0.06, 0.2, Color3.fromRGB(28, 28, 30), SMOOTH, "Seal")
+	trim(parent, cf, 0, y0 + 0.12, z + 0.2, 0.9, 0.1, 0.12, IRON, M.Metal, "Handle")
+	for _, side in { -1, 1 } do
+		trim(parent, cf, side * (wide / 2 - 0.9), y0 + 0.36, z + 0.1, 0.9, 0.08, 0.08, IRON, M.Metal, "Bolt")
+		trim(parent, cf, side * (wide / 2 + 0.08), head / 2, z, 0.26, head, 0.36, dim, M.Metal, "Guide")
+		trim(
+			parent,
+			cf,
+			side * (wide / 2 + 0.06),
+			(head + ceil) / 2,
+			z + 0.25,
+			0.1,
+			ceil - head - 0.06,
+			1.3,
+			dim,
+			M.Metal,
+			"EndPlate"
+		)
+	end
+	local roll = ceil - head - 0.14
+	rod(parent, cf * CFrame.new(0, (head + ceil) / 2, z + 0.25), roll, wide, "x", dark(steel, 0.12), M.Metal, "Roll")
+	local cx = wide / 2 - 0.7
+	trim(parent, cf, cx, (head + ceil) / 2, z + 0.25 + roll / 2 + 0.12, 0.5, 0.5, 0.24, dim, M.Metal, "ChainBox")
+	for _, x in { cx - 0.14, cx + 0.14 } do
+		rod(
+			parent,
+			cf * CFrame.new(x, (head + ceil) / 2 - 2.2, z + 0.25 + roll / 2 + 0.12),
+			0.04,
+			4.0,
+			"y",
+			TIN,
+			M.Metal,
+			"Chain"
+		)
+	end
+	return true
 end
 
 -- The stairs ---------------------------------------------------------------------------------------------------

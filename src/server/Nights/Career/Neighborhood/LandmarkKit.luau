@@ -21,6 +21,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Furniture = require(script.Parent.Furniture)
+local PropLooks = require(script.Parent.PropLooks)
 local SafeLook = require(script.Parent.Parent.SafeLook)
 local Search = require(script.Parent.Parent.Parent.Parent.Search)
 local RoomLights = require(script.Parent.Parent.RoomLights)
@@ -1323,13 +1324,18 @@ function Kit.ceiling(
 	end
 	local size = o.panel or Vector3.new(3.6, 0.15, 1.6)
 	local color = o.color or Color3.fromRGB(255, 220, 182)
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "lights": a tray round a panel; round a block, the
+	-- mansion's, a chandelier, and the block itself a globe. PropLooks'.)
+	local at = Kit.cf(b, x, yCeil - size.Y / 2 - 0.02, z, o.yaw)
+	local globe = PropLooks.chandelier(parent, at, size, on)
+	PropLooks.troffer(parent, at, size)
 	local fixture = deco(
 		parent,
-		size,
-		Kit.cf(b, x, yCeil - size.Y / 2 - 0.02, z, o.yaw),
+		globe or size,
+		at,
 		if on then color else Color3.fromRGB(150, 146, 136),
 		if on then M.Neon else M.SmoothPlastic,
-		{ Name = "Fixture" }
+		{ Name = "Fixture", Shape = if globe then Enum.PartType.Ball else nil }
 	)
 	if not on then
 		return nil

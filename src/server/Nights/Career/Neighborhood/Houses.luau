@@ -939,7 +939,13 @@ local function buildWall(ctx: Ctx, wd: WallDef)
 	local h = wallH(t, wd.floor)
 	local outward = if line > 0 then 1 else -1
 	local siding, sideMat = ctx.spec.siding, ctx.spec.sidingMaterial or M.WoodPlanks
-	local paint = if wd.floor == 0 then Color3.fromRGB(150, 148, 140) else ctx.spec.paint
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "basement": a basement's inner wall is painted block,
+	-- not a smooth grey sheet)
+	local block = wd.floor == 0 and PropLooks.on("basement")
+	local paint = if block
+		then Color3.fromRGB(176, 172, 162)
+		elseif wd.floor == 0 then Color3.fromRGB(150, 148, 140)
+		else ctx.spec.paint
 	local ops = table.clone(wd.ops)
 	table.sort(ops, function(a, b)
 		return a.c < b.c
@@ -972,7 +978,19 @@ local function buildWall(ctx: Ctx, wd: WallDef)
 				wallPiece(ctx, alongX, line, o, IN_T, i0, i1, y0 + ya, y0 + yb, paint, M.SmoothPlastic)
 			end
 		elseif under then
-			wallPiece(ctx, alongX, line, 0, INT_T, a0, a1, y0 + ya, y0 + yb, paint, M.SmoothPlastic)
+			wallPiece(
+				ctx,
+				alongX,
+				line,
+				0,
+				INT_T,
+				a0,
+				a1,
+				y0 + ya,
+				y0 + yb,
+				paint,
+				if block then M.Brick else M.SmoothPlastic
+			)
 		end
 	end
 	-- Horizontal bands split at every opening's sill and head: within a band, the wall is the
@@ -1330,18 +1348,30 @@ local function insideBox(ctx: Ctx, cf: CFrame, size: Vector3, floor: number)
 	table.insert(ctx.house.inside, p)
 end
 
-local function ceilingLight(ctx: Ctx, x: number, y: number, z: number, range: number, on: boolean)
+-- (`kind`, `turn`: Shared.CareerLooks' NEW_HOUSE_PROPS, "lights": the fitting PropLooks builds
+-- in place of the bare disc, a room's bowl unless it says a basement's "bulb" or a garage's "shop".)
+local function ceilingLight(
+	ctx: Ctx,
+	x: number,
+	y: number,
+	z: number,
+	range: number,
+	on: boolean,
+	kind: string?,
+	turn: boolean?
+)
 	if RoomLights.wired(ctx.rl) then
 		on = true -- (every fixture is built whole: whether it's lit is its room's switch, RoomLights')
 	end
-	local fixture = deco(
-		ctx.shell,
-		Vector3.new(0.25, 1.8, 1.8),
-		ctx.frame * CFrame.new(x, y - 0.14, z) * CFrame.Angles(0, 0, math.rad(90)),
-		if on then Color3.fromRGB(255, 232, 200) else Color3.fromRGB(150, 146, 136),
-		if on then M.Neon else M.SmoothPlastic,
-		{ Name = "Fixture", Shape = Enum.PartType.Cylinder }
-	)
+	local fixture = PropLooks.fitting(ctx.shell, ctx.frame * CFrame.new(x, y, z), kind or "room", on, turn)
+		or deco(
+			ctx.shell,
+			Vector3.new(0.25, 1.8, 1.8),
+			ctx.frame * CFrame.new(x, y - 0.14, z) * CFrame.Angles(0, 0, math.rad(90)),
+			if on then Color3.fromRGB(255, 232, 200) else Color3.fromRGB(150, 146, 136),
+			if on then M.Neon else M.SmoothPlastic,
+			{ Name = "Fixture", Shape = Enum.PartType.Cylinder }
+		)
 	if on then
 		local warm = if ctx.spec.rundown then Color3.fromRGB(255, 220, 160) else Color3.fromRGB(255, 214, 172)
 		Parts.pointLight(fixture, range, if ctx.spec.rundown then 0.9 else 1.15, warm, true)
@@ -1611,7 +1641,17 @@ local function garage(ctx: Ctx)
 			Color3.fromRGB(190, 186, 176),
 			M.Metal
 		)
-	else
+	elseif
+		-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "garagedoor": slats on a bottom bar under the roll in
+		-- its hood, guides and a hand chain, PropLooks'. Else the plain slab.)
+		not PropLooks.garageDoor(
+			ctx.shell,
+			frame * CFrame.new(cx, gy + 0.2, gz0 + 0.3),
+			gw - 0.6,
+			h - GARAGE_HEAD - 0.2,
+			h - 0.5
+		)
+	then
 		deco(
 			ctx.shell,
 			Vector3.new(gw - 1.6, 1.4, 0.3),
@@ -1633,7 +1673,7 @@ local function garage(ctx: Ctx)
 		end
 	end
 	insideBox(ctx, frame * CFrame.new(cx, gy + h / 2, cz), Vector3.new(gw - 0.6, h - 0.4, gd - 0.6), 0)
-	ceilingLight(ctx, cx, gy + h - 0.3, cz, if GARAGE_BIG then 26 else 20, on) -- (26: the room's bigger)
+	ceilingLight(ctx, cx, gy + h - 0.3, cz, if GARAGE_BIG then 26 else 20, on, "shop") -- (26: the room's bigger)
 	local room: Furniture.Room =
 		{ name = "garage", kind = "garage", x0 = gx0, x1 = gx1, z0 = gz0, z1 = gz1, y = gy + 0.2, floor = 0 }
 	local openings = {
@@ -1712,6 +1752,19 @@ local function basementShell(ctx: Ctx)
 		buildWall(ctx, wd)
 	end
 	flight(ctx, t.down :: Flight, BASE_Y, 0, 9, Parts.jitter(ctx.rng, C.Wood, 0.15))
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "basement": joists, a duct, pipes, the panel, a floor
+	-- drain, posts at the inner wall's openings. PropLooks'; none of it collides, and a blast
+	-- leaves it where it is, as it does the rest of a basement: its model's tag.)
+	PropLooks.basement(ctx.shell, frame, {
+		x0 = inner.x0,
+		x1 = inner.x1,
+		z0 = inner.z0,
+		z1 = inner.z1,
+		floor = BASE_Y,
+		ceil = -0.2,
+		walls = b.walls,
+		down = t.down,
+	})
 	insideBox(
 		ctx,
 		frame * CFrame.new(cx, (BASE_Y - 0.4) / 2, cz),
@@ -2187,6 +2240,10 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 			local span = (r.x1 - r.x0) / 4
 			ceilingLight(ctx, lx - span, ceil, lz, 24, true)
 			ceilingLight(ctx, lx + span, ceil, lz, 24, true)
+		elseif r.floor == 0 and t.basement then
+			-- (a basement's: a bare bulb on a board across the joists, under them)
+			local drop, alongX = PropLooks.joists(t.basement.walls, t.basement.rect)
+			ceilingLight(ctx, lx, ceil - drop, lz, range, ctx.lit[i], "bulb", alongX)
 		else
 			ceilingLight(ctx, lx, ceil, lz, range, ctx.lit[i])
 		end
@@ -2251,6 +2308,8 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 			{ Name = "PartyGlow", Shape = Enum.PartType.Ball }
 		)
 		Parts.pointLight(glow, 26, 0.7, Color3.fromRGB(150, 96, 230), false)
+		-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "lights": it hangs in a mirror ball, PropLooks')
+		PropLooks.mirrorBall(ctx.shell, glow.CFrame, (if pd.floor == t.floors then top - 0.4 else 10.0) - 7.5)
 	end
 
 	-- Loot spots kept: every room keeps at least one; up to lootCap in all; `big` keeps the lot.
