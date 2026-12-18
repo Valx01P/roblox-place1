@@ -14,6 +14,7 @@
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
+local RoomLooks = require(script.Parent.RoomLooks)
 local OutLooks = require(script.Parent.OutLooks)
 local RoomLights = require(script.Parent.Parent.RoomLights)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
@@ -243,16 +244,16 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		-- ground floor a wall under the flight.
 		if k < FLOORS - 1 then
 			Kit.stairs(b, shell, hole, y, floorY(k + 1), "+z", STEPS, stairColor, M.Concrete)
-			Parts.beam(
-				shell,
-				Kit.pos(b, SX0 + 0.2, y + 3.2, SZ0),
-				Kit.pos(b, SX0 + 0.2, floorY(k + 1) + 3.2, SZ1),
-				0.25,
-				0.25,
-				C.DarkWood,
-				M.Wood,
-				{ Name = "Handrail", CanCollide = false, CastShadow = false }
-			)
+			-- ("roundhandrail": the rail is round. RoomLooks'; kept old, a square stick.)
+			local railFrom = Kit.pos(b, SX0 + 0.2, y + 3.2, SZ0)
+			local railTo = Kit.pos(b, SX0 + 0.2, floorY(k + 1) + 3.2, SZ1)
+			if not RoomLooks.handrail(shell, railFrom, railTo, 0.25, C.DarkWood) then
+				Parts.beam(shell, railFrom, railTo, 0.25, 0.25, C.DarkWood, M.Wood, {
+					Name = "Handrail",
+					CanCollide = false,
+					CastShadow = false,
+				})
+			end
 			-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "railbrackets": the rail hangs on brackets off
 			-- the wall. LandmarkLooks'.)
 			LandmarkLooks.brackets(
@@ -431,26 +432,38 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- doors are at z -14.1..-9.9. Both moved up the lobby's side walls, past the doors, LZ0..LZ1.)
 	local LZ0, LZ1 = -9.2, -4.4
 	local mx = CORE - IW
-	Kit.box(b, inner, mx - 0.6, mx, FLOOR0 + 2, FLOOR0 + 6.5, LZ0, LZ1, Color3.fromRGB(150, 146, 120), M.Metal, {
-		Name = "Mailboxes",
-	})
-	for i = 1, 3 do
-		Kit.dbox(
-			b,
-			inner,
-			mx - 0.64,
-			mx - 0.6,
-			FLOOR0 + 2 + i * 1.12,
-			FLOOR0 + 2.06 + i * 1.12,
-			LZ0 + 0.1,
-			LZ1 - 0.1,
-			C.Black,
-			M.Metal
-		)
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "mailboxwall": the same block is a bank of twenty
+	-- boxes, each with its door, lock, blank card and slot, in a frame. Neighborhood/RoomLooks'.
+	-- Kept old: a block with three lines across it.)
+	local boxesAt = Kit.cf(b, mx - 0.6, FLOOR0 + 4.25, (LZ0 + LZ1) / 2, -math.pi / 2)
+	local boxes = Color3.fromRGB(150, 146, 120)
+	if not RoomLooks.mailboxes(inner, boxesAt, LZ1 - LZ0, 4.5, 0.6, 4, 5, boxes) then
+		Kit.box(b, inner, mx - 0.6, mx, FLOOR0 + 2, FLOOR0 + 6.5, LZ0, LZ1, boxes, M.Metal, {
+			Name = "Mailboxes",
+		})
+		for i = 1, 3 do
+			Kit.dbox(
+				b,
+				inner,
+				mx - 0.64,
+				mx - 0.6,
+				FLOOR0 + 2 + i * 1.12,
+				FLOOR0 + 2.06 + i * 1.12,
+				LZ0 + 0.1,
+				LZ1 - 0.1,
+				C.Black,
+				M.Metal
+			)
+		end
 	end
 	-- (The bench: shorter and shallower than it was, 1.4 deep, so the way to the stairs behind it
 	-- stays wide.)
-	Kit.box(b, inner, -6.6, -5.2, FLOOR0, FLOOR0 + 1.6, LZ0, LZ1 - 1.2, C.DarkWood, M.Wood, { Name = "Bench" })
+	-- ("lobbybench": four planks on two leg frames, a stretcher between, where the block stood and
+	-- as high. RoomLooks'; kept old, a block.)
+	local benchAt = Kit.cf(b, -5.9, FLOOR0, (LZ0 + LZ1 - 1.2) / 2, -math.pi / 2)
+	if not RoomLooks.bench(inner, benchAt, LZ1 - 1.2 - LZ0, 1.4, 1.6, C.DarkWood) then
+		Kit.box(b, inner, -6.6, -5.2, FLOOR0, FLOOR0 + 1.6, LZ0, LZ1 - 1.2, C.DarkWood, M.Wood, { Name = "Bench" })
+	end
 	Kit.room(b, "lobby", 0, { Kit.cf(b, -5.9, FLOOR0 + 1.6, (LZ0 + LZ1 - 1.2) / 2, -math.pi / 2) })
 
 	-- Outside light: two lamp posts by the walk, two floods washing the front, a wall pack

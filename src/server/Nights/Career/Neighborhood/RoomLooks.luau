@@ -2,7 +2,7 @@
 -- The last plain pieces indoors (2026-12-18, the props' third pass). The owner: "just props /
 -- decor / furniture outside or inside these buildings, we dont want just simple 3d shapes
 -- everywhere of cylinders, spheres or squares". Here: the abandoned house's rooms and cellar,
--- the police station's small pieces indoors and its windsock.
+-- the police station's small pieces indoors and its windsock, the apartments' lobby.
 --
 -- THE SWITCH is Shared.CareerLooks' NEW_HOUSE_PROPS; each piece here has an id of its own in its
 -- OLD_PROPS, and a piece kept old is the boxes its own file lays (every function here answers
@@ -1556,6 +1556,116 @@ function RoomLooks.windsock(parent: Instance, from: Vector3, dir: Vector3, strip
 		tube(m, from - dir * 0.1, rim, 0.04, steel, M.Metal, "Stay")
 	end
 	ball(m, CFrame.new(from - dir * 0.1), 0.26, steel, M.Metal, "Swivel")
+	return true
+end
+
+-- The apartments' lobby --------------------------------------------------------------------------------
+
+-- "lobbybench": the lobby's bench, on the old block. `cf`: the middle of its foot, its back
+-- (the wall) at +Z; `len` long, `deep`, its seat `h` up. Five planks (what lies on it lies on
+-- them, as high as the block's top was; the middle one is under the middle of the seat, where
+-- the lobby's loot spot is) on two leg frames with a stretcher between, a rail along each long
+-- side. Kept old: a block.
+function RoomLooks.bench(parent: Instance, cf: CFrame, len: number, deep: number, h: number, wood: Color3): boolean
+	if not Looks.prop("lobbybench") then
+		return false
+	end
+	local m = piece("Bench", parent)
+	local frame = dark(wood, 0.3)
+	local gap = 0.05
+	local pw = (deep - 4 * gap) / 5
+	for i = 0, 4 do
+		local z = -deep / 2 + pw / 2 + i * (pw + gap)
+		local plank =
+			solid(m, cf, 0, h - 0.07, z, len, 0.14, pw, if i % 2 == 0 then wood else pale(wood, 0.06), M.Wood, "Bench")
+		if i == 2 then
+			m.PrimaryPart = plank
+		end
+	end
+	for _, s in { -1, 1 } do
+		local x = s * (len / 2 - 0.3)
+		for _, z in { -deep / 2 + 0.14, deep / 2 - 0.14 } do
+			solid(m, cf, x, (h - 0.14) / 2, z, 0.18, h - 0.14, 0.18, frame, M.Wood, "Leg")
+		end
+		trim(m, cf, x, h - 0.24, 0, 0.14, 0.2, deep - 0.46, frame, M.Wood, "Apron")
+		trim(m, cf, x, 0.34, 0, 0.12, 0.14, deep - 0.46, frame, M.Wood, "Foot")
+	end
+	trim(m, cf, 0, 0.34, 0, len - 0.72, 0.12, 0.14, frame, M.Wood, "Stretcher")
+	for _, z in { -deep / 2 + 0.14, deep / 2 - 0.14 } do
+		trim(m, cf, 0, h - 0.24, z, len - 0.78, 0.2, 0.1, frame, M.Wood, "Apron")
+	end
+	return true
+end
+
+-- "mailboxwall": the lobby's bank of mailboxes, on the old block (which is its body, as it
+-- was). `cf`: the middle of its face, +Z out into the lobby; `w` wide, `h` high. A frame round
+-- its face, and `rows` by `cols` doors: each a plate with a lock, a card holder (blank) and a
+-- slot under it. Kept old: a block with three lines across it.
+function RoomLooks.mailboxes(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	h: number,
+	t: number,
+	rows: number,
+	cols: number,
+	color: Color3
+): boolean
+	if not Looks.prop("mailboxwall") then
+		return false
+	end
+	local m = piece("Mailboxes", parent)
+	m.PrimaryPart = solid(m, cf, 0, 0, -t / 2, w, h, t, color, M.Metal, "Mailboxes")
+	local edge = dark(color, 0.35)
+	for _, s in { -1, 1 } do
+		trim(m, cf, 0, s * (h / 2 - 0.06), 0.02, w, 0.12, 0.04, edge, M.Metal, "Frame")
+		trim(m, cf, s * (w / 2 - 0.06), 0, 0.02, 0.12, h - 0.24, 0.04, edge, M.Metal, "Frame")
+	end
+	local cw, rh = (w - 0.24) / cols, (h - 0.24) / rows
+	local door = pale(color, 0.12)
+	for r = 0, rows - 1 do
+		for c = 0, cols - 1 do
+			local x = -w / 2 + 0.12 + cw * (c + 0.5)
+			local y = -h / 2 + 0.12 + rh * (r + 0.5)
+			trim(m, cf, x, y, 0.015, cw - 0.08, rh - 0.08, 0.03, door, M.Metal, "BoxDoor")
+			rod(
+				m,
+				at(cf, x + cw / 2 - 0.2, y, 0.035),
+				0.12,
+				0.02,
+				"z",
+				Color3.fromRGB(196, 190, 170),
+				M.Metal,
+				"BoxLock"
+			)
+			trim(
+				m,
+				cf,
+				x - 0.08,
+				y + rh / 2 - 0.26,
+				0.033,
+				cw - 0.5,
+				0.16,
+				0.012,
+				Color3.fromRGB(222, 220, 210),
+				SMOOTH,
+				"Card"
+			)
+			trim(m, cf, x - 0.08, y - rh / 2 + 0.2, 0.032, cw - 0.4, 0.05, 0.01, SOOT, SMOOTH, "Slot")
+		end
+	end
+	return true
+end
+
+-- "roundhandrail": a stair's handrail from a to b, `d` thick: round, loose on its brackets as
+-- the square one was (it stops nothing; a look meets it).
+function RoomLooks.handrail(parent: Instance, a: Vector3, b: Vector3, d: number, color: Color3): boolean
+	if not Looks.prop("roundhandrail") then
+		return false
+	end
+	local p = tube(parent, a, b, d, color, M.Wood, "Handrail")
+	p.CanQuery = true
+	p.CanTouch = true
 	return true
 end
 

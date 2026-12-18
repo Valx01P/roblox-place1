@@ -164,7 +164,10 @@ end
 --       tube), "windsock" (the roof's: a hoop on stays and a tapering sock; kept old, four
 --       drums);
 --       the party house's "mirrorball" (PropLooks': the ball is tiled, under a motor with its
---       plate, gearbox and spindle; kept old, a bare ball on a stick under a drum)
+--       plate, gearbox and spindle; kept old, a bare ball on a stick under a drum);
+--       the apartments' lobby's: "lobbybench" (planks on two leg frames; kept old, a block),
+--       "mailboxwall" (a bank of twenty boxes with doors, locks and slots; kept old, a block
+--       with three lines) and the stairs' "roundhandrail"
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the
