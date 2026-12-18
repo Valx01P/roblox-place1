@@ -71,6 +71,19 @@ local BRAWL_GIANT_LASER = true
 -- Hit.BrawlGiant once off whoever's in it.
 local GIANT_SUSTAINED = true
 
+-- 2026-12-18, the owner: "the 2 second chargable big caster ... we cant charge it up easily, ensure
+-- we can charge it while moving, as we just need to hold the click, same for the other hold and
+-- click charge weapon". A charge was kept by the held button's clicks reaching the server no more
+-- than the row's Lose apart (0.4 s here, half a second the plasma bomb's): one hitch that long of
+-- a frame or of the network and all of it was gone, however still the finger. `true`: the button
+-- holds the charge. Its client says the moment the button comes up ("Drive" { career =
+-- "BrawlGiant", up = true }; the plasma bomb's { career = "Weird", up = true }) and the charge is
+-- lost then, as it always was; with no such word it stands through a silence of the row's
+-- Silence seconds (a client that's gone quiet, and nothing else). The one switch for both charge
+-- weapons: Shared.CareerBrawlWeird takes it from here. `false`: as it was, lost Lose seconds
+-- after the last click.
+local CHARGE_BY_BUTTON = true
+
 -- 2026-12-17, the owner: "i feel like all the weapons we made for the brawl mode should also have
 -- much longer range", and then: "stupid long range, like whole map range". Every one of them
 -- reaches right across the town: its reach is the playable box's own diagonal, corner to corner
@@ -511,7 +524,9 @@ end
 -- The charge: the button held (its clicks, Cooldown apart, each checked by server/Gun.use) for
 -- ChargeUp seconds by the server's clock. Moving and flying go on as ever. Lose seconds with no
 -- click (the button let go, another weapon taken out, the fighter down) and the charge is lost,
--- all of it. Every client draws the charge from one player attribute (GiantCharge below: the
+-- all of it. (CHARGE_BY_BUTTON, the top: the button let go is said by its client and the charge is
+-- lost at once; clicks that stop coming with no such word lose it only after Silence seconds.)
+-- Every client draws the charge from one player attribute (GiantCharge below: the
 -- server's time it began), and the fighter charging has a bar under their crosshair.
 -- The beam: at ChargeUp it goes off by itself, down the aim of that moment. A fixed line from the
 -- eyes for Range studs, or to the ground if it's pointed at it: nothing else stops it. Start studs
@@ -581,6 +596,7 @@ local GIANT_ROW = {
 	Range = 400,
 	ChargeUp = 2, -- seconds the button's held (5 until 2026-12-17: the owner's "2 secs for both to charge")
 	Lose = 0.4,
+	Silence = 1.5, -- CHARGE_BY_BUTTON: seconds with no click at all before a charge nobody let go of is lost
 	Rest = 2,
 	Width = 15,
 	Start = 2,
@@ -944,6 +960,13 @@ return {
 	-- theirs is on (where the server has its far end: every client but its own turns it to that).
 	GiantSustained = BRAWL_AIR_GUNS and BRAWL_GIANT_LASER and GIANT_SUSTAINED,
 	GiantAt = "BrawlGiantAt",
+	-- CHARGE_BY_BUTTON: a charge is held by the button, not by how evenly its clicks come in; how
+	-- long a charging row's charge stands with no click (its Silence with the switch, its Lose
+	-- without: the plasma bomb's row, Shared.CareerBrawlWeird's, asks the same).
+	ChargeByButton = CHARGE_BY_BUTTON,
+	chargeSilence = function(row: any): number
+		return if CHARGE_BY_BUTTON then (row.Silence or row.Lose) else row.Lose
+	end,
 	aimFrame = aimFrame,
 	spiralRadius = spiralRadius,
 	spiralTurns = spiralTurns,

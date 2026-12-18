@@ -1947,8 +1947,22 @@ function step(dt: number)
 			if now >= c.waitUntil then
 				charges[who] = nil
 			end
-		elseif now - c.last > c.row.Hold then
-			-- (The button let go, another gun taken out, or down: the charge is lost.)
+		elseif
+			now - c.last > W.chargeSilence(c.row)
+			or (
+				W.ChargeByButton
+				and typeof(who) == "Instance"
+				and who:IsA("Player")
+				and (
+					Game.Items.equipped(who) ~= c.row.Id
+					or who:GetAttribute("BrawlBackAt") ~= nil
+					or who:GetAttribute("Status") ~= "Alive"
+				)
+			)
+		then
+			-- (The button let go, another gun taken out, or down: the charge is lost. Shared's
+			-- CHARGE_BY_BUTTON: the button let go is its client's own word, onRequest's `up`, and
+			-- what's waited for here is the row's Silence: a client gone quiet.)
 			charges[who] = nil
 			used("plasma charges lost")
 			Net.Event:FireAllClients(EVENT, "chargeEnd", c.id, false, 0)
@@ -2013,6 +2027,17 @@ end
 function Weird.onRequest(player: Player, value: any): boolean?
 	if typeof(value) ~= "table" or value.career ~= W.Request then
 		return nil
+	end
+	if value.up == true then
+		-- (Shared's CHARGE_BY_BUTTON: the button came up on a plasma bomb's charge: it's lost, now.)
+		local c = charges[player]
+		if W.ChargeByButton and c and not c.waitUntil then
+			charges[player] = nil
+			used("plasma charges lost")
+			used("plasma charges let go")
+			Net.Event:FireAllClients(EVENT, "chargeEnd", c.id, false, 0)
+		end
+		return true
 	end
 	if value.pop ~= true or not Game or not brawl() then
 		return true

@@ -2091,7 +2091,15 @@ end
 --   at = Vector3   a point far down its aim. A direction for the server's own line from where it
 --                  has their head, and nothing more (as the super laser's).
 --   stop = true    a fresh press of the button: the beam is off now.
+-- ...and from the client charging one (Shared's CHARGE_BY_BUTTON):
+--   up = true      the button came up: the charge is lost, now.
 local function giantWord(player: Player, value: any): boolean
+	if value.up == true then
+		if BG.ChargeByButton and charges[player] then
+			giantLost(player, "the button's up")
+		end
+		return true
+	end
 	local g = holds[player]
 	if not g or g.own then
 		return true
@@ -2129,7 +2137,7 @@ local function giant(player: Player, row: any, from: Vector3, look: Vector3, as:
 	end
 	local now = os.clock()
 	local c = charges[as]
-	if c and (c.row ~= row or now - c.last > row.Lose) then
+	if c and (c.row ~= row or now - c.last > BG.chargeSilence(row)) then
 		giantLost(as, "no word from the button")
 		c = nil
 	end
@@ -2308,8 +2316,17 @@ function step(dt: number)
 	for key, c in charges do
 		if c.job ~= job or not c.by.Parent then
 			giantLost(key, "its shooter's gone")
-		elseif now - c.last > c.row.Lose then
+		elseif now - c.last > BG.chargeSilence(c.row) then
+			-- (Shared's CHARGE_BY_BUTTON: the row's Silence, a client gone quiet. The button let go
+			-- is its client's own word, giantWord's `up`. Without the switch: the row's Lose.)
 			giantLost(key, "no word from the button")
+		elseif BG.ChargeByButton and typeof(key) == "Instance" and key:IsA("Player") then
+			-- (...so what the clicks stopping used to say is looked for here, as a held beam's is.)
+			if key:GetAttribute("BrawlBackAt") ~= nil or key:GetAttribute("Status") ~= "Alive" then
+				giantLost(key, "its shooter went down")
+			elseif Game.Items.equipped(key) ~= c.row.Id then
+				giantLost(key, "another weapon's out")
+			end
 		end
 	end
 	for i = #giants, 1, -1 do
@@ -2706,7 +2723,7 @@ local function debugNumbers(): { string }
 			table.insert(
 				out,
 				string.format(
-					"%s (%s): the button held %.1fs charges it (lost %.1fs after the last click) · then one beam, "
+					"%s (%s): the button held %.1fs charges it (lost %.1fs after the last click%s) · then one beam, "
 						.. "range %d or to the ground, %.0f studs round its line at the gun to %.0f at %d studs and on · "
 						.. "lasts %.1fs · %.0f on its line to %.0f at its edge, once a beam · %.1fs before the next charge · "
 						.. "wrecks: a blast %d studs round every %d studs of a building (%d pieces each, %d a beam, "
@@ -2715,7 +2732,8 @@ local function debugNumbers(): { string }
 					row.Id,
 					row.Title,
 					row.ChargeUp,
-					row.Lose,
+					BG.chargeSilence(row),
+					if BG.ChargeByButton then ", or as its client says the button's up" else "",
 					row.Range,
 					row.Start,
 					row.Width,
@@ -3476,6 +3494,8 @@ local function debugGiant(player: Player, words: { string }): any
 	return {
 		ChargeUp = row.ChargeUp,
 		Lose = row.Lose,
+		ChargeByButton = BG.ChargeByButton, -- (Shared's: the button holds a charge...)
+		Silence = BG.chargeSilence(row), -- (...and with no word of it, this long without a click loses it)
 		Rest = row.Rest,
 		Range = row.Range,
 		Across = row.Width * 2,

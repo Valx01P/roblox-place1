@@ -311,6 +311,7 @@ local spinConns: { RBXScriptConnection } = {}
 local laserBound = false
 local giantBound = false -- (the giant laser's own render step is bound)
 local giantGui: any = nil -- (...your own bar under the crosshair: { gui, holder, word, fill })
+local giantUpTold: any = nil -- (Shared's CHARGE_BY_BUTTON: the charge, by when it began, whose button the server's been told came up)
 local giantUi: any = nil -- (...and what it's showing once the charge is over: { firedAt, lasts?, total? } or { lostAt })
 local laserSkipAt = -10
 local laserBodies: { BasePart } = {} -- (every body but yours: who a beam can cross)
@@ -2328,6 +2329,15 @@ local function giantBarDraw(s: any, now: number): boolean
 	local share = 0
 	local color = C.Giant
 	if row and k and not k.outAt then
+		-- (Shared's CHARGE_BY_BUTTON: the button holds the charge, so the server's told the moment
+		-- it comes up, once a charge. The clicks themselves may come unevenly: a hitch loses nothing.)
+		if BG.ChargeByButton and giantUpTold ~= k.since then
+			local hotbar = ctx and ctx.Hotbar
+			if not (hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true) then
+				giantUpTold = k.since
+				Net.Request:FireServer("Drive", { career = "BrawlGiant", up = true })
+			end
+		end
 		share = math.clamp((workspace:GetServerTimeNow() - k.since) / row.ChargeUp, 0, 1)
 		text = string.format("CHARGING  %d%%", math.floor(share * 100))
 		color = C.Giant:Lerp(C.GiantCore, share * share)

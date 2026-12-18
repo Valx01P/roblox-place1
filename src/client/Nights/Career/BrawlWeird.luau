@@ -221,6 +221,7 @@ end
 -- off to one side, so nothing of yours is by your eye and your own flash and charge are drawn
 -- whole, as anybody's. False with its switch off.
 local avatar: any = nil
+local hotbar: any = nil -- (UI/Hotbar, from the night's ctx: is the use button down. Shared's CHARGE_BY_BUTTON)
 local function farView(): boolean
 	return avatar ~= nil and avatar.isCinematic ~= nil and avatar.isCinematic() == true
 end
@@ -1600,6 +1601,12 @@ local function meterStep(s: any, now: number): boolean
 	local full, color = 0, C.PlasmaCore
 	local keep = false
 	if c then
+		-- (Shared's CHARGE_BY_BUTTON: the button holds the charge, so the server's told the moment
+		-- it comes up, once a charge. The clicks themselves may come unevenly: a hitch loses nothing.)
+		if W.ChargeByButton and not c.upTold and hotbar and not hotbar.isHeld() then
+			c.upTold = true
+			Net.Request:FireServer("Drive", { career = W.Request, up = true })
+		end
 		full = math.clamp((serverNow - c.when) / c.secs, 0, 1)
 		text = if full >= 1
 			then "PLASMA BOMB  ·  AWAY"
@@ -2947,6 +2954,11 @@ function BrawlWeird.init(ctx: any)
 	inited = true
 	controls = if type(ctx) == "table" then ctx.Controls else nil
 	avatar = if type(ctx) == "table" then ctx.Avatar else nil
+	hotbar = if type(ctx) == "table"
+			and type(ctx.Hotbar) == "table"
+			and type(ctx.Hotbar.isHeld) == "function"
+		then ctx.Hotbar
+		else nil
 	if controls and not (type(controls.isCursorFree) == "function" and type(controls.isMenuOpen) == "function") then
 		controls = nil
 	end

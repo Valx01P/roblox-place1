@@ -1,7 +1,7 @@
 -- ModuleScript → ReplicatedStorage.Shared.CareerBrawlWeird
 -- The town brawl's weird guns: thirteen more weapons that are a fighter's while a brawl is on and
--- nowhere else, beside the five of Shared.CareerBrawlGuns. Requires nothing (Shared.Config
--- requires it).
+-- nowhere else, beside the five of Shared.CareerBrawlGuns. Requires that module alone, for the one
+-- switch the two charge weapons share (CHARGE_BY_BUTTON; Shared.Config requires both).
 --
 -- 2026-12-17, the owner: "and maybe also some guns in brawl mode that are weird, maybe they have
 -- curved shoots that curve towards the enemy, or they can richotchet off the ground, like imagine
@@ -35,7 +35,9 @@
 -- theory", and the thirteenth: "another weapon would be another 5 sec charge and it shoots a giant
 -- plasma bomb into the sky that hoves for a second that explodes and releases dozens of smaller
 -- plasma bombs and explosions middair, basically covering a huge area of the sky for a minute".
---
+
+local BrawlGunsShared = require(script.Parent.CareerBrawlGuns) -- (CHARGE_BY_BUTTON, and what it means for a row)
+
 -- The one switch for all thirteen. `false`: the brawl exactly as it was before them: no rows, no
 -- hotbar squares, nothing lent, no key listed, the server part not listed (Server.Nights.Career's
 -- PARTS) and the client part inert.
@@ -658,8 +660,10 @@ local ROWS: { any } = {
 	},
 	-- THE PLASMA CLUSTER BOMB. The fuse orb's bigger relative, and charged: hold the button Charge
 	-- seconds (the plasma gathers at the muzzle for everyone to see and hear, and the firer's own
-	-- screen counts it down; move as you like; let go for Hold seconds, switch guns or fall and the
-	-- charge is lost) and a giant ball of plasma leaves down the aim by itself. It flies as the
+	-- screen counts it down; move as you like; let go for Lose seconds, switch guns or fall and the
+	-- charge is lost; Shared.CareerBrawlGuns' CHARGE_BY_BUTTON: the button let go is said by its
+	-- client and the charge is lost at once, and clicks that stop coming with no such word lose it
+	-- only after Silence seconds) and a giant ball of plasma leaves down the aim by itself. It flies as the
 	-- fuse orb does (`fuseOut`) to where it hovers: Out studs out, on to beside the first rival its
 	-- aim passes within Near studs of however far off they are, short of anything solid in its
 	-- way, and never lower than Clear studs over the ground under it (it climbs to that: into the
@@ -695,7 +699,11 @@ local ROWS: { any } = {
 		Cooldown = 0.15,
 		Range = ACROSS,
 		Charge = 2, -- seconds the button's held, the owner's (5 until 2026-12-17: "2 secs for both to charge")
-		Hold = 0.5, -- seconds without the button and the charge is lost
+		-- (Lose was `Hold` until 2026-12-18. Shared.Config's holdGap reads a row's Hold as the pace of
+		-- a held button's clicks, so this gun's came half a second apart, the very gap that lost the
+		-- charge: three charges of four were lost with the button never let go.)
+		Lose = 0.5, -- seconds without the button and the charge is lost
+		Silence = 1.5, -- CHARGE_BY_BUTTON: seconds with no click at all before a charge nobody let go of is lost
 		Wait = 15, -- seconds after one leaves before the next charge can begin
 		Out = 420, -- studs: where it hovers with nobody near its aim
 		Near = 150, -- studs: a rival this near its aim and it flies on to beside them
@@ -1087,6 +1095,10 @@ return {
 	-- reloads (UI/Hotbar's R passes with nothing to change), and client Career/Carry's throw on the
 	-- same three is bound over this only while something is carried.
 	Request = "Weird",
+	-- (Shared.CareerBrawlGuns' CHARGE_BY_BUTTON: the plasma bomb's charge is held by the button. Its
+	-- client's word that the button came up is "Drive" { career = Request, up = true }.)
+	ChargeByButton = BrawlGunsShared.ChargeByButton,
+	chargeSilence = BrawlGunsShared.chargeSilence,
 	Pop = {
 		Keys = { Enum.KeyCode.R, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2 },
 	},
