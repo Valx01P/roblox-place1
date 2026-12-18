@@ -8,7 +8,7 @@
 
 local Kit = require(script.Parent.Kit)
 
-local box, ycyl, zcyl, ball = Kit.box, Kit.ycyl, Kit.zcyl, Kit.ball
+local box, ycyl, zcyl, ball, egg = Kit.box, Kit.ycyl, Kit.zcyl, Kit.ball, Kit.egg
 local V = Vector3.new
 local rgb = Color3.fromRGB
 local SMOOTH = Enum.Material.SmoothPlastic
@@ -274,37 +274,83 @@ end
 
 -- The dress ---------------------------------------------------------------------------------------
 -- An evening dress folded in a shop's box, the lid under it: tissue paper, deep red satin, the
--- bodice to the front with its thin straps and a sequinned neckline, a gold clasp at the waist,
--- the skirt in pleats behind it.
+-- strapless bodice to the front with a sequinned neckline, a sash tied in a bow at the waist
+-- with a gold brooch on the knot, the skirt fanning out in pleats behind it, its hem folded
+-- back. About 45 parts.
 builds.Dress = function()
 	local m = Instance.new("Model")
 	local carton = rgb(236, 230, 218)
+	local tissue = rgb(250, 248, 244)
 	local satin = rgb(134, 24, 46)
 	local deep = rgb(104, 18, 36)
+	local fold = rgb(118, 20, 40)
+	local dark = rgb(60, 12, 24)
 	local handle = box(m, 1.2, 0.04, 1.5, 0, 0.02, 0, rgb(26, 26, 30), CARDBOARD)
 	box(m, 1.16, 0.03, 1.46, 0, 0.055, 0, carton, CARDBOARD)
 	for _, s in { -1, 1 } do
 		box(m, 0.025, 0.08, 1.46, s * 0.5675, 0.08, 0, carton, CARDBOARD)
 		box(m, 1.11, 0.08, 0.025, 0, 0.08, s * 0.7175, carton, CARDBOARD)
 	end
-	box(m, 1.08, 0.008, 1.38, 0, 0.074, 0, rgb(250, 248, 244), SMOOTH, { r = V(0, 2, 0) })
+	-- (the tissue: two sheets under the dress, and one turned up against each long side)
+	box(m, 1.08, 0.008, 1.38, 0, 0.074, 0, tissue, SMOOTH, { r = V(0, 2, 0) })
 	box(m, 1.02, 0.008, 1.3, 0, 0.08, 0, rgb(240, 236, 230), SMOOTH, { r = V(0, -3, 0) })
-	-- (the skirt, its pleats, the hem folded back over it)
-	box(m, 0.94, 0.05, 0.84, 0, 0.109, 0.2, satin, SMOOTH, { rf = 0.14 })
-	for i, x in { -0.27, 0.01, 0.28 } do
-		box(m, 0.05, 0.014, 0.82, x, 0.139, 0.2, deep, SMOOTH, { r = V(0, (i - 2) * 3, 0), rf = 0.1 })
-	end
-	box(m, 0.94, 0.03, 0.26, 0, 0.148, 0.49, deep, SMOOTH, { rf = 0.14 })
-	-- (the waist and its clasp, the bodice)
-	box(m, 0.68, 0.06, 0.07, 0, 0.114, -0.22, rgb(60, 12, 24), SMOOTH, { rf = 0.1 })
-	box(m, 0.09, 0.066, 0.076, 0, 0.115, -0.22, GOLD, METAL, { rf = 0.3 })
-	box(m, 0.58, 0.055, 0.36, 0, 0.111, -0.4, satin, SMOOTH, { rf = 0.14 })
-	box(m, 0.58, 0.014, 0.05, 0, 0.142, -0.555, rgb(226, 196, 120), FOIL, { rf = 0.4 })
-	for i = -3, 3 do
-		box(m, 0.022, 0.018, 0.022, i * 0.085, 0.144, -0.555, rgb(255, 244, 214), NEON)
-	end
 	for _, s in { -1, 1 } do
-		box(m, 0.03, 0.012, 0.13, s * 0.23, 0.09, -0.63, satin, SMOOTH, { r = V(0, s * 12, 0), rf = 0.14 })
+		box(m, 0.16, 0.008, 0.9, s * 0.476, 0.106, 0.06 * s, tissue, SMOOTH, { r = V(0, 0, s * 24) })
+	end
+	-- The skirt: seven pleats fanning out from the waist, each a little turned so they catch the
+	-- light one after another, light and dark by turns.
+	for i = -3, 3 do
+		local a = math.rad(i * 7.5)
+		local c = if i % 2 == 0 then satin else fold
+		local y = 0.104 + (3 - math.abs(i)) * 0.005 + i * 0.0007
+		box(
+			m,
+			0.17,
+			0.03,
+			0.8,
+			math.sin(a) * 0.42,
+			y,
+			-0.2 + math.cos(a) * 0.42,
+			c,
+			SMOOTH,
+			{ r = V(0, i * 7.5, if i % 2 == 0 then 3 else -3), rf = 0.14 }
+		)
+	end
+	-- (its hem, too long for the box, folded back over it: the roll of the fold, the turned-back
+	-- length and its scalloped edge)
+	box(m, 0.8, 0.05, 0.05, 0, 0.125, 0.645, deep, SMOOTH, { sh = "Cyl", rf = 0.14 })
+	box(m, 0.8, 0.02, 0.2, 0, 0.142, 0.545, deep, SMOOTH, { rf = 0.14 })
+	for i = 0, 3 do
+		ycyl(m, 0.018, 0.2, -0.3 + i * 0.2, 0.1415, 0.445, deep, SMOOTH, 0.14)
+	end
+	-- (the waist: a dark sash tied in a bow, a gold brooch on its knot, the two ends lying on
+	-- the skirt)
+	box(m, 0.5, 0.05, 0.075, 0, 0.125, -0.21, dark, SMOOTH, { rf = 0.1 })
+	for _, s in { -1, 1 } do
+		egg(m, 0.17, 0.05, 0.1, s * 0.095, 0.15, -0.21, satin, SMOOTH, 0.14)
+		box(m, 0.05, 0.012, 0.2, s * 0.035, 0.151, -0.105, satin, SMOOTH, { r = V(0, s * 14, 0), rf = 0.14 })
+	end
+	ball(m, 0.055, 0, 0.158, -0.21, GOLD, METAL, 0.3)
+	-- (the bodice, wider to the bust: its panel, a gusset down each side, the two shallow curves
+	-- of a strapless neckline, small gold sequins sewn along them)
+	box(m, 0.44, 0.05, 0.3, 0, 0.112, -0.39, satin, SMOOTH, { rf = 0.14 })
+	for _, s in { -1, 1 } do
+		box(m, 0.1, 0.046, 0.3, s * 0.235, 0.11, -0.39, deep, SMOOTH, { r = V(0, -s * 9, 0), rf = 0.14 })
+		ycyl(m, 0.054, 0.3, s * 0.11, 0.114, -0.52, satin, SMOOTH, 0.14)
+		for _, deg in { -25, 5, 35, 62 } do
+			local f = math.rad(deg)
+			ycyl(
+				m,
+				0.008,
+				0.026,
+				s * (0.11 + 0.135 * math.sin(f)),
+				0.146,
+				-0.52 - 0.135 * math.cos(f),
+				rgb(226, 196, 120),
+				FOIL,
+				0.4
+			)
+		end
 	end
 	m.WorldPivot = CFrame.identity
 	return m, handle
