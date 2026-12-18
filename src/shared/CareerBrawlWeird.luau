@@ -875,7 +875,14 @@ end
 --             300 all spinning 16 ms, 500 all spinning 26 ms; the server under 1 ms at any of them).
 local BRAWL_CUBES_MINUTE = true
 local CUBES: { [string]: any } = {
-	BrawlCube = { Minute = 60, Most = 180, MostAll = 300 },
+	BrawlCube = {
+		Minute = 60,
+		Most = 180,
+		MostAll = 300,
+		Description = "Floating green cubes that shine a laser out of every face. Put out as many "
+			.. "as you like: each lasts a minute. Set them spinning and their beams sweep the sky. "
+			.. "Brawl only.",
+	},
 }
 if BRAWL_CUBES_MINUTE then
 	for _, row in ROWS do
