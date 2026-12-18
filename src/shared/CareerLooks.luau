@@ -181,7 +181,14 @@ end
 --       over a boarded skirt, a border board, the step's tread and riser; kept old, a slab);
 --       the park's "gazebo" (an eight-sided roof in two pitches over its three discs, hips,
 --       courses, a fascia and a finial; the posts' plinths and capitals, a frieze of spindles
---       on brackets, balusters under the rail, the floor made eight-sided with a skirt)
+--       on brackets, balusters under the rail, the floor made eight-sided with a skirt);
+--       out of town: "leanto" (what's kept under the farm's: the square bales' flakes, strings
+--       and straw, the open one's fallen flakes, the planks' sawn ends, knots and offcuts, the
+--       tyres' shoulders, lugs and wells), "fieldgate" (an upright, strap hinges, bolts, a
+--       latch and chain, the grass grown up through it), "crossingsign" (a rail crossing
+--       sign's footing, clamps, cap and reflecting strip; its blades are untouched) and
+--       "roadbarrier" (slanted white bands in a steel edge on each board, skids, braces and
+--       two unlit lamps; no letters)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

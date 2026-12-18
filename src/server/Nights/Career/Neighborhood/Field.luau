@@ -416,8 +416,11 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): (Model, { S
 	end
 	-- In it: square bales stacked against the back wall (three, two, one), one pulled out and
 	-- one fallen open on the floor; planks leaning in the far corner; two old tyres.
+	-- (GreenLooks' "leanto" dresses the bales, the planks and the tyres once they're all laid:
+	-- kept here as they're made, the bale fallen open the last of its list.)
+	local bales: { BasePart }, planks: { BasePart }, tyres: { BasePart } = {}, {}, {}
 	local function bale(cf: CFrame): Part
-		return part(
+		local b = part(
 			m,
 			Vector3.new(4.4, 2, 2.3),
 			cf * CFrame.Angles(0, math.rad((rng:NextNumber() - 0.5) * 8), 0),
@@ -425,6 +428,8 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): (Model, { S
 			M.Grass,
 			{ Name = "HayBale" }
 		)
+		table.insert(bales, b)
+		return b
 	end
 	-- (Loot: `x` along a bale from its middle, on its top.)
 	local function onBale(b: Part, x: number)
@@ -451,7 +456,7 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): (Model, { S
 	-- tops came up through the tin, which nobody saw from the ground.)
 	local plank, plankY = if LADDER_CLIMBS then 8 else 9, if LADDER_CLIMBS then 3.8 else 4.3
 	for k = 0, 2 do
-		deco(
+		planks[k + 1] = deco(
 			m,
 			Vector3.new(1, plank + k * 0.4, 0.22),
 			frame
@@ -462,12 +467,20 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): (Model, { S
 			{ Name = "Plank" }
 		)
 	end
-	Parts.disc(m, (frame * CFrame.new(11.4, 0.45, 3.2)).Position, 3.1, 0.9, RUBBER, M.SmoothPlastic, { Name = "Tyre" })
+	tyres[1] = Parts.disc(
+		m,
+		(frame * CFrame.new(11.4, 0.45, 3.2)).Position,
+		3.1,
+		0.9,
+		RUBBER,
+		M.SmoothPlastic,
+		{ Name = "Tyre" }
+	)
 	table.insert(
 		spots,
 		{ room = "lean-to", on = "tyre", cf = CFrame.new(frame * Vector3.new(11.4, 0.9, 3.2)) * facing }
 	)
-	part(
+	tyres[2] = part(
 		m,
 		Vector3.new(0.9, 3.1, 3.1),
 		frame * CFrame.new(12.6, 1.5, 0.2) * CFrame.Angles(0, math.rad(20), math.rad(14)),
@@ -559,6 +572,7 @@ local function leanTo(parent: Instance, frame: CFrame, rng: Random): (Model, { S
 		{ Name = "Bulb", Shape = Enum.PartType.Ball }
 	)
 	Parts.pointLight(bulb, 34, 1.15, C.Warm, false)
+	GreenLooks.leanTo(m, frame, bales, planks, tyres)
 	return m, spots
 end
 
@@ -960,6 +974,9 @@ function Field.build(parent: Instance, ctx: Ctx): (number, number, number, { [st
 			M.Wood,
 			{ Name = "Rail" }
 		)
+		-- (GreenLooks' "fieldgate": an upright, hinges, bolts, a latch and its chain, the grass
+		-- grown up through it. Kept old: the posts, the rails and the brace above.)
+		GreenLooks.fieldGate(ctx.fence, swing, long)
 	end
 
 	-- The power line: in from the road, a drop to the lean-to, then on down the track ---------------

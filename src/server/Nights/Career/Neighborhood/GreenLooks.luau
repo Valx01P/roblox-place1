@@ -2002,4 +2002,382 @@ function GreenLooks.railLine(rl: Instance, ties: { BasePart }, rails: { BasePart
 	end
 end
 
+-- The last plain pieces out there: what's kept under the lean-to, the field's gate, the rail
+-- line's crossing signs and the barrier where the road's closed.
+
+-- (a square bale: the flakes it was pressed in show round it, two strings hold it, straw
+-- stands out of its cut faces, and one that lies on the ground has shed round its foot)
+local function squareBale(look: Instance, bale: BasePart, own: Random, ground: number)
+	local cf, hay, s = bale.CFrame, bale.Color, bale.Size
+	for k = 0, 4 do
+		deco(
+			look,
+			Vector3.new(0.05, s.Y + 0.04, s.Z + 0.04),
+			cf * CFrame.new((k - 2) * s.X * 0.19 + own:NextNumber(-0.1, 0.1), 0, 0),
+			shade(hay, 0.8),
+			bale.Material,
+			{ Name = "Flake" }
+		)
+	end
+	for _, z in { -s.Z * 0.24, s.Z * 0.24 } do
+		deco(look, Vector3.new(s.X + 0.07, s.Y + 0.07, 0.05), cf * CFrame.new(0, 0, z), TWINE, SMOOTH, {
+			Name = "Twine",
+		})
+	end
+	for _, side in { -1, 1 } do
+		for _ = 1, 3 do
+			local long = own:NextNumber(0.5, 0.9)
+			deco(
+				look,
+				Vector3.new(0.06, 0.05, long),
+				cf
+					* CFrame.new(own:NextNumber(-0.45, 0.45) * s.X, own:NextNumber(-0.35, 0.3) * s.Y, side * s.Z / 2)
+					* CFrame.Angles(own:NextNumber(-0.5, 0.5), own:NextNumber(-0.6, 0.6), 0)
+					* CFrame.new(0, 0, side * long * 0.35),
+				jitter(own, shade(hay, 1.12), 0.3),
+				SMOOTH,
+				{ Name = "Straw" }
+			)
+		end
+	end
+	if bale.Position.Y - s.Y / 2 < ground + 0.4 then
+		deco(
+			look,
+			Vector3.new(s.X + 0.7, 0.07, s.Z + 0.8),
+			cf * CFrame.new(0, -s.Y / 2 + 0.035 + own:NextNumber(0, 0.03), 0),
+			shade(hay, 0.86),
+			bale.Material,
+			{ Name = "LooseHay" }
+		)
+	end
+end
+
+-- (an old tyre, round the cylinder it is: its shoulders, the tread and its lugs, and in each
+-- side the bead round the dark of its well)
+local function oldTyre(look: Instance, tyre: BasePart)
+	local cf, thick, dia = tyre.CFrame, tyre.Size.X, tyre.Size.Y
+	local rubber = Color3.fromRGB(34, 34, 36)
+	local function drum(x: number, d: number, long: number, color: Color3, material: Enum.Material, name: string)
+		deco(
+			look,
+			Vector3.new(long, d, d),
+			cf * CFrame.new(x, 0, 0),
+			color,
+			material,
+			{ Name = name, Shape = CYLINDER }
+		)
+	end
+	drum(0, dia - 0.36, thick + 0.1, rubber, M.Rubber, "Shoulder")
+	drum(0, dia + 0.06, thick * 0.55, rubber, M.Rubber, "Tread")
+	for _, side in { -1, 1 } do
+		drum(side * (thick / 2 + 0.058), dia * 0.56, 0.02, Color3.fromRGB(12, 12, 14), SMOOTH, "Well")
+		drum(side * (thick / 2 + 0.052), dia * 0.64, 0.014, shade(rubber, 0.7), M.Rubber, "Bead")
+	end
+	-- (two rows of small blocks, each row's turned its own way and set half a block round from
+	-- the other's: a tread, not a cog's teeth)
+	for k = 0, 23 do
+		local row = if k % 2 == 0 then -1 else 1
+		deco(
+			look,
+			Vector3.new(thick * 0.27, 0.07, 0.2),
+			cf
+				* CFrame.Angles(k * math.pi / 12, 0, 0)
+				* CFrame.new(row * thick * 0.14, dia / 2 + 0.03, 0)
+				* CFrame.Angles(0, row * 0.4, 0),
+			rubber,
+			M.Rubber,
+			{ Name = "Lug" }
+		)
+	end
+end
+
+-- "leanto": what's kept under the farm's lean-to (`m`: the lean-to, `frame`: the ground at its
+-- middle; the builder's square bales, the last of them the one fallen open; its leaning planks;
+-- its two tyres: all of them stay). The bales as squareBale has them, and the open one's flakes
+-- fallen away from its end in a fan onto the hay it shed; each plank's sawn end, two knots, a
+-- split and its nails, and offcuts stacked on the ground beside them; the tyres as oldTyre has
+-- them. Kept old: boxes, boards and two cylinders.
+function GreenLooks.leanTo(m: Model, frame: CFrame, bales: { BasePart }, planks: { BasePart }, tyres: { BasePart })
+	if not Looks.prop("leanto") then
+		return
+	end
+	local own = diceAt(frame.Position)
+	local look = piece("Kept", m)
+	local ground = frame.Position.Y
+	for _, bale in bales do
+		squareBale(look, bale, own, ground)
+	end
+	local open = bales[#bales]
+	if open then
+		local s, hay = open.Size, open.Color
+		for k = 1, 4 do
+			local lean = math.rad(({ 16, 38, 60, 79 })[k] + own:NextNumber(-4, 4))
+			deco(
+				look,
+				Vector3.new(0.42, s.Y, s.Z),
+				open.CFrame
+					* CFrame.new(-s.X / 2 - 0.3 - (k - 1) * 0.64, -s.Y / 2, own:NextNumber(-0.12, 0.12))
+					* CFrame.Angles(0, own:NextNumber(-0.08, 0.08), lean)
+					* CFrame.new(0, s.Y / 2, 0),
+				shade(hay, if k % 2 == 0 then 0.93 else 1.05),
+				open.Material,
+				{ Name = "Flake" }
+			)
+		end
+		deco(
+			look,
+			Vector3.new(3.6, 0.1, s.Z + 1),
+			open.CFrame * CFrame.new(-s.X / 2 - 1.6, -s.Y / 2 + 0.09, 0),
+			shade(hay, 0.9),
+			open.Material,
+			{ Name = "LooseHay" }
+		)
+	end
+	for _, p in planks do
+		local cf, s, wood = p.CFrame, p.Size, p.Color
+		deco(
+			look,
+			Vector3.new(s.X + 0.02, 0.06, s.Z + 0.02),
+			cf * CFrame.new(0, s.Y / 2 + 0.02, 0),
+			shade(CUT, 0.8),
+			M.Wood,
+			{ Name = "EndGrain" }
+		)
+		for _ = 1, 2 do
+			deco(
+				look,
+				Vector3.new(0.02, 0.22, 0.22),
+				cf
+					* CFrame.new(own:NextNumber(-0.3, 0.3) * s.X, own:NextNumber(-0.3, 0.38) * s.Y, s.Z / 2)
+					* CFrame.Angles(0, math.rad(90), 0),
+				shade(wood, 0.55),
+				M.Wood,
+				{ Name = "Knot", Shape = CYLINDER }
+			)
+		end
+		local split = s.Y * own:NextNumber(0.18, 0.32)
+		deco(
+			look,
+			Vector3.new(0.035, split, 0.012),
+			cf * CFrame.new(own:NextNumber(-0.22, 0.22) * s.X, s.Y / 2 - split / 2, s.Z / 2 + 0.002),
+			shade(wood, 0.45),
+			M.Wood,
+			{ Name = "Split" }
+		)
+		for _, x in { -0.3, 0.3 } do
+			deco(
+				look,
+				Vector3.new(0.07, 0.07, 0.03),
+				cf * CFrame.new(x * s.X, s.Y / 2 - 0.4, s.Z / 2 + 0.01),
+				IRON,
+				M.Metal,
+				{
+					Name = "Nail",
+				}
+			)
+		end
+	end
+	local first = planks[1]
+	if first then
+		for k = 1, 3 do
+			deco(
+				look,
+				Vector3.new(own:NextNumber(0.7, 1), 0.2, own:NextNumber(1.6, 2.6)),
+				frame
+					* CFrame.new(
+						12.4 + own:NextNumber(-0.3, 0.3),
+						0.1 + (k - 1) * 0.2,
+						-4.6 + own:NextNumber(-0.3, 0.3)
+					)
+					* CFrame.Angles(0, own:NextNumber(-0.7, 0.7) + (k - 1) * 0.9, 0),
+				jitter(own, first.Color, 0.3),
+				M.WoodPlanks,
+				{ Name = "Offcut" }
+			)
+		end
+	end
+	for _, tyre in tyres do
+		oldTyre(look, tyre)
+	end
+end
+
+-- "fieldgate": the field's gate, left open (`parent`: the folder its posts and rails are in,
+-- which stay: the fence's own parts; `swing`: the ground at its hinge, the gate out along its
+-- +Z, `long` of it). An upright at its middle on the face the brace isn't on, two strap hinges
+-- on their pins, a bolt where each rail meets an upright, a latch and its keeper at the far
+-- end and the chain it was last shut with hung off the stile, and the grass grown up through
+-- it since. Kept old: two posts, four rails and a brace.
+function GreenLooks.fieldGate(parent: Instance, swing: CFrame, long: number)
+	if not Looks.prop("fieldgate") then
+		return
+	end
+	local own = diceAt(swing.Position)
+	local look = piece("GateTrim", parent)
+	local wood = Parts.C.Fence
+	local function fit(size: Vector3, x: number, y: number, z: number, color: Color3, name: string)
+		deco(look, size, swing * CFrame.new(x, y, z), color, M.Metal, { Name = name })
+	end
+	deco(
+		look,
+		Vector3.new(0.16, 2.74, 0.34),
+		swing * CFrame.new(-0.19, 2.5, long / 2 + 0.1),
+		shade(wood, 0.92),
+		M.Wood,
+		{ Name = "Upright" }
+	)
+	for _, y in { 1.3, 3.7 } do
+		fit(Vector3.new(0.05, 0.16, 1.5), -0.135, y, 0.85, IRON, "Strap")
+		deco(
+			look,
+			Vector3.new(0.4, 0.18, 0.18),
+			swing * CFrame.new(0, y, -0.06) * CFrame.Angles(0, 0, math.rad(90)),
+			IRON,
+			M.Metal,
+			{ Name = "Hinge", Shape = CYLINDER }
+		)
+	end
+	for _, y in { 1.3, 2.1, 2.9, 3.7 } do
+		fit(Vector3.new(0.04, 0.09, 0.09), -0.13, y, 0.2, IRON, "Bolt")
+		fit(Vector3.new(0.04, 0.09, 0.09), -0.29, y, long / 2 + 0.1, IRON, "Bolt")
+		fit(Vector3.new(0.04, 0.09, 0.09), -0.13, y, long, IRON, "Bolt")
+	end
+	fit(Vector3.new(0.05, 0.1, 1), -0.135, 3.3, long - 0.2, IRON, "Latch")
+	fit(Vector3.new(0.09, 0.2, 0.06), -0.14, 3.3, long - 0.62, IRON, "Keeper")
+	for k = 0, 6 do
+		deco(
+			look,
+			Vector3.new(0.05, 0.17, 0.1),
+			swing * CFrame.new(0, 4.02 - k * 0.14, long + 0.22) * CFrame.Angles(0, (k % 2) * math.rad(90), 0),
+			Color3.fromRGB(96, 94, 92),
+			M.Metal,
+			{ Name = "Chain" }
+		)
+	end
+	-- (in tufts, as it grows at a fence post's foot: a blade on its own reads as a dropped stick)
+	for _ = 1, 4 do
+		local tuft = swing * Vector3.new(own:NextNumber(-0.2, 0.2), 0, own:NextNumber(1, long - 0.4))
+		for _ = 1, 4 do
+			local a, tall = own:NextNumber(0, 6.28), own:NextNumber(0.6, 1.5)
+			deco(
+				look,
+				Vector3.new(0.05, tall, 0.12),
+				CFrame.new(tuft.X + math.cos(a) * 0.2, swing.Position.Y + tall / 2 - 0.1, tuft.Z + math.sin(a) * 0.2)
+					* CFrame.Angles(0, own:NextNumber(0, 6.28), 0)
+					* CFrame.Angles(own:NextNumber(-0.3, 0.3), 0, own:NextNumber(-0.3, 0.3)),
+				jitter(own, LONG_GRASS, 0.3),
+				SMOOTH,
+				{ Name = "Grass" }
+			)
+		end
+	end
+end
+
+-- "crossingsign": a rail crossing's sign, into its Model (a car knocks it down whole: its
+-- fittings go with it). `front`: the ground under its post, -Z the way its blades face; `top`:
+-- the post's height. The blades are as they were and nothing lies across either face of them:
+-- a footing, a bolted flange and a sleeve at the foot, a clamp round the post over and under
+-- the blades, a cap, and a plain reflecting strip down the post's front and back between two
+-- bands. Kept old: a bare pole.
+function GreenLooks.crossingSign(m: Model, front: CFrame, top: number)
+	if not Looks.prop("crossingsign") then
+		return
+	end
+	m:SetAttribute("PropLook", "build")
+	local function drum(y: number, d: number, tall: number, color: Color3, material: Enum.Material, name: string)
+		deco(
+			m,
+			Vector3.new(tall, d, d),
+			front * CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			color,
+			material,
+			{ Name = name, Shape = CYLINDER }
+		)
+	end
+	drum(0.1, 1, 0.2, FOOTING, M.Concrete, "Footing")
+	drum(0.24, 0.64, 0.08, IRON, M.Metal, "Flange")
+	drum(0.44, 0.46, 0.34, GALV, M.Metal, "Sleeve")
+	for _, x in { -0.2, 0.2 } do
+		for _, z in { -0.2, 0.2 } do
+			deco(m, Vector3.new(0.09, 0.1, 0.09), front * CFrame.new(x, 0.32, z), GALV, M.Metal, { Name = "Bolt" })
+		end
+	end
+	for _, y in { 6.9, 8.7 } do
+		drum(y, 0.46, 0.1, GALV, M.Metal, "Clamp")
+	end
+	drum(top + 0.04, 0.4, 0.08, GALV, M.Metal, "Cap")
+	for _, y in { 2.2, 6.2 } do
+		drum(y, 0.37, 0.07, IRON, M.Metal, "Band")
+	end
+	for _, z in { -0.158, 0.158 } do
+		deco(m, Vector3.new(0.15, 3.9, 0.02), front * CFrame.new(0, 4.2, z), Color3.fromRGB(226, 226, 220), SMOOTH, {
+			Name = "Reflector",
+		})
+	end
+end
+
+-- "roadbarrier": one of the barriers where the road's closed. A holder: the Model its builder
+-- lays its board and two legs into (they stay what they were: all of it stops a car), or nil
+-- when kept old (a bare orange board on two white ones). `c`: the ground under its middle; the
+-- board 0.4 through, 5 long along Z and 3.2 high, its foot 1 up; the legs across it 2 either
+-- side of the middle. On each face five white bands slanted across the orange (no letters), in
+-- a steel edge all round; a skid under each leg and a brace up each side of it; a warning lamp
+-- at each end of the top, its lens amber and unlit (nothing added glows).
+function GreenLooks.roadBarrier(parent: Instance, c: Vector3): Model?
+	if not Looks.prop("roadbarrier") then
+		return nil
+	end
+	local look = piece("Barricade", parent)
+	local f = CFrame.new(c)
+	local white = Color3.fromRGB(232, 230, 222)
+	local MID = 2.6 -- (the board's middle, up)
+	for _, side in { -1, 1 } do
+		for _, band in { { -2, 2.3, 3.9 }, { -1, 1.3, 3.9 }, { 0, 1.3, 3.9 }, { 1, 1.3, 3.9 }, { 2, 1.3, 2.9 } } do
+			local y = (band[2] + band[3]) / 2
+			deco(
+				look,
+				Vector3.new(0.03, (band[3] - band[2]) * math.sqrt(2), 0.36),
+				f * CFrame.new(side * 0.215, y, band[1] + y - MID) * CFrame.Angles(math.rad(45), 0, 0),
+				white,
+				SMOOTH,
+				{ Name = "Band" }
+			)
+		end
+	end
+	deco(look, Vector3.new(0.52, 0.1, 5.12), f * CFrame.new(0, MID + 1.64, 0), GALV, M.Metal, { Name = "Edge" })
+	deco(look, Vector3.new(0.5, 0.1, 5.08), f * CFrame.new(0, MID - 1.58, 0), GALV, M.Metal, { Name = "Edge" })
+	for _, z in { -2.52, 2.52 } do
+		deco(look, Vector3.new(0.5, 3.2, 0.08), f * CFrame.new(0, MID, z), GALV, M.Metal, { Name = "Edge" })
+	end
+	for _, z in { -2, 2 } do
+		deco(look, Vector3.new(2.7, 0.18, 0.52), f * CFrame.new(0, 0.09, z), RUBBER, M.Rubber, { Name = "Skid" })
+		local out = if z > 0 then 0.17 else -0.17
+		for _, x in { -1, 1 } do
+			rod(
+				look,
+				f * Vector3.new(x * 1.25, 0.2, z + out),
+				f * Vector3.new(x * 0.45, 2, z + out),
+				0.1,
+				0.1,
+				GALV,
+				M.Metal,
+				"Brace"
+			)
+		end
+	end
+	local amber = Color3.fromRGB(222, 150, 44)
+	local case = Color3.fromRGB(214, 180, 60)
+	for _, z in { -1.9, 1.9 } do
+		deco(look, Vector3.new(0.34, 0.3, 0.5), f * CFrame.new(0, MID + 1.84, z), case, SMOOTH, { Name = "LampBase" })
+		deco(look, Vector3.new(0.3, 0.72, 0.72), f * CFrame.new(0, MID + 2.33, z), case, SMOOTH, {
+			Name = "LampCase",
+			Shape = CYLINDER,
+		})
+		deco(look, Vector3.new(0.42, 0.58, 0.58), f * CFrame.new(0, MID + 2.33, z), amber, SMOOTH, {
+			Name = "AmberLens",
+			Shape = CYLINDER,
+		})
+	end
+	return look
+end
+
 return GreenLooks

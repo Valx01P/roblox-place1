@@ -2393,6 +2393,13 @@ local function extras(town: Town, parent: Instance, rng: Random): { [string]: an
 				)
 				signBlades(blade, text, C.Black)
 			end
+			-- (GreenLooks' "crossingsign": a footing, clamps, a cap and a reflecting strip, into the
+			-- sign's own Model and off its blades. Kept old: the bare pole.)
+			GreenLooks.crossingSign(
+				m,
+				CFrame.new(W(spot.X, G, spot.Y)) * CFrame.Angles(0, if s < 0 then 0 else math.pi, 0),
+				9
+			)
 			Parts.breakable(m, "Sign")
 		end
 	end
@@ -2401,8 +2408,11 @@ local function extras(town: Town, parent: Instance, rng: Random): { [string]: an
 	local bp = Layout.countyAt(bx)
 	for _, off in { -6, 0, 6 } do
 		local c = W(bx, G, bp.Y + off)
+		-- (GreenLooks' "roadbarrier": the board and its legs go into its Model, with slanted bands,
+		-- a steel edge, skids, braces and two unlit lamps. Kept old: three bare boards.)
+		local into: Instance = GreenLooks.roadBarrier(parent, c) or parent
 		part(
-			parent,
+			into,
 			Vector3.new(0.4, 3.2, 5),
 			CFrame.new(c + Vector3.new(0, 2.6, 0)),
 			Color3.fromRGB(214, 140, 40),
@@ -2412,7 +2422,7 @@ local function extras(town: Town, parent: Instance, rng: Random): { [string]: an
 			}
 		)
 		for _, dz in { -2, 2 } do
-			part(parent, Vector3.new(1.6, 2.6, 0.25), CFrame.new(c + Vector3.new(0, 1.3, dz)), C.White, M.Wood)
+			part(into, Vector3.new(1.6, 2.6, 0.25), CFrame.new(c + Vector3.new(0, 1.3, dz)), C.White, M.Wood)
 		end
 	end
 	-- Invisible boundary walls round the playable box.
