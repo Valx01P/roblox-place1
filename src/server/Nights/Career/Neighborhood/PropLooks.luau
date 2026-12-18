@@ -1304,21 +1304,86 @@ function PropLooks.chandelier(parent: Instance, cf: CFrame, size: Vector3, lit: 
 	return Vector3.new(1.1, 1.1, 1.1)
 end
 
+-- The mirror ball's brighter tiles: which row of its mirrors (0: the first over its middle) and
+-- which of the sixteen round it.
+local GLINTS = {
+	{ 0, 0 },
+	{ 1, 3 },
+	{ -1, 5 },
+	{ 2, 7 },
+	{ -2, 9 },
+	{ 0, 11 },
+	{ -3, 13 },
+	{ 1, 15 },
+	{ -1, 1 },
+	{ 2, 10 },
+	{ -2, 4 },
+	{ 0, 8 },
+	{ -3, 2 },
+	{ -1, 14 },
+}
+
 -- The party's light is a mirror ball: `cf` is where the little glowing ball hangs (Houses'
 -- "PartyGlow", which stays as it is, inside), `drop` how far under the ceiling that is. Nothing
 -- when "lights" is kept old.
+-- (2026-12-18, "mirrorball", the owner on plain shapes indoors: "we dont want just simple 3d
+-- shapes everywhere of cylinders, spheres or squares". It was a bare ball on a stick under a
+-- drum. The same ball, rod and drum are now one piece, the ball tiled: the seams between its
+-- rows and columns of mirrors, a few tiles that catch the light, a cap and a swivel on top; the
+-- drum is the motor on a ceiling plate, with its gearbox and spindle. Kept old: the three parts.)
 function PropLooks.mirrorBall(parent: Instance, cf: CFrame, drop: number)
 	if not Looks.prop("lights") then
 		return
 	end
-	deco(parent, Vector3.new(1.3, 1.3, 1.3), cf, Color3.fromRGB(196, 200, 210), M.Foil, {
+	local m: Model? = nil
+	if Looks.prop("mirrorball") then
+		m = Parts.model("MirrorBall", parent)
+		m:SetAttribute("PropLook", "build")
+	end
+	local into: Instance = m or parent
+	local ball = deco(into, Vector3.new(1.3, 1.3, 1.3), cf, Color3.fromRGB(196, 200, 210), M.Foil, {
 		Name = "MirrorBall",
 		Shape = Enum.PartType.Ball,
 		Reflectance = 0.35,
 	})
 	if drop > 0.8 then
-		rod(parent, cf * CFrame.new(0, (drop + 0.6) / 2, 0), 0.08, drop - 0.6, "y", IRON, M.Metal, "Rod")
-		rod(parent, cf * CFrame.new(0, drop - 0.12, 0), 0.5, 0.24, "y", IRON, M.Metal, "Motor")
+		rod(into, cf * CFrame.new(0, (drop + 0.6) / 2, 0), 0.08, drop - 0.6, "y", IRON, M.Metal, "Rod")
+		rod(into, cf * CFrame.new(0, drop - 0.12, 0), 0.5, 0.24, "y", IRON, M.Metal, "Motor")
+	end
+	if not m then
+		return
+	end
+	m.PrimaryPart = ball
+	local r, out = 0.65, 0.012
+	local seam = Color3.fromRGB(72, 76, 88)
+	for i = -4, 4 do
+		local a = math.rad(i * 18)
+		rod(m, cf * CFrame.new(0, r * math.sin(a), 0), 2 * (r * math.cos(a) + out), 0.022, "y", seam, M.Metal, "Seam")
+	end
+	for i = 0, 7 do
+		rod(m, cf * CFrame.Angles(0, i * math.pi / 8, 0), 2 * (r + out), 0.022, "x", seam, M.Metal, "Seam")
+	end
+	for _, g in GLINTS do
+		local up = math.rad((g[1] + 0.5) * 18)
+		local on = cf * CFrame.Angles(0, math.rad((g[2] + 0.5) * 22.5), 0) * CFrame.Angles(-up, 0, 0)
+		local wide = 2 * r * math.cos(up) * math.sin(math.rad(11.25)) - 0.04
+		deco(m, Vector3.new(wide, 0.165, 0.012), on * CFrame.new(0, 0, r + 0.001), WHITE, M.Glass, {
+			Name = "Tile",
+			Reflectance = 0.5,
+		})
+	end
+	rod(m, cf * CFrame.new(0, r + 0.02, 0), 0.34, 0.1, "y", CHROME, M.Metal, "Cap")
+	if drop > 0.8 then
+		deco(m, Vector3.new(0.16, 0.16, 0.16), cf * CFrame.new(0, r + 0.12, 0), CHROME, M.Metal, {
+			Name = "Swivel",
+			Shape = Enum.PartType.Ball,
+		})
+		rod(m, cf * CFrame.new(0, drop - 0.03, 0), 1.0, 0.06, "y", dark(IRON, 0.2), M.Metal, "Plate")
+		trim(m, cf, 0.32, drop - 0.14, 0, 0.34, 0.16, 0.26, dark(IRON, 0.1), M.Metal, "Gearbox")
+		rod(m, cf * CFrame.new(0, drop - 0.3, 0), 0.18, 0.12, "y", CHROME, M.Metal, "Spindle")
+		for _, s in { -1, 1 } do
+			rod(m, cf * CFrame.new(0.36 * s, drop - 0.075, 0.3), 0.07, 0.04, "y", CHROME, M.Metal, "Screw")
+		end
 	end
 end
 

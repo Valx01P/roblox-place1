@@ -162,7 +162,9 @@ end
 --       and screws), "doormat" (its rubber edge and ribs), "staffsign" (the staff sign's
 --       frame, wall plate and stay), "stairrail" (the roof stair's posts and rails are round
 --       tube), "windsock" (the roof's: a hoop on stays and a tapering sock; kept old, four
---       drums)
+--       drums);
+--       the party house's "mirrorball" (PropLooks': the ball is tiled, under a motor with its
+--       plate, gearbox and spindle; kept old, a bare ball on a stick under a drum)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the
