@@ -10,7 +10,9 @@
 --     its cell's door and what else is tagged there still never move, and its boards come off the
 --     way they do for a crowbar: Tools.blowBoards). Each is indexed once, at its first blast, into
 --     pieces: a furniture model up to UNIT_MAX across goes as one rigid piece (welded to its
---     biggest part); everything else (walls, slabs, roof, trim, fences) part by part.
+--     biggest part); everything else (walls, slabs, roof, trim, fences) part by part. A rigid
+--     piece counts as RIGID_COST parts at the most toward a blast's and a cave-in's budgets and
+--     the cap on what's in the air (2026-12-18: a stocked shelf is 150 parts and one body).
 --   • What never moves: terrain (it's no part), the roads, lamps, park and woods (not buildings),
 --     base camp and the truck (not in town), anything flat at the ground (foundations, ground
 --     floors, porches, lots), anything below it (basements), anything longer than HUGE, invisible
@@ -88,6 +90,16 @@ local SETTLE = 15 -- seconds: anything still loose is anchored where it is
 local REST_AFTER = 1.2 -- seconds in before a piece at rest counts as come down
 local REST_SPEED = 0.8 -- studs/s
 local UNIT_MAX = 18 -- studs across: a model this size or less goes as one piece
+-- A fitted piece's share of a budget (2026-12-18). A furniture model goes as ONE rigid body
+-- however many parts it's built of, and since the indoor passes of 2026-12-17 and 18 it's built
+-- of many (a stocked gondola 157, a bank of coolers 170, a front desk 54). Counted part by part,
+-- one gondola was a blast's whole PER_BLAST and the walls round it stood: seen in Studio in the
+-- gas station, one blast beside a gondola, "164 parts loose ... pieces moved 5". So a rigid
+-- piece counts as RIGID_COST parts at the most toward PER_BLAST, CAVE.parts and LOOSE_MAX, about
+-- what the boxes it replaced came to (what flies and what a blast returns are still every part
+-- of it). 0: every part counts, as before. `career debris "cost <n>"` tries another for a
+-- Studio session.
+local RIGID_COST = 16
 local HUGE = 60 -- studs: a part longer than this never moves
 local BIG = 24 -- studs: one longer than this only from close in...
 local BIG_REACH = 0.7 -- ...within this share of the radius (0.45 till 2026-12-13: roofs outlived their houses)
@@ -1099,6 +1111,11 @@ local function clearStubs(gone: boolean?)
 	table.clear(stubs)
 end
 
+-- What `n` parts of one piece count as toward a budget (RIGID_COST).
+local function costOf(n: number): number
+	return if RIGID_COST > 0 then math.min(n, RIGID_COST) else n
+end
+
 -- Off it goes: from `pos` (the blast), `d` studs off, within `radius`, flung `force` as hard as a
 -- fireball flings it. Returns the parts in the air. `smash` (WALLS_SHATTER): "throw", a standing
 -- wall panel goes to pieces, thrown through; "drop", any panel does, let fall (the cave-in after a
@@ -1209,8 +1226,8 @@ local function loosen(
 	main.AssemblyAngularVelocity = spin * rng:NextNumber(2, 9) * sizeK * force
 	u.state = "loose"
 	u.t0 = os.clock()
-	u.count = #alive
-	looseParts += #alive
+	u.count = costOf(#alive)
+	looseParts += u.count
 	table.insert(loose, u)
 	return #alive
 end
@@ -1417,7 +1434,7 @@ local function cavePass(b: Building, by: Player?): number
 					break
 				end
 				table.insert(fall, u)
-				parts += #u.parts
+				parts += costOf(#u.parts)
 			end
 		end
 	end
@@ -1568,6 +1585,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 		end
 	end
 	local n, doors, loud, smashed = 0, 0, 0, 0
+	local spent = 0 -- (of `cap`: a rigid piece RIGID_COST at the most, whatever it's built of)
 	local went: { [Instance]: boolean } = {} -- (every part torn loose: what loot stood on)
 	for _, c in cands do
 		local u = c.u
@@ -1579,7 +1597,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 			if pane(u, by, pos, loud) then
 				loud += 1
 			end
-		elseif n < cap then
+		elseif spent < cap then
 			local k
 			local thin, long = nil, nil
 			if hole then
@@ -1606,6 +1624,7 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 			end
 			if k > 0 then
 				n += k
+				spent += costOf(k)
 				for _, p in u.parts do
 					went[p] = true
 				end
@@ -2062,7 +2081,7 @@ function Demolish.debug(d: { [string]: any })
 		local n = Demolish.blast(at, player)
 		local inAir, settled, moved, indexed = Demolish.stats()
 		return string.format(
-			"%d parts loose at %s (%.0f studs off) · in the air %d, come down %d, pieces moved %d, buildings indexed %d",
+			"%d parts loose at %s (%.0f studs off) · in the air %d as counted, come down %d, pieces moved %d, buildings indexed %d",
 			n,
 			hit.Instance:GetFullName():sub(-48),
 			(hit.Position - head.Position).Magnitude,
@@ -2074,15 +2093,26 @@ function Demolish.debug(d: { [string]: any })
 	end
 	-- `career debris`: how it stands · `career debris clear`: every piece put back now.
 	d.debris = function(_player: Player, what: any): string
-		if string.lower(tostring(what or "")) == "clear" then
+		local word = string.lower(tostring(what or ""))
+		if word == "clear" then
 			restore()
 			return "every piece put back"
 		end
+		-- (`career debris "cost <n>"`: RIGID_COST for this Studio session; 0 is part by part.)
+		local cost = tonumber(string.match(word, "^cost%s+(%d+)$"))
+		if cost then
+			if not RunService:IsStudio() then
+				return "Studio only"
+			end
+			RIGID_COST = cost
+			return string.format("a rigid piece counts as %d parts at the most (0: every part)", RIGID_COST)
+		end
 		local inAir, settled, moved, indexed = Demolish.stats()
 		return string.format(
-			"debris: %d parts in the air (cap %d), %d pieces come down, %d moved this job, %d blasts · %d of %d buildings indexed · wall chunks: %d coming down, %d lying",
+			"debris: %d parts in the air as counted (cap %d, a rigid piece %d at the most), %d pieces come down, %d moved this job, %d blasts · %d of %d buildings indexed · wall chunks: %d coming down, %d lying",
 			inAir,
 			LOOSE_MAX,
+			RIGID_COST,
 			settled,
 			moved,
 			blasts,
