@@ -7,7 +7,8 @@
 
 local Kit = require(script.Parent.Kit)
 
-local box, ycyl, zcyl, ball = Kit.box, Kit.ycyl, Kit.zcyl, Kit.ball
+local box, ycyl, zcyl, ball, rod = Kit.box, Kit.ycyl, Kit.zcyl, Kit.ball, Kit.rod
+local V = Vector3.new
 local rgb = Color3.fromRGB
 local SMOOTH = Enum.Material.SmoothPlastic
 local METAL = Enum.Material.Metal
@@ -365,10 +366,26 @@ local function flatScreen(w: number, sh: number, leg: number, round: boolean): (
 	box(m, w - 0.06, 0.03, 0.04, 0, leg + 0.04, -0.055, rgb(170, 172, 180), METAL, { rf = 0.2 })
 	box(m, 0.045, 0.016, 0.04, w / 2 - 0.2, leg + 0.04, -0.078, rgb(255, 60, 50), NEON)
 	-- The back: the electronics' hump with its vent slots, a panel of sockets, a rating label and
-	-- the mains lead's plug.
+	-- the mains lead's plug. The hump is a shade off the case and slopes down to it on all four
+	-- sides, so from the side the set is a thin panel with a swelling behind it, not a slab.
 	local hw, hh = w * 0.62, sh * 0.6
 	local hy = y - sh * 0.05
-	box(m, hw, hh, 0.12, 0, hy, 0.1, rgb(28, 28, 32))
+	local hump = rgb(46, 47, 52)
+	box(m, hw, hh, 0.12, 0, hy, 0.1, hump)
+	for _, s in { -1, 1 } do
+		box(m, hw, 0.156, 0.02, 0, hy + s * (hh / 2 + 0.055), 0.098, hump, SMOOTH, { r = V(-s * 45, 0, 0) })
+		box(m, 0.156, hh, 0.02, s * (hw / 2 + 0.055), hy, 0.098, hump, SMOOTH, { r = V(0, s * 45, 0) })
+	end
+	-- (the mains lead hanging from its plug to the floor, and the set's own buttons low on the
+	-- back, by its edge)
+	local px, py = -hw * 0.36, hy - hh * 0.34
+	local lead = rgb(16, 16, 18)
+	rod(m, V(px, py, 0.2), V(px, py - 0.22, 0.215), 0.03, lead)
+	rod(m, V(px, py - 0.21, 0.215), V(px + 0.04, 0.03, 0.2), 0.03, lead)
+	rod(m, V(px + 0.03, 0.03, 0.2), V(px + 0.3, 0.03, 0.14), 0.03, lead)
+	for i = 0, 3 do
+		box(m, 0.05, 0.03, 0.03, w / 2 - 0.2 - i * 0.085, leg + 0.1, 0.06, rgb(64, 65, 72))
+	end
 	for i = 0, 4 do
 		box(m, hw * 0.5, 0.025, 0.04, -hw * 0.18, hy + hh * 0.36 - i * 0.07, 0.162, rgb(12, 12, 14))
 	end
@@ -380,12 +397,24 @@ local function flatScreen(w: number, sh: number, leg: number, round: boolean): (
 	box(m, 0.3, 0.16, 0.04, hw * 0.3, hy + hh * 0.26, 0.162, rgb(206, 206, 200))
 	box(m, 0.12, 0.09, 0.07, -hw * 0.36, hy - hh * 0.34, 0.185, rgb(20, 20, 22))
 	if round then
+		-- (a monitor's stand: the neck with the hole its leads go through, the hinge it tilts
+		-- on, a round foot with a raised middle)
 		box(m, 0.22, leg + sh * 0.3, 0.1, 0, (leg + sh * 0.3) / 2, 0.14, stand, METAL)
+		zcyl(m, 0.104, 0.1, 0, leg * 0.62, 0.14, rgb(22, 22, 26))
+		box(m, 0.32, 0.12, 0.12, 0, leg + sh * 0.3, 0.17, rgb(84, 86, 94), METAL, { sh = "Cyl" })
 		ycyl(m, 0.05, 0.95, 0, 0.025, 0.1, stand, METAL)
+		ycyl(m, 0.03, 0.5, 0, 0.062, 0.1, rgb(98, 100, 108), METAL)
 	else
+		-- (a television's feet: under each end a bracket and two splayed legs, a rubber pad
+		-- under each; four mount screws in the hump)
 		for _, s in { -1, 1 } do
-			box(m, 0.1, leg + 0.1, 0.1, s * w * 0.3, (leg + 0.1) / 2, 0.02, stand, METAL)
-			box(m, 0.12, 0.05, 0.62, s * w * 0.3, 0.025, 0, stand, METAL)
+			local x = s * w * 0.3
+			box(m, 0.18, 0.06, 0.14, x, leg - 0.012, 0.02, stand, METAL)
+			for _, f in { -1, 1 } do
+				rod(m, V(x, leg + 0.04, 0.02), V(x + s * 0.06, 0.04, f * 0.265), 0.07, stand, METAL)
+				ycyl(m, 0.03, 0.1, x + s * 0.06, 0.015, f * 0.265, rgb(20, 20, 22))
+				zcyl(m, 0.03, 0.05, s * 0.12, hy - 0.02 + f * 0.1, 0.168, rgb(150, 152, 160), METAL)
+			end
 		end
 	end
 	m.WorldPivot = CFrame.identity
