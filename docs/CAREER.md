@@ -9127,3 +9127,69 @@ switch.
     the player at base camp.
   - Not tried: a real saved record loaded on Roblox (a local test place has no data store);
     a record that had bought the scooter (read from the code: it stays bought and unmarked).
+- **2026-12-18. Indoors, second pass: fitted basements, real ceiling lights, the garage
+  door, the landmarks' own pieces and every landmark stair (`NEW_HOUSE_PROPS`).** The owner,
+  2026-12-17: "in the basements and other parts of the house, the assets need to be more
+  refined, like i dont like generic shapes, that looks bad", "whether it's objects we can't
+  grab, or grabbable ones, or furniture, etc, and tables, just to make everything feel more
+  quality, stairways to upstairs, the basement, etc" and "kitches, garages, etc".
+  - Houses: a basement is fitted (49 parts or more: joists, rim boards, a sheet-metal duct
+    with branches, a gas pipe and two water pipes, a drain stack, posts and a header at the
+    inner wall's openings, a floor drain, an electrical panel) and its inner wall is painted
+    block; none of it collides. A room's ceiling light is a glass bowl on a pan, a
+    basement's a bare bulb on a board across the joists, a garage's a shop light; the
+    garage's rolled door has slats, guides, its roll and a chain; the party has a mirror
+    ball and a buffet table that is one model.
+  - Landmarks: the filing cabinet, the cell's bed and steel toilet, the mop sink, the cot,
+    the pail and the boiler are generated models (eight new templates: the store's `Props`
+    holds 37); the bench is a finer build in three kinds (wood, steel in the police locker
+    room, padded at the jeweller's). Ceiling panels sit in trays and the mansion has
+    chandeliers. Every landmark flight has nosings and string boards on the same blocks
+    (the police station's keeps its own); the low walls round stairwells are balustrades
+    (turned in the mansion, iron in the apartments, worn in the abandoned house); the
+    mansion's two raked handrails have balusters and a newel under them. The shackle and
+    the lantern stay as they were.
+  - Switch: `NEW_HOUSE_PROPS` as before; `OLD_PROPS` also takes `lights`, `basement`,
+    `garagedoor`, and `stairs` now covers the landmarks' too.
+  - Found by the agent and fixed before it committed: a blast on the ground floor dropped a
+    basement joist, because Career/Demolish calls a part "a basement's" only when its top is
+    under ground + 0.3 and the joists hang higher. The fittings' model carries a tag
+    (`CareerBasement`), and Demolish leaves a tagged thing alone.
+  - Seen by the lead in the lead's own muted test window (a town of its own seed): 4 fitted
+    basements, 107 ceiling-light models, 39 rail models, 227 nosings and 36 strings (none
+    solid), 375 tray parts, 37 templates in the store; pictures of a basement (joists, duct,
+    pipe, block wall, bulb), a garage (shop light, rack, workbench) and a police cell (bed,
+    toilet). `career lights on H8` / `off H8`: all 10 fixtures lit, then all 10 dull with
+    their lights off. Two blasts in House_H8, one on the ground floor and one in the
+    basement: the basement's fittings 49 parts, none loose, hidden or solid, same place both
+    times; `career debris clear` put every piece back and all 10 lights on. A real body
+    walked up and down House_H8's two flights (body height -1.8 to 6.2, 6.2 to 16.8), the
+    mansion's cellar and grand stairs (-5.8 to 6.2, 6.2 to 19.2), the apartments' three
+    flights and the abandoned house's cellar and attic stairs. Nothing solid stands in the
+    walking space above any tread of the abandoned house, the mansion, the apartments or
+    three houses (a box over each of 153 treads). The four checks pass; the texture Roblox
+    took down is still absent from the built place; console clean but for the known asset
+    line.
+  - Known and unchanged: a ceiling light under an intact ceiling comes down when a blast's
+    cave-in reaches it. The agent hung the old disc beside each new bowl in one house and
+    blasted once: 8 of 8 of each fell (not repeated by the lead; the lead saw 8 of 10 new
+    ones go out on one blast and all 10 after two). What lies on the floor is a dark glass
+    bowl on its pan instead of a dark disc.
+  - Seen by the agent (not repeated by the lead): against the old kinds in the same town,
+    891 pieces matched their old places; benches, cell beds, filing cabinets and rails were
+    flung as rigid pieces and put back by `career debris clear`; the mansion's two
+    18.5-stud gallery rails are over Demolish's 18-stud limit and go part by part. Cost: the
+    town builds in about 2.5 s where it took 2.3 s; parts 25,281 to 26,893; 20,946 triangles
+    added; render thread 5.2 ms against 5.4 ms, frame 16.7 ms in both. Twelve generations,
+    no refusals, eight kept.
+  - Not tried: the abandoned house's main stair end to end (three of its treads are missing
+    by design and it wants a jump; the lead's walker could not jump it, and only checked
+    that nothing new stands in its way); `NEW_HOUSE_PROPS` off with this pass; the jeweller's
+    and the tech shop (not in either test town); a car through a fitted house; any device
+    but this Mac; more than one player.
+  - Looks plain or wrong, left for later: the boiler's stack does not meet the cellar's
+    flue; the buffet is plainer than the old cloth table; the closed side of a house stair
+    is one flat white triangle; the apartments' wall handrail has no brackets; a kitchen's
+    wall cupboards hung askew after a blast; the mansion's chandelier is small for its
+    dining room. Still to do: shop floors, the police lobby, the gas station, the mansion's
+    vault tables, base camp and the truck lobby, doors and windows, loot.

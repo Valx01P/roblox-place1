@@ -198,7 +198,10 @@ piece takes the colour the old build drew, through a SurfaceAppearance) and `"tu
 rz]` (without it the tool lays the mesh as it fits best, which can tip it over). The looks
 that use them are in `src/server/Nights/Career/Neighborhood/PropLooks.luau`, behind
 `NEW_HOUSE_PROPS` in `src/shared/CareerLooks.luau`. The first 29 templates took 35
-generations with no refusals.
+generations with no refusals; the next 8 (2026-12-18: buffet table, filing cabinet, cell
+bed, cell toilet, mop sink, cot, pail, boiler) took 12, so the folder holds 37. A wrong
+result is rolled again, three rolls a kind at the most, and the prompt may be made clearer
+(the cell bed came back two-tiered twice); a refusal is never reworded.
 
 ### Rules
 

@@ -453,6 +453,18 @@ Limits on content:
 - To test stairs, walk a real body: `Humanoid:MoveTo` from a Server script, from 2 studs
   before the first step to past the last, then read the body's height (a start 4 studs back
   was inside a wall in one house and read as a blocked flight).
+  The abandoned house's main stair has three treads missing by design and wants a jump, so
+  a walker stops there: to check nothing new blocks a flight, ask for the solid parts in a
+  box over each tread (`GetPartBoundsInBox`, inset from the tread's edges, 5 studs high).
+- `OLD_PROPS` ids beyond the builders' names: `stairs` (houses and landmarks), `lights`,
+  `basement`, `garagedoor`. `night career lights "on H8"` / `"off H8"` switches a building
+  by its registry id (no `House_`).
+- Anything hung in a basement that reaches above ground + 0.3 is a piece to Career/Demolish
+  and can be blasted loose: give its model a tag of its own if it must stay (the basement's
+  fittings carry `CareerBasement`).
+- `night career demolish` takes no words and blasts at once where you stand;
+  `night career debris clear` puts every piece back. A job ends at 7:00 AM game time and the
+  town is rebuilt on another seed: `night career clock 0:30` buys time for a long session.
 - In a brawl test, `brawl standin` stands a target 14 studs ahead of you and
   `brawl "standin off"` removes them; one that respawns indoors is behind cover. A brawl with
   one player now has three targets of its own (`Config.TestBrawlTargets`):
