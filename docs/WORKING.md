@@ -129,6 +129,11 @@ Play:
   fire, we shouldnt have that, especially since both players start with bats". And in a brawl
   "your attacks shouldnt kill you". One gate asks for every weapon: `Harm.spares` in
   `src/server/Harm.luau`; a new weapon that can reach a player asks it too.
+- The one exception is the bat at base camp (2026-12-18): "in base camp they can smack each
+  other like they used to with their bats to knock each other out, only in the heists and
+  brawl mode cant they do that". A crew mate's bat lays you flat there for 1.6 seconds and
+  takes no health; a punch, a round, the axe, a blast and a vehicle are still nothing to a
+  mate. `BASE_BATS` in `src/server/Harm.luau`.
 - Choosing is not dropping (2026-12-16): with the bag on the hotbar (B) a number key only marks
   a square, and X, the drop key, takes the marked thing out. "when we ... select an item with
   the 1-0, then it shouldnt drop them".
@@ -210,6 +215,10 @@ Money:
 - A new player can afford a start (2026-12-16): "so they can buy a scooter and a bat" with
   the $200 they begin with. At the easy prices the bat is $30 and the scooter $10, so the
   $200 buys the first tools as well.
+- Everyone has the scooter from the first minute (2026-12-18): "make it so players start the
+  game with a scooter in their inventory". It is the game's, not the record's: a save never
+  writes it down as bought, so `SCOOTER_START` in `src/shared/Nights/Career.luau` off leaves
+  every record as it was. The lobby still holds the flashlight and the bat only.
 - Out of hearts, a player can pay to get back up, in cash or Robux; the fee doubles with each
   paid revive in a job.
 - Going down never empties the loot bag, and neither does being taken by the cultists
@@ -245,7 +254,11 @@ Money:
   brawl is on, never sold or saved. A hand-held brawl weapon reaches across the whole town
   and fires fast (2026-12-17: "i'd also prefer faster fire rate on all of them, and stupid
   long range, like whole map range", "all these brawl weapons have basically map level
-  range"); a weapon that charges loses its charge when the button is let go. The giant
+  range"); a weapon that charges loses its charge when the button is let go, and only
+  then (2026-12-18: "we cant charge it up easily, ensure we can charge it while moving, as
+  we just need to hold the click"): the button holds the charge, its client says when it
+  comes up, and clicks that arrive unevenly lose nothing (`CHARGE_BY_BUTTON` in
+  `src/shared/CareerBrawlGuns.luau`, for the giant laser and the plasma bomb). The giant
   laser's two-second charge lets go a beam that stays on five seconds with no button held and
   follows the aim, and a fresh click ends it (2026-12-17: "should fire for five secs
   continously as the mega laser once you charge it, unless you click again to stop it";
@@ -416,6 +429,18 @@ Limits on content:
   by, `wreck "hp <n>"` is wear (a crash's kind), `wreck "ram <studs/s>"` drives it into what is
   ahead, `grenade "boom <studs>"` and `molotov "boom <studs>"` go off that far in front of you.
 - `night career shun on` keeps the creatures off the tester in a test window.
+- One player is all a test place has. `night career harm "mate on"` has the friendly-fire
+  gate asked about your own doing as if a crew mate had done it (`harm` alone prints what
+  lands on you where you stand), and `night career hands batme` lays a mate's bat across you
+  through the real gate and knock-out: flat at base camp, spared on a job and in a brawl.
+- A charge weapon is tested with the real button (`brawl "use <id>"` takes it in hand, then
+  hold the bridge's mouse button): `night career brawlguns giant` prints `LastLost` (why and
+  after how long) and `Firing`; `night career weird` counts the plasma bomb's charges begun,
+  lost and let go. To show a hitch, stall the server from a Server script in the middle of
+  the hold (a busy loop of 0.55 seconds); a charge must come through it. A new charge
+  weapon's row must not call anything `Hold`: `Config.holdGap` reads that key as the pace
+  of a held button's clicks (the plasma bomb's did until 2026-12-18, and lost three charges
+  of four).
 - Furniture looks live in `Neighborhood/PropLooks.luau` and replace a furniture builder by
   name. A look makes the same draws from the room's dice as the builder it replaces (one draw
   more moves every later piece and its loot), keeps the footprint and the loot spots, and is

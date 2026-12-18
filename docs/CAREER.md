@@ -9062,3 +9062,68 @@ switch.
     loot that still reads as blocks. Already Creator Store models and left alone: sofa,
     fridge, double bed, DJ table, office desk, locker, mannequin, fire extinguisher. The
     mansion's long table shows a joint in the middle.
+- **2026-12-18. The two charge weapons charge on a held button, moving or not
+  (`CHARGE_BY_BUTTON`).** The owner: "the 2 second chargable big caster or whatever it is,
+  idk why, maybe its because we're moving while flying, but we cant charge it up easily,
+  ensure we can charge it while moving, as we just need to hold the click, same for the
+  other hold and click charge weapon".
+  - What was wrong. Moving was not it: in the lead's test window the giant laser charged
+    every time on the broom and the jetpack, sprint held or not. Two other things were.
+    The plasma bomb's row called its "seconds without the button" `Hold`, and
+    `Config.holdGap` reads a row's `Hold` as the pace of a held button's clicks: its clicks
+    went out half a second apart, the very gap at which the server dropped the charge, so a
+    plain four-second hold standing still began four charges and lost three. And both
+    weapons kept a charge only while clicks reached the server no more than 0.4 s (giant)
+    or 0.5 s (plasma) apart: one hitch that long, of a frame or of the network, lost all of
+    it (shown with a 0.55 s stall of the test server in the middle of a hold: "no word from
+    the button" at 1.68 s).
+  - What changed. The plasma row's key is `Lose` (clicks go at its own 0.15 s). The button
+    holds a charge: the client says the moment the button comes up (`"Drive" { career =
+    "BrawlGiant", up = true }`, the plasma bomb's `{ career = "Weird", up = true }`) and the
+    charge is lost then, as it always was; with no such word it stands through 1.5 s of
+    silence (the rows' `Silence`). The server also loses a charge when its fighter takes
+    out another weapon or goes down, which the clicks stopping used to say. The switch is
+    `CHARGE_BY_BUTTON` in `src/shared/CareerBrawlGuns.luau`, for both weapons (false: lost
+    `Lose` seconds after the last click, as it was; the plasma row's key stays fixed).
+  - Seen by the lead in the lead's own muted test window, a solo brawl, the real mouse
+    button through the bridge. Plasma bomb: a 3.2 s hold standing still, one charge begun,
+    none lost, the bomb left; held 1 s and let go, lost within a quarter of a second; on the
+    broom with W, Space and Shift held (213 studs/s at best) through a 0.55 s server stall,
+    the bomb left and nothing was lost; another square taken with the button still down,
+    lost. Giant laser: held 1.2 s and let go, lost as "the button's up"; on the jetpack
+    with W, Space and Shift through the same stall, the beam came on with no charge lost;
+    the beam stayed on with the button up and a fresh click ended it ("a fresh click"). The
+    four checks pass; console clean but for the known asset line.
+  - Not tried: the clone ring on; a pad or a touch button; two players; a live server's
+    real network; the switch off.
+- **2026-12-18. At base camp a bat knocks a crew mate out again (`BASE_BATS`).** The owner:
+  "in base camp they can smack each other like they used to with their bats to knock each
+  other out, only in the heists and brawl mode cant they do that".
+  - What changed: `Harm.spares` takes `"bat"` from the bat's swing, and at base camp
+    (Career's phase "Base": not the lobby, not a job, not a town brawl) a crew mate's bat is
+    not spared: it lays them flat for 1.6 seconds, as before 2026-12-16, and takes no
+    health. A punch, a round, the axe, a blast and a vehicle are still nothing to a mate
+    there, and on a job and in a brawl nothing changed. The switch is `BASE_BATS` in
+    `src/server/Harm.luau`.
+  - Seen by the lead, one player, through a Studio-only trial that runs the same gate and
+    the same knock-out (`night career harm "mate on"`, then `night career hands batme`): at
+    base camp "it landed · flat for 1.6s", the Ragdoll attribute true and false again three
+    seconds later; on a job "spared", not flat; in a brawl "spared". `night career harm` at
+    base camp says a mate's bat lands and everything else of a mate's is spared.
+  - Not tried: two real players swinging at each other (a test place has one), so the
+    swing's own choice of who is in front was not exercised.
+- **2026-12-18. Everyone starts with the scooter (`SCOOTER_START`).** The owner: "also make
+  it so players start the game with a scooter in their inventory".
+  - What changed: every player has the electric scooter, a brand-new one and one whose
+    record never bought it alike: on the hotbar at base camp and on a job (the lobby still
+    holds the flashlight and the bat only). It is the game's and not the record's: the
+    server marks it (`CareerStart_Scooter`) and a save never writes it down as bought, so
+    with `SCOOTER_START` (`src/shared/Nights/Career.luau`) off every record is what it was.
+    Its "Bring tonight" box still works and is saved. Nobody is asked its $10 while the
+    switch is on.
+  - Seen by the lead as a brand-new regular player in a test window: $200, no bat, the
+    hotbar reads LIGHT and SCOOTER; owned, brought and marked as a start; the record that
+    session would save lists no tools; ridden with the real W key to 56 studs/s; still on
+    the player at base camp.
+  - Not tried: a real saved record loaded on Roblox (a local test place has no data store);
+    a record that had bought the scooter (read from the code: it stays bought and unmarked).
