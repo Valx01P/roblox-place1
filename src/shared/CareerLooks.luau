@@ -90,7 +90,13 @@ end
 --       and the canopy's seams, drip edge and corner caps), "pumpisland" (the kerb's line and
 --       the pumps' plates), "pricesign" (its struts, frames, drops and blank blocks; kept old,
 --       a slab on two legs), "tankvents" (the tanks' vent pipes and fill covers; kept old,
---       none) and "wheelstop" (the bays' wheel stops; kept old, none)
+--       none) and "wheelstop" (the bays' wheel stops; kept old, none);
+--       the police station's: "flagpole" (its foot, its head, a halyard and a flag that
+--       ripples; kept old, a bare pole and a flat sheet), "lantern" (the fitting round a lamp
+--       that was a bare glowing ball or block: the station's blue lamp, the helipad's studs)
+--       and, indoors, "flighthelmet" (LandmarkLooks: the ready room's; kept old, a ball and a
+--       slip of glass); its sign's frame is "shopsign", its bollards "bollard", its canopy's
+--       edge "awning", its roof masts' feet and vent stacks' fittings "rooftop"
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

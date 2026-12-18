@@ -1033,4 +1033,175 @@ function OutLooks.priceSign(m: Model, cf: CFrame, o: { [string]: any })
 	end
 end
 
+-- The police station's (Neighborhood/PoliceStation), and what else has one ------------------------------------
+
+local BRASS = Color3.fromRGB(190, 160, 92)
+
+-- "flagpole": a flagpole `h` high and `d` across on `cf` (the ground under it), its flag flying
+-- to +Z. The pole is the old cylinder (which collides, as thin as it was). Round it: a plate on
+-- four bolts, a shoe and a collar at its foot, a truck and a ball at its head, a halyard down
+-- to a cleat, and the flag in six lengths that ripple and hang a little, where one flat sheet
+-- stood out stiff: `o.field` its colour, `o.stripe` the band across it, `o.w` by `o.h`, `o.y`
+-- its middle above the ground. (28 studs of pole: Career/Demolish takes it part by part.)
+function OutLooks.flagpole(
+	parent: Instance,
+	cf: CFrame,
+	h: number,
+	d: number,
+	color: Color3,
+	o: { [string]: any }
+): boolean
+	if not Looks.prop("flagpole") then
+		return false
+	end
+	local m = piece("Flagpole", parent)
+	m.PrimaryPart = Parts.post(m, cf.Position, h, d, color, M.Metal, { Name = "Flagpole" })
+	local deep = dark(color, 0.3)
+	trim(m, cf, 0, 0.04, 0, 1.9, 0.08, 1.9, C.Concrete, M.Concrete, "Pad")
+	rod(m, at(cf, 0, 0.12, 0), d + 1.0, 0.1, "y", deep, M.Metal, "Plate")
+	for i = 0, 3 do
+		local a = math.rad(45 + i * 90)
+		rod(m, at(cf, math.cos(a) * 0.56, 0.2, math.sin(a) * 0.56), 0.12, 0.1, "y", GALV, M.Metal, "Bolt")
+	end
+	rod(m, at(cf, 0, 0.5, 0), d + 0.5, 0.7, "y", color, M.Metal, "Shoe")
+	rod(m, at(cf, 0, 0.9, 0), d + 0.3, 0.12, "y", deep, M.Metal, "Collar")
+	rod(m, at(cf, 0, h * 0.5, 0), d + 0.06, 0.1, "y", deep, M.Metal, "Joint")
+	rod(m, at(cf, 0, h + 0.06, 0), d + 0.26, 0.14, "y", deep, M.Metal, "Truck")
+	ball(m, at(cf, 0, h + 0.44, 0), 0.66, BRASS, M.Metal, "Finial")
+	trim(m, cf, 0, h - 0.3, -(d / 2 + 0.1), 0.1, 0.3, 0.24, deep, M.Metal, "Pulley")
+	rod(m, at(cf, 0, (h + 4.4) / 2, -(d / 2 + 0.16)), 0.05, h - 4.7, "y", WHITE, M.Fabric, "Halyard")
+	trim(m, cf, 0, 4.5, -(d / 2 + 0.14), 0.1, 0.12, 0.2, deep, M.Metal, "Cleat")
+	trim(m, cf, 0, 4.5, -(d / 2 + 0.24), 0.08, 0.5, 0.06, deep, M.Metal, "Cleat")
+	-- the flag
+	local fw: number, fh: number, fy: number = o.w, o.h, o.y
+	local field: Color3, stripe: Color3? = o.field, o.stripe
+	local hoist = d / 2 + 0.12
+	trim(m, cf, 0, fy, hoist, 0.1, fh + 0.1, 0.12, WHITE, M.Fabric, "Hoist")
+	for _, y in { fy + fh / 2 - 0.1, fy - fh / 2 + 0.1 } do
+		rod(m, at(cf, 0, y, d / 2 + 0.04), 0.08, 0.2, "z", GALV, M.Metal, "Snap")
+	end
+	local n = 6
+	local run = fw / n
+	local from = cf * Vector3.new(0, fy, hoist + 0.05)
+	for i = 1, n do
+		-- (each length swings a little to one side then the other, and the fly end hangs lower)
+		local side = if i == n then 0 else (if i % 2 == 1 then 0.22 else -0.2)
+		local to = cf * Vector3.new(side, fy - i * 0.07, hoist + 0.05 + i * run * 0.97)
+		local c = CFrame.lookAt((from + to) / 2, to, cf.UpVector)
+		local len = (to - from).Magnitude + 0.04
+		deco(m, Vector3.new(0.07, fh, len), c, field, M.Fabric, { Name = "Flag" })
+		if stripe then
+			deco(m, Vector3.new(0.09, fh * 0.15, len), c, stripe, M.Fabric, { Name = "Flag" })
+		end
+		from = to
+	end
+	return true
+end
+
+-- "lantern": the fitting of a globe lamp on a wall (the station's blue lamp), beside the globe
+-- its builder lays: `cf` the globe's middle, `dia` across, the wall `wall` behind it (+Z). A cap
+-- and a finial over it, a collar and a drop under it, three bands round it, and an arm out
+-- from a plate on the wall. Its own Model (the globe stays where it was, lit as it was).
+function OutLooks.globe(parent: Instance, cf: CFrame, dia: number, wall: number): boolean
+	if not Looks.prop("lantern") then
+		return false
+	end
+	local m = piece("LampFitting", parent)
+	local r = dia / 2
+	rod(m, at(cf, 0, r + 0.02, 0), dia * 0.6, 0.16, "y", IRON, M.Metal, "Cap")
+	rod(m, at(cf, 0, r + 0.14, 0), dia * 0.34, 0.1, "y", IRON, M.Metal, "Cap")
+	ball(m, at(cf, 0, r + 0.5, 0), 0.16, IRON, M.Metal, "Finial")
+	rod(m, at(cf, 0, -r - 0.02, 0), dia * 0.5, 0.14, "y", IRON, M.Metal, "Collar")
+	ball(m, at(cf, 0, -r - 0.14, 0), 0.18, IRON, M.Metal, "Drop")
+	for _, axis in { "x", "y", "z" } do
+		rod(m, at(cf, 0, 0, 0), dia + 0.07, 0.05, axis, IRON, M.Metal, "Band")
+	end
+	rod(m, at(cf, 0, r + 0.3, 0), 0.1, 0.3, "y", IRON, M.Metal, "Stem")
+	rod(m, at(cf, 0, r + 0.42, wall / 2), 0.1, wall, "z", IRON, M.Metal, "Arm")
+	pipe(
+		m,
+		cf * Vector3.new(0, r - 0.2, wall - 0.02),
+		cf * Vector3.new(0, r + 0.38, wall * 0.3),
+		0.07,
+		IRON,
+		M.Metal,
+		"Brace"
+	)
+	trim(m, cf, 0, r + 0.1, wall - 0.03, 0.44, 0.9, 0.06, IRON, M.Metal, "WallPlate")
+	return true
+end
+
+-- "lantern" too: the seats of the lamps studded round a helipad (`at0`: each one's middle, as
+-- its builder laid it, `dia` across): a bolted ring on the deck, a collar and a guard over each.
+function OutLooks.padLights(parent: Instance, at0: { CFrame }, dia: number)
+	if not Looks.prop("lantern") then
+		return
+	end
+	local m = piece("PadLightSeats", parent)
+	for _, cf in at0 do
+		rod(m, at(cf, 0, -dia / 2 + 0.13, 0), dia + 0.44, 0.06, "y", IRON, M.Metal, "Seat")
+		rod(m, at(cf, 0, -dia / 2 + 0.2, 0), dia + 0.1, 0.12, "y", STEEL, M.Metal, "Collar")
+		for i = 0, 2 do
+			local a = math.rad(30 + i * 120)
+			local x, z = math.cos(a) * (dia / 2 + 0.14), math.sin(a) * (dia / 2 + 0.14)
+			rod(m, at(cf, x, -dia / 2 + 0.17, z), 0.07, 0.04, "y", GALV, M.Metal, "Bolt")
+		end
+		for _, axis in { "x", "z" } do
+			rod(m, at(cf, 0, 0, 0), dia + 0.05, 0.04, axis, IRON, M.Metal, "Guard")
+		end
+	end
+end
+
+-- "rooftop" too: the foot of a mast on a flat roof, `cf` the roof under it, `d` the mast's
+-- width: a plate (`plate`: none, the builder has laid one 0.2 thick), four bolts and four
+-- gussets up the mast. And (`h`) a band and a cap at its head.
+function OutLooks.mastFoot(parent: Instance, cf: CFrame, d: number, plate: boolean, h: number?)
+	if not Looks.prop("rooftop") then
+		return
+	end
+	local m = piece("MastFoot", parent)
+	local top = 0.2
+	if plate then
+		trim(m, cf, 0, 0.1, 0, 1.0, 0.2, 1.0, IRON, M.Metal, "Plate")
+	end
+	for _, x in { -0.36, 0.36 } do
+		for _, z in { -0.36, 0.36 } do
+			rod(m, at(cf, x, top + 0.04, z), 0.1, 0.08, "y", GALV, M.Metal, "Bolt")
+		end
+	end
+	for i = 0, 3 do
+		local f = cf * CFrame.Angles(0, i * math.rad(90), 0)
+		wedge(m, at(f, 0, top + 0.3, -(d / 2 + 0.16)), 0.06, 0.6, 0.32, IRON, M.Metal, "Gusset")
+	end
+	rod(m, at(cf, 0, top + 0.7, 0), d + 0.1, 0.1, "y", IRON, M.Metal, "Band")
+	if h then
+		rod(m, at(cf, 0, h * 0.55, 0), d + 0.08, 0.1, "y", IRON, M.Metal, "Band")
+		rod(m, at(cf, 0, h + 0.03, 0), d + 0.12, 0.08, "y", IRON, M.Metal, "Cap")
+	end
+end
+
+-- "rooftop" too: round a vent stack the builder lays (`dia` across, `h` high on `cf`, its own
+-- cap on it): a flashing on the roof, a storm collar, a seam band and three stays under the cap.
+function OutLooks.stackTrim(parent: Instance, cf: CFrame, dia: number, h: number)
+	if not Looks.prop("rooftop") then
+		return
+	end
+	local m = piece("StackTrim", parent)
+	trim(m, cf, 0, 0.03, 0, dia + 0.9, 0.06, dia + 0.9, IRON, M.Metal, "Flashing")
+	rod(m, at(cf, 0, 0.16, 0), dia + 0.3, 0.2, "y", GALV, M.Metal, "Collar")
+	rod(m, at(cf, 0, h * 0.55, 0), dia + 0.05, 0.08, "y", STEEL, M.Metal, "Seam")
+	for i = 0, 2 do
+		local a = math.rad(i * 120)
+		pipe(
+			m,
+			cf * Vector3.new(math.cos(a) * dia * 0.5, h - 0.4, math.sin(a) * dia * 0.5),
+			cf * Vector3.new(math.cos(a) * (dia * 0.5 + 0.2), h + 0.02, math.sin(a) * (dia * 0.5 + 0.2)),
+			0.05,
+			GALV,
+			M.Metal,
+			"Stay"
+		)
+	end
+end
+
 return OutLooks

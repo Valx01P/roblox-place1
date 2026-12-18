@@ -393,6 +393,51 @@ function LandmarkLooks.noticeBoard(
 	return true
 end
 
+-- "flighthelmet": a flight helmet standing on a shelf at `cf`, its face -Z, a ball a stud
+-- across as the old one was (nothing of it collides, as nothing did). The shell, a dark visor
+-- that bulges from its face, a stripe of `accent` over the crown, an edge roll, an ear cup each
+-- side, a boom and its microphone, and the chin strap hanging.
+function LandmarkLooks.helmet(parent: Instance, cf: CFrame, color: Color3, accent: Color3): boolean
+	if not Looks.prop("flighthelmet") then
+		return false
+	end
+	local m = piece("Helmet", parent)
+	local function ball(
+		x: number,
+		y: number,
+		z: number,
+		d: number,
+		c: Color3,
+		material: Enum.Material,
+		name: string
+	): Part
+		return deco(m, Vector3.new(d, d, d), at(cf, x, y, z), c, material, { Name = name, Shape = Enum.PartType.Ball })
+	end
+	m.PrimaryPart = ball(0, 0.5, 0, 1.0, color, SMOOTH, "Helmet")
+	-- (The visor a smaller ball well forward of the shell's middle, so the two meet at a clean
+	-- line and not at a ragged one; dark, with a little shine and no sky in it.)
+	local visor = ball(0, 0.4, -0.24, 0.7, INK, SMOOTH, "Visor")
+	visor.Reflectance = 0.08
+	rod(m, at(cf, 0, 0.5, 0), 1.02, 0.12, "x", accent, SMOOTH, "Stripe")
+	rod(m, at(cf, 0, 0.1, 0.04), 0.84, 0.1, "y", INK, M.Fabric, "EdgeRoll")
+	for _, s in { -1, 1 } do
+		rod(m, at(cf, s * 0.47, 0.4, 0.04), 0.4, 0.1, "x", GREY, SMOOTH, "EarCup")
+		trim(m, cf, s * 0.3, 0.03, -0.05, 0.05, 0.02, 0.4, INK, M.Fabric, "Strap")
+	end
+	local a, b = cf * Vector3.new(-0.5, 0.36, 0), cf * Vector3.new(-0.2, 0.2, -0.5)
+	local boom = deco(
+		m,
+		Vector3.new(0.035, 0.035, (b - a).Magnitude),
+		CFrame.lookAt((a + b) / 2, b),
+		INK,
+		M.Metal,
+		{ Name = "Boom" }
+	)
+	boom.CastShadow = false
+	ball(-0.2, 0.2, -0.5, 0.1, INK, M.Fabric, "Microphone")
+	return true
+end
+
 -- "planter": a potted plant where the pot and its two green balls stood: a turned pot (a foot,
 -- the body, a band, a rolled rim) of the old one's width and height, soil in it, and a rubber
 -- plant, a stem with thirteen broad leaves round it, the low ones spread and the top ones

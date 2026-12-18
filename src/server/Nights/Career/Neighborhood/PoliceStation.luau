@@ -33,6 +33,7 @@ local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
+local OutLooks = require(script.Parent.OutLooks)
 
 local PoliceStation = {}
 
@@ -533,6 +534,12 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 	end
 	for i = 0, 2 do
 		local z = 31.4 + i * 1.15
+		-- ("flighthelmet": a shell with a dark visor, a stripe, ear cups and a boom. Kept old, a ball
+		-- and a slip of glass.)
+		local white = Color3.fromRGB(226, 228, 226)
+		if LandmarkLooks.helmet(inner, Kit.cf(b, ix0 + 0.65, FLOOR + 5.85, z, -math.pi / 2), white, K.PoliceBlue) then
+			continue
+		end
 		Kit.dbox(
 			b,
 			inner,
@@ -542,9 +549,12 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 			FLOOR + 6.85,
 			z - 0.5,
 			z + 0.5,
-			Color3.fromRGB(226, 228, 226),
+			white,
 			M.SmoothPlastic,
-			{ Name = "Helmet", Shape = Enum.PartType.Ball }
+			{
+				Name = "Helmet",
+				Shape = Enum.PartType.Ball,
+			}
 		)
 		Kit.dbox(b, inner, ix0 + 0.95, ix0 + 1.2, FLOOR + 6.2, FLOOR + 6.55, z - 0.36, z + 0.36, C.Black, M.Glass, {
 			Name = "Visor",
@@ -639,10 +649,12 @@ local function roofWorks(b: Kit.B, roofY: number)
 		Kit.dbox(b, shell, r[1], r[2], top + 0.06, top + 0.1, r[3], r[4], white, M.SmoothPlastic, flat)
 	end
 	-- Edge lights: a green stud at each corner (lit) and at the middle of each side.
+	local studs: { CFrame } = {}
 	for ix = 0, 2 do
 		for iz = 0, 2 do
 			if ix ~= 1 or iz ~= 1 then
 				local x, z = x0 + 0.25 + ix * (PAD - 0.5) / 2, z0 + 0.25 + iz * (PAD - 0.5) / 2
+				table.insert(studs, Kit.cf(b, x, top + 0.15, z))
 				if ix ~= 1 and iz ~= 1 then
 					Kit.bulb(b, shell, x, top + 0.15, z, 9, 0.7, {
 						size = Vector3.new(0.5, 0.5, 0.5),
@@ -660,9 +672,11 @@ local function roofWorks(b: Kit.B, roofY: number)
 			end
 		end
 	end
+	OutLooks.padLights(shell, studs, 0.5) -- (a bolted seat and a guard for each)
 	-- Two floods on masts at the pad's west corners, on the helicopter.
 	for _, z in { z0 + 0.6, z1 - 0.6 } do
 		Parts.post(shell, Kit.pos(b, x0 - 1.4, roofY, z), 7.2, 0.32, steel, M.Metal, { Name = "FloodMast" })
+		OutLooks.mastFoot(shell, Kit.cf(b, x0 - 1.4, roofY, z), 0.32, false, 7.2)
 		Kit.dbox(b, shell, x0 - 1.9, x0 - 0.9, roofY, roofY + 0.2, z - 0.5, z + 0.5, steel, M.Metal)
 		local at, aim = Vector3.new(x0 - 1.2, roofY + 7.3, z), Vector3.new(PAD_X, roofY + 3, PAD_Z)
 		Kit.spot(b, shell, at, aim, 48, 70, 1.5, {
@@ -684,6 +698,7 @@ local function roofWorks(b: Kit.B, roofY: number)
 	do
 		local wx, wz = BX1 - 1.8, BZ1 - 2
 		Parts.post(shell, Kit.pos(b, wx, roofY, wz), 9, 0.3, steel, M.Metal, { Name = "WindsockMast" })
+		OutLooks.mastFoot(shell, Kit.cf(b, wx, roofY, wz), 0.3, true, 9)
 		local from = Kit.pos(b, wx, roofY + 8.6, wz)
 		local dir = b.frame:VectorToWorldSpace(Vector3.new(0.5, -0.32, -0.8).Unit)
 		local orange = Color3.fromRGB(226, 110, 40)
@@ -748,6 +763,7 @@ local function roofWorks(b: Kit.B, roofY: number)
 	end
 	for _, p in { { -52, 25 }, { -49.6, 26.2 } } do
 		Kit.column(b, shell, p[1], roofY, p[2], 2.4, 0.8, grey, M.Metal)
+		OutLooks.stackTrim(shell, Kit.cf(b, p[1], roofY, p[2]), 0.8, 2.4)
 		Parts.disc(shell, Kit.pos(b, p[1], roofY + 2.5, p[2]), 1.3, 0.2, steel, M.Metal, flat)
 	end
 
@@ -1620,6 +1636,29 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 			headColor = K.Cold,
 		})
 	end
+	-- (OutLooks: the canopy's edge with a blue line on it and the ribs under it (its own four
+	-- tie rods hold it, and no downpipe: its ends are at the door and at the glass); the blue
+	-- lamp's cap, bands and arm; the sign's frame.)
+	OutLooks.awning(
+		shell,
+		Kit.cf(b, (gx0 + GLASS_X1 + 0.3) / 2, cy, BZ0 - IN),
+		GLASS_X1 + 0.3 - gx0,
+		4.6 - IN,
+		0.5,
+		{ color = Color3.fromRGB(70, 72, 76), accent = K.PoliceBlue, rise = 0 }
+	)
+	OutLooks.globe(shell, Kit.cf(b, HALL_X, FLOOR + 10.8, BZ0 - IN - 0.5), 1.0, 0.5)
+	OutLooks.shopSign(
+		shell,
+		Kit.cf(b, HALL_X, FLOOR + 13.7, BZ0 - IN - 0.15),
+		12,
+		2.2,
+		0.15,
+		{},
+		K.PoliceBlue,
+		K.PoliceBlue,
+		Color3.fromRGB(70, 72, 76)
+	)
 	Kit.bulb(b, shell, HALL_X, FLOOR + 10.8, BZ0 - IN - 0.5, 26, 1.2, {
 		size = Vector3.new(1.0, 1.0, 1.0),
 		glow = Color3.fromRGB(200, 220, 255),
@@ -1646,24 +1685,25 @@ function PoliceStation.build(parent: Instance, plot: Kit.Plot): ({ [string]: any
 		true
 	)
 	local fpx, fpz = -44, FE + 10
-	Parts.post(
-		grounds,
-		Kit.pos(b, fpx, 0.3, fpz),
-		28,
-		0.4,
-		Color3.fromRGB(200, 200, 196),
-		M.Metal,
-		{ Name = "Flagpole" }
-	)
-	Kit.dbox(b, grounds, fpx + 0.25, fpx + 0.35, 22.3, 26.3, fpz, fpz + 6, K.PoliceBlue, M.Fabric)
-	Kit.dbox(b, grounds, fpx + 0.24, fpx + 0.36, 24.0, 24.6, fpz, fpz + 6, Color3.fromRGB(226, 226, 220), M.Fabric)
+	-- (OutLooks' "flagpole": its foot, its head, a halyard, and a flag that ripples. Kept old, a
+	-- bare pole and a flat sheet.)
+	local poleGrey, flagWhite = Color3.fromRGB(200, 200, 196), Color3.fromRGB(226, 226, 220)
+	local flag = { field = K.PoliceBlue, stripe = flagWhite, w = 6, h = 4, y = 24 }
+	if not OutLooks.flagpole(grounds, Kit.cf(b, fpx, 0.3, fpz), 28, 0.4, poleGrey, flag) then
+		Parts.post(grounds, Kit.pos(b, fpx, 0.3, fpz), 28, 0.4, poleGrey, M.Metal, { Name = "Flagpole" })
+		Kit.dbox(b, grounds, fpx + 0.25, fpx + 0.35, 22.3, 26.3, fpz, fpz + 6, K.PoliceBlue, M.Fabric)
+		Kit.dbox(b, grounds, fpx + 0.24, fpx + 0.36, 24.0, 24.6, fpz, fpz + 6, flagWhite, M.Fabric)
+	end
 	Kit.spot(b, grounds, Vector3.new(fpx + 1.5, 0.6, fpz - 1.5), Vector3.new(fpx, 26, fpz + 2), 32, 25, 0.9, {
 		head = Vector3.new(0.7, 0.5, 0.4),
 	})
 	for i = 0, 5 do
 		local x = BX0 + 4 + i * ((BX1 - BX0 - 8) / 5)
 		if x < GLASS_X0 - 3 or x > GLASS_X1 + 3 then -- (none in front of the lobby's glass)
-			Kit.column(b, grounds, x, 0.3, FE + 2, 3, 0.8, Color3.fromRGB(70, 72, 76), M.Metal)
+			local steel = Color3.fromRGB(70, 72, 76)
+			if not OutLooks.bollard(grounds, Kit.cf(b, x, 0.3, FE + 2), 3, 0.8, steel) then
+				Kit.column(b, grounds, x, 0.3, FE + 2, 3, 0.8, steel, M.Metal)
+			end
 		end
 	end
 	-- (poles on the lot's edges, clear of the cars pulling out)
