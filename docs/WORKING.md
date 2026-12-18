@@ -250,6 +250,24 @@ Money:
   wearer's: hold the real button and jump to see them turn onto a target 14 studs off.
   The turrets' reach and fire
   rate are right as they are (2026-12-17: "turrets are fine as is, no need to change them").
+- Every gun leaves a trail, in a heist and in a brawl (2026-12-17: "all the brawl weapons and
+  guns in general should leave some kind of trail, that also helps us see where they went"):
+  a line for a shot that lands at once, a ribbon behind a round that flies, a few pixels wide
+  from wherever it's seen. `src/client/Trails.luau` holds the switch (`GUN_TRAILS`) and three
+  calls; a new weapon adds one: `Trails.shot(from, to, color, life?)` for a shot or a bolt;
+  for a pooled flying part `Trails.behind(part, color, wide?)` once, `Trails.wake(h)` as it
+  leaves with its part already at the muzzle, `Trails.rest(h)` before it's parked;
+  `Trails.follow(part, color, wide?)` for a part made for one flight. A gun that throws many
+  at once puts a ribbon on a share of them (the game follows 360 ribbons at the most).
+  A brawl's rounds fly slowly enough to watch (2026-12-17: "i wanna see them in the distance
+  a bit as i shoot them, but they leave so fast LOL"; `BRAWL_ROUND_SPEED`, 450 to 900 studs
+  a second, the `SLOW` tables in `CareerBrawlGuns` and `CareerBrawlWeird`), and its newer guns
+  fire about twice as often as they did, THUNDER three times ("also the fire rate of all
+  those new weapons should be much higher"; `BRAWL_WEIRD_RATE`'s `QUICK` table, `BOLT_RATE`):
+  damage a shot is kept, so they do that much more a second. A cube lasts a minute from when
+  it was fired and there is no count to keep to ("as many cubes as we want, they should wear
+  off in a minute tho", "like per each fired"; `BRAWL_CUBES_MINUTE`, with ceilings of 180 a
+  fighter and 300 a brawl for the frame's sake).
 - A boost shows on the thing itself (2026-12-17: "some effect for the broom or carpet, like
   how the jetpack actually has its rockets turn on"): something lights for everyone, and the
   rider sees it too, in first person as well.
@@ -367,7 +385,11 @@ Limits on content:
   `brawl "standin off"` removes them; one that respawns indoors is behind cover. A brawl with
   one player now has three targets of its own (`Config.TestBrawlTargets`):
   `brawl "practice off"` empties the town for a test that wants it empty, and `brawl practice`
-  says how it stands. The board's card starts a brawl from base camp: `brawl "press start"`
+  says how it stands. The practice targets stand near you and catch seeking rounds and fused
+  shells: turn them off before a `brawlguns` or `weird` trial of a gun's damage, and hang the
+  trial's target in the air with its `up` argument (with practice off, ten kills end the
+  brawl). A brawl lasts some 13 minutes of real time; when it ends the town is rebuilt and
+  the stand-ins go (`brawl state` says). The board's card starts a brawl from base camp: `brawl "press start"`
   (wait 7 seconds after `phase base` first; fighters are held still for the first 16 seconds
   of a brawl). To see the card itself, stand inside the truck facing the `JobBoard` part and
   hold the real E for 0.9 seconds. `night career weather` works the weather: `state`,
@@ -436,7 +458,10 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   `residents`, `witness`, `econ`, `coins`, `shop`, `shopkey`, `hotbarkey`, `drop`, `bag`. A
   command that doesn't exist prints the list of all of them.
 - **Look at it.** Take pictures of anything visible and fix what looks wrong before reporting.
-- **Measure before claiming.** Frame time with `tools/perf`. Say so when nothing improved, and
+- **Measure before claiming.** Frame time with `tools/perf`. One 3-second sample swings 4 ms
+  either way on the test Mac and idle moves between sessions (other Studio windows are at
+  work): alternate on and off samples inside one playtest (`workspace`'s Studio-only
+  attribute `GunTrailsOff` pauses the trails that way) and don't trust one sample. Say so when nothing improved, and
   don't ship an optimisation whose own audit shows it (the unseen-lamps-off trial, 2026-12-15).
 - **The server decides.** Money, purchases and loot are settled on the server, never on a
   player's own machine.
@@ -479,6 +504,13 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   `LightEmission = 1` is a white sheet under the bloom: keep it narrow, 0.5 or less.
 - The cover camera (`tools/studio/cover_cam.luau`) steers anything that flies by the view: a
   rider under a side-on lens flies in circles. Look at a ride from the game's own third person.
+  A shot is aimed down it too: to photograph a shot, point the cover camera along it.
+- Anything sized by how far it is from the eye asks `CineView.eye(cam)`, not the camera
+  (2026-12-17): in the cinematic view the far lens is in the camera only while a frame is
+  drawn, and a server event or a Heartbeat reads the game's own camera by your shoulder.
+- A `Trail` takes its first point at the first frame drawn after it's enabled, so behind a
+  round that the step has already moved it starts a frame's flight out from the muzzle (some
+  14 studs at 450 studs a second). A `Beam` between two points has no such gap.
 - `assets/CreatorStore.rbxm` is written only by Studio (`tools/studio/rbxm_export.py`); reading
   it with lune is fine.
 - Studio's bridge wants `screen_capture` told whose view it takes (2026-12-16): `studio.py

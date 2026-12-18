@@ -8750,3 +8750,91 @@ switch.
   - Not tried: a Robux purchase (no product exists yet), a revive paid at the new fee, an
     order of rounds. The packs of cash for Robux (`Config.CoinPacks`, offered nowhere since
     each thing has its own Robux button) are as they were.
+- **2026-12-17. Every gun leaves a trail (`GUN_TRAILS`).** The owner: "also all the brawl
+  weapons and guns in general should leave some kind of trail, that also helps us see where
+  they went". `src/client/Trails.luau`, one switch: a shot that lands at once (the pistol, the
+  AK-47, the minigun, the arsenal's lasers, the tesla gun, the prism laser, a brawl's
+  ricochet, geyser bolt and THUNDER) leaves a line of the gun's colour for 0.45 to 0.8
+  seconds; a round that flies (flak, seeker, nova, scatter, the napalm guns, rockets, plasma
+  balls, the fire staff's bolt, a thrown grenade, and a brawl's swerve, popper, rings,
+  triangles, geyser fan, fuse shots, burgers) has a ribbon behind it for about a second; a
+  held beam (S-LASER, SPIRAL) leaves a line where it was every 0.16 s. Each is a few pixels
+  wide from wherever it's seen (sized by how far it is from the eye), thin where it passes
+  the eye, and your own starts clear of your eye. A gun that throws many at once has a
+  ribbon on a share of them (two of a scatter volley's eight, ten of a nova's sixty, one
+  burger in eight). Nothing was added to the flamethrower, the lance, the bat, the axe, the
+  orbital strike, GIANT, DISCS, TRAIL (its lines hang a minute already), SWARM and HOMING
+  (their own smoke and ribbons), the nuke, or the turrets.
+  - Added by the lead at the merge: in the cinematic view the eye is the far lens, not the
+    game's own camera by your shoulder (`CineView.eye`), so your own shot's line runs from
+    the gun at the width the lens sees; THUNDER's line (the way a bolt's trunk went, 0.5 s);
+    BURGERS' ribbons.
+  - Two words more from the server, for drawing only: a trailing `true` on a player's laser
+    and prism events (an officer's has none), and the tag `CareerThrown` on a thrown ball.
+  - Seen by the agent: the pistol's line by night in first and third person and by day from
+    40 and from 300 to 450 studs; flak ribbons by night, by day and in a hurricane from 50
+    studs (faint at 300 in the hurricane); the thirteen newer guns by night from 250 studs.
+    Trails on against trails paused, alternated in one playtest, showed no frame difference
+    outside the test machine's 4 ms either way (the geyser's fan was thinned anyway: it held
+    237 of the 360 ribbons).
+  - Seen by the lead on the merged tree: in a heist in the cinematic view, the AK-47's
+    orange line from the muzzle to the truck 90 studs off (0.16 studs wide at the gun, 32
+    studs from the lens); in a brawl in the cinematic view, THUNDER's straight green line
+    beside its forks (four on at once on a held button), burgers down the street with
+    yellow ribbons, SWERVE's stream as one yellow band, a flak shell's red ribbon from the
+    muzzle; in first person SWERVE and DISCS on a held button with nothing across the view
+    (the yellow at SWERVE's barrel is the gun's own lit pips: the same with the trails
+    paused). Console clean.
+  - Known: a ribbon behind a fast round starts a frame's flight out from the gun (some 14
+    studs for SWERVE), as its old tail did. Your own line in first person runs straight
+    away from you, so you see it end-on; it's for the others and for the far views. Not
+    looked at: fog, rain, a thunderstorm, the heist's other guns one by one.
+- **2026-12-17. A brawl's rounds fly slowly enough to watch (`BRAWL_ROUND_SPEED`).** The
+  owner: "maybe bullets are a little bit too fast, because i wanna see them in the distance a
+  bit as i shoot them, but they leave so fast LOL, especially the new ones we added". Studs a
+  second: FLAK 1,400 to 500; NOVA 2,000 to 600; SEEKER 900 to 500 (its turn with it: the same
+  52-stud circle); SWERVE and POPPER 600 to 450; TRAIL's line and GEYSER's fan 1,800 to 900;
+  SWARM 500 to 450; FUSE's orb 900 to 450 and its shots 1,450 to 700; CUBES' way out 900 to
+  450; TRIANGLES 560 to 450; CLUSTER's ball 700 to 450. SCATTER and the NAPALM MG land at
+  once as before and are only drawn arriving later (up to 0.6 and 0.7 s). RINGS (520), DISCS
+  (300), HOMING (420), THUNDER, BURGERS (170), every beam and every heist gun are as they
+  were. Reach, damage and rate are untouched; each round is in the air longer for the same
+  reach, and a fighter may have as many more in the air. Nova bolts, geyser rounds and fuse
+  shots are drawn for their first 900 or 1,200 studs only (they hit as far as ever).
+  - Seen by the agent, eight seconds on a target 300 studs off, before and after: the seeker
+    495 and 495 on a hovering target, 524 and 536 on one crossing at 110 studs a second, 507
+    and 408 on a flier at 212; a led flak shell 142 and 154 hovering, 169 and 91 crossing
+    (one run each). The lead saw a flak shell and SWERVE's rounds fly out in the cinematic
+    view.
+- **2026-12-17. The brawl's newer guns fire about twice as often (`BRAWL_WEIRD_RATE`).** The
+  owner: "also the fire rate of all those new weapons should be much higher", "like the brawl
+  mode weapons i mean". Seconds between shots: SWERVE 0.09 to 0.05; RICOCHET 0.14 to 0.07;
+  POPPER 0.11 to 0.06; DISCS 0.5 to 0.15; GEYSER 0.3 to 0.15; SWARM 0.6 to 0.3; FUSE 1.2 to
+  0.6; RINGS 0.12 to 0.08; TRIANGLES 0.1 to 0.07; HOMING 0.3 to 0.15 (THUNDER went to three
+  times its rate earlier the same day). What a hit takes is kept, so each does that much
+  more a second: the lead's choice. About twice, not three times, is the lead's too: the
+  frame with four fighters firing was the limit (the `QUICK` table is the one place to raise
+  them). TRAIL, CUBES and CLUSTER are as they were.
+  - Seen by the agent: shots in eight seconds, SWERVE 89 to 160, POPPER 73 to 134, DISCS 16
+    to 54, RINGS 67 to 100, TRIANGLES 80 to 115, HOMING and GEYSER 27 to 54; the server's
+    step under 1 ms with four shooters. Health taken in eight seconds at 300 studs: HOMING
+    810 to 1,620 on a hovering target (a fighter has 300), SWERVE 435 to 745 and SWARM 600
+    to 1,122 on one crossing.
+  - Known: HOMING is now very strong. The drawing pools hold four fighters' rounds, not
+    four fighters each with a clone ring: past a pool a round flies undrawn and still hits.
+    Not measured: four ringed fighters at once.
+- **2026-12-17. Cubes: as many as you like, each for a minute (`BRAWL_CUBES_MINUTE`).** The
+  owner: "also we should be able to put as many cubes as we want, they should wear off in a
+  minute tho", and "like per each fired". A cube lasts 60 seconds from the moment it was
+  fired, waiting or spinning; one that is set off spins for what is left of its minute. No
+  count is a rule any more (it was twelve). Two ceilings keep the frame, and past either the
+  oldest goes out: 180 of one fighter's (their clones' count as theirs) and 300 in the
+  brawl. One fighter holding the button for the minute fires 172. The gun's card says "each
+  lasts a minute".
+  - Seen by the agent: with the ring on one click made three cubes, set off at 14 s, gone at
+    60 s; 200 fired at once left 180 out. On the test Mac 300 at rest added 4 ms to a 19 ms
+    frame, 300 all spinning 16 ms; the server stayed under 1 ms.
+  - Seen by the lead: a dozen fired on the held button, each listed with its own clock (55
+    to 58 s left); R set them all spinning and the clocks ran on (49 to 54 s left); at 74 s
+    "no cubes out". Twelve spinning: a 34 ms frame against 29 with none (one sample each).
+    Console clean.
