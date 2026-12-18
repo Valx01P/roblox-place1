@@ -255,7 +255,9 @@ local function wentUp(m: Mine, at: Vector3, by: Player?, scale: number)
 		end
 		local Grenades = sibling("Grenades")
 		if Grenades and typeof(Grenades.explode) == "function" then
-			local ok, err = pcall(Grenades.explode, at, by, { scale = scale })
+			-- (`car`: a car going up. Shared.Vehicles' Wreck.NoKillBrawl says whether it can fell a
+			-- fighter; off, it's the brawl's own blast, as it was.)
+			local ok, err = pcall(Grenades.explode, at, by, { scale = scale, car = true })
 			if not ok then
 				warn("[Career/BrawlGarage] the blast failed:", err)
 			end

@@ -1342,9 +1342,17 @@ local function throwRider(p: Player, at: Vector3, vel: Vector3, by: Player?)
 	away = if away.Magnitude > 0.1 then away.Unit else Vector3.new(rand(-1, 1), 0, rand(-1, 1)).Unit
 	local push = away * rand(28, 42) + Vector3.new(vel.X, 0, vel.Z) * 0.3 + Vector3.new(0, rand(34, 46), 0)
 	local amount = h.MaxHealth * WR.RiderShare
+	-- (Wreck.NoKill, 2026-12-17: "the explosion wont kill them". All but the last of their health
+	-- at the most, so the branch below that kills is never reached. A town brawl's fighter by the
+	-- brawl's own switch, Wreck.NoKillBrawl.)
+	if if Harm.fighting(p) then WR.NoKillBrawl else WR.NoKill then
+		amount = math.clamp(amount, 0, math.max(0, h.Health - 1))
+	end
 	p:SetAttribute("BlastAt", workspace:GetServerTimeNow()) -- (Career/Grenades: no second blast on top)
 	if amount < h.Health then
-		h:TakeDamage(amount)
+		if amount > 0 then
+			h:TakeDamage(amount)
+		end
 		task.delay(0.05, function()
 			if Game and Game.Items and p.Parent and h.Health > 0 then
 				pcall(Game.Items.ragdoll, p, push, 2.6, "the blast", "Car")

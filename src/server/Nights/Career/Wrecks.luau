@@ -156,7 +156,8 @@ local function onExplode(car: any, at: Vector3, _speed: number, riders: { Player
 	local by = attacker or driver or lighter[model]
 	local Grenades = sibling("Grenades")
 	if Grenades and typeof(Grenades.explode) == "function" then
-		pcall(Grenades.explode, at, by, { scale = BLAST, spare = riders }) -- (the car threw them already)
+		-- (the car threw them already; `car`: no player dies of it, Vehicles.Wreck.NoKill)
+		pcall(Grenades.explode, at, by, { scale = BLAST, spare = riders, car = true })
 	end
 	spreadFire(at, model, by)
 	if Flame and typeof(Flame.burn) == "function" then
@@ -273,7 +274,7 @@ local function blowOld(model: Model, by: Player?)
 	end
 	local Grenades = sibling("Grenades")
 	if Grenades and typeof(Grenades.explode) == "function" then
-		pcall(Grenades.explode, o.at, by, { scale = BLAST })
+		pcall(Grenades.explode, o.at, by, { scale = BLAST, car = true }) -- (`car`: Vehicles.Wreck.NoKill)
 	end
 	for _, d in solid do
 		d.CanCollide = true

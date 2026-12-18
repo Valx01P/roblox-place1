@@ -26,6 +26,8 @@
 --         or fires tears at the house it goes off in or against, Career/Demolish's way.
 --       Noise "Explosion" (320), and Cops.alert where it went off.
 --   Grenades.onExplode(fn(pos, by)) hears each one.
+--   opts.car: the blast is a car going up, which never kills a player (Shared.Vehicles'
+--   BLAST_NEVER_KILLS; in a town brawl, its own switch).
 --   2026-12-14, the police's own (Career/CopTiers): Grenades.toss(from, vel, opts) throws one that
 --   is nobody's (a grenade, or opts.kind "SmokeBomb"), opts.blast(at) in place of the blast when
 --   it goes off; Grenades.explode's opts.police, opts.share and opts.edge; Grenades.thrown() is every one in
@@ -51,6 +53,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a blast does nothing to someone mid-roll)
 local Harm = require(script.Parent.Parent.Parent.Harm) -- (whose blast lands on a player: friendly fire)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles) -- (Wreck: a car's blast never kills)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones throw one too)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
@@ -243,8 +246,19 @@ end
 -- a blast to be hurt by it (a car, a pump: onExplode) is told, so no car goes up beside them.
 -- opts.demolish (GRENADES_DEMOLISH above): it tears at the building there too. false: not even
 -- as one of the police's (POLICE_DEMOLISH).
+-- opts.car (2026-12-17, Shared.Vehicles' BLAST_NEVER_KILLS; the owner: "the explosion wont kill
+-- them"): the blast is a car going up (Career/Wrecks: a car, an old car, a burnt police car;
+-- Career/BrawlGarage's). With Wreck.NoKill on it throws a player and takes their health as it
+-- did, all but the last of it: nobody dies of it. In a town brawl only with Wreck.NoKillBrawl.
 function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	local police = opts ~= nil and opts.police == true
+	local WR = Vehicles.Wreck
+	local carBlast = opts ~= nil and opts.car == true
+	local noKill = carBlast and WR.NoKill == true
+	if carBlast and WR.NoKillBrawl and opts then
+		opts = table.clone(opts)
+		opts.nokill = true -- (Career/Brawl.blast: down to a fighter's last health and no further)
+	end
 	-- (opts.share: of a player's max health at the middle, when not PLAYER_SHARE: the police's own.)
 	local shareMax = if opts and typeof(opts.share) == "number" then opts.share else PLAYER_SHARE
 	-- (opts.edge: of a player's max health still taken at its rim, where every other blast takes
@@ -378,14 +392,22 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 					amount *= 0.35
 				end
 				amount = math.floor(amount + 0.5)
-				if amount >= 1 then
+				-- (A car going up, Wreck.NoKill: thrown as far as ever, by what it would have taken,
+				-- and all but the last of their health at the most.)
+				local full = amount
+				if noKill then
+					amount = math.min(amount, math.floor(h.Health) - 1)
+				end
+				if full >= 1 then
 					if amount >= h.Health then
 						p:SetAttribute("DeathCause", "Caught in a blast")
 					end
 					-- (Thrown by the share of you it took, as if out of 100: Conditioning's extra
 					-- health doesn't throw you further, or longer.)
-					local share = math.min(amount / h.MaxHealth, shareMax) * 100
-					h:TakeDamage(amount)
+					local share = math.min(full / h.MaxHealth, shareMax) * 100
+					if amount >= 1 then
+						h:TakeDamage(amount)
+					end
 					p:SetAttribute("BlastAt", workspace:GetServerTimeNow())
 					if h.Health > 0 and not h.SeatPart and Items and share >= 8 then
 						local away = awayFlat(r.Position - pos)

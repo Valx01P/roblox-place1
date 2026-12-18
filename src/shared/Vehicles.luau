@@ -101,6 +101,27 @@ local RUN_DOWN = true
 -- false: the old numbers, 62 / 17 / square / 40, and the rigid align.
 local CAR_QUICK = true
 
+-- A car going up never kills a player (2026-12-17, the owner, of a car a player has attacked:
+-- "and if they do, the explosion wont kill them"). Whoever blew it, and wherever they are, sat in
+-- it or stood beside it: they're thrown, knocked flat and lose the health they lost before, but
+-- never the last of it, so never a life.
+-- Creatures, the police, residents, glass and safes take the blast as they did. Read as
+-- Vehicles.Wreck.NoKill by server Vehicles/FreeCar (a wreck's riders) and Career/Grenades (the
+-- blast of a thing that says it's a car: Career/Wrecks' cars, old cars and burnt police cars).
+-- false: as it was (a rider or someone close who was hurt already dies of it: "BURNED", "Caught
+-- in a blast").
+local BLAST_NEVER_KILLS = true
+
+-- The same in a town brawl, where a car going up is part of the fight: off, so a brawl is as it
+-- was. There a car's blast is the brawl's own to count (Shared.Brawl.Blast.Grenade: 100 off a
+-- rival within 3 studs of it, falling to nothing at its rim, 26 studs out, × 0.4 behind a wall),
+-- it fells a rival who has no more than that left (a kill for whoever blew the car) and does
+-- nothing to the one who blew it (server/Harm's BRAWL_SPARES_OWN). true: it takes a rival down
+-- to their last health and never fells them. Read as Vehicles.Wreck.NoKillBrawl by Career/
+-- Grenades (handed to Career/Brawl's blast) and server Vehicles/FreeCar (a rider who's a
+-- fighter).
+local BLAST_NEVER_KILLS_IN_BRAWL = false
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
@@ -274,6 +295,9 @@ Vehicles.Wreck = {
 	SoftWear = SOFT_WEAR, -- (the switch at the top of this file)
 	RunDown = RUN_DOWN, -- (the switch at the top of this file)
 	LightCrash = if QUIET_LIGHT_CRASH then 0.5 else 1, -- (the switch at the top of this file)
+	-- (The two switches at the top of this file: BLAST_NEVER_KILLS and the brawl's.)
+	NoKill = BLAST_NEVER_KILLS,
+	NoKillBrawl = BLAST_NEVER_KILLS_IN_BRAWL,
 	CrashFree = 9,
 	CrashMult = 1.15, -- (20 studs/s into a wall ≈ 13; 35 ≈ 30)
 	Body = 2, -- a person or a creature run down: Body + speed × BodyPerSpeed

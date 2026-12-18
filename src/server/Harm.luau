@@ -21,6 +21,7 @@
 --     and a crash are nobody's attack, and take what they took.
 --   Harm.spares(by, victim, how?) -> boolean   true: `by`'s doing is nothing to `victim`, do
 --                                              nothing to them. `how` "ram": a vehicle (RAMS_TOO).
+--   Harm.fighting(p) -> boolean                is `p` a fighter in a town brawl right now
 --   Harm.debug(d)                              night career harm [state | mate on | mate off]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -89,6 +90,12 @@ end
 local function lobbyOf(p: Instance): boolean
 	local status = p:GetAttribute("Status")
 	return status == nil or status == "Lobby"
+end
+
+-- Is `p` a fighter in a town brawl right now? (Vehicles/FreeCar: a wreck's rider there is thrown
+-- by the brawl's own switch, Shared.Vehicles.Wreck.NoKillBrawl.)
+function Harm.fighting(p: any): boolean
+	return isPlayer(p) and fighting(p)
 end
 
 function Harm.spares(by: any, victim: any, how: string?): boolean

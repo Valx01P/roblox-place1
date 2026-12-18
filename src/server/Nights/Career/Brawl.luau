@@ -896,7 +896,14 @@ function Brawl.blast(by: any?, pos: Vector3, radius: number, opts: { [string]: a
 		if d > core and walled(pos, r.Position) then
 			amount *= BLAST.Wall or 0.4
 		end
-		hurt(f, math.floor(amount + 0.5), by, key)
+		amount = math.floor(amount + 0.5)
+		-- (opts.nokill, Career/Grenades: a car going up with Shared.Vehicles' Wreck.NoKillBrawl on.
+		-- Down to a fighter's last health and no further: it never fells them.)
+		if opts and opts.nokill == true then
+			local h = humOf(f)
+			amount = if h then math.min(amount, math.floor(h.Health) - 1) else 0
+		end
+		hurt(f, amount, by, key)
 	end
 	-- (And every turret that isn't theirs, Career/Turrets: the same shares, the same wall.)
 	for _, t in if Brawl.things then Brawl.things.list(a or by) else {} do
