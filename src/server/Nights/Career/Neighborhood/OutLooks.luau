@@ -1911,4 +1911,138 @@ function OutLooks.parkLamp(m: Model, ground: Vector3)
 	trim(m, f, 0, 12.72, 0, 1.0, 0.14, 1.0, C.Iron, M.Metal, "RoofStep")
 end
 
+-- The party's back deck (Neighborhood/Houses) --------------------------------------------------------------------
+
+-- "partydeck": the deck's carpentry, round the slab and the step its builder lays (they stay:
+-- they are what's walked on). `cf`: the middle of its top, +Z away from the house; `w` by `d`
+-- and `h` off the ground; the step `sw` wide and `sd` deep at the middle of its far edge, half
+-- as high. A fascia board round the three open sides over a skirt of upright boards between
+-- posts, each board weathered its own way; a border board round the top; on the step a tread
+-- that overhangs a darker riser and two cheeks. No rail: one that didn't stop a body would be a
+-- ghost, and nothing new may. Kept old: a bare slab and a box of a step.
+-- (The trim runs the deck's length: it's a Model longer than Career/Demolish's rigid piece, so
+-- it goes board by board, as the walls it lies along do.)
+function OutLooks.deck(parent: Instance, cf: CFrame, w: number, d: number, h: number, sw: number, sd: number): boolean
+	if not Looks.prop("partydeck") then
+		return false
+	end
+	local own = Parts.own(cf)
+	local m = piece("DeckTrim", parent)
+	local wood = C.Deck
+	local deep = dark(wood, 0.24)
+	local FASCIA = 0.52
+	local skirt = h - FASCIA
+	-- (each open side: a frame at the middle of its top edge, +Z out of the deck; how long it is)
+	local sides = {
+		{ cf = at(cf, 0, 0, d / 2), len = w, far = true },
+		{ cf = at(cf, -w / 2, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0), len = d, far = false },
+		{ cf = at(cf, w / 2, 0, 0) * CFrame.Angles(0, math.pi / 2, 0), len = d, far = false },
+	}
+	for _, s in sides do
+		local len = s.len
+		trim(
+			m,
+			s.cf,
+			0,
+			-FASCIA / 2,
+			0.07,
+			len + (if s.far then 0.28 else 0),
+			FASCIA,
+			0.14,
+			deep,
+			M.WoodPlanks,
+			"Fascia"
+		)
+		local n = math.floor(len / 1.05)
+		local pitch = len / n
+		for i = 1, n do
+			local x = -len / 2 + (i - 0.5) * pitch
+			local shade = own:NextNumber(0.02, 0.2)
+			-- (none behind the step: its box stands there)
+			if not (s.far and math.abs(x) < sw / 2 + pitch / 2) then
+				trim(
+					m,
+					s.cf,
+					x,
+					-FASCIA - skirt / 2,
+					0.04,
+					pitch - 0.14,
+					skirt,
+					0.08,
+					dark(wood, shade),
+					M.WoodPlanks,
+					"SkirtBoard"
+				)
+			end
+		end
+		local posts = math.max(1, math.floor(len / 8.5 + 0.5))
+		for i = 0, posts do
+			local x = -len / 2 + len * i / posts
+			if not (s.far and math.abs(x) < sw / 2) then
+				trim(m, s.cf, x, -FASCIA - skirt / 2, 0.11, 0.5, skirt, 0.22, deep, M.Wood, "SkirtPost")
+			end
+		end
+	end
+	-- the border board, round the top
+	local edge = dark(wood, 0.1)
+	trim(m, cf, 0, 0.015, d / 2 - 0.35, w, 0.03, 0.7, edge, M.WoodPlanks, "Border")
+	trim(m, cf, 0, 0.015, -d / 2 + 0.35, w, 0.03, 0.7, edge, M.WoodPlanks, "Border")
+	for _, x in { -(w / 2 - 0.35), w / 2 - 0.35 } do
+		trim(m, cf, x, 0.015, 0, 0.7, 0.03, d - 1.4, edge, M.WoodPlanks, "Border")
+	end
+	-- the step
+	local sy = -h * 0.75
+	trim(m, cf, 0, -h / 2 + 0.03, d / 2 + sd / 2 + 0.06, sw + 0.24, 0.06, sd + 0.12, edge, M.WoodPlanks, "Tread")
+	trim(m, cf, 0, sy - 0.03, d / 2 + sd + 0.03, sw, h / 2 - 0.06, 0.06, deep, M.WoodPlanks, "Riser")
+	for _, x in { -(sw / 2 + 0.03), sw / 2 + 0.03 } do
+		trim(m, cf, x, sy - 0.03, d / 2 + sd / 2, 0.06, h / 2 - 0.06, sd, deep, M.WoodPlanks, "Cheek")
+	end
+	return true
+end
+
+-- "stringlights": a string of bulbs from a house's wall (`a`) to a pole's top (`b`; `foot`: the
+-- pole's foot, the pole 0.2 taller than `b`). A holder: the Model the builder lays its pole and
+-- its five bulbs into, which stay what they were (named Bulb, the middle one lit), or nil when
+-- kept old (a pole, one straight wire and the five). In it: the wire in the curve the bulbs
+-- hang in (`sag`: how far the builder drops the middle one) and over them, twelve short runs; a
+-- socket on every bulb; a bulb more between every two and at each end, as the five are and
+-- named Bulb as they are (what dulls the five by day dulls these; none has a Light); an eye at
+-- the wall; on the pole a foot plate, a collar, a band, a cap and the hook the wire ends on.
+function OutLooks.stringLights(parent: Instance, a: Vector3, b: Vector3, foot: Vector3, sag: number): Model?
+	if not Looks.prop("stringlights") then
+		return nil
+	end
+	local m = piece("StringLights", parent)
+	local up = Vector3.new(0, 0.4, 0) -- (the wire, over a bulb's middle)
+	local function hang(t: number): Vector3
+		return a:Lerp(b, t) - Vector3.new(0, sag * math.sin(math.pi * t), 0)
+	end
+	local last = hang(0) + up
+	for i = 1, 12 do
+		local p = hang(i / 12) + up
+		pipe(m, last, p, 0.07, INK, SMOOTH, "Wire")
+		last = p
+	end
+	local brass = Color3.fromRGB(150, 128, 70)
+	for k = 1, 11 do
+		local p = hang(k / 12)
+		rod(m, CFrame.new(p + Vector3.new(0, 0.27, 0)), 0.2, 0.26, "y", INK, SMOOTH, "Socket")
+		rod(m, CFrame.new(p + Vector3.new(0, 0.15, 0)), 0.25, 0.05, "y", brass, M.Metal, "SocketRim")
+		if k % 2 == 1 then
+			-- (the builder's five hang at the even twelfths)
+			ball(m, CFrame.new(p), 0.35, C.Bulb, M.Neon, "Bulb")
+		end
+	end
+	local flat = Vector3.new(a.X - b.X, 0, a.Z - b.Z).Unit
+	pipe(m, a + up - flat * 0.04, a + up + flat * 0.3, 0.1, STEEL, M.Metal, "Eye")
+	local f = CFrame.new(foot)
+	local top = b.Y - foot.Y + 0.2
+	rod(m, at(f, 0, 0.04, 0), 0.9, 0.08, "y", IRON, M.Metal, "FootPlate")
+	rod(m, at(f, 0, 0.24, 0), 0.56, 0.32, "y", IRON, M.Metal, "Collar")
+	rod(m, at(f, 0, top * 0.5, 0), 0.46, 0.08, "y", IRON, M.Metal, "Band")
+	rod(m, at(f, 0, top + 0.04, 0), 0.5, 0.1, "y", IRON, M.Metal, "Cap")
+	rod(m, at(f, 0, top + 0.15, 0), 0.09, 0.3, "y", STEEL, M.Metal, "Hook")
+	return m
+end
+
 return OutLooks

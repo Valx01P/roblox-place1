@@ -174,7 +174,11 @@ end
 --       feed up out of the ground, the main switch and its branch, the earth rod and the phone
 --       line's box) and "houseac" (on a house that's kept up, the air conditioning's outdoor
 --       unit hung on two brackets over head height: its fan, louvres, lines and switch); both
---       are new on a wall that was bare siding, and kept old is that wall
+--       are new on a wall that was bare siding, and kept old is that wall;
+--       the party house's deck: "stringlights" (its two strings: the wire hung in the bulbs'
+--       curve, a socket on every bulb and a bulb more between every two, the pole's foot,
+--       bands and hook; kept old, one straight wire and five balls) and "partydeck" (a fascia
+--       over a boarded skirt, a border board, the step's tread and riser; kept old, a slab)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

@@ -1801,20 +1801,29 @@ local function deck(ctx: Ctx): { CFrame }
 	)
 	solid(ctx, dk.x0, dk.x1, dk.z0, dk.z1)
 	solid(ctx, cx - 3, cx + 3, dk.z1, dk.z1 + 1.4)
+	-- (OutLooks' "partydeck": a fascia over a boarded skirt, a border, the step's tread and riser)
+	OutLooks.deck(ctx.shell, frame * CFrame.new(cx, 0, cz), w, d, FL, 6, 1.4)
 	-- Two poles at the deck's far corners, a string of bulbs from each to the eave.
 	for i, x in { dk.x0 + 1, dk.x1 - 1 } do
 		local base = (frame * CFrame.new(x, 0, dk.z1 - 0.6)).Position
-		Parts.post(ctx.shell, base, 8.6, 0.4, C.DarkWood, M.Wood)
 		local a = (frame * CFrame.new(x + (if i == 1 then 6 else -6), 9.4, dk.z0 + 0.2)).Position
 		local b = base + Vector3.new(0, 8.4, 0)
-		Parts.beam(ctx.shell, a, b, 0.08, 0.08, C.Black, M.SmoothPlastic, {
-			CanCollide = false,
-			CanQuery = false,
-			CastShadow = false,
-		})
+		-- (OutLooks' "stringlights": the pole and the five bulbs go into its Model, under a wire
+		-- that hangs as they do, with a socket each and a bulb more between. Kept old: one
+		-- straight wire.)
+		local strung = OutLooks.stringLights(ctx.shell, a, b, base, 0.35)
+		local into: Instance = strung or ctx.shell
+		Parts.post(into, base, 8.6, 0.4, C.DarkWood, M.Wood)
+		if not strung then
+			Parts.beam(ctx.shell, a, b, 0.08, 0.08, C.Black, M.SmoothPlastic, {
+				CanCollide = false,
+				CanQuery = false,
+				CastShadow = false,
+			})
+		end
 		for k = 1, 5 do
 			local p = a:Lerp(b, k / 6) - Vector3.new(0, 0.35 * math.sin(math.pi * k / 6), 0)
-			local bulb = deco(ctx.shell, Vector3.new(0.35, 0.35, 0.35), CFrame.new(p), C.Bulb, M.Neon, {
+			local bulb = deco(into, Vector3.new(0.35, 0.35, 0.35), CFrame.new(p), C.Bulb, M.Neon, {
 				Name = "Bulb",
 				Shape = Enum.PartType.Ball,
 			})
