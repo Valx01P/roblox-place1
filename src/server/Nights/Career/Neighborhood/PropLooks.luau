@@ -50,8 +50,26 @@ type Look = (old: Builder, parent: Instance, cf: CFrame, rng: Random, o: { [stri
 
 local PropLooks = {}
 
+-- (Furniture's and FurnitureDetail's lists: the draws are theirs, and a tint is the colour drawn)
+local FABRICS = {
+	Color3.fromRGB(104, 110, 124),
+	Color3.fromRGB(124, 96, 76),
+	Color3.fromRGB(96, 112, 92),
+	Color3.fromRGB(128, 118, 100),
+	Color3.fromRGB(116, 78, 74),
+	Color3.fromRGB(86, 92, 104),
+}
+
+local BOOKS = {
+	Color3.fromRGB(120, 60, 50),
+	Color3.fromRGB(60, 80, 110),
+	Color3.fromRGB(150, 130, 90),
+	Color3.fromRGB(70, 100, 70),
+}
+
 local SMOOTH = M.SmoothPlastic
 local STEEL = Color3.fromRGB(150, 152, 154)
+local WHITE = Color3.new(1, 1, 1)
 
 local function at(cf: CFrame, x: number, y: number, z: number): CFrame
 	return cf * CFrame.new(x, y, z)
@@ -63,6 +81,10 @@ end
 
 local function dark(c: Color3, k: number): Color3
 	return c:Lerp(Color3.new(), k)
+end
+
+local function pale(c: Color3, k: number): Color3
+	return c:Lerp(WHITE, k)
 end
 
 -- Parts of a build, as FurnitureDetail's: `solid` collides and casts a shadow, `slim` collides and
@@ -296,6 +318,33 @@ local function top(m: Model, i: number, default: number): number
 	return if typeof(v) == "number" then v else default
 end
 
+-- The mesh's colours multiplied by `c` (a fabric, a wood's shade): through its SurfaceAppearance,
+-- when the template was given one; nothing without.
+local function tint(x: Instance?, c: Color3)
+	if not x then
+		return
+	end
+	local sa = x:FindFirstChildWhichIsA("SurfaceAppearance", true)
+	if sa then
+		sa.Color = c
+	end
+end
+
+-- The tint that turns a mesh's pale cloth into the fabric `c`: the colour lifted to full
+-- brightness (a tint only ever darkens), then drawn part of the way back down to itself.
+local function cloth(c: Color3): Color3
+	local k = 1 / math.max(c.R, c.G, c.B, 0.01)
+	return Color3.new(c.R * k, c.G * k, c.B * k):Lerp(c, 0.35)
+end
+
+-- The tint for a piece of wood whose old build drew `c` round `base` (Parts.jitter): the same
+-- lighter or darker, no brighter than the mesh's own.
+local function shade(c: Color3, base: Color3): Color3
+	local k = math.clamp((c.R + c.G + c.B) / math.max(base.R + base.G + base.B, 0.01), 0.7, 1.3)
+	local v = math.clamp(0.86 + (k - 1) * 1.4, 0.6, 1)
+	return Color3.new(v, v, v)
+end
+
 local NEW: { [string]: Look } = {}
 
 -- The basement, the garage, the laundry ----------------------------------------------------------------------
@@ -504,6 +553,124 @@ function NEW.pooltable(old, p, cf, rng, o)
 	local s = spots()
 	table.insert(s.loot, at(cf, -2.4, top(m, 1, 2.85), 0))
 	return s
+end
+
+-- The living room ----------------------------------------------------------------------------------------------
+
+-- An upholstered armchair: rolled arms, a seat and a back cushion, piped seams, short feet. Its
+-- fabric is the one the old build drew.
+function NEW.armchair(old, p, cf, rng, o)
+	if not has("Armchair") then
+		return old(p, cf, rng, o)
+	end
+	local col = Parts.pick(rng, FABRICS)
+	local m = stand("Armchair", "Armchair", p, cf) :: Model
+	tint(m, cloth(col))
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, top(m, 1, 1.3), -0.3))
+	return s
+end
+
+-- A low media cabinet: a door with its knob at each end, an open bay between, on short legs.
+function NEW.tvstand(old, p, cf, rng, o)
+	if not has("TVStand") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.DarkWood, 0.2)
+	local m = stand("TVStand", "TVStand", p, cf) :: Model
+	tint(m, shade(wood, C.DarkWood))
+	local s = spots()
+	table.insert(s.big, at(cf, 0, top(m, 1, 2.2), 0.1))
+	return s
+end
+
+-- A coffee table: a plank top on four legs, a shelf under it.
+function NEW.coffeetable(old, p, cf, rng, o)
+	if not has("CoffeeTable") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.Wood, 0.2)
+	local m = stand("CoffeeTable", "CoffeeTable", p, cf) :: Model
+	tint(m, shade(wood, C.Wood))
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.2, top(m, 1, 1.6), 0))
+	table.insert(s.loot, at(cf, 1.2, top(m, 2, 1.6), 0))
+	return s
+end
+
+-- A round side table on a turned stem and three feet.
+function NEW.endtable(old, p, cf, rng, o)
+	if not has("EndTable") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.Wood, 0.2)
+	local m = stand("EndTable", "EndTable", p, cf) :: Model
+	tint(m, shade(wood, C.Wood))
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, top(m, 1, 2.2), 0))
+	return s
+end
+
+-- A bookcase: the old one's case (its sides, its back, three shelves, a cap) with a face frame, a
+-- rail under the cap and a moulding round it, and rows of books where the old blocks of colour
+-- stood. The loot spots are the old ones, the clear ends of the shelves.
+function NEW.bookshelf(old, p, cf, rng, o)
+	if not has("BookRow") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.Wood, 0.25)
+	local a = Parts.pick(rng, BOOKS)
+	local b = Parts.pick(rng, BOOKS)
+	local face = pale(wood, 0.06)
+	local m = Parts.model("Bookshelf", p)
+	m:SetAttribute("PropLook", "build")
+	m.PrimaryPart = solid(m, cf, 0, 3.4, 0.6, 4, 6.8, 0.2, dark(wood, 0.2), M.Wood, "Back")
+	for _, x in { -1.9, 1.9 } do
+		solid(m, cf, x, 3.4, 0, 0.2, 6.8, 1.4, wood, M.Wood, "Side")
+		trim(m, cf, x, 3.4, -0.72, 0.28, 6.8, 0.05, face, M.Wood, "Stile")
+	end
+	for _, y in { 0.15, 2.45, 4.75 } do
+		solid(m, cf, 0, y, 0, 3.6, 0.2, 1.4, wood, M.Wood, "Shelf")
+		trim(m, cf, 0, y, -0.72, 3.52, 0.26, 0.05, face, M.Wood, "Lip")
+	end
+	solid(m, cf, 0, 6.9, -0.03, 4.2, 0.2, 1.56, wood, M.Wood, "Cap")
+	trim(m, cf, 0, 6.72, -0.02, 4.1, 0.16, 1.5, dark(wood, 0.12), M.Wood, "Moulding")
+	trim(m, cf, 0, 6.42, -0.72, 3.52, 0.44, 0.05, face, M.Wood, "Rail")
+	-- (a row is 1.76 wide as it comes: each is made to the gap it fills, and takes a wash of the
+	-- colour the old block there had)
+	for _, r in
+		{
+			{ -1.02, 0.25, 0.84, a },
+			{ 0.28, 0.25, 0.56, BOOKS[(table.find(BOOKS, a) or 1) % #BOOKS + 1] },
+			{ -1.08, 2.55, 0.78, b },
+			{ -1.0, 4.85, 0.84, BOOKS[(table.find(BOOKS, b) or 1) % #BOOKS + 1] },
+		}
+	do
+		local row = item("BookRow", m, at(cf, r[1], r[2], 0.05), Vector3.new(r[3], 1, 1))
+		tint(row, pale(r[4], 0.72))
+	end
+	local s = spots()
+	table.insert(s.loot, at(cf, 0.9, 2.55, -0.1))
+	table.insert(s.loot, at(cf, 0, 4.85, -0.1))
+	table.insert(s.loot, at(cf, 1.1, 0.25, -0.1))
+	return s
+end
+
+-- A floor lamp: a weighted foot, a slim pole, a drum shade and its pull chain. The old lamp's
+-- light, where its shade was.
+function NEW.floorlamp(old, p, cf, rng, o)
+	local m = stand("FloorLamp", "FloorLamp", p, cf)
+	if not m then
+		return old(p, cf, rng, o)
+	end
+	if o.lit ~= false and m.PrimaryPart then
+		local bulb = Instance.new("Attachment")
+		bulb.Name = "Bulb"
+		bulb.Parent = m.PrimaryPart
+		bulb.WorldPosition = at(cf, 0, 5.1, 0).Position
+		Parts.pointLight(bulb, 10, 0.55, C.Warm, false)
+	end
+	return spots()
 end
 
 -- Install ------------------------------------------------------------------------------------------------------
