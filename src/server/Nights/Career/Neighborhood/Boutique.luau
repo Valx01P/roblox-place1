@@ -23,6 +23,8 @@ local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local Furniture = require(script.Parent.Furniture)
+local ShopLooks = require(script.Parent.ShopLooks)
 
 local Boutique = {}
 
@@ -147,6 +149,25 @@ local function rail(b: Kit.B, parent: Instance, ax: number, az: number, bx: numb
 	local len = if alongX then math.abs(bx - ax) else math.abs(bz - az)
 	local cf = Kit.cf(b, (ax + bx) / 2, FLOOR, (az + bz) / 2, if alongX then 0 else math.pi / 2)
 	local V3 = Vector3.new
+	-- (what hangs on it: each garment's length and colour, drawn as the slabs always were)
+	local items: { { x: number, h: number, color: Color3 } } = {}
+	local x = -len / 2 + 0.45
+	while x <= len / 2 - 0.45 do
+		local h, color
+		if bagged then
+			h = 3.4
+			color = Color3.fromRGB(214, 214, 218)
+		else
+			h = Parts.pick(b.rng, { 2.4, 2.6, 3.0, 3.2 })
+			color = Parts.jitter(b.rng, Parts.pick(b.rng, CLOTH), 0.08)
+		end
+		table.insert(items, { x = x, h = h, color = color })
+		x += if bagged then 0.5 else 0.56
+	end
+	-- (ShopLooks' rail, 2026-12-18: clothes on hangers; kept old, the slabs below)
+	if ShopLooks.clothesRail(parent, cf, len, RAIL_H, items, bagged) then
+		return
+	end
 	for _, s in { -len / 2, len / 2 } do
 		put(parent, cf, V3(0.16, RAIL_H, 0.16), V3(s, RAIL_H / 2, 0), C.Steel, M.Metal, true, { Name = "RailPost" })
 		put(parent, cf, V3(0.2, 0.12, 1.7), V3(s, 0.06, 0), C.Steel, M.Metal, false)
@@ -156,37 +177,37 @@ local function rail(b: Kit.B, parent: Instance, ax: number, az: number, bx: numb
 		CastShadow = false,
 	})
 	local top = RAIL_H - 0.07
-	local x = -len / 2 + 0.45
-	while x <= len / 2 - 0.45 do
-		local h, color, props
-		if bagged then
-			h = 3.4
-			color = Color3.fromRGB(214, 214, 218)
-			props = { Name = "GarmentBag", CastShadow = false, Transparency = 0.25 }
-		else
-			h = Parts.pick(b.rng, { 2.4, 2.6, 3.0, 3.2 })
-			color = Parts.jitter(b.rng, Parts.pick(b.rng, CLOTH), 0.08)
-			props = { Name = "Garment", CastShadow = false }
-		end
-		put(parent, cf, V3(0.2, h, 1.45), V3(x, top - h / 2, 0), color, M.Fabric, true, props)
-		x += if bagged then 0.5 else 0.56
+	for _, it in items do
+		local props = if bagged
+			then { Name = "GarmentBag", CastShadow = false, Transparency = 0.25 }
+			else { Name = "Garment", CastShadow = false }
+		put(parent, cf, V3(0.2, it.h, 1.45), V3(it.x, top - it.h / 2, 0), it.color, M.Fabric, true, props)
 	end
 end
 
 -- A low oak table of folded knitwear over local x0..x1 × z0..z1: two stacks at the ends, two loot
 -- spots between them.
 local function knitTable(b: Kit.B, parent: Instance, x0: number, x1: number, z0: number, z1: number, loot: { CFrame })
-	Kit.box(b, parent, x0 + 0.35, x1 - 0.35, FLOOR, FLOOR + 2.4, z0 + 0.35, z1 - 0.35, LACQUER, M.Wood, {
-		Name = "TableBase",
-	})
-	Kit.box(b, parent, x0, x1, FLOOR + 2.4, FLOOR + 2.6, z0, z1, OAK, M.Wood, { Name = "Table" })
 	local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
 	local half = (x1 - x0) / 2
-	for _, s in { -1, 1 } do
-		local x = cx + s * (half - 0.65)
-		for j = 0, 1 do
-			local y = FLOOR + 2.6 + j * 0.24
-			Kit.dbox(b, parent, x - 0.5, x + 0.5, y, y + 0.24, cz - 0.4, cz + 0.4, Parts.pick(b.rng, CLOTH), M.Fabric)
+	-- (the stacks' colours: the four draws the slabs always took, the -x stack's two first)
+	local colors: { Color3 } = {}
+	for _ = 1, 4 do
+		table.insert(colors, Parts.pick(b.rng, CLOTH))
+	end
+	local look = { base = LACQUER, top = OAK, metal = BRASS }
+	if not ShopLooks.knitTable(parent, Kit.cf(b, cx, FLOOR, cz), x1 - x0, z1 - z0, colors, look) then
+		Kit.box(b, parent, x0 + 0.35, x1 - 0.35, FLOOR, FLOOR + 2.4, z0 + 0.35, z1 - 0.35, LACQUER, M.Wood, {
+			Name = "TableBase",
+		})
+		Kit.box(b, parent, x0, x1, FLOOR + 2.4, FLOOR + 2.6, z0, z1, OAK, M.Wood, { Name = "Table" })
+		for si, s in { -1, 1 } do
+			local x = cx + s * (half - 0.65)
+			for j = 0, 1 do
+				local y = FLOOR + 2.6 + j * 0.24
+				local col = colors[(si - 1) * 2 + j + 1]
+				Kit.dbox(b, parent, x - 0.5, x + 0.5, y, y + 0.24, cz - 0.4, cz + 0.4, col, M.Fabric)
+			end
 		end
 	end
 	Kit.grid(Kit.cf(b, cx, FLOOR + 2.6, cz), 3.2, 0, 2, 1, loot, b.rng)
@@ -223,11 +244,21 @@ local function displayCase(
 	nz: number,
 	loot: { CFrame }
 )
-	Kit.box(b, parent, x0, x1, FLOOR, DECK, z0, z1, LACQUER, M.Wood, { Name = "DisplayCase" })
-	Kit.dbox(b, parent, x0 - 0.04, x1 + 0.04, FLOOR + 0.1, FLOOR + 0.25, z0 - 0.04, z1 + 0.04, BRASS, M.Metal)
-	Kit.dbox(b, parent, x0 + 0.12, x1 - 0.12, DECK, DECK + 0.04, z0 + 0.12, z1 - 0.12, SUEDE, M.Fabric)
 	local gt = 0.12
 	local top = LID - 0.15
+	-- (ShopLooks' case, 2026-12-18: the same cabinet, deck and panes in the same places, finer;
+	-- the lid and the spots stay this file's. Kept old, the boxes below)
+	local new = ShopLooks.displayCase(parent, Kit.cf(b, (x0 + x1) / 2, FLOOR, (z0 + z1) / 2), x1 - x0, z1 - z0, {
+		cabinet = LACQUER,
+		metal = BRASS,
+		cloth = SUEDE,
+		glow = GLOW,
+		deck = DECK - FLOOR,
+		top = top - FLOOR,
+		lid = LID - FLOOR,
+		nx = nx,
+		nz = nz,
+	})
 	local function glass(ax0: number, ax1: number, az0: number, az1: number)
 		Kit.box(b, parent, ax0, ax1, DECK, top, az0, az1, C.Glass, M.Glass, {
 			Name = "CaseGlass",
@@ -235,10 +266,15 @@ local function displayCase(
 			CastShadow = false,
 		})
 	end
-	glass(x0, x1, z0, z0 + gt)
-	glass(x0, x1, z1 - gt, z1)
-	glass(x0, x0 + gt, z0 + gt, z1 - gt)
-	glass(x1 - gt, x1, z0 + gt, z1 - gt)
+	if not new then
+		Kit.box(b, parent, x0, x1, FLOOR, DECK, z0, z1, LACQUER, M.Wood, { Name = "DisplayCase" })
+		Kit.dbox(b, parent, x0 - 0.04, x1 + 0.04, FLOOR + 0.1, FLOOR + 0.25, z0 - 0.04, z1 + 0.04, BRASS, M.Metal)
+		Kit.dbox(b, parent, x0 + 0.12, x1 - 0.12, DECK, DECK + 0.04, z0 + 0.12, z1 - 0.12, SUEDE, M.Fabric)
+		glass(x0, x1, z0, z0 + gt)
+		glass(x0, x1, z1 - gt, z1)
+		glass(x0, x0 + gt, z0 + gt, z1 - gt)
+		glass(x1 - gt, x1, z0 + gt, z1 - gt)
+	end
 	-- The lid: a pane facing up (Handling finds its normal on its thin axis).
 	local lid = Kit.box(b, b.windowsFolder, x0, x1, top, LID, z0, z1, C.Glass, M.Glass, {
 		Name = "CaseLid",
@@ -251,9 +287,11 @@ local function displayCase(
 	lid:SetAttribute("Inward", -Vector3.yAxis)
 	lid:SetAttribute("Case", true)
 	table.insert(b.house.windows, lid)
-	Kit.dbox(b, parent, x0 + 0.2, x1 - 0.2, top - 0.14, top - 0.04, z0 + gt, z0 + gt + 0.12, GLOW, M.Neon)
-	for _, z in { z0, z1 } do
-		Kit.dbox(b, parent, x0 - 0.03, x1 + 0.03, top - 0.05, LID + 0.03, z - 0.03, z + 0.03, BRASS, M.Metal)
+	if not new then
+		Kit.dbox(b, parent, x0 + 0.2, x1 - 0.2, top - 0.14, top - 0.04, z0 + gt, z0 + gt + 0.12, GLOW, M.Neon)
+		for _, z in { z0, z1 } do
+			Kit.dbox(b, parent, x0 - 0.03, x1 + 0.03, top - 0.05, LID + 0.03, z - 0.03, z + 0.03, BRASS, M.Metal)
+		end
 	end
 	Kit.grid(
 		Kit.cf(b, (x0 + x1) / 2, DECK + 0.04, (z0 + z1) / 2),
@@ -471,24 +509,39 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	do
 		local x0, x1 = BX0 + IN, BX0 + IN + 1.6
 		local z0, z1 = -1, 11
-		Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 1.0, z0 - 0.08, z1 + 0.08, LACQUER, M.Wood, { Name = "BagPlinth" })
-		Kit.dbox(b, inner, x0, x0 + 0.08, FLOOR + 1.0, FLOOR + 7.0, z0, z1, TAUPE, M.Fabric)
-		for _, y in { FLOOR + 3.0, FLOOR + 5.0, FLOOR + 7.0 } do
-			Kit.box(b, inner, x0, x1, y - 0.12, y, z0 - 0.08, z1 + 0.08, OAK, M.Wood, { Name = "Shelf" })
-			Kit.dbox(b, inner, x1 - 0.3, x1 - 0.12, y - 0.16, y - 0.12, z0, z1, GLOW, M.Neon)
-		end
-		for i = 0, 4 do
-			local z = z0 + i * 3
-			Kit.box(b, inner, x0, x1, FLOOR + 1.0, FLOOR + 6.88, z - 0.08, z + 0.08, OAK, M.Wood, { Name = "Divider" })
-		end
 		local mid = (x0 + x1) / 2
+		-- (the spots, and the bags' colours: a cubby's two spots, then its low bag's and its top
+		-- bag's, the draws in the order they always came)
+		local colors: { Color3 } = {}
 		for i = 0, 3 do
 			local z = z0 + 1.5 + i * 3
 			for _, y in { FLOOR + 3.0, FLOOR + 5.0 } do
 				table.insert(bagLoot, Kit.cf(b, mid, y, z, -math.pi / 2 + b.rng:NextNumber(-0.2, 0.2)))
 			end
-			handbag(inner, Kit.cf(b, mid, FLOOR + 1.0, z, -math.pi / 2), Parts.pick(b.rng, LEATHER))
-			handbag(inner, Kit.cf(b, mid, FLOOR + 7.0, z, -math.pi / 2), Parts.pick(b.rng, LEATHER))
+			table.insert(colors, Parts.pick(b.rng, LEATHER))
+			table.insert(colors, Parts.pick(b.rng, LEATHER))
+		end
+		local bagLook = { base = LACQUER, wood = OAK, cloth = TAUPE, metal = BRASS, glow = GLOW }
+		local wallCf = Kit.cf(b, mid, FLOOR, (z0 + z1) / 2, -math.pi / 2)
+		-- (ShopLooks' wall, 2026-12-18; kept old, the build below)
+		if not ShopLooks.bagWall(inner, wallCf, z1 - z0, x1 - x0, colors, bagLook) then
+			Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 1.0, z0 - 0.08, z1 + 0.08, LACQUER, M.Wood, { Name = "BagPlinth" })
+			Kit.dbox(b, inner, x0, x0 + 0.08, FLOOR + 1.0, FLOOR + 7.0, z0, z1, TAUPE, M.Fabric)
+			for _, y in { FLOOR + 3.0, FLOOR + 5.0, FLOOR + 7.0 } do
+				Kit.box(b, inner, x0, x1, y - 0.12, y, z0 - 0.08, z1 + 0.08, OAK, M.Wood, { Name = "Shelf" })
+				Kit.dbox(b, inner, x1 - 0.3, x1 - 0.12, y - 0.16, y - 0.12, z0, z1, GLOW, M.Neon)
+			end
+			for i = 0, 4 do
+				local z = z0 + i * 3
+				Kit.box(b, inner, x0, x1, FLOOR + 1.0, FLOOR + 6.88, z - 0.08, z + 0.08, OAK, M.Wood, {
+					Name = "Divider",
+				})
+			end
+			for i = 0, 3 do
+				local z = z0 + 1.5 + i * 3
+				handbag(inner, Kit.cf(b, mid, FLOOR + 1.0, z, -math.pi / 2), colors[i * 2 + 1])
+				handbag(inner, Kit.cf(b, mid, FLOOR + 7.0, z, -math.pi / 2), colors[i * 2 + 2])
+			end
 		end
 	end
 
@@ -497,24 +550,55 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	do
 		local x0, x1 = BX1 - IN - 1.3, BX1 - IN
 		local z0, z1 = -2.6, 5.4
-		Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 0.8, z0 - 0.08, z1 + 0.08, LACQUER, M.Wood, { Name = "ShoePlinth" })
-		Kit.dbox(b, inner, x1 - 0.08, x1, FLOOR + 0.8, FLOOR + 7.6, z0, z1, TAUPE, M.Fabric)
-		for _, z in { z0, (z0 + z1) / 2, z1 } do
-			Kit.box(b, inner, x0, x1, FLOOR + 0.8, FLOOR + 7.6, z - 0.08, z + 0.08, OAK, M.Wood, { Name = "Upright" })
-		end
 		local mid = (x0 + x1) / 2
-		for _, y in { FLOOR + 2.2, FLOOR + 3.6, FLOOR + 5.0, FLOOR + 6.4 } do
-			Kit.box(b, inner, x0, x1, y - 0.1, y, z0 - 0.08, z1 + 0.08, OAK, M.Wood, { Name = "Shelf" })
-		end
+		-- (the spots, and the pairs' colours: a half's two spots, then its three pairs', the
+		-- draws in the order they always came)
+		local colors: { Color3 } = {}
 		for _, z in { z0 + 2, z1 - 2 } do
 			for _, y in { FLOOR + 2.2, FLOOR + 3.6 } do
 				table.insert(shoeLoot, Kit.cf(b, mid, y, z, math.pi / 2 + b.rng:NextNumber(-0.25, 0.25)))
 			end
-			for _, y in { FLOOR + 0.8, FLOOR + 5.0, FLOOR + 6.4 } do
-				shoes(inner, Kit.cf(b, mid, y, z, math.pi / 2), Parts.pick(b.rng, LEATHER))
+			for _ = 1, 3 do
+				table.insert(colors, Parts.pick(b.rng, LEATHER))
 			end
 		end
-		Kit.box(b, inner, 16.6, 19.4, FLOOR, FLOOR + 1.5, 0.2, 2.4, SUEDE, M.Fabric, { Name = "FittingBench" })
+		local shoeLook = { base = LACQUER, wood = OAK, cloth = TAUPE }
+		local wallCf = Kit.cf(b, mid, FLOOR, (z0 + z1) / 2, math.pi / 2)
+		-- (ShopLooks' wall, 2026-12-18; kept old, the build below)
+		if not ShopLooks.shoeWall(inner, wallCf, z1 - z0, x1 - x0, colors, shoeLook) then
+			Kit.box(
+				b,
+				inner,
+				x0,
+				x1,
+				FLOOR,
+				FLOOR + 0.8,
+				z0 - 0.08,
+				z1 + 0.08,
+				LACQUER,
+				M.Wood,
+				{ Name = "ShoePlinth" }
+			)
+			Kit.dbox(b, inner, x1 - 0.08, x1, FLOOR + 0.8, FLOOR + 7.6, z0, z1, TAUPE, M.Fabric)
+			for _, z in { z0, (z0 + z1) / 2, z1 } do
+				Kit.box(b, inner, x0, x1, FLOOR + 0.8, FLOOR + 7.6, z - 0.08, z + 0.08, OAK, M.Wood, {
+					Name = "Upright",
+				})
+			end
+			for _, y in { FLOOR + 2.2, FLOOR + 3.6, FLOOR + 5.0, FLOOR + 6.4 } do
+				Kit.box(b, inner, x0, x1, y - 0.1, y, z0 - 0.08, z1 + 0.08, OAK, M.Wood, { Name = "Shelf" })
+			end
+			for i, z in { z0 + 2, z1 - 2 } do
+				for j, y in { FLOOR + 0.8, FLOOR + 5.0, FLOOR + 6.4 } do
+					shoes(inner, Kit.cf(b, mid, y, z, math.pi / 2), colors[(i - 1) * 3 + j])
+				end
+			end
+		end
+		if Furniture.detailed then -- (a cushion on a dark frame, the seat where the block's top was)
+			Kit.piece(b, inner, "bench", 18, FLOOR, 1.3, 0, { w = 2.8, d = 2.2, h = 1.5, padded = SUEDE })
+		else
+			Kit.box(b, inner, 16.6, 19.4, FLOOR, FLOOR + 1.5, 0.2, 2.4, SUEDE, M.Fabric, { Name = "FittingBench" })
+		end
 	end
 
 	-- The fitting rooms: three cubicles in the back corner, curtains across their fronts. -----------
@@ -530,32 +614,39 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			})
 			local cx = x + cw / 2
 			-- A bench and a long mirror at the back of each.
-			Kit.box(
-				b,
-				inner,
-				cx - 1.0,
-				cx + 1.0,
-				FLOOR,
-				FLOOR + 1.6,
-				fz1 - 0.8,
-				fz1,
-				LACQUER,
-				M.Wood,
-				{ Name = "Bench" }
-			)
-			Kit.dbox(
-				b,
-				inner,
-				cx - 0.8,
-				cx + 0.8,
-				FLOOR + 2.4,
-				FLOOR + 7.2,
-				fz1 - 0.07,
-				fz1,
-				Color3.fromRGB(184, 192, 196),
-				M.Glass,
-				{ Reflectance = 0.3 }
-			)
+			if Furniture.detailed then -- (a cushion on a dark frame, the seat where the block's top was)
+				Kit.piece(b, inner, "bench", cx, FLOOR, fz1 - 0.4, 0, { w = 2, d = 0.8, h = 1.6, padded = SUEDE })
+			else
+				Kit.box(
+					b,
+					inner,
+					cx - 1.0,
+					cx + 1.0,
+					FLOOR,
+					FLOOR + 1.6,
+					fz1 - 0.8,
+					fz1,
+					LACQUER,
+					M.Wood,
+					{ Name = "Bench" }
+				)
+			end
+			-- (ShopLooks' mirror: the same glass in a brass frame; kept old, the bare glass)
+			if not ShopLooks.mirror(inner, Kit.cf(b, cx, FLOOR + 4.8, fz1 - 0.05), 1.6, 4.8, BRASS) then
+				Kit.dbox(
+					b,
+					inner,
+					cx - 0.8,
+					cx + 0.8,
+					FLOOR + 2.4,
+					FLOOR + 7.2,
+					fz1 - 0.07,
+					fz1,
+					Color3.fromRGB(184, 192, 196),
+					M.Glass,
+					{ Reflectance = 0.3 }
+				)
+			end
 			table.insert(fitLoot, Kit.cf(b, cx, FLOOR + 1.6, fz1 - 0.4, math.pi + b.rng:NextNumber(-0.3, 0.3)))
 			-- The curtain: drawn shut, half open, open (bunched at one side). It hides you from
 			-- sight (CanQuery) but you walk through it.
@@ -567,6 +658,8 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				CanTouch = false,
 				CastShadow = false,
 			})
+			-- (ShopLooks' folds over the cloth, which still does the hiding)
+			ShopLooks.curtain(inner, Kit.cf(b, (c0 + c1) / 2, FLOOR + 4.05, fz0 - 0.1), c1 - c0, 7.1, TAUPE)
 		end
 		Kit.dbox(b, inner, fx0 - 0.1, fx1, FLOOR + 7.6, FLOOR + 8, fz0 - 0.2, fz0 + 0.05, PLASTER, M.SmoothPlastic)
 	end
@@ -575,8 +668,13 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	local caseLoot: { CFrame } = {}
 	displayCase(b, inner, 4.4, 10.8, 9.2, 11.6, 3, 2, caseLoot)
 	local counterLoot: { CFrame } = {}
-	Kit.box(b, inner, -4.5, 2.5, FLOOR, FLOOR + 3.2, 9.2, 11.0, LACQUER, M.Wood, { Name = "Counter" })
-	Kit.box(b, inner, -4.55, 2.55, FLOOR + 3.2, FLOOR + 3.4, 9.15, 11.05, K.Marble, M.Marble, { Name = "CounterTop" })
+	local deskLook = { color = LACQUER, material = M.Wood, top = K.Marble, topMaterial = M.Marble, inlay = BRASS }
+	if not ShopLooks.counter(inner, Kit.cf(b, -1, FLOOR, 10.1), 7, 1.8, 3.4, deskLook) then
+		Kit.box(b, inner, -4.5, 2.5, FLOOR, FLOOR + 3.2, 9.2, 11.0, LACQUER, M.Wood, { Name = "Counter" })
+		Kit.box(b, inner, -4.55, 2.55, FLOOR + 3.2, FLOOR + 3.4, 9.15, 11.05, K.Marble, M.Marble, {
+			Name = "CounterTop",
+		})
+	end
 	local tillCf = Kit.cf(b, 1.2, FLOOR + 3.4, 10.1, math.pi)
 	if Kit.real then
 		-- (2026-12-15, the shop's money is in its till: the register is the loot itself, on a spot
@@ -640,19 +738,23 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	else
 		Kit.add(stockLoot, Kit.piece(b, inner, "desk", 12.5, FLOOR, deskZ, 0).loot)
 	end
-	Kit.box(
-		b,
-		inner,
-		15.6,
-		17.4,
-		FLOOR,
-		FLOOR + 4.5,
-		backIn - 1.6,
-		backIn,
-		Color3.fromRGB(120, 124, 128),
-		M.Metal,
-		{ Name = "FilingCabinet" }
-	)
+	if Furniture.detailed then -- (drawers and pulls on it; its top, where the loot sits, is where it was)
+		Kit.piece(b, inner, "filing", 16.5, FLOOR, backIn - 0.8, 0, { w = 1.8, d = 1.6, h = 4.5 })
+	else
+		Kit.box(
+			b,
+			inner,
+			15.6,
+			17.4,
+			FLOOR,
+			FLOOR + 4.5,
+			backIn - 1.6,
+			backIn,
+			Color3.fromRGB(120, 124, 128),
+			M.Metal,
+			{ Name = "FilingCabinet" }
+		)
+	end
 	table.insert(stockLoot, Kit.cf(b, 16.5, FLOOR + 4.5, backIn - 0.8))
 	Kit.safe(b, inner, BX1 - IN - 1.7, FLOOR, backIn - 1.5, 0)
 	for _, x in { -10, 10 } do

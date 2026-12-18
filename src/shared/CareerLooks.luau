@@ -53,6 +53,11 @@ end
 --                    a floor drain, posts at its inner wall's openings) and that wall in painted
 --                    block; kept old, bare concrete and a smooth grey wall
 --       "garagedoor" a garage's rolled-up door (slats, its roll, guides, a chain); kept old, a slab
+--     or a shop fixture's (Neighborhood/ShopLooks, each kept old the boxes its shop's file lays):
+--       the gas station's "gondola", "cooler", "coffee", "backrack", "cardstand";
+--       the electronics store's "displaytable", "tvbench", "pallet";
+--       the boutique's "clothesrail", "knittable", "bagwall", "shoewall", "curtain";
+--       and what more than one shop has: "shopcounter", "displaycase", "cctv", "mirror"
 Looks.NEW_HOUSE_PROPS = true
 
 Looks.OLD_PROPS = {

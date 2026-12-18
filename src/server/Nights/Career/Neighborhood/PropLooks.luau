@@ -1918,6 +1918,20 @@ function PropLooks.banister(
 	return true
 end
 
+-- (Neighborhood/ShopLooks builds the shops' fixtures with the same parts)
+PropLooks.tools = {
+	at = at,
+	dark = dark,
+	pale = pale,
+	solid = solid,
+	slim = slim,
+	trim = trim,
+	rod = rod,
+	ramp = ramp,
+	post = post,
+	item = item,
+}
+
 -- Install ------------------------------------------------------------------------------------------------------
 
 -- Each kind of `B` (Furniture's builders) that has a look here and isn't kept old wears it: the

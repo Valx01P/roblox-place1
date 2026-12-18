@@ -13,6 +13,8 @@
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
+local Furniture = require(script.Parent.Furniture)
+local ShopLooks = require(script.Parent.ShopLooks)
 
 local TechShop = {}
 
@@ -35,41 +37,55 @@ end
 -- A display table (8 × 4, 3 tall) at local (x, z): a top on a plinth with a lit kick strip.
 local function displayTable(b: Kit.B, parent: Instance, x: number, z: number, loot: { CFrame })
 	local w, d, h = 8, 4, 3
-	local top = Color3.fromRGB(226, 226, 222)
-	Kit.box(b, parent, x - w / 2, x + w / 2, FLOOR + h - 0.25, FLOOR + h, z - d / 2, z + d / 2, top, M.SmoothPlastic, {
-		Name = "DisplayTable",
-	})
-	Kit.box(
-		b,
-		parent,
-		x - w / 2 + 0.5,
-		x + w / 2 - 0.5,
-		FLOOR,
-		FLOOR + h - 0.25,
-		z - d / 2 + 0.5,
-		z + d / 2 - 0.5,
-		Color3.fromRGB(168, 170, 172),
-		M.SmoothPlastic,
-		{ Name = "DisplayTable" }
-	)
-	Kit.dbox(
-		b,
-		parent,
-		x - w / 2 + 0.45,
-		x + w / 2 - 0.45,
-		FLOOR + 0.05,
-		FLOOR + 0.2,
-		z - d / 2 + 0.45,
-		z + d / 2 - 0.45,
-		K.Cold,
-		M.Neon
-	)
+	local top, base = Color3.fromRGB(226, 226, 222), Color3.fromRGB(168, 170, 172)
+	-- (ShopLooks' table, 2026-12-18: the same top on the same plinth; kept old, the three boxes)
+	if not ShopLooks.displayTable(parent, Kit.cf(b, x, FLOOR, z), w, d, h, top, base, K.Cold) then
+		Kit.box(
+			b,
+			parent,
+			x - w / 2,
+			x + w / 2,
+			FLOOR + h - 0.25,
+			FLOOR + h,
+			z - d / 2,
+			z + d / 2,
+			top,
+			M.SmoothPlastic,
+			{ Name = "DisplayTable" }
+		)
+		Kit.box(
+			b,
+			parent,
+			x - w / 2 + 0.5,
+			x + w / 2 - 0.5,
+			FLOOR,
+			FLOOR + h - 0.25,
+			z - d / 2 + 0.5,
+			z + d / 2 - 0.5,
+			base,
+			M.SmoothPlastic,
+			{ Name = "DisplayTable" }
+		)
+		Kit.dbox(
+			b,
+			parent,
+			x - w / 2 + 0.45,
+			x + w / 2 - 0.45,
+			FLOOR + 0.05,
+			FLOOR + 0.2,
+			z - d / 2 + 0.45,
+			z + d / 2 - 0.45,
+			K.Cold,
+			M.Neon
+		)
+	end
 	Kit.grid(Kit.cf(b, x, FLOOR + h, z), w - 2, d - 1.4, 2, 2, loot, b.rng)
 	Kit.mark(loot, "table", 4) -- (Kit.real: what the spots stand on, for Career/LootPlaces)
 end
 
 -- A counter along a wall: `len` long, `d` deep, from local (x0, z0) to (x1, z1) (one of the two
--- spans is the depth), spots every ~2.8 facing `yaw`.
+-- spans is the depth), spots every ~2.8 facing `yaw`. `face`: the way its customers' side looks
+-- (a yaw), `wall`: it stands with its back against one (ShopLooks' counter is told both).
 local function counter(
 	b: Kit.B,
 	parent: Instance,
@@ -80,16 +96,31 @@ local function counter(
 	h: number,
 	yaw: number,
 	loot: { CFrame },
-	spacing: number?
+	spacing: number?,
+	face: number,
+	wall: boolean
 )
-	Kit.box(b, parent, x0, x1, FLOOR, FLOOR + h - 0.2, z0, z1, Color3.fromRGB(72, 74, 78), M.SmoothPlastic, {
-		Name = "Counter",
-	})
-	Kit.box(b, parent, x0 - 0.05, x1 + 0.05, FLOOR + h - 0.2, FLOOR + h, z0 - 0.05, z1 + 0.05, K.Marble, M.Marble, {
-		Name = "CounterTop",
-	})
 	local alongX = (x1 - x0) >= (z1 - z0)
 	local len = if alongX then x1 - x0 else z1 - z0
+	local body = Color3.fromRGB(72, 74, 78)
+	local look = { color = body, material = M.SmoothPlastic, top = K.Marble, topMaterial = M.Marble, wall = wall }
+	local at = Kit.cf(b, (x0 + x1) / 2, FLOOR, (z0 + z1) / 2, face)
+	if not ShopLooks.counter(parent, at, len, if alongX then z1 - z0 else x1 - x0, h, look) then
+		Kit.box(b, parent, x0, x1, FLOOR, FLOOR + h - 0.2, z0, z1, body, M.SmoothPlastic, { Name = "Counter" })
+		Kit.box(
+			b,
+			parent,
+			x0 - 0.05,
+			x1 + 0.05,
+			FLOOR + h - 0.2,
+			FLOOR + h,
+			z0 - 0.05,
+			z1 + 0.05,
+			K.Marble,
+			M.Marble,
+			{ Name = "CounterTop" }
+		)
+	end
 	local gap = spacing or 2.8
 	local n = math.max(1, math.floor(len / gap))
 	for i = 1, n do
@@ -333,8 +364,8 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	-- Wall counters under the high windows (dark backboards with a strip light above).
 	local tableSpots = #salesLoot
-	counter(b, inner, BX0 + IN, BX0 + IN + 2.4, -4, 10, 3.2, -math.pi / 2, salesLoot)
-	counter(b, inner, BX1 - IN - 2.4, BX1 - IN, -4, 10, 3.2, math.pi / 2, salesLoot)
+	counter(b, inner, BX0 + IN, BX0 + IN + 2.4, -4, 10, 3.2, -math.pi / 2, salesLoot, nil, -math.pi / 2, true)
+	counter(b, inner, BX1 - IN - 2.4, BX1 - IN, -4, 10, 3.2, math.pi / 2, salesLoot, nil, math.pi / 2, true)
 	Kit.mark(salesLoot, "wall", #salesLoot - tableSpots)
 	for _, sx in { -1, 1 } do
 		local x = if sx < 0 then BX0 + IN else BX1 - IN
@@ -354,33 +385,13 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	-- The TV bench along the partition (big spots: TVs), a dark backboard behind.
 	local benchZ1 = PART_Z - IW
-	Kit.box(
-		b,
-		inner,
-		-10,
-		22,
-		FLOOR,
-		FLOOR + 1.6,
-		benchZ1 - 1.8,
-		benchZ1,
-		Color3.fromRGB(56, 58, 62),
-		M.SmoothPlastic,
-		{
+	local benchCol, boardCol = Color3.fromRGB(56, 58, 62), Color3.fromRGB(34, 36, 40)
+	if not ShopLooks.tvBench(inner, Kit.cf(b, 6, FLOOR, benchZ1 - 0.9), 32, 1.8, 1.6, 9, 5, benchCol, boardCol) then
+		Kit.box(b, inner, -10, 22, FLOOR, FLOOR + 1.6, benchZ1 - 1.8, benchZ1, benchCol, M.SmoothPlastic, {
 			Name = "TVBench",
-		}
-	)
-	Kit.dbox(
-		b,
-		inner,
-		-10,
-		22,
-		FLOOR + 1.6,
-		FLOOR + 9,
-		benchZ1 - 0.1,
-		benchZ1,
-		Color3.fromRGB(34, 36, 40),
-		M.SmoothPlastic
-	)
+		})
+		Kit.dbox(b, inner, -10, 22, FLOOR + 1.6, FLOOR + 9, benchZ1 - 0.1, benchZ1, boardCol, M.SmoothPlastic)
+	end
 	for i = 0, 4 do
 		table.insert(salesLoot, Kit.cf(b, -6.8 + i * 6.4, FLOOR + 1.6, benchZ1 - 0.9))
 	end
@@ -422,7 +433,7 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Kit.mark(salesLoot, "case", 2)
 	end
 	-- The checkout, with the till.
-	counter(b, inner, 10, 18, -8.5, -6.5, 3.4, 0, salesLoot, 8)
+	counter(b, inner, 10, 18, -8.5, -6.5, 3.4, 0, salesLoot, 8, math.pi, false)
 	local tillCf = Kit.cf(b, 16.8, FLOOR + 3.4, -7.4, math.pi)
 	if Kit.real then
 		-- (2026-12-15, the shop's money is in its till: the register is the loot itself, on a spot
@@ -476,37 +487,41 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- Pallets of boxed stock (one end free for a loose item).
 	for _, p in { { -15, 18.5 }, { -4, 17.5 } } do
 		local x, z = p[1], p[2]
-		Kit.box(b, inner, x - 2, x + 2, FLOOR, FLOOR + 0.5, z - 2, z + 2, C.PaleWood, M.WoodPlanks, { Name = "Pallet" })
-		Kit.box(
-			b,
-			inner,
-			x - 1.9,
-			x + 0.2,
-			FLOOR + 0.5,
-			FLOOR + 2.6,
-			z - 1.9,
-			z + 1.9,
-			Color3.fromRGB(176, 142, 98),
-			M.Cardboard,
-			{
-				Name = "Boxes",
-			}
-		)
-		Kit.box(
-			b,
-			inner,
-			x - 1.6,
-			x - 0.1,
-			FLOOR + 2.6,
-			FLOOR + 3.8,
-			z - 1.4,
-			z + 1.2,
-			Color3.fromRGB(166, 134, 92),
-			M.Cardboard,
-			{
-				Name = "Boxes",
-			}
-		)
+		if not ShopLooks.pallet(inner, Kit.cf(b, x, FLOOR, z)) then
+			Kit.box(b, inner, x - 2, x + 2, FLOOR, FLOOR + 0.5, z - 2, z + 2, C.PaleWood, M.WoodPlanks, {
+				Name = "Pallet",
+			})
+			Kit.box(
+				b,
+				inner,
+				x - 1.9,
+				x + 0.2,
+				FLOOR + 0.5,
+				FLOOR + 2.6,
+				z - 1.9,
+				z + 1.9,
+				Color3.fromRGB(176, 142, 98),
+				M.Cardboard,
+				{
+					Name = "Boxes",
+				}
+			)
+			Kit.box(
+				b,
+				inner,
+				x - 1.6,
+				x - 0.1,
+				FLOOR + 2.6,
+				FLOOR + 3.8,
+				z - 1.4,
+				z + 1.2,
+				Color3.fromRGB(166, 134, 92),
+				M.Cardboard,
+				{
+					Name = "Boxes",
+				}
+			)
+		end
 		table.insert(stockLoot, Kit.cf(b, x + 1.1, FLOOR + 0.5, z, math.pi / 2))
 		Kit.mark(stockLoot, "pallet")
 	end
@@ -540,10 +555,19 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.safe(b, inner, BX1 - IN - 1.7, FLOOR, backIn - 1.5, 0)
 	-- The CCTV desk: a bench of dark monitors on the partition, faintly lit.
 	local cx = OFFICE_X + IW
-	Kit.box(b, inner, cx, cx + 2.2, FLOOR + 2.5, FLOOR + 2.7, 18.6, 23.4, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
-	Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 18.8, 19.2, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
-	Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 22.8, 23.2, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
+	local cctv =
+		ShopLooks.cctv(inner, Kit.cf(b, cx + 1.1, FLOOR, 21, -math.pi / 2), 4.8, { -1.6, -0.1, 1.4 }, C.DarkWood)
+	if not cctv then
+		Kit.box(b, inner, cx, cx + 2.2, FLOOR + 2.5, FLOOR + 2.7, 18.6, 23.4, C.DarkWood, M.Wood, {
+			Name = "MonitorDesk",
+		})
+		Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 18.8, 19.2, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
+		Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 22.8, 23.2, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
+	end
 	for i = 0, 2 do
+		if cctv then
+			break
+		end
 		local z = 19.4 + i * 1.5
 		Kit.dbox(b, inner, cx + 0.3, cx + 0.5, FLOOR + 3.2, FLOOR + 4.3, z - 0.65, z + 0.65, C.Black, M.SmoothPlastic)
 		Kit.dbox(
@@ -560,21 +584,25 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			{ Name = "Screen" } -- (a monitor: it stays on with the room dark, Career/RoomLights)
 		)
 	end
-	Kit.box(
-		b,
-		inner,
-		20.5,
-		22.5,
-		FLOOR,
-		FLOOR + 4.5,
-		PART_Z + IW,
-		PART_Z + IW + 2,
-		Color3.fromRGB(120, 124, 128),
-		M.Metal,
-		{
-			Name = "FilingCabinet",
-		}
-	)
+	if Furniture.detailed then -- (drawers and pulls on it, as the jeweller's)
+		Kit.piece(b, inner, "filing", 21.5, FLOOR, PART_Z + IW + 1, math.pi, { w = 2, d = 2, h = 4.5 })
+	else
+		Kit.box(
+			b,
+			inner,
+			20.5,
+			22.5,
+			FLOOR,
+			FLOOR + 4.5,
+			PART_Z + IW,
+			PART_Z + IW + 2,
+			Color3.fromRGB(120, 124, 128),
+			M.Metal,
+			{
+				Name = "FilingCabinet",
+			}
+		)
+	end
 	Kit.ceiling(b, inner, 16, FLOOR + H, 17.5, 16, { panel = Vector3.new(3, 0.15, 1.4), brightness = 1.0 })
 	Kit.room(b, "back office", 0, officeLoot)
 

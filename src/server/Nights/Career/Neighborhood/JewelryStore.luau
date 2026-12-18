@@ -19,6 +19,7 @@ local CollectionService = game:GetService("CollectionService")
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
+local ShopLooks = require(script.Parent.ShopLooks)
 
 local JewelryStore = {}
 
@@ -61,11 +62,22 @@ local function displayCase(
 	loot: { CFrame },
 	wall: string?
 )
-	Kit.box(b, parent, x0, x1, FLOOR, DECK, z0, z1, CABINET, M.Wood, { Name = "DisplayCase" })
-	Kit.dbox(b, parent, x0 - 0.04, x1 + 0.04, FLOOR + 0.1, FLOOR + 0.25, z0 - 0.04, z1 + 0.04, GOLD, M.Metal)
-	Kit.dbox(b, parent, x0 + 0.12, x1 - 0.12, DECK, DECK + 0.04, z0 + 0.12, z1 - 0.12, VELVET, M.Fabric)
 	local gt = 0.12
 	local top = LID - 0.15
+	-- (ShopLooks' case, 2026-12-18: the same cabinet, deck and panes in the same places, finer;
+	-- the lid and the spots stay this file's. Kept old, the boxes below)
+	local new = ShopLooks.displayCase(parent, Kit.cf(b, (x0 + x1) / 2, FLOOR, (z0 + z1) / 2), x1 - x0, z1 - z0, {
+		cabinet = CABINET,
+		metal = GOLD,
+		cloth = VELVET,
+		glow = GLOW,
+		deck = DECK - FLOOR,
+		top = top - FLOOR,
+		lid = LID - FLOOR,
+		wall = wall,
+		nx = nx,
+		nz = nz,
+	})
 	local function glass(ax0: number, ax1: number, az0: number, az1: number)
 		Kit.box(b, parent, ax0, ax1, DECK, top, az0, az1, C.Glass, M.Glass, {
 			Name = "CaseGlass",
@@ -76,21 +88,26 @@ local function displayCase(
 	local function backing(ax0: number, ax1: number, az0: number, az1: number)
 		Kit.box(b, parent, ax0, ax1, DECK, top, az0, az1, VELVET, M.Fabric, { Name = "CaseBack" })
 	end
-	glass(x0, x1, z0, z0 + gt)
-	if wall == "z1" then
-		backing(x0, x1, z1 - gt, z1)
-	else
-		glass(x0, x1, z1 - gt, z1)
-	end
-	if wall == "x0" then
-		backing(x0, x0 + gt, z0 + gt, z1 - gt)
-	else
-		glass(x0, x0 + gt, z0 + gt, z1 - gt)
-	end
-	if wall == "x1" then
-		backing(x1 - gt, x1, z0 + gt, z1 - gt)
-	else
-		glass(x1 - gt, x1, z0 + gt, z1 - gt)
+	if not new then
+		Kit.box(b, parent, x0, x1, FLOOR, DECK, z0, z1, CABINET, M.Wood, { Name = "DisplayCase" })
+		Kit.dbox(b, parent, x0 - 0.04, x1 + 0.04, FLOOR + 0.1, FLOOR + 0.25, z0 - 0.04, z1 + 0.04, GOLD, M.Metal)
+		Kit.dbox(b, parent, x0 + 0.12, x1 - 0.12, DECK, DECK + 0.04, z0 + 0.12, z1 - 0.12, VELVET, M.Fabric)
+		glass(x0, x1, z0, z0 + gt)
+		if wall == "z1" then
+			backing(x0, x1, z1 - gt, z1)
+		else
+			glass(x0, x1, z1 - gt, z1)
+		end
+		if wall == "x0" then
+			backing(x0, x0 + gt, z0 + gt, z1 - gt)
+		else
+			glass(x0, x0 + gt, z0 + gt, z1 - gt)
+		end
+		if wall == "x1" then
+			backing(x1 - gt, x1, z0 + gt, z1 - gt)
+		else
+			glass(x1 - gt, x1, z0 + gt, z1 - gt)
+		end
 	end
 	-- The lid: a pane facing up (Handling finds its normal on its thin axis).
 	local lid = Kit.box(b, b.windowsFolder, x0, x1, top, LID, z0, z1, C.Glass, M.Glass, {
@@ -105,9 +122,11 @@ local function displayCase(
 	lid:SetAttribute("Case", true)
 	table.insert(b.house.windows, lid)
 	-- Its light: a warm strip just under the lid along the front, and gilt edges round the glass.
-	Kit.dbox(b, parent, x0 + 0.2, x1 - 0.2, top - 0.14, top - 0.04, z0 + gt, z0 + gt + 0.12, GLOW, M.Neon)
-	for _, z in { z0, z1 } do
-		Kit.dbox(b, parent, x0 - 0.03, x1 + 0.03, top - 0.05, LID + 0.03, z - 0.03, z + 0.03, GOLD, M.Metal)
+	if not new then
+		Kit.dbox(b, parent, x0 + 0.2, x1 - 0.2, top - 0.14, top - 0.04, z0 + gt, z0 + gt + 0.12, GLOW, M.Neon)
+		for _, z in { z0, z1 } do
+			Kit.dbox(b, parent, x0 - 0.03, x1 + 0.03, top - 0.05, LID + 0.03, z - 0.03, z + 0.03, GOLD, M.Metal)
+		end
 	end
 	Kit.grid(
 		Kit.cf(b, (x0 + x1) / 2, DECK + 0.04, (z0 + z1) / 2),
@@ -388,28 +407,37 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local x = if sx < 0 then BX0 + IN else BX1 - IN
 		Kit.dbox(b, inner, x - sx * 0.08, x, FLOOR + 4.4, FLOOR + 9.4, -3, 9, VELVET, M.Fabric)
 		for _, z in { -1, 3, 7 } do
-			Kit.dbox(
-				b,
-				inner,
-				x - sx * 0.12,
-				x - sx * 0.04,
-				FLOOR + 5.2,
-				FLOOR + 8.4,
-				z - 1.1,
-				z + 1.1,
-				Color3.fromRGB(180, 188, 192),
-				M.Glass,
-				{
-					Reflectance = 0.25,
-				}
-			)
+			-- (ShopLooks' mirror: the same glass in a gilt frame; kept old, the bare glass)
+			local glassCf = Kit.cf(b, x - sx * 0.08, FLOOR + 6.8, z, sx * math.pi / 2)
+			if not ShopLooks.mirror(inner, glassCf, 2.2, 3.2, GOLD) then
+				Kit.dbox(
+					b,
+					inner,
+					x - sx * 0.12,
+					x - sx * 0.04,
+					FLOOR + 5.2,
+					FLOOR + 8.4,
+					z - 1.1,
+					z + 1.1,
+					Color3.fromRGB(180, 188, 192),
+					M.Glass,
+					{
+						Reflectance = 0.25,
+					}
+				)
+			end
 		end
 	end
 	Kit.dbox(b, inner, -12, 12, FLOOR + 4.4, FLOOR + 9.4, PART_Z - IW - 0.08, PART_Z - IW, VELVET, M.Fabric)
 	-- The service counter and the till.
 	local showLoot: { CFrame } = {}
-	Kit.box(b, inner, 13.5, 19, FLOOR, FLOOR + 3.2, 8, 9.6, CABINET, M.Wood, { Name = "Counter" })
-	Kit.box(b, inner, 13.45, 19.05, FLOOR + 3.2, FLOOR + 3.4, 7.95, 9.65, K.Marble, M.Marble, { Name = "CounterTop" })
+	local counterLook = { color = CABINET, material = M.Wood, top = K.Marble, topMaterial = M.Marble, inlay = GOLD }
+	if not ShopLooks.counter(inner, Kit.cf(b, 16.25, FLOOR, 8.8), 5.5, 1.6, 3.4, counterLook) then
+		Kit.box(b, inner, 13.5, 19, FLOOR, FLOOR + 3.2, 8, 9.6, CABINET, M.Wood, { Name = "Counter" })
+		Kit.box(b, inner, 13.45, 19.05, FLOOR + 3.2, FLOOR + 3.4, 7.95, 9.65, K.Marble, M.Marble, {
+			Name = "CounterTop",
+		})
+	end
 	local tillCf = Kit.cf(b, 17.6, FLOOR + 3.4, 8.8, math.pi)
 	if Kit.real then
 		-- (2026-12-15, the shop's money is in its till: the register is the loot itself, on a spot
@@ -529,10 +557,18 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	Kit.safe(b, inner, BX1 - IN - 1.7, FLOOR, backIn - 1.5, 0)
 	local cx = OFFICE_X + IW
-	Kit.box(b, inner, cx, cx + 2.2, FLOOR + 2.5, FLOOR + 2.7, 12.8, 15.8, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
-	Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 13, 13.4, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
-	Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 15.2, 15.6, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
+	local cctv = ShopLooks.cctv(inner, Kit.cf(b, cx + 1.1, FLOOR, 14.3, -math.pi / 2), 3, { -0.7, 0.9 }, C.DarkWood)
+	if not cctv then
+		Kit.box(b, inner, cx, cx + 2.2, FLOOR + 2.5, FLOOR + 2.7, 12.8, 15.8, C.DarkWood, M.Wood, {
+			Name = "MonitorDesk",
+		})
+		Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 13, 13.4, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
+		Kit.box(b, inner, cx, cx + 2, FLOOR, FLOOR + 2.5, 15.2, 15.6, C.DarkWood, M.Wood, { Name = "MonitorDesk" })
+	end
 	for i = 0, 1 do
+		if cctv then
+			break
+		end
 		local z = 13.6 + i * 1.6
 		Kit.dbox(b, inner, cx + 0.3, cx + 0.5, FLOOR + 3.2, FLOOR + 4.3, z - 0.65, z + 0.65, C.Black, M.SmoothPlastic)
 		Kit.dbox(

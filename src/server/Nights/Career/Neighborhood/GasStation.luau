@@ -24,6 +24,7 @@ local CollectionService = game:GetService("CollectionService")
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
+local ShopLooks = require(script.Parent.ShopLooks)
 
 local GasStation = {}
 
@@ -120,14 +121,26 @@ end
 -- A double-sided gondola of snacks along local z at x (z0..z1): a kick plinth, a spine, three
 -- shelves; rows of goods on the low and high shelves, loot spots on the middle one (two a side).
 local function gondola(b: Kit.B, parent: Instance, x: number, z0: number, z1: number, loot: { CFrame })
-	Kit.box(b, parent, x - 0.8, x + 0.8, FLOOR, FLOOR + 0.5, z0, z1, CAB, M.Metal, { Name = "Gondola" })
-	Kit.box(b, parent, x - 0.08, x + 0.08, FLOOR + 0.5, FLOOR + 5.0, z0, z1, CAB, M.Metal, { Name = "Gondola" })
-	for _, y in { FLOOR + 1.8, FLOOR + 3.1, FLOOR + 4.4 } do
-		Kit.box(b, parent, x - 0.8, x + 0.8, y - 0.1, y, z0, z1, C.Steel, M.Metal, { Name = "Shelf" })
+	-- (the rows' colours: the six draws the slabs of goods always took, in their order. ShopLooks'
+	-- gondola, 2026-12-18, stocks its shelves in them; kept old, the slabs below)
+	local colors: { Color3 } = {}
+	for _ = 1, 6 do
+		table.insert(colors, Parts.pick(b.rng, GOODS))
 	end
-	for _, s in { -1, 1 } do
+	local new = ShopLooks.gondola(parent, Kit.cf(b, x, FLOOR, (z0 + z1) / 2, math.pi / 2), z1 - z0, colors, CAB)
+	if not new then
+		Kit.box(b, parent, x - 0.8, x + 0.8, FLOOR, FLOOR + 0.5, z0, z1, CAB, M.Metal, { Name = "Gondola" })
+		Kit.box(b, parent, x - 0.08, x + 0.08, FLOOR + 0.5, FLOOR + 5.0, z0, z1, CAB, M.Metal, { Name = "Gondola" })
+		for _, y in { FLOOR + 1.8, FLOOR + 3.1, FLOOR + 4.4 } do
+			Kit.box(b, parent, x - 0.8, x + 0.8, y - 0.1, y, z0, z1, C.Steel, M.Metal, { Name = "Shelf" })
+		end
+	end
+	for si, s in { -1, 1 } do
 		local a, c = x + s * 0.12, x + s * 0.75
-		for _, y in { FLOOR + 0.5, FLOOR + 1.8, FLOOR + 4.4 } do
+		for i, y in { FLOOR + 0.5, FLOOR + 1.8, FLOOR + 4.4 } do
+			if new then
+				break
+			end
 			Kit.dbox(
 				b,
 				parent,
@@ -137,7 +150,7 @@ local function gondola(b: Kit.B, parent: Instance, x: number, z0: number, z1: nu
 				y + 0.7,
 				z0 + 0.2,
 				z1 - 0.2,
-				Parts.pick(b.rng, GOODS),
+				colors[(si - 1) * 3 + i],
 				M.SmoothPlastic
 			)
 		end
@@ -457,61 +470,95 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- Two banks side by side (the second is new).
 	for _, x0 in { 1, 13 } do
 		local x1, z0, z1 = x0 + 12, PART_Z - 2.05, PART_Z - IW
-		Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 0.6, z0, z1, WHITE, M.Metal, { Name = "Cooler" })
-		Kit.box(b, inner, x0, x1, FLOOR + 6.8, FLOOR + 7.4, z0, z1, WHITE, M.Metal, { Name = "Cooler" })
-		for _, x in { x0 + 0.1, x1 - 0.1 } do
-			Kit.box(b, inner, x - 0.1, x + 0.1, FLOOR + 0.6, FLOOR + 6.8, z0, z1, WHITE, M.Metal, { Name = "Cooler" })
+		-- (the rows' colours: the three draws the slabs of drinks always took. ShopLooks' cooler
+		-- stocks its shelves in them; kept old, the build below)
+		local colors: { Color3 } = {}
+		for _ = 1, 3 do
+			table.insert(colors, Parts.pick(b.rng, GOODS))
 		end
-		for _, y in { FLOOR + 2.2, FLOOR + 3.8, FLOOR + 5.4 } do
-			Kit.box(b, inner, x0 + 0.2, x1 - 0.2, y - 0.08, y, z0 + 0.1, z1, C.Steel, M.Metal, { Name = "Shelf" })
-		end
-		for _, y in { FLOOR + 0.6, FLOOR + 2.2, FLOOR + 5.4 } do
-			Kit.dbox(
-				b,
-				inner,
-				x0 + 0.4,
-				x1 - 0.4,
-				y,
-				y + 1.0,
-				z0 + 0.3,
-				z1 - 0.2,
-				Parts.pick(b.rng, GOODS),
-				M.SmoothPlastic
-			)
+		local new = ShopLooks.cooler(
+			inner,
+			Kit.cf(b, (x0 + x1) / 2, FLOOR, (z0 + z1) / 2),
+			x1 - x0,
+			colors,
+			WHITE,
+			ACCENT,
+			COLD
+		)
+		if not new then
+			Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 0.6, z0, z1, WHITE, M.Metal, { Name = "Cooler" })
+			Kit.box(b, inner, x0, x1, FLOOR + 6.8, FLOOR + 7.4, z0, z1, WHITE, M.Metal, { Name = "Cooler" })
+			for _, x in { x0 + 0.1, x1 - 0.1 } do
+				Kit.box(
+					b,
+					inner,
+					x - 0.1,
+					x + 0.1,
+					FLOOR + 0.6,
+					FLOOR + 6.8,
+					z0,
+					z1,
+					WHITE,
+					M.Metal,
+					{ Name = "Cooler" }
+				)
+			end
+			for _, y in { FLOOR + 2.2, FLOOR + 3.8, FLOOR + 5.4 } do
+				Kit.box(b, inner, x0 + 0.2, x1 - 0.2, y - 0.08, y, z0 + 0.1, z1, C.Steel, M.Metal, { Name = "Shelf" })
+			end
+			for i, y in { FLOOR + 0.6, FLOOR + 2.2, FLOOR + 5.4 } do
+				Kit.dbox(b, inner, x0 + 0.4, x1 - 0.4, y, y + 1.0, z0 + 0.3, z1 - 0.2, colors[i], M.SmoothPlastic)
+			end
 		end
 		for _, x in { x0 + 1.5, x0 + 4.5, x0 + 7.5, x0 + 10.5 } do
 			table.insert(aisleLoot, Kit.cf(b, x, FLOOR + 3.8, (z0 + z1) / 2 + 0.1, b.rng:NextNumber(-0.2, 0.2)))
 		end
 		Kit.mark(aisleLoot, "cooler", 4)
-		Kit.box(b, inner, x0 + 0.2, x1 - 0.2, FLOOR + 0.6, FLOOR + 6.8, z0, z0 + 0.1, C.Glass, M.Glass, {
-			Name = "CoolerDoors",
-			Transparency = 0.55,
-			CanQuery = false,
-			CanTouch = false,
-			CastShadow = false,
-		})
-		for _, x in { x0 + 3, x0 + 6, x0 + 9 } do
-			Kit.dbox(b, inner, x - 0.06, x + 0.06, FLOOR + 0.6, FLOOR + 6.8, z0 - 0.04, z0 + 0.1, WHITE, M.Metal)
+		if not new then
+			Kit.box(b, inner, x0 + 0.2, x1 - 0.2, FLOOR + 0.6, FLOOR + 6.8, z0, z0 + 0.1, C.Glass, M.Glass, {
+				Name = "CoolerDoors",
+				Transparency = 0.55,
+				CanQuery = false,
+				CanTouch = false,
+				CastShadow = false,
+			})
+			for _, x in { x0 + 3, x0 + 6, x0 + 9 } do
+				Kit.dbox(b, inner, x - 0.06, x + 0.06, FLOOR + 0.6, FLOOR + 6.8, z0 - 0.04, z0 + 0.1, WHITE, M.Metal)
+			end
+			Kit.dbox(b, inner, x0 + 0.2, x1 - 0.2, FLOOR + 6.68, FLOOR + 6.8, z0 + 0.1, z0 + 0.3, COLD, M.Neon)
 		end
-		Kit.dbox(b, inner, x0 + 0.2, x1 - 0.2, FLOOR + 6.68, FLOOR + 6.8, z0 + 0.1, z0 + 0.3, COLD, M.Neon)
 	end
 	-- The coffee counter on the left wall.
-	Kit.box(b, inner, SX0 + IN, 0.4, FLOOR, FLOOR + 3.2, 7, 13, CAB, M.Wood, { Name = "CoffeeCounter" })
-	Kit.box(
-		b,
-		inner,
-		SX0 + IN,
-		0.45,
-		FLOOR + 3.2,
-		FLOOR + 3.4,
-		6.95,
-		13.05,
-		K.Marble,
-		M.Marble,
-		{ Name = "CounterTop" }
-	)
-	Kit.dbox(b, inner, -1.5, -0.3, FLOOR + 3.4, FLOOR + 5.2, 8.0, 9.4, DARK, M.Metal) -- the coffee machine
-	Kit.dbox(b, inner, -1.2, -0.6, FLOOR + 3.4, FLOOR + 4.4, 10.0, 10.6, WHITE, M.SmoothPlastic) -- cups
+	local counterLook = { color = CAB, material = M.Wood, top = K.Marble, topMaterial = M.Marble }
+	if
+		not ShopLooks.counter(
+			inner,
+			Kit.cf(b, (SX0 + IN + 0.4) / 2, FLOOR, 10, -math.pi / 2),
+			6,
+			0.4 - (SX0 + IN),
+			3.4,
+			{ color = CAB, material = M.Wood, top = K.Marble, topMaterial = M.Marble, wall = true }
+		)
+	then
+		Kit.box(b, inner, SX0 + IN, 0.4, FLOOR, FLOOR + 3.2, 7, 13, CAB, M.Wood, { Name = "CoffeeCounter" })
+		Kit.box(
+			b,
+			inner,
+			SX0 + IN,
+			0.45,
+			FLOOR + 3.2,
+			FLOOR + 3.4,
+			6.95,
+			13.05,
+			K.Marble,
+			M.Marble,
+			{ Name = "CounterTop" }
+		)
+	end
+	if not ShopLooks.coffee(inner, Kit.cf(b, -0.9, FLOOR + 3.4, 8.7, -math.pi / 2)) then
+		Kit.dbox(b, inner, -1.5, -0.3, FLOOR + 3.4, FLOOR + 5.2, 8.0, 9.4, DARK, M.Metal) -- the coffee machine
+		Kit.dbox(b, inner, -1.2, -0.6, FLOOR + 3.4, FLOOR + 4.4, 10.0, 10.6, WHITE, M.SmoothPlastic) -- cups
+	end
 	table.insert(aisleLoot, Kit.cf(b, -0.6, FLOOR + 3.4, 12.2, -math.pi / 2))
 	Kit.mark(aisleLoot, "coffee")
 	Kit.room(b, "shop aisles", 0, aisleLoot)
@@ -519,10 +566,12 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- The counter, the register, the gift-card stand, the stock rack; the clerk's post. ------ --------
 	local counterLoot: { CFrame } = {}
 	local gx = GROW_X -- (the counter, the till, the clerk and the rack behind: all where they were from the door)
-	Kit.box(b, inner, 20 + gx, 21.8 + gx, FLOOR, FLOOR + 3.4, 7.0, 13.4, CAB, M.Wood, { Name = "Counter" })
-	Kit.box(b, inner, 19.9 + gx, 21.9 + gx, FLOOR + 3.4, FLOOR + 3.6, 6.9, 13.5, K.Marble, M.Marble, {
-		Name = "CounterTop",
-	})
+	if not ShopLooks.counter(inner, Kit.cf(b, 20.9 + gx, FLOOR, 10.2, math.pi / 2), 6.4, 1.8, 3.6, counterLook) then
+		Kit.box(b, inner, 20 + gx, 21.8 + gx, FLOOR, FLOOR + 3.4, 7.0, 13.4, CAB, M.Wood, { Name = "Counter" })
+		Kit.box(b, inner, 19.9 + gx, 21.9 + gx, FLOOR + 3.4, FLOOR + 3.6, 6.9, 13.5, K.Marble, M.Marble, {
+			Name = "CounterTop",
+		})
+	end
 	local tillCf = Kit.cf(b, 21.0 + gx, FLOOR + 3.6, 11.4, -math.pi / 2)
 	if Kit.real then
 		-- (2026-12-15, the shop's money is in its till: the register is the loot itself, on a spot
@@ -543,57 +592,65 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	table.insert(counterLoot, Kit.cf(b, 20.9 + gx, FLOOR + 3.6, 9.4, -math.pi / 2))
 	table.insert(counterLoot, Kit.cf(b, 20.9 + gx, FLOOR + 3.6, 12.9, -math.pi / 2))
-	Kit.dbox(
-		b,
-		inner,
-		20.3 + gx,
-		21.5 + gx,
-		FLOOR + 3.6,
-		FLOOR + 4.6,
-		7.3,
-		8.3,
-		Color3.fromRGB(200, 210, 220),
-		M.Glass,
-		{
-			Transparency = 0.4,
-		}
-	)
-	Kit.dbox(
-		b,
-		inner,
-		20.5 + gx,
-		21.3 + gx,
-		FLOOR + 3.7,
-		FLOOR + 4.4,
-		7.5,
-		8.1,
-		Color3.fromRGB(214, 176, 60),
-		M.SmoothPlastic
-	)
+	if not ShopLooks.cardStand(inner, Kit.cf(b, 20.9 + gx, FLOOR + 3.6, 7.8), GOODS) then
+		Kit.dbox(
+			b,
+			inner,
+			20.3 + gx,
+			21.5 + gx,
+			FLOOR + 3.6,
+			FLOOR + 4.6,
+			7.3,
+			8.3,
+			Color3.fromRGB(200, 210, 220),
+			M.Glass,
+			{
+				Transparency = 0.4,
+			}
+		)
+		Kit.dbox(
+			b,
+			inner,
+			20.5 + gx,
+			21.3 + gx,
+			FLOOR + 3.7,
+			FLOOR + 4.4,
+			7.5,
+			8.1,
+			Color3.fromRGB(214, 176, 60),
+			M.SmoothPlastic
+		)
+	end
 	do
 		local x0, x1, z0, z1 = 26.4 + gx, SX1 - IN, 7.0, 13.0
-		Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 3.0, z0, z1, CAB, M.Wood, { Name = "BackCabinet" })
-		Kit.dbox(b, inner, x1 - 0.08, x1, FLOOR + 3.0, FLOOR + 8.0, z0, z1, DARK, M.SmoothPlastic)
-		for _, z in { z0, z1 } do
-			Kit.box(b, inner, x0, x1, FLOOR + 3.0, FLOOR + 8.0, z - 0.06, z + 0.06, CAB, M.Wood, { Name = "Upright" })
-		end
-		Kit.box(b, inner, x0, x1, FLOOR + 8.0, FLOOR + 8.3, z0 - 0.06, z1 + 0.06, CAB, M.Wood, { Name = "RackTop" })
-		for _, y in { FLOOR + 4.4, FLOOR + 5.8, FLOOR + 7.2 } do
-			Kit.box(b, inner, x0 + 0.2, x1, y - 0.08, y, z0, z1, CAB, M.Wood, { Name = "Shelf" })
-		end
-		for _, y in { FLOOR + 5.8, FLOOR + 7.2 } do
-			Kit.dbox(
-				b,
-				inner,
-				x0 + 0.3,
-				x1 - 0.1,
-				y,
-				y + 0.9,
-				z0 + 0.2,
-				z1 - 0.2,
-				Parts.pick(b.rng, GOODS),
-				M.SmoothPlastic
-			)
+		-- (the two draws the slabs of stock always took; ShopLooks' rack stocks its shelves in them)
+		local colors: { Color3 } = { Parts.pick(b.rng, GOODS), Parts.pick(b.rng, GOODS) }
+		local rackCf = Kit.cf(b, (x0 + x1) / 2, FLOOR, (z0 + z1) / 2, math.pi / 2)
+		if not ShopLooks.backRack(inner, rackCf, z1 - z0, x1 - x0, colors, CAB, DARK) then
+			Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 3.0, z0, z1, CAB, M.Wood, { Name = "BackCabinet" })
+			Kit.dbox(b, inner, x1 - 0.08, x1, FLOOR + 3.0, FLOOR + 8.0, z0, z1, DARK, M.SmoothPlastic)
+			for _, z in { z0, z1 } do
+				Kit.box(
+					b,
+					inner,
+					x0,
+					x1,
+					FLOOR + 3.0,
+					FLOOR + 8.0,
+					z - 0.06,
+					z + 0.06,
+					CAB,
+					M.Wood,
+					{ Name = "Upright" }
+				)
+			end
+			Kit.box(b, inner, x0, x1, FLOOR + 8.0, FLOOR + 8.3, z0 - 0.06, z1 + 0.06, CAB, M.Wood, { Name = "RackTop" })
+			for _, y in { FLOOR + 4.4, FLOOR + 5.8, FLOOR + 7.2 } do
+				Kit.box(b, inner, x0 + 0.2, x1, y - 0.08, y, z0, z1, CAB, M.Wood, { Name = "Shelf" })
+			end
+			for i, y in { FLOOR + 5.8, FLOOR + 7.2 } do
+				Kit.dbox(b, inner, x0 + 0.3, x1 - 0.1, y, y + 0.9, z0 + 0.2, z1 - 0.2, colors[i], M.SmoothPlastic)
+			end
 		end
 		local mid = (x0 + x1) / 2 + 0.1
 		table.insert(counterLoot, Kit.cf(b, mid, FLOOR + 3.0, (z0 + z1) / 2, math.pi / 2))
