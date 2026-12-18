@@ -1473,6 +1473,19 @@ end
 -- ride use a wider orbit range.
 local ZOOM_MIN, ZOOM_MAX = 0.5, 14
 local THIRD_PERSON_ZOOM = 8
+-- THE SWITCH (2026-12-17, the owner: "also make it so we can zoom out more, it would be nice to
+-- have a greater field of view for air battles"). In a town brawl the wheel (a trackpad's two
+-- fingers, a pinch) takes the view out to BRAWL_ZOOM_MAX: on your feet, on a broom or a carpet,
+-- with a pack on your back, and behind a car. V still snaps to THIRD_PERSON_ZOOM; the rest is the
+-- wheel's. A click is aimed the same at any distance (client/Gun: from your head at whatever is
+-- under the crosshair, and nothing between the camera and you counts). The helicopter has its own
+-- range (Shared.Chopper's ZoomMax, further still). `false`: ZOOM_MAX everywhere, as it was.
+local BRAWL_ZOOM_FAR = true
+local BRAWL_ZOOM_MAX = 60
+-- Where: `false`, a town brawl only (the player's Brawl attribute). `true`: a heist, base camp
+-- and the lobby too. (Left off: indoors every wall pulls a camera that far out straight back in,
+-- and outdoors on a job it looks over a house's fence for you.)
+local ZOOM_FAR_ANYWHERE = false
 local freeCamera = false
 local zoomToken = 0
 -- The cinematic view (2026-12-17; the switch, the owner's words and the lens: client/CineView):
@@ -1494,6 +1507,14 @@ local function setRange(lo: number, hi: number)
 	end
 end
 
+-- How far out the wheel goes where you are (BRAWL_ZOOM_FAR).
+local function zoomMax(): number
+	if BRAWL_ZOOM_FAR and (ZOOM_FAR_ANYWHERE or player:GetAttribute("Brawl") == true) then
+		return BRAWL_ZOOM_MAX
+	end
+	return ZOOM_MAX
+end
+
 -- Snap the zoom to a distance by briefly pinning the range there, then reopen the range.
 local function zoomTo(distance: number)
 	player.CameraMode = Enum.CameraMode.Classic
@@ -1502,7 +1523,7 @@ local function zoomTo(distance: number)
 	setRange(distance, distance)
 	task.delay(0.15, function()
 		if myToken == zoomToken and not freeCamera then
-			setRange(ZOOM_MIN, ZOOM_MAX)
+			setRange(ZOOM_MIN, zoomMax())
 		end
 	end)
 end
@@ -1555,7 +1576,7 @@ local function limpView()
 	end
 	CineView.back() -- (this runs on the server's news: the cinematic view's lens may still be in the camera)
 	local dist = (cam.CFrame.Position - cam.Focus.Position).Magnitude
-	limpFrom = if dist < 1.6 then ZOOM_MIN else math.clamp(dist, ZOOM_MIN, ZOOM_MAX)
+	limpFrom = if dist < 1.6 then ZOOM_MIN else math.clamp(dist, ZOOM_MIN, zoomMax())
 	-- (As zoomTo, but it reopens no nearer than LIMP_MIN while they're limp.)
 	player.CameraMode = Enum.CameraMode.Classic
 	zoomToken += 1
@@ -1564,7 +1585,7 @@ local function limpView()
 	setRange(out, out)
 	task.delay(0.15, function()
 		if myToken == zoomToken and limpFrom and not freeCamera then
-			setRange(LIMP_MIN, math.max(ZOOM_MAX, out))
+			setRange(LIMP_MIN, math.max(zoomMax(), out))
 		end
 	end)
 end
@@ -1829,7 +1850,7 @@ local function lockSeatedView(seated: boolean)
 			setRange(ZOOM_MIN, ZOOM_MIN)
 			task.delay(0.2, function()
 				if seatLocked and not freeCamera then
-					setRange(ZOOM_MIN, CAR_ZOOM_MAX)
+					setRange(ZOOM_MIN, math.max(CAR_ZOOM_MAX, zoomMax()))
 				end
 			end)
 			return
@@ -1909,6 +1930,19 @@ function Avatar.init(crouchFn: () -> boolean, lockedFn: () -> boolean)
 	-- (Knocked flat by a blast: limpView. BlastAt too: it can land a moment after Ragdoll does.)
 	player:GetAttributeChangedSignal("Ragdoll"):Connect(limpView)
 	player:GetAttributeChangedSignal("BlastAt"):Connect(limpView)
+	-- (Into a town brawl or out of one: how far out the wheel goes changes, BRAWL_ZOOM_FAR. Only a
+	-- range that stands open on your feet: one pinned for a snap, the cinematic view, a seat or a
+	-- limp body is opened again by whoever pinned it, with zoomMax then. Coming back in, the engine
+	-- brings a camera that's further out than the new range to its edge.)
+	player:GetAttributeChangedSignal("Brawl"):Connect(function()
+		if freeCamera or seatLocked or cineOn or limpFrom then
+			return
+		end
+		local lo, hi = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
+		if lo == ZOOM_MIN and hi > ZOOM_MIN and hi ~= zoomMax() then
+			setRange(ZOOM_MIN, zoomMax())
+		end
+	end)
 
 	RunService.Stepped:Connect(function(_, dt)
 		for model, rig in rigs do
