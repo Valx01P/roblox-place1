@@ -1273,6 +1273,11 @@ Config.IconImages = {
 	CareerHeadlamp = "rbxassetid://93221583661832",
 	CareerHeavy = "rbxassetid://113446491948437",
 	CareerHotwire = "rbxassetid://102069940833689",
+	CareerJump = "rbxassetid://78157019081697",
+	CareerSpotter = "rbxassetid://90339076320745",
+	CareerLocksmith = "rbxassetid://78860288459344",
+	CareerRider = "rbxassetid://99429165684143",
+	CareerDropBoxes = "rbxassetid://93331028810679",
 	-- (Career's heavy weapons and the rest of its gear)
 	Minigun = "rbxassetid://93263502954275",
 	FireStaff = "rbxassetid://80156111687758",
