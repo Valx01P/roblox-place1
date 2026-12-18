@@ -8838,3 +8838,52 @@ switch.
     to 58 s left); R set them all spinning and the clocks ran on (49 to 54 s left); at 74 s
     "no cubes out". Twelve spinning: a 34 ms frame against 29 with none (one sample each).
     Console clean.
+- **2026-12-17. The giant laser's beam stays on five seconds (`GIANT_SUSTAINED`).** The
+  owner: "also the mega laser that takes two secs to charge, should fire for five secs
+  continously as the mega laser once you charge it, unless you click again to stop it". The
+  two-second charge is as it was. The beam it lets go then stays on for five seconds with no
+  button held and follows your aim (the lead's reading: every held laser here does). A fresh
+  press of the button ends it at once: one made after the button has been up, so the button
+  still down from the charge doesn't, and a press in the first 0.4 s (a finger's bounce at
+  full charge) doesn't either. Taking out another weapon, going down and the brawl ending
+  end it too. Then two seconds' rest, however it ended. The bar reads "FIRING 3.6s · CLICK
+  TO STOP" and runs down. One switch in `src/shared/CareerBrawlGuns.luau`; off, the old
+  one-second beam on a fixed line.
+  - What it does to a rival (the lead's number): 200 a second while they are inside it, in
+    ticks of 20 on its line and 10 at its edge, through walls, never its owner. A fighter of
+    300 held on the line is down in a second and a half.
+  - What it wrecks goes where the beam is, as it moves, inside budgets measured on the test
+    Mac: buildings in blasts (no more than 200 pieces in the air, none while the server has
+    over 350 parts moving or its frames run past 28 ms), street props once a beam, hedges
+    every half second, 150 off a car every second. One firing loosened 385 to 481 pieces.
+  - Your own view: in first person and over the shoulder the beam is a bright thread in a
+    see-through haze, so you can see what it is on; in the cinematic view it is whole, and
+    the view key works while it is on. A clone ring's clones hold a beam each, turned to
+    where yours ends; theirs hurt and wreck nothing.
+  - Seen by the agent: charge 2.0 s, then the beam on 5.01 s with the button up, and with
+    the button held throughout; a stand-in on the line lost 20 a tick and fell in 1.5 s, one
+    8 studs off in about 2 s, the shooter's own health untouched; a stand-in 60 studs off
+    the line was untouched until the aim was turned onto it mid-beam; a fresh click ended it
+    in about 0.2 s, a press 0.3 s after it came on did not; another weapon out, going down
+    and the brawl ending each ended it; with the clone ring on a stand-in lost about 51 a
+    tick. With the switch off, the old one-second beam. A sweep of 93 degrees across the
+    densest houses ran the server at 16.7 ms a frame on a quiet machine (worst 19 to 26)
+    and 20.7 on a busy one against 19 to 20 with no beam (worst 33); without the budgets
+    the same row gave 59 to 113 ms frames.
+  - Seen by the lead on the merged tree, on the real button: let go before full charge,
+    "CHARGE LOST"; held 2.3 s and let go, the bar counted "FIRING 4.3s · CLICK TO STOP"
+    down to "COOLING" and the record read "its time was up", 5 seconds, 21 blasts, 464
+    pieces, 5 props, 5 car hits; a second click 1.3 s in, "a fresh click" at 2.37 s; in
+    first person the town seen through the haze with a bright middle; in the cinematic
+    view the beam whole from the gun, and the view key pressed mid-beam went to first
+    person with the beam still on; a stand-in 14 studs ahead took 316 in 16 ticks and fell,
+    the lead's health 300. With the ring on two clone beams stood beside it; they took
+    nothing off that stand-in, which was inside the narrow start of their funnels (a clone
+    stands 7 studs to the side). Console clean.
+  - Not tried: by ear (test windows are silent), a second real player, a pad or a touch
+    screen, the clones' beams ending with the ring.
+  - Known and left: one firing wrecks some 400 to 500 pieces and no more, held there by
+    the budgets (`HeldAir` and `Awake` in the row's `Wreck` are the numbers to raise); in a busy brawl its blasts wait on everybody else's debris;
+    a small white dot (the beam's middle, end-on) sits on the crosshair in your own view;
+    each clone's beam hurts as much as yours, so a rival inside all three takes three times
+    the rate.

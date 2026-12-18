@@ -223,7 +223,13 @@ Money:
   brawl is on, never sold or saved. A hand-held brawl weapon reaches across the whole town
   and fires fast (2026-12-17: "i'd also prefer faster fire rate on all of them, and stupid
   long range, like whole map range", "all these brawl weapons have basically map level
-  range"); a weapon that charges loses its charge when the button is let go. Your own shots
+  range"); a weapon that charges loses its charge when the button is let go. The giant
+  laser's two-second charge lets go a beam that stays on five seconds with no button held and
+  follows the aim, and a fresh click ends it (2026-12-17: "should fire for five secs
+  continously as the mega laser once you charge it, unless you click again to stop it";
+  `GIANT_SUSTAINED`, its damage a second and its wrecking budgets in the row's `Burn` and
+  `Wreck`); a beam you look down for seconds is drawn thin and see-through by your own eye
+  and whole from the cinematic view. Your own shots
   are drawn from your own gun (2026-12-17: "sometimes my shots come from a position i just
   left, which looks buggy"). The host picks the time of day and the weather for it on
   the card (2026-12-17: "a night time rainy hurricane battle for instance"; `BRAWL_WEATHER`,
