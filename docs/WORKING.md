@@ -173,7 +173,9 @@ Play:
   `src/shared/CareerLooks.luau` puts the old furniture and stairs back; `OLD_PROPS` one kind.
   Outside too (2026-12-18): "just props / decor / furniture outside or inside these
   buildings, we dont want just simple 3d shapes everywhere of cylinders, spheres or squares".
-  What stands outside is dressed by `Neighborhood/OutLooks.luau`, under the same switch.
+  What stands outside is dressed by `Neighborhood/OutLooks.luau`, under the same switch;
+  the greenery (bushes, hedges, the park) and what stands out of town by
+  `Neighborhood/GreenLooks.luau`.
 - A car is hurt only on purpose (2026-12-17): "it should only take damage if a player purposely
   hits it, and if they do, the explosion wont kill them". Crashes, landings, creatures, police
   fire at a rider, a blast or fire that was not aimed at the car take nothing off it
@@ -502,6 +504,9 @@ Limits on content:
   `pumpisland`, `pricesign`, `tankvents`, `wheelstop`, `shopsign`, `shopplanter`,
   `flagpole`, `lantern`, `flighthelmet`, `mailbox`, `fencecaps`, `gatepier`, `ironfence`,
   `birdbath`, `yardjunk`, `fountain`, `streetlight`; the truck's `desklamp`.
+  The greenery and the outskirts (`Neighborhood/GreenLooks`, 2026-12-18): `bush`, `hedge`,
+  `flowerbed`, `playground`, `firepit`, `haybale`, `fieldfence`, `powerline`, `railline`,
+  `haytrailer`, `stocktank`, `scarecrow`, `woodpile`.
 - `night career looks ["old <kind,kind,...>" | new]` sets `OLD_PROPS` for the Studio session
   and applies at the next `night career town <seed>` (base camp is not rebuilt, and a house's
   furniture is settled when the server starts). It shows a look beside the build it replaced
@@ -518,6 +523,18 @@ Limits on content:
   tester's blasts do nothing. `night career prop break` knocks down what a car would.
 - A lit shape on a sign is named `LightBox` (or another name in `Brawl`'s LENSES) so the day
   brawl dulls it.
+- A bush is cover first: `Survivors` reads only the direct part children of the tagged
+  `Bush` model (the balls with a `Radius`), so a bush's new look goes in a child Model and the
+  balls stay where and as big as they were. A hedge's leaves stay children of the `Hedge`
+  part, which keeps its colour and material: `Career/Hedges` cuts a car's gap by them.
+- What a shape costs to draw, measured: a Ball or a sphere mesh 432 triangles, a Cylinder 96,
+  a Block 12, a Wedge 8. `Stats.SceneTriangleCount` is counted after culling and moves 2 to 4%
+  between sessions on one build, so compare old and new looks in the same playtest.
+- In a blast a Model up to 18 studs across flies as one piece: give each loose thing (a fire
+  pit's boulder) a Model of its own, and parent what must stay put under a part the
+  demolition code does not move.
+- `night career town <seed>` is needed again after `phase base` (which builds a new random
+  town). `moped "push N"` pushes the moped nearest the tester, so move the tester first.
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.

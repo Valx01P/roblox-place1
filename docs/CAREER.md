@@ -9538,3 +9538,44 @@ switch.
   stool, three-quarter and close: clear of the screen and of the keyboard's prompt. Not
   tried: sitting down at the computer with it there, the old look switched back in a live
   window.
+- **2026-12-18. A bush is a shrub and a hedge is clipped leaf; the park, the party's fire pit
+  and the outskirts have their fittings (`Neighborhood/GreenLooks.luau`).** The owner: "we dont
+  want just simple 3d shapes everywhere of cylinders, spheres or squares". The third pass took
+  what the second left as "still plain": a bush (lobes of leaf over its balls, a foot down to
+  the ground, one in three in flower), a hedge (a clipped body with a rounded top and stems,
+  on the same box), the park's flower beds (coping, soil, cushions of leaf, daisies and
+  flower spikes on stalks) and playground (footings, clamps, chain links, deck frame, rails,
+  braces, the seesaw's axle, handles and tyres), the party house's fire pit (boulders, ash,
+  charcoal, round logs), and out of town the round bales, the field fence, the power line,
+  the rail line, the hay trailer, the stock tank, the scarecrow and the wood pile. All built
+  from parts: one generated bush was unusable and Roblox refused the hedge prompt (not
+  reworded, not retried), so `assets/CreatorStore.rbxm` is untouched. 13 ids in
+  `Looks.OLD_PROPS`: `bush`, `hedge`, `flowerbed`, `playground`, `firepit`, `haybale`,
+  `fieldfence`, `powerline`, `railline`, `haytrailer`, `stocktank`, `scarecrow`, `woodpile`.
+  **Greenery is cover**: a bush's hide balls are the parts they were, where and as big as
+  they were (only greener), and the new leaf lies in a child Model that `Survivors` does not
+  read; a hedge's box keeps its size, colour and material and its leaves stay its children,
+  so a car still cuts its gap (`Career/Hedges`). The fire pit's six stones are the same parts,
+  each now in a Model of its own so a blast throws a boulder whole.
+  Seen by the agent that built it, on seed 102: with all 13 listed old the town's dump is
+  master's line for line (39,285 lines); new, 5,216 parts added and 611 gone (4,605 more),
+  none of the added colliding, taking rays or touches but those six stones; hiding answers
+  the same at a bush's middle, inside its edge and outside, old and new; a moped through
+  the park hedge cuts one gap and leaves nothing loose; a blast at the fire pit takes 12
+  pieces down and `debris clear` puts every one back; blasts and mopeds at the playground,
+  a flower bed, the scarecrow, the trailer, a bale and the fence move nothing; triangles
+  after culling up 10.1% over the park, 9.8% at the farm, 8.3% along the rail line, down
+  12% on a rich lot (the taller hedge hides more), with no change in frame time at this
+  Mac's 60 a second cap. Seen again after the merge, in the lead's window: seed 102 builds
+  34,689 parts with the 13 listed old and 39,294 new, the agent's numbers; 92 bushes each
+  with its leaf Model (2,221 parts) and 16 hedges (1,126 leaf parts), none of it colliding,
+  clear or loose; a tester crouched at a new bush's middle and at 0.8 of its radius is
+  `InBush`, at 1.25 and 2.2 is not, and standing is not; a bush, a hedge, the playground, a
+  flower bed, the fire pit, the scarecrow and the stock tank drawn close; a console of 33
+  lines with only the three known `ContentId` lines. Not tried: a real car into a hedge or
+  the fence (debug mopeds only); the brawl's nuke on the new parts; a seed with the park's
+  gazebo; a phone. If the park must be cheaper, `BUSH` in `GreenLooks.luau` (`upper`,
+  `crown`) sets how many lobes a bush has. **Still plain:** the small dark undergrowth balls
+  (`Nature.undergrowth`), the park's gazebo, the party house's string lights and deck, the
+  lean-to's square bales and tyres, the crossing signs' posts, the road-closed barrier, the
+  field gate, a house's wall meter and AC unit, the woods' backdrop conifers.
