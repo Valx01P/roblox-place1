@@ -60,6 +60,14 @@ local FABRICS = {
 	Color3.fromRGB(86, 92, 104),
 }
 
+local BLANKETS = {
+	Color3.fromRGB(138, 74, 70),
+	Color3.fromRGB(80, 98, 130),
+	Color3.fromRGB(180, 170, 150),
+	Color3.fromRGB(96, 120, 96),
+	Color3.fromRGB(150, 128, 160),
+}
+
 local BOOKS = {
 	Color3.fromRGB(120, 60, 50),
 	Color3.fromRGB(60, 80, 110),
@@ -817,6 +825,135 @@ function NEW.hutch(old, p, cf, rng, o)
 	local s = spots()
 	table.insert(s.loot, at(cf, -1.3, y, -0.5))
 	table.insert(s.loot, at(cf, 1.3, top(m, 2, 3.0), -0.5))
+	return s
+end
+
+-- The bedroom --------------------------------------------------------------------------------------------------
+
+-- A single bed (a double is the stocked store bed, as before: the old builder's): a wooden frame
+-- with its head and foot boards, a mattress, a pillow, a quilt turned back. Its dice are the old
+-- single's: the room's when no store bed is stocked, none of the room's when one is.
+function NEW.bed(old, p, cf, rng, o)
+	local w = o.w or 5
+	if w >= 4.5 or not has("BedSingle") then
+		return old(p, cf, rng, o)
+	end
+	local own = if Parts.template("Career/Bed") ~= nil then Parts.own(cf) else rng
+	Parts.jitter(own, C.Wood, 0.2)
+	local blanket = Parts.pick(own, BLANKETS)
+	local m = stand("BedSingle", "Bed", p, cf, (w + 0.2) / 3.6) :: Model
+	tint(m, pale(cloth(blanket), 0.55))
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, top(m, 1, 2.0), -1.4))
+	return s
+end
+
+-- A bedside table: two drawers with their knobs under an overhanging top, on short legs.
+function NEW.nightstand(old, p, cf, rng, o)
+	if not has("Nightstand") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.Wood, 0.2)
+	local m = stand("Nightstand", "Nightstand", p, cf) :: Model
+	tint(m, shade(wood, C.Wood))
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, top(m, 1, 2.2), 0))
+	return s
+end
+
+-- A chest of drawers on a plinth, made to the old one's width.
+function NEW.dresser(old, p, cf, rng, o)
+	if not has("Dresser") then
+		return old(p, cf, rng, o)
+	end
+	local w = o.w or 5
+	local wood = Parts.jitter(rng, C.DarkWood, 0.25)
+	local m = stand("Dresser", "Dresser", p, cf, w / 5) :: Model
+	tint(m, shade(wood, C.DarkWood))
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 4, top(m, 1, 3.4), 0))
+	table.insert(s.loot, at(cf, w / 4, top(m, 2, 3.4), 0))
+	return s
+end
+
+-- A wardrobe: two panelled doors over a drawer, a cornice, bun feet.
+function NEW.wardrobe(old, p, cf, rng, o)
+	if not has("Wardrobe") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.Wood, 0.25)
+	local m = stand("Wardrobe", "Wardrobe", p, cf)
+	tint(m, shade(wood, C.Wood))
+	return spots()
+end
+
+-- A writing desk (a pedestal of drawers, a gallery along the back of its top) and its chair. The
+-- footprint is the old one: the desk against the wall, the chair in front, at the kneehole.
+function NEW.desk(old, p, cf, rng, o)
+	if not has("Desk", "Chair") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.PaleWood, 0.25)
+	local m = stand("Desk", "Desk", p, at(cf, 0, 0, 0.8)) :: Model
+	tint(m, shade(wood, C.PaleWood))
+	chair(p, at(cf, -0.45, 0, -0.75) * CFrame.Angles(0, math.pi - 0.3, 0), wood)
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.1, top(m, 1, 2.7), 0.9))
+	table.insert(s.loot, at(cf, 1.1, top(m, 2, 2.7), 0.9))
+	return s
+end
+
+-- The bathroom -------------------------------------------------------------------------------------------------
+
+-- A roll-top tub with its taps on the rim.
+function NEW.tub(old, p, cf, rng, o)
+	if not stand("Tub", "Tub", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- The toilet: the bowl on its foot, the seat and the lid, the cistern and its lever. (A police
+-- cell's steel one is the old build.)
+function NEW.toilet(old, p, cf, rng, o)
+	if o.cell == true or not stand("Toilet", "Toilet", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- The mirror on the wall over a vanity (its own piece: it stays up when the cabinet goes): the
+-- glass in a raised frame, a narrow shelf under it.
+local function mirror(p: Instance, cf: CFrame, frame: Color3)
+	local mm = Parts.model("Mirror", p)
+	mm:SetAttribute("PropLook", "build")
+	mm.PrimaryPart = trim(mm, cf, 0, 4.8, 0.915, 2.64, 2.84, 0.05, dark(frame, 0.1), SMOOTH, "Back")
+	deco(mm, Vector3.new(2.4, 2.6, 0.04), at(cf, 0, 4.8, 0.87), Color3.fromRGB(170, 184, 190), M.Glass, {
+		Name = "Glass",
+		Reflectance = 0.25,
+	})
+	for _, y in { 3.44, 6.16 } do
+		trim(mm, cf, 0, y, 0.86, 2.76, 0.14, 0.12, frame, SMOOTH, "Frame")
+	end
+	for _, x in { -1.31, 1.31 } do
+		trim(mm, cf, x, 4.8, 0.86, 0.14, 2.6, 0.12, frame, SMOOTH, "Frame")
+	end
+	trim(mm, cf, 0, 3.3, 0.78, 2.3, 0.05, 0.3, Color3.fromRGB(190, 204, 208), M.Glass, "Shelf")
+	for _, x in { -0.9, 0.9 } do
+		trim(mm, cf, x, 3.25, 0.84, 0.06, 0.08, 0.2, CHROME, M.Metal, "Bracket")
+	end
+end
+
+-- The vanity: a cabinet with two doors under a ceramic top, its basin and tap; the mirror over it.
+function NEW.vanity(old, p, cf, rng, o)
+	if not has("Vanity") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.Cabinet, 0.1)
+	local m = stand("Vanity", "Vanity", p, cf) :: Model
+	mirror(p, cf, pale(wood, 0.3))
+	local s = spots()
+	table.insert(s.loot, at(cf, 1, top(m, 1, 2.85), 0.2))
 	return s
 end
 
