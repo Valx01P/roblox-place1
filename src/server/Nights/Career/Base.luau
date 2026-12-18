@@ -52,6 +52,14 @@ local HOME = CFrame.lookAt(Vector3.new(4748, TOP, 775), Vector3.new(4747, TOP, 7
 local CRATE_AT = Vector3.new(4801, TOP, 766)
 local CRATE_SIZE = Vector3.new(16, 4.5, 12) -- outside: x, wall height, z
 local CRATE_T = 0.6 -- its floor's and its walls' thickness
+-- THE SWITCH (2026-12-17, the owner: "in the base camp, the sell crate gate borders kinda clip
+-- with the wood, like the yellow parts"). The way in's two yellow posts shared faces with what
+-- they met: the wall's planks ended flush with a post's inner side, and the beam over them filled
+-- the posts' own tops, so yellow and wood flickered through each other. `true`: the posts stand
+-- proud of the planks on both sides, the planks end inside them, the beam lies on top of them
+-- with a little overhang, and the sign hangs clear in front. The way in is as wide as it was.
+-- `false`: the frame as it was built.
+local GATE_FRAME_FITS = true
 local HEAP_AT = Vector3.new(4778, TOP, 776) -- where a job's haul is unloaded (behind the ramp)
 
 local WARM = Color3.fromRGB(255, 222, 176)
@@ -807,6 +815,11 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 		-- (the west wall in two, north and south of the way in)
 		local inner = (sz - 2 * T) / 2
 		local north, south = inner + (gateAt - gate / 2), inner - (gateAt + gate / 2)
+		if GATE_FRAME_FITS then
+			-- (each ends inside its post, not flush with the post's inner side)
+			north -= 0.2
+			south -= 0.2
+		end
 		wall(Vector3.new(T, 0, north), Vector3.new(-(sx - T) / 2, 0, -inner + north / 2), "WallW")
 		wall(Vector3.new(T, 0, south), Vector3.new(-(sx - T) / 2, 0, inner - south / 2), "WallW")
 	else
@@ -831,7 +844,12 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 		Vector3.new(0.1, if gate > 0 then 2 else 1.6, 5.4),
 		-- (with the way in: hung over it, under the gate's beam, clear of a head)
 		if gate > 0
-			then base * CFrame.new(-sx / 2 - 0.12, 7.4, gateAt)
+			-- (GATE_FRAME_FITS: a tenth of a stud clear of the posts' faces, and under the beam's lip)
+			then base * CFrame.new(
+				-sx / 2 - (if GATE_FRAME_FITS then 0.3 else 0.12),
+				if GATE_FRAME_FITS then 7.3 else 7.4,
+				gateAt
+			)
 			else base * CFrame.new(-sx / 2 - 0.08, sy * 0.55, 0),
 		Color3.fromRGB(40, 36, 32),
 		M.SmoothPlastic,
@@ -860,11 +878,14 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 		-- The way in: two posts and a beam over it (the sign hangs from that), a plank ramp up
 		-- onto the crate's floor, a yellow sill.
 		local wx = -(sx - T) / 2
+		-- (GATE_FRAME_FITS: a post is wider than the wall is thick, and stops where the beam starts.)
+		local postX = if GATE_FRAME_FITS then 0.9 else 0.7
+		local postTop = if GATE_FRAME_FITS then 8.4 else 9
 		for _, side in { -1, 1 } do
 			part(
 				m,
-				Vector3.new(0.7, 9, 0.7),
-				base * CFrame.new(wx, 4.5, gateAt + side * (gate / 2 + 0.35)),
+				Vector3.new(postX, postTop, 0.7),
+				base * CFrame.new(wx, postTop / 2, gateAt + side * (gate / 2 + 0.35)),
 				YELLOW,
 				M.Wood,
 				{ Name = "GatePost" }
@@ -872,7 +893,7 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 		end
 		part(
 			m,
-			Vector3.new(0.7, 0.6, gate + 1.4),
+			if GATE_FRAME_FITS then Vector3.new(postX + 0.2, 0.6, gate + 1.7) else Vector3.new(0.7, 0.6, gate + 1.4),
 			base * CFrame.new(wx, 8.7, gateAt),
 			DARKWOOD,
 			M.Wood,
