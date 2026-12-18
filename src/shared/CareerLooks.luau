@@ -42,7 +42,9 @@ end
 --     nothing; the templates in the store just go unused.
 --   • OLD_PROPS: with the switch on, a kind listed here keeps its old build all the same. The
 --     names are the builders' ("washer", "armchair", "shelfrack": in lower case on the plates of
---     `night props`).
+--     `night props`), or PropLooks' own:
+--       "stairs"     the joinery on a house's stairs (nosings, risers, closed-in sides) and the
+--                    balustrades round its stairwells; kept old, bare blocks and planks on edge
 Looks.NEW_HOUSE_PROPS = true
 
 Looks.OLD_PROPS = {

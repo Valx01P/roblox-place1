@@ -31,6 +31,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Parts = require(script.Parent.Parts)
 local Furniture = require(script.Parent.Furniture)
+local PropLooks = require(script.Parent.PropLooks)
 local Search = require(script.Parent.Parent.Parent.Parent.Search)
 local RoomLights = require(script.Parent.Parent.RoomLights)
 
@@ -1146,6 +1147,9 @@ local function flight(ctx: Ctx, s: Flight, yBase: number, yTop: number, n: numbe
 		end
 		part(ctx.shell, size, ctx.frame * CFrame.new(pos), color, M.WoodPlanks, { Name = "Step" })
 	end
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "stairs": nosings, risers and closed-in sides on the
+	-- blocks, which stay what is walked on. Nothing of it collides.)
+	PropLooks.flight(ctx.shell, ctx.frame, s, yBase, yTop, n, color)
 end
 
 -- Floor kept clear round a flight: the flight itself, plus 3.5 studs off its top end (`top`) or
@@ -1181,6 +1185,26 @@ local function holeRails(ctx: Ctx, s: Flight, y: number)
 	local wood = Parts.jitter(ctx.rng, C.Wood, 0.15)
 	local axisX = (s.axis or "x") == "x"
 	local h = { x0 = s.x0 - 0.2, x1 = s.x1 + 0.2, z0 = s.z0 - 0.2, z1 = s.z1 + 0.2 }
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "stairs": balustrades on the lines the planks stood
+	-- on, a newel at the two corners and at each end you walk in past. Kept old: the planks below.)
+	do
+		-- (u along the flight, v across it: the hole's two long sides and its closed end)
+		local u0, u1 = if axisX then h.x0 else h.z0, if axisX then h.x1 else h.z1
+		local v0, v1 = (if axisX then h.z0 else h.x0) - 0.15, (if axisX then h.z1 else h.x1) + 0.15
+		local closed = if s.dir > 0 then u0 - 0.15 else u1 + 0.15
+		local open = if s.dir > 0 then u1 - 0.18 else u0 + 0.18
+		local function baluster(ua: number, va: number, ub: number, vb: number, pa: boolean, pb: boolean): Model?
+			if axisX then
+				return PropLooks.rail(ctx.shell, ctx.frame, ua, va, ub, vb, y, wood, pa, pb)
+			end
+			return PropLooks.rail(ctx.shell, ctx.frame, va, ua, vb, ub, y, wood, pa, pb)
+		end
+		if baluster(open, v0, closed, v0, true, false) then
+			baluster(closed, v0, closed, v1, true, true)
+			baluster(closed, v1, open, v1, false, true)
+			return
+		end
+	end
 	local function rail(x0: number, x1: number, z0: number, z1: number)
 		part(
 			ctx.shell,
@@ -1969,15 +1993,20 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 		slab(ctx, -w / 2, w / 2, -d / 2, d / 2, 10.6, UP_SLAB, Parts.jitter(rng, C.Floor, 0.2), M.WoodPlanks, hole)
 		-- 12 steps, rising toward s.dir.
 		flight(ctx, s, 0, 10.6, 12, Parts.jitter(rng, C.Wood, 0.15))
-		-- A rail along the open side of the stairwell, upstairs.
-		part(
-			ctx.shell,
-			Vector3.new(hole.x1 - hole.x0, 3, 0.3),
-			frame * CFrame.new((hole.x0 + hole.x1) / 2, 10.6 + 1.5, hole.z0 - 0.15),
-			Parts.jitter(rng, C.Wood, 0.15),
-			M.Wood,
-			{ Name = "Rail" }
-		)
+		-- A rail along the open side of the stairwell, upstairs (a balustrade with "stairs" on,
+		-- Shared.CareerLooks' NEW_HOUSE_PROPS; else the plank).
+		local railWood = Parts.jitter(rng, C.Wood, 0.15)
+		local rz = hole.z0 - 0.15
+		if not PropLooks.rail(ctx.shell, frame, hole.x0 + 0.18, rz, hole.x1 - 0.18, rz, 10.6, railWood, true, true) then
+			part(
+				ctx.shell,
+				Vector3.new(hole.x1 - hole.x0, 3, 0.3),
+				frame * CFrame.new((hole.x0 + hole.x1) / 2, 10.6 + 1.5, rz),
+				railWood,
+				M.Wood,
+				{ Name = "Rail" }
+			)
+		end
 	end
 	slab(ctx, -w / 2, w / 2, -d / 2, d / 2, top, CEIL_T, Color3.fromRGB(222, 218, 208), M.SmoothPlastic)
 

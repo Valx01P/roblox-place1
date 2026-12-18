@@ -957,6 +957,118 @@ function NEW.vanity(old, p, cf, rng, o)
 	return s
 end
 
+-- The stairs ---------------------------------------------------------------------------------------------------
+-- Not furniture: Neighborhood/Houses calls these two where it builds a flight and the rails round
+-- a stairwell. The kind "stairs" in Looks.OLD_PROPS keeps both as they were (a stack of bare
+-- blocks, and a plank on edge for a rail).
+
+local PAINT = Color3.fromRGB(226, 222, 212)
+local NOSE, LIP = 0.16, 0.22 -- a tread's overhang; how far the string stands over the nosings at the foot
+
+-- The joinery on a flight of `n` solid blocks (Houses' `flight`: the blocks stay exactly as they
+-- are, they're what is walked on, and nothing here collides): a nosing on every tread and a
+-- painted riser under it, and down each side the flight is closed in, a painted panel under a
+-- string board that follows the nosings, so the side of a staircase is no longer a stack of
+-- blocks. `frame` is the house's; the flight runs over s.x0..s.x1 × s.z0..s.z1 from yBase up to
+-- yTop, rising toward s.dir along s.axis. False (and nothing built) when "stairs" is kept old.
+function PropLooks.flight(
+	parent: Instance,
+	frame: CFrame,
+	s: { x0: number, x1: number, z0: number, z1: number, dir: number, axis: string? },
+	yBase: number,
+	yTop: number,
+	n: number,
+	color: Color3
+): boolean
+	if not Looks.prop("stairs") then
+		return false
+	end
+	local axisX = (s.axis or "x") == "x"
+	local lo, hi = if axisX then s.x0 else s.z0, if axisX then s.x1 else s.z1
+	local wide = if axisX then s.z1 - s.z0 else s.x1 - s.x0
+	local mid = if axisX then (s.z0 + s.z1) / 2 else (s.x0 + s.x1) / 2
+	local foot = if s.dir > 0 then lo else hi
+	local rise, run = (yTop - yBase) / n, (hi - lo) / n
+	-- (the flight's own frame: x the way it climbs, y up from its foot, z across it)
+	local f = if axisX
+		then frame * CFrame.new(foot, yBase, mid) * CFrame.Angles(0, if s.dir > 0 then 0 else math.pi, 0)
+		else frame * CFrame.new(mid, yBase, foot) * CFrame.Angles(0, -s.dir * math.pi / 2, 0)
+	local wood = dark(color, 0.32)
+	for i = 1, n do
+		local u = (i - 1) * run
+		trim(parent, f, u - NOSE / 2, i * rise - 0.06, 0, NOSE, 0.12, wide, wood, M.Wood, "Nosing")
+		trim(parent, f, u - 0.02, (i - 0.5) * rise - 0.06, 0, 0.04, rise - 0.12, wide, PAINT, SMOOTH, "Riser")
+	end
+	local len = (n - 1) * run
+	local base, tall = rise + LIP, (n - 1) * rise - LIP
+	local slope = math.atan2(tall, len)
+	for _, side in { -1, 1 } do
+		local z = side * (wide / 2 + 0.04)
+		trim(parent, f, len / 2, base / 2, z, len, base, 0.08, PAINT, SMOOTH, "StairPanel")
+		ramp(parent, f * CFrame.new(len / 2, base + tall / 2, z), len, tall, 0.08, 1, PAINT, SMOOTH, "StairPanel")
+		trim(parent, f, len + run / 2, n * rise / 2, z, run, n * rise, 0.08, PAINT, SMOOTH, "StairPanel")
+		-- (the string: a board along the panel's sloping edge, proud of it)
+		deco(
+			parent,
+			Vector3.new(math.sqrt(len * len + tall * tall), 0.62, 0.07),
+			f * CFrame.new(len / 2, base + tall / 2 - 0.3, z + side * 0.06) * CFrame.Angles(0, 0, slope),
+			wood,
+			M.Wood,
+			{ Name = "String" }
+		)
+	end
+	return true
+end
+
+-- A balustrade from (ax, az) to (bx, bz) of the house's frame, on a floor at `y`, 3 studs high as
+-- the plank it replaces: a shoe on the floor, square balusters, a handrail, and a newel post with
+-- a cap at each end asked for (`postA`, `postB`: a corner's post is built by one of the two rails
+-- that meet there). One Model, so it goes as one piece (Career/Demolish); all of it collides, as
+-- the plank did, but what stood behind a plank is seen between the balusters. Nil when "stairs"
+-- is kept old.
+function PropLooks.rail(
+	parent: Instance,
+	frame: CFrame,
+	ax: number,
+	az: number,
+	bx: number,
+	bz: number,
+	y: number,
+	color: Color3,
+	postA: boolean,
+	postB: boolean
+): Model?
+	if not Looks.prop("stairs") then
+		return nil
+	end
+	local len = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+	if len < 0.5 then
+		return nil
+	end
+	-- (the rail's own frame: x along it from its middle, y up from the floor)
+	local a, b = frame * Vector3.new(ax, y, az), frame * Vector3.new(bx, y, bz)
+	local cf = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.pi / 2, 0)
+	local m = Parts.model("Rail", parent)
+	m:SetAttribute("PropLook", "build")
+	local wood = dark(color, 0.2)
+	local shoe = solid(m, cf, 0, 0.08, 0, len, 0.16, 0.3, wood, M.Wood, "Shoe")
+	shoe.CastShadow = false
+	m.PrimaryPart = shoe
+	solid(m, cf, 0, 2.89, 0, len, 0.22, 0.38, wood, M.Wood, "Handrail")
+	local count = math.max(1, math.floor(len / 0.72))
+	local gap = len / count
+	for i = 1, count do
+		slim(m, cf, -len / 2 + gap * (i - 0.5), 1.47, 0, 0.15, 2.62, 0.15, PAINT, SMOOTH, "Baluster")
+	end
+	for _, e in { { postA, -len / 2 }, { postB, len / 2 } } do
+		if e[1] then
+			solid(m, cf, e[2] :: number, 1.6, 0, 0.36, 3.2, 0.36, wood, M.Wood, "Newel")
+			trim(m, cf, e[2] :: number, 3.26, 0, 0.48, 0.12, 0.48, wood, M.Wood, "Cap")
+		end
+	end
+	return m
+end
+
 -- Install ------------------------------------------------------------------------------------------------------
 
 -- Each kind of `B` (Furniture's builders) that has a look here and isn't kept old wears it: the
