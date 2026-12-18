@@ -626,6 +626,105 @@ end
 
 -- In a yard -----------------------------------------------------------------------------------------
 
+-- "desklamp": the task lamp beside the crew truck's computer (Career/Base's `computerOn`: `on`
+-- is the bench top's middle under the monitor, its -Z toward whoever sits at it; `warm` the
+-- lamp's light). The owner, 2026-12-18: "the model of that light next to our computer in the
+-- truck sucks, update it or something" (it was a foot, a stick and a tilted block). A weighted
+-- round base with its rocker switch where the old foot stood, two sprung arms of paired rods on
+-- wing-nut joints, and a stepped bell of a shade with a rolled rim, a pale reflector and a lit
+-- bulb in it, leaning over the keys' end of the desk: clear of the screen from the stool and of
+-- the keyboard's prompt. The light is the old one's (its reach, its spread, its colour, no
+-- shadows), in the bulb and aimed the way the shade looks. The base and the bell collide, as
+-- the foot and the block did; the rest is trim.
+function YardLook.deskLamp(parent: Instance, on: CFrame, warm: Color3): Model?
+	if not Looks.prop("desklamp") then
+		return nil
+	end
+	local m = piece("DeskLamp", parent)
+	local green = Color3.fromRGB(44, 88, 74)
+	local chrome = Color3.fromRGB(196, 200, 204)
+	local black = Color3.fromRGB(26, 26, 28)
+	-- (the arm's own frame: the base where the old foot stood, its -Z toward the keys)
+	local arm = on * CFrame.new(-2.5, 0, 0.7) * CFrame.Angles(0, math.rad(-50), 0)
+	-- a point of the arm: `y` up from the bench, `f` out toward the keys, `x` across
+	local function P(y: number, f: number, x: number?): Vector3
+		return arm * Vector3.new(x or 0, y, -f)
+	end
+	m.PrimaryPart = rod(m, arm * CFrame.new(0, 0.05, 0), 0.64, 0.08, "y", green, M.Metal, "LampBase", true)
+	rod(m, arm * CFrame.new(0, 0.008, 0), 0.67, 0.016, "y", black, M.Rubber, "LampFoot")
+	rod(m, arm * CFrame.new(0, 0.105, 0), 0.5, 0.035, "y", green, M.Metal, "LampBase")
+	rod(m, arm * CFrame.new(0, 0.135, 0), 0.34, 0.03, "y", dark(green, 0.25), M.Metal, "LampBase")
+	trim(
+		m,
+		arm * CFrame.new(0.2, 0.1, -0.13) * CFrame.Angles(math.rad(14), 0, 0),
+		0,
+		0,
+		0,
+		0.11,
+		0.04,
+		0.07,
+		Color3.fromRGB(222, 214, 196),
+		M.SmoothPlastic,
+		"LampSwitch"
+	)
+	tube(m, P(0.03, -0.3), P(0.03, -0.5), 0.035, black, M.Rubber, "LampCord")
+	rod(m, arm * CFrame.new(0, 0.2, 0.05), 0.09, 0.14, "y", chrome, M.Metal, "LampPost")
+	-- the joints: shoulder, elbow, wrist
+	local joints = { { 0.27, -0.05 }, { 1.2, -0.38 }, { 1.46, 0.86 } }
+	for _, j in joints do
+		local c = arm * CFrame.new(0, j[1], -j[2])
+		rod(m, c, 0.14, 0.15, "x", black, M.Metal, "LampJoint")
+		rod(m, c, 0.07, 0.22, "x", chrome, M.Metal, "LampPin")
+		trim(m, c, 0.12, 0, 0, 0.025, 0.11, 0.045, chrome, M.Metal, "LampWingNut")
+	end
+	for i = 1, 2 do
+		local a, b = joints[i], joints[i + 1]
+		for _, x in { -0.045, 0.045 } do
+			tube(m, P(a[1], a[2], x), P(b[1], b[2], x), 0.04, chrome, M.Metal, "LampArm")
+		end
+		-- (its spring: behind the lower arm, over the upper one)
+		local dy, df = b[1] - a[1], b[2] - a[2]
+		local len = math.sqrt(dy * dy + df * df)
+		local ny, nf = df / len * 0.065, -dy / len * 0.065
+		tube(
+			m,
+			P(a[1] + dy * 0.1 + ny, a[2] + df * 0.1 + nf),
+			P(a[1] + dy * 0.52 + ny, a[2] + df * 0.52 + nf),
+			0.055,
+			Color3.fromRGB(150, 152, 156),
+			M.DiamondPlate,
+			"LampSpring"
+		)
+	end
+	-- the head: down from the wrist and out toward the keys
+	local wy, wf = joints[3][1], joints[3][2]
+	local tilt = math.rad(38)
+	local ay, af = -math.cos(tilt), math.sin(tilt)
+	local function Q(a: number): Vector3
+		return P(wy + ay * a, wf + af * a)
+	end
+	tube(m, Q(-0.2), Q(-0.12), 0.08, black, M.Metal, "LampGrip")
+	tube(m, Q(-0.12), Q(0.12), 0.2, dark(green, 0.2), M.Metal, "LampSocket")
+	-- (the bell: ten rings, flaring fast from the socket and flattening to the rim)
+	local steps = { 0.24, 0.3, 0.355, 0.4, 0.44, 0.475, 0.505, 0.53, 0.548, 0.56 }
+	for i, d in steps do
+		local a0 = 0.12 + (i - 1) * 0.042
+		tube(m, Q(a0), Q(a0 + 0.045), d, green, M.Metal, if i == 8 then "LampShade" else "LampBell", i == 8)
+	end
+	tube(m, Q(0.54), Q(0.57), 0.6, chrome, M.Metal, "LampRim")
+	tube(m, Q(0.5), Q(0.555), 0.5, Color3.fromRGB(236, 228, 208), M.SmoothPlastic, "LampReflector")
+	local bulb = tube(m, Q(0.53), Q(0.578), 0.2, Color3.fromRGB(255, 236, 196), M.Neon, "Bulb")
+	local light = Instance.new("SpotLight")
+	light.Face = Enum.NormalId.Right -- (a tube's +X is the way it runs: out of the shade's mouth)
+	light.Range = 9
+	light.Brightness = 1
+	light.Angle = 75
+	light.Color = warm
+	light.Shadows = false
+	light.Parent = bulb
+	return m
+end
+
 -- The sell crate's joinery, round the plank walls it has (nothing of the crate itself changes):
 -- battens up the outside of its north, south and east walls and a cap along the top of each, an
 -- iron band twice round each corner post. Nothing on the west wall: that's the way in's. `cf` is

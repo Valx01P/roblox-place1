@@ -72,6 +72,8 @@ end
 --       and its conduit's way to the ground), "yardpallet", "tyres", "skip", "dumpster",
 --       "oildrum" (hoops and lids, the burn barrel's too), "seatcrate" (round the burn barrel),
 --       "barrier", "dockload" (the dock's pallet's boxes: tape and labels), "tarp", "container"
+--       and "desklamp": the task lamp beside the crew truck's computer (kept old, a foot, a stick
+--       and a tilted block)
 --     or what stands outside the town's buildings (Neighborhood/OutLooks, 2026-12-18, each kept
 --     old the boxes its builder lays):
 --       every landmark's: "lamppost" (a lot lamp's footing, base section and cobra head),

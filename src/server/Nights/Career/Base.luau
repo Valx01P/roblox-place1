@@ -1131,25 +1131,28 @@ local function computerOn(m: Model, on: CFrame): ProximityPrompt
 			Name = "Mouse",
 		}
 	)
-	-- A clamp lamp on the desk's far end, aimed down at the keys.
-	part(m, Vector3.new(0.4, 0.1, 0.4), on * CFrame.new(-2.5, 0.05, 0.7), dark, M.Metal, { Name = "LampFoot" })
-	part(m, Vector3.new(0.08, 1.4, 0.08), on * CFrame.new(-2.5, 0.75, 0.7), dark, M.Metal, { Name = "LampArm" })
-	local shade = part(
-		m,
-		Vector3.new(0.5, 0.3, 0.5),
-		on * CFrame.new(-2.2, 1.45, 0.4) * CFrame.Angles(math.rad(-30), 0, 0),
-		dark,
-		M.Metal,
-		{ Name = "LampShade", CastShadow = false }
-	)
-	local lampLight = Instance.new("SpotLight")
-	lampLight.Face = Enum.NormalId.Bottom
-	lampLight.Range = 9
-	lampLight.Brightness = 1
-	lampLight.Angle = 75
-	lampLight.Color = WARM
-	lampLight.Shadows = false
-	lampLight.Parent = shade
+	-- A lamp on the desk's far end, aimed down at the keys. (2026-12-18, Map/YardLook's "desklamp":
+	-- a task lamp on a round base, with the same light. Kept old, the foot, the stick and the block.)
+	if not YardLook.deskLamp(m, on, WARM) then
+		part(m, Vector3.new(0.4, 0.1, 0.4), on * CFrame.new(-2.5, 0.05, 0.7), dark, M.Metal, { Name = "LampFoot" })
+		part(m, Vector3.new(0.08, 1.4, 0.08), on * CFrame.new(-2.5, 0.75, 0.7), dark, M.Metal, { Name = "LampArm" })
+		local shade = part(
+			m,
+			Vector3.new(0.5, 0.3, 0.5),
+			on * CFrame.new(-2.2, 1.45, 0.4) * CFrame.Angles(math.rad(-30), 0, 0),
+			dark,
+			M.Metal,
+			{ Name = "LampShade", CastShadow = false }
+		)
+		local lampLight = Instance.new("SpotLight")
+		lampLight.Face = Enum.NormalId.Bottom
+		lampLight.Range = 9
+		lampLight.Brightness = 1
+		lampLight.Angle = 75
+		lampLight.Color = WARM
+		lampLight.Shadows = false
+		lampLight.Parent = shade
+	end
 	-- The prompt, over the keyboard (a press: you sit down at it).
 	local hold = ghost(m, "ComputerPrompt", Vector3.new(2, 1, 1), on * CFrame.new(0, 0.6, -0.4))
 	return prompt(hold, "Use computer", SITE_URL, 0, 6)
