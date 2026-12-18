@@ -9352,3 +9352,34 @@ switch.
   - Not tried: a body walked at these pieces (each is the old colliding part with trim
     round it); the boutique's and the tech shop's pieces by the lead.
   - Still to do: the loot that sits under the bar (`docs/LOOT-MODELS.md`, "What is left").
+- **2026-12-18. The loot that sat under the bar (`NEW_LOOT_MODELS`, `Looks.OLD`).** The
+  owner: "just go through a complete pass of the entire game ... whether it's objects we
+  can't grab, or grabbable ones". Nine kinds redone (`docs/LOOT-MODELS.md`, round three):
+  the basketball, the mirror ball and the bracelet rolled again (the bracelet tinted gold in
+  code); the pearl necklace and the pearl earrings built from parts on a jeweller's pad
+  (`LootLooks/Jewels`); the earbuds, the evening dress, and the backs and stands of the
+  television and the monitor given more parts. Ids, names, values, size classes and weights
+  are as they were.
+  - Seen by the lead in a muted window, at base camp: each of the nine laid out is what the
+    agent's table says (1 mesh part for the three rolled, 26 to 44 parts for the six built,
+    one colliding part each, standing on the ground, its prompt on); a screen was carried in
+    the hands with the real E; each of the other seven went into the bag with the real E, one
+    at a time, and its icon drew; walked into the crate ("7 things · $409") and E at the
+    lever sold them ($100,000 to $100,409). Console: only the three known asset lines.
+  - Seen by the props agent: each held, dropped and taken by its prompt in a heist; 70 of 76
+    pieces on two towns stand within 0.04 of their spot (four lie on generated furniture the
+    ray cannot measure, two sink a little into soft furniture, as before); the new looks
+    stand on the tech shop's table, bench and rack and in the boutique's fitting rooms; the
+    gallery's old mode still builds every old look.
+  - Rolls: basketball 2, mirror ball 3, bracelet 3, none refused. The designer jacket took
+    three and none was kept. The dress was not rolled (refused on 2026-12-14).
+  - Known: the mirror ball's tiles are faint from across a room; the bracelet lies flat and
+    is half as tall as the two bangles were. Left as they are: the moka pot, the toaster,
+    the snacks, the motor oil, the microwave, the crystal bowl, the evidence box, the
+    designer jacket, and the projector (the owner's word).
+  - The agent's console had nine lines about an asset (`No asset content representation
+    found`) that nothing in the game refers to; the lead's window did not have them and no
+    instance or attribute on its server holds that id. Not chased.
+  - Not tried: `Looks.OLD` flipped in a build for these nine (the gate is the one line it
+    always was, `Looks.on`); the three jewels under a jeweller's glass; throwing; a second
+    player; a phone.

@@ -67,6 +67,26 @@ The hashes are as on `master` (cherry-picked from the agent's branch on 2026-12-
 the luxury watch, the purse, the moka pot): to get those four back as they were, take them
 from the backup named in that row.
 
+### Round three (2026-12-18)
+
+The owner: "just go through a complete pass of the entire game ... whether it's objects we
+can't grab, or grabbable ones". Nine of the kinds listed under "Good enough, not good" were
+redone; ids, names, values, size classes and weights are as they were, and the same switch
+covers them (`Looks.on(id)` is asked before a build or a mesh alike).
+
+| Commit | What it added |
+|---|---|
+| `5786728` | new rolls of the basketball, the mirror ball and the bracelet (`assets/`), and the store as it was before in `backup/creatorstore/CreatorStore.before-loot-20261218-0534.rbxm` |
+| `9b4a8a2` | a pack's `tints`, and `LootLooks/Heirlooms` tints the bracelet gold |
+| `0abf51a` | `LootLooks/Jewels`: the pearl necklace and the pearl earrings built from parts |
+| `3b4a39f` | `LootLooks/Small`: the earbuds are buds with stems and tips |
+| `465d7f8` | `LootLooks/Flat`: the evening dress, pleated, in its box |
+| `555b504` | `LootLooks/Framed`: the backs, leads and stands of the television and the monitor |
+
+The hashes are as on `master` (cherry-picked from the agent's branch on 2026-12-18). To get
+the three templates back as they were, take them from the backup in the first row; to get the
+generated pearls and earrings back, take `Jewels.luau` away.
+
 ## Seeing all of it: the gallery
 
 `night gallery` (server `Career/LootGallery`, Studio only) stands every kind on stepped shelves
@@ -108,8 +128,15 @@ there is none. The looks come in packs, the modules in `src/server/Nights/Career
 | `Heirlooms` | SilverTeaSet | CrystalBowl, Candelabra, OldRadio, MirrorBall, AntiqueClock, OldJewelryBox, CashTin, PocketWatch, Bracelet, Earrings |
 | `Shops` | | Drone, VRHeadset, GraphicsCard, Handbag, DesignerJacket, Heels, Sunglasses, EnergyDrinks, Batteries, MotorOil, Till |
 | `Flat` | DebitCard, GoldCard, PlatinumCard, BlackCard, GiftCards, BurnerPhone, BoxedPhone, Silverware, Dress | |
+| `Jewels` | Pearls, Earrings | |
 
-That is 88 of the 89 kinds: 66 generated meshes and 22 code builds. No kind wears a Creator
+A build wins over a mesh of the same id: `Jewels` (2026-12-18) builds the pearls and the
+earrings, which `Small` and `Heirlooms` still list as meshes. A pack may also carry
+`tints = { [id] = Color3 }`: the mesh's texture multiplied by that colour, for a template made
+with `"tint": true` in the prompt file (it is given a SurfaceAppearance named `Tint`). The
+bracelet's gold is one.
+
+That is 88 of the 89 kinds: 64 generated meshes and 24 code builds. No kind wears a Creator
 Store model any more (the seven that did were all replaced: none held up beside the new ones on
 the dark sheet).
 
@@ -341,10 +368,15 @@ were sold from the crate for their values. The console had no error from any of 
 - **Generating clothes.** The dress was refused outright ("Moderation failed") and was not
   asked for again in other words: it is a code build on a hanger. The designer jacket took four
   rolls and is still a shell with a hollow hem from low down; it reads from above, where it is
-  met.
+  met. Three more rolls on 2026-12-18 were no better and none was kept: folded came out a
+  rolled bundle half the size, laid flat came out red with a hollow hem again, in a gift box
+  came out a doll's jacket standing in a small box.
 - **Generating a mirror ball or chrome.** Silver comes out grey paint. `material` Metal and a
-  little `reflectance` in the prompt file help; the texture's own colour cannot be tinted
-  (`Color` does nothing to a textured MeshPart).
+  little `reflectance` in the prompt file help (in SmoothPlastic the ball is white). `Color`
+  does nothing to a textured MeshPart, but a template made with `"tint": true` can be
+  tinted by its pack (above).
+- **Generating gold.** "Gold" comes out ivory or the colour of butter (the bracelet, three
+  rolls on 2026-12-18): tint it.
 - **A gold bar of 254 triangles.** It was a yellow brick. Round two's has a stamped panel and
   bevels in 896.
 - **A flush backing board, Fabric felt, a Neon flash, grey silver, eyes on the earbuds.** See
@@ -357,11 +389,17 @@ were sold from the crate for their values. The console had no error from any of 
 
 - **The projector** is the only kind on its old look (three parts), by the owner's word. The
   generated one is waiting in the store (above).
-- **Good enough, not good.** These read for what they are but sit under the bar: the pearls,
-  the moka pot, the toaster, the basketball (more gold than orange), the mirror ball, the
-  bracelet, the earrings, the snacks, the motor oil, the microwave, the crystal bowl, the
-  evidence box, the designer jacket, the dress, the earbuds, and the television and the monitor
-  (fine from the front, plain slabs from the side). A new roll or a few more parts each.
+- **Good enough, not good.** These read for what they are but sit under the bar: the moka
+  pot, the toaster, the snacks, the motor oil (grey, not black), the microwave (a plain box
+  from behind), the crystal bowl, the evidence box; the designer jacket (its hollow hem
+  shows); and the mirror ball, better now but its tiles are faint from across a room. A new
+  roll or a few more parts each.
+- **Done on 2026-12-18:** the basketball (orange, real seams), the mirror ball (tiles all
+  over, a ring to hang it by), the bracelet (a gold cuff with a ruby, tinted in code), the
+  pearls and the earrings (built from parts on a jeweller's pad), the earbuds, the dress,
+  and the backs and stands of the television and the monitor. The bracelet now lies flat
+  and is half as tall as the two bangles were (0.19 for 0.39); the mirror ball is a little
+  wider and lower (0.62 by 0.73 for 0.57 by 0.84).
 - **Bag icons of the code builds with screens** show the screen as one flat colour (no gui in
   a viewport).
 

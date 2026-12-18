@@ -493,6 +493,9 @@ Limits on content:
   through the crate's gate, then E at the lever with the lever on screen. The store closes
   with Backspace. The exit sign's prompt sits high: a first-person camera that looks down
   does not have it on screen.
+- `night career loot <Id>` lays one piece of that kind four studs ahead of the test player
+  and E takes it. Lay and take one at a time: a pile's prompts lie on one spot, and a
+  screen taken first fills the hands. `night career bag` lists the bag; B shows its icons.
 - Loose pieces are anchored again once they come down: to see what a blast moved, note
   each piece's place before and compare after, not the unanchored parts.
   `night career grenade "boom <studs>"` goes off through a window where `demolish` stops at
