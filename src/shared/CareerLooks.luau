@@ -119,7 +119,12 @@ end
 --       balls, its foot down to the ground, one in three in flower; kept old, two or three
 --       balls) and "hedge" (a rich lot's, the park's, the boutique's, the jeweller's and the
 --       estate's: a clipped hedge's leaves proud of both faces, its rounded top and the stems
---       at its foot; kept old, a row of leaf blocks on a box)
+--       at its foot; kept old, a row of leaf blocks on a box); the park's "flowerbed" (a coping
+--       and corner piers on its curb, mounded soil, cushions of leaf with daisies and flower
+--       spikes on stalks; kept old, five leaf balls with two small balls on each) and
+--       "playground" (footings, the swing set's ties, clamps and chain links, the slide's deck
+--       frame, rails, braces and run-out, the seesaw's axle, handles, pads and tyres; kept
+--       old, bare bars and boards)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

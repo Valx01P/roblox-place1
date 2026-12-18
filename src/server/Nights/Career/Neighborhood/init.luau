@@ -1749,25 +1749,38 @@ local function flowerBed(parent: Instance, at: Vector3, rng: Random)
 			Name = "Curb",
 		})
 	end
+	-- (What's planted is drawn first, as it always was; GreenLooks' "flowerbed" plants it, a
+	-- cushion of leaf with flowers on stalks, or says no and it's the balls it was.)
 	local tint = Parts.pick(rng, FLOWERS)
+	local plants: { GreenLooks.Plant } = {}
 	for _ = 1, 5 do
 		local a, r = rng:NextNumber() * math.pi * 2, rng:NextNumber() * (BED_R - 1.8)
 		local s = rng:NextNumber(1.4, 2)
 		local p = at + Vector3.new(math.cos(a) * r, s * 0.3, math.sin(a) * r)
-		deco(m, Vector3.new(s, s, s), CFrame.new(p), Parts.jitter(rng, C.Hedge, 0.2), M.LeafyGrass, {
+		local plant: GreenLooks.Plant = { at = p, size = s, leaf = Parts.jitter(rng, C.Hedge, 0.2), flowers = {} }
+		for _ = 1, 2 do
+			local q = p + Vector3.new(rng:NextNumber(-0.4, 0.4) * s, s * 0.42, rng:NextNumber(-0.4, 0.4) * s)
+			table.insert(plant.flowers, {
+				at = q,
+				color = if rng:NextNumber() < 0.7 then tint else Parts.pick(rng, FLOWERS),
+			})
+		end
+		table.insert(plants, plant)
+	end
+	if GreenLooks.flowerBed(m, at, BED_R, STONE, plants) then
+		return
+	end
+	for _, plant in plants do
+		local s = plant.size
+		deco(m, Vector3.new(s, s, s), CFrame.new(plant.at), plant.leaf, M.LeafyGrass, {
 			Name = "Leaves",
 			Shape = Enum.PartType.Ball,
 		})
-		for _ = 1, 2 do
-			local q = p + Vector3.new(rng:NextNumber(-0.4, 0.4) * s, s * 0.42, rng:NextNumber(-0.4, 0.4) * s)
-			deco(
-				m,
-				Vector3.new(0.5, 0.5, 0.5),
-				CFrame.new(q),
-				if rng:NextNumber() < 0.7 then tint else Parts.pick(rng, FLOWERS),
-				M.SmoothPlastic,
-				{ Name = "Flower", Shape = Enum.PartType.Ball }
-			)
+		for _, flower in plant.flowers do
+			deco(m, Vector3.new(0.5, 0.5, 0.5), CFrame.new(flower.at), flower.color, M.SmoothPlastic, {
+				Name = "Flower",
+				Shape = Enum.PartType.Ball,
+			})
 		end
 	end
 end
@@ -1842,6 +1855,7 @@ end
 local function playground(parent: Instance, at: Vector3, face: Vector3, rng: Random)
 	local m = Parts.model("Playground", parent)
 	local steel = Color3.fromRGB(96, 104, 98) -- (old green-grey paint)
+	local seats: { { x: number, y: number } } = {}
 	local cf = CFrame.lookAt(at, at + face)
 	local function pos(c: CFrame, x: number, y: number, z: number): Vector3
 		return (c * CFrame.new(x, y, z)).Position
@@ -1857,6 +1871,7 @@ local function playground(parent: Instance, at: Vector3, face: Vector3, rng: Ran
 	Parts.beam(m, pos(sw, -6.2, barY, 0), pos(sw, 6.2, barY, 0), 0.4, 0.4, steel, M.Metal, { Name = "Bar" })
 	for _, x in { -2.8, 2.8 } do
 		local seatY = 1.9 + rng:NextNumber(-0.05, 0.05)
+		table.insert(seats, { x = x, y = seatY })
 		part(m, Vector3.new(1.9, 0.18, 0.8), sw * CFrame.new(x, seatY, 0), C.Black, M.Fabric, { Name = "Swing" })
 		for _, dx in { -0.85, 0.85 } do
 			Parts.beam(
@@ -1907,14 +1922,28 @@ local function playground(parent: Instance, at: Vector3, face: Vector3, rng: Ran
 	-- The seesaw, one end down.
 	local ss = cf * CFrame.new(-4, 0, -8)
 	part(m, Vector3.new(0.8, 1.2, 0.8), ss * CFrame.new(0, 0.6, 0), steel, M.Metal, { Name = "Pivot" })
-	part(
-		m,
-		Vector3.new(0.9, 0.2, 9),
-		ss * CFrame.new(0, 1.2, 0) * CFrame.Angles(math.rad(12), 0, 0),
-		C.Deck,
-		M.WoodPlanks,
-		{ Name = "Seesaw" }
-	)
+	local plank = ss * CFrame.new(0, 1.2, 0) * CFrame.Angles(math.rad(12), 0, 0)
+	part(m, Vector3.new(0.9, 0.2, 9), plank, C.Deck, M.WoodPlanks, { Name = "Seesaw" })
+	-- (Its fittings: GreenLooks' "playground". Footings, ties, clamps, chain links, the slide's
+	-- frame and rails, the seesaw's axle, handles and tyres. Everything above stays as it is.)
+	GreenLooks.playground(m, {
+		cf = cf,
+		steel = steel,
+		swing = sw,
+		legX = 6,
+		legZ = 2.6,
+		barY = barY,
+		seats = seats,
+		chainX = 0.85,
+		slide = sl,
+		post = 1.7,
+		deckY = deckY,
+		chute0 = c0,
+		chute1 = c1,
+		seesaw = ss,
+		plank = plank,
+		plankLong = 9,
+	})
 end
 
 -- The park, built from its layout. Returns out.Park.

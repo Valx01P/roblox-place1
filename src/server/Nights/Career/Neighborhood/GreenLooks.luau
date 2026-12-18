@@ -376,4 +376,391 @@ function GreenLooks.hedge(hedge: Part)
 	end
 end
 
+-- The park's flower beds (Neighborhood's flowerBed) -------------------------------------------------------------
+
+local SOIL = Color3.fromRGB(54, 44, 36)
+local STALK = Color3.fromRGB(62, 88, 50)
+local EYE = Color3.fromRGB(190, 150, 56)
+
+-- (a part whose own +Y, or a cylinder whose own +X, its axis, lies along `d` at `at`)
+local function along(at: Vector3, d: Vector3, cylinder: boolean): CFrame
+	local cf = CFrame.lookAt(at, at + d)
+	return cf * (if cylinder then CFrame.Angles(0, math.rad(90), 0) else CFrame.Angles(math.rad(-90), 0, 0))
+end
+
+export type Plant = { at: Vector3, size: number, leaf: Color3, flowers: { { at: Vector3, color: Color3 } } }
+
+-- "flowerbed": a planted bed where there were five leaf balls with two small balls on each.
+-- `m` is the bed (its eight lengths of curb stay as they are: they collide), `at` its middle on
+-- the ground, `radius` out to the curb, `stone` the curb's colour, `plants` what the bed's own
+-- dice planted (where, how big, which colours). The curb takes a coping stone on each length and
+-- a capped pier at each corner; the soil is mounded; each plant is a cushion of leaf with
+-- flowers standing out of it on stalks, daisies (a disc and its eye) or spikes, in the colours
+-- drawn for it. Kept old: the balls.
+function GreenLooks.flowerBed(m: Model, at: Vector3, radius: number, stone: Color3, plants: { Plant }): boolean
+	if not Looks.prop("flowerbed") then
+		return false
+	end
+	local own = diceAt(at)
+	local look = piece("Planting", m)
+	local middle = at + Vector3.new(0, 0.25, 0)
+	for i = 0, 7 do
+		local a = i * math.pi / 4
+		local cf = CFrame.lookAt(middle + Vector3.new(math.cos(a) * radius, 0, math.sin(a) * radius), middle)
+		deco(
+			look,
+			Vector3.new(3.66, 0.14, 0.8),
+			cf * CFrame.new(0, 0.42, 0),
+			jitter(own, shade(stone, 1.07), 0.06),
+			M.Concrete,
+			{
+				Name = "Coping",
+			}
+		)
+		local b = a + math.pi / 8
+		local reach = radius / math.cos(math.pi / 8) - 0.12
+		local corner = at + Vector3.new(math.cos(b) * reach, 0, math.sin(b) * reach)
+		local turn = CFrame.lookAt(corner, Vector3.new(at.X, corner.Y, at.Z))
+		deco(look, Vector3.new(0.8, 0.9, 0.8), turn * CFrame.new(0, 0.4, 0), jitter(own, stone, 0.08), M.Concrete, {
+			Name = "Pier",
+		})
+		deco(
+			look,
+			Vector3.new(0.96, 0.12, 0.96),
+			turn * CFrame.new(0, 0.91, 0),
+			jitter(own, shade(stone, 1.07), 0.06),
+			M.Concrete,
+			{ Name = "PierCap" }
+		)
+	end
+	-- the soil, mounded: a little under a stud high at the bed's middle
+	local span, rise = (radius - 0.42) * 2, 0.8
+	cushion(look, at - Vector3.new(0, 0.05, 0), span, rise * 2, SOIL, M.Ground, "Soil")
+	local function soilAt(x: number, z: number): Vector3
+		local r = math.sqrt((x - at.X) ^ 2 + (z - at.Z) ^ 2) / (span / 2)
+		return Vector3.new(x, at.Y - 0.05 + rise * math.sqrt(math.max(0, 1 - r * r)), z)
+	end
+	for i, plant in plants do
+		local s = plant.size
+		local foot = soilAt(plant.at.X, plant.at.Z)
+		local spikes = i % 2 == 0
+		cushion(
+			look,
+			foot + Vector3.new(0, s * 0.16, 0),
+			s * (if spikes then 1.05 else 1.3),
+			s * (if spikes then 0.56 else 0.66),
+			jitter(own, shade(plant.leaf, 1.15), 0.1),
+			GRASS,
+			"Leaves"
+		)
+		local n = own:NextInteger(5, 7)
+		local a0 = own:NextNumber() * math.pi * 2
+		for k = 1, n do
+			local az = a0 + (k + own:NextNumber(-0.3, 0.3)) / n * math.pi * 2
+			local out = Vector3.new(math.cos(az), 0, math.sin(az))
+			local lean = math.rad(if spikes then own:NextNumber(3, 16) else own:NextNumber(8, 30))
+			local d = out * math.sin(lean) + Vector3.new(0, math.cos(lean), 0)
+			local from = foot + out * (s * own:NextNumber(0.08, 0.34)) + Vector3.new(0, s * 0.2, 0)
+			local long = s * (if spikes then own:NextNumber(0.75, 1.2) else own:NextNumber(0.42, 0.78))
+			local tint = jitter(own, plant.flowers[(k % #plant.flowers) + 1].color, 0.1)
+			if spikes then
+				-- a spike: a stalk, the flowers up its top half, a thinner tip
+				deco(
+					look,
+					Vector3.new(0.07, long * 0.55, 0.07),
+					along(from + d * (long * 0.275), d, false),
+					STALK,
+					SMOOTH,
+					{
+						Name = "Stalk",
+					}
+				)
+				deco(look, Vector3.new(long * 0.4, 0.22, 0.22), along(from + d * (long * 0.7), d, true), tint, SMOOTH, {
+					Name = "Flower",
+					Shape = Enum.PartType.Cylinder,
+				})
+				deco(
+					look,
+					Vector3.new(long * 0.16, 0.13, 0.13),
+					along(from + d * (long * 0.96), d, true),
+					shade(tint, 1.12),
+					SMOOTH,
+					{ Name = "Flower", Shape = Enum.PartType.Cylinder }
+				)
+			else
+				-- a daisy: a stalk, a disc of petals facing up and out, its eye
+				local head = from + d * long
+				local across = s * own:NextNumber(0.2, 0.3)
+				deco(look, Vector3.new(0.07, long, 0.07), along(from + d * (long / 2), d, false), STALK, SMOOTH, {
+					Name = "Stalk",
+				})
+				deco(look, Vector3.new(0.09, across, across), along(head, d, true), tint, SMOOTH, {
+					Name = "Flower",
+					Shape = Enum.PartType.Cylinder,
+				})
+				deco(
+					look,
+					Vector3.new(0.13, across * 0.4, across * 0.4),
+					along(head + d * 0.02, d, true),
+					EYE,
+					SMOOTH,
+					{ Name = "FlowerEye", Shape = Enum.PartType.Cylinder }
+				)
+			end
+		end
+	end
+	return true
+end
+
+-- The park's playground (Neighborhood's playground) -------------------------------------------------------------
+
+local FOOTING = Color3.fromRGB(122, 120, 114)
+local RUBBER = Color3.fromRGB(30, 30, 32)
+
+export type Playground = {
+	cf: CFrame, -- its own frame (the swing set, the slide and the seesaw stand in it)
+	steel: Color3, -- its paint
+	swing: CFrame, -- the swing set: an A-frame at x = ±legX (feet at z = ±legZ), the bar at barY
+	legX: number,
+	legZ: number,
+	barY: number,
+	seats: { { x: number, y: number } }, -- its seats: where on the bar, how high (chains at x ± chainX)
+	chainX: number,
+	slide: CFrame, -- the slide: posts at ±post, the deck at deckY, the chute from chute0 to chute1
+	post: number,
+	deckY: number,
+	chute0: Vector3,
+	chute1: Vector3,
+	seesaw: CFrame, -- the seesaw's pivot on the ground; its plank's frame
+	plank: CFrame,
+	plankLong: number,
+}
+
+-- "playground": the fittings of a playground that was 22 plain bars and boards. Everything it
+-- had stays (it collides: the legs, the bar, the seats, the posts, the deck, the ladder, the
+-- chute, the seesaw); `g` says where Neighborhood stood it. Added: a concrete footing under
+-- every leg and post; the swing set's cross ties, apex plates, bar caps, the clamps and
+-- shackles its chains hang from, links down the chains, a rolled edge front and back of each
+-- seat; the slide's deck frame, post caps, a middle rail and bars each side, a grab bar over
+-- the chute's top, the braces under the deck, a prop under the chute and its run-out; the
+-- seesaw's side plates and axle, a handle and a seat pad each end, a tyre sunk under each.
+function GreenLooks.playground(m: Model, g: Playground): boolean
+	if not Looks.prop("playground") then
+		return false
+	end
+	local look = piece("Fittings", m)
+	local steel = g.steel
+	local dark = shade(steel, 0.62)
+	local function at(c: CFrame, x: number, y: number, z: number): Vector3
+		return (c * CFrame.new(x, y, z)).Position
+	end
+	local function bar(a: Vector3, b: Vector3, w: number, color: Color3, name: string): Part
+		return deco(
+			look,
+			Vector3.new(w, w, (b - a).Magnitude),
+			CFrame.lookAt((a + b) / 2, b),
+			color,
+			M.Metal,
+			{ Name = name }
+		)
+	end
+	local function footing(p: Vector3)
+		deco(look, Vector3.new(0.3, 1.1, 1.1), CFrame.new(p) * CFrame.Angles(0, 0, math.rad(90)), FOOTING, M.Concrete, {
+			Name = "Footing",
+			Shape = Enum.PartType.Cylinder,
+		})
+	end
+	-- The swing set.
+	local sw = g.swing
+	local tieY = 3
+	for _, sx in { -1, 1 } do
+		local x = sx * g.legX
+		for _, sz in { -1, 1 } do
+			footing(at(sw, x, 0.05, sz * g.legZ))
+		end
+		-- (a leg runs from (-0.3, ±legZ) to (barY, 0): where it is at the tie's height)
+		local z = g.legZ * (1 - (tieY + 0.3) / (g.barY + 0.3))
+		bar(at(sw, x, tieY, -z - 0.1), at(sw, x, tieY, z + 0.1), 0.2, steel, "Tie")
+		deco(
+			look,
+			Vector3.new(0.46, 0.8, 1.1),
+			sw * CFrame.new(x, g.barY - 0.16, 0),
+			dark,
+			M.Metal,
+			{ Name = "ApexPlate" }
+		)
+		deco(
+			look,
+			Vector3.new(0.16, 0.56, 0.56),
+			sw * CFrame.new(sx * (g.legX + 0.28), g.barY, 0),
+			dark,
+			M.Metal,
+			{ Name = "BarCap", Shape = Enum.PartType.Cylinder }
+		)
+	end
+	for _, seat in g.seats do
+		for _, sx in { -1, 1 } do
+			local x = seat.x + sx * g.chainX
+			deco(look, Vector3.new(0.26, 0.56, 0.56), sw * CFrame.new(x, g.barY, 0), dark, M.Metal, { Name = "Clamp" })
+			deco(
+				look,
+				Vector3.new(0.14, 0.34, 0.2),
+				sw * CFrame.new(x, g.barY - 0.42, 0),
+				FOOTING,
+				M.Metal,
+				{ Name = "Shackle" }
+			)
+			-- links down the chain, every other one turned
+			local top, bottom = g.barY - 0.6, seat.y + 0.3
+			local links = math.floor((top - bottom) / 0.7)
+			for k = 0, links do
+				local y = top - (top - bottom) * k / math.max(1, links)
+				deco(
+					look,
+					Vector3.new(0.16, 0.26, 0.05),
+					sw * CFrame.new(x, y, 0) * CFrame.Angles(0, if k % 2 == 0 then 0 else math.rad(90), 0),
+					FOOTING,
+					M.Metal,
+					{ Name = "Link" }
+				)
+			end
+			deco(look, Vector3.new(0.12, 0.3, 0.62), sw * CFrame.new(x + sx * 0.1, seat.y + 0.08, 0), dark, M.Metal, {
+				Name = "SeatIron",
+			})
+		end
+		for _, sz in { -1, 1 } do
+			deco(look, Vector3.new(1.9, 0.24, 0.24), sw * CFrame.new(seat.x, seat.y, sz * 0.4), RUBBER, M.Fabric, {
+				Name = "SeatEdge",
+				Shape = Enum.PartType.Cylinder,
+			})
+		end
+	end
+	-- The slide.
+	local sl = g.slide
+	local q, deckY = g.post, g.deckY
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			footing(at(sl, sx * q, 0.05, sz * q))
+			deco(
+				look,
+				Vector3.new(0.5, 0.14, 0.5),
+				sl * CFrame.new(sx * q, deckY + 3.26, sz * q),
+				dark,
+				M.Metal,
+				{ Name = "PostCap" }
+			)
+		end
+		-- each side: the deck's frame, a middle rail, bars between it and the top rail
+		bar(at(sl, sx * (q + 0.24), deckY, -q - 0.3), at(sl, sx * (q + 0.24), deckY, q + 0.3), 0.36, dark, "DeckFrame")
+		bar(at(sl, sx * q, deckY + 1.45, -q), at(sl, sx * q, deckY + 1.45, q), 0.18, steel, "MidRail")
+		for _, z in { -q * 0.5, 0, q * 0.5 } do
+			bar(at(sl, sx * q, deckY + 1.45, z), at(sl, sx * q, deckY + 2.8, z), 0.12, steel, "RailBar")
+		end
+		-- braces under the deck, corner to corner each side
+		bar(at(sl, sx * q, 0.5, -q), at(sl, sx * q, deckY - 0.3, q), 0.14, dark, "Brace")
+		bar(at(sl, sx * q, 0.5, q), at(sl, sx * q, deckY - 0.3, -q), 0.14, dark, "Brace")
+	end
+	for _, sz in { -1, 1 } do
+		bar(
+			at(sl, -q - 0.42, deckY, sz * (q + 0.24)),
+			at(sl, q + 0.42, deckY, sz * (q + 0.24)),
+			0.36,
+			dark,
+			"DeckFrame"
+		)
+	end
+	-- (the grab bar a child sits down under, over the chute's top; the bar across over the ladder)
+	bar(at(sl, -q, deckY + 2.5, -q), at(sl, q, deckY + 2.5, -q), 0.2, steel, "GrabBar")
+	bar(at(sl, -q, deckY + 3.1, q), at(sl, q, deckY + 3.1, q), 0.2, steel, "TopBar")
+	local c0, c1 = g.chute0, g.chute1
+	local run = (c1 - c0).Unit
+	local flat = Vector3.new(run.X, 0, run.Z).Unit
+	local side = flat:Cross(Vector3.yAxis)
+	-- a prop under the chute, two fifths of the way down
+	local mid = c0:Lerp(c1, 0.42)
+	for _, sx in { -1, 1 } do
+		local top = mid + side * (sx * 0.8) - Vector3.new(0, 0.12, 0)
+		bar(Vector3.new(top.X, c1.Y - 0.3, top.Z), top, 0.2, steel, "ChuteProp")
+		footing(Vector3.new(top.X, c1.Y - 0.07, top.Z))
+	end
+	bar(mid + side * -0.9 - Vector3.new(0, 0.2, 0), mid + side * 0.9 - Vector3.new(0, 0.2, 0), 0.18, dark, "ChuteProp")
+	-- its run-out: the chute levels off on the ground, a rolled lip at its end
+	local chute = m:FindFirstChild("Chute")
+	local paint = if chute and chute:IsA("BasePart") then chute.Color else steel
+	local outCf = CFrame.lookAt(c1 + flat * 0.9 + Vector3.new(0, 0.02, 0), c1 + flat * 3)
+	deco(look, Vector3.new(2, 0.2, 2), outCf, paint, M.Metal, { Name = "RunOut" })
+	deco(look, Vector3.new(2.24, 0.3, 0.3), outCf * CFrame.new(0, 0, -1), paint, M.Metal, {
+		Name = "RunOutLip",
+		Shape = Enum.PartType.Cylinder,
+	})
+	for _, sx in { -1, 1 } do
+		deco(
+			look,
+			Vector3.new(0.12, 0.5, 2),
+			outCf * CFrame.new(sx * 1.05, 0.25, 0),
+			steel,
+			M.Metal,
+			{ Name = "RunOutSide" }
+		)
+	end
+	-- The seesaw.
+	local ss, plank = g.seesaw, g.plank
+	for _, sx in { -1, 1 } do
+		deco(
+			look,
+			Vector3.new(0.14, 1.5, 1.5),
+			ss * CFrame.new(sx * 0.52, 0.62, 0),
+			dark,
+			M.Metal,
+			{ Name = "PivotPlate" }
+		)
+		footing(at(ss, sx * 0.52, 0.02, 0))
+	end
+	deco(look, Vector3.new(1.4, 0.34, 0.34), plank * CFrame.new(0, -0.02, 0), FOOTING, M.Metal, {
+		Name = "Axle",
+		Shape = Enum.PartType.Cylinder,
+	})
+	local pads = { Color3.fromRGB(132, 62, 52), Color3.fromRGB(58, 84, 116) }
+	for i, sz in { -1, 1 } do
+		local z = sz * (g.plankLong / 2)
+		deco(
+			look,
+			Vector3.new(0.94, 0.14, 1.1),
+			plank * CFrame.new(0, 0.16, z - sz * 0.62),
+			pads[i],
+			M.Fabric,
+			{ Name = "SeatPad" }
+		)
+		-- a handle: two uprights and the grip across
+		for _, sx in { -1, 1 } do
+			deco(look, Vector3.new(0.1, 0.66, 0.1), plank * CFrame.new(sx * 0.34, 0.42, z - sz * 1.5), steel, M.Metal, {
+				Name = "Handle",
+			})
+		end
+		deco(look, Vector3.new(0.86, 0.14, 0.14), plank * CFrame.new(0, 0.78, z - sz * 1.5), steel, M.Metal, {
+			Name = "Handle",
+			Shape = Enum.PartType.Cylinder,
+		})
+		-- a tyre sunk in the ground under each end: its tread, the hollow of its middle
+		local tyre = ss * CFrame.new(0, 0.12, z - sz * 0.5)
+		deco(
+			look,
+			Vector3.new(0.5, 1.5, 1.5),
+			tyre,
+			RUBBER,
+			M.Fabric,
+			{ Name = "Tyre", Shape = Enum.PartType.Cylinder }
+		)
+		deco(
+			look,
+			Vector3.new(0.54, 0.8, 0.8),
+			tyre,
+			shade(RUBBER, 0.5),
+			SMOOTH,
+			{ Name = "TyreHollow", Shape = Enum.PartType.Cylinder }
+		)
+	end
+	return true
+end
+
 return GreenLooks
