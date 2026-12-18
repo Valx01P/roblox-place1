@@ -1857,6 +1857,9 @@ local function gazebo(parent: Instance, at: Vector3, face: Vector3)
 	Parts.disc(m, at + Vector3.new(0, 8.65, 0), 11.5, 0.6, C.Roof, M.Slate, { Name = "Roof" })
 	Parts.disc(m, at + Vector3.new(0, 9.25, 0), 6.5, 0.6, C.Roof, M.Slate, { Name = "Roof" })
 	Parts.post(m, at + Vector3.new(0, 9.55, 0), 1.1, 0.35, white, M.Wood)
+	-- (GreenLooks' "gazebo": an eight-sided roof over the discs, the posts' plinths and
+	-- capitals, a frieze, balusters under the rail, the floor's skirt. Kept old: as above.)
+	GreenLooks.gazebo(m, at, face)
 end
 
 -- A small playground on `at` (bark underfoot: the terrain's): a swing set, a slide, a seesaw,

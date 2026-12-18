@@ -913,6 +913,226 @@ function GreenLooks.firePit(
 	return true
 end
 
+-- The park's gazebo (Neighborhood's gazebo) -----------------------------------------------------------------------
+
+-- (the roofs' two pitches, each an eight-sided pyramid: its foot's height over the ground,
+-- from its middle out to the middle of a side, and how much it rises a stud. The lower one
+-- clears the three discs it's built over: their rims lie at 8.25, 5.75 and 3.25 out, 8.35,
+-- 8.95 and 9.55 up.)
+local GAZEBO = {
+	lower = { y = 8.05, out = 9, pitch = 0.45 },
+	upper = { y = 10.45, out = 3.3, pitch = 0.8 },
+	posts = 6.7, -- (out to a post, the builder's)
+	floor = 0.85, -- (the floor's top, the builder's)
+}
+
+-- "gazebo": the park's gazebo, round what its builder has laid into `m` (a round floor, a step,
+-- eight posts, a beam and a rail between them, three discs stacked for a roof and a peg on top:
+-- all of it stays, and it is still all that stops a body). `at`: the ground under its middle;
+-- `face`: the way its open side looks (flat, a unit). An eight-sided roof over the discs in two
+-- pitches, a cap down each hip and courses across each side, a fascia under the eave and a
+-- finial; a plinth and a capital on each post; under the beams a frieze of spindles on a rail,
+-- a bracket under it at each post; on the seven railed sides a foot rail, balusters and a cap
+-- on the rail; the floor made eight-sided, with a skirt; a tread and two cheeks on the step.
+-- Kept old: bare posts, one rail, the discs.
+function GreenLooks.gazebo(m: Model, at: Vector3, face: Vector3)
+	if not Looks.prop("gazebo") then
+		return
+	end
+	local look = piece("Fittings", m)
+	local white = Color3.fromRGB(206, 202, 192)
+	local slate = Parts.C.Roof
+	local deck = Parts.C.Deck
+	local up = Vector3.yAxis
+	local turn = math.atan2(face.Z, face.X)
+	local T8 = math.tan(math.pi / 8)
+	local function box(size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, name: string)
+		deco(look, size, cf, color, material, { Name = name })
+	end
+	-- (a side's way out, 0 the open one, and the way along it; a post's place, 0 to 7)
+	local function out(j: number): (Vector3, Vector3)
+		local a = turn + j * math.pi / 4
+		local n = Vector3.new(math.cos(a), 0, math.sin(a))
+		return n, up:Cross(n)
+	end
+	local function post(k: number): Vector3
+		local a = turn + (k + 0.5) * math.pi / 4
+		return at + Vector3.new(math.cos(a) * GAZEBO.posts, 0, math.sin(a) * GAZEBO.posts)
+	end
+	local function high(y: number): Vector3
+		return Vector3.new(0, y, 0)
+	end
+	local function run(a: Vector3, b: Vector3, w: number, h: number, color: Color3, name: string)
+		box(Vector3.new(w, h, (b - a).Magnitude), CFrame.lookAt((a + b) / 2, b), color, M.Slate, name)
+	end
+
+	-- The roof: each pitch is sixteen corner wedges, two a side (a corner wedge's peak stands
+	-- over the corner at its +X and -Z: Map/Nature's APEX).
+	local function pyramid(p: { y: number, out: number, pitch: number }, name: string)
+		local rise = p.out * p.pitch
+		local half = p.out * T8
+		local o = at + high(p.y + rise / 2)
+		for j = 0, 7 do
+			local n, t = out(j)
+			for _, s in { 1, -1 } do
+				local w = Instance.new("CornerWedgePart")
+				w.Name = name
+				w.Anchored = true
+				w.CanCollide = false
+				w.CanQuery = false
+				w.CanTouch = false
+				w.CastShadow = false
+				w.Color = slate
+				w.Material = M.Slate
+				if s > 0 then
+					w.Size = Vector3.new(p.out, rise, half)
+					w.CFrame = CFrame.fromMatrix(o + n * (p.out / 2) + t * (half / 2), -n, up, t)
+				else
+					w.Size = Vector3.new(half, rise, p.out)
+					w.CFrame = CFrame.fromMatrix(o + n * (p.out / 2) - t * (half / 2), t, up, n)
+				end
+				w.Parent = look
+			end
+		end
+	end
+	local lower, upper = GAZEBO.lower, GAZEBO.upper
+	pyramid(lower, "Roof")
+	pyramid(upper, "Roof")
+	local peak = upper.y + upper.out * upper.pitch
+	-- (where the upper pitch comes out of the lower one, out to the middle of a side)
+	local crease = (peak - lower.y - lower.out * lower.pitch) / (upper.pitch - lower.pitch)
+	local creaseY = lower.y + (lower.out - crease) * lower.pitch
+	local corner = 1 / math.cos(math.pi / 8)
+	local dim = shade(slate, 0.72)
+	for k = 0, 7 do
+		local c = (post(k) - at).Unit
+		local eave = at + c * (lower.out * corner) + high(lower.y + 0.06)
+		local mid = at + c * (crease * corner) + high(creaseY + 0.06)
+		run(eave, mid, 0.34, 0.16, dim, "Hip")
+		run(mid, at + high(peak + 0.04), 0.3, 0.16, dim, "Hip")
+	end
+	for j = 0, 7 do
+		local n, t = out(j)
+		local normal = (n * lower.pitch + up).Unit
+		for i, far in { lower.out - 0.12, 7.4, 5.8, 4.2 } do
+			box(
+				Vector3.new(far * T8 * 2 - 0.2, if i == 1 then 0.14 else 0.08, 0.36),
+				CFrame.fromMatrix(
+					at + n * far + high(lower.y + (lower.out - far) * lower.pitch) + normal * 0.03,
+					t,
+					normal,
+					t:Cross(normal)
+				),
+				if i == 1 then dim else shade(slate, 0.86),
+				M.Slate,
+				"Course"
+			)
+		end
+		box(
+			Vector3.new(lower.out * T8 * 2 + 0.1, 0.4, 0.14),
+			CFrame.fromMatrix(at + n * (lower.out - 0.07) + high(lower.y - 0.16), t, up, n),
+			white,
+			M.Wood,
+			"Fascia"
+		)
+	end
+	local iron = Color3.fromRGB(52, 50, 50)
+	for _, f in { { 0.6, 0.36, 0.1 }, { 0.3, 0.5, 0.5 }, { 0.12, 1.1, 1.3 } } do
+		deco(
+			look,
+			Vector3.new(f[2], f[1], f[1]),
+			CFrame.new(at + high(peak + f[3])) * CFrame.Angles(0, 0, math.rad(90)),
+			iron,
+			M.Metal,
+			{ Name = "Finial", Shape = Enum.PartType.Cylinder }
+		)
+	end
+	deco(look, Vector3.new(0.7, 0.7, 0.7), CFrame.new(at + high(peak + 0.86)), iron, M.Metal, {
+		Name = "Finial",
+		Shape = Enum.PartType.Ball,
+	})
+
+	-- The posts: a plinth and its cap, a necking and a capital under the beam.
+	local floor = GAZEBO.floor
+	local head = floor + 7 - 0.5 -- (the beams' underside)
+	for k = 0, 7 do
+		local p = post(k)
+		local f = CFrame.lookAt(p, p + (p - at).Unit)
+		box(Vector3.new(0.95, 0.62, 0.95), f * CFrame.new(0, floor + 0.31, 0), shade(white, 0.94), M.Wood, "Plinth")
+		box(Vector3.new(1.1, 0.1, 1.1), f * CFrame.new(0, floor + 0.67, 0), white, M.Wood, "PlinthCap")
+		box(Vector3.new(0.7, 0.1, 0.7), f * CFrame.new(0, head - 0.42, 0), white, M.Wood, "Necking")
+		box(Vector3.new(0.95, 0.3, 0.95), f * CFrame.new(0, head - 0.15, 0), white, M.Wood, "Capital")
+	end
+
+	-- The sides: a frieze under every beam; a railing's worth under the rail of all but the
+	-- open one.
+	for j = 0, 7 do
+		local a, b = post((j + 7) % 8), post(j)
+		local way = (b - a).Unit
+		local span = (b - a).Magnitude - 0.5 -- (between the posts' faces)
+		local mid = (a + b) / 2
+		local f = CFrame.lookAt(mid, mid + way) -- (its -Z along the side)
+		local rail = head - 0.75
+		box(Vector3.new(0.16, 0.16, span), f * CFrame.new(0, rail, 0), white, M.Wood, "FriezeRail")
+		for i = 1, 8 do
+			local z = -span / 2 + span * i / 9
+			box(Vector3.new(0.1, 0.67, 0.1), f * CFrame.new(0, rail + 0.415, z), white, M.Wood, "Spindle")
+		end
+		for _, s in { -1, 1 } do
+			-- (a wedge turned over: its square corner up against the post and the rail)
+			Parts.wedge(
+				look,
+				Vector3.new(0.12, 0.85, 0.85),
+				f
+					* CFrame.new(0, rail - 0.08 - 0.425, s * (span / 2 - 0.425))
+					* CFrame.Angles(0, if s > 0 then 0 else math.pi, 0)
+					* CFrame.Angles(0, 0, math.pi),
+				white,
+				M.Wood,
+				{ Name = "Bracket", CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }
+			)
+		end
+		if j > 0 then
+			box(Vector3.new(0.44, 0.08, span), f * CFrame.new(0, floor + 2.64, 0), white, M.Wood, "RailCap")
+			box(Vector3.new(0.2, 0.22, span), f * CFrame.new(0, floor + 0.42, 0), white, M.Wood, "FootRail")
+			for i = 1, 9 do
+				local z = -span / 2 + span * i / 10
+				box(Vector3.new(0.13, 1.77, 0.13), f * CFrame.new(0, floor + 1.415, z), white, M.Wood, "Baluster")
+			end
+		end
+	end
+
+	-- The floor, eight-sided: four runs of boards across the round one, each from a side to the
+	-- side over from it (a hair over one another: no two tops lie in one plane), and a skirt.
+	local side = 7.55
+	for j = 0, 3 do
+		local n, t = out(j)
+		box(
+			Vector3.new(side * T8 * 2, 0.04, side * 2),
+			CFrame.fromMatrix(at + high(floor + 0.02 + j * 0.012), t, up, n),
+			shade(deck, 0.96 - j * 0.03),
+			M.WoodPlanks,
+			"Boards"
+		)
+	end
+	for j = 0, 7 do
+		local n, t = out(j)
+		box(
+			Vector3.new(side * T8 * 2 + 0.1, 1, 0.1),
+			CFrame.fromMatrix(at + n * (side + 0.05) + high(floor - 0.5), t, up, n),
+			shade(deck, 0.78),
+			M.WoodPlanks,
+			"Skirt"
+		)
+	end
+	-- The step (the builder's: 4 wide, 1.6 deep, its top 0.425 up, its middle 8.1 out).
+	local sf = CFrame.lookAt(at, at + face)
+	box(Vector3.new(4.24, 0.06, 1.72), sf * CFrame.new(0, 0.455, -8.14), shade(deck, 0.9), M.WoodPlanks, "Tread")
+	for _, x in { -2.04, 2.04 } do
+		box(Vector3.new(0.08, 0.42, 1.6), sf * CFrame.new(x, 0.21, -8.1), shade(deck, 0.78), M.WoodPlanks, "Cheek")
+	end
+end
+
 -- The outskirts (Neighborhood's extras and Neighborhood/Field) -----------------------------------------------------
 -- The field's fence and bales, the farmyard's wood pile, hay trailer and stock tank, the
 -- scarecrow, the power line and the old rail line. None of them is a building: no blast moves
