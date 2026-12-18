@@ -9623,3 +9623,20 @@ switch.
   camera brackets and wall plates (`Kit.camera`, `Houses.luau`), the cell doors' own leaf
   bars, the cellar's wall shackle, the whiteboard's frame strips and the five lettered sign
   plates, the abandoned house's loose dust, debris and board slabs, the apartments' rugs.
+- **2026-12-18. The five perk pictures are in the game.** The owner, 2026-12-17: "also the
+  spring heels, camera sense, lock smith, two wheels, and drop boxes perks have no images in
+  the computer"; asked about the upload, "i approve"; and today, having added the repo's
+  `assets` folder to Studio's upload permissions: "i added this for your mcp as a directory
+  you can use for roblox, so you should have permission", then "i added the icons folder
+  directly anyways". Read first through the owner's game window: `asset:read` and
+  `asset:write` granted, the `assets` folder listed (a folder covers its subfolders: the
+  first picture went up from `assets/icons` with only `assets` listed). The five were
+  uploaded as Images from `assets/icons` (`CareerJump`, `CareerSpotter`, `CareerLocksmith`,
+  `CareerRider`, `CareerDropBoxes`), one Open Cloud call each through that window and
+  nothing else sent to it; Roblox's moderation answered Approved for all five within a few
+  minutes. Their ids are in `Config.IconImages` (the base computer's upgrade rows read
+  `"Career" .. id`) and `assets/icons/asset_ids.json`. Seen in the lead's own test window:
+  the five ids fetched with Success and the boots, the wall camera, the padlock with its
+  pick and key and the green scooter drawn on screen. Not seen: the rows in the computer's
+  own list (the lead did not sit at the computer), the fifth picture on screen (it fetched;
+  the capture was too narrow).

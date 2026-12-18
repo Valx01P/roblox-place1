@@ -769,7 +769,16 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   game only once uploaded as Images and listed in `Config.IconImages`. The upload goes through
   the bridge's `open_cloud_invoke` from a folder the owner has approved (`get_permissions`
   with the experience's id lists the scopes and the folders), and only with the owner's
-  go-ahead: an upload is permanent and is moderated.
+  go-ahead: an upload is permanent and is moderated. Since 2026-12-18 the owner has approved
+  the repo's `assets` folder (and `assets/icons`); an approved folder covers its subfolders.
+  How the five perk pictures went up, through the owner's game window and no other: one
+  `open_cloud_invoke` a picture (`POST /assets/v1/assets`, the form field `request` with
+  `assetType` "Image", a display name and the creator's user id from the experience's own
+  record, the file as `fileContent`, scopes `asset:read` and `asset:write`), then
+  `GET /assets/v1/operations/<operationId>` until `done`, which gives the asset id and the
+  moderation state. Those calls do not touch the place or a running playtest. The ids go in
+  `Config.IconImages` and `assets/icons/asset_ids.json`. A new batch needs the owner's
+  go-ahead again.
 - Publishing an asset from Studio's scripts is not available, and Open Cloud calls through the
   bridge need scopes and an upload folder that only the owner can grant in Studio (Start Page,
   Background agents, Permissions; older builds: Assistant Settings, MCP Permissions). The
