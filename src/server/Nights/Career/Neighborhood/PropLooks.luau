@@ -68,7 +68,9 @@ local BOOKS = {
 }
 
 local SMOOTH = M.SmoothPlastic
+local CHROME = Color3.fromRGB(214, 218, 222)
 local STEEL = Color3.fromRGB(150, 152, 154)
+local DRAIN = Color3.fromRGB(74, 76, 80)
 local WHITE = Color3.new(1, 1, 1)
 
 local function at(cf: CFrame, x: number, y: number, z: number): CFrame
@@ -671,6 +673,151 @@ function NEW.floorlamp(old, p, cf, rng, o)
 		Parts.pointLight(bulb, 10, 0.55, C.Warm, false)
 	end
 	return spots()
+end
+
+-- The kitchen --------------------------------------------------------------------------------------------------
+
+-- The range: four burners under their grates, a row of knobs, the oven's window and its handle,
+-- a back panel.
+function NEW.stove(old, p, cf, rng, o)
+	if not stand("Stove", "Stove", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- A ladder-back chair you can pick up (one Model, "CareerLoose", as the old one).
+local function chair(p: Instance, cf: CFrame, wood: Color3?): Model?
+	local m = stand("Chair", "Chair", p, cf)
+	if m then
+		CollectionService:AddTag(m, "CareerLoose")
+		if wood then
+			tint(m, shade(wood, C.PaleWood))
+		end
+	end
+	return m
+end
+
+-- The kitchen counter: a run of two-door cupboards on a dark kick, the worktop in four slabs
+-- round a steel sink sunk into it (its bowl and a divider, a drain, a swan-neck tap with its
+-- lever), an upstand along the wall; over it the wall cupboards, their own piece. The sink is
+-- where the old one was, so the loot spots are the old ones. `o.cabinet`: the cupboards' colour;
+-- `o.old`: the abandoned house's (dull steel, a stained bowl).
+function NEW.counter(old, p, cf, rng, o)
+	if not has("WallCabinet") then
+		return old(p, cf, rng, o)
+	end
+	local len = o.w or 10
+	local cab = Parts.jitter(rng, o.cabinet or C.Cabinet, 0.08)
+	local steel = if o.old then Color3.fromRGB(112, 108, 100) else CHROME
+	-- (the cupboard is cream as it comes: the old cabinets' own colour, near enough, so only a
+	-- house that asks for another colour, or draws a darker one, is tinted)
+	local wash = if o.cabinet then cloth(cab):Lerp(cab, 0.5) else shade(cab, C.Cabinet):Lerp(WHITE, 0.5)
+	local m = Parts.model("Counter", p)
+	m:SetAttribute("PropLook", "build")
+	local n = math.max(2, math.floor(len / 2 + 0.5))
+	local dw = len / n
+	for i = 1, n do
+		-- (a cupboard is 2 wide, 2.4 high and 1.2 deep as it comes: made a base unit, 2.5 high on the kick)
+		local unit = item(
+			"WallCabinet",
+			m,
+			at(cf, -len / 2 + dw * (i - 0.5), 0.3, 0.1),
+			Vector3.new(dw / 2, 2.5 / 2.4, 2.2 / 1.2),
+			true
+		)
+		tint(unit, wash)
+		if unit and not m.PrimaryPart then
+			m.PrimaryPart = unit
+		end
+	end
+	slim(m, cf, 0, 0.15, 0.2, len - 0.1, 0.3, 1.9, dark(cab, 0.6), M.Wood, "Kick")
+	local sx = len / 2 - 1.8
+	local x0, x1 = -len / 2 - 0.05, len / 2 + 0.05
+	local a, b = sx - 1, sx + 1
+	solid(m, cf, (x0 + a) / 2, 2.95, 0, a - x0, 0.3, 2.5, C.Counter, M.Marble, "Worktop")
+	solid(m, cf, (x1 + b) / 2, 2.95, 0, x1 - b, 0.3, 2.5, C.Counter, M.Marble, "Worktop")
+	solid(m, cf, sx, 2.95, -1, 2, 0.3, 0.5, C.Counter, M.Marble, "Worktop")
+	solid(m, cf, sx, 2.95, 0.85, 2, 0.3, 0.8, C.Counter, M.Marble, "Worktop")
+	trim(m, cf, 0, 3.35, 1.2, len + 0.1, 0.5, 0.1, pale(C.Counter, 0.12), M.Marble, "Upstand")
+	local basin = if o.old then Color3.fromRGB(96, 92, 84) else STEEL
+	trim(m, cf, sx, 2.825, -0.15, 2, 0.05, 1.2, basin, M.Metal, "Basin")
+	trim(m, cf, sx + 0.2, 2.95, -0.15, 0.1, 0.2, 1.2, basin, M.Metal, "Basin")
+	for _, z in { -0.74, 0.44 } do
+		trim(m, cf, sx, 3.105, z, 2, 0.03, 0.04, basin, M.Metal, "Rim")
+	end
+	rod(m, at(cf, sx - 0.45, 2.86, -0.15), 0.28, 0.02, "y", DRAIN, M.Metal, "Drain")
+	rod(m, at(cf, sx + 0.65, 2.86, -0.15), 0.22, 0.02, "y", DRAIN, M.Metal, "Drain")
+	rod(m, at(cf, sx, 3.16, 0.82), 0.3, 0.12, "y", steel, M.Metal, "Tap")
+	rod(m, at(cf, sx, 3.6, 0.82), 0.14, 0.8, "y", steel, M.Metal, "Tap")
+	rod(m, at(cf, sx, 3.97, 0.52), 0.12, 0.7, "z", steel, M.Metal, "Tap")
+	rod(m, at(cf, sx, 3.9, 0.2), 0.12, 0.16, "y", steel, M.Metal, "Tap")
+	trim(m, cf, sx + 0.3, 3.3, 0.82, 0.42, 0.07, 0.1, steel, M.Metal, "Tap")
+	-- (the wall cupboards over it: their own piece, on the wall where they were)
+	local wm = Parts.model("WallCabinet", p)
+	wm:SetAttribute("PropLook", "build")
+	for i = 1, n do
+		local unit =
+			item("WallCabinet", wm, at(cf, -len / 2 + dw * (i - 0.5), 6.1, 0.6), Vector3.new(dw / 2, 1, 1), false)
+		tint(unit, wash)
+		if unit and not wm.PrimaryPart then
+			wm.PrimaryPart = unit
+		end
+	end
+	local s = spots()
+	local x = -len / 2 + 1.4
+	while x < sx - 2 do
+		table.insert(s.loot, at(cf, x, 3.1, -0.1))
+		x += 2.6
+	end
+	return s
+end
+
+-- The dining table: a plank top over an apron on four turned legs, made to the old table's size
+-- (a long one is two stood end to end), and its chairs on the long sides (o.chairs = 2 or 4).
+function NEW.diningtable(old, p, cf, rng, o)
+	if not has("DiningTable", "Chair") then
+		return old(p, cf, rng, o)
+	end
+	local w, d = o.w or 6, o.d or 3.6
+	local wood = Parts.jitter(rng, C.PaleWood, 0.2)
+	local n = math.max(1, math.ceil(w / 8 - 0.01))
+	local each = w / n
+	local high = 2.68
+	for i = 1, n do
+		local m = stand("DiningTable", "DiningTable", p, at(cf, -w / 2 + each * (i - 0.5), 0, 0), each / 6, d / 3.6)
+		tint(m, shade(wood, C.PaleWood))
+		if m then
+			high = top(m, 1, high)
+		end
+	end
+	local chairs = o.chairs or 4
+	for _, x in if chairs >= 4 then { -w / 4, w / 4 } else { 0 } do
+		chair(p, at(cf, x, 0, -d / 2 - 0.6) * CFrame.Angles(0, math.pi, 0), wood)
+		chair(p, at(cf, x, 0, d / 2 + 0.6), wood)
+	end
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 4, high, 0))
+	table.insert(s.loot, at(cf, w / 4, high, 0))
+	return s
+end
+
+-- A hutch: a sideboard (two doors, a clear top), and on the back of its top a shallow glazed
+-- cabinet of plates under a cornice. One piece: the cabinet goes where the sideboard goes.
+function NEW.hutch(old, p, cf, rng, o)
+	if not has("Sideboard", "HutchTop") then
+		return old(p, cf, rng, o)
+	end
+	local wood = Parts.jitter(rng, C.DarkWood, 0.2)
+	local wash = shade(wood, C.DarkWood)
+	local m = stand("Sideboard", "Hutch", p, cf) :: Model
+	tint(m, wash)
+	local y = top(m, 1, 3.0)
+	tint(item("HutchTop", m, at(cf, 0, y, 0.47), nil, true), wash)
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.3, y, -0.5))
+	table.insert(s.loot, at(cf, 1.3, top(m, 2, 3.0), -0.5))
+	return s
 end
 
 -- Install ------------------------------------------------------------------------------------------------------
