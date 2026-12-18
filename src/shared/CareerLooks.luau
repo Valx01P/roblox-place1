@@ -113,6 +113,11 @@ end
 --       the street's: "streetlight" (a street light's footing, base section, collar, brace
 --       and head; a street-name sign's footing, cap and clamps; a park lamp's foot, rings,
 --       scrolls and lantern bars; kept old, bare poles)
+--     or the town's greenery (Neighborhood/GreenLooks, 2026-12-18, each kept old what its
+--     builder lays):
+--       "bush" (every bush a player hides in, Map/Nature.bush: a shrub's lobes of leaf over its
+--       balls, its foot down to the ground, one in three in flower; kept old, two or three
+--       balls)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

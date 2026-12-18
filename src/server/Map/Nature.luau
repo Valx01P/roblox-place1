@@ -855,6 +855,22 @@ function Nature.fallenLog(parent: Instance, base: Vector3, rng: Random, scale: n
 	return m
 end
 
+-- A bush was those balls and no more. Its look as a shrub (the lumps of leaf over the balls,
+-- the green, the blossom) is Neighborhood/GreenLooks.bush, under Shared.CareerLooks' switch
+-- (kind "bush"): it adds to the bush built here and takes nothing from it, with dice of its own.
+-- Required when the first bush is planted, not when this file loads: that module is the
+-- town's, this one every map's.
+local greenLooks: any = nil
+local function shrub(m: Model, base: Vector3)
+	if greenLooks == nil then
+		local ok, mod = pcall(require, script.Parent.Parent.Nights.Career.Neighborhood.GreenLooks)
+		greenLooks = if ok then mod else false
+	end
+	if greenLooks then
+		greenLooks.bush(m, base)
+	end
+end
+
 -- A bush the player can crouch inside to hide. Non-collidable. The parts with a positive
 -- "Radius" attribute are the hide volumes; small decorative clumps carry Radius 0.
 function Nature.bush(parent: Instance, base: Vector3, rng: Random, hideable: boolean?)
@@ -896,6 +912,7 @@ function Nature.bush(parent: Instance, base: Vector3, rng: Random, hideable: boo
 		})
 		p:SetAttribute("Radius", 0)
 	end
+	shrub(m, base)
 	if hideable ~= false then
 		CollectionService:AddTag(m, Config.Tags.Bush)
 	end
