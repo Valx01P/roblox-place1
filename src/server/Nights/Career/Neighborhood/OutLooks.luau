@@ -531,6 +531,190 @@ function OutLooks.meter(parent: Instance, cf: CFrame, up: number, down: number):
 	return true
 end
 
+-- A house's side wall (Neighborhood/Houses) ----------------------------------------------------------------------
+-- A house's walls were bare siding between the windows. Two pieces fixed to a side wall, both
+-- new (none of either collides) and both off the ground a body walks on: the meter lies inside
+-- the 0.9 studs the sills stand out, and the air conditioning's unit hangs over head height.
+
+-- "housemeter": a house's electric service, `cf` on the siding's face at the meter's middle,
+-- -Z out and +X along the wall; `down`: how far under that the ground is. The meter's socket
+-- with its sealed cover, its glass and its dial; the feed up out of the ground in its conduit
+-- (a house's comes underground: no wire hangs off the wall); the main switch beside it, its
+-- door on two hinges under a drip cap, and a branch from it up and into the wall; the earth
+-- lead down to its rod; the phone line's box, its cable up out of the ground and its lead into
+-- the wall. `worn`: a run-down house's, rusted. Kept old: the bare wall.
+function OutLooks.houseMeter(parent: Instance, cf: CFrame, down: number, worn: boolean?): boolean
+	if not Looks.prop("housemeter") then
+		return false
+	end
+	local m = piece("HouseMeter", parent)
+	local box = Color3.fromRGB(132, 136, 138)
+	local zinc = GALV
+	if worn then
+		box = box:Lerp(Color3.fromRGB(116, 78, 56), 0.4)
+		zinc = GALV:Lerp(Color3.fromRGB(116, 78, 56), 0.3)
+	end
+	local lid = dark(box, 0.14)
+	m.PrimaryPart = trim(m, cf, 0, 0, -0.21, 0.95, 1.4, 0.42, box, M.Metal, "Socket")
+	trim(m, cf, 0, 0.73, -0.23, 1.03, 0.05, 0.5, lid, M.Metal, "DripCap")
+	trim(m, cf, 0, -0.4, -0.43, 0.8, 0.5, 0.03, lid, M.Metal, "Cover")
+	trim(m, cf, 0.3, -0.4, -0.455, 0.07, 0.14, 0.03, STEEL, M.Metal, "Seal")
+	rod(m, at(cf, 0, 0.24, -0.45), 0.72, 0.08, "z", STEEL, M.Metal, "Ring")
+	rod(m, at(cf, 0, 0.24, -0.6), 0.62, 0.24, "z", GLASS, M.Glass, "Dome")
+	rod(m, at(cf, 0, 0.24, -0.725), 0.5, 0.02, "z", WHITE, SMOOTH, "Dial")
+	trim(m, cf, 0, 0.33, -0.74, 0.3, 0.07, 0.01, INK, SMOOTH, "Counter")
+	trim(m, cf, 0, 0.14, -0.74, 0.24, 0.03, 0.012, Color3.fromRGB(96, 98, 102), M.Metal, "Wheel")
+	-- the feed, up out of the ground
+	local feed = down - 0.7
+	rod(m, at(cf, 0, -0.7 - feed / 2, -0.3), 0.26, feed, "y", zinc, M.Metal, "Feed")
+	rod(m, at(cf, 0, -0.78, -0.3), 0.36, 0.16, "y", box, M.Metal, "Hub")
+	rod(m, at(cf, 0, -down + 0.3, -0.3), 0.36, 0.6, "y", Color3.fromRGB(86, 88, 92), M.Plastic, "Sleeve")
+	for _, y in { -1.5, -2.7 } do
+		trim(m, cf, 0, y, -0.22, 0.56, 0.1, 0.44, STEEL, M.Metal, "Strap")
+	end
+	-- the main switch, and its branch into the wall
+	trim(m, cf, 1.15, -0.1, -0.17, 0.9, 1.5, 0.34, box, M.Metal, "Panel")
+	trim(m, cf, 1.15, 0.68, -0.19, 0.98, 0.05, 0.42, lid, M.Metal, "DripCap")
+	trim(m, cf, 1.15, -0.12, -0.355, 0.78, 1.34, 0.03, lid, M.Metal, "PanelDoor")
+	trim(m, cf, 0.8, -0.12, -0.38, 0.07, 0.24, 0.04, STEEL, M.Metal, "Hasp")
+	for _, y in { -0.62, 0.38 } do
+		trim(m, cf, 1.57, y, -0.37, 0.07, 0.22, 0.07, STEEL, M.Metal, "Hinge")
+	end
+	rod(m, at(cf, 0.6, -0.3, -0.2), 0.16, 0.3, "x", zinc, M.Metal, "Nipple")
+	-- (not named Branch: Career/Demolish never moves a part of that name, a tree's, and a blast
+	-- that took the wall left this one run of conduit standing in the air)
+	rod(m, at(cf, 1.3, 1.45, -0.14), 0.16, 1.55, "y", zinc, M.Metal, "Riser")
+	trim(m, cf, 1.3, 1.02, -0.1, 0.36, 0.08, 0.2, STEEL, M.Metal, "Strap")
+	trim(m, cf, 1.3, 2.32, -0.13, 0.24, 0.36, 0.26, zinc, M.Metal, "Elbow")
+	trim(m, cf, 1.3, 2.32, -0.265, 0.18, 0.28, 0.02, dark(zinc, 0.2), M.Metal, "ElbowLid")
+	-- the earth lead and its rod
+	local copper = Color3.fromRGB(150, 104, 66)
+	-- (the thin runs are square bars: a round one is 96 triangles, and at this size none shows)
+	trim(m, cf, -0.34, -0.7 - feed / 2, -0.22, 0.05, feed, 0.05, copper, M.Metal, "Ground")
+	for _, y in { -1.9, -3.1 } do
+		trim(m, cf, -0.34, y, -0.13, 0.14, 0.05, 0.26, STEEL, M.Metal, "Clip")
+	end
+	rod(m, at(cf, -0.34, -down + 0.22, -0.3), 0.12, 0.44, "y", zinc, M.Metal, "GroundRod")
+	trim(m, cf, -0.34, -down + 0.36, -0.27, 0.2, 0.1, 0.22, Color3.fromRGB(170, 140, 84), M.Metal, "Clamp")
+	-- the phone line's box
+	local shell = Color3.fromRGB(196, 196, 188)
+	trim(m, cf, -1.05, -0.5, -0.1, 0.62, 0.8, 0.2, shell, SMOOTH, "PhoneBox")
+	trim(m, cf, -1.05, -0.5, -0.21, 0.52, 0.68, 0.02, dark(shell, 0.1), SMOOTH, "PhoneLid")
+	trim(m, cf, -0.82, -0.5, -0.225, 0.05, 0.16, 0.03, dark(shell, 0.35), SMOOTH, "Latch")
+	local drop = down - 0.9
+	trim(m, cf, -1.05, -0.9 - drop / 2, -0.2, 0.07, drop, 0.07, INK, M.Rubber, "Cable")
+	trim(m, cf, -1.22, 0.2, -0.06, 0.05, 0.62, 0.05, INK, M.Rubber, "Lead")
+	trim(m, cf, -1.22, 0.5, -0.03, 0.13, 0.13, 0.06, dark(shell, 0.3), SMOOTH, "Grommet")
+	return true
+end
+
+-- "houseac": the outdoor unit of a house's air conditioning, hung on the wall on two brackets:
+-- `cf` on the siding's face under the middle of the cabinet's foot, -Z out and +X along the
+-- wall. The brackets, each an arm on a wall plate with a brace under it, and the rubber feet on
+-- them; the cabinet under its lid, the fan's round well in its face with its blades, its hub
+-- and the guard's bars over them, the seam of its service panel and a grip in it, the coil's
+-- louvres down one end; at the other the valve cover, the two lines out of it to the wall and
+-- up it in their trunking, the switch box over that and its whip down to the unit. Kept old:
+-- the bare wall.
+function OutLooks.houseAC(parent: Instance, cf: CFrame): boolean
+	if not Looks.prop("houseac") then
+		return false
+	end
+	local m = piece("HouseAC", parent)
+	local body = Color3.fromRGB(206, 208, 200)
+	local coil = Color3.fromRGB(62, 66, 70)
+	local w, h, d = 2.9, 1.9, 1.05
+	local back = 0.3 -- the cabinet stands this far off the wall
+	local zc, zf = -(back + d / 2), -(back + d)
+	for _, x in { -1, 1 } do
+		trim(m, cf, x, -0.5, -0.04, 0.14, 1.3, 0.08, IRON, M.Metal, "WallPlate")
+		trim(m, cf, x, -0.07, -0.82, 0.14, 0.1, 1.56, IRON, M.Metal, "Arm")
+		pipe(m, cf * Vector3.new(x, -1.05, -0.08), cf * Vector3.new(x, -0.12, -1.3), 0.09, IRON, M.Metal, "Brace")
+		for _, z in { -0.52, -1.14 } do
+			trim(m, cf, x, 0.01, z, 0.3, 0.06, 0.24, INK, M.Rubber, "Foot")
+		end
+	end
+	local y0 = 0.04
+	local mid = y0 + h / 2
+	m.PrimaryPart = trim(m, cf, 0, mid, zc, w, h, d, body, M.Metal, "Cabinet")
+	trim(m, cf, 0, y0 + h + 0.03, zc, w + 0.08, 0.06, d + 0.08, pale(body, 0.2), M.Metal, "Lid")
+	trim(m, cf, 0, y0 + 0.05, zf - 0.005, w + 0.02, 0.1, 0.03, dark(body, 0.15), M.Metal, "Kick")
+	-- the fan, in the face
+	local fan = at(cf, -0.42, mid, zf)
+	rod(m, at(fan, 0, 0, -0.01), 1.68, 0.04, "z", dark(body, 0.14), M.Metal, "Bezel")
+	rod(m, at(fan, 0, 0, -0.03), 1.5, 0.03, "z", coil, M.Metal, "FanWell")
+	for i = 0, 2 do
+		local c = at(fan, 0, 0, -0.05) * CFrame.Angles(0, 0, math.rad(i * 60 + 15))
+		trim(m, c, 0, 0, 0, 1.36, 0.26, 0.02, Color3.fromRGB(104, 108, 112), M.Metal, "Blade")
+	end
+	rod(m, at(fan, 0, 0, -0.07), 0.42, 0.05, "z", body, M.Metal, "Hub")
+	for i = 0, 3 do
+		local c = at(fan, 0, 0, -0.09) * CFrame.Angles(0, 0, math.rad(i * 45))
+		trim(m, c, 0, 0, 0, 1.5, 0.035, 0.03, GALV, M.Metal, "Guard")
+	end
+	-- the service panel beside it
+	trim(m, cf, 0.62, mid, zf - 0.005, 0.03, h - 0.12, 0.02, dark(body, 0.3), M.Metal, "Seam")
+	trim(m, cf, 1.04, mid + 0.5, zf - 0.005, 0.5, 0.12, 0.02, dark(body, 0.35), M.Metal, "Grip")
+	trim(m, cf, 1.04, mid - 0.45, zf - 0.005, 0.46, 0.3, 0.015, Color3.fromRGB(172, 176, 178), M.Metal, "Plate")
+	-- the coil, down the far end
+	trim(m, cf, -(w / 2 + 0.005), mid, zc, 0.03, h - 0.4, d - 0.3, coil, M.Metal, "Coil")
+	for i = 1, 6 do
+		trim(
+			m,
+			cf,
+			-(w / 2 + 0.02),
+			y0 + 0.2 + (h - 0.4) * (i - 0.5) / 6,
+			zc,
+			0.03,
+			0.05,
+			d - 0.2,
+			body,
+			M.Metal,
+			"Louvre"
+		)
+	end
+	-- the valves, the lines to the wall and up it, the switch and its whip
+	trim(m, cf, w / 2 + 0.06, y0 + 0.5, zc - 0.1, 0.12, 0.7, 0.5, dark(body, 0.1), M.Metal, "ValveCover")
+	local wallX = w / 2 + 0.46
+	for i, y in { y0 + 0.36, y0 + 0.6 } do
+		local dia = if i == 1 then 0.16 else 0.08
+		local color = if i == 1 then INK else Color3.fromRGB(170, 110, 70)
+		pipe(
+			m,
+			cf * Vector3.new(w / 2 + 0.1, y, zc - 0.1),
+			cf * Vector3.new(wallX, y, zc - 0.1),
+			dia,
+			color,
+			M.Metal,
+			"Line"
+		)
+		pipe(
+			m,
+			cf * Vector3.new(wallX, y, zc - 0.1 - dia / 2),
+			cf * Vector3.new(wallX, y, -0.1),
+			dia,
+			color,
+			M.Metal,
+			"Line"
+		)
+	end
+	trim(m, cf, wallX, y0 + 1.3, -0.11, 0.32, 2.2, 0.22, pale(body, 0.2), SMOOTH, "Trunking")
+	trim(m, cf, wallX, y0 + 0.17, -0.12, 0.36, 0.1, 0.26, body, SMOOTH, "TrunkingFoot")
+	trim(m, cf, wallX, y0 + 2.9, -0.12, 0.56, 0.8, 0.24, Color3.fromRGB(132, 136, 138), M.Metal, "Switch")
+	trim(m, cf, wallX, y0 + 2.9, -0.25, 0.46, 0.68, 0.02, Color3.fromRGB(112, 116, 118), M.Metal, "SwitchLid")
+	trim(m, cf, wallX + 0.2, y0 + 2.9, -0.27, 0.05, 0.18, 0.03, STEEL, M.Metal, "Hasp")
+	local whip = {
+		cf * Vector3.new(wallX + 0.2, y0 + 2.5, -0.14),
+		cf * Vector3.new(wallX + 0.24, y0 + 1.2, -0.3),
+		cf * Vector3.new(wallX + 0.1, y0 + 0.9, zc + 0.1),
+		cf * Vector3.new(w / 2 + 0.1, y0 + 0.82, zc),
+	}
+	for i = 1, #whip - 1 do
+		pipe(m, whip[i], whip[i + 1], 0.1, INK, M.Rubber, "Whip")
+	end
+	return true
+end
+
 -- A shop's front (Neighborhood/TechShop, JewelryStore, Boutique) ---------------------------------------------
 
 -- What a shop sells, as a plain shape `k` times life size in one colour, no letters: `c` its

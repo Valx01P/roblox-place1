@@ -168,6 +168,13 @@ end
 --       the apartments' lobby's: "lobbybench" (planks on two leg frames; kept old, a block),
 --       "mailboxwall" (a bank of twenty boxes with doors, locks and slots; kept old, a block
 --       with three lines) and the stairs' "roundhandrail"
+--     or one of the last plain pieces out of doors (Neighborhood/OutLooks and GreenLooks,
+--     2026-12-18, each kept old what its builder lays):
+--       a house's side wall: "housemeter" (the electric meter's socket, glass and dial, its
+--       feed up out of the ground, the main switch and its branch, the earth rod and the phone
+--       line's box) and "houseac" (on a house that's kept up, the air conditioning's outdoor
+--       unit hung on two brackets over head height: its fan, louvres, lines and switch); both
+--       are new on a wall that was bare siding, and kept old is that wall
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

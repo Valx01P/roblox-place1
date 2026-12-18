@@ -1879,6 +1879,86 @@ local function flood(ctx: Ctx, at: Vector3, dir: Vector3)
 	OutLooks.houseFlood(ctx.shell, look, ctx.frame * corner)
 end
 
+-- What's fixed to a side wall out of doors (OutLooks' "housemeter" and "houseac": both new, on
+-- walls that were bare siding): the electric meter, and on a house that's kept up the outdoor
+-- unit of its air conditioning. Each on a run of the ground floor's wall that's clear of every
+-- window, door and corner; the meter toward the street and on the side away from a garage, the
+-- unit toward the back. Dice of their own: the house's are not rolled.
+type Run = { side: number, z0: number, z1: number }
+local METER_RUN, AC_RUN = 3.4, 3.9 -- (the wall each takes; its middle is 0.12 and 0.35 past the piece's own origin)
+local function service(ctx: Ctx)
+	local t = ctx.t
+	local own = Random.new(ctx.spec.seed + 57)
+	local runs: { Run } = {}
+	local garageSide = if ctx.spec.mirror then -1 else 1 -- (the side its drive is on)
+	for _, side in { -1, 1 } do
+		local lo, hi = math.huge, -math.huge
+		local shut: { { number } } = {}
+		for _, wd in t.walls do
+			local onSide = math.abs(wd.a.X - wd.b.X) < 1e-3 and math.abs(wd.a.X - side * t.w / 2) < 1e-3
+			if wd.ext and wd.floor == 1 and onSide then
+				lo = math.min(lo, wd.a.Y, wd.b.Y)
+				hi = math.max(hi, wd.a.Y, wd.b.Y)
+				for _, op in wd.ops do
+					-- (a door's steps and its lamp reach further than a window's casing)
+					local half = (op.w or OPEN[op.kind].w) / 2 + (if op.kind == "door" then 2.2 else 0.7)
+					table.insert(shut, { op.c - half, op.c + half })
+				end
+			end
+		end
+		-- (a run-down lot's mattress leans on the wall away from its drive: Neighborhood's hoodJunk)
+		if ctx.spec.rundown and side == -garageSide then
+			table.insert(shut, { -1, 5 })
+		end
+		table.sort(shut, function(a, b)
+			return a[1] < b[1]
+		end)
+		local cursor = lo + 1.6
+		table.insert(shut, { hi - 1.6, hi })
+		for _, s in shut do
+			local z1 = math.min(s[1], hi - 1.6)
+			if z1 > cursor then
+				table.insert(runs, { side = side, z0 = cursor, z1 = z1 })
+			end
+			cursor = math.max(cursor, s[2])
+		end
+	end
+	local first = if ctx.house.garage then -garageSide elseif own:NextNumber() < 0.5 then -1 else 1
+	-- (the run for a piece `len` long: on `side` if one there is long enough, the one nearest
+	-- the street or the back)
+	local function run(len: number, side: number, back: boolean): Run?
+		local best: Run? = nil
+		for _, r in runs do
+			if r.z1 - r.z0 >= len then
+				local better = best == nil
+					or (r.side == side and best.side ~= side)
+					or (r.side == best.side and (if back then r.z1 > best.z1 else r.z0 < best.z0))
+				if better then
+					best = r
+				end
+			end
+		end
+		return best
+	end
+	local function face(side: number, y: number, z: number): CFrame
+		return ctx.frame * CFrame.new(side * (t.w / 2 + OUT_T), y, z) * CFrame.Angles(0, -side * math.pi / 2, 0)
+	end
+	local r = run(METER_RUN, first, false)
+	if r then
+		local zc = r.z0 + METER_RUN / 2
+		OutLooks.houseMeter(ctx.shell, face(r.side, 3.4, zc - r.side * 0.12), 3.4 + FL, ctx.spec.rundown)
+		r.z0 += METER_RUN + 0.8
+	end
+	if ctx.spec.rundown or own:NextNumber() < 0.2 then
+		return
+	end
+	r = run(AC_RUN, if r then r.side else first, true)
+	if r then
+		local zc = r.z1 - AC_RUN / 2
+		OutLooks.houseAC(ctx.shell, face(r.side, 5.3, zc - r.side * 0.35))
+	end
+end
+
 -- Build ----------------------------------------------------------------------------------------------
 
 export type HouseSpec = {
@@ -2382,6 +2462,7 @@ function Houses.build(parent: Instance, frame: CFrame, spec: HouseSpec): { [stri
 		flood(ctx, Vector3.new(hx + 0.4, eave - 0.6, -hz - 0.4), Vector3.new(0.35, -0.6, -1))
 		flood(ctx, Vector3.new(-hx - 0.4, eave - 0.6, hz + 0.4), Vector3.new(-0.35, -0.6, 1))
 	end
+	service(ctx)
 
 	local fp = { x0 = -w / 2 - 1, x1 = w / 2 + 1, z0 = -d / 2 - 8, z1 = d / 2 + 3 }
 	local g = house.garage
