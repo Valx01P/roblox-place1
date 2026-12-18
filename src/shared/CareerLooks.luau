@@ -104,7 +104,12 @@ end
 --       railing's ball finials and low rail, and the drive gate's leaves of bars; kept old, a
 --       smoked slab a leaf), "birdbath" (its foot, collar, lip and water), "yardjunk" (a
 --       run-down lot's tied bin bags, its mattress's tape and tufts, its tyres' shoulders;
---       kept old, balls, a slab and discs); a rich house's floods' fittings are "floodlight"
+--       kept old, balls, a slab and discs); a rich house's floods' fittings are "floodlight";
+--       the estate's grounds: "fountain" (the forecourt fountain's course, lips, collars and
+--       spout), its wall's pillars are "gatepier", its lanterns "lantern", its flood masts'
+--       feet "lamppost"; the apartments' entrance posts are "awning", their dumpster
+--       "lotdumpster", their ground floods' pads "floodlight"; the abandoned house's mailbox
+--       is "mailbox"
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

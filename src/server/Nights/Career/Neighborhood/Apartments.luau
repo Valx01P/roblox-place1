@@ -14,6 +14,7 @@
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
+local OutLooks = require(script.Parent.OutLooks)
 local RoomLights = require(script.Parent.Parent.RoomLights)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
@@ -418,7 +419,10 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.box(b, shell, -5.5, 5.5, cy, cy + 0.5, BZ0 - 4.5, BZ0 - IN, K.DarkAlu, M.Metal, { Name = "Canopy" })
 	for _, x in { -5, 5 } do
 		Kit.column(b, shell, x, 0.6, BZ0 - 4, cy - 0.6, 0.45, K.DarkAlu, M.Metal)
+		OutLooks.postTrim(shell, Kit.cf(b, x, 0.6, BZ0 - 4), cy - 0.6, 0.45, K.DarkAlu) -- (a base plate, a collar, a capital)
 	end
+	-- (OutLooks' "awning": its edge channel and the ribs under it; it stands on its posts)
+	OutLooks.awning(shell, Kit.cf(b, 0, cy, BZ0 - IN), 11, 4.5 - IN, 0.5, { color = K.DarkAlu, rise = 0 })
 	Kit.spot(b, shell, Vector3.new(0, cy - 0.1, BZ0 - 2.4), Vector3.new(0, 0, BZ0 - 3), 20, 120, 1.3, {
 		head = Vector3.new(1.2, 1.2, 0.2),
 	})
@@ -461,6 +465,7 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Parts.part(grounds, Vector3.new(1.6, 0.8, 1.2), Kit.cf(b, x, 0.4, BZ0 - 3), C.Lamp, M.Metal, {
 			Name = "FloodBase",
 		})
+		OutLooks.floodBase(grounds, Kit.cf(b, x, 0, BZ0 - 3), 1.6, 1.2, 0.8) -- (a pad, bolts, its conduit)
 	end
 	Kit.wallPack(b, shell, Vector3.new(3.5, FLOOR0 + 8.6, BZ1 + IN + 0.4), Vector3.new(0, 0, 1), 26, 1.3)
 	Kit.wallPack(b, shell, Vector3.new(BX0 - IN - 0.4, FLOOR0 + 9, 2), Vector3.new(-1, 0, 0), 30, 1.2)
@@ -468,9 +473,11 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- A dumpster out the back; bushes along the front (somewhere to hide): planted under the
 	-- windows, then stood clear (Parts.standClear) of the walls and their sills, the landing, the
 	-- walk, the floods and the lamp posts, on the plot or the verge in front of it.
-	Kit.box(b, grounds, 12, 18, 0, 4.2, BZ1 + IN + 0.4, BZ1 + IN + 3.2, Color3.fromRGB(46, 84, 62), M.Metal, {
-		Name = "Dumpster",
-	})
+	local green = Color3.fromRGB(46, 84, 62)
+	-- (OutLooks' "lotdumpster": lids, ribs, fork pockets, its back to the wall. Kept old, a box.)
+	if not OutLooks.dumpster(grounds, Kit.cf(b, 15, 0, BZ1 + IN + 1.8), 6, 2.8, 4.2, green, true) then
+		Kit.box(b, grounds, 12, 18, 0, 4.2, BZ1 + IN + 0.4, BZ1 + IN + 3.2, green, M.Metal, { Name = "Dumpster" })
+	end
 	local keep: { Parts.Solid } = {
 		{ x0 = BX0 - IN - 0.5, x1 = BX1 + IN + 0.5, z0 = BZ0 - IN - 0.5, z1 = BZ1 + IN + 0.5 },
 		{ x0 = -6, x1 = 6, z0 = BZ0 - 4.3, z1 = BZ0 },

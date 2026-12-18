@@ -17,6 +17,7 @@
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
+local OutLooks = require(script.Parent.OutLooks)
 local ShopLooks = require(script.Parent.ShopLooks)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
@@ -222,6 +223,8 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local h = if big then 11 else 9.4
 		Kit.box(b, grounds, x - s, x + s, -0.6, h, z - s, z + s, K.PaleStone, M.Concrete, { Name = "Pillar" })
 		Kit.dbox(b, grounds, x - s - 0.25, x + s + 0.25, h, h + 0.5, z - s - 0.25, z + s + 0.25, K.Stone, M.Concrete)
+		-- (OutLooks' "gatepier": a plinth, a necking, and steps and a ball on the cap)
+		OutLooks.pillar(grounds, Kit.cf(b, x, 0, z), s, h, K.PaleStone, big == true)
 	end
 	local nx = math.max(2, math.floor((2 * WX) / 24 + 0.5))
 	for i = 0, nx do
@@ -247,6 +250,8 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			shadows = false,
 			name = "GateLantern",
 		})
+		-- (OutLooks' "lantern": bars, a roof and a foot round it, on the pillar)
+		OutLooks.lantern(grounds, Kit.cf(b, sx * (gateX + 1.6), 12.3, -WZ), 1.1, 1.5, 1.1, 0)
 		-- (a leaf folded back along the hedge line: rails and bars, decorative)
 		local hx = sx * gateX
 		local z0, z1 = -WZ + 0.6, -WZ + 9.4
@@ -259,6 +264,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		end
 	end
 	Kit.bulb(b, grounds, 50, 7.2, WZ - 1.5, 18, 1.1, { size = Vector3.new(0.7, 0.9, 0.5), name = "GateLamp" })
+	OutLooks.lantern(grounds, Kit.cf(b, 50, 7.2, WZ - 1.5), 0.7, 0.9, 0.5, 0.7)
 
 	-- Driveway, forecourt, fountain, hedges, lamp posts. ----------------------------------------------
 	Kit.slab(b, grounds, -7, 7, -WZ - wallT / 2, -42, 0.2, 1.2, K.Paving, M.Concrete, nil, { Name = "Driveway" })
@@ -280,6 +286,8 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		color = Color3.fromRGB(190, 220, 255),
 		name = "FountainLight",
 	})
+	-- (OutLooks' "fountain": a course and a lip round the basin, collars, a spout and a ball)
+	OutLooks.fountain(grounds, Kit.cf(b, 0, 0.2, fz), 9, K.PaleStone)
 	for _, sx in { -1, 1 } do
 		Kit.hedge(b, grounds, sx * 8.4 - 0.8, sx * 8.4 + 0.8, -WZ + 11, -44, 3.4)
 		for _, z in { -66, -50 } do
@@ -390,6 +398,7 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		for _, sz in { -1, 1 } do
 			local x, z = sx * (WX - 3.5), sz * (WZ - 3.5)
 			Kit.column(b, grounds, x, 0, z, 15, 0.6, C.Pole, M.Metal)
+			OutLooks.mast(grounds, Kit.cf(b, x, 0, z), 15, 0.6, C.Pole) -- (a footing, a base section, bands)
 			Kit.spot(b, grounds, Vector3.new(x, 15.4, z), Vector3.new(sx * 18, 0, sz * 12 + 8), 95, 60, 1.6, {
 				head = Vector3.new(2, 1.4, 0.6),
 				color = Color3.fromRGB(255, 236, 214),
@@ -412,6 +421,8 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			1.2,
 			{ size = Vector3.new(0.8, 1.2, 0.8), name = "Lantern" }
 		)
+		-- (OutLooks' "lantern": its -Z out from the back wall)
+		OutLooks.lantern(shell, Kit.cf(b, x, FLOOR + 8.6, HZ1 + IN + 0.5, math.pi), 0.8, 1.2, 0.8, 0.5)
 	end
 
 	-- The house: foundation, floors, the portico. ------------------------------------------------------

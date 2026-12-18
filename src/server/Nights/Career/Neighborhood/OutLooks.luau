@@ -1532,4 +1532,102 @@ function OutLooks.houseFlood(parent: Instance, cf: CFrame, anchor: Vector3)
 	ball(m, CFrame.new(anchor), 0.34, GALV, M.Metal, "Box")
 end
 
+-- The estate's grounds, the apartments' and the abandoned house's (Mansion, Apartments, Abandoned) ----------
+
+-- "gatepier" too: the dressing of a pillar of the estate's wall, beside the pillar and the cap
+-- its builder lays (`cf` the ground under it; `s` its half width, `h` its height, the cap 0.5
+-- on it): a plinth, a necking under the cap, and on the cap two steps and a ball (`lantern`:
+-- one step, the gate's lantern stands there).
+function OutLooks.pillar(parent: Instance, cf: CFrame, s: number, h: number, color: Color3, lantern: boolean)
+	if not Looks.prop("gatepier") then
+		return
+	end
+	local m = piece("PillarTrim", parent)
+	local w = s * 2
+	trim(m, cf, 0, 0.4, 0, w + 0.4, 0.8, w + 0.4, dark(color, 0.08), M.Concrete, "Plinth")
+	trim(m, cf, 0, 0.86, 0, w + 0.2, 0.12, w + 0.2, color, M.Concrete, "Plinth")
+	trim(m, cf, 0, h - 0.5, 0, w + 0.14, 0.14, w + 0.14, color, M.Concrete, "Necking")
+	trim(m, cf, 0, h * 0.5, 0, w + 0.03, 0.1, w + 0.03, dark(color, 0.1), M.Concrete, "Joint")
+	trim(m, cf, 0, h + 0.58, 0, w * 0.72, 0.16, w * 0.72, color, M.Concrete, "CapStep")
+	if not lantern then
+		trim(m, cf, 0, h + 0.72, 0, w * 0.44, 0.12, w * 0.44, color, M.Concrete, "CapStep")
+		ball(m, at(cf, 0, h + 1.2, 0), w * 0.36, color, M.Concrete, "CapBall")
+	end
+end
+
+-- "fountain": the dressing of the forecourt's fountain, beside the basin, the stem and the bowl
+-- its builder lays (`cf` the paving under it; the basin `dia` across and 1.4 high, the stem a
+-- stud across to 4.8, the bowl 3 across on it to 5.1): a base course and a lip round the basin,
+-- a collar at the stem's foot and under the bowl, a lip on the bowl, and a spout and a ball
+-- over it.
+function OutLooks.fountain(parent: Instance, cf: CFrame, dia: number, color: Color3)
+	if not Looks.prop("fountain") then
+		return
+	end
+	local m = piece("FountainTrim", parent)
+	rod(m, at(cf, 0, 0.18, 0), dia + 0.5, 0.36, "y", dark(color, 0.08), M.Concrete, "Course")
+	rod(m, at(cf, 0, 1.32, 0), dia + 0.34, 0.2, "y", color, M.Concrete, "Lip")
+	rod(m, at(cf, 0, 1.0, 0), dia + 0.12, 0.1, "y", dark(color, 0.1), M.Concrete, "Joint")
+	rod(m, at(cf, 0, 1.56, 0), 1.7, 0.3, "y", color, M.Concrete, "Collar")
+	rod(m, at(cf, 0, 3.1, 0), 1.2, 0.14, "y", dark(color, 0.1), M.Concrete, "Ring")
+	rod(m, at(cf, 0, 4.55, 0), 1.9, 0.36, "y", color, M.Concrete, "Collar")
+	rod(m, at(cf, 0, 5.12, 0), 3.24, 0.12, "y", color, M.Concrete, "BowlLip")
+	rod(m, at(cf, 0, 5.4, 0), 0.5, 0.6, "y", color, M.Concrete, "Spout")
+	ball(m, at(cf, 0, 5.9, 0), 0.7, color, M.Concrete, "SpoutBall")
+end
+
+-- "lamppost" too: the fittings of a flood mast its builder lays (`cf` the ground under it, `h`
+-- high and `d` across): a footing, a bolted flange, a wider base section, a band halfway and
+-- a cap under its lamp.
+function OutLooks.mast(parent: Instance, cf: CFrame, h: number, d: number, color: Color3)
+	if not Looks.prop("lamppost") then
+		return
+	end
+	local m = piece("MastTrim", parent)
+	local deep = dark(color, 0.25)
+	rod(m, at(cf, 0, 0.15, 0), d + 1.0, 0.3, "y", C.Concrete, M.Concrete, "Footing")
+	rod(m, at(cf, 0, 0.36, 0), d + 0.56, 0.12, "y", deep, M.Metal, "Flange")
+	for i = 0, 3 do
+		local a = math.rad(45 + i * 90)
+		local r = d / 2 + 0.2
+		rod(m, at(cf, math.cos(a) * r, 0.46, math.sin(a) * r), 0.1, 0.1, "y", GALV, M.Metal, "Bolt")
+	end
+	rod(m, at(cf, 0, 1.3, 0), d + 0.3, 1.8, "y", color, M.Metal, "BaseSection")
+	rod(m, at(cf, 0, 2.26, 0), d + 0.16, 0.12, "y", deep, M.Metal, "Shoulder")
+	rod(m, at(cf, 0, h * 0.5, 0), d + 0.1, 0.1, "y", deep, M.Metal, "Band")
+	rod(m, at(cf, 0, h - 0.1, 0), d + 0.16, 0.3, "y", deep, M.Metal, "Cap")
+end
+
+-- "floodlight" too: under a ground flood's base block its builder lays (`cf` the ground under
+-- it, `w` by `d`): a concrete pad, a bolt at each corner and the conduit's elbow into the ground.
+function OutLooks.floodBase(parent: Instance, cf: CFrame, w: number, d: number, top: number)
+	if not Looks.prop("floodlight") then
+		return
+	end
+	local m = piece("FloodBaseTrim", parent)
+	trim(m, cf, 0, 0.06, 0, w + 0.6, 0.12, d + 0.6, C.Concrete, M.Concrete, "Pad")
+	for _, x in { -(w / 2 - 0.16), w / 2 - 0.16 } do
+		for _, z in { -(d / 2 - 0.16), d / 2 - 0.16 } do
+			rod(m, at(cf, x, top + 0.04, z), 0.12, 0.08, "y", GALV, M.Metal, "Bolt")
+		end
+	end
+	rod(m, at(cf, w / 2 + 0.08, top * 0.45, 0), 0.14, top * 0.9, "y", GALV, M.Metal, "Conduit")
+	trim(m, cf, 0, top * 0.5, -(d / 2 + 0.01), w * 0.5, top * 0.5, 0.02, dark(C.Lamp, 0.3), M.Metal, "Hatch")
+end
+
+-- "awning" too: the fittings of a post under an awning, round the post its builder lays (`cf`
+-- its foot, `h` high, `d` across): a base plate, a collar, and a capital under the slab.
+function OutLooks.postTrim(parent: Instance, cf: CFrame, h: number, d: number, color: Color3)
+	if not Looks.prop("awning") then
+		return
+	end
+	local m = piece("PostTrim", parent)
+	local deep = dark(color, 0.3)
+	trim(m, cf, 0, 0.05, 0, d + 0.7, 0.1, d + 0.7, deep, M.Metal, "BasePlate")
+	rod(m, at(cf, 0, 0.3, 0), d + 0.22, 0.4, "y", color, M.Metal, "Collar")
+	rod(m, at(cf, 0, h * 0.5, 0), d + 0.08, 0.08, "y", deep, M.Metal, "Band")
+	rod(m, at(cf, 0, h - 0.2, 0), d + 0.2, 0.4, "y", color, M.Metal, "Capital")
+	trim(m, cf, 0, h - 0.04, 0, d + 0.6, 0.08, d + 0.6, deep, M.Metal, "Capital")
+end
+
 return OutLooks

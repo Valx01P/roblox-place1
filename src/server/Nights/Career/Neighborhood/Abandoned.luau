@@ -28,6 +28,7 @@ local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
+local OutLooks = require(script.Parent.OutLooks)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
 local Abandoned = {}
@@ -813,6 +814,17 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			{
 				Name = "Mailbox",
 			}
+		)
+		-- (OutLooks' "mailbox": a rounded top, a door, a plate, a brace, in rust: into the same Model)
+		OutLooks.mailbox(
+			mail,
+			cf * CFrame.new(0, 4.4, 0),
+			1.1,
+			1.1,
+			1.9,
+			Color3.fromRGB(70, 60, 54),
+			cf * Vector3.new(0, 2.9, -0.16),
+			{ material = M.CorrodedMetal, wood = OLD_WOOD }
 		)
 		Parts.breakable(mail, "Mailbox")
 	end
