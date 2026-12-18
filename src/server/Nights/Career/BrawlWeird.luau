@@ -1835,7 +1835,12 @@ function step(dt: number)
 			if (p - was).Magnitude > LEAP then
 				was = p
 			end
-			if beamGap(row, id, k.base, t0, t1, was - k.at, p - k.at) <= row.Touch and not walled(k.at, p) then
+			-- (Shared's CUBE_BEAMS_PIERCE, the row's Pierce: a beam burns through a wall as it's drawn
+			-- through one. Without it a wall between the cube and them shields them.)
+			if
+				beamGap(row, id, k.base, t0, t1, was - k.at, p - k.at) <= row.Touch
+				and (row.Pierce or not walled(k.at, p))
+			then
 				zapped[r.who] = now
 				used("cube beams on someone")
 				Clones.run(k, Br.hit, k.by, r.who, row.Id)
@@ -2705,7 +2710,9 @@ local function debugCube(player: Player, words: { string }): any
 							name,
 							gap,
 							(r.root.Position - k.at).Magnitude,
-							if walled(k.at, r.root.Position) then ", a wall between" else ""
+							if walled(k.at, r.root.Position)
+								then (if row.Pierce then ", a wall between: burned through" else ", a wall between")
+								else ""
 						)
 					)
 				end

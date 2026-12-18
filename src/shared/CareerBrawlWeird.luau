@@ -501,8 +501,9 @@ local ROWS: { any } = {
 	-- the first rival its line passes within Near studs of however far off they are, else Short
 	-- studs short of the first thing solid on that line however far off it is, or Out studs out in
 	-- open sky. At rest it shines a beam Reach studs long out of each of its six faces (level, the
-	-- front one on down the aim; they are drawn through walls, and a wall between a cube and a rival
-	-- shields them). A rival whose middle a beam comes within Touch studs of takes Hit.BrawlCube,
+	-- front one on down the aim; they are drawn through walls, and burn through them too:
+	-- CUBE_BEAMS_PIERCE below; without it a wall between a cube and a rival shields them). A rival
+	-- whose middle a beam comes within Touch studs of takes Hit.BrawlCube,
 	-- once every Tick seconds however many beams and cubes are on them: still beams and spinning
 	-- ones alike. The second input (Pop below, the popper's) sets off every cube of the fighter's
 	-- that is waiting, while the gun is in hand: it spins (`cubeTurn` below, the one sum the server
@@ -898,6 +899,22 @@ if BRAWL_CUBES_MINUTE then
 	for _, row in ROWS do
 		for k, v in CUBES[row.Id] or {} do
 			row[k] = v
+		end
+	end
+end
+
+-- CUBE_BEAMS_PIERCE: a cube's beam burns whoever it is drawn across, a wall between or not. The
+-- owner, 2026-12-18: "also for the cube gun, my friend said when he was going thru the lasers it
+-- made, he wasn't getting hurt". The beams were always drawn through walls (Reach studs out of
+-- every face, through whatever stands there), and a wall anywhere between the cube and a rival
+-- shielded them: in a town most of a beam's length lies past the first house, so most of what was
+-- seen burned nobody. On: the row's Pierce, and server Career/BrawlWeird asks for no wall. Off:
+-- shielded by a wall, as it was.
+local CUBE_BEAMS_PIERCE = true
+if CUBE_BEAMS_PIERCE then
+	for _, row in ROWS do
+		if row.Id == "BrawlCube" then
+			row.Pierce = true
 		end
 	end
 end
