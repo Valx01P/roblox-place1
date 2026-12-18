@@ -1630,4 +1630,101 @@ function OutLooks.postTrim(parent: Instance, cf: CFrame, h: number, d: number, c
 	trim(m, cf, 0, h - 0.04, 0, d + 0.6, 0.08, d + 0.6, deep, M.Metal, "Capital")
 end
 
+-- The street's and the park's (Neighborhood/init) ----------------------------------------------------------------
+
+-- "streetlight": a street light, round the pole, the arm, the head and the lens its builder
+-- has laid into `m` (the Model a car takes down whole: its fittings go with it). `ground`: the
+-- shoulder under the pole; `h` its height; `toRoad` the way its arm reaches (flat), `reach` how
+-- far; `head`: the frame its head hangs in (the builder's: the arm's tip, looking along the
+-- arm). A footing, a flange, a wider base section with its handhole, a band halfway, a collar
+-- and a ball where the arm leaves, a brace under the arm, and on the head a neck, a crown and a
+-- bezel down each side of the lens.
+function OutLooks.streetLight(
+	m: Model,
+	ground: Vector3,
+	h: number,
+	toRoad: Vector3,
+	reach: number,
+	head: CFrame
+): boolean
+	if not Looks.prop("streetlight") then
+		return false
+	end
+	m:SetAttribute("PropLook", "build")
+	local f = CFrame.lookAt(ground, ground + toRoad)
+	local deep = dark(C.Pole, 0.25)
+	rod(m, at(f, 0, 0.15, 0), 1.8, 0.3, "y", C.Concrete, M.Concrete, "Footing")
+	rod(m, at(f, 0, 0.36, 0), 1.24, 0.12, "y", deep, M.Metal, "Flange")
+	rod(m, at(f, 0, 1.27, 0), 1.02, 1.7, "y", C.Pole, M.Metal, "BaseSection")
+	rod(m, at(f, 0, 2.18, 0), 0.88, 0.12, "y", deep, M.Metal, "Shoulder")
+	trim(m, f, 0, 1.3, 0.505, 0.38, 0.7, 0.03, deep, M.Metal, "Handhole")
+	rod(m, at(f, 0, h * 0.5, 0), 0.82, 0.1, "y", deep, M.Metal, "Band")
+	rod(m, at(f, 0, h + 0.1, 0), 0.92, 0.5, "y", deep, M.Metal, "Collar")
+	ball(m, at(f, 0, h + 0.42, 0), 0.76, C.Pole, M.Metal, "Finial")
+	pipe(
+		m,
+		f * Vector3.new(0, h - 2.2, -0.34),
+		f * Vector3.new(0, h + 0.16, -reach * 0.56),
+		0.16,
+		C.Pole,
+		M.Metal,
+		"Brace"
+	)
+	-- the head (1.6 across, 0.6 high and 3 along the arm, 0.8 out past its tip; the lens under it)
+	trim(m, head, 0, 0.0, 0.95, 0.5, 0.44, 0.6, C.Lamp, M.Metal, "Neck")
+	trim(m, head, 0, 0.27, -0.8, 1.3, 0.14, 2.5, C.Lamp, M.Metal, "Crown")
+	rod(m, at(head, 0.3, 0.42, -0.2), 0.2, 0.16, "y", Color3.fromRGB(96, 108, 124), SMOOTH, "Photocell")
+	for _, x in { -0.66, 0.66 } do
+		trim(m, head, x, -0.44, -0.8, 0.08, 0.12, 2.36, deep, M.Metal, "Bezel")
+	end
+	return true
+end
+
+-- "streetlight" too: a street-name sign's fittings, into its Model (a car knocks it down):
+-- `ground` under its post (9.2 above the ground, 0.3 across), `blades`: each blade's own frame.
+-- A footing, a cap, and a clamp on the post over and under each blade, gripping its edge (none
+-- across its face: the name is read there, and the post already hides a letter's width of it).
+function OutLooks.streetSign(m: Model, ground: Vector3, top: number, blades: { CFrame })
+	if not Looks.prop("streetlight") then
+		return
+	end
+	m:SetAttribute("PropLook", "build")
+	local f = CFrame.new(ground)
+	rod(m, at(f, 0, 0.1, 0), 0.9, 0.2, "y", C.Concrete, M.Concrete, "Footing")
+	rod(m, at(f, 0, 0.3, 0), 0.5, 0.24, "y", GALV, M.Metal, "Sleeve")
+	ball(m, at(f, 0, top + 0.04, 0), 0.4, GALV, M.Metal, "Cap")
+	for _, cf in blades do
+		for _, y in { -0.5, 0.5 } do
+			rod(m, at(cf, 0, y, 0), 0.46, 0.1, "y", GALV, M.Metal, "Clamp")
+			trim(m, cf, 0, y * 0.94, 0, 0.7, 0.06, 0.2, GALV, M.Metal, "Saddle")
+		end
+	end
+end
+
+-- "streetlight" too: a park lamp's fittings, into its Model (a car takes it down): `ground`
+-- under its post; the post 11 high, the lantern's glass 0.95 square and 1.3 high over it, its
+-- roof on that. A flared foot and a ring on the base, a ring up the post, a seat under the
+-- glass on four scrolls, a bar up each corner of the glass and a second step on the roof.
+function OutLooks.parkLamp(m: Model, ground: Vector3)
+	if not Looks.prop("streetlight") then
+		return
+	end
+	m:SetAttribute("PropLook", "build")
+	local f = CFrame.new(ground)
+	rod(m, at(f, 0, 0.1, 0), 1.5, 0.2, "y", C.Iron, M.Metal, "Foot")
+	rod(m, at(f, 0, 0.3, 0), 1.16, 0.2, "y", C.Iron, M.Metal, "Foot")
+	rod(m, at(f, 0, 1.24, 0), 1.04, 0.12, "y", C.Iron, M.Metal, "Ring")
+	rod(m, at(f, 0, 1.5, 0), 0.6, 0.4, "y", C.Iron, M.Metal, "Taper")
+	rod(m, at(f, 0, 6, 0), 0.56, 0.14, "y", C.Iron, M.Metal, "Ring")
+	rod(m, at(f, 0, 10.5, 0), 0.6, 0.14, "y", C.Iron, M.Metal, "Ring")
+	trim(m, f, 0, 10.95, 0, 1.2, 0.1, 1.2, C.Iron, M.Metal, "Seat")
+	for i = 0, 3 do
+		local c = f * CFrame.Angles(0, i * math.rad(90), 0)
+		pipe(m, c * Vector3.new(0, 10.4, -0.2), c * Vector3.new(0, 10.92, -0.52), 0.07, C.Iron, M.Metal, "Scroll")
+		local k = c * CFrame.Angles(0, math.rad(45), 0)
+		trim(m, k, 0, 11.65, -0.672, 0.06, 1.3, 0.06, C.Iron, M.Metal, "Bar")
+	end
+	trim(m, f, 0, 12.72, 0, 1.0, 0.14, 1.0, C.Iron, M.Metal, "RoofStep")
+end
+
 return OutLooks

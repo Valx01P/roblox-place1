@@ -600,6 +600,7 @@ local function streetLight(town: Town, parent: Instance, l: Layout.Lamp)
 	-- Down onto the road: one wide sodium cone (no shadows: it's outside). The neon lens is the
 	-- glow you see from down the street. (Every one lit: the user wants the town well lit.)
 	Parts.spotLight(head, Enum.NormalId.Bottom, spec.range, spec.angle, spec.brightness, C.Sodium, false)
+	OutLooks.streetLight(m, W(p.X, town.G, p.Y), h, Vector3.new(toRoad.X, 0, toRoad.Y), reach, look) -- (its footing, base and head: OutLooks' "streetlight")
 	Parts.breakable(m, "Lamp") -- (a car takes it down, and its light with it: Career/Ram)
 end
 
@@ -627,6 +628,7 @@ local function sign(town: Town, parent: Instance, s: { [string]: any })
 	local p: Vector2 = s.p
 	local m = Parts.model("StreetSign", parent)
 	Parts.post(m, W(p.X, G - 0.4, p.Y), 9.6, 0.3, C.Steel, M.Metal)
+	local brackets: { CFrame } = {} -- (OutLooks' "streetlight": where each blade meets the post)
 	for i, text in s.names do
 		local blade = part(
 			m,
@@ -637,7 +639,9 @@ local function sign(town: Town, parent: Instance, s: { [string]: any })
 			{ Name = "Blade" }
 		)
 		signBlades(blade, text, Color3.fromRGB(226, 230, 224))
+		table.insert(brackets, blade.CFrame) -- (OutLooks' "streetlight")
 	end
+	OutLooks.streetSign(m, W(p.X, G, p.Y), 9.2, brackets) -- (a footing, a cap, a clamp over and under each blade: OutLooks' "streetlight")
 	Parts.breakable(m, "Sign")
 end
 
@@ -1786,6 +1790,7 @@ local function parkLamp(town: Town, parent: Instance, p: Vector2)
 	CollectionService:AddTag(head, "CareerStreetLight")
 	table.insert(town.streetLights, head)
 	Parts.spotLight(head, Enum.NormalId.Bottom, PARK_LAMP.range, PARK_LAMP.angle, PARK_LAMP.brightness, C.Bulb, false)
+	OutLooks.parkLamp(m, W(p.X, G, p.Y)) -- (its foot, rings, scrolls and lantern bars: OutLooks' "streetlight")
 	Parts.breakable(m, "Lamp")
 end
 

@@ -109,7 +109,10 @@ end
 --       spout), its wall's pillars are "gatepier", its lanterns "lantern", its flood masts'
 --       feet "lamppost"; the apartments' entrance posts are "awning", their dumpster
 --       "lotdumpster", their ground floods' pads "floodlight"; the abandoned house's mailbox
---       is "mailbox"
+--       is "mailbox";
+--       the street's: "streetlight" (a street light's footing, base section, collar, brace
+--       and head; a street-name sign's footing, cap and clamps; a park lamp's foot, rings,
+--       scrolls and lantern bars; kept old, bare poles)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the
