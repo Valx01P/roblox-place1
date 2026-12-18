@@ -20,6 +20,7 @@ local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
 local ShopLooks = require(script.Parent.ShopLooks)
+local OutLooks = require(script.Parent.OutLooks)
 
 local JewelryStore = {}
 
@@ -331,7 +332,10 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	do
 		Kit.dbox(b, shell, r[1], r[2], roofY, roofY + 2.2, r[3], r[4], STONE, M.Limestone)
 	end
-	Kit.dbox(b, shell, -6, 0, roofY, roofY + 3, 15, 20, Color3.fromRGB(150, 152, 150), M.Metal) -- an AC unit
+	-- (OutLooks, 2026-12-18: a condenser on its rails. Kept old, the plain box.)
+	if not OutLooks.condenser(shell, Kit.cf(b, -3, roofY, 17.5), 6, 5, 2.76) then
+		Kit.dbox(b, shell, -6, 0, roofY, roofY + 3, 15, 20, Color3.fromRGB(150, 152, 150), M.Metal) -- an AC unit
+	end
 	local canopyY = FLOOR + 10.6
 	Kit.box(
 		b,
@@ -378,6 +382,28 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		}
 	)
 	Kit.dbox(b, shell, BX0 - IN, BX1 + IN, canopyY + 0.55, canopyY + 0.7, BZ0 - 1.05, BZ0 - 0.95, GOLD, M.Metal)
+	-- (OutLooks: the canopy's edge, ribs, tie rods and downpipe; the sign's frame, and what the
+	-- shop sells on it as plain shapes.)
+	OutLooks.awning(shell, Kit.cf(b, (BX0 + BX1) / 2, canopyY, BZ0 - IN), BX1 - BX0 + 1.2, 4.1, 0.5, {
+		color = Color3.fromRGB(30, 30, 32),
+		accent = GOLD,
+		rise = 1.6,
+		back = 0.6,
+		clear = { -10, 10 },
+		drop = canopyY - 0.5,
+	})
+	OutLooks.shopSign(
+		shell,
+		Kit.cf(b, 0, canopyY + 1.75, BZ0 - 1.3),
+		18,
+		1.7,
+		0.3,
+		{ "ring", "gem", "ring", "gem", "ring" },
+		Color3.fromRGB(246, 236, 214),
+		Color3.fromRGB(26, 22, 18),
+		GOLD,
+		true
+	)
 	for _, x in { -12, 12 } do
 		Kit.spot(b, shell, Vector3.new(x, canopyY - 0.1, BZ0 - 2.4), Vector3.new(x, 0, BZ0 - 4), 22, 120, 1.2, {
 			head = Vector3.new(1.0, 1.0, 0.2),
@@ -619,19 +645,10 @@ function JewelryStore.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.wallPack(b, shell, Vector3.new(BX0 - IN - 0.4, FLOOR + 9, 8), Vector3.new(-1, 0, 0), 30, 1.3)
 	Kit.wallPack(b, shell, Vector3.new(BX1 + IN + 0.4, FLOOR + 9, 8), Vector3.new(1, 0, 0), 30, 1.3)
 	Kit.wallPack(b, shell, Vector3.new(-12, FLOOR + 8.6, BZ1 + IN + 0.4), Vector3.new(0, 0, 1), 26, 1.3)
-	Kit.box(
-		b,
-		grounds,
-		2,
-		8,
-		0.2,
-		4.4,
-		BZ1 + IN + 0.2,
-		BZ1 + IN + 2.6,
-		Color3.fromRGB(46, 84, 62),
-		M.Metal,
-		{ Name = "Dumpster" }
-	)
+	local green = Color3.fromRGB(46, 84, 62)
+	if not OutLooks.dumpster(grounds, Kit.cf(b, 5, 0.2, BZ1 + IN + 1.4), 6, 2.4, 4.2, green, true) then
+		Kit.box(b, grounds, 2, 8, 0.2, 4.4, BZ1 + IN + 0.2, BZ1 + IN + 2.6, green, M.Metal, { Name = "Dumpster" })
+	end
 
 	-- Cameras: the showroom from both front corners, the stock room, the office, the lot.
 	Kit.camera(b, Vector3.new(BX0 + 1.6, FLOOR + 11.6, BZ0 + 1.6), Vector3.new(6, FLOOR, 8), Vector3.new(1, 0, 0))

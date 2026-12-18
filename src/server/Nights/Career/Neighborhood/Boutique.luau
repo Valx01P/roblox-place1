@@ -25,6 +25,7 @@ local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
 local ShopLooks = require(script.Parent.ShopLooks)
+local OutLooks = require(script.Parent.OutLooks)
 
 local Boutique = {}
 
@@ -348,13 +349,16 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	for _, sx in { -1, 1 } do
 		Kit.hedge(b, grounds, sx * (BX1 + 4.4), sx * (BX1 + 6), BZ0 - 6, BZ0 + 10, 2.4)
 		local px = sx * (BX1 - 1.4)
-		Kit.box(b, grounds, px - 0.8, px + 0.8, 0.5, 1.9, BZ0 - 2.4, BZ0 - 0.8, LACQUER, M.SmoothPlastic, {
-			Name = "Planter",
-		})
-		Parts.part(grounds, Vector3.new(1.6, 1.6, 1.6), Kit.cf(b, px, 2.6, BZ0 - 1.6), K.Hedge, M.Grass, {
-			Name = "Topiary",
-			Shape = Enum.PartType.Ball,
-		})
+		-- (OutLooks, 2026-12-18: a panelled planter with a two-tier ball. Kept old, a box and a ball.)
+		if not OutLooks.planter(grounds, Kit.cf(b, px, 0.5, BZ0 - 1.6), 1.6, 1.4, 1.6, LACQUER, K.Hedge) then
+			Kit.box(b, grounds, px - 0.8, px + 0.8, 0.5, 1.9, BZ0 - 2.4, BZ0 - 0.8, LACQUER, M.SmoothPlastic, {
+				Name = "Planter",
+			})
+			Parts.part(grounds, Vector3.new(1.6, 1.6, 1.6), Kit.cf(b, px, 2.6, BZ0 - 1.6), K.Hedge, M.Grass, {
+				Name = "Topiary",
+				Shape = Enum.PartType.Ball,
+			})
+		end
 	end
 
 	-- Floor: pale oak on the shop floor, sealed concrete behind. ------------------------------------
@@ -460,7 +464,10 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	do
 		Kit.dbox(b, shell, r[1], r[2], roofY, roofY + 2.2, r[3], r[4], RENDER, M.Concrete)
 	end
-	Kit.dbox(b, shell, 4, 10, roofY, roofY + 3, 16, 21, Color3.fromRGB(150, 152, 150), M.Metal) -- an AC unit
+	-- (OutLooks: a condenser on its rails. Kept old, the plain box.)
+	if not OutLooks.condenser(shell, Kit.cf(b, 7, roofY, 18.5), 6, 5, 2.76) then
+		Kit.dbox(b, shell, 4, 10, roofY, roofY + 3, 16, 21, Color3.fromRGB(150, 152, 150), M.Metal) -- an AC unit
+	end
 	local canopyY = FLOOR + 10.6
 	Kit.box(b, shell, BX0 - 0.6, BX1 + 0.6, canopyY, canopyY + 0.5, BZ0 - 4.5, BZ0 - IN, LACQUER, M.Fabric, {
 		Name = "Canopy",
@@ -470,6 +477,27 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- A plain brass plate over the door (no lettering) and a brass edge along the canopy.
 	Kit.dbox(b, shell, -7, 7, canopyY + 1.0, canopyY + 2.4, BZ0 - 1.12, BZ0 - 1.0, BRASS, M.Metal)
 	Kit.dbox(b, shell, BX0 - 0.6, BX1 + 0.6, canopyY + 0.5, canopyY + 0.62, BZ0 - 4.6, BZ0 - 4.4, BRASS, M.Metal)
+	-- (OutLooks: the cloth canopy's valance, ribs and tie rods; the plate's frame, and what the
+	-- shop sells on it as plain shapes.)
+	OutLooks.awning(
+		shell,
+		Kit.cf(b, (BX0 + BX1) / 2, canopyY, BZ0 - IN),
+		BX1 - BX0 + 1.2,
+		4.1,
+		0.5,
+		{ color = LACQUER, valance = LACQUER, accent = BRASS, rise = 1.6, back = 0.6, clear = { -8, 8 } }
+	)
+	OutLooks.shopSign(
+		shell,
+		Kit.cf(b, 0, canopyY + 1.7, BZ0 - 1.12),
+		14,
+		1.4,
+		0.12,
+		{ "hanger", "bag", "hanger" },
+		LACQUER,
+		BRASS,
+		Color3.fromRGB(120, 98, 56)
+	)
 	for _, x in { -12, 12 } do
 		Kit.spot(b, shell, Vector3.new(x, canopyY - 0.1, BZ0 - 2.4), Vector3.new(x, 0, BZ0 - 4), 22, 120, 1.2, {
 			head = Vector3.new(1.0, 1.0, 0.2),
@@ -800,19 +828,10 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.wallPack(b, shell, Vector3.new(BX0 - IN - 0.4, FLOOR + 9, 8), Vector3.new(-1, 0, 0), 30, 1.3)
 	Kit.wallPack(b, shell, Vector3.new(BX1 + IN + 0.4, FLOOR + 9, 8), Vector3.new(1, 0, 0), 30, 1.3)
 	Kit.wallPack(b, shell, Vector3.new(-14, FLOOR + 8.6, BZ1 + IN + 0.4), Vector3.new(0, 0, 1), 26, 1.3)
-	Kit.box(
-		b,
-		grounds,
-		2,
-		8,
-		0.2,
-		4.4,
-		BZ1 + IN + 0.2,
-		BZ1 + IN + 2.6,
-		Color3.fromRGB(46, 84, 62),
-		M.Metal,
-		{ Name = "Dumpster" }
-	)
+	local green = Color3.fromRGB(46, 84, 62)
+	if not OutLooks.dumpster(grounds, Kit.cf(b, 5, 0.2, BZ1 + IN + 1.4), 6, 2.4, 4.2, green, true) then
+		Kit.box(b, grounds, 2, 8, 0.2, 4.4, BZ1 + IN + 0.2, BZ1 + IN + 2.6, green, M.Metal, { Name = "Dumpster" })
+	end
 
 	-- Cameras: the floor from both front corners, the stock room, the lot.
 	Kit.camera(b, Vector3.new(BX0 + 1.6, FLOOR + 11.6, BZ0 + 1.6), Vector3.new(6, FLOOR, 8), Vector3.new(1, 0, 0))

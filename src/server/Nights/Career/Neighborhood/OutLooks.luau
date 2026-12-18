@@ -250,12 +250,20 @@ function OutLooks.lampHead(parent: Instance, cf: CFrame, size: Vector3): Model?
 	return m
 end
 
--- "lotdumpster": a lidded dumpster on a lot, `w` across by `d` and `h` high, its front -Z; `cf`
--- under its middle. The body is the old box (which collides). On it: a band round the rim, two
+-- "lotdumpster": a lidded dumpster on a lot, `w` across by `d` and `h` high; `cf` under its
+-- middle, its front -Z (`back`: +Z, one that stands with its back to a wall behind `cf`). The body is the old box (which collides). On it: a band round the rim, two
 -- crowned plastic lids with ribs and a grip each on a hinge bar along the back, ribs up the
 -- front and the back, guards up the corners, a fork pocket down each side, skids, a drain plug
 -- and a blank plate.
-function OutLooks.dumpster(parent: Instance, cf: CFrame, w: number, d: number, h: number, color: Color3): boolean
+function OutLooks.dumpster(
+	parent: Instance,
+	at0: CFrame,
+	w: number,
+	d: number,
+	h: number,
+	color: Color3,
+	back: boolean?
+): boolean
 	if not Looks.prop("lotdumpster") then
 		return false
 	end
@@ -263,7 +271,9 @@ function OutLooks.dumpster(parent: Instance, cf: CFrame, w: number, d: number, h
 	local shade = dark(color, 0.3)
 	local lid = Color3.fromRGB(44, 46, 50)
 	local hx, hz = w / 2, d / 2
-	m.PrimaryPart = solid(m, cf, 0, h / 2, 0, w, h, d, color, M.Metal, "Dumpster")
+	-- (the body as the old box lay, whichever way the lids open)
+	m.PrimaryPart = solid(m, at0, 0, h / 2, 0, w, h, d, color, M.Metal, "Dumpster")
+	local cf = if back then at0 * CFrame.Angles(0, math.pi, 0) else at0
 	for _, z in { -(hz + 0.04), hz + 0.04 } do
 		trim(m, cf, 0, h - 0.14, z, w + 0.16, 0.28, 0.08, shade, M.Metal, "Rim")
 		for _, x in { -w / 3, 0, w / 3 } do
@@ -322,12 +332,15 @@ function OutLooks.bollard(parent: Instance, cf: CFrame, h: number, d: number, co
 	return true
 end
 
--- "awning": a flat metal awning's fittings, round the slab the builder lays: `cf` is the middle
+-- "awning": a flat awning's fittings, round the slab the builder lays: `cf` is the middle
 -- of its back edge on the wall, on its underside, its front -Z; `w` across, `d` out, `t` thick.
 -- A channel round its three free edges with a line of `accent` on it, ribs across its soffit,
--- tie rods from its front up to plates on the wall (`rise` above it; 0: none), and (`drop`: how
--- far down the ground is; nil: none) a downpipe at its right end with its straps and its shoe.
--- All of it a detail, piece by piece (an awning runs the width of a building).
+-- tie rods from its front up to plates on the wall (`rise` above it; 0: none. `back`: how far
+-- in front of the wall the plates are, on a fascia that deep; `clear`: no rod between these two
+-- x, where a sign hangs), and (`drop`: how far down the ground is; nil: none) a downpipe at its
+-- right end with its straps and its shoe. A cloth one (`valance`: its colour) has no channel:
+-- a valance hangs along its front, scalloped. All of it a detail, piece by piece (an awning
+-- runs the width of a building).
 function OutLooks.awning(parent: Instance, cf: CFrame, w: number, d: number, t: number, o: { [string]: any }): boolean
 	if not Looks.prop("awning") then
 		return false
@@ -335,12 +348,28 @@ function OutLooks.awning(parent: Instance, cf: CFrame, w: number, d: number, t: 
 	local m = piece("AwningTrim", parent)
 	local color: Color3 = o.color or STEEL
 	local edge = dark(color, 0.35)
-	trim(m, cf, 0, t / 2 - 0.06, -(d + 0.06), w + 0.24, t + 0.3, 0.12, edge, M.Metal, "Channel")
-	if o.accent then
-		trim(m, cf, 0, t / 2 - 0.06, -(d + 0.125), w + 0.26, 0.12, 0.02, o.accent, SMOOTH, "Line")
-	end
-	for _, x in { -(w / 2 + 0.06), w / 2 + 0.06 } do
-		trim(m, cf, x, t / 2 - 0.06, -d / 2, 0.12, t + 0.3, d, edge, M.Metal, "Channel")
+	if o.valance then
+		local cloth: Color3 = o.valance
+		trim(m, cf, 0, -0.2, -(d + 0.03), w, 0.5, 0.06, cloth, M.Fabric, "Valance")
+		local n = math.max(2, math.floor(w / 2.4 + 0.5))
+		for i = 1, n do
+			local x = -w / 2 + (i - 0.5) * w / n
+			rod(m, at(cf, x, -0.45, -(d + 0.03)), w / n * 0.92, 0.06, "z", cloth, M.Fabric, "Scallop")
+		end
+		if o.accent then
+			trim(m, cf, 0, 0.02, -(d + 0.065), w, 0.07, 0.012, o.accent, M.Metal, "Piping")
+		end
+		for _, x in { -(w / 2 + 0.03), w / 2 + 0.03 } do
+			trim(m, cf, x, -0.2, -d / 2, 0.06, 0.5, d, cloth, M.Fabric, "Valance")
+		end
+	else
+		trim(m, cf, 0, t / 2 - 0.06, -(d + 0.06), w + 0.24, t + 0.3, 0.12, edge, M.Metal, "Channel")
+		if o.accent then
+			trim(m, cf, 0, t / 2 - 0.06, -(d + 0.125), w + 0.26, 0.12, 0.02, o.accent, SMOOTH, "Line")
+		end
+		for _, x in { -(w / 2 + 0.06), w / 2 + 0.06 } do
+			trim(m, cf, x, t / 2 - 0.06, -d / 2, 0.12, t + 0.3, d, edge, M.Metal, "Channel")
+		end
 	end
 	local ribs = math.max(2, math.floor(w / 3.2 + 0.5))
 	for i = 1, ribs - 1 do
@@ -348,19 +377,24 @@ function OutLooks.awning(parent: Instance, cf: CFrame, w: number, d: number, t: 
 	end
 	local rise: number = o.rise or 2.2
 	if rise > 0 then
+		local back: number = o.back or 0
+		local clear: { number }? = o.clear
 		local rods = math.max(2, math.floor(w / 7 + 0.5))
 		for i = 0, rods - 1 do
 			local x = -w / 2 + (i + 0.5) * w / rods
+			if clear and x > clear[1] and x < clear[2] then
+				continue
+			end
 			pipe(
 				m,
 				cf * Vector3.new(x, t, -(d - 0.35)),
-				cf * Vector3.new(x, t + rise, -0.03),
+				cf * Vector3.new(x, t + rise, -(back + 0.03)),
 				0.1,
 				GALV,
 				M.Metal,
 				"TieRod"
 			)
-			trim(m, cf, x, t + rise, -0.03, 0.4, 0.4, 0.06, GALV, M.Metal, "WallPlate")
+			trim(m, cf, x, t + rise, -(back + 0.03), 0.4, 0.4, 0.06, GALV, M.Metal, "WallPlate")
 			trim(m, cf, x, t + 0.05, -(d - 0.35), 0.3, 0.1, 0.3, GALV, M.Metal, "Lug")
 		end
 	end
@@ -387,8 +421,9 @@ end
 
 -- "rooftop": a condenser on a flat roof, `cf` under its middle on the roof, its fan up: two
 -- rails, the cabinet with a louvred coil down two sides, a round fan guard over a hub and its
--- blades, a disconnect box with its whip, and two lines run to a boot in the roof. A new piece
--- (the roof was bare): none of it collides.
+-- blades, a disconnect box with its whip, and two lines run to a boot in the roof. On a roof
+-- that was bare, or where a plain box of a unit stood (which didn't collide either): none of
+-- it collides.
 function OutLooks.condenser(parent: Instance, cf: CFrame, w: number, d: number, h: number): boolean
 	if not Looks.prop("rooftop") then
 		return false
@@ -493,6 +528,159 @@ function OutLooks.meter(parent: Instance, cf: CFrame, up: number, down: number):
 	trim(m, cf, 1.36, -0.05, -0.27, 0.06, 0.2, 0.04, STEEL, M.Metal, "Hasp")
 	rod(m, at(cf, 0.5, -0.2, -0.1), 0.12, 0.3, "x", GALV, M.Metal, "Nipple")
 	rod(m, at(cf, -0.3, -0.65 - down / 2, -0.06), 0.06, down, "y", Color3.fromRGB(150, 104, 66), M.Metal, "Ground")
+	return true
+end
+
+-- A shop's front (Neighborhood/TechShop, JewelryStore, Boutique) ---------------------------------------------
+
+-- What a shop sells, as a plain shape `k` times life size in one colour, no letters: `c` its
+-- middle on the sign's face, the face -Z. Kinds: "phone", "laptop", "screen", "ring", "gem",
+-- "hanger", "bag". `ground`: the sign's own colour, for what's cut out of a shape. `lit`: the
+-- shape glows (a lit sign's: Neon, and named "LightBox" as the box behind it is, so Career/Brawl's
+-- daylight puts it out with the box).
+local function glyph(m: Model, c: CFrame, kind: string, k: number, ink: Color3, ground: Color3, lit: boolean?)
+	local z, z2 = -0.012, -0.03
+	local function look(color: Color3?): (Color3, Enum.Material, string)
+		if lit and color == nil then
+			return ink, M.Neon, "LightBox"
+		end
+		return color or ink, SMOOTH, "Sign"
+	end
+	local function bar(x: number, y: number, sx: number, sy: number, color: Color3?, turn: number?, zz: number?)
+		local cf = at(c, x * k, y * k, zz or z)
+		if turn then
+			cf *= CFrame.Angles(0, 0, math.rad(turn))
+		end
+		local col, mat, name = look(color)
+		deco(m, Vector3.new(sx * k, sy * k, 0.024), cf, col, mat, { Name = name })
+	end
+	local function disc(x: number, y: number, dia: number, color: Color3?, zz: number?)
+		local col, mat, name = look(color)
+		rod(m, at(c, x * k, y * k, zz or z), dia * k, 0.024, "z", col, mat, name)
+	end
+	if kind == "phone" then
+		bar(0, 0, 0.5, 0.92)
+		bar(0, 0.05, 0.4, 0.66, ground, nil, z2)
+		disc(0, -0.37, 0.08, ground, z2)
+	elseif kind == "laptop" then
+		bar(0, 0.1, 0.96, 0.62)
+		bar(0, 0.1, 0.84, 0.5, ground, nil, z2)
+		bar(0, -0.28, 1.26, 0.1)
+	elseif kind == "screen" then
+		bar(0, 0.1, 1.2, 0.7)
+		bar(0, 0.1, 1.08, 0.58, ground, nil, z2)
+		bar(0, -0.31, 0.12, 0.14)
+		bar(0, -0.4, 0.5, 0.06)
+	elseif kind == "ring" then
+		disc(0, -0.1, 0.7)
+		disc(0, -0.1, 0.5, ground, z2)
+		bar(0, 0.33, 0.24, 0.24, nil, 45)
+	elseif kind == "gem" then
+		-- (a cut stone from the side: the table and its crown, a girdle, and the pavilion down
+		-- to its point as three bars each side, stepped in)
+		bar(0, 0.3, 0.5, 0.1)
+		bar(0, 0.2, 0.74, 0.12)
+		bar(0, 0.08, 0.96, 0.14)
+		for i = 1, 4 do
+			bar(0, 0.08 - i * 0.12, 0.96 - i * 0.22, 0.13)
+		end
+		bar(0, 0.08, 0.6, 0.03, ground, nil, z2)
+	elseif kind == "hanger" then
+		disc(0, 0.34, 0.2)
+		disc(0, 0.34, 0.11, ground, z2)
+		bar(0, 0.2, 0.06, 0.14)
+		for _, s in { -1, 1 } do
+			bar(s * 0.3, 0.02, 0.66, 0.07, nil, -s * 22)
+		end
+		bar(0, -0.12, 1.2, 0.07)
+	else
+		disc(0, 0.24, 0.5)
+		disc(0, 0.24, 0.36, ground, z2)
+		bar(0, -0.1, 0.8, 0.62, nil, nil, z2 - 0.006)
+		bar(0, 0.12, 0.16, 0.08, ground, nil, z2 - 0.014)
+	end
+end
+
+-- "shopsign": the fittings of the sign over a shop's door, round the box or the plate the
+-- builder lays (a lit box, or the boutique's brass plate: no lettering on either). `cf` the
+-- middle of its face, the face -Z; `w` by `h`, `t` thick. A frame round it, a standoff behind
+-- each end (not a thin plate's, which lies on its wall), and along its face what the shop sells as plain shapes (`kinds`, as `glyph`), in
+-- `ink` on `ground`. `lit` (a lit box): a dark face of `ground` stands on the box, a lit border
+-- of the box left round it, and the shapes glow in `ink` (the box's own colour) on that face:
+-- dark shapes on a glowing box were lost in its glare. All of it a detail.
+function OutLooks.shopSign(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	h: number,
+	t: number,
+	kinds: { string },
+	ink: Color3,
+	ground: Color3,
+	frame: Color3,
+	lit: boolean?
+): boolean
+	if not Looks.prop("shopsign") then
+		return false
+	end
+	local m = piece("ShopSign", parent)
+	for _, y in { -(h / 2 + 0.05), h / 2 + 0.05 } do
+		trim(m, cf, 0, y, t / 2 - 0.04, w + 0.2, 0.1, t + 0.12, frame, M.Metal, "Frame")
+	end
+	for _, x in { -(w / 2 + 0.05), w / 2 + 0.05 } do
+		trim(m, cf, x, 0, t / 2 - 0.04, 0.1, h, t + 0.12, frame, M.Metal, "Frame")
+		if t >= 0.2 then
+			trim(m, cf, x * 0.9, 0, t + 0.06, 0.3, h * 0.5, 0.2, frame, M.Metal, "Standoff")
+		end
+	end
+	local face = cf
+	local k = h * 0.8
+	if lit then
+		trim(m, cf, 0, 0, -0.03, w - 0.5, h - 0.44, 0.06, ground, SMOOTH, "Face")
+		face = at(cf, 0, 0, -0.06)
+		k = (h - 0.44) * 0.86
+	end
+	local n = #kinds
+	for i, kind in kinds do
+		glyph(m, at(face, -w / 2 + (i - 0.5) * w / n, 0, 0), kind, k, ink, ground, lit)
+	end
+	return true
+end
+
+-- "shopplanter": a planter by a shop's door, `w` square and `h` high on `cf`, a clipped ball
+-- `dia` across over it. The box and the ball are the old ones (which collide). On the box a
+-- plinth, a moulded rim and a panel in each face, soil in it, and on the ball a second,
+-- smaller, over it.
+function OutLooks.planter(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	h: number,
+	dia: number,
+	color: Color3,
+	leaf: Color3
+): boolean
+	if not Looks.prop("shopplanter") then
+		return false
+	end
+	local m = piece("Planter", parent)
+	m.PrimaryPart = solid(m, cf, 0, h / 2, 0, w, h, w, color, SMOOTH, "Planter")
+	local top = Parts.part(m, Vector3.new(dia, dia, dia), at(cf, 0, h + dia / 2 - 0.1, 0), leaf, M.Grass, {
+		Name = "Topiary",
+		Shape = Enum.PartType.Ball,
+	})
+	local trimC = pale(color, 0.12)
+	trim(m, cf, 0, 0.06, 0, w + 0.14, 0.12, w + 0.14, trimC, SMOOTH, "Plinth")
+	trim(m, cf, 0, h - 0.06, 0, w + 0.18, 0.12, w + 0.18, trimC, SMOOTH, "Rim")
+	trim(m, cf, 0, h - 0.16, 0, w + 0.08, 0.08, w + 0.08, trimC, SMOOTH, "Rim")
+	for i = 0, 3 do
+		local f = cf * CFrame.Angles(0, i * math.rad(90), 0)
+		trim(m, f, 0, h / 2, -(w / 2 + 0.01), w - 0.5, h - 0.56, 0.02, trimC, SMOOTH, "Panel")
+		trim(m, f, 0, h / 2, -(w / 2 + 0.022), w - 0.7, h - 0.76, 0.012, color, SMOOTH, "Panel")
+	end
+	trim(m, cf, 0, h + 0.01, 0, w - 0.2, 0.03, w - 0.2, Color3.fromRGB(58, 44, 34), M.Ground, "Soil")
+	local crown = dia * 0.56
+	ball(m, at(top.CFrame, 0, dia / 2 + crown * 0.3, 0), crown, leaf, M.Grass, "Topiary")
 	return true
 end
 

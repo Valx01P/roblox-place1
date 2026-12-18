@@ -82,7 +82,10 @@ end
 --       ribs, fork pockets), "bollard" (a domed, banded post on a flange), "awning" (its edge
 --       channel, ribs, tie rods and downpipe; kept old, a bare slab), "rooftop" (a roof's
 --       condenser and vents; kept old, none) and "wallmeter" (the electric service on a wall;
---       kept old, none);
+--       kept old, none; a shop's roof units kept old are the plain boxes they were);
+--       a shop's front: "shopsign" (the frame round the sign over the door, and what the shop
+--       sells on it as plain shapes; kept old, a blank lit box or a blank plate) and
+--       "shopplanter" (the boutique's panelled planters and their two-tier balls);
 --       the gas station's forecourt: "canopy" (its posts' crash sleeves, capitals and fittings,
 --       and the canopy's seams, drip edge and corner caps), "pumpisland" (the kerb's line and
 --       the pumps' plates), "pricesign" (its struts, frames, drops and blank blocks; kept old,
