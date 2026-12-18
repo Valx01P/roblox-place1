@@ -352,22 +352,29 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 		M.Metal,
 		{ Name = "StairGuard", Transparency = 1, CanQuery = false, CastShadow = false }
 	)
+	-- (The handrail on the wall, "stairrail" too: round, on a rose, an arm and a knuckle at each
+	-- place a square stick held the square one.)
 	local hz = STAIR_Z1 - 0.3
-	Parts.beam(
-		shell,
-		Kit.pos(b, STAIR_X0 + 0.1, nose(STAIR_X0 + 0.1) + 3.2, hz),
-		Kit.pos(b, STAIR_X1 - 0.4, nose(STAIR_X1 - 0.4) + 3.2, hz),
-		0.2,
-		0.2,
-		steel,
-		M.Metal,
-		{ Name = "Handrail", CanCollide = false, CastShadow = false }
-	)
+	local hFrom = Kit.pos(b, STAIR_X0 + 0.1, nose(STAIR_X0 + 0.1) + 3.2, hz)
+	local hTo = Kit.pos(b, STAIR_X1 - 0.4, nose(STAIR_X1 - 0.4) + 3.2, hz)
+	if tubeRail then
+		RoomLooks.rail(shell, hFrom, hTo, 0.2, steel, "Handrail")
+	else
+		Parts.beam(shell, hFrom, hTo, 0.2, 0.2, steel, M.Metal, {
+			Name = "Handrail",
+			CanCollide = false,
+			CastShadow = false,
+		})
+	end
 	for k = 0, 5 do
 		local x = STAIR_X0 + 0.6 + k * 3 * RUN
-		Kit.dbox(b, shell, x - 0.07, x + 0.07, nose(x) + 3.02, nose(x) + 3.16, hz, STAIR_Z1, steel, M.Metal, {
-			Name = "Bracket",
-		})
+		if tubeRail then
+			RoomLooks.railBracket(shell, Kit.cf(b, x, nose(x) + 3.2, hz), STAIR_Z1 - hz, 0.2, steel)
+		else
+			Kit.dbox(b, shell, x - 0.07, x + 0.07, nose(x) + 3.02, nose(x) + 3.16, hz, STAIR_Z1, steel, M.Metal, {
+				Name = "Bracket",
+			})
+		end
 	end
 
 	-- The stair housing on the roof: brick, its roof sloping up with the stair to level off over

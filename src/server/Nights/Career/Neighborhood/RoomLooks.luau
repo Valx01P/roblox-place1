@@ -1500,7 +1500,8 @@ function RoomLooks.signTrim(parent: Instance, cf: CFrame, w: number, h: number, 
 	return true
 end
 
--- "stairrail": the roof stair's rail is round tube.
+-- "stairrail": the roof stair's rails are round tube: the two along its open side on their
+-- posts, and the handrail on the wall on its brackets.
 function RoomLooks.stairRail(): boolean
 	return Looks.prop("stairrail")
 end
@@ -1519,9 +1520,27 @@ function RoomLooks.railPost(parent: Instance, cf: CFrame, d: number, len: number
 	ball(m, at(cf, 0, len, 0), d + 0.1, color, M.Metal, "Knuckle")
 end
 
--- A rail of it from a to b, `d` thick: a round tube, loose as the square one was.
+-- A rail of it from a to b, `d` thick: a round tube, loose as the square one was (it stops
+-- nothing; a look or a shot meets it, as it met the square one).
 function RoomLooks.rail(parent: Instance, a: Vector3, b: Vector3, d: number, color: Color3, name: string): Part
-	return tube(parent, a, b, d, color, M.Metal, name)
+	local p = tube(parent, a, b, d, color, M.Metal, name)
+	p.CanQuery = true
+	p.CanTouch = true
+	return p
+end
+
+-- What holds the wall's handrail: `cf` is the rail's middle there, the wall `reach` away at
+-- +Z; the rail `d` thick. A rose on the wall with two screws, an arm out from it and a knuckle
+-- under the rail. Kept old ("stairrail"): a square stick.
+function RoomLooks.railBracket(parent: Instance, cf: CFrame, reach: number, d: number, color: Color3)
+	local m = piece("RailBracket", parent)
+	local low = -(d / 2 + 0.04)
+	m.PrimaryPart = rod(m, at(cf, 0, low, reach - 0.025), 0.34, 0.05, "z", color, M.Metal, "Rose")
+	rod(m, at(cf, 0, low, reach / 2), 0.08, reach, "z", color, M.Metal, "Arm")
+	ball(m, at(cf, 0, low + 0.02, 0), 0.13, color, M.Metal, "Knuckle")
+	for _, x in { -0.1, 0.1 } do
+		rod(m, at(cf, x, low, reach - 0.06), 0.05, 0.02, "z", pale(color, 0.25), M.Metal, "Screw")
+	end
 end
 
 -- "windsock": the roof's windsock, hung from `from` on its mast and blown along `dir`: a

@@ -161,8 +161,8 @@ end
 --       diamonds and a roundel in the floor's), "wallshelf" (the helmet shelf's lip, brackets
 --       and screws), "doormat" (its rubber edge and ribs), "staffsign" (the staff sign's
 --       frame, wall plate and stay), "stairrail" (the roof stair's posts and rails are round
---       tube), "windsock" (the roof's: a hoop on stays and a tapering sock; kept old, four
---       drums);
+--       tube, and so is the handrail on its wall, on a rose and an arm at each bracket),
+--       "windsock" (the roof's: a hoop on stays and a tapering sock; kept old, four drums);
 --       the party house's "mirrorball" (PropLooks': the ball is tiled, under a motor with its
 --       plate, gearbox and spindle; kept old, a bare ball on a stick under a drum);
 --       the apartments' lobby's: "lobbybench" (planks on two leg frames; kept old, a block),
