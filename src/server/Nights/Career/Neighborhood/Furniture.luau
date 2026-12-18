@@ -684,6 +684,8 @@ local GALLERY: { { any } } = {
 	{ "Buffet", "buffet", 6, 2.4, 3.4, { w = 6 } },
 	{ "Filing", "filing", 2, 2, 4.4 },
 	{ "Bench", "bench", 6, 1.6, 1.6 },
+	{ "BenchSteel", "bench", 6, 1.6, 1.6, { steel = true } }, -- (the police station's locker room)
+	{ "BenchPadded", "bench", 4.2, 1.6, 1.6, { w = 4.2, padded = Color3.fromRGB(58, 34, 44) } }, -- (the jeweller's)
 	{ "Bunk", "bunk", 5.8, 2.8, 2.5 },
 	{ "CellToilet", "toilet", 1.8, 2.7, 2.8, { cell = true } },
 	{ "MopSink", "mopsink", 2.4, 1.4, 3.3 },

@@ -916,7 +916,7 @@ end
 -- The toilet: the bowl on its foot, the seat and the lid, the cistern and its lever. `o.cell`: a
 -- police cell's, one piece with no seat and a hand basin in its back.
 function NEW.toilet(old, p, cf, rng, o)
-	if not stand("Toilet", "Toilet", p, cf) then
+	if not stand(if o.cell == true then "CellToilet" else "Toilet", "Toilet", p, cf) then
 		return old(p, cf, rng, o)
 	end
 	return spots()
@@ -976,6 +976,157 @@ function NEW.buffet(old, p, cf, rng, o)
 	table.insert(s.loot, at(cf, -w / 3, top(m, 1, 2.51), -0.7))
 	table.insert(s.loot, at(cf, w / 3, top(m, 2, 2.51), -0.7))
 	return s
+end
+
+-- The landmarks' own pieces -----------------------------------------------------------------------------------
+-- (Asked for by name through LandmarkKit's `Kit.piece`. None of them draws from the building's
+-- dice, as the builds they replace.)
+
+-- A steel filing cabinet made to `o.w` × `o.d` × `o.h`: its drawers, their pulls and label holders.
+function NEW.filing(old, p, cf, rng, o)
+	local w, d, h = o.w or 2, o.d or 2, o.h or 4.4
+	local m = stand("FilingCabinet", "FilingCabinet", p, cf, w / 2, d / 2, h / 4.4)
+	if not m then
+		return old(p, cf, rng, o)
+	end
+	if o.color then
+		tint(m, cloth(o.color))
+	end
+	return spots()
+end
+
+-- A police cell's bed: a steel frame with barred ends and back, a vinyl mattress, a pillow and a
+-- folded blanket.
+function NEW.bunk(old, p, cf, rng, o)
+	if not stand("CellBunk", "Bunk", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- A janitor's sink: a deep tub on legs under a splash back with its taps.
+function NEW.mopsink(old, p, cf, rng, o)
+	if not stand("MopSink", "MopSink", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- The cellar cell's cot (its head at +Z, as it was): an iron frame, a striped mattress, a blanket.
+function NEW.cot(old, p, cf, rng, o)
+	if not stand("Cot", "Cot", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- The cell's pail.
+function NEW.bucket(old, p, cf, rng, o)
+	if not stand("OldPail", "Bucket", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- The cellar's boiler: riveted iron on a base, a firebox door, a valve wheel, its stack.
+function NEW.boiler(old, p, cf, rng, o)
+	if not stand("Boiler", "Boiler", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- A cylinder that collides (a bench's leg), as `rod`'s otherwise.
+local function post(
+	m: Instance,
+	cf: CFrame,
+	d: number,
+	len: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+)
+	local p = rod(m, cf, d, len, "y", color, material, name)
+	p.CanCollide = true
+	p.CanQuery = true
+	return p
+end
+
+-- A bench `o.w` long, its seat `o.h` up, on the box the old one filled. Wood: planks with rounded
+-- edges on leg frames (two legs, a rail under the seat and one low between them) and a stretcher.
+-- `o.steel`: the frames are bent tube on floor flanges (a locker room's). `o.padded`: a cushion
+-- of that colour, rolled at its edges and buttoned, on a dark frame with turned legs.
+function NEW.bench(_old, p, cf, _rng, o)
+	local w, d, h = o.w or 6, o.d or 1.6, o.h or 1.6
+	local wood = o.color or C.PaleWood
+	local m = Parts.model("Bench", p)
+	m:SetAttribute("PropLook", "build")
+	local n = math.max(2, math.floor(w / 4 + 0.5) + 1)
+	local zl = d / 2 - 0.27
+	local under = h - 0.2
+	if o.padded then
+		local fabric = o.padded :: Color3
+		local frame = C.DarkWood
+		under = h - 0.7
+		m.PrimaryPart = solid(m, cf, 0, h - 0.5, 0, w, 0.4, d, frame, M.Wood, "Seat")
+		slim(m, cf, 0, h - 0.17, 0, w - 0.3, 0.26, d - 0.3, fabric, M.Fabric, "Cushion")
+		for _, z in { -(d / 2 - 0.17), d / 2 - 0.17 } do
+			rod(m, at(cf, 0, h - 0.17, z), 0.32, w - 0.3, "x", fabric, M.Fabric, "Roll")
+		end
+		for _, x in { -(w / 2 - 0.17), w / 2 - 0.17 } do
+			rod(m, at(cf, x, h - 0.17, 0), 0.32, d - 0.34, "z", fabric, M.Fabric, "Roll")
+		end
+		trim(m, cf, 0, h - 0.31, 0, w - 0.06, 0.05, d - 0.06, dark(fabric, 0.4), M.Fabric, "Piping")
+		local buttons = math.max(2, math.floor(w / 1.1))
+		for i = 1, buttons do
+			local x = -(w / 2 - 0.6) + (w - 1.2) * (i - 1) / (buttons - 1)
+			rod(m, at(cf, x, h - 0.035, 0), 0.14, 0.03, "y", dark(fabric, 0.3), M.Fabric, "Button")
+		end
+		for i = 1, n do
+			local x = -(w / 2 - 0.4) + (w - 0.8) * (i - 1) / (n - 1)
+			for _, z in { -zl, zl } do
+				post(m, at(cf, x, under / 2 + 0.06, z), 0.26, under - 0.12, frame, M.Wood, "Leg")
+				rod(m, at(cf, x, under - 0.1, z), 0.36, 0.1, "y", dark(frame, 0.15), M.Wood, "Collar")
+				rod(m, at(cf, x, 0.07, z), 0.18, 0.14, "y", Color3.fromRGB(176, 150, 96), M.Metal, "Foot")
+			end
+		end
+		return spots()
+	end
+	local steel = o.steel == true
+	local frame = if steel then C.Steel else dark(wood, 0.2)
+	local fm = if steel then M.Metal else M.Wood
+	m.PrimaryPart = solid(m, cf, 0, h - 0.1, 0, w, 0.2, d - 0.2, wood, M.WoodPlanks, "Seat")
+	for _, z in { -(d / 2 - 0.1), d / 2 - 0.1 } do
+		rod(m, at(cf, 0, h - 0.1, z), 0.2, w, "x", wood, M.WoodPlanks, "Nose")
+	end
+	for _, z in { -d / 6, d / 6 } do
+		trim(m, cf, 0, h + 0.002, z, w - 0.04, 0.006, 0.04, dark(wood, 0.5), SMOOTH, "Gap")
+	end
+	for i = 1, n do
+		local x = -(w / 2 - 0.4) + (w - 0.8) * (i - 1) / (n - 1)
+		if steel then
+			for _, z in { -zl, zl } do
+				post(m, at(cf, x, under / 2, z), 0.16, under, frame, fm, "Leg")
+				rod(m, at(cf, x, 0.03, z), 0.38, 0.06, "y", dark(frame, 0.15), fm, "Flange")
+			end
+			trim(m, cf, x, under - 0.04, 0, 0.3, 0.08, d - 0.24, frame, fm, "Bar")
+			for _, z in { -zl, zl } do
+				rod(m, at(cf, x, h + 0.012, z), 0.12, 0.03, "y", dark(frame, 0.25), fm, "Bolt")
+			end
+		else
+			for _, z in { -zl, zl } do
+				slim(m, cf, x, under / 2, z, 0.24, under, 0.24, frame, fm, "Leg")
+			end
+			trim(m, cf, x, under - 0.11, 0, 0.2, 0.22, 2 * zl - 0.24, frame, fm, "Rail")
+			trim(m, cf, x, 0.42, 0, 0.16, 0.16, 2 * zl - 0.24, frame, fm, "Rail")
+		end
+	end
+	if steel then
+		rod(m, at(cf, 0, under * 0.4, 0), 0.12, w - 0.8, "x", frame, fm, "Stretcher")
+	else
+		slim(m, cf, 0, 0.42, 0, w - 0.8 - 0.2, 0.16, 0.16, frame, fm, "Stretcher")
+	end
+	return spots()
 end
 
 -- The fittings -------------------------------------------------------------------------------------------------
