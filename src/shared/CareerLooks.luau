@@ -138,6 +138,20 @@ end
 --       duckweed), "scarecrow" (a round hat with a band, a face, straw at neck and cuffs,
 --       the coat's collar, buttons and ragged hem, trousers) and "woodpile" (the logs' sawn
 --       ends, chips, split billets); each kept old is the bare shapes it was
+--     or a piece indoors that was still plain blocks (RoomLooks):
+--       the abandoned house's: "ruinchair" (a chair with turned legs, a seat and a back, old
+--       and dark; kept old, five boxes), "ruintable" (its dining, kitchen, sewing and cellar
+--       tables; the sewing table's treadle and flywheel), "ruinsideboard", "dustsheet" (a dust
+--       sheet's cloth over a lump or its folds round a flat top; kept old, a box and a
+--       second box), "trunk" (a chest's lid, straps, corners, lock and handles), "longcaseclock",
+--       "hearth" (the parlor's fireplace, hearth, mantel and chimney breast: an open firebox
+--       with its grate, logs and ash), "fallenchandelier" (the dining room's hoop, cups and
+--       candles on the floor, and the hook and chain it fell from), "coatstand", "dressform",
+--       "leaningmirror" (the attic mirror's frame and crack), "crib" (the nursery's cot and
+--       the mobile over it), "rockingchair", "rockinghorse", "fallenbookcase" (the study's
+--       bookcase on its back, and the heaps of books), "cobweb", "tatters" (a broken
+--       window's rod, rings and strips of curtain), "cellbars" (the cellar cell's bars round,
+--       each run one piece, and its corner post; kept old, square sticks), "cellarpipe"
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

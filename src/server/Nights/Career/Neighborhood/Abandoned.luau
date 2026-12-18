@@ -29,6 +29,7 @@ local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
 local OutLooks = require(script.Parent.OutLooks)
+local RoomLooks = require(script.Parent.RoomLooks)
 local Nature = require(script.Parent.Parent.Parent.Parent.Map.Nature)
 
 local Abandoned = {}
@@ -92,6 +93,9 @@ end
 
 -- A sheet thrown over a piece of furniture: the draped body, its skirt and (unless loot goes on
 -- top) a lump. Returns the CFrame at the middle of its top (world), for a loot spot.
+-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "dustsheet": Neighborhood/RoomLooks' draped cloth, over a
+-- seat that faces `face` where there was a lump, round the same flat-topped box where loot goes
+-- on top; `off` keeps the cloth out of a wall. The dice are drawn as they were either way.)
 local function sheeted(
 	b: Kit.B,
 	parent: Instance,
@@ -101,10 +105,20 @@ local function sheeted(
 	sx: number,
 	sz: number,
 	h: number,
-	lump: boolean?
+	lump: boolean?,
+	face: number?,
+	off: Vector3?
 ): CFrame
 	local cf = Kit.cf(b, x, y, z)
 	local col = Parts.jitter(b.rng, SHEET, 0.05)
+	local shift, turn = 0, 0
+	if lump then
+		shift = b.rng:NextNumber(-0.2, 0.2)
+		turn = b.rng:NextNumber(-0.1, 0.1)
+	end
+	if RoomLooks.sheet(parent, cf, sx, sz, h, col, if lump then { shift, turn } else nil, face, off) then
+		return cf * CFrame.new(0, h, 0)
+	end
 	Parts.part(parent, Vector3.new(sx, h, sz), cf * CFrame.new(0, h / 2, 0), col, M.Fabric, { Name = "Sheet" })
 	Parts.deco(
 		parent,
@@ -117,7 +131,7 @@ local function sheeted(
 		Parts.deco(
 			parent,
 			Vector3.new(sx * 0.7, 0.45, sz * 0.75),
-			cf * CFrame.new(b.rng:NextNumber(-0.2, 0.2), h + 0.1, 0) * CFrame.Angles(0, b.rng:NextNumber(-0.1, 0.1), 0),
+			cf * CFrame.new(shift, h + 0.1, 0) * CFrame.Angles(0, turn, 0),
 			col,
 			M.Fabric
 		)
@@ -129,20 +143,23 @@ end
 local function chest(b: Kit.B, parent: Instance, x: number, y: number, z: number, w: number, loot: { CFrame })
 	local d, h = 1.7, 2.0
 	local col = Parts.jitter(b.rng, OLD_WOOD, 0.15)
-	Kit.box(b, parent, x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2, col, M.Wood, { Name = "Chest" })
-	for _, sx in { -1, 1 } do
-		Kit.dbox(
-			b,
-			parent,
-			x + sx * w * 0.3 - 0.12,
-			x + sx * w * 0.3 + 0.12,
-			y,
-			y + h + 0.03,
-			z - d / 2 - 0.03,
-			z + d / 2 + 0.03,
-			IRON,
-			M.CorrodedMetal
-		)
+	-- ("trunk": RoomLooks' travelling trunk on the same box, its lock to -Z)
+	if not RoomLooks.trunk(parent, Kit.cf(b, x, y, z), w, d, h, col) then
+		Kit.box(b, parent, x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2, col, M.Wood, { Name = "Chest" })
+		for _, sx in { -1, 1 } do
+			Kit.dbox(
+				b,
+				parent,
+				x + sx * w * 0.3 - 0.12,
+				x + sx * w * 0.3 + 0.12,
+				y,
+				y + h + 0.03,
+				z - d / 2 - 0.03,
+				z + d / 2 + 0.03,
+				IRON,
+				M.CorrodedMetal
+			)
+		end
 	end
 	table.insert(loot, Kit.cf(b, x, y + h + 0.03, z, b.rng:NextNumber(-0.3, 0.3)))
 end
@@ -154,6 +171,10 @@ local function chair(b: Kit.B, parent: Instance, x: number, y: number, z: number
 		cf = cf * CFrame.new(0, 0, 0.8) * CFrame.Angles(math.pi / 2, 0, 0) * CFrame.new(0, 0, -0.8)
 	end
 	local col = Parts.jitter(b.rng, OLD_WOOD, 0.15)
+	-- ("ruinchair": RoomLooks' ladder-back chair gone dark, in the same place)
+	if RoomLooks.chair(parent, cf, col, OLD_WOOD) then
+		return
+	end
 	Parts.part(parent, Vector3.new(1.6, 0.25, 1.6), cf * CFrame.new(0, 1.55, 0), col, M.Wood, { Name = "Chair" })
 	Parts.part(parent, Vector3.new(1.6, 1.8, 0.2), cf * CFrame.new(0, 2.55, 0.7), col, M.Wood, { Name = "Chair" })
 	for _, sx in { -0.7, 0.7 } do
@@ -169,6 +190,10 @@ local function web(b: Kit.B, parent: Instance, cx: number, cz: number, sx: numbe
 	local zv = (pb - pa).Unit
 	local yv = -Vector3.yAxis
 	local h = s * 0.7
+	-- ("cobweb": RoomLooks' thinner veil with the web's threads on it)
+	if RoomLooks.web(parent, pa, pb, h) then
+		return
+	end
 	Parts.wedge(
 		parent,
 		Vector3.new(0.05, h, (pb - pa).Magnitude),
@@ -308,6 +333,11 @@ local function brokenWindow(parent: Instance, info: Kit.OpeningInfo)
 	shard(c + along * (w / 2) - up * (h / 2), 1, 1, 1.4)
 	shard(c - along * (w / 2) + up * (h / 2), -1, -1, 1.1)
 	local inside = c - out * (Kit.EXT_T / 2 + 0.08)
+	-- ("tatters": RoomLooks' round rod on its brackets and the curtain in strips)
+	local rodAt = CFrame.fromMatrix(inside + up * (h / 2 + 0.35), along, up)
+	if RoomLooks.tatters(parent, rodAt, w, h, Color3.fromRGB(120, 104, 96)) then
+		return
+	end
 	Parts.deco(
 		parent,
 		Vector3.new(w + 0.8, 0.12, 0.12),
@@ -1029,31 +1059,54 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- The parlor: a fireplace, sheeted sofa and chairs, a clock, an old chest.
 	do
 		local loot: { CFrame } = {}
-		Kit.box(b, inner, HX0 + IN, -21.4, FLOOR, FLOOR + 4.4, -5, 0, STONE, M.Brick, { Name = "Fireplace" })
-		Kit.dbox(b, inner, -21.42, -21.36, FLOOR, FLOOR + 2.6, -3.6, -1.4, Color3.fromRGB(20, 18, 18), M.Slate)
-		Kit.box(b, inner, -21.4, -20.4, FLOOR, FLOOR + 0.2, -4.2, -0.8, STONE, M.Slate, { Name = "Hearth" })
-		Kit.box(b, inner, HX0 + IN, -20.9, FLOOR + 4.4, FLOOR + 4.7, -5.4, 0.4, OLD_WOOD, M.Wood, { Name = "Mantel" })
-		Kit.box(b, inner, HX0 + IN, -21.6, FLOOR + 4.7, F2 - SLAB, -4.4, -0.6, STONE, M.Brick, { Name = "Chimney" })
+		-- ("hearth": RoomLooks' fireplace with an open firebox, on the same four boxes: the piece
+		-- stands on the floor at the middle of the wall behind it, facing the room)
+		local hearthAt = Kit.cf(b, HX0 + IN, FLOOR, -2.5, -math.pi / 2)
+		if not RoomLooks.hearth(inner, hearthAt, STONE, OLD_WOOD, F2 - SLAB - FLOOR) then
+			Kit.box(b, inner, HX0 + IN, -21.4, FLOOR, FLOOR + 4.4, -5, 0, STONE, M.Brick, { Name = "Fireplace" })
+			Kit.dbox(b, inner, -21.42, -21.36, FLOOR, FLOOR + 2.6, -3.6, -1.4, Color3.fromRGB(20, 18, 18), M.Slate)
+			Kit.box(b, inner, -21.4, -20.4, FLOOR, FLOOR + 0.2, -4.2, -0.8, STONE, M.Slate, { Name = "Hearth" })
+			Kit.box(
+				b,
+				inner,
+				HX0 + IN,
+				-20.9,
+				FLOOR + 4.4,
+				FLOOR + 4.7,
+				-5.4,
+				0.4,
+				OLD_WOOD,
+				M.Wood,
+				{ Name = "Mantel" }
+			)
+			Kit.box(b, inner, HX0 + IN, -21.6, FLOOR + 4.7, F2 - SLAB, -4.4, -0.6, STONE, M.Brick, { Name = "Chimney" })
+		end
 		table.insert(loot, Kit.cf(b, -21.5, FLOOR + 4.7, -4.9, -math.pi / 2))
 		table.insert(loot, Kit.cf(b, -21.5, FLOOR + 4.7, -0.1, -math.pi / 2))
-		sheeted(b, inner, -15.5, FLOOR, -5, 3.4, 7, 3.0, true)
-		sheeted(b, inner, -19.5, FLOOR, -12, 3, 3, 3.6, true)
-		sheeted(b, inner, -11, FLOOR, -6, 3, 3, 3.6, true)
+		-- (the sofa and the far chair face the fire, the corner chair the room)
+		sheeted(b, inner, -15.5, FLOOR, -5, 3.4, 7, 3.0, true, math.pi / 2)
+		sheeted(b, inner, -19.5, FLOOR, -12, 3, 3, 3.6, true, -math.pi * 0.75)
+		sheeted(b, inner, -11, FLOOR, -6, 3, 3, 3.6, true, math.pi / 2 + 0.3)
 		table.insert(loot, sheeted(b, inner, -7.2, FLOOR, -13.8, 2.2, 2.2, 2.6))
 		chest(b, inner, -20, FLOOR, 0.9, 3, loot)
-		Kit.box(b, inner, -22, -20.2, FLOOR, FLOOR + 7.2, HZ0 + IN, -14.4, OLD_WOOD, M.Wood, { Name = "Clock" })
-		Kit.dbox(
-			b,
-			inner,
-			-21.7,
-			-20.5,
-			FLOOR + 5.1,
-			FLOOR + 6.3,
-			-14.42,
-			-14.36,
-			Color3.fromRGB(196, 188, 164),
-			M.SmoothPlastic
-		)
+		-- ("longcaseclock": RoomLooks' clock in the same box, its face to the room)
+		if
+			not RoomLooks.clock(inner, Kit.cf(b, -21.1, FLOOR, (HZ0 + IN - 14.4) / 2, math.pi), 1.8, 1.2, 7.2, OLD_WOOD)
+		then
+			Kit.box(b, inner, -22, -20.2, FLOOR, FLOOR + 7.2, HZ0 + IN, -14.4, OLD_WOOD, M.Wood, { Name = "Clock" })
+			Kit.dbox(
+				b,
+				inner,
+				-21.7,
+				-20.5,
+				FLOOR + 5.1,
+				FLOOR + 6.3,
+				-14.42,
+				-14.36,
+				Color3.fromRGB(196, 188, 164),
+				M.SmoothPlastic
+			)
+		end
 		Kit.dbox(b, inner, -19, -10, FLOOR, FLOOR + 0.04, -10, -1, Color3.fromRGB(96, 56, 52), M.Fabric)
 		web(b, inner, HX0 + IN, HZ0 + IN, 1, 1, F2 - SLAB, 2.4)
 		web(b, inner, -HALL - IW, 2 - IW, -1, -1, F2 - SLAB, 2)
@@ -1066,35 +1119,38 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	do
 		local loot: { CFrame } = {}
 		local x, z, w, d = -14, 9, 9, 4
-		Kit.box(
-			b,
-			inner,
-			x - w / 2,
-			x + w / 2,
-			FLOOR + 2.75,
-			FLOOR + 3,
-			z - d / 2,
-			z + d / 2,
-			OLD_WOOD,
-			M.Wood,
-			{ Name = "Table" }
-		)
-		for _, sx in { -1, 1 } do
+		-- ("ruintable": RoomLooks' plank table on turned legs, as long, as wide and as high)
+		if not RoomLooks.table(inner, Kit.cf(b, x, FLOOR, z), w, d, 3, OLD_WOOD, OLD_WOOD) then
 			Kit.box(
 				b,
 				inner,
-				x + sx * (w / 2 - 0.6) - 0.25,
-				x + sx * (w / 2 - 0.6) + 0.25,
-				FLOOR,
+				x - w / 2,
+				x + w / 2,
 				FLOOR + 2.75,
-				z - d / 2 + 0.4,
-				z + d / 2 - 0.4,
+				FLOOR + 3,
+				z - d / 2,
+				z + d / 2,
 				OLD_WOOD,
 				M.Wood,
-				{
-					Name = "TableLeg",
-				}
+				{ Name = "Table" }
 			)
+			for _, sx in { -1, 1 } do
+				Kit.box(
+					b,
+					inner,
+					x + sx * (w / 2 - 0.6) - 0.25,
+					x + sx * (w / 2 - 0.6) + 0.25,
+					FLOOR,
+					FLOOR + 2.75,
+					z - d / 2 + 0.4,
+					z + d / 2 - 0.4,
+					OLD_WOOD,
+					M.Wood,
+					{
+						Name = "TableLeg",
+					}
+				)
+			end
 		end
 		Kit.grid(Kit.cf(b, x, FLOOR + 3, z), w - 1.6, d - 1, 2, 2, loot, rng)
 		chair(b, inner, -16, FLOOR, 5.9, math.pi)
@@ -1102,30 +1158,41 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		chair(b, inner, -16, FLOOR, 12.1, 0)
 		chair(b, inner, -12, FLOOR, 12.1, 0.2)
 		chair(b, inner, -8.6, FLOOR, 14.6, -math.pi / 2, true)
-		Kit.box(b, inner, -11.5, -6.5, FLOOR, FLOOR + 3, 2 + IW, 4.05, OLD_WOOD, M.Wood, { Name = "Sideboard" })
+		-- ("ruinsideboard": RoomLooks' sideboard on the same box, its doors to the room)
+		local boardAt = Kit.cf(b, -9, FLOOR, (2 + IW + 4.05) / 2, math.pi)
+		if not RoomLooks.sideboard(inner, boardAt, 5, 4.05 - 2 - IW, 3, OLD_WOOD) then
+			Kit.box(b, inner, -11.5, -6.5, FLOOR, FLOOR + 3, 2 + IW, 4.05, OLD_WOOD, M.Wood, { Name = "Sideboard" })
+		end
 		table.insert(loot, Kit.cf(b, -10.2, FLOOR + 3, 3.15, math.pi))
 		table.insert(loot, Kit.cf(b, -7.8, FLOOR + 3, 3.15, math.pi))
 		-- The chandelier: a ring on the floor, its chain still hanging from the ceiling hook.
-		Parts.disc(
-			inner,
-			Kit.pos(b, -19.6, FLOOR + 0.1, 3.9),
-			2.8,
-			0.2,
-			Color3.fromRGB(120, 104, 70),
-			M.CorrodedMetal,
-			{ Name = "Chandelier" }
-		)
-		for k = 0, 3 do
-			local a = k * math.pi / 2 + 0.4
-			Parts.deco(
+		-- ("fallenchandelier": RoomLooks' hoop on spokes with its candle cups, and a chain of
+		-- links under a ceiling rose)
+		local brass = Color3.fromRGB(120, 104, 70)
+		if not RoomLooks.chandelier(inner, Kit.cf(b, -19.6, FLOOR, 3.9, 0.4), brass) then
+			Parts.disc(
 				inner,
-				Vector3.new(0.15, 0.6, 1.4),
-				Kit.cf(b, -19.6 + math.cos(a) * 0.9, FLOOR + 0.35, 3.9 + math.sin(a) * 0.9, a),
+				Kit.pos(b, -19.6, FLOOR + 0.1, 3.9),
+				2.8,
+				0.2,
 				Color3.fromRGB(120, 104, 70),
-				M.CorrodedMetal
+				M.CorrodedMetal,
+				{ Name = "Chandelier" }
 			)
+			for k = 0, 3 do
+				local a = k * math.pi / 2 + 0.4
+				Parts.deco(
+					inner,
+					Vector3.new(0.15, 0.6, 1.4),
+					Kit.cf(b, -19.6 + math.cos(a) * 0.9, FLOOR + 0.35, 3.9 + math.sin(a) * 0.9, a),
+					Color3.fromRGB(120, 104, 70),
+					M.CorrodedMetal
+				)
+			end
 		end
-		Kit.dbox(b, inner, x - 0.06, x + 0.06, F2 - SLAB - 2.2, F2 - SLAB, z - 0.06, z + 0.06, IRON, M.Metal)
+		if not RoomLooks.hook(inner, Kit.cf(b, x, F2 - SLAB, z), 2.2, brass) then
+			Kit.dbox(b, inner, x - 0.06, x + 0.06, F2 - SLAB - 2.2, F2 - SLAB, z - 0.06, z + 0.06, IRON, M.Metal)
+		end
 		web(b, inner, HX0 + IN, HZ1 - IN, 1, -1, F2 - SLAB, 2.6)
 		dust(b, inner, -15, FLOOR + 4, 9, Vector3.new(10, 6, 9))
 		monster(-20.8, FLOOR, 13.5)
@@ -1135,9 +1202,12 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- The front hall: the broken stair, a sheeted console, a coat stand.
 	do
 		local loot: { CFrame } = {}
-		table.insert(loot, sheeted(b, inner, 3.6, FLOOR, -13, 2, 4, 2.8))
-		Kit.column(b, inner, -3.8, FLOOR, -14.4, 6, 0.3, OLD_WOOD, M.Wood)
-		Parts.disc(inner, Kit.pos(b, -3.8, FLOOR + 0.06, -14.4), 1.4, 0.12, OLD_WOOD, M.Wood)
+		table.insert(loot, sheeted(b, inner, 3.6, FLOOR, -13, 2, 4, 2.8, nil, nil, Vector3.new(-0.5, 0, 0)))
+		-- ("coatstand": RoomLooks' turned stand with its hooks, on the same pole and foot)
+		if not RoomLooks.coatStand(inner, Kit.cf(b, -3.8, FLOOR, -14.4), 6, OLD_WOOD) then
+			Kit.column(b, inner, -3.8, FLOOR, -14.4, 6, 0.3, OLD_WOOD, M.Wood)
+			Parts.disc(inner, Kit.pos(b, -3.8, FLOOR + 0.06, -14.4), 1.4, 0.12, OLD_WOOD, M.Wood)
+		end
 		web(b, inner, HALL - IW, HZ1 - IN, -1, -1, F2 - SLAB, 2.2)
 		Kit.room(b, "front hall", 0, loot)
 		-- A crowbar on the floor just inside the door, nobody's (Loot.spawnHeist lays it down each
@@ -1145,33 +1215,35 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		house.spareTools = { { gear = "Crowbar", cf = Kit.cf(b, -2.2, FLOOR + 0.03, -10.5, 0.5) } }
 	end
 
-	-- The study: a desk under the window, bookshelves (one fallen on its face), an armchair.
+	-- The study: a desk under the window, bookshelves (one fallen), an armchair.
 	do
 		local loot: { CFrame } = {}
 		Kit.add(loot, Kit.piece(b, inner, "desk", 14, FLOOR, -13.65, math.pi).loot)
 		for _, x in { 9.5, 14 } do
 			Kit.add(loot, Kit.piece(b, inner, "bookshelf", x, FLOOR, -1.0, 0).loot, 2)
 		end
-		Parts.part(
-			inner,
-			Vector3.new(4, 1.4, 7),
-			Kit.cf(b, 18.5, FLOOR + 0.7, -4.9, 0.08),
-			Parts.jitter(rng, C.Wood, 0.2),
-			M.Wood,
-			{
+		-- ("fallenbookcase": RoomLooks' bookcase pulled down on its back where the slab lay,
+		-- and its books in heaps where the two blocks were; the dice as they were)
+		local caseAt = Kit.cf(b, 18.5, FLOOR + 0.7, -4.9, 0.08)
+		local caseColor = Parts.jitter(rng, C.Wood, 0.2)
+		if not RoomLooks.bookcase(inner, caseAt, Vector3.new(4, 1.4, 7), caseColor) then
+			Parts.part(inner, Vector3.new(4, 1.4, 7), caseAt, caseColor, M.Wood, {
 				Name = "Bookshelf",
-			}
-		)
-		for _, p in { { 16, -2.4 }, { 21, -6.5 } } do
-			Parts.deco(
-				inner,
-				Vector3.new(1.4, 0.5, 1),
-				Kit.cf(b, p[1], FLOOR + 0.25, p[2], rng:NextNumber(-1, 1)),
-				Color3.fromRGB(110, 62, 52),
-				M.SmoothPlastic
-			)
+			})
 		end
-		sheeted(b, inner, 9.5, FLOOR, -13, 3, 3, 3.6, true)
+		for _, p in { { 16, -2.4 }, { 21, -6.5 } } do
+			local yaw = rng:NextNumber(-1, 1)
+			if not RoomLooks.books(inner, Kit.cf(b, p[1], FLOOR, p[2], yaw)) then
+				Parts.deco(
+					inner,
+					Vector3.new(1.4, 0.5, 1),
+					Kit.cf(b, p[1], FLOOR + 0.25, p[2], yaw),
+					Color3.fromRGB(110, 62, 52),
+					M.SmoothPlastic
+				)
+			end
+		end
+		sheeted(b, inner, 9.5, FLOOR, -13, 3, 3, 3.6, true, math.pi - 0.4)
 		web(b, inner, HX1 - IN, HZ0 + IN, -1, 1, F2 - SLAB, 2.4)
 		dust(b, inner, 15, FLOOR + 4, -8, Vector3.new(10, 6, 10))
 		monster(13, FLOOR, -7.5)
@@ -1199,21 +1271,23 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		)
 		table.insert(loot, Kit.cf(b, 12.3, FLOOR + 3.1, 1.5, math.pi))
 		Kit.piece(b, inner, "fridge", 6.7, FLOOR, 12.6, -math.pi / 2)
-		Kit.box(b, inner, 11.2, 14.8, FLOOR + 2.5, FLOOR + 2.7, 6.7, 9.3, OLD_WOOD, M.Wood, { Name = "Table" })
-		for _, p in { { 11.5, 7 }, { 14.5, 7 }, { 11.5, 9 }, { 14.5, 9 } } do
-			Kit.box(
-				b,
-				inner,
-				p[1] - 0.15,
-				p[1] + 0.15,
-				FLOOR,
-				FLOOR + 2.5,
-				p[2] - 0.15,
-				p[2] + 0.15,
-				OLD_WOOD,
-				M.Wood,
-				{ Name = "TableLeg" }
-			)
+		if not RoomLooks.table(inner, Kit.cf(b, 13, FLOOR, 8), 3.6, 2.6, 2.7, OLD_WOOD, OLD_WOOD) then
+			Kit.box(b, inner, 11.2, 14.8, FLOOR + 2.5, FLOOR + 2.7, 6.7, 9.3, OLD_WOOD, M.Wood, { Name = "Table" })
+			for _, p in { { 11.5, 7 }, { 14.5, 7 }, { 11.5, 9 }, { 14.5, 9 } } do
+				Kit.box(
+					b,
+					inner,
+					p[1] - 0.15,
+					p[1] + 0.15,
+					FLOOR,
+					FLOOR + 2.5,
+					p[2] - 0.15,
+					p[2] + 0.15,
+					OLD_WOOD,
+					M.Wood,
+					{ Name = "TableLeg" }
+				)
+			end
 		end
 		table.insert(loot, Kit.cf(b, 13, FLOOR + 2.7, 8, 0.3))
 		chair(b, inner, 13, FLOOR, 10.4, 0)
@@ -1242,92 +1316,100 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local loot: { CFrame } = {}
 		local pale = Color3.fromRGB(176, 168, 150)
 		local cx0, cx1, cz0, cz1 = HX0 + IN + 0.2, -19.4, 11.8, HZ1 - IN - 0.2
-		Kit.box(b, inner, cx0, cx1, F2 + 1.2, F2 + 1.5, cz0, cz1, pale, M.Wood, { Name = "Crib" })
-		for _, px in { cx0 + 0.12, cx1 - 0.12 } do
-			for _, pz in { cz0 + 0.12, cz1 - 0.12 } do
-				Kit.box(
-					b,
-					inner,
-					px - 0.12,
-					px + 0.12,
-					F2,
-					F2 + 3.6,
-					pz - 0.12,
-					pz + 0.12,
-					pale,
-					M.Wood,
-					{ Name = "Crib" }
-				)
+		-- ("crib": RoomLooks' cot against the same wall, as long, with its mattress; the mobile
+		-- hangs lower, over the cot)
+		local cribAt = Kit.cf(b, (cx0 + cx1) / 2, F2, (cz0 + cz1) / 2)
+		if not RoomLooks.crib(inner, cribAt, cz1 - cz0, 2.6, 2.9, 5.2, EAVE - F2) then
+			Kit.box(b, inner, cx0, cx1, F2 + 1.2, F2 + 1.5, cz0, cz1, pale, M.Wood, { Name = "Crib" })
+			for _, px in { cx0 + 0.12, cx1 - 0.12 } do
+				for _, pz in { cz0 + 0.12, cz1 - 0.12 } do
+					Kit.box(
+						b,
+						inner,
+						px - 0.12,
+						px + 0.12,
+						F2,
+						F2 + 3.6,
+						pz - 0.12,
+						pz + 0.12,
+						pale,
+						M.Wood,
+						{ Name = "Crib" }
+					)
+				end
+				Kit.box(b, inner, px - 0.08, px + 0.08, F2 + 3.3, F2 + 3.5, cz0, cz1, pale, M.Wood, { Name = "Crib" })
 			end
-			Kit.box(b, inner, px - 0.08, px + 0.08, F2 + 3.3, F2 + 3.5, cz0, cz1, pale, M.Wood, { Name = "Crib" })
+			for _, pz in { cz0 + 0.12, cz1 - 0.12 } do
+				Kit.box(b, inner, cx0, cx1, F2 + 3.3, F2 + 3.5, pz - 0.08, pz + 0.08, pale, M.Wood, { Name = "Crib" })
+			end
+			for k = 1, 5 do
+				local zz = cz0 + (cz1 - cz0) * k / 6
+				Kit.dbox(b, inner, cx1 - 0.18, cx1 - 0.06, F2 + 1.5, F2 + 3.3, zz - 0.06, zz + 0.06, pale, M.Wood)
+			end
+			Kit.dbox(
+				b,
+				inner,
+				(cx0 + cx1) / 2 - 0.03,
+				(cx0 + cx1) / 2 + 0.03,
+				F2 + 7.2,
+				EAVE,
+				(cz0 + cz1) / 2 - 0.03,
+				(cz0 + cz1) / 2 + 0.03,
+				IRON,
+				M.Metal
+			)
+			Kit.dbox(
+				b,
+				inner,
+				(cx0 + cx1) / 2 - 0.7,
+				(cx0 + cx1) / 2 + 0.7,
+				F2 + 7.1,
+				F2 + 7.2,
+				(cz0 + cz1) / 2 - 0.05,
+				(cz0 + cz1) / 2 + 0.05,
+				IRON,
+				M.Metal
+			)
 		end
-		for _, pz in { cz0 + 0.12, cz1 - 0.12 } do
-			Kit.box(b, inner, cx0, cx1, F2 + 3.3, F2 + 3.5, pz - 0.08, pz + 0.08, pale, M.Wood, { Name = "Crib" })
-		end
-		for k = 1, 5 do
-			local zz = cz0 + (cz1 - cz0) * k / 6
-			Kit.dbox(b, inner, cx1 - 0.18, cx1 - 0.06, F2 + 1.5, F2 + 3.3, zz - 0.06, zz + 0.06, pale, M.Wood)
-		end
-		Kit.dbox(
-			b,
-			inner,
-			(cx0 + cx1) / 2 - 0.03,
-			(cx0 + cx1) / 2 + 0.03,
-			F2 + 7.2,
-			EAVE,
-			(cz0 + cz1) / 2 - 0.03,
-			(cz0 + cz1) / 2 + 0.03,
-			IRON,
-			M.Metal
-		)
-		Kit.dbox(
-			b,
-			inner,
-			(cx0 + cx1) / 2 - 0.7,
-			(cx0 + cx1) / 2 + 0.7,
-			F2 + 7.1,
-			F2 + 7.2,
-			(cz0 + cz1) / 2 - 0.05,
-			(cz0 + cz1) / 2 + 0.05,
-			IRON,
-			M.Metal
-		)
 		do
 			local cf = Kit.cf(b, -15, F2, 6.6, math.pi / 3)
 			local col = Parts.jitter(rng, OLD_WOOD, 0.1)
-			Parts.part(
-				inner,
-				Vector3.new(1.8, 0.25, 1.8),
-				cf * CFrame.new(0, 1.55, 0),
-				col,
-				M.Wood,
-				{ Name = "RockingChair" }
-			)
-			Parts.part(
-				inner,
-				Vector3.new(1.8, 2.6, 0.2),
-				cf * CFrame.new(0, 2.9, 0.85) * CFrame.Angles(-0.15, 0, 0),
-				col,
-				M.Wood,
-				{ Name = "RockingChair" }
-			)
-			for _, sx in { -0.75, 0.75 } do
+			-- ("rockingchair": RoomLooks' ladder-back chair on the same two rockers)
+			if not RoomLooks.rockingChair(inner, cf, col, OLD_WOOD) then
 				Parts.part(
 					inner,
-					Vector3.new(0.2, 1.35, 0.2),
-					cf * CFrame.new(sx, 0.8, 0),
+					Vector3.new(1.8, 0.25, 1.8),
+					cf * CFrame.new(0, 1.55, 0),
 					col,
 					M.Wood,
 					{ Name = "RockingChair" }
 				)
 				Parts.part(
 					inner,
-					Vector3.new(0.2, 0.2, 2.6),
-					cf * CFrame.new(sx, 0.1, 0) * CFrame.Angles(0.08, 0, 0),
+					Vector3.new(1.8, 2.6, 0.2),
+					cf * CFrame.new(0, 2.9, 0.85) * CFrame.Angles(-0.15, 0, 0),
 					col,
 					M.Wood,
 					{ Name = "RockingChair" }
 				)
+				for _, sx in { -0.75, 0.75 } do
+					Parts.part(
+						inner,
+						Vector3.new(0.2, 1.35, 0.2),
+						cf * CFrame.new(sx, 0.8, 0),
+						col,
+						M.Wood,
+						{ Name = "RockingChair" }
+					)
+					Parts.part(
+						inner,
+						Vector3.new(0.2, 0.2, 2.6),
+						cf * CFrame.new(sx, 0.1, 0) * CFrame.Angles(0.08, 0, 0),
+						col,
+						M.Wood,
+						{ Name = "RockingChair" }
+					)
+				end
 			end
 		end
 		chest(b, inner, -9, F2, HZ1 - IN - 0.9, 3, loot)
@@ -1346,7 +1428,8 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Kit.add(loot, Kit.piece(b, inner, "nightstand", 20.3, F2, 0.8, 0).loot)
 		Kit.add(loot, Kit.piece(b, inner, "dresser", 8.5, F2, HZ0 + IN + 0.95, math.pi, { w = 5 }).loot)
 		chest(b, inner, 16, F2, -6.6, 3.4, loot)
-		sheeted(b, inner, 21.5, F2, -13.5, 2, 3.6, 4.6, true)
+		-- (its back to the east wall, the cloth kept out of the two walls of the corner)
+		sheeted(b, inner, 21.5, F2, -13.5, 2, 3.6, 4.6, true, math.pi / 2, Vector3.new(-0.65, 0, 0.45))
 		web(b, inner, HX1 - IN, HZ0 + IN, -1, 1, EAVE, 2.4)
 		monster(10, F2, -7)
 		Kit.room(b, "master bedroom", 1, loot)
@@ -1357,26 +1440,38 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local loot: { CFrame } = {}
 		Kit.add(loot, Kit.piece(b, inner, "boxes", 19.5, F2, 13.6, 0.2).loot)
 		Kit.add(loot, Kit.piece(b, inner, "boxes", 15.5, F2, 14, -0.3).loot)
-		Kit.box(b, inner, 8, 11, F2 + 2.4, F2 + 2.6, 12.4, 14.9, OLD_WOOD, M.Wood, { Name = "SewingTable" })
-		for _, p in { { 8.2, 12.6 }, { 10.8, 12.6 }, { 8.2, 14.7 }, { 10.8, 14.7 } } do
-			Kit.box(
-				b,
-				inner,
-				p[1] - 0.12,
-				p[1] + 0.12,
-				F2,
-				F2 + 2.4,
-				p[2] - 0.12,
-				p[2] + 0.12,
-				OLD_WOOD,
-				M.Wood,
-				{ Name = "TableLeg" }
-			)
+		-- ("ruintable": the same table, with the treadle and the flywheel that make it a sewing
+		-- table)
+		local sewAt = Kit.cf(b, 9.5, F2, 13.65)
+		local sew = RoomLooks.table(inner, sewAt, 3, 2.5, 2.6, OLD_WOOD, OLD_WOOD, "SewingTable")
+		if sew then
+			RoomLooks.treadle(sew, sewAt, 3, 2.5, 2.6, OLD_WOOD)
+		else
+			Kit.box(b, inner, 8, 11, F2 + 2.4, F2 + 2.6, 12.4, 14.9, OLD_WOOD, M.Wood, { Name = "SewingTable" })
+			for _, p in { { 8.2, 12.6 }, { 10.8, 12.6 }, { 8.2, 14.7 }, { 10.8, 14.7 } } do
+				Kit.box(
+					b,
+					inner,
+					p[1] - 0.12,
+					p[1] + 0.12,
+					F2,
+					F2 + 2.4,
+					p[2] - 0.12,
+					p[2] + 0.12,
+					OLD_WOOD,
+					M.Wood,
+					{ Name = "TableLeg" }
+				)
+			end
 		end
 		table.insert(loot, Kit.cf(b, 9.5, F2 + 2.6, 13.6, 0.2))
-		Kit.column(b, inner, 12.4, F2, 14.2, 3.6, 0.2, IRON, M.Metal)
-		Kit.column(b, inner, 12.4, F2 + 3.6, 14.2, 2.4, 1.3, Color3.fromRGB(150, 138, 120), M.Fabric)
-		Parts.disc(inner, Kit.pos(b, 12.4, F2 + 0.06, 14.2), 1.4, 0.12, IRON, M.Metal)
+		-- ("dressform": RoomLooks' waisted form on the same pole and foot)
+		local linen = Color3.fromRGB(150, 138, 120)
+		if not RoomLooks.dressForm(inner, Kit.cf(b, 12.4, F2, 14.2), linen) then
+			Kit.column(b, inner, 12.4, F2, 14.2, 3.6, 0.2, IRON, M.Metal)
+			Kit.column(b, inner, 12.4, F2 + 3.6, 14.2, 2.4, 1.3, linen, M.Fabric)
+			Parts.disc(inner, Kit.pos(b, 12.4, F2 + 0.06, 14.2), 1.4, 0.12, IRON, M.Metal)
+		end
 		monster(14, F2, 10)
 		Kit.room(b, "stair room", 1, loot)
 	end
@@ -1398,42 +1493,45 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		do
 			local cf = Kit.cf(b, 3, ATTIC, -3, 0.6)
 			local col = Color3.fromRGB(150, 120, 92)
-			Parts.part(
-				inner,
-				Vector3.new(0.9, 1.4, 3),
-				cf * CFrame.new(0, 2.2, 0),
-				col,
-				M.Wood,
-				{ Name = "RockingHorse" }
-			)
-			Parts.part(
-				inner,
-				Vector3.new(0.7, 1.4, 0.9),
-				cf * CFrame.new(0, 3.2, -1.6) * CFrame.Angles(0.5, 0, 0),
-				col,
-				M.Wood,
-				{ Name = "RockingHorse" }
-			)
-			for _, sx in { -0.5, 0.5 } do
+			-- ("rockinghorse": RoomLooks' wooden horse on its rockers, its head the same way)
+			if not RoomLooks.rockingHorse(inner, cf, col) then
 				Parts.part(
 					inner,
-					Vector3.new(0.2, 1.5, 0.2),
-					cf * CFrame.new(sx, 0.9, 0),
+					Vector3.new(0.9, 1.4, 3),
+					cf * CFrame.new(0, 2.2, 0),
 					col,
 					M.Wood,
 					{ Name = "RockingHorse" }
 				)
 				Parts.part(
 					inner,
-					Vector3.new(0.2, 0.2, 3.4),
-					cf * CFrame.new(sx, 0.1, 0),
-					col:Lerp(Color3.new(), 0.3),
+					Vector3.new(0.7, 1.4, 0.9),
+					cf * CFrame.new(0, 3.2, -1.6) * CFrame.Angles(0.5, 0, 0),
+					col,
 					M.Wood,
 					{ Name = "RockingHorse" }
 				)
+				for _, sx in { -0.5, 0.5 } do
+					Parts.part(
+						inner,
+						Vector3.new(0.2, 1.5, 0.2),
+						cf * CFrame.new(sx, 0.9, 0),
+						col,
+						M.Wood,
+						{ Name = "RockingHorse" }
+					)
+					Parts.part(
+						inner,
+						Vector3.new(0.2, 0.2, 3.4),
+						cf * CFrame.new(sx, 0.1, 0),
+						col:Lerp(Color3.new(), 0.3),
+						M.Wood,
+						{ Name = "RockingHorse" }
+					)
+				end
 			end
 		end
-		Parts.part(
+		local glass = Parts.part(
 			inner,
 			Vector3.new(2.4, 4.2, 0.2),
 			Kit.cf(b, -16, ATTIC + 2.05, 2.6, 0) * CFrame.Angles(0.12, 0, 0),
@@ -1444,6 +1542,8 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				Reflectance = 0.15,
 			}
 		)
+		-- ("leaningmirror": RoomLooks' frame round the same pane, and the crack across it)
+		RoomLooks.mirror(inner, glass, OLD_WOOD)
 		for x = -20, 20, 6 do
 			Kit.dbox(
 				b,
@@ -1545,18 +1645,22 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			Kit.dbox(b, cellar, x - 0.3, x + 0.3, CEIL0 - 0.7, CEIL0, CZ0 + IN, z1, OLD_WOOD, M.Wood)
 		end
 		Kit.dbox(b, cellar, CS.x0 - 1.7, CX1 - IN, CEIL0 - 0.7, CEIL0, headerZ, CS.z0, OLD_WOOD, M.Wood)
-		Kit.dbox(
-			b,
-			cellar,
-			CX0 + IN,
-			CX1 - IN,
-			CEIL0 - 1.4,
-			CEIL0 - 1.0,
-			CZ1 - IN - 0.7,
-			CZ1 - IN - 0.3,
-			IRON,
-			M.CorrodedMetal
-		)
+		-- ("cellarpipe": RoomLooks' round pipe in lengths, hung on straps, with its valve)
+		local pipeAt = Kit.cf(b, (CX0 + CX1) / 2, CEIL0 - 1.2, CZ1 - IN - 0.5)
+		if not RoomLooks.pipe(cellar, pipeAt, CX1 - CX0 - 2 * IN, 0.4, 1.2, IRON) then
+			Kit.dbox(
+				b,
+				cellar,
+				CX0 + IN,
+				CX1 - IN,
+				CEIL0 - 1.4,
+				CEIL0 - 1.0,
+				CZ1 - IN - 0.7,
+				CZ1 - IN - 0.3,
+				IRON,
+				M.CorrodedMetal
+			)
+		end
 		Kit.add(loot, Kit.piece(b, cellar, "shelfrack", CX0 + IN + 1.05, CELLAR, 4.5, -math.pi / 2, { w = 5 }).loot)
 		Kit.add(loot, Kit.piece(b, cellar, "shelfrack", CX0 + IN + 1.05, CELLAR, 11, -math.pi / 2, { w = 5 }).loot, 1)
 		Kit.add(loot, Kit.piece(b, cellar, "workbench", 11.5, CELLAR, CZ1 - IN - 1.3, 0, { w = 6 }).loot, 2)
@@ -1593,27 +1697,49 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 
 	-- The cell (phase 2c): iron bars, floor to ceiling, on its two open sides; a barred door. ------
 	do
-		local function bar(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number)
-			Kit.box(b, cellar, x0, x1, y0, y1, z0, z1, IRON, M.Metal, { Name = "Bar" })
+		-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "cellbars": each run of bars is a piece of its own
+		-- (Neighborhood/RoomLooks), its upright bars round where they were square sticks, its
+		-- rails the flats they were, with a flat under and over them and bolts through the
+		-- rails; the corner post has a foot and a cap. Kept old: square sticks, every one loose.)
+		local round = RoomLooks.bars()
+		local function bar(into: Instance, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Part
+			return Kit.box(b, into, x0, x1, y0, y1, z0, z1, IRON, M.Metal, { Name = "Bar" })
+		end
+		local function upright(into: Instance, x: number, z: number, y0: number, y1: number)
+			if round then
+				RoomLooks.roundBar(into, Kit.cf(b, x, (y0 + y1) / 2, z), 0.18, y1 - y0, IRON)
+			else
+				bar(into, x - 0.09, x + 0.09, y0, y1, z - 0.09, z + 0.09)
+			end
 		end
 		local function barRun(alongX: boolean, line: number, s0: number, s1: number, y0: number, y1: number)
+			local run: Model? = if round then RoomLooks.barRun(cellar) else nil
+			local into: Instance = run or cellar
 			local n = math.max(1, math.floor((s1 - s0) / 0.5 + 0.5))
 			for i = 0, n do
 				local s = s0 + 0.09 + (s1 - s0 - 0.18) * i / n
 				if alongX then
-					bar(s - 0.09, s + 0.09, y0, y1, line - 0.09, line + 0.09)
+					upright(into, s, line, y0, y1)
 				else
-					bar(line - 0.09, line + 0.09, y0, y1, s - 0.09, s + 0.09)
+					upright(into, line, s, y0, y1)
 				end
 			end
+			local rails: { number } = {}
 			for _, y in { y0 + 0.15, CELLAR + 3.4, CELLAR + 7.75 } do
 				if y > y0 and y < y1 then
-					if alongX then
-						bar(s0, s1, y - 0.12, y + 0.12, line - 0.14, line + 0.14)
-					else
-						bar(line - 0.14, line + 0.14, y - 0.12, y + 0.12, s0, s1)
+					local rail = if alongX
+						then bar(into, s0, s1, y - 0.12, y + 0.12, line - 0.14, line + 0.14)
+						else bar(into, line - 0.14, line + 0.14, y - 0.12, y + 0.12, s0, s1)
+					table.insert(rails, y - y0)
+					if run and #rails <= 2 then
+						run.PrimaryPart = rail
 					end
 				end
+			end
+			if run then
+				local mid = (s0 + s1) / 2
+				local at = if alongX then Kit.cf(b, mid, y0, line) else Kit.cf(b, line, y0, mid, math.pi / 2)
+				RoomLooks.barTrim(run, at, s1 - s0, y1 - y0, rails, y0 < CELLAR + 0.01)
 			end
 		end
 		local x1, z1 = CELL.x1, CELL.z1
@@ -1621,7 +1747,9 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		barRun(true, z1, CELL.x0, CELL_A0, CELLAR, CEIL0)
 		barRun(true, z1, CELL_A1, x1, CELLAR, CEIL0)
 		barRun(true, z1, CELL_A0, CELL_A1, CELLAR + 7.75, CEIL0)
-		bar(x1 - 0.16, x1 + 0.16, CELLAR, CEIL0, z1 - 0.16, z1 + 0.16)
+		if not RoomLooks.barPost(cellar, Kit.cf(b, x1, CELLAR, z1), 0.32, CEIL0 - CELLAR, IRON) then
+			bar(cellar, x1 - 0.16, x1 + 0.16, CELLAR, CEIL0, z1 - 0.16, z1 + 0.16)
+		end
 		-- The door: hinged on its +X jamb; a positive turn about its pivot's Y swings it out (+Z).
 		local door = Parts.model("CellDoor", cellar)
 		local lw, lh = CELL_A1 - CELL_A0 - 0.1, 7.6
@@ -1649,7 +1777,12 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local n = math.floor((lw - 0.44) / 0.45)
 		for i = 1, n do
 			local x = hingeX - lw + 0.22 + (lw - 0.44) * i / (n + 1)
-			leaf(x - 0.08, x + 0.08, 0.05, lh)
+			if round then
+				-- (the leaf's bars are round too: parts of the door's own Model, named as they were)
+				RoomLooks.roundBar(door, Kit.cf(b, x, CELLAR + (0.05 + lh) / 2, z1), 0.16, lh - 0.05, IRON)
+			else
+				leaf(x - 0.08, x + 0.08, 0.05, lh)
+			end
 		end
 		local lock = Kit.box(
 			b,
@@ -1813,35 +1946,37 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		local kx, kz = KEY_AT.X, KEY_AT.Z
 		local tx, tz = kx + 0.4, kz + 0.2
 		local tableTop = CELLAR + 2.8
-		Kit.box(
-			b,
-			cellar,
-			tx - 0.9,
-			tx + 0.9,
-			tableTop - 0.15,
-			tableTop,
-			tz - 0.9,
-			tz + 0.9,
-			OLD_WOOD,
-			M.Wood,
-			{ Name = "Table" }
-		)
-		for _, p in { { -0.72, -0.72 }, { 0.72, -0.72 }, { -0.72, 0.72 }, { 0.72, 0.72 } } do
+		if not RoomLooks.table(cellar, Kit.cf(b, tx, CELLAR, tz), 1.8, 1.8, tableTop - CELLAR, OLD_WOOD, OLD_WOOD) then
 			Kit.box(
 				b,
 				cellar,
-				tx + p[1] - 0.1,
-				tx + p[1] + 0.1,
-				CELLAR,
+				tx - 0.9,
+				tx + 0.9,
 				tableTop - 0.15,
-				tz + p[2] - 0.1,
-				tz + p[2] + 0.1,
+				tableTop,
+				tz - 0.9,
+				tz + 0.9,
 				OLD_WOOD,
 				M.Wood,
-				{
-					Name = "TableLeg",
-				}
+				{ Name = "Table" }
 			)
+			for _, p in { { -0.72, -0.72 }, { 0.72, -0.72 }, { -0.72, 0.72 }, { 0.72, 0.72 } } do
+				Kit.box(
+					b,
+					cellar,
+					tx + p[1] - 0.1,
+					tx + p[1] + 0.1,
+					CELLAR,
+					tableTop - 0.15,
+					tz + p[2] - 0.1,
+					tz + p[2] + 0.1,
+					OLD_WOOD,
+					M.Wood,
+					{
+						Name = "TableLeg",
+					}
+				)
+			end
 		end
 		local keyCf = Kit.cf(b, kx, tableTop + 0.05, kz, math.pi / 2 + 0.25)
 		local key: BasePart? = nil
