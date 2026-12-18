@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""loot_gen.py <command> [Id ...]   — loot models made with Studio's mesh generator (docs/LOOT-MODELS.md).
+"""loot_gen.py [--set NAME] [--out DIR] <command> [Id ...]   — models made with Studio's mesh generator
+(docs/LOOT-MODELS.md). The set is the loot unless --set names another: its prompts are
+assets/<set>/prompts.json and its templates ServerStorage.CreatorStore.<folder>, the folder that
+file names ("folder"; Loot without one). `--set props` is the houses' furniture and fittings
+(Neighborhood/PropLooks): its own file and its own folder, so the loot is never touched.
 
   gen  Id [Id ...]    generate a candidate for each kind from its prompt in assets/loot/prompts.json
                       (several at once), set it up (one Model, base centre on its pivot, front -Z,
@@ -17,6 +21,17 @@
   export              back up assets/CreatorStore.rbxm into backup/creatorstore/ and write the open
                       place's ServerStorage.CreatorStore over it (rbxm_export.py)
 
+A kind's entry may also say (the props use these; a loot kind needs none of them):
+  "fit": "exact"      stretch the mesh to its box on every side (a piece that must fill a footprint
+                      and reach a height), not just fit inside it
+  "tops": [[x, z]..]  places on it, in its own frame, where something is set down: how high the mesh
+                      stands at each is measured and kept as the template's attributes Top1, Top2...
+                      ([x, z, below]: the highest it stands there under that height: a lower shelf)
+  "collision"         Box (default), Hull or PreciseConvexDecomposition (a tub you can step into)
+  "tint": true        give the mesh a SurfaceAppearance of its own texture (named Tint), so the game
+                      can colour each copy through its Color (an armchair's fabric)
+--out DIR: where the pictures go (default build/gallery/candidates).
+
 Edit mode only (stop a playtest first). STUDIO_ID must name the Studio window to use: the script
 won't run without it. A refused generation is reported and skipped: don't reword a prompt to get
 round a refusal.
@@ -25,8 +40,10 @@ import json, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+SET = "loot"
 PROMPTS = os.path.join(ROOT, "assets", "loot", "prompts.json")
 OUT = os.path.join(ROOT, "build", "gallery", "candidates")
+FOLDER = "Loot"  # (the set's folder in the store; its candidates wait in ServerStorage.<FOLDER>Candidates)
 
 def run(script, *args, timeout=400, env=None):
     e = dict(os.environ, **(env or {}))
@@ -37,7 +54,8 @@ def studio(tool, args=None, timeout=180):
     return run("studio.py", tool, json.dumps(args or {}), env={"STUDIO_TIMEOUT": str(timeout)})
 
 def lua(code, timeout=180):
-    return studio("execute_luau", {"datamodel_type": "Edit", "code": LIB + code}, timeout)
+    lib = LIB.replace("__FOLDER__", FOLDER)
+    return studio("execute_luau", {"datamodel_type": "Edit", "code": lib + code}, timeout)
 
 def lit(obj):
     """A Python value as a Luau string holding JSON (decoded there with HttpService)."""
@@ -56,8 +74,8 @@ local function folder(parent, name)
 	end
 	return f
 end
-local function candidates() return folder(SS, "LootCandidates") end
-local function store() return folder(SS.CreatorStore, "Loot") end
+local function candidates() return folder(SS, "__FOLDER__Candidates") end
+local function store() return folder(SS.CreatorStore, "__FOLDER__") end
 local function tris(m)
 	local n = 0
 	for _, d in m:GetDescendants() do
@@ -111,6 +129,20 @@ local function settle(m, spec)
 	local k = turned(r)
 	m:ScaleTo(m:GetScale() * k)
 	local box, s2 = m:GetBoundingBox()
+	if spec.fit == "exact" then
+		-- (one mesh, stretched to the box on every side: its own axes may be turned, so the
+		-- box's sides are matched to the part's by which way each of its axes points)
+		local mp = m:FindFirstChildWhichIsA("MeshPart")
+		local cf = mp.CFrame
+		local function along(v)
+			local a = Vector3.new(math.abs(v.X), math.abs(v.Y), math.abs(v.Z))
+			if a.X >= a.Y and a.X >= a.Z then return want[1] / s2.X end
+			if a.Y >= a.X and a.Y >= a.Z then return want[2] / s2.Y end
+			return want[3] / s2.Z
+		end
+		mp.Size = Vector3.new(mp.Size.X * along(cf.XVector), mp.Size.Y * along(cf.YVector), mp.Size.Z * along(cf.ZVector))
+		box, s2 = m:GetBoundingBox()
+	end
 	m:PivotTo(CFrame.new(-(box.Position - Vector3.new(0, s2.Y / 2, 0))))
 	m.WorldPivot = CFrame.identity
 	for _, d in m:GetDescendants() do
@@ -121,9 +153,67 @@ local function settle(m, spec)
 			d.Material = Enum.Material[spec.material or "SmoothPlastic"]
 			d.Reflectance = spec.reflectance or 0
 			d.CastShadow = s2.Magnitude > 0.6
+			-- (spec.tint: a SurfaceAppearance holding the mesh's own texture, so a script can
+			-- tint the piece at run time through its Color; a MeshPart's own Color doesn't
+			-- tint a textured mesh, and a script can't give a SurfaceAppearance its ColorMap)
+			local sa = d:FindFirstChild("Tint")
+			if sa then
+				sa:Destroy()
+			end
+			if spec.tint and d.TextureID ~= "" then
+				sa = Instance.new("SurfaceAppearance")
+				sa.Name = "Tint"
+				sa.ColorMap = d.TextureID
+				sa.Parent = d
+			end
 		end
 	end
 	m:SetAttribute("Turned", r)
+	-- How high the mesh stands at each of spec.tops (x, z in the model's frame, its base centre the
+	-- origin): the highest point of any of its triangles over that spot, kept as Top1, Top2...
+	for k in m:GetAttributes() do
+		if string.match(k, "^Top%d+$") then
+			m:SetAttribute(k, nil)
+		end
+	end
+	if spec.tops then
+		local mp = m:FindFirstChildWhichIsA("MeshPart")
+		local em = game:GetService("AssetService"):CreateEditableMeshAsync(Content.fromUri(mp.MeshId))
+		local scale = mp.Size / mp.MeshSize
+		local pts = {}
+		local function at(v)
+			local p = pts[v]
+			if not p then
+				p = mp.CFrame * (em:GetPosition(v) * scale)
+				pts[v] = p
+			end
+			return p
+		end
+		local tops = {}
+		for _, f in em:GetFaces() do
+			local vs = em:GetFaceVertices(f)
+			local a, b, c = at(vs[1]), at(vs[2]), at(vs[3])
+			for i, t in spec.tops do
+				local x, z = t[1], t[2]
+				local d = (b.Z - c.Z) * (a.X - c.X) + (c.X - b.X) * (a.Z - c.Z)
+				if math.abs(d) > 1e-9 then
+					local u = ((b.Z - c.Z) * (x - c.X) + (c.X - b.X) * (z - c.Z)) / d
+					local v = ((c.Z - a.Z) * (x - c.X) + (a.X - c.X) * (z - c.Z)) / d
+					local w = 1 - u - v
+					if u >= -1e-4 and v >= -1e-4 and w >= -1e-4 then
+						local y = u * a.Y + v * b.Y + w * c.Y
+						if (not t[3] or y < t[3]) and (not tops[i] or y > tops[i]) then
+							tops[i] = y
+						end
+					end
+				end
+			end
+		end
+		em:Destroy()
+		for i in spec.tops do
+			m:SetAttribute("Top" .. i, tops[i] and math.floor(tops[i] * 1000 + 0.5) / 1000 or nil)
+		end
+	end
 	return s2
 end
 """
@@ -226,7 +316,14 @@ for _, f in { store(), candidates() } do
 	local names = {}
 	for _, m in f:GetChildren() do
 		local _, s = m:GetBoundingBox()
-		table.insert(names, string.format("  %-16s %.2f x %.2f x %.2f  %s tris", m.Name, s.X, s.Y, s.Z, tostring(m:GetAttribute("Triangles") or "?")))
+		local tops = {}
+		for i = 1, 9 do
+			local t = m:GetAttribute("Top" .. i)
+			if t then
+				table.insert(tops, string.format("%.2f", t))
+			end
+		end
+		table.insert(names, string.format("  %-16s %.2f x %.2f x %.2f  %s tris%s", m.Name, s.X, s.Y, s.Z, tostring(m:GetAttribute("Triangles") or "?"), if #tops > 0 then "  tops " .. table.concat(tops, " ") else ""))
 	end
 	table.sort(names)
 	table.insert(rows, f:GetFullName() .. " (" .. #names .. ")")
@@ -422,9 +519,19 @@ def generate(d, ids):
     return done
 
 def main():
+    global SET, PROMPTS, OUT, FOLDER
     a = sys.argv[1:]
+    while len(a) >= 2 and a[0] in ("--set", "--out"):
+        if a[0] == "--set":
+            SET = a[1]
+            PROMPTS = os.path.join(ROOT, "assets", SET, "prompts.json")
+        else:
+            OUT = os.path.abspath(a[1])
+        a = a[2:]
     if not a:
         sys.exit(__doc__)
+    if SET != "loot":
+        FOLDER = json.load(open(PROMPTS)).get("folder") or sys.exit("%s names no \"folder\"" % PROMPTS)
     cmd, rest = a[0], a[1:]
     label, kept, ids = None, False, []
     i = 0
@@ -480,7 +587,7 @@ def main():
         print(lua(DROP % lit(ids)))
     elif cmd == "export":
         src = os.path.join(ROOT, "assets", "CreatorStore.rbxm")
-        bak = os.path.join(ROOT, "backup", "creatorstore", "CreatorStore.before-loot-%s.rbxm" % time.strftime("%Y%m%d-%H%M"))
+        bak = os.path.join(ROOT, "backup", "creatorstore", "CreatorStore.before-%s-%s.rbxm" % (SET, time.strftime("%Y%m%d-%H%M")))
         with open(src, "rb") as fi, open(bak, "wb") as fo:
             fo.write(fi.read())
         print("backed up to " + bak)
