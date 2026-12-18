@@ -507,7 +507,8 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, live
 		return refuse("job") -- (base camp, the ride, the lobby: nowhere to call one down on)
 	end
 	local now = os.clock()
-	if brawling() then
+	local wait: number = O.BrawlCooldown or 0 -- (0 with Shared's ORBIT_SPAM: no wait of the brawl's own)
+	if wait > 0 and brawling() then
 		if (ready[player] or 0) > now then
 			return refuse("wait")
 		end
@@ -516,9 +517,9 @@ local function fire(player: Player, row: any, from: Vector3, look: Vector3, live
 	if not mark then
 		return refuse(why or "sky")
 	end
-	if brawling() then
-		ready[player] = now + O.BrawlCooldown
-		player:SetAttribute("OrbitReadyAt", workspace:GetServerTimeNow() + O.BrawlCooldown) -- (the client's "can't" look)
+	if wait > 0 and brawling() then
+		ready[player] = now + wait
+		player:SetAttribute("OrbitReadyAt", workspace:GetServerTimeNow() + wait) -- (the client's "can't" look)
 	end
 	strike(player, mark)
 end

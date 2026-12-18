@@ -1020,6 +1020,14 @@ end
 -- `false`: none of it exists: no row, no store line, nothing in any kit or on any hotbar, no
 -- line of server or client Career/Orbit runs, and `night career orbit` says so.
 local ORBITAL_STRIKE = true
+-- THE SWITCH (2026-12-18, the owner: "also the orbitals should be spammable"). A strike may be
+-- called as fast as the button can be pressed: ORBIT.Cooldown is a click's own gap, on a job and
+-- in the town brawl alike, and the brawl's long wait for one fighter is gone (BrawlCooldown 0:
+-- server Career/Orbit sets no wait and the client's "can't" look never comes on for it). Each is
+-- still one click (held down it doesn't repeat), one beacon on a job, and lands Delay seconds
+-- after its own call, so a run of them comes down as a run. `false`: 1.5 s between two calls on
+-- a job and 30 s for one fighter in the brawl, as it was.
+local ORBIT_SPAM = true
 local BASE_YARD = { x0 = 4700, x1 = 4850, z0 = 715, z1 = 835 } -- (base camp's fenced yard: BaseYard below)
 local ORBIT = {
 	Id = "OrbitalStrike",
@@ -1030,8 +1038,9 @@ local ORBIT = {
 	CantAt = 140, -- studs down an aim that meets nothing the red "can't" line stands at (near enough to read)
 	TopReach = 400, -- studs over that spot its top is looked for from: the mark's on the highest thing there
 	BaseClear = 70, -- studs from base camp's yard no strike comes down
-	Cooldown = 1.5, -- seconds between two calls on a job (the next may be called before the last lands)
-	BrawlCooldown = 30, -- seconds between two calls for one fighter in the town brawl (endless there)
+	-- (ORBIT_SPAM: 0.2 and none. Without it 1.5, and 30 in the brawl.)
+	Cooldown = if ORBIT_SPAM then 0.2 else 1.5, -- seconds between two calls (the next may be called before the last lands)
+	BrawlCooldown = if ORBIT_SPAM then 0 else 30, -- seconds more between two calls for one fighter in the town brawl (endless there; 0: none)
 	-- The blast: a grenade's (Career/Grenades.explode), Radius studs to a player where a grenade's
 	-- is 12, so every reach of it that many times as wide: creatures hurt and people flat within
 	-- 52, people dead within 26, glass within 60, safes blown within 22.
