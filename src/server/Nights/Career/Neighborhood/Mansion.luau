@@ -891,19 +891,11 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Kit.add(storeLoot, rack.loot)
 		Kit.add(storeLoot, rack.big)
 	end
-	Kit.box(
-		b,
-		inner,
-		-16,
-		-13,
-		BFLOOR,
-		BFLOOR + 2.4,
-		-2.6,
-		0.4,
-		Color3.fromRGB(170, 140, 98),
-		M.Cardboard,
-		{ Name = "Boxes" }
-	)
+	-- (their labels face the room, -x: LandmarkLooks' front is -Z)
+	local card = Color3.fromRGB(170, 140, 98)
+	if not LandmarkLooks.storedBoxes(inner, Kit.cf(b, -14.5, BFLOOR, -1.1, math.pi / 2), 3, 3, 2.4, card) then
+		Kit.box(b, inner, -16, -13, BFLOOR, BFLOOR + 2.4, -2.6, 0.4, card, M.Cardboard, { Name = "Boxes" })
+	end
 	Kit.room(b, "basement storage", -1, storeLoot)
 	Kit.corner(b, -13.6, BFLOOR, 10)
 	local secLoot: { CFrame } = {}

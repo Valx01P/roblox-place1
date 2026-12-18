@@ -482,7 +482,12 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	local look = 0
 	for _, sx in { -1, 1 } do
 		local x0, x1 = if sx < 0 then BX0 + 1.2 else 10.4, if sx < 0 then -10.4 else BX1 - 1.2
-		Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 0.4, BZ0 + IN, BZ0 + 2.6, OAK, M.Wood, { Name = "WindowPlinth" })
+		-- (its front is the shop's side, +z: ShopLooks' front is -Z)
+		local plinthCf = Kit.cf(b, (x0 + x1) / 2, FLOOR, (BZ0 + IN + BZ0 + 2.6) / 2, math.pi)
+		local plinthLook = { w = x1 - x0, d = 2.6 - IN, color = OAK, metal = BRASS, felt = TAUPE }
+		if not ShopLooks.plinth(inner, plinthCf, 0.4, plinthLook) then
+			Kit.box(b, inner, x0, x1, FLOOR, FLOOR + 0.4, BZ0 + IN, BZ0 + 2.6, OAK, M.Wood, { Name = "WindowPlinth" })
+		end
 		for _, x in { 13.5, 18.5 } do
 			look += 1
 			mannequin(b, inner, sx * x, FLOOR + 0.4, BZ0 + 1.5, 0, look)
@@ -498,7 +503,16 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	knitTable(b, inner, -9.5, -4.5, 1.6, 4.4, floorLoot)
 	knitTable(b, inner, 3, 8, 5.0, 7.2, floorLoot)
 	-- A round plinth with two more mannequins, back to back.
-	Parts.post(inner, Kit.pos(b, 7, FLOOR, 1.5), 0.4, 3.6, OAK, M.Wood, { Name = "Plinth" })
+	if
+		not ShopLooks.plinth(
+			inner,
+			Kit.cf(b, 7, FLOOR, 1.5),
+			0.4,
+			{ dia = 3.6, color = OAK, metal = BRASS, felt = TAUPE }
+		)
+	then
+		Parts.post(inner, Kit.pos(b, 7, FLOOR, 1.5), 0.4, 3.6, OAK, M.Wood, { Name = "Plinth" })
+	end
 	mannequin(b, inner, 7, FLOOR + 0.4, 0.8, 0, 5)
 	mannequin(b, inner, 7, FLOOR + 0.4, 2.3, math.pi, 6)
 	-- A soft rug down the aisle from the door.
@@ -695,7 +709,10 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	table.insert(counterLoot, Kit.cf(b, -1.6, FLOOR + 3.4, 10.1, math.pi))
 	-- Tissue and folded carrier bags at the far end (trim).
-	Kit.dbox(b, inner, -4.2, -3.0, FLOOR + 3.4, FLOOR + 3.9, 9.5, 10.7, Color3.fromRGB(238, 234, 228), M.SmoothPlastic)
+	local tissue = Color3.fromRGB(238, 234, 228)
+	if not ShopLooks.tissue(inner, Kit.cf(b, -3.6, FLOOR + 3.4, 10.1, math.pi), tissue, BRASS) then
+		Kit.dbox(b, inner, -4.2, -3.0, FLOOR + 3.4, FLOOR + 3.9, 9.5, 10.7, tissue, M.SmoothPlastic)
+	end
 
 	-- Warm ceiling lights over the floor.
 	for _, x in { -12, 0, 12 } do
@@ -725,8 +742,10 @@ function Boutique.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	rail(b, inner, -9, 18.2, -2, 18.2, true)
 	-- A garment steamer by the rail (trim on a solid foot).
-	Kit.box(b, inner, -1.2, -0.4, FLOOR, FLOOR + 0.6, 17.8, 18.6, C.Steel, M.Metal, { Name = "Steamer" })
-	Kit.column(b, inner, -0.8, FLOOR + 0.6, 18.2, 4.2, 0.12, C.Steel, M.Metal)
+	if not ShopLooks.steamer(inner, Kit.cf(b, -0.8, FLOOR, 18.2), 0.8, 0.6, 4.2, C.Steel) then
+		Kit.box(b, inner, -1.2, -0.4, FLOOR, FLOOR + 0.6, 17.8, 18.6, C.Steel, M.Metal, { Name = "Steamer" })
+		Kit.column(b, inner, -0.8, FLOOR + 0.6, 18.2, 4.2, 0.12, C.Steel, M.Metal)
+	end
 	-- The manager's corner: desk, filing cabinet, the safe.
 	local deskZ = backIn - 1.9
 	local desk = Kit.store("OfficeDesk", inner, Kit.cf(b, 12.5, FLOOR, deskZ), Vector3.new(4.6, 3, 3.8))

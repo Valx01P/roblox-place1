@@ -72,6 +72,11 @@ end
 --       and its conduit's way to the ground), "yardpallet", "tyres", "skip", "dumpster",
 --       "oildrum" (hoops and lids, the burn barrel's too), "seatcrate" (round the burn barrel),
 --       "barrier", "dockload" (the dock's pallet's boxes: tape and labels), "tarp", "container"
+--     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
+--       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
+--       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the
+--       windows'), "steamer" and "tissue" (what its counter wraps with); the estate's
+--       "storedboxes" (its basement storage)
 --     or one part of a look, kept old without the rest of it:
 --       "stairside"     the boards and the skirting on a house stair's closed side (a flat sheet)
 --       "chandelier"    the estate's dining room's is the size of its others

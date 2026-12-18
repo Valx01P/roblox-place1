@@ -362,10 +362,14 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- The air machine at the left edge.
 	do
 		local ax = XL + 2.5
-		Kit.box(b, grounds, ax - 0.7, ax + 0.7, 0.2, 4.4, 1.5, 2.5, Color3.fromRGB(70, 90, 120), M.Metal, {
-			Name = "AirMachine",
-		})
-		Kit.dbox(b, grounds, ax + 0.7, ax + 0.8, 1.0, 3.6, 1.9, 2.1, DARK, M.SmoothPlastic)
+		local blue = Color3.fromRGB(70, 90, 120)
+		-- (its face is the forecourt's side, +x: ShopLooks' front is -Z)
+		if not ShopLooks.airMachine(grounds, Kit.cf(b, ax, 0.2, 2.0, -math.pi / 2), 1.0, 1.4, 4.2, blue) then
+			Kit.box(b, grounds, ax - 0.7, ax + 0.7, 0.2, 4.4, 1.5, 2.5, blue, M.Metal, {
+				Name = "AirMachine",
+			})
+			Kit.dbox(b, grounds, ax + 0.7, ax + 0.8, 1.0, 3.6, 1.9, 2.1, DARK, M.SmoothPlastic)
+		end
 	end
 
 	-- The shop. ------------------------------------------------------------------------------------------
@@ -438,18 +442,22 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		headColor = COLD,
 	})
 	-- Out front: the ice chest, the propane cage, a bin.
-	Kit.box(b, grounds, 0, 3.6, 0.5, 3.6, 1.9, 4.3, WHITE, M.SmoothPlastic, { Name = "IceChest" })
-	Kit.dbox(b, grounds, 0.3, 3.3, 1.4, 3.0, 1.86, 1.9, ACCENT, M.SmoothPlastic)
-	Kit.box(b, grounds, 5.4, 8.4, 0.5, 4.2, 2.0, 4.4, C.Chainlink, M.Metal, {
-		Name = "PropaneCage",
-		Transparency = 0.45,
-	})
-	for _, x in { 6.3, 7.5 } do
-		Parts.post(grounds, Kit.pos(b, x, 0.5, 3.2), 1.9, 1.0, WHITE, M.Metal, {
-			CanCollide = false,
-			CanQuery = false,
-			CastShadow = false,
+	if not ShopLooks.iceChest(grounds, Kit.cf(b, 1.8, 0.5, 3.1), 3.6, 2.4, 3.1, WHITE, ACCENT) then
+		Kit.box(b, grounds, 0, 3.6, 0.5, 3.6, 1.9, 4.3, WHITE, M.SmoothPlastic, { Name = "IceChest" })
+		Kit.dbox(b, grounds, 0.3, 3.3, 1.4, 3.0, 1.86, 1.9, ACCENT, M.SmoothPlastic)
+	end
+	if not ShopLooks.cylinderCage(grounds, Kit.cf(b, 6.9, 0.5, 3.2), 3, 2.4, 3.7, C.Chainlink) then
+		Kit.box(b, grounds, 5.4, 8.4, 0.5, 4.2, 2.0, 4.4, C.Chainlink, M.Metal, {
+			Name = "PropaneCage",
+			Transparency = 0.45,
 		})
+		for _, x in { 6.3, 7.5 } do
+			Parts.post(grounds, Kit.pos(b, x, 0.5, 3.2), 1.9, 1.0, WHITE, M.Metal, {
+				CanCollide = false,
+				CanQuery = false,
+				CastShadow = false,
+			})
+		end
 	end
 	-- (A Model either way: a car knocks it flying, Career/Ram.)
 	local binX = 11.6 + GROW_X -- (left of the door, as it was)

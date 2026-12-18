@@ -713,4 +713,42 @@ function LandmarkLooks.brackets(
 	return true
 end
 
+-- "storedboxes": what a storeroom keeps boxed, on the block the old one filled (`w` across by
+-- `d` and `h` high, its front -Z): two long cartons side by side and three on them, one of
+-- those lower and one turned a little, each taped along its lid and down its ends with a blank
+-- label on its face. The cartons collide, as the block did.
+function LandmarkLooks.storedBoxes(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	d: number,
+	h: number,
+	color: Color3
+): boolean
+	if not Looks.prop("storedboxes") then
+		return false
+	end
+	local m = piece("StoredBoxes", parent)
+	local r = Parts.own(cf)
+	local tape = Color3.fromRGB(214, 198, 160)
+	local function carton(x: number, y: number, z: number, sx: number, sy: number, sz: number, turn: number): Part
+		local c = at(cf, x, y, z) * CFrame.Angles(0, turn, 0)
+		local col = Parts.jitter(r, color, 0.14)
+		local body = solid(m, c, 0, sy / 2, 0, sx, sy, sz, col, M.Cardboard, "Carton")
+		trim(m, c, 0, sy + 0.004, 0, sx + 0.01, 0.01, 0.22, tape, SMOOTH, "Tape")
+		for _, s in { -1, 1 } do
+			trim(m, c, s * (sx / 2 + 0.004), sy - 0.2, 0, 0.01, 0.4, 0.22, tape, SMOOTH, "Tape")
+		end
+		trim(m, c, -sx * 0.2, sy * 0.55, -(sz / 2 + 0.004), 0.5, 0.34, 0.01, pale(col, 0.7), SMOOTH, "Label")
+		return body
+	end
+	local lay = h / 2
+	m.PrimaryPart = carton(-w / 4, 0, 0, w / 2 - 0.04, lay, d - 0.04, 0)
+	carton(w / 4, 0, 0, w / 2 - 0.04, lay, d - 0.04, 0)
+	carton(0, lay, d / 4, w - 0.12, lay, d / 2 - 0.08, r:NextNumber(-0.02, 0.02))
+	carton(-w / 4, lay, -d / 4, w / 2 - 0.12, lay, d / 2 - 0.1, r:NextNumber(-0.08, 0.08))
+	carton(w / 4, lay, -d / 4 + 0.03, w / 2 - 0.2, lay * 0.72, d / 2 - 0.16, r:NextNumber(-0.06, 0.06))
+	return true
+end
+
 return LandmarkLooks

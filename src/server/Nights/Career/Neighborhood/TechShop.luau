@@ -455,8 +455,10 @@ function TechShop.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- Category boards hanging over the tables (plain colour, no lettering), an entrance mat.
 	for i, col in { Color3.fromRGB(70, 96, 130), Color3.fromRGB(120, 70, 66), Color3.fromRGB(78, 108, 84) } do
 		local x = -14 + (i - 1) * 14
-		Kit.dbox(b, inner, x - 2.5, x + 2.5, FLOOR + 9.5, FLOOR + 11, 2.4, 2.6, col, M.SmoothPlastic)
-		Kit.dbox(b, inner, x - 0.05, x + 0.05, FLOOR + 11, FLOOR + H, 2.45, 2.55, K.DarkAlu, M.Metal)
+		if not ShopLooks.categoryBoard(inner, Kit.cf(b, x, FLOOR + 10.25, 2.5), 5, 1.5, H - 11, col, i) then
+			Kit.dbox(b, inner, x - 2.5, x + 2.5, FLOOR + 9.5, FLOOR + 11, 2.4, 2.6, col, M.SmoothPlastic)
+			Kit.dbox(b, inner, x - 0.05, x + 0.05, FLOOR + 11, FLOOR + H, 2.45, 2.55, K.DarkAlu, M.Metal)
+		end
 	end
 	Kit.dbox(b, inner, -3, 3, FLOOR, FLOOR + 0.04, BZ0 + IN, BZ0 + 4, Color3.fromRGB(46, 46, 50), M.Fabric)
 	-- Panel lights (cold LED).

@@ -958,4 +958,396 @@ function ShopLooks.shoeWall(
 	return true
 end
 
+-- What stood plain round the shops (2026-12-18, the last of them) ------------------------------------------
+
+-- A cylinder from `a` to `b` (points in the fixture's frame): a hose, a rod that leans. A detail.
+local function pipe(
+	m: Model,
+	cf: CFrame,
+	a: Vector3,
+	b: Vector3,
+	d: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): Part
+	local pa, pb = cf * a, cf * b
+	-- (a Cylinder's axis is its X: lookAt's -Z turned onto it; a run straight up needs another "up")
+	local up = if math.abs((pb - pa).Unit.Y) > 0.99 then cf.XVector else Vector3.yAxis
+	local c = CFrame.lookAt((pa + pb) / 2, pb, up) * CFrame.Angles(0, math.rad(90), 0)
+	local p = Parts.deco(m, Vector3.new((pb - pa).Magnitude, d, d), c, color, material, { Name = name })
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- "icechest": the ice merchandiser out front of the gas station, `w` by `d` and `h` high: the
+-- cabinet (the old box, which collides), a kick, two insulated doors with a panel, a bar handle
+-- and hinges each, a hasp between them, a blank header with a thermometer, louvres up each side
+-- and a lid. Nothing is written on it.
+function ShopLooks.iceChest(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	d: number,
+	h: number,
+	color: Color3,
+	accent: Color3
+): boolean
+	if not Looks.prop("icechest") then
+		return false
+	end
+	local m = piece("IceChest", parent)
+	local f = -d / 2
+	m.PrimaryPart = solid(m, cf, 0, h / 2, 0, w, h, d, color, SMOOTH, "IceChest")
+	trim(m, cf, 0, 0.15, f - 0.01, w - 0.1, 0.3, 0.02, ALU, SMOOTH, "Kick")
+	trim(m, cf, 0, h - 0.3, f - 0.02, w - 0.2, 0.44, 0.04, accent, SMOOTH, "Header")
+	trim(m, cf, 0, h + 0.025, 0, w + 0.06, 0.05, d + 0.06, dark(color, 0.12), SMOOTH, "Lid")
+	local dw = (w - 0.5) / 2
+	local y0, y1 = 0.42, h - 0.62
+	local mid = (y0 + y1) / 2
+	for _, s in { -1, 1 } do
+		local x = s * (dw / 2 + 0.06)
+		trim(m, cf, x, mid, f - 0.03, dw, y1 - y0, 0.06, dark(color, 0.06), SMOOTH, "Door")
+		trim(m, cf, x, mid, f - 0.065, dw - 0.34, y1 - y0 - 0.34, 0.02, accent, SMOOTH, "DoorPanel")
+		rod(m, at(cf, s * 0.24, mid, f - 0.15), 0.07, 0.9, "y", STEEL, M.Metal, "Handle")
+		for _, y in { -0.38, 0.38 } do
+			trim(m, cf, s * 0.24, mid + y, f - 0.1, 0.06, 0.06, 0.1, STEEL, M.Metal, "Handle")
+		end
+		for _, y in { y0 + 0.3, y1 - 0.3 } do
+			trim(m, cf, s * (dw + 0.09), y, f - 0.05, 0.08, 0.26, 0.08, STEEL, M.Metal, "Hinge")
+		end
+		-- (the compressor's louvres, up the side)
+		for i = 0, 3 do
+			trim(m, cf, s * (w / 2 + 0.008), h - 0.5 - i * 0.13, 0.25, 0.016, 0.06, d * 0.42, ALU, SMOOTH, "Louvre")
+		end
+	end
+	trim(m, cf, 0, mid + 0.75, f - 0.07, 0.2, 0.14, 0.03, STEEL, M.Metal, "Hasp")
+	rod(m, at(cf, w / 2 - 0.5, h - 0.3, f - 0.045), 0.3, 0.03, "z", INK, SMOOTH, "Dial")
+	rod(m, at(cf, w / 2 - 0.5, h - 0.3, f - 0.052), 0.24, 0.03, "z", WHITE, SMOOTH, "DialFace")
+	return true
+end
+
+-- "cylindercage": the locked cage of gas bottles beside it, `w` by `d` and `h` high. Its volume
+-- is the old part (which collides), drawn fainter: the mesh. Round it a steel frame, bars up
+-- and across the front and both ends, a sheet roof, a tray, a hasp and a padlock on the front's
+-- two leaves; in it three plain bottles (a foot ring, the shell, its shoulder, a collar).
+-- Nothing is written on any of it.
+function ShopLooks.cylinderCage(parent: Instance, cf: CFrame, w: number, d: number, h: number, color: Color3): boolean
+	if not Looks.prop("cylindercage") then
+		return false
+	end
+	local m = piece("CylinderCage", parent)
+	local frame = dark(color, 0.55)
+	local body = solid(m, cf, 0, h / 2, 0, w, h, d, color, M.Metal, "Cage")
+	body.Transparency = 0.8
+	body.CastShadow = false
+	m.PrimaryPart = body
+	local hx, hz = w / 2 - 0.06, d / 2 - 0.06
+	local B = 0.12
+	for _, x in { -hx, hx } do
+		for _, z in { -hz, hz } do
+			trim(m, cf, x, h / 2, z, B, h, B, frame, M.Metal, "Post")
+		end
+		for _, y in { B / 2, h / 2, h - B / 2 } do
+			trim(m, cf, x, y, 0, B, B, d - 2 * B, frame, M.Metal, "Rail")
+		end
+		for _, z in { -d / 4, 0, d / 4 } do
+			rod(m, at(cf, x, h / 2, z), 0.04, h - 2 * B, "y", frame, M.Metal, "Bar")
+		end
+		for _, k in { 1 / 6, 2 / 6, 4 / 6, 5 / 6 } do
+			rod(m, at(cf, x, h * k, 0), 0.04, d - 2 * B, "z", frame, M.Metal, "Bar")
+		end
+	end
+	for _, z in { -hz, hz } do
+		for _, y in { B / 2, h - B / 2 } do
+			trim(m, cf, 0, y, z, w - 2 * B, B, B, frame, M.Metal, "Rail")
+		end
+	end
+	trim(m, cf, 0, h / 2, -hz, w - 2 * B, B, B, frame, M.Metal, "Rail")
+	trim(m, cf, 0, h / 2, -hz - 0.01, B, h - 2 * B, B, frame, M.Metal, "Stile")
+	for _, x in { -w / 3, -w / 6, w / 6, w / 3 } do
+		rod(m, at(cf, x, h / 2, -hz), 0.04, h - 2 * B, "y", frame, M.Metal, "Bar")
+	end
+	for _, k in { 1 / 6, 2 / 6, 4 / 6, 5 / 6 } do
+		rod(m, at(cf, 0, h * k, -hz), 0.04, w - 2 * B, "x", frame, M.Metal, "Bar")
+	end
+	trim(m, cf, 0, h + 0.02, 0, w + 0.1, 0.04, d + 0.1, frame, M.Metal, "Roof")
+	trim(m, cf, 0, 0.16, 0, w - 2 * B, 0.08, d - 2 * B, dark(color, 0.3), M.Metal, "Tray")
+	trim(m, cf, 0, h * 0.56, -hz - 0.08, 0.34, 0.12, 0.04, STEEL, M.Metal, "Hasp")
+	trim(m, cf, 0.05, h * 0.56 - 0.16, -hz - 0.1, 0.16, 0.16, 0.06, Color3.fromRGB(176, 150, 90), M.Metal, "Padlock")
+	for _, y in { h * 0.25, h * 0.8 } do
+		trim(m, cf, -hx - 0.02, y, -hz - 0.02, 0.1, 0.24, 0.1, STEEL, M.Metal, "Hinge")
+	end
+	local shell = Color3.fromRGB(214, 214, 208)
+	for i, x in { -w * 0.29, 0, w * 0.29 } do
+		local c = at(cf, x, 0.2, if i == 2 then 0.26 else -0.2)
+		local dia, tall = 0.8, 1.2
+		rod(m, at(c, 0, 0.07, 0), dia * 0.86, 0.14, "y", dark(shell, 0.45), M.Metal, "BottleFoot")
+		rod(m, at(c, 0, 0.14 + tall / 2, 0), dia, tall, "y", shell, M.Metal, "Bottle")
+		Parts.deco(m, Vector3.new(dia, dia, dia), at(c, 0, 0.14 + tall, 0), shell, M.Metal, {
+			Name = "BottleShoulder",
+			Shape = Enum.PartType.Ball,
+		})
+		rod(m, at(c, 0, 0.14 + tall + 0.46, 0), dia * 0.5, 0.26, "y", dark(shell, 0.3), M.Metal, "BottleCollar")
+	end
+	return true
+end
+
+-- "airmachine": the tyre air tower at the forecourt's edge, `w` across by `d` and `h` high, its
+-- face -Z: the cabinet (the old box, which collides) on a bolted plate under a cap, a pale face
+-- with a gauge (bezel, dial, needle), two buttons and a blank plate, the hose coiled on its hook
+-- with its end and chuck hanging, louvres low on both sides.
+function ShopLooks.airMachine(parent: Instance, cf: CFrame, w: number, d: number, h: number, color: Color3): boolean
+	if not Looks.prop("airmachine") then
+		return false
+	end
+	local m = piece("AirMachine", parent)
+	local f = -d / 2
+	local deep = dark(color, 0.35)
+	local rubber = Color3.fromRGB(34, 34, 38)
+	m.PrimaryPart = solid(m, cf, 0, h / 2, 0, w, h, d, color, M.Metal, "AirMachine")
+	trim(m, cf, 0, 0.03, 0, w + 0.24, 0.06, d + 0.24, deep, M.Metal, "BasePlate")
+	for _, x in { -(w / 2 + 0.06), w / 2 + 0.06 } do
+		for _, z in { -(d / 2 + 0.06), d / 2 + 0.06 } do
+			rod(m, at(cf, x, 0.09, z), 0.1, 0.08, "y", STEEL, M.Metal, "Bolt")
+		end
+		for i = 0, 2 do
+			trim(
+				m,
+				cf,
+				x + (if x < 0 then 0.052 else -0.052),
+				0.7 + i * 0.14,
+				0,
+				0.016,
+				0.06,
+				d * 0.6,
+				deep,
+				M.Metal,
+				"Louvre"
+			)
+		end
+	end
+	trim(m, cf, 0, h + 0.04, 0, w + 0.08, 0.08, d + 0.08, deep, M.Metal, "Cap")
+	trim(m, cf, 0, h - 1.05, f - 0.012, w - 0.16, 1.6, 0.024, pale(color, 0.7), SMOOTH, "Face")
+	rod(m, at(cf, 0, h - 0.7, f - 0.04), 0.56, 0.06, "z", STEEL, M.Metal, "GaugeBezel")
+	rod(m, at(cf, 0, h - 0.7, f - 0.06), 0.46, 0.03, "z", WHITE, SMOOTH, "GaugeDial")
+	Parts.deco(
+		m,
+		Vector3.new(0.03, 0.2, 0.012),
+		at(cf, 0, h - 0.7, f - 0.08) * CFrame.Angles(0, 0, math.rad(-40)) * CFrame.new(0, 0.07, 0),
+		Color3.fromRGB(190, 52, 44),
+		SMOOTH,
+		{ Name = "GaugeNeedle" }
+	)
+	rod(m, at(cf, -0.17, h - 1.25, f - 0.04), 0.14, 0.05, "z", Color3.fromRGB(70, 150, 96), SMOOTH, "Button")
+	rod(m, at(cf, 0.17, h - 1.25, f - 0.04), 0.14, 0.05, "z", Color3.fromRGB(190, 52, 44), SMOOTH, "Button")
+	trim(m, cf, 0, h - 1.62, f - 0.03, w - 0.4, 0.3, 0.012, WHITE, SMOOTH, "Plate")
+	-- the hose: its coil on a hook, the end and its chuck hanging
+	local cy = h * 0.36
+	rod(m, at(cf, 0, cy, f - 0.07), math.min(0.9, w - 0.1), 0.12, "z", rubber, M.Rubber, "HoseCoil")
+	rod(m, at(cf, 0, cy, f - 0.075), 0.46, 0.12, "z", color, M.Metal, "HoseEye")
+	trim(m, cf, 0, cy + 0.44, f - 0.08, 0.2, 0.06, 0.16, STEEL, M.Metal, "HoseHook")
+	rod(m, at(cf, 0.36, cy - 0.7, f - 0.07), 0.09, 0.7, "y", rubber, M.Rubber, "Hose")
+	rod(m, at(cf, 0.36, cy - 1.14, f - 0.07), 0.12, 0.2, "y", STEEL, M.Metal, "Chuck")
+	return true
+end
+
+-- A category's sign: what it sells as a plain shape in two tones (1 a phone, 2 a laptop, 3 a
+-- screen on its foot), no letters. `c` its middle on the board's face, the face -Z.
+local function pictogram(m: Model, c: CFrame, kind: number, light: Color3, deep: Color3)
+	local z, z2 = -0.006, -0.014
+	if kind == 1 then
+		trim(m, c, 0, 0, z, 0.5, 0.9, 0.012, light, SMOOTH, "Sign")
+		trim(m, c, 0, 0.04, z2, 0.4, 0.64, 0.012, deep, SMOOTH, "Sign")
+		rod(m, at(c, 0, -0.37, z2), 0.08, 0.012, "z", deep, SMOOTH, "Sign")
+	elseif kind == 2 then
+		trim(m, c, 0, 0.1, z, 0.96, 0.62, 0.012, light, SMOOTH, "Sign")
+		trim(m, c, 0, 0.1, z2, 0.84, 0.5, 0.012, deep, SMOOTH, "Sign")
+		trim(m, c, 0, -0.28, z, 1.26, 0.1, 0.012, light, SMOOTH, "Sign")
+	else
+		trim(m, c, 0, 0.1, z, 1.2, 0.7, 0.012, light, SMOOTH, "Sign")
+		trim(m, c, 0, 0.1, z2, 1.08, 0.58, 0.012, deep, SMOOTH, "Sign")
+		trim(m, c, 0, -0.31, z, 0.12, 0.14, 0.012, light, SMOOTH, "Sign")
+		trim(m, c, 0, -0.4, z, 0.5, 0.06, 0.012, light, SMOOTH, "Sign")
+	end
+end
+
+-- "categoryboard": a board hung over a table, `w` by `h`, `drop` under the ceiling: `cf` is its
+-- middle, its faces -Z and +Z. A coloured panel in an aluminium frame on two wires (a plate on
+-- the ceiling, a clamp on the frame), a pale band along its foot and the category's sign
+-- (`kind`, as `pictogram`) on both faces. All of it a detail, as the old board was.
+function ShopLooks.categoryBoard(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	h: number,
+	drop: number,
+	color: Color3,
+	kind: number
+): boolean
+	if not Looks.prop("categoryboard") then
+		return false
+	end
+	local m = piece("CategoryBoard", parent)
+	m.PrimaryPart = trim(m, cf, 0, 0, 0, w, h, 0.12, color, SMOOTH, "Board")
+	for _, y in { -h / 2, h / 2 } do
+		trim(m, cf, 0, y, 0, w + 0.12, 0.08, 0.2, ALU, M.Metal, "Frame")
+	end
+	for _, x in { -w / 2, w / 2 } do
+		trim(m, cf, x, 0, 0, 0.08, h + 0.04, 0.2, ALU, M.Metal, "Frame")
+		local wx = if x < 0 then x + 0.6 else x - 0.6
+		rod(m, at(cf, wx, h / 2 + drop / 2, 0), 0.04, drop, "y", STEEL, M.Metal, "Wire")
+		trim(m, cf, wx, h / 2 + drop - 0.03, 0, 0.3, 0.06, 0.3, ALU, M.Metal, "CeilingPlate")
+		trim(m, cf, wx, h / 2 + 0.1, 0, 0.12, 0.16, 0.24, ALU, M.Metal, "Clamp")
+	end
+	for _, turn in { 0, math.pi } do
+		local face = cf * CFrame.Angles(0, turn, 0)
+		trim(m, face, 0, -(h / 2 - 0.2), -0.066, w - 0.3, 0.1, 0.012, pale(color, 0.6), SMOOTH, "Band")
+		pictogram(m, at(face, 0, 0.1, -0.06), kind, pale(color, 0.85), dark(color, 0.4))
+	end
+	return true
+end
+
+-- "plinth": a display plinth, `h` high: round (`o.dia`) or a long one (`o.w` by `o.d`, its
+-- front -Z). The body is the old plinth (which collides); on it a dark kick round its foot, a
+-- brass band under its top edge, a felt inlay on the top (what stands on it stands where it
+-- did), and on a long one a rounded nose along the front. Opts: color, metal, felt.
+function ShopLooks.plinth(parent: Instance, cf: CFrame, h: number, o: { [string]: any }): boolean
+	if not Looks.prop("plinth") then
+		return false
+	end
+	local m = piece("Plinth", parent)
+	local wood: Color3 = o.color
+	local kick = dark(wood, 0.6)
+	if o.dia then
+		local dia: number = o.dia
+		local body = rod(m, at(cf, 0, h / 2, 0), dia, h, "y", wood, M.Wood, "Plinth")
+		body.CanCollide = true
+		body.CanQuery = true
+		body.CanTouch = true
+		body.CastShadow = true
+		m.PrimaryPart = body
+		rod(m, at(cf, 0, 0.05, 0), dia + 0.02, 0.1, "y", kick, SMOOTH, "Kick")
+		rod(m, at(cf, 0, h - 0.09, 0), dia + 0.03, 0.05, "y", o.metal, M.Metal, "Band")
+		rod(m, at(cf, 0, h + 0.006, 0), dia - 0.5, 0.012, "y", o.felt, M.Fabric, "Felt")
+	else
+		local w: number, d: number = o.w, o.d
+		m.PrimaryPart = solid(m, cf, 0, h / 2, 0, w, h, d, wood, M.Wood, "Plinth")
+		trim(m, cf, 0, 0.05, -(d / 2 + 0.005), w, 0.1, 0.01, kick, SMOOTH, "Kick")
+		trim(m, cf, 0, h - 0.11, -(d / 2 + 0.008), w, 0.05, 0.016, o.metal, M.Metal, "Band")
+		rod(m, at(cf, 0, h - 0.04, -(d / 2 - 0.01)), 0.1, w, "x", dark(wood, 0.1), M.Wood, "Nose")
+		trim(m, cf, 0, h + 0.006, 0, w - 0.5, 0.012, d - 0.5, o.felt, M.Fabric, "Felt")
+	end
+	return true
+end
+
+-- "steamer": a garment steamer, on the foot and under the pole the old one had (both collide,
+-- where they did): the foot `foot` square and `fh` high on four casters, a water tank and its
+-- cap on it, a dial and a lamp on its face (-Z), the pole in a sleeve with a collar, a hanger
+-- bar across its top, the hose up from the foot to the head hung under the bar.
+function ShopLooks.steamer(parent: Instance, cf: CFrame, foot: number, fh: number, pole: number, color: Color3): boolean
+	if not Looks.prop("steamer") then
+		return false
+	end
+	local m = piece("Steamer", parent)
+	local grey = Color3.fromRGB(74, 76, 82)
+	local top = fh + pole
+	m.PrimaryPart = solid(m, cf, 0, fh / 2, 0, foot, fh, foot, pale(color, 0.45), SMOOTH, "Steamer")
+	local p = rod(m, at(cf, 0, fh + pole / 2, 0), 0.12, pole, "y", color, M.Metal, "Pole")
+	p.CanCollide = true
+	p.CanQuery = true
+	p.CanTouch = true
+	p.CastShadow = true
+	rod(m, at(cf, 0, fh + pole * 0.2, 0), 0.18, pole * 0.4, "y", grey, M.Metal, "Sleeve")
+	rod(m, at(cf, 0, fh + pole * 0.4, 0), 0.24, 0.1, "y", INK, SMOOTH, "Collar")
+	rod(m, at(cf, 0, top - 0.05, 0), 0.06, 0.9, "x", color, M.Metal, "HangerBar")
+	for _, s in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			rod(m, at(cf, s * (foot / 2 + 0.03), 0.08, z * (foot / 2 - 0.14)), 0.16, 0.07, "x", INK, SMOOTH, "Caster")
+		end
+	end
+	local tank = trim(
+		m,
+		cf,
+		0,
+		fh + 0.2,
+		foot * 0.16,
+		foot * 0.6,
+		0.4,
+		foot * 0.4,
+		Color3.fromRGB(170, 204, 224),
+		M.Glass,
+		"Tank"
+	)
+	tank.Transparency = 0.35
+	rod(m, at(cf, 0, fh + 0.43, foot * 0.16), 0.16, 0.06, "y", grey, SMOOTH, "TankCap")
+	rod(m, at(cf, -foot * 0.2, fh * 0.55, -(foot / 2 + 0.02)), 0.2, 0.05, "z", grey, SMOOTH, "Dial")
+	rod(
+		m,
+		at(cf, foot * 0.22, fh * 0.55, -(foot / 2 + 0.015)),
+		0.07,
+		0.03,
+		"z",
+		Color3.fromRGB(226, 150, 60),
+		SMOOTH,
+		"Lamp"
+	)
+	-- the hose, and the head it ends in, hung under the bar
+	local pts = {
+		Vector3.new(foot * 0.25, fh, -foot * 0.2),
+		Vector3.new(foot * 0.62, fh + pole * 0.3, -foot * 0.26),
+		Vector3.new(foot * 0.6, fh + pole * 0.66, -foot * 0.2),
+		Vector3.new(0.3, top - 0.72, -0.12),
+	}
+	for i = 1, #pts - 1 do
+		pipe(m, cf, pts[i], pts[i + 1], 0.1, grey, M.Rubber, "Hose")
+		if i > 1 then
+			-- (a ball where it bends: two cylinders meet in a notch)
+			Parts.deco(m, Vector3.new(0.1, 0.1, 0.1), CFrame.new(cf * pts[i]), grey, M.Rubber, {
+				Name = "HoseJoint",
+				Shape = Enum.PartType.Ball,
+			})
+		end
+	end
+	rod(m, at(cf, 0.3, top - 0.5, -0.12), 0.1, 0.44, "y", pale(color, 0.5), SMOOTH, "Head")
+	trim(m, cf, 0.3, top - 0.22, -0.14, 0.34, 0.16, 0.12, pale(color, 0.5), SMOOTH, "Head")
+	return true
+end
+
+-- "tissue": what a counter keeps for wrapping, on the patch the old block filled (`cf` its
+-- middle on the top, 1.2 square, its front -Z): a pile of tissue sheets in two tones, three
+-- folded carrier bags with a band and cord handles, a spool of ribbon. All of it a detail.
+function ShopLooks.tissue(parent: Instance, cf: CFrame, paper: Color3, ribbon: Color3): boolean
+	if not Looks.prop("tissue") then
+		return false
+	end
+	local m = piece("TissueBox", parent)
+	local r = Parts.own(cf)
+	local blush = Color3.fromRGB(226, 204, 198)
+	for i = 0, 4 do
+		local c = at(cf, -0.3, 0.0175 + i * 0.035, -0.08) * CFrame.Angles(0, r:NextNumber(-0.07, 0.07), 0)
+		local sheet = trim(m, c, 0, 0, 0, 0.52, 0.035, 0.8, if i % 2 == 0 then paper else blush, SMOOTH, "Tissue")
+		if i == 0 then
+			m.PrimaryPart = sheet
+		end
+	end
+	local bag = Color3.fromRGB(46, 44, 46)
+	for i = 0, 2 do
+		local c = at(cf, 0.3 + i * 0.015, 0.025 + i * 0.05, -0.1 + i * 0.02)
+			* CFrame.Angles(0, r:NextNumber(-0.05, 0.05), 0)
+		trim(m, c, 0, 0, 0, 0.5, 0.05, 0.84, bag, SMOOTH, "CarrierBag")
+		if i == 2 then
+			trim(m, c, 0, 0.028, 0.1, 0.5, 0.006, 0.14, ribbon, SMOOTH, "BagBand")
+			for _, x in { -0.1, 0.1 } do
+				rod(m, at(c, x, 0.04, -0.3), 0.03, 0.22, "z", ribbon, SMOOTH, "BagCord")
+			end
+		end
+	end
+	rod(m, at(cf, 0, 0.13, 0.44), 0.26, 0.22, "y", ribbon, SMOOTH, "Ribbon")
+	for _, y in { 0.01, 0.25 } do
+		rod(m, at(cf, 0, y, 0.44), 0.34, 0.02, "y", paper, SMOOTH, "Spool")
+	end
+	return true
+end
+
 return ShopLooks
