@@ -103,6 +103,18 @@ function Data.load(player: Player)
 	if Config.BareStart then
 		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
 	end
+	-- (Shared.Nights.Career's SCOOTER_START: what everyone has from the first minute is on them
+	-- before any record is read, and whatever becomes of the read. Data.loadCareer says the same
+	-- again over a record.)
+	for _, g in CareerShared.Gear do
+		if CareerShared.starts(g.id) and not CareerShared.owns(player, g.id) then
+			player:SetAttribute(CareerShared.startAttr(g.id), true)
+			player:SetAttribute(CareerShared.toolAttr(g.id), true)
+			if g.kind == "tool" then
+				player:SetAttribute(CareerShared.kitAttr(g.id), true)
+			end
+		end
+	end
 	-- Playtesting: in Studio, and for the game's owner, never fewer than Config.TestCoins.
 	local owner = game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId
 	local tester = RunService:IsStudio() or owner
@@ -857,10 +869,16 @@ function Data.loadCareer(player: Player, saved: any)
 			player:SetAttribute(CareerShared.kitAttr(g.id), if kit[g.id] == false then false else nil)
 		else
 			local owned = tools[g.id] == true
+			-- (Shared's SCOOTER_START: gear everyone has. On them whatever the record says, marked
+			-- as the game's when the record didn't buy it: careerPayload never writes that down as
+			-- bought. Its "Bring tonight" box is the record's either way.)
+			local start = not owned and CareerShared.starts(g.id)
+			local has = owned or start
 			player:SetAttribute("Test_Career_" .. g.id, nil) -- (the save's word, not testUnlock's)
-			player:SetAttribute(CareerShared.toolAttr(g.id), if owned then true else nil)
+			player:SetAttribute(CareerShared.startAttr(g.id), if start then true else nil)
+			player:SetAttribute(CareerShared.toolAttr(g.id), if has then true else nil)
 			if g.kind == "tool" then
-				player:SetAttribute(CareerShared.kitAttr(g.id), if owned then kit[g.id] ~= false else nil)
+				player:SetAttribute(CareerShared.kitAttr(g.id), if has then kit[g.id] ~= false else nil)
 			end
 		end
 	end
@@ -929,7 +947,11 @@ function Data.careerPayload(player: Player): { [string]: any }
 				out.Kit[g.id] = false
 			end
 		elseif CareerShared.owns(player, g.id) and not player:GetAttribute("Test_Career_" .. g.id) then
-			out.Tools[g.id] = true
+			-- (Shared's SCOOTER_START: one that's on them as everyone's, never bought, isn't written
+			-- down as bought. Its box left unticked is.)
+			if player:GetAttribute(CareerShared.startAttr(g.id)) ~= true then
+				out.Tools[g.id] = true
+			end
 			if g.kind == "tool" and player:GetAttribute(CareerShared.kitAttr(g.id)) == false then
 				out.Kit[g.id] = false
 			end

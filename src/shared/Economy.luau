@@ -255,7 +255,9 @@ local GEAR: { [string]: number } = {
 	Axe = 4000, -- 350 ("the axe should also be a bit pricey")
 	-- (2026-12-16, the owner: "make it so a user can start with a scooter for 50 bucks, so they can
 	-- buy a scooter and a bat": with the bat's 150 it is the 200 a new player starts with. It was
-	-- 5000 here, 750 on its own row.)
+	-- 5000 here, 750 on its own row. 2026-12-18: "players start the game with a scooter in their
+	-- inventory", Shared.Nights.Career's SCOOTER_START: everyone has it, so nobody is asked this
+	-- price while that switch is on.)
 	Scooter = 50,
 	SpellBook = 18000, -- 1200
 	RotorPack = 60000, -- 3000 (the "helicopter backpack")

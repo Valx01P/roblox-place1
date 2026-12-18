@@ -64,6 +64,14 @@ local SCOOTER_AT_BASE = true
 -- steering, the lit square and the pose; client Avatar.rideGun: the arms). The one switch.
 -- `false`: as it was, anything but the scooter in your hand folds it under you.
 local SCOOTER_GUNS = true
+-- The scooter from the first minute (2026-12-18, the owner: "also make it so players start the
+-- game with a scooter in their inventory"). true: everyone has the electric scooter, a brand-new
+-- player and one whose record never bought it alike: on them at base camp and on a job (its
+-- "Bring tonight" box still leaves it at base; the lobby holds the flashlight and the bat only,
+-- as ever). It's the game's and not the record's: server Data marks it (the attribute
+-- `startAttr`) and never writes it down as bought, so with this off every record is exactly
+-- what it was. `false`: the scooter is bought at the truck's computer, as it was.
+local SCOOTER_START = true
 local SCOOTER_GUN_DESC = if SCOOTER_GUNS then ", and your guns shoot from it" else ""
 
 -- The rotor pack (2026-12-14, the owner: "also another cool thing the player might buy, like the
@@ -2173,6 +2181,17 @@ local function outAttr(gid: string): string
 	return "CareerOut_" .. gid
 end
 
+-- SCOOTER_START: the gear everyone has without buying it, and the attribute server Data marks
+-- such a piece with on a player whose record didn't buy it (true: it's the game's, not theirs
+-- to be saved as bought).
+local START_GEAR: { [string]: boolean } = { Scooter = SCOOTER_START }
+local function starts(gid: string): boolean
+	return START_GEAR[gid] == true
+end
+local function startAttr(gid: string): string
+	return "CareerStart_" .. gid
+end
+
 -- The game's guns (Config.Gear's, by id: this module can't require Config). Yours while the player
 -- attribute "Gear_<Id>" is true (server Data: bought for good, or "Lent_<Id>" for the night).
 local GUNS = {
@@ -2938,6 +2957,8 @@ return {
 	Gear = GEAR,
 	GearById = GEAR_BY_ID,
 	toolAttr = toolAttr,
+	starts = starts, -- (SCOOTER_START: is this gear everyone's from the first minute)
+	startAttr = startAttr,
 	countAttr = countAttr,
 	kitAttr = kitAttr,
 	count = gearCount,
