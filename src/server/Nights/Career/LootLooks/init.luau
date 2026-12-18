@@ -8,10 +8,10 @@
 --     (Shared.CareerLooks) says the old one: NEW_LOOT_MODELS off, or the kind listed in OLD.
 --   • LootLooks.kindOf(id) → "mesh" | "build" | nil   which of the two it would be.
 --   • The looks come in packs, the child modules here, each `{ builds = { [id] = function },
---     meshes = { id, ... } }` (either may be missing). One pack came with each commit (Safe, Framed,
---     Small, Showpieces; then Household, Heirlooms, Shops, Flat), so `git revert` of one takes its
---     file away and nothing else changes. Kit is not a pack: it's what the builds are put
---     together with.
+--     meshes = { id, ... }, tints = { [id] = Color3 } }` (any may be missing). One pack came with
+--     each commit (Safe, Framed, Small, Showpieces; then Household, Heirlooms, Shops, Flat), so
+--     `git revert` of one takes its file away and nothing else changes. Kit is not a pack: it's
+--     what the builds are put together with.
 --       builds   parts put together in code, for what the generator does badly: flat things (a
 --                phone, a television, a framed painting) and the small safe.
 --       meshes   kinds whose template is in ServerStorage.CreatorStore.Loot.<id>: made with
@@ -19,6 +19,9 @@
 --                assets/loot/prompts.json (one MeshPart with its own texture), kept in
 --                assets/CreatorStore.rbxm. A template no pack lists is never used.
 --     A build wins over a mesh of the same id.
+--       tints    { [id] = Color3 } for a mesh that came out pale (a gold bracelet the colour of
+--                butter): its texture is multiplied by that colour, through the SurfaceAppearance
+--                named Tint its template was given ("tint": true in the prompt file).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -29,6 +32,7 @@ local LootLooks = {}
 
 local BUILDS: { [string]: () -> (Model, BasePart) } = {}
 local MESHES: { [string]: boolean } = {}
+local TINTS: { [string]: Color3 } = {}
 
 for _, mod in script:GetChildren() do
 	if mod:IsA("ModuleScript") and mod.Name ~= "Kit" then
@@ -39,6 +43,9 @@ for _, mod in script:GetChildren() do
 			end
 			for _, id in pack.meshes or {} do
 				MESHES[id] = true
+			end
+			for id, c in pack.tints or {} do
+				TINTS[id] = c
 			end
 		else
 			warn("[Career] loot looks: " .. mod.Name .. " failed:", pack)
@@ -76,6 +83,11 @@ function LootLooks.build(id: string): (Model?, BasePart?)
 			end
 		end
 		if main then
+			local c = TINTS[id]
+			local sa = if c then main:FindFirstChildWhichIsA("SurfaceAppearance") else nil
+			if c and sa then
+				sa.Color = c
+			end
 			return m, main
 		end
 		m:Destroy()

@@ -134,4 +134,6 @@ return {
 		"Bracelet",
 		"Earrings",
 	},
+	-- (the bracelet's gold came out the colour of butter: tinted to gold, its ruby still red)
+	tints = { Bracelet = rgb(255, 206, 116) },
 }
