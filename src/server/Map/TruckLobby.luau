@@ -32,6 +32,7 @@ local CollectionService = game:GetService("CollectionService")
 local Build = require(script.Parent.Build)
 local Nature = require(script.Parent.Nature)
 local TruckLook = require(script.Parent.TruckLook)
+local YardLook = require(script.Parent.YardLook)
 
 local TruckLobby = {}
 
@@ -404,7 +405,11 @@ end
 
 -- Inside: the dome lamp, the bench with its blankets, the pinboard, and cargo strapped up front.
 -- Returns the dome's light, off. (Career's bench, but its legs reach the floor.)
-local function truckInside(put: Put, rng: Random): PointLight
+-- (2026-12-18, Map/YardLook, the crew's own truck's too: the lamp's fitting, a slatted bench, folded
+-- blankets, framed crates and a duffel, each a piece of its own in the truck `m` at `at`. Each
+-- answers nil when its kind is kept old, and then what was here is laid. The dice are drawn as
+-- they always were.)
+local function truckInside(put: Put, rng: Random, m: Instance, at: CFrame): PointLight
 	local dome = put("Lamp", Vector3.new(1.4, 0.3, 0.8), CFrame.new(0, 11.85, 3), DOME_OFF, M.Glass, {
 		CanCollide = false,
 		CastShadow = false,
@@ -426,39 +431,53 @@ local function truckInside(put: Put, rng: Random): PointLight
 		dome.Color = if occupied.Enabled then WARM else DOME_OFF
 	end)
 
-	put("Bench", Vector3.new(1.3, 0.25, 7), CFrame.new(-3.6, 5.3, 4.5), Color3.fromRGB(104, 80, 56), M.WoodPlanks)
-	for _, z in { 1.4, 7.6 } do
-		put("BenchLeg", Vector3.new(1.1, 1.575, 0.3), CFrame.new(-3.6, 4.3875, z), Color3.fromRGB(80, 62, 44), M.Wood)
+	YardLook.quiet(YardLook.dome(m, at * CFrame.new(0, BOX.top, 3), 1.4, 0.8, 7.5))
+	if not YardLook.quiet(YardLook.bench(m, at * CFrame.new(-3.6, FLOOR, 4.5), 7, 1.825)) then
+		put("Bench", Vector3.new(1.3, 0.25, 7), CFrame.new(-3.6, 5.3, 4.5), Color3.fromRGB(104, 80, 56), M.WoodPlanks)
+		for _, z in { 1.4, 7.6 } do
+			put(
+				"BenchLeg",
+				Vector3.new(1.1, 1.575, 0.3),
+				CFrame.new(-3.6, 4.3875, z),
+				Color3.fromRGB(80, 62, 44),
+				M.Wood
+			)
+		end
 	end
 	local wool = if rng:NextNumber() < 0.5 then Color3.fromRGB(62, 70, 84) else Color3.fromRGB(84, 62, 58)
-	put("Blankets", Vector3.new(1.15, 0.5, 1.7), CFrame.new(-3.6, 5.675, 6.6), wool, M.Fabric)
-	put(
-		"Blankets",
-		Vector3.new(1.05, 0.32, 1.5),
-		CFrame.new(-3.62, 6.085, 6.55) * CFrame.Angles(0, math.rad(6), 0),
-		Color3.fromRGB(74, 66, 60),
-		M.Fabric
-	)
+	local wool2 = Color3.fromRGB(74, 66, 60)
+	if not YardLook.quiet(YardLook.blankets(m, at * CFrame.new(-3.6, 5.425, 6.6), wool, wool2)) then
+		put("Blankets", Vector3.new(1.15, 0.5, 1.7), CFrame.new(-3.6, 5.675, 6.6), wool, M.Fabric)
+		put(
+			"Blankets",
+			Vector3.new(1.05, 0.32, 1.5),
+			CFrame.new(-3.62, 6.085, 6.55) * CFrame.Angles(0, math.rad(6), 0),
+			wool2,
+			M.Fabric
+		)
+	end
 	pinboard(put)
 	-- Up against the bulkhead, on the right: a crate, a smaller one on it, a duffel beside them.
 	-- (The left corner stays clear.)
 	local crate = Color3.fromRGB(110, 84, 54)
-	put("Crate", Vector3.new(2.4, 2, 1.9), CFrame.new(2.9, FLOOR + 1, -4), crate, M.WoodPlanks)
-	put(
-		"Crate",
-		Vector3.new(1.6, 1.3, 1.5),
-		CFrame.new(3, FLOOR + 2.65, -4.05) * CFrame.Angles(0, math.rad(rng:NextNumber(-14, 14)), 0),
-		crate:Lerp(Color3.new(0, 0, 0), 0.18),
-		M.WoodPlanks
-	)
-	put(
-		"Duffel",
-		Vector3.new(2.5, 1.1, 1.1),
-		CFrame.new(0.2, FLOOR + 0.55, -4.3) * CFrame.Angles(0, math.rad(rng:NextNumber(-10, 10)), 0),
-		if rng:NextNumber() < 0.5 then Color3.fromRGB(52, 58, 50) else Color3.fromRGB(46, 48, 56),
-		M.Fabric,
-		{ Shape = Enum.PartType.Cylinder }
-	)
+	local shown = { math.pi, math.pi / 2 } -- (the sides that show: the back's and the middle's)
+	local big = Vector3.new(2.4, 2, 1.9)
+	if not YardLook.quiet(YardLook.crate(m, at * CFrame.new(2.9, FLOOR, -4), big, crate, "truckcargo", shown)) then
+		put("Crate", big, CFrame.new(2.9, FLOOR + 1, -4), crate, M.WoodPlanks)
+	end
+	local small = Vector3.new(1.6, 1.3, 1.5)
+	local onIt = CFrame.new(3, FLOOR + 2, -4.05) * CFrame.Angles(0, math.rad(rng:NextNumber(-14, 14)), 0)
+	local darker = crate:Lerp(Color3.new(0, 0, 0), 0.18)
+	if not YardLook.quiet(YardLook.crate(m, at * onIt, small, darker, "truckcargo", shown)) then
+		put("Crate", small, onIt * CFrame.new(0, 0.65, 0), darker, M.WoodPlanks)
+	end
+	local lying = CFrame.new(0.2, FLOOR, -4.3) * CFrame.Angles(0, math.rad(rng:NextNumber(-10, 10)), 0)
+	local canvas = if rng:NextNumber() < 0.5 then Color3.fromRGB(52, 58, 50) else Color3.fromRGB(46, 48, 56)
+	if not YardLook.quiet(YardLook.duffel(m, at * lying, canvas)) then
+		put("Duffel", Vector3.new(2.5, 1.1, 1.1), lying * CFrame.new(0, 0.55, 0), canvas, M.Fabric, {
+			Shape = Enum.PartType.Cylinder,
+		})
+	end
 	return occupied
 end
 
@@ -540,7 +559,7 @@ local function buildTruck(parent: Instance, index: number, at: CFrame, rng: Rand
 	truckCab(put)
 	local header = truckBox(put)
 	TruckLook.detail(put) -- (the outside's detail, the crew's own truck's too; TruckLook.ON = false: none)
-	local occupied = truckInside(put, rng)
+	local occupied = truckInside(put, rng, m, at)
 	truckRamp(put, m, at)
 	local sign = baySign(put, index)
 
@@ -876,12 +895,23 @@ local function depot(parent: Instance)
 	wallPack(m, dx, K.h + 9.2, 28, 1.3)
 	wallPack(m, K.x0 + 4, K.h + 9.2, 28, 1.1)
 	-- On the dock: a pallet of boxes left out.
+	-- (2026-12-18, Map/YardLook: the pallet is boards on stringers, the boxes are taped and
+	-- labelled; kept old, a slab and bare boxes)
 	local px = -11
-	slab(m, "Pallet", px - 2, px + 2, K.h, K.h + 0.5, z + 0.5, z + 3.7, Color3.fromRGB(118, 92, 62), M.WoodPlanks)
+	local wood = Color3.fromRGB(118, 92, 62)
+	if not YardLook.quiet(YardLook.pallets(m, { { cf = lot(px, K.h, z + 2.1), color = wood } }, 4, 3.2, 0.5)) then
+		slab(m, "Pallet", px - 2, px + 2, K.h, K.h + 0.5, z + 0.5, z + 3.7, wood, M.WoodPlanks)
+	end
+	local cartons = {}
 	for i, b in { { -1.8, -0.1, 1.6, 0.9, 3.2 }, { 0.1, 1.8, 1.3, 1.1, 3.4 }, { -1.5, -0.3, 1.1, 1.2, 2.9 } } do
 		local y = if i == 3 then K.h + 2.1 else K.h + 0.5
 		slab(m, "Box", px + b[1], px + b[2], y, y + b[3], z + b[4], z + b[5], Color3.fromRGB(150, 122, 86), M.Cardboard)
+		table.insert(cartons, {
+			cf = lot(px + (b[1] + b[2]) / 2, y, z + (b[4] + b[5]) / 2),
+			size = Vector3.new(b[2] - b[1], b[3], b[5] - b[4]),
+		})
 	end
+	YardLook.quiet(YardLook.cartons(m, cartons))
 
 	-- The firm's board (Career's parts supplier, the store on the truck's computer) and its lamp.
 	local board =
@@ -1005,6 +1035,8 @@ local function burnBarrel(parent: Instance, x: number, z: number, rng: Random)
 	local m = Build.model("BurnBarrel", parent)
 	local rust = Color3.fromRGB(98, 62, 46)
 	drum(m, "Drum", x, 0, z, 2.9, 2, rust, M.CorrodedMetal)
+	-- (2026-12-18, Map/YardLook: its chimes and hoops, the hoops clear of the holes)
+	YardLook.quiet(YardLook.drumFittings(m, lot(x, 0, z), 2.9, 2, rust, M.CorrodedMetal, true, { 0.25, 0.71 }))
 	-- Holes punched round it, glowing.
 	for i = 0, 3 do
 		local a = i / 4 * math.pi * 2 + 0.5
@@ -1075,14 +1107,11 @@ local function burnBarrel(parent: Instance, x: number, z: number, rng: Random)
 		local at = lot(x + s[1], 0, z + s[2])
 		local to = lot(x, 0, z).Position
 		local face = CFrame.lookAt(at.Position, to) * CFrame.Angles(0, math.rad(rng:NextNumber(-12, 12)), 0)
-		part(
-			m,
-			"Crate",
-			Vector3.new(1.9, 1.5, 1.9),
-			face * CFrame.new(0, 0.75, 0),
-			Color3.fromRGB(110, 84, 54),
-			M.WoodPlanks
-		)
+		local size, wood = Vector3.new(1.9, 1.5, 1.9), Color3.fromRGB(110, 84, 54)
+		-- (2026-12-18, Map/YardLook: a framed crate, its top where it was; kept old, a box)
+		if not YardLook.quiet(YardLook.crate(m, face, size, wood, "seatcrate")) then
+			part(m, "Crate", size, face * CFrame.new(0, 0.75, 0), wood, M.WoodPlanks)
+		end
 		sitSpot(m, CFrame.lookAt(at.Position + Vector3.new(0, 1.5, 0), to + Vector3.new(0, 1.5, 0)), "Crate")
 	end
 end
@@ -1103,29 +1132,45 @@ local function clutter(parent: Instance, rng: Random)
 	for _, z in { 17.2, 22.6 } do
 		slab(m, "ForkPocket", 39.1, 39.4, 2.1, 2.9, z, z + 1.4, green:Lerp(Color3.new(0, 0, 0), 0.25), M.Metal, DECO)
 	end
+	-- (2026-12-18, Map/YardLook, here and below: what each of these is fitted with, or the thing
+	-- itself finer. A kind kept old is laid as it was; the dice are drawn as they always were.)
+	-- (the dumpster's front is its west side, toward the lot)
+	local west = CFrame.Angles(0, math.pi / 2, 0)
+	local lids = { lot(41.5, 5.05, 18.175) * west, lot(41.5, 5.05, 22.825) * west }
+	YardLook.quiet(
+		YardLook.dumpsterFittings(m, lot(41.5, 0, 20.5) * west, 9, 4.2, 0.3, 4.8, green, false, 5.11, lids, 4.55, 4.4)
+	)
 	-- Pallets stacked by the west fence, a tarp over a crate on them, drums beside.
 	local wood = Color3.fromRGB(118, 92, 62)
+	local stack = {}
 	for i = 0, 3 do
 		local turn = CFrame.Angles(0, math.rad(rng:NextNumber(-7, 7)), 0)
-		local y = i * 0.6
+		table.insert(stack, { cf = lot(-40, i * 0.6, 20) * turn, color = wood })
+	end
+	if not YardLook.quiet(YardLook.pallets(m, stack, 4, 4, 0.6)) then
+		for _, p in stack do
+			part(
+				m,
+				"PalletFeet",
+				Vector3.new(3.6, 0.4, 3.8),
+				p.cf * CFrame.new(0, 0.2, 0),
+				wood:Lerp(Color3.new(0, 0, 0), 0.3),
+				M.Wood
+			)
+			part(m, "Pallet", Vector3.new(4, 0.2, 4), p.cf * CFrame.new(0, 0.5, 0), wood, M.WoodPlanks)
+		end
+	end
+	local tarped = lot(-40.2, 2.4, 20.1) * CFrame.Angles(0, math.rad(12), 0)
+	if not YardLook.quiet(YardLook.tarp(m, tarped)) then
 		part(
 			m,
-			"PalletFeet",
-			Vector3.new(3.6, 0.4, 3.8),
-			lot(-40, y + 0.2, 20) * turn,
-			wood:Lerp(Color3.new(0, 0, 0), 0.3),
-			M.Wood
+			"Tarp",
+			Vector3.new(2.8, 1.5, 2.4),
+			tarped * CFrame.new(0, 0.75, 0),
+			Color3.fromRGB(58, 70, 84),
+			M.Fabric
 		)
-		part(m, "Pallet", Vector3.new(4, 0.2, 4), lot(-40, y + 0.5, 20) * turn, wood, M.WoodPlanks)
 	end
-	part(
-		m,
-		"Tarp",
-		Vector3.new(2.8, 1.5, 2.4),
-		lot(-40.2, 3.15, 20.1) * CFrame.Angles(0, math.rad(12), 0),
-		Color3.fromRGB(58, 70, 84),
-		M.Fabric
-	)
 	for _, d in
 		{
 			{ -41, 27.4, Color3.fromRGB(56, 78, 96), M.Metal },
@@ -1134,26 +1179,30 @@ local function clutter(parent: Instance, rng: Random)
 		}
 	do
 		drum(m, "OilDrum", d[1], 0, d[2], 2.9, 2, d[3], d[4])
+		YardLook.quiet(YardLook.drumFittings(m, lot(d[1], 0, d[2]), 2.9, 2, d[3], d[4]))
 	end
 	-- Tyres, by the east fence further down.
+	local tyres = {}
 	for i = 0, 2 do
-		drum(
-			m,
-			"Tyre",
-			40.5 + rng:NextNumber(-0.25, 0.25),
-			i * 0.9,
-			33 + rng:NextNumber(-0.25, 0.25),
-			0.9,
-			3.2,
-			TIRE,
-			M.Rubber
-		)
+		local x = 40.5 + rng:NextNumber(-0.25, 0.25)
+		local z = 33 + rng:NextNumber(-0.25, 0.25)
+		table.insert(tyres, { x, i * 0.9, z })
+	end
+	local lying = {}
+	for _, t in tyres do
+		table.insert(lying, lot(t[1], t[2], t[3]))
+	end
+	if not YardLook.quiet(YardLook.tyres(m, lying, 3.2, 0.9)) then
+		for _, t in tyres do
+			drum(m, "Tyre", t[1], t[2], t[3], 0.9, 3.2, TIRE, M.Rubber)
+		end
 	end
 	-- The barriers.
 	for _, side in { -1, 1 } do
 		local x = side * (GATE + 5.5)
 		slab(m, "Barrier", x - 3, x + 3, 0, 1, 39.6, 41.6, CONCRETE, M.Concrete)
 		slab(m, "Barrier", x - 3, x + 3, 1, 2.9, 40.2, 41, CONCRETE, M.Concrete)
+		YardLook.quiet(YardLook.barrierFittings(m, lot(x, 0, 40.6), 6, 2, 1, 0.8, 2.9, CONCRETE))
 	end
 end
 

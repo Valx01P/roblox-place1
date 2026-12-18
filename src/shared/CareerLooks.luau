@@ -63,6 +63,15 @@ end
 --       "noticeboard", "planter"; the estate's "pedestal", "sideboard", "cellarrack"; a vault's or
 --       an evidence room's "worktable"; the cellar boiler's "boilerflue"; the "railbrackets" under
 --       the apartments' wall handrail
+--     or a piece of the depot's yards and trucks, at base camp and in the lobby (Map/YardLook,
+--     each kept old the boxes Career/Base and Map/TruckLobby lay):
+--       in a truck's box: "truckbench", "blankets", "trucklamp" (the dome lamp's fitting),
+--       "truckcargo" (the lobby trucks' crates and duffel), "truckdesk" (the crew truck's
+--       workbench, its pegboard and the shop stool);
+--       in a yard: "sellcrate" (its battens, caps and iron), "lever" (the sell lever's fittings
+--       and its conduit's way to the ground), "yardpallet", "tyres", "skip", "dumpster",
+--       "oildrum" (hoops and lids, the burn barrel's too), "seatcrate" (round the burn barrel),
+--       "barrier", "dockload" (the dock's pallet's boxes: tape and labels), "tarp", "container"
 --     or one part of a look, kept old without the rest of it:
 --       "stairside"     the boards and the skirting on a house stair's closed side (a flat sheet)
 --       "chandelier"    the estate's dining room's is the size of its others

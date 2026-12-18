@@ -272,6 +272,34 @@
       "size": [3.2, 6.2, 3.2],
       "tris": 2000,
       "fit": "exact"
+    },
+    "Blanket": {
+      "prompt": "A folded wool blanket lying flat: one thick plain light grey woven wool blanket folded in three into a neat soft rectangle, the rounded folded edge along the front, the layers showing at the sides, a blanket-stitched hem, gently rumpled.",
+      "size": [1.15, 0.5, 1.7],
+      "tris": 900,
+      "fit": "exact",
+      "tint": true
+    },
+    "Duffel": {
+      "prompt": "A packed canvas duffel bag lying on the floor: a long soft barrel-shaped holdall of plain light grey canvas with round end panels, a zip along the top, two webbing carry handles joined by a grip wrap, a webbing strap round each end.",
+      "size": [2.5, 1.1, 1.1],
+      "tris": 1200,
+      "fit": "exact",
+      "tint": true
+    },
+    "Tyre": {
+      "prompt": "A plain black rubber car tyre lying flat on the ground: a smooth, even, round ring of matt black rubber with shallow tread grooves running round its outer edge and rounded sidewalls. The middle of the ring is an open round hole.",
+      "size": [3.2, 1.1, 3.2],
+      "tris": 1500,
+      "fit": "exact",
+      "tint": true,
+      "collision": "Hull"
+    },
+    "TarpedCrate": {
+      "prompt": "A wooden crate under a tied-down tarpaulin: a faded blue-grey waterproof canvas sheet draped over a box so it hangs in heavy folds down all four sides to the ground, lashed across the top with two crossed ropes, a corner of the wooden crate showing under one lifted edge.",
+      "size": [2.8, 1.5, 2.4],
+      "tris": 1300,
+      "fit": "exact"
     }
   }
 }

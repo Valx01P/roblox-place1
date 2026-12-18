@@ -31,6 +31,7 @@ local Haul = require(ReplicatedStorage.Shared.CareerHaul) -- (2026-12-16: the se
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Nature = require(script.Parent.Parent.Parent.Map.Nature)
 local TruckLook = require(script.Parent.Parent.Parent.Map.TruckLook)
+local YardLook = require(script.Parent.Parent.Parent.Map.YardLook)
 local Parts = require(script.Parent.Neighborhood.Parts)
 
 local Base = {}
@@ -453,19 +454,27 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 	light.Shadows = true
 	light.Parent = dome
 	lamp, lampPart = light, dome
-	tp("Bench", Vector3.new(1.3, 0.25, 7), CFrame.new(-3.6, 5.3, 4.5), Color3.fromRGB(104, 80, 56), M.WoodPlanks)
-	for _, z in { 1.4, 7.6 } do
-		tp("BenchLeg", Vector3.new(1.1, 1.45, 0.3), CFrame.new(-3.6, 4.45, z), Color3.fromRGB(80, 62, 44), M.Wood)
+	-- (2026-12-18, Map/YardLook, the lobby's trucks' too: the lamp's fitting, a slatted bench, folded
+	-- blankets. Each answers nil when its kind is kept old: then what was here is laid.)
+	YardLook.dome(m, at * CFrame.new(0, 12, 3), 1.4, 0.8, 7.5)
+	if not YardLook.bench(m, at * CFrame.new(-3.6, 3.6, 4.5), 7, 1.825) then
+		tp("Bench", Vector3.new(1.3, 0.25, 7), CFrame.new(-3.6, 5.3, 4.5), Color3.fromRGB(104, 80, 56), M.WoodPlanks)
+		for _, z in { 1.4, 7.6 } do
+			tp("BenchLeg", Vector3.new(1.1, 1.45, 0.3), CFrame.new(-3.6, 4.45, z), Color3.fromRGB(80, 62, 44), M.Wood)
+		end
 	end
 	-- (blankets folded on the bench's back end: the front wall is the workbench's, Base.build)
-	tp("Blankets", Vector3.new(1.15, 0.5, 1.7), CFrame.new(-3.6, 5.68, 6.6), Color3.fromRGB(62, 70, 84), M.Fabric)
-	tp(
-		"Blankets",
-		Vector3.new(1.05, 0.32, 1.5),
-		CFrame.new(-3.62, 6.09, 6.55) * CFrame.Angles(0, math.rad(6), 0),
-		Color3.fromRGB(74, 66, 60),
-		M.Fabric
-	)
+	local wool, wool2 = Color3.fromRGB(62, 70, 84), Color3.fromRGB(74, 66, 60)
+	if not YardLook.blankets(m, at * CFrame.new(-3.6, 5.43, 6.6), wool, wool2) then
+		tp("Blankets", Vector3.new(1.15, 0.5, 1.7), CFrame.new(-3.6, 5.68, 6.6), wool, M.Fabric)
+		tp(
+			"Blankets",
+			Vector3.new(1.05, 0.32, 1.5),
+			CFrame.new(-3.62, 6.09, 6.55) * CFrame.Angles(0, math.rad(6), 0),
+			wool2,
+			M.Fabric
+		)
+	end
 	-- The job board on the left wall, forward of the bench (facing across the box).
 	local onWall = CFrame.Angles(0, math.rad(90), 0)
 	tp(
@@ -758,8 +767,11 @@ local function container(parent: Instance)
 		slab(m, "Rail", x, x + 0.6, TOP + H - 0.6, TOP + H, Z0 + 0.6, Z1 - 0.6, EDGE, M.Metal)
 	end
 	-- Corrugation down its sides.
+	local cz = (Z0 + Z1) / 2
+	local wide, bars = {}, {}
 	for i = 1, 6 do
 		local z = Z0 + i * (Z1 - Z0) / 7
+		table.insert(wide, z - cz)
 		for _, x in { X0 + 0.05, X1 - 0.25 } do
 			slab(m, "Rib", x, x + 0.2, TOP + 0.6, TOP + H - 0.6, z - 0.9, z + 0.9, RUST, M.CorrodedMetal, DECO)
 		end
@@ -770,6 +782,7 @@ local function container(parent: Instance)
 		slab(m, "Door", a, b, TOP + 0.6, TOP + H - 0.6, Z0 + 0.1, Z0 + 0.35, RUST, M.CorrodedMetal)
 		for _, f in { 0.3, 0.7 } do
 			local x = a + (b - a) * f
+			table.insert(bars, x - cx)
 			part(
 				m,
 				Vector3.new(H - 1.6, 0.18, 0.18),
@@ -780,6 +793,8 @@ local function container(parent: Instance)
 			)
 		end
 	end
+	-- (2026-12-18, Map/YardLook: corner castings, finer corrugation, the doors' gear)
+	YardLook.containerFittings(m, CFrame.new(cx, TOP, cz), X1 - X0, Z1 - Z0, H, RUST, EDGE, wide, 1.8, bars)
 end
 
 local function crate(parent: Instance): (Model, CFrame, Vector3)
@@ -918,6 +933,9 @@ local function crate(parent: Instance): (Model, CFrame, Vector3)
 			{ Name = "GateSill", CanCollide = false, CanQuery = false, CastShadow = false }
 		)
 	end
+	-- (2026-12-18, Map/YardLook: battens, caps and iron on the three walls that aren't the way
+	-- in's. A piece of its own beside the crate, which is as it was.)
+	YardLook.crateTrim(parent, base, sx, sy, sz, T, 0.9, 0.3)
 	-- What counts as in it: the inside, and a little over the walls (a heap).
 	local volCF = base * CFrame.new(0, T + 3.2, 0)
 	local volSize = Vector3.new(sx - 2 * T - 0.2, 6.4, sz - 2 * T - 0.2)
@@ -978,6 +996,8 @@ local function lever(parent: Instance): ProximityPrompt
 	for _, lp in leverParts do
 		lp.part.CFrame = leverPivot * CFrame.Angles(0, 0, math.rad(LEVER_UP)) * lp.rel
 	end
+	-- (2026-12-18, Map/YardLook: what the box is fitted with, and the conduit taken to the ground)
+	YardLook.leverFittings(m, CFrame.new(at))
 	return prompt(box, "Pull the lever", "Sell what's in the crate", 0.5, 8)
 end
 
@@ -1159,28 +1179,35 @@ local function workbench(t: Model, at: CFrame): ProximityPrompt
 		bench.Name = "Workbench"
 	else
 		depth = 2.4
-		part(
-			t,
-			Vector3.new(BENCH_W, 0.25, depth),
-			at * CFrame.new(0, FLOOR + 2.55, BULKHEAD + depth / 2),
-			wood,
-			M.WoodPlanks,
-			{
-				Name = "BenchTop",
-			}
-		)
-		for _, x in { -BENCH_W / 2 + 0.3, BENCH_W / 2 - 0.3 } do
-			for _, z in { BULKHEAD + 0.3, BULKHEAD + depth - 0.3 } do
-				part(
-					t,
-					Vector3.new(0.3, 2.45, 0.3),
-					at * CFrame.new(x, FLOOR + 1.225, z),
-					Color3.fromRGB(80, 62, 44),
-					M.Wood,
-					{
-						Name = "BenchLeg",
-					}
-				)
+		-- (2026-12-18, Map/YardLook: a workbench built round the same top and legs, tools on a
+		-- pegboard over it. Its frame faces the box's back, so the computer's x is turned.)
+		local deskAt = at * CFrame.new(0, FLOOR, BULKHEAD + depth / 2) * CFrame.Angles(0, math.pi, 0)
+		if YardLook.desk(t, deskAt, BENCH_W, depth, -PC_X) then
+			YardLook.pegboard(t, deskAt, BENCH_W, depth / 2, -PC_X)
+		else
+			part(
+				t,
+				Vector3.new(BENCH_W, 0.25, depth),
+				at * CFrame.new(0, FLOOR + 2.55, BULKHEAD + depth / 2),
+				wood,
+				M.WoodPlanks,
+				{
+					Name = "BenchTop",
+				}
+			)
+			for _, x in { -BENCH_W / 2 + 0.3, BENCH_W / 2 - 0.3 } do
+				for _, z in { BULKHEAD + 0.3, BULKHEAD + depth - 0.3 } do
+					part(
+						t,
+						Vector3.new(0.3, 2.45, 0.3),
+						at * CFrame.new(x, FLOOR + 1.225, z),
+						Color3.fromRGB(80, 62, 44),
+						M.Wood,
+						{
+							Name = "BenchLeg",
+						}
+					)
+				end
 			end
 		end
 	end
@@ -1215,7 +1242,7 @@ local function workbench(t: Model, at: CFrame): ProximityPrompt
 		stool.Name = "ShopStoolModel"
 		local box, size = stool:GetBoundingBox()
 		seatTop = at:PointToObjectSpace(box.Position).Y + size.Y / 2 - FLOOR
-	else
+	elseif not YardLook.stool(t, stoolAt) then
 		part(
 			t,
 			Vector3.new(0.3, 1.5, 1.5),
@@ -1543,19 +1570,21 @@ end
 local function clutter(parent: Instance)
 	local m = model("Clutter", parent)
 	local rng = Random.new(4775)
+	-- (2026-12-18, Map/YardLook: a stack is pallets of boards on stringers; kept old, a slab each.
+	-- The dice are drawn as they always were: a turn, then a wood, for each.)
 	local function pallet(cf: CFrame, n: number)
+		local stack, slabs = {}, {}
 		for i = 0, n - 1 do
-			local c = cf * CFrame.new(0, 0.275 + i * 0.55, 0) * CFrame.Angles(0, math.rad(rng:NextNumber(-4, 4)), 0)
-			part(
-				m,
-				Vector3.new(4, 0.55, 4),
-				c,
-				Color3.fromRGB(120, 96, 66):Lerp(Color3.fromRGB(90, 72, 50), rng:NextNumber()),
-				M.WoodPlanks,
-				{
-					Name = "Pallet",
-				}
-			)
+			local turn = CFrame.Angles(0, math.rad(rng:NextNumber(-4, 4)), 0)
+			local wood = Color3.fromRGB(120, 96, 66):Lerp(Color3.fromRGB(90, 72, 50), rng:NextNumber())
+			table.insert(stack, { cf = cf * CFrame.new(0, i * 0.55, 0) * turn, color = wood })
+			table.insert(slabs, cf * CFrame.new(0, 0.275 + i * 0.55, 0) * turn)
+		end
+		if YardLook.pallets(m, stack, 4, 4, 0.55) then
+			return
+		end
+		for i, p in stack do
+			part(m, Vector3.new(4, 0.55, 4), slabs[i], p.color, M.WoodPlanks, { Name = "Pallet" })
 		end
 	end
 	-- (The drums and the crates are loose, as a town's bins are: walked into, they move. Career/Ram's
@@ -1586,18 +1615,24 @@ local function clutter(parent: Instance)
 	Parts.breakable(store("Crate", m, CFrame.new(4723.4, TOP, 816.4) * CFrame.Angles(0, 0.08, 0)), "Crate")
 	Parts.breakable(store("Crate", m, CFrame.new(4726.8, TOP, 816.8) * CFrame.Angles(0, -0.2, 0)), "Crate")
 	Parts.breakable(store("Crate", m, CFrame.new(4725.1, TOP + 6, 816.6) * CFrame.Angles(0, 0.45, 0)), "Crate")
+	local tyres = {}
 	for i = 0, 3 do
-		part(
-			m,
-			Vector3.new(1.1, 3.2, 3.2),
-			CFrame.new(4731.5 + i * 0.2, TOP + 0.55 + i * 1.1, 818.6) * CFrame.Angles(0, 0, math.pi / 2),
-			Color3.fromRGB(28, 28, 30),
-			M.Rubber,
-			{
-				Name = "Tyre",
-				Shape = Enum.PartType.Cylinder,
-			}
-		)
+		table.insert(tyres, CFrame.new(4731.5 + i * 0.2, TOP + i * 1.1, 818.6))
+	end
+	if not YardLook.tyres(m, tyres, 3.2, 1.1) then
+		for _, cf in tyres do
+			part(
+				m,
+				Vector3.new(1.1, 3.2, 3.2),
+				cf * CFrame.new(0, 0.55, 0) * CFrame.Angles(0, 0, math.pi / 2),
+				Color3.fromRGB(28, 28, 30),
+				M.Rubber,
+				{
+					Name = "Tyre",
+					Shape = Enum.PartType.Cylinder,
+				}
+			)
+		end
 	end
 	-- A skip by the east fence, long side to it.
 	local skip = CFrame.new(4837, TOP, 754) * CFrame.Angles(0, math.pi / 2, 0)
@@ -1616,27 +1651,33 @@ local function clutter(parent: Instance)
 	for _, x in { -5.85, 5.85 } do
 		part(m, Vector3.new(0.3, 4, 5.4), skip * CFrame.new(x, 2.5, 0), SKIP, M.Metal, { Name = "Skip" })
 	end
+	YardLook.skipFittings(m, skip, 12, 6, 4.5, SKIP)
 	-- A dumpster in the north-east corner, its lids shut.
 	local bin = CFrame.new(4836, TOP, 731)
 	part(m, Vector3.new(6.2, 0.3, 3.6), bin * CFrame.new(0, 0.15, 0), STEEL, M.Metal, { Name = "Dumpster" })
-	part(
-		m,
-		Vector3.new(6.6, 4, 4),
-		bin * CFrame.new(0, 2.3, 0),
-		Color3.fromRGB(52, 78, 58),
-		M.Metal,
-		{ Name = "Dumpster" }
-	)
+	local GREEN = Color3.fromRGB(52, 78, 58)
+	part(m, Vector3.new(6.6, 4, 4), bin * CFrame.new(0, 2.3, 0), GREEN, M.Metal, { Name = "Dumpster" })
+	local lids = {}
 	for _, x in { -1.65, 1.65 } do
-		part(
-			m,
-			Vector3.new(3.2, 0.2, 4.3),
-			bin * CFrame.new(x, 4.38, 0.05) * CFrame.Angles(math.rad(-5), 0, 0),
-			Color3.fromRGB(34, 36, 36),
-			M.Plastic,
-			{ Name = "Lid" }
-		)
+		local lid = bin * CFrame.new(x, 4.38, 0.05) * CFrame.Angles(math.rad(-5), 0, 0)
+		part(m, Vector3.new(3.2, 0.2, 4.3), lid, Color3.fromRGB(34, 36, 36), M.Plastic, { Name = "Lid" })
+		table.insert(lids, lid * CFrame.new(0, 0.1, 0) * CFrame.Angles(0, math.pi, 0))
 	end
+	-- (its front is the yard's side, +Z, where the lids stand open a crack)
+	YardLook.dumpsterFittings(
+		m,
+		bin * CFrame.Angles(0, math.pi, 0),
+		6.6,
+		4,
+		0.3,
+		4.3,
+		GREEN,
+		true,
+		4.35,
+		lids,
+		3.2,
+		4.3
+	)
 end
 
 -- Parked: a Creator Store car (CreatorStore.Cars.<kind>) as scenery, its front along cf's look and its
