@@ -72,6 +72,20 @@ end
 --       and its conduit's way to the ground), "yardpallet", "tyres", "skip", "dumpster",
 --       "oildrum" (hoops and lids, the burn barrel's too), "seatcrate" (round the burn barrel),
 --       "barrier", "dockload" (the dock's pallet's boxes: tape and labels), "tarp", "container"
+--     or what stands outside the town's buildings (Neighborhood/OutLooks, 2026-12-18, each kept
+--     old the boxes its builder lays):
+--       every landmark's: "lamppost" (a lot lamp's footing, base section and cobra head),
+--       "wallpack" (the lamp on an outside wall: hood, cheeks, conduit), "floodlight" (a
+--       canopy's downlight in its can, a flood in its housing and yoke), "lotdumpster" (lids,
+--       ribs, fork pockets), "bollard" (a domed, banded post on a flange), "awning" (its edge
+--       channel, ribs, tie rods and downpipe; kept old, a bare slab), "rooftop" (a roof's
+--       condenser and vents; kept old, none) and "wallmeter" (the electric service on a wall;
+--       kept old, none);
+--       the gas station's forecourt: "canopy" (its posts' crash sleeves, capitals and fittings,
+--       and the canopy's seams, drip edge and corner caps), "pumpisland" (the kerb's line and
+--       the pumps' plates), "pricesign" (its struts, frames, drops and blank blocks; kept old,
+--       a slab on two legs), "tankvents" (the tanks' vent pipes and fill covers; kept old,
+--       none) and "wheelstop" (the bays' wheel stops; kept old, none)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

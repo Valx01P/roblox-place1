@@ -22,6 +22,7 @@ local CollectionService = game:GetService("CollectionService")
 local Parts = require(script.Parent.Parts)
 local Furniture = require(script.Parent.Furniture)
 local PropLooks = require(script.Parent.PropLooks)
+local OutLooks = require(script.Parent.OutLooks)
 local SafeLook = require(script.Parent.Parent.SafeLook)
 local Search = require(script.Parent.Parent.Parent.Parent.Search)
 local RoomLights = require(script.Parent.Parent.RoomLights)
@@ -1410,14 +1411,16 @@ function Kit.spot(
 ): SpotLight
 	local o = opts or {}
 	local p, t = Kit.pos(b, at.X, at.Y, at.Z), Kit.pos(b, aim.X, aim.Y, aim.Z)
-	local head = deco(
-		parent,
-		o.head or Vector3.new(1.4, 0.9, 0.6),
-		CFrame.lookAt(p, t),
-		o.headColor or Color3.fromRGB(255, 236, 206),
-		M.Neon,
-		{ Name = "LampHead" }
-	)
+	local size = o.head or Vector3.new(1.4, 0.9, 0.6)
+	local cf = CFrame.lookAt(p, t)
+	-- (OutLooks' "floodlight": the lit block is the one it was, in a Model with its housing round
+	-- it. Kept old, it's laid where it always was.)
+	local fitting = OutLooks.lampHead(parent, cf, size)
+	local head =
+		deco(fitting or parent, size, cf, o.headColor or Color3.fromRGB(255, 236, 206), M.Neon, { Name = "LampHead" })
+	if fitting then
+		fitting.PrimaryPart = head
+	end
 	b.lights += 1
 	return Parts.spotLight(head, Enum.NormalId.Front, range, angle, brightness, o.color or K.Warm, o.shadows == true)
 end
@@ -1495,6 +1498,8 @@ function Kit.lampPost(
 	)
 	b.lights += 1
 	Parts.spotLight(glow, Enum.NormalId.Bottom, range, o.angle or 120, brightness, o.color or C.Sodium, false)
+	-- (OutLooks' "lamppost": its footing, its base section and its cobra head, into the same Model.)
+	OutLooks.lampPost(m, base, h, d, arm, o.pole or C.Pole)
 	Parts.breakable(m, "Lamp")
 end
 
@@ -1510,14 +1515,20 @@ function Kit.wallPack(
 )
 	local p = Kit.pos(b, at.X, at.Y, at.Z)
 	local o = b.frame:VectorToWorldSpace(out.Unit)
-	part(parent, Vector3.new(1.2, 0.9, 0.7), CFrame.lookAt(p, p + o), C.Lamp, M.Metal, {
+	-- (OutLooks' "wallpack": the box and its lens are the ones they were, in a Model with the
+	-- hood, the cheeks and the conduit. Kept old, they're laid where they always were.)
+	local fitting = OutLooks.wallPack(parent, CFrame.lookAt(p, p + o))
+	local box = part(fitting or parent, Vector3.new(1.2, 0.9, 0.7), CFrame.lookAt(p, p + o), C.Lamp, M.Metal, {
 		Name = "WallPack",
 		CanCollide = false,
 		CastShadow = false,
 	})
+	if fitting then
+		fitting.PrimaryPart = box
+	end
 	local aim = p + o * 6 - Vector3.new(0, 5, 0)
 	local lens = deco(
-		parent,
+		fitting or parent,
 		Vector3.new(0.9, 0.5, 0.1),
 		CFrame.lookAt(p + o * 0.36, aim),
 		color or Color3.fromRGB(255, 226, 190),

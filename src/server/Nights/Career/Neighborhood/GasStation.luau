@@ -25,6 +25,7 @@ local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
 local Furniture = require(script.Parent.Furniture)
 local ShopLooks = require(script.Parent.ShopLooks)
+local OutLooks = require(script.Parent.OutLooks)
 
 local GasStation = {}
 
@@ -205,22 +206,73 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 		Kit.stripe(b, grounds, x - 0.15, x + 0.15, 11 + gb, 23 + gb, 0.2)
 	end
 	Kit.dbox(b, grounds, -11.6, -4.4, 0.2, 0.23, 19.8 + gb, 24 + gb, K.Concrete, M.Concrete)
-	Kit.box(b, grounds, -11, -5, 0.23, 4.4, 20.4 + gb, 23.4 + gb, Color3.fromRGB(46, 84, 62), M.Metal, {
-		Name = "Dumpster",
-	})
+	-- (OutLooks, 2026-12-18: what stands outside is no longer a box, a post and a slab. Each
+	-- answers false with its kind kept old, and the old piece is laid as it was.)
+	local green = Color3.fromRGB(46, 84, 62)
+	if not OutLooks.dumpster(grounds, Kit.cf(b, -8, 0.23, 21.9 + gb), 6, 3, 4.17, green) then
+		Kit.box(b, grounds, -11, -5, 0.23, 4.4, 20.4 + gb, 23.4 + gb, green, M.Metal, {
+			Name = "Dumpster",
+		})
+	end
+	for _, x in { -29, -23, -17 } do
+		OutLooks.wheelStop(grounds, Kit.cf(b, x, 0.2, 22.2 + gb), 4.4)
+	end
+	-- (the tanks' vents at the lot's left edge, their fill covers on the paving behind the canopy)
+	OutLooks.tankVents(
+		grounds,
+		Kit.cf(b, XL + 1.3, 0.2, 8.5, math.pi / 2),
+		11,
+		{ Kit.cf(b, -14.5, 0.2, -3), Kit.cf(b, -12, 0.2, -3), Kit.cf(b, -9.5, 0.2, -3) }
+	)
 
 	-- The pump islands and the canopy. ---------------------------------------------------------------
-	for _, x in ISLANDS do
-		Kit.box(b, grounds, x - 1.3, x + 1.3, 0.2, ISLAND_TOP, ISLAND_Z0, ISLAND_Z1, K.Concrete, M.Concrete, {
-			Name = "Island",
-		})
-		for _, z in { ISLAND_Z0 + 0.4, ISLAND_Z1 - 0.4 } do
-			Kit.column(b, grounds, x, ISLAND_TOP, z, 3, 0.5, C.Yellow, M.Metal)
-		end
-		for _, z in { ISLAND_Z0 + 1.4, ISLAND_Z1 - 1.4 } do
-			Kit.box(b, grounds, x - 0.45, x + 0.45, ISLAND_TOP, CANOPY_Y, z - 0.45, z + 0.45, WHITE, M.Metal, {
-				Name = "CanopyColumn",
+	local islandMid, islandLen = (ISLAND_Z0 + ISLAND_Z1) / 2, ISLAND_Z1 - ISLAND_Z0
+	for i, x in ISLANDS do
+		if
+			not OutLooks.island(
+				grounds,
+				Kit.cf(b, x, 0.2, islandMid),
+				2.6,
+				islandLen,
+				ISLAND_TOP - 0.2,
+				K.Concrete,
+				{ -15.5 - islandMid, -12.5 - islandMid },
+				1.5,
+				2.6
+			)
+		then
+			Kit.box(b, grounds, x - 1.3, x + 1.3, 0.2, ISLAND_TOP, ISLAND_Z0, ISLAND_Z1, K.Concrete, M.Concrete, {
+				Name = "Island",
 			})
+		end
+		for _, z in { ISLAND_Z0 + 0.4, ISLAND_Z1 - 0.4 } do
+			if not OutLooks.bollard(grounds, Kit.cf(b, x, ISLAND_TOP, z), 3, 0.5, C.Yellow) then
+				Kit.column(b, grounds, x, ISLAND_TOP, z, 3, 0.5, C.Yellow, M.Metal)
+			end
+		end
+		for j, z in { ISLAND_Z0 + 1.4, ISLAND_Z1 - 1.4 } do
+			-- (what's on each post: an extinguisher on the two a lane apart, a windscreen station on
+			-- the other two, each on its outer lane; the canopy's downpipes down the back pair)
+			local out = if i == 1 then -1 else 1
+			local on: { [string]: number } = if (i + j) % 2 == 0 then { box = out } else { wash = out }
+			if j == 2 then
+				on.pipe = 1
+			end
+			if
+				not OutLooks.canopyColumn(
+					grounds,
+					Kit.cf(b, x, ISLAND_TOP, z),
+					0.9,
+					CANOPY_Y - ISLAND_TOP,
+					WHITE,
+					ACCENT,
+					on
+				)
+			then
+				Kit.box(b, grounds, x - 0.45, x + 0.45, ISLAND_TOP, CANOPY_Y, z - 0.45, z + 0.45, WHITE, M.Metal, {
+					Name = "CanopyColumn",
+				})
+			end
 		end
 		pump(b, grounds, x, -15.5)
 		pump(b, grounds, x, -12.5)
@@ -252,6 +304,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			M.SmoothPlastic
 		)
 	end
+	OutLooks.canopy(shell, Kit.cf(b, (CX0 + CX1) / 2, CANOPY_Y, (CZ0 + CZ1) / 2), CX1 - CX0, CZ1 - CZ0, 1.8, WHITE)
 	-- Lit from beneath: four lamps over the lanes, dark panels over the islands.
 	for _, p in { { -26, -14 }, { -12, -17.5 }, { -12, -10.5 }, { 1.6, -14 } } do
 		Kit.spot(
@@ -283,9 +336,12 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	-- The price sign by the road: a pylon, a lit cabinet with blank price panels. ---------------------
 	do
 		local sx, sz = XR - 4, FE + 3.5
+		-- (OutLooks' "pricesign": the sign's old parts, as they were, in one Model with its fittings)
+		local fitted = OutLooks.holder("pricesign", "PriceSign", grounds)
+		local sign: Instance = fitted or grounds
 		Kit.box(
 			b,
-			grounds,
+			sign,
 			sx - 1.6,
 			sx + 1.6,
 			0.2,
@@ -297,25 +353,13 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			{ Name = "SignBase" }
 		)
 		for _, s in { -1, 1 } do
-			Kit.box(
-				b,
-				grounds,
-				sx + s * 1.2 - 0.25,
-				sx + s * 1.2 + 0.25,
-				1.2,
-				10,
-				sz - 0.25,
-				sz + 0.25,
-				DARK,
-				M.Metal,
-				{
-					Name = "SignLeg",
-				}
-			)
+			Kit.box(b, sign, sx + s * 1.2 - 0.25, sx + s * 1.2 + 0.25, 1.2, 10, sz - 0.25, sz + 0.25, DARK, M.Metal, {
+				Name = "SignLeg",
+			})
 		end
-		Kit.box(
+		local cabinet = Kit.box(
 			b,
-			grounds,
+			sign,
 			sx - 2.4,
 			sx + 2.4,
 			10,
@@ -326,12 +370,12 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			M.SmoothPlastic,
 			{ Name = "PriceSign" }
 		)
-		Kit.dbox(b, grounds, sx - 2.42, sx + 2.42, 14.2, 15.42, sz - 0.42, sz + 0.42, ACCENT, M.SmoothPlastic)
+		Kit.dbox(b, sign, sx - 2.42, sx + 2.42, 14.2, 15.42, sz - 0.42, sz + 0.42, ACCENT, M.SmoothPlastic)
 		for _, s in { -1, 1 } do
 			local z0, z1 = sz + s * 0.4, sz + s * 0.44
 			Kit.dbox(
 				b,
-				grounds,
+				sign,
 				sx - 2.2,
 				sx + 2.2,
 				10.3,
@@ -346,7 +390,7 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 				local a, c = sz + s * 0.44, sz + s * 0.47
 				Kit.dbox(
 					b,
-					grounds,
+					sign,
 					sx - 1.6,
 					sx + 2.0,
 					y,
@@ -357,6 +401,24 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 					M.SmoothPlastic
 				)
 			end
+		end
+		if fitted then
+			fitted.PrimaryPart = cabinet
+			OutLooks.priceSign(fitted, Kit.cf(b, sx, 0, sz), {
+				baseW = 3.2,
+				baseD = 1.6,
+				baseTop = 1.2,
+				legX = 1.2,
+				legW = 0.5,
+				y0 = 10,
+				y1 = 15.4,
+				w = 4.8,
+				t = 0.8,
+				rows = { 10.7, 11.9, 13.1 },
+				ph = 0.8,
+				px0 = -1.6,
+				px1 = 2.0,
+			})
 		end
 	end
 	-- The air machine at the left edge.
@@ -435,6 +497,19 @@ function GasStation.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.box(b, shell, SX0 - 0.6, SX1 + 0.6, FLOOR + 9.4, FLOOR + 9.8, SZ0 - 3.4, SZ0 - IN, WHITE, M.Metal, {
 		Name = "Awning",
 	})
+	OutLooks.awning(
+		shell,
+		Kit.cf(b, (SX0 + SX1) / 2, FLOOR + 9.4, SZ0 - IN),
+		SX1 - SX0 + 1.2,
+		3.0,
+		0.4,
+		{ color = WHITE, accent = ACCENT, rise = 2.2, drop = FLOOR + 8.9 }
+	)
+	-- On the roof and the left wall: the coolers' condenser, two vents, the meter and its mast.
+	OutLooks.condenser(shell, Kit.cf(b, 9, roofY, PART_Z + 3.4), 4.6, 3.2, 2.4)
+	OutLooks.roofVent(shell, Kit.cf(b, 22, roofY, 10), 1.0, 1.9)
+	OutLooks.roofVent(shell, Kit.cf(b, 28, roofY, PART_Z + 4), 0.7, 1.5)
+	OutLooks.meter(shell, Kit.cf(b, SX0 - IN, FLOOR + 4.6, 18, math.pi / 2), 7.2, 4.2)
 	Kit.dbox(b, shell, SX0 - IN, SX1 + IN, FLOOR + 9.8, roofY + 1.0, SZ0 - IN - 0.08, SZ0 - IN, ACCENT, M.SmoothPlastic)
 	Kit.spot(b, shell, Vector3.new(DOOR_X, FLOOR + 9.3, SZ0 - 2.0), Vector3.new(DOOR_X, 0, SZ0 - 3), 20, 120, 1.0, {
 		head = Vector3.new(1.0, 1.0, 0.2),

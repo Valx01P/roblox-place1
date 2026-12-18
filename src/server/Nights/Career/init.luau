@@ -559,6 +559,41 @@ each("debug", d)
 d.props = function(player: Player, what: any, arg: any): any
 	return require(script.PropGallery).run(player, what, arg)
 end
+-- (`night career looks ["old <kind,kind,...>" | new]`: for this Studio session, the kinds
+-- Shared.CareerLooks keeps old (its OLD_PROPS), to see a look beside the build it replaced and to
+-- time the two in one playtest: `old` keeps these and no others, `new` none, no word says what's
+-- kept. The next `career town <seed>` builds by it. Only the kinds read as a piece is built
+-- answer: the landmarks', the shops' and what stands outside (LandmarkLooks, ShopLooks,
+-- OutLooks). A house's furniture is settled once, when the server starts, and base camp is not
+-- rebuilt.)
+d.looks = function(_player: Player, what: any): any
+	local Looks = require(game:GetService("ReplicatedStorage").Shared.CareerLooks)
+	local words = string.split(tostring(what or ""), " ")
+	local verb = string.lower(words[1] or "")
+	if verb == "old" or verb == "new" then
+		table.clear(Looks.OLD_PROPS)
+		if verb == "old" then
+			for _, kind in string.split(words[2] or "", ",") do
+				if kind ~= "" then
+					Looks.OLD_PROPS[kind] = true
+				end
+			end
+		end
+	end
+	local kept = {}
+	for kind, on in Looks.OLD_PROPS do
+		if on then
+			table.insert(kept, kind)
+		end
+	end
+	table.sort(kept)
+	return string.format(
+		"NEW_HOUSE_PROPS %s · kept old (%d): %s",
+		tostring(Looks.NEW_HOUSE_PROPS),
+		#kept,
+		if #kept > 0 then table.concat(kept, ",") else "none"
+	)
+end
 for _, name in PARTS do -- (a part's `debug` may be a table of helpers instead)
 	local m = mods[name]
 	if m and typeof(m.debug) == "table" then
