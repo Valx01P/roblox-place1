@@ -17,6 +17,12 @@
 -- inert.
 local BRAWL_AIR_GUNS = true
 
+-- 2026-12-18, the owner: "also i dont like the nova gun, you can get rid of it". `false`: no NOVA:
+-- its row is taken out of ROWS below before anything reads them, so it has no hotbar square, is
+-- lent to nobody and can't be fired (these guns are never sold or saved: Shared.Config). Its
+-- code in server and client Career/BrawlGuns stays, unreached. `true`: back as it was.
+local BRAWL_NOVA = false
+
 -- 2026-12-17, the owner: "also the napalm minigun should shoot out blasts the size of the regular
 -- napalm gun, it's basically a full auto napalm". Every round of the napalm minigun's is a blast
 -- of the napalm launcher's size (NAPALM_BLASTS below, laid over its row): it bursts where it
@@ -328,6 +334,16 @@ local ROWS: { any } = {
 		OwnLight = true,
 	},
 }
+
+-- BRAWL_NOVA off: no such row.
+if not BRAWL_NOVA then
+	for i, row in ROWS do
+		if row.Id == "BrawlNova" then
+			table.remove(ROWS, i)
+			break
+		end
+	end
+end
 
 -- What a hit takes off a rival's 100 (Shared.Nights.Career's Brawl.Hit: server Career/BrawlGuns
 -- adds these to it by name, so Career/Brawl's own shot, hit and splash count them). The napalm's
