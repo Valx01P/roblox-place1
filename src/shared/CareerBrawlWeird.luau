@@ -751,7 +751,9 @@ local HIT: { [string]: number } = {
 	BrawlTrail = 7, -- a quarter second in a line (28 a second for staying in one)
 	BrawlGeyser = 7, -- a round of the fan (five of one fan's at the most: 35)
 	BrawlGeyserBolt = 14, -- the bolt itself, on someone in its way
-	BrawlSwarm = 6, -- a beam (eight a volley: 48 if every one arrives)
+	-- (6 till 2026-12-18, the owner: "the swarm gun is pretty op, so if we can just reduce the
+	-- damage it does by like half".)
+	BrawlSwarm = 3, -- a beam (eight a volley: 24 if every one arrives)
 	BrawlFuse = 60, -- the orb's blast at its middle...
 	BrawlFuseRim = 20, -- ...and at its rim
 	BrawlFuseShard = 12, -- one of the shots it throws (two of one orb's at the most)
