@@ -9579,3 +9579,47 @@ switch.
   (`Nature.undergrowth`), the park's gazebo, the party house's string lights and deck, the
   lean-to's square bales and tyres, the crossing signs' posts, the road-closed barrier, the
   field gate, a house's wall meter and AC unit, the woods' backdrop conifers.
+- **2026-12-18. The last plain pieces indoors: the abandoned house, the police station's small
+  pieces, the party house's mirror ball, the apartments' lobby (`Neighborhood/RoomLooks.luau`).**
+  The owner: "just props / decor / furniture outside or inside these buildings, we dont want
+  just simple 3d shapes everywhere of cylinders, spheres or squares". **The abandoned house**:
+  its chairs, tables and sideboard are the stocked chair, table and sideboard meshes at the
+  old sizes, tinted down to old wood (the sewing table has a treadle and flywheel); a dust
+  sheet is a draped cloth with folds where it was a box on a box; the chests have lids,
+  straps, corners, locks and handles; a longcase clock, the parlor's hearth (open firebox,
+  grate, logs, ash, mantel), the fallen chandelier with its hook and chain, a coat stand, a
+  dress form, the leaning mirror's frame and crack; the crib (and a mobile), the rocking
+  chair, the rocking horse, the fallen bookcase and its heaps of books (stocked models,
+  aged); cobwebs of thread, tatters of curtain on a rod, round bars on the cellar's cell, a
+  round pipe on straps. **The police station**: round bars on the cells (each cell's front
+  one piece), round hanger rods, a key board with pegs, rings, keys and tags, the
+  whiteboard's clips, pens and magnets, the crests' studs and inlay, the helmet shelf's
+  brackets, the mat's edge and ribs, the staff sign's frame (its lettering untouched), the
+  roof stair's rails and handrail in round tube on brackets, a windsock that is a hoop and a
+  tapering sock. **The party house**: the mirror ball is tiled, on a cap and swivel under a
+  motor (`PropLooks.mirrorBall`); its speakers and DJ table were stocked models already.
+  **The apartments' lobby**: a bench of planks on two leg frames, a bank of twenty
+  mailboxes on the old block, round stair handrails. No new mesh, no store export. 33 ids
+  in `Looks.OLD_PROPS` (listed in `docs/WORKING.md`).
+  Seen by the agent that built it, on seed 102: with all 33 listed old the town's dump is
+  master's line for line (39,286 lines); new, 1,556 parts added and 326 gone (1,230 more),
+  none invisible; in the police station, the apartments and the party house every new
+  collider lies inside an old collider's box; in the abandoned house 146 colliding boxes
+  became 122 (a table of five boxes is one mesh), each inside its old piece's combined box;
+  the same prompts (676) and lights (398); the same loot in the same spots at full fill
+  (abandoned house 45, party house 17, apartments 57); every walk leg reached, old and new
+  (abandoned house 162, police 66, apartments 26); blasts in the parlor, the cellar, the
+  ready room, the cells, the roof stair, the party house and the lobby leave nothing loose
+  and `debris clear` puts every piece of the pass back; a console with only the three known
+  lines. Seen again after the merge (on top of the greenery), in the lead's window: seed 102
+  builds 39,294 parts with the 33 listed old (master's number) and 40,524 new; the parlor
+  (sheets, hearth and grate, trunk, clock, chairs, sideboard, the fallen chandelier), the key
+  board, the mailboxes and the mirror ball drawn close; a console of 32 lines with only the
+  three known `ContentId` lines. Not tried: the pieces as a player by hand (carrying loot off
+  the bench, the cells' doors), a second player, a phone, the frame rate with the 1,230
+  parts; the lead did not repeat the walks or the blasts. In a blast a cell front, the key
+  board, the bench, the mailboxes and the mirror ball now fall as one piece each (they were
+  loose sticks), so the same blast can tear a different mix. **Still plain indoors:** the
+  camera brackets and wall plates (`Kit.camera`, `Houses.luau`), the cell doors' own leaf
+  bars, the cellar's wall shackle, the whiteboard's frame strips and the five lettered sign
+  plates, the abandoned house's loose dust, debris and board slabs, the apartments' rugs.

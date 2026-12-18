@@ -507,6 +507,13 @@ Limits on content:
   The greenery and the outskirts (`Neighborhood/GreenLooks`, 2026-12-18): `bush`, `hedge`,
   `flowerbed`, `playground`, `firepit`, `haybale`, `fieldfence`, `powerline`, `railline`,
   `haytrailer`, `stocktank`, `scarecrow`, `woodpile`.
+  The last plain pieces indoors (`Neighborhood/RoomLooks`, 2026-12-18): the abandoned
+  house's `ruinchair`, `ruintable`, `ruinsideboard`, `dustsheet`, `trunk`, `longcaseclock`,
+  `hearth`, `fallenchandelier`, `coatstand`, `dressform`, `leaningmirror`, `crib`,
+  `rockingchair`, `rockinghorse`, `fallenbookcase`, `cobweb`, `tatters`, `cellbars`,
+  `cellarpipe`; the police station's `stationbars`, `hangrod`, `keyboard`, `whiteboard`,
+  `crest`, `wallshelf`, `doormat`, `staffsign`, `stairrail`, `windsock`; the party house's
+  `mirrorball`; the apartments' `lobbybench`, `mailboxwall`, `roundhandrail`.
 - `night career looks ["old <kind,kind,...>" | new]` sets `OLD_PROPS` for the Studio session
   and applies at the next `night career town <seed>` (base camp is not rebuilt, and a house's
   furniture is settled when the server starts). It shows a look beside the build it replaced
@@ -535,6 +542,13 @@ Limits on content:
   demolition code does not move.
 - `night career town <seed>` is needed again after `phase base` (which builds a new random
   town). `moped "push N"` pushes the moped nearest the tester, so move the tester first.
+- Comparing loot between two builds: run `town <seed>` before every `phase heist` (a heist
+  started from base without it rolls a new town), compare the audits untuned and the pieces
+  at tune 4 (every fill 100%; below that some spots are dice). A loot spot's middle must sit
+  over a part, not over the gap between two planks: the loot's ray falls through.
+- A rail laid by `Parts.beam` takes rays and touches with collisions off: keep those flags on
+  the tube that replaces it. Never name a part with one of `Demolish`'s `SKIP_NAMES` (Trunk,
+  Log, Branch and so on): a blast would never move it.
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.
