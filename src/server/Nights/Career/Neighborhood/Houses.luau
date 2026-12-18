@@ -32,6 +32,7 @@ local CollectionService = game:GetService("CollectionService")
 local Parts = require(script.Parent.Parts)
 local Furniture = require(script.Parent.Furniture)
 local PropLooks = require(script.Parent.PropLooks)
+local OutLooks = require(script.Parent.OutLooks)
 local Search = require(script.Parent.Parent.Parent.Parent.Search)
 local RoomLights = require(script.Parent.Parent.RoomLights)
 
@@ -926,6 +927,12 @@ local function door(
 			M.Neon
 		)
 		Parts.pointLight(lamp, 12, 1, C.Warm, true)
+		-- (OutLooks' "lantern": its -Z out from this wall, whichever way the wall runs)
+		local turn = if alongX
+			then (if outward > 0 then math.pi else 0)
+			else (if outward > 0 then -math.pi / 2 else math.pi / 2)
+		local lw, ld = if alongX then 0.5 else 0.4, if alongX then 0.4 else 0.5
+		OutLooks.lantern(ctx.shell, lamp.CFrame * CFrame.Angles(0, turn, 0), lw, 0.8, ld, 0.3)
 	end
 end
 
@@ -1544,6 +1551,8 @@ local function porch(ctx: Ctx)
 		M.Neon,
 		{ Name = "PorchLamp" }
 	)
+	-- (OutLooks' "lantern": a carriage lantern round it, or a bare bulb's holder and conduit)
+	OutLooks.lantern(ctx.shell, lamp.CFrame, lamp.Size.X, lamp.Size.Y, lamp.Size.Z, 0.22, rundown)
 	if ctx.spec.porchLight ~= false then
 		ctx.house.porchLight = if rundown
 			then Parts.pointLight(lamp, 16, 1.1, Color3.fromRGB(255, 224, 150), true)
@@ -1865,6 +1874,9 @@ local function flood(ctx: Ctx, at: Vector3, dir: Vector3)
 		{ Name = "FloodLens" }
 	)
 	Parts.spotLight(housing, Enum.NormalId.Front, 54, 80, 2.4, C.Flood, false)
+	-- (OutLooks' "floodlight": a visor, fins, and an arm back to the corner it's 0.4 off)
+	local corner = Vector3.new(at.X - math.sign(at.X) * 0.4, at.Y + 0.3, at.Z - math.sign(at.Z) * 0.4)
+	OutLooks.houseFlood(ctx.shell, look, ctx.frame * corner)
 end
 
 -- Build ----------------------------------------------------------------------------------------------

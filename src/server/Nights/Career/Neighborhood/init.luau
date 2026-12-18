@@ -26,6 +26,7 @@ local HttpService = game:GetService("HttpService")
 
 local Parts = require(script.Parts)
 local Houses = require(script.Houses)
+local OutLooks = require(script.OutLooks)
 local Furniture = require(script.Furniture)
 local Layout = require(script.Layout)
 local Field = require(script.Field)
@@ -794,6 +795,7 @@ local function fence(parent: Instance, frame: CFrame, a: Vector2, b: Vector2, gr
 		return
 	end
 	local n = math.max(1, math.floor(len / 16 + 0.5))
+	local tops: { CFrame } = {}
 	for i = 0, n do
 		local p = a:Lerp(b, i / n)
 		local base = (frame * CFrame.new(p.X, 0, p.Y)).Position
@@ -805,7 +807,9 @@ local function fence(parent: Instance, frame: CFrame, a: Vector2, b: Vector2, gr
 			M.Wood,
 			{ Name = "Post" }
 		)
+		table.insert(tops, CFrame.new(base.X, ground + 4, base.Z))
 	end
+	OutLooks.fenceCaps(parent, tops, 0.6, "wood", C.Fence) -- (a cap on each post)
 	local pa = (frame * CFrame.new(a.X, 0, a.Y)).Position
 	local pb = (frame * CFrame.new(b.X, 0, b.Y)).Position
 	for _, y in { 1.6, 3.2 } do
@@ -831,6 +835,7 @@ local function chainlink(parent: Instance, frame: CFrame, a: Vector2, b: Vector2
 		return
 	end
 	local n = math.max(1, math.floor(len / 12 + 0.5))
+	local tops: { CFrame } = {}
 	for i = 0, n do
 		local p = a:Lerp(b, i / n)
 		local base = (frame * CFrame.new(p.X, 0, p.Y)).Position
@@ -838,7 +843,9 @@ local function chainlink(parent: Instance, frame: CFrame, a: Vector2, b: Vector2
 		part(parent, Vector3.new(0.3, 5, 0.3), CFrame.new(base.X, ground + 2.3, base.Z) * lean, C.Chainlink, M.Metal, {
 			Name = "Post",
 		})
+		table.insert(tops, CFrame.new(base.X, ground + 2.3, base.Z) * lean * CFrame.new(0, 2.5, 0))
 	end
+	OutLooks.fenceCaps(parent, tops, 0.3, "steel", C.Chainlink) -- (a domed cap and a band on each post)
 	local pa = (frame * CFrame.new(a.X, 0, a.Y)).Position
 	local pb = (frame * CFrame.new(b.X, 0, b.Y)).Position
 	Parts.beam(
@@ -890,13 +897,16 @@ local function privacyFence(parent: Instance, frame: CFrame, a: Vector2, b: Vect
 		}
 	)
 	local n = math.max(1, math.floor(len / 8 + 0.5))
+	local tops: { CFrame } = {}
 	for i = 0, n do
 		local p = a:Lerp(b, i / n)
 		local base = (frame * CFrame.new(p.X, 0, p.Y)).Position
 		part(parent, Vector3.new(0.7, 6.6, 0.7), CFrame.new(base.X, ground + 3.1, base.Z), C.DarkWood, M.Wood, {
 			Name = "Post",
 		})
+		table.insert(tops, CFrame.new(base.X, ground + 6.4, base.Z))
 	end
+	OutLooks.fenceCaps(parent, tops, 0.7, "wood", C.DarkWood)
 end
 
 -- A brick wall run (the rich lots) from a to b (frame-local), capped. `iron`: wrought pickets on
@@ -941,6 +951,7 @@ local function brickWall(parent: Instance, frame: CFrame, a: Vector2, b: Vector2
 	end
 	local dir = (pb - pa).Unit
 	local n = math.max(1, math.floor(len / 2.6))
+	local heads: { Vector3 } = {}
 	for i = 1, n - 1 do
 		local p = pa + dir * (len * i / n)
 		deco(
@@ -953,7 +964,10 @@ local function brickWall(parent: Instance, frame: CFrame, a: Vector2, b: Vector2
 				Name = "Picket",
 			}
 		)
+		table.insert(heads, Vector3.new(p.X, ground + h + 3.3, p.Z))
 	end
+	-- (OutLooks' "ironfence": a ball on each picket and a low rail)
+	OutLooks.ironwork(parent, Vector3.new(pa.X, ground + h, pa.Z), Vector3.new(pb.X, ground + h, pb.Z), heads)
 	Parts.beam(
 		parent,
 		Vector3.new(pa.X, ground + h + 3.1, pa.Z),
@@ -988,6 +1002,8 @@ local function pier(parent: Instance, frame: CFrame, x: number, z: number, groun
 	local p = (frame * CFrame.new(x, 0, z)).Position
 	part(parent, Vector3.new(1.9, 5, 1.9), CFrame.new(p.X, ground + 2.2, p.Z), C.BrickWall, M.Brick, { Name = "Pier" })
 	deco(parent, Vector3.new(2.3, 0.35, 2.3), CFrame.new(p.X, ground + 4.85, p.Z), C.Cap, M.Concrete, { Name = "Cap" })
+	-- (OutLooks' "gatepier": a plinth, a necking, and the globe's collar, bands and cap)
+	OutLooks.pier(parent, CFrame.new(p.X, ground, p.Z), lamp)
 	if lamp then
 		return deco(parent, Vector3.new(0.9, 0.9, 0.9), CFrame.new(p.X, ground + 5.5, p.Z), C.Bulb, M.Neon, {
 			Name = "PierLamp",
@@ -1093,7 +1109,10 @@ local function richYard(
 			* frame.Rotation
 			* CFrame.Angles(0, s * math.rad(70), 0)
 			* CFrame.new(-s * 2.9, ground - hinge.Y + 3.2, 0)
-		deco(yard, Vector3.new(5.8, 5.6, 0.2), leafCf, C.Iron, M.Metal, { Name = "Gate", Transparency = 0.35 })
+		-- (OutLooks' "ironfence": a leaf of bars. Kept old, a smoked slab.)
+		if not OutLooks.gate(yard, leafCf, 5.8, 5.6, -s) then
+			deco(yard, Vector3.new(5.8, 5.6, 0.2), leafCf, C.Iron, M.Metal, { Name = "Gate", Transparency = 0.35 })
+		end
 	end
 	-- Sides (wall, a hedge inside it) and the back (just the wall: you can get over it there).
 	for _, x in { lx0, lx1 } do
@@ -1121,6 +1140,7 @@ local function richYard(
 	local bb = (frame * CFrame.new(-(w / 4) * (if lot.mirror then -1 else 1), 0, edge + 16)).Position
 	Parts.post(yard, Vector3.new(bb.X, ground, bb.Z), 2.6, 0.8, C.Cap, M.Concrete)
 	Parts.disc(yard, Vector3.new(bb.X, ground + 2.8, bb.Z), 3.4, 0.5, C.Cap, M.Concrete)
+	OutLooks.birdbath(yard, CFrame.new(bb.X, ground, bb.Z)) -- (a foot, a collar, a lip and water)
 
 	-- Guard beats (frame-local, then world): round the house; and the front yard from the gate.
 	local function route(points: { Vector2 }): { Vector3 }
@@ -1181,6 +1201,8 @@ local function hoodJunk(yard: Instance, lot, frame: CFrame, size: Vector2, rng: 
 			M.Fabric
 		)
 	end
+	-- (OutLooks' "yardjunk": the tyres' shoulders and the top one's well)
+	OutLooks.tyres(yard, CFrame.new(at(side * (w / 2 + 4), d / 2 + 6).Position), 2.8, 0.9, 2)
 	-- (bin bags along the lawn's front edge, between the drive and the walk)
 	local dx = Layout.driveway(lot, size)
 	local inward = if dx > 0 then -1 else 1
@@ -1188,29 +1210,22 @@ local function hoodJunk(yard: Instance, lot, frame: CFrame, size: Vector2, rng: 
 	for i = 1, 3 do
 		local p = (at(dx + inward * (9.5 + i * 1.7), edge + 2.2 + rng:NextNumber(-0.4, 0.4))).Position
 		local s = rng:NextNumber(1.8, 2.4)
-		part(
-			yard,
-			Vector3.new(s, s * 0.9, s),
-			CFrame.new(p + Vector3.new(0, s * 0.4, 0)),
-			Color3.fromRGB(26, 26, 28),
-			M.Plastic,
-			{
+		local black = Color3.fromRGB(26, 26, 28)
+		-- (OutLooks' "yardjunk": a tied bag. Kept old, a ball.)
+		if not OutLooks.binBag(yard, CFrame.new(p), s, black) then
+			part(yard, Vector3.new(s, s * 0.9, s), CFrame.new(p + Vector3.new(0, s * 0.4, 0)), black, M.Plastic, {
 				Name = "BinBag",
 				Shape = Enum.PartType.Ball,
-			}
-		)
+			})
+		end
 	end
 	local lean = CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(math.rad(-14 * side), 0, 0)
-	part(
-		yard,
-		Vector3.new(4.6, 7, 0.7),
-		at(side * (w / 2 + 1.6), 2) * CFrame.new(0, 3.4, 0) * lean,
-		Color3.fromRGB(176, 168, 146),
-		M.Fabric,
-		{
-			Name = "Mattress",
-		}
-	)
+	local ticking = Color3.fromRGB(176, 168, 146)
+	local leant = at(side * (w / 2 + 1.6), 2) * CFrame.new(0, 3.4, 0) * lean
+	-- (OutLooks' "yardjunk": taped edges, tufts and a stain. Kept old, a slab.)
+	if not OutLooks.mattress(yard, leant, 4.6, 7, 0.7, ticking) then
+		part(yard, Vector3.new(4.6, 7, 0.7), leant, ticking, M.Fabric, { Name = "Mattress" })
+	end
 	if rng:NextNumber() < 0.6 then
 		Furniture.builders.sofa(
 			yard,
@@ -1384,6 +1399,16 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 	Parts.post(mail, mb.Position - Vector3.new(0, 0.3, 0), 4, 0.35, C.Fence, M.Wood)
 	part(mail, Vector3.new(1, 1.1, 1.8), mb * CFrame.new(0, 4.2, 0), C.Mailbox, M.Metal, { Name = "Mailbox" })
 	deco(mail, Vector3.new(0.1, 0.8, 0.25), mb * CFrame.new(0.55, 4.6, 0.4), Color3.fromRGB(170, 52, 44), M.Metal)
+	-- (OutLooks' "mailbox": a rounded top, a door, a plate, a brace: into the same Model)
+	OutLooks.mailbox(
+		mail,
+		mb * CFrame.new(0, 4.2, 0),
+		1,
+		1.1,
+		1.8,
+		C.Mailbox,
+		mb.Position + Vector3.new(0, 2.7, 0) + mb.LookVector * 0.12
+	)
 	Parts.breakable(mail, "Mailbox")
 	if kind ~= "Rich" then
 		Parts.breakable(storeProp("TrashCan", yard, frame * CFrame.new(dx - 6.5, gy, edge + 2), 3.6, 3), "Bin")

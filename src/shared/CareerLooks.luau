@@ -96,7 +96,15 @@ end
 --       that was a bare glowing ball or block: the station's blue lamp, the helipad's studs)
 --       and, indoors, "flighthelmet" (LandmarkLooks: the ready room's; kept old, a ball and a
 --       slip of glass); its sign's frame is "shopsign", its bollards "bollard", its canopy's
---       edge "awning", its roof masts' feet and vent stacks' fittings "rooftop"
+--       edge "awning", its roof masts' feet and vent stacks' fittings "rooftop";
+--       a house's lot: "mailbox" (a rounded top, a door, a plate, a brace; kept old, a box on
+--       a stick), "lantern" (the porch's and the back door's carriage lantern, a run-down
+--       porch's lampholder), "fencecaps" (a cap on every fence post), "gatepier" (a rich
+--       lot's piers: plinth, necking, the globe's collar and bands), "ironfence" (its
+--       railing's ball finials and low rail, and the drive gate's leaves of bars; kept old, a
+--       smoked slab a leaf), "birdbath" (its foot, collar, lip and water), "yardjunk" (a
+--       run-down lot's tied bin bags, its mattress's tape and tufts, its tyres' shoulders;
+--       kept old, balls, a slab and discs); a rich house's floods' fittings are "floodlight"
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the

@@ -1204,4 +1204,332 @@ function OutLooks.stackTrim(parent: Instance, cf: CFrame, dia: number, h: number
 	end
 end
 
+-- A house's lot (Neighborhood/init, Neighborhood/Houses) -----------------------------------------------------
+
+-- A square bar from `a` to `b` (world points), `w` by `h`: a rail, a brace. A detail.
+local function bar(
+	m: Instance,
+	a: Vector3,
+	b: Vector3,
+	w: number,
+	h: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): Part
+	return deco(
+		m,
+		Vector3.new(w, h, (b - a).Magnitude),
+		CFrame.lookAt((a + b) / 2, b),
+		color,
+		material,
+		{ Name = name }
+	)
+end
+
+-- "mailbox": a kerbside mailbox, round the post, the box and the flag its builder has laid into
+-- `m` (the Model a car knocks flying, Career/Ram: its fittings go with it). `bx`: the box's
+-- middle as the builder has it (leaning, at a run-down lot), the street at its -Z; `w` across,
+-- `h` high, `len` long. A rounded top on the box, a door in its street end with a hinge and a
+-- latch, a seam round each end, a blank plate on its side, the flag's pivot, a board under it
+-- and a brace up from the post at `from`. `o.material`: what the box is made of (Metal; the
+-- abandoned house's is rusted through), `o.wood`: the post's colour (a fence's).
+function OutLooks.mailbox(
+	m: Model,
+	bx: CFrame,
+	w: number,
+	h: number,
+	len: number,
+	color: Color3,
+	from: Vector3,
+	o: { material: Enum.Material?, wood: Color3? }?
+): boolean
+	if not Looks.prop("mailbox") then
+		return false
+	end
+	m:SetAttribute("PropLook", "build")
+	local metal = (o and o.material) or M.Metal
+	local wood = (o and o.wood) or C.Fence
+	local deep = dark(color, 0.3)
+	local hh, hl = h / 2, len / 2
+	rod(m, at(bx, 0, hh, 0), w, len, "z", color, metal, "Crown")
+	trim(m, bx, 0, 0, -(hl + 0.015), w - 0.1, h - 0.1, 0.03, deep, metal, "Door")
+	rod(m, at(bx, 0, hh, -(hl + 0.015)), w - 0.1, 0.03, "z", deep, metal, "Door")
+	rod(m, at(bx, 0, -hh + 0.03, -(hl + 0.03)), 0.08, w - 0.1, "x", STEEL, M.Metal, "Hinge")
+	trim(m, bx, 0, hh + w * 0.29, -(hl + 0.05), 0.1, 0.18, 0.06, STEEL, M.Metal, "Latch")
+	trim(m, bx, 0, hh + w / 2 + 0.02, -(hl - 0.08), 0.12, 0.06, 0.2, STEEL, M.Metal, "Catch")
+	for _, z in { -(hl - 0.04), hl - 0.04 } do
+		trim(m, bx, 0, 0, z, w + 0.04, h + 0.02, 0.05, deep, metal, "Seam")
+		rod(m, at(bx, 0, hh, z), w + 0.04, 0.05, "z", deep, metal, "Seam")
+	end
+	trim(m, bx, -(w / 2 + 0.01), 0.1, 0, 0.02, 0.34, 0.8, WHITE, SMOOTH, "Plate")
+	rod(m, at(bx, w / 2 + 0.03, 0.05, 0.4), 0.2, 0.06, "x", STEEL, M.Metal, "FlagPivot")
+	trim(m, bx, 0, -(hh + 0.06), 0, w * 0.74, 0.12, len * 0.84, wood, M.Wood, "Board")
+	bar(m, from, bx * Vector3.new(0, -(hh + 0.11), -hl * 0.66), 0.2, 0.2, wood, M.Wood, "Brace")
+	return true
+end
+
+-- "lantern" too: a carriage lantern on a house's wall, beside the lit block its builder lays:
+-- `cf` the block's middle, the wall `wall` behind it (+Z); the block `w` across, `h` high, `d`
+-- deep. A back plate on the wall, a roof with a finial, a floor with a drop, a bar up each
+-- corner and one across the glass (`wall` 0: one that stands on a pier, a foot under it and no
+-- plate). `bare` (a run-down house's bulb): a lampholder on a box, and its conduit up the wall.
+-- Its own Model (the block stays where it was, lit as it was).
+function OutLooks.lantern(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	h: number,
+	d: number,
+	wall: number,
+	bare: boolean?
+): boolean
+	if not Looks.prop("lantern") then
+		return false
+	end
+	local m = piece("LampFitting", parent)
+	if bare then
+		rod(m, at(cf, 0, h / 2 + 0.06, 0), w * 0.8, 0.14, "y", WHITE, SMOOTH, "Holder")
+		trim(m, cf, 0, h / 2 + 0.2, wall / 2, 0.5, 0.16, wall + 0.5, GALV, M.Metal, "Box")
+		rod(m, at(cf, 0.14, h / 2 + 0.9, wall - 0.06), 0.1, 1.3, "y", GALV, M.Metal, "Conduit")
+		return true
+	end
+	if wall > 0 then
+		trim(m, cf, 0, 0.04, wall - 0.03, w * 0.8, h + 0.5, 0.06, IRON, M.Metal, "BackPlate")
+		trim(m, cf, 0, 0.1, wall / 2 + d / 4, 0.12, 0.12, wall - d / 2 + 0.02, IRON, M.Metal, "Bracket")
+	else
+		-- (one that stands on a pier: a foot under its floor)
+		trim(m, cf, 0, -h / 2 - 0.14, 0, w * 0.6, 0.12, d * 0.6, IRON, M.Metal, "Foot")
+	end
+	trim(m, cf, 0, h / 2 + 0.04, 0, w + 0.24, 0.08, d + 0.24, IRON, M.Metal, "Roof")
+	trim(m, cf, 0, h / 2 + 0.13, 0, w * 0.7, 0.1, d * 0.7, IRON, M.Metal, "Roof")
+	ball(m, at(cf, 0, h / 2 + 0.26, 0), 0.16, IRON, M.Metal, "Finial")
+	trim(m, cf, 0, -h / 2 - 0.04, 0, w + 0.14, 0.08, d + 0.14, IRON, M.Metal, "Floor")
+	if wall > 0 then
+		ball(m, at(cf, 0, -h / 2 - 0.14, 0), 0.14, IRON, M.Metal, "Drop")
+	end
+	for _, x in { -(w / 2 + 0.01), w / 2 + 0.01 } do
+		for _, z in { -(d / 2 + 0.01), d / 2 + 0.01 } do
+			trim(m, cf, x, 0, z, 0.05, h, 0.05, IRON, M.Metal, "Bar")
+		end
+	end
+	trim(m, cf, 0, h * 0.14, -(d / 2 + 0.01), w, 0.04, 0.03, IRON, M.Metal, "Bar")
+	return true
+end
+
+-- "gatepier": a brick gate pier's dressing, beside the pier, the cap and (`lamp`) the globe its
+-- builder lays: `cf` the ground under it (the pier 1.9 square and 4.7 high, its cap to 5.03, the
+-- globe 0.9 across on it). A plinth course, a necking under the cap, and on it a collar, bands
+-- and a cap round the globe, or two more steps and a ball where there's none.
+function OutLooks.pier(parent: Instance, cf: CFrame, lamp: boolean)
+	if not Looks.prop("gatepier") then
+		return
+	end
+	local m = piece("PierTrim", parent)
+	trim(m, cf, 0, 0.3, 0, 2.2, 0.6, 2.2, dark(C.BrickWall, 0.18), M.Brick, "Plinth")
+	trim(m, cf, 0, 4.58, 0, 2.08, 0.16, 2.08, C.Cap, M.Concrete, "Necking")
+	if lamp then
+		rod(m, at(cf, 0, 5.11, 0), 0.62, 0.18, "y", IRON, M.Metal, "Collar")
+		for _, axis in { "x", "y", "z" } do
+			rod(m, at(cf, 0, 5.5, 0), 0.97, 0.05, axis, IRON, M.Metal, "Band")
+		end
+		rod(m, at(cf, 0, 5.97, 0), 0.4, 0.1, "y", IRON, M.Metal, "Cap")
+		ball(m, at(cf, 0, 6.07, 0), 0.16, IRON, M.Metal, "Finial")
+	else
+		trim(m, cf, 0, 5.1, 0, 1.7, 0.16, 1.7, C.Cap, M.Concrete, "CapStep")
+		trim(m, cf, 0, 5.24, 0, 1.1, 0.14, 1.1, C.Cap, M.Concrete, "CapStep")
+		ball(m, at(cf, 0, 5.62, 0), 0.7, C.Cap, M.Concrete, "CapBall")
+	end
+end
+
+-- "ironfence": what finishes the railing on a rich lot's wall, between the pickets and the top
+-- rail its builder lays from `a` to `b` (world, the wall's top under them): a ball on each
+-- picket (`tops`: each one's head) and a second rail low down. Piece by piece (it runs the
+-- length of a lot).
+function OutLooks.ironwork(parent: Instance, a: Vector3, b: Vector3, tops: { Vector3 })
+	if not Looks.prop("ironfence") then
+		return
+	end
+	local m = piece("Ironwork", parent)
+	local up = Vector3.new(0, 0.7, 0)
+	bar(m, a + up, b + up, 0.14, 0.14, C.Iron, M.Metal, "LowRail")
+	for _, p in tops do
+		ball(m, CFrame.new(p + Vector3.new(0, 0.14, 0)), 0.38, C.Iron, M.Metal, "Finial")
+	end
+end
+
+-- "ironfence" too: a leaf of the drive's iron gate, `w` by `h` on `cf` (its middle), where a
+-- smoked slab stood: stiles, three rails, bars that rise to the middle of the pair (`rise`: 1
+-- or -1, the side its meeting stile is on) with a ball on each, and a ring between the upper
+-- rails. None of it collides (the slab didn't).
+function OutLooks.gate(parent: Instance, cf: CFrame, w: number, h: number, rise: number): boolean
+	if not Looks.prop("ironfence") then
+		return false
+	end
+	local m = piece("Gate", parent)
+	local iron = C.Iron
+	for _, x in { -(w / 2 - 0.1), w / 2 - 0.1 } do
+		m.PrimaryPart = trim(m, cf, x, 0, 0, 0.2, h, 0.2, iron, M.Metal, "Stile")
+	end
+	for _, y in { -h / 2 + 0.3, -h / 2 + 1.5, h / 2 - 1.3 } do
+		trim(m, cf, 0, y, 0, w - 0.2, 0.16, 0.16, iron, M.Metal, "Rail")
+	end
+	local n = 8
+	for i = 1, n do
+		local x = -w / 2 + i * w / (n + 1)
+		-- (how far along toward the meeting stile, 0 to 1)
+		local k = (x * rise + w / 2) / w
+		local top = h / 2 - 0.9 + k * 1.3
+		trim(m, cf, x, (top - h / 2 + 0.3) / 2, 0, 0.1, top + h / 2 - 0.3, 0.1, iron, M.Metal, "Bar")
+		ball(m, at(cf, x, top + 0.1, 0), 0.26, iron, M.Metal, "Finial")
+		if i % 2 == 0 then
+			rod(m, at(cf, x - w / (n + 1) / 2, h / 2 - 1.9, 0), 0.5, 0.06, "z", iron, M.Metal, "Ring")
+		end
+	end
+	trim(m, cf, 0, -h / 2 + 0.9, 0, w - 0.4, 1.0, 0.05, dark(iron, 0.1), M.Metal, "KickPlate")
+	return true
+end
+
+-- "birdbath": the dressing of a lawn's stone birdbath, beside the stem and the bowl its builder
+-- lays (`cf` the ground under it; the stem 0.8 across and 2.6 high, the bowl 3.4 across on
+-- it): a stepped foot, a ring on the stem, a collar under the bowl, a lip round it and water.
+function OutLooks.birdbath(parent: Instance, cf: CFrame)
+	if not Looks.prop("birdbath") then
+		return
+	end
+	local m = piece("BirdbathTrim", parent)
+	rod(m, at(cf, 0, 0.12, 0), 2.0, 0.24, "y", C.Cap, M.Concrete, "Foot")
+	rod(m, at(cf, 0, 0.36, 0), 1.4, 0.24, "y", C.Cap, M.Concrete, "Foot")
+	rod(m, at(cf, 0, 1.4, 0), 1.0, 0.14, "y", dark(C.Cap, 0.1), M.Concrete, "Ring")
+	rod(m, at(cf, 0, 2.42, 0), 1.5, 0.26, "y", C.Cap, M.Concrete, "Collar")
+	rod(m, at(cf, 0, 3.02, 0), 3.62, 0.16, "y", pale(C.Cap, 0.1), M.Concrete, "Lip")
+	local water = rod(m, at(cf, 0, 3.09, 0), 3.0, 0.04, "y", Color3.fromRGB(96, 128, 138), M.Glass, "Water")
+	water.Reflectance = 0.2
+end
+
+-- "fencecaps": a cap on each post of a yard's fence (`tops`: each post's head, as it stands,
+-- `w` its width). "wood": a weathering cap and a block on it; "steel" (a chain-link post): a
+-- domed cap and a tension band. Piece by piece (a fence runs the length of a lot).
+function OutLooks.fenceCaps(parent: Instance, tops: { CFrame }, w: number, style: string, color: Color3)
+	if not Looks.prop("fencecaps") then
+		return
+	end
+	local m = piece("FenceCaps", parent)
+	for _, cf in tops do
+		if style == "steel" then
+			ball(m, at(cf, 0, 0.02, 0), w * 1.25, color, M.Metal, "PostCap")
+			rod(m, at(cf, 0, -0.5, 0), w * 1.5, 0.12, "y", dark(color, 0.2), M.Metal, "Band")
+		else
+			trim(m, cf, 0, 0.05, 0, w + 0.24, 0.1, w + 0.24, color, M.Wood, "PostCap")
+			trim(m, cf, 0, 0.15, 0, w * 0.6, 0.1, w * 0.6, color, M.Wood, "PostCap")
+		end
+	end
+end
+
+-- "yardjunk": a full bin bag on a run-down lot's lawn, `s` across on `cf` (the ground). The
+-- bag is the old ball (which collides). On it: a slumped foot, a gathered neck that leans and
+-- the two ears of its knot.
+function OutLooks.binBag(parent: Instance, cf: CFrame, s: number, color: Color3): boolean
+	if not Looks.prop("yardjunk") then
+		return false
+	end
+	local m = piece("BinBag", parent)
+	m.PrimaryPart = Parts.part(m, Vector3.new(s, s * 0.9, s), cf * CFrame.new(0, s * 0.4, 0), color, M.Plastic, {
+		Name = "BinBag",
+		Shape = Enum.PartType.Ball,
+	})
+	local own = Parts.own(cf)
+	local lean = CFrame.Angles(0, own:NextNumber() * math.pi * 2, 0)
+		* CFrame.Angles(math.rad(own:NextNumber(8, 20)), 0, 0)
+	rod(m, at(cf, 0, s * 0.13, 0), s * 0.82, s * 0.3, "y", color, M.Plastic, "Slump")
+	local neck = at(cf, 0, s * 0.82, 0) * lean
+	rod(m, at(neck, 0, s * 0.04, 0), s * 0.2, s * 0.2, "y", dark(color, 0.1), M.Plastic, "Neck")
+	for _, a in { -34, 34 } do
+		deco(
+			m,
+			Vector3.new(s * 0.07, s * 0.26, s * 0.14),
+			at(neck, 0, s * 0.14, 0) * CFrame.Angles(0, 0, math.rad(a)) * CFrame.new(0, s * 0.1, 0),
+			color,
+			M.Plastic,
+			{ Name = "Knot" }
+		)
+	end
+	return true
+end
+
+-- "yardjunk" too: a dumped mattress, `w` by `h` and `t` thick, `cf` its middle as it leans.
+-- The slab is the old one (which collides). On it: a taped edge round each face, tufts in
+-- rows, and a stain.
+function OutLooks.mattress(parent: Instance, cf: CFrame, w: number, h: number, t: number, color: Color3): boolean
+	if not Looks.prop("yardjunk") then
+		return false
+	end
+	local m = piece("Mattress", parent)
+	m.PrimaryPart = Parts.part(m, Vector3.new(w, h, t), cf, color, M.Fabric, { Name = "Mattress" })
+	local tape = dark(color, 0.2)
+	for _, z in { -(t / 2 - 0.05), t / 2 - 0.05 } do
+		for _, y in { -(h / 2 + 0.01), h / 2 + 0.01 } do
+			trim(m, cf, 0, y, z, w + 0.06, 0.06, 0.1, tape, M.Fabric, "Tape")
+		end
+		for _, x in { -(w / 2 + 0.01), w / 2 + 0.01 } do
+			trim(m, cf, x, 0, z, 0.06, h + 0.06, 0.1, tape, M.Fabric, "Tape")
+		end
+	end
+	for _, z in { -(t / 2 + 0.005), t / 2 + 0.005 } do
+		for ix = -1, 1 do
+			for iy = -1, 1 do
+				rod(m, at(cf, ix * w * 0.3, iy * h * 0.3, z), 0.2, 0.03, "z", tape, M.Fabric, "Tuft")
+			end
+		end
+	end
+	local own = Parts.own(cf)
+	rod(
+		m,
+		at(cf, own:NextNumber(-0.25, 0.25) * w, own:NextNumber(-0.2, 0.2) * h, t / 2 + 0.008),
+		own:NextNumber(1.2, 1.9),
+		0.014,
+		"z",
+		Color3.fromRGB(138, 122, 92),
+		M.Fabric,
+		"Stain"
+	)
+	return true
+end
+
+-- "yardjunk" too: round a stack of old tyres its builder lays as discs (`cf` the ground under
+-- them; `n` of them, each `dia` across and `t` thick): rounded shoulders on each, the well of
+-- the top one and its bead.
+function OutLooks.tyres(parent: Instance, cf: CFrame, dia: number, t: number, n: number)
+	if not Looks.prop("yardjunk") then
+		return
+	end
+	local m = piece("TyreTrim", parent)
+	local rubber = Color3.fromRGB(34, 34, 36)
+	for i = 0, n - 1 do
+		local y = t / 2 + i * t
+		rod(m, at(cf, 0, y, 0), dia - 0.34, t + 0.08, "y", rubber, M.Rubber, "Shoulder")
+		rod(m, at(cf, 0, y, 0), dia + 0.05, t * 0.5, "y", rubber, M.Rubber, "Tread")
+	end
+	local top = n * t
+	rod(m, at(cf, 0, top + 0.045, 0), dia * 0.56, 0.02, "y", Color3.fromRGB(12, 12, 14), SMOOTH, "Well")
+	rod(m, at(cf, 0, top + 0.05, 0), dia * 0.62, 0.012, "y", dark(rubber, 0.3), M.Rubber, "Bead")
+end
+
+-- "floodlight" too: what holds a security flood to a house's corner, beside the housing and
+-- the lens its builder lays (`cf` the housing's own, it looks along -Z; 1.4 by 0.9 by 0.7):
+-- a visor, fins behind it, a knuckle, and an arm back to a box on the corner at `anchor`.
+function OutLooks.houseFlood(parent: Instance, cf: CFrame, anchor: Vector3)
+	if not Looks.prop("floodlight") then
+		return
+	end
+	local m = piece("FloodFitting", parent)
+	trim(m, cf, 0, 0.48, -0.2, 1.5, 0.05, 0.5, IRON, M.Metal, "Visor")
+	for i = -2, 2 do
+		trim(m, cf, i * 0.26, 0, 0.4, 0.05, 0.7, 0.12, IRON, M.Metal, "Fin")
+	end
+	rod(m, at(cf, 0, -0.5, 0.1), 0.24, 0.3, "x", GALV, M.Metal, "Knuckle")
+	pipe(m, cf * Vector3.new(0, -0.5, 0.1), anchor, 0.1, GALV, M.Metal, "Arm")
+	ball(m, CFrame.new(anchor), 0.34, GALV, M.Metal, "Box")
+end
+
 return OutLooks
