@@ -9006,3 +9006,59 @@ switch.
   - Noticed and left alone: a grenade thrown level at a car's side from 14 studs bounced off
     and fell through the ground before going off; a thrown grenade rolls a long way on open
     ground before its fuse ends; the crew car model's grille carries a real maker's name.
+- **2026-12-17. The houses' furniture and stairs are real things, not blocks: first pass
+  (`NEW_HOUSE_PROPS`).** The owner: "in the basements and other parts of the house, the
+  assets need to be more refined, like i dont like generic shapes, that looks bad, update
+  them all to be better, or make custom better ones with blender or something", then "yeah
+  dude, just go through a complete pass of the entire game and all the indoor parts and make
+  any furniture, objects in basements, attics, rooms, bathrooms, kitchens and whatever more
+  detailed like i said, whether it's objects we can't grab, or grabbable ones, or furniture,
+  etc, and tables, just to make everything feel more quality, stairways to upstairs, the
+  basement, etc", and "kitches, garages, etc".
+  - What changed: 27 kinds of furniture wear a new look from
+    `src/server/Nights/Career/Neighborhood/PropLooks.luau`. Generated meshes (29 templates in
+    `ServerStorage.CreatorStore.Props`, made with Studio's mesh generator as the loot's
+    were, 582 to 2,050 triangles each): the water heater, washer and dryer, cardboard boxes,
+    workbench, pool table, armchair, coffee table, TV stand, end table, floor lamp, stove,
+    dining table and chairs, hutch, single bed, nightstand, dresser, wardrobe, desk and
+    chair, bathtub, toilet, vanity. Finer builds from parts where a mesh would be wrong: the
+    shelf rack (with paint cans, a bucket, a tote), the bookcase (rows of books), the kitchen
+    counter (cupboards, a worktop with a sink and tap, wall cupboards), a pegboard of tools
+    over the workbench, a mirror over the vanity. Landmarks that use the same builders
+    (apartments, mansion, police station, abandoned house, shops' back rooms, gas station)
+    get them too.
+  - Stairs in houses: the blocks that are walked on are untouched; each flight gains
+    nosings, painted risers, closed sides and a string board (none of it collides), and the
+    planks on edge round a stairwell are balustrades (shoe, balusters, handrail, newels) on
+    the same line and height, which stop a body as the planks did. Sight and shots now pass
+    between the balusters.
+  - Kept: every piece's footprint and height, its loot spots in the same order, and the same
+    draws from the room's dice, so rooms are laid out and stocked as they were. The switch
+    is `NEW_HOUSE_PROPS` in `src/shared/CareerLooks.luau` (false: every piece the build it
+    was); `OLD_PROPS = { washer = true }` keeps one kind old, `stairs = true` the old stairs
+    and plank rails. Debug: `night props [lit|dark|old] [kinds] | go | clear | list`.
+  - Seen by the lead in a town of the lead's own test window: 848 of 922 furniture models carry a mesh
+    and the store holds 29 templates; pictures of a basement (rack with paint cans, pegboard
+    and workbench, boxes), a kitchen (cupboards, sink, table and chairs), a bathroom (toilet,
+    tub, vanity and mirror) and a bedroom (wardrobe, bed); a real body walked the basement
+    flight and the upstairs flight up and down in four houses (body height -1.8 to 6.2 and
+    6.2 to 16.8, and back). The four checks pass (270 files); the texture Roblox took down
+    is still absent from the built place; console clean but for the known asset line.
+  - Seen by the agent that built it (not repeated by the lead): all 890 pieces of one town
+    matched to their old places with the switch off against on; about ten blasts in one
+    house flung every new piece as one rigid piece and `career debris clear` put all 50 back;
+    the switch off builds the old town with no errors. Cost, same town (18 houses, 6
+    landmarks): parts 19,721 to 18,013, MeshParts 611 to 1,788, 1.18 million triangles
+    added in all; the town rebuilds in the same 2.3 seconds; frame time held at 16.7 ms in
+    every furnished room measured, the render thread up about 0.2 to 0.3 ms.
+  - Not tried: a car driven through a furnished house; police and creatures on the stairs;
+    standing in the bath, under a table or on a bed (those meshes have a precise collision
+    shape); `OLD_PROPS` with one kind listed; any device but this Mac; more than one player.
+  - Left for the next passes (in work): the basements' bare rooms themselves (pipes, panel,
+    posts, partition, lights), ceiling lights and switches, the garage door's inside, the
+    buffet and the party room, the landmarks' own pieces (filing cabinet, bench, bunk, cell
+    toilet, mop sink, cot, bucket, shackle, boiler, lantern) and their stairs, shop floors,
+    the police lobby, the gas station, base camp's and the truck lobby's indoor parts, and
+    loot that still reads as blocks. Already Creator Store models and left alone: sofa,
+    fridge, double bed, DJ table, office desk, locker, mannequin, fire extinguisher. The
+    mansion's long table shows a joint in the middle.

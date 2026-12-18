@@ -68,6 +68,10 @@ python3 tools/studio/loot_gen.py keep Toaster           # candidate → ServerSt
 python3 tools/studio/loot_gen.py export                 # back up assets/CreatorStore.rbxm, then have Studio write it
 ```
 
+`loot_gen.py --set props ...` does the same for the houses' furniture (`assets/props/prompts.json`,
+the store folder `Props`), and `prop_gallery.py [--old]` pictures every kind of furniture as
+`loot_gallery.py` does the loot.
+
 Then list the id in a pack under `src/server/Nights/Career/LootLooks/`. `export` is step 5 of
 the enemy list above (the backup and `rbxm_export.py`) in one command; with Rojo not connected
 there are no doubled templates to clear (step 6).

@@ -151,6 +151,14 @@ Play:
   dodge rolls, no delay". The key over Tab frees the mouse pointer.
 - Breaking things is clean: a car goes through a house "like going through butter" and can back
   out again, and nothing broken is left glowing.
+- Nothing indoors is a plain block (2026-12-17): "the assets need to be more refined, like i
+  dont like generic shapes, that looks bad", and "make any furniture, objects in basements,
+  attics, rooms, bathrooms, kitchens and whatever more detailed ... whether it's objects we
+  can't grab, or grabbable ones, or furniture, etc, and tables, just to make everything feel
+  more quality, stairways to upstairs, the basement, etc". A new piece of furniture, fitting
+  or loot is a generated mesh or a fine build with the small true details of the real thing
+  (`docs/LOOT-MODELS.md`), on the old piece's footprint. `NEW_HOUSE_PROPS` in
+  `src/shared/CareerLooks.luau` puts the old furniture and stairs back; `OLD_PROPS` one kind.
 - A car is hurt only on purpose (2026-12-17): "it should only take damage if a player purposely
   hits it, and if they do, the explosion wont kill them". Crashes, landings, creatures, police
   fire at a rider, a blast or fire that was not aimed at the car take nothing off it
@@ -408,6 +416,18 @@ Limits on content:
   by, `wreck "hp <n>"` is wear (a crash's kind), `wreck "ram <studs/s>"` drives it into what is
   ahead, `grenade "boom <studs>"` and `molotov "boom <studs>"` go off that far in front of you.
 - `night career shun on` keeps the creatures off the tester in a test window.
+- Furniture looks live in `Neighborhood/PropLooks.luau` and replace a furniture builder by
+  name. A look makes the same draws from the room's dice as the builder it replaces (one draw
+  more moves every later piece and its loot), keeps the footprint and the loot spots, and is
+  one untagged Model with nothing invisible in it (a blast takes it as one rigid piece).
+  `night props [lit|dark|old] [kinds] | go | clear | list` and
+  `tools/studio/prop_gallery.py [--old]` stand every kind in rows, old and new in one
+  playtest. For room pictures that match across two playtests fix the town first:
+  `night career town <seed>` at base camp. A job ends after about 20 minutes and the town is
+  rebuilt with a new seed.
+- To test stairs, walk a real body: `Humanoid:MoveTo` from a Server script, from 2 studs
+  before the first step to past the last, then read the body's height (a start 4 studs back
+  was inside a wall in one house and read as a blocked flight).
 - In a brawl test, `brawl standin` stands a target 14 studs ahead of you and
   `brawl "standin off"` removes them; one that respawns indoors is behind cover. A brawl with
   one player now has three targets of its own (`Config.TestBrawlTargets`):

@@ -187,6 +187,19 @@ candidate's size in `loot_gen.py list`: the booth's picture is wide-angle, and a
 edge looks turned when it is not (the register and the luxury watch were both "fixed" a quarter
 turn the wrong way from that picture, then put back).
 
+### Other sets: the houses' furniture (2026-12-17)
+
+`loot_gen.py --set props <command>` works on `assets/props/prompts.json` and the store folder
+`ServerStorage.CreatorStore.Props` in place of the loot's (`--set` and `--out` go before the
+command, `--label` after it). A kind there can also carry `"fit": "exact"` (the mesh fills
+the old build's box), `"tops": [[x, z, below?]]` (heights measured on the mesh and kept on the
+template as `Top1`, `Top2`..., so loot rests on the piece and not in it), `"tint": true` (the
+piece takes the colour the old build drew, through a SurfaceAppearance) and `"turn": [rx, ry,
+rz]` (without it the tool lays the mesh as it fits best, which can tip it over). The looks
+that use them are in `src/server/Nights/Career/Neighborhood/PropLooks.luau`, behind
+`NEW_HOUSE_PROPS` in `src/shared/CareerLooks.luau`. The first 29 templates took 35
+generations with no refusals.
+
 ### Rules
 
 - **Prompts describe generic objects**: no brand names, logos or real products' looks. `style`
