@@ -763,4 +763,154 @@ function GreenLooks.playground(m: Model, g: Playground): boolean
 	return true
 end
 
+-- The party's fire pit (Neighborhood's partyYard) ---------------------------------------------------------------
+
+local ASH = Color3.fromRGB(84, 80, 76)
+local CHAR = Color3.fromRGB(26, 24, 24)
+local CUT = Color3.fromRGB(150, 122, 88)
+
+-- "firepit", the first half: the Model one of the ring's stones is laid into (the builder lays
+-- its stone there: its name, size and place are the builder's). nil: the old look, the stone
+-- lies in the yard as it did. A Model of its own, so Career/Demolish throws the stone and the
+-- faces added to it as one boulder.
+function GreenLooks.fireStone(parent: Instance): Model?
+	if not Looks.prop("firepit") then
+		return nil
+	end
+	return piece("Stone", parent)
+end
+
+-- "firepit": a fire pit where there were six blocks round a glowing disc and three square
+-- beams leant together. `pit` is its middle on the ground. `stones` are the ring's six (they
+-- stay as they are: they collide), each in fireStone's Model: each takes two more faces of the
+-- same stone turned through its middle, a boulder's outline for a block's, and a smaller stone
+-- (a Model of its own) lies in each gap. `embers` is the glowing disc (it stays the part it is:
+-- its light, its tags): a bed of ash lies round it and charcoal on it, so it glows between the
+-- coals; nothing added glows. `logs` are where the three logs lean and each one's bark: round
+-- logs, their feet charred, their sawn ends pale, and kindling leant in between.
+--   The fire's own (ash, coals, logs, kindling) is a Model under the embers. The embers are a
+-- ground fire (their tag), which Career/Demolish never moves, nor anything under one: the
+-- fire stays where it burns when a blast scatters its stones, as the embers and the old logs
+-- (by their name) always did.
+-- Kept old: the blocks, the bare disc, the beams.
+function GreenLooks.firePit(
+	pit: CFrame,
+	stones: { BasePart },
+	embers: BasePart,
+	logs: { { cf: CFrame, size: Vector3, color: Color3 } }
+): boolean
+	if not Looks.prop("firepit") then
+		return false
+	end
+	local own = diceAt(pit.Position)
+	local function turned(): CFrame
+		return CFrame.Angles(own:NextNumber(-0.4, 0.4), own:NextNumber(0, 6.28), own:NextNumber(-0.4, 0.4))
+	end
+	for i, stone in stones do
+		local holder = stone.Parent :: Instance
+		for _ = 1, 2 do
+			deco(
+				holder,
+				stone.Size * own:NextNumber(0.78, 0.94),
+				stone.CFrame * turned(),
+				jitter(own, stone.Color, 0.14),
+				stone.Material,
+				{
+					Name = "Stone",
+				}
+			)
+		end
+		-- the gap to the next: a smaller stone, two faces of it
+		local nxt = stones[i % #stones + 1]
+		local gap = stone.Position:Lerp(nxt.Position, 0.5)
+		local out = Vector3.new(gap.X - pit.Position.X, 0, gap.Z - pit.Position.Z)
+		local at = gap + out.Unit * 0.34 - Vector3.new(0, 0.14, 0)
+		local size = Vector3.new(own:NextNumber(0.7, 1), own:NextNumber(0.45, 0.62), own:NextNumber(0.6, 0.85))
+		local tone = jitter(own, stone.Color, 0.2)
+		local small = piece("Stone", holder.Parent :: Instance)
+		for _ = 1, 2 do
+			deco(
+				small,
+				size * own:NextNumber(0.85, 1),
+				CFrame.new(at) * turned(),
+				tone,
+				stone.Material,
+				{ Name = "Stone" }
+			)
+		end
+	end
+	local look = piece("Fire", embers)
+	local ground = pit.Position
+	deco(
+		look,
+		Vector3.new(0.14, 4.5, 4.5),
+		CFrame.new(ground + Vector3.new(0, 0.07, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		ASH,
+		M.Sand,
+		{
+			Name = "Ash",
+			Shape = Enum.PartType.Cylinder,
+		}
+	)
+	local top = embers.Position.Y + 0.1
+	for _ = 1, 14 do
+		local a, r = own:NextNumber() * math.pi * 2, math.sqrt(own:NextNumber()) * 1.5
+		local s = own:NextNumber(0.3, 0.62)
+		deco(
+			look,
+			Vector3.new(s, s * own:NextNumber(0.5, 0.8), s * own:NextNumber(0.7, 1.2)),
+			CFrame.new(ground.X + math.cos(a) * r, top + s * 0.12, ground.Z + math.sin(a) * r) * turned(),
+			jitter(own, if own:NextNumber() < 0.3 then ASH else CHAR, 0.3),
+			M.Slate,
+			{ Name = "Charcoal" }
+		)
+	end
+	for _, log in logs do
+		-- (the beam's length is its own Y: a cylinder's is its X)
+		local cf = log.cf * CFrame.Angles(0, 0, math.rad(90))
+		local long, d = log.size.Y, log.size.X * 1.08
+		deco(look, Vector3.new(long, d, d), cf, log.color, M.Wood, { Name = "Log", Shape = Enum.PartType.Cylinder })
+		-- (its foot, in the fire, is the beam's low end: -Y, the cylinder's -X)
+		deco(
+			look,
+			Vector3.new(long * 0.36, d * 1.04, d * 1.04),
+			cf * CFrame.new(-long * 0.32, 0, 0),
+			jitter(own, CHAR, 0.2),
+			M.Wood,
+			{
+				Name = "LogChar",
+				Shape = Enum.PartType.Cylinder,
+			}
+		)
+		deco(
+			look,
+			Vector3.new(0.05, d * 0.86, d * 0.86),
+			cf * CFrame.new(long / 2 + 0.01, 0, 0),
+			jitter(own, CUT, 0.12),
+			M.Wood,
+			{
+				Name = "LogEnd",
+				Shape = Enum.PartType.Cylinder,
+			}
+		)
+	end
+	for k = 1, 5 do
+		local a = k * math.pi * 2 / 5 + own:NextNumber(-0.3, 0.3)
+		local long = own:NextNumber(1.5, 2.3)
+		deco(
+			look,
+			Vector3.new(0.12, long, 0.12),
+			pit
+				* CFrame.new(0, long * 0.36 + 0.15, 0)
+				* CFrame.Angles(0, a, 0)
+				* CFrame.new(0, 0, 0.55)
+				* CFrame.Angles(math.rad(-own:NextNumber(30, 46)), 0, 0),
+			jitter(own, Color3.fromRGB(70, 52, 38), 0.25),
+			M.Wood,
+			{ Name = "Kindling" }
+		)
+	end
+	return true
+end
+
 return GreenLooks

@@ -124,7 +124,9 @@ end
 --       spikes on stalks; kept old, five leaf balls with two small balls on each) and
 --       "playground" (footings, the swing set's ties, clamps and chain links, the slide's deck
 --       frame, rails, braces and run-out, the seesaw's axle, handles, pads and tyres; kept
---       old, bare bars and boards)
+--       old, bare bars and boards); the party house's "firepit" (boulders for its ring of
+--       blocks, ash and charcoal on the embers, round logs with sawn ends and kindling; kept
+--       old, six blocks, a glowing disc and three square beams)
 --     or one of the last plain pieces round the shops and the estate (ShopLooks, LandmarkLooks):
 --       the gas station's "icechest", "cylindercage" (the cage of gas bottles) and "airmachine";
 --       the electronics store's "categoryboard"; the boutique's "plinth" (the round one and the
