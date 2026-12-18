@@ -854,7 +854,9 @@ function Flame.fire(
 	local G = Game.Gun
 	if hit and G and typeof(G.carAt) == "function" and typeof(G.carHit) == "function" and G.carAt(hit.Instance) then
 		caught += 1
-		G.carHit(hit.Instance, gun.StreamCarDamage or 2, player)
+		-- ("Stream": it leaves the car alight, Shared.Vehicles.Wreck.Lights: the fire it lays under
+		-- it then burns it, with ONLY_ATTACKS on. So "Glob", below.)
+		G.carHit(hit.Instance, gun.StreamCarDamage or 2, player, "Stream")
 	end
 	if t >= (nextNoise[player] or 0) then
 		nextNoise[player] = t + F.NoiseGap
@@ -1176,7 +1178,7 @@ local function burst(g: Glob, hit: any)
 		return -- (the lobby: the fire on the ground, nothing more)
 	end
 	if hit.kind == "Car" and typeof(Game.Gun.carHit) == "function" then
-		Game.Gun.carHit(hit.part, gun.GlobCarDamage or 8, by)
+		Game.Gun.carHit(hit.part, gun.GlobCarDamage or 8, by, "Glob")
 	end
 	local radius = gun.GlobRadius or 5
 	local struck = if hit.kind == "Minion" or hit.kind == "Monster" then hit.who else nil

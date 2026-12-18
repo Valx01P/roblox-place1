@@ -25,7 +25,10 @@
 --       the building (opts.demolish, GRENADES_DEMOLISH below; 2026-12-14): what a player throws
 --         or fires tears at the house it goes off in or against, Career/Demolish's way.
 --       Noise "Explosion" (320), and Cops.alert where it went off.
---   Grenades.onExplode(fn(pos, by)) hears each one.
+--   Grenades.onExplode(fn(pos, by, info)) hears each one. info.weapon: it's something a player
+--   threw or fired going off, not a thing going up (a car, a pump, a helicopter); info.struck:
+--   the car a thrown grenade knocked against on its way (2026-12-17, Shared.Vehicles'
+--   ONLY_ATTACKS: a blast hurts a car only when it was aimed at it. Career/Wrecks.)
 --   opts.car: the blast is a car going up, which never kills a player (Shared.Vehicles'
 --   BLAST_NEVER_KILLS; in a town brawl, its own switch).
 --   2026-12-14, the police's own (Career/CopTiers): Grenades.toss(from, vel, opts) throws one that
@@ -53,7 +56,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a blast does nothing to someone mid-roll)
 local Harm = require(script.Parent.Parent.Parent.Harm) -- (whose blast lands on a player: friendly fire)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
-local Vehicles = require(ReplicatedStorage.Shared.Vehicles) -- (Wreck: a car's blast never kills)
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles) -- (Wreck: a car's blast never kills, what's aimed at a car)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a wearer's clones throw one too)
 local Handling = require(script.Parent.Handling)
 local Storage = require(script.Parent.Storage)
@@ -133,8 +136,10 @@ local clouds: { Cloud } = {}
 local sparedAt: { { pos: Vector3, r: number, t: number } } = {}
 local lastThrow: { [Player]: number } = {}
 local lastSaid: { [Player]: number } = {}
-local explodeFns: { (Vector3, Player?) -> () } = {}
+-- (info: { weapon: boolean, struck: Model? }, Grenades.explode's last lines.)
+local explodeFns: { (Vector3, Player?, { [string]: any }?) -> () } = {}
 local inited = false
+local STRUCK_REACH = 1.5 -- studs from a car's body: a thrown grenade that knocks this near one struck it
 
 local function heist(): boolean
 	return gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") == "Heist"
@@ -250,6 +255,7 @@ end
 -- them"): the blast is a car going up (Career/Wrecks: a car, an old car, a burnt police car;
 -- Career/BrawlGarage's). With Wreck.NoKill on it throws a player and takes their health as it
 -- did, all but the last of it: nobody dies of it. In a town brawl only with Wreck.NoKillBrawl.
+-- opts.weapon, opts.struck: what the listeners are told (the last lines here).
 function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 	local police = opts ~= nil and opts.police == true
 	local WR = Vehicles.Wreck
@@ -453,8 +459,18 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 			pcall(Tools.blowSafe, safe, by, pos)
 		end
 	end
+	-- What hears a blast to be hurt by it (a car, a pump) is told whose kind it was. A weapon:
+	-- something a player threw or fired going off, which names its row in a town brawl
+	-- (opts.brawl: the arsenal's, the fireball, the strike) or tears at the building it's in
+	-- (opts.demolish: the hand grenade); a car, a pump or a helicopter going up names neither.
+	-- opts.weapon says so outright, either way. `struck`: the car a thrown one knocked against.
+	local weapon = by ~= nil and opts ~= nil and (opts.demolish == true or opts.brawl ~= nil)
+	if opts and typeof(opts.weapon) == "boolean" then
+		weapon = opts.weapon
+	end
+	local info = { weapon = weapon and not carBlast, struck = if opts then opts.struck else nil }
 	for _, fn in explodeFns do
-		task.spawn(fn, pos, by)
+		task.spawn(fn, pos, by, info)
 	end
 end
 
@@ -943,6 +959,9 @@ local function throwFrom(
 	local lastClank = 0
 	local lastVel = ball.AssemblyLinearVelocity
 	local prev = start
+	-- (The car a player's grenade knocked against, Shared.Vehicles' ONLY_ATTACKS: it rolls on a
+	-- few studs before it goes off, and its blast is still aimed at that car. Career/Wrecks.)
+	local struck: Model? = nil
 	local t0 = os.clock()
 	local fuse = if toss and typeof(toss.fuse) == "number" then toss.fuse else G.Fuse or 2.5
 	local blast = if toss and typeof(toss.blast) == "function" then toss.blast else nil
@@ -1012,6 +1031,13 @@ local function throwFrom(
 		end
 		local change = (vel - lastVel).Magnitude
 		local t = os.clock()
+		if change > 14 and player and not struck and not smoke then
+			local Wrecks = sibling("Wrecks")
+			if Wrecks and typeof(Wrecks.carBy) == "function" then
+				local ok, car = pcall(Wrecks.carBy, now, STRUCK_REACH)
+				struck = if ok and typeof(car) == "Instance" and car:IsA("Model") then car else nil
+			end
+		end
 		if change > 14 and t - lastClank > 0.15 then
 			lastClank = t
 			sfx("CareerClank", now, {
@@ -1050,7 +1076,7 @@ local function throwFrom(
 					warn("[Grenades] a tossed grenade's blast failed: " .. tostring(err))
 				end
 			elseif heist() then
-				Grenades.explode(at, player, { demolish = true })
+				Grenades.explode(at, player, { demolish = true, struck = struck })
 			end
 		end
 	end))
@@ -1142,7 +1168,7 @@ end
 
 -- API ------------------------------------------------------------------------------------------------
 
-function Grenades.onExplode(fn: (Vector3, Player?) -> ())
+function Grenades.onExplode(fn: (Vector3, Player?, { [string]: any }?) -> ())
 	table.insert(explodeFns, fn)
 end
 
@@ -1305,9 +1331,10 @@ function Grenades.init(game_: any, _out: any?, ctx: any?)
 	end)
 end
 
--- Studio helpers: `career grenade` (three more), `career grenade boom` (one goes off 10 studs in
--- front of you, yours), `career grenade throw` (one thrown the way you're facing, the request's
--- own path: for a session with no mouse to let go of), `career grenade <n>`.
+-- Studio helpers: `career grenade` (three more), `career grenade boom [studs]` (one goes off 10
+-- studs in front of you, or that many, yours), `career grenade throw` (one thrown the way
+-- you're facing, the request's own path: for a session with no mouse to let go of), `career
+-- grenade <n>`.
 function Grenades.debug(d: { [string]: any })
 	d.grenade = function(player: Player, what: any)
 		if what == "throw" then
@@ -1322,13 +1349,15 @@ function Grenades.debug(d: { [string]: any })
 				then "thrown"
 				else "not thrown (it has to be in your hand, on a job)"
 		end
-		if what == "boom" then
+		-- (`boom <studs>`: that far in front of you, not 10: one right against a car, one well short.)
+		local far = string.match(tostring(what), "^boom%s*(%S*)$")
+		if far then
 			local c = player.Character
 			local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if not r then
 				return "no character"
 			end
-			local at = r.Position + flat(r.CFrame.LookVector).Unit * 10
+			local at = r.Position + flat(r.CFrame.LookVector).Unit * (tonumber(far) or 10)
 			local report = {}
 			Grenades.explode(at, player, { demolish = true, report = report })
 			return string.format("boom · %d parts of a building torn loose", report.Loosened or 0)
@@ -1353,10 +1382,12 @@ function Grenades.debug(d: { [string]: any })
 		Storage.giveGear(player, "SmokeBomb", n)
 		return string.format("%d smoke bombs now", Storage.gearCount(player, "SmokeBomb"))
 	end
-	-- `career molotov` (three more), `career molotov boom` (one breaks 10 studs in front of you,
-	-- yours), `career molotov <n>`.
+	-- `career molotov` (three more), `career molotov boom [studs]` (one breaks 10 studs in front
+	-- of you, or that many, yours), `career molotov <n>`.
 	d.molotov = function(player: Player, what: any)
-		if what == "boom" then
+		-- (`boom <studs>`: that far in front of you, not 10.)
+		local far = string.match(tostring(what), "^boom%s*(%S*)$")
+		if far then
 			local c = player.Character
 			local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if not r then
@@ -1367,7 +1398,7 @@ function Grenades.debug(d: { [string]: any })
 				return "no Career/Arms"
 			end
 			local ahead = flat(r.CFrame.LookVector).Unit
-			Arms.molotov(r.Position + ahead * 10, player, ahead * 40 - Vector3.new(0, 20, 0), nil)
+			Arms.molotov(r.Position + ahead * (tonumber(far) or 10), player, ahead * 40 - Vector3.new(0, 20, 0), nil)
 			return "a molotov breaks"
 		end
 		local n = tonumber(what) or 3

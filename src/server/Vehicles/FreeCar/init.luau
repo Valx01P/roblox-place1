@@ -152,7 +152,13 @@ export type Car = {
 	isLocked: () -> boolean,
 	isEnabled: () -> boolean,
 	hp: () -> number?, -- 0..1 (nil: it doesn't wear)
-	damage: (amount: number) -> (),
+	hpMax: () -> number?,
+	damage: (amount: number, weapon: boolean?, by: Player?, what: string?) -> (),
+	spared: (what: string, amount: number, by: Player?) -> (), -- (Wreck.OnlyAttacks: the log's)
+	log: () -> { any },
+	lit: () -> any,
+	douse: () -> (),
+	gapTo: (pos: Vector3) -> number,
 	explode: (speed: number?) -> (),
 	isWrecked: () -> boolean,
 	isBurnt: () -> boolean,
@@ -1208,10 +1214,52 @@ end
 -- what a night calls soft (onSoft: Career's fences, its street furniture and the little things in
 -- a yard, when they're a wall to it), which stops the car as any wall does. People run down,
 -- glass, every other landing, wall, rock, tree and car: as ever.
+-- With Wreck.OnlyAttacks on (Shared.Vehicles, 2026-12-17: "it should only take damage if a player
+-- purposely hits it") none of the above takes anything off a car, and no crash blows one: every
+-- line of it goes through `wear`, which refuses it, and `blows` answers no. What's left is
+-- weaponHurt, a player's weapon on it. And with Wreck.NoKill ("the explosion wont kill them") a
+-- wreck's rider is thrown and hurt but never killed (throwRider). Each car keeps what it last
+-- took and what it was spared (note; Car.log: `night career carlog`).
 
 local WR = Vehicles.Wreck
 local function crashDamage(hit: number): number
 	return math.max(0, hit - WR.CrashFree) * WR.CrashMult
+end
+
+-- What a car took, and what it was spared (Wreck.OnlyAttacks): its last LOG_KEEP, oldest first.
+-- `took`: it came off its hp; `what`: the weapon, or what happened to it; `by`: whose weapon it
+-- was (an attack on it), or with `drove` who was at its wheel (wear: nobody's attack); `left`: its
+-- hp after. The same thing again and again (fire under it is asked about twice a second, a scrape
+-- every 0.4 s, a magazine of rounds) is one line that counts them and adds them up, LOG_SAME s
+-- apart at the most.
+local LOG_KEEP = 12
+local LOG_SAME = 5
+local function note(c: any, took: boolean, what: string, amount: number, by: Player?, drove: boolean?)
+	local log = c.log
+	local now = os.clock()
+	local last = log[#log]
+	local left = if c.hpMax then c.hp else nil
+	local wheel = drove == true
+	if
+		last
+		and last.took == took
+		and last.what == what
+		and last.by == by
+		and last.drove == wheel
+		and now - last.t < LOG_SAME
+	then
+		last.t, last.left = now, left
+		last.amount += amount
+		last.times += 1
+		return
+	end
+	table.insert(
+		log,
+		{ t = now, took = took, what = what, amount = amount, by = by, drove = wheel, left = left, times = 1 }
+	)
+	if #log > LOG_KEEP then
+		table.remove(log, 1)
+	end
 end
 
 local function rand(a: number, b: number): number
@@ -1288,10 +1336,25 @@ local function hurt(c: any, amount: number)
 	end
 end
 
+-- Wear that's nobody's attack on the car: a crash, a scrape, a landing, glass, a body, something
+-- knocked down, a round at whoever's sat in it (`what`: the log's word for it). With
+-- Wreck.OnlyAttacks it takes nothing off the car, and the car's told what it was spared.
+local function wear(c: any, amount: number, what: string)
+	if not c.hpMax or c.wrecked or c.burnt or amount <= 0 then
+		return
+	end
+	if WR.OnlyAttacks then
+		note(c, false, what, amount, c.seatPlayers[1] or c.jumper, true)
+		return
+	end
+	hurt(c, amount)
+	note(c, true, what, amount, c.seatPlayers[1] or c.jumper, true)
+end
+
 -- The wear a creature costs (run down, or one that throws the car): none with Wreck.SoftWear off.
 local function creatureHurt(c: any, amount: number)
 	if WR.SoftWear then
-		hurt(c, amount)
+		wear(c, amount, "a creature")
 	end
 end
 
@@ -1440,19 +1503,29 @@ local function tumble(c: any, vel: Vector3, n: Vector3?)
 end
 
 -- It goes up: `at` the crash, `speed` what it hit at, `n` the outward face it hit (if any).
-local function explode(c: any, at: Vector3, speed: number, n: Vector3?, by: Player?)
+-- `what`: the log's words for what blew it, when that's no crash (a weapon's, weaponHurt; a car
+-- driven into it; the debug's).
+local function explode(c: any, at: Vector3, speed: number, n: Vector3?, by: Player?, what: string?)
 	if c.burnt or not c.alive then
 		return
 	end
 	c.burnt = true
 	c.wrecked = true
 	c.sinkToken += 1 -- (sunk and shot: no respawn on the road for the husk)
+	local had = if c.hpMax then c.hp else 0
 	if c.hpMax then
 		c.hp = 0
 	end
 	local s = c.sim
 	local vel = s.vel
 	local driver = driverOf(c)
+	if c.hpMax then
+		if what then
+			note(c, true, what, had, by)
+		else
+			note(c, true, string.format("a crash at %.0f studs/s (it went up)", speed), had, driver, true)
+		end
+	end
 	setEngine(c, false)
 	c.lights = false
 	c.enabled = false
@@ -1489,17 +1562,24 @@ end
 
 -- A player's weapon (a bullet, a bat, a blast, fire): past its hp it goes up, and a dead engine
 -- goes up at the first hit. (Only crashes ever just kill the engine: wreck.)
-local function weaponHurt(c: any, amount: number, by: Player?)
+-- `what`: which weapon (the log's word; one of Wreck.Lights leaves it alight, which is what lets
+-- fire on it or under it burn it with Wreck.OnlyAttacks: Career/Wrecks).
+local function weaponHurt(c: any, amount: number, by: Player?, what: string?)
 	if not c.hpMax or c.burnt or not c.alive or amount <= 0 then
 		return
+	end
+	local word = if typeof(what) == "string" and what ~= "" then what else "a weapon"
+	if WR.Lights[word] then
+		c.litBy = by or true
 	end
 	callback(c.opts.onWeaponHit, c.api, amount, by)
 	if c.wrecked or c.hp - amount <= 0 then
 		local mid = Sim.pose(c.sim):PointToWorldSpace(Vector3.new(0, c.sim.spec.box.max.Y * 0.45, 0))
-		explode(c, mid, 30, nil, by)
+		explode(c, mid, 30, nil, by, word .. " (it went up)")
 		return
 	end
 	hurt(c, amount)
+	note(c, true, word, amount, by)
 end
 
 -- Did hitting something solid at `speed` (head on at `impact`) blow it?
@@ -1514,7 +1594,22 @@ local function blows(c: any, speed: number, headOn: number): boolean
 	if c.jumper and (c.jumpSpeed or 0) >= ex then
 		ex *= T.Bail.BlowShare
 	end
-	return speed >= ex and headOn >= ex * WR.HeadOn
+	if not (speed >= ex and headOn >= ex * WR.HeadOn) then
+		return false
+	end
+	-- (Wreck.OnlyAttacks: no crash blows a car. It's told what it was spared: all it had.)
+	if WR.OnlyAttacks then
+		note(
+			c,
+			false,
+			string.format("a crash at %.0f studs/s that would have blown it", speed),
+			if c.hpMax then c.hp else 0,
+			c.seatPlayers[1] or c.jumper,
+			true
+		)
+		return false
+	end
+	return true
 end
 
 -- Is `c` in a building it broke into? From the last time a night said a wall gave to it (a
@@ -1595,7 +1690,7 @@ function world.knock(inst: BasePart, at: Vector3, n: Vector3?): boolean
 			s.vel *= 1 - k
 			c.knockV = speed * (1 - k)
 			if typeof(hp) == "number" then
-				hurt(c, hp)
+				wear(c, hp, "something knocked down or broken through")
 			end
 			local now = os.clock()
 			-- (How loud, of what it was: something light at Wreck.LightCrash. nil: all of it.)
@@ -1778,7 +1873,7 @@ local function smashAhead(c: any, dt: number)
 					return
 				end
 				impact(c, r.Position, speed)
-				hurt(c, WR.Glass)
+				wear(c, WR.Glass, "glass driven through")
 				s.vel *= 0.85
 			end
 		end
@@ -1832,7 +1927,7 @@ local function pedestrians(c: any, now: number)
 				c.pedT[p] = now + 1.5
 				fire("Thud", c, hrp.Position, speed)
 				impact(c, hrp.Position, speed)
-				hurt(c, WR.Body + speed * WR.BodyPerSpeed)
+				wear(c, WR.Body + speed * WR.BodyPerSpeed, "a player run down")
 				s.vel *= 0.9
 			end
 		end
@@ -1881,7 +1976,7 @@ local function pedestrians(c: any, now: number)
 				c.pedT[model] = now + 1.5
 				fire("Thud", c, hrp.Position, speed)
 				impact(c, hrp.Position, speed)
-				hurt(c, WR.Body + speed * WR.BodyPerSpeed)
+				wear(c, WR.Body + speed * WR.BodyPerSpeed, "a person run down")
 				s.vel *= 0.9
 			end
 		else
@@ -2030,7 +2125,7 @@ local function stepCar(c: any, dt: number)
 		noise(c, N.Crash, driver, "Crash")
 		callback(c.opts.onCrash, c.api, s.crash)
 		if not soft then
-			hurt(c, crashDamage(s.crash))
+			wear(c, crashDamage(s.crash), "a crash")
 		end
 	elseif s.scrape > 3 and now - c.scrapeT > 0.4 then
 		c.scrapeT = now
@@ -2038,7 +2133,7 @@ local function stepCar(c: any, dt: number)
 		if s.scrape > 6 then
 			noise(c, N.Scrape, driver)
 			if not soft then
-				hurt(c, WR.Scrape)
+				wear(c, WR.Scrape, "a scrape")
 			end
 		end
 	end
@@ -2052,7 +2147,7 @@ local function stepCar(c: any, dt: number)
 		-- 11 hp backing out over it. Out of the air, a landing's a landing.)
 		local rose = not wasAir and (c.floorUp or (WR.Knock.CleanBreak and breached(c)))
 		if not thrown and not rose then
-			hurt(c, math.max(0, s.land - WR.LandFree) * WR.LandMult)
+			wear(c, math.max(0, s.land - WR.LandFree) * WR.LandMult, "a hard landing")
 		end
 	end
 	if s.splash > 2 and not s.deep then
@@ -2129,8 +2224,15 @@ local function resolvePairs()
 					-- hit, for the other to take as it takes any blast (the night's: Career/Wrecks).
 					local other = if c == a then b else a
 					local theirs = if c == a then closing - aInto else aInto
-					local wear = math.max(crashDamage(closing), WR.Knock.RamMin)
-					if c.hpMax and theirs >= closing * WR.Knock.RamShare and (c.wrecked or c.hp - wear <= 0) then
+					-- (Wreck.OnlyAttacks: a car driven into is no attack on it. Neither takes anything,
+					-- and the one run into never goes up of it: wear refuses both.)
+					local cost = math.max(crashDamage(closing), WR.Knock.RamMin)
+					if
+						not WR.OnlyAttacks
+						and c.hpMax
+						and theirs >= closing * WR.Knock.RamShare
+						and (c.wrecked or c.hp - cost <= 0)
+					then
 						local box = c.sim.spec.box
 						local pose = Sim.pose(c.sim)
 						local z = pose:PointToObjectSpace(other.sim.pos).Z
@@ -2140,10 +2242,11 @@ local function resolvePairs()
 							pose:PointToWorldSpace(Vector3.new(0, box.max.Y * 0.45, z)),
 							closing,
 							nil,
-							driverOf(other)
+							driverOf(other),
+							"a car driven into it (it went up)"
 						)
 					else
-						hurt(c, wear)
+						wear(c, cost, if theirs >= closing * 0.5 then "a car driven into it" else "driven into a car")
 					end
 				end
 			elseif closing > 2 then
@@ -2444,22 +2547,58 @@ local function makeApi(c: any): Car
 	function api.hp(): number?
 		return if c.hpMax then c.hp / c.hpMax else nil
 	end
-	-- `weapon`: a player's weapon did it (past the hp it goes up); else wear, like a crash.
-	function api.damage(amount: number, weapon: boolean?, by: Player?)
+	function api.hpMax(): number? -- (what it has whole, in hp: nil if it doesn't wear)
+		return c.hpMax
+	end
+	-- `weapon`: a player's weapon did it (past the hp it goes up); else wear, like a crash, which
+	-- Wreck.OnlyAttacks refuses. `what`: the log's word for it (which weapon, what kind of wear).
+	function api.damage(amount: number, weapon: boolean?, by: Player?, what: string?)
 		if typeof(amount) ~= "number" then
 			return
 		end
 		if weapon then
-			weaponHurt(c, amount, if typeof(by) == "Instance" and by:IsA("Player") then by else nil)
+			weaponHurt(c, amount, if typeof(by) == "Instance" and by:IsA("Player") then by else nil, what)
 		else
-			hurt(c, amount)
+			wear(c, amount, if typeof(what) == "string" and what ~= "" then what else "wear")
 		end
+	end
+	-- Something a night kept off the car (Wreck.OnlyAttacks: a blast that wasn't aimed at it, fire
+	-- under it that no weapon put on it): `amount` it would have cost, `by` whose it was. The log's.
+	function api.spared(what: string, amount: number, by: Player?)
+		if c.hpMax and not c.burnt and typeof(what) == "string" and typeof(amount) == "number" then
+			note(c, false, what, amount, if typeof(by) == "Instance" and by:IsA("Player") then by else nil)
+		end
+	end
+	-- What it last took and was spared, oldest first: { t (os.clock), took, what, amount, by,
+	-- drove (`by` was at its wheel, not attacking it), left (its hp then), times }. The car's own
+	-- table: read it, don't keep it.
+	function api.log(): { any }
+		return c.log
+	end
+	-- Whose fire weapon left it alight (a Player, or true for nobody's), nil if none has since the
+	-- fire on it last went out; api.douse() says it has.
+	function api.lit(): any
+		return c.litBy
+	end
+	function api.douse()
+		c.litBy = nil
+	end
+	-- How far `pos` is from its body (0: in it). Its box, where the sim has it.
+	function api.gapTo(pos: Vector3): number
+		local box = c.sim.spec.box
+		local l = Sim.pose(c.sim):PointToObjectSpace(pos)
+		local near = Vector3.new(
+			math.clamp(l.X, box.min.X, box.max.X),
+			math.clamp(l.Y, box.min.Y, box.max.Y),
+			math.clamp(l.Z, box.min.Z, box.max.Z)
+		)
+		return (l - near).Magnitude
 	end
 	function api.explode(speed: number?)
 		local s = c.sim
 		local box = s.spec.box
 		local front = Sim.pose(s):PointToWorldSpace(Vector3.new(0, box.max.Y * 0.5, box.min.Z))
-		explode(c, front, if typeof(speed) == "number" then speed else 60, nil)
+		explode(c, front, if typeof(speed) == "number" then speed else 60, nil, nil, "set off (it went up)")
 	end
 	-- (Debug: what's left of its hp set outright, `frac` of full, 0.01 at the least: a car one
 	-- knock from done, for trying what finishes it. Not one that's dead or burnt already.)
@@ -2624,6 +2763,8 @@ function FreeCar.spawn(template: Model, at: CFrame, opts: Opts?): Car
 		wrecked = false,
 		burnt = false,
 		smoking = false,
+		log = {} :: { any }, -- (what it last took and was spared: note)
+		litBy = nil :: any, -- (whose fire weapon left it alight: weaponHurt, api.lit)
 		hoodAt = nil :: Attachment?,
 		jumper = nil :: Player?, -- (who jumped out from behind the wheel, while it's still rolling: driverOf)
 	}
@@ -2859,12 +3000,13 @@ end
 -- A player's weapon hit the car `inst` belongs to, for `amount` hp (Vehicles.Wreck: a bullet is
 -- the gun's Damage × GunMult, a bat swing Bat). Past its hp it goes up; a dead engine goes up at
 -- the first hit. True if `inst` was a car's.
-function FreeCar.weaponHit(inst: Instance?, amount: number, by: Player?): boolean
+-- `what`: which weapon, for the car's log (and one of Shared.Vehicles.Wreck.Lights leaves it alight).
+function FreeCar.weaponHit(inst: Instance?, amount: number, by: Player?, what: string?): boolean
 	local c = carOfPart(inst)
 	if not c then
 		return false
 	end
-	weaponHurt(c, amount, by)
+	weaponHurt(c, amount, by, what)
 	return true
 end
 

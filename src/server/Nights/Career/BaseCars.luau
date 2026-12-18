@@ -8,10 +8,18 @@
 --     bat and the axe, the fire staff's bolts, napalm, the flamethrower (server/Gun's carHit →
 --     FreeCar.weaponHit), a blast close by and fire on it or under it (Career/Wrecks). What's
 --     thrown, and the oxygen's fireball, are for a job only (their own rule, left as it is).
+--     Since 2026-12-17 (Shared.Vehicles' ONLY_ATTACKS; the owner: "it should only take damage
+--     if a player purposely hits it") the blast and the fire count only when they were a
+--     player's weapon on that car: a car takes nothing from another going up beside it, from a
+--     burning shell that comes down against it or from fuel burning under it, so each is whole
+--     until a player hits it. And its blast kills nobody (BLAST_NEVER_KILLS). `night career
+--     carlog` says what the nearest took and was spared.
 --     Its health shows over it as it drops (client/CarHealth: the FreeCar tag), and it ends as a
 --     town car does: thrown and rolled on real physics, the blast (Grenades.explode × 2.2: the
 --     crew caught in it thrown and hurt as in town), burning fuel round it, the shell burning,
 --     then a black husk where it came down.
+--     (With ONLY_ATTACKS on, the blast still throws and hurts the crew caught in it, and never
+--     takes the last of anyone's health.)
 --     Nobody gets in: locked, no keys in it, and once it's down on its tyres it's switched off
 --     (FreeCar's setEnabled: no door prompts at all), as the scenery was. A car driven round a
 --     yard nobody can leave is a way to get stuck, and the truck leaves with whoever's sat in one.

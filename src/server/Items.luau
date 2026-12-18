@@ -565,14 +565,14 @@ local function batCar(player: Player, from: BasePart, look: Vector3): boolean
 		local hit = workspace:Raycast(origin, dir, carRay)
 		if hit and FC.carAt(hit.Instance) then
 			Net.Event:FireAllClients("Sfx", "Slap", hit.Position, { PlaybackSpeed = 0.45, Volume = 0.8 })
-			pcall(FC.weaponHit, hit.Instance, Vehicles.Wreck.Bat, player)
+			pcall(FC.weaponHit, hit.Instance, Vehicles.Wreck.Bat, player, "Bat")
 			return true
 		end
 		-- (Not a FreeCar: a police car's, say: Gun.carTarget's, through Gun.carHit.)
 		local G = Game and Game.Gun
 		if hit and G and typeof(G.carAt) == "function" and G.carAt(hit.Instance) then
 			Net.Event:FireAllClients("Sfx", "Slap", hit.Position, { PlaybackSpeed = 0.45, Volume = 0.8 })
-			pcall(G.carHit, hit.Instance, Vehicles.Wreck.Bat, player)
+			pcall(G.carHit, hit.Instance, Vehicles.Wreck.Bat, player, "Bat")
 			return true
 		end
 	end

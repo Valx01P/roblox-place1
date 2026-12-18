@@ -18,6 +18,10 @@
 --   of hp its engine's done (FreeCar's wreck: it rolls to a stop and never starts again; rounds
 --   don't blow it), and a car with nothing left to give shields nobody: from then on, as once
 --   they're out of it, a round is theirs. The scooter's no car: its rider is shot as anyone on foot.
+--   Since 2026-12-17 (Shared.Vehicles' ONLY_ATTACKS: "it should only take damage if a player
+--   purposely hits it") the round takes nothing off the car, which stops it all the same: a car
+--   is never worn out by the police's fire, so it shields whoever's sat in it for as long as no
+--   player has blown it. (Off: CAR_BULLET_HP a round, as above.)
 --   Revive: a teammate with a medkit holds E REVIVE_HOLD s on the downed body ("Patch up"; the
 --   prompt's Needs = CareerMedkit, so without one it says so at once). One medkit
 --   (Game.CareerGear.spend(p, "Medkit")): back up, still wounded, REVIVED of max health.
@@ -571,7 +575,11 @@ local function carTook(player: Player): boolean
 		if typeof(left) ~= "number" or left <= 0 or car.isWrecked() then
 			return nil -- (it doesn't wear, or it's a dead one: nothing to take it with)
 		end
-		car.damage(CAR_BULLET_HP)
+		-- (Wear, not a weapon's hit. 2026-12-17, Shared.Vehicles' ONLY_ATTACKS: "it should only take
+		-- damage if a player purposely hits it", so FreeCar takes nothing off for it and the car
+		-- stops the round all the same, for as long as it has any hp: a round at a rider never
+		-- wears it out.)
+		car.damage(CAR_BULLET_HP, false, nil, "a round at someone sat in it")
 		return car.position()
 	end)
 	if not ok or typeof(at) ~= "Vector3" then

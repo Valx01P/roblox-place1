@@ -38,16 +38,38 @@
 -- torn down) swap each husk for the copy taken as it went up and mend the ones only hurt: base
 -- camp's is whole when the crew's back, and a town's go with the town. What's kept on one is a
 -- few numbers, dropped at clear(), and none of them is looked at while nothing burns.
+-- Only a player's attack (2026-12-17, Shared.Vehicles' ONLY_ATTACKS, Vehicles.Wreck.OnlyAttacks;
+-- the owner: "it should only take damage if a player purposely hits it"). With it on, of what's
+-- above a car, a working one or an old one, takes only:
+--   • a blast aimed at it (aimedAt): something a player threw or fired (Grenades' info.weapon:
+--     not a car, a pump or a helicopter going up) that went off within Wreck.AimedGap studs of
+--     the car's body, or a thrown grenade's that had knocked against the car on its way
+--     (info.struck). So no car goes up of the one beside it, and no chain.
+--   • fire on it or under it while it's alight by a player's fire weapon on it (FreeCar's
+--     Car.lit, an old car's `lit`: the stream, a glob, a fire bolt, a molotov, through server/
+--     Gun.carHit's `what`), until the fire there is out. A bottle says so itself where it
+--     breaks (Wrecks.fireOn). A wreck's burning fuel, or fire that spread, is nothing to a car.
+--   • nothing of a car driven into an old one (Wrecks.hurtOld).
+-- What's refused is told to the car (Car.spared, an old car's own log): `career carlog`.
+-- And no car's blast kills a player (Vehicles.Wreck.NoKill: Grenades.explode's opts.car).
 --
 --   Wrecks.oldCar(inst) -> its model?, what it has left (1 whole .. 0 a husk) · Wrecks.hurtOld(inst,
 --   amount, by?) -> was one (hp off it that's no player's weapon: a car driven into it)
+--   Wrecks.carBy(pos, reach) -> the model of the car (any FreeCar, an old one) whose body is
+--   within `reach` of `pos`, the nearest · Wrecks.fireOn(at, by, what): a player's fire burst
+--   at `at` (a molotov): on each car it burst on, Wreck.Molotov and it's alight
 --   Wrecks.init(Game, out, ctx) · reset() · clear() · Wrecks.debug(d): `career wreck old [boom | hp <n> | info]`,
---   `career wreck [sit | boom | hp <n> | fire | ram <studs/s> | info]`,
+--   `career carlog [all | rule [attacks|nokill|brawl on|off]]` (a car's health, what it last took
+--   and what it was spared: who, what, how much; the three switches, and in Studio their state
+--   for this session),
+--   `career wreck [sit | boom | hp <n> | hit <n> | fire | ram <studs/s> | info]` (hp: wear, as a
+--   crash; hit: your weapon),
 --   `career wreck bail [studs/s]` (you jump out of it, pushed to that speed first: it rolls on alone),
 --   `career wreck seats` (where its seats are: the first-person view's from the driver's)
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Players = game:GetService("Players")
 
@@ -71,6 +93,9 @@ local HEAT_COOL = 0.5 -- of a second lost per second out of it
 local TICK = 0.5
 local OLD_TAG = "CareerOldCar" -- (Neighborhood's oldCar, Base's cars: the rusty ones nobody drives)
 local OLD_HP = 60 -- (a working car's is HP: 8 of the pistol's rounds, 15 of the AK's, 5 blows of the bat)
+-- (Vehicles.Wreck.OnlyAttacks: the log's words for what a car was spared.)
+local NOT_AIMED = "a blast that wasn't aimed at it"
+local GROUND_FIRE = "fire on the ground under it"
 
 local ctx: any = nil
 local hooked = false
@@ -206,7 +231,18 @@ end
 
 -- What each has left, how long it's been in the fire, where its middle is (it never moves). `soak`:
 -- put back in fuel that's still burning, which is nothing to it until it's out.
-type Old = { hp: number, heat: number, at: Vector3, soak: boolean? }
+-- `box`, `size`: its body (aimedAt's gap); `lit`: whose fire weapon left it alight (OnlyAttacks);
+-- `log`: what it last took and was spared, as a FreeCar's (noteOld).
+type Old = {
+	hp: number,
+	heat: number,
+	at: Vector3,
+	soak: boolean?,
+	box: CFrame,
+	size: Vector3,
+	lit: any,
+	log: { any },
+}
 local olds: { [Model]: Old } = {}
 local spares: { [Model]: Model } = {} -- a husk's copy, as it was (restoreOld)
 local oldHooked = false
@@ -242,10 +278,47 @@ end
 local function oldRec(model: Model): Old
 	local o = olds[model]
 	if not o then
-		o = { hp = OLD_HP, heat = 0, at = (model:GetBoundingBox()).Position }
+		local box, size = model:GetBoundingBox()
+		o = { hp = OLD_HP, heat = 0, at = box.Position, box = box, size = size, lit = nil, log = {} }
 		olds[model] = o
 	end
 	return o
+end
+
+-- How far `pos` is from a box's body (0: in it).
+local function gapOf(box: CFrame, size: Vector3, pos: Vector3): number
+	local l = box:PointToObjectSpace(pos)
+	local half = size / 2
+	local near = Vector3.new(
+		math.clamp(l.X, -half.X, half.X),
+		math.clamp(l.Y, -half.Y, half.Y),
+		math.clamp(l.Z, -half.Z, half.Z)
+	)
+	return (l - near).Magnitude
+end
+
+-- Vehicles.Wreck.OnlyAttacks: is a blast aimed at the car `model`, `gap` studs from its body?
+-- Something a player threw or fired (Grenades' info.weapon) that went off within Wreck.AimedGap of
+-- it, or that knocked against it on its way (info.struck).
+local function aimedAt(info: { [string]: any }?, model: Model, gap: number): boolean
+	return info ~= nil and info.weapon == true and (gap <= WR.AimedGap or info.struck == model)
+end
+
+-- What an old car took, or was spared (FreeCar's note, for one that's no FreeCar): the last 12,
+-- the same thing again within 5 s counted on its line.
+local function noteOld(o: Old, took: boolean, what: string, amount: number, by: Player?)
+	local now = os.clock()
+	local last = o.log[#o.log]
+	if last and last.took == took and last.what == what and last.by == by and now - last.t < 5 then
+		last.t, last.left = now, o.hp
+		last.amount += amount
+		last.times += 1
+		return
+	end
+	table.insert(o.log, { t = now, took = took, what = what, amount = amount, by = by, left = o.hp, times = 1 })
+	if #o.log > 12 then
+		table.remove(o.log, 1)
+	end
 end
 
 -- It goes up where it stands, `by`'s doing: a car's blast, its fuel, the shell burning down to a
@@ -295,35 +368,49 @@ end
 
 -- `amount` hp off an old car, `by`'s doing (server/Gun's carTarget: a round, the bat, the axe, a
 -- bolt, a glob, the stream, a fireball; a blast and fire below): out of hp, it goes up.
-local function hurtOld(model: Model, amount: number, by: Player?)
+-- `what`: which weapon (Gun.carHit's; one of Wreck.Lights leaves it alight: oldHeat).
+local function hurtOld(model: Model, amount: number, by: Player?, what: string?)
 	if isHusk(model) or not model.Parent or amount <= 0 then
 		return
 	end
 	local o = oldRec(model)
+	local word = if typeof(what) == "string" and what ~= "" then what else "a weapon"
+	if WR.Lights[word] then
+		o.lit = by or true
+	end
 	if o.hp - amount <= 0 then
+		local had = o.hp
 		blowOld(model, by)
+		noteOld(o, true, word .. " (it went up)", math.min(amount, had), by)
 		return
 	end
 	o.hp -= amount
+	noteOld(o, true, word, amount, by)
 	model:SetAttribute("CarHP", math.max(0.01, math.floor(o.hp / OLD_HP * 100 + 0.5) / 100))
 end
 
 -- A blast at `pos` (a grenade, a car going up, another of these): what it does to a car.
-local function oldBlast(pos: Vector3, by: Player?)
+local function oldBlast(pos: Vector3, by: Player?, info: { [string]: any }?)
 	for _, m in oldCars() do
 		if isHusk(m) then
 			continue
 		end
-		local d = (oldRec(m).at - pos).Magnitude
+		local o = oldRec(m)
+		local d = (o.at - pos).Magnitude
 		local amount = if d <= WR.BlastNear
 			then math.huge
 			elseif d <= WR.BlastFar then WR.BlastHp * (1 - (d - WR.BlastNear) / (WR.BlastFar - WR.BlastNear))
 			else 0
+		-- (Vehicles.Wreck.OnlyAttacks: only a blast aimed at it. The header.)
+		if amount > 0 and WR.OnlyAttacks and not aimedAt(info, m, gapOf(o.box, o.size, pos)) then
+			noteOld(o, false, NOT_AIMED, math.min(amount, o.hp), by)
+			continue
+		end
 		-- (A beat after the blast, as init's has a FreeCar: a chain, one after another. hurtOld
 		-- won't have a husk twice.)
 		if amount > 0 then
 			local wait = WR.ChainDelay
-			task.delay(wait[1] + math.random() * (wait[2] - wait[1]), hurtOld, m, amount, by)
+			task.delay(wait[1] + math.random() * (wait[2] - wait[1]), hurtOld, m, amount, by, "a blast")
 		end
 	end
 end
@@ -349,17 +436,26 @@ local function oldHeat()
 			if o.soak then
 				continue
 			end
+			-- (Vehicles.Wreck.OnlyAttacks: only while a player's fire weapon has it alight.)
+			if WR.OnlyAttacks and not o.lit then
+				noteOld(o, false, GROUND_FIRE, WR.Fire * TICK, by)
+				continue
+			end
 			o.heat += TICK * math.min(3, n)
-			if by then
+			if WR.OnlyAttacks and typeof(o.lit) == "Instance" then
+				lighter[m] = o.lit -- (whoever set it alight, not whoever's fire is newest near it)
+			elseif by then
 				lighter[m] = by
 			end
 			if o.heat >= HEAT_LIMIT then
+				noteOld(o, true, "fire on it (it went up)", o.hp, lighter[m])
 				blowOld(m, lighter[m])
 			else
-				hurtOld(m, WR.Fire * TICK, lighter[m])
+				hurtOld(m, WR.Fire * TICK, lighter[m], "fire on it")
 			end
 		else
 			o.soak = nil
+			o.lit = nil -- (the fire on it is out)
 			if o.heat > 0 then
 				o.heat = math.max(0, o.heat - HEAT_COOL * TICK)
 				oldHot = oldHot or o.heat > 0
@@ -454,8 +550,72 @@ function Wrecks.hurtOld(inst: Instance?, amount: number, by: Player?): boolean
 	if not m then
 		return false
 	end
-	hurtOld(m, amount, by)
+	-- (Vehicles.Wreck.OnlyAttacks: a car driven into it is no attack on it. Nothing off it.)
+	if WR.OnlyAttacks then
+		if not isHusk(m) and amount > 0 then
+			noteOld(oldRec(m), false, "a car driven into it", amount, by)
+		end
+		return true
+	end
+	hurtOld(m, amount, by, "a car driven into it")
 	return true
+end
+
+-- The car whose body is within `reach` studs of `pos`, the nearest: its model. Any FreeCar that
+-- wears (a job's, base camp's, a town brawl's) or an old one, not a wreck or a husk. (Career/
+-- Grenades: the car a thrown grenade knocked against.)
+function Wrecks.carBy(pos: Vector3, reach: number): Model?
+	local best: Model?, bestD = nil, reach
+	if FreeCar then
+		for _, car in FreeCar.all() do
+			if car.hp() ~= nil and not car.isBurnt() and (car.position() - pos).Magnitude < reach + 30 then
+				local d = car.gapTo(pos)
+				if d <= bestD then
+					best, bestD = car.Model, d
+				end
+			end
+		end
+	end
+	for _, m in oldCars() do
+		if not isHusk(m) then
+			local o = oldRec(m)
+			local d = gapOf(o.box, o.size, pos)
+			if d <= bestD then
+				best, bestD = m, d
+			end
+		end
+	end
+	return best
+end
+
+-- A player's fire burst at `at` (`what`: one of Vehicles.Wreck.Lights; Career/Arms' molotov, which
+-- strikes nothing as a round does). With Vehicles.Wreck.OnlyAttacks: each car of this night's, a
+-- working one or an old one, whose body is within Wreck.AimedGap of it takes Wreck.Molotov as a
+-- weapon's hit and is alight, so the fire it leaves there burns the car. Off: nothing (fire on
+-- the ground burns any car as it is). Returns how many it was on.
+function Wrecks.fireOn(at: Vector3, by: Player?, what: string): number
+	if not WR.OnlyAttacks then
+		return 0
+	end
+	local n = 0
+	if FreeCar then
+		for _, car in FreeCar.all(GROUP) do
+			if not car.isBurnt() and (car.position() - at).Magnitude < 40 and car.gapTo(at) <= WR.AimedGap then
+				n += 1
+				car.damage(WR.Molotov, true, by, what)
+			end
+		end
+	end
+	for _, m in oldCars() do
+		if not isHusk(m) then
+			local o = oldRec(m)
+			if gapOf(o.box, o.size, at) <= WR.AimedGap then
+				n += 1
+				hurtOld(m, WR.Molotov, by, what)
+			end
+		end
+	end
+	return n
 end
 
 -- A session's start.
@@ -489,7 +649,7 @@ function Wrecks.init(_game: any, _out: any?, ctx_: any?)
 	-- Blasts: a grenade, or another car going up (its blast is a Grenades.explode too).
 	local Grenades = sibling("Grenades")
 	if Grenades and typeof(Grenades.onExplode) == "function" then
-		Grenades.onExplode(function(pos: Vector3, by: Player?)
+		Grenades.onExplode(function(pos: Vector3, by: Player?, info: { [string]: any }?)
 			for _, car in FreeCar.all(GROUP) do
 				if car.isBurnt() then
 					continue
@@ -499,6 +659,11 @@ function Wrecks.init(_game: any, _out: any?, ctx_: any?)
 					then math.huge
 					elseif d <= WR.BlastFar then WR.BlastHp * (1 - (d - WR.BlastNear) / (WR.BlastFar - WR.BlastNear))
 					else 0
+				-- (Vehicles.Wreck.OnlyAttacks: only a blast aimed at it. The header.)
+				if amount > 0 and WR.OnlyAttacks and not aimedAt(info, car.Model, car.gapTo(pos)) then
+					car.spared(NOT_AIMED, math.min(amount, (car.hp() or 0) * HP), by)
+					continue
+				end
 				-- A beat after the blast, each car its own (Wreck.ChainDelay): a row of them goes up
 				-- one after another, a chain to see and hear, and never a whole car park inside one
 				-- frame's call. (One that's gone up meanwhile isn't asked twice: FreeCar's burnt.)
@@ -506,7 +671,7 @@ function Wrecks.init(_game: any, _out: any?, ctx_: any?)
 					local wait = WR.ChainDelay
 					task.delay(wait[1] + math.random() * (wait[2] - wait[1]), function()
 						if car.Model.Parent and not car.isBurnt() then
-							car.damage(amount, true, by)
+							car.damage(amount, true, by, "a blast")
 						end
 					end)
 				end
@@ -529,17 +694,31 @@ function Wrecks.init(_game: any, _out: any?, ctx_: any?)
 				end
 				local okH, n, by = pcall(Flame.heatAt, car.position(), HEAT_REACH)
 				if okH and n > 0 then
+					-- (Vehicles.Wreck.OnlyAttacks: only while a player's fire weapon has it alight.
+					-- A wreck's fuel under it, a fire that spread to it: nothing. The header.)
+					local lit = car.lit()
+					if WR.OnlyAttacks and not lit then
+						car.spared(GROUND_FIRE, WR.Fire * TICK, by)
+						continue
+					end
 					heat[m] = (heat[m] or 0) + TICK * math.min(3, n)
-					if by then
+					if WR.OnlyAttacks and typeof(lit) == "Instance" then
+						lighter[m] = lit -- (whoever set it alight, not whoever's fire is newest near it)
+					elseif by then
 						lighter[m] = by
 					end
-					car.damage(WR.Fire * TICK, true, lighter[m])
+					car.damage(WR.Fire * TICK, true, lighter[m], "fire on it")
 					if heat[m] >= HEAT_LIMIT and not car.isBurnt() then
 						heat[m] = nil
-						car.damage(math.huge, true, lighter[m])
+						car.damage(math.huge, true, lighter[m], "fire on it")
 					end
-				elseif heat[m] then
-					heat[m] = math.max(0, heat[m] - HEAT_COOL * TICK)
+				else
+					if okH and car.lit() then
+						car.douse() -- (the fire on it is out)
+					end
+					if heat[m] then
+						heat[m] = math.max(0, heat[m] - HEAT_COOL * TICK)
+					end
 				end
 			end
 		end
@@ -658,9 +837,144 @@ local function oldDebug(player: Player, line: string): string
 	)
 end
 
+-- One line of a car's log (FreeCar's note, noteOld), `full` its hp whole: "took 24.0 hp ·
+-- Pistol ×3 · by <who> · 2.1 s ago · 40 of 100 hp left", "spared 54.6 hp · a crash · <who> at the
+-- wheel · 0.4 s ago".
+local function logLine(e: any, full: number): string
+	local name = if typeof(e.by) == "Instance" then e.by.Name else nil
+	local who = if e.drove then (name or "nobody") .. " at the wheel" elseif name then "by " .. name else "nobody's"
+	return string.format(
+		"  %s %.1f hp · %s%s · %s · %.1f s ago%s",
+		if e.took then "took" else "spared",
+		e.amount,
+		e.what,
+		if e.times > 1 then " ×" .. e.times else "",
+		who,
+		os.clock() - e.t,
+		if e.took and typeof(e.left) == "number" then string.format(" · %.0f of %.0f hp left", e.left, full) else ""
+	)
+end
+
+-- A car's account, `rows` of its log at the most (newest first), added to `out`.
+local function account(out: { string }, head: string, log: { any }, full: number, rows: number)
+	table.insert(out, head)
+	if #log == 0 then
+		table.insert(out, "  nothing has touched it")
+	end
+	for i = #log, math.max(1, #log - rows + 1), -1 do
+		table.insert(out, logLine(log[i], full))
+	end
+end
+
+-- `career carlog`: the car you're sat in, else the nearest that wears within 80 studs, and the
+-- nearest old car within 80: what each has left, and what it last took or was spared (who, what,
+-- how much). `career carlog all`: every car that's taken or been spared anything, its last two
+-- lines. `career carlog rule`: Shared.Vehicles' three switches as the server has them;
+-- `rule attacks|nokill|brawl on|off`: one of them for this session, in Studio only (the file's
+-- own value is what a server starts with).
+local function carLog(player: Player, arg: string): string
+	local words = string.split(string.lower(arg), " ")
+	local out: { string } = {}
+	local function rule(): string
+		return string.format(
+			"switches · OnlyAttacks %s · NoKill %s · NoKillBrawl %s · AimedGap %s studs",
+			tostring(WR.OnlyAttacks),
+			tostring(WR.NoKill),
+			tostring(WR.NoKillBrawl),
+			tostring(WR.AimedGap)
+		)
+	end
+	if words[1] == "rule" then
+		local key = ({ attacks = "OnlyAttacks", nokill = "NoKill", brawl = "NoKillBrawl" })[words[2] or ""]
+		if key and (words[3] == "on" or words[3] == "off") then
+			if not RunService:IsStudio() then
+				return "carlog rule: Studio only"
+			end
+			(WR :: any)[key] = words[3] == "on"
+		end
+		return rule()
+	end
+	local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local from = if r then r.Position else Vector3.zero
+	local function head(car: any, d: number): string
+		local full = car.hpMax() or 0
+		local lit = car.lit()
+		return string.format(
+			"%s (group %s) %.0f studs off · %.0f of %.0f hp%s%s%s",
+			car.Model.Name,
+			tostring(car.group),
+			d,
+			(car.hp() or 0) * full,
+			full,
+			if car.isBurnt() then " · a wreck" elseif car.isWrecked() then " · engine dead" else "",
+			if lit and not car.isBurnt() then " · alight" else "",
+			if typeof(lit) == "Instance" and not car.isBurnt() then " by " .. lit.Name else ""
+		)
+	end
+	local function oldHead(m: Model, o: Old, d: number): string
+		return string.format(
+			"%s (an old car) %.0f studs off · %.0f of %d hp%s%s",
+			m.Name,
+			d,
+			if isHusk(m) then 0 else o.hp,
+			OLD_HP,
+			if isHusk(m) then " · a husk" else "",
+			if o.lit then " · alight" else ""
+		)
+	end
+	if words[1] == "all" then
+		for _, car in if FreeCar then FreeCar.all() else {} do
+			local log = car.log()
+			if car.hpMax() and #log > 0 then
+				account(out, head(car, (car.position() - from).Magnitude), log, car.hpMax(), 2)
+			end
+		end
+		for m, o in olds do
+			if #o.log > 0 then
+				account(out, oldHead(m, o, (o.at - from).Magnitude), o.log, OLD_HP, 2)
+			end
+		end
+		if #out == 0 then
+			table.insert(out, "no car has taken or been spared anything")
+		end
+		table.insert(out, rule())
+		return table.concat(out, "\n")
+	end
+	local mine = FreeCar and FreeCar.carOf(player)
+	local best, bestD = mine, if mine then 0 else 80
+	if not mine and FreeCar then
+		for _, car in FreeCar.all() do
+			local d = (car.position() - from).Magnitude
+			if car.hpMax() and d < bestD then
+				best, bestD = car, d
+			end
+		end
+	end
+	if best then
+		account(out, head(best, bestD), best.log(), best.hpMax() or 0, 8)
+	else
+		table.insert(out, "no car that wears within 80 studs")
+	end
+	local old: Model?, oldD = nil, 80
+	for _, m in oldCars() do
+		local d = (oldRec(m).at - from).Magnitude
+		if d < oldD then
+			old, oldD = m, d
+		end
+	end
+	if old then
+		account(out, oldHead(old, oldRec(old), oldD), oldRec(old).log, OLD_HP, 8)
+	end
+	table.insert(out, rule())
+	return table.concat(out, "\n")
+end
+
 function Wrecks.debug(d: { [string]: any })
 	d.cars = function(player: Player, arg: any)
 		return spawnTestCars(player, tostring(arg or "all"))
+	end
+	d.carlog = function(player: Player, arg: any, extra: any)
+		return carLog(player, tostring(arg or "") .. " " .. tostring(extra or ""))
 	end
 	d.wreck = function(player: Player, arg: any, extra: any)
 		local what, n = string.match(tostring(arg or ""), "^(%S*)%s*(%S*)")
@@ -679,7 +993,9 @@ function Wrecks.debug(d: { [string]: any })
 			car.explode(60)
 			return "boom"
 		elseif what == "hp" then
-			car.damage(tonumber(n) or 25)
+			car.damage(tonumber(n) or 25, false, nil, "the debug's wear") -- (wear, as a crash: OnlyAttacks refuses it)
+		elseif what == "hit" then
+			car.damage(tonumber(n) or 25, true, player, "the debug's hit") -- (your weapon)
 		end
 		if what == "ram" then
 			car.push(tonumber(n) or 58)

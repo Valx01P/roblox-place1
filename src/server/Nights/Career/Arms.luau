@@ -223,7 +223,8 @@ local function land(player: Player, gun: any, at: Vector3, hit: any, look: Vecto
 	local radius = gun.BoltRadius or 4
 	refreshGround()
 	if hit and hit.kind == "Car" and Game.Gun and Game.Gun.carHit then
-		Game.Gun.carHit(hit.part, gun.BoltCarDamage or 10, player)
+		-- ("FireBolt": it leaves the car alight, Shared.Vehicles.Wreck.Lights.)
+		Game.Gun.carHit(hit.part, gun.BoltCarDamage or 10, player, "FireBolt")
 	end
 	-- The building there (it struck something: not the open air): a bite of it, before the fire, so
 	-- what it tears loose is no floor for it.
@@ -352,6 +353,17 @@ function Arms.molotov(at: Vector3, by: Player?, vel: Vector3?, pane: BasePart?)
 	end
 	if Game.Brawl then
 		Game.Brawl.splash(by, "Molotov", center, MOLOTOV_SPLASH) -- (a town brawl: the bottle's on a rival)
+	end
+	-- (2026-12-17, Shared.Vehicles' ONLY_ATTACKS: fire on the ground is nothing to a car now, so a
+	-- bottle that breaks on one says so. Career/Wrecks.fireOn: Wreck.Molotov off the car it broke
+	-- on, and it's alight, so the fire below burns it as it always did. Off: nothing here.)
+	-- (A player's bottle only: one that's nobody's is no player's attack on the car.)
+	local Wrecks = if by then sibling("Wrecks") else nil
+	if Wrecks and typeof(Wrecks.fireOn) == "function" then
+		local ok, err = pcall(Wrecks.fireOn, at, by, "Molotov")
+		if not ok then
+			warn("[Career/Arms] a molotov on a car failed:", err)
+		end
 	end
 	if not F then
 		return

@@ -1107,8 +1107,9 @@ Gun.landed = nil :: ((Player, Vector3, Vector3) -> ())?
 
 -- Cars that aren't FreeCars but take a beating all the same (Career/Cops' police cars): a tag, and
 -- what a weapon's `amount` does to the model under it (Gun.carTarget). Gun.carHit reaches them.
-local carTargets: { [string]: (Model, number, Player?) -> () } = {}
-function Gun.carTarget(tag: string, fn: (Model, number, Player?) -> ())
+-- (fn's fourth: which weapon, Gun.carHit's `what`. Career/Wrecks' old cars read it.)
+local carTargets: { [string]: (Model, number, Player?, string?) -> () } = {}
+function Gun.carTarget(tag: string, fn: (Model, number, Player?, string?) -> ())
 	carTargets[tag] = fn
 end
 
@@ -1259,13 +1260,21 @@ Gun.cast = cast -- (Career/Arms: the fire staff's bolt takes the same path)
 -- A car took `amount` of a player's weapons (a round, a fire bolt, a bat): FreeCar.weaponHit on
 -- the part that was hit. FreeCar blows it once that passes its hp (a dead engine at the first hit).
 -- Not a FreeCar's: a Gun.carTarget's, if it's one of theirs.
-function Gun.carHit(part: Instance, amount: number, by: Player?)
+-- `what` (2026-12-17, Shared.Vehicles' ONLY_ATTACKS): which weapon, for the car's own account of
+-- what hit it (`night career carlog`) and, when it's one of Vehicles.Wreck.Lights (the stream, a
+-- glob, a fire bolt, a molotov), for the fire it leaves on the car to count as that player's on
+-- it. Not given: what `by` has in hand as it lands (right for anything that strikes at once).
+function Gun.carHit(part: Instance, amount: number, by: Player?, what: string?)
 	if amount <= 0 then
 		return
 	end
+	if what == nil and by and Game and Game.Items and typeof(Game.Items.equipped) == "function" then
+		local ok, held = pcall(Game.Items.equipped, by)
+		what = if ok and typeof(held) == "string" then held else nil
+	end
 	local fc = freeCar()
 	if fc and typeof(fc.weaponHit) == "function" then
-		local ok, res = pcall(fc.weaponHit, part, amount, by)
+		local ok, res = pcall(fc.weaponHit, part, amount, by, what)
 		if not ok then
 			warn("[Gun] a car hit failed:", res)
 		elseif res then
@@ -1276,7 +1285,7 @@ function Gun.carHit(part: Instance, amount: number, by: Player?)
 	while model do
 		local tag = targetTag(model)
 		if tag then
-			local ok, err = pcall(carTargets[tag], model, amount, by)
+			local ok, err = pcall(carTargets[tag], model, amount, by, what)
 			if not ok then
 				warn("[Gun] a car hit failed:", err)
 			end

@@ -3882,7 +3882,14 @@ local function steal(u: Unit, player: Player)
 		m:SetAttribute(k, nil)
 	end
 	if v.hp and v.hp < full then
-		fc.damage(full - v.hp) -- (as hurt as it was: carHurt's, and FreeCar's plume in place of carSmoke's)
+		-- (As hurt as it was: carHurt's, and FreeCar's plume in place of carSmoke's. With
+		-- Shared.Vehicles' ONLY_ATTACKS wear is refused, a crash's kind, which fc.damage is: what
+		-- it has left is set outright.)
+		if Vehicles.Wreck.OnlyAttacks and typeof(fc.setHp) == "function" then
+			fc.setHp(v.hp / full)
+		else
+			fc.damage(full - v.hp)
+		end
 	end
 	table.insert(stolenCars, fc)
 	u.car, u.root, u.sirenUntil = nil, nil, nil

@@ -101,6 +101,28 @@ local RUN_DOWN = true
 -- false: the old numbers, 62 / 17 / square / 40, and the rigid align.
 local CAR_QUICK = true
 
+-- A car loses health only to a player's attack on it (2026-12-17, the owner: "also make it so the
+-- car doesn't take any damage, like the brown car, it should only take damage if a player
+-- purposely hits it, and if they do, the explosion wont kill them"). What still takes health off
+-- a car, and blows it at none: a player's round, bolt, beam or rocket that strikes it, the bat and
+-- the axe swung on it, the flamethrower's stream held on it, a napalm glob, a fire bolt or a
+-- molotov that bursts on it (and the fire that leaves on it or under it, for as long as it burns
+-- there), a blast of something a player threw or fired that went off within Wreck.AimedGap studs
+-- of its body or after the thrown thing had knocked against it, a town brawl's weapons on it.
+-- What takes nothing now and can't blow it: a crash at any speed, into a wall, a prop, a person,
+-- a creature or another car, by the one driving or the one driven into; a scrape, a hard landing,
+-- glass driven through; a creature throwing it; a round fired at whoever's sat in it (it still
+-- stops the round); a blast that wasn't aimed at it (a car, a pump or a helicopter going up
+-- beside it, a grenade that went off further away); fire on the ground it didn't get from a
+-- weapon on it (a wreck's burning fuel, a fire spreading). Read as Vehicles.Wreck.OnlyAttacks by
+-- server Vehicles/FreeCar (every car that wears: wear, and what blew one), Career/Wrecks (the
+-- blasts and the fire; the rusty old cars too), Career/BrawlGarage (a brawl's car and moped),
+-- Career/Wounds and Career/Cops. `night career carlog` prints what a car last took and what it
+-- was spared. false: all of it as it was (every number in Wreck below as written: a crash wears
+-- a car and at 40 mph blows it, a blast within BlastFar and any fire under it count, a round at
+-- a rider costs the car 4 hp).
+local ONLY_ATTACKS = true
+
 -- A car going up never kills a player (2026-12-17, the owner, of a car a player has attacked:
 -- "and if they do, the explosion wont kill them"). Whoever blew it, and wherever they are, sat in
 -- it or stood beside it: they're thrown, knocked flat and lose the health they lost before, but
@@ -295,9 +317,18 @@ Vehicles.Wreck = {
 	SoftWear = SOFT_WEAR, -- (the switch at the top of this file)
 	RunDown = RUN_DOWN, -- (the switch at the top of this file)
 	LightCrash = if QUIET_LIGHT_CRASH then 0.5 else 1, -- (the switch at the top of this file)
-	-- (The two switches at the top of this file: BLAST_NEVER_KILLS and the brawl's.)
+	-- (The three switches at the top of this file: ONLY_ATTACKS, BLAST_NEVER_KILLS and the brawl's.)
+	OnlyAttacks = ONLY_ATTACKS,
 	NoKill = BLAST_NEVER_KILLS,
 	NoKillBrawl = BLAST_NEVER_KILLS_IN_BRAWL,
+	-- OnlyAttacks: a blast is aimed at a car when what a player threw or fired went off this many
+	-- studs or less from the car's body (or had knocked against the car on its way: Career/
+	-- Grenades), and a bottle of fire is on a car when it broke that near it.
+	AimedGap = 3,
+	-- OnlyAttacks: the weapons whose hit leaves a car alight (server/Gun.carHit's `what`). Fire on
+	-- or under a car burns it only while it's alight by one of these (Career/Wrecks).
+	Lights = { Stream = true, Glob = true, FireBolt = true, Molotov = true },
+	Molotov = 8, -- a bottle breaking on a car: this off it (a napalm glob's), and it's alight
 	CrashFree = 9,
 	CrashMult = 1.15, -- (20 studs/s into a wall ≈ 13; 35 ≈ 30)
 	Body = 2, -- a person or a creature run down: Body + speed × BodyPerSpeed
@@ -375,6 +406,8 @@ Vehicles.Wreck = {
 	-- Players' weapons (FreeCar.weaponHit): past the hp it goes up; on a dead engine, at once.
 	GunMult = 4, -- a bullet: the gun's Damage × this
 	Bat = 12, -- a bat swing
+	-- (OnlyAttacks: of the next four, only a blast aimed at the car, AimedGap above, and only fire
+	-- a player's weapon put on it. NoKill: the rider's share stops at the last of their health.)
 	BlastNear = 9, -- a grenade (or another car going up) this close: it goes up
 	BlastFar = 20, -- ...out to here, BlastHp × how close
 	BlastHp = 70,

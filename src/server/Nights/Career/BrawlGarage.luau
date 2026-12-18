@@ -318,7 +318,11 @@ local function wearing(kind: string, get: () -> Mine?): { [string]: any }
 end
 
 -- A blast near a car or a moped of ours (the helicopter hears its own: Chopper's, capped the same).
-local function onBlast(pos: Vector3, by: Player?)
+-- 2026-12-17, Shared.Vehicles' ONLY_ATTACKS ("it should only take damage if a player purposely
+-- hits it"): only a blast aimed at it, something a fighter threw or fired (Grenades' info.weapon:
+-- not another car or a pump going up) that went off within Wreck.AimedGap studs of its body, or
+-- a thrown grenade's that had knocked against it (info.struck). Off: any blast in reach, as it was.
+local function onBlast(pos: Vector3, by: Player?, info: { [string]: any }?)
 	local WR = Vehicles.Wreck
 	for _, own in mine do
 		for _, m in own do
@@ -333,10 +337,19 @@ local function onBlast(pos: Vector3, by: Player?)
 					WR.BlastHp * (1 - (d - WR.BlastNear) / (WR.BlastFar - WR.BlastNear))
 				)
 				else 0
+			if amount > 0 and WR.OnlyAttacks then
+				local aimed = info ~= nil
+					and info.weapon == true
+					and (m.car.gapTo(pos) <= WR.AimedGap or info.struck == m.model)
+				if not aimed then
+					pcall(m.car.spared, "a blast that wasn't aimed at it", amount, by)
+					continue
+				end
+			end
 			if amount > 0 then
 				task.delay(0.25, function()
 					if alive(m) then
-						pcall(m.car.damage, amount, true, by)
+						pcall(m.car.damage, amount, true, by, "a blast")
 					end
 				end)
 			end
