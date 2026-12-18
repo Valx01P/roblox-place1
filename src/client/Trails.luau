@@ -42,6 +42,8 @@
 
 local RunService = game:GetService("RunService")
 
+local CineView = require(script.Parent.CineView) -- (the cinematic view: the eye is its far lens)
+
 -- The switch. Off: nothing here is made, and every gun is drawn as it was before 2026-12-17.
 local GUN_TRAILS = true
 
@@ -142,7 +144,10 @@ local function eye(): Vector3
 			return cf.Position
 		end
 	end
-	return cam.CFrame.Position
+	-- (client/CineView's cinematic view puts its far lens in the camera only while a frame is
+	-- drawn: between frames the camera is the game's own, by your shoulder. The eye is the lens,
+	-- so your own shot is drawn from the gun as anybody's is and is as wide as the lens sees it.)
+	return CineView.eye(cam)
 end
 
 -- (In Studio, a test turns the whole of it off and on in one playtest, to weigh a frame with it

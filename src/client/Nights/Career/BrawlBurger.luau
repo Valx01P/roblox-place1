@@ -26,6 +26,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local Burger = require(ReplicatedStorage.Shared.BrawlBurger)
 local Gun = require(script.Parent.Parent.Parent.Gun)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: the ribbon a burger leaves in the air)
 
 local BrawlBurger = {}
 
@@ -33,6 +34,12 @@ local FOLDER = "BrawlBurgerFx"
 local PUFF = "rbxasset://textures/particles/smoke_main.dds" -- (client/Gun's own puff)
 local AWAY = CFrame.new(0, 30000, 0) -- where a pooled burger waits
 local ALIVE = 320 -- burgers in the air at once here, at the most
+-- client/Trails' GUN_TRAILS: one burger in this many leaves a ribbon of the cheese's yellow behind
+-- it (some 7 a second from one gun, 40 in the air at the most: there are 55 burgers a second, and
+-- a ribbon each would be every ribbon the game follows).
+local RIBBONS = 8
+local RIBBON_WIDE = 3 -- studs, at the most
+local farOf: { [BasePart]: any } = {} -- a pooled burger's ribbon, made the first time it flies with one
 local MEET = 45 -- studs out by which a burger thrown from the muzzle is on the line from the eyes
 local SPIN_LOW, SPIN_HIGH = 5, 11 -- radians a second it tumbles
 local MARK = 2.6 -- × a round's hole: what a burger leaves on a wall
@@ -250,6 +257,7 @@ local function shut()
 	table.clear(air)
 	table.clear(byId)
 	table.clear(thrown)
+	table.clear(farOf)
 	oldest = 0
 	local s = fx
 	fx = nil
@@ -308,6 +316,7 @@ local function step()
 				byId[b.id] = nil
 			end
 			if not b.taken then
+				Trails.rest(b.far) -- (its ribbon stays where it flew and fades there)
 				table.insert(s.free, b.part)
 				n += 1
 				movedParts[n] = b.part
@@ -382,6 +391,7 @@ local function onFire(shooter: any, first: any, from: any, muzzle: any, list: an
 			end
 			byId[oldest] = nil
 			was.done, was.taken = true, true
+			Trails.rest(was.far)
 			part = was.part
 			count.Dropped += 1
 		else
@@ -413,7 +423,18 @@ local function onFire(shooter: any, first: any, from: any, muzzle: any, list: an
 			p = if typeof(h.p) == "Instance" then h.p else nil,
 			done = false,
 			taken = false,
+			far = nil :: any,
 		}
+		if Trails.On and b.id % RIBBONS == 0 then
+			local far = farOf[part]
+			if not far then
+				far = Trails.behind(part, C.Cheese, RIBBON_WIDE)
+				farOf[part] = far
+			end
+			part.CFrame = CFrame.new(start) -- (still parked till the step moves it: its ribbon starts here)
+			Trails.wake(far)
+			b.far = far
+		end
 		table.insert(air, b)
 		byId[b.id] = b
 		count.Drawn += 1

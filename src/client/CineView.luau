@@ -96,6 +96,7 @@ CineView.KeyRow = { 1, "foot", "V / T", "D-pad up", "1st / 3rd person" }
 
 local live = false -- this frame is drawn from the far lens
 local drawn: CFrame? = nil -- the far lens for this frame, till it's been put in
+local lensAt: Vector3? = nil -- where the far lens is, while the picture is drawn from it
 local saved: CFrame? = nil -- the game's own camera, while the far lens is in it for the draw
 local savedIn: Camera? = nil
 local held = DIST -- studs out the lens is now
@@ -127,6 +128,14 @@ end
 -- Is this frame drawn from the far lens?
 function CineView.live(): boolean
 	return live
+end
+
+-- Where the picture is looked at from: the far lens while it's on (whichever of the two is in
+-- the camera at this moment), `cam`'s own place otherwise. For what's sized by how far it is
+-- from the eye (client/Trails: a shot's line is a few pixels wide from wherever it's seen).
+function CineView.eye(cam: Camera): Vector3
+	local at = lensAt
+	return if live and at then at else cam.CFrame.Position
 end
 
 -- Where a world point is on the screen, as Camera:WorldToViewportPoint says it (x and y in px,
@@ -349,6 +358,7 @@ function CineView.step(cam: Camera, character: Model, head: BasePart?, dt: numbe
 	end
 	local lens = rot + (at + Vector3.new(0, lift, 0))
 	drawn = lens
+	lensAt = lens.Position
 	-- What you aim by.
 	local id = player:GetAttribute("Equipped")
 	local gun = if typeof(id) == "string" then Config.Guns[id] else nil
@@ -406,6 +416,7 @@ function CineView.stop()
 	end
 	live = false
 	drawn = nil
+	lensAt = nil
 	swapOut()
 	if bound then
 		bound = false

@@ -35,6 +35,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local Bolt = require(ReplicatedStorage.Shared.BrawlBolt)
 local Gun = require(script.Parent.Parent.Parent.Gun)
+local Trails = require(script.Parent.Parent.Parent.Trails) -- (GUN_TRAILS: the line a bolt leaves in the air)
 
 local BrawlBolt = {}
 
@@ -562,6 +563,8 @@ end
 
 -- The server's word ------------------------------------------------------------------------------
 
+local TRAIL_LIFE = 0.5 -- seconds the line a bolt's trunk took hangs (client/Trails' GUN_TRAILS)
+
 local function onBolt(shooter: any, seed: any, from: any, look: any, muzzle: any, cuts: any, stood: any)
 	if
 		type(seed) ~= "number"
@@ -587,6 +590,7 @@ local function onBolt(shooter: any, seed: any, from: any, look: any, muzzle: any
 	local limbs: { any } = {}
 	local out: { [number]: number } = {}
 	local ends, forks = 0, 0
+	local trunkEnd: Vector3? = nil
 	for i, br in list do
 		local pts: { Vector3 } = br.points
 		if #pts < 2 then
@@ -605,6 +609,7 @@ local function onBolt(shooter: any, seed: any, from: any, look: any, muzzle: any
 			end
 		else
 			pts[1] = start -- (the trunk is tested from your eyes and seen from the gun)
+			trunkEnd = trunkEnd or pts[#pts]
 		end
 		out[i] = gone
 		table.insert(limbs, { pts = pts, gone = gone })
@@ -613,6 +618,11 @@ local function onBolt(shooter: any, seed: any, from: any, look: any, muzzle: any
 			ends += 1
 			burst(s, "Spark", pts[#pts], 10)
 		end
+	end
+	if trunkEnd then
+		-- (client/Trails' GUN_TRAILS: the way its trunk went, a straight line of its green that
+		-- hangs after the flash. Short-lived: it fires eight times a second.)
+		Trails.shot(start, trunkEnd, C.Glow, TRAIL_LIFE)
 	end
 	local hold = workspace:GetAttribute("BrawlBoltHold")
 	local eye = workspace:GetAttribute("BrawlBoltEye")
