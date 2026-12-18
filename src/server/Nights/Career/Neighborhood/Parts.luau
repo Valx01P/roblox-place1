@@ -283,6 +283,17 @@ function Parts.store(path: string, parent: Instance, cf: CFrame, height: number?
 	return m
 end
 
+-- THE SWITCH (2026-12-18, the owner: "also i see a fridge in some home positioned very oddly",
+-- then "yeah man, all these fridge positions are cooked in all the houses"). The stocked fridge's
+-- doors are on its own -X side, not its -Z, so every kitchen stood it a quarter turn off: its
+-- doors along the wall, its blank side to the room. `FIT_TURN` is the turn (about Y, radians)
+-- that brings a stocked model's own front round to -Z, the front every piece is placed by.
+-- false: every model is set down as it was stocked, as before.
+local FIT_FACES_FRONT = true
+local FIT_TURN: { [string]: number } = {
+	Fridge = -math.pi / 2,
+}
+
 -- A heist model from ServerStorage.CreatorStore.Career (`name`: Safe, SecurityCamera, Sofa...),
 -- stripped and anchored, scaled uniformly to fit inside `box` (x wide, y tall, z deep) and set
 -- down with its base centre on `cf` (front = -Z). Nil without the template: callers then build
@@ -305,14 +316,20 @@ function Parts.fit(name: string, parent: Instance, cf: CFrame, box: Vector3): Mo
 		m:Destroy()
 		return nil
 	end
+	-- A model whose own front is not its -Z is turned to face the piece's front; for a quarter
+	-- turn its wide and deep sides trade places, so it is measured against the box turned too.
+	local turn = if FIT_FACES_FRONT then FIT_TURN[name] else nil
+	local room = if turn then Vector3.new(box.Z, box.Y, box.X) else box
 	local _, size = m:GetBoundingBox()
-	local k = math.min(box.X / math.max(size.X, 0.05), box.Y / math.max(size.Y, 0.05), box.Z / math.max(size.Z, 0.05))
+	local k =
+		math.min(room.X / math.max(size.X, 0.05), room.Y / math.max(size.Y, 0.05), room.Z / math.max(size.Z, 0.05))
 	if k > 0 and math.abs(k - 1) > 0.01 then
 		m:ScaleTo(m:GetScale() * k)
 	end
 	local bb, s2 = m:GetBoundingBox()
 	local base = m:GetPivot():ToObjectSpace(bb * CFrame.new(0, -s2.Y / 2, 0))
-	m:PivotTo(cf * CFrame.new(-base.Position))
+	local set = if turn then cf * CFrame.Angles(0, turn, 0) else cf
+	m:PivotTo(set * CFrame.new(-base.Position))
 	m.Parent = parent
 	return m
 end
