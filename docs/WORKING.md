@@ -328,6 +328,11 @@ Limits on content:
 - An original game: no recreation of an existing game's units, names or art, and generic goods
   and vehicles with no real brands. That goes for the title too: the game is **Thief Crew
   Simulator** (2026-12-15), not "Thief Simulator", which other games already carry.
+  Another creator's free model can carry a real maker's name in three places: a mesh of
+  lettering (remove it), a texture (cover it with a plain part welded to what it sits on,
+  inside the wheel's own `Parts` if it must turn with a wheel) and a `SurfaceGui`. Look at
+  each new vehicle close up, front, back, hubcaps and wheel, before it goes in: the crew
+  car's badges were found late (2026-12-18).
 - No regulated content (alcohol, tobacco, drugs, gambling): `docs/CAREER.md`, 2026-12-12.
 - Other creators' free models are used with thanks and never listed as ours.
 

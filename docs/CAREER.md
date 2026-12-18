@@ -9193,3 +9193,27 @@ switch.
     wall cupboards hung askew after a blast; the mansion's chandelier is small for its
     dining room. Still to do: shop floors, the police lobby, the gas station, the mansion's
     vault tables, base camp and the truck lobby, doors and windows, loot.
+- **2026-12-18. The crew car carries no maker's name.** Not an owner's request: the standing
+  limit ("generic goods and vehicles with no real brands", `docs/WORKING.md`). The crew
+  car's template (`CreatorStore.Cars.FamilyCar`, another creator's free model) was lettered
+  with a real maker's name on the grille and the tailgate, the model's name on the tailgate
+  too, and the maker's emblem on the hood ornament, both rear pillars, the four hubcaps and
+  the horn pad. All of it is off or covered, in the template itself (no code, no switch:
+  the old file is `backup/creatorstore/CreatorStore.before-car-badges-20261218-0129.rbxm`):
+  - The lettering and the emblems' faces were one mesh that held nothing else: removed.
+  - What is baked into a texture or shares a mesh with the grille is covered by a plain
+    piece: `CentreCap` on each hubcap (welded to the tyre, in the wheel's own `Parts`),
+    `HornBar` on the horn pad, `PillarBlank` x2, `HoodBlank` x2. Nine small parts, none
+    solid, none see-through. `FamilyCar` 110 to 118 descendants.
+  - Seen by the lead in a muted window: the nine pieces on the job's car, each with one
+    weld, `CanCollide`, `CanTouch` and `CanQuery` off; the lettering mesh gone; the car
+    driven 180 studs and back by the real W and S keys, every cap at the same place on its
+    tyre on the server and on the client while the wheels turned; console clean but for the
+    known asset line. The agent's before and after pictures show the grille, tailgate,
+    hubcap, horn pad, pillar and hood.
+  - Seen by the agent (the lead looked at two of the eight sheets, the police cruiser and
+    the muscle car): no maker's name or badge on the sedan, SUV, minivan, both pickups, the
+    muscle car, the police cruiser or the SWAT SUV.
+  - Left as it is, the owner's to say: the plate reads "MAINE" with that state's plate
+    design (a place, not a brand). Not tried: the car wrecked or burnt with the covers on;
+    more than one player.
