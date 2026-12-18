@@ -8887,3 +8887,32 @@ switch.
     a small white dot (the beam's middle, end-on) sits on the crosshair in your own view;
     each clone's beam hurts as much as yours, so a rival inside all three takes three times
     the rate.
+- **2026-12-17. In a town brawl the wheel zooms out to 60 studs (`BRAWL_ZOOM_FAR`).** The
+  owner: "also make it so we can zoom out more, it would be nice to have a greater field of
+  view for air battles". The furthest the wheel (a trackpad's two fingers, a pinch) took the
+  view was 14 studs; in a brawl it is now 60, on your feet, on a broom or a carpet, with a
+  pack on, and behind a car (which had 32). V still snaps to third person at 8; the rest is
+  the wheel's. The switch, the number (`BRAWL_ZOOM_MAX`) and `ZOOM_FAR_ANYWHERE` (off: a
+  brawl only; on, a heist, base camp and the lobby too) are in `src/client/Avatar.luau`. The
+  helicopter keeps its own range, to 90.
+  - Seen by the lead on the real wheel, a tester alone in a brawl: the range read 0.5 to 14
+    on a job and 0.5 to 60 in the brawl; ten notches out from first person put the camera 60
+    studs behind, the whole street and the shop in the picture and the player small in the
+    middle; console clean.
+  - Not tried (the owner: "hurry up and finish, no need to test it thoroughly"): on a broom,
+    a carpet or a pack, behind a car, a shot fired from that far out (the aim's code is
+    untouched: from your head at whatever is under the crosshair), leaving a brawl with the
+    view far out, a pad, a touch screen. Near a house the camera's own collision pulls it
+    back in: seen once, 10.7 studs with a wall behind.
+- **2026-12-17. In a town brawl the controls stand over the brawl's board
+  (`KEYS_OVER_BOARD`).** The owner: "also put the control guide above the town brawl modal".
+  The list of controls is first in the top left corner and the TOWN BRAWL board under it,
+  where it was the board first. `src/client/UI/KeyList.luau` places both: the board follows
+  the list's height (it changes with what you are doing), goes back to its corner whenever
+  the list is not shown, and where the two do not fit one under the other the board keeps
+  its corner and the list stands beside it, as before. Off, the board first again.
+  - Seen by the lead, a tester alone in a brawl, a 1529 by 719 view: the list at 64 to 255
+    px down, the board at 263 to 494, the pouch's counts from 522; in the picture the list
+    over the board with a gap between. On a job the list is where it was.
+  - Not tried: more fighters' rows on a short screen (the beside rule), on a broom (the
+    list's rows change), a cutscene, a pad.

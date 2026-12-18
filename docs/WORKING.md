@@ -83,6 +83,12 @@ Screen and sound:
   players wont miss the tab to dodge roll". The list is one table, `KeyList.KEYS` in
   `src/client/UI/KeyList.luau`: a new key, or one that moves, gets its row there in the same
   change. Nothing else on screen lists controls (not the lobby, not the NIGHT SHIFT card).
+  In a town brawl the list stands over the brawl's board (2026-12-17: "put the control guide
+  above the town brawl modal"); KeyList moves the board under itself, `KEYS_OVER_BOARD`.
+- In a town brawl the wheel zooms out to 60 studs, 14 everywhere else (2026-12-17: "make it
+  so we can zoom out more ... a greater field of view for air battles"). `BRAWL_ZOOM_FAR`,
+  `BRAWL_ZOOM_MAX` and `ZOOM_FAR_ANYWHERE` in `src/client/Avatar.luau`; whatever reopens the
+  camera's range there asks `zoomMax()`.
 - What is in hand says one line, just over the hotbar (2026-12-17): "it should appear just
   above the main inventory ui, and the instruction text should always be one line". An
   item's `Hint` is written to fit that line at full size: about 65 letters at the most, keys
