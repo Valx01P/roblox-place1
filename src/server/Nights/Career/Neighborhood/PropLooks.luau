@@ -34,16 +34,132 @@
 -- colour (an armchair's fabric), the look tints the mesh through its SurfaceAppearance when the
 -- template has one (`tint`), and is the template's own colour when it has none.
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Looks = require(ReplicatedStorage.Shared.CareerLooks)
 local Parts = require(script.Parent.Parts)
+
+local M = Parts.M
+local C = Parts.C
+local part, deco = Parts.part, Parts.deco
 
 type Spots = { loot: { CFrame }, big: { CFrame }, safe: Model?, speaker: BasePart? }
 type Builder = (parent: Instance, cf: CFrame, rng: Random, o: { [string]: any }) -> Spots
 type Look = (old: Builder, parent: Instance, cf: CFrame, rng: Random, o: { [string]: any }) -> Spots
 
 local PropLooks = {}
+
+local SMOOTH = M.SmoothPlastic
+local STEEL = Color3.fromRGB(150, 152, 154)
+
+local function at(cf: CFrame, x: number, y: number, z: number): CFrame
+	return cf * CFrame.new(x, y, z)
+end
+
+local function spots(): Spots
+	return { loot = {}, big = {} }
+end
+
+local function dark(c: Color3, k: number): Color3
+	return c:Lerp(Color3.new(), k)
+end
+
+-- Parts of a build, as FurnitureDetail's: `solid` collides and casts a shadow, `slim` collides and
+-- casts none, `trim` is a detail (Parts.deco). Centre (x, y, z) in the piece's frame.
+local function solid(
+	m: Instance,
+	cf: CFrame,
+	x: number,
+	y: number,
+	z: number,
+	sx: number,
+	sy: number,
+	sz: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): Part
+	return part(m, Vector3.new(sx, sy, sz), cf * CFrame.new(x, y, z), color, material, { Name = name })
+end
+
+local function slim(
+	m: Instance,
+	cf: CFrame,
+	x: number,
+	y: number,
+	z: number,
+	sx: number,
+	sy: number,
+	sz: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): Part
+	local p = part(m, Vector3.new(sx, sy, sz), cf * CFrame.new(x, y, z), color, material, { Name = name })
+	p.CastShadow = false
+	return p
+end
+
+local function trim(
+	m: Instance,
+	cf: CFrame,
+	x: number,
+	y: number,
+	z: number,
+	sx: number,
+	sy: number,
+	sz: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): Part
+	return deco(m, Vector3.new(sx, sy, sz), cf * CFrame.new(x, y, z), color, material, { Name = name })
+end
+
+-- A cylinder `len` long and `d` across, centred on `cf`, its axis along the piece's "x", "y" or
+-- "z": a detail (Parts.deco).
+local function rod(
+	m: Instance,
+	cf: CFrame,
+	d: number,
+	len: number,
+	axis: string,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): Part
+	local turn = if axis == "y"
+		then CFrame.Angles(0, 0, math.rad(90))
+		elseif axis == "z" then CFrame.Angles(0, math.rad(90), 0)
+		else CFrame.identity
+	local p = deco(m, Vector3.new(len, d, d), cf * turn, color, material, { Name = name })
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- A wedge that's a detail: `len` along the piece's x (its high end at +x if `rise` > 0, else at
+-- -x), `tall` high at that end, `thick` through (the piece's z).
+local function ramp(
+	m: Instance,
+	cf: CFrame,
+	len: number,
+	tall: number,
+	thick: number,
+	rise: number,
+	color: Color3,
+	material: Enum.Material,
+	name: string
+): WedgePart
+	return Parts.wedge(
+		m,
+		Vector3.new(thick, tall, len),
+		cf * CFrame.Angles(0, math.rad(if rise > 0 then 90 else -90), 0),
+		color,
+		material,
+		{ Name = name, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }
+	)
+end
 
 -- The templates --------------------------------------------------------------------------------------------
 
@@ -68,7 +184,327 @@ local function has(...: string): boolean
 end
 PropLooks.has = has
 
+-- (The generator's tool leaves its own tag on what it makes, and a tag Demolish doesn't know
+-- stops a piece ever moving: a clone carries none.)
+local function untag(x: Instance)
+	for _, tag in CollectionService:GetTags(x) do
+		CollectionService:RemoveTag(x, tag)
+	end
+end
+
+-- The mesh stretched `kx` times across, `kz` times deep and `ky` times high, about the piece's
+-- base centre. (Called on a clone still where its template stands: on the origin, the piece's
+-- frame the world's. The mesh's own axes may be turned in it, so each is matched to the side it
+-- lies along.)
+local function stretch(mesh: MeshPart, kx: number, kz: number, ky: number?)
+	local r = mesh.CFrame
+	local up = ky or 1
+	local function k(axis: Vector3): number
+		local ax, ay, az = math.abs(axis.X), math.abs(axis.Y), math.abs(axis.Z)
+		if ax >= ay and ax >= az then
+			return kx
+		elseif az >= ay then
+			return kz
+		end
+		return up
+	end
+	mesh.Size = Vector3.new(mesh.Size.X * k(r.XVector), mesh.Size.Y * k(r.YVector), mesh.Size.Z * k(r.ZVector))
+	mesh.CFrame = r.Rotation + Vector3.new(r.Position.X * kx, r.Position.Y * up, r.Position.Z * kz)
+end
+
+-- The template `id` stood in `p` as the Model `name`, its base centre on `cf`, its front -Z:
+-- anchored, stripped of whatever could run, of its tags and of the generator's notes (its
+-- triangle count and its tops stay). `kx`, `kz`: stretched that many times across and deep (a
+-- bench made to a length). Nil without the template.
+local function stand(id: string, name: string, p: Instance, cf: CFrame, kx: number?, kz: number?): Model?
+	local tpl = templateOf(id)
+	if not tpl then
+		return nil
+	end
+	local m = tpl:Clone()
+	m.Name = name
+	Parts.strip(m)
+	untag(m)
+	for k in m:GetAttributes() do
+		if k ~= "Triangles" and not string.match(k, "^Top%d+$") then
+			m:SetAttribute(k, nil)
+		end
+	end
+	local mesh: MeshPart? = nil
+	for _, d in m:GetDescendants() do
+		untag(d)
+		if d:IsA("MeshPart") and not mesh then
+			mesh = d
+		end
+	end
+	if not mesh then
+		m:Destroy()
+		return nil
+	end
+	if (kx and kx ~= 1) or (kz and kz ~= 1) then
+		stretch(mesh, kx or 1, kz or 1)
+	end
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CFrame = cf * d.CFrame -- (a template stands on the origin: its parts' places are the piece's own)
+		end
+	end
+	mesh.PivotOffset = mesh.CFrame:ToObjectSpace(cf) -- (the piece's pivot stays its base centre)
+	m.PrimaryPart = mesh
+	m:SetAttribute("PropLook", id)
+	m.Parent = p
+	return m
+end
+
+-- A template's mesh set into the Model `m` as one of its parts (clutter on a shelf, a row of
+-- books, a unit of a counter: it goes where the piece goes), its base centre on `cf`. `k`:
+-- stretched that many times across (X), high (Y) and deep (Z). `body`: it collides and casts a
+-- shadow (a cabinet); otherwise a detail, as Parts.deco's.
+local function item(id: string, m: Model, cf: CFrame, k: Vector3?, body: boolean?): MeshPart?
+	local tpl, from = templateOf(id)
+	if not tpl or not from then
+		return nil
+	end
+	local mesh = from:Clone()
+	Parts.strip(mesh)
+	untag(mesh)
+	mesh.Name = id
+	if k then
+		stretch(mesh, k.X, k.Z, k.Y)
+	end
+	mesh.Anchored = true
+	if not body then
+		mesh.CanCollide = false
+		mesh.CanQuery = false
+		mesh.CanTouch = false
+		mesh.CastShadow = false
+	end
+	mesh.CFrame = cf * mesh.CFrame
+	mesh.Parent = m
+	local n = tpl:GetAttribute("Triangles")
+	if typeof(n) == "number" then
+		local was = m:GetAttribute("Triangles")
+		m:SetAttribute("Triangles", (if typeof(was) == "number" then was else 0) + n)
+	end
+	return mesh
+end
+
+-- How high the piece stands at its `i`th loot spot (the template's measured TopN), else `default`.
+local function top(m: Model, i: number, default: number): number
+	local v = m:GetAttribute("Top" .. i)
+	return if typeof(v) == "number" then v else default
+end
+
 local NEW: { [string]: Look } = {}
+
+-- The basement, the garage, the laundry ----------------------------------------------------------------------
+
+-- A gas water heater: the tank on its feet, the flue and the two pipes out of its top, the gas
+-- valve and its dial low on the front.
+function NEW.heater(old, p, cf, rng, o)
+	if not stand("WaterHeater", "Heater", p, cf) then
+		return old(p, cf, rng, o)
+	end
+	return spots()
+end
+
+-- A washer (a porthole door) and a dryer (a console along its back), each its own piece.
+function NEW.washer(old, p, cf, rng, o)
+	if not has("Washer", "Dryer") then
+		return old(p, cf, rng, o)
+	end
+	local w = stand("Washer", "Washer", p, at(cf, -1.6, 0, 0)) :: Model
+	stand("Dryer", "Dryer", p, at(cf, 1.6, 0, 0))
+	local s = spots()
+	table.insert(s.loot, at(cf, -1.6, top(w, 1, 3.2), 0))
+	return s
+end
+
+-- Two taped cardboard boxes, the smaller askew on the bigger. (The old build's four draws: its
+-- two colours, the top box's shift and its turn. The shift now says which way round the stack is.)
+function NEW.boxes(old, p, cf, rng, o)
+	if not has("Boxes") then
+		return old(p, cf, rng, o)
+	end
+	Parts.jitter(rng, C.Cardboard, 0.15)
+	local dx = rng:NextNumber(-0.3, 0.3)
+	rng:NextNumber(-0.25, 0.25)
+	Parts.jitter(rng, C.Cardboard, 0.15)
+	local m = stand("Boxes", "Boxes", p, if dx < 0 then cf * CFrame.Angles(0, math.pi, 0) else cf) :: Model
+	local s = spots()
+	table.insert(s.loot, at(cf, 0, top(m, 1, 3.2), 0))
+	return s
+end
+
+-- Boltless garage shelving: four angle-iron posts on plastic feet, a board deck in a steel frame
+-- at each level (the three the old rack had, where the loot goes, and one across the top), a
+-- cross brace on the back, and on the shelves what a basement keeps: paint cans, a bucket and a
+-- rag, a storage tote. Loot spots as they were; the clutter stands clear of them.
+function NEW.shelfrack(_old, p, cf, _rng, o)
+	local w = o.w or 6
+	local m = Parts.model("ShelfRack", p)
+	m:SetAttribute("PropLook", "build")
+	local steel = Color3.fromRGB(70, 76, 84)
+	local board = Color3.fromRGB(184, 160, 122)
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			slim(m, cf, sx * (w / 2 - 0.11), 3.5, sz * 0.98, 0.22, 7, 0.04, steel, M.Metal, "Post")
+			trim(m, cf, sx * (w / 2 - 0.02), 3.5, sz * 0.89, 0.04, 7, 0.22, steel, M.Metal, "Post")
+			trim(m, cf, sx * (w / 2 - 0.11), 0.03, sz * 0.89, 0.27, 0.06, 0.27, C.Black, SMOOTH, "Foot")
+		end
+	end
+	for i, y in { 0.4, 2.7, 5.0, 6.98 } do
+		local deck = solid(m, cf, 0, y - 0.05, 0, w - 0.3, 0.1, 1.84, board, M.Wood, "Deck")
+		deck.CastShadow = i < 4
+		if i == 2 then
+			m.PrimaryPart = deck
+		end
+		for _, z in { -0.935, 0.935 } do
+			slim(m, cf, 0, y - 0.13, z, w - 0.1, 0.26, 0.05, steel, M.Metal, "Beam")
+		end
+		for _, x in { -(w / 2 - 0.07), w / 2 - 0.07 } do
+			trim(m, cf, x, y - 0.13, 0, 0.05, 0.26, 1.82, steel, M.Metal, "Beam")
+		end
+	end
+	for _, s in { -1, 1 } do
+		local a = at(cf, -s * (w / 2 - 0.25), 2.8, 1.0).Position
+		local b = at(cf, s * (w / 2 - 0.25), 4.8, 1.0).Position
+		local brace = Parts.beam(m, a, b, 0.03, 0.12, steel, M.Metal, { Name = "Brace" })
+		brace.CanCollide = false
+		brace.CanQuery = false
+		brace.CanTouch = false
+		brace.CastShadow = false
+	end
+	-- (the loot's places: the middle shelf's left, the upper shelf's right, the bottom's middle)
+	local r = Parts.own(cf)
+	local side = if r:NextInteger(1, 2) == 1 then 1 else -1
+	item(
+		"PaintCans",
+		m,
+		at(cf, w / 4 + r:NextNumber(-0.2, 0.3), 2.7, 0.15) * CFrame.Angles(0, r:NextNumber(-0.4, 0.4), 0)
+	)
+	item("Bucket", m, at(cf, -w / 4 + r:NextNumber(-0.3, 0.2), 5.0, 0.1) * CFrame.Angles(0, r:NextNumber(-1, 1), 0))
+	item("StorageTote", m, at(cf, side * (w / 2 - 1.15), 0.4, 0.05))
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 4, 2.7, 0))
+	table.insert(s.loot, at(cf, w / 4, 5.0, 0))
+	table.insert(s.big, at(cf, 0, 0.4, 0))
+	return s
+end
+
+-- The pegboard on the wall over a workbench (its own piece: it stays up when the bench goes): a
+-- framed board hung with a spirit level, a hand saw, a claw hammer, screwdrivers in a rail, two
+-- spanners, a try square, a coil of cord on its hook and a roll of tape. `w` wide, as the bench.
+local function pegboard(p: Instance, cf: CFrame, w: number)
+	local b = Parts.model("Pegboard", p)
+	b:SetAttribute("PropLook", "build")
+	local k = w / 8
+	local wood = Color3.fromRGB(150, 128, 96)
+	local frame = dark(wood, 0.35)
+	local z = 1.085 -- (what hangs on the board, just proud of its face)
+	b.PrimaryPart = trim(b, cf, 0, 5, 1.2, w, 3, 0.15, wood, M.Wood, "Board")
+	for _, y in { 3.56, 6.44 } do
+		trim(b, cf, 0, y, 1.1, w, 0.12, 0.06, frame, M.Wood, "Frame")
+	end
+	for _, x in { -(w / 2 - 0.06), w / 2 - 0.06 } do
+		trim(b, cf, x, 5, 1.1, 0.12, 2.76, 0.06, frame, M.Wood, "Frame")
+	end
+	-- a spirit level: its body, the three vials, the end caps
+	local lx = -2 * k
+	trim(b, cf, lx, 5.9, z, 2.4, 0.26, 0.08, C.Yellow, SMOOTH, "Level")
+	for _, x in { -0.85, 0, 0.85 } do
+		trim(b, cf, lx + x, 5.9, z - 0.02, 0.3, 0.13, 0.06, Color3.fromRGB(150, 196, 120), M.Glass, "Vial")
+	end
+	for _, x in { -1.22, 1.22 } do
+		trim(b, cf, lx + x, 5.9, z, 0.06, 0.28, 0.1, C.Black, SMOOTH, "Level")
+	end
+	-- a hand saw: the blade (a strip and the taper over it), the handle and its grip hole
+	local sx = 0.9 * k
+	trim(b, cf, sx, 4.72, z + 0.02, 1.9, 0.2, 0.03, STEEL, M.Metal, "Saw")
+	ramp(b, at(cf, sx, 4.97, z + 0.02), 1.9, 0.3, 0.03, 1, STEEL, M.Metal, "Saw")
+	trim(b, cf, sx + 1.2, 4.9, z, 0.5, 0.66, 0.1, C.Wood, M.Wood, "SawHandle")
+	trim(b, cf, sx + 1.24, 4.9, z - 0.01, 0.2, 0.34, 0.1, wood, M.Wood, "SawGrip")
+	-- a claw hammer, head up
+	local hx = -3.3 * k
+	rod(b, at(cf, hx, 4.5, z), 0.12, 1.3, "y", C.PaleWood, M.Wood, "Hammer")
+	rod(b, at(cf, hx, 4.08, z), 0.17, 0.5, "y", Color3.fromRGB(52, 54, 60), SMOOTH, "Hammer")
+	trim(b, cf, hx + 0.04, 5.2, z, 0.56, 0.2, 0.16, Color3.fromRGB(96, 98, 104), M.Metal, "Hammer")
+	-- three screwdrivers hung in a rail
+	trim(b, cf, -2.1 * k, 4.78, z + 0.01, 1.3, 0.07, 0.12, STEEL, M.Metal, "Rail")
+	for i, col in { Color3.fromRGB(170, 52, 44), Color3.fromRGB(206, 164, 52), Color3.fromRGB(52, 92, 150) } do
+		local x = -2.1 * k + (i - 2) * 0.42
+		rod(b, at(cf, x, 5.06, z - 0.02), 0.17, 0.5, "y", col, SMOOTH, "Screwdriver")
+		rod(b, at(cf, x, 4.44, z - 0.02), 0.05, 0.74, "y", STEEL, M.Metal, "Screwdriver")
+	end
+	-- two spanners: the bar, the open jaw up, the ring down
+	for i, x in { -1.05 * k, -0.6 * k } do
+		local len = if i == 1 then 1.2 else 0.95
+		trim(b, cf, x, 4.55, z + 0.02, 0.1, len, 0.04, STEEL, M.Metal, "Spanner")
+		rod(b, at(cf, x, 4.55 + len / 2, z + 0.02), 0.26, 0.04, "z", STEEL, M.Metal, "Spanner")
+		rod(b, at(cf, x, 4.55 - len / 2, z + 0.02), 0.22, 0.04, "z", STEEL, M.Metal, "Spanner")
+	end
+	-- a try square over the saw
+	trim(b, cf, 0.75 * k, 6.05, z + 0.02, 1.0, 0.12, 0.03, STEEL, M.Metal, "Square")
+	trim(b, cf, 0.75 * k - 0.5, 5.82, z, 0.14, 0.58, 0.09, C.Wood, M.Wood, "Square")
+	-- a coil of cord on its hook, and a roll of tape
+	local cx = w / 4 + 1.1
+	rod(b, at(cf, cx, 5.4, z), 1.0, 0.12, "z", Color3.fromRGB(196, 110, 50), SMOOTH, "Cord")
+	rod(b, at(cf, cx, 5.4, z - 0.03), 0.84, 0.1, "z", Color3.fromRGB(170, 92, 40), SMOOTH, "Cord")
+	rod(b, at(cf, cx, 5.4, z - 0.035), 0.5, 0.1, "z", wood, M.Wood, "CordEye")
+	trim(b, cf, cx, 5.86, z - 0.02, 0.08, 0.2, 0.14, STEEL, M.Metal, "Hook")
+	rod(b, at(cf, 2.0 * k, 6.05, z), 0.46, 0.14, "z", Color3.fromRGB(176, 176, 170), SMOOTH, "Tape")
+	rod(b, at(cf, 2.0 * k, 6.05, z - 0.01), 0.24, 0.14, "z", wood, M.Wood, "TapeEye")
+end
+
+-- A garage workbench: a butcher-block top on a painted steel frame, two drawers under it, a
+-- steel shelf near the floor, a cast vise bolted on one end; made to the old bench's length.
+-- (The vise stands where the old bench's left spot was: that spot is a little nearer the middle.)
+function NEW.workbench(old, p, cf, rng, o)
+	if not has("Workbench") then
+		return old(p, cf, rng, o)
+	end
+	local w = o.w or 8
+	Parts.jitter(rng, C.PaleWood, 0.2)
+	local m = stand("Workbench", "Workbench", p, cf, w / 8) :: Model
+	pegboard(p, cf, w)
+	local s = spots()
+	table.insert(s.loot, at(cf, -w / 5, top(m, 1, 3.2), -0.1))
+	table.insert(s.loot, at(cf, 0, top(m, 2, 3.2), -0.1))
+	table.insert(s.loot, at(cf, w / 3, top(m, 3, 3.2), -0.1))
+	table.insert(s.big, at(cf, 0, top(m, 4, 0.9), -0.1))
+	return s
+end
+
+-- A pool table: the body on its turned legs, the felt in its rails and cushions, six pockets;
+-- a cue and three balls left on the felt.
+function NEW.pooltable(old, p, cf, rng, o)
+	if not has("PoolTable") then
+		return old(p, cf, rng, o)
+	end
+	Parts.jitter(rng, C.DarkWood, 0.15)
+	local m = stand("PoolTable", "PoolTable", p, cf) :: Model
+	local felt = top(m, 2, 2.85)
+	local cue = at(cf, 1.2, felt + 0.05, 0.55) * CFrame.Angles(0, math.rad(16), 0)
+	rod(m, cue * CFrame.new(-0.9, 0, 0), 0.07, 2.6, "x", C.PaleWood, M.Wood, "Cue")
+	rod(m, cue * CFrame.new(1.2, 0.01, 0), 0.1, 1.6, "x", Color3.fromRGB(52, 36, 28), M.Wood, "Cue")
+	rod(m, cue * CFrame.new(-2.23, 0, 0), 0.07, 0.06, "x", Color3.fromRGB(86, 130, 170), SMOOTH, "Cue")
+	for _, b in
+		{
+			{ 2.2, -0.5, Color3.fromRGB(226, 224, 214) },
+			{ 1.3, -0.95, Color3.fromRGB(170, 44, 40) },
+			{ 2.6, -0.1, Color3.fromRGB(206, 170, 60) },
+		}
+	do
+		deco(m, Vector3.new(0.3, 0.3, 0.3), at(cf, b[1], felt + 0.15, b[2]), b[3], SMOOTH, {
+			Name = "Ball",
+			Shape = Enum.PartType.Ball,
+		})
+	end
+	local s = spots()
+	table.insert(s.loot, at(cf, -2.4, top(m, 1, 2.85), 0))
+	return s
+end
 
 -- Install ------------------------------------------------------------------------------------------------------
 
