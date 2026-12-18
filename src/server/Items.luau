@@ -20,6 +20,7 @@ local PhysicsService = game:GetService("PhysicsService")
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -504,8 +505,9 @@ end
 -- Using what you hold ------------------------------------------------------------------------
 
 -- The nearest other player in front of `from` within range (and not hiding), that a blow of
--- `player`'s would land on (server/Harm: with friendly fire off, nobody).
-local function victimInFront(player: Player, from: BasePart, look: Vector3, range: number): Player?
+-- `player`'s would land on (server/Harm: with friendly fire off, nobody; `how` "bat": the bat's
+-- blow, which Harm's BASE_BATS lets land on a crew mate at base camp).
+local function victimInFront(player: Player, from: BasePart, look: Vector3, range: number, how: string?): Player?
 	if Game and Game.Brawl and Game.Brawl.on() then
 		return nil -- (a town brawl: a blow on a rival is Career/Brawl's to count, Brawl.melee below)
 	end
@@ -515,7 +517,7 @@ local function victimInFront(player: Player, from: BasePart, look: Vector3, rang
 			other ~= player
 			and canAct(other)
 			and other:GetAttribute("Status") == player:GetAttribute("Status")
-			and not Harm.spares(player, other)
+			and not Harm.spares(player, other, how)
 		then
 			local r = root(other)
 			if r then
@@ -697,6 +699,33 @@ end
 
 -- `look` is flat (who's in front of you); `aim` the camera's own, pitch and all (what you aimed at:
 -- a pane above your head).
+-- The bat across another player (one the gate let it land on: victimInFront): flat on their back
+-- for Config.BatRagdollTime, no health off. True if it laid them flat.
+local function batPlayer(player: Player, victim: Player, r: BasePart, look: Vector3): boolean
+	local vr = root(victim)
+	if not vr then
+		return false
+	end
+	local push = Vector3.new(vr.Position.X - r.Position.X, 0, vr.Position.Z - r.Position.Z)
+	push = if push.Magnitude > 0.1 then push.Unit else look
+	if
+		not Items.ragdoll(
+			victim,
+			push * Config.BatForce + Vector3.new(0, 26, 0),
+			Config.BatRagdollTime,
+			player.DisplayName,
+			"Bat"
+		)
+	then
+		return false
+	end
+	Net.Event:FireAllClients("BonkFx", vr.Position, player.DisplayName, victim.DisplayName)
+	if Game and Game.Noise and player:GetAttribute("Status") == "Alive" then
+		Game.Noise.emit(vr.Position, Config.Noise.Slap, "Bonk", player)
+	end
+	return true
+end
+
 local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 	local myRoot = root(player)
 	if not myRoot then
@@ -722,7 +751,7 @@ local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 		local function reaches(model: Instance?, part: BasePart?): boolean
 			return model ~= nil and part ~= nil and Items.clearReach(player, eye, model, part.Position)
 		end
-		local victim = victimInFront(player, r, look, Config.BatRange)
+		local victim = victimInFront(player, r, look, Config.BatRange, "bat")
 		if victim and not reaches(victim.Character, root(victim)) then
 			victim = nil -- (through a wall: no)
 		end
@@ -818,23 +847,7 @@ local function swingBat(player: Player, look: Vector3, aim: Vector3?)
 		if not victim then
 			return
 		end
-		local vr = root(victim) :: BasePart
-		local push = Vector3.new(vr.Position.X - r.Position.X, 0, vr.Position.Z - r.Position.Z)
-		push = if push.Magnitude > 0.1 then push.Unit else look
-		if
-			Items.ragdoll(
-				victim,
-				push * Config.BatForce + Vector3.new(0, 26, 0),
-				Config.BatRagdollTime,
-				player.DisplayName,
-				"Bat"
-			)
-		then
-			Net.Event:FireAllClients("BonkFx", vr.Position, player.DisplayName, victim.DisplayName)
-			if Game and Game.Noise and player:GetAttribute("Status") == "Alive" then
-				Game.Noise.emit(vr.Position, Config.Noise.Slap, "Bonk", player)
-			end
-		end
+		batPlayer(player, victim, r, look)
 	end)
 end
 
@@ -1006,10 +1019,27 @@ end
 -- stands: how far, the punches on them that still count, on their feet or not. `put`: empty hands
 -- now (as the square's own key again). `punch`: that person takes a punch from `player` wherever
 -- they're facing (Bystanders.punch itself: no reach, no aim), and the line says what it did.
+-- `batme`: a crew mate's bat laid across you where you stand (a test place has one player: the
+-- gate's asked as `night career harm "mate on"` has it asked, your own blow as a mate's), and
+-- the line says whether it was spared or laid you flat.
 function Items.debugHands(player: Player, arg: any): string
 	local what = if typeof(arg) == "string" then string.lower(arg) else ""
 	if what == "put" then
 		Items.equip(player, HANDS)
+	elseif what == "batme" then
+		local r = root(player)
+		if not RunService:IsStudio() or not r then
+			return "batme: Studio only, and with a body"
+		elseif Game and Game.Brawl and Game.Brawl.on() then
+			-- (victimInFront's own first line: nobody is laid flat by a bat while a brawl is on.)
+			return "batme: spared · a town brawl: the bat is a weapon there, off a rival's health"
+		elseif Harm.spares(player, player, "bat") then
+			return "batme: spared · a mate's bat is nothing to you here"
+		end
+		local flat = batPlayer(player, player, r, r.CFrame.LookVector)
+		return if flat
+			then string.format("batme: it landed · flat for %.1fs", Config.BatRagdollTime)
+			else "batme: the gate let it land, but you weren't laid flat (in a seat, mid roll, down, or just got up)"
 	end
 	local held = Items.equipped(player)
 	local line = string.format(

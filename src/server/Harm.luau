@@ -9,6 +9,8 @@
 --   • On a job, at base camp and in the lobby (NO_FRIENDLY_FIRE): nothing of one player's lands
 --     on another. What's theirs lands on themself as it always did: your own grenade at your
 --     feet, the crash you rode into, the car you were driving when it went up.
+--   • But the bat, at base camp (BASE_BATS): a crew mate's bat lays you flat there, as it used
+--     to. Nothing else of theirs does, and nowhere else.
 --   • Whose a blast is: whoever the game already names for it (`by`: who threw it, who shot the
 --     pump or the car, who was driving the car or flying the helicopter that went up). With
 --     nobody named (the police's own, a runaway with no driver) nothing here applies.
@@ -20,7 +22,8 @@
 --     grenade, rocket, bomb or strike going off beside you, a pump or a car you blew. A fall
 --     and a crash are nobody's attack, and take what they took.
 --   Harm.spares(by, victim, how?) -> boolean   true: `by`'s doing is nothing to `victim`, do
---                                              nothing to them. `how` "ram": a vehicle (RAMS_TOO).
+--                                              nothing to them. `how` "ram": a vehicle (RAMS_TOO);
+--                                              "bat": the bat's blow (BASE_BATS).
 --   Harm.fighting(p) -> boolean                is `p` a fighter in a town brawl right now
 --   Harm.debug(d)                              night career harm [state | mate on | mate off]
 
@@ -54,6 +57,14 @@ local RAMS_TOO = true
 -- did. `false`: your own blast catches you in a brawl exactly as it did, by Shared.Brawl.Blast's
 -- table, and at none you fall (a death for you, nobody's kill).
 local BRAWL_SPARES_OWN = true
+-- 2026-12-18, the owner: "in base camp they can smack each other like they used to with their
+-- bats to knock each other out, only in the heists and brawl mode cant they do that". At base
+-- camp (Career's phase "Base": not the lobby, not a job, not a town brawl) a crew mate's bat
+-- lays you flat for Config.BatRagdollTime, as it did before NO_FRIENDLY_FIRE; it takes no health
+-- (a bat on a friend never did). Only the bat: a punch, a round, the axe, a blast and a vehicle
+-- are still nothing to a mate there. `false`: the bat does nothing to a mate at base camp
+-- either, as it has since 2026-12-16.
+local BASE_BATS = true
 
 local B = CareerShared.Brawl -- (nil with Shared's PVP off: there's never a brawl)
 
@@ -92,6 +103,17 @@ local function lobbyOf(p: Instance): boolean
 	return status == nil or status == "Lobby"
 end
 
+-- The crew is at base camp: Career's own word for where it is (server Career/Session).
+local function atBase(): boolean
+	local gs = ReplicatedStorage:FindFirstChild("GameState")
+	return gs ~= nil and gs:GetAttribute("Mode") == "Career" and gs:GetAttribute("CareerPhase") == "Base"
+end
+
+-- BASE_BATS: a bat's blow between two of the crew standing at base camp lands.
+local function batAtBase(how: string?, own: boolean, brawl: boolean, byLobby: boolean, lobby: boolean): boolean
+	return BASE_BATS and how == "bat" and not own and not brawl and not byLobby and not lobby and atBase()
+end
+
 -- Is `p` a fighter in a town brawl right now? (Vehicles/FreeCar: a wreck's rider there is thrown
 -- by the brawl's own switch, Shared.Vehicles.Wreck.NoKillBrawl.)
 function Harm.fighting(p: any): boolean
@@ -103,7 +125,11 @@ function Harm.spares(by: any, victim: any, how: string?): boolean
 		return false -- (nobody's doing, or not a player's, or not a player it would land on)
 	end
 	local own = by == victim and not asMate[by]
-	return decide(own, fighting(by) or fighting(victim), lobbyOf(victim), how)
+	local brawl = fighting(by) or fighting(victim)
+	if batAtBase(how, own, brawl, lobbyOf(by), lobbyOf(victim)) then
+		return false
+	end
+	return decide(own, brawl, lobbyOf(victim), how)
 end
 
 -- Studio --------------------------------------------------------------------------------------------
@@ -127,12 +153,17 @@ function Harm.debug(d: { [string]: any })
 			LobbyToo = LOBBY_TOO,
 			RamsToo = RAMS_TOO,
 			BrawlSparesOwn = BRAWL_SPARES_OWN,
+			BaseBats = BASE_BATS,
+			AtBase = atBase(),
 			Status = p:GetAttribute("Status"),
 			InBrawl = brawl,
 			-- (What the gate answers right now, where this player stands. "Spared": nothing lands.)
 			MineOnMe = if Harm.spares(p, p) then "spared" else "lands",
 			MatesOnMe = if decide(false, brawl, lobby, nil) then "spared" else "lands",
 			MatesRamOnMe = if decide(false, brawl, lobby, "ram") then "spared" else "lands",
+			MatesBatOnMe = if batAtBase("bat", false, brawl, lobby, lobby) or not decide(false, brawl, lobby, nil)
+				then "lands"
+				else "spared",
 			TestHand = if asMate[p] then "on: my own counts as a mate's" else "off",
 		}
 	end
