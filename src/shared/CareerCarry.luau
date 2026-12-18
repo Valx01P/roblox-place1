@@ -33,8 +33,8 @@
 --     false: as it was till 2026-12-16. The press only asks; the server lets go of it, takes its
 --     physics over and throws it a frame later, and the thrower sees that after the round trip.
 --   • ARC = true: while something is in your hands a faint arc runs from it to where it would
---     first come down if you threw it now, with a ring there (the grenade's arc and ring, client
---     Career/Throw, fainter). The same velocity and gravity as the throw, so it goes where the
+--     first come down if you threw it now, with a ring there if ARC_RING is on (the grenade's
+--     arc and ring, client Career/Throw, fainter). The same velocity and gravity as the throw, so it goes where the
 --     line showed. Only you see it, and it's there the whole time so the throw stays one press.
 --     What you hold is in the way of its own arc (it's held in the middle of the screen, and it
 --     comes down just under where you look), so on your own screen it's part see-through while
@@ -43,10 +43,26 @@
 
 local Carry = {}
 
+-- The owner, 2026-12-18: "also the item throwing indicator, like the trail, it cant really reach
+-- high, so if i wanted to throw a rock into a second story window i cant, update, also you dont
+-- need the circle target at the end of it, the line itself is fine for when you have an item and
+-- want to throw it".
+--   • HIGH_THROW = true: aimed up, the lob is heaved up harder (High below): the more you look
+--     up, the more of its pace upward, so a rock's line tops out about 21 studs over your hands
+--     (the eaves of a two-storey house) where it topped out under 6. Only its upward pace grows,
+--     so it comes down about 27 studs off at the most (15 before) and a throw aimed level or
+--     down is the lob exactly as it was. The line, the thrower's machine and the server all take
+--     it from Carry.velocity, so it goes where the line shows.
+--     false: the lob as it was till 2026-12-18.
+--   • ARC_RING = false: the line for what's in your hands ends without the ring. (A grenade's
+--     own aim keeps its ring: client Career/Throw.)
+--     true: the ring where it would first come down, as it was till 2026-12-18.
 Carry.CLICK_DROPS = true
 Carry.LOB = true
 Carry.SMOOTH = true
 Carry.ARC = true
+Carry.HIGH_THROW = true
+Carry.ARC_RING = false
 
 -- The throw as it was till 2026-12-15 (LOB off): along your look with a touch of lift.
 Carry.Flat = {
@@ -72,6 +88,15 @@ Carry.Lob = {
 	Roll = 0.25, -- of its spin
 }
 
+-- HIGH_THROW: how much harder a lob goes up when it's aimed up.
+Carry.High = {
+	From = 5, -- degrees your look is over level where it starts to count
+	Full = 35, -- and where it counts in full (a second-storey window from the yard)
+	-- × its upward pace at Full, by what it is. A rock and small loot reach a second storey's
+	-- windows; a heavy thing is still a heavy thing.
+	Up = { Rock = 1.9, S = 1.9, M = 1.6, L = 1.3, Prop = 1.6 },
+}
+
 -- CLICK_DROPS: a thing put down (let go where it's held, not thrown) never moves faster than
 -- this till it lies still. Let go on a slope it slid back under its holder's feet and was shot
 -- out from under them: measured on the truck's ramp, 2026-12-15, 125 studs/s and 70 studs off.
@@ -85,9 +110,16 @@ Carry.Set = {
 function Carry.lob(kind: string, look: Vector3, own: Vector3): Vector3
 	local L = Carry.Lob
 	local flat = Vector3.new(look.X, 0, look.Z)
-	local up = math.clamp(math.atan2(look.Y, flat.Magnitude) + math.rad(L.Loft), math.rad(L.Low), math.rad(L.High))
+	local pitch = math.atan2(look.Y, flat.Magnitude)
+	local up = math.clamp(pitch + math.rad(L.Loft), math.rad(L.Low), math.rad(L.High))
 	local ahead = if flat.Magnitude > 1e-3 then flat.Unit else Vector3.zero
-	local dir = ahead * math.cos(up) + Vector3.yAxis * math.sin(up)
+	local rise = math.sin(up)
+	if Carry.HIGH_THROW and rise > 0 then
+		local H = Carry.High
+		local k = math.clamp((math.deg(pitch) - H.From) / (H.Full - H.From), 0, 1)
+		rise *= 1 + ((H.Up[kind] or H.Up.Prop) - 1) * k
+	end
+	local dir = ahead * math.cos(up) + Vector3.yAxis * rise
 	return dir * (L.Speed[kind] or L.Speed.Prop) + own * L.Own
 end
 

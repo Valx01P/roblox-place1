@@ -19,8 +19,9 @@
 --     landing, a pane in its way, the truck's box, by the server's own numbers), so it leaves
 --     the hand at once and flies in one path. The server watches it and can take it back ("took").
 --     2026-12-16 (Shared.CareerCarry's ARC): while something's in your hands a faint arc runs
---     from it to where it'd first come down, thrown now, with a ring there (arc: the grenade's
---     line and ring, Career/Throw's). It's there the whole time, so the throw stays one press.
+--     from it to where it'd first come down, thrown now (arc: the grenade's line, Career/
+--     Throw's; its ring too with Feel.ARC_RING, off since 2026-12-18). It's there the whole
+--     time, so the throw stays one press.
 --     What you hold is part see-through on your own screen meanwhile (see), or it hides its arc.
 --   • "climb" from the server: a short lift over a broken window's sill to the other side.
 --   • The bag prompts ("CareerBagPrompt": the trunk's "Load bag", the truck's "Unload bag") read
@@ -838,6 +839,9 @@ local function arc()
 	local cost = arcCost
 	local t0 = if cost then os.clock() else 0
 	local at, normal = trace(h, cam.CFrame.LookVector, root.AssemblyLinearVelocity)
+	if not Feel.ARC_RING then
+		at, normal = nil, nil -- (the line alone: Shared.CareerCarry, where the owner's words are)
+	end
 	if mod.line(arcPath, at, normal, Feel.Arc.Faint) == true then
 		arcOn = true
 	else
