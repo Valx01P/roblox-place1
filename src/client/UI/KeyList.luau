@@ -9,12 +9,17 @@
 --   • One list, KeyList.KEYS below: what the code binds today, a row a key. EVERY NEW KEY GOES IN
 --     THAT TABLE (and a key that moves is changed there): it is the only place the controls are
 --     written for players.
---   • Where: the screen's top left, straight under the minimap (client Career/Map), under a town
---     brawl's board and the minimap in a brawl, under the lobby's status line in the lobby (which
---     has no minimap). With nothing in the corner it sits where the minimap would. If it would
---     reach down into what stands bottom left (the pouch's counts, the hearts), it stands beside
---     the corner's panels instead, level with their top. Placed four times a second from those
---     panels' own places: it is never over them.
+--   • Where: the screen's top left, straight under the minimap (client Career/Map), under the
+--     lobby's status line in the lobby (which has no minimap). With nothing in the corner it sits
+--     where the minimap would. If it would reach down into what stands bottom left (the pouch's
+--     counts, the hearts), it stands beside the corner's panels instead, level with their top.
+--     Placed four times a second from those panels' own places: it is never over them.
+--   • In a town brawl (KEYS_OVER_BOARD; 2026-12-17, the owner: "also put the control guide above
+--     the town brawl modal"): the list first, and the brawl's board (client Career/Brawl's panel)
+--     under it. The board is moved from here, each time the list is placed and whenever the
+--     list's own size changes, and put back in its corner whenever the list isn't shown (a
+--     cutscene, a phone). If the two don't fit over the foot one under the other, the board
+--     keeps its corner and the list stands beside it, as it always did on a short screen.
 --   • What: small quiet text in two columns: the key in a warm colour, what it does in grey.
 --     Getting about on the left, your hands on the right. Behind it a faint dark shade you see
 --     the world through (SHADE): without one the small letters were lost over lit ground (a
@@ -186,7 +191,12 @@ local DOES_COLOR = Color3.fromRGB(206, 199, 188)
 local SHADE = 0.5 -- the shade behind the list: how see-through (1: none at all, the letters alone)
 -- The corner's panels the list keeps under (or beside): the minimap, the big map's chip on a
 -- touch screen, a brawl's board, the lobby's status line.
-local STACK = { { "CareerMap", "Mini" }, { "CareerMap", "MapChip" }, { "CareerBrawl", "Board" }, { "Lobby", "Lines" } }
+local BOARD = { "CareerBrawl", "Board" }
+local STACK = { { "CareerMap", "Mini" }, { "CareerMap", "MapChip" }, BOARD, { "Lobby", "Lines" } }
+-- THE SWITCH (2026-12-17, the owner: "also put the control guide above the town brawl modal").
+-- In a town brawl the list stands first in the corner and the brawl's board under it. `false`:
+-- the board in the corner and the list under it, as it was.
+local KEYS_OVER_BOARD = true
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
@@ -331,21 +341,49 @@ function KeyList.init()
 		end
 	end
 
+	-- One of the corner's panels, if it's showing.
+	local function showing(path: { string }): GuiObject?
+		local screen = playerGui:FindFirstChild(path[1])
+		local panel = screen and screen:FindFirstChild(path[2])
+		if
+			screen
+			and screen:IsA("ScreenGui")
+			and screen.Enabled
+			and panel
+			and panel:IsA("GuiObject")
+			and panel.Visible
+			and panel.AbsoluteSize.Y > 0
+		then
+			return panel
+		end
+		return nil
+	end
+
+	-- A brawl's board (KEYS_OVER_BOARD): where it stands by itself, as client Career/Brawl built
+	-- it, read the first time it's seen (nothing else moves it); and back there.
+	local boardHome: UDim2? = nil
+	local boardMoved: GuiObject? = nil
+	local function boardBack()
+		local board = boardMoved
+		boardMoved = nil
+		if board and board.Parent and boardHome then
+			board.Position = boardHome
+		end
+	end
+
 	-- Under the corner's panels; beside them if that would reach the foot of the screen.
 	local function place(view: Vector2)
 		local inset = GuiService:GetGuiInset()
+		local board = if KEYS_OVER_BOARD then showing(BOARD) else nil
+		if board and not boardHome then
+			boardHome = board.Position
+		end
 		local bottom, right = AT.Y - GAP, AT.X - BESIDE
 		for _, path in STACK do
-			local screen = playerGui:FindFirstChild(path[1])
-			local panel = screen and screen:FindFirstChild(path[2])
+			local panel = showing(path)
 			if
-				screen
-				and screen:IsA("ScreenGui")
-				and screen.Enabled
-				and panel
-				and panel:IsA("GuiObject")
-				and panel.Visible
-				and panel.AbsoluteSize.Y > 0
+				panel
+				and panel ~= board
 				-- (Not one that stands across the screen: the minimap in the bottom right corner,
 				-- Config.MiniMapCorner. The list keeps under what's in its own corner.)
 				and panel.AbsolutePosition.X + inset.X < view.X / 2
@@ -361,12 +399,36 @@ function KeyList.init()
 		if bag and bag:IsA("ScreenGui") and bag.Enabled and counts and counts:IsA("GuiObject") and counts.Visible then
 			foot = math.min(foot, counts.AbsolutePosition.Y + inset.Y - GAP)
 		end
+		local home = boardHome
+		if board and home then
+			-- The list, then the board under it; or, the two too tall for that, the board in its
+			-- corner and the list beside it.
+			local under = bottom + GAP + holder.AbsoluteSize.Y + GAP
+			if under + board.AbsoluteSize.Y <= foot then
+				holder.Position = UDim2.fromOffset(AT.X, bottom + GAP)
+				boardMoved = board
+				board.Position = UDim2.new(home.X.Scale, home.X.Offset, 0, under)
+			else
+				boardBack()
+				right = math.max(right, home.X.Offset + board.AbsoluteSize.X)
+				holder.Position = UDim2.fromOffset(right + BESIDE, AT.Y)
+			end
+			return
+		end
+		boardBack() -- (no board, or the switch is off)
 		if bottom + GAP + holder.AbsoluteSize.Y <= foot then
 			holder.Position = UDim2.fromOffset(AT.X, bottom + GAP)
 		else
 			holder.Position = UDim2.fromOffset(right + BESIDE, AT.Y)
 		end
 	end
+	-- (The list just grew or shrank, on a broom, off it: the board follows in the same frame.)
+	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local cam = workspace.CurrentCamera
+		if cam and holder.Visible and boardMoved then
+			place(cam.ViewportSize)
+		end
+	end)
 
 	local t = 0
 	RunService.Heartbeat:Connect(function(dt: number)
@@ -386,6 +448,7 @@ function KeyList.init()
 			and not player:GetAttribute("AtComputer")
 		if not on or not cam then
 			holder.Visible = false
+			boardBack()
 			return
 		end
 		local view = cam.ViewportSize

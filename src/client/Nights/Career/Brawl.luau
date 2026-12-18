@@ -3,6 +3,8 @@
 -- keeps the score). A small panel in the top left corner, under Roblox's own buttons (the right
 -- edge has the cash and the bag), for as long as a brawl runs (GameState CareerBrawl, CareerPhase
 -- "Heist"), and nothing else: no line when someone falls, no banner.
+-- (Where it stands while the list of controls is on the screen is client UI/KeyList's doing: the
+-- list first and this panel under it, KEYS_OVER_BOARD there. Nothing here moves it.)
 --   • A row a fighter, the best first (most kills, then fewest deaths): the name, kills, deaths.
 --     The leader's row carries a gold bar at its edge and a gold name (nobody leads at nil all);
 --     your own row is the lighter one.
