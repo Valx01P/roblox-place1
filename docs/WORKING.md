@@ -34,6 +34,9 @@ Last reviewed: 2026-12-17.
 - **Publishing is the owner's click.** They asked for the game to be published for a test with
   friends (2026-12-15), but the Studio bridge cannot publish. The lead gets `master` ready and
   says so; the owner opens Place1, connects Rojo and uses File, Publish to Roblox.
+  If Studio says "Fix issues in N assets" at a publish, the asset's id is found by building
+  the place as text (`rojo build -o build/x.rbxlx`) and searching it; a Creator Store model's
+  is cleared in a Studio Edit window and the file saved with `rbxm_export.py` (2026-12-17).
 - **The owner plays as a regular player, on a record that is theirs (2026-12-16).** "set it
   up so i have the default starting player configs, and none of the unlocks ... save whatever
   i buy ... i dont want my progress overwritten". `Config.TestUnlock`, `Config.TestCoins` and

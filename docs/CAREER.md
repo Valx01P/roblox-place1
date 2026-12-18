@@ -8916,3 +8916,15 @@ switch.
     over the board with a gap between. On a job the list is where it was.
   - Not tried: more fighters' rows on a short screen (the beside rule), on a broom (the
     list's rows change), a cutscene, a pad.
+- **2026-12-17. The SWAT SUV no longer names a picture Roblox took down.** Publishing, the
+  owner got Studio's "Fix issues in 1 asset" notice: an image, issue "Violation". It was the
+  body texture of the Creator Store's SWAT SUV (`ServerStorage.CreatorStore.Career.SwatSUV`,
+  one MeshPart's `TextureID`), not a picture of ours; the console had said for days that it
+  failed to load, so the truck is drawn as it has been, in the part's own grey. The
+  `TextureID` is cleared and `assets/CreatorStore.rbxm` saved again from Studio
+  (`tools/studio/rbxm_export.py`). Nothing was uploaded in its place: a picture Roblox has
+  refused is not put back under another name.
+  - Seen by the lead: the place built as text before and after differs in that one texture
+    (now empty) and the last digit of one rotation number; 4,419 instances both times.
+  - Not tried: the truck looked at in a playtest after the change; the publish itself (the
+    owner's click). A new paint job for the truck, if wanted, is a picture of our own.
