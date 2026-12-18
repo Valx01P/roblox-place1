@@ -8928,3 +8928,16 @@ switch.
     (now empty) and the last digit of one rotation number; 4,419 instances both times.
   - Not tried: the truck looked at in a playtest after the change; the publish itself (the
     owner's click). A new paint job for the truck, if wanted, is a picture of our own.
+- **2026-12-17. A picture for Drop boxes; five perk pictures wait on the upload.** The
+  owner: "also the spring heels, camera sense, lock smith, two wheels, and drop boxes perks
+  have no images in the computer". Four of those pictures have been in `assets/icons/` since
+  2026-12-16 (`CareerJump`, `CareerSpotter`, `CareerLocksmith`, `CareerRider`); the fifth is
+  new, `CareerDropBoxes.png`: a dark steel box with a yellow band and an open hatch on a
+  concrete slab, as the game's own, made the same way (an image model on a GPU rented for
+  nine minutes, about 10 cents, the backdrop taken down to near black, 512x512). **Still not
+  in the game:** the store shows a picture only once it is an Image on Roblox and its id is
+  in `Config.IconImages` (keys `CareerJump`, `CareerSpotter`, `CareerLocksmith`,
+  `CareerRider`, `CareerDropBoxes`). Studio's bridge still lists no approved upload folder
+  (`upload_directories = []`), so nothing was uploaded: either the owner approves
+  `assets/icons` in Studio's permissions and the lead uploads the five, or the owner uploads
+  them and gives the five ids.
