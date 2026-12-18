@@ -1117,6 +1117,7 @@ return {
 	-- (Shared.CareerBrawlGuns' CHARGE_BY_BUTTON: the plasma bomb's charge is held by the button. Its
 	-- client's word that the button came up is "Drive" { career = Request, up = true }.)
 	ChargeByButton = BrawlGunsShared.ChargeByButton,
+	ChargeGrace = BrawlGunsShared.ChargeGrace, -- (its CHARGE_UP_GRACE)
 	chargeSilence = BrawlGunsShared.chargeSilence,
 	Pop = {
 		Keys = { Enum.KeyCode.R, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2 },

@@ -89,6 +89,15 @@ local GIANT_SUSTAINED = true
 -- weapons: Shared.CareerBrawlWeird takes it from here. `false`: as it was, lost Lose seconds
 -- after the last click.
 local CHARGE_BY_BUTTON = true
+-- 2026-12-18, the owner, with CHARGE_BY_BUTTON in: "the cluster plasma bomb is still buggy when
+-- loading, like i'll be loading it middair for an attack and then it will stop". Seen in a test
+-- window that day: every flight key left a charge alone, and a button that came up for a tenth of
+-- a second lost it (a finger's flutter on a trackpad is that), as did the light key beside D
+-- (UI/Hotbar's lightKey now waits for the button). The grace: the client says the button is up
+-- only once it has stayed up this many seconds; down again sooner and the charge goes on as if
+-- it had never come up (UI/Hotbar.upFor; client Career/BrawlGuns and BrawlWeird ask it). For
+-- both charge weapons. 0: said the moment it comes up, as it was.
+local CHARGE_UP_GRACE = 0.35
 
 -- 2026-12-17, the owner: "i feel like all the weapons we made for the brawl mode should also have
 -- much longer range", and then: "stupid long range, like whole map range". Every one of them
@@ -980,6 +989,7 @@ return {
 	-- long a charging row's charge stands with no click (its Silence with the switch, its Lose
 	-- without: the plasma bomb's row, Shared.CareerBrawlWeird's, asks the same).
 	ChargeByButton = CHARGE_BY_BUTTON,
+	ChargeGrace = if CHARGE_BY_BUTTON then CHARGE_UP_GRACE else 0, -- (CHARGE_UP_GRACE: seconds up before it counts)
 	chargeSilence = function(row: any): number
 		return if CHARGE_BY_BUTTON then (row.Silence or row.Lose) else row.Lose
 	end,

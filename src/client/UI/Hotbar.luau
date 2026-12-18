@@ -177,6 +177,14 @@ local predictedAt = 0
 local lightMemory = false
 local lastUse = 0
 local triggerHeld = false -- the mouse button / R2 / the Use button down: a weapon keeps going
+-- (When it last came up: Hotbar.upFor, a charge weapon's grace. Up since before anything.)
+local upAt = -math.huge
+local function setHeld(down: boolean)
+	if triggerHeld and not down then
+		upAt = os.clock()
+	end
+	triggerHeld = down
+end
 local queuedAt: number? = nil -- a tap that came a moment early: when its turn comes
 local VIEW_KEY = Enum.KeyCode.T -- (first person <-> third, whatever's in hand)
 local LIGHT_KEY = Enum.KeyCode.F -- (the light's, whatever's in hand)
@@ -481,6 +489,13 @@ function Hotbar.lightKey()
 		end
 		return
 	end
+	-- (A charge held on the button, Shared.CareerBrawlGuns' CHARGE_BY_BUTTON: the light key is
+	-- beside D, and taking the flashlight out would lose the charge. Seen 2026-12-18. The key does
+	-- nothing till the button's up.)
+	local inHand = Config.Guns[Hotbar.equipped()]
+	if triggerHeld and inHand and (inHand.Charge or inHand.ChargeUp) then
+		return
+	end
 	lightMemory = true
 	Hotbar.equip("Flashlight")
 	if (player:GetAttribute("Battery") or 0) <= 0 then
@@ -741,6 +756,13 @@ end
 -- Career/Oxygen's fireballs, to keep going under the touch button too.)
 function Hotbar.isHeld(): boolean
 	return triggerHeld
+end
+
+-- How long the use button has been up, in seconds (0 while it's down). For a weapon that charges
+-- on a held button (Shared.CareerBrawlGuns' CHARGE_UP_GRACE): a button that came up for a moment
+-- and went down again hasn't let go of anything.
+function Hotbar.upFor(): number
+	return if triggerHeld then 0 else os.clock() - upAt
 end
 
 -- VIEW_KEY: first person <-> third, as V does.
@@ -1193,10 +1215,10 @@ local function bind()
 	-- Gamepad trigger + an on-screen button for touch.
 	ContextActionService:BindAction("GigglesUse", function(_, state)
 		if state == Enum.UserInputState.Begin then
-			triggerHeld = true
+			setHeld(true)
 			Hotbar.use()
 		elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
-			triggerHeld = false
+			setHeld(false)
 		end
 		return Enum.ContextActionResult.Sink
 	end, true, Enum.KeyCode.ButtonR2)
@@ -1209,18 +1231,19 @@ local function bind()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			triggerHeld = true
+			setHeld(true)
 			attempt("click")
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			triggerHeld = false
+			setHeld(false)
 		end
 	end)
 	-- (The window's lost focus: the release never comes, and nothing should go on firing.)
 	UserInputService.WindowFocusReleased:Connect(function()
-		triggerHeld, queuedAt = false, nil
+		setHeld(false)
+		queuedAt = nil
 	end)
 	-- Held down, a weapon keeps going by itself at its own pace (Config.holdGap: full auto at the
 	-- gun's Cooldown, the pistol, the bat and the axe slower), and a tap that came a moment early
@@ -1233,7 +1256,8 @@ local function bind()
 		local item = Hotbar.equipped()
 		local gap = Config.holdGap(item)
 		if not gap then
-			triggerHeld, queuedAt = false, nil
+			setHeld(false)
+			queuedAt = nil
 			return
 		elseif deps.Controls.isCursorFree() or deps.Controls.isMenuOpen() then
 			queuedAt = nil -- (a panel's up)
@@ -1390,10 +1414,10 @@ function Hotbar.init(dependencies)
 		elseif a == "r" then
 			reloadKey()
 		elseif type(a) == "string" and string.sub(a, 1, 4) == "hold" then
-			triggerHeld = true
+			setHeld(true)
 			attempt("click")
 			task.delay(tonumber(string.sub(a, 5)) or 2, function()
-				triggerHeld = false
+				setHeld(false)
 			end)
 		elseif tonumber(a) then
 			local n = math.floor(tonumber(a) :: number)

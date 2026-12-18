@@ -2329,11 +2329,14 @@ local function giantBarDraw(s: any, now: number): boolean
 	local share = 0
 	local color = C.Giant
 	if row and k and not k.outAt then
-		-- (Shared's CHARGE_BY_BUTTON: the button holds the charge, so the server's told the moment
-		-- it comes up, once a charge. The clicks themselves may come unevenly: a hitch loses nothing.)
+		-- (Shared's CHARGE_BY_BUTTON: the button holds the charge, so the server's told when it
+		-- comes up, once a charge: once it has stayed up ChargeGrace seconds, Shared's
+		-- CHARGE_UP_GRACE. The clicks themselves may come unevenly: a hitch loses nothing.)
 		if BG.ChargeByButton and giantUpTold ~= k.since then
 			local hotbar = ctx and ctx.Hotbar
-			if not (hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true) then
+			local held = hotbar ~= nil and typeof(hotbar.isHeld) == "function" and hotbar.isHeld() == true
+			local grace = hotbar ~= nil and typeof(hotbar.upFor) == "function" and hotbar.upFor() < BG.ChargeGrace
+			if not (held or grace) then
 				giantUpTold = k.since
 				Net.Request:FireServer("Drive", { career = "BrawlGiant", up = true })
 			end

@@ -1601,9 +1601,16 @@ local function meterStep(s: any, now: number): boolean
 	local full, color = 0, C.PlasmaCore
 	local keep = false
 	if c then
-		-- (Shared's CHARGE_BY_BUTTON: the button holds the charge, so the server's told the moment
-		-- it comes up, once a charge. The clicks themselves may come unevenly: a hitch loses nothing.)
-		if W.ChargeByButton and not c.upTold and hotbar and not hotbar.isHeld() then
+		-- (Shared's CHARGE_BY_BUTTON: the button holds the charge, so the server's told when it
+		-- comes up, once a charge: once it has stayed up ChargeGrace seconds, Shared's
+		-- CHARGE_UP_GRACE. The clicks themselves may come unevenly: a hitch loses nothing.)
+		if
+			W.ChargeByButton
+			and not c.upTold
+			and hotbar
+			and not hotbar.isHeld()
+			and (typeof(hotbar.upFor) ~= "function" or hotbar.upFor() >= W.ChargeGrace)
+		then
 			c.upTold = true
 			Net.Request:FireServer("Drive", { career = W.Request, up = true })
 		end
