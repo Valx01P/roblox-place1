@@ -1,5 +1,5 @@
 {
-	"_about": "Prompts for tools/studio/loot_gen.py (docs/LOOT-MODELS.md). size: [x wide, y tall, z deep] in studs, the box the model is fitted into (front -Z). tris: the generator's maxTriangles. The generator itself is given a cube as big as the longest side (it squashes things asked to fill a flat box); gen: [x, y, z] overrides that. Optional: turn ([rx, ry, rz] degrees: how to turn what the generator made so it sits right, front to -Z; without it the tool lays it whichever way fills the box best), material, reflectance, collision (Box by default; Hull for odd shapes). style is added to every prompt. Generic objects only: no brands, logos or real products. Not here, because the generator does them badly and they are built from parts in Career/LootLooks instead: Phone, Tablet, Smartwatch, Earbuds, TV, Monitor, Painting, FineArt, OldPortrait, Mirror, Safe, the four bank cards, GiftCards, BurnerPhone, BoxedPhone, Silverware, CoinJar (glass comes out opaque white: two rolls), SilverTeaSet (three rolls, none a whole set on a tray). Dress is not here either: the generator refused its prompt (moderation), so the prompt was dropped, not reworded, and the dress is built from parts. Projector has a template that no pack lists: the owner asked for the old projector to stay.",
+	"_about": "Prompts for tools/studio/loot_gen.py (docs/LOOT-MODELS.md). size: [x wide, y tall, z deep] in studs, the box the model is fitted into (front -Z). tris: the generator's maxTriangles. The generator itself is given a cube as big as the longest side (it squashes things asked to fill a flat box); gen: [x, y, z] overrides that. Optional: turn ([rx, ry, rz] degrees: how to turn what the generator made so it sits right, front to -Z; without it the tool lays it whichever way fills the box best), material, reflectance, collision (Box by default; Hull for odd shapes). style is added to every prompt. Generic objects only: no brands, logos or real products. Not here, because the generator does them badly and they are built from parts in Career/LootLooks instead: Phone, Tablet, Smartwatch, Earbuds, TV, Monitor, Painting, FineArt, OldPortrait, Mirror, Safe, the four bank cards, GiftCards, BurnerPhone, BoxedPhone, Silverware, CoinJar (glass comes out opaque white: two rolls), SilverTeaSet (three rolls, none a whole set on a tray). Dress is not here either: the generator refused its prompt (moderation), so the prompt was dropped, not reworded, and the dress is built from parts. Projector has a template that no pack lists: the owner asked for the old projector to stay. tint: true gives the mesh a SurfaceAppearance of its own texture, so a pack's `tints` can colour it (Bracelet: its gold came out pale). Pearls and Earrings keep their prompt and their template, but Career/LootLooks/Jewels builds them from parts (a build wins over a mesh of the same id): the necklace came out a bare loop of beads and the earrings two plain balls. DesignerJacket was rolled three more times on 2026-12-18 with clearer prompts (a rolled bundle, a hollow red shell, a doll's jacket standing in a box): none was kept, and the prompt here is the one its template was made from.",
 	"style": "Single object for a video game, realistic proportions, clean readable shapes, no text, no letters, no logos, no brand marks.",
 	"kinds": {
 		"Cash": {
@@ -399,13 +399,13 @@
 			"material": "Fabric"
 		},
 		"Basketball": {
-			"prompt": "A basketball: a bright deep-orange pebbled rubber ball with black seam lines.",
+			"prompt": "A classic orange basketball: a pebbled orange rubber sphere with the traditional pattern of thin black seams, one straight seam around its middle, one straight seam crossing it at right angles, and two curved seams bowing outward on opposite sides, plain orange at the top and bottom with no other markings.",
 			"size": [
 				0.8,
 				0.8,
 				0.8
 			],
-			"tris": 1000
+			"tris": 1500
 		},
 		"Extinguisher": {
 			"prompt": "A fire extinguisher: a red steel cylinder with a black hose and nozzle, a silver valve with a lever handle and a small pressure gauge on top, a blank white label.",
@@ -480,13 +480,13 @@
 			"tris": 2000
 		},
 		"MirrorBall": {
-			"prompt": "A disco mirror ball on a short black stand: a sphere covered in a grid of small square mirror tiles with dark gaps between them, each tile a different shade of silver, grey and pale blue.",
+			"prompt": "A disco ball: a sphere built from hundreds of flat square mirror plates in neat horizontal rows, each plate clearly separate with a dark gap around it, the plates varying from white to mid grey to sky blue so the grid shows from far away; a small metal ring cap on top; standing upright on a short round black pedestal directly under it.",
 			"size": [
-				0.7,
-				0.84,
-				0.7
+				0.62,
+				0.76,
+				0.62
 			],
-			"tris": 2000,
+			"tris": 3000,
 			"material": "Metal",
 			"reflectance": 0.15
 		},
@@ -532,13 +532,14 @@
 			"tris": 2000
 		},
 		"Bracelet": {
-			"prompt": "A wide gold bangle bracelet set with a row of small diamonds, resting on a black velvet jewellery cushion.",
+			"prompt": "A wide gold bangle bracelet standing upright on its edge like a hoop: bright metallic yellow gold all over, inside and outside, with one large oval red ruby set in the middle of its outer face and a small diamond on each side of it.",
 			"size": [
-				0.7,
-				0.45,
-				0.5
+				0.52,
+				0.5,
+				0.52
 			],
-			"tris": 2000
+			"tris": 2000,
+			"tint": true
 		},
 		"Earrings": {
 			"prompt": "A pair of large pearl drop earrings with gold hooks, lying side by side on a small dark navy velvet jewellery pad.",
