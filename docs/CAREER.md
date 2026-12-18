@@ -9217,3 +9217,69 @@ switch.
   - Left as it is, the owner's to say: the plate reads "MAINE" with that state's plate
     design (a place, not a brand). Not tried: the car wrecked or burnt with the covers on;
     more than one player.
+- **2026-12-18. Indoors, third pass: the shops' fixtures, the police lobby, the estate's
+  pieces and a few fittings (`NEW_HOUSE_PROPS`).** The owner, as for the first two passes:
+  "the assets need to be more refined, like i dont like generic shapes, that looks bad", and
+  "just go through a complete pass of the entire game and all the indoor parts ... tables,
+  just to make everything feel more quality". Built by the props agent, checked and merged by
+  the lead. Nothing generated this time: every piece is a fine build from parts, one Model
+  each, in `Neighborhood/ShopLooks.luau` and `Neighborhood/LandmarkLooks.luau` (both new).
+  - Shops: the gas station's stocked gondolas, lit coolers, coffee counter, back rack and
+    card stand; the tech shop's display tables, TV bench and pallets; the boutique's clothes
+    rails, knit table, bag wall, shoe wall, curtains and mirror; the jeweller's lit display
+    cases (the lid that breaks is still the shop file's own pane); the counters and the
+    camera desk they share. The goods are plain: no lettering, no marks, nothing regulated.
+  - Police lobby: a panelled front desk in two sections with monitors and a bell, beam
+    seating, a vending machine, a water cooler, cork notice boards, planters; a steel table
+    in the evidence room. Estate: reeded pedestals, steel vault tables, sideboards, cellar
+    racks, a two-tier chandelier over the dining table.
+  - Fittings: the cellar boiler's stack runs into a round flue up the corner; the closed
+    side of a house stair is boarded; the apartments' wall handrail stands on brackets; a
+    kitchen's wall cupboards are each their own piece (a row in one Model came down standing
+    on its first cupboard with the rest hanging off it).
+  - Each kind has its own id in `Looks.OLD_PROPS` (the list is in `docs/WORKING.md`). A shop
+    file draws from the building's dice exactly what its old boxes drew and hands the
+    colours over, so a town's loot and layout are as they were.
+  - Seen by the lead in a muted window (a town with the tech shop): every new kind standing
+    in its building (gondola 157 parts, cooler 170, the front desk's larger section 54, the
+    vending machine 88); the coolers' light strips dull with the room's lights off and lit with them on;
+    after blasts in the gas station, the police lobby, the tech shop and the mansion,
+    `career debris clear` left no furniture piece out of place (7,074 parts compared against
+    a snapshot: what differed was doors and panes, which the morning puts back, and lights
+    that had come on); console clean but for the known asset line. The cooler's glass doors
+    have the properties the old ones had.
+  - Seen by the agent (not repeated by the lead): with every new kind kept old, each
+    building's parts match the build before this pass line for line; aisles stay clear and
+    pieces block where the boxes did; jeweller's cases 14 of 14 lit with the room; a blast
+    moves each piece whole. Cost on one town: 26,715 parts before, 29,454 after (the gas
+    station 536 to 1,555, most of it stock on the shelves); lights and triangles unchanged;
+    the town builds in 2.3 to 2.5 s where it took 2.25 s.
+  - Known: a pedestal's shaft is round and narrower than the box it replaced, so a body
+    pressed against it slides round; a body walked into the waiting seats steps up onto the
+    seat. Not tried: the jeweller's and the boutique by the lead (not in the lead's towns);
+    taking loot out of a new case by hand; a phone; more than one player.
+  - Left plain for now: the mansion storage room's block of boxes, the gas station's ice
+    chest, propane cage and air machine, the tech shop's category boards, the boutique's
+    plinths, steamer and tissue box. Still to do: base camp, the truck lobby and the depot,
+    then loot.
+- **2026-12-18. A blast still tears the walls down round a stocked shelf (`RIGID_COST`).**
+  Not an owner's request: a fault the third pass brought, found by the props agent. A
+  furniture model goes as one rigid piece, and a blast loosens 80 parts at the most, counted
+  part by part: one gondola of 157 parts was the whole blast and the walls round it stood.
+  In `Career/Demolish.luau` a rigid piece now counts as 16 parts at the most (about what the
+  boxes it replaced came to) toward a blast's 80, a cave-in's 70 a pass and the 500 in the
+  air at once. What flies is still every part of it. `RIGID_COST = 0` is the old counting;
+  `night career debris "cost <n>"` tries another for a Studio session.
+  - Seen in a muted window, one blast from the same spot at a gas station gondola, the
+    debris put back between: counted part by part, 156 parts loose, the one gondola and
+    nothing else; at 16, 673 parts loose: three gondolas, a cooler, the counter, eleven wall
+    parts and a roof part. Worst frame in the seven seconds round it: 21 ms on the server,
+    20 ms on the client (18 and 19 ms for the small blast).
+  - A house kitchen, the same way: 80 parts and 77 pieces before, 91 and 95 after. Houses
+    change little: their furniture is mostly one mesh a piece.
+  - The police lobby's second blast: 193 parts loose, worst frame 20 ms. Its first had one
+    frame of 298 ms: the officers in the lobby answered it (the test player was arrested a
+    moment later). Not chased: it did not come back with the building already hit, and the
+    gas station's first blast had no such frame.
+  - Not tried: a live server or a phone with 600 parts coming loose at once; two blasts
+    close enough together to pass the cap in the air.

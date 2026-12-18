@@ -463,13 +463,45 @@ Limits on content:
   box over each tread (`GetPartBoundsInBox`, inset from the tread's edges, 5 studs high).
 - `OLD_PROPS` ids beyond the builders' names: `stairs` (houses and landmarks), `lights`,
   `basement`, `garagedoor`. `night career lights "on H8"` / `"off H8"` switches a building
-  by its registry id (no `House_`).
+  by its registry id (no `House_`); a landmark by its kind: `lights "off GasStation"`.
+  The shops' and landmarks' ids (2026-12-18): `gondola`, `cooler`, `coffee`, `backrack`,
+  `cardstand`, `displaytable`, `tvbench`, `pallet`, `clothesrail`, `knittable`, `bagwall`,
+  `shoewall`, `curtain`, `shopcounter`, `displaycase`, `cctv` (the jeweller's and the
+  mansion's security desk share it), `mirror`, `frontdesk`, `waitseats`, `vending`,
+  `watercooler`, `noticeboard`, `planter`, `pedestal`, `sideboard`, `cellarrack`,
+  `worktable`, `chandelier`, `boilerflue`, `railbrackets`, `stairside`, `wallcupboards`.
+  A town has one of the tech shop, the jeweller's or the boutique, and always the gas
+  station.
+- Rules for a built piece that a blast must move well: things that hang in a row on a wall
+  are one Model each, never one Model a row (Demolish makes only a loose piece's main part
+  solid, so a row comes down on its first unit and the rest hang or sink); a piece longer
+  than 18 studs is not one rigid unit, so build it in sections (the police front desk is
+  two); a rigid piece counts as 16 parts at the most toward a blast's budget
+  (`RIGID_COST` in `Career/Demolish.luau`, 2026-12-18), so a piece of 150 parts no longer
+  uses a whole blast, but keep one piece near 60 parts where the look allows.
+- To compare two builds of a shop, compare the parts outside the new pieces and the spot
+  calls in the diff: the loot stock is redrawn every night, so loot rows never match. The
+  police station and the tech shop stand about 7 degrees off the grid: a straight walk
+  along one of their faces drifts sideways. `Fabric` renders as a dark knit; `Cardboard`
+  reads as cork.
+- The Studio bridge cuts a returned string at about 100,000 bytes: fetch a big dump in
+  chunks, or the cut dump reads as a false difference.
+- `CanQuery = false` does nothing while `CanCollide` is true: a spatial query still returns
+  the part (seen with the cooler's glass doors, old and new alike).
 - Anything hung in a basement that reaches above ground + 0.3 is a piece to Career/Demolish
   and can be blasted loose: give its model a tag of its own if it must stay (the basement's
   fittings carry `CareerBasement`).
-- `night career demolish` takes no words and blasts at once where you stand;
-  `night career debris clear` puts every piece back. A job ends at 7:00 AM game time and the
-  town is rebuilt on another seed: `night career clock 0:30` buys time for a long session.
+- `night career demolish` takes no words and blasts at once where the test player's look
+  first meets something (it says what and how far): to blast the same place twice, read the
+  camera's look on the Client and stand the player that far back from a tall fixture along
+  it. A pane it breaks stays broken, so a second try through the same window finds no wall.
+  `night career debris clear` puts every piece back, but not doors or panes (the morning
+  does those); `night career debris "cost <n>"` sets what a rigid piece counts as for the
+  session (0: part by part). To check a restore, note every part's place and state into
+  `shared` from one Server script and compare from another: lights that came on since read
+  as differences. A blast in the police lobby gets the test player arrested. A job ends at
+  7:00 AM game time and the town is rebuilt on another seed: `night career clock 0:30` buys
+  time for a long session.
 - In a brawl test, `brawl standin` stands a target 14 studs ahead of you and
   `brawl "standin off"` removes them; one that respawns indoors is behind cover. A brawl with
   one player now has three targets of its own (`Config.TestBrawlTargets`):
