@@ -678,8 +678,15 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
   with the experience's id lists the scopes and the folders), and only with the owner's
   go-ahead: an upload is permanent and is moderated.
 - Publishing an asset from Studio's scripts is not available, and Open Cloud calls through the
-  bridge need scopes and an upload folder that only the owner can grant in Studio (Assistant
-  Settings, MCP Permissions).
+  bridge need scopes and an upload folder that only the owner can grant in Studio (Start Page,
+  Background agents, Permissions; older builds: Assistant Settings, MCP Permissions). The
+  owner saying yes in chat does not change that list: read it again before trying.
+- A test window cannot make an Open Cloud call at all (2026-12-18, and 2026-12-15 before
+  it): a local file has no permissions of its own, so the bridge answers "Scope 'asset:read'
+  has not been granted" whatever the experience allows. `get_permissions` with the
+  experience's id does answer from a test window, so the folders and scopes can be read
+  there. An upload has to go through a window that has the published game open, which is the
+  owner's: ask the owner for that one thing by name, or let the owner upload and give the ids.
 - In zsh, quote globs: an unquoted glob that matches nothing stops the whole command.
 - A test window can stop answering the bridge while Studio sits idle (2026-12-16: it shows in
   `list_roblox_studios` with a name and no mode). Close it with `qa.sh <tree> <name> close`

@@ -9383,3 +9383,16 @@ switch.
   - Not tried: `Looks.OLD` flipped in a build for these nine (the gate is the one line it
     always was, `Looks.on`); the three jewels under a jeweller's glass; throwing; a second
     player; a phone.
+- **2026-12-18. The five perk pictures: the owner said yes, Studio has not been told.** The
+  owner, asked to approve the upload folder or send the ids: "i approve". Read from the
+  lead's own test window right after: the experience's permissions still list no approved
+  upload folder (`upload_directories = []`; `asset:read` and `asset:write` are granted), and
+  the bridge cannot show an approval prompt (`elicitation_supported = false`). A read of one
+  of our own picture assets from that window was refused ("Scope 'asset:read' has not been
+  granted"): a local file has no permissions, so no Open Cloud call can leave a test window.
+  **Nothing was uploaded and `Config.IconImages` is unchanged.** The five pictures were
+  looked at again before any upload (boots, a wall camera, a padlock with a pick and key, a
+  green scooter, the steel drop box): no lettering that reads, nothing regulated. What is
+  still needed, either one: the owner adds `assets/icons` to the game's approved upload
+  folders in Studio and lets the lead send the five uploads through the owner's window, or
+  the owner imports the five and gives the ids.
