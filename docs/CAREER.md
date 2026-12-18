@@ -8955,3 +8955,54 @@ switch.
     planks running into the posts, nothing showing through anything. Console clean.
   - Not tried: the old frame side by side in the same window (its fault was read from the
     numbers), walking in with a full bag after the change.
+- **2026-12-17. A car loses health only to a player's attack on it, and a car going up never
+  kills a player (`ONLY_ATTACKS`, `BLAST_NEVER_KILLS`).** The owner: "also make it so the car
+  doesn't take any damage, like the brown car, it should only take damage if a player
+  purposely hits it, and if they do, the explosion wont kill them". Three switches at the top
+  of `src/shared/Vehicles.luau`, read as `Vehicles.Wreck.OnlyAttacks / NoKill / NoKillBrawl`:
+  - `ONLY_ATTACKS = true`. What takes nothing off a car now and cannot blow it: a crash at any
+    speed (into a wall, a prop, a person, a creature or another car, for the one driving and
+    the one driven into), a scrape, a hard landing, glass driven through, a creature throwing
+    it, a round fired at whoever is sat in it, a blast that was not aimed at it (a car, a pump
+    or a helicopter going up beside it, a grenade further off) and fire on the ground that no
+    weapon put on it. What still counts: a player's round, the bat, the axe, the
+    flamethrower's stream, a napalm glob, a fire bolt or a molotov on it and the fire that
+    leaves there until it is out, and a blast of something a player threw or fired within 3
+    studs of its body (`Wreck.AimedGap`) or of a thrown grenade that knocked against it. It
+    holds for the crew's car, parked cars, base camp's three, a brawl's car and moped and the
+    rusty old cars. Police cars, pumps and helicopters are as they were. Off: every old number
+    as written.
+  - `BLAST_NEVER_KILLS = true`. A rider, or anyone caught in a car's blast, is thrown, knocked
+    flat and hurt as before, but never past the last of their health, so never a life. Off:
+    as it was ("Burned in a wreck", "Caught in a blast").
+  - `BLAST_NEVER_KILLS_IN_BRAWL = false`. A town brawl is as it was: a car going up there
+    still fells a rival and does nothing to whoever blew it. On: it takes a rival down to
+    their last health and no further.
+  - **What follows from it, for the owner to know:** a car now shields whoever sits in it
+    from police fire for as long as no player blows it (before, 25 rounds wore the car out
+    and the rounds then reached the riders), and a crash never kills the engine.
+  - Debug: `night career carlog [all | rule [attacks|nokill|brawl on|off]]` prints a car's
+    health and what it last took or was spared; `wreck "hit <n>"` is a weapon's hit and
+    `wreck "hp <n>"` wear; `grenade "boom <studs>"`, `molotov "boom <studs>"`.
+  - Seen by the lead on a job, both rules on: the crew's car driven with the real keys and
+    then pushed into the map's edge wall at 67 studs a second stayed at 100 of 100 with the
+    driver at 2,000 of 2,000 ("spared 100.0 hp · a crash at 67 studs/s that would have blown
+    it"); a weapon's hit of 20 left 80; a grenade 15 studs ahead took nothing ("spared 30.1
+    hp · a blast that wasn't aimed at it"); the car blown with the driver inside at 700
+    health: thrown out, alive, 3 lives of 3; a parked minivan blown with the player 4 studs
+    from its side at 100 health (the same blast took about 190 off them at 700): alive, 3 of
+    3. Console clean but for the known asset line.
+  - Seen by the agent that built it (its own window, not repeated by the lead): a real
+    pistol round took 8, the bat 12, the axe 12, an AK burst 28; 12 seconds of fire under a
+    car and a molotov 5 studs short took nothing, a molotov on it burned it to a wreck; a
+    grenade 2 studs from a car's tail took 45.6; base camp's sedan the same; each switch
+    turned off for the session brought the old results back (a crash at 65 blew the car, a
+    rider at 1,151 health died of the wreck); in a brawl a car pushed through a house wall at
+    70 kept 300 of 300.
+  - Not tried: a second real player; officers really shooting or ramming (rounds came from
+    the guards' own function); a creature throwing a car; the fire staff, rockets, plasma or
+    the orbital strike on a car; the brawl moped and real rivals; a build with the constants
+    flipped in the file; pad and touch.
+  - Noticed and left alone: a grenade thrown level at a car's side from 14 studs bounced off
+    and fell through the ground before going off; a thrown grenade rolls a long way on open
+    ground before its fuse ends; the crew car model's grille carries a real maker's name.

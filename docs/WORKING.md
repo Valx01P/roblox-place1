@@ -151,6 +151,11 @@ Play:
   dodge rolls, no delay". The key over Tab frees the mouse pointer.
 - Breaking things is clean: a car goes through a house "like going through butter" and can back
   out again, and nothing broken is left glowing.
+- A car is hurt only on purpose (2026-12-17): "it should only take damage if a player purposely
+  hits it, and if they do, the explosion wont kill them". Crashes, landings, creatures, police
+  fire at a rider, a blast or fire that was not aimed at the car take nothing off it
+  (`ONLY_ATTACKS` in `src/shared/Vehicles.luau`), and a car going up never takes a player's
+  last health (`BLAST_NEVER_KILLS`; a town brawl by `BLAST_NEVER_KILLS_IN_BRAWL`, off).
 - People notice by sight, never by ordinary sound, and going by is not suspicious. Open or
   shared places (the gas station, the police lobby, the party, the apartment halls) take you
   for a visitor until you act.
@@ -396,6 +401,13 @@ Limits on content:
   them off for a test of plain legs.
 - A debug command's words after the first go as one quoted argument:
   `dbg.py night career brawl "time day"`, `loot "audit Field"`.
+- `night career carlog` prints the nearest car's health and what last hurt it or was refused
+  (who, what, how much); `carlog all` every car's; `carlog "rule attacks off"` (and `nokill`,
+  `brawl`, `on`/`off`) flips a car switch for one Studio session, so the old behaviour can be
+  checked without a rebuild. `wreck "hit <n>"` is your weapon on the car you sit in or stand
+  by, `wreck "hp <n>"` is wear (a crash's kind), `wreck "ram <studs/s>"` drives it into what is
+  ahead, `grenade "boom <studs>"` and `molotov "boom <studs>"` go off that far in front of you.
+- `night career shun on` keeps the creatures off the tester in a test window.
 - In a brawl test, `brawl standin` stands a target 14 studs ahead of you and
   `brawl "standin off"` removes them; one that respawns indoors is behind cover. A brawl with
   one player now has three targets of its own (`Config.TestBrawlTargets`):
