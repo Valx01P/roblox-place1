@@ -971,10 +971,10 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	end
 	-- Its well upstairs: rails, one stretch broken away.
 	local railWood = Color3.fromRGB(96, 74, 56)
-	Kit.rail(b, inner, MS_HOLE.x1 + 0.15, MS_HOLE.z0 - 0.15, MS_HOLE.x1 + 0.15, 3, F2, railWood)
-	Kit.rail(b, inner, MS_HOLE.x1 + 0.15, 6.4, MS_HOLE.x1 + 0.15, MS_HOLE.z1 + 0.15, F2, railWood)
-	Kit.rail(b, inner, MS_HOLE.x0, MS_HOLE.z0 - 0.15, MS_HOLE.x1 + 0.15, MS_HOLE.z0 - 0.15, F2, railWood)
-	Kit.rail(b, inner, MS.x1, MS_HOLE.z1 + 0.15, MS_HOLE.x1 + 0.15, MS_HOLE.z1 + 0.15, F2, railWood)
+	Kit.rail(b, inner, MS_HOLE.x1 + 0.15, MS_HOLE.z0 - 0.15, MS_HOLE.x1 + 0.15, 3, F2, railWood, "worn")
+	Kit.rail(b, inner, MS_HOLE.x1 + 0.15, 6.4, MS_HOLE.x1 + 0.15, MS_HOLE.z1 + 0.15, F2, railWood, "worn")
+	Kit.rail(b, inner, MS_HOLE.x0, MS_HOLE.z0 - 0.15, MS_HOLE.x1 + 0.15, MS_HOLE.z0 - 0.15, F2, railWood, "worn")
+	Kit.rail(b, inner, MS.x1, MS_HOLE.z1 + 0.15, MS_HOLE.x1 + 0.15, MS_HOLE.z1 + 0.15, F2, railWood, "worn")
 	Parts.part(
 		inner,
 		Vector3.new(0.3, 0.3, 3.4),
@@ -985,9 +985,9 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	)
 	-- The cellar stair, down from the back of the kitchen (rails round its hole).
 	Kit.stairs(b, inner, CS, CELLAR, FLOOR, "+z", 13, stairWood, M.WoodPlanks)
-	Kit.rail(b, inner, CS.x0 - 0.15, CS.z0 - 0.15, CS.x0 - 0.15, CS.z1, FLOOR, railWood)
-	Kit.rail(b, inner, CS.x1 + 0.15, CS.z0 - 0.15, CS.x1 + 0.15, CS.z1, FLOOR, railWood)
-	Kit.rail(b, inner, CS.x0 - 0.15, CS.z0 - 0.15, CS.x1 + 0.15, CS.z0 - 0.15, FLOOR, railWood)
+	Kit.rail(b, inner, CS.x0 - 0.15, CS.z0 - 0.15, CS.x0 - 0.15, CS.z1, FLOOR, railWood, "worn")
+	Kit.rail(b, inner, CS.x1 + 0.15, CS.z0 - 0.15, CS.x1 + 0.15, CS.z1, FLOOR, railWood, "worn")
+	Kit.rail(b, inner, CS.x0 - 0.15, CS.z0 - 0.15, CS.x1 + 0.15, CS.z0 - 0.15, FLOOR, railWood, "worn")
 	Parts.beam(
 		cellar,
 		Kit.pos(b, CS.x0 - 0.2, CELLAR + 3, CS.z0 + 0.6),
@@ -1002,10 +1002,10 @@ function Abandoned.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	)
 	-- The attic stair: steep, up the stair room's north wall.
 	Kit.stairs(b, inner, AS, F2, ATTIC, "+x", 12, stairWood, M.WoodPlanks)
-	Kit.rail(b, inner, 13, AS.z1 + 0.15, AS.x1, AS.z1 + 0.15, F2, railWood)
-	Kit.rail(b, inner, AS.x0 - 0.15, AS.z1 + 0.15, AS.x1 - 1, AS.z1 + 0.15, ATTIC, railWood)
-	Kit.rail(b, inner, AS.x0 - 0.15, AS.z0 - 0.15, AS.x1 - 1, AS.z0 - 0.15, ATTIC, railWood)
-	Kit.rail(b, inner, AS.x0 - 0.15, AS.z0 - 0.15, AS.x0 - 0.15, AS.z1 + 0.15, ATTIC, railWood)
+	Kit.rail(b, inner, 13, AS.z1 + 0.15, AS.x1, AS.z1 + 0.15, F2, railWood, "worn")
+	Kit.rail(b, inner, AS.x0 - 0.15, AS.z1 + 0.15, AS.x1 - 1, AS.z1 + 0.15, ATTIC, railWood, "worn")
+	Kit.rail(b, inner, AS.x0 - 0.15, AS.z0 - 0.15, AS.x1 - 1, AS.z0 - 0.15, ATTIC, railWood, "worn")
+	Kit.rail(b, inner, AS.x0 - 0.15, AS.z0 - 0.15, AS.x0 - 0.15, AS.z1 + 0.15, ATTIC, railWood, "worn")
 
 	-- Rooms. -------------------------------------------------------------------------------------------
 	local spots: { CFrame } = {} -- the creatures' (M)

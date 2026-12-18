@@ -45,6 +45,7 @@ end
 --     `night props`), or PropLooks' own:
 --       "stairs"     the joinery on a house's stairs (nosings, risers, closed-in sides) and the
 --                    balustrades round its stairwells; kept old, bare blocks and planks on edge.
+--                    The landmarks' too (LandmarkKit's stairs, rails and the mansion's banisters)
 --       "lights"     a room's ceiling light: a glass bowl on a pan, a basement's bare bulb, a
 --                    garage's shop light, the tray round a landmark's panel, the mansion's
 --                    chandeliers, the party's mirror ball; kept old, a bare glowing disc or tile

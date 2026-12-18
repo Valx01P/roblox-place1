@@ -650,8 +650,10 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	Kit.wall(b, { a = V(HALL + IW, WING_Z), b = V(HX1 - IN, WING_Z), y0 = F2, h = WALL_H, floor = 1, color = plaster })
 
 	-- Stairs: the grand stair (solid) with its balustrade; the basement stair with rails.
-	Kit.stairs(b, shell, GS, FLOOR, F2, "+z", 15, K.Marble, M.Marble, true)
+	-- (a marble kerb down each side, for the banisters' balusters to stand on: PropLooks', "stairs")
+	Kit.stairs(b, shell, GS, FLOOR, F2, "+z", 15, K.Marble, M.Marble, true, nil, { kerb = 0.5 })
 	for _, sx in { -1, 1 } do
+		Kit.banister(b, shell, GS, sx * (GS.x1 + 0.2), FLOOR, F2, "+z", 15, 3.2, wood)
 		Parts.beam(
 			shell,
 			Kit.pos(b, sx * (GS.x1 + 0.2), FLOOR + 3.2, GS.z0),
@@ -662,13 +664,13 @@ function Mansion.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			M.Wood,
 			{ Name = "Banister", CanCollide = false, CastShadow = false }
 		)
-		Kit.rail(b, shell, sx * (GS.x1 + 0.15), GS.z0, sx * (GS.x1 + 0.15), GS.z1, F2, wood)
+		Kit.rail(b, shell, sx * (GS.x1 + 0.15), GS.z0, sx * (GS.x1 + 0.15), GS.z1, F2, wood, "turned")
 	end
-	Kit.rail(b, shell, GS.x0, GS.z0 - 0.15, GS.x1, GS.z0 - 0.15, F2, wood)
+	Kit.rail(b, shell, GS.x0, GS.z0 - 0.15, GS.x1, GS.z0 - 0.15, F2, wood, "turned")
 	Kit.stairs(b, shell, BS, BFLOOR, FLOOR, "+x", 14, K.Stone, M.Concrete)
-	Kit.rail(b, shell, BS.x0, BS.z0 - 0.15, BS.x1, BS.z0 - 0.15, FLOOR, wood)
-	Kit.rail(b, shell, BS.x0, BS.z1 + 0.15, BS.x1, BS.z1 + 0.15, FLOOR, wood)
-	Kit.rail(b, shell, BS.x0 - 0.15, BS.z0, BS.x0 - 0.15, BS.z1, FLOOR, wood)
+	Kit.rail(b, shell, BS.x0, BS.z0 - 0.15, BS.x1, BS.z0 - 0.15, FLOOR, wood, "turned")
+	Kit.rail(b, shell, BS.x0, BS.z1 + 0.15, BS.x1, BS.z1 + 0.15, FLOOR, wood, "turned")
+	Kit.rail(b, shell, BS.x0 - 0.15, BS.z0, BS.x0 - 0.15, BS.z1, FLOOR, wood, "turned")
 
 	-- Basement: floor, walls, rooms. -------------------------------------------------------------------------
 	Kit.box(b, shell, BX0 - IN, BX1 + IN, BFLOOR - 1, BFLOOR, BZ0 - IN, BZ1 + IN, K.Concrete, M.Concrete, {

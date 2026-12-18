@@ -253,10 +253,10 @@ function Apartments.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 			)
 		end
 		if k > 0 then
-			Kit.rail(b, shell, SX1 + 0.15, SZ0, SX1 + 0.15, SZ1, y, C.DarkWood)
+			Kit.rail(b, shell, SX1 + 0.15, SZ0, SX1 + 0.15, SZ1, y, C.DarkWood, "iron")
 		end
 		if k == FLOORS - 1 then
-			Kit.rail(b, shell, SX0, SZ0 - 0.15, SX1, SZ0 - 0.15, y, C.DarkWood)
+			Kit.rail(b, shell, SX0, SZ0 - 0.15, SX1, SZ0 - 0.15, y, C.DarkWood, "iron")
 		end
 		if k == 0 then
 			Kit.wall(b, { a = V(SX1 + IW, -1), b = V(SX1 + IW, SZ1), y0 = y, h = WALL_H, floor = 0, color = plaster })

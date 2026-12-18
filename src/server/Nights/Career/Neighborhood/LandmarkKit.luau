@@ -1029,12 +1029,24 @@ function Kit.stairs(
 	color: Color3,
 	material: Enum.Material?,
 	solid: boolean?,
-	skip: { [number]: boolean }? -- steps left out (a collapsed section)
+	skip: { [number]: boolean }?, -- steps left out (a collapsed section)
+	look: { plain: boolean?, kerb: number? }? -- (the joinery: `plain` none, `kerb` a string that thick)
 )
 	local rise = (y1 - y0) / n
 	local alongX = dir == "+x" or dir == "-x"
 	local len = if alongX then r.x1 - r.x0 else r.z1 - r.z0
 	local run = len / n
+	-- (Shared.CareerLooks' NEW_HOUSE_PROPS, "stairs": a nosing on every tread and a string board
+	-- down each side, PropLooks'. The blocks below are what's walked on, as they were.)
+	if not (look and look.plain) then
+		local f = if dir == "+x"
+			then Kit.cf(b, r.x0, y0, (r.z0 + r.z1) / 2, 0)
+			elseif dir == "-x" then Kit.cf(b, r.x1, y0, (r.z0 + r.z1) / 2, math.pi)
+			elseif dir == "+z" then Kit.cf(b, (r.x0 + r.x1) / 2, y0, r.z0, -math.pi / 2)
+			else Kit.cf(b, (r.x0 + r.x1) / 2, y0, r.z1, math.pi / 2)
+		local wide = if alongX then r.z1 - r.z0 else r.x1 - r.x0
+		PropLooks.steps(parent, f, n, rise, run, wide, color, material or M.Concrete, skip, look and look.kerb)
+	end
 	for i = 1, n do
 		local top = y0 + rise * i
 		local th = if solid then top - y0 else math.min(rise * 2, top - y0)
@@ -1058,9 +1070,24 @@ function Kit.stairs(
 	end
 end
 
--- A solid rail (a low wall with a cap) from local (ax, az) to (bx, bz) on a floor at y.
-function Kit.rail(b: B, parent: Instance, ax: number, az: number, bx: number, bz: number, y: number, color: Color3)
+-- A rail from local (ax, az) to (bx, bz) on a floor at y, 3.4 high: a balustrade (PropLooks',
+-- with Shared.CareerLooks' NEW_HOUSE_PROPS and its "stairs": `style` "turned" | "iron" | "worn",
+-- plain square balusters without), else the solid low wall with a cap it was.
+function Kit.rail(
+	b: B,
+	parent: Instance,
+	ax: number,
+	az: number,
+	bx: number,
+	bz: number,
+	y: number,
+	color: Color3,
+	style: string?
+)
 	local h = 3.4
+	if PropLooks.rail(parent, b.frame, ax, az, bx, bz, y, color, true, true, { h = h, style = style, once = true }) then
+		return
+	end
 	if math.abs(az - bz) < 1e-3 then
 		Kit.box(b, parent, math.min(ax, bx), math.max(ax, bx), y, y + h - 0.2, az - 0.15, az + 0.15, color, M.Wood, {
 			Name = "Rail",
@@ -1094,6 +1121,31 @@ function Kit.rail(b: B, parent: Instance, ax: number, az: number, bx: number, bz
 			M.Wood
 		)
 	end
+end
+
+-- The balusters and the newel under a raked handrail that runs beside a flight of `Kit.stairs`
+-- (same `dir`, `n`, y0 and y1) on the line `line` across it, `h` over the flight's foot at its
+-- foot. (PropLooks', with "stairs" on; nothing without.)
+function Kit.banister(
+	b: B,
+	parent: Instance,
+	r: Rect,
+	line: number,
+	y0: number,
+	y1: number,
+	dir: string,
+	n: number,
+	h: number,
+	color: Color3
+)
+	local alongX = dir == "+x" or dir == "-x"
+	local len = if alongX then r.x1 - r.x0 else r.z1 - r.z0
+	local f = if dir == "+x"
+		then Kit.cf(b, r.x0, y0, line, 0)
+		elseif dir == "-x" then Kit.cf(b, r.x1, y0, line, math.pi)
+		elseif dir == "+z" then Kit.cf(b, line, y0, r.z0, -math.pi / 2)
+		else Kit.cf(b, line, y0, r.z1, math.pi / 2)
+	PropLooks.banister(parent, f, n, (y1 - y0) / n, len / n, h, color)
 end
 
 -- Spots, rooms, inside boxes -------------------------------------------------------------------------

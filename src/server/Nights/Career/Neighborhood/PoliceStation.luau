@@ -260,7 +260,10 @@ local function backRoom(b: Kit.B, brick: Color3, plaster: Color3, roofY: number,
 		"+x",
 		STEPS,
 		K.Concrete,
-		M.Concrete
+		M.Concrete,
+		nil,
+		nil,
+		{ plain = true } -- (its nosings, its stringer and its balustrade are built just below)
 	)
 	for i = 1, STEPS do
 		local xa = STAIR_X0 + (i - 1) * RUN

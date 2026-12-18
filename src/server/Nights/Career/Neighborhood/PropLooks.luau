@@ -1720,12 +1720,18 @@ function PropLooks.flight(
 	return true
 end
 
--- A balustrade from (ax, az) to (bx, bz) of the house's frame, on a floor at `y`, 3 studs high as
--- the plank it replaces: a shoe on the floor, square balusters, a handrail, and a newel post with
--- a cap at each end asked for (`postA`, `postB`: a corner's post is built by one of the two rails
--- that meet there). One Model, so it goes as one piece (Career/Demolish); all of it collides, as
--- the plank did, but what stood behind a plank is seen between the balusters. Nil when "stairs"
--- is kept old.
+-- (a corner two rails meet at gets one newel, whichever of them is built first)
+local newels: { [Instance]: { [string]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- A balustrade from (ax, az) to (bx, bz) of the building's frame, on a floor at `y`, as high as
+-- the plank or low wall it replaces (3 studs; `o.h` another): a shoe on the floor, balusters, a
+-- handrail, and a newel post with a cap at each end asked for (`postA`, `postB`: a corner's post
+-- is built by one of the two rails that meet there). One Model, so it goes as one piece
+-- (Career/Demolish); all of it collides, as the plank did, but what stood behind a plank is seen
+-- between the balusters. `o` (a landmark's, LandmarkKit's `Kit.rail`): `h`; `style` "turned"
+-- (round painted balusters and a ball on each newel, the mansion's), "iron" (thin dark bars, a
+-- concrete stairwell's) or "worn" (bare old wood, a baluster gone here and there: the abandoned
+-- house's); `once`: no second newel where one already stands. Nil when "stairs" is kept old.
 function PropLooks.rail(
 	parent: Instance,
 	frame: CFrame,
@@ -1736,7 +1742,8 @@ function PropLooks.rail(
 	y: number,
 	color: Color3,
 	postA: boolean,
-	postB: boolean
+	postB: boolean,
+	o: { h: number?, style: string?, once: boolean? }?
 ): Model?
 	if not Looks.prop("stairs") then
 		return nil
@@ -1745,6 +1752,8 @@ function PropLooks.rail(
 	if len < 0.5 then
 		return nil
 	end
+	local h = if o and o.h then o.h else 3
+	local style = if o then o.style else nil
 	-- (the rail's own frame: x along it from its middle, y up from the floor)
 	local a, b = frame * Vector3.new(ax, y, az), frame * Vector3.new(bx, y, bz)
 	local cf = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.pi / 2, 0)
@@ -1754,19 +1763,159 @@ function PropLooks.rail(
 	local shoe = solid(m, cf, 0, 0.08, 0, len, 0.16, 0.3, wood, M.Wood, "Shoe")
 	shoe.CastShadow = false
 	m.PrimaryPart = shoe
-	solid(m, cf, 0, 2.89, 0, len, 0.22, 0.38, wood, M.Wood, "Handrail")
-	local count = math.max(1, math.floor(len / 0.72))
+	solid(m, cf, 0, h - 0.11, 0, len, 0.22, 0.38, wood, M.Wood, "Handrail")
+	local tall = h - 0.38
+	local step = if style == "iron" then 0.6 else 0.72
+	local count = math.max(1, math.floor(len / step))
 	local gap = len / count
+	local dice = if style == "worn" then Parts.own(cf) else nil
 	for i = 1, count do
-		slim(m, cf, -len / 2 + gap * (i - 0.5), 1.47, 0, 0.15, 2.62, 0.15, PAINT, SMOOTH, "Baluster")
+		local x = -len / 2 + gap * (i - 0.5)
+		if dice and dice:NextNumber() < 0.16 then
+			continue -- (gone)
+		elseif style == "turned" then
+			local p = rod(m, at(cf, x, 0.16 + tall / 2, 0), 0.2, tall, "y", PAINT, SMOOTH, "Baluster")
+			p.CanCollide = true
+			p.CanQuery = true
+			rod(m, at(cf, x, 0.16 + tall * 0.3, 0), 0.3, 0.3, "y", PAINT, SMOOTH, "Turning")
+		elseif style == "iron" then
+			slim(m, cf, x, 0.16 + tall / 2, 0, 0.1, tall, 0.1, Color3.fromRGB(46, 46, 48), M.Metal, "Baluster")
+		else
+			local c = if style == "worn" then color else PAINT
+			slim(
+				m,
+				cf,
+				x,
+				0.16 + tall / 2,
+				0,
+				0.15,
+				tall,
+				0.15,
+				c,
+				if style == "worn" then M.Wood else SMOOTH,
+				"Baluster"
+			)
+		end
+	end
+	local seen = newels[parent]
+	if not seen then
+		seen = {}
+		newels[parent] = seen
 	end
 	for _, e in { { postA, -len / 2 }, { postB, len / 2 } } do
 		if e[1] then
-			solid(m, cf, e[2] :: number, 1.6, 0, 0.36, 3.2, 0.36, wood, M.Wood, "Newel")
-			trim(m, cf, e[2] :: number, 3.26, 0, 0.48, 0.12, 0.48, wood, M.Wood, "Cap")
+			local at3 = cf * Vector3.new(e[2] :: number, 0, 0)
+			local key = string.format("%.1f %.1f %.1f", at3.X, at3.Y, at3.Z)
+			if o and o.once and seen[key] then
+				continue
+			end
+			seen[key] = true
+			solid(m, cf, e[2] :: number, (h + 0.2) / 2, 0, 0.36, h + 0.2, 0.36, wood, M.Wood, "Newel")
+			trim(m, cf, e[2] :: number, h + 0.26, 0, 0.48, 0.12, 0.48, wood, M.Wood, "Cap")
+			if style == "turned" then
+				deco(m, Vector3.new(0.44, 0.44, 0.44), at(cf, e[2] :: number, h + 0.5, 0), wood, M.Wood, {
+					Name = "Ball",
+					Shape = Enum.PartType.Ball,
+				})
+			end
 		end
 	end
 	return m
+end
+
+-- The joinery on a landmark's flight (LandmarkKit's `Kit.stairs`: `n` blocks, each two rises
+-- deep or built down to the floor; they stay exactly as they are, and nothing here collides).
+-- `f` is the flight's own frame: x the way it climbs, y up from its foot, z across it. A nosing
+-- on every tread that's there (`skip`: the ones that aren't), round and of the step's own stuff
+-- on wood and stone, a dark metal edge on concrete; and along each side a string board on the
+-- nosings' line, standing a little over them, a steel one on concrete (`kerb`: how thick,
+-- outward from the steps' ends; the mansion's is a kerb its balusters stand on). False (nothing
+-- built) when "stairs" is kept old.
+function PropLooks.steps(
+	parent: Instance,
+	f: CFrame,
+	n: number,
+	rise: number,
+	run: number,
+	wide: number,
+	color: Color3,
+	material: Enum.Material,
+	skip: { [number]: boolean }?,
+	kerb: number?
+): boolean
+	if not Looks.prop("stairs") then
+		return false
+	end
+	local concrete = material == M.Concrete
+	local wooden = material == M.Wood or material == M.WoodPlanks
+	local nose = if concrete then dark(color, 0.45) elseif wooden then dark(color, 0.28) else pale(color, 0.12)
+	for i = 1, n do
+		if not (skip and skip[i]) then
+			local u = (i - 1) * run
+			if concrete then
+				trim(parent, f, u + 0.1, i * rise - 0.04, 0, 0.3, 0.1, wide - 0.16, nose, M.Metal, "Nosing")
+			else
+				rod(parent, f * CFrame.new(u, i * rise - 0.09, 0), 0.18, wide - 0.16, "z", nose, material, "Nosing")
+			end
+		end
+	end
+	local len = (n - 1) * run
+	local slope = math.atan2(rise, run)
+	local deep = math.min(1.4, (rise + LIP) / math.cos(slope) * 0.98, run / math.sin(slope))
+	-- (the middle of the board's top edge, LIP over the nosings' line; its own middle is half
+	-- its depth square down from there)
+	local mx, my = len / 2, rise * (n - 1) / 2 + rise + LIP
+	local cx, cy = mx + deep / 2 * math.sin(slope), my - deep / 2 * math.cos(slope)
+	local thick = kerb or 0.1
+	local board = if concrete then Color3.fromRGB(70, 72, 76) elseif wooden then dark(color, 0.3) else pale(color, 0.06)
+	for _, side in { -1, 1 } do
+		deco(
+			parent,
+			Vector3.new(len / math.cos(slope), deep, thick),
+			f * CFrame.new(cx, cy, side * (wide / 2 - 0.08 + thick / 2)) * CFrame.Angles(0, 0, slope),
+			board,
+			if concrete then M.Metal else material,
+			{ Name = "String" }
+		)
+	end
+	return true
+end
+
+-- The balusters under a raked handrail (the mansion's grand stair, whose banisters hung in the
+-- air): one on every step, from the string's top up to the rail, and a newel with a ball at the
+-- foot. `f` as `steps`' but on the rail's own line; `h`: how high the rail's middle is over the
+-- foot's floor at the flight's foot. Nothing here collides (the banister never did). False when
+-- "stairs" is kept old.
+function PropLooks.banister(
+	parent: Instance,
+	f: CFrame,
+	n: number,
+	rise: number,
+	run: number,
+	h: number,
+	color: Color3
+): boolean
+	if not Looks.prop("stairs") then
+		return false
+	end
+	local slope = rise / run
+	for i = 1, n - 1 do
+		local u = (i - 0.5) * run
+		local y0 = slope * u + rise + LIP
+		local y1 = h + slope * u - 0.17
+		if y1 - y0 > 0.4 then
+			rod(parent, f * CFrame.new(u, (y0 + y1) / 2, 0), 0.2, y1 - y0, "y", PAINT, SMOOTH, "Baluster")
+			rod(parent, f * CFrame.new(u, y0 + (y1 - y0) * 0.3, 0), 0.3, 0.3, "y", PAINT, SMOOTH, "Turning")
+		end
+	end
+	local wood = dark(color, 0.2)
+	trim(parent, f, -0.3, (h + 0.5) / 2, 0, 0.5, h + 0.5, 0.5, wood, M.Wood, "Newel")
+	trim(parent, f, -0.3, h + 0.56, 0, 0.64, 0.12, 0.64, wood, M.Wood, "Cap")
+	deco(parent, Vector3.new(0.56, 0.56, 0.56), f * CFrame.new(-0.3, h + 0.88, 0), wood, M.Wood, {
+		Name = "Ball",
+		Shape = Enum.PartType.Ball,
+	})
+	return true
 end
 
 -- Install ------------------------------------------------------------------------------------------------------
