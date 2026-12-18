@@ -9640,3 +9640,55 @@ switch.
   pick and key and the green scooter drawn on screen. Not seen: the rows in the computer's
   own list (the lead did not sit at the computer), the fifth picture on screen (it fetched;
   the capture was too narrow).
+- **2026-12-18. The last plain pieces out of doors: a house's side wall, the party house's
+  deck, the park's gazebo, the outskirts (`Neighborhood/OutLooks.luau`, `GreenLooks.luau`).**
+  The owner, 2026-12-17: "you missed a lot, like for example outside the gas station, and
+  probably in some other buildings ... we dont want just simple 3d shapes everywhere of
+  cylinders, spheres or squares". The fourth pass, by an agent, takes what the third pass
+  listed as still plain. Nine ids in `Looks.OLD_PROPS`, each its own Model with
+  `PropLook = "build"`, each kept old exactly what its builder laid before:
+  `stringlights` (the party house's two strings: a wire that hangs in the bulbs' curve, a
+  socket on every bulb and a bulb more between every two, the pole's foot, band and hook;
+  kept old, one straight wire and five balls), `partydeck` (a fascia over a boarded skirt, a
+  border, the step's tread and riser; kept old, a slab and a block), `gazebo` (an
+  eight-sided roof in two pitches with hips, courses, a fascia and a finial, plinths and
+  capitals on the posts, a frieze, balusters under the rail, the floor made eight-sided;
+  kept old, three discs on eight posts), `leanto` (the bales' flakes, twine and straw, the
+  planks' sawn ends and knots, the tyres' tread and wells), `fieldgate` (an upright, strap
+  hinges, bolts, a latch and chain, grass tufts), `crossingsign` (a footing, clamps, a cap
+  and a reflecting strip on the pole; the lettered blades are untouched) and `roadbarrier`
+  (slanted white bands in a steel edge, skids, braces, two unlit lamps; no letters).
+  **Two of the nine are additions, not replacements:** a house had nothing on its side
+  walls, and now has an electric meter (`housemeter`: socket, glass and dial, the feed up
+  out of the ground, the main switch, the earth rod, the phone box) and, on a house that is
+  kept up and four times in five, the outdoor unit of its air conditioning (`houseac`, hung
+  on brackets over head height because nothing new may collide). They roll dice of their
+  own, are their own commit, and `night career looks "old housemeter,houseac"` gives the
+  bare walls back. **Not changed:** the undergrowth's dark balls (`Nature.undergrowth`):
+  the agent built three ferns, none read better than the ball beside it, and
+  `src/server/Map/Nature.luau` is as it was. The agent's checks (its report, not repeated
+  by the lead unless said below): the four checks before each commit; with all nine kept
+  old, seeds 102 and 103 dump identical to master line for line; new on seed 102, 1,656
+  detail parts added, none colliding, taking rays or touches, clear or loose, 2 old wires
+  gone, the old poles, bulbs, barrier boards and legs unchanged inside their new Models, 398
+  lights both ways; a blast on a house wall takes the whole meter (36 of 36) and AC unit
+  (46 of 46) with it and `debris clear` puts them back, after one fault found and fixed
+  there (the meter's conduit was named `Branch`, which `Demolish` never moves, and stayed
+  in the air: it is `Riser` now); a blast at a deck pole takes the string as one piece; a
+  crossing sign breaks as one piece; grenades at a barrier, the lean-to, the gate and the
+  gazebo tear nothing loose; a moped does not shift a barrier; the tester is stopped where
+  the old barrier, deck poles and gazebo stopped them; triangles in view up 0.2% to 2.7%,
+  6.8% low across the deck (the extra bulbs), the gazebo between -8% and +1.5%; frame time
+  unchanged at the 60 Hz cap; a console with only the three known lines. Seen again after
+  the merge, in the lead's own muted window: seed 102 builds 40,524 parts with the nine
+  kept old (master's number) and 42,178 new (+1,654, the agent's figure), 398 lights both
+  ways; on the server 18 meters and 11 AC units with 0 parts colliding, taking rays or
+  touches, clear or loose, and the only colliders in the barriers, strings and signs the
+  old boards, legs, poles and sign parts (9, 2 and 6); a meter, an AC unit, the deck and
+  its strings, the lean-to, the three barriers, a crossing sign and (seed 103, 45,581
+  parts) the gazebo drawn close; a console of 37 lines with only the three known
+  `ContentId` lines. Not tried: the lead did not repeat the blasts or the walks; Brawl's
+  day dulling of the extra bulbs (they are Neon parts named `Bulb` with no Light, so the
+  code that dulls the five should catch them: reasoned, not run); a car at a barrier, the
+  gate or the lean-to; a second player, a phone, the frame rate above the cap. **Still
+  plain out of doors:** the undergrowth balls and the woods' backdrop conifers.

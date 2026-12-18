@@ -514,6 +514,10 @@ Limits on content:
   `cellarpipe`; the police station's `stationbars`, `hangrod`, `keyboard`, `whiteboard`,
   `crest`, `wallshelf`, `doormat`, `staffsign`, `stairrail`, `windsock`; the party house's
   `mirrorball`; the apartments' `lobbybench`, `mailboxwall`, `roundhandrail`.
+  The last plain pieces out of doors (`Neighborhood/OutLooks` and `GreenLooks`, 2026-12-18):
+  `housemeter` and `houseac` (both new on a house's side wall: kept old is the bare wall),
+  `stringlights`, `partydeck`, `gazebo` (seeds 103 and 105 have one; 101, 102 and 104 have
+  the playground), `leanto`, `fieldgate`, `crossingsign`, `roadbarrier`.
 - `night career looks ["old <kind,kind,...>" | new]` sets `OLD_PROPS` for the Studio session
   and applies at the next `night career town <seed>` (base camp is not rebuilt, and a house's
   furniture is settled when the server starts). It shows a look beside the build it replaced
@@ -548,7 +552,12 @@ Limits on content:
   over a part, not over the gap between two planks: the loot's ray falls through.
 - A rail laid by `Parts.beam` takes rays and touches with collisions off: keep those flags on
   the tube that replaces it. Never name a part with one of `Demolish`'s `SKIP_NAMES` (Trunk,
-  Log, Branch and so on): a blast would never move it.
+  Log, Branch and so on): a blast would never move it (2026-12-18: a meter's conduit named
+  `Branch` was left standing in the air when its wall went; blast a new wall fitting once).
+- A fitting added to a house rolls dice of its own (`Random.new(ctx.spec.seed + n)`), never
+  the house's, so the rest of the house builds as it did. Nothing new may collide, so a new
+  piece on a wall either lies inside the 0.9 studs the sills stand out or hangs over head
+  height.
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.
