@@ -9488,3 +9488,53 @@ switch.
   rock on the upstairs floor 9 studs in**; the server kept the throw. Not tried: loot of
   the other sizes, a throw on the run or from a flying thing, a second player watching, a
   resident struck by a rock coming down from that height.
+- **2026-12-18. What stands outside is no longer a box, a post and a ball
+  (`Neighborhood/OutLooks.luau`).** The owner: "also when i told you to make better assets, for
+  like the stores and whatnot, you missed a lot, like for example outside the gas station, and
+  probably in some other buildings, ensure all of these have better models ... just props /
+  decor / furniture outside or inside these buildings, we dont want just simple 3d shapes
+  everywhere of cylinders, spheres or squares". A count of every plain Part that is not inside
+  a `PropLook` model (towns of seeds 101, 102 and 106) set the order, and the new module
+  dresses what it found outside: the lot lamps, wall lamps and floods every landmark has; the
+  gas station's canopy, its posts, islands, bollards, price sign, dumpster, roof and wall; the
+  shops' signs (what the shop sells as plain shapes, no words), awnings, roof units and the
+  boutique's planters; the police station's flagpole and flag, blue lamp, sign, canopy,
+  bollards, roof and, indoors, its flight helmets; a house's mailbox, porch and back-door
+  lanterns, fence caps, piers, railing, drive gate, birdbath and a run-down lot's bags,
+  mattress and tyres; the estate's pillars, fountain, lanterns and masts; the apartments'
+  canopy, dumpster and floods; the abandoned house's mailbox; every street light, park lamp
+  and street-name sign. All of it is built from parts (no new mesh, no store export). 26 ids
+  in `Looks.OLD_PROPS` (`src/shared/CareerLooks.luau`), each putting one kind back:
+  `lamppost`, `wallpack`, `floodlight`, `lotdumpster`, `bollard`, `awning`, `rooftop`,
+  `wallmeter`, `canopy`, `pumpisland`, `pricesign`, `tankvents`, `wheelstop`, `shopsign`,
+  `shopplanter`, `flagpole`, `lantern`, `flighthelmet`, `mailbox`, `fencecaps`, `gatepier`,
+  `ironfence`, `birdbath`, `yardjunk`, `fountain`, `streetlight`. What collided still
+  collides at the same size and place and nothing new does; a lit part stays the part it
+  was; a thing a car knocks down keeps its Model and its trim goes down with it.
+  Seen by the agent that built it: with every id listed old a town is the old one line for
+  line on the three seeds; new, 4,400 to 4,826 parts more a town (about 15%), none colliding
+  and none invisible; blasts at a dumpster, the police bollards, a mailbox, a fence corner
+  and a rich gate take the trim with the body, and `debris clear` puts every piece back;
+  `prop break` lays a street light, a mailbox, a street sign and a park lamp down whole; a
+  frame takes 16.67 ms both ways (this Mac sits at its 60 a second cap, so a cost under the
+  cap does not show), triangles up 4 to 8% in four views. Seen again after the merge, in the
+  lead's window: 944 `PropLook` models in a town, indoors and out; the forecourt, a pump island, a mailbox, a
+  street light and the flagpole drawn close; a console of 22 lines with only the three known
+  `ContentId` lines. Not tried: a car driven into a fence, a mailbox or a street light (only
+  `prop break` and blasts); a phone or a slow machine; the day brawl dulling the lit sign
+  shapes (read in `Brawl.daylight`, not seen). `streetlight` (14 parts a light) and
+  `fencecaps` are the two to list first if parts must come down.
+  **Still plain, and next:** bushes and hedges (balls and blocks: they are hiding places),
+  the abandoned house's furniture, the party house's speakers and fire pit, the police
+  station's small indoor pieces, the park's playground and beds, the apartments' lobby, the
+  outskirts.
+- **2026-12-18. The crew truck's desk lamp is a task lamp (`desklamp`).** The owner: "also
+  the model of that light next to our computer in the truck sucks, update it or something".
+  It was a foot, a stick and a tilted block. `YardLook.deskLamp` (`src/server/Map/YardLook.luau`)
+  builds a weighted round base with a rocker, two sprung arms on wing-nut joints, a ribbed
+  bell shade with a rolled rim, a reflector and a lit bulb: 37 parts, the old light (reach 9,
+  warm, no shadows) now in the bulb and aimed at the keys where the old block shone at the
+  wall. `desklamp` in `Looks.OLD_PROPS` puts the old one back. Seen at base camp from the
+  stool, three-quarter and close: clear of the screen and of the keyboard's prompt. Not
+  tried: sitting down at the computer with it there, the old look switched back in a live
+  window.

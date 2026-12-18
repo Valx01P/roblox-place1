@@ -171,6 +171,9 @@ Play:
   or loot is a generated mesh or a fine build with the small true details of the real thing
   (`docs/LOOT-MODELS.md`), on the old piece's footprint. `NEW_HOUSE_PROPS` in
   `src/shared/CareerLooks.luau` puts the old furniture and stairs back; `OLD_PROPS` one kind.
+  Outside too (2026-12-18): "just props / decor / furniture outside or inside these
+  buildings, we dont want just simple 3d shapes everywhere of cylinders, spheres or squares".
+  What stands outside is dressed by `Neighborhood/OutLooks.luau`, under the same switch.
 - A car is hurt only on purpose (2026-12-17): "it should only take damage if a player purposely
   hits it, and if they do, the explosion wont kill them". Crashes, landings, creatures, police
   fire at a rider, a blast or fire that was not aimed at the car take nothing off it
@@ -494,6 +497,30 @@ Limits on content:
   `truckbench`, `blankets`, `trucklamp`, `truckcargo`, `truckdesk`, `sellcrate`, `lever`,
   `yardpallet`, `tyres`, `skip`, `dumpster`, `oildrum`, `barrier`, `container`,
   `seatcrate`, `dockload`, `tarp`.
+  What stands outside (`Neighborhood/OutLooks`, 2026-12-18): `lamppost`, `wallpack`,
+  `floodlight`, `lotdumpster`, `bollard`, `awning`, `rooftop`, `wallmeter`, `canopy`,
+  `pumpisland`, `pricesign`, `tankvents`, `wheelstop`, `shopsign`, `shopplanter`,
+  `flagpole`, `lantern`, `flighthelmet`, `mailbox`, `fencecaps`, `gatepier`, `ironfence`,
+  `birdbath`, `yardjunk`, `fountain`, `streetlight`; the truck's `desklamp`.
+- `night career looks ["old <kind,kind,...>" | new]` sets `OLD_PROPS` for the Studio session
+  and applies at the next `night career town <seed>` (base camp is not rebuilt, and a house's
+  furniture is settled when the server starts). It shows a look beside the build it replaced
+  and proves an unchanged map in one playtest: with every new kind listed old, a dump of the
+  town must match master's line for line.
+- To find what is still a plain shape, count: a Server script that walks `workspace.Map` and
+  groups every visible plain `Part` outside a `PropLook` model by place, parent, name and
+  shape. A fitting round a body that code names (a canopy slab, a lit lens, a pillar) is its
+  own `PropLook` model beside the body, so the count still lists the body.
+- A blast test: `phase base`, wait 15 s, `looks ...`, `town <seed>`, `phase heist`, wait 9 s
+  (blasts only work on a job). Anchor the tester's root facing the target before
+  `grenade "boom N"` or `demolish` and free it after: the client's camera turns a free body
+  and the blast goes the way the root looks. Blasts bring the police, and an arrested
+  tester's blasts do nothing. `night career prop break` knocks down what a car would.
+- A lit shape on a sign is named `LightBox` (or another name in `Brawl`'s LENSES) so the day
+  brawl dulls it.
+- For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
+  the test window's Client with a camera each (no streaming in a test window, so no need to
+  stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.
 - A new piece that collides gets a walk test against the old build, not only a comparison
   of parts. Two faults were caught that way on 2026-12-18: a seat made of separate boards
   holds a body at the gap between them (keep the seat one part and draw the joins), and
