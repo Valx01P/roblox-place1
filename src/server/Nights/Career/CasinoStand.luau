@@ -7,6 +7,7 @@
 --                               town's houses and has every part take the town again (as after a
 --                               new town: people, loot, guards, cameras, the map). Says where it
 --                               is, its parts, its lights and how long it took to build.
+--   (A town that has its own, Layout.CASINO, needs no `stand`: `go` goes to that one.)
 --   night career casino go [front | floor | stairs | mezz | cage | vault | roof | back]
 --   night career casino clear   takes it away (the ground stays levelled).
 --
@@ -107,7 +108,8 @@ local function level(root: Instance, at: Vector3, size: Vector2)
 	for _, p in root:GetDescendants() do
 		if p:IsA("BasePart") and not (landmarks and p:IsDescendantOf(landmarks)) then
 			local l = p.Position - at
-			if math.abs(l.X) < size.X / 2 and math.abs(l.Z) < size.Y / 2 and l.Y > -6 and l.Y < 80 then
+			-- (a tree's parts lie loose in the town's folders: every part of one, by a margin)
+			if math.abs(l.X) < size.X / 2 + 14 and math.abs(l.Z) < size.Y / 2 + 14 and l.Y > -6 and l.Y < 120 then
 				local top: Instance = p
 				while top.Parent and top.Parent:IsA("Model") do
 					top = top.Parent
@@ -168,6 +170,11 @@ function Stand.run(player: Player, what: any, arg: any, env: { [string]: any }):
 		return "cleared"
 	elseif w == "go" then
 		local rec = record
+		for _, house in out.Houses or {} do
+			if not rec and house.kind == "Casino" then
+				rec = house -- (the town's own: Layout.CASINO)
+			end
+		end
 		local c = player.Character
 		if not rec or not c then
 			return "no casino stood (night career casino stand)"
@@ -186,6 +193,17 @@ function Stand.run(player: Player, what: any, arg: any, env: { [string]: any }):
 		return "Casino.ON is off"
 	elseif record then
 		return "already stood (night career casino clear)"
+	elseif
+		(function()
+			for _, house in out.Houses or {} do
+				if house.kind == "Casino" then
+					return true
+				end
+			end
+			return false
+		end)()
+	then
+		return "this town has its casino (night career casino go)"
 	elseif not root or not root.Parent then
 		return "the map isn't built"
 	elseif tostring(env.phase()) ~= "Base" then
