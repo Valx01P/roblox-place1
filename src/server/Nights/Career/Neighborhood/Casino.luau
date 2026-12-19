@@ -76,13 +76,16 @@ local STAIRS = {
 local STEPS = 16
 
 local SAND = rgb(204, 188, 158) -- the outside
-local CREAM = rgb(228, 216, 194) -- the hall's walls
+local CREAM = rgb(132, 96, 72) -- the hall's walls: a warm panelling (pale ones glared under its lamps)
 local WINE = rgb(112, 34, 44)
 local NAVY = rgb(30, 44, 78)
 local GOLD = rgb(214, 172, 84)
-local GREY = rgb(176, 174, 168) -- the staff rooms' walls
-local VAULT = rgb(150, 152, 156)
-local WARM = rgb(255, 222, 184)
+local GREY = rgb(120, 118, 112) -- the staff rooms' walls
+local VAULT = rgb(104, 106, 110)
+local WARM = rgb(255, 196, 138)
+local STONE = rgb(186, 166, 136) -- the pillars' marble
+local STAR = rgb(214, 160, 96) -- a sign's star (neon is as bright as its colour)
+local DARK = rgb(62, 52, 48) -- the floors' and ceilings' marble
 local POT = { pot = rgb(60, 56, 58), leaf = rgb(52, 104, 56) }
 
 type S = {
@@ -145,6 +148,21 @@ local function ring(s: S, yTop: number, th: number, color: Color3, material: Enu
 end
 
 -- A steel work table (LandmarkLooks') with nx by nz loot spots on it.
+-- A strongroom rack (CasinoLooks.rack) at local (x, y, z) turned to `yaw`: two spots on its
+-- middle shelf and two on the upper into `loot`, the bottom shelf's (marked "shelfrack/big")
+-- into `big`.
+local function cashRack(s: S, x: number, y: number, z: number, yaw: number, loot: { CFrame }, big: { CFrame })
+	local cf = Kit.cf(s.b, x, y, z, yaw)
+	Looks.rack(s.inner, cf, 6)
+	for _, h in { Looks.RACK[2], Looks.RACK[3] } do
+		for _, dx in { -1.5, 1.5 } do
+			table.insert(loot, cf * CFrame.new(dx, h, 0))
+		end
+	end
+	table.insert(big, cf * CFrame.new(0, Looks.RACK[1], 0))
+	Kit.mark(big, "shelfrack/big")
+end
+
 local function worktable(
 	s: S,
 	x: number,
@@ -270,12 +288,6 @@ local function outside(s: S)
 	Kit.column(b, grounds, 0, 1.9, IZ, 3.6, 1.0, K.PaleStone, M.Concrete)
 	Parts.disc(grounds, Kit.pos(b, 0, 5.6, IZ), 3.2, 0.4, K.PaleStone, M.Concrete)
 	OutLooks.fountain(grounds, Kit.cf(b, 0, 0.7, IZ), 10, K.PaleStone)
-	Kit.bulb(b, grounds, 0, 2.1, IZ, 24, 1.2, {
-		size = Vector3.new(0.6, 0.2, 0.6),
-		glow = rgb(200, 230, 255),
-		color = rgb(190, 220, 255),
-		name = "FountainLight",
-	})
 	for _, p in { { -16, IZ - 4 }, { 16, IZ - 4 }, { -16, IZ + 4 }, { 16, IZ + 4 } } do
 		Looks.stamp("palm", grounds, Kit.cf(b, p[1], 0.7, p[2], p[1] * 0.3 + p[2]), K.PaleStone)
 	end
@@ -283,7 +295,7 @@ local function outside(s: S)
 	for _, x in { -62, -46, -30, 30, 46, 62 } do
 		Looks.stamp("palm", grounds, Kit.cf(b, x, 0.2, FZ - 5.4, x), K.PaleStone)
 	end
-	-- Parking: bays either side of the loop in two rows, with wheel stops; four lamp posts.
+	-- Parking: bays either side of the loop in two rows, with wheel stops; a lamp post a side.
 	for _, sx in { -1, 1 } do
 		for row, z in { -90, -52 } do
 			local nose = if row == 1 then -1 else 1 -- (the front row noses to the road, the back to the walk)
@@ -297,8 +309,7 @@ local function outside(s: S)
 				end
 			end
 		end
-		Kit.lampPost(b, grounds, sx * 34, -60, 16, Vector3.new(sx, 0, 0), 60, 1.6, { glow = C.Bulb, color = C.Warm })
-		Kit.lampPost(b, grounds, sx * 96, -71, 16, Vector3.new(-sx, 0, 0), 60, 1.6, { glow = C.Bulb, color = C.Warm })
+		Kit.lampPost(b, grounds, sx * 66, -71, 16, Vector3.new(-sx, 0, 0), 60, 1.4, { glow = C.Bulb, color = C.Warm })
 	end
 
 	-- The steps and the landing.
@@ -306,7 +317,7 @@ local function outside(s: S)
 	Kit.box(b, s.shell, -18, 18, -0.6, 0.93, -39.5, -38, K.PaleStone, M.Marble, { Name = "Step" })
 	Kit.box(b, s.shell, -18, 18, -0.6, 0.47, -41, -39.5, K.PaleStone, M.Marble, { Name = "Step" })
 	Looks.carpet(s.shell, Kit.cf(b, 0, FLOOR, -34.2), 20, 7, WINE, GOLD)
-	-- The porte-cochère: four pillars, a canopy in four tiles, lit strips and two lamps under it.
+	-- The porte-cochère: four pillars, a canopy in four tiles, lit strips and a lamp under it.
 	local CY, CT = 14, 1.4 -- its underside, its thickness
 	local CZ0, CZ1 = -64, FZ - IN - 0.4
 	local half = (CZ1 - CZ0) / 2
@@ -319,16 +330,14 @@ local function outside(s: S)
 				Name = "Canopy",
 			})
 			for _, dz in { 3, 12 } do
-				Kit.dbox(b, s.shell, sx * 20, sx * 2, CY - 0.08, CY, z + dz, z + dz + 0.5, WARM, M.Neon, {
+				Kit.dbox(b, s.shell, sx * 20, sx * 2, CY - 0.08, CY, z + dz, z + dz + 0.5, rgb(200, 150, 96), M.Neon, {
 					Name = "LightBox",
 				})
 			end
 			Kit.dbox(b, s.shell, sx * 24.2, sx * 23.8, CY - 0.3, CY + CT + 0.3, z, z + half, GOLD, M.Metal)
 		end
 	end
-	for _, z in { -55, -40 } do
-		Kit.bulb(b, s.shell, 0, CY - 0.4, z, 44, 1.5, { size = Vector3.new(2.4, 0.3, 2.4), name = "CanopyLamp" })
-	end
+	Kit.bulb(b, s.shell, 0, CY - 0.4, -47, 46, 1.1, { size = Vector3.new(2.4, 0.3, 2.4), name = "CanopyLamp" })
 	-- The sign on the canopy's front: a dark board with lit lettering between two lit rules and a
 	-- star at each end.
 	local ink = rgb(24, 22, 30)
@@ -340,7 +349,57 @@ local function outside(s: S)
 		Kit.dbox(b, s.shell, -19, 19, y - 0.12, y + 0.12, CZ0 - 0.2, CZ0 - 0.08, GOLD, M.Neon, { Name = "LightBox" })
 	end
 	for _, sx in { -1, 1 } do
-		Looks.star(s.shell, Kit.cf(b, sx * 21.6, CY + CT + 2.7, CZ0 - 0.1), 2.2, rgb(255, 232, 170))
+		Looks.star(s.shell, Kit.cf(b, sx * 21.6, CY + CT + 2.7, CZ0 - 0.1), 2.2, STAR)
+	end
+	-- The front's dressing: stone pilasters between the windows, and a lit gold line on a stone
+	-- band along the top of the ground storey.
+	local PZ0 = FZ - IN
+	for _, sx in { -1, 1 } do
+		for _, x in { 31.5, 42.5, 51, 60, 69 } do
+			local px = sx * x
+			Kit.box(b, s.shell, px - 1.1, px + 1.1, 0.2, FLOOR + 1.0, PZ0 - 0.9, PZ0, K.PaleStone, M.Concrete, {
+				Name = "PilasterBase",
+			})
+			Kit.box(b, s.shell, px - 0.8, px + 0.8, FLOOR + 1.0, FLOOR + H1 - 0.6, PZ0 - 0.6, PZ0, STONE, M.Marble, {
+				Name = "Pilaster",
+			})
+			Kit.box(b, s.shell, px - 1.1, px + 1.1, FLOOR + H1 - 0.6, FLOOR + H1, PZ0 - 0.9, PZ0, GOLD, M.Metal, {
+				Name = "PilasterCap",
+			})
+		end
+		for _, x0 in { 24.4, 47.5 } do
+			local x1 = if x0 < 30 then 47.5 else BX + IN
+			Kit.box(
+				b,
+				s.shell,
+				sx * x0,
+				sx * x1,
+				FLOOR + H1,
+				FLOOR + H1 + 0.9,
+				PZ0 - 0.7,
+				PZ0,
+				K.PaleStone,
+				M.Concrete,
+				{
+					Name = "Band",
+				}
+			)
+			Kit.dbox(
+				b,
+				s.shell,
+				sx * x0,
+				sx * x1,
+				FLOOR + H1 + 0.3,
+				FLOOR + H1 + 0.6,
+				PZ0 - 0.8,
+				PZ0 - 0.7,
+				STAR,
+				M.Neon,
+				{
+					Name = "LightBox",
+				}
+			)
+		end
 	end
 	-- The roof sign: the name again, larger, on posts over the front parapet.
 	local RY = ROOF + RT
@@ -373,10 +432,28 @@ local function outside(s: S)
 		})
 	end
 	for _, sx in { -1, 1 } do
-		Looks.star(s.shell, Kit.cf(b, sx * 28, RY + 6.4, FZ + 1.7), 3.2, rgb(255, 232, 170))
+		Looks.star(s.shell, Kit.cf(b, sx * 28, RY + 6.4, FZ + 1.7), 3.2, STAR)
 	end
 
-	-- The back: a yard, the loading dock with its steps, a roller shutter, bins, two wall packs.
+	-- The roadside sign: a pylon at the forecourt's front edge, taller than the trees, the name lit
+	-- on both its faces under a star (the owner, 2026-12-18: "i couldnt find the casino").
+	local PZ, PY = LZ0 + 3, 34
+	for _, x in { -6, 6 } do
+		Kit.box(b, grounds, x - 0.7, x + 0.7, -0.6, PY, PZ - 0.7, PZ + 0.7, K.DarkAlu, M.Metal, { Name = "Pylon" })
+	end
+	local face = Kit.box(b, grounds, -9, 9, PY, PY + 10, PZ - 0.5, PZ + 0.5, ink, M.SmoothPlastic, { Name = "Sign" })
+	Looks.lettering(face, Enum.NormalId.Front, Casino.NAME .. "\nCASINO", rgb(255, 214, 120), true)
+	Looks.lettering(face, Enum.NormalId.Back, Casino.NAME .. "\nCASINO", rgb(255, 214, 120), true)
+	for _, y in { PY - 0.3, PY + 10.3 } do
+		Kit.dbox(b, grounds, -9.3, 9.3, y - 0.3, y + 0.3, PZ - 0.6, PZ + 0.6, rgb(255, 120, 150), M.Neon, {
+			Name = "LightBox",
+		})
+	end
+	for _, sz in { -1, 1 } do
+		Looks.star(grounds, Kit.cf(b, 0, PY + 13.6, PZ + sz * 0.1), 3, STAR)
+	end
+
+	-- The back: a yard, the loading dock with its steps, a roller shutter, bins, a wall pack.
 	Kit.slab(b, grounds, -BX - 2, BX + 2, BZ + IN, BZ + 26, 0.2, 1.2, K.Asphalt, M.Asphalt, nil, { Name = "Yard" })
 	Kit.box(b, s.shell, -66, -30, -0.6, FLOOR, BZ + IN, BZ + 7, K.Concrete, M.Concrete, { Name = "Dock" })
 	for i = 1, 2 do
@@ -401,9 +478,7 @@ local function outside(s: S)
 			})
 		end
 	end
-	for _, x in { -40, 30 } do
-		Kit.wallPack(b, s.shell, Vector3.new(x, FLOOR + 10.6, BZ + IN + 0.4), Vector3.new(0, 0, 1), 44, 1.3)
-	end
+	Kit.wallPack(b, s.shell, Vector3.new(-36, FLOOR + 10.6, BZ + IN + 0.4), Vector3.new(0, 0, 1), 46, 1.2)
 end
 
 -- The building: floors, walls, the mezzanine, the stairs, the roofs -----------------------------------------
@@ -606,18 +681,18 @@ local function walls(s: S)
 
 	-- The upper storey: over the hall and its wings only.
 	local upFront: { Kit.Op } = {}
-	for _, x in { -62, -52, -34, -22, -10, 10, 22, 34, 52, 62 } do
+	for _, x in { -57, -30, -15, 15, 30, 57 } do
 		table.insert(upFront, win(x, 6, 2.4, 9.6))
 	end
 	local upBack: { Kit.Op } = {}
-	for _, x in { -60, -36, -12, 12, 36, 60 } do
+	for _, x in { -57, -20, 20, 57 } do
 		table.insert(upBack, win(x, 6, 2.4, 9.6))
 	end
 	Kit.shell(b, 0, (FZ + MZ) / 2, 2 * BX, MZ - FZ, F2, H2, 1, SAND, M.Concrete, CREAM, {
 		front = upFront,
 		back = upBack,
-		left = { win(-18, 6, 2.4, 9.6), win(-4, 6, 2.4, 9.6), win(10, 6, 2.4, 9.6), win(24, 6, 2.4, 9.6) },
-		right = { win(-20, 6, 2.4, 9.6), win(-6, 6, 2.4, 9.6), win(27, 6, 2.4, 9.6) },
+		left = { win(-18, 6, 2.4, 9.6), win(5, 6, 2.4, 9.6), win(28, 6, 2.4, 9.6) },
+		right = { win(-13, 6, 2.4, 9.6), win(27, 6, 2.4, 9.6) },
 	})
 	Kit.wall(b, {
 		a = V(-HALL, FZ),
@@ -656,13 +731,13 @@ local function structure(s: S)
 		Name = "Foundation",
 	})
 	b.model.PrimaryPart = shell:FindFirstChild("Foundation") :: BasePart
-	Kit.slab(b, shell, -BX - IN, BX + IN, FZ - IN, BZ + IN, FLOOR, SLAB, rgb(214, 208, 196), M.Marble)
+	Kit.slab(b, shell, -BX - IN, BX + IN, FZ - IN, BZ + IN, FLOOR, SLAB, rgb(78, 66, 60), M.Marble)
 	walls(s)
 
 	-- The mezzanine and the roof, in tiles; the back strip's roof.
-	ring(s, F2, SLAB, rgb(196, 188, 172), M.Marble, "Floor2")
-	ring(s, ROOF + RT, RT, rgb(232, 228, 220), M.SmoothPlastic, "Roof")
-	tiles(s, -BX - IN, BX + IN, MZ + IN, BZ + IN, F2, SLAB, 10, 2, rgb(206, 202, 194), M.Concrete, "Roof")
+	ring(s, F2, SLAB, DARK, M.Marble, "Floor2")
+	ring(s, ROOF + RT, RT, DARK, M.SmoothPlastic, "Roof")
+	tiles(s, -BX - IN, BX + IN, MZ + IN, BZ + IN, F2, SLAB, 10, 2, rgb(96, 94, 90), M.Concrete, "Roof")
 	-- Parapets round both.
 	local RY = ROOF + RT
 	local function parapet(x0: number, x1: number, z0: number, z1: number, y: number, h: number)
@@ -695,7 +770,7 @@ local function structure(s: S)
 		table.insert(pillars, { VX, z })
 	end
 	for _, p in pillars do
-		Looks.pillar(shell, Kit.cf(b, p[1], FLOOR, p[2]), 2.2, ROOF - FLOOR, K.Marble)
+		Looks.pillar(shell, Kit.cf(b, p[1], FLOOR, p[2]), 2.2, ROOF - FLOOR, STONE)
 	end
 
 	-- The two stairs, floor to mezzanine, along the atrium's back edge; a wall under that edge
@@ -703,7 +778,7 @@ local function structure(s: S)
 	local wood = LC.Wood
 	for _, st in STAIRS do
 		local r = st.r
-		Kit.stairs(b, shell, r, FLOOR, F2, st.dir, STEPS, K.Marble, M.Marble, true, nil, { kerb = 0.5 })
+		Kit.stairs(b, shell, r, FLOOR, F2, st.dir, STEPS, STONE, M.Marble, true, nil, { kerb = 0.5 })
 		Kit.banister(b, shell, r, r.z0 - 0.2, FLOOR, F2, st.dir, STEPS, 3.2, wood)
 		local foot, top = if st.dir == "+x" then r.x0 else r.x1, if st.dir == "+x" then r.x1 else r.x0
 		Parts.beam(
@@ -889,9 +964,21 @@ local function gamingFloor(s: S)
 	table.insert(s.crowd, { cf = Kit.facing(b, 2, Y, BC - 2.2, 2, BC - 6), role = "guest", name = "the barman" })
 	-- A lit frame over the bar on four brass posts.
 	for _, sz in { -1, 1 } do
-		Kit.dbox(b, inner, -8, 8, Y + 9.6, Y + 9.9, BC + sz * 4.45 - 0.15, BC + sz * 4.45 + 0.15, WARM, M.Neon, {
-			Name = "Glow",
-		})
+		Kit.dbox(
+			b,
+			inner,
+			-8,
+			8,
+			Y + 9.6,
+			Y + 9.9,
+			BC + sz * 4.45 - 0.15,
+			BC + sz * 4.45 + 0.15,
+			rgb(200, 150, 96),
+			M.Neon,
+			{
+				Name = "Glow",
+			}
+		)
 		for _, sx in { -1, 1 } do
 			Kit.dbox(
 				b,
@@ -910,13 +997,13 @@ local function gamingFloor(s: S)
 
 	-- Machines: banks under the side galleries, and the west wing's machine hall (two double
 	-- rows on a carpet).
-	machines(s, -36, Y, -9, 5)
-	machines(s, -36, Y, 8, 5)
-	machines(s, 35, Y, -9, 4)
-	machines(s, 35, Y, 6, 4)
+	machines(s, -36, Y, -8, 4)
+	machines(s, -36, Y, 8, 4)
+	machines(s, 35, Y, -8, 3)
+	machines(s, 35, Y, 7, 3)
 	Looks.carpet(inner, Kit.cf(b, -57, Y, 18), 22, 40, WINE, GOLD)
-	machines(s, -61.5, Y, 6, 9)
-	machines(s, -52, Y, 6, 9)
+	machines(s, -61.5, Y, 7, 8)
+	machines(s, -52, Y, 7, 8)
 
 	-- The lobby: a rope line to the doors, plants, a pair of seats either side.
 	for _, sx in { -1, 1 } do
@@ -1055,10 +1142,8 @@ local function staffRooms(s: S)
 	local countBig: { CFrame } = {}
 	worktable(s, 63.5, Y, -3, 5, 3, 3, 2, countLoot)
 	worktable(s, 63.5, Y, 13, 5, 3, 3, 2, countLoot)
-	for _, z in { -6, 4, 16 } do
-		local r = Kit.piece(b, inner, "shelfrack", BX - IN - 1.0, Y, z, math.pi / 2, { w = 6 })
-		Kit.add(countLoot, r.loot)
-		Kit.add(countBig, r.big)
+	for _, z in { -5, 15 } do
+		cashRack(s, BX - IN - 1.0, Y, z, math.pi / 2, countLoot, countBig)
 	end
 	Kit.safe(b, inner, 61, Y, 21.6, 0)
 	Kit.room(b, "count room", 0, countLoot, {}, countBig)
@@ -1068,37 +1153,40 @@ local function staffRooms(s: S)
 	Kit.piece(b, inner, "bench", 64, Y, 26.2, 0, { w = 6 })
 	Kit.room(b, "vault lobby", 0, {})
 
-	-- The vaults: racks along the side walls, two steel tables, two safes at the back.
+	-- The vaults: a rack on each side wall, two steel tables, two plinths, two safes at the back.
 	local bounds = { { SVC + 0.6, 19.4, "vault one" }, { 20.6, 44.4, "vault two" }, { 45.6, BX - IN, "vault three" } }
 	for _, v in bounds do
 		local x0, x1 = v[1] :: number, v[2] :: number
 		local mid = (x0 + x1) / 2
 		local loot: { CFrame } = {}
-		local big: { CFrame } = {}
-		for _, z in { 54, 62 } do
+		for _, z in { 58 } do
 			for _, sx in { -1, 1 } do
 				local x = if sx < 0 then x0 + 1.0 else x1 - 1.0
-				local r = Kit.piece(b, inner, "shelfrack", x, Y, z, sx * math.pi / 2, { w = 6 })
-				Kit.add(loot, r.loot)
-				Kit.add(big, r.big)
+				cashRack(s, x, Y, z, sx * math.pi / 2, loot, loot)
 			end
 		end
 		worktable(s, mid, Y, 55, 6, 3, 3, 2, loot)
 		worktable(s, mid, Y, 62, 6, 3, 3, 2, loot)
+		-- (and a low steel plinth in each back corner, stacked)
+		for _, x in { x0 + 3.4, x1 - 3.4 } do
+			Kit.box(b, inner, x - 2, x + 2, Y, Y + 1.2, 64.4, 67.4, rgb(70, 72, 76), M.Metal, { Name = "Plinth" })
+			Kit.grid(Kit.cf(b, x, Y + 1.2, 65.9), 3.2, 2.2, 2, 2, loot, b.rng)
+			Kit.mark(loot, "table", 4)
+		end
 		for _, sx in { -1, 1 } do
 			Kit.safe(b, inner, mid + sx * 3.4, Y, BZ - IN - 1.9, 0, 1.15)
 		end
 		Kit.dbox(b, inner, x0, x1, Y, Y + 0.04, CORR + 0.8, BZ - IN, rgb(92, 94, 98), M.DiamondPlate, {
 			Name = "VaultFloor",
 		})
-		Kit.room(b, v[3] :: string, 0, loot, {}, big)
+		Kit.room(b, v[3] :: string, 0, loot)
 		Kit.corner(b, x0 + 1.6, Y, BZ - 2)
 	end
 
 	-- The service bay: stock on racks, a workbench, boxes, a pallet.
 	local svcLoot: { CFrame } = {}
 	local svcBig: { CFrame } = {}
-	for _, x in { -64, -54, -18 } do
+	for _, x in { -62, -18 } do
 		local r = Kit.piece(b, inner, "shelfrack", x, Y, MZ + 1.6, math.pi, { w = 6 })
 		Kit.add(svcLoot, r.loot, 2)
 		Kit.add(svcBig, r.big, 1)
@@ -1183,60 +1271,53 @@ end
 local function lights(s: S)
 	local b, inner = s.b, s.inner
 	local c1, c2 = FLOOR + H1, ROOF
+	-- (Few and low: a hall of pale stone under fifty bright lamps was a white glare. The rooms are
+	-- dark-floored and warm-walled, and each lamp is dim enough for the felt and the carpet to read.)
 	local function lamp(x: number, y: number, z: number, range: number, cold: boolean?, shadows: boolean?)
 		Kit.ceiling(b, inner, x, y, z, range, {
-			color = if cold then K.Cold else WARM,
-			brightness = 1.25,
+			color = if cold then rgb(224, 226, 232) else WARM,
+			brightness = if cold then 0.55 else 0.7,
 			shadows = shadows == true,
 		})
 	end
 	-- The atrium: three chandeliers from the glass roof's ridge.
 	local ridge = ROOF + RT + 1.0 + RIDGE_H - 0.3
-	chandelier(s, 0, ridge, RIDGE_Z, 9, 11, 60, 2.2)
-	chandelier(s, -19, ridge, RIDGE_Z, 6, 9, 52, 1.8)
-	chandelier(s, 19, ridge, RIDGE_Z, 6, 9, 52, 1.8)
+	chandelier(s, 0, ridge, RIDGE_Z, 9, 11, 46, 0.9)
+	chandelier(s, -19, ridge, RIDGE_Z, 6, 9, 40, 0.75)
+	chandelier(s, 19, ridge, RIDGE_Z, 6, 9, 40, 0.75)
 	-- Under the galleries.
-	for _, x in { -33, -12, 12, 33 } do
-		lamp(x, c1, -21, 34)
+	for _, x in { -27, 0, 27 } do
+		lamp(x, c1, -21, 30)
 	end
 	for _, sx in { -1, 1 } do
-		lamp(sx * 37, c1, -1, 28)
-		lamp(sx * 37, c1, 16, 28)
+		lamp(sx * 37, c1, 8, 30)
 	end
-	for _, x in { -26, 0, 26 } do
-		lamp(x, c1, 34, 30)
+	for _, x in { -22, 22 } do
+		lamp(x, c1, 34, 28)
 	end
 	-- The west wing.
-	for _, z in { 6, 20, 33 } do
-		lamp(-57, c1, z, 30)
-	end
-	lamp(-57, c1, -23.5, 22, true, true)
-	lamp(-57, c1, -10.5, 22, true, true)
+	lamp(-57, c1, 9, 30)
+	lamp(-57, c1, 29, 30)
+	lamp(-57, c1, -23.5, 20, true, true)
+	lamp(-57, c1, -10.5, 20, true, true)
 	-- The staff side.
-	lamp(57, c1, -20, 28, true, true)
-	lamp(51, c1, -2, 24, false, true)
-	lamp(51, c1, 14, 24, false, true)
+	lamp(57, c1, -20, 26, true, true)
+	lamp(51, c1, 6, 28, false, true)
 	lamp(64, c1, 6, 26, true, true)
-	lamp(57, c1, 32, 26, true)
-	lamp(10, c1, 44, 30, true)
-	lamp(46, c1, 44, 30, true)
-	lamp(5, c1, 59, 30, true, true)
-	lamp(32.5, c1, 59, 30, true, true)
-	lamp(57.5, c1, 59, 30, true, true)
-	lamp(-55, c1, 55, 34, true)
-	lamp(-25, c1, 55, 34, true)
+	lamp(57, c1, 32, 24, true)
+	lamp(30, c1, 44, 36, true)
+	lamp(5, c1, 59, 28, true, true)
+	lamp(32.5, c1, 59, 28, true, true)
+	lamp(57.5, c1, 59, 28, true, true)
+	lamp(-40, c1, 55, 40, true)
 	-- Upstairs.
-	lamp(-22, c2, -21, 36)
-	lamp(22, c2, -21, 36)
-	lamp(-37, c2, 8, 30)
-	lamp(37, c2, 8, 30)
-	lamp(0, c2, 34, 36)
-	for _, z in { -18, 5, 28 } do
-		chandelier(s, -57, c2, z, 4, 2, 32, 1.4)
-	end
-	chandelier(s, 57, c2, -19, 5, 3, 34, 1.5)
-	chandelier(s, 57, c2, 2, 5, 3, 34, 1.5)
-	lamp(57, c2, 27, 28, false, true)
+	lamp(-24, c2, -21, 34)
+	lamp(24, c2, -21, 34)
+	lamp(0, c2, 34, 34)
+	chandelier(s, -57, c2, -18, 4, 2, 32, 0.8)
+	chandelier(s, -57, c2, 16.5, 4, 2, 34, 0.8)
+	chandelier(s, 57, c2, -8.5, 5, 3, 34, 0.8)
+	lamp(57, c2, 27, 26, false, true)
 end
 
 local function services(s: S)

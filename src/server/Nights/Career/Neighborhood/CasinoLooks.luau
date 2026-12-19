@@ -34,11 +34,13 @@ local BRASS = rgb(190, 156, 84)
 local CHROME = rgb(196, 200, 204)
 local INK = rgb(26, 26, 30)
 local CREAM = rgb(232, 224, 200)
-local CARD = rgb(240, 238, 232)
+local CARD = rgb(186, 180, 166) -- (dull: a white face blooms under the lamps)
+local PLACE = rgb(150, 134, 76) -- a place marked on the felt
 local FELT = rgb(30, 104, 70)
 local FELT_BLUE = rgb(34, 78, 124)
 local FELT_RED = rgb(122, 34, 44)
 local GLOW = rgb(255, 226, 180)
+local AMBER = rgb(214, 160, 96) -- (a lamp's glow: neon is as bright as its colour)
 local LEAF = rgb(52, 104, 56)
 -- (chips: painted discs in a tray, in the five colours a tray has)
 local CHIPS = { rgb(186, 48, 48), rgb(40, 120, 70), rgb(30, 30, 34), rgb(46, 84, 160), rgb(232, 230, 222) }
@@ -216,30 +218,25 @@ end
 
 -- Seats ---------------------------------------------------------------------------------------------------
 
--- A swivel stool, its seat 2.3 up: a weighted base, a chrome column with a foot ring, a round
--- padded seat and a low curved back on two stays. It faces -Z.
+-- A swivel stool, its seat 2.3 up: a weighted base, a chrome column, a round padded seat and a
+-- low back on a chrome stay. It faces -Z.
 function CasinoLooks.stool(parent: Instance?, cf: CFrame, color: Color3?): Model
 	local m = piece("Stool", parent)
 	local pad = color or LEATHER
 	rod(m, at(cf, 0, 0.07, 0), 1.35, 0.14, "y", INK, M.Metal, "Base")
 	rod(m, at(cf, 0, 1.1, 0), 0.2, 2.0, "y", CHROME, M.Metal, "Column")
-	rod(m, at(cf, 0, 0.85, 0), 1.05, 0.07, "y", CHROME, M.Metal, "FootRing")
-	rod(m, at(cf, 0, 2.02, 0), 1.2, 0.12, "y", INK, M.Metal, "Pan")
 	local seat = hard(rod(m, at(cf, 0, 2.2, 0), 1.45, 0.3, "y", pad, M.Leather, "Seat"))
-	for _, s in { -1, 1 } do
-		rod(m, at(cf, s * 0.42, 2.72, 0.66), 0.07, 0.8, "y", CHROME, M.Metal, "Stay")
-	end
+	trim(m, cf, 0, 2.7, 0.66, 0.5, 0.8, 0.08, CHROME, M.Metal, "Stay")
 	trim(m, cf, 0, 3.12, 0.68, 1.3, 0.62, 0.2, pad, M.Leather, "Back")
 	return seal(m, cf, seat)
 end
 
--- A club chair for a seated table, its seat 1.9 up: a dark frame on a recessed plinth, a
+-- A club chair for a seated table, its seat 1.9 up: a dark frame, a
 -- cushion, a padded back with a brass rail along its top, and two arms. It faces -Z.
 function CasinoLooks.chair(parent: Instance?, cf: CFrame, color: Color3?): Model
 	local m = piece("Chair", parent)
 	local pad = color or FELT_RED
-	trim(m, cf, 0, 0.15, 0, 1.4, 0.3, 1.4, INK, SMOOTH, "Plinth")
-	local frame = solid(m, cf, 0, 0.85, 0, 1.8, 1.1, 1.7, WOOD, M.Wood, "Frame")
+	local frame = solid(m, cf, 0, 0.7, 0, 1.8, 1.4, 1.7, WOOD, M.Wood, "Frame")
 	solid(m, cf, 0, 1.65, -0.08, 1.7, 0.5, 1.5, pad, M.Fabric, "Cushion")
 	solid(m, cf, 0, 2.45, 0.72, 1.8, 2.1, 0.36, pad, M.Fabric, "Back")
 	trim(m, cf, 0, 3.54, 0.72, 1.86, 0.1, 0.42, BRASS, M.Metal, "TopRail")
@@ -290,7 +287,7 @@ function CasinoLooks.half(parent: Instance?, cf: CFrame, felt: Color3?): Model
 	trim(m, cf, 0, top - 0.12, 1.0, 2 * r + 0.9, 0.44, 0.2, WOOD, M.Wood, "Lip")
 	for i = 1, 5 do
 		local a = math.rad(i * 30)
-		rod(m, at(cf, 2.35 * math.cos(a), top + 0.011, -2.35 * math.sin(a)), 0.6, 0.02, "y", CREAM, SMOOTH, "Place")
+		rod(m, at(cf, 2.35 * math.cos(a), top + 0.011, -2.35 * math.sin(a)), 0.6, 0.02, "y", PLACE, SMOOTH, "Place")
 	end
 	for _, i in { 1, 3, 4 } do
 		local a = math.rad(i * 30)
@@ -464,35 +461,29 @@ end
 
 -- Machines ------------------------------------------------------------------------------------------------
 
--- A cabinet machine, 2.2 wide, 1.9 deep and 6.8 tall, its screen to -Z: a plinth, a lower
--- cabinet with a lit panel and a tray, a sloped deck with a strip of buttons and one big one, an
--- upper cabinet with its screen (three pale columns on it), a lit panel over that between
--- chrome edges, a rounded topper with a lamp, and an arm with a ball on its side. Its lights
--- are steady and nothing on it can be pressed. `accent`: the colour of its panels.
+-- A cabinet machine, 2.2 wide, 1.9 deep and 6.5 tall, its screen to -Z: a plinth, a lower
+-- cabinet with a coloured panel, a sloped deck with a strip of buttons and one big one, an
+-- upper cabinet with its screen (three pale columns on it), a lit panel over that, a rounded
+-- topper, and an arm with a ball on its side. Its lights are steady and dim (a hall of them
+-- must not outshine the room) and nothing on it can be pressed. `accent`: its panels' colour.
 function CasinoLooks.machine(parent: Instance?, cf: CFrame, accent: Color3?, body: Color3?): Model
 	local m = piece("Machine", parent)
 	local a = accent or rgb(214, 60, 70)
 	local cab = body or rgb(34, 30, 40)
 	trim(m, cf, 0, 0.2, 0, 2.2, 0.4, 1.9, INK, M.Metal, "Plinth")
 	local lower = solid(m, cf, 0, 1.55, 0.05, 2.1, 2.3, 1.7, cab, SMOOTH, "Cabinet")
-	trim(m, cf, 0, 1.45, -0.82, 1.7, 1.3, 0.04, dark(a, 0.25), M.Neon, "Glow")
-	trim(m, cf, 0, 0.78, -1.0, 1.4, 0.16, 0.4, CHROME, M.Metal, "Tray")
+	trim(m, cf, 0, 1.45, -0.82, 1.7, 1.3, 0.04, dark(a, 0.45), SMOOTH, "Panel")
 	local deck = cf * CFrame.new(0, 2.84, -0.86) * CFrame.Angles(math.rad(16), 0, 0)
 	trim(m, deck, 0, 0, 0, 2.1, 0.22, 0.95, dark(cab, 0.3), SMOOTH, "Deck")
-	trim(m, deck, -0.3, 0.13, 0.05, 1.2, 0.05, 0.2, rgb(240, 214, 120), M.Neon, "Glow")
-	rod(m, at(deck, 0.7, 0.14, 0.02), 0.36, 0.09, "y", rgb(120, 230, 150), M.Neon, "Glow")
+	trim(m, deck, -0.3, 0.13, 0.05, 1.2, 0.05, 0.2, rgb(150, 134, 76), M.Neon, "Glow")
+	rod(m, at(deck, 0.7, 0.14, 0.02), 0.36, 0.09, "y", rgb(70, 140, 90), M.Neon, "Glow")
 	solid(m, cf, 0, 4.25, 0.3, 2.1, 3.1, 1.2, cab, SMOOTH, "Cabinet")
-	trim(m, cf, 0, 3.85, -0.32, 1.76, 1.56, 0.05, rgb(34, 60, 110), M.Neon, "Screen")
+	trim(m, cf, 0, 3.85, -0.32, 1.76, 1.56, 0.05, rgb(22, 38, 70), M.Neon, "Screen")
 	for _, x in { -0.56, 0, 0.56 } do
-		trim(m, cf, x, 3.85, -0.355, 0.46, 1.2, 0.02, rgb(236, 232, 216), M.Neon, "Screen")
+		trim(m, cf, x, 3.85, -0.355, 0.46, 1.2, 0.02, rgb(150, 140, 110), SMOOTH, "Screen")
 	end
-	trim(m, cf, 0, 5.2, -0.32, 1.76, 0.72, 0.05, a, M.Neon, "Glow")
-	for _, s in { -1, 1 } do
-		rod(m, at(cf, s * 1.0, 4.25, -0.34), 0.12, 3.0, "y", CHROME, M.Metal, "Edge")
-	end
+	trim(m, cf, 0, 5.2, -0.32, 1.76, 0.72, 0.05, dark(a, 0.4), M.Neon, "Glow")
 	rod(m, at(cf, 0, 6.0, 0.3), 1.0, 2.0, "x", dark(a, 0.35), SMOOTH, "Topper")
-	rod(m, at(cf, 0, 6.62, 0.3), 0.3, 0.36, "y", rgb(255, 236, 200), M.Neon, "Glow")
-	rod(m, at(cf, 1.12, 2.9, 0.1), 0.24, 0.2, "x", CHROME, M.Metal, "Pivot")
 	rod(m, at(cf, 1.24, 3.45, 0.1), 0.1, 1.1, "y", CHROME, M.Metal, "Arm")
 	local ball = trim(m, cf, 1.24, 4.05, 0.1, 0.32, 0.32, 0.32, rgb(190, 40, 46), SMOOTH, "Ball")
 	ball.Shape = Enum.PartType.Ball
@@ -593,7 +584,7 @@ function CasinoLooks.chandelier(parent: Instance?, cf: CFrame, dia: number, drop
 	for i, k in { 1, 0.66, 0.36 } do
 		local d = dia * k
 		rod(m, at(cf, 0, y, 0), d, 0.24, "y", BRASS, M.Metal, "Tier")
-		rod(m, at(cf, 0, y - 0.2, 0), d - 0.5, 0.16, "y", GLOW, M.Neon, "Shade")
+		rod(m, at(cf, 0, y - 0.2, 0), d * 0.45, 0.16, "y", AMBER, M.Neon, "Shade")
 		if i < 3 then
 			local n = if i == 1 then 10 else 8
 			for j = 1, n do
@@ -613,7 +604,7 @@ function CasinoLooks.chandelier(parent: Instance?, cf: CFrame, dia: number, drop
 		end
 		y -= 1.3
 	end
-	local bulb = trim(m, cf, 0, y + 0.6, 0, 1.1, 1.1, 1.1, GLOW, M.Neon, "Bulb")
+	local bulb = trim(m, cf, 0, y + 0.6, 0, 0.9, 0.9, 0.9, AMBER, M.Neon, "Bulb")
 	bulb.Shape = Enum.PartType.Ball
 	m.PrimaryPart = bulb
 	bulb.PivotOffset = bulb.CFrame:ToObjectSpace(cf)
@@ -621,7 +612,7 @@ function CasinoLooks.chandelier(parent: Instance?, cf: CFrame, dia: number, drop
 end
 
 -- A length of balustrade from `a` to `b` (world, on the floor), 3.6 high: a shoe, brass
--- balusters about every stud and a third, a wooden handrail on a brass strip, and a post with a
+-- balusters under two studs apart, a wooden handrail on a brass strip, and a post with a
 -- cap at `a` (`last`: at `b` too). One Model a length: keep a length to twelve studs.
 function CasinoLooks.balustrade(parent: Instance, a: Vector3, b: Vector3, last: boolean?): Model
 	local m = piece("Balustrade", parent)
@@ -631,7 +622,7 @@ function CasinoLooks.balustrade(parent: Instance, a: Vector3, b: Vector3, last: 
 	local shoe_ = slim(m, cf, 0, 0.1, 0, len, 0.2, 0.34, WOOD, M.Wood, "Shoe")
 	solid(m, cf, 0, h - 0.13, 0, len, 0.26, 0.44, WOOD, M.Wood, "Handrail")
 	trim(m, cf, 0, h - 0.3, 0, len, 0.08, 0.3, BRASS, M.Metal, "Strip")
-	local n = math.max(1, math.floor(len / 1.33))
+	local n = math.max(1, math.floor(len / 1.8))
 	for i = 1, n do
 		local x = -len / 2 + (i - 0.5) * len / n
 		slim(m, cf, x, (h - 0.14) / 2 + 0.05, 0, 0.13, h - 0.44, 0.13, BRASS, M.Metal, "Baluster")
@@ -643,6 +634,31 @@ function CasinoLooks.balustrade(parent: Instance, a: Vector3, b: Vector3, last: 
 	end
 	m.PrimaryPart = shoe_
 	return m
+end
+
+-- A steel strongroom rack `w` wide (along x), 2 deep and 7 high, its open front at -z: four
+-- posts, a lipped shelf at 0.4, 2.7 and 5.0 and one across the top. Nothing kept on it: what's
+-- on it is the loot. CasinoLooks.RACK: the three shelves' tops.
+CasinoLooks.RACK = { 0.4, 2.7, 5.0 }
+function CasinoLooks.rack(parent: Instance?, cf: CFrame, w: number): Model
+	local m = piece("Rack", parent)
+	local steel, post = rgb(112, 116, 122), rgb(58, 60, 66)
+	local mid: BasePart? = nil
+	for i, y in { 0.4, 2.7, 5.0, 6.95 } do
+		local deck = solid(m, cf, 0, y - 0.06, 0, w - 0.24, 0.12, 1.9, steel, M.Metal, "Shelf")
+		if i == 2 then
+			mid = deck
+		end
+		if i < 4 then
+			trim(m, cf, 0, y + 0.07, 0.93, w - 0.3, 0.14, 0.04, steel, M.Metal, "ShelfLip")
+		end
+	end
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			solid(m, cf, sx * (w / 2 - 0.1), 3.5, sz * 0.9, 0.2, 7, 0.2, post, M.Metal, "Post")
+		end
+	end
+	return seal(m, cf, mid :: BasePart)
 end
 
 -- A queue post: a brass stanchion on a weighted foot with a ball on top.
@@ -761,8 +777,8 @@ function CasinoLooks.star(parent: Instance, cf: CFrame, r: number, color: Color3
 	end
 end
 
--- A palm in a stone planter, about fourteen studs tall: a ringed stem in four leaning lengths
--- and a crown of eight long fronds over four short ones. One Model; its planter collides.
+-- A palm in a stone planter, about fourteen studs tall: a stem in four lengths, leaning a
+-- little, and a crown of seven long fronds drooping under four short ones standing. One Model; its planter collides.
 function CasinoLooks.palm(parent: Instance?, cf: CFrame, stone: Color3): Model
 	local m = piece("Palm", parent)
 	local box = solid(m, cf, 0, 0.8, 0, 3.2, 1.6, 3.2, stone, M.Concrete, "Planter")
@@ -773,18 +789,17 @@ function CasinoLooks.palm(parent: Instance?, cf: CFrame, stone: Color3): Model
 	for i = 1, 4 do
 		c = c * CFrame.Angles(0, 0, math.rad(if i == 1 then 3 else 2.5))
 		hard(rod(m, at(c, 0, 1.4, 0), 0.8 - i * 0.07, 2.9, "y", bark, M.Wood, "Stem"))
-		rod(m, at(c, 0, 2.75, 0), 0.92 - i * 0.07, 0.16, "y", dark(bark, 0.2), M.Wood, "Ring")
 		c = at(c, 0, 2.8, 0)
 	end
 	local head = trim(m, c, 0, 0.2, 0, 1.3, 1.1, 1.3, dark(LEAF, 0.2), M.Grass, "Crown")
 	head.Shape = Enum.PartType.Ball
-	for i = 1, 8 do
-		local turn = c * CFrame.Angles(0, i * math.pi / 4, 0) * CFrame.Angles(math.rad(-24), 0, 0)
-		trim(m, turn, 0, 0.5, -2.5, 0.9, 0.08, 4.6, LEAF, M.Grass, "Frond")
+	for i = 1, 7 do
+		local turn = c * CFrame.Angles(0, i * math.pi * 2 / 7, 0) * CFrame.Angles(math.rad(-26), 0, 0)
+		trim(m, turn, 0, 0.5, -3.0, 1.5, 0.3, 5.6, LEAF, M.Grass, "Frond")
 	end
 	for i = 1, 4 do
-		local turn = c * CFrame.Angles(0, i * math.pi / 2 + 0.4, 0) * CFrame.Angles(math.rad(22), 0, 0)
-		trim(m, turn, 0, 0.5, -1.6, 0.7, 0.08, 3.0, pale(LEAF, 0.12), M.Grass, "Frond")
+		local turn = c * CFrame.Angles(0, i * math.pi / 2 + 0.4, 0) * CFrame.Angles(math.rad(24), 0, 0)
+		trim(m, turn, 0, 0.5, -1.8, 1.2, 0.3, 3.4, pale(LEAF, 0.12), M.Grass, "Frond")
 	end
 	return seal(m, cf, box)
 end
