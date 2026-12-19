@@ -668,7 +668,7 @@ local function onGuns(model: any, hits: any)
 	if audio and typeof(audio.playAt) == "function" and root then
 		-- (The rifle's shot, its first report only, pitched down: the clip holds several.)
 		local snd = audio.playAt("RifleShot", root, {
-			Volume = 0.3,
+			Volume = 0.3 * (H.Quiet or 1), -- (Shared's HELI_HALF_AGAIN)
 			PlaybackSpeed = 0.78 + math.random() * 0.06,
 			PlaybackRegionsEnabled = true,
 			PlaybackRegion = NumberRange.new(0, 0.3),

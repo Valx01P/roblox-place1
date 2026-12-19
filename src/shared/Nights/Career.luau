@@ -1538,6 +1538,12 @@ local HELI_STEAL = true
 -- `false`: the stolen helicopter is unarmed, as it was: no pods on it, no fire button, the
 -- pilot's view and keys as before (a pad's triggers are up and down again).
 local CHOPPER_GUNS = true
+-- 2026-12-18, the owner: "the helicopter should be half as loud". Every sound of a helicopter at
+-- half of what it was: the two loops (Loud below, 0.2 → 0.1: the one that's flown, the one that
+-- stands, the police's in the air) and the rest of the one players fly (Quiet below: its pods'
+-- fire, its knocks and clanks, its doors, the thud of a landing, its key and lock).
+-- `false`: as loud as it was on 2026-12-17.
+local HELI_HALF_AGAIN = true
 local CHOPPER = {
 	On = HELI_STEAL,
 	Key = "Key_CareerHeli", -- (the item: Items below; player attr Inv_Key_CareerHeli, as any key)
@@ -1577,7 +1583,10 @@ local CHOPPER = {
 	-- let's lower the helicopter volume by 80% haha, so loud". One number for both now: the
 	-- police's in the air and the one you fly, at a fifth of what they were built at (0.5 was
 	-- the day before's half). 1: as loud as it was built.
-	Loud = 0.2,
+	Loud = if HELI_HALF_AGAIN then 0.1 else 0.2,
+	-- (HELI_HALF_AGAIN) × the volume of the flown helicopter's other sounds: server Career/Chopper's
+	-- `sfx`, client Career/Chopper's pods.
+	Quiet = if HELI_HALF_AGAIN then 0.5 else 1,
 	SpinUp = 3, -- seconds from the pilot sitting down to rotors that lift
 	SpinDown = 4, -- seconds they take to stop, landed and nobody at the stick
 	Hover = 4, -- studs it holds itself off whatever's under it, flying (C / Ctrl takes it down)

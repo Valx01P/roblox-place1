@@ -349,6 +349,10 @@ local function notify(player: Player, text: string)
 end
 
 local function sfx(name: string, at: Vector3 | Instance, props: { [string]: any }?)
+	-- (Shared's HELI_HALF_AGAIN: every sound of it at H.Quiet of what it was.)
+	if props and typeof(props.Volume) == "number" and typeof(H.Quiet) == "number" then
+		props.Volume *= H.Quiet
+	end
 	Net.Event:FireAllClients("Sfx", name, at, props)
 end
 
