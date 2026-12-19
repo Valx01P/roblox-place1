@@ -34,6 +34,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Looks = require(ReplicatedStorage.Shared.CareerLooks)
+local TruckLook = require(script.Parent.TruckLook)
+
+-- (Map/TruckLook's CLEAN_FACES, 2026-12-18: no two faces of a piece in a truck's box in one plane.
+-- `proud(new, old)`: the piece now, and what it was.)
+local proud = TruckLook.proud
 
 local YardLook = {}
 
@@ -297,9 +302,11 @@ function YardLook.bench(parent: Instance, cf: CFrame, len: number, seat: number)
 	local join = dark(wood, 0.7)
 	m.PrimaryPart = box(m, cf, 0, seat - 0.125, 0, 1.3, 0.25, len, wood, M.Wood, "Bench")
 	for _, x in { -0.22, 0.22 } do
-		trim(m, cf, x, seat + 0.003, 0, 0.05, 0.006, len, join, M.Wood, "SeatGap")
-		for _, z in { -(len / 2 + 0.003), len / 2 + 0.003 } do
-			trim(m, cf, x, seat - 0.125, z, 0.05, 0.25, 0.006, join, M.Wood, "SeatGap")
+		-- (the drawn joins stand 0.03 off the seat: 0.006 flickered against it)
+		local off, thick = proud(0.005, 0.003), proud(0.05, 0.006)
+		trim(m, cf, x, seat + off, 0, 0.05, thick, len, join, M.Wood, "SeatGap")
+		for _, z in { -(len / 2 + off), len / 2 + off } do
+			trim(m, cf, x, seat - 0.125, z, 0.05, 0.25, thick, join, M.Wood, "SeatGap")
 		end
 	end
 	local under = seat - 0.25
@@ -389,7 +396,9 @@ function YardLook.crate(
 	m.PrimaryPart = box(m, cf, 0, sy / 2, 0, sx - 0.1, sy, sz - 0.1, color, M.WoodPlanks, "Crate")
 	for _, x in { -(sx / 2 - F / 2), sx / 2 - F / 2 } do
 		for _, z in { -(sz / 2 - F / 2), sz / 2 - F / 2 } do
-			trim(m, cf, x, sy / 2, z, F, sy, F, frame, M.Wood, "Post")
+			-- (a corner post's top was in the crate's: 0.03 over it)
+			local tall = sy + proud(0.03, 0)
+			trim(m, cf, x, tall / 2, z, F, tall, F, frame, M.Wood, "Post")
 		end
 	end
 	for _, turn in faces or { 0, math.pi, math.pi / 2, -math.pi / 2 } do
@@ -445,7 +454,7 @@ function YardLook.desk(parent: Instance, cf: CFrame, w: number, d: number, pc: n
 	local shade = dark(green, 0.25)
 	local far = if pc > 0 then -1 else 1 -- (the end the computer isn't at)
 	m.PrimaryPart = box(m, cf, 0, 2.55, 0, w, 0.25, d, wood, M.WoodPlanks, "BenchTop")
-	trim(m, cf, 0, 2.55, -(d / 2 + 0.02), w + 0.04, 0.29, 0.06, dark(wood, 0.22), M.Wood, "Nose")
+	trim(m, cf, 0, 2.55, -(d / 2 + 0.02), w + 0.04, proud(0.33, 0.29), 0.06, dark(wood, 0.22), M.Wood, "Nose")
 	for _, x in { -(w / 2 - 0.3), w / 2 - 0.3 } do
 		for _, z in { -(d / 2 - 0.3), d / 2 - 0.3 } do
 			box(m, cf, x, 1.225, z, 0.3, 2.45, 0.3, green, M.Metal, "BenchLeg")
@@ -457,11 +466,11 @@ function YardLook.desk(parent: Instance, cf: CFrame, w: number, d: number, pc: n
 		trim(m, cf, 0, 2.3, z, w - 0.9, 0.24, 0.12, green, M.Metal, "Apron")
 	end
 	-- The shelf near the floor, a lip along its front.
-	trim(m, cf, 0, 0.6, 0.02, w - 0.7, 0.08, d - 0.5, STEEL, M.Metal, "Shelf")
+	trim(m, cf, 0, proud(0.62, 0.6), 0.02, w - 0.7, 0.08, d - 0.5, STEEL, M.Metal, "Shelf")
 	trim(m, cf, 0, 0.6, -(d / 2 - 0.26), w - 0.9, 0.2, 0.06, green, M.Metal, "ShelfLip")
 	-- The drawers, hung under the top at the far end.
 	local dx = far * (w / 2 - 1.55)
-	trim(m, cf, dx, 1.93, 0.02, 2.2, 1.0, d - 0.5, shade, M.Metal, "Drawers")
+	trim(m, cf, dx, 1.93, 0.02, 2.2, 1.0, d - proud(0.6, 0.5), shade, M.Metal, "Drawers")
 	for _, y in { 2.17, 1.69 } do
 		trim(m, cf, dx, y, -(d / 2 - 0.2), 2.08, 0.42, 0.06, green, M.Metal, "Drawer")
 		trim(m, cf, dx, y + 0.02, -(d / 2 - 0.14), 0.9, 0.07, 0.08, STEEL, M.Metal, "Pull")
@@ -480,7 +489,8 @@ function YardLook.desk(parent: Instance, cf: CFrame, w: number, d: number, pc: n
 	local on = 0.64
 	local tx = far * 0.2
 	trim(m, cf, tx, on + 0.33, 0.05, 1.5, 0.66, 0.8, Color3.fromRGB(150, 70, 44), M.Metal, "Toolbox")
-	trim(m, cf, tx, on + 0.69, 0.05, 1.54, 0.08, 0.84, Color3.fromRGB(128, 58, 38), M.Metal, "ToolboxLid")
+	local lid = proud(0.04, 0)
+	trim(m, cf, tx, on + 0.69, 0.05, 1.54 + lid, 0.08, 0.84 + lid, Color3.fromRGB(128, 58, 38), M.Metal, "ToolboxLid")
 	trim(m, cf, tx, on + 0.8, 0.05, 0.7, 0.08, 0.1, IRON, M.Metal, "ToolboxHandle")
 	for _, x in { -0.5, 0.5 } do
 		trim(m, cf, tx + x, on + 0.55, -0.37, 0.14, 0.2, 0.05, STEEL, M.Metal, "Latch")
@@ -493,9 +503,12 @@ function YardLook.desk(parent: Instance, cf: CFrame, w: number, d: number, pc: n
 	rod(m, cf * CFrame.new(cx, on + 0.14, 0.05), 0.5, 0.27, "y", IRON, M.SmoothPlastic, "CordEye")
 	local px = pc + (if pc > 0 then 1 else -1) * math.min(1.9, w / 2 - 0.75 - math.abs(pc))
 	trim(m, cf, px, on + 0.62, 0.15, 0.56, 1.24, 1.3, Color3.fromRGB(34, 34, 38), M.SmoothPlastic, "Tower")
-	trim(m, cf, px, on + 0.62, -0.51, 0.5, 1.16, 0.03, Color3.fromRGB(52, 52, 58), M.SmoothPlastic, "TowerFront")
-	trim(m, cf, px, on + 1.02, -0.53, 0.3, 0.08, 0.02, Color3.fromRGB(24, 24, 26), M.SmoothPlastic, "TowerBay")
-	trim(m, cf, px + 0.16, on + 0.3, -0.53, 0.06, 0.06, 0.02, Color3.fromRGB(120, 220, 140), M.Neon, "Led")
+	-- (the tower's front plate 0.04 proud of its case, the bay and the lamp 0.045 proud of the plate)
+	local plateZ, plateT = proud(-0.5, -0.51), proud(0.08, 0.03)
+	local bayZ, bayT = proud(-0.56, -0.53), proud(0.05, 0.02)
+	trim(m, cf, px, on + 0.62, plateZ, 0.5, 1.16, plateT, Color3.fromRGB(52, 52, 58), M.SmoothPlastic, "TowerFront")
+	trim(m, cf, px, on + 1.02, bayZ, 0.3, 0.08, bayT, Color3.fromRGB(24, 24, 26), M.SmoothPlastic, "TowerBay")
+	trim(m, cf, px + 0.16, on + 0.3, bayZ, 0.06, 0.06, bayT, Color3.fromRGB(120, 220, 140), M.Neon, "Led")
 	return m
 end
 
@@ -517,11 +530,13 @@ function YardLook.pegboard(parent: Instance, cf: CFrame, w: number, back: number
 	local z = back - 0.16 -- what hangs on it, just proud of its face
 	local y0, y1 = 3.3, 6.2
 	m.PrimaryPart = trim(m, cf, 0, (y0 + y1) / 2, zb, w - 0.3, y1 - y0, 0.1, board, M.Wood, "Board")
-	for _, y in { y0 + 0.06, y1 - 0.06 } do
-		trim(m, cf, 0, y, zb - 0.07, w - 0.3, 0.12, 0.06, frame, M.Wood, "Frame")
+	-- (the frame laps the board's edges by 0.03: its outer faces were in the board's)
+	local lap = proud(0.03, 0)
+	for _, y in { y0 + 0.06 - lap / 2, y1 - 0.06 + lap / 2 } do
+		trim(m, cf, 0, y, zb - 0.07, w - 0.3 + 2 * lap, 0.12 + lap, 0.06, frame, M.Wood, "Frame")
 	end
-	for _, x in { -(w / 2 - 0.21), w / 2 - 0.21 } do
-		trim(m, cf, x, (y0 + y1) / 2, zb - 0.07, 0.12, y1 - y0 - 0.24, 0.06, frame, M.Wood, "Frame")
+	for _, x in { -(w / 2 - 0.21 + lap / 2), w / 2 - 0.21 + lap / 2 } do
+		trim(m, cf, x, (y0 + y1) / 2, zb - 0.07, 0.12 + lap, y1 - y0 - 0.24, 0.06, frame, M.Wood, "Frame")
 	end
 	-- (the far end's tools: `u` studs in from the bench's end)
 	local function ax(u: number): number
@@ -567,7 +582,19 @@ function YardLook.pegboard(parent: Instance, cf: CFrame, w: number, back: number
 	local ly = 5.75
 	trim(m, cf, pc, ly, z, 2.4, 0.26, 0.08, Color3.fromRGB(206, 164, 52), M.SmoothPlastic, "Level")
 	for _, x in { -0.85, 0, 0.85 } do
-		trim(m, cf, pc + x, ly, z - 0.02, 0.3, 0.13, 0.06, Color3.fromRGB(150, 196, 120), M.Glass, "Vial")
+		trim(
+			m,
+			cf,
+			pc + x,
+			ly,
+			z - proud(0.03, 0.02),
+			0.3,
+			0.13,
+			proud(0.1, 0.06),
+			Color3.fromRGB(150, 196, 120),
+			M.Glass,
+			"Vial"
+		)
 	end
 	for _, x in { -1.22, 1.22 } do
 		trim(m, cf, pc + x, ly, z, 0.06, 0.28, 0.1, IRON, M.SmoothPlastic, "Level")

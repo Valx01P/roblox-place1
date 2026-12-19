@@ -272,6 +272,9 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 	local TIRE = Color3.fromRGB(26, 26, 28)
 	local PLY = Color3.fromRGB(150, 118, 82)
 	local GLASS = { Transparency = 0.45, Reflectance = 0.08, CastShadow = false }
+	-- (Map/TruckLook's CLEAN_FACES, 2026-12-18: no two faces in one plane. The first of each pair
+	-- is the piece now, the second what it was.)
+	local proud = TruckLook.proud
 
 	-- Chassis, wheels
 	tp("Chassis", Vector3.new(7.6, 1.4, 24), CFrame.new(0, 2.3, -1.5), DARK, M.Metal)
@@ -322,8 +325,8 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 	for _, side in { -1, 1 } do
 		tp(
 			"Headlamp",
-			Vector3.new(1.4, 0.8, 0.15),
-			CFrame.new(side * 3.5, 3.9, -13.65),
+			Vector3.new(1.4, 0.8, proud(0.19, 0.15)), -- (0.04 proud of the grille it overlaps)
+			CFrame.new(side * 3.5, 3.9, proud(-13.67, -13.65)),
 			Color3.fromRGB(196, 190, 170),
 			M.SmoothPlastic,
 			{
@@ -409,7 +412,8 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 			M.Metal,
 			{ CanCollide = false }
 		)
-		tp("Post", Vector3.new(0.5, 8.4, 0.5), CFrame.new(side * 4.55, 7.8, 11), TRIM, M.Metal)
+		-- (0.04 proud of the box's side, whose plane its outer face was in)
+		tp("Post", Vector3.new(0.5, 8.4, 0.5), CFrame.new(side * proud(4.59, 4.55), 7.8, 11), TRIM, M.Metal)
 		tp(
 			"Corner",
 			Vector3.new(0.4, 8.4, 0.4),
@@ -420,7 +424,7 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 		)
 		tp(
 			"RoofTrim",
-			Vector3.new(0.4, 0.4, 16.5),
+			Vector3.new(0.4, 0.4, proud(16.56, 16.5)), -- (its ends were in the roof's)
 			CFrame.new(side * 4.7, 12.2, 2.75),
 			TRIM,
 			M.Metal,
@@ -428,7 +432,7 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 		)
 		tp(
 			"Skirt",
-			Vector3.new(0.4, 0.6, 16.5),
+			Vector3.new(0.4, 0.6, proud(16.56, 16.5)), -- (its ends were in the floor's)
 			CFrame.new(side * 4.75, 3.3, 2.75),
 			DARK,
 			M.Metal,
@@ -438,7 +442,8 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 	tp("Bulkhead", Vector3.new(9.6, 8.4, 0.3), CFrame.new(0, 7.8, -5.35), PAINT, M.SmoothPlastic)
 	tp("BulkheadLining", Vector3.new(8.8, 7.6, 0.08), CFrame.new(0, 7.6, -5.16), PLY, M.Wood)
 	tp("Roof", Vector3.new(9.6, 0.3, 16.5), CFrame.new(0, 12.15, 2.75), PAINT, M.SmoothPlastic)
-	tp("Header", Vector3.new(9.6, 0.9, 0.5), CFrame.new(0, 11.6, 11), TRIM, M.Metal)
+	-- (its ends were in the box's sides: 0.04 proud of the posts now)
+	tp("Header", Vector3.new(proud(9.76, 9.6), 0.9, 0.5), CFrame.new(0, 11.6, 11), TRIM, M.Metal)
 	door = tp("Door", DOOR_SHUT.size, DOOR_SHUT.cf, Color3.fromRGB(165, 163, 155), M.Metal)
 
 	-- Inside: the lamp, a bench, blankets, the job board
@@ -479,8 +484,8 @@ local function buildTruck(parent: Instance, at: CFrame): Model
 	local onWall = CFrame.Angles(0, math.rad(90), 0)
 	tp(
 		"BoardFrame",
-		Vector3.new(4.8, 3.4, 0.1),
-		CFrame.new(-4.37, 7.9, -0.6) * onWall,
+		Vector3.new(4.8, 3.4, proud(0.18, 0.1)), -- (its face was in the rub rail's behind it)
+		CFrame.new(proud(-4.36, -4.37), 7.9, -0.6) * onWall,
 		Color3.fromRGB(70, 52, 36),
 		M.Wood,
 		{ CanCollide = false }
@@ -1118,7 +1123,9 @@ local function computerOn(m: Model, on: CFrame): ProximityPrompt
 			Name = "Keyboard",
 		}
 	)
-	part(m, Vector3.new(0.95, 0.02, 0.8), on * CFrame.new(1.6, 0.01, -0.3), Color3.fromRGB(28, 30, 34), M.Fabric, {
+	-- (Map/TruckLook's CLEAN_FACES: 0.05 thick, not 0.02, which flickered against the bench's top.)
+	local pad = TruckLook.proud(0.05, 0.02)
+	part(m, Vector3.new(0.95, pad, 0.8), on * CFrame.new(1.6, pad / 2, -0.3), Color3.fromRGB(28, 30, 34), M.Fabric, {
 		Name = "MousePad",
 	})
 	part(

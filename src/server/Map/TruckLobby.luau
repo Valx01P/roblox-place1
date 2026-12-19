@@ -330,7 +330,15 @@ local function truckBox(put: Put): Part
 			)
 		end
 		put("ETrack", Vector3.new(0.06, 0.25, 16), CFrame.new(side * 4.4, 8.6, mid), TRIM, M.Metal, DECO)
-		put("Post", Vector3.new(0.5, 8.4, 0.5), CFrame.new(side * 4.57, 7.8, BOX.z1), TRIM, M.Metal)
+		-- (Map/TruckLook's CLEAN_FACES, 2026-12-18: 0.04 proud of the box's side, not 0.02, and the
+		-- header below 0.04 proud of the posts.)
+		put(
+			"Post",
+			Vector3.new(0.5, 8.4, 0.5),
+			CFrame.new(side * TruckLook.proud(4.59, 4.57), 7.8, BOX.z1),
+			TRIM,
+			M.Metal
+		)
 		put("Corner", Vector3.new(0.4, 8.4, 0.4), CFrame.new(side * 4.7, 7.8, BOX.z0 + 0.1), TRIM, M.Metal, DECO)
 		put("RoofTrim", Vector3.new(0.4, 0.4, len + 0.06), CFrame.new(side * 4.7, 12.2, mid), TRIM, M.Metal, DECO)
 		put("Skirt", Vector3.new(0.4, 0.6, len + 0.06), CFrame.new(side * 4.75, 3.3, mid), DARK, M.Metal, DECO)
@@ -338,7 +346,8 @@ local function truckBox(put: Put): Part
 	put("Bulkhead", Vector3.new(BOX.w, 8.4, 0.3), CFrame.new(0, 7.8, BOX.z0 + 0.15), PAINT, M.SmoothPlastic)
 	put("BulkheadLining", Vector3.new(8.8, 7.6, 0.08), CFrame.new(0, 7.6, BOX.z0 + 0.34), PLY, M.Wood, DECO)
 	put("Roof", Vector3.new(BOX.w, 0.3, len), CFrame.new(0, BOX.top + 0.15, mid), PAINT, M.SmoothPlastic)
-	local header = put("Header", Vector3.new(9.68, 0.9, 0.56), CFrame.new(0, 11.6, BOX.z1), TRIM, M.Metal)
+	local header =
+		put("Header", Vector3.new(TruckLook.proud(9.76, 9.68), 0.9, 0.56), CFrame.new(0, 11.6, BOX.z1), TRIM, M.Metal)
 	-- (Career's door, as it is when open.)
 	put(
 		"DoorRoll",
@@ -356,8 +365,8 @@ local function pinboard(put: Put)
 	local onWall = CFrame.Angles(0, math.rad(90), 0)
 	put(
 		"BoardFrame",
-		Vector3.new(4.8, 3.4, 0.1),
-		CFrame.new(-4.35, 7.9, -0.6) * onWall,
+		Vector3.new(4.8, 3.4, TruckLook.proud(0.18, 0.1)), -- (CLEAN_FACES: its face was 0.02 off the rub rail's)
+		CFrame.new(TruckLook.proud(-4.36, -4.35), 7.9, -0.6) * onWall,
 		Color3.fromRGB(70, 52, 36),
 		M.Wood,
 		DECO

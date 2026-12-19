@@ -21,6 +21,21 @@
 local TruckLook = {}
 
 TruckLook.ON = true
+-- No two of a truck's faces lie in one plane (2026-12-18, the owner: "there's some clipping for
+-- the truck like the stuff outside of it and its interior, like the surface of the truck"). Two
+-- faces of different colours in the same plane flicker through each other as the view moves. A
+-- count in a test window found 55 such pairs on the crew's truck and 35 on each of the lobby's
+-- (the rear posts and the header in the box's sides, the skirts and roof trims at its ends, the
+-- panel seams under the stripes, the headlamps in the grille, the job board's frame in a rub
+-- rail, and the joins of the bench, the workbench, the pegboard and the cargo crates). Each now
+-- stands 0.03 or more proud of what it lies on, or stops short of it. Read by both builders of
+-- the truck (Nights/Career/Base, Map/TruckLobby) and by Map/YardLook's pieces in its box, through
+-- TruckLook.proud. false: every face where it was.
+TruckLook.CLEAN_FACES = true
+-- `new` with CLEAN_FACES on, `old` with it off.
+function TruckLook.proud<T>(new: T, old: T): T
+	return if TruckLook.CLEAN_FACES then new else old
+end
 -- The name down the box's sides ("": none). It is the depot's own name: the lobby's sign board
 -- and the fence's site both read LATE SHIFT SUPPLY, so these are that firm's trucks.
 TruckLook.NAME = "LATE SHIFT SUPPLY"
@@ -61,7 +76,12 @@ function TruckLook.detail(put: Put)
 	if not TruckLook.ON then
 		return
 	end
+	local proud = TruckLook.proud
+	-- (CLEAN_FACES: the stripes are 0.04 proud of the panel seams they cross, which they were 0.01
+	-- proud of, and the name is over both.)
+	local stripeT, stripeAt = proud(0.08, 0.04), proud(0.04, 0.03)
 	local len, mid = BOX.z1 - BOX.z0, (BOX.z0 + BOX.z1) / 2
+	local stripeLen = len - proud(0.62, 0.5) -- (...and stop short of the corner posts, 0.02 prouder still)
 	for _, side in { -1, 1 } do
 		local face = side * BOX.x
 		-- The box's side: seams between its panels, the stripe, the name, the sill's markers.
@@ -70,16 +90,16 @@ function TruckLook.detail(put: Put)
 		end
 		put(
 			"Stripe",
-			Vector3.new(0.04, 1.2, len - 0.5),
-			CFrame.new(face + side * 0.03, 5.3, mid),
+			Vector3.new(stripeT, 1.2, stripeLen),
+			CFrame.new(face + side * stripeAt, 5.3, mid),
 			STRIPE,
 			M.SmoothPlastic,
 			DECO
 		)
 		put(
 			"Stripe",
-			Vector3.new(0.04, 0.22, len - 0.5),
-			CFrame.new(face + side * 0.03, 4.45, mid),
+			Vector3.new(stripeT, 0.22, stripeLen),
+			CFrame.new(face + side * stripeAt, 4.45, mid),
 			STRIPE_LOW,
 			M.SmoothPlastic,
 			DECO
@@ -88,7 +108,7 @@ function TruckLook.detail(put: Put)
 			local sign = put(
 				"Livery",
 				Vector3.new(0.04, 2.2, 11),
-				CFrame.new(face + side * 0.04, 8.7, mid),
+				CFrame.new(face + side * proud(0.07, 0.04), 8.7, mid),
 				PAINT,
 				M.SmoothPlastic,
 				DECO
@@ -149,7 +169,15 @@ function TruckLook.detail(put: Put)
 		-- Under the box: a guard rail between the axles, on two hangers.
 		put("GuardRail", Vector3.new(0.16, 0.16, 5.4), CFrame.new(side * 4.62, 1.95, 0.4), TRIM, M.Metal, DECO)
 		for _, z in { -2.1, 2.9 } do
-			put("GuardRail", Vector3.new(0.14, 1.3, 0.14), CFrame.new(side * 4.62, 2.6, z), TRIM, M.Metal, DECO)
+			-- (CLEAN_FACES: the hangers' inner faces were in the skirt's.)
+			put(
+				"GuardRail",
+				Vector3.new(0.14, 1.3, 0.14),
+				CFrame.new(side * proud(4.66, 4.62), 2.6, z),
+				TRIM,
+				M.Metal,
+				DECO
+			)
 		end
 		-- The outer wheels: a rim round the hub, a cap on it.
 		for _, w in { { -9.8, 4.1 }, { 5.5, 4.75 }, { 8.8, 4.75 } } do
@@ -182,7 +210,15 @@ function TruckLook.detail(put: Put)
 			DECO
 		)
 		put("Step", Vector3.new(0.75, 0.22, 1.7), CFrame.new(side * 4.8, 2.75, -7.6), DARK, M.DiamondPlate, DECO)
-		put("Fender", Vector3.new(0.55, 0.3, 4.3), CFrame.new(side * 4.62, 3.55, -9.8), DARK, M.SmoothPlastic, DECO)
+		-- (CLEAN_FACES: the flare's underside was in the cab's.)
+		put(
+			"Fender",
+			Vector3.new(0.55, 0.3, 4.3),
+			CFrame.new(side * 4.62, proud(3.59, 3.55), -9.8),
+			DARK,
+			M.SmoothPlastic,
+			DECO
+		)
 		put("Indicator", Vector3.new(1.0, 0.3, 0.1), CFrame.new(side * 3.5, 2.45, -14.12), AMBER, M.SmoothPlastic, DECO)
 	end
 	-- Clearance lamps over the back, a plate on the bumper.
