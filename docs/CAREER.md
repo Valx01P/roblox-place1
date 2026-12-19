@@ -10009,3 +10009,22 @@ switch.
   guard 55 and 63 studs off "sees you as: nothing"; the bank after the tester, "Fight ... sees
   you as: help" at 55 and 56 studs, rifles fired from 53 and 58; a tech shop's guard at 58 and
   48 studs with his site after the tester still "nothing". Not tried: the lab's, 100 studs.
+- 2026-12-18, the owner: "there should be like a huge casino somewhere, like really big inside
+  and spacious ... a cage for the cashier that's needs to be unlocked, some vaults, like you can
+  do a casino heist, maybe a glass roof, the casino will be two stories high, huge building",
+  then "i couldnt find the casino" and "it should be huge, and have some kind of like big sign
+  in neon or something". The Starfall Casino (an invented name; `Neighborhood/Casino`,
+  `CasinoLooks`, `Career/CasinoStand`; `Casino.ON`, `Layout.CASINO`) is now in every town on
+  its own big sites (C1 to C6, 220 x 200 studs, about 6,400 parts): two storeys under a glass
+  roof, a floor of tables and machines with a mezzanine, a locked cashier's cage, three vaults,
+  a lit front and a 34-stud neon pylon sign at the road. Open to walk in; a staff-only room
+  (the cage, the vaults, the count room) or a shot turns its ten rifle guards (hp 30, long
+  sight once after you) on you. Its police response is the bank's (`Cops.Weight.OF`).
+  **No playable gambling**: Roblox's rules prohibit it, so the tables, wheel and machines are
+  scenery. The agent's checks: placed on 9 seeds live and 200 offline with every other landmark
+  still placed, stairs walked, the cage door picked, blasts through wall, mezzanine and roof,
+  loot about $137,700 lying plus $41,900 in safes (the richest job in town). In the lead's
+  window: `casino go cage` in a heist, 25 s later all ten guards Investigate/Fight and
+  "out now: Casino: tier 3 SUV ×4"; console clean. Not confirmed: cutting a vault door by a
+  held blowtorch (a scripted hold never took; needs a hand), the vault safes, guests fleeing,
+  site C2, two players.
