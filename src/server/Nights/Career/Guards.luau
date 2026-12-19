@@ -1,7 +1,8 @@
 -- ModuleScript → Server.Nights.Career.Guards
--- Security guards (docs/CAREER.md "P"): the tech shop's 2, a rich home's 1–2, the mansion's 5–6,
--- one for each of the building's house.guardRoutes loops (a loop round the grounds when the map
--- gives none). server/Bystanders bodies (scripted: this file moves them) dressed as armed private
+-- Security guards (docs/CAREER.md "P"): a rich home's 1–2, a shop's 3, the jeweller's 4, the
+-- mansion's 7, one for each of the building's house.guardRoutes loops (a loop round the grounds
+-- when the map gives none) and more by the kind of place: its gun, how many and how tough are
+-- one row of SITES below (SITE_KIT). server/Bystanders bodies (scripted: this file moves them) dressed as armed private
 -- security: a light grey-blue long-sleeved uniform shirt with SECURITY printed on the chest, back
 -- and shoulders, a badge, dark trousers, a navy cap, a duty belt, a radio, a torch, and a pistol
 -- (Career/Armed: the players' model, a size up): holstered on the right hip, up in both hands and
@@ -49,7 +50,8 @@
 --   Guards.has(house) -> boolean                        any guard there still on his feet
 --   Guards.view(player) -> string?                      the nearest guard, and what he makes of them
 --   Guards.debug(d)                                     night debug: guards [spawn|hostile|calm|aim|holster|
---                                                       ko|list|shoot <gun> [head] [n]|rule tough/cut on/off|radio]
+--                                                       ko|list|shoot <gun> [head] [n]|rule tough/cut on/off|rule site [kind]|radio|
+--                                                       arm <gun>|fire [sure] [n]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -64,6 +66,7 @@ local Bystanders = require(Server.Bystanders)
 local HpBar = require(Server.HpBar)
 local Residents = require(script.Parent.Residents)
 local Armed = require(script.Parent.Armed)
+local Police = require(script.Parent.Police) -- (the plated outfit a lab's guards wear: SITES' armor)
 local kit = Residents.kit
 
 local Guards = {}
@@ -139,6 +142,76 @@ local GROUP = "CareerGuards"
 -- The holstered pistol's turn (Career/Armed's grip frame: barrel -Z, top +Y): barrel down, the top of
 -- the slide to the front, the grip out the back of the holster.
 local HOLSTER_TURN = CFrame.Angles(-math.pi / 2, 0, 0)
+-- Security by the kind of place (2026-12-18, the owner: "toughen up their security more, for the
+-- jewelery store they should have aks, the bank should also have guys with aks, obviously these
+-- shouldn't be easy marks"; "the mansion house ... should have at least 4 security guards around
+-- the perimeter, maybe one or two inside the house, and they have aks"; "a two story science lab
+-- ... the security have like energy weapons, the laser rifle, plasma caster, and they have super
+-- strong armor"). One row a kind, looked up by the building's `kind` (a shop's is its variant:
+-- TechShop, JewelryStore, Boutique), then its `variant`. The order wanted: a house, the shops,
+-- the jeweller's, the mansion and the bank, the lab.
+--   gun     what they carry (Career/Armed's kinds; its way of firing is GUNS' row below). A list:
+--           one each in turn.
+--   count   guards at the least. The map gives one a patrol loop (house.guardRoutes); short of
+--           `count`, the rest walk loops again from another point, the highest first (a floor
+--           indoors stands above the ground outside: the extra men are inside). Never fewer than
+--           the map's loops. nil: as the map gives.
+--   health  × TOUGH_HP (10: five pistol rounds, ten of the AK-47's).
+--   armor   the police's plated outfit of that kind on them (Career/Police.dress: "Super",
+--           "Elite", "Prism") in place of the shirt and cap.
+-- A kind with no row: the pistol, the map's loops, health × 1.
+-- SITE_KIT = false: every guard as before it: the pistol, one a loop, TOUGH_HP.
+local SITE_KIT = true
+type SiteRow = { gun: string | { string }, count: number?, health: number, armor: string? }
+local SITES: { [string]: SiteRow } = {
+	Rich = { gun = "Pistol", health = 1 }, -- 1–2 (the map's)
+	TechShop = { gun = "Pistol", count = 3, health = 1.5 }, -- (2 before)
+	Boutique = { gun = "Pistol", count = 3, health = 1.5 }, -- (2 before)
+	JewelryStore = { gun = "Rifle", count = 4, health = 2 }, -- (2 before) AK-47s
+	Mansion = { gun = "Rifle", count = 7, health = 3 }, -- (6 before) five on the grounds, two in the hall
+	Bank = { gun = "Rifle", count = 5, health = 3 },
+	Lab = { gun = { "LaserRifle", "Caster" }, count = 6, health = 6, armor = "Prism" },
+}
+-- How each gun fires. gap: seconds between pulls of the trigger. shot: what the clients draw and
+-- play it as (client Career/Cops' SHOT; nil: the pistol's, client Career/People).
+--   "round"  one aimed round a pull, a guard's chance (Wounds.hitChance "Guard": 0.30 standing):
+--            the first through wounds, the next puts you down (Career/Wounds).
+--   "burst"  `burst` rounds a pull, `each` seconds apart, each rolling `share` of that chance
+--            (three at 0.7: about one burst in two lands). Only one round of a burst can land,
+--            and after any burst's round has landed on someone none can for HIT_GRACE seconds,
+--            whoever fires it (the police's rule, Career/CopTiers): one burst wounds, it never
+--            wounds and downs, and nobody goes from whole to dead in one.
+--   "fan"    the plasma caster (the police's, Career/Prism: its bolts and bursts are that file's
+--            own, Prism.launch and Prism.splash): the chamber flares `tell` seconds, then `bolts`
+--            green bolts fanned `spread` degrees apart fly at `speed` to where you stood, each
+--            bursting for `share` of your max health at its middle, less out to `splash` studs
+--            (all three at their middles: 21 of 100). Seen coming, and stepped out of.
+local HIT_GRACE = 0.5
+local GUNS: { [string]: any } = {
+	Pistol = { kind = "round", gap = { 1.0, 1.45 } },
+	Rifle = { kind = "burst", gap = { 1.3, 1.8 }, burst = 3, each = 0.11, share = 0.7, shot = "AK" },
+	LaserRifle = { kind = "burst", gap = { 1.2, 1.6 }, burst = 3, each = 0.11, share = 0.7, shot = "LaserRifle" },
+	Caster = {
+		kind = "fan",
+		gap = { 3.2, 4.7 },
+		shot = "LaserRifle", -- (at a creep: a bolt of light)
+		reach = 65,
+		tell = 0.35,
+		bolts = 3,
+		spread = 11,
+		speed = 55,
+		life = 1.6,
+		touch = 2.5,
+		splash = 6,
+		share = 0.07,
+	},
+}
+-- A long gun put away: across the chest, muzzle down to the left hip (Career/CopTiers' own two:
+-- on a shirt, and across a front plate).
+local SLING_SHIRT =
+	CFrame.fromMatrix(Vector3.new(0.48, -0.36, -0.7), Vector3.new(0, 0, -1), Vector3.new(0.643, 0.766, 0))
+local SLING_PLATE =
+	CFrame.fromMatrix(Vector3.new(0.5, -0.55, -1.12), Vector3.new(0, 0, -1), Vector3.new(0.643, 0.766, 0))
 local COUNTS: { [string]: { number } } = {
 	TechShop = { 2, 2 },
 	JewelryStore = { 2, 2 },
@@ -239,6 +312,13 @@ type Guard = {
 	glimpse: Vector3?, -- (where someone too far off to be sure of is, with nobody plainly seen)
 	nextGlance: number, -- (the next time a glimpse sends him to look)
 	voice: { [string]: any },
+	gun: string, -- (Career/Armed's kind: SITES)
+	spec: any, -- (GUNS' row for it)
+	armor: string?,
+	shots: number, -- (for `career guards list`)
+	hits: number,
+	last: string?,
+	sureUntil: number, -- (career guards fire sure: his rounds land, the burst's rule aside)
 }
 
 local Game: any = nil
@@ -249,8 +329,17 @@ local byModel: { [Model]: Guard } = {}
 local token = 0
 local spawnedAt = -100
 local rng = Random.new()
+local landedAt: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any -- (HIT_GRACE)
 
 local flat = kit.flat
+
+local asKind: string? = nil -- (career guards rule site <kind>: every building's row is that kind's)
+local function rowOf(house: any): SiteRow?
+	if not SITE_KIT then
+		return nil
+	end
+	return SITES[asKind or tostring(house.kind)] or SITES[tostring(house.variant)]
+end
 
 -- The gun a round came from: one fired from something that isn't in their hands (server/Gun's
 -- `mounted`: the stolen helicopter's pods), else what `by` holds. nil: no gun (fire, a blast).
@@ -354,7 +443,7 @@ local function letters(part: Part?, face: Enum.NormalId, text: string)
 	g.Parent = part
 end
 
-local function uniform(m: Model)
+local function uniform(m: Model, long: boolean?)
 	-- A navy cap, a silver badge, SECURITY on the chest, the back and both shoulders, navy
 	-- epaulettes, black shoes, a duty belt (buckle, pouches, radio) with the pistol holstered on the
 	-- right hip, a radio mic on the left shoulder, and a torch shining where he looks.
@@ -469,8 +558,17 @@ local function uniform(m: Model)
 			plastic
 		) -- radio
 		-- The holster at the right hip (the pistol goes in it barrel down: spawnGuard, HOLSTER_TURN).
-		local holster =
-			bit(m, "LowerTorso", Vector3.new(0.3, 0.72, 0.5), CFrame.new(s.X / 2 + 0.06, -0.2, 0), BLACK, plastic)
+		-- (A long gun is slung across the chest: no holster.)
+		local holster = if long
+			then nil
+			else bit(
+				m,
+				"LowerTorso",
+				Vector3.new(0.3, 0.72, 0.5),
+				CFrame.new(s.X / 2 + 0.06, -0.2, 0),
+				BLACK,
+				plastic
+			)
 		if holster then
 			holster.Name = "Holster"
 		end
@@ -491,6 +589,55 @@ local function uniform(m: Model)
 		torch.Shadows = TORCH_SHADOWS
 		torch.Parent = head
 	end
+end
+
+-- Plated (SITES' armor): the police's plated outfit of that kind (Career/Police: helmet, plate
+-- carrier, pauldrons, leg plates, a torch), with SECURITY on the pack and a radio mic on the
+-- collar. No shirt, cap or holster under it.
+local function plated(kind: string): (Model) -> ()
+	local dress = Police.dress(kind, 1)
+	return function(m: Model)
+		dress(m)
+		letters(
+			bit(m, "UpperTorso", Vector3.new(1.4, 0.34, 0.05), CFrame.new(0, 0.5, 1.61), NAVY),
+			Enum.NormalId.Back,
+			"SECURITY"
+		)
+		local mic = bit(
+			m,
+			"UpperTorso",
+			Vector3.new(0.2, 0.3, 0.12),
+			CFrame.new(-0.7, 0.66, -0.84),
+			BLACK,
+			Enum.Material.SmoothPlastic
+		)
+		if mic then
+			mic.Name = "RadioMic"
+		end
+	end
+end
+
+-- His gun on him, put away: the pistol in the holster, a long gun slung (SITES' gun).
+local function arm(g: Guard, gun: string)
+	local model = g.model
+	local ok
+	if gun == "Pistol" then
+		local lt = model:FindFirstChild("LowerTorso")
+		local half = if lt and lt:IsA("BasePart") then lt.Size.X / 2 else 1
+		ok = Armed.equip(model, "Pistol", { part = "LowerTorso", at = CFrame.new(half, 0.3, 0.42) * HOLSTER_TURN })
+	else
+		ok = Armed.equip(model, gun, { part = "UpperTorso", at = if g.armor then SLING_PLATE else SLING_SHIRT })
+		if ok and gun == "LaserRifle" then
+			local lasers = kit.part("Lasers")
+			if lasers and type(lasers.tint) == "function" then
+				pcall(lasers.tint, model) -- (its lit parts the police laser's red)
+			end
+		end
+	end
+	g.gun = gun
+	g.spec = GUNS[gun] or GUNS.Pistol
+	g.drawn = false
+	model:SetAttribute("GuardGun", gun)
 end
 
 -- The pistol out (up in both hands, Career/Armed) or away (in the holster). Down, it stays as he
@@ -604,10 +751,23 @@ local fireParams = RaycastParams.new()
 fireParams.FilterType = Enum.RaycastFilterType.Exclude
 fireParams.IgnoreWater = true
 
-local function fire(g: Guard, target: Player)
+-- A round of his drawn and heard: his gun's own (GUNS' shot: client Career/Cops), else the pistol's.
+local function report(g: Guard, from: Vector3, to: Vector3, hit: boolean)
+	local as = g.spec.shot
+	if as then
+		Net.Event:FireAllClients("CareerCops", "shot", from, to, hit, as)
+	else
+		Net.Event:FireAllClients("CareerPeople", "shot", from, to, hit)
+	end
+end
+
+-- One round at `target`. `w`: a burst's row (its share of the chance, HIT_GRACE); `dry`: it can't
+-- land (a round of the burst already has); `soft`: no noise of its own (one a burst). True when
+-- it landed on them.
+local function fire(g: Guard, target: Player, w: any?, dry: boolean?, soft: boolean?): boolean
 	local r = kit.rootOf(target)
 	if not r or g.state == "Dead" or not g.model.Parent or target:GetAttribute("CareerDowned") then
-		return -- (never at the downed: like the police, he leaves them be)
+		return false -- (never at the downed: like the police, he leaves them be)
 	end
 	local aim = r.Position + Vector3.new(0, 0.8, 0)
 	local from = muzzle(g, aim)
@@ -617,7 +777,14 @@ local function fire(g: Guard, target: Player)
 		table.insert(extra, car) -- (in a car you're not safe: they aim at the seated body)
 	end
 	local seen = kit.clearLine(from, aim, extra)
-	local hit = seen and rng:NextNumber() < hitChance(from, target, aim)
+	local now = os.clock()
+	local hit = seen
+		and not dry
+		and (now < g.sureUntil or rng:NextNumber() < hitChance(from, target, aim) * (if w then w.share or 1 else 1))
+	if hit and w and now - (landedAt[target] or -10) < HIT_GRACE then
+		hit = false -- (a burst's round landed on them a moment ago: not another yet)
+	end
+	g.shots += 1
 	local to = aim
 	if not hit then
 		-- (A miss goes past: somewhere near them, into whatever's behind.)
@@ -629,21 +796,131 @@ local function fire(g: Guard, target: Player)
 		local ray = workspace:Raycast(from, dir * FIRE_RANGE * 1.3, fireParams)
 		to = if ray then ray.Position else from + dir * FIRE_RANGE * 1.3
 	end
-	Net.Event:FireAllClients("CareerPeople", "shot", from, to, hit)
-	if Game and Game.Noise then
+	report(g, from, to, hit)
+	if Game and Game.Noise and not soft then
 		Game.Noise.emit(from, 220, "Gunshot", nil)
 	end
+	local what = "missed"
 	if hit then
+		what = "landed"
 		local wounds = kit.part("Wounds")
 		if wounds and type(wounds.shot) == "function" then
-			local ok, err = pcall(wounds.shot, target, from, "Shot by a guard")
+			local ok, res = pcall(wounds.shot, target, from, "Shot by a guard")
 			if not ok then
-				warn("[Guards] Wounds.shot:", err)
+				warn("[Guards] Wounds.shot:", res)
 				hurt(target, from)
+			else
+				what = tostring(res)
 			end
 		else
 			hurt(target, from)
 		end
+		if what ~= "Dodged" and what ~= "None" then
+			landedAt[target] = now
+			g.hits += 1
+		else
+			hit = false
+		end
+	end
+	g.last = string.format("%s at %.0f studs: %s", g.gun, (aim - from).Magnitude, what)
+	return hit
+end
+
+-- Still after `target`, on his feet.
+local function fighting(g: Guard, target: Player): boolean
+	return g.state == "Fight" and g.target == target and g.model.Parent ~= nil
+end
+
+-- A burst: `burst` rounds, `each` apart; once one has landed the rest go by.
+local function volley(g: Guard, target: Player, w: any, forced: boolean?)
+	task.spawn(function()
+		local landed = false
+		for i = 1, w.burst do
+			if not forced and not fighting(g, target) then
+				return
+			end
+			if g.state == "Dead" or g.state == "Out" or g.state == "Down" or g.state == "Tied" then
+				return
+			end
+			local r = kit.rootOf(target)
+			if r then
+				kit.face(g.root, r.Position)
+			end
+			if fire(g, target, w, landed, i > 1) then
+				landed = true
+			end
+			if i < w.burst then
+				task.wait(w.each)
+			end
+		end
+	end)
+end
+
+-- The plasma caster: the tell, then its fan of bolts (Career/Prism's own, in the air and bursting).
+local function fan(g: Guard, target: Player, w: any, forced: boolean?)
+	local prism = kit.part("Prism")
+	if not prism or type(prism.launch) ~= "function" or type(prism.splash) ~= "function" then
+		fire(g, target) -- (no such file: a plain round)
+		return
+	end
+	local r0 = kit.rootOf(target)
+	if not r0 then
+		return
+	end
+	muzzle(g, r0.Position)
+	Net.Event:FireAllClients("CareerEnergy", "flare", g.model, w.tell, "plasma")
+	task.delay(w.tell, function()
+		if not forced and not fighting(g, target) then
+			return
+		end
+		local r = kit.rootOf(target)
+		if not r or not g.model.Parent or Bystanders.isDown(g.model) or target:GetAttribute("CareerDowned") then
+			return
+		end
+		local aim = r.Position
+		kit.face(g.root, aim)
+		local from = muzzle(g, aim)
+		local off = aim - from
+		local dir = if off.Magnitude > 0.5 then off.Unit else g.root.CFrame.LookVector
+		if Game and Game.Noise then
+			Game.Noise.emit(from, 220, "Gunshot", nil)
+		end
+		g.shots += w.bolts
+		g.last = string.format("%s at %.0f studs: %d bolts", g.gun, off.Magnitude, w.bolts)
+		for i = 1, w.bolts do
+			local yaw = math.rad((i - (w.bolts + 1) / 2) * w.spread + rng:NextNumber(-2, 2))
+			local ok, err = pcall(prism.launch, from, CFrame.Angles(0, yaw, 0):VectorToWorldSpace(dir) * w.speed, {
+				life = w.life,
+				touch = w.touch,
+				look = "plasma",
+				onEnd = function(pos: Vector3, met: Player?)
+					if met then
+						g.hits += 1
+					end
+					prism.splash(pos, w.splash, w.share, "plasma")
+				end,
+			})
+			if not ok then
+				warn("[Guards] the caster:", err)
+				return
+			end
+		end
+	end)
+end
+
+-- A pull of his trigger at `target`, his gun's own way (GUNS).
+local function trigger(g: Guard, target: Player, t: number, forced: boolean?)
+	local w = g.spec
+	g.nextShot = t + rng:NextNumber(w.gap[1], w.gap[2])
+	if w.kind == "burst" then
+		g.holdUntil = math.max(g.holdUntil, t + (w.burst - 1) * w.each + 0.1) -- (he stands to fire it)
+		volley(g, target, w, forced)
+	elseif w.kind == "fan" then
+		g.holdUntil = math.max(g.holdUntil, t + w.tell + 0.1)
+		g.nextShot += w.tell
+		fan(g, target, w, forced)
+	else
+		fire(g, target)
 	end
 end
 
@@ -1008,7 +1285,7 @@ local function fireAtCreep(g: Guard, model: Model)
 		local ray = workspace:Raycast(from, dir * FIRE_RANGE * 1.3, fireParams)
 		to = if ray then ray.Position else from + dir * FIRE_RANGE * 1.3
 	end
-	Net.Event:FireAllClients("CareerPeople", "shot", from, to, hit)
+	report(g, from, to, hit)
 	if Game and Game.Noise then
 		Game.Noise.emit(from, 220, "Gunshot", nil)
 	end
@@ -1175,9 +1452,8 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 			elseif d < 7 then
 				kit.halt(g.walker)
 			end
-			if t >= g.nextShot and d <= FIRE_RANGE then
-				g.nextShot = t + rng:NextNumber(FIRE_GAP[1], FIRE_GAP[2])
-				fire(g, target)
+			if t >= g.nextShot and d <= (g.spec.reach or FIRE_RANGE) then
+				trigger(g, target, t)
 			end
 			if SHOOT_ON_SIGHT and not CALL.On then
 				-- (He calls it in as he did when he only watched: the static, the dispatch.)
@@ -1311,10 +1587,29 @@ local function routesOf(site: Site): { { Vector3 } }
 			end
 		end
 	end
+	local row = rowOf(house)
 	if #out > 0 then
+		-- (SITES' count: the men over the map's loops walk loops again, the highest first.)
+		local at: { [any]: number } = {}
+		for i, loop in out do
+			at[loop] = i
+		end
+		local loops = table.clone(out)
+		table.sort(loops, function(a, b)
+			local ya, yb = math.round(a[1].Y), math.round(b[1].Y)
+			if ya ~= yb then
+				return ya > yb
+			end
+			return at[a] < at[b]
+		end)
+		local k = 0
+		while row and row.count and #out < row.count do
+			k += 1
+			table.insert(out, loops[(k - 1) % #loops + 1])
+		end
 		return out
 	end
-	local range = COUNTS[house.kind or ""]
+	local range = if row and row.count then { row.count, row.count } else COUNTS[house.kind or ""]
 	if not range then
 		return out
 	end
@@ -1328,7 +1623,12 @@ local function routesOf(site: Site): { { Vector3 } }
 	return out
 end
 
-local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: number)
+local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: number, nth: number?)
+	local row = rowOf(site.house)
+	local guns = if row then row.gun else "Pistol"
+	local gun: string = if type(guns) == "table" then guns[((nth or 1) - 1) % #guns + 1] else guns
+	local armor = if row then row.armor else nil
+	local looksOf = if armor then Police.looks(armor) else LOOKS
 	local at = route[ri]
 	local nextAt = route[ri % #route + 1]
 	local cf = if (nextAt - at).Magnitude > 0.5
@@ -1339,13 +1639,17 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		group = GROUP,
 		name = "a security guard",
 		parent = kit.folder(),
-		look = LOOKS[rng:NextInteger(1, #LOOKS)],
+		look = looksOf[rng:NextInteger(1, #looksOf)],
 		pose = "stand",
 		scripted = true,
 		speed = WALK,
 		downTime = KO_TIME,
 		stagger = STAGGER_TIME,
-		dress = uniform,
+		dress = if armor
+			then plated(armor)
+			else function(m: Model)
+				uniform(m, gun ~= "Pistol")
+			end,
 		lines = {},
 		-- A round in him (server/Gun through Bystanders' onShot; the flamethrower, a bolt and a
 		-- blast come the same way): its gun's damage off his health (TOUGH; else TWO_ROUNDS).
@@ -1421,7 +1725,7 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		model:Destroy() -- (cleared while his clothes loaded)
 		return
 	end
-	local max = if TOUGH then TOUGH_HP elseif TWO_ROUNDS then 2 else 1
+	local max = if TOUGH then TOUGH_HP * (if row then row.health else 1) elseif TWO_ROUNDS then 2 else 1
 	local me: Guard = {
 		site = site,
 		model = model,
@@ -1460,11 +1764,16 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		nextGlance = 0,
 		-- (A low voice each, a little different.)
 		voice = { Voice = "1", Pitch = rng:NextNumber(0.78, 0.9), Speed = rng:NextNumber(1.0, 1.1), Volume = 1.8 },
+		gun = gun,
+		spec = GUNS[gun] or GUNS.Pistol,
+		armor = armor,
+		shots = 0,
+		hits = 0,
+		last = nil,
+		sureUntil = 0,
 	}
-	-- His pistol, in the holster (Career/Armed).
-	local lt = model:FindFirstChild("LowerTorso")
-	local half = if lt and lt:IsA("BasePart") then lt.Size.X / 2 else 1
-	Armed.equip(model, "Pistol", { part = "LowerTorso", at = CFrame.new(half, 0.3, 0.42) * HOLSTER_TURN })
+	-- His gun, put away: the pistol in the holster, a long one slung (Career/Armed).
+	arm(me, gun)
 	g = me
 	byModel[model] = me
 	model:SetAttribute("Role", "guard")
@@ -1547,8 +1856,15 @@ function Guards.start(out: any?)
 			continue
 		end
 		table.insert(sites, site)
-		for _, route in routes do
-			task.spawn(spawnGuard, site, route, rng:NextInteger(1, #route), mine)
+		-- (Two on one loop start at different points of it.)
+		local first: { [any]: number } = {}
+		local on: { [any]: number } = {}
+		for nth, route in routes do
+			first[route] = first[route] or rng:NextInteger(1, #route)
+			local k = on[route] or 0
+			on[route] = k + 1
+			local ri = (first[route] - 1 + k * math.max(1, #route // 2)) % #route + 1
+			task.spawn(spawnGuard, site, route, ri, mine, nth)
 		end
 	end
 end
@@ -1666,7 +1982,8 @@ function Guards.describe(): string
 end
 
 -- Night debug: `career guards` lists them by building, `list` one by one; `shoot <gun> [head] [n]`
--- has the nearest take that gun's rounds; `rule tough on|off`; `spawn` brings them in now; `hostile` sets the nearest
+-- has the nearest take that gun's rounds; `arm <gun>` and `fire [sure] [n]` give the nearest a gun
+-- and have him fire it at you; `rule tough on|off`; `spawn` brings them in now; `hostile` sets the nearest
 -- building's guards on you; `calm` calls them off; `aim` has every guard on his feet (not
 -- fighting) hold his pistol up (a look at it, nobody shot), `holster` puts it away again.
 function Guards.debug(d: { [string]: any })
@@ -1724,13 +2041,18 @@ function Guards.debug(d: { [string]: any })
 					table.insert(
 						rows,
 						string.format(
-							"%s %s: hp %g/%g, %s%s",
+							"%s %s: %s%s, hp %g/%g, %s%s, %d fired %d landed%s",
 							tostring(site.house.kind),
 							tostring(site.house.id),
+							g.gun,
+							if g.armor then " plated" else "",
 							g.hp,
 							g.max,
 							g.state,
-							if r then string.format(", %.0f studs", (g.root.Position - r.Position).Magnitude) else ""
+							if r then string.format(", %.0f studs", (g.root.Position - r.Position).Magnitude) else "",
+							g.shots,
+							g.hits,
+							if g.last then " (" .. g.last .. ")" else ""
 						)
 					)
 				end
@@ -1739,11 +2061,17 @@ function Guards.debug(d: { [string]: any })
 		end
 		if string.sub(a, 1, 4) == "rule" then
 			-- (rule tough on|off: for this session, the guards spawned from now: `guards spawn`;
-			-- rule cut on|off: RADIO_CUT for this session)
+			-- rule cut on|off: RADIO_CUT for this session; rule site [kind]: below)
 			if string.find(a, "tough", 1, true) then
 				TOUGH = string.find(a, "off", 1, true) == nil
 			elseif string.find(a, "cut", 1, true) then
 				RADIO_CUT = string.find(a, "off", 1, true) == nil
+			elseif string.find(a, "site", 1, true) then
+				-- (rule site <kind>: every building's guards are that kind's from the next
+				-- `guards spawn`, to see a kind this town doesn't have: Bank, Lab; rule site: its own)
+				local kind = string.split(tostring(arg), " ")[3]
+				asKind = if kind and SITES[kind] then kind else nil
+				return "every site's guards as: " .. tostring(asKind or "its own kind") .. " (guards spawn)"
 			end
 			return string.format(
 				"tough %s (guards spawned from now: guards spawn) · radio cut %s",
@@ -1755,9 +2083,13 @@ function Guards.debug(d: { [string]: any })
 			-- (shoot <gun> [head] [n]: the nearest guard alive takes n rounds of that gun from
 			-- you, or as many as kill him, through the same door as server/Gun's: Bystanders.shot)
 			local words = string.split(tostring(arg), " ")
-			local gun = Config.Guns[words[2] or "Pistol"]
+			-- (held: no gun named: whatever you hold, found as a real round's gun is)
+			local held = words[2] == "held"
+			local gun = if held then gunOf(player) else Config.Guns[words[2] or "Pistol"]
 			if not gun then
-				return "no such gun: " .. tostring(words[2]) .. " (Pistol, Rifle, ...)"
+				return if held
+					then "you hold no gun (a round with no gun takes half his health)"
+					else "no such gun: " .. tostring(words[2]) .. " (Pistol, Rifle, ..., or held)"
 			end
 			local head = string.find(a, "head", 1, true) ~= nil
 			local n = tonumber(words[#words])
@@ -1778,7 +2110,7 @@ function Guards.debug(d: { [string]: any })
 			local rounds = 0
 			while best.state ~= "Dead" and rounds < (n or 500) do
 				rounds += 1
-				asGun = gun
+				asGun = if held then nil else gun
 				Bystanders.shot(best.model, r.Position, player, nil, head)
 				asGun = nil
 			end
@@ -1796,6 +2128,78 @@ function Guards.debug(d: { [string]: any })
 				tostring(gun.Id),
 				if best.state == "Dead" then "killed him" else "alive, " .. best.state,
 				best.hp
+			)
+		end
+		if (string.sub(a, 1, 3) == "arm" or string.sub(a, 1, 4) == "fire") and player then
+			-- (arm <gun>: the nearest guard on his feet carries that gun from now (GUNS: Pistol,
+			-- Rifle, LaserRifle, Caster). fire [sure] [n]: he pulls his trigger at you n times, now,
+			-- whatever he's doing, with his gun's own rolls; sure: every round that may land does.)
+			local r = kit.rootOf(player) or (player.Character and player.Character.PrimaryPart)
+			local best, bestD = nil, math.huge
+			for _, site in sites do
+				for _, g in site.guards do
+					local dd = if r and g.root then (g.root.Position - r.Position).Magnitude else math.huge
+					local st = g.state
+					if st ~= "Dead" and st ~= "Out" and st ~= "Down" and st ~= "Tied" and dd < bestD then
+						best, bestD = g, dd
+					end
+				end
+			end
+			if not best or not r then
+				return "no guard on his feet"
+			end
+			local words = string.split(tostring(arg), " ")
+			if string.sub(a, 1, 3) == "arm" then
+				local gun = words[2] or "Pistol"
+				if not GUNS[gun] then
+					return "no such gun: " .. gun .. " (Pistol, Rifle, LaserRifle, Caster)"
+				end
+				Armed.aim(best.model, false)
+				arm(best, gun)
+				return string.format(
+					"%s guard %s, %.0f studs: %s",
+					tostring(best.site.house.kind),
+					tostring(best.site.house.id),
+					bestD,
+					gun
+				)
+			end
+			local n = tonumber(words[#words]) or 1
+			local sure = string.find(a, "sure", 1, true) ~= nil
+			local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			local before = if h then h.Health else 0
+			local w = best.spec
+			local each = if w.kind == "burst"
+				then (w.burst - 1) * w.each + HIT_GRACE + 0.1
+				elseif w.kind == "fan" then w.tell + w.life + 0.3
+				else 0.2
+			kit.face(best.root, r.Position)
+			for _ = 1, n do
+				best.sureUntil = if sure then os.clock() + each else 0
+				trigger(best, player, os.clock(), true)
+				task.wait(each)
+			end
+			best.sureUntil = 0
+			local after = if h then h.Health else 0
+			return string.format(
+				"%s guard %s, %.0f studs, %s ×%d%s: your health %.0f → %.0f of %.0f (%s%s) · his tally %d fired %d landed · last: %s",
+				tostring(best.site.house.kind),
+				tostring(best.site.house.id),
+				bestD,
+				best.gun,
+				n,
+				if sure then " sure" else "",
+				before,
+				after,
+				if h then h.MaxHealth else 0,
+				if player:GetAttribute("CareerDowned")
+					then "down"
+					elseif player:GetAttribute("CareerWounded") then "wounded"
+					else "not wounded",
+				if h and h.Health <= 0 then ", dead" else "",
+				best.shots,
+				best.hits,
+				tostring(best.last)
 			)
 		end
 		if a == "radio" and player then
