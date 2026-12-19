@@ -1767,7 +1767,7 @@ local MOPED = {
 	StandLean = 0.13, -- radians over on its side stand, parked
 	-- Its handling, over Shared.Vehicles.Car's (a FreeCar's `tune`): quicker to turn, slower, and
 	-- it leans in by itself (the client's), not out on springs. (The lock: round in 7 studs at a
-	-- crawl, 18 at half speed, 50 flat out; a car's are 14, 31 and 85.)
+	-- crawl, 18 at half speed, 50 flat out; a car's were 14, 31 and 85 then; since SHARPER_TURNS about 12, 26 and 80.)
 	Tune = {
 		MaxSpeed = 60,
 		ReverseSpeed = 5,

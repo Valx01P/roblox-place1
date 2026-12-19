@@ -9866,3 +9866,52 @@ switch.
   BLOWTORCH."), true with the flamethrower, the laser rifle and the napalm launcher (the
   prompt at its 6 s hold on the client). Not tried: the hold itself to an open safe, a door.
   false: the blowtorch alone.
+- 2026-12-18, the owner: "also you should be able to buy the shotgun as something as well,
+  cheaper than the ak47 i'd imagine". `SHOTGUN_FOR_SALE` (Shared.Nights.Career, a gun row of
+  Career's own): a pump shotgun at the base computer, $3,000 (the pistol $2,000, the AK-47
+  $5,000), a box of 18 shells $30. 8 pellets a shell in 4.5 degrees, a pellet 1.5 (3 to the
+  head) to 12 studs falling to a fifth at 60, 6 in the magazine, a shot a second, a pump after
+  each. Built of parts (the homeowner's shotgun's look). In the lead's window: `shotgun` the
+  numbers above, the price list "Shotgun 200 -> 3000", `killcop Shotgun` on a tier 3 officer
+  of 16 health 11 pellets, 6 to the head. The agent's own runs: bought, fired, pumped, reloaded,
+  run dry, shells bought. Turned off after someone bought one, their next save would not list
+  it (read in the code, not tried). Not tried: two players, a real save, the Robux button.
+- 2026-12-18, the owner: "also i remember a stone fence, like cobblestone fence, that when
+  rammed with the car, it didnt seem to break apart, though we could go thru it ... the car
+  should drive as fast as it does off road as it does on road, and backup speed should be
+  faster, and you should be able to take slightly sharper turns, if possible".
+  - `LONG_WALLS_CUT` (Career/Demolish): a wall longer than 60 studs was never a piece, so a car
+    went through it and it stood whole (the rich lots' brick side and back walls, the mansion's
+    estate wall). Now a car's punch cuts the stretch in its way to rubble and the rest stands
+    either side, coping too; a blast still leaves a long wall alone. The agent's runs on seed
+    101, before and after, at 14 to 88 studs/s; not repeated by the lead.
+  - `OFFROAD_AS_ROAD` (Shared.Vehicles): every car a player drives tops out off the road as on
+    it, with the same pull (grip, ride and sound are still the ground's). The moped and the
+    police's own driving are as they were. The lead's window: 89.7 studs/s on grass.
+  - `REVERSE_FAST`: 30 studs/s back, where it was 15. The lead's window: 29.8.
+  - `SHARPER_TURNS`: lock 45 degrees for 40, fading later: a sixth to a fifth tighter to half
+    speed, a twentieth flat out (the agent's table). The lead's window: 15 studs round at 7.6
+    studs/s on grass.
+  - `night career drive "<pedal> <wheel> <seconds>"` holds the crew car's pedal and wheel and
+    prints what it reached; `ramat` sends it at a point.
+- 2026-12-18, the owner: "also make security guards tougher, they should be able to take more
+  hits from a bullet, and also i hear they have like some radio chatter, when they're knocked
+  out or dead or zip tied, that radio chatter should instantly end", "toughen up their security
+  more, for the jewelery store they should have aks, the bank should also have guys with aks",
+  "the mansion house, like the big one, should have at least 4 security guards around the
+  perimeter, maybe one or two inside the house, and they have aks", and of a lab to come: "the
+  security have like energy weapons, the laser rifle, plasma caster, and they have super
+  strong armor". All in Career/Guards (and client People for the radio):
+  - `TOUGH`: a guard has 10 health and a round takes its gun's own Damage: 5 pistol rounds (3
+    to the head), 10 of the AK-47 (5). Out cold or tied, one still kills.
+  - `RADIO_CUT`: knocked over, out, tied or dead, his radio's recording and his voice stop on
+    every client at once, and nothing more starts till he's up. A call he hadn't finished
+    doesn't count.
+  - `SITE_KIT`, the table `SITES` by the kind of place: tech shop and boutique 3 guards with
+    pistols at 15 health; the jeweller's 4 with AK-47s at 20; the mansion 7 with AK-47s at 30
+    (5 on the grounds, 2 in the hall); rows ready for a Bank (5, AK-47s, 30) and a Lab (6,
+    laser rifle and plasma caster, plated, 60). A burst lands one round at the most.
+  - The lead's window: the list showed the jeweller's four at 20 with rifles and the mansion's
+    at 30; a jeweller's guard took 10 pistol rounds, 14 shotgun pellets, 10 AK rounds to the
+    head. The radio and the bursts are the agent's runs. Fire and blasts still take half a
+    guard's health a time, a lab guard's too.
