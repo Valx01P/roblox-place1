@@ -11,6 +11,7 @@
 --   Loot, Storage, Handling, Tools, Grenades   loot, bag / car / truck, holding and throwing,
 --                windows, the lockpick / torch / cutter / axe, grenades (C)
 --   Residents, Party, Guards, Cameras, ZipTies   people, the party, security, zip ties (P)
+--   ShopAlarm    the shops' burglar alarm: a box by the door that calls the police by itself
 --   Wounds, Cops, Police   hits, armor, downed and medkits; the police and the five-car pool (K)
 --   Monsters, Creatures   what's out in the dark (M)
 --   SpellBook    the spell book: cave creeps called up on the crew's side (server/Minions summon)
@@ -88,6 +89,7 @@ local PARTS = {
 	"Wounds", -- (before Guards and Cops: they shoot through it)
 	"Guards",
 	"Cameras",
+	"ShopAlarm", -- (the shops' burglar alarm, 2026-12-18: after Residents, whose kit it uses, and Guards, whom it sends)
 	"ZipTies",
 	"Cops",
 	"Police",
