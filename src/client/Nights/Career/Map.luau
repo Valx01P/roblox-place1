@@ -43,6 +43,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Defenses = require(ReplicatedStorage.Shared.CareerDefenses)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Crew = require(script.Parent.Crew)
 local Corner = require(script.Parent.Parent.Parent.UI.Corner)
@@ -79,11 +80,14 @@ local BUILDING = Color3.fromRGB(132, 122, 108)
 local NAME = Color3.fromRGB(178, 170, 156)
 local GOLD = Color3.fromRGB(255, 196, 90) -- (the hotbar's key caps)
 local DROP_BOX = Color3.fromRGB(92, 232, 150) -- (the green of a drop box's beacon)
+-- (2026-12-18, Shared.CareerDefenses' SCANNER: the police scanner's marks, a police car each.)
+local POLICE = Color3.fromRGB(86, 150, 255)
+local POLICE_ATTR = "CareerPoliceCars" -- (server Career/Scanner: JSON, [x, z, heading, lights] a car)
 local GLYPH = Enum.Font.BuilderSansBold
 
 type View = { x0: number, z0: number, scale: number } -- world x/z → px: (x - x0) * scale
 type Pin = { holder: Frame, dot: Frame, ring: Frame, ringStroke: UIStroke, sign: TextLabel }
-type Layer = { frame: Frame, me: TextLabel, truck: Frame, pins: { Pin }, boxes: { Frame } }
+type Layer = { frame: Frame, me: TextLabel, truck: Frame, pins: { Pin }, boxes: { Frame }, police: { Frame } }
 
 local player = Players.LocalPlayer
 local gs = Net.gameState()
@@ -91,6 +95,7 @@ local pic: any = nil -- the picture, decoded (nil: none yet)
 local picSerial = 0
 local townBox: { number }? = nil -- { x0, z0, x1, z1 }: what the big map shows of the town
 local dropBoxes: { Vector3 } = {} -- where the town's drop boxes stand (none: {})
+local policeCars: { number } = {} -- the scanner's cars, four numbers each (none: {})
 
 -- The picture -----------------------------------------------------------------------------------------
 
@@ -435,7 +440,7 @@ local function newLayer(parent: Instance, big: boolean): Layer
 		ZIndex = 3,
 		Parent = frame,
 	})
-	return { frame = frame, me = me, truck = truck, pins = {}, boxes = {} }
+	return { frame = frame, me = me, truck = truck, pins = {}, boxes = {}, police = {} }
 end
 
 -- A drop box's mark: a small green diamond.
@@ -452,6 +457,43 @@ local function newBoxPin(parent: Instance): Frame
 		Parent = parent,
 	})
 	Theme.new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1, Transparency = 0.4, Parent = f })
+	return f
+end
+
+-- The police scanner (Shared.CareerDefenses' SCANNER): the cars the server lists while somebody
+-- in the crew has the perk (server Career/Scanner).
+local function readPolice()
+	local list: { number } = {}
+	local raw = if Defenses.SCANNER then gs:GetAttribute(POLICE_ATTR) else nil
+	if typeof(raw) == "string" then
+		local ok, d = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if ok and typeof(d) == "table" then
+			for _, v in d do
+				if typeof(v) == "number" then
+					table.insert(list, v)
+				end
+			end
+		end
+	end
+	policeCars = list
+end
+
+-- A police car's mark: a small blue bar, turned the way the car points.
+local function newPolicePin(parent: Instance): Frame
+	local f = Theme.new("Frame", {
+		Name = "Police",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(10, 6),
+		BackgroundColor3 = POLICE,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 2,
+		Parent = parent,
+	})
+	Theme.new("UICorner", { CornerRadius = UDim.new(0, 2), Parent = f })
+	Theme.new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1, Transparency = 0.3, Parent = f })
 	return f
 end
 
@@ -536,6 +578,32 @@ local function mark(layer: Layer, view: View, ox: number, oy: number, w: number,
 	for i = shownBox + 1, #layer.boxes do
 		layer.boxes[i].Visible = false
 	end
+	-- The police cars, with the scanner: each where it is; one off the map is held at its edge,
+	-- smaller. Lights on (on a call): bright, and it blinks. Off (parked or going home): dim.
+	local shownCar = 0
+	local blink = os.clock() % 0.6 < 0.3
+	for i = 1, #policeCars - 3, 4 do
+		local x, y, far = at(Vector3.new(policeCars[i], 0, policeCars[i + 1]))
+		local lit = policeCars[i + 3] == 1
+		shownCar += 1
+		local pin = layer.police[shownCar]
+		if not pin then
+			pin = newPolicePin(layer.frame)
+			layer.police[shownCar] = pin
+		end
+		pin.Position = UDim2.fromOffset(x, y)
+		pin.Size = if far
+			then UDim2.fromOffset(6, 6)
+			elseif big then UDim2.fromOffset(12, 7)
+			else UDim2.fromOffset(10, 6)
+		pin.Rotation = if far then 0 else policeCars[i + 2]
+		pin.BackgroundColor3 = if lit and blink then Color3.new(1, 1, 1) else POLICE
+		pin.BackgroundTransparency = if lit then 0 else 0.45
+		pin.Visible = true
+	end
+	for i = shownCar + 1, #layer.police do
+		layer.police[i].Visible = false
+	end
 	-- The others.
 	local n = 0
 	local pulse = (os.clock() % 1.2) / 1.2
@@ -593,6 +661,8 @@ function Map.init()
 	readPicture()
 	gs:GetAttributeChangedSignal(BOXES_ATTR):Connect(readBoxes)
 	readBoxes()
+	gs:GetAttributeChangedSignal(POLICE_ATTR):Connect(readPolice)
+	readPolice()
 
 	local toggle: () -> () = function() end
 
@@ -901,6 +971,9 @@ function Map.init()
 		table.insert(parts, swatch(K.Truck, "■", "TRUCK"))
 		if #dropBoxes > 0 then
 			table.insert(parts, swatch(DROP_BOX, "◆", "DROP BOX"))
+		end
+		if #policeCars > 0 then
+			table.insert(parts, swatch(POLICE, "▬", "POLICE"))
 		end
 		label.Text = table.concat(parts, "      ")
 	end

@@ -286,6 +286,7 @@ local GEAR: { [string]: number } = {
 	NitroSneakers = 100000,
 	ZipTie = 100, -- 50, five
 	SmokeBomb = 300, -- 100, two
+	SpikeStrip = 500, -- (2026-12-18, new: Shared.CareerDefenses' SPIKE_STRIP; two. Over the smoke bombs, which only hide you)
 	Medkit = 300, -- 150, one
 	Grenade = 450, -- 120, three
 	Molotov = 500, -- 150, three
@@ -321,6 +322,10 @@ local UPGRADES: { [string]: { number } } = {
 	-- Boxes.Price. For the whole crew, and it saves the walk to the truck all night: over the
 	-- moped, under the biggest bag's last level.)
 	DropBoxes = { 6000 },
+	-- (2026-12-18, new: Shared.CareerDefenses' SCANNER and INSULATED. Each is a job or so of a
+	-- new player's, under the drop boxes: they help against the police and carry nothing home.)
+	Scanner = { 5000 },
+	Insulated = { 7500 },
 }
 -- PRICE_AUDIT: what's laid over the tables above, by the table and the id (2026-12-14's → the
 -- audit's). The damage a second is a round's Damage over the seconds between two with the button

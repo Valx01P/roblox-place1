@@ -12,6 +12,8 @@
 --                windows, the lockpick / torch / cutter / axe, grenades (C)
 --   Residents, Party, Guards, Cameras, ZipTies   people, the party, security, zip ties (P)
 --   ShopAlarm    the shops' burglar alarm: a box by the door that calls the police by itself
+--   Scanner      the police scanner perk: where the police cars are, written for the crew's map (Shared.CareerDefenses)
+--   Spikes       spike strips laid on the road: a police car over one stops a while (Shared.CareerDefenses)
 --   Wounds, Cops, Police   hits, armor, downed and medkits; the police and the five-car pool (K)
 --   Monsters, Creatures   what's out in the dark (M)
 --   SpellBook    the spell book: cave creeps called up on the crew's side (server/Minions summon)
@@ -92,6 +94,8 @@ local PARTS = {
 	"ShopAlarm", -- (the shops' burglar alarm, 2026-12-18: after Residents, whose kit it uses, and Guards, whom it sends)
 	"ZipTies",
 	"Cops",
+	"Scanner", -- (the police scanner, 2026-12-18: Shared.CareerDefenses' SCANNER. Where the police cars are, for the map)
+	"Spikes", -- (spike strips, 2026-12-18: Shared.CareerDefenses' SPIKE_STRIP. After Cops, whose cars it stops)
 	"Police",
 	"Wrecks", -- (cars going up: after Grenades, whose blast it sets off)
 	"Pumps", -- (the gas station's pumps going up: after Grenades and Demolish, whose blast and debris it sets off)

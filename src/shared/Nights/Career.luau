@@ -15,6 +15,8 @@ end
 local Economy = require(script.Parent.Parent.Economy)
 -- (And Shared.CareerHaul, as plain: the drop boxes' switch, perk id and price, 2026-12-16.)
 local Haul = require(script.Parent.Parent.CareerHaul)
+-- (And Shared.CareerDefenses: the spike strips, the police scanner and the insulated vest, 2026-12-18.)
+local Defenses = require(script.Parent.Parent.CareerDefenses)
 
 -- The scooter's tricks, made simple (2026-12-14, the owner: "for the skate board tricks, there
 -- shouldn't be all these other commands, its just you press space while you're already up and you
@@ -2201,6 +2203,24 @@ if NITRO_SNEAKERS then
 end
 -- (Shared.Economy's prices over every row above, the packs' and the plasma grenades' too. With
 -- Economy.PRICES off nothing changes: each price is the one its row was written with.)
+-- (2026-12-18, the owner: "there should be more ways to get defenses over the cops". Shared.
+-- CareerDefenses' SPIKE_STRIP: laid on a click, server Career/Spikes. With the switch off there
+-- is no row, so nothing is sold.)
+if Defenses.SPIKE_STRIP then
+	table.insert(GEAR, {
+		id = Defenses.Strip.Gear,
+		kind = "consumable",
+		hotbar = Defenses.Strip.Item,
+		name = "Spike strips",
+		desc = "Click to lay one across the road ahead of you. The next police car over it stops "
+			.. "for "
+			.. Defenses.Strip.Stall
+			.. " seconds. One car a strip.",
+		pack = Defenses.Strip.Pack,
+		price = Defenses.Strip.Price,
+		cap = Defenses.Strip.Cap,
+	})
+end
 Economy.gear(GEAR)
 local GEAR_BY_ID: { [string]: any } = {}
 for _, g in GEAR do
@@ -2589,6 +2609,25 @@ table.insert(UPGRADES, {
 	prices = { Haul.Boxes.Price },
 	unsold = if Haul.DROP_BOXES then nil else true,
 })
+-- (2026-12-18, the owner: "there should be more ways to get defenses over the cops". Shared.
+-- CareerDefenses' SCANNER and INSULATED: one level each, bought like Hotwiring. Client
+-- Career/Map marks the police cars for a crew with the scanner; server Career/Taser lets the
+-- wires do nothing to a vest's wearer. With a switch off its row stays and isn't sold: `unsold`.)
+table.insert(UPGRADES, {
+	id = Defenses.Scanner.Perk,
+	name = "Police scanner",
+	desc = "Every police car that's out shows on your map as a blue mark, for your whole crew: "
+		.. "see them coming and which way they went.",
+	prices = { Defenses.Scanner.Price },
+	unsold = if Defenses.SCANNER then nil else true,
+})
+table.insert(UPGRADES, {
+	id = Defenses.Insulated.Perk,
+	name = "Insulated vest",
+	desc = "A police Taser's wires do nothing to you: no stun. Bullets, batons and handcuffs " .. "still work on you.",
+	prices = { Defenses.Insulated.Price },
+	unsold = if Defenses.INSULATED then nil else true,
+})
 
 if Economy.HEARTS_FROM_ONE then
 	-- (2026-12-15, the owner: "you can buy hp, starting from 1 hp, to the max of 5hp". Shared.
@@ -2904,6 +2943,18 @@ return {
 			Use = true,
 			Cooldown = 1,
 		},
+		-- (Shared.CareerDefenses' SPIKE_STRIP; server Career/Spikes lays it.)
+		CareerSpikeStrip = if Defenses.SPIKE_STRIP
+			then {
+				Icon = "🚧",
+				Name = "SPIKE STRIP",
+				Hint = "Click: lay it across the road ahead · stops one police car",
+				Attr = "CareerCount_SpikeStrip",
+				Only = "Career",
+				Use = true,
+				Cooldown = 1,
+			}
+			else nil,
 		CareerMolotov = {
 			Icon = "🔥",
 			Name = "MOLOTOV",
@@ -2990,6 +3041,7 @@ return {
 		"CareerGrenade",
 		"CareerSmokeBomb",
 		"CareerMolotov",
+		"CareerSpikeStrip",
 		"CareerMedkit",
 		"CareerNebulaTonic",
 		"CareerOxygen",

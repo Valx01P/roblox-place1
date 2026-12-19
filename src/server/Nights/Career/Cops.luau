@@ -196,6 +196,11 @@ Cops.Walls = require(script.Parent.CopsWalls)
 -- (a car that's driving), init, clear, debug. With the switch false none of them does anything.
 Cops.Intercept = require(script.Parent.Intercept)
 
+-- 2026-12-18: spike strips (Career/Spikes; the owner: "there should be more ways to get defenses
+-- over the cops"). Its switch is Shared.CareerDefenses' SPIKE_STRIP. Its hooks here: unitTick (a
+-- car that's driving is held while it stands on one) and init (the helpers it works through).
+Cops.Spikes = require(script.Parent.Spikes)
+
 -- 2026-12-15: the police shoot at the creatures they see (Career/CopMonsters; the owner: "also i
 -- changed my mind , if any cops see a monster they should attack it"). Its switch,
 -- COPS_ATTACK_MONSTERS, and its numbers are at that file's top. A field, as Tiers is. Its hooks
@@ -5054,6 +5059,9 @@ local function unitTick(u: Unit, t: number, dt: number)
 		if Cops.Intercept.ON or Cops.Answer.ON then
 			Cops.Intercept.watch(u, t)
 		end
+		if Cops.Spikes.watch(u) then
+			return -- (SPIKE_STRIP: over a strip, on its rims: it drives on when Spikes says)
+		end
 		if drive(u, dt) then
 			arrive(u)
 		end
@@ -6464,6 +6472,10 @@ function Cops.init(a: any, b: any?)
 				return list
 			end,
 		})
+	end
+	if Cops.Spikes.ON then
+		-- Career/Spikes works through these: this file's own helpers, by name.
+		Cops.Spikes.bind({ serverNow = serverNow, along = along, poseAt = poseAt, cut = fleet.cut })
 	end
 	if Cops.Intercept.ON or Cops.Answer.ON then
 		-- Career/Intercept works through these: this file's own helpers and tables, by name.

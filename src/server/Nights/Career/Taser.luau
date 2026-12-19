@@ -60,6 +60,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Defenses = require(ReplicatedStorage.Shared.CareerDefenses)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 
@@ -111,6 +112,7 @@ local tally = {
 	fired = 0,
 	landed = 0,
 	dry = 0, -- ...of those, counted and not felt (career dry)
+	vest = 0, -- ...or stopped by an insulated vest (Shared.CareerDefenses' INSULATED)
 	short = 0,
 	blocked = 0,
 	missed = 0,
@@ -238,8 +240,18 @@ end
 
 -- A shot ---------------------------------------------------------------------------------------------------
 
+-- The insulated vest (2026-12-18, Shared.CareerDefenses' INSULATED: a perk bought at the base
+-- computer): its wearer isn't stunned by the wires.
+local function insulated(p: Player): boolean
+	if not Defenses.INSULATED then
+		return false
+	end
+	local level = p:GetAttribute("Career" .. Defenses.Insulated.Perk)
+	return typeof(level) == "number" and level >= 1
+end
+
 -- The wires leave: from officer `o`'s taser (or, with none, from `bare`) at `p`. `force` "hit" /
--- "miss": the roll's answer given (debug). Returns how it went: "hit" | "dry" | "miss" | "short" |
+-- "miss": the roll's answer given (debug). Returns how it went: "hit" | "dry" | "vest" | "miss" | "short" |
 -- "blocked", and the chance it had.
 local function shoot(o: any?, p: Player, bare: Vector3?, force: string?): (string, number)
 	local K = T.K
@@ -269,6 +281,11 @@ local function shoot(o: any?, p: Player, bare: Vector3?, force: string?): (strin
 	elseif force == "hit" or (force ~= "miss" and afoot(p) and rng:NextNumber() < chance) then
 		if K.dry() then
 			how = "dry" -- (counted, not felt)
+		elseif insulated(p) then
+			-- (Shared.CareerDefenses' INSULATED: the wires land and do nothing.)
+			how = "vest"
+			tally.vest += 1
+			Net.Event:FireAllClients("Sfx", "CareerThud", chest, { Volume = 0.5, PlaybackSpeed = 1.5 })
 		elseif Taser.stun(p, STUN, from) then
 			how = "hit"
 		end
@@ -283,7 +300,7 @@ local function shoot(o: any?, p: Player, bare: Vector3?, force: string?): (strin
 		local past = (wide - from).Unit
 		to = T.wall(from, from + past * REACH) or (from + past * REACH)
 	end
-	local landed = how == "hit" or how == "dry"
+	local landed = how == "hit" or how == "dry" or how == "vest"
 	if landed then
 		tally.landed += 1
 		T.used("taser shots landed")
@@ -647,6 +664,7 @@ function Taser.debug(d: { [string]: any })
 				if how == "hit"
 					then string.format("landed, tased %d s", STUN)
 					elseif how == "dry" then "landed, dry: counted, not felt"
+					elseif how == "vest" then "landed on an insulated vest: no stun"
 					elseif how == "short" then string.format("fell short (the wires run %d studs)", REACH)
 					elseif how == "blocked" then "stopped by something solid"
 					else "missed",
