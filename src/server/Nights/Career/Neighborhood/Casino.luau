@@ -384,7 +384,7 @@ local function outside(s: S)
 			Name = "Step",
 		})
 	end
-	Kit.dbox(b, s.shell, -62, -48, FLOOR, FLOOR + 10, BZ + IN, BZ + IN + 0.2, rgb(120, 124, 128), M.CorrugatedMetal, {
+	Kit.dbox(b, s.shell, -62, -48, FLOOR, FLOOR + 10, BZ + IN, BZ + IN + 0.2, rgb(120, 124, 128), M.DiamondPlate, {
 		Name = "Shutter",
 	})
 	Kit.dbox(b, s.shell, -62.4, -47.6, FLOOR + 10, FLOOR + 10.8, BZ + IN, BZ + IN + 0.5, K.DarkAlu, M.Metal)
