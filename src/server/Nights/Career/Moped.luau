@@ -191,6 +191,7 @@ local function tuning(): any
 		for k, v in M.Tune do
 			t[k] = v
 		end
+		t.SteerFade = M.Tune.SteerFade -- (a car's is its own, Shared.Vehicles' SHARPER_TURNS: not a moped's)
 		local bob = table.clone(Vehicles.Car.Bob)
 		for k, v in M.Bob do
 			bob[k] = v

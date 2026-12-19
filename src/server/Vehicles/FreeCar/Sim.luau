@@ -637,7 +637,7 @@ function Sim.step(s: { [string]: any }, input: { [string]: any }, world: World, 
 			vF -= (vF - cap) * math.min(1, T.OverCapDrag * dt)
 		end
 		-- Steering: a bicycle model; the lock fades with speed, loose ground turns wider.
-		local lock = T.SteerLock / (1 + (math.abs(vF) / T.SteerFalloff) ^ 2)
+		local lock = T.SteerLock / (1 + (math.abs(vF) / T.SteerFalloff) ^ (T.SteerFade or 2))
 		s.steerAngle = s.steer * lock
 		yawRate = -(vF / spec.base) * math.tan(s.steerAngle)
 		yawRate *= 0.55 + 0.45 * math.min(1, grip / 8)

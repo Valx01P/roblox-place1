@@ -203,6 +203,16 @@ local OFFROAD_AS_ROAD = true
 -- Moped.Tune). false: 15 and 10, as it was.
 local REVERSE_FAST = true
 
+-- Slightly sharper turns (2026-12-18, the owner: "you should be able to take slightly sharper
+-- turns, if possible"). The wheels' full lock is 45° for 40 and fades a little later and a
+-- little more steeply with speed (SteerFalloff 29 for 27, SteerFade 2.2 for the square), so the
+-- car turns about a sixth tighter at a crawl and at half speed, a fifth in between, and next to
+-- no tighter flat out, where a sharper wheel would be a twitchy one. Measured in Studio on the
+-- road, the circle's radius before and after: 14.0 and 11.7 studs at a crawl, 24.1 and 19.1 at
+-- 20 studs/s, 83 and 72 at 54, 200 and 192 at 90. How fast the wheel turns is as it was. The
+-- moped's steering is its own. false: 40°, 27 and the square, as it was.
+local SHARPER_TURNS = true
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
@@ -221,8 +231,10 @@ Vehicles.Car = {
 	Coast = 3.5, -- rolling friction with nothing pressed (plus the surface's own drag)
 	EngineBrake = 2.5, -- extra when the engine's running and you lift off
 	OverCapDrag = 1.7, -- /s: how fast you bleed down to a slower surface's top speed
-	SteerLock = math.rad(40), -- full lock at a crawl: a ~14-stud turning radius
-	SteerFalloff = 27, -- studs/s where the lock has halved (steering weakens with speed)
+	-- (SteerLock, SteerFalloff, SteerFade: the switch at the top of this file, SHARPER_TURNS.)
+	SteerLock = math.rad(if SHARPER_TURNS then 45 else 40), -- full lock at a crawl
+	SteerFalloff = if SHARPER_TURNS then 29 else 27, -- studs/s where the lock has halved (steering weakens with speed)
+	SteerFade = if SHARPER_TURNS then 2.2 else nil, -- ...by 1 / (1 + (speed / SteerFalloff) ^ this); nil: the square
 	OffroadAsRoad = OFFROAD_AS_ROAD, -- (the switch at the top of this file)
 	SteerRate = 4.5, -- how fast the wheel turns toward the input (per second, of full lock)
 	SteerReturn = 7, -- ...and back to centre
