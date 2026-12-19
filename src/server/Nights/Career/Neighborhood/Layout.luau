@@ -402,6 +402,7 @@ local SIZES = {
 	Bank = V2(84, 66), -- (Neighborhood/Bank: a 52 x 36 building behind its lot)
 	Lab = V2(120, 100), -- (Neighborhood/Lab's SIZE: a 64 x 44 building in a fenced plot)
 	Burger = V2(80, 60), -- (Neighborhood/BurgerPlace's SIZE: the lot and the drive-thru lane)
+	Casino = V2(220, 200), -- (Neighborhood/Casino's SIZE: a 140 x 100 building behind its forecourt)
 	Abandoned = V2(90, 70),
 	GasStation = V2(76, 54), -- (was 70 × 50: the shop grew from 30 × 18 to 36 × 22, Neighborhood/GasStation)
 }
@@ -483,6 +484,20 @@ local EXTRA_SITES: { Site } = {
 	{ id = "X15", needs = { main = "any" }, rp = V2(-430, MILL_Z), f = V2(0, 1) }, -- Main Street
 	{ id = "X16", needs = { main = "any" }, rp = V2(-380, MILL_Z), f = V2(0, -1) },
 }
+-- The casino (2026-12-18; Neighborhood/Casino): a plot far bigger than any other, so it has sites
+-- of its own, out where there is room: on County Road 9, and outside the loop's north and south
+-- sides. It picks first, on dice of its own (nothing else's draw moves), and where none of its
+-- sites is clear the town has no casino.
+--   Layout.CASINO = false: no casino plot, and the town as it was without it.
+Layout.CASINO = true
+local CASINO_SITES: { Site } = {
+	{ id = "C1", county = 590 }, -- County Road 9, north side
+	{ id = "C2", county = 820, south = true }, -- its south side, past the field
+	{ id = "C3", rp = V2(210, LZ0), f = V2(0, 1) }, -- outside the loop's north side
+	{ id = "C4", rp = V2(-210, LZ0), f = V2(0, 1) },
+	{ id = "C5", rp = V2(210, LZ1), f = V2(0, -1) }, -- outside its south side
+	{ id = "C6", rp = V2(-210, LZ1), f = V2(0, -1) },
+}
 local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and the bank's middles
 
 -- The extra plots, in the order they pick their sites. `size`: a key of SIZES; `shop`: takes one
@@ -493,46 +508,56 @@ local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and 
 --   frontage, `site` X1..X16), Neighborhood/init's makePlots hands it to the builders as
 --   `plots.Burger` like any other, and Landmarks' ORDER needs the matching row
 --   { plot = "Burger", module = "BurgerPlace" }. `apart = false` lets it stand near the shops.
-local EXTRAS: { { name: string, size: string, shop: boolean?, apart: boolean?, on: () -> boolean } } = {
+local EXTRAS: { { name: string, size: string, shop: boolean?, apart: boolean?, sites: { Site }?, on: () -> boolean } } =
 	{
-		name = "Bank",
-		size = "Bank",
-		on = function()
-			return Layout.BANK
-		end,
-	},
-	{
-		name = "Lab",
-		size = "Lab",
-		on = function()
-			return Layout.LAB
-		end,
-	},
-	{
-		name = "Shop2",
-		size = "Shop",
-		shop = true,
-		on = function()
-			return Layout.ALL_SHOPS
-		end,
-	},
-	{
-		name = "Shop3",
-		size = "Shop",
-		shop = true,
-		on = function()
-			return Layout.ALL_SHOPS
-		end,
-	},
-	{
-		name = "Burger",
-		size = "Burger",
-		apart = false,
-		on = function()
-			return Layout.BURGER
-		end,
-	},
-}
+		{
+			name = "Casino",
+			size = "Casino",
+			apart = false,
+			sites = CASINO_SITES, -- (its own, on its own dice: see CASINO_SITES)
+			on = function()
+				return Layout.CASINO
+			end,
+		},
+		{
+			name = "Bank",
+			size = "Bank",
+			on = function()
+				return Layout.BANK
+			end,
+		},
+		{
+			name = "Lab",
+			size = "Lab",
+			on = function()
+				return Layout.LAB
+			end,
+		},
+		{
+			name = "Shop2",
+			size = "Shop",
+			shop = true,
+			on = function()
+				return Layout.ALL_SHOPS
+			end,
+		},
+		{
+			name = "Shop3",
+			size = "Shop",
+			shop = true,
+			on = function()
+				return Layout.ALL_SHOPS
+			end,
+		},
+		{
+			name = "Burger",
+			size = "Burger",
+			apart = false,
+			on = function()
+				return Layout.BURGER
+			end,
+		},
+	}
 
 local LANDMARKS = { "Abandoned", "Mansion", "Police", "Shop", "Apartments", "GasStation", "Park" }
 local DEFAULT_SITES =
@@ -936,7 +961,9 @@ function Layout.plan(rng: any, sizes: { [string]: Vector2 }, canBasement: (strin
 			continue
 		end
 		local picked: { [string]: any }? = nil
-		local order = shuffle(dice, EXTRA_SITES)
+		local order = if e.sites
+			then shuffle(if typeof(rng) == "Random" then rng:Clone() else dice, e.sites)
+			else shuffle(dice, EXTRA_SITES)
 		for _, apart in (if e.apart == false then { 0 } else EXTRA_APART) do
 			for _, s in order do
 				local ok = true
