@@ -554,6 +554,29 @@ end
 
 -- "Someone called the police." once per CALLED_GAP s (a fireball spree calls them house after house).
 local CALLED_GAP = 15
+
+-- What a call sends, by what was robbed (the owner 2026-12-18: "police response will be much
+-- heavier for a store robbery than a regular house, and the heaviest for a bank heist"). A row
+-- is the least a call to such a place sends: `tier` the lowest police tier that answers it
+-- (Career/CopTiers: 1 patrol cars of two with pistols, 2 SWAT SUVs of four with rifles, 3 the
+-- Super SWAT trucks), `pairs` how many pairs of vehicles (Career/Squads: every call is a pair).
+-- The tier the crew has earned by killing officers still answers when it's higher, and the
+-- floor is this call's alone: a house robbed after a bank gets a house's cars.
+--   Home: no row, a call as it always was (two patrol cars till an officer has died).
+--   Shop (the tech shop, the jeweller's, the boutique): two SWAT SUVs.
+--   Bank: four Super SWAT trucks, in two pairs GAP seconds apart.
+-- Every other place (the gas station, the mansion, the apartments...) is a Home.
+-- Cops.Weight.ON false: every call a Home's, as before.
+Cops.Weight = {
+	ON = true,
+	ROWS = {
+		Shop = { tier = 2, pairs = 1 },
+		Bank = { tier = 3, pairs = 2 },
+	} :: { [string]: { tier: number, pairs: number } },
+	OF = { TechShop = "Shop", JewelryStore = "Shop", Boutique = "Shop", Bank = "Bank" },
+	GAP = 5,
+	now = nil :: { tier: number, pairs: number, more: boolean? }?, -- (the call being sent)
+}
 local calledAt = -math.huge
 
 local function notifyAll(text: string)
@@ -5334,7 +5357,7 @@ end
 
 -- Public -------------------------------------------------------------------------------------------------
 
-function Cops.dispatch(house: any, why: string?, who: Player?): boolean
+function Cops.Weight.one(house: any, why: string?, who: Player?): boolean
 	if gs:GetAttribute("CareerTownBuilding") then
 		return false -- (a new town going up: its roads aren't all there yet)
 	end
@@ -5367,8 +5390,8 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 		return false
 	end
 	local t = now()
-	-- (A unit's already coming or there: it stays longer.)
-	if reason ~= "backup" and reason ~= "swat" then
+	-- (A unit's already coming or there: it stays longer. Not a heavy call's later pairs, Cops.Weight.)
+	if reason ~= "backup" and reason ~= "swat" and not (Cops.Weight.now and Cops.Weight.now.more) then
 		for _, u in units do
 			if not u.station and (u.state == "Wait" or u.state == "Drive" or u.state == "Scene") then
 				local same = (house ~= nil and u.house == house)
@@ -5384,7 +5407,7 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 		end
 	end
 	ensurePool()
-	local strong = killed > 0
+	local strong = killed > 0 or (Cops.Weight.now ~= nil and Cops.Weight.now.tier >= 2) -- (Cops.Weight: a shop's call and up)
 	-- (POLICE_TIERS: a heavy tier's own trucks, and only so many of them out at once. Career/CopTiers.)
 	local v = if Cops.Tiers.ON then Cops.Tiers.pick(pool, strong, pickVehicle, reason) else pickVehicle(strong)
 	if not v then
@@ -5468,6 +5491,57 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 		Cops.Tiers.Squads.paired(u, house or spot, who)
 	end
 	return true
+end
+
+-- The row of Cops.Weight for a call to `house` (nil: a Home's, or one that isn't a call of its own).
+function Cops.Weight.of(house: any, why: string?): { tier: number, pairs: number }?
+	if not Cops.Weight.ON or not Cops.Tiers.ON or why == "backup" or why == "swat" then
+		return nil
+	end
+	if type(house) == "string" then
+		house = houseById(house)
+	end
+	local kind = if type(house) == "table" then Cops.Weight.OF[house.kind] else nil
+	return if kind then Cops.Weight.ROWS[kind] else nil
+end
+
+-- A call. A Home's goes straight out; a Shop's or a Bank's goes out with its tier held as the
+-- least that answers (CopTiers.atLeast, for these picks only) and, for a row of more pairs than
+-- one, the rest behind the first when the first is new (a call to where units already are sends
+-- nothing more, as ever).
+function Cops.dispatch(house: any, why: string?, who: Player?): boolean
+	local w = if Cops.Weight.now then nil else Cops.Weight.of(house, why)
+	if not w then
+		return Cops.Weight.one(house, why, who)
+	end
+	local n = #units
+	Cops.Weight.now = { tier = w.tier, pairs = w.pairs }
+	Cops.Tiers.atLeast(w.tier)
+	local ok, sent = pcall(Cops.Weight.one, house, why, who)
+	if ok and sent and #units > n then
+		for i = 2, w.pairs do
+			local from = #units
+			Cops.Weight.now.more = true
+			local fine, err = pcall(Cops.Weight.one, house, why, who)
+			if not fine then
+				warn("[Cops] a heavy call's next pair: " .. tostring(err))
+			end
+			for j = from + 1, #units do
+				local u = units[j]
+				u.readyAt += Cops.Weight.GAP * (i - 1)
+				if u.eta then
+					u.eta += Cops.Weight.GAP * (i - 1)
+				end
+			end
+		end
+		publishEta()
+	end
+	Cops.Weight.now = nil
+	Cops.Tiers.atLeast(nil)
+	if not ok then
+		error(sent, 0)
+	end
+	return sent
 end
 
 -- A gunshot (or anything that loud) near officers: they come to look, and stay longer. On the
@@ -5915,6 +5989,33 @@ function Cops.debug(d: { [string]: any })
 		return if Cops.dispatch(house, "debug")
 			then "called the police to " .. tostring(house.id)
 			else "nothing left to send · " .. poolText()
+	end
+	-- career weight: what a call sends by the place's kind (Cops.Weight), and what's out now.
+	d.weight = function(): string
+		local rows = {}
+		for _, k in { "Shop", "Bank" } do
+			local w = Cops.Weight.ROWS[k]
+			table.insert(rows, string.format("%s tier %d and up, %d vehicles", k, w.tier, w.pairs * 2))
+		end
+		local out: { [string]: number } = {}
+		for _, u in units do
+			if not u.station then
+				local h = if u.house then tostring(u.house.id) else "a spot"
+				local key = string.format("%s: tier %d %s", h, u.vehicle.tier or 1, tostring(u.vehicle.kind))
+				out[key] = (out[key] or 0) + 1
+			end
+		end
+		local list = {}
+		for key, c in out do
+			table.insert(list, string.format("%s ×%d", key, c))
+		end
+		table.sort(list)
+		return string.format(
+			"weight %s · Home as ever (two patrol cars) · %s · out now: %s",
+			if Cops.Weight.ON then "on" else "off",
+			table.concat(rows, " · "),
+			if #list > 0 then table.concat(list, ", ") else "nothing"
+		)
 	end
 	d.cops = function(player: Player, arg: any): string
 		-- (career cops indoor ...: Career/CopsIndoor's test bench.)

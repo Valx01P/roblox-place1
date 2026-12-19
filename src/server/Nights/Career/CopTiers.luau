@@ -713,10 +713,8 @@ end
 -- TIER_RESET: the dead and the
 -- helicopters down are counted since the tiers last started over, and once tier 5 has been beaten
 -- it's the top one whatever they are.
-function CopTiers.tier(): number
-	if forced then
-		return forced
-	end
+local callFloor: number? = nil
+local function earned(): number
 	if TIER_RESET and resp.lock then
 		return TOP
 	end
@@ -734,6 +732,21 @@ function CopTiers.tier(): number
 		return 3
 	end
 	return if K and K.killed() > 0 then 2 else 1
+end
+
+function CopTiers.tier(): number
+	if forced then
+		return forced
+	end
+	local t = earned()
+	return if callFloor and callFloor > t then callFloor else t
+end
+
+-- The least tier that answers the call being sent (Cops' WEIGHT: a shop's alarm, the bank's),
+-- for as long as Cops.dispatch is picking its vehicles; nil when it's done. A `career tier`
+-- hold is over it.
+function CopTiers.atLeast(n: number?)
+	callFloor = n
 end
 
 local function alive(v: any): number
