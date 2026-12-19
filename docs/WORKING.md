@@ -820,3 +820,24 @@ How the game page's pictures were taken on 2026-12-16 (thumbnails are 1920x1080,
 - A test window can stop answering the bridge while Studio sits idle (2026-12-16: it shows in
   `list_roblox_studios` with a name and no mode). Close it with `qa.sh <tree> <name> close`
   and open it again; the calls sent meanwhile time out.
+- One more roadside building (2026-12-18/19: bank, lab, burger place, casino, dealership):
+  `Neighborhood/Layout`'s `SIZES` row, a row in `EXTRAS` behind a `Layout.<NAME>` switch
+  (`apart = false` to stand near shops, `small` for a fallback plot, `sites` for its own
+  list), `Neighborhood/Landmarks`' `ORDER` row, and the kind's rows in Loot's TIER,
+  LootPlaces' RULES/SAFES, RoomLights' POLICY, ShopAlarm's KINDS, Guards' `SITES` and
+  `Cops.Weight.OF`. Rows later in EXTRAS place after the others and can miss a crowded town:
+  check several seeds, and the console's "[Career] landmarks: ..." line for parts and time.
+- `Career/Cops.luau` is at Luau's limit of 200 locals: new state goes on a table or in a new
+  module (Pursuit, Lockdown, Jetpacks were made that way).
+- Debug words added 2026-12-18/19 (`night career <word>`): `shotgun`, `drive "<pedal> <wheel>
+  <seconds>"`, `ramat`, `guards "list|shoot|hostile|calm"`, `witness`, `bank [stop]`, `weight`,
+  `alarm`, `lab stand|go|clear`, `diner`, `rob`, `gang`, `perks`, `badges`, `casino [go
+  <stop>]`, `dealer [count|"boom A"|last]`, `pursuit state`, `lockdown
+  [start|state|end|wave|jet]`, `safe can`. `phase Base` and `phase Heist` take about 15 s;
+  guards exist only in a heist.
+- A new Studio window that stops at Studio's login page (the bridge lists nothing, the log
+  shows the login page) means Studio signed out: stop that process by pid and ask the owner
+  to sign in. Nobody else clicks the login.
+- Sound: test windows are muted by QaMute. A window opened for the owner to play in was
+  unmuted at their request on 2026-12-18 (`SoundService.QaMute.Volume = 1` on the Client);
+  the lead's and agents' own windows stay muted.

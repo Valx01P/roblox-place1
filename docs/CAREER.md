@@ -10079,3 +10079,34 @@ switch.
   24.5 ms", landmarks "all 42627 parts, 332 lights, 1.27s"; console clean. Not tried: a plain
   bullet on a lot car, stealing one by hand (31 cars at $450 to $1,400 each at the chop spot
   is a lot of money), two players.
+- 2026-12-18, the owner: "even though i have the police helicopter spotlight on me, i dont
+  think cops are chasing me aggressively enough when its the case, like i'd expect them to at
+  least go in there cars to try and catch me, even if it's off the road". `SPOTLIGHT_PURSUIT`
+  (`Career/Pursuit`): while the helicopter's light is on someone wanted, each unit works out
+  whether running or driving gets there sooner; if driving, the crew gets back in and the car
+  takes the road to the nearest point and then a straight run over open ground (checked for
+  slope, water and obstacles), stopping about 14 studs short; one extra pair is called per
+  spell of light. The agent's one timing (a field 165 studs off the road, tier 2): first
+  officer within 30 studs in 11.8 s against 15.4 s with it off, three cars leaving the road.
+  A small gain there, since tier 2 runs nearly as fast as mounting and driving; slow tiers,
+  longer distances and a fleeing player were not timed. The lead only read `pursuit state`.
+- 2026-12-18, the owner: "if you kill all the level 5 tiers of cops, then the town goes on
+  lockdown and there's cars at every road, maybe there's even some like jetpack cops with the
+  level 5 gear ... like maybe 2 or 3 of them ... other cops will randomly start showing up in
+  waves, like just randomly, any of the 5 levels ... if you kill them all, then no more cops
+  for the night, they're in stationary spots, they dont go seeking you, but they have great
+  vision and if they see you they will close in". `LOCKDOWN` (`Career/Lockdown`,
+  `Career/Jetpacks`): once tier 5 is beaten, 10 to 14 police cars stand beside the roads with
+  crews of two or three of a random tier, stationary, seeing 110 studs whatever the light;
+  whoever they see is wanted and that crew and its neighbours close in, on foot or by car.
+  Four waves of two vehicles of a random tier come 60 to 120 s apart, and two or three
+  jetpack officers in tier 5 plate with plasma casters circle, dive and fire from the air.
+  All of them dead: no more police that night, and the badge key "Lockdown" (no id yet). The
+  agent reached it by really killing tier 5, saw a crew spot the tester at 100 studs and
+  drive in, and measured a jet's fire (about 80 a hit on 2000). In the lead's window:
+  `lockdown start`, 30 s later "roadblocks 10 of 10 wanted, 26 officers alive ... jetpack
+  officers 3 sent, 3 alive", heartbeat 1.6 ms; a jet took 94 minigun rounds by the debug
+  path; `lockdown end`, then `call` answered "nothing left to send"; console clean.
+  Roadblocks stand beside the road, not across it (a car across the lane stalls other
+  police cars). Not tried: the whole roster killed by play, real gunfire at a jet, two
+  players, jets over tall buildings.
