@@ -9744,3 +9744,34 @@ switch.
   heart of 3; `down` then `selfkit key`: "not down · health 1000 / 2000 · medkits 3 to 2".
   Not tried: two players (the real prompt, a mate's checks), a body in a real doorway, a
   phone, a real data store.
+- **2026-12-18. The helicopter: half as loud, lost if left in the air, parked by the dock;
+  the plasma cluster bomb waits 5 s; the homes hold more.** The owner, after testing: "the
+  helicopter should be half as loud, and if no one is flying it, it spins out of control and
+  explodes like if the pilot jumped out middair"; "i dont like how the helicopter is parked at
+  base camp, put it somewhere else there, different spot"; "for brawl mode, make it so that
+  gun that takes 15 seconds to recharge for another blast, instead takes just 5"; "the houses
+  should have better loot, like is everyone in the town broke?". By an agent, five commits,
+  five switches. `HELI_HALF_AGAIN` (`Shared.Nights.Career`): `Shared.Chopper.Loud` 0.2 to
+  0.1 and the flown helicopter's other sounds at half; the police helicopter shares the
+  number and is halved too. `HELI_PILOTLESS_CRASH`: the pilot's seat empty more than 12
+  studs over what is under the skids, it spins, falls and goes up on what it meets (the
+  game's own helicopter explosion); lower than that or landed it settles as before; a
+  passenger rides it down and takes the blast as anyone beside it; whoever reaches the
+  pilot's seat in the fall has it back. The save's `Heli` is untouched; the crew's own is
+  gone for that job, as after any crash. `BASE_BY_THE_DOCK` (`Chopper`): base camp's stands
+  on the asphalt before the warehouse's dock doors, off the walk from the truck to the gate.
+  `PLASMA_WAIT_5` (`Shared.CareerBrawlWeird`): the cluster bomb's wait 15 to 5, the only
+  brawl weapon that waited 15. `RICHER_HOMES` (`LootPlaces`, table `RICH`): Home, Hood,
+  Apartment, Party and Rich only; jewellery, money, electronics and the carried safe weighted
+  up, the cheapest things down, fewer bare spots, each piece worth ×1.2 there (×1.3 in a rich
+  house). The agent's audit, expected dollars a place, seeds 101 and 103: Home $873 to
+  $1,439 and $935 to $1,542; Hood $166 to $293; Apartment block $3,118 to $5,022; Party
+  $1,117 to $1,649; Rich $3,877 to $5,975; the whole town +13%; shops, station, mansion,
+  abandoned house and farm identical. The projector, headphones and camera keep their rows
+  and looks but are worth ×1.2 in a home like everything there (the owner's 2026-12-14 word
+  was to leave them as they were: asked). Seen by the lead after the merge, in the lead's
+  muted window: lifted to 374 studs, `chopper out`, then `chopper lost`: "went up on what
+  was under its skids 7.1 s and 6.1 turns on ... 0 aboard", state "a wreck"; the agent's
+  picture of the new spot; a console with only the three known lines. Not tried: a passenger
+  aboard, a pilot dying in the seat, the stick retaken in the fall, the brawl's helicopter,
+  the 5 s wait and the audit again by the lead, the new loot picked up by hand.

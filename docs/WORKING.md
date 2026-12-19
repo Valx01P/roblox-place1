@@ -567,6 +567,9 @@ Limits on content:
 - Debug words for the revive paths: `night econ out`, `night econ "revive spot"`,
   `night econ "revive mate [cash|medkit]"` (the tester stands in for the mate),
   `night career down` then `night career selfkit [key|click]`.
+- Flying the helicopter in a test: `night career chopper key`, `chopper sit`,
+  `chopper "hold <forward> <slide> <up> <seconds>"`, `chopper fly` (its numbers), `chopper out`
+  (as E in the seat), `chopper lost` (the last one left in the air), `chopper state`.
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.
