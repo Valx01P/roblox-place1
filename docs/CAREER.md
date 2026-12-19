@@ -9941,3 +9941,62 @@ switch.
     cave-in, each switch off, a town with no free site.
   - To add another roadside building: a row in Layout's `EXTRAS` (and `SIZES`), a row in
     Landmarks' `ORDER`; Cops.luau is at Luau's 200 locals (its new state hangs on the table).
+- 2026-12-18, the owner: "it's also be cool if there was a two story science lab building that
+  you could rob, and it had a lab and the security have like energy weapons, the laser rifle,
+  plasma caster, and they have super strong armor". Neighborhood/Lab (`Lab.ON`; its plot
+  `Layout.LAB`; kind "Lab", tier 6, about 4,080 parts): a fenced plot with a guard booth; a
+  lobby, offices and a server room below; the laboratory, a test bay, a sample store and a
+  vault above. Five new kinds of loot (LootLooks/Lab). The agent's audit: $94,700 expected,
+  1.68 of the mansion. A shop's alarm box (`ShopAlarm` KINDS.Lab) and the bank's police weight.
+  In the lead's window, in a town: the alarm list had "Lab Lab: Set" and the guards' list 8 at
+  the lab, plated, 60 health, four laser rifles and four casters. Not tried by the lead: its
+  rooms by eye in a town, the vault, the stairs by the police, blasts (the agent's, stood by
+  `night career lab stand`).
+- 2026-12-18, the owner: "another building which is like a fast food place that sells burgers,
+  open at night, and you can go in the drive thru ... in the gas station or fast food place, if
+  you pull a gun on the cashier, or any projectile weapon, you can rob press e or something to
+  rob them and they'll give you money from the register ... they wont call police obv once you
+  rob them, until you leave the store".
+  - Neighborhood/BurgerPlace (`BurgerPlace.ON`, plot `Layout.BURGER`, kind "BurgerPlace", about
+    1,470 parts): glass on the front and one side, a counter, booths, a kitchen, a drive-thru
+    lane 13.4 studs wide round the back with an order board and a pick-up window. No lettering.
+    Two staff. Career/Diner: a burger $10 at the counter or the window (a driver's too), 40
+    health. `night career diner`.
+  - `ROB_CASHIER` (Shared CareerHoldup, Career/Holdup): a gun or a thrown weapon in hand within
+    10 studs of a shop's staff in their sight: hands up, everyone who works there, and "Rob the
+    register" on them, hold G 1.5 s (E there is the register's own Take and the zip tie): the
+    nearest register's cash into the bag. Nobody there phones while a robber's inside or within
+    16 studs of them; 4 s after the last has gone, the usual call. `night career rob`.
+  - In the lead's window, in a town: `diner` "the burger place at (3826, 158) · staff ... Calm
+    ... registers: $97, $82 · a burger $10, +40 health". The holdup, the sale and the blast are
+    the agent's runs. Not tried: the real key hold, the lane driven, a second player.
+- 2026-12-18, the owner: "an o-block road full of raggady houses full of gangsters that have
+  miniguns, shotguns, aks, and they throw molotovs at you ... going there will get you attacked
+  on sight ... the loot maybe slightly better than regular houses ... bullet proof vests and be
+  tough to fight". Career/Gang (`GANG_BLOCK`), GangLooks: "the Block" (no real place's name),
+  the biggest cluster of run-down lots, its houses the gang's own (no residents, tier 3.3:
+  about 1.28 of a home), a red box on the map. Nine or ten a town so far: a group by a burn
+  barrel, a walker, a lookout, stoops, one or two in each house; AK-47s mostly, shotguns, one
+  minigun; 16 health (the minigunner 26) by the gun's own damage; bottles from some. Seen on
+  the block, fired on after 2.4 s; a chase ends 14 studs past the bounds. In the lead's
+  window: "the Block ... 2 houses ... 10 gangsters (AK 5, shotgun 4, minigun 1)". The agent's
+  last changes never ran (softer AK and shotgun, the bottle's knock test in Career/Grenades,
+  which is the police's bottle too). Open: the block is two houses in most towns; more
+  run-down lots on that street are Layout's to deal.
+- 2026-12-18, the owner: "armor or hp perks that can scale to a crazy amount given enough
+  money, so that eventually you can be almost invincible ... perks to increase ammo capacity
+  for all guns, reload time, or shot speed or amount shot ... double shot ... maybe to even 10
+  shots per shot, and it still costs only 1 bullet, an maybe there can be an achievement for
+  beating all the cops in one night". `ENDGAME_PERKS` (Shared CareerPerks): Iron constitution
+  (20 levels, +50 health each), Reactive armor (20, ×0.87 each, 93.8% off at the top),
+  Deep pockets (10, +15% rounds each), Quick hands (10, reload ×0.88), Hair trigger (10, gap
+  ×0.93), Multishot (9, to 10 projectiles a round: the pistol, the AK-47, the shotgun, the
+  minigun), $1,000 to $2,800,000 a level. With a level of health or armor a round is 50 health
+  × the armor's share, not a wound. Nothing of them in a brawl. Career/Badges: `CleanSweep`
+  when tier 5 is beaten on a night an officer of each tier below died; its id is 0 till the
+  owner makes the badge. The agent saw health, armor, blasts and magazines; no shot with
+  Multishot or Hair trigger, no buy at the computer and no brawl has run. In the lead's
+  window: `perks` "ENDGAME_PERKS true ... Health 0/20 ...".
+- 2026-12-18: playable games of chance are not built: Roblox's Community Standards prohibit
+  simulated gambling with in-experience currency. A casino (branch `casino`, never run) has
+  its tables as scenery only.
