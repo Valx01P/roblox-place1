@@ -31,8 +31,9 @@
 --   them: the pistol comes out and they shoot, hitscan like the police (K's Wounds: about a 30%
 --   hit, you survive one), at players in cars too. They chase only as far as the leash, then
 --   shoot from its edge. A partner taken down out of their sight they know nothing of.
---   Two rounds of any gun kill one, or one to the head (HP, TWO_ROUNDS; the body stays all
---   night). The bat takes two blows: the first
+--   A round takes its gun's own damage off him (TOUGH: about five of the pistol's anywhere or
+--   three to the head, ten of the AK-47's; before it, TWO_ROUNDS: two rounds of any gun, or one
+--   to the head). The body stays all night. The bat takes two blows: the first
 --   knocks him over (STAGGER_TIME), a second within 25 s knocks him out cold for KO_TIME, limp
 --   where he fell (the axe, a car or a hard throw does it at once; zip ties hold him for good).
 --   Up again he's after whoever did it. He sees you within SIGHT (kit.sightRange), plainly
@@ -45,12 +46,14 @@
 --   Guards.attacked(house, by?, pos?)                   someone attacked the place: hostile to them
 --   Guards.has(house) -> boolean                        any guard there still on his feet
 --   Guards.view(player) -> string?                      the nearest guard, and what he makes of them
---   Guards.debug(d)                                     night debug: guards [spawn|hostile|calm|aim|holster]
+--   Guards.debug(d)                                     night debug: guards [spawn|hostile|calm|aim|holster|
+--                                                       ko|list|shoot <gun> [head] [n]|rule tough on/off]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a round at someone mid-roll goes by)
 
@@ -70,7 +73,18 @@ local Guards = {}
 -- to the head (server/Gun says which: Bystanders.shot's `head`). Out cold or tied, one still does
 -- it. TWO_ROUNDS = false: one, wherever it lands.
 local TWO_ROUNDS = true
-local HP = if TWO_ROUNDS then 2 else 1
+-- Tougher (2026-12-18, the owner: "make security guards tougher, they should be able to take
+-- more hits from a bullet"). A guard has TOUGH_HP health and a round takes its gun's own number
+-- off it (Shared.Config's Guns: Damage, or HeadDamage to the head; a shotgun's row is a pellet's,
+-- and each pellet that lands is a round here). With the pistol's 2 and 4 that is five rounds
+-- anywhere or three to the head; the AK-47's 1 and 2, ten or five. What reaches him this way
+-- with no such number (fire, a blast, a bolt) takes half of him a time, which is what it took
+-- before. Out cold or tied, one round still does it; the bat, the axe and a rock are as they
+-- were. A round that doesn't kill stops him a moment and thuds (once in FLINCH_GAP seconds: an
+-- AK's stream doesn't hold him still). TOUGH = false: two rounds, or one to the head (TWO_ROUNDS).
+local TOUGH = true
+local TOUGH_HP = 10
+local FLINCH_GAP = 1.2
 local KO_TIME = 15 -- (knocked out: as a resident's)
 local STAGGER_TIME = 2 -- a first bat blow knocks him over this long (a second within 25 s: out)
 local WALK = 7
@@ -186,6 +200,9 @@ type Guard = {
 	ri: number,
 	state: string, -- Patrol | Pause | Investigate | Search | Return | Watch | Fight | Down | Out | Tied | Dead
 	hp: number,
+	max: number, -- (the health he started with: TOUGH)
+	tough: boolean, -- (spawned under TOUGH: a round is its gun's damage)
+	flinchAt: number, -- (when a round last stopped him a moment)
 	target: Player?,
 	lastSeenAt: number,
 	lastSeenPos: Vector3?,
@@ -221,6 +238,37 @@ local spawnedAt = -100
 local rng = Random.new()
 
 local flat = kit.flat
+
+-- The gun a round came from: one fired from something that isn't in their hands (server/Gun's
+-- `mounted`: the stolen helicopter's pods), else what `by` holds. nil: no gun (fire, a blast).
+local asGun: any = nil -- (career guards shoot: the gun its rounds are)
+local function gunOf(by: Player?): any?
+	if asGun then
+		return asGun
+	end
+	local mounted = Game and Game.Gun and Game.Gun.mounted
+	if type(mounted) == "table" then
+		return mounted
+	end
+	local equipped = Game and Game.Items and Game.Items.equipped
+	if by and typeof(equipped) == "function" then
+		local ok, id = pcall(equipped, by)
+		if ok then
+			return Config.Guns[tostring(id)]
+		end
+	end
+	return nil
+end
+
+-- What a round takes off a guard with `max` health (TOUGH).
+local function roundDamage(max: number, by: Player?, head: boolean): number
+	local gun = gunOf(by)
+	local d = if gun then (if head then gun.HeadDamage or gun.Damage else gun.Damage) else nil
+	if type(d) ~= "number" or d <= 0 then
+		return max / 2 -- (not a gun's round: half of him, as it was)
+	end
+	return d
+end
 
 local function siteOf(house: any): Site?
 	if house == nil then
@@ -1257,18 +1305,26 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		dress = uniform,
 		lines = {},
 		-- A round in him (server/Gun through Bystanders' onShot; the flamethrower, a bolt and a
-		-- blast come the same way): HP of them and he's dead, or one to the head (TWO_ROUNDS).
+		-- blast come the same way): its gun's damage off his health (TOUGH; else TWO_ROUNDS).
 		onShot = function(by: Player?, from: Vector3, impulse: Vector3?, head: boolean?): boolean
 			local me = g
 			if not me or me.state == "Dead" then
 				return true
 			end
 			local t = os.clock()
-			me.hp -= 1
-			if me.state == "Out" or me.state == "Tied" or (TWO_ROUNDS and head == true) then
-				me.hp = 0
+			if me.tough then
+				me.hp -= roundDamage(me.max, by, head == true)
+				if me.state == "Out" or me.state == "Tied" then
+					me.hp = 0
+				end
+			else
+				me.hp -= 1
+				if me.state == "Out" or me.state == "Tied" or (TWO_ROUNDS and head == true) then
+					me.hp = 0
+				end
 			end
-			HpBar.set(me.model, me.hp, HP) -- (the bar over him: client HealthBars)
+			me.hp = math.max(me.hp, 0)
+			HpBar.set(me.model, me.hp, me.max) -- (the bar over him: client HealthBars)
 			kit.crime(by, "shot a guard", true, me.site.house) -- (whoever sees them next has seen who did it)
 			if by and me.hp > 0 then
 				-- (Shot and still alive: he knows who, and so does the site. Killed, only whoever
@@ -1288,7 +1344,8 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 					Net.Event:FireAllClients("Feed", by.DisplayName .. " shot a security guard.")
 				end
 				witness(me, by)
-			else
+			elseif not me.tough or t - me.flinchAt >= FLINCH_GAP then
+				me.flinchAt = t
 				me.holdUntil = t + 0.35
 				kit.sfx("PropBump", me.root.Position, { Volume = 0.5, PlaybackSpeed = 0.7 })
 			end
@@ -1321,6 +1378,7 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		model:Destroy() -- (cleared while his clothes loaded)
 		return
 	end
+	local max = if TOUGH then TOUGH_HP elseif TWO_ROUNDS then 2 else 1
 	local me: Guard = {
 		site = site,
 		model = model,
@@ -1331,7 +1389,10 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		route = route,
 		ri = ri % #route + 1,
 		state = "Patrol",
-		hp = HP,
+		hp = max,
+		max = max,
+		tough = TOUGH,
+		flinchAt = -100,
 		target = nil,
 		lastSeenAt = -100,
 		lastSeenPos = nil,
@@ -1538,7 +1599,7 @@ function Guards.describe(): string
 		for _, g in site.guards do
 			table.insert(
 				s,
-				string.format("%s hp%d%s", g.state, g.hp, if g.target then " → " .. g.target.Name else "")
+				string.format("%s hp%g/%g%s", g.state, g.hp, g.max, if g.target then " → " .. g.target.Name else "")
 			)
 		end
 		local h = {}
@@ -1559,7 +1620,8 @@ function Guards.describe(): string
 	return if #lines > 0 then table.concat(lines, " · ") else "no guards"
 end
 
--- Night debug: `career guards` lists them; `spawn` brings them in now; `hostile` sets the nearest
+-- Night debug: `career guards` lists them by building, `list` one by one; `shoot <gun> [head] [n]`
+-- has the nearest take that gun's rounds; `rule tough on|off`; `spawn` brings them in now; `hostile` sets the nearest
 -- building's guards on you; `calm` calls them off; `aim` has every guard on his feet (not
 -- fighting) hold his pistol up (a look at it, nobody shot), `holster` puts it away again.
 function Guards.debug(d: { [string]: any })
@@ -1607,6 +1669,82 @@ function Guards.debug(d: { [string]: any })
 				end
 			end
 			return string.format("%d guards' pistols %s", n, if a == "aim" then "up" else "away")
+		end
+		if a == "list" then
+			-- (every guard: his site's kind, his health and state, and how far off)
+			local r = player and kit.rootOf(player)
+			local rows = {}
+			for _, site in sites do
+				for _, g in site.guards do
+					table.insert(
+						rows,
+						string.format(
+							"%s %s: hp %g/%g, %s%s",
+							tostring(site.house.kind),
+							tostring(site.house.id),
+							g.hp,
+							g.max,
+							g.state,
+							if r then string.format(", %.0f studs", (g.root.Position - r.Position).Magnitude) else ""
+						)
+					)
+				end
+			end
+			return if #rows > 0 then table.concat(rows, " | ") else "no guards"
+		end
+		if string.sub(a, 1, 4) == "rule" then
+			-- (rule tough on|off: for this session, the guards spawned from now: `guards spawn`)
+			if string.find(a, "tough", 1, true) then
+				TOUGH = string.find(a, "off", 1, true) == nil
+			end
+			return string.format("tough %s (guards spawned from now: guards spawn)", tostring(TOUGH))
+		end
+		if string.sub(a, 1, 5) == "shoot" and player then
+			-- (shoot <gun> [head] [n]: the nearest guard alive takes n rounds of that gun from
+			-- you, or as many as kill him, through the same door as server/Gun's: Bystanders.shot)
+			local words = string.split(tostring(arg), " ")
+			local gun = Config.Guns[words[2] or "Pistol"]
+			if not gun then
+				return "no such gun: " .. tostring(words[2]) .. " (Pistol, Rifle, ...)"
+			end
+			local head = string.find(a, "head", 1, true) ~= nil
+			local n = tonumber(words[#words])
+			local r = kit.rootOf(player) or (player.Character and player.Character.PrimaryPart)
+			local best, bestD = nil, math.huge
+			for _, site in sites do
+				for _, g in site.guards do
+					local dd = if r and g.root then (g.root.Position - r.Position).Magnitude else math.huge
+					if g.state ~= "Dead" and dd < bestD then
+						best, bestD = g, dd
+					end
+				end
+			end
+			if not best or not r then
+				return "no guards"
+			end
+			local was, st = best.hp, best.state
+			local rounds = 0
+			while best.state ~= "Dead" and rounds < (n or 500) do
+				rounds += 1
+				asGun = gun
+				Bystanders.shot(best.model, r.Position, player, nil, head)
+				asGun = nil
+			end
+			return string.format(
+				"%s guard %s (hp %g/%g, %s, %.0f studs): %d %s%s of the %s: %s, hp %g",
+				tostring(best.site.house.kind),
+				tostring(best.site.house.id),
+				was,
+				best.max,
+				st,
+				bestD,
+				rounds,
+				if (gun.Pellets or 1) > 1 then "pellets" else "rounds",
+				if head then " to the head" else "",
+				tostring(gun.Id),
+				if best.state == "Dead" then "killed him" else "alive, " .. best.state,
+				best.hp
+			)
 		end
 		if a == "ko" and player then
 			-- (the nearest guard takes a bat blow from `player`: the first knocks him over, a second
