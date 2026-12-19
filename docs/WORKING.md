@@ -517,7 +517,8 @@ Limits on content:
   The last plain pieces out of doors (`Neighborhood/OutLooks` and `GreenLooks`, 2026-12-18):
   `housemeter` and `houseac` (both new on a house's side wall: kept old is the bare wall),
   `stringlights`, `partydeck`, `gazebo` (seeds 103 and 105 have one; 101, 102 and 104 have
-  the playground), `leanto`, `fieldgate`, `crossingsign`, `roadbarrier`.
+  the playground), `leanto`, `fieldgate`, `crossingsign`, `roadbarrier`; a security camera's
+  `camerabracket` (`OutLooks.cameraArm`, on a house's corner and a landmark's wall).
 - `night career looks ["old <kind,kind,...>" | new]` sets `OLD_PROPS` for the Studio session
   and applies at the next `night career town <seed>` (base camp is not rebuilt, and a house's
   furniture is settled when the server starts). It shows a look beside the build it replaced
@@ -558,6 +559,11 @@ Limits on content:
   the house's, so the rest of the house builds as it did. Nothing new may collide, so a new
   piece on a wall either lies inside the 0.9 studs the sills stand out or hangs over head
   height.
+- A store model can be smaller than the box it is fitted in (the security camera is, and it
+  carries a foot of its own): what holds it must end inside the model's body, not at the
+  box's face. Look at the fitted piece before trusting the box.
+- A wait in a test (`time.sleep`) does not count while the Mac sleeps: if a step is still
+  "running" long after it should have ended, look at its process before starting another.
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.

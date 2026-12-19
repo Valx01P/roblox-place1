@@ -9692,3 +9692,27 @@ switch.
   code that dulls the five should catch them: reasoned, not run); a car at a barrier, the
   gate or the lean-to; a second player, a phone, the frame rate above the cap. **Still
   plain out of doors:** the undergrowth balls and the woods' backdrop conifers.
+- **2026-12-18. A security camera hangs on a proper bracket (`OutLooks.cameraArm`, id
+  `camerabracket`).** The main leftover of the indoor pass, done by the lead; the owner's
+  ask is the one above ("we dont want just simple 3d shapes everywhere"). A camera was held
+  by one square stick (and on a landmark a square plate). Now: a round arm in the stick's
+  place, still named `Bracket` and stopping what the stick stopped (a house's stops a body
+  and takes rays, a landmark's neither); where it leaves the wall a plate with four screws
+  under a round collar (on a house, a block set across the corner); a brace under the arm;
+  a ring; the camera's lead, slack under the arm into a gland. On a landmark the old stick
+  ended behind the store's camera, which is smaller than the box it turns in, and held
+  nothing: a neck on a knuckle now runs from the arm's end into the camera's body. A
+  landmark's pieces are one Model (`CameraArm`, `PropLook = "build"`) and fall as one; a
+  house's go into the camera's own Model, so it still comes off its wall in one piece. The
+  tagged head, its lens, its LED and the sweep are untouched. Seen in the lead's own muted
+  window, seed 102: 42,178 parts with `camerabracket` kept old (master's number), 42,415
+  new (+237: 18 landmark cameras, 3 house cameras), 398 lights both ways; the arm's flags as
+  the stick's on all 21, no other new part colliding, taking rays or touches, loose or
+  clear; a house's and the mansion's camera drawn close from three sides, before and after
+  the neck. The console: no script error; it held asset fetches failed with `DnsResolve`,
+  from the Mac sleeping mid-test, not from the game. Not tried: a blast or a thrown rock at
+  a camera with the new bracket, the head's sweep seen moving on it, a second player.
+  **Still plain indoors:** the cell doors' leaf bars, the cellar's wall shackle, the
+  whiteboard's frame strips and the lettered sign plates, the abandoned house's loose dust,
+  debris and board slabs, the apartments' rugs. The store's camera also carries a small foot
+  of its own that touches no wall (as it always did).
