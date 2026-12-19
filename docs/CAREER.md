@@ -10060,3 +10060,22 @@ switch.
   compound and the casino: "Lab 8557/49 ... all 39934 parts, 306 lights, 1.21s", twelve plated
   Lab guards hp 60, the alarm Set, console clean. Not tried: the helicopter on the pad, the
   roof door by its prompt, coming down the ladder, frame time on a phone.
+- 2026-12-18, the owner: "another cool place to have on the map would be like a car dealership
+  with some lots full of cars, like real life, this would be fun for players wanting to blow up
+  lots of cars". `Layout.DEALERSHIP` (`Neighborhood/Dealership`, `Dealership.ON`; plot
+  150 x 104, about 2,680 parts): a glass-fronted showroom with three cars on turntables, sales
+  desks, a manager's office with a safe, a service bay with a car on a lift, and two lots of
+  painted bays behind a chain, with pennants, a pylon sign and price boards (no letters, makes
+  or badges). `Career/DealerLot` (`DealerLot.ON`, `DealerLot.CHAIN`) stands a real parked car on
+  each of the 31 bays: they take damage, burn, are rammed and blow up as the town's cars do,
+  and a lot car going up sets off the ones within 9 studs, so a row goes in a chain (the
+  chain is the lot's own: elsewhere a blown car still doesn't hurt its neighbour). Closed at
+  night: a shop's alarm, two watchmen with pistols (`SITES.Dealership`), five cameras, a
+  shop's police response. The agent's checks: four seeds with every other landmark still
+  placed (it costs up to two house lots; last in EXTRAS, it can miss a crowded town), chains
+  by grenade, rocket, molotov and ramming, a car through the showroom glass, blasts. In the
+  lead's window, a town with the casino, the bank's compound and the tall lab: "31 cars
+  whole", `dealer "boom A"` → "7 cars in 1.62 s · the server's frames meanwhile: mean
+  24.5 ms", landmarks "all 42627 parts, 332 lights, 1.27s"; console clean. Not tried: a plain
+  bullet on a lot car, stealing one by hand (31 cars at $450 to $1,400 each at the chop spot
+  is a lot of money), two players.
