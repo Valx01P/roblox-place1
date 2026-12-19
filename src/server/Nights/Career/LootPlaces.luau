@@ -582,6 +582,10 @@ local RULES: { [string]: { Rule } } = {
 		{ room = "teller", stock = { Cash = 4, CashEnvelope = 3, DepositBag = 2 } },
 		{ room = "banking hall", stock = { CashEnvelope = 3, Laptop = 2, Phone = 2, Tablet = 1, Wallet = 2 } },
 		{ room = "back office", stock = OFFICE },
+		-- (Neighborhood/BankCompound's rooms: the managers' gallery, the security room, the gate's hut)
+		{ room = "gallery", stock = OFFICE },
+		{ room = "security room", stock = { Phone = 3, Wallet = 3, Laptop = 2, Tablet = 1, CashEnvelope = 2 } },
+		{ room = "guard hut", stock = { Phone = 3, Wallet = 3, CashEnvelope = 1 } },
 		{ room = "counting", on = "table", fill = 1, stock = { CashStack = 5, DepositBag = 4, Cash = 3 } },
 		{ room = "counting", stock = { DepositBag = 5, CashStack = 2, Cash = 3, CashEnvelope = 2 } },
 		{ room = "vault", on = "cart", fill = 1, straight = true, stock = { CashBag = 1 } },

@@ -399,7 +399,8 @@ local SIZES = {
 	Police = V2(120, 90),
 	Apartments = V2(70, 50),
 	Shop = V2(80, 60),
-	Bank = V2(84, 66), -- (Neighborhood/Bank: a 52 x 36 building behind its lot)
+	Bank = V2(132, 112), -- (Neighborhood/BankCompound: a 68 x 52 building in a walled yard; BANK_COMPOUND)
+	BankOld = V2(84, 66), -- (Neighborhood/Bank: a 52 x 36 building behind its lot)
 	Lab = V2(120, 100), -- (Neighborhood/Lab's SIZE: a 64 x 44 building in a fenced plot)
 	Burger = V2(80, 60), -- (Neighborhood/BurgerPlace's SIZE: the lot and the drive-thru lane)
 	Casino = V2(220, 200), -- (Neighborhood/Casino's SIZE: a 140 x 100 building behind its forecourt)
@@ -455,6 +456,14 @@ local SITES: { [string]: { Site } } = {
 -- of the dice); the lots are dealt again round the new plots, so a seed's houses differ.
 Layout.ALL_SHOPS = true
 Layout.BANK = true
+-- The bank in a walled compound (2026-12-18, the owner: "the bank should have some kind of wall
+-- perimater around it, like a larger land it's covering with the concrete floor and then wall
+-- surrounding or something cool ... the bank should also be a bit bigger since there will be
+-- guards inside"): its plot is SIZES.Bank, 132 x 112, and Neighborhood/Bank builds
+-- Neighborhood/BankCompound on it. A town where no site takes that plot gets the old one
+-- (SIZES.BankOld) and the old bank on it. false: the old plot and the old bank in every town,
+-- to the stud as they were (the lots are dealt round the plots, so this moves a seed's houses).
+Layout.BANK_COMPOUND = true
 -- Two more roadside buildings (2026-12-18): the research lab (Neighborhood/Lab, the town's
 -- hardest job) and the burger place (Neighborhood/BurgerPlace, open all night). false: no plot
 -- for it, and the town as it was without it.
@@ -508,7 +517,7 @@ local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and 
 --   frontage, `site` X1..X16), Neighborhood/init's makePlots hands it to the builders as
 --   `plots.Burger` like any other, and Landmarks' ORDER needs the matching row
 --   { plot = "Burger", module = "BurgerPlace" }. `apart = false` lets it stand near the shops.
-local EXTRAS: { { name: string, size: string, shop: boolean?, apart: boolean?, sites: { Site }?, on: () -> boolean } } =
+local EXTRAS: { { name: string, size: string, small: string?, shop: boolean?, apart: boolean?, sites: { Site }?, on: () -> boolean } } =
 	{
 		{
 			name = "Casino",
@@ -522,6 +531,7 @@ local EXTRAS: { { name: string, size: string, shop: boolean?, apart: boolean?, s
 		{
 			name = "Bank",
 			size = "Bank",
+			small = "BankOld", -- (BANK_COMPOUND: the plot it falls back to, or has with the switch off)
 			on = function()
 				return Layout.BANK
 			end,
@@ -964,33 +974,44 @@ function Layout.plan(rng: any, sizes: { [string]: Vector2 }, canBasement: (strin
 		local order = if e.sites
 			then shuffle(if typeof(rng) == "Random" then rng:Clone() else dice, e.sites)
 			else shuffle(dice, EXTRA_SITES)
-		for _, apart in (if e.apart == false then { 0 } else EXTRA_APART) do
-			for _, s in order do
-				local ok = true
-				for id in s.needs or {} do
-					ok = ok and present[id] ~= nil
-				end
-				if not ok then
-					continue
-				end
-				local p = sitePlot(e.size, s)
-				local b = plotBox(p)
-				ok = fixedClear(b.aabb, 8) and boxClear(b, plan.segs, plan.courts)
-				for _, o in plotBoxes do
-					ok = ok and not overlap(b.aabb, o.aabb, 8)
-				end
-				for _, c in trade do
-					ok = ok and (c - b.c).Magnitude >= apart
-				end
-				if ok then
-					p.site = s.id
-					p.box = b
-					picked = p
-					break
-				end
-			end
+		-- (A plot with a smaller one to fall back to, the bank's: the big one at every distance
+		-- first, then the small one. One size otherwise.)
+		local tries = { e.size }
+		if e.small then
+			tries = if Layout.BANK_COMPOUND then { e.size, e.small } else { e.small }
+		end
+		for _, size in tries do
 			if picked then
 				break
+			end
+			for _, apart in (if e.apart == false then { 0 } else EXTRA_APART) do
+				for _, s in order do
+					local ok = true
+					for id in s.needs or {} do
+						ok = ok and present[id] ~= nil
+					end
+					if not ok then
+						continue
+					end
+					local p = sitePlot(size, s)
+					local b = plotBox(p)
+					ok = fixedClear(b.aabb, 8) and boxClear(b, plan.segs, plan.courts)
+					for _, o in plotBoxes do
+						ok = ok and not overlap(b.aabb, o.aabb, 8)
+					end
+					for _, c in trade do
+						ok = ok and (c - b.c).Magnitude >= apart
+					end
+					if ok then
+						p.site = s.id
+						p.box = b
+						picked = p
+						break
+					end
+				end
+				if picked then
+					break
+				end
 			end
 		end
 		if picked then

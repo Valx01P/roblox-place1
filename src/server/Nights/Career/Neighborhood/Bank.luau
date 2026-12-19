@@ -25,6 +25,10 @@
 -- deeper plot just gets a longer lot. Layout is for the minimum plot, 84 × 66.
 -- Every fitting is its own Model (attr PropLook = "build": Career/Demolish takes one as a rigid
 -- piece), nothing is lettered but the sign, and no part is named for a plant Demolish skips.
+-- On the big plot (Layout.BANK_COMPOUND, 2026-12-18: "the bank should have some kind of wall
+-- perimater around it ... the bank should also be a bit bigger") the bank is Neighborhood/
+-- BankCompound's instead: a walled yard and a bigger building, fitted with the pieces below
+-- (Bank.fittings). On this file's plot, or with that switch off, it's this one, as it was.
 
 local Parts = require(script.Parent.Parts)
 local Kit = require(script.Parent.LandmarkKit)
@@ -32,6 +36,7 @@ local PropLooks = require(script.Parent.PropLooks)
 local ShopLooks = require(script.Parent.ShopLooks)
 local LandmarkLooks = require(script.Parent.LandmarkLooks)
 local OutLooks = require(script.Parent.OutLooks)
+local BankCompound = require(script.Parent.BankCompound)
 
 local Bank = {}
 
@@ -1306,8 +1311,31 @@ local function counting(b: Kit.B): { CFrame }
 	return loot
 end
 
+-- The fittings, for the compound's builder (Neighborhood/BankCompound).
+Bank.fittings = {
+	column = column,
+	pilaster = pilaster,
+	nightDeposit = nightDeposit,
+	queueRail = queueRail,
+	writingDesk = writingDesk,
+	balustrade = balustrade,
+	wallClock = wallClock,
+	tellerPlace = tellerPlace,
+	depositBoxes = depositBoxes,
+	strongShelves = strongShelves,
+	cashCart = cashCart,
+	noteCounter = noteCounter,
+	vaultFace = vaultFace,
+	vaultFrame = vaultFrame,
+}
+
 function Bank.build(parent: Instance, plot: Kit.Plot): { [string]: any }
 	local W, D = plot.size.X, plot.size.Y
+	-- (The big plot: the compound. Layout hands out the small one with BANK_COMPOUND off, and
+	-- in a town where the big one found no site.)
+	if W >= BankCompound.MIN.X and D >= BankCompound.MIN.Y then
+		return BankCompound.build(parent, plot, Bank.fittings)
+	end
 	local b = Kit.new(parent, plot, {
 		id = "Bank",
 		name = "the bank",
