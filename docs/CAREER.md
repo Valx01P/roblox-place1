@@ -10028,3 +10028,19 @@ switch.
   "out now: Casino: tier 3 SUV ×4"; console clean. Not confirmed: cutting a vault door by a
   held blowtorch (a scripted hold never took; needs a hand), the vault safes, guests fleeing,
   site C2, two players.
+- 2026-12-18, the owner: "i think the bank should have some kind of wall perimater around it,
+  like a larger land it's covering with the concrete floor and then wall surrounding or
+  something cool ... the bank should also be a bit bigger since there will be guards inside".
+  `Layout.BANK_COMPOUND` (`Neighborhood/BankCompound`, `BankLooks`): the bank stands on a
+  132 x 112 paved plot inside a panelled wall with piers and a spiked railing, a gate with a
+  guard hut and raised barrier, a staff car park and a van dock; the building is 68 x 52 with a
+  tall hall, a gallery up two stairs, a security room and a vault lobby behind a barred gate
+  (about 5,980 parts). A town with no room for the big plot gets the old bank on its old plot
+  (`SIZES.BankOld`); the switch off gives the old bank everywhere. Guards: eight (`SITES.Bank`
+  count 5 → 8: two rings of the yard, the gate, three indoors). The agent's checks: placed in
+  three towns live and 1,500 offline, a blast and a car through the wall, the hall wall torn
+  open, safes and the strongroom gate. In the lead's window with the casino also in town:
+  "5983 parts ... guard routes 6", eight Bank guards hp 30, `bank hall` → "Ringing 34 s left
+  of 40", then "out now: Bank: tier 3 SUV ×4"; console clean. Only the building rings the
+  alarm, not the yard. Not tried: police cars inside the compound, the stairs by hand, a town
+  where the big plot fails, frame time.
