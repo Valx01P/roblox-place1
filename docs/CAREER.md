@@ -9800,3 +9800,38 @@ switch.
   old car 100% to 36%. Not tried by the lead: the trucks' faces looked at, the sound's
   volume, a police car. Not tried at all: mopeds and stolen cars as targets, two players,
   loot stacked in the truck against its walls.
+- **2026-12-18. Police called after someone come in 15 s; the shops have burglar alarms; one
+  home in four has an armed owner; spike strips, a police scanner and an insulated vest.** The
+  owner, after testing: "make it so police backup doesnt take 5 seconds, they take 15 secs";
+  "some houses should have alarms that go off regardless of if anyone calls 911, like the
+  tech/jewelry/clothes store"; "make it so some home owners have weapons, like a pistol or
+  shotgun and can deal serious damage to the player without one shotting them, if they get
+  enough time to shoot them, though ideally players should be able to have enough time to
+  attack"; "there should be more ways to get defenses over the cops". By an agent, four
+  commits. `CopTiers.QUICK.FLAT = 15`: once the police are after someone, a car called (911,
+  guard, alarm, backup) pulls up 15 s after its call (`nil`: the old near-to-far timing); the
+  agent measured 15.0 to 15.1 s, a pair's second car 1.5 s behind. `ShopAlarm.ON`
+  (`Career/ShopAlarm`): the tech shop, the jeweller's and the boutique have an alarm box by
+  the door; a player inside on a job or a break-in noise starts an 8 s entry delay, then it
+  rings 40 s (the game's siren at 0.3, a red strobe), calls the police and sends the guards,
+  and re-arms after 90 s; E held 3 s on the box cuts it, a thrown rock or a blast smashes it,
+  for the night. `HomeGuns.ON` (`Career/HomeGuns`): from the house's own dice 25% of ordinary
+  homes, 20% of hood homes, 40% of rich homes have an armed owner, a sign in the yard by the
+  mailbox saying so; 1.8 s from the draw to the first shot; a pistol 30% of health a hit, a
+  shotgun 45% within 10 studs, 30% within 18, 15% beyond; no shot kills from full health; the
+  owner holds their ground, does not shoot a player who is down, hidden, in a car or off the
+  property, and knocked out or tied does not shoot; the gun is not loot. `Shared.
+  CareerDefenses`: `SPIKE_STRIP` ($100 for two, six carried, laid from the hotbar 5 studs
+  ahead; the next police car over it on its way to a call stands 15 s), `SCANNER` ($1,000:
+  every police car on the minimap and the map for the crew), `INSULATED` ($1,500: a police
+  Taser's wires do nothing). The store puts its standing Robux price on every row, these
+  three too: no Robux-only thing was added, and whether those rows should show it is the
+  owner's (asked). Turrets untouched. Seen by the lead after the merge, in the lead's muted
+  window: `homeguns` "6 armed (draw 1.8 s, pistol 30% of health, shotgun 45/30/15% by
+  range)", five pistols and a shotgun; `alarm` "Boutique: Set", `alarm trip` "Entry 8.0 s
+  left of 8", then "Ringing 38 s left of 40" with two cruisers "(alarm, called ...)"; a
+  console with only the three known lines. The agent's further runs (its report): a pistol
+  hit 600 of the tester's 2000; a shove and a knockout stop the owner; a strip held a car 15
+  s; the vest "no stun". Not tried: a shotgun fired, the alarm on the tech shop and the
+  jeweller's (the town had the boutique), a real rock at the box, the alarm's sound, a
+  phone, two players, each switch off.

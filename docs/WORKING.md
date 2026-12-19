@@ -573,6 +573,9 @@ Limits on content:
 - Ramming in a test: `night career ramcar "<car|cop|old|bench> [studs/s]"` drives the crew's
   car into the nearest of that kind and answers both cars' hp; `night career prop` counts
   the breakable props by kind, `prop "break Bench"` breaks one kind.
+- Debug words for the police side: `night career homeguns` (who is armed and what they did),
+  `night career alarm [trip|smash]` (the shop's alarm), `night career scanner`,
+  `night career cops` (each car's call and how long after it the car was there).
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.
