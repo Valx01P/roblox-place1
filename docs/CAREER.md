@@ -10044,3 +10044,19 @@ switch.
   of 40", then "out now: Bank: tier 3 SUV ×4"; console clean. Only the building rings the
   alarm, not the yard. Not tried: police cars inside the compound, the stairs by hand, a town
   where the big plot fails, frame time.
+- 2026-12-18, the owner: "for the lab, maybe a way to get in via the roof would be good, like
+  you could make the lab building 3 stories actually, and with a basement too, and it would be
+  huge inside like it already is, with guards inside". `Lab.TALL` (Neighborhood/Lab; false =
+  the two-storey lab, part for part): a top floor (clean laboratory under a skylight, two
+  offices, records), a basement (the secure vault behind the steel door, a reactor hall, cold
+  storage, a quarantine bay), one stair from the basement to a stair-head on the roof, and on
+  the roof a locked steel door, six breakable skylight panes to drop through, a caged ladder
+  up the back wall and a landing pad. Twelve guard loops, so twelve guards (two in the
+  basement, four in the grounds, five on the floors, one on the roof). About 8,500 parts (was
+  4,080); loot $120,453 expected (was $94,700). The agent's checks: the stairs walked and
+  pathfound storey to storey, a pane broken and dropped through (breaking glass alerts the
+  guards; the cutter is quiet), the ladder climbed, blasts on every floor above ground (the
+  basement doesn't break, as the mansion's). In the lead's window, a town with the bank's
+  compound and the casino: "Lab 8557/49 ... all 39934 parts, 306 lights, 1.21s", twelve plated
+  Lab guards hp 60, the alarm Set, console clean. Not tried: the helicopter on the pad, the
+  roof door by its prompt, coming down the ladder, frame time on a phone.
