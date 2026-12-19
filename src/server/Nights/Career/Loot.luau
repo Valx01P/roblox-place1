@@ -2057,6 +2057,31 @@ function Loot.onTaken(fn: (Player, Vector3) -> ())
 	table.insert(takenHooks, fn)
 end
 
+-- `model` (loot lying somewhere) handed to `player` by whoever's it was (Career/Holdup: a
+-- cashier with their hands up gives up the register): into the bag; with a full bag, or too
+-- big for one, into their hands; with their hands full too, it stays. Returns "bag", "hands"
+-- or nil. No reach, wall or shoplifting check: it was given.
+function Loot.handOver(player: Player, model: Model): string?
+	if not model.Parent or model:GetAttribute("HeldBy") or model:GetAttribute("GearId") ~= nil then
+		return nil
+	end
+	if Handling.handsFull(player) then
+		Handling.noteHandsFull(player)
+		return nil
+	end
+	if bagging() and model:GetAttribute("Size") ~= "L" and Storage.addToBag(player, Loot.entryOf(model)) then
+		local at = model:GetPivot().Position
+		model:Destroy()
+		Net.Event:FireAllClients("Sfx", "CareerGrab", at, { Volume = 0.3, PlaybackSpeed = rng:NextNumber(0.95, 1.12) })
+		return "bag"
+	end
+	if phase() == "Heist" and not Handling.canLift(player, model) then
+		Handling.noteTooHeavy(player)
+		return nil
+	end
+	return if Handling.grab(player, model) then "hands" else nil
+end
+
 function Loot.kind(id: string): Kind?
 	return byId[id]
 end

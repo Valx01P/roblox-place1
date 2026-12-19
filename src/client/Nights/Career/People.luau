@@ -34,6 +34,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Holdup = require(ReplicatedStorage.Shared.CareerHoldup)
 
 local People = {}
 
@@ -1146,6 +1147,16 @@ local function canTie(): boolean
 	return zipTies() > 0 and player:GetAttribute("CarryingHeavy") ~= true
 end
 
+-- Holding up a cashier (server Career/Holdup): "Rob the register" on one with their hands up,
+-- only for whoever has a gun (or anything Shared.CareerHoldup.ranged says) in their hand.
+local robPrompts: { [ProximityPrompt]: boolean } = {}
+
+local function canRob(): boolean
+	return Holdup.ranged(player:GetAttribute("Equipped"))
+		and player:GetAttribute("CarryingHeavy") ~= true
+		and player:GetAttribute("CareerDowned") ~= true
+end
+
 local function trackTie(inst: Instance)
 	if inst:IsA("ProximityPrompt") then
 		tiePrompts[inst] = true
@@ -1161,6 +1172,24 @@ local function updateTies()
 		else
 			tiePrompts[p] = nil
 		end
+	end
+end
+
+local function updateRobs()
+	local on = canRob()
+	for p in robPrompts do
+		if p.Parent then
+			p.Enabled = on
+		else
+			robPrompts[p] = nil
+		end
+	end
+end
+
+local function trackRob(inst: Instance)
+	if inst:IsA("ProximityPrompt") then
+		robPrompts[inst] = true
+		updateRobs()
 	end
 end
 
@@ -1314,6 +1343,16 @@ function People.init(ctx)
 	end
 	CollectionService:GetInstanceAddedSignal("CareerTiePrompt"):Connect(trackTie)
 	player:GetAttributeChangedSignal(ZIP_ATTR):Connect(updateTies)
+	for _, inst in CollectionService:GetTagged(Holdup.PROMPT_TAG) do
+		trackRob(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(Holdup.PROMPT_TAG):Connect(trackRob)
+	CollectionService:GetInstanceRemovedSignal(Holdup.PROMPT_TAG):Connect(function()
+		task.defer(updateRobs)
+	end)
+	for _, attr in { "Equipped", "CarryingHeavy", "CareerDowned" } do
+		player:GetAttributeChangedSignal(attr):Connect(updateRobs)
+	end
 	player:GetAttributeChangedSignal("CarryingHeavy"):Connect(updateTies)
 	Net.Event.OnClientEvent:Connect(function(kind: string, ...)
 		if kind == "GunFx" then

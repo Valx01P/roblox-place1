@@ -70,6 +70,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 
 local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
+local Holdup = require(script.Parent.Holdup)
 -- (Homeowners with a gun, 2026-12-18: the switch, the numbers and the shooting are Career/HomeGuns'.)
 local HomeGuns = require(script.Parent.HomeGuns)
 
@@ -2008,6 +2009,31 @@ local function freeze(r: Person, by: Player, t: number)
 	end
 end
 
+-- A shop's staff held up (Career/Holdup): hands up where they stand, the phone put away (a call
+-- they were making is dropped), and from there Holdup has them till its robbers have gone.
+Holdup.bind(kit, {
+	staff = function(r: Person): boolean
+		return STAFF[r.home.kind] ~= nil and r.role == "resident"
+	end,
+	hold = function(r: Person, by: Player, t: number)
+		if r.state == "Calm" or r.state == "Return" then
+			Bystanders.setScripted(r.model, true)
+			Bystanders.setPose(r.model, "stand")
+		end
+		releaseCorner(r)
+		freeze(r, by, t)
+		r.phoneBackAt = 0 -- (it's in their pocket, not on the floor: theirs again the moment they're let be)
+	end,
+	alarm = function(r: Person, p: Player?, at: Vector3?, mayDial: boolean)
+		r.state = "Return" -- (as if calm: alarm gives the cry and sends them to a corner)
+		alarm(r, p, at, mayDial)
+	end,
+	peopleOf = function(house: any): { Person }
+		local home = homeFor(house)
+		return if home then home.people else {}
+	end,
+})
+
 local function callThrough(r: Person, t: number)
 	local home = r.home
 	r.dialing = false
@@ -2264,6 +2290,12 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 		cower(r)
 		st = r.state
 	end
+	-- (A shop's staff with a gun on them, Career/Holdup: hands up, and nothing else of theirs
+	-- till the robbers have gone.)
+	if Holdup.step(r, t) then
+		return
+	end
+	st = r.state
 	-- Up and about (on edge at a noise or a glimpse, running, on their way back), they put the
 	-- light on where they are: Career/RoomLights (its PEOPLE; asked twice a second at the most).
 	if (st == "Flee" or st == "Return" or (st == "Calm" and t < r.edgeUntil)) and t >= (r.lightAt or 0) then
@@ -2936,6 +2968,7 @@ function Residents.clear()
 	live = false
 	table.clear(homes)
 	table.clear(byModel)
+	Holdup.clear()
 	kit.forget() -- (a new heist: nobody's done anything, nobody's said anything)
 	Bystanders.clear(GROUP)
 	local f = workspace:FindFirstChild("CareerResidents")
@@ -2992,6 +3025,7 @@ end
 -- `career residents hear` makes a sprint's noise where you stand (nobody hears one any more:
 -- that they don't is the check).
 function Residents.debug(d: { [string]: any })
+	Holdup.debug(d) -- (night career rob: holding up a shop's cashier, Career/Holdup)
 	-- (night career homeguns: the armed homeowners, Career/HomeGuns.)
 	HomeGuns.debug(d, function(): { any }
 		local all = {}
@@ -3380,6 +3414,10 @@ function Residents.init(a: any, b: any?)
 					end
 				end
 			end
+		end
+		local okH, errH = pcall(Holdup.tick, t)
+		if not okH then
+			warn("[Residents] Holdup.tick:", errH)
 		end
 		for _, home in homes do
 			local here = inside[home] or empty
