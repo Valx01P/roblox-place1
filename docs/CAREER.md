@@ -9856,3 +9856,13 @@ switch.
   - Headshots on the police: nothing changed. An ordinary officer dies of one round anywhere;
     a plated one (tier 3 up) takes the gun's HeadDamage, twice its Damage. `killcop` on tier 3:
     the pistol 8 rounds to the body, 3 to the head (hp 16 and 12); the AK-47 12 and 6.
+- 2026-12-18, the owner: "also you should be able to use a flamer / napalm or laser weapon to
+  open safes, even if you dont have a blowtorch, i mean, it just makes sense haha". `HOT_CUTS`
+  (Shared.Nights.Career's `hotCuts`): with a flamethrower, a napalm launcher, the fire staff or
+  a laser gun in their hands (the gun's id has Flame, Napalm, FireStaff or Laser) a player has
+  the blowtorch's prompts, on a safe and on a steel or a vault door, at the blowtorch's own
+  time and noise. In the lead's window, the blowtorch switched off for the tester: `safe can`
+  false with the bat and the pistol in hand (the safe's prompt at no hold: "You need a
+  BLOWTORCH."), true with the flamethrower, the laser rifle and the napalm launcher (the
+  prompt at its 6 s hold on the client). Not tried: the hold itself to an open safe, a door.
+  false: the blowtorch alone.
