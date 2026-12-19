@@ -61,6 +61,7 @@ local TIER = {
 	Rich = 2,
 	TechShop = 2.5,
 	GasStation = 0.4, -- (the lead: "probably would have pretty bad loot there")
+	BurgerPlace = 0.4, -- (Neighborhood/BurgerPlace, 2026-12-18: its registers and a little stock, as the gas station's)
 	Boutique = 3,
 	JewelryStore = 4,
 	Bank = 4, -- (Neighborhood/Bank: its drawers, and far more in its vault)
@@ -2382,6 +2383,11 @@ local function fill(house: any): number
 		end
 	end
 	return items
+end
+
+-- One more place in a town that's laid already (Career/Diner's debug word).
+function Loot.fillHouse(house: any): number
+	return fill(house)
 end
 
 -- Fill every house's room loot spots (Neighborhood's out.Houses) and lay out out.Rocks, then

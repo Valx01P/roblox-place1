@@ -155,7 +155,13 @@ local SAW = { violence = true, knockdown = true, fright = true, debug = true }
 -- Open all night: the whole of it and its forecourt are the public's (the lead, 2026-12-13:
 -- "ideally if you go in the gas station cops wont be called on you also, since it should be open
 -- at night"). The other shops are shut for the night: theirs is the common rule.
-local OPEN = { GasStation = true }
+-- (2026-12-18: and the burger place, Neighborhood/BurgerPlace, which is open at night too.)
+local OPEN = { GasStation = true, BurgerPlace = true }
+-- The open places' staff: how many, at the map's posts (house.posts), and what each is called.
+local STAFF: { [string]: { n: number, name: string } } = {
+	GasStation = { n = 1, name = "the clerk" },
+	BurgerPlace = { n = 2, name = "the cashier" },
+}
 
 -- Free Roblox-made catalog items (verified with MarketplaceService:GetProductInfo for Night 4's locals).
 local SHIRT = {
@@ -2627,8 +2633,9 @@ local function picksFor(house: any, spots: { CFrame }): { Pick }
 		or kind == "Abandoned"
 	then
 		return out -- (shut for the night: guards only, or nobody)
-	elseif kind == "GasStation" then
-		-- Open all night: one clerk behind the counter (the map's post, else a room's spot).
+	elseif STAFF[kind] then
+		-- Open all night: one clerk behind the counter (the map's post, else a room's spot); the
+		-- burger place, its cashier and the worker at the pick-up window.
 		local at: { CFrame } = {}
 		for _, cf in house.posts or {} do
 			if typeof(cf) == "CFrame" then
@@ -2638,7 +2645,7 @@ local function picksFor(house: any, spots: { CFrame }): { Pick }
 		if #at == 0 then
 			at = spots
 		end
-		take(at, 1, "resident", "the clerk", "the clerk")
+		take(at, STAFF[kind].n, "resident", STAFF[kind].name, STAFF[kind].name)
 	elseif kind == "Party" then
 		local n = rng:NextInteger(12, 18)
 		local pool = shuffle(spots)
@@ -2881,6 +2888,34 @@ function Residents.spawn(out: any?)
 		table.insert(homes, home)
 		for _, pick in picksFor(house, spots) do
 			task.spawn(spawnOne, home, pick, mine)
+		end
+	end
+end
+
+-- One more building in the town, after everyone's in (Career/Diner's debug word stands a
+-- burger place up on a job): its people come in now. Nothing between jobs: `spawn` has it then.
+function Residents.addHouse(house: any)
+	if not live or homeFor(house) then
+		return
+	end
+	local spots = spotsOf(house)
+	local home = newHome(house, spots)
+	table.insert(homes, home)
+	for _, pick in picksFor(house, spots) do
+		task.spawn(spawnOne, home, pick, token)
+	end
+end
+
+-- ...and one taken away again: its people with it.
+function Residents.dropHouse(house: any)
+	for i, home in homes do
+		if home.house == house then
+			for _, r in home.people do
+				byModel[r.model] = nil
+				r.model:Destroy()
+			end
+			table.remove(homes, i)
+			return
 		end
 	end
 end

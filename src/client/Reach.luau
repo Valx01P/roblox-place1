@@ -37,7 +37,10 @@ local gone: { [Enum.KeyCode]: number } = {} -- key → when a prompt of that key
 
 -- (`vehicle` nil: every prompt, what's in a car too.)
 local function hide(prompt: ProximityPrompt, vehicle: Model?)
-	if away[prompt] == nil and not (vehicle and prompt:IsDescendantOf(vehicle)) then
+	-- (DriveUp, 2026-12-18: a prompt made to be worked from the wheel, the burger place's pick-up
+	-- window. It stays in reach of a driver; down, it goes with the rest.)
+	local kept = vehicle ~= nil and (prompt:IsDescendantOf(vehicle) or prompt:GetAttribute("DriveUp") == true)
+	if away[prompt] == nil and not kept then
 		away[prompt] = prompt.MaxActivationDistance
 		prompt.MaxActivationDistance = 0
 	end

@@ -852,6 +852,15 @@ local RULES: { [string]: { Rule } } = {
 		},
 		{ room = "security", stock = { Laptop = 4, Tablet = 3, Phone = 3, Camera = 3, Headphones = 2 } },
 	},
+	-- The burger place (2026-12-18, Neighborhood/BurgerPlace): its money is its two registers
+	-- (the counter's and the pick-up window's, always there) and the safe's takings; a tip or a
+	-- phone left on the counter now and then, and soft drinks and snacks on the kitchen's rack.
+	BurgerPlace = {
+		{ room = "counter", on = "register", fill = 1, straight = true, stock = TILL },
+		{ room = "counter", fill = 0.4, stock = { LooseCash = 4, Phone = 1, Wallet = 1 } },
+		{ room = "kitchen", on = "register", fill = 1, straight = true, stock = TILL },
+		{ room = "kitchen", stock = { SportsDrinks = 5, EnergyDrinks = 4, Snacks = 3 } },
+	},
 	-- The field by the lay-by (2026-12-16, the owner: "it'd be nice if there was some loot there
 	-- as well though", "instead of just an empty field"; Neighborhood/Field's FIELD_LOOT makes the
 	-- spots and marks what each stands on). What a farm yard has lying about: tools, car things,
@@ -985,6 +994,7 @@ Places.OWN = { Farm = true } :: { [string]: boolean }
 local TAKINGS: Stock = { DepositBag = 4, CashStack = 3, Cash = 4 }
 local SAFES: { [string]: Stock } = {
 	GasStation = TAKINGS,
+	BurgerPlace = TAKINGS,
 	Boutique = TAKINGS,
 	TechShop = TAKINGS,
 	Bank = { CashStack = 6, GoldBar = 2, DepositBag = 3, Cash = 1 }, -- (the manager's safe and the vault's two)

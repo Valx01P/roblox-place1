@@ -82,6 +82,7 @@ local POLICY: { [string]: Policy } = {
 	Boutique = DARK_HOME,
 	Bank = DARK_HOME, -- (Neighborhood/Bank: shut for the night)
 	GasStation = OPEN_ALL_NIGHT,
+	BurgerPlace = OPEN_ALL_NIGHT, -- (Neighborhood/BurgerPlace, 2026-12-18: open at night, as the gas station)
 	Police = OPEN_ALL_NIGHT,
 	Abandoned = { on = false, plates = false, adopt = false }, -- (no power: its rooms are only known to be dark)
 }

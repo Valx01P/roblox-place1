@@ -87,6 +87,7 @@ local PARTS = {
 	"RoomLights", -- (the town's room lights and switches: after Demolish, whose pieces are back before the lights are set)
 	"Oxygen", -- (100% oxygen: the mask, flight, fire from the fingertips; after Demolish and Grenades)
 	"Residents",
+	"Diner", -- (the burger place's counter and pick-up window, 2026-12-18: after Residents, whose staff sell)
 	"Party",
 	"Wounds", -- (before Guards and Cops: they shoot through it)
 	"Guards",
