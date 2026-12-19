@@ -27,6 +27,8 @@
 --   (Game.CareerGear.spend(p, "Medkit")): back up, still wounded, REVIVED of max health.
 --   Self-use: the hotbar medkit (CareerMedkit) while wounded and on your feet: SELF_TIME s
 --   standing still (CareerPatching = the server time it's done) clears the wound, full health.
+--   Down yourself with a medkit on you (DOWN_SELF_MEDKIT): H, or the USE MEDKIT button, patches
+--   you up in DOWN_SELF_TIME s (selfDown), and alone you bleed instead of ending at once.
 -- Wounds and downs clear on death, at respawn and at the heist's end; the plates are a heist's
 -- budget and clear at its end.
 --
@@ -42,7 +44,7 @@
 --   Wounds.heal(player, frac?)              every wound and down off (Monsters' cell: no death)
 --   Wounds.isDowned(player) · Wounds.isWounded(player)
 --   Wounds.init(Game, out?, ctx?) · start() · clear() / stop() · onPlayerDied · onPlayerRespawned
---   Wounds.debug(d)                career wound | down [test] | armor <n> | shoot [n]
+--   Wounds.debug(d)                career wound | down [test] | armor <n> | shoot [n] | selfkit [key | click]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -93,6 +95,17 @@ local TEST_ROUND = 50
 -- health stands. The medkit is still the quick way. The downed don't heal: they bleed, as ever.
 -- `false`: a wound holds the health where it was until a medkit, as it was.
 local WOUND_HEALS = true
+-- Your own medkit while you bleed out (2026-12-18, the owner: "the medkit should be able to be
+-- self-usable when you're bleeding out, as well as being able to help your friend whose
+-- bleeding out"). true: down with a medkit on you, the request { career = "SelfMedkit" } (the
+-- client's H key and its USE MEDKIT button, client Career/Wounds: the down state locks the
+-- hotbar, so it doesn't go through it) patches you up in DOWN_SELF_TIME seconds, crawling or
+-- not: one medkit, and you're up as a mate's patch-up leaves you (wounded, REVIVED of max
+-- health). A round in that time still finishes you. And down with nobody else on their feet
+-- isn't the end at once while you carry one: you bleed, with the time to use it. `false`:
+-- down, only a mate's medkit gets you up, and alone it's over at once, as it was.
+local DOWN_SELF_MEDKIT = true
+local DOWN_SELF_TIME = 3
 local WOUND_REST = 10 -- seconds let be before a wound starts to heal
 local BASE: { [string]: number } = { Police = 0.30, Swat = 0.36, Guard = 0.30 } -- a round's chance to land
 local CLOSE_RANGE = 15
@@ -256,13 +269,20 @@ local function die(p: Player, cause: string)
 	end)
 end
 
+-- DOWN_SELF_MEDKIT: a medkit on them to use on themselves.
+local function hasKit(p: Player): boolean
+	local gear = G().CareerGear
+	return DOWN_SELF_MEDKIT and gear ~= nil and (gear.count(p, "Medkit") or 0) > 0
+end
+
 -- Nobody left on their feet: the downed don't get up.
 local function lastStanding()
 	if next(downed) == nil or standing(nil) > 0 then
 		return
 	end
 	for p, d in table.clone(downed) do
-		if not d.test then
+		-- (DOWN_SELF_MEDKIT: with a medkit on them they have their own way up: they bleed.)
+		if not d.test and not hasKit(p) then
 			die(p, d.cause)
 		end
 	end
@@ -369,8 +389,66 @@ revive = function(p: Player, by: Player)
 	notify(by, "Patched up.")
 end
 
+-- DOWN_SELF_MEDKIT: your own medkit while you're down. Returns what it did (the debug hook).
+local function selfDown(p: Player): string
+	local h = humanoid(p)
+	if not DOWN_SELF_MEDKIT then
+		return "refused: DOWN_SELF_MEDKIT is off"
+	elseif not downed[p] or not h or h.Health <= 0 or p:GetAttribute("Status") ~= "Alive" then
+		return "refused: not down"
+	elseif patching[p] then
+		return "already patching"
+	end
+	local gear = G().CareerGear
+	if not gear or (gear.count(p, "Medkit") or 0) <= 0 then
+		notify(p, "You need a MEDKIT.")
+		return "refused: no medkit"
+	end
+	patching[p] = true
+	local body = p.Character
+	p:SetAttribute("CareerPatching", serverNow() + DOWN_SELF_TIME)
+	local r = rootOf(p)
+	Net.Event:FireAllClients("Sfx", "CareerBagZip", if r then r.Position else Vector3.zero, { Volume = 0.5 })
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < DOWN_SELF_TIME do
+			task.wait(0.1)
+			local hh = humanoid(p)
+			if not patching[p] or not downed[p] or p.Character ~= body or not hh or hh.Health <= 0 then
+				-- (finished off, or up by a mate's hand meanwhile: nothing's spent)
+				patching[p] = nil
+				if p.Parent then
+					p:SetAttribute("CareerPatching", nil)
+				end
+				return
+			end
+		end
+		patching[p] = nil
+		p:SetAttribute("CareerPatching", nil)
+		local hh = humanoid(p)
+		if not downed[p] or not hh or hh.Health <= 0 or not gear.spend(p, "Medkit") then
+			return
+		end
+		clearDown(p)
+		wound(p, hh, REVIVED)
+		hh.Health = math.max(hh.Health, hh.MaxHealth * REVIVED)
+		caps[p] = hh.Health
+		local rr = rootOf(p)
+		Net.Event:FireAllClients("Sfx", "CareerBagZip", if rr then rr.Position else Vector3.zero, {
+			Volume = 0.6,
+			PlaybackSpeed = 1.1,
+		})
+		notify(p, "Patched up. One more and you're down.")
+	end)
+	return "patching: up in " .. DOWN_SELF_TIME .. " s"
+end
+
 -- The hotbar medkit on yourself: SELF_TIME s standing still.
 local function selfUse(p: Player)
+	if downed[p] then
+		selfDown(p) -- (DOWN_SELF_MEDKIT: should the click ever reach here while they're down)
+		return
+	end
 	local h, r = humanoid(p), rootOf(p)
 	if not h or not r or h.Health <= 0 or patching[p] or p:GetAttribute("CareerDowned") then
 		return
@@ -729,7 +807,44 @@ function Wounds.onPlayerRespawned(player: Player)
 	clearWounds(player)
 end
 
+-- The client's own medkit while down (DOWN_SELF_MEDKIT): { career = "SelfMedkit" }.
+function Wounds.onRequest(player: Player, value: { [string]: any }): boolean
+	if value.career ~= "SelfMedkit" then
+		return false
+	end
+	selfDown(player)
+	return true
+end
+
 function Wounds.debug(d: { [string]: any })
+	-- `career selfkit [key | click]`: your own medkit while you're down (DOWN_SELF_MEDKIT). No
+	-- word: the request, as the client's. `key` / `click`: the H key and the USE MEDKIT button
+	-- on their own screen (client Career/Wounds). Then where they stand 3.6 s on.
+	d.selfkit = function(player: Player, arg: any): string
+		local gear = G().CareerGear
+		local function stand(): string
+			local h = humanoid(player)
+			return string.format(
+				"%s · health %.0f / %.0f · medkits %d · wounded %s",
+				if downed[player] then "down" else "not down",
+				if h then h.Health else 0,
+				if h then h.MaxHealth else 0,
+				if gear then gear.count(player, "Medkit") or 0 else 0,
+				tostring(player:GetAttribute("CareerWounded") == true)
+			)
+		end
+		local before = stand()
+		local how = string.lower(tostring(arg or ""))
+		local answer: string
+		if how == "key" or how == "click" then
+			Net.Event:FireClient(player, "HotbarKey", "selfkit-" .. how)
+			answer = "the client's " .. how
+		else
+			answer = selfDown(player)
+		end
+		task.wait(DOWN_SELF_TIME + 0.6)
+		return string.format("%s || before: %s || after: %s", answer, before, stand())
+	end
 	d.wound = function(player: Player): string
 		local h = humanoid(player)
 		if not h then

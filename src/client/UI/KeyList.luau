@@ -175,6 +175,8 @@ KeyList.KEYS = {
 	-- "job" while a brawl is on and to "never" when it isn't, so it stands in a brawl and on no
 	-- other job.)
 	require(ReplicatedStorage.Shared.CareerBrawlWeird).KeyRow,
+	-- (server Career/Wounds' DOWN_SELF_MEDKIT, client Career/Wounds: bleeding out with one on you.)
+	{ 2, "job", "H", "", "down: use your medkit" },
 	{ 2, "job", "B", "D-pad right", "bag" },
 	-- (Career/BagBar's KEYS_SELECT: with the bag up a number key marks a square, X takes it out.)
 	{ 2, "job", "1–0 then X", "", "bag: mark · take out" },

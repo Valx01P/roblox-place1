@@ -7,6 +7,10 @@
 --   Downed (CareerDowned): the screen dims and greys, a slow crawl (crouched, WalkSpeed CRAWL, no
 --   jumping), and one quiet line, "Bleeding out", over a thin bar running down to CareerBleedAt.
 --   Your own "Patch up" prompt is hidden here (it's for your teammates).
+--   Down with a medkit on you (server Wounds' DOWN_SELF_MEDKIT, 2026-12-18): a button over the
+--   line, USE MEDKIT, and the H key (SELF_KEY): either asks the server ({ career = "SelfMedkit" }),
+--   and the line reads "Patching up" while it works. The down state locks the hotbar, so this
+--   doesn't go through it; a phone taps the button.
 --   Patching yourself up (CareerPatching): "Patching up" over a thin bar. No big red text.
 
 local Lighting = game:GetService("Lighting")
@@ -14,6 +18,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 
@@ -24,6 +29,8 @@ local Audio: any = nil
 local Controls: any = nil
 
 local CRAWL = 3
+local SELF_KEY = Enum.KeyCode.H -- (your own medkit while down; its row is in UI/KeyList)
+local KIT_ATTR = "CareerCount_Medkit" -- (Shared.Nights.Career's countAttr("Medkit"))
 local BLEED = 40 -- (server Wounds' BLEED: the bar's full length)
 local OFF_WHITE = Color3.fromRGB(232, 224, 210)
 local PLATE = Color3.fromRGB(196, 200, 204)
@@ -38,7 +45,25 @@ local line: TextLabel? = nil
 local barTrack: Frame? = nil
 local bar: Frame? = nil
 local grade: ColorCorrectionEffect? = nil
+local kitButton: TextButton? = nil
 local wasDown = false
+
+-- Down with a medkit on them, and not already at it: their own medkit is theirs to ask for.
+local function canSelfKit(): boolean
+	local n = player:GetAttribute(KIT_ATTR)
+	local done = player:GetAttribute("CareerPatching")
+	return player:GetAttribute("Status") == "Alive"
+		and player:GetAttribute("CareerDowned") == true
+		and typeof(n) == "number"
+		and n > 0
+		and not (typeof(done) == "number" and done > workspace:GetServerTimeNow())
+end
+
+local function selfKit()
+	if canSelfKit() then
+		Net.Request:FireServer("Drive", { career = "SelfMedkit" })
+	end
+end
 
 local function edgeSet(parent: Instance, color: Color3, list: { Frame })
 	-- Four gradient strips round the screen, dark at the edge and fading in.
@@ -125,6 +150,26 @@ local function ensureGui(): ScreenGui
 	b.BorderSizePixel = 0
 	b.Parent = track
 	bar = b
+	-- (Server Wounds' DOWN_SELF_MEDKIT: big enough for a thumb, over the line.)
+	local kb = Instance.new("TextButton")
+	kb.Name = "UseMedkit"
+	kb.AnchorPoint = Vector2.new(0.5, 1)
+	kb.Position = UDim2.new(0.5, 0, 1, -168)
+	kb.Size = UDim2.fromOffset(230, 46)
+	kb.BackgroundColor3 = Color3.fromRGB(122, 34, 32)
+	kb.BackgroundTransparency = 0.1
+	kb.BorderSizePixel = 0
+	kb.Font = Enum.Font.Oswald
+	kb.TextSize = 22
+	kb.TextColor3 = OFF_WHITE
+	kb.Text = "USE MEDKIT"
+	kb.Visible = false
+	local kc = Instance.new("UICorner")
+	kc.CornerRadius = UDim.new(0, 6)
+	kc.Parent = kb
+	kb.Activated:Connect(selfKit)
+	kb.Parent = g
+	kitButton = kb
 	g.Parent = player:WaitForChild("PlayerGui")
 	gui = g
 	return g
@@ -201,11 +246,25 @@ local function step()
 	local now = workspace:GetServerTimeNow()
 	local dim = shade :: Frame
 	local l, track, b = line :: TextLabel, barTrack :: Frame, bar :: Frame
+	local kb = kitButton
+	if kb then
+		local show = isDown and canSelfKit()
+		if kb.Visible ~= show then
+			kb.Visible = show
+		end
+		if show then
+			local text = if UserInputService.KeyboardEnabled then "USE MEDKIT   " .. SELF_KEY.Name else "USE MEDKIT"
+			if kb.Text ~= text then
+				kb.Text = text
+			end
+		end
+	end
 	if isDown then
 		local at = player:GetAttribute("CareerBleedAt")
 		local left = if typeof(at) == "number" then math.clamp((at - now) / BLEED, 0, 1) else 1
+		local done = player:GetAttribute("CareerPatching")
 		dim.BackgroundTransparency = 0.55
-		l.Text = "Bleeding out"
+		l.Text = if typeof(done) == "number" and done > now then "Patching up" else "Bleeding out"
 		l.TextTransparency = 0.1
 		track.BackgroundTransparency = 0.75
 		b.BackgroundTransparency = 0.15
@@ -250,6 +309,18 @@ function WoundsFx.init(ctx)
 		end
 		if what == "plate" then
 			plateHit()
+		end
+	end)
+	-- (Server Wounds' DOWN_SELF_MEDKIT: the key, and a test's hand on the key and the button,
+	-- the server's debug `career selfkit key | click`.)
+	UserInputService.InputBegan:Connect(function(input: InputObject, typing: boolean)
+		if not typing and input.KeyCode == SELF_KEY then
+			selfKit()
+		end
+	end)
+	Net.Event.OnClientEvent:Connect(function(kind: string, a: any)
+		if kind == "HotbarKey" and (a == "selfkit-key" or a == "selfkit-click") then
+			selfKit()
 		end
 	end)
 	RunService.RenderStepped:Connect(function()
