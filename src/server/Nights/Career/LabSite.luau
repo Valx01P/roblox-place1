@@ -13,9 +13,13 @@
 --                            map's footprint). Stood during a heist, its guards and cameras
 --                            start at once but it holds no loot until the next start.
 --   night career lab go [gate | lobby | stairs | lab | bay | vault | server | roof]
---                            stand the tester there (gate)
+--                            stand the tester there (gate). With Lab.TALL the vault is the
+--                            basement's, and there are more: basement | reactor | cold |
+--                            quarantine | store | top | clean | chief | records | office |
+--                            roofdoor | skylight | pad | ladder | head
 --   night career lab clear   take it away: the model, its entry in Houses, and what stood on
---                            its ground put back
+--                            its ground put back (with Lab.TALL the basement's hole is filled
+--                            with earth again, roughly: a new town's ground is whole)
 --   night career lab         what's stood
 --
 -- A new town (after every heist) takes the Landmarks folder, and the lab with it: stand it again.
@@ -36,6 +40,32 @@ local PLACES: { [string]: Vector3 } = {
 	vault = Vector3.new(-21, 17.5, 22),
 	server = Vector3.new(-21, 4.5, 21),
 	roof = Vector3.new(6, 31, 14),
+}
+-- (Lab.TALL: the three-storey lab over its basement. The roof is 39.8 up, the basement 12 down.)
+local TALL_PLACES: { [string]: Vector3 } = {
+	gate = PLACES.gate,
+	lobby = PLACES.lobby,
+	stairs = PLACES.stairs,
+	lab = PLACES.lab,
+	bay = PLACES.bay,
+	server = PLACES.server,
+	store = Vector3.new(-21, 17.5, 22),
+	basement = Vector3.new(-7, -8.5, 15),
+	vault = Vector3.new(-18, -8.5, 8),
+	reactor = Vector3.new(3, -8.5, 7),
+	cold = Vector3.new(-21, -8.5, 22),
+	quarantine = Vector3.new(20, -8.5, 23),
+	top = Vector3.new(-7, 30.5, 15),
+	clean = Vector3.new(-14, 30.5, 9.5),
+	chief = Vector3.new(21, 30.5, 8),
+	records = Vector3.new(-21, 30.5, 21.5),
+	office = Vector3.new(20, 30.5, 21.5),
+	head = Vector3.new(-1, 43.3, 19.4),
+	roofdoor = Vector3.new(-1, 43.3, 13),
+	roof = Vector3.new(3, 43.3, -3),
+	skylight = Vector3.new(-14, 44.2, 4),
+	pad = Vector3.new(18, 43.3, 8),
+	ladder = Vector3.new(-26, 3.5, 42),
 }
 
 local function alive(): boolean
@@ -153,13 +183,14 @@ local function place(player: Player, where: string): string
 	if not alive() or not stood then
 		return "no lab stood: night career lab stand"
 	end
-	local at = PLACES[where] or PLACES.gate
+	local places = if Lab.TALL then TALL_PLACES else PLACES
+	local at = places[where] or places.gate
 	local c = player.Character
 	if not c then
 		return "no character"
 	end
 	c:PivotTo(stood.cf * CFrame.new(at) * CFrame.Angles(0, math.pi, 0))
-	return string.format("at the lab's %s", if PLACES[where] then where else "gate")
+	return string.format("at the lab's %s", if places[where] then where else "gate")
 end
 
 local function clear(out: any): string
@@ -174,6 +205,20 @@ local function clear(out: any): string
 	end
 	if rec.house.model and rec.house.model.Parent then
 		rec.house.model:Destroy()
+	end
+	if Lab.TALL then
+		-- (the basement's hole, Kit.pit's: 4.4 wider than the 64.8 x 44.8 building each way, under
+		-- the building's middle 14 back from the frame's. Earth again in the town's own layers,
+		-- Neighborhood/init's: nothing over the ground, earth under it, grass on top. A filled
+		-- block's surface lies 2 over its top, so the layers end 2 under the frame.)
+		pcall(function()
+			local T = workspace.Terrain
+			local at = rec.cf * CFrame.new(0, 0, 14)
+			local w, d = 73.6, 53.6
+			T:FillBlock(at * CFrame.new(0, 6, 0), Vector3.new(w, 16, d), Enum.Material.Air)
+			T:FillBlock(at * CFrame.new(0, -13, 0), Vector3.new(w, 14, d), Enum.Material.Ground)
+			T:FillBlock(at * CFrame.new(0, -4, 0), Vector3.new(w, 4, d), Enum.Material.Grass)
+		end)
 	end
 	local back = 0
 	for _, mv in rec.moved do

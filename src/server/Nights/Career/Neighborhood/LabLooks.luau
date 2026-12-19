@@ -969,4 +969,564 @@ function LabLooks.emblem(parent: Instance, cf: CFrame, s: number, color: Color3)
 	return m
 end
 
+-- The tall lab's pieces (Lab.TALL, 2026-12-18; the owner: "make the lab building 3 stories
+-- actually, and with a basement too", "a way to get in via the roof", and before it "ensure the
+-- assets are quality though"). The same rules as everything above.
+
+-- The basement's plant ------------------------------------------------------------------------------------
+
+-- A turbine generator set, 8 long (along x), 3.4 deep and some 5.8 high: a steel skid, the
+-- generator (a finned barrel between two end bells, its terminal box on the front), a guarded
+-- coupling, the turbine's housing under a hood with its inlet rising off it, a gauge and a
+-- stop key. The skid, the barrel and the housing collide.
+function LabLooks.generator(parent: Instance, cf: CFrame): Model
+	local m = piece("Generator", parent)
+	m.PrimaryPart = solid(m, cf, 0, 0.3, 0, 8, 0.6, 3.4, DARK, M.Metal, "Skid")
+	trim(m, cf, 0, 0.62, 0, 8.04, 0.06, 3.44, YELLOW, SMOOTH, "SkidEdge")
+	for _, x in { -2.6, 0.0 } do
+		solid(m, cf, x, 0.95, 0, 0.8, 0.7, 2.6, DARK, M.Metal, "Pedestal")
+	end
+	local barrel = rod(m, at(cf, -1.3, 2.5, 0), 2.6, 3.6, "x", pale(TEAL, 0.15), SMOOTH, "Barrel")
+	barrel.CanCollide = true
+	barrel.CanQuery = true
+	for i = 0, 6 do
+		rod(m, at(cf, -2.7 + i * 0.47, 2.5, 0), 2.86, 0.1, "x", dark(TEAL, 0.35), M.Metal, "Fin")
+	end
+	for _, s in { -1, 1 } do
+		rod(m, at(cf, -1.3 + s * 1.95, 2.5, 0), 2.2, 0.4, "x", STEEL, M.Metal, "EndBell")
+	end
+	egg(m, at(cf, -3.55, 2.5, 0), 0.9, 1.5, 1.5, STEEL, M.Metal, "BearingCap")
+	rod(m, at(cf, -1.3, 3.9, 0), 0.3, 0.3, "y", STEEL, M.Metal, "LiftEye")
+	trim(m, cf, -1.3, 2.7, -1.45, 1.5, 1.1, 0.4, PANEL, SMOOTH, "TerminalBox")
+	trim(m, cf, -1.3, 2.7, -1.66, 1.3, 0.9, 0.03, pale(PANEL, 0.2), SMOOTH, "TerminalLid")
+	lit(m, at(cf, -1.7, 3.0, -1.69), 0.12, 0.12, 0.02, GREEN, "Led")
+	lit(m, at(cf, -1.45, 3.0, -1.69), 0.12, 0.12, 0.02, AMBER, "Led")
+	for i = 0, 2 do
+		pipe(
+			m,
+			at(cf, -1.7 + i * 0.4, 2.15, -1.5).Position,
+			at(cf, -1.7 + i * 0.4, 0.6, -1.5).Position,
+			0.14,
+			INK,
+			M.Rubber,
+			"Cable"
+		)
+	end
+	rod(m, at(cf, 1.05, 2.5, 0), 0.5, 1.1, "x", STEEL, M.Metal, "Shaft")
+	rod(m, at(cf, 1.05, 2.5, 0), 1.5, 0.8, "x", YELLOW, SMOOTH, "CouplingGuard")
+	solid(m, cf, 2.8, 2.0, 0, 2.6, 2.8, 2.8, STEEL, M.Metal, "TurbineHousing")
+	rod(m, at(cf, 2.8, 3.4, 0), 2.8, 2.6, "x", pale(STEEL, 0.15), M.Metal, "TurbineHood")
+	for _, s in { -1, 1 } do
+		rod(m, at(cf, 2.8 + s * 1.34, 3.4, 0), 3.0, 0.1, "x", DARK, M.Metal, "HoodFlange")
+	end
+	rod(m, at(cf, 2.8, 5.3, 0.5), 0.9, 1.2, "y", pale(STEEL, 0.2), M.Metal, "Inlet")
+	rod(m, at(cf, 2.8, 4.86, 0.5), 1.2, 0.14, "y", DARK, M.Metal, "Flange")
+	rod(m, at(cf, 2.8, 5.84, 0.5), 1.2, 0.14, "y", DARK, M.Metal, "Flange")
+	rod(m, at(cf, 4.1, 2.0, 0), 1.4, 0.3, "x", DARK, M.Metal, "Exhaust")
+	rod(m, at(cf, 2.3, 2.9, -1.43), 0.6, 0.08, "z", WHITE, SMOOTH, "Gauge")
+	rod(m, at(cf, 2.3, 2.9, -1.42), 0.68, 0.05, "z", INK, M.Metal, "GaugeRim")
+	trim(
+		m,
+		at(cf, 2.3, 2.9, -1.48) * CFrame.Angles(0, 0, math.rad(40)),
+		0,
+		0.1,
+		0,
+		0.03,
+		0.24,
+		0.02,
+		RED,
+		SMOOTH,
+		"Needle"
+	)
+	rod(m, at(cf, 3.3, 2.9, -1.46), 0.34, 0.14, "z", RED, SMOOTH, "Stop")
+	trim(m, cf, 2.8, 1.5, -1.42, 1.8, 0.5, 0.03, DARK, SMOOTH, "Louvre")
+	for _, sx in { -3.7, 3.7 } do
+		for _, sz in { -1.4, 1.4 } do
+			rod(m, at(cf, sx, 0.64, sz), 0.24, 0.1, "y", STEEL, M.Metal, "Bolt")
+		end
+	end
+	return m
+end
+
+-- A row of switchgear, `bays` cabinets of 2.4 across, 1.8 deep and 7.4 high, backs at +z: a
+-- plinth, on each door a meter, a breaker handle, two lamps and a vent, a cable trunk across
+-- the top. The cabinets collide (one body a bay; keep a row to seven bays or fewer).
+function LabLooks.switchgear(parent: Instance, cf: CFrame, bays: number): Model
+	local m = piece("Switchgear", parent)
+	local w = bays * 2.4
+	trim(m, cf, 0, 0.15, 0, w + 0.06, 0.3, 1.86, DARK, M.Metal, "Plinth")
+	trim(m, cf, 0, 7.55, 0.2, w, 0.3, 1.0, DARK, M.Metal, "CableTrunk")
+	for i = 1, bays do
+		local x = -w / 2 + (i - 0.5) * 2.4
+		local body = solid(m, cf, x, 3.85, 0, 2.36, 7.1, 1.8, PANEL, SMOOTH, "Cabinet")
+		if i == 1 then
+			m.PrimaryPart = body
+		end
+		trim(m, cf, x, 3.85, -0.91, 2.16, 6.7, 0.03, pale(PANEL, 0.25), SMOOTH, "Door")
+		-- (a dark dial in a steel rim, its needle lit: a white face is lost on the pale door)
+		rod(m, at(cf, x - 0.5, 5.9, -0.94), 0.66, 0.05, "z", INK, SMOOTH, "Meter")
+		rod(m, at(cf, x - 0.5, 5.9, -0.93), 0.84, 0.04, "z", STEEL, M.Metal, "MeterRim")
+		lit(
+			m,
+			at(cf, x - 0.5, 5.98, -0.97) * CFrame.Angles(0, 0, math.rad(i * 37 % 80 - 40)),
+			0.04,
+			0.3,
+			0.02,
+			AMBER,
+			"Needle"
+		)
+		lit(m, at(cf, x + 0.35, 6.1, -0.94), 0.14, 0.14, 0.02, if i % 3 == 0 then AMBER else GREEN, "Led")
+		lit(m, at(cf, x + 0.7, 6.1, -0.94), 0.14, 0.14, 0.02, if i % 4 == 0 then RED else GREEN, "Led")
+		trim(m, cf, x + 0.5, 5.6, -0.94, 0.7, 0.3, 0.03, INK, SMOOTH, "Tag")
+		trim(m, cf, x, 4.2, -0.95, 0.5, 1.0, 0.06, DARK, SMOOTH, "BreakerPlate")
+		trim(
+			m,
+			at(cf, x, 4.2, -1.02) * CFrame.Angles(math.rad(-30), 0, 0),
+			0,
+			0.2,
+			0,
+			0.16,
+			0.6,
+			0.1,
+			RED,
+			SMOOTH,
+			"Breaker"
+		)
+		for k = 0, 4 do
+			trim(m, cf, x, 1.2 + k * 0.22, -0.94, 1.6, 0.08, 0.03, DARK, SMOOTH, "Vent")
+		end
+		rod(m, at(cf, x + 0.95, 3.4, -0.95), 0.08, 0.7, "y", STEEL, M.Metal, "Pull")
+	end
+	return m
+end
+
+-- A run of three service pipes hung under a ceiling from world point `a` to `b` (level; keep a
+-- run to 16 studs): a red, a steel and a teal line with a flange each, on trapeze hangers whose
+-- rods go `drop` up to the ceiling. All of it detail.
+function LabLooks.pipeRun(parent: Instance, a: Vector3, b: Vector3, drop: number): Model
+	local m = piece("PipeRun", parent)
+	local len = (b - a).Magnitude
+	local f = CFrame.lookAt(a, b) -- (-Z along the run)
+	local shades = { RED, pale(STEEL, 0.2), TEAL }
+	for i, c in shades do
+		local x = (i - 2) * 0.7
+		local p = pipe(m, at(f, x, 0, 0).Position, at(f, x, 0, -len).Position, 0.44, c, M.Metal, "Pipe")
+		if i == 2 then
+			m.PrimaryPart = p
+		end
+		rod(m, at(f, x, 0, -len * (0.3 + i * 0.12)), 0.64, 0.14, "z", DARK, M.Metal, "Flange")
+	end
+	local n = math.max(2, math.floor(len / 5) + 1)
+	for k = 0, n - 1 do
+		local z = -0.6 - (len - 1.2) * k / (n - 1)
+		trim(m, f, 0, -0.3, z, 2.4, 0.1, 0.16, DARK, M.Metal, "Trapeze")
+		for _, s in { -1, 1 } do
+			rod(m, at(f, s * 1.12, drop / 2 - 0.3, z), 0.07, drop, "y", STEEL, M.Metal, "HangerRod")
+		end
+	end
+	return m
+end
+
+-- A cryogenic dewar, 2.4 across and 5.4 high: a wheeled ring base, the vacuum flask (a steel
+-- barrel with a domed shoulder), a neck with its plug, a frosted band, a gauge and a relief
+-- valve on the shoulder, a hose looped down one side, a handle hoop. The barrel collides.
+function LabLooks.dewar(parent: Instance, cf: CFrame): Model
+	local m = piece("Dewar", parent)
+	m.PrimaryPart = post(m, at(cf, 0, 2.45, 0), 2.2, 3.6, pale(STEEL, 0.25), M.Metal, "Dewar")
+	rod(m, at(cf, 0, 0.5, 0), 2.5, 0.16, "y", DARK, M.Metal, "BaseRing")
+	for i = 0, 4 do
+		local c = at(cf, 0, 0, 0) * CFrame.Angles(0, math.rad(i * 72), 0)
+		rod(m, at(c, 1.1, 0.34, 0), 0.1, 0.3, "y", STEEL, M.Metal, "CastorStem")
+		ball(m, at(c, 1.1, 0.16, 0), 0.32, INK, SMOOTH, "Castor")
+	end
+	egg(m, at(cf, 0, 4.25, 0), 2.2, 1.3, 2.2, pale(STEEL, 0.25), M.Metal, "Shoulder")
+	rod(m, at(cf, 0, 3.0, 0), 2.24, 0.5, "y", pale(CYAN, 0.75), SMOOTH, "FrostBand")
+	rod(m, at(cf, 0, 1.2, 0), 2.24, 0.12, "y", TEAL, SMOOTH, "Band")
+	rod(m, at(cf, 0, 5.0, 0), 0.8, 0.6, "y", STEEL, M.Metal, "Neck")
+	rod(m, at(cf, 0, 5.36, 0), 1.0, 0.14, "y", INK, SMOOTH, "Plug")
+	rod(m, at(cf, 0.7, 4.7, 0), 0.4, 0.06, "x", WHITE, SMOOTH, "Gauge")
+	rod(m, at(cf, 0.68, 4.7, 0), 0.46, 0.04, "x", INK, M.Metal, "GaugeRim")
+	rod(m, at(cf, -0.6, 4.9, 0.3), 0.16, 0.5, "y", COPPER, M.Metal, "ReliefValve")
+	pipe(m, at(cf, 0.3, 4.9, -0.5).Position, at(cf, 0.9, 4.3, -1.0).Position, 0.12, INK, M.Rubber, "Hose")
+	pipe(m, at(cf, 0.9, 4.3, -1.0).Position, at(cf, 0.8, 1.6, -1.16).Position, 0.12, INK, M.Rubber, "Hose")
+	for _, s in { -1, 1 } do
+		pipe(m, at(cf, s * 1.0, 4.0, 0).Position, at(cf, s * 0.9, 5.2, 0.9).Position, 0.1, STEEL, M.Metal, "Handle")
+	end
+	pipe(m, at(cf, -0.9, 5.2, 0.9).Position, at(cf, 0.9, 5.2, 0.9).Position, 0.1, STEEL, M.Metal, "Handle")
+	return m
+end
+
+-- The quarantine bay ----------------------------------------------------------------------------------------
+
+LabLooks.CELL_PLINTH = 3.0 -- the plinth's top in an isolation cell, over the floor
+
+-- An isolation cell, `w` across (x), `d` deep and 8.6 high, its glass front at -z and its back
+-- to a wall: steel corner posts on a kerb, a glazed front with a sliding door stood half open
+-- (the gap is the way in: 3 wide), glazed sides, a solid back panel with a filter unit and its
+-- lamps, a roof plenum with a lit strip, and inside a steel plinth with a specimen cradle
+-- (LabLooks.CELL_PLINTH: where the loot goes). The posts, the kerb's sides, the back, the
+-- plenum and the plinth collide; the glass is a detail (a hand and a look go through it).
+function LabLooks.isolationCell(parent: Instance, cf: CFrame, w: number, d: number): Model
+	local m = piece("IsolationCell", parent)
+	local h = 8.6
+	m.PrimaryPart = solid(m, cf, 0, h - 0.4, 0, w, 0.8, d, WHITE, SMOOTH, "Plenum")
+	solid(m, cf, 0, 4.0, d / 2 - 0.1, w, 7.6, 0.2, PANEL, SMOOTH, "Back")
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			solid(m, cf, sx * (w / 2 - 0.15), 4.0, sz * (d / 2 - 0.15), 0.3, 7.6, 0.3, STEEL, M.Metal, "Post")
+		end
+		solid(m, cf, sx * (w / 2 - 0.15), 0.1, 0, 0.3, 0.2, d - 0.6, DARK, M.Metal, "Kerb")
+		pane(m, at(cf, sx * (w / 2 - 0.15), 4.2, 0), 0.08, 7.6, d - 0.6, "SideGlass")
+		trim(m, cf, sx * (w / 2 - 0.15), 4.2, 0, 0.12, 0.14, d - 0.6, STEEL, M.Metal, "Transom")
+	end
+	-- (the front: a fixed light, the door slid across it, a head track, a hazard band)
+	local open = 3
+	local fixed = w - 0.6 - open
+	pane(m, at(cf, -w / 2 + 0.3 + fixed / 2, 4.2, -d / 2 + 0.15), fixed, 7.6, 0.08, "FrontGlass")
+	pane(m, at(cf, -w / 2 + 0.3 + fixed - 1.2, 4.1, -d / 2 + 0.02), open, 7.4, 0.08, "DoorGlass")
+	trim(m, cf, -w / 2 + 0.3 + fixed + 0.25, 4.1, -d / 2 + 0.02, 0.14, 7.4, 0.12, STEEL, M.Metal, "DoorStile")
+	rod(m, at(cf, -w / 2 + 0.3 + fixed + 0.1, 3.8, -d / 2 - 0.1), 0.1, 1.4, "y", DARK, SMOOTH, "Pull")
+	trim(m, cf, 0, 8.0, -d / 2 + 0.06, w - 0.6, 0.2, 0.24, STEEL, M.Metal, "HeadTrack")
+	trim(m, cf, -w / 2 + 0.3 + fixed / 2, 0.06, -d / 2 + 0.15, fixed, 0.12, 0.2, DARK, M.Metal, "Sill")
+	trim(m, cf, 0, 7.84, -d / 2 - 0.012, w, 0.3, 0.03, YELLOW, SMOOTH, "HazardBand")
+	lit(m, at(cf, 0, 8.16, -0.4), w - 1.6, 0.06, 0.4, Color3.fromRGB(214, 240, 255), "Led")
+	-- (the filter unit on the back, inside)
+	trim(m, cf, w / 2 - 1.5, 6.4, d / 2 - 0.4, 2.0, 1.4, 0.5, DARK, M.Metal, "FilterUnit")
+	for k = 0, 4 do
+		trim(m, cf, w / 2 - 1.5, 5.95 + k * 0.22, d / 2 - 0.66, 1.7, 0.08, 0.03, STEEL, M.Metal, "Louvre")
+	end
+	lit(m, at(cf, w / 2 - 0.7, 7.3, d / 2 - 0.22), 0.14, 0.14, 0.03, GREEN, "Led")
+	lit(m, at(cf, w / 2 - 1.0, 7.3, d / 2 - 0.22), 0.14, 0.14, 0.03, AMBER, "Led")
+	-- (the plinth and its cradle)
+	local top = LabLooks.CELL_PLINTH
+	local px, pz = w / 2 - 2.2, 0.4
+	solid(m, cf, px, top / 2 - 0.1, pz, 2.0, top - 0.2, 1.6, STEEL, M.Metal, "Plinth")
+	solid(m, cf, px, top - 0.1, pz, 2.4, 0.2, 2.0, DARK, M.Metal, "PlinthTop")
+	for _, s in { -1, 1 } do
+		trim(m, cf, px + s * 0.9, top + 0.2, pz, 0.12, 0.4, 1.2, STEEL, M.Metal, "Cradle")
+	end
+	lit(m, at(cf, px, top - 0.3, pz - 0.81), 1.4, 0.08, 0.02, CYAN, "Led")
+	return m
+end
+
+-- A decontamination shower, 3.4 across and 8.4 high, its back to a wall at +z: a yellow tube
+-- frame over a drain tray, a wide shower head on its arm, the pull handle on a rod, an eye-wash
+-- bowl with its two jets and paddle on one upright, and a supply pipe up the back with a valve.
+-- The tray collides; the rest is detail.
+function LabLooks.deconShower(parent: Instance, cf: CFrame): Model
+	local m = piece("DeconShower", parent)
+	m.PrimaryPart = solid(m, cf, 0, 0.1, -0.4, 3.4, 0.2, 3.0, STEEL, M.DiamondPlate, "Tray")
+	rod(m, at(cf, 0, 0.21, -0.4), 0.5, 0.02, "y", INK, M.Metal, "Drain")
+	for _, s in { -1, 1 } do
+		rod(m, at(cf, s * 1.5, 4.0, 0.9), 0.2, 8.0, "y", YELLOW, SMOOTH, "Upright")
+		rod(m, at(cf, s * 1.5, 0.26, 0.9), 0.5, 0.12, "y", DARK, M.Metal, "FootPlate")
+	end
+	rod(m, at(cf, 0, 8.0, 0.9), 0.2, 3.2, "x", YELLOW, SMOOTH, "TopBar")
+	rod(m, at(cf, 0, 4.2, 1.1), 0.24, 8.0, "y", pale(STEEL, 0.2), M.Metal, "Supply")
+	rod(m, at(cf, 0, 3.4, 1.1), 0.44, 0.3, "y", RED, SMOOTH, "Valve")
+	pipe(m, at(cf, 0, 8.0, 1.1).Position, at(cf, 0, 8.0, -0.4).Position, 0.2, pale(STEEL, 0.2), M.Metal, "Arm")
+	rod(m, at(cf, 0, 7.75, -0.4), 0.3, 0.5, "y", STEEL, M.Metal, "HeadStem")
+	rod(m, at(cf, 0, 7.45, -0.4), 1.5, 0.16, "y", YELLOW, SMOOTH, "ShowerHead")
+	rod(m, at(cf, 0, 7.36, -0.4), 1.3, 0.04, "y", STEEL, M.Metal, "Rose")
+	pipe(m, at(cf, 0.9, 7.9, 0.2).Position, at(cf, 0.9, 5.6, 0.2).Position, 0.06, STEEL, M.Metal, "PullRod")
+	pipe(m, at(cf, 0.6, 5.5, 0.2).Position, at(cf, 1.2, 5.5, 0.2).Position, 0.1, YELLOW, SMOOTH, "PullHandle")
+	pipe(m, at(cf, 0.6, 5.5, 0.2).Position, at(cf, 0.9, 5.9, 0.2).Position, 0.08, YELLOW, SMOOTH, "PullHandle")
+	pipe(m, at(cf, 1.2, 5.5, 0.2).Position, at(cf, 0.9, 5.9, 0.2).Position, 0.08, YELLOW, SMOOTH, "PullHandle")
+	-- (the eye-wash on the left upright)
+	pipe(m, at(cf, -1.5, 3.3, 0.9).Position, at(cf, -1.5, 3.3, 0.1).Position, 0.14, STEEL, M.Metal, "EyeArm")
+	egg(m, at(cf, -1.5, 3.3, -0.2), 1.1, 0.5, 1.1, STEEL, M.Metal, "EyeBowl")
+	for _, s in { -1, 1 } do
+		rod(m, at(cf, -1.5 + s * 0.22, 3.55, -0.2), 0.16, 0.2, "y", pale(TEAL, 0.3), SMOOTH, "EyeJet")
+	end
+	trim(m, cf, -1.5, 3.4, -0.84, 0.7, 0.4, 0.05, YELLOW, SMOOTH, "Paddle")
+	trim(m, cf, 1.5, 6.4, 0.78, 0.5, 0.5, 0.03, GREEN, SMOOTH, "SignPlate")
+	return m
+end
+
+-- The top floor ---------------------------------------------------------------------------------------------
+
+LabLooks.GLOVEBOX_TOP = 3.3 -- the deck of a glove box's pass-through, over the floor
+
+-- A glove box, 6 across, 2.8 deep and 7.2 high, its front -z: a steel stand with a kick, the
+-- sealed cabinet with a sloped glass front, two glove ports in it (a ring each, the glove
+-- hanging in), a lit strip inside over a few jars, a pass-through chamber on its right end
+-- with a round door (its deck, LabLooks.GLOVEBOX_TOP, is where the loot goes), a gauge and a
+-- lamp over that and a filter can on top. The stand, the cabinet and the chamber collide.
+function LabLooks.gloveBox(parent: Instance, cf: CFrame): Model
+	local m = piece("GloveBox", parent)
+	local top = LabLooks.GLOVEBOX_TOP
+	solid(m, cf, 0, 0.2, 0.1, 5.8, 0.4, 2.2, DARK, SMOOTH, "Kick")
+	m.PrimaryPart = solid(m, cf, 0, 1.75, 0, 6, 2.7, 2.8, WHITE, SMOOTH, "GloveBox")
+	solid(m, cf, 0, top - 0.1, 0, 6.1, 0.2, 2.9, STEEL, M.Metal, "Deck")
+	for i = 0, 2 do
+		trim(m, cf, -2 + i * 2, 1.72, -1.412, 1.86, 2.5, 0.03, PANEL, SMOOTH, "Door")
+		rod(m, at(cf, -1.3 + i * 2, 2.0, -1.46), 0.07, 0.5, "y", STEEL, M.Metal, "Pull")
+	end
+	-- (the cabinet over the left four studs)
+	local cx = -1.0
+	solid(m, cf, cx, 5.2, 0.7, 4.0, 3.8, 1.4, WHITE, SMOOTH, "Cabinet")
+	solid(m, cf, cx, 6.9, 0, 4.0, 0.4, 2.8, WHITE, SMOOTH, "CabinetTop")
+	for _, s in { -1, 1 } do
+		solid(m, cf, cx + s * 1.9, 5.0, -0.7, 0.2, 3.4, 1.4, WHITE, SMOOTH, "Cheek")
+	end
+	local front = at(cf, cx, 5.0, -1.0) * CFrame.Angles(math.rad(-14), 0, 0)
+	pane(m, front, 3.6, 3.4, 0.08, "Glass")
+	for _, s in { -1, 1 } do
+		trim(m, front, s * 1.8, 0, 0, 0.14, 3.4, 0.14, STEEL, M.Metal, "GlassStile")
+		rod(m, at(front, s * 0.9, -0.7, -0.05), 1.0, 0.14, "z", INK, SMOOTH, "PortRing")
+		rod(m, at(front, s * 0.9, -0.7, -0.03), 0.8, 0.1, "z", Color3.fromRGB(226, 220, 190), M.Rubber, "Cuff")
+		pipe(
+			m,
+			at(front, s * 0.9, -0.7, 0.05).Position,
+			at(cf, cx + s * 0.6, top + 0.5, 0.3).Position,
+			0.5,
+			Color3.fromRGB(226, 220, 190),
+			M.Rubber,
+			"Glove"
+		)
+	end
+	trim(m, front, 0, 1.7, 0, 3.74, 0.14, 0.14, STEEL, M.Metal, "GlassRail")
+	trim(m, front, 0, -1.7, 0, 3.74, 0.14, 0.14, STEEL, M.Metal, "GlassRail")
+	lit(m, at(cf, cx, 6.64, 0.2), 3.2, 0.06, 0.4, Color3.fromRGB(226, 240, 255), "Led")
+	local dice = Parts.own(cf)
+	for i = 0, 3 do
+		local jar = at(cf, cx - 1.3 + i * 0.86, top + 0.36, 0.8)
+		rod(m, jar, 0.4, 0.7, "y", GLASS, M.Glass, "Jar").Transparency = 0.5
+		rod(m, at(jar, 0, -0.12, 0), 0.32, 0.4, "y", LIQUIDS[dice:NextInteger(1, #LIQUIDS)], SMOOTH, "Sample")
+		rod(m, at(jar, 0, 0.4, 0), 0.44, 0.1, "y", INK, SMOOTH, "Lid")
+	end
+	-- (the pass-through on the right: a drum on its side, its door ajar)
+	local ax = 2.1
+	local drum = rod(m, at(cf, ax, top + 1.1, 0.3), 2.0, 1.7, "x", STEEL, M.Metal, "PassThrough")
+	drum.CanCollide = true
+	drum.CanQuery = true
+	rod(m, at(cf, ax - 0.9, top + 1.1, 0.3), 2.2, 0.14, "x", DARK, M.Metal, "DrumFlange")
+	local door = at(cf, ax + 0.95, top + 1.1, 0.3) * CFrame.Angles(0, math.rad(-24), 0)
+	rod(m, at(door, 0.1, 0, -0.4), 2.1, 0.16, "x", pale(STEEL, 0.2), M.Metal, "DrumDoor")
+	rod(m, at(door, 0.22, 0, -0.4), 0.9, 0.08, "x", GLASS, M.Glass, "DoorPort").Transparency = 0.4
+	rod(m, at(door, 0.3, 0, -1.2), 0.12, 0.5, "y", DARK, SMOOTH, "DoorGrip")
+	rod(m, at(cf, ax, top + 2.4, 0.3), 0.5, 0.06, "y", WHITE, SMOOTH, "Gauge")
+	rod(m, at(cf, ax, top + 2.3, 0.3), 0.1, 0.3, "y", STEEL, M.Metal, "GaugeStem")
+	lit(m, at(cf, ax - 0.5, top + 2.2, -0.4), 0.14, 0.14, 0.14, GREEN, "Led")
+	rod(m, at(cf, cx - 1.0, 7.5, 0.5), 1.1, 0.8, "y", STEEL, M.Metal, "FilterCan")
+	rod(m, at(cf, cx - 1.0, 7.94, 0.5), 1.2, 0.1, "y", DARK, M.Metal, "FilterBand")
+	return m
+end
+
+-- A bay of archive shelving, `w` across, 2.4 deep and 7.6 high, its open face -z: a carriage on
+-- a floor rail with a three-spoked hand wheel on its end, steel ends, five shelves of boxed
+-- files and binders (their backs in a few plain colours, no lettering), a label holder a
+-- shelf. The carriage, the ends and the top collide.
+function LabLooks.archive(parent: Instance, cf: CFrame, w: number): Model
+	local m = piece("ArchiveBay", parent)
+	local dice = Parts.own(cf)
+	m.PrimaryPart = solid(m, cf, 0, 0.3, 0, w, 0.6, 2.4, DARK, M.Metal, "Carriage")
+	trim(m, cf, 0, 0.03, 1.0, w + 1.2, 0.06, 0.2, STEEL, M.Metal, "FloorRail")
+	trim(m, cf, 0, 0.03, -1.0, w + 1.2, 0.06, 0.2, STEEL, M.Metal, "FloorRail")
+	for _, s in { -1, 1 } do
+		solid(m, cf, s * (w / 2 - 0.1), 4.1, 0, 0.2, 7.0, 2.4, PANEL, SMOOTH, "End")
+	end
+	solid(m, cf, 0, 7.5, 0, w, 0.2, 2.4, PANEL, SMOOTH, "Top")
+	solid(m, cf, 0, 4.1, 1.1, w - 0.4, 6.8, 0.2, pale(PANEL, 0.2), SMOOTH, "Back")
+	-- (the hand wheel on the right end)
+	local hub = at(cf, w / 2 + 0.12, 3.6, -0.3)
+	rod(m, hub, 0.5, 0.2, "x", STEEL, M.Metal, "WheelHub")
+	for i = 0, 2 do
+		local spoke = hub * CFrame.Angles(math.rad(i * 120 + 20), 0, 0)
+		rod(m, at(spoke, 0.06, 0.55, 0), 0.1, 1.1, "y", STEEL, M.Metal, "Spoke")
+		ball(m, at(spoke, 0.06, 1.1, 0), 0.26, INK, SMOOTH, "Knob")
+	end
+	trim(m, cf, w / 2 + 0.03, 5.6, 0, 0.03, 0.5, 0.9, WHITE, SMOOTH, "IndexCard")
+	local backs = {
+		Color3.fromRGB(70, 96, 130),
+		Color3.fromRGB(150, 60, 56),
+		Color3.fromRGB(196, 190, 170),
+		Color3.fromRGB(60, 110, 96),
+		Color3.fromRGB(60, 62, 68),
+	}
+	for k = 0, 4 do
+		local y = 0.7 + k * 1.36
+		trim(m, cf, 0, y, -0.1, w - 0.44, 0.08, 2.1, STEEL, M.Metal, "Shelf")
+		trim(m, cf, 0, y - 0.02, -1.17, w - 0.44, 0.16, 0.03, WHITE, SMOOTH, "LabelStrip")
+		local x = -w / 2 + 0.34
+		while x < w / 2 - 0.7 do
+			local bw = if dice:NextNumber() < 0.3 then dice:NextNumber(0.7, 1.0) else dice:NextNumber(0.2, 0.34)
+			local bh = dice:NextNumber(0.95, 1.2)
+			if dice:NextNumber() < 0.9 then
+				local c = backs[dice:NextInteger(1, #backs)]
+				trim(m, cf, x + bw / 2, y + 0.04 + bh / 2, -0.25, bw, bh, 1.5, c, SMOOTH, "File")
+				trim(m, cf, x + bw / 2, y + 0.04 + bh * 0.62, -1.01, bw * 0.6, bh * 0.2, 0.02, WHITE, SMOOTH, "Label")
+			end
+			x += bw + 0.04
+		end
+	end
+	return m
+end
+
+-- A wall of deposit lockers for the vault, `w` across, 1.2 deep and 8 high, its back at +z:
+-- a steel carcass, rows of small doors (each a plate with a lock barrel and a pull), a few of
+-- them larger at the foot, a number strip left blank, a kick. The carcass collides.
+function LabLooks.depositWall(parent: Instance, cf: CFrame, w: number): Model
+	local m = piece("DepositLockers", parent)
+	m.PrimaryPart = solid(m, cf, 0, 4.1, 0, w, 7.8, 1.2, Color3.fromRGB(96, 100, 106), M.Metal, "DepositLockers")
+	trim(m, cf, 0, 0.1, 0, w + 0.04, 0.2, 1.24, DARK, M.Metal, "Kick")
+	trim(m, cf, 0, 8.06, 0, w + 0.1, 0.12, 1.3, STEEL, M.Metal, "Cornice")
+	local cols = math.max(2, math.floor(w / 1.3))
+	local cw = (w - 0.3) / cols
+	for c = 1, cols do
+		local x = -w / 2 + 0.15 + (c - 0.5) * cw
+		local y = 0.4
+		for r = 1, 7 do
+			local rh = if r <= 2 then 1.6 else 0.86
+			local face = at(cf, x, y + rh / 2, -0.61)
+			trim(m, face, 0, 0, 0, cw - 0.1, rh - 0.1, 0.04, STEEL, M.Metal, "LockerDoor")
+			rod(m, at(face, cw * 0.26, 0, -0.04), 0.16, 0.06, "z", Color3.fromRGB(196, 170, 96), M.Metal, "Lock")
+			trim(m, face, -cw * 0.2, 0, -0.04, 0.3, 0.07, 0.05, DARK, M.Metal, "Pull")
+			y += rh
+		end
+	end
+	return m
+end
+
+-- The roof ----------------------------------------------------------------------------------------------------
+
+-- The skylight's frame over a hole `w` by `d` in the roof, `cf` the hole's middle on the roof's
+-- top: an upstand `kerb` high round it (it collides: you step over it), capped in steel, and
+-- the glazing bars that divide it in nx by nz lights (detail: nothing to stand on but the
+-- glass, which is the building's own panes). `kerb + 0.02` is where a pane's underside goes.
+function LabLooks.skylight(
+	parent: Instance,
+	cf: CFrame,
+	w: number,
+	d: number,
+	nx: number,
+	nz: number,
+	kerb: number
+): Model
+	local m = piece("Skylight", parent)
+	local t = 0.4
+	for _, s in { -1, 1 } do
+		local long = solid(m, cf, 0, kerb / 2, s * (d / 2 + t / 2), w + t * 2, kerb, t, PANEL, M.Metal, "Kerb")
+		if s < 0 then
+			m.PrimaryPart = long
+		end
+		solid(m, cf, s * (w / 2 + t / 2), kerb / 2, 0, t, kerb, d, PANEL, M.Metal, "Kerb")
+		trim(m, cf, 0, kerb + 0.14, s * (d / 2 + 0.12), w + 0.5, 0.28, 0.3, DARK, M.Metal, "Cap")
+		trim(m, cf, s * (w / 2 + 0.12), kerb + 0.14, 0, 0.3, 0.28, d + 0.5, DARK, M.Metal, "Cap")
+		trim(m, cf, 0, 0.06, s * (d / 2 + t + 0.15), w + t * 2 + 0.6, 0.12, 0.3, STEEL, M.Metal, "Flashing")
+		trim(m, cf, s * (w / 2 + t + 0.15), 0.06, 0, 0.3, 0.12, d + t * 2, STEEL, M.Metal, "Flashing")
+	end
+	for i = 1, nx - 1 do
+		local x = -w / 2 + w * i / nx
+		trim(m, cf, x, kerb + 0.16, 0, 0.26, 0.36, d, DARK, M.Metal, "GlazingBar")
+		trim(m, cf, x, kerb - 0.2, 0, 0.14, 0.4, d, STEEL, M.Metal, "Rafter")
+	end
+	for j = 1, nz - 1 do
+		local z = -d / 2 + d * j / nz
+		trim(m, cf, 0, kerb + 0.16, z, w, 0.36, 0.26, DARK, M.Metal, "GlazingBar")
+		trim(m, cf, 0, kerb - 0.2, z, w, 0.4, 0.14, STEEL, M.Metal, "Rafter")
+	end
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			rod(m, at(cf, sx * (w / 2 + 0.12), kerb + 0.3, sz * (d / 2 + 0.12)), 0.2, 0.08, "y", STEEL, M.Metal, "Bolt")
+		end
+	end
+	return m
+end
+
+-- The landing pad painted on the roof, `r` its ring's radius, `cf` its middle on the roof's
+-- top: a dark apron, a yellow ring, a plain cross in the middle (no letter), four chevrons
+-- pointing in, and a low amber lamp at each corner of the apron. Nothing here collides or
+-- stands more than a hand high: a helicopter's skids set down on the roof itself.
+function LabLooks.helipad(parent: Instance, cf: CFrame, r: number): Model
+	local m = piece("LandingPad", parent)
+	local apron = Color3.fromRGB(70, 74, 78)
+	m.PrimaryPart = trim(m, cf, 0, 0.02, 0, r * 2 + 2, 0.04, r * 2 + 2, apron, M.Concrete, "PadApron")
+	rod(m, at(cf, 0, 0.035, 0), r * 2, 0.05, "y", YELLOW, SMOOTH, "PadRing")
+	rod(m, at(cf, 0, 0.045, 0), r * 2 - 1.4, 0.05, "y", apron, M.Concrete, "PadField")
+	trim(m, cf, 0, 0.08, 0, r * 0.9, 0.02, 1.0, WHITE, SMOOTH, "PadCross")
+	trim(m, cf, 0, 0.08, 0, 1.0, 0.02, r * 0.9, WHITE, SMOOTH, "PadCross")
+	for i = 0, 3 do
+		local c = at(cf, 0, 0.08, 0) * CFrame.Angles(0, math.rad(i * 90 + 45), 0)
+		for _, s in { -1, 1 } do
+			trim(
+				m,
+				at(c, r * 0.62, 0, 0) * CFrame.Angles(0, math.rad(s * 40), 0),
+				0,
+				0,
+				s * 0.6,
+				0.4,
+				0.02,
+				1.6,
+				YELLOW,
+				SMOOTH,
+				"Chevron"
+			)
+		end
+	end
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			local p = at(cf, sx * r, 0, sz * r)
+			rod(m, at(p, 0, 0.12, 0), 0.6, 0.16, "y", DARK, M.Metal, "LampBase")
+			lit(m, at(p, 0, 0.26, 0), 0.34, 0.14, 0.34, AMBER, "Led")
+		end
+	end
+	return m
+end
+
+-- A fixed service ladder up a wall, from `cf` (its foot on the ground, the wall's face at local
+-- z = 0 and the ladder out at +z) `h` high: two flat rails 1.7 apart and `off` out from the wall,
+-- a rung every 1.2, a stand-off bracket to the wall every 5 or so, and from `cage` up a safety
+-- cage of hoops and five straps. In sections of 12 studs, a Model each (a blast takes a section).
+-- All of it detail: what's climbed is the building's own mark (client Career/Ladders).
+function LabLooks.ladder(parent: Instance, cf: CFrame, h: number, off: number, cage: number)
+	local y = 0
+	while y < h - 0.01 do
+		local len = math.min(12, h - y)
+		local m = piece("ServiceLadder", parent)
+		for i, s in { -1, 1 } do
+			local rail = trim(m, cf, s * 0.85, y + len / 2, off, 0.14, len, 0.4, STEEL, M.Metal, "LadderRail")
+			if i == 1 then
+				m.PrimaryPart = rail
+			end
+		end
+		local ry = math.ceil((y + 0.01) / 1.2) * 1.2
+		while ry < y + len do
+			if ry > 0.5 then
+				rod(m, at(cf, 0, ry, off), 0.14, 1.7, "x", pale(STEEL, 0.2), M.Metal, "Rung")
+			end
+			ry += 1.2
+		end
+		for _, by in { y + 1.2, y + len / 2, y + len - 1.2 } do
+			for _, s in { -1, 1 } do
+				trim(m, cf, s * 0.85, by, off / 2, 0.12, 0.3, off, DARK, M.Metal, "StandOff")
+				trim(m, cf, s * 0.85, by, 0.03, 0.4, 0.6, 0.06, DARK, M.Metal, "WallPlate")
+			end
+		end
+		-- (the cage: a hoop every 3 studs, bowed out from the rails, and its straps)
+		local from = math.max(y, cage)
+		if from < y + len then
+			local function arc(a: number, hy: number): Vector3
+				return at(cf, math.sin(a) * 1.2, hy, off + math.cos(a) * 2.5).Position
+			end
+			local hy = math.ceil(from / 3) * 3
+			while hy <= y + len do
+				for k = 0, 5 do
+					local a0, a1 = math.rad(-90 + k * 30), math.rad(-90 + (k + 1) * 30)
+					local seg = pipe(m, arc(a0, hy), arc(a1, hy), 0.12, YELLOW, SMOOTH, "CageHoop")
+					seg.Shape = Enum.PartType.Block
+				end
+				hy += 3
+			end
+			for k = 1, 5 do
+				local a = math.rad(-90 + k * 30)
+				local lo, hi = arc(a, from), arc(a, y + len)
+				local strap = pipe(m, lo, hi, 0.1, YELLOW, SMOOTH, "CageStrap")
+				strap.Shape = Enum.PartType.Block
+			end
+		end
+		y += len
+	end
+end
+
 return LabLooks

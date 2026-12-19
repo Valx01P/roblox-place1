@@ -937,6 +937,14 @@ local RULES: { [string]: { Rule } } = {
 			fill = 1,
 			stock = { PowerCell = 5, ResearchDrive = 5, SampleCase = 3, GoldBar = 3, CashStack = 3, ServerBlade = 2 },
 		},
+		-- (Neighborhood/Lab's TALL: the clean laboratory on the top floor, before "laboratory"
+		-- below catches it: what's in its glove boxes, and a little on its benches)
+		{ room = "clean", on = "glovebox", fill = 0.6, straight = true, stock = { SampleCase = 3, PowerCell = 1 } },
+		{
+			room = "clean",
+			fill = 0.15,
+			stock = { Laptop = 5, ResearchDrive = 5, Tablet = 3, SampleCase = 3, PowerCell = 2, Camera = 1 },
+		},
 		-- (the laboratory: what's on the benches, in the fume cupboards, in the specimen fridge)
 		{ room = "laboratory", on = "fridge", fill = 1, straight = true, stock = { SampleCase = 1 } },
 		{ room = "laboratory", on = "fume", fill = 0.9, straight = true, stock = { SampleCase = 3, PowerCell = 2 } },
@@ -984,6 +992,41 @@ local RULES: { [string]: { Rule } } = {
 			},
 		},
 		{ room = "booth", stock = { Phone = 3, Tablet = 2, PoliceRadio = 3, Wallet = 2 } },
+		-- (Neighborhood/Lab's TALL: the basement's other rooms, the old vault's room upstairs, the
+		-- top floor's offices and records. The basement's vault is "vault" above: the best of it
+		-- is deepest in. These are thin on purpose: three more floors of rooms, a little more to
+		-- take, and most of it behind the vault's door.)
+		{ room = "reactor", on = "table", fill = 0.5, stock = { PowerCell = 6, ResearchDrive = 2, Prototype = 1 } },
+		{ room = "reactor", fill = 0.3, stock = { PowerCell = 4, Toolbox = 3, Drill = 2, Tablet = 2 } },
+		{ room = "cold storage", on = "fridge", fill = 0.35, straight = true, stock = { SampleCase = 1 } },
+		{
+			room = "cold storage",
+			fill = 0.15,
+			stock = { SampleCase = 6, PowerCell = 2, ResearchDrive = 2, Toolbox = 1 },
+		},
+		{ room = "quarantine", on = "cell", fill = 0.5, straight = true, stock = { SampleCase = 3, Prototype = 1 } },
+		{ room = "quarantine", fill = 0.2, stock = { SampleCase = 4, Tablet = 3, Laptop = 2, ResearchDrive = 2 } },
+		{ room = "specimen store", on = "fridge", fill = 0.3, straight = true, stock = { SampleCase = 1 } },
+		{
+			room = "specimen store",
+			fill = 0.15,
+			stock = { SampleCase = 5, ResearchDrive = 2, Laptop = 2, Tablet = 2, Toolbox = 1 },
+		},
+		{
+			room = "records",
+			fill = 0.25,
+			stock = { ResearchDrive = 6, Laptop = 3, Tablet = 3, ServerBlade = 2, CashEnvelope = 1 },
+		},
+		{
+			room = "chief",
+			fill = 0.25,
+			stock = { Laptop = 5, ResearchDrive = 4, Tablet = 3, CashEnvelope = 2, Phone = 2, LuxWatch = 1 },
+		},
+		{
+			room = "research office",
+			fill = 0.2,
+			stock = { Laptop = 5, Tablet = 4, Phone = 4, Monitor = 2, Headphones = 2, ResearchDrive = 2, Wallet = 2 },
+		},
 		{
 			room = "",
 			stock = { Laptop = 5, Tablet = 4, Phone = 4, Monitor = 2, Headphones = 2, ResearchDrive = 2, Wallet = 2 },
