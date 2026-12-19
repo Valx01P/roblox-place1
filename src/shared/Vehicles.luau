@@ -16,6 +16,15 @@ end
 -- into a fence as into any wall, and into the big one at 40 mph the car goes up).
 local SOFT_WEAR = false
 
+-- A car breaks a bench as it breaks a sign (2026-12-18, the owner: "the car should break benches
+-- as well"). The park's benches are street furniture to Career/Ram, kind "Bench"
+-- (Neighborhood's bench builder tags them, Parts.breakable): met at Knock.Speed or more on a job
+-- the bench is knocked over and thrown ahead of the car in one piece, cars drive through it
+-- where it lies, it costs the car Knock.Bench.slow of its speed and no wear, it is heard as
+-- something light, and it stands again at 7 AM. Read as Vehicles.Wreck.Knock.Bench (nil when
+-- off) by Neighborhood and Career/Ram. false: a bench is scenery again, a wall to a car.
+local BENCHES_BREAK = true
+
 -- A car into something light is heard at half what it was (2026-12-14, the owner: "the car crash
 -- shound effect should be like cut by half when we hit like a pole or sign or mailbox or something
 -- light, obv if we go into a building than that's different and we'd probably want the full sound
@@ -355,6 +364,8 @@ Vehicles.Wreck = {
 		-- (A drum and a crate, loose as a bin is: Career/Ram's LOOSE_CLUTTER.)
 		Barrel = { slow = 0.08, hp = 0.5, perSpeed = 0.02 },
 		Crate = { slow = 0.1, hp = 1, perSpeed = 0.03 },
+		-- (A park bench: the switch at the top of this file, BENCHES_BREAK.)
+		Bench = if BENCHES_BREAK then { slow = 0.15, hp = 1, perSpeed = 0.03 } else nil,
 		-- A building: going Wall or more (6 mph, as the furniture) the part it met breaks (a bite out
 		-- of it, Career/Demolish) and the car's through, "like going through butter" (the lead,
 		-- 2026-12-13: in one side of a house and out the other). WallSlow of the speed is gone and

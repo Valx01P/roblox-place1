@@ -9,7 +9,8 @@
 -- whoever jumped out of it (FreeCar's driverOf).
 --   • Street furniture: a street lamp, a park lamp, a landmark's lamp post ("Lamp"), a yard's
 --     mailbox ("Mailbox"), a street sign, a crossing sign, a For Sale board ("Sign"), a trash can
---     ("Bin"). The town's builders put each in one Model tagged "CareerBreakProp", attr Prop its
+--     ("Bin"), a park bench ("Bench", 2026-12-18, the owner: "the car should break benches as
+--     well"; Shared.Vehicles' BENCHES_BREAK). The town's builders put each in one Model tagged "CareerBreakProp", attr Prop its
 --     kind (Neighborhood/Parts.breakable). Standing as built, on a job, met at Knock.Speed or
 --     more: it's knocked down. The whole prop is welded into one piece, let go and thrown ahead
 --     of the car and to the side it was on, toppling the way the car's going: debris on real
@@ -241,6 +242,7 @@ local FLING = {
 	Bin = { carry = 1.25, up = 13, upPer = 0.15, spin = 7 },
 	Barrel = { carry = 1.1, up = 9, upPer = 0.1, spin = 6 }, -- (a drum: it's bowled over and rolls)
 	Crate = { carry = 0.95, up = 7, upPer = 0.08, spin = 4 }, -- (heavier: shunted on, tumbling)
+	Bench = { carry = 1.0, up = 14, upPer = 0.12, spin = 5.5 }, -- (long and low: lifted enough to go over)
 }
 -- How it sounds, where it stood: { sound, volume, speed } each (sounds the game has).
 local CRUNCH: { [string]: { { any } } } = {
@@ -250,6 +252,7 @@ local CRUNCH: { [string]: { { any } } } = {
 	Bin = { { "Locker", 0.6, 1.25 } },
 	Barrel = { { "Locker", 0.7, 0.8 }, { "CareerClank", 0.5, 0.6 } },
 	Crate = { { "PropBump", 0.9, 0.75 }, { "CareerDoorBreak", 0.35, 1.5 } },
+	Bench = { { "CareerDoorBreak", 0.6, 1.1 }, { "PropBump", 0.7, 0.7 } },
 }
 -- A bin's plastic: density, friction, elasticity (and their weights). An empty wheelie bin: a
 -- yard's weighs about 3, a fifth of whoever walks into it (the template's own plastic made it
@@ -1799,7 +1802,10 @@ function Ram.debug(d: { [string]: any })
 		if not r then
 			return "no character"
 		end
-		local doBreak = string.lower(tostring(arg or "")) == "break"
+		-- (`night prop "break Bench"`: the nearest standing one of that kind.)
+		local word, only = string.match(tostring(arg or ""), "^(%S*)%s*(%S*)")
+		local doBreak = string.lower(word or "") == "break"
+		only = if doBreak and only ~= "" then string.lower(only :: string) else nil
 		local kinds: { [string]: { whole: number, down: number } } = {}
 		local near: Prop?, nearD = nil, math.huge
 		local total = 0
@@ -1821,7 +1827,7 @@ function Ram.debug(d: { [string]: any })
 			else
 				c.down += 1
 			end
-			if p and (isWhole or not doBreak) then
+			if p and (isWhole or not doBreak) and (only == nil or string.lower(kind) == only) then
 				local dist = (p.main.Position - r.Position).Magnitude
 				if dist < nearD then
 					near, nearD = p, dist

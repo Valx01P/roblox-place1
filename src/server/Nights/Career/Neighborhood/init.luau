@@ -1711,8 +1711,15 @@ local function fountain(parent: Instance, at: Vector3): BasePart
 end
 
 -- A park bench, `cf` on the ground with its front (-Z) the way you'd sit looking.
+-- (2026-12-18, Shared.Vehicles' BENCHES_BREAK: a car knocks it down as it does a sign, Career/Ram.)
 local function bench(parent: Instance, cf: CFrame, rng: Random)
-	if Parts.fit("ParkBench", parent, cf, Vector3.new(6, 3.4, 2.6)) then
+	local Vehicles = require(game:GetService("ReplicatedStorage").Shared.Vehicles)
+	local breaks = Vehicles.Wreck.Knock.Bench ~= nil
+	local fitted = Parts.fit("ParkBench", parent, cf, Vector3.new(6, 3.4, 2.6))
+	if fitted then
+		if breaks then
+			Parts.breakable(fitted, "Bench")
+		end
 		return
 	end
 	local m = Parts.model("ParkBench", parent)
@@ -1734,6 +1741,9 @@ local function bench(parent: Instance, cf: CFrame, rng: Random)
 	for _, x in { -2.6, 2.6 } do
 		part(m, Vector3.new(0.25, 1.5, 2.1), cf * CFrame.new(x, 0.75, 0.1), C.Iron, M.Metal, { Name = "Leg" })
 		part(m, Vector3.new(0.25, 1.6, 0.25), cf * CFrame.new(x, 2.25, 0.95), C.Iron, M.Metal, { Name = "Upright" })
+	end
+	if breaks then
+		Parts.breakable(m, "Bench")
 	end
 end
 
