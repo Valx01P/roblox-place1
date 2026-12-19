@@ -426,6 +426,8 @@ type Unit = {
 	tried: number?, -- (now() it last looked for a way round one)
 	lot: string?, -- ("in": it has the station's lot, turning round to back into its bay; "out": it pulled out of its bay. fleet.taken)
 	quick: { wait: number, drive: number }?, -- (Career/CopTiers' QUICK: seconds before its car moves, and on the road)
+	calledAt: number?, -- (now() its call was made: Cops.dispatch)
+	took: number?, -- (seconds from its call to its car pulling up, once it has: `career cops` says)
 }
 
 type Station = {
@@ -4190,6 +4192,9 @@ local function arrive(u: Unit)
 	Police.setCollide(car, true)
 	u.state = "Scene"
 	u.arrivedAt = now()
+	if u.calledAt and not u.took then
+		u.took = now() - u.calledAt -- (a call's car, the first time it pulls up: `career cops`)
+	end
 	u.searchUntil = now() + (if u.target then HUNT_TIME else SEARCH_TIME)
 	u.sirenUntil = now() + SIREN_SCENE -- (it keeps going a while once they've pulled up)
 	if u.eta then
@@ -5387,7 +5392,7 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 	local fromBay = station ~= nil and v.bay ~= nil
 	local r = if fromBay then RESPONSE_STATION else RESPONSE
 	-- (Career/CopTiers' QUICK, the owner 2026-12-15: once the police have been after someone tonight a
-	-- call's car is there in 5 to 15 seconds, by how far the scene is from the station. nil: as ever.)
+	-- call's car is there in 15 seconds (5 to 15 by the distance till 2026-12-18: QUICK.FLAT). nil: as ever.)
 	local quick = if Cops.Tiers.ON
 			and reason ~= "debug"
 			and reason ~= "swat"
@@ -5418,6 +5423,7 @@ function Cops.dispatch(house: any, why: string?, who: Player?): boolean
 			elseif quick then quick.wait
 			else rng:NextNumber(r[1], r[2])),
 		quick = quick,
+		calledAt = t,
 		car = nil,
 		root = nil,
 		legs = {},
@@ -5870,7 +5876,12 @@ function Cops.describe(): string
 				if u.house then tostring(u.house.id) else "spot",
 				if u.target then " (hunt)" else ""
 			)
-		table.insert(lines, string.format("%s %s [%s]", what, u.state, table.concat(os_, ", ")))
+		-- (A call's car: why it was called, and how long it had been called when it pulled up.)
+		local timing = if u.station or not u.calledAt
+			then ""
+			elseif u.took then string.format(" (%s, there %.1f s after its call)", tostring(u.why), u.took)
+			else string.format(" (%s, called %.1f s ago)", tostring(u.why), now() - u.calledAt)
+		table.insert(lines, string.format("%s %s%s [%s]", what, u.state, timing, table.concat(os_, ", ")))
 	end
 	return (if #lines > 0 then table.concat(lines, " · ") else "no units") .. " · " .. wantedText()
 end

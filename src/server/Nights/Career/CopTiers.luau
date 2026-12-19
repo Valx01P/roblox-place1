@@ -111,7 +111,7 @@
 -- you, so if you wanted to run, that's your entire time frame to do so", then "all response times
 -- of back up cops, should be based on how far you are to the police station, fastest being 15
 -- sec, slowest being 5 sec"). Read as: 5 seconds at the station's door, 15 at the far end of
--- town, and in between by the distance. Until an officer has been after someone tonight (anyone
+-- town, and in between by the distance (since 2026-12-18 it is 15 everywhere: QUICK.FLAT). Until an officer has been after someone tonight (anyone
 -- on the HUD's Wanted, or an officer dead) a call is answered as it always was (Cops' RESPONSE:
 -- a wait, then the drive at its own speed, about half a minute). From then on every car called,
 -- a 911's or a guard's or backup's, is at the scene NEAR to FAR seconds after the call: a share
@@ -377,6 +377,13 @@ CopTiers.QUICK = {
 	ON = true,
 	NEAR = 5,
 	FAR = 15,
+	-- 2026-12-18, the owner: "make it so police backup doesnt take 5 seconds, they take 15 secs".
+	-- Every car called once the police have been after someone tonight (a death's backup, the
+	-- two cars more, a call's car and its second) pulls up this many seconds after its call,
+	-- wherever in town it is: beside the station it was NEAR's 5. (A death's backup is still
+	-- called 4 seconds after the death, as it was: Cops' `died`.) nil: NEAR to FAR by the
+	-- distance, as it was.
+	FLAT = 15 :: number?,
 	WAIT = 0.2, -- the share of it before the car moves
 	RAMP = 1.2, -- seconds getting up to its speed, and coming down from it
 	CAP = 320, -- studs/s it never passes (Cops' DRIVE_SPEED is 40)
@@ -771,7 +778,7 @@ function CopTiers.quick(at: Vector3?, home: Vector3?, houses: any): { wait: numb
 			end
 		end
 	end
-	local total = Q.NEAR + (Q.FAR - Q.NEAR) * math.clamp(flat(at - home).Magnitude / far, 0, 1)
+	local total = Q.FLAT or (Q.NEAR + (Q.FAR - Q.NEAR) * math.clamp(flat(at - home).Magnitude / far, 0, 1))
 	return { wait = total * Q.WAIT, drive = total * (1 - Q.WAIT) }
 end
 
