@@ -1105,6 +1105,27 @@ function downGroup(): string?
 	return if PhysicsService:IsCollisionGroupRegistered(RAGDOLL_GROUP) then RAGDOLL_GROUP else nil
 end
 
+-- Someone on their feet (well, sat) that players walk through all the same: Career/ZipTies' tied
+-- (2026-12-18, the owner: "tied npcs should be walkable as well, as well as knocked out and dead
+-- ones"). On: their parts are in DOWN_GROUP (and that's what they get back when they come round
+-- from a knock); off: Default again. Nothing without BODIES_PASS.
+function Bystanders.pass(model: Model, on: boolean)
+	local b = list[model]
+	if not b or downGroup() ~= DOWN_GROUP then
+		return
+	end
+	local group = if on then DOWN_GROUP else "Default"
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") and p.Parent == model then
+			if p:GetAttribute("BystanderGroup") ~= nil then
+				p:SetAttribute("BystanderGroup", group) -- (limp now: what getUp hands back)
+			elseif on or p.CollisionGroup == DOWN_GROUP then
+				p.CollisionGroup = group
+			end
+		end
+	end
+end
+
 -- A player's body is in CREW_GROUP whenever it would be in Default: every part it has and gets,
 -- and again when something that borrowed a part (a limp fall, a seat in the helicopter) hands it
 -- back to Default.

@@ -37,6 +37,10 @@ local kit = Residents.kit
 local ZipTies = {}
 
 local TIE_TIME = 1.5
+-- Players walk through someone tied (2026-12-18, the owner: "tied npcs should be walkable as
+-- well"): Bystanders.pass, on at the tie and off when it gives. false: a tied person sat in a
+-- doorway is in the way, as before.
+local TIED_PASS = true
 local TIES_LAST = true -- (false: a tie holds for the rest of the heist, as it did)
 local LAST = 90 -- seconds a tie holds ("a minute and a half")
 local TIMER_TAG = "TieTimer" -- (client WakeTimers counts it down over them)
@@ -187,6 +191,9 @@ local function tie(e: Entry, by: Player?)
 	e.by = by
 	removePrompt(e)
 	e.model:SetAttribute("Tied", true)
+	if TIED_PASS then
+		Bystanders.pass(e.model, true)
+	end
 	if TIES_LAST then
 		e.untilT = os.clock() + LAST
 		mark(e.model, LAST)
@@ -217,6 +224,9 @@ local function free(e: Entry)
 	e.untilT = nil
 	model:SetAttribute("Tied", nil)
 	mark(model, nil)
+	if TIED_PASS then
+		Bystanders.pass(model, false)
+	end
 	for _, handName in { "LeftHand", "RightHand" } do
 		local hand = model:FindFirstChild(handName)
 		local b = hand and hand:FindFirstChild("ZipTie")
