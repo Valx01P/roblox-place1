@@ -162,15 +162,23 @@ local HOLSTER_TURN = CFrame.Angles(-math.pi / 2, 0, 0)
 -- A kind with no row: the pistol, the map's loops, health × 1.
 -- SITE_KIT = false: every guard as before it: the pistol, one a loop, TOUGH_HP.
 local SITE_KIT = true
-type SiteRow = { gun: string | { string }, count: number?, health: number, armor: string? }
+-- `aggro` (AGGRO_EYES; 2026-12-18, the owner: "once you've engaged the security for the new
+-- buildings, they should have way better vision to see you and shoot you at a distance, like
+-- once they are aggroed"): the studs a guard of that place sees someone his site is after, or
+-- whoever he's fighting, whatever the light and however they crouch (a true line and the way he
+-- faces still count, and a floor between still shortens it), and the least he'll fire across.
+-- Before they're after you they see as any guard (SIGHT). AGGRO_EYES = false: FIGHT_SIGHT and
+-- FIRE_RANGE for every guard, as it was.
+local AGGRO_EYES = true
+type SiteRow = { gun: string | { string }, count: number?, health: number, armor: string?, aggro: number? }
 local SITES: { [string]: SiteRow } = {
 	Rich = { gun = "Pistol", health = 1 }, -- 1–2 (the map's)
 	TechShop = { gun = "Pistol", count = 3, health = 1.5 }, -- (2 before)
 	Boutique = { gun = "Pistol", count = 3, health = 1.5 }, -- (2 before)
 	JewelryStore = { gun = "Rifle", count = 4, health = 2 }, -- (2 before) AK-47s
 	Mansion = { gun = "Rifle", count = 7, health = 3 }, -- (6 before) five on the grounds, two in the hall
-	Bank = { gun = "Rifle", count = 5, health = 3 },
-	Lab = { gun = { "LaserRifle", "Caster" }, count = 6, health = 6, armor = "Prism" },
+	Bank = { gun = "Rifle", count = 5, health = 3, aggro = 100 },
+	Lab = { gun = { "LaserRifle", "Caster" }, count = 6, health = 6, armor = "Prism", aggro = 120 },
 }
 -- How each gun fires. gap: seconds between pulls of the trigger. shot: what the clients draw and
 -- play it as (client Career/Cops' SHOT; nil: the pistol's, client Career/People).
@@ -1143,6 +1151,15 @@ end
 
 -- Seeing you ----------------------------------------------------------------------------------------
 
+-- AGGRO_EYES: how far he sees `p` now that his site's after them (or he's fighting them); nil: as any guard.
+local function keenOf(g: Guard, p: Player, hostile: boolean): number?
+	if not AGGRO_EYES or not (hostile or (g.state == "Fight" and g.target == p)) then
+		return nil
+	end
+	local row = rowOf(g.site.house)
+	return row and row.aggro
+end
+
 -- What he makes of `p`, if he can see them: "help" (his business and plain to see: kit.notice,
 -- as the property's guard; whoever the site's after, as far as he sees them), "what" (a glimpse:
 -- he goes to look) or nil (out of sight, or nobody's business: off the property, going by).
@@ -1152,7 +1169,11 @@ local function sees(g: Guard, p: Player, pr: BasePart, hostile: boolean): string
 	local off = at - eye
 	local d = off.Magnitude
 	local base = if g.state == "Fight" and g.target == p then FIGHT_SIGHT else SIGHT
-	if d > base * 1.5 then
+	local keen = keenOf(g, p, hostile) -- (AGGRO_EYES: his place's `aggro`, once they're after you)
+	if keen then
+		base = keen
+	end
+	if d > (if keen then base else base * 1.5) then
 		return nil -- (kit.sightRange's most: the rest is for someone who might be seen)
 	end
 	-- (A floor between them: not as far, only the way he faces, and only by a true line.)
@@ -1160,7 +1181,7 @@ local function sees(g: Guard, p: Player, pr: BasePart, hostile: boolean): string
 	if across then
 		base *= kit.FLOOR_SIGHT
 	end
-	local range = kit.sightRange(p, at, base)
+	local range = if keen then base else kit.sightRange(p, at, base)
 	if d > range then
 		return nil
 	end
@@ -1452,7 +1473,7 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 			elseif d < 7 then
 				kit.halt(g.walker)
 			end
-			if t >= g.nextShot and d <= (g.spec.reach or FIRE_RANGE) then
+			if t >= g.nextShot and d <= math.max(g.spec.reach or FIRE_RANGE, keenOf(g, target, true) or 0) then
 				trigger(g, target, t)
 			end
 			if SHOOT_ON_SIGHT and not CALL.On then

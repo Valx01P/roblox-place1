@@ -10000,3 +10000,12 @@ switch.
 - 2026-12-18: playable games of chance are not built: Roblox's Community Standards prohibit
   simulated gambling with in-experience currency. A casino (branch `casino`, never run) has
   its tables as scenery only.
+- 2026-12-18, the owner: "once you've engaged the security for the new buildings, they should
+  have way better vision to see you and shoot you at a distance, like once they are aggroed".
+  `AGGRO_EYES` (Career/Guards; `aggro` in a `SITES` row): a guard whose site is after someone,
+  or who's fighting them, sees them that many studs off whatever the light or a crouch (a true
+  line and the way he faces still count) and fires that far: the bank 100, the lab 120; every
+  other place as it was (34, and 90 to fire). In the lead's second window: the bank calm, its
+  guard 55 and 63 studs off "sees you as: nothing"; the bank after the tester, "Fight ... sees
+  you as: help" at 55 and 56 studs, rifles fired from 53 and 58; a tech shop's guard at 58 and
+  48 studs with his site after the tester still "nothing". Not tried: the lab's, 100 studs.
