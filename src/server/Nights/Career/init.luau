@@ -565,6 +565,15 @@ each("debug", d)
 d.props = function(player: Player, what: any, arg: any): any
 	return require(script.PropGallery).run(player, what, arg)
 end
+-- (`night career lab [stand | go <where> | clear]`: the research lab, Neighborhood/Lab, stood on
+-- open ground in the town that's there. Career/LabSite, loaded when asked for.)
+d.lab = function(player: Player, arg: any): any
+	return require(script.LabSite).run(
+		player,
+		arg,
+		{ root = ctx.root, out = out, mods = mods, phase = Session.phase() }
+	)
+end
 -- (`night career looks ["old <kind,kind,...>" | new]`: for this Studio session, the kinds
 -- Shared.CareerLooks keeps old (its OLD_PROPS), to see a look beside the build it replaced and to
 -- time the two in one playtest: `old` keeps these and no others, `new` none, no word says what's

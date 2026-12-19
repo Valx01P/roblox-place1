@@ -210,6 +210,58 @@ local KINDS: { any } = {
 		places = {},
 		parts = { p(2.0, 3.4, 0.2, 1.7, rgb(170, 190, 200), Enum.Material.Glass) },
 	},
+	-- The research lab's own (Neighborhood/Lab; their looks are Career/LootLooks/Lab): found
+	-- nowhere else, by the "Lab" rules only.
+	{
+		id = "ServerBlade",
+		name = "Server blade",
+		value = 170,
+		size = "M",
+		weight = 0,
+		rooms = {},
+		places = {},
+		parts = { p(1.5, 0.22, 2.0, 0.11, rgb(52, 56, 62), METAL), p(1.4, 0.16, 0.04, 0.11, rgb(80, 220, 130)) },
+	},
+	{
+		id = "ResearchDrive",
+		name = "Research drive",
+		value = 200,
+		size = "S",
+		weight = 0,
+		rooms = {},
+		places = {},
+		parts = { p(0.6, 0.2, 0.9, 0.1, rgb(190, 194, 198), METAL), p(0.3, 0.03, 0.06, 0.2, rgb(80, 210, 240)) },
+	},
+	{
+		id = "SampleCase",
+		name = "Sample case",
+		value = 180,
+		size = "M",
+		weight = 0,
+		rooms = {},
+		places = {},
+		parts = { p(1.3, 0.8, 0.6, 0.4, rgb(196, 200, 204), METAL), p(0.5, 0.1, 0.1, 0.85, rgb(40, 42, 48)) },
+	},
+	{
+		id = "PowerCell",
+		name = "Prototype power cell",
+		value = 340,
+		size = "M",
+		weight = 0,
+		rooms = {},
+		places = {},
+		parts = { p(0.7, 1.3, 0.7, 0.65, rgb(60, 64, 70), METAL), p(0.5, 0.7, 0.72, 0.65, rgb(90, 220, 255)) },
+	},
+	{
+		id = "Prototype",
+		name = "Experimental device",
+		value = 560,
+		size = "L",
+		weight = 0,
+		rooms = {},
+		places = {},
+		parts = { p(1.6, 0.9, 1.0, 0.45, rgb(206, 210, 214), METAL), p(0.6, 0.3, 0.6, 1.05, rgb(120, 226, 255)) },
+	},
 }
 
 -- What an old kind is worth instead. The till: with the money in it and nowhere else, it's the
@@ -855,6 +907,75 @@ local RULES: { [string]: { Rule } } = {
 			stock = { OldRadio = 4, Cooler = 2, LooseCash = 2, PocketWatch = 1, Wallet = 1 },
 		},
 	},
+	-- The research lab (Neighborhood/Lab): the richest place in town, room by room. Every spot of
+	-- it has a rule here; the last is the catch-all.
+	Lab = {
+		-- (the vault: the experimental devices on the bottom shelves, the rest of the best on the
+		-- racks and the steel tables)
+		{ room = "vault", on = "shelfrack/big", fill = 1, straight = true, stock = { Prototype = 3, CashBag = 1 } },
+		{
+			room = "vault",
+			on = "table",
+			fill = 1,
+			stock = { PowerCell = 5, Prototype = 2, ResearchDrive = 3, GoldBar = 2, Diamonds = 1 },
+		},
+		{
+			room = "vault",
+			fill = 1,
+			stock = { PowerCell = 5, ResearchDrive = 5, SampleCase = 3, GoldBar = 3, CashStack = 3, ServerBlade = 2 },
+		},
+		-- (the laboratory: what's on the benches, in the fume cupboards, in the specimen fridge)
+		{ room = "laboratory", on = "fridge", fill = 1, straight = true, stock = { SampleCase = 1 } },
+		{ room = "laboratory", on = "fume", fill = 0.9, straight = true, stock = { SampleCase = 3, PowerCell = 2 } },
+		{
+			room = "laboratory",
+			fill = 0.9,
+			stock = { Laptop = 5, ResearchDrive = 5, Tablet = 3, SampleCase = 3, PowerCell = 2, Camera = 1 },
+		},
+		-- (the test bay: what's being tested, on the rig; kit on the trolleys and the bench)
+		{ room = "test bay", on = "rig", fill = 1, straight = true, stock = { PowerCell = 3, Prototype = 2 } },
+		{
+			room = "test bay",
+			fill = 0.9,
+			stock = { Drone = 4, PowerCell = 3, ResearchDrive = 3, Laptop = 3, VRHeadset = 2, Drill = 1 },
+		},
+		{ room = "sample store", on = "fridge", fill = 1, straight = true, stock = { SampleCase = 1 } },
+		{
+			room = "sample store",
+			fill = 0.85,
+			stock = { SampleCase = 5, ResearchDrive = 3, PowerCell = 2, GraphicsCard = 3, Laptop = 2, Toolbox = 1 },
+		},
+		{
+			room = "server",
+			on = "table",
+			fill = 1,
+			stock = { ServerBlade = 6, GraphicsCard = 4, ResearchDrive = 2 },
+		},
+		{ room = "server", stock = { Laptop = 4, ResearchDrive = 3, Tablet = 2, Phone = 1 } },
+		{
+			room = "loading",
+			fill = 0.75,
+			stock = { ServerBlade = 4, GraphicsCard = 4, Drone = 3, GamingPC = 2, Monitor = 2, Toolbox = 2, Drill = 2 },
+		},
+		{
+			room = "director",
+			fill = 0.85,
+			stock = {
+				Laptop = 5,
+				ResearchDrive = 4,
+				Tablet = 3,
+				CashBox = 3,
+				CashEnvelope = 2,
+				Phone = 2,
+				LuxWatch = 1,
+			},
+		},
+		{ room = "booth", stock = { Phone = 3, Tablet = 2, PoliceRadio = 3, Wallet = 2 } },
+		{
+			room = "",
+			stock = { Laptop = 5, Tablet = 4, Phone = 4, Monitor = 2, Headphones = 2, ResearchDrive = 2, Wallet = 2 },
+		},
+	},
 }
 -- The kinds of place stocked from RULES whatever the switch says: every spot of theirs has a rule.
 Places.OWN = { Farm = true } :: { [string]: boolean }
@@ -877,6 +998,8 @@ local SAFES: { [string]: Stock } = {
 		CashStack = 3,
 		Cash = 2,
 	},
+	-- (the lab's: the director's and the vault's. Prototypes' cells, the drives, and money)
+	Lab = { PowerCell = 4, ResearchDrive = 4, GoldBar = 2, Diamonds = 1, CashStack = 3, Cash = 2 },
 }
 
 -- Reading it --------------------------------------------------------------------------------------
