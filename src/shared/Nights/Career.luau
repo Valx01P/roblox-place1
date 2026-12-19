@@ -1544,6 +1544,15 @@ local CHOPPER_GUNS = true
 -- fire, its knocks and clanks, its doors, the thud of a landing, its key and lock).
 -- `false`: as loud as it was on 2026-12-17.
 local HELI_HALF_AGAIN = true
+-- 2026-12-18, the owner: "if no one is flying it, it spins out of control and explodes like if
+-- the pilot jumped out middair". The pilot out of it (E, dead, downed, gone from the game) with
+-- the skids more than Lost.Above studs over whatever is under them: it spins up, falls and goes
+-- up on the first thing it meets (CHOPPER.Lost below; server Career/Chopper's step). Whoever is
+-- still aboard rides it down and is in the blast as anyone beside it is (or gets out on the way,
+-- E). Lower than that, and on the ground, it's as it was: it settles and sits. Someone who
+-- gets to the pilot's seat while it falls has it back.
+-- `false`: with nobody at the stick it comes straight down at Drift and lands softly, as it did.
+local HELI_PILOTLESS_CRASH = true
 local CHOPPER = {
 	On = HELI_STEAL,
 	Key = "Key_CareerHeli", -- (the item: Items below; player attr Inv_Key_CareerHeli, as any key)
@@ -1587,6 +1596,17 @@ local CHOPPER = {
 	-- (HELI_HALF_AGAIN) × the volume of the flown helicopter's other sounds: server Career/Chopper's
 	-- `sfx`, client Career/Chopper's pods.
 	Quiet = if HELI_HALF_AGAIN then 0.5 else 1,
+	-- (HELI_PILOTLESS_CRASH) In the air with nobody at the stick.
+	Lost = {
+		On = HELI_PILOTLESS_CRASH,
+		Above = 12, -- studs the skids are over what's under them, at the most, for it to settle by itself as it did
+		Spin = 6, -- rad/s it turns at, about a turn a second...
+		SpinUp = 1.6, -- ...seconds it takes to get there
+		Gravity = 26, -- studs/s² it falls at...
+		Fall = 60, -- ...studs/s at the most
+		Keep = 0.7, -- of its way along that it still has a second on
+		Wobble = 20, -- degrees its nose and its sides rock
+	},
 	SpinUp = 3, -- seconds from the pilot sitting down to rotors that lift
 	SpinDown = 4, -- seconds they take to stop, landed and nobody at the stick
 	Hover = 4, -- studs it holds itself off whatever's under it, flying (C / Ctrl takes it down)

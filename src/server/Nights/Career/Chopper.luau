@@ -151,6 +151,7 @@ local KEY_TAG = "CareerChopperKey" -- (the key where it lies: client Career/Chop
 local SKID = 4.75 -- studs from the body's middle down to the skids' underside
 local RIDER_GROUP = "FreeCarRider" -- (FreeCar's: a rider's body meets nothing)
 local INPUT_TIMEOUT = 2 -- seconds with no word from the pilot: nothing's held
+local LOST = H.Lost -- (Shared's HELI_PILOTLESS_CRASH: in the air with nobody at the stick)
 local FLARE = 12 -- studs over what's under it from where it sinks slower
 local BOARD_GRACE = 0.6 -- seconds a seat is given to take its rider before it's asked about them
 local LEFT = 14 -- studs from where it stood on the pad, flat or up: it's been flown off the roof
@@ -228,6 +229,10 @@ type Craft = {
 	landed: boolean,
 	perched: boolean, -- landed on something that isn't under its skids
 	slip: number, -- seconds it's spent slipping off what its rotor or tail came down on, nobody flying
+	lost: boolean, -- (Shared's HELI_PILOTLESS_CRASH) in the air with nobody at the stick: spinning down
+	lostAt: number,
+	lostDir: number, -- 1 or -1: the way it spins
+	lostTurned: number, -- radians it has turned since
 	pos: Vector3, -- the body's middle
 	yaw: number,
 	vel: Vector3, -- along the ground
@@ -278,6 +283,7 @@ local filterAt = 0
 local Flame: any = nil
 local GunMod: any = nil -- (server/Gun: its carTarget, and the pods' rounds go its way: cast, resolve)
 local gunRng = Random.new()
+local lostLog = "nobody's left one in the air yet" -- (career chopper lost: the last one left in the air)
 
 local solid = RaycastParams.new() -- parts and the ground, what's solid
 solid.FilterType = Enum.RaycastFilterType.Exclude
@@ -651,6 +657,10 @@ local function body(at: CFrame, kind: string): Craft
 		landed = true,
 		perched = false,
 		slip = 0,
+		lost = false,
+		lostAt = 0,
+		lostDir = 1,
+		lostTurned = 0,
 		pos = root.Position,
 		yaw = math.atan2(-look.X, -look.Z),
 		vel = Vector3.zero,
@@ -944,6 +954,29 @@ local function release(c: Craft, player: Player, how: string)
 		c.input.fire, c.input.aim, c.input.look = false, nil, nil
 		c.auto = nil
 		c.autoFire = nil
+		-- (Shared's HELI_PILOTLESS_CRASH.) The pilot's out of it in the air, higher than it can
+		-- settle from by itself: nobody's flying it, and it goes down spinning (step).
+		if LOST.On and c.state == "Whole" and c.awake and not c.landed and not c.lost then
+			local floorY = floorUnder(c, LOST.Above + 2)
+			local gap = if floorY then c.pos.Y - SKID - floorY else math.huge
+			if gap > LOST.Above then
+				c.lost = true
+				c.lostAt = os.clock()
+				c.lostDir = if math.random() < 0.5 then -1 else 1
+				c.lostTurned = 0
+				lostLog = string.format(
+					"%s left it %s over what was under it (%s), going %.0f studs/s",
+					player.Name,
+					if gap == math.huge then "high" else string.format("%.0f studs", gap),
+					how,
+					c.vel.Magnitude
+				)
+				local smoke = c.model:FindFirstChild("Smoke", true)
+				if smoke and smoke:IsA("ParticleEmitter") then
+					smoke.Enabled = true
+				end
+			end
+		end
 	end
 	if how == "exit" and seat then
 		sfx("CareerCarDoor", seat.Position, { Volume = 0.5, PlaybackSpeed = 1.15 })
@@ -1044,6 +1077,7 @@ local function explode(c: Craft, at: Vector3, by: Player?)
 	end
 	c.state = "Wreck"
 	c.rotor = 0
+	c.lost = false
 	local token = night
 	local m, root = c.model, c.root
 	local who = by or c.riders[1] or c.lastPilot
@@ -1428,6 +1462,20 @@ local function step(c: Craft, dt: number)
 	end
 	local powered = pilot ~= nil and c.rotor >= 1
 	local air = not c.landed
+	if c.lost and (pilot or not air) then
+		-- (Someone's got to the stick while it fell: theirs again. Its smoke goes by its health.)
+		c.lost = false
+		lostLog ..= string.format(
+			" · %s took the stick %.1f s on",
+			if pilot then pilot.Name else "nobody",
+			now - c.lostAt
+		)
+		local smoke = c.model:FindFirstChild("Smoke", true)
+		if smoke and smoke:IsA("ParticleEmitter") then
+			smoke.Enabled = c.hp <= (c.hpMax or H.Hp) * H.SmokeBelow
+		end
+	end
+	local lost = c.lost
 	if now - filterAt > 2 then
 		refilter()
 	end
@@ -1443,6 +1491,7 @@ local function step(c: Craft, dt: number)
 		end
 	end
 	-- Round.
+	local spinWas = c.spin
 	if H.LookFly then
 		-- (LookFly, Shared's CHOPPER: the owner, 2026-12-15, "i know how to go higher on the
 		-- airplane, but not lower, maybe make it like flying the helicopter backpack".) The nose
@@ -1456,6 +1505,12 @@ local function step(c: Craft, dt: number)
 		c.spin = approach(c.spin, to, H.Turn * 5 * dt)
 	else
 		c.spin = approach(c.spin, if powered and air then -t * H.Turn else 0, H.Turn * 5 * dt)
+	end
+	if lost then
+		-- (HELI_PILOTLESS_CRASH: nobody flying it. Round and round, faster: from the turn it had
+		-- before the lines above slowed it.)
+		c.spin = approach(spinWas, c.lostDir * LOST.Spin, LOST.Spin / LOST.SpinUp * dt)
+		c.lostTurned += math.abs(c.spin) * dt
 	end
 	c.yaw += c.spin * dt
 	-- Along: nose first or tail first, and the town's edges push back.
@@ -1515,7 +1570,12 @@ local function step(c: Craft, dt: number)
 		)
 		want += push * 1.5
 	end
-	c.vel = toward(c.vel, want, (if c.landed then 70 else H.Speed / H.Ramp) * dt)
+	if lost then
+		-- (It keeps most of the way it had, and loses it slowly.)
+		c.vel = c.vel * LOST.Keep ^ dt + want * dt
+	else
+		c.vel = toward(c.vel, want, (if c.landed then 70 else H.Speed / H.Ramp) * dt)
+	end
 	if lineY < 0 and math.abs(ahead) > 1 then
 		-- (LookFly) The look's share of down is no more of itself than its way along is: from a
 		-- hover it comes down the line that's looked along, not under it while it gathers way (it
@@ -1548,7 +1608,11 @@ local function step(c: Craft, dt: number)
 	if c.landed and rise < 0 then
 		rise = 0
 	end
-	c.vy = approach(c.vy, rise, 90 * dt)
+	if lost then
+		c.vy = math.max(c.vy - LOST.Gravity * dt, -LOST.Fall) -- (it falls)
+	else
+		c.vy = approach(c.vy, rise, 90 * dt)
+	end
 	-- What's in the way.
 	local v3 = Vector3.new(c.vel.X, c.vy, c.vel.Z)
 	local move = v3 * dt
@@ -1559,8 +1623,25 @@ local function step(c: Craft, dt: number)
 			local closing = -v3:Dot(n)
 			if closing > 0 then
 				local what = kindOf(hit.Instance)
-				if (what == "building" and closing >= H.Crash) or (what == "ground" and closing >= H.GroundCrash) then
+				if
+					lost
+					or (what == "building" and closing >= H.Crash)
+					or (what == "ground" and closing >= H.GroundCrash)
+				then
 					c.pos += move.Unit * math.max(0, hit.Distance - 0.1)
+					if lost then
+						lostLog ..= string.format(
+							" · went up on %s (%s) %.1f s and %.1f turns on, at %.0f, %.0f, %.0f, %d aboard",
+							what,
+							hit.Instance.Name,
+							now - c.lostAt,
+							c.lostTurned / (2 * math.pi),
+							hit.Position.X,
+							hit.Position.Y,
+							hit.Position.Z,
+							(if c.riders[1] then 1 else 0) + (if c.riders[2] then 1 else 0)
+						)
+					end
 					explode(c, hit.Position, nil)
 					return
 				end
@@ -1602,6 +1683,21 @@ local function step(c: Craft, dt: number)
 		c.vy = 0
 		c.perched = false
 		c.slip = 0
+		if lost then
+			-- (HELI_PILOTLESS_CRASH: it came down on its skids with nobody flying it.)
+			local at = c.pos - Vector3.new(0, SKID, 0)
+			lostLog ..= string.format(
+				" · went up on what was under its skids %.1f s and %.1f turns on, at %.0f, %.0f, %.0f, %d aboard",
+				now - c.lostAt,
+				c.lostTurned / (2 * math.pi),
+				at.X,
+				at.Y,
+				at.Z,
+				(if c.riders[1] then 1 else 0) + (if c.riders[2] then 1 else 0)
+			)
+			explode(c, at, nil)
+			return
+		end
 		if not c.landed then
 			c.landed = true
 			touchdown(c, c.vel.Magnitude)
@@ -1632,6 +1728,13 @@ local function step(c: Craft, dt: number)
 		-- banked into a slide.
 		nose += math.clamp(c.vy / H.Speed, -0.4, 0.4) * math.rad(15) * math.min(1, c.vel.Magnitude / 20)
 		bank -= (if powered and air then t else 0) * math.rad(8)
+	end
+	if lost then
+		-- (Nobody flying it: nose down and rocking as it turns.)
+		local since = now - c.lostAt
+		local rock = math.rad(LOST.Wobble) * math.min(1, since / LOST.SpinUp)
+		nose = rock * (0.6 + 0.4 * math.sin(since * 5.3))
+		bank = rock * math.sin(since * 3.7)
 	end
 	c.pitch += (nose - c.pitch) * k
 	c.roll += (bank - c.roll) * k
@@ -2413,6 +2516,27 @@ function Chopper.debug(d: { [string]: any })
 		elseif what == "boom" then
 			explode(c, c.root.Position, nil)
 			return "it goes up"
+		elseif what == "out" then
+			-- (As E in a seat: you're put out beside it, wherever it is.)
+			if not mine then
+				return "you're not in one (career chopper sit)"
+			end
+			release(c, player, "exit")
+			return "out of seat " .. mine.seat .. " · " .. describe(c, r)
+		elseif what == "lost" then
+			return string.format(
+				"HELI_PILOTLESS_CRASH %s (over %d studs) · this one %s · the last: %s",
+				tostring(LOST.On),
+				LOST.Above,
+				if c.lost
+					then string.format(
+						"is going down, %.1f s and %.1f turns on",
+						os.clock() - c.lostAt,
+						c.lostTurned / (2 * math.pi)
+					)
+					else "isn't",
+				lostLog
+			)
 		elseif what == "guns" or what == "fire" or what == "trigger" then
 			if #c.muzzles == 0 then
 				return "it has no guns (CHOPPER_GUNS is off, or it's the one that only stands there)"
@@ -2475,7 +2599,7 @@ function Chopper.debug(d: { [string]: any })
 					else ""
 			)
 		end
-		return "career chopper state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs[,pitch[,yaw]] | fly | hp <n> | boom | guns | fire <secs> [ahead | officer [kind] | head [kind] | car | heli | creature] | trigger <secs>"
+		return "career chopper state | roof | key | nokey | where | unlock | lock | sit <seat> | hold f,t,u,secs[,pitch[,yaw]] | fly | hp <n> | boom | out | lost | guns | fire <secs> [ahead | officer [kind] | head [kind] | car | heli | creature] | trigger <secs>"
 	end
 end
 
