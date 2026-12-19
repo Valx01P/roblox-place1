@@ -177,6 +177,17 @@ local POD = Vector3.new(4.3, -2.75, -1) -- a pod's middle, the body's frame (the
 local POD_DARK = Color3.fromRGB(40, 42, 46)
 local POD_STEEL = Color3.fromRGB(122, 126, 132)
 
+-- Where the one in base camp stands. 2026-12-18, the owner: "i dont like how the helicopter is
+-- parked at base camp, put it somewhere else there, different spot". It stood in the parking
+-- row, on the drive in from the gate between the sedan and the muscle car, its tail toward the
+-- sell crate: across the walk from the truck's ramp to the gate and to the crate. `true`: on
+-- the open asphalt before the warehouse's dock doors, in the yard's north-east, nose to the
+-- yard (west): nothing is parked, sold, bought or walked through there, and its rotor is clear
+-- of the lot's lamp posts, the sell crate and the depot's wall.
+-- `false`: in the parking row, as it was.
+local BASE_BY_THE_DOCK = true
+local BASE_DOCK = CFrame.lookAt(Vector3.new(4802, 2.4, 791), Vector3.new(4801, 2.4, 791))
+
 -- How many ride in it. The owner, 2026-12-15: "in the helicopter up to two players can ride at a
 -- time, in a car, up to 4 typically, on a moped, only two". So the pilot and one beside them; 4
 -- brings back the two cabin seats behind, as it was first built. (A car's four and a moped's two
@@ -2132,6 +2143,9 @@ end
 -- prompt, no tag, never in `crafts` (so it's never stepped, hurt, shot at or blown up, and
 -- nothing about it can hurt anyone); it stands there, anchored, till nobody at base has it.
 local function baseSpot(): CFrame
+	if BASE_BY_THE_DOCK then
+		return BASE_DOCK
+	end
 	local at, look = Vector3.new(4779, 2.4, 744), Vector3.new(0, 0, -1)
 	local ok, cars = pcall(function()
 		return require(script.Parent.Base).parkedCars()
