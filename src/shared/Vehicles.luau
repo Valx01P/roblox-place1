@@ -36,6 +36,19 @@ local BENCHES_BREAK = true
 -- it as loud as it was (the share is 1).
 local QUIET_LIGHT_CRASH = true
 
+-- A car's crash is heard at half (2026-12-18, the owner: "the sound effect for the crash should
+-- be 50% quieter"). The car's own two impact sounds, wherever they're played from (the client's
+-- Vehicles/FreeCar: "Crash", the hard hit, which is also the bang as a car goes up, and "Bump",
+-- its knock or scrape), for every FreeCar: the crew's car, a stolen one, a moped, a brawl's. It
+-- multiplies with QUIET_LIGHT_CRASH above, so a sign or a fence is heard at a quarter of what it
+-- was before either. What the thing hit sounds like (a prop's crunch, a wall splintering,
+-- glass) and a hard landing are as they were. And a car against a car is heard once a hit:
+-- pressed together they were a crash every frame, 10 clips on top of each other for each car in
+-- one ram (server Vehicles/FreeCar's resolvePairs, now once in its IMPACT_GAP a car, as every
+-- other crash was). Read as Vehicles.Wreck.CrashVol, a share of the volume. false: as loud and
+-- as often as it was (the share is 1).
+local CRASH_HALF = true
+
 -- A car that's gone into a building can always back out of it (2026-12-14, the owner: "if i crash
 -- into a building, ideally i want it so i can back up, i dont see why i would be stuck
 -- sometimes"). It was stuck three ways, all seen in Studio: what the hit brought down round it
@@ -326,6 +339,7 @@ Vehicles.Wreck = {
 	SoftWear = SOFT_WEAR, -- (the switch at the top of this file)
 	RunDown = RUN_DOWN, -- (the switch at the top of this file)
 	LightCrash = if QUIET_LIGHT_CRASH then 0.5 else 1, -- (the switch at the top of this file)
+	CrashVol = if CRASH_HALF then 0.5 else 1, -- (the switch at the top of this file)
 	-- (The three switches at the top of this file: ONLY_ATTACKS, BLAST_NEVER_KILLS and the brawl's.)
 	OnlyAttacks = ONLY_ATTACKS,
 	NoKill = BLAST_NEVER_KILLS,

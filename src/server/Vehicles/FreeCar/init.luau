@@ -2215,9 +2215,16 @@ local function resolvePairs()
 						explode(c, at, closing, if c == a then n else -n)
 						continue
 					end
-					fire("Crash", c, at, closing)
-					noise(c, N.Crash, driverOf(c), "Crash")
-					callback(c.opts.onCrash, c.api, closing)
+					-- (Shared.Vehicles' CRASH_HALF, Wreck.CrashVol under 1: heard once in IMPACT_GAP a car,
+					-- as every other crash is. Two cars pressed together were a crash a frame: seen in
+					-- Studio, one ram into a parked car played the clip 10 times for each of them.)
+					local nowT = os.clock()
+					if WR.CrashVol >= 1 or nowT - (c.impactT or 0) >= IMPACT_GAP then
+						c.impactT = nowT
+						fire("Crash", c, at, closing)
+						noise(c, N.Crash, driverOf(c), "Crash")
+						callback(c.opts.onCrash, c.api, closing)
+					end
 					-- A car's no wall: the one that was run into (the other brought its share of the
 					-- closing speed) goes up there and then if this is all it had left, or its engine
 					-- was dead already. The other's doing; and the blast is at the end of it that was
