@@ -2974,7 +2974,7 @@ function CopTiers.debug(d: { [string]: any })
 				break
 			end
 		end
-		local pulls = math.ceil(rounds / (gun.Pellets or 1))
+		local pulls = math.ceil(rounds / (gun.Pellets or gun.Shot or 1)) -- (the shotgun's Shot: pellets a shell, whole ones here)
 		local secs = (gun.SpinUp or 0) + (pulls - 1) * (gun.Cooldown or 0.2)
 		return string.format(
 			"%s %s (hp %g, %.0f studs off): %d %s of the %s%s%s · %.2f s of fire at its rate (every round a hit)",
@@ -2983,7 +2983,7 @@ function CopTiers.debug(d: { [string]: any })
 			was,
 			bestD,
 			rounds,
-			if (gun.Pellets or 1) > 1 then "pellets" else "rounds",
+			if (gun.Pellets or gun.Shot or 1) > 1 then "pellets" else "rounds",
 			gun.Id or tostring(id),
 			if head then ", to the head" else "",
 			if o.state == "Dead"

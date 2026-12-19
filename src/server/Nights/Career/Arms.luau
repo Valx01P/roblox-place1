@@ -475,6 +475,80 @@ function Arms.debug(d: { [string]: any })
 			molotovs
 		)
 	end
+	-- `career shotgun`: the pump shotgun's numbers (Shared's SHOTGUN_FOR_SALE), what you have of
+	-- it, and the last shell fired in this session: where each pellet went and what it was worth.
+	d.shotgun = function(player: Player)
+		local gun = Config.Guns.Shotgun
+		local G = Game and Game.Gun
+		if not gun then
+			return "no shotgun: SHOTGUN_FOR_SALE is off"
+		end
+		local f = gun.Falloff
+		local lines = {
+			string.format(
+				"$%d · %d pellets a shell, %g degrees · a pellet %g (head %g) to %d studs, x%g from %d, reach %d · "
+					.. "magazine %d, reload %g s, a shot every %g s (held %g) · a box %d for $%d, carries %d",
+				gun.Price,
+				gun.Shot,
+				gun.Spread,
+				gun.Damage,
+				gun.HeadDamage,
+				f.Near,
+				f.Least,
+				f.Far,
+				gun.Range,
+				gun.Mag,
+				gun.Reload,
+				gun.Cooldown,
+				gun.Hold,
+				gun.Box and gun.Box.Count or 0,
+				gun.Box and gun.Box.Price or 0,
+				gun.Cap or 0
+			),
+			string.format(
+				"yours: %s · in hand %s · magazine %s · shells %s · in the truck %s",
+				tostring(Game.Data.ownsGear(player, gun.Id)),
+				tostring(player:GetAttribute("Equipped") == gun.Id),
+				tostring(Config.magRounds(player, gun)),
+				tostring(player:GetAttribute(gun.AmmoAttr)),
+				tostring(Config.reserve(player, gun))
+			),
+		}
+		local last = G and G.lastShell
+		if last then
+			local sum = 0
+			for i, p in last.pellets do
+				if p.what ~= "Miss" and p.what ~= "World" and not p.after then
+					sum += p.damage
+				end
+				table.insert(
+					lines,
+					string.format(
+						"  %d: %s%s · worth %g (head %g)",
+						i,
+						if p.after then "a body already down" else p.what,
+						if p.studs then string.format(" at %.1f studs", p.studs) else "",
+						p.damage,
+						p.head
+					)
+				)
+			end
+			table.insert(
+				lines,
+				3,
+				string.format(
+					"last shell (%s, %.1f s ago): %d pellets, %g in all on what they struck",
+					last.by,
+					os.clock() - last.at,
+					#last.pellets,
+					sum
+				)
+			)
+		else
+			table.insert(lines, "no shell fired yet")
+		end
+		return table.concat(lines, "\n")
+	end
 	-- `career belt [n]`: the minigun's belt full (or n rounds).
 	d.belt = function(player: Player, n: any)
 		local gun = Config.Guns.Minigun

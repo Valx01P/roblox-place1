@@ -1232,10 +1232,69 @@ local ORBIT_ROW = {
 	OwnLight = true,
 }
 local ORBIT_ROWS: { any } = if ORBITAL_STRIKE then { ORBIT_ROW } else {}
+-- SHOTGUN_FOR_SALE (2026-12-18, the owner: "also you should be able to buy the shotgun as
+-- something as well, cheaper than the ak47 i'd imagine"; armed homeowners carry one since the
+-- same day, Career/HomeGuns). true: a pump shotgun is sold at the base computer between the
+-- pistol and the AK-47 (Shared.Economy: $15,000 on the owner's scale, $3,000 at the easy
+-- prices), kept for good as any gun is, on the hotbar after the AK-47. One of Config.Guns' rows
+-- (Config takes it in with GunRows, After its neighbour), fired by server/Gun and client/Gun:
+--   Shot      pellets a shell: one click takes one shell from the magazine and throws this many
+--             rounds, each up to Spread degrees off the aim and each a round to whatever it hits
+--   Falloff   a pellet's Damage, HeadDamage and StunHit are whole out to Near studs, fall evenly
+--             to Least of themselves at Far, and stay there to Range
+--   Pump      seconds after a shot that its action is worked (the slide back and home, a click
+--             and a clack): for show, the pace is the Cooldown's and the Hold's (one a second)
+-- Close up all eight pellets land (12 off an officer's plate, 24 to the helmet: an AK-47 round
+-- is 1 and a pistol's 2); at 60 studs the pattern is 9 studs across and a pellet that does land
+-- takes 0.3. An officer with no plate, a guard and a resident take a pellet as any round.
+-- `false`: no such gun: no row, no store line, no square, nothing in any kit or record.
+local SHOTGUN_FOR_SALE = true
+local SHOTGUN_ROW = {
+	Id = "Shotgun",
+	After = "Rifle", -- (where Config puts it among the guns: the store is by price whatever this says)
+	HoldAs = "Rifle",
+	Name = "SHOTGUN",
+	Title = "Pump shotgun",
+	Icon = "💥",
+	Description = "A pump shotgun with a walnut stock. Eight pellets a shell: up close nothing hits "
+		.. "harder, across a street it only stings. 6 shells in the tube, one shot a second. Loud.",
+	Hint = "Click: fire, then it pumps · strong up close, weak far off · R: reload · LOUD",
+	Price = 200, -- (on the pistol's 120 and the AK-47's 400: Shared.Economy lays its own over it)
+	Only = "Career",
+	Rounds = 6,
+	Mag = 6,
+	Reload = 2.6,
+	Shot = 8,
+	Spread = 4.5,
+	Falloff = { Near = 12, Far = 60, Least = 0.2 },
+	Pump = 0.28,
+	Cooldown = 0.9,
+	Hold = 1,
+	Range = 90,
+	Damage = 1.5,
+	HeadDamage = 3,
+	StunHit = 0.25, -- (a close blast is the pistol's two hits: it stuns the teacher)
+	Noise = 380,
+	Force = 46,
+	Lift = 24,
+	Length = 3.3,
+	Sound = "PistolShot", -- (the homeowner's report: the pistol's clip, pitched down)
+	SoundEnd = 1.6,
+	Pitch = 0.72,
+	Volume = 1,
+	Kick = 4.2,
+}
+local SHOTGUN_ROWS: { any } = if SHOTGUN_FOR_SALE then { SHOTGUN_ROW } else {}
 -- (Every gun row of this night's own, for Config: the arsenal's, then the controller.)
 local NIGHT_GUNS: { any } = table.clone(ARSENAL_GUNS)
 for _, row in ORBIT_ROWS do
 	table.insert(NIGHT_GUNS, row)
+end
+-- (...and every row Config takes in: those, and the shotgun's. Not one of NIGHT_GUNS: it sits by
+-- the AK-47, not after everything else on the hotbar.)
+local GUN_ROWS: { any } = table.clone(NIGHT_GUNS)
+for _, row in SHOTGUN_ROWS do
+	table.insert(GUN_ROWS, row)
 end
 
 -- A (phase 2): the gear sold at the base computer (server Career/Upgrades, client Career/Session).
@@ -2271,6 +2330,15 @@ local GUNS = {
 for _, row in NIGHT_GUNS do -- (ARSENAL: its guns are kit as any gun is; ORBITAL_STRIKE: the controller too)
 	table.insert(GUNS, { id = row.Id, name = row.Title })
 end
+for _, row in SHOTGUN_ROWS do -- (SHOTGUN_FOR_SALE: beside the AK-47)
+	local at = #GUNS
+	for i, g in GUNS do
+		if g.id == row.After then
+			at = i
+		end
+	end
+	table.insert(GUNS, at + 1, { id = row.Id, name = row.Title })
+end
 local GUN_BY_ID: { [string]: any } = {}
 for _, g in GUNS do
 	GUN_BY_ID[g.id] = g
@@ -3094,7 +3162,7 @@ return {
 	outAttr = outAttr,
 	Guns = GUNS,
 	-- (ARSENAL: its guns' rows, for Config to take in as its own, and its numbers for Career/Arsenal.)
-	GunRows = NIGHT_GUNS, -- (ORBITAL_STRIKE: and the controller's)
+	GunRows = GUN_ROWS, -- (ORBITAL_STRIKE: and the controller's; SHOTGUN_FOR_SALE: and the shotgun's)
 	Arsenal = if ARSENAL then { Guns = ARSENAL_GUNS, Grenade = ARSENAL_GRENADE, Dress = ARSENAL_DRESS } else nil,
 	-- (ARSENAL_SPLIT: what the arsenal's shots break into, for Career/ArsenalSplit; nil with it off.)
 	ArsenalSplits = if ARSENAL and ARSENAL_SPLIT then ARSENAL_SPLITS else nil,

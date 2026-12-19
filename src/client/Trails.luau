@@ -55,6 +55,7 @@ Trails.On = GUN_TRAILS
 Trails.Colors = {
 	Pistol = Color3.fromRGB(255, 190, 60), -- brass
 	Rifle = Color3.fromRGB(255, 110, 40), -- orange
+	Shotgun = Color3.fromRGB(255, 222, 130), -- straw (a line a pellet)
 	Minigun = Color3.fromRGB(255, 235, 60), -- yellow
 	Napalm = Color3.fromRGB(255, 120, 30),
 	FireStaff = Color3.fromRGB(255, 96, 40),

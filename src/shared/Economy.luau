@@ -232,6 +232,9 @@ Economy.OUT_AT_SEVEN_LOSES_BAG = true
 local GUNS: { [string]: number } = {
 	Pistol = 1200, -- 120
 	Rifle = 7500, -- 400 (the AK-47)
+	-- (2026-12-18, new: Career's SHOTGUN_FOR_SALE. Over the pistol and under what the audit
+	-- makes the AK-47, 1500; the owner's list below is what's charged.)
+	Shotgun = 1350,
 	Flamethrower = 9000, -- 350
 	NapalmLauncher = 30000, -- 500
 	FireStaff = 40000, -- 1200
@@ -369,6 +372,9 @@ end
 local OWNER: { [string]: { [string]: number } } = {
 	Guns = {
 		Pistol = 10000,
+		-- (2026-12-18, the lead's number on the owner's scale, not the owner's own: "cheaper than
+		-- the ak47 i'd imagine". Half way from the pistol to it: $3,000 at the easy prices.)
+		Shotgun = 15000,
 		Rifle = 25000, -- (the AK-47)
 		ElectricLance = 30000,
 		Flamethrower = 50000,
@@ -699,6 +705,9 @@ local AMMO: { [string]: any } = {
 		Description = "Full auto, 30 rounds a magazine, yours to keep. Everything hears it.",
 		Hint = "Hold click: full auto · R: reload · LOUD",
 	},
+	-- (Career's shotgun has a magazine of its own, 6 shells and 2.6 s to fill it: only its
+	-- reserve is laid on, 18 shells a box and 36 carried, in "Rounds_Shotgun".)
+	Shotgun = {},
 	Flamethrower = {
 		Mag = 100, -- (ten seconds of fire a tank: a tick is a round)
 		Reload = 2.5,

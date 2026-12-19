@@ -353,6 +353,7 @@ local function marks(part: BasePart, pivot: CFrame, gun, muzzle: Vector3)
 	local tip = pivot:PointToObjectSpace(muzzle)
 	local support = if gun.Id == "FireStaff"
 		then Vector3.new(0, -0.03, tip.Z * 0.34) -- (further up the shaft)
+		elseif gun.Pump then Vector3.new(0, tip.Y - 0.24, tip.Z * 0.54) -- (the shotgun: under its pump)
 		elseif gun.Id == "Rifle" or gun.Flame or gun.Id == "Minigun" then Vector3.new(
 			0,
 			tip.Y - 0.28,
@@ -524,6 +525,80 @@ local function primitiveRifle(character: Model, hand: BasePart, isR6: boolean, g
 	part("Stock", Vector3.new(0.13, 0.3, 0.78), CFrame.new(0, 0.14, 0.61), BLACK, POLYMER)
 	part("ButtPad", Vector3.new(0.14, 0.38, 0.06), CFrame.new(0, 0.12, 1.03), DARK, Enum.Material.Rubber)
 	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0.22, -2.19), DARK, METAL)
+	muzzle.Transparency = 1
+	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
+end
+
+-- A pump shotgun, about 3.3 long (Career's SHOTGUN_FOR_SALE: the homeowners' own, Career/Armed's
+-- "Shotgun", part for part, and a little more for a thing seen from behind its sights): a walnut
+-- stock with a comb and a rubber pad, a steel receiver with its ejection port, loading gate and
+-- bolt, a long barrel over the magazine tube, a walnut pump with its grooves on two action bars,
+-- a barrel band, sling swivels and a bead. The pump and its bars are named "Pump...": client/Gun
+-- slides those back and home after a shot.
+local WALNUT = Color3.fromRGB(96, 62, 38)
+local WALNUT_DARK = Color3.fromRGB(70, 44, 27)
+local BEAD = Color3.fromRGB(206, 210, 222)
+local function primitiveShotgun(character: Model, hand: BasePart, isR6: boolean, gun)
+	local frame = grip(isR6)
+	local _, part = Game.Items.prop(character, gun.Id, hand, frame)
+	local cyl = Enum.PartType.Cylinder
+	local wood = Enum.Material.Wood
+	local handle = part(
+		"Grip",
+		Vector3.new(0.13, 0.3, 0.34),
+		CFrame.new(0, -0.02, 0.1) * CFrame.Angles(math.rad(-24), 0, 0),
+		WALNUT,
+		wood
+	)
+	part(
+		"GripCap",
+		Vector3.new(0.132, 0.05, 0.2),
+		CFrame.new(0, -0.17, 0.2) * CFrame.Angles(math.rad(-24), 0, 0),
+		DARK,
+		METAL
+	)
+	part("Receiver", Vector3.new(0.16, 0.26, 0.74), CFrame.new(0, 0.2, -0.3), STEEL, METAL)
+	part("ReceiverTop", Vector3.new(0.1, 0.03, 0.7), CFrame.new(0, 0.34, -0.3), DARK, METAL)
+	part("Port", Vector3.new(0.165, 0.09, 0.3), CFrame.new(0.004, 0.24, -0.3), DARK, METAL)
+	part("Bolt", Vector3.new(0.02, 0.07, 0.16), CFrame.new(0.082, 0.24, -0.24), BEAD, METAL)
+	part("LoadingGate", Vector3.new(0.11, 0.02, 0.34), CFrame.new(0, 0.065, -0.42), DARK, METAL)
+	part("Safety", Vector3.new(0.17, 0.035, 0.035), CFrame.new(0, 0.12, -0.02), DARK, METAL)
+	part(
+		"Stock",
+		Vector3.new(0.13, 0.3, 0.72),
+		CFrame.new(0, 0.04, 0.6) * CFrame.Angles(math.rad(-7), 0, 0),
+		WALNUT,
+		wood
+	)
+	part(
+		"Comb",
+		Vector3.new(0.1, 0.06, 0.5),
+		CFrame.new(0, 0.2, 0.56) * CFrame.Angles(math.rad(-7), 0, 0),
+		WALNUT_DARK,
+		wood
+	)
+	part("ButtPlate", Vector3.new(0.135, 0.38, 0.03), CFrame.new(0, 0.0, 0.94), DARK, METAL)
+	part("ButtPad", Vector3.new(0.14, 0.4, 0.07), CFrame.new(0, 0.0, 0.98), BLACK, Enum.Material.Rubber)
+	part("Barrel", Vector3.new(1.62, 0.085, 0.085), CFrame.new(0, 0.27, -1.48) * ALONG, DARK, METAL, cyl)
+	part("Rib", Vector3.new(0.03, 0.018, 1.56), CFrame.new(0, 0.318, -1.46), STEEL, METAL)
+	part("Bore", Vector3.new(0.02, 0.06, 0.06), CFrame.new(0, 0.27, -2.285) * ALONG, BLACK, METAL, cyl)
+	part("Magazine", Vector3.new(1.3, 0.09, 0.09), CFrame.new(0, 0.16, -1.32) * ALONG, STEEL, METAL, cyl)
+	part("MagazineCap", Vector3.new(0.06, 0.11, 0.11), CFrame.new(0, 0.16, -2.0) * ALONG, DARK, METAL, cyl)
+	part("Pump", Vector3.new(0.19, 0.17, 0.62), CFrame.new(0, 0.15, -1.2), WALNUT, wood)
+	for i = 0, 4 do -- (the pump's grooves)
+		part("PumpGroove", Vector3.new(0.195, 0.1, 0.03), CFrame.new(0, 0.15, -0.96 - i * 0.12), WALNUT_DARK, wood)
+	end
+	for _, x in { -0.07, 0.07 } do -- (the action bars, from the pump back into the receiver)
+		part("PumpBar", Vector3.new(0.015, 0.03, 0.5), CFrame.new(x, 0.16, -0.72), DARK, METAL)
+	end
+	part("BarrelBand", Vector3.new(0.11, 0.24, 0.05), CFrame.new(0, 0.215, -1.95), STEEL, METAL)
+	part("SwivelFront", Vector3.new(0.03, 0.06, 0.05), CFrame.new(0, 0.09, -1.95), DARK, METAL)
+	part("SwivelBack", Vector3.new(0.03, 0.06, 0.05), CFrame.new(0, -0.14, 0.72), DARK, METAL)
+	part("Bead", Vector3.new(0.03, 0.05, 0.03), CFrame.new(0, 0.335, -2.24), BEAD, METAL)
+	part("Guard", Vector3.new(0.035, 0.03, 0.24), CFrame.new(0, 0.03, -0.16), DARK, METAL)
+	part("GuardFront", Vector3.new(0.035, 0.08, 0.03), CFrame.new(0, 0.06, -0.28), DARK, METAL)
+	part("Trigger", Vector3.new(0.03, 0.09, 0.035), CFrame.new(0, 0.07, -0.12), DARK, METAL)
+	local muzzle = part("Muzzle", Vector3.new(0.06, 0.06, 0.06), CFrame.new(0, 0.27, -2.29), DARK, METAL)
 	muzzle.Transparency = 1
 	marks(handle, hand.CFrame * frame, gun, muzzle.Position)
 end
@@ -852,9 +927,13 @@ local function addLamp(character: Model, gun)
 	local pivot = aim.WorldCFrame -- the gun's own frame: barrel down -Z, up +Y
 	local muzzle = muzzleOf(m)
 	local tip = if muzzle then pivot:PointToObjectSpace(muzzle) else Vector3.new(0, 0.3, -gun.Length * 0.75)
-	local rifle = gun.Id == "Rifle" or gun.Id == "Minigun"
+	local rifle = gun.Id == "Rifle" or gun.Id == "Minigun" or gun.Id == "Shotgun"
 	local long, wide = if rifle then 0.36 else 0.26, if rifle then 0.13 else 0.1
 	local at = Vector3.new(0, tip.Y - (if rifle then 0.17 else 0.15), if rifle then tip.Z * 0.66 else tip.Z + 0.2)
+	if gun.Pump then
+		-- (The shotgun: clamped under its magazine tube, ahead of the pump and clear of its slide.)
+		at = Vector3.new(0, tip.Y - 0.235, tip.Z * 0.742)
+	end
 	local parts: { BasePart } = {}
 	local function piece(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, cyl: boolean)
 		local p = Instance.new("Part")
@@ -967,6 +1046,7 @@ end
 
 local PRIMITIVES = {
 	Rifle = primitiveRifle,
+	Shotgun = primitiveShotgun,
 	Flamethrower = primitiveFlamethrower,
 	NapalmLauncher = primitiveNapalmLauncher,
 	Minigun = primitiveMinigun,
@@ -1483,6 +1563,38 @@ end
 -- the row, and scatter as the minigun's.)
 Gun.spread = spread
 
+-- The shotgun's pellets (Config.Guns .Shot, Career's SHOTGUN_FOR_SALE): `gun`'s row as one of
+-- them lands `d` studs out. Whole to its Falloff.Near, falling evenly to Falloff.Least of its
+-- Damage, HeadDamage and StunHit at Falloff.Far, in tenths (one row a step, made once).
+local faded: { [any]: { [number]: any } } = {}
+local function fade(gun: any, d: number): any
+	local f = gun.Falloff
+	if typeof(f) ~= "table" then
+		return gun
+	end
+	local k = math.clamp((d - f.Near) / math.max(f.Far - f.Near, 1), 0, 1)
+	local share = math.floor((1 - (1 - f.Least) * k) * 10 + 0.5) / 10
+	if share >= 1 then
+		return gun
+	end
+	local rows = faded[gun]
+	if not rows then
+		rows = {}
+		faded[gun] = rows
+	end
+	local row = rows[share]
+	if not row then
+		row = table.clone(gun)
+		row.Damage = gun.Damage * share
+		row.HeadDamage = gun.HeadDamage * share
+		row.StunHit = gun.StunHit * share
+		rows[share] = row
+	end
+	return row
+end
+-- (Studio, `night career shotgun`: the last shell's account, a line a pellet.)
+Gun.lastShell = nil :: { [string]: any }?
+
 -- (Career/Arsenal: a charge called off gives `n` rounds back to the gun's cell and magazine.)
 function Gun.refund(player: Player, gun, n: number)
 	if Config.endless(player, gun) then
@@ -1709,13 +1821,57 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 		end
 		return
 	end
-	if gun.Pellets or gun.SpinUp then
+	if gun.Pellets or gun.SpinUp or gun.Shot then
 		-- A burst gun: every round of the tick on its own line, one event for all of them.
+		-- (The shotgun, .Shot: one shell was taken, and it's that many pellets. Each lands as a
+		-- round of its row as it is that far out, `fade`, named for whoever asks which gun it
+		-- was: an officer's plate, Career/CopTiers, would read the whole row in their hands.)
 		local hits = {}
-		for _ = 1, n do
+		local shell: { any }? = if gun.Shot and STUDIO then {} else nil
+		-- (Whoever a pellet of this shell has struck: one it kills is no longer a person to the
+		-- pellets behind it, and they'd each leave a bullet hole on the body as on a wall.)
+		local struck: { [Instance]: boolean } = {}
+		for _ = 1, if gun.Shot then gun.Shot else n do
 			local dir = spread(look, gun.Spread or 0)
 			local hit = cast(player, from, dir * gun.Range)
-			local what, victimName = resolve(player, gun, hit, dir, from, inRound, true)
+			local row = if gun.Shot and hit then fade(gun, (hit.position - from).Magnitude) else gun
+			local what: string, victimName: string? = "Miss", nil
+			local onBody = false
+			if gun.Shot and hit and hit.kind == "World" then
+				for model in struck do
+					if hit.part:IsDescendantOf(model) then
+						onBody = true
+						break
+					end
+				end
+			end
+			if onBody then
+				what = "Body"
+			elseif gun.Shot then
+				if hit and (hit.kind == "Bystander" or hit.kind == "Minion") and typeof(hit.who) == "Instance" then
+					struck[hit.who] = true
+				end
+				local was = Gun.mounted
+				Gun.mounted = row
+				local ok, a, b = pcall(resolve, player, row, hit, dir, from, inRound, true)
+				Gun.mounted = was
+				if ok then
+					what, victimName = a, b
+				else
+					warn("[Gun] a pellet of the " .. id .. " failed:", a)
+				end
+			else
+				what, victimName = resolve(player, gun, hit, dir, from, inRound, true)
+			end
+			if shell then
+				table.insert(shell, {
+					what = what,
+					studs = if hit then (hit.position - from).Magnitude else nil,
+					damage = row.Damage,
+					head = row.HeadDamage,
+					after = onBody, -- (on a body an earlier pellet of the shell put down: nothing)
+				})
+			end
 			table.insert(hits, {
 				to = if hit then hit.position else from + dir * gun.Range,
 				what = what,
@@ -1723,6 +1879,9 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 				victim = victimName,
 				part = if hit and what == "World" then hit.part else nil, -- (client/Gun: a hole in it)
 			})
+		end
+		if shell then
+			Gun.lastShell = { by = player.Name, at = os.clock(), pellets = shell }
 		end
 		Net.Event:FireAllClients("GunBurst", player, id, from, hits)
 		if inRound and t >= (nextNoise[player] or 0) then
@@ -2272,10 +2431,15 @@ local function publishModels()
 	end
 	for _, gun in Config.Gear do
 		local tpl = template(gun.Id)
-		if not tpl or Config.IconImages[gun.Id] or folder:FindFirstChild(gun.Id) then
+		-- (The shotgun, .Pump: no store model and no picture, so the one built of parts above is
+		-- its picture at the computer and on the hotbar, where its name alone would stand.)
+		if not (tpl or gun.Pump) or Config.IconImages[gun.Id] or folder:FindFirstChild(gun.Id) then
 			continue
 		end
-		local m = tpl:Clone()
+		local m = if tpl then tpl:Clone() else (Gun.replica(gun.Id))
+		if not m then
+			continue
+		end
 		strip(m)
 		m.Name = gun.Id
 		for _, d in m:GetDescendants() do

@@ -1776,7 +1776,16 @@ for _, night in Config.Nights do
 	for _, gun in data.GunRows or {} do
 		if typeof(gun) == "table" and typeof(gun.Id) == "string" and not Config.Guns[gun.Id] then
 			Config.Guns[gun.Id] = gun
-			table.insert(Config.Gear, gun)
+			-- (A row's After: the gun it stands behind among the guns and on the hotbar, Career's
+			-- shotgun behind the AK-47. None, or no such gun: after everything else, as ever.)
+			local behind = if typeof(gun.After) == "string" then Config.Guns[gun.After] else nil
+			local gearAt = if behind then table.find(Config.Gear, behind) else nil
+			local orderAt = if behind then table.find(Config.ItemOrder, behind.Id) else nil
+			if gearAt then
+				table.insert(Config.Gear, gearAt + 1, gun)
+			else
+				table.insert(Config.Gear, gun)
+			end
 			Config.Items[gun.Id] = {
 				Icon = gun.Icon,
 				Name = gun.Name,
@@ -1789,7 +1798,11 @@ for _, night in Config.Nights do
 				Kit = (data.KitItems or {})[gun.Id],
 			}
 			if not table.find(Config.ItemOrder, gun.Id) then
-				table.insert(Config.ItemOrder, gun.Id)
+				if orderAt then
+					table.insert(Config.ItemOrder, orderAt + 1, gun.Id)
+				else
+					table.insert(Config.ItemOrder, gun.Id)
+				end
 			end
 		end
 	end

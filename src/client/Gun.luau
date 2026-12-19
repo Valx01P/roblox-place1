@@ -210,7 +210,7 @@ end
 
 -- The rifle-sized ones: a bigger flash.
 local function bigGun(id: string): boolean
-	return id == "Rifle" or id == "Minigun"
+	return id == "Rifle" or id == "Minigun" or id == "Shotgun"
 end
 
 -- The shot's clip holds several: play its first only (a PlaybackRegion), and make sure it goes
@@ -656,6 +656,53 @@ local function shove(id: string, c: Model, h: Humanoid, look: Vector3)
 	end
 end
 
+-- The shotgun's action worked after a shot (Config.Guns .Pump seconds after it; Career's
+-- SHOTGUN_FOR_SALE): the pump and its bars (server/Gun's "Pump..." parts of the held gun) slide
+-- back and home, with a click and a clack: yours in your ears, anyone else's from their gun.
+-- Only for show, and only here: the welds are moved on this client and put back where they were.
+local PUMP_TRAVEL = 0.2 -- studs
+local PUMP_TIME = 0.11 -- seconds each way
+local pumpHome: { [Weld]: CFrame } = setmetatable({}, { __mode = "k" }) :: any
+local function pump(p: Player, gun, at: Vector3?)
+	local wait = gun.Pump
+	if typeof(wait) ~= "number" then
+		return
+	end
+	local function click(pitch: number, volume: number)
+		if at then
+			deps.Audio.playAt("GunDry", at, { Volume = volume * 0.6, PlaybackSpeed = pitch, RollOffMaxDistance = 50 })
+		else
+			deps.Audio.play("GunDry", { Volume = volume, PlaybackSpeed = pitch })
+		end
+	end
+	task.delay(wait, function()
+		local c = p.Character
+		local held = c and c:FindFirstChild("Held" .. gun.Id)
+		local welds: { Weld } = {}
+		for _, d in if held then held:GetChildren() else {} do
+			local w = if d:IsA("BasePart") and string.sub(d.Name, 1, 4) == "Pump"
+				then d:FindFirstChild("HeldGrip")
+				else nil
+			if w and w:IsA("Weld") then
+				pumpHome[w] = pumpHome[w] or w.C0
+				table.insert(welds, w)
+			end
+		end
+		local info = TweenInfo.new(PUMP_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		click(1.5, 0.5)
+		for _, w in welds do
+			TweenService:Create(w, info, { C0 = pumpHome[w] * CFrame.new(0, 0, PUMP_TRAVEL) }):Play()
+		end
+		task.wait(PUMP_TIME + 0.03)
+		click(1.25, 0.6)
+		for _, w in welds do
+			if w.Parent then
+				TweenService:Create(w, info, { C0 = pumpHome[w] }):Play()
+			end
+		end
+	end)
+end
+
 -- Out of rounds: a dry click (not every tick of a held trigger), and the offer of a box; a belt
 -- gun's is full again next job, so there's nothing to buy. `quiet`: no offer (anything but a
 -- fresh click: E is the buy confirm's "yes", and a held trigger shouldn't open a panel).
@@ -882,6 +929,7 @@ function Gun.fire(id: string, quiet: boolean?)
 	flash(muzzleOf(player, id) or (cam.CFrame.Position + look * 1.5), look, bigGun(id))
 	kick(gun)
 	shove(id, c, h, look)
+	pump(player, gun, nil)
 end
 
 -- (shooter, gun id, from, to?, what, normal?, victimName?, part?) from server/Gun. `what`: "Dry",
@@ -987,6 +1035,7 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 			local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
 			whir(shooter, gun, root, nil)
 		end
+		pump(shooter, gun, start)
 	end
 	local streaks = not mine or Trails.On or deps.Avatar.isShoulderView()
 	if mine and streaks then
@@ -999,8 +1048,9 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 		if typeof(h) ~= "table" or typeof(h.to) ~= "Vector3" then
 			continue
 		end
-		if streaks and Trails.On and not lined then
-			-- (client/Trails' GUN_TRAILS: one line a tick, short-lived: it fires 25 times a second.)
+		if streaks and Trails.On and (not lined or gun.Shot) then
+			-- (client/Trails' GUN_TRAILS: one line a tick, short-lived: it fires 25 times a second.
+			-- The shotgun, .Shot: a line a pellet, one shell a second.)
 			lined = true
 			line(id, start, h.to, BURST_LINE)
 		elseif streaks and (not mine or deps.Avatar.isShoulderView()) then
