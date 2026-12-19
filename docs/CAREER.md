@@ -9915,3 +9915,29 @@ switch.
     at 30; a jeweller's guard took 10 pistol rounds, 14 shotgun pellets, 10 AK rounds to the
     head. The radio and the bursts are the agent's runs. Fire and blasts still take half a
     guard's health a time, a lab guard's too.
+- 2026-12-18, the owner: "there should be like some bank in town that you can break into, but
+  doing so instantly triggers alarms and so you have to be quick, since police will come",
+  "maybe you can add the clothing, tech, and jewelery store all in town at the same time
+  instead of them spawning in only one of them", "police response will be much heavier for a
+  store robbery than a regular house, and the heaviest for a bank heist, ensure that the bank
+  is destroyable like other buildings".
+  - `Layout.ALL_SHOPS`: the seed's own shop keeps its site (plot "Shop"); the other two stand
+    on roadside sites of their own (plots "Shop2", "Shop3", `EXTRA_SITES`), each built by its
+    own module with all it had. House lots are dealt again round the new plots, so a seed's
+    houses aren't where they were. About 5,000 parts and 50 lights more a town, the build 3.5 s
+    to 4.4 s (the agent's two seeds).
+  - `Layout.BANK`, Neighborhood/Bank (kind "Bank", tier 4, about 2,040 parts): a stone front
+    with a portico, a hall with a teller line behind glass, an office, a counting room and a
+    vault behind a round steel door (the blowtorch, 15 s) with three safes. Its alarm
+    (`ShopAlarm.BANK_AT_ONCE`) rings the moment anyone's inside or a door is forced, and can't
+    be cut or blasted. Worth about 1.85 of the jeweller's (the agent's audit: $33,925 lying).
+  - `Cops.Weight`: a shop's call starts at tier 2 (two SWAT trucks), the bank's at tier 3 with
+    four trucks; a house's as ever (two cruisers); the gas station and the mansion as a house.
+  - The lead's window: `bank` "tier 4, 2038 parts ... vault 28 ... safes 3 ... alarm Set";
+    the four alarms listed; stood in the hall, 3 s on "Bank: Ringing 37 s left of 40 (someone
+    inside) [no delay, can't be cut]" and `weight` "out now: Bank: tier 3 SUV ×4"; the guards'
+    list had 5 at the bank with rifles at 30 health, 4 at the jeweller's, 3 at the boutique, 7
+    at the mansion. The vault cut and the blasts are the agent's runs. Not tried: a full
+    cave-in, each switch off, a town with no free site.
+  - To add another roadside building: a row in Layout's `EXTRAS` (and `SIZES`), a row in
+    Landmarks' `ORDER`; Cops.luau is at Luau's 200 locals (its new state hangs on the table).
