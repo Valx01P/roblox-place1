@@ -1607,19 +1607,19 @@ function Kit.camera(b: B, at: Vector3, look: Vector3, wall: Vector3?): BasePart
 		local n = b.frame:VectorToWorldSpace(wall.Unit)
 		local back = cf * Vector3.new(0, 0.2, 0.7)
 		local onWall = back - n * 1.0
-		Parts.beam(b.security, back, onWall, 0.25, 0.25, Color3.fromRGB(170, 170, 166), M.Metal, {
-			Name = "Bracket",
-			CanCollide = false,
-			CanQuery = false,
-			CastShadow = false,
-		})
-		deco(
-			b.security,
-			Vector3.new(0.7, 0.7, 0.12),
-			CFrame.lookAt(onWall, onWall + n),
-			Color3.fromRGB(170, 170, 166),
-			M.Metal
-		)
+		local steel = Color3.fromRGB(170, 170, 166)
+		-- (OutLooks' "camerabracket": a round arm on a screwed plate and collar, a brace, a ring,
+		-- a neck on into the camera's body and its lead, in a Model of their own. Kept old: a
+		-- square stick on a plate.)
+		if not OutLooks.cameraArm(b.security, onWall, back, steel, false, cf * Vector3.new(0, 0.12, 0.15)) then
+			Parts.beam(b.security, back, onWall, 0.25, 0.25, steel, M.Metal, {
+				Name = "Bracket",
+				CanCollide = false,
+				CanQuery = false,
+				CastShadow = false,
+			})
+			deco(b.security, Vector3.new(0.7, 0.7, 0.12), CFrame.lookAt(onWall, onWall + n), steel, M.Metal)
+		end
 	end
 	table.insert(b.house.cameras, head)
 	return head

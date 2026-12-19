@@ -1852,7 +1852,12 @@ local function camera(ctx: Ctx, wall: Vector3, at: Vector3, dir: Vector3)
 	local head =
 		part(m, Vector3.new(0.8, 0.8, 1.7), look, Color3.fromRGB(214, 214, 208), M.SmoothPlastic, { Name = "Head" })
 	m.PrimaryPart = head
-	Parts.beam(m, frame * wall, pos + Vector3.new(0, 0.35, 0), 0.25, 0.25, C.Steel, M.Metal, { Name = "Bracket" })
+	-- (OutLooks' "camerabracket": a round arm off a block across the corner, a collar, a brace, a
+	-- ring and the camera's lead, into the camera's own Model. Kept old: a square stick.)
+	local top = pos + Vector3.new(0, 0.35, 0)
+	if not OutLooks.cameraArm(m, frame * wall, top, C.Steel, true) then
+		Parts.beam(m, frame * wall, top, 0.25, 0.25, C.Steel, M.Metal, { Name = "Bracket" })
+	end
 	if Parts.fit("SecurityCamera", m, look * CFrame.new(0, -0.45, 0), Vector3.new(0.9, 0.9, 1.8)) then
 		head.Transparency = 1
 	else

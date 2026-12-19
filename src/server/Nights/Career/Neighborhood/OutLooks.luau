@@ -2045,4 +2045,73 @@ function OutLooks.stringLights(parent: Instance, a: Vector3, b: Vector3, foot: V
 	return m
 end
 
+-- A security camera's bracket (Neighborhood/Houses, LandmarkKit) -------------------------------------------------
+
+-- "camerabracket": what holds a security camera off its wall, from `wall` (on the wall's face,
+-- or on a house's corner) out to `head` (inside the camera's body, where the old stick ended).
+-- A round arm in the old stick's place, named Bracket as it was and stopping what it stopped (a
+-- house's stopped a body and took rays, a landmark's did neither). Where it leaves the wall, a
+-- plate with a screw in each corner under a round collar (`corner`: a block set across a
+-- house's corner instead, its back in the two walls); a brace up under the arm; a ring where
+-- the head turns on it; the camera's lead, slack under the arm and into a gland by the collar.
+-- `into`: a point in the camera's own body, for a neck from the arm's end to it on a knuckle (a
+-- landmark's stick ended behind the store's camera, which is smaller than the box it turns in,
+-- and held nothing).
+-- A landmark's pieces lay loose in its folder and get a Model of their own; a house's camera
+-- has one, and they go into it (`corner`), so the camera still comes off its wall in one piece.
+-- Kept old: a square stick, and on a landmark a square plate.
+function OutLooks.cameraArm(
+	parent: Instance,
+	wall: Vector3,
+	head: Vector3,
+	color: Color3,
+	corner: boolean,
+	into: Vector3?
+): boolean
+	if not Looks.prop("camerabracket") then
+		return false
+	end
+	local m: Instance = if corner then parent else piece("CameraArm", parent)
+	local len = (head - wall).Magnitude
+	local f = CFrame.lookAt(wall, head) -- (-Z out along the arm, +Y up)
+	local shade = dark(color, 0.22)
+	local arm = pipe(m, wall, head, 0.18, color, M.Metal, "Bracket")
+	arm.CanTouch = true
+	if corner then
+		arm.CanCollide = true
+		arm.CanQuery = true
+		arm.CastShadow = true
+		trim(m, f, 0, 0, 0.085, 0.5, 0.56, 0.35, shade, M.Metal, "CornerBlock")
+	else
+		(m :: Model).PrimaryPart = arm
+		trim(m, f, 0, 0, -0.035, 0.62, 0.62, 0.07, shade, M.Metal, "WallPlate")
+		for _, x in { -0.22, 0.22 } do
+			for _, y in { -0.22, 0.22 } do
+				trim(m, f, x, y, -0.08, 0.08, 0.08, 0.03, pale(color, 0.3), M.Metal, "Screw")
+			end
+		end
+	end
+	rod(m, at(f, 0, 0, -0.15), 0.36, 0.16, "z", color, M.Metal, "Collar")
+	pipe(m, f * Vector3.new(0, -0.24, -0.09), f * Vector3.new(0, -0.03, -len * 0.62), 0.09, color, M.Metal, "Brace")
+	rod(m, at(f, 0, 0, -(len - 0.28)), 0.28, 0.1, "z", shade, M.Metal, "Ring")
+	if into then
+		ball(m, CFrame.new(head), 0.26, shade, M.Metal, "Knuckle")
+		pipe(m, head, into, 0.14, color, M.Metal, "Neck")
+	end
+	-- the lead (square, as a thin run is: round it would be 96 triangles a length)
+	local run = {
+		f * Vector3.new(0.12, -0.05, -(len - 0.2)),
+		f * Vector3.new(0.2, -0.24, -len * 0.5),
+		f * Vector3.new(0.2, -0.1, -0.12),
+	}
+	for i = 1, 2 do
+		local a, b = run[i], run[i + 1]
+		deco(m, Vector3.new(0.05, 0.05, (b - a).Magnitude + 0.03), CFrame.lookAt((a + b) / 2, b), INK, M.Rubber, {
+			Name = "Lead",
+		})
+	end
+	trim(m, f, 0.2, -0.1, -0.11, 0.12, 0.12, 0.08, INK, SMOOTH, "Gland")
+	return true
+end
+
 return OutLooks

@@ -167,7 +167,10 @@ end
 --       plate, gearbox and spindle; kept old, a bare ball on a stick under a drum);
 --       the apartments' lobby's: "lobbybench" (planks on two leg frames; kept old, a block),
 --       "mailboxwall" (a bank of twenty boxes with doors, locks and slots; kept old, a block
---       with three lines) and the stairs' "roundhandrail"
+--       with three lines) and the stairs' "roundhandrail";
+--       a security camera's "camerabracket" (OutLooks', on a house's corner and a landmark's
+--       wall: a round arm off a screwed plate and collar, a brace under it, a ring where the
+--       head turns, the camera's lead; kept old, a square stick, and on a landmark a plate)
 --     or one of the last plain pieces out of doors (Neighborhood/OutLooks and GreenLooks,
 --     2026-12-18, each kept old what its builder lays):
 --       a house's side wall: "housemeter" (the electric meter's socket, glass and dial, its
