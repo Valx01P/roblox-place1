@@ -51,6 +51,11 @@ local LEAVE_OUT: { [string]: boolean } = {}
 -- its rim to the side and within the row's Flat studs above or below it. `false`: face on to its
 -- way as it was first made, cutting anyone within its rim any way round.
 local DISC_FLAT = true
+-- 2026-12-18, the owner: "for brawl mode, make it so that gun that takes 15 seconds to recharge
+-- for another blast, instead takes just 5". The plasma cluster bomb is the brawl's one weapon
+-- with a 15 second wait: after a bomb leaves, the next charge can begin 5 seconds later.
+-- `false`: 15 seconds, as it was.
+local PLASMA_WAIT_5 = true
 
 -- Where they live (as the first five's do):
 --   • Rows below, as Config.Guns' rows. Shared.Config adds each to Config.Guns, Config.Items and
@@ -705,7 +710,7 @@ local ROWS: { any } = {
 		-- charge: three charges of four were lost with the button never let go.)
 		Lose = 0.5, -- seconds without the button and the charge is lost
 		Silence = 1.5, -- CHARGE_BY_BUTTON: seconds with no click at all before a charge nobody let go of is lost
-		Wait = 15, -- seconds after one leaves before the next charge can begin
+		Wait = if PLASMA_WAIT_5 then 5 else 15, -- seconds after one leaves before the next charge can begin
 		Out = 420, -- studs: where it hovers with nobody near its aim
 		Near = 150, -- studs: a rival this near its aim and it flies on to beside them
 		Fly = 700, -- studs/s on its way there, taken end to end...
