@@ -4,12 +4,19 @@
 -- pistol or shotgun and can deal serious damage to the player without one shotting them, if they
 -- get enough time to shoot them, though ideally players should be able to have enough time to
 -- attack".
---   Which houses   About one in four of the town's own homes, by the house's own dice (its lot's
---                  seed, so a town's seed gives the same armed houses every time): SHARE by the
---                  kind of place (a rich home likelier, a run-down one a little less). Never the
---                  party house, the apartments, the mansion (it has its guards) or a shop.
---                  A rich home's is a pistol more often, anyone else's a shotgun about as often
---                  as a pistol (SHOTGUN).
+--   Which houses   Luck, new every night (NIGHT_DICE; 2026-12-18, the owner: "whether an npc has
+--                  a gun or not should just be random, maybe some nights you'll get lucky and
+--                  not encounter many ... or you'll get bad rng and lots though, and if you get
+--                  even worse rng those guns will be a shotgun"). Each town built rolls its own
+--                  two shares (HomeGuns.night): the share of homes that are armed, anywhere from
+--                  none to NIGHT_MOST (about one in four on an average night), the same for
+--                  every kind of home; and the share of those guns that are shotguns, from none
+--                  to NIGHT_SHOTGUNS (most nights pistols mostly; a bad night, shotguns mostly).
+--                  Then each home is a roll of plain dice against them. Never the party house,
+--                  the apartments, the mansion (it has its guards) or a shop.
+--                  NIGHT_DICE = false: as it was first: about one in four by the house's own
+--                  dice (its lot's seed, so a town's seed gives the same armed houses every
+--                  time), SHARE by the kind of place and SHOTGUN of those a shotgun.
 --   Telling        Two ways, both before you're in: a small sign on a stake by the mailbox
 --                  ("WARNING · ARMED OWNER"), and the owner wears it: the pistol in a holster on
 --                  the right hip, the shotgun slung across the chest (seen through a window).
@@ -71,6 +78,12 @@ HomeGuns.ON = true
 local SHARE: { [string]: number } = { Home = 0.25, Hood = 0.2, Rich = 0.4 }
 -- ...and of those, the share with a shotgun (the rest: a pistol).
 local SHOTGUN: { [string]: number } = { Home = 0.5, Hood = 0.6, Rich = 0.3 }
+-- NIGHT_DICE (the header): the night's own luck instead of those two tables.
+local NIGHT_DICE = true
+local NIGHT_MOST = 0.6 -- the most of a town's homes that are armed, on the worst night...
+local NIGHT_BEND = 1.5 -- ...and how far the roll leans to few (a mean of NIGHT_MOST / (BEND + 1): 0.24)
+local NIGHT_SHOTGUNS = 0.85 -- the most of those that are shotguns...
+local NIGHT_SHOTGUN_BEND = 2 -- ...leaning harder to few (a mean of 0.28)
 local DICE = 4409 -- (added to the lot's seed: dice of its own, so the house builds as it did)
 local DRAW = 1.8 -- seconds from the gun coming up to the first shot
 local RANGE = 45 -- studs they'll shoot across (they see you plainly at 12, and know you to 22)
@@ -135,9 +148,22 @@ end
 
 -- Which houses -----------------------------------------------------------------------------------------
 
+-- Tonight's luck (NIGHT_DICE): rolled again for every town built (Neighborhood.build), before its lots.
+local night = { armed = 0.25, shotguns = 0.3 }
+function HomeGuns.night()
+	night.armed = NIGHT_MOST * rng:NextNumber() ^ NIGHT_BEND
+	night.shotguns = NIGHT_SHOTGUNS * rng:NextNumber() ^ NIGHT_SHOTGUN_BEND
+end
+
 function HomeGuns.roll(seed: any, kind: any): string?
 	if not HomeGuns.ON or typeof(seed) ~= "number" or type(kind) ~= "string" or not SHARE[kind] then
 		return nil
+	end
+	if NIGHT_DICE then
+		if rng:NextNumber() >= night.armed then
+			return nil
+		end
+		return if rng:NextNumber() < night.shotguns then "Shotgun" else "Pistol"
 	end
 	local dice = Random.new(seed + DICE)
 	if dice:NextNumber() >= SHARE[kind] then
@@ -558,10 +584,21 @@ function HomeGuns.describe(people: { any }): string
 		end
 	end
 	if #rows == 0 then
-		return "no armed homeowner in this town tonight"
+		return string.format(
+			"no armed homeowner in this town tonight (luck: %d%% of homes, %d%% shotguns)",
+			night.armed * 100,
+			night.shotguns * 100
+		)
 	end
 	return string.format(
-		"%d armed (draw %.1f s, pistol %d%% of health, shotgun %d/%d/%d%% by range) · %s",
+		"%s%d armed (draw %.1f s, pistol %d%% of health, shotgun %d/%d/%d%% by range) · %s",
+		if NIGHT_DICE
+			then string.format(
+				"tonight's luck: %d%% of homes armed, %d%% of those shotguns · ",
+				night.armed * 100,
+				night.shotguns * 100
+			)
+			else "",
 		#rows,
 		DRAW,
 		PISTOL * 100,

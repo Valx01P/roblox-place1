@@ -1426,8 +1426,8 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		mb.Position + Vector3.new(0, 2.7, 0) + mb.LookVector * 0.12
 	)
 	Parts.breakable(mail, "Mailbox")
-	-- (2026-12-18, Career/HomeGuns: about one home in four has an armed owner, by the lot's own
-	-- dice, and says so on a small sign staked beside the mailbox, facing the road. Nothing of it
+	-- (2026-12-18, Career/HomeGuns: some homes have an armed owner, by the night's luck, and
+	-- each says so on a small sign staked beside the mailbox, facing the road. Nothing of it
 	-- collides. HomeGuns.ON off: no house is armed and no sign is stood.)
 	house.armed = HomeGuns.roll(lot.seed, kind)
 	if house.armed then
@@ -2704,6 +2704,7 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 	local seed = if opts and typeof(opts.seed) == "number"
 		then math.floor(opts.seed)
 		else Random.new():NextInteger(1, 999999)
+	HomeGuns.night() -- (tonight's luck with armed owners: Career/HomeGuns' NIGHT_DICE)
 	if root:FindFirstChild("Neighborhood") or root:FindFirstChild("Landmarks") then
 		Neighborhood.destroy(root)
 	end
