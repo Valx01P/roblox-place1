@@ -40,6 +40,8 @@
 --   within kit.PLAIN of that, whoever he's fighting within FIGHT_SIGHT; on another floor only by
 --   a true line (a stairwell, a balcony), and not as far (kit.FLOOR_SIGHT).
 -- No text over anyone's head: voices only (the clients' text-to-speech), and the radio's static.
+-- Knocked over, out cold, tied or dead he makes no sound (RADIO_CUT): his radio and his voice
+-- stop on every client there and then, and a call he hadn't finished was never made.
 --
 --   Guards.init(Game, out) · Guards.start(out?) (heist start) · Guards.clear() / stop()
 --   Guards.alert(house, pos, player?, why?) -> number   send a building's guards to look (Cameras)
@@ -47,7 +49,7 @@
 --   Guards.has(house) -> boolean                        any guard there still on his feet
 --   Guards.view(player) -> string?                      the nearest guard, and what he makes of them
 --   Guards.debug(d)                                     night debug: guards [spawn|hostile|calm|aim|holster|
---                                                       ko|list|shoot <gun> [head] [n]|rule tough on/off]
+--                                                       ko|list|shoot <gun> [head] [n]|rule tough/cut on/off|radio]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -112,6 +114,17 @@ local RADIO_GAP = 60
 -- mic lit), and dropping him cuts it off. One guard of a building calls at a time.
 -- On = false: the day before (RADIO_AFTER in sight, then at once).
 local CALL = { On = true, After = 0.8, Time = 2.6, Lit = Color3.fromRGB(255, 60, 40) }
+-- The radio goes quiet with him (2026-12-18, the owner: "i hear they have like some radio
+-- chatter, when they're knocked out or dead or zip tied, that radio chatter should instantly
+-- end"). The radio's sound is a long recording of voices and static that each client plays
+-- whole from his head, so it ran on over a body. Now the moment a guard is knocked over, out
+-- cold, tied or dead the clients are told to stop what is playing from him (client
+-- Career/People's "hush": the radio's sound and his voice), he carries GuardQuiet while it
+-- lasts so nothing new starts there, and he says nothing and keys nothing until he's up. A
+-- call he was in the middle of is cut off and doesn't count (no police sent for it, and a
+-- partner who makes it starts from the beginning); one already through stays through.
+-- RADIO_CUT = false: as it was (the sound plays to its end; the call's rule is CALL's own).
+local RADIO_CUT = true
 local ARMED_GUN = 30
 local ARMED_MELEE = 10
 local FIRE_RANGE = 90
@@ -512,7 +525,30 @@ end
 
 -- Voice ------------------------------------------------------------------------------------------------
 
+-- Down, out, tied or dead: no voice, no radio (RADIO_CUT).
+local function mute(g: Guard): boolean
+	local s = g.state
+	return RADIO_CUT and (s == "Down" or s == "Out" or s == "Tied" or s == "Dead")
+end
+
+-- What's playing from him stops on every client, and nothing more starts while he's so.
+local function hush(g: Guard)
+	if RADIO_CUT and g.model.Parent then
+		g.model:SetAttribute("GuardQuiet", true)
+		Net.Event:FireAllClients("CareerPeople", "hush", g.model)
+	end
+end
+
+local function unhush(g: Guard)
+	if g.model:GetAttribute("GuardQuiet") then
+		g.model:SetAttribute("GuardQuiet", nil)
+	end
+end
+
 local function line(g: Guard, list: { string }, t: number, gap: number?)
+	if mute(g) then
+		return
+	end
 	-- (Each line once, then not again from him for a while, whatever sets him off: kit.maySay.)
 	if t < g.nextLine or not kit.maySay(g, if list == WHAT then "what" else "help", g.site.house, t) then
 		return
@@ -704,6 +740,9 @@ local function makeHostile(site: Site, p: Player?, at: Vector3?)
 end
 
 local function radio(g: Guard, t: number)
+	if mute(g) then
+		return
+	end
 	local site = g.site
 	site.radioedAt = t
 	g.radioUntil = t + 2.6
@@ -755,6 +794,7 @@ end
 -- Out cold (a second bat blow, the axe, a car, a hard throw): limp where he fell, KO_TIME.
 local function knockedOut(g: Guard)
 	setState(g, "Out")
+	hush(g)
 	draw(g, false)
 	g.radioUntil = 0
 	g.watch = 0
@@ -766,6 +806,7 @@ end
 -- one more blow soon puts him out (Bystanders' `stagger`).
 local function staggered(g: Guard)
 	setState(g, "Down")
+	hush(g)
 	draw(g, false)
 	g.radioUntil = 0
 	g.watch = 0
@@ -778,6 +819,7 @@ local function die(g: Guard)
 		return
 	end
 	setState(g, "Dead")
+	hush(g)
 	draw(g, false)
 	kit.pose(g.model, {})
 	byModel[g.model] = nil
@@ -1042,6 +1084,7 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 	local site = g.site
 	if st == "Out" or st == "Down" then
 		-- Up again: after whoever put him down ("Help!" is his to shout at once: kit.cameRound).
+		unhush(g)
 		kit.cameRound(g)
 		local by = g.bonkedBy
 		g.bonkedBy = nil
@@ -1448,6 +1491,7 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		end,
 		onTied = function()
 			setState(me, "Tied")
+			hush(me)
 			draw(me, false)
 			kit.halt(me.walker)
 		end,
@@ -1458,6 +1502,7 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 				return
 			end
 			local t = os.clock()
+			unhush(me)
 			kit.cameRound(me)
 			if by then
 				site.hostile[by] = true
@@ -1693,11 +1738,18 @@ function Guards.debug(d: { [string]: any })
 			return if #rows > 0 then table.concat(rows, " | ") else "no guards"
 		end
 		if string.sub(a, 1, 4) == "rule" then
-			-- (rule tough on|off: for this session, the guards spawned from now: `guards spawn`)
+			-- (rule tough on|off: for this session, the guards spawned from now: `guards spawn`;
+			-- rule cut on|off: RADIO_CUT for this session)
 			if string.find(a, "tough", 1, true) then
 				TOUGH = string.find(a, "off", 1, true) == nil
+			elseif string.find(a, "cut", 1, true) then
+				RADIO_CUT = string.find(a, "off", 1, true) == nil
 			end
-			return string.format("tough %s (guards spawned from now: guards spawn)", tostring(TOUGH))
+			return string.format(
+				"tough %s (guards spawned from now: guards spawn) · radio cut %s",
+				tostring(TOUGH),
+				tostring(RADIO_CUT)
+			)
 		end
 		if string.sub(a, 1, 5) == "shoot" and player then
 			-- (shoot <gun> [head] [n]: the nearest guard alive takes n rounds of that gun from
@@ -1744,6 +1796,37 @@ function Guards.debug(d: { [string]: any })
 				tostring(gun.Id),
 				if best.state == "Dead" then "killed him" else "alive, " .. best.state,
 				best.hp
+			)
+		end
+		if a == "radio" and player then
+			-- (the nearest guard on his feet keys his radio now, as a call in a fight starts: the
+			-- sound from his head and "What was that?" with it. For testing RADIO_CUT.)
+			local r = kit.rootOf(player) or (player.Character and player.Character.PrimaryPart)
+			local best, bestD = nil, math.huge
+			for _, site in sites do
+				for _, g in site.guards do
+					local dd = if r and g.root then (g.root.Position - r.Position).Magnitude else math.huge
+					if not mute(g) and g.state ~= "Dead" and dd < bestD then
+						best, bestD = g, dd
+					end
+				end
+			end
+			if not best then
+				return "no guard on his feet"
+			end
+			kit.sfx("CareerDispatch", best.head or best.root, {
+				Volume = 0.9,
+				PlaybackSpeed = 1.05,
+				RollOffMinDistance = 6,
+				RollOffMaxDistance = 70,
+			})
+			kit.say(best.head or best.root, WHAT[1], best.voice)
+			return string.format(
+				"%s guard %s, %s, %.0f studs: radio keyed",
+				tostring(best.site.house.kind),
+				tostring(best.site.house.id),
+				best.state,
+				bestD
 			)
 		end
 		if a == "ko" and player then

@@ -55,8 +55,62 @@ end
 
 -- Voices ------------------------------------------------------------------------------------------
 
+-- A guard who's down, out cold, tied or dead makes no sound (server Career/Guards' RADIO_CUT:
+-- "hush", his model, which carries GuardQuiet for as long as it lasts). What's playing from him
+-- stops now: his radio (the CareerDispatch sound on his head) and his voice (its emitter); and
+-- one of those that reaches him late, a line still being made when he fell, is stopped as it
+-- arrives. Nothing else on him is touched (a blow's thud, the zip tie).
+local hushed: { [Instance]: { RBXScriptConnection } } = {}
+
+local function quiet(d: Instance)
+	if d:IsA("Sound") then
+		if d.Name == "CareerDispatch" then
+			d:Stop()
+			d:Destroy()
+		end
+	elseif d:IsA("AudioEmitter") and d.Name == "VoiceEmitter" then
+		d:Destroy()
+	end
+end
+
+local function hush(model: any)
+	if typeof(model) ~= "Instance" then
+		return
+	end
+	for _, d in model:GetDescendants() do
+		quiet(d)
+	end
+	if hushed[model] then
+		return
+	end
+	local conns: { RBXScriptConnection } = {}
+	hushed[model] = conns
+	local function done()
+		if hushed[model] == conns and (model:GetAttribute("GuardQuiet") ~= true or not model.Parent) then
+			hushed[model] = nil
+			for _, c in conns do
+				c:Disconnect()
+			end
+		end
+	end
+	table.insert(
+		conns,
+		model.DescendantAdded:Connect(function(d)
+			if model:GetAttribute("GuardQuiet") == true then
+				task.defer(quiet, d)
+			end
+		end)
+	)
+	table.insert(conns, model:GetAttributeChangedSignal("GuardQuiet"):Connect(done))
+	table.insert(conns, model.AncestryChanged:Connect(done))
+end
+
 local function say(part: any, text: any, opts: any)
 	if not Audio or typeof(part) ~= "Instance" or not part:IsA("BasePart") or typeof(text) ~= "string" then
+		return
+	end
+	local who = part:FindFirstAncestorOfClass("Model")
+	if who and who:GetAttribute("GuardQuiet") == true then
 		return
 	end
 	if (part.Position - camPos()).Magnitude > VOICE_RANGE then
@@ -1194,6 +1248,8 @@ function People.init(ctx)
 		local ok, err = pcall(function()
 			if what == "say" then
 				say(a, b, c)
+			elseif what == "hush" then
+				hush(a)
 			elseif what == "shot" then
 				shot(a, b, c, d)
 			elseif what == "cuff" then
