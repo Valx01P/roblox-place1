@@ -118,6 +118,20 @@ local TALK_GAP = 7 -- seconds between any two lines from one bystander
 -- (Items' group while limp: solid against the world, not itself, or the limbs would shove each
 -- other apart at the joints.)
 local RAGDOLL_GROUP = "Ragdoll"
+-- Players walk through someone lying down (2026-12-18, the owner: "the collision for knocked out
+-- bodies of npcs should not interfere with the player, so they wont block doorways for instance
+-- to players"). true: a body on the floor (knocked out, tied, dead: a resident, a guard, an
+-- officer) is in DOWN_GROUP and every player's body in CREW_GROUP, and those two don't meet: a
+-- player walks through it. Everything else is as it was: the body lies on the floor, a car, a
+-- thrown thing, a blast, a ray and anyone else on their feet still meet it (DOWN_GROUP is the
+-- limp group to all but players), and a player's body meets whatever it met in Default
+-- (CREW_GROUP is squared with Default against every other group, again every few seconds for a
+-- group made later). `false`: a body is in Items' limp group and players stay in Default, as
+-- it was: a body in a doorway is a wall.
+local BODIES_PASS = true
+local DOWN_GROUP = "DownBody"
+local CREW_GROUP = "CrewBody"
+local downGroup: () -> string?
 
 type Look = {
 	shirt: number?,
@@ -1043,6 +1057,87 @@ local function getUp(b: B, by: Player?, token: number)
 	b.nextMove = os.clock() + b.rng:NextNumber(3, 6)
 end
 
+-- BODIES_PASS ---------------------------------------------------------------------------------
+-- The two groups, made and squared: DOWN_GROUP as the limp group is (not itself, not a limp
+-- player) and not CREW_GROUP; CREW_GROUP against every other group as Default is. False: they
+-- couldn't be (bodies go in the limp group and players stay in Default, as before).
+local passOk = false
+local function passSync(): boolean
+	if not BODIES_PASS then
+		return false
+	end
+	passOk = (
+		pcall(function()
+			for _, name in { DOWN_GROUP, CREW_GROUP } do
+				if not PhysicsService:IsCollisionGroupRegistered(name) then
+					PhysicsService:RegisterCollisionGroup(name)
+				end
+			end
+			for _, g in PhysicsService:GetRegisteredCollisionGroups() do
+				if g.name ~= DOWN_GROUP and g.name ~= CREW_GROUP then
+					local with = PhysicsService:CollisionGroupsAreCollidable("Default", g.name)
+					if PhysicsService:CollisionGroupsAreCollidable(CREW_GROUP, g.name) ~= with then
+						PhysicsService:CollisionGroupSetCollidable(CREW_GROUP, g.name, with)
+					end
+				end
+			end
+			local function unmet(a: string, b: string)
+				if
+					PhysicsService:IsCollisionGroupRegistered(b)
+					and PhysicsService:CollisionGroupsAreCollidable(a, b)
+				then
+					PhysicsService:CollisionGroupSetCollidable(a, b, false)
+				end
+			end
+			unmet(DOWN_GROUP, DOWN_GROUP)
+			unmet(DOWN_GROUP, RAGDOLL_GROUP)
+			unmet(DOWN_GROUP, CREW_GROUP)
+		end)
+	)
+	return passOk
+end
+
+-- The group a body lies in: DOWN_GROUP, or Items' limp group (the switch off, or no groups).
+function downGroup(): string?
+	if BODIES_PASS and (passOk or passSync()) then
+		return DOWN_GROUP
+	end
+	return if PhysicsService:IsCollisionGroupRegistered(RAGDOLL_GROUP) then RAGDOLL_GROUP else nil
+end
+
+-- A player's body is in CREW_GROUP whenever it would be in Default: every part it has and gets,
+-- and again when something that borrowed a part (a limp fall, a seat in the helicopter) hands it
+-- back to Default.
+local function crewPart(p: Instance)
+	if not p:IsA("BasePart") then
+		return
+	end
+	local function own()
+		if passOk and p.CollisionGroup == "Default" then
+			p.CollisionGroup = CREW_GROUP
+		end
+	end
+	p:GetPropertyChangedSignal("CollisionGroup"):Connect(own)
+	own()
+end
+
+local function crewBody(c: Model)
+	if not passSync() then
+		return
+	end
+	c.DescendantAdded:Connect(crewPart)
+	for _, d in c:GetDescendants() do
+		crewPart(d)
+	end
+end
+
+local function crewWatch(player: Player)
+	player.CharacterAdded:Connect(crewBody)
+	if player.Character then
+		crewBody(player.Character)
+	end
+end
+
 -- Limp where they stood. Anything that comes with an impulse (a car, a blast, a throw, a bullet's
 -- knock) throws them by it; a blow without one (the bat) folds them over where they stand, the
 -- top of them pushed `push` studs/s away from the hit (a fun night's locals: knocked flying).
@@ -1059,7 +1154,7 @@ local function fall(b: B, from: Vector3, impulse: Vector3?, push: number)
 	local h = b.humanoid
 	h:Move(Vector3.zero)
 	b.limp = goLimp(b)
-	local group = if PhysicsService:IsCollisionGroupRegistered(RAGDOLL_GROUP) then RAGDOLL_GROUP else nil
+	local group = downGroup()
 	for _, p in model:GetDescendants() do
 		if p:IsA("BasePart") and p.Parent == model then
 			p:SetAttribute("BystanderCollide", p.CanCollide)
@@ -1691,12 +1786,24 @@ end
 
 function Bystanders.init(_game)
 	local acc = 0
+	local synced = 0
+	if BODIES_PASS then
+		passSync()
+		Players.PlayerAdded:Connect(crewWatch)
+		for _, p in Players:GetPlayers() do
+			crewWatch(p)
+		end
+	end
 	RunService.Heartbeat:Connect(function(dt)
 		acc += dt
 		if acc < 0.3 then
 			return
 		end
 		acc = 0
+		if BODIES_PASS and os.clock() - synced > 3 then
+			synced = os.clock()
+			passSync() -- (a group made since: CREW_GROUP meets it as Default does)
+		end
 		local now = os.clock()
 		for _, b in list do
 			local ok, err = pcall(tick, b, now)
