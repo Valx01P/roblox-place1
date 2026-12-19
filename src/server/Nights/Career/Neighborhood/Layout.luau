@@ -404,6 +404,7 @@ local SIZES = {
 	Lab = V2(120, 100), -- (Neighborhood/Lab's SIZE: a 64 x 44 building in a fenced plot)
 	Burger = V2(80, 60), -- (Neighborhood/BurgerPlace's SIZE: the lot and the drive-thru lane)
 	Casino = V2(220, 200), -- (Neighborhood/Casino's SIZE: a 140 x 100 building behind its forecourt)
+	Dealership = V2(150, 104), -- (Neighborhood/Dealership's SIZE: the showroom behind two rows of cars)
 	Abandoned = V2(90, 70),
 	GasStation = V2(76, 54), -- (was 70 × 50: the shop grew from 30 × 18 to 36 × 22, Neighborhood/GasStation)
 }
@@ -469,6 +470,9 @@ Layout.BANK_COMPOUND = true
 -- for it, and the town as it was without it.
 Layout.LAB = true
 Layout.BURGER = true
+-- The car dealership (2026-12-18, Neighborhood/Dealership: a showroom and lots full of cars).
+-- false: no plot for it, and the town as it was without it.
+Layout.DEALERSHIP = true
 
 -- Where an extra plot may go: mostly the loop's inside east and west sides, which no house slot
 -- uses, then Mill Road and the loop's north and south sides inside, County Road 9 and Main
@@ -565,6 +569,14 @@ local EXTRAS: { { name: string, size: string, small: string?, shop: boolean?, ap
 			apart = false,
 			on = function()
 				return Layout.BURGER
+			end,
+		},
+		{
+			name = "Dealership",
+			size = "Dealership",
+			apart = false,
+			on = function()
+				return Layout.DEALERSHIP
 			end,
 		},
 	}

@@ -62,6 +62,7 @@ local TIER = {
 	TechShop = 2.5,
 	GasStation = 0.4, -- (the lead: "probably would have pretty bad loot there")
 	BurgerPlace = 0.4, -- (Neighborhood/BurgerPlace, 2026-12-18: its registers and a little stock, as the gas station's)
+	Dealership = 2.5, -- (Neighborhood/Dealership, 2026-12-18: about a shop's worth, as the tech shop's)
 	Boutique = 3,
 	JewelryStore = 4,
 	Bank = 4, -- (Neighborhood/Bank: its drawers, and far more in its vault)

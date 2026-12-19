@@ -23,6 +23,7 @@
 --   Ram          what a car's driven into: street furniture knocked down (a lamp's light with it), a
 --                building's wall broken in (Demolish's bite), a pump set off, a police car hurt
 --   Parked       cars on driveways to steal (lockpick or a bat through the glass, Hotwiring), the chop spot
+--   DealerLot    the dealership's lot, showroom and lift cars (Parked's cars, stood on Neighborhood/Dealership's bays)
 --   Layby        the lay-by by the truck on a job: the drop-off bay a parked car's trunk is unloaded from, and the
 --                crew's car back there with its trunk when it's gone up (Shared.CareerHaul)
 --   BaseCars     base camp's parked cars, live Career cars (shot, burnt, blown up; new at 7 AM), the truck's show
@@ -103,6 +104,7 @@ local PARTS = {
 	"Pumps", -- (the gas station's pumps going up: after Grenades and Demolish, whose blast and debris it sets off)
 	"Ram", -- (what a car's driven into: after Demolish, whose bite it takes and whose morning comes first, and Pumps)
 	"Parked", -- (cars on driveways to steal, the chop spot: after Wrecks and Storage)
+	"DealerLot", -- (the dealership's cars, 2026-12-18: after Parked, whose cars they are)
 	"Layby", -- (the drop-off bay by the truck: after Parked, whose chop spot it stays clear of)
 	"BaseCars", -- (base camp's parked cars, live, the truck's show: after Wrecks, whose hp they get, and Grenades)
 	"Chopper", -- (the station's helicopter, on its roof: after Cops, whose station it is)

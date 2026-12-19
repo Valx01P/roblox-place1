@@ -434,7 +434,7 @@ local function carLib(): Instance?
 	return store and store:FindFirstChild("Cars")
 end
 
-local function spawnAt(kind: string, cf: CFrame, house: any?): Entry?
+local function spawnAt(kind: string, cf: CFrame, house: any?, paved: boolean?): Entry?
 	local F = freeCar()
 	local lib = carLib()
 	local tpl = lib and lib:FindFirstChild(kind)
@@ -510,7 +510,7 @@ local function spawnAt(kind: string, cf: CFrame, house: any?): Entry?
 		pcall(Storage.attachCar, e.model)
 	end
 	local Base = sibling("Base")
-	if Base and typeof(Base.bareUnder) == "function" then
+	if not paved and Base and typeof(Base.bareUnder) == "function" then
 		pcall(Base.bareUnder, e.model, 4)
 	end
 	pickPrompts(e)
@@ -1043,6 +1043,22 @@ end
 -- (Others: whether a model's one of these, and what it'd fetch.)
 function Parked.isParked(model: Instance): boolean
 	return typeof(model) == "Instance" and model:IsA("Model") and byModel[model :: Model] ~= nil
+end
+
+-- One more of these, stood at `cf` for another part (Career/DealerLot, 2026-12-18: the cars on
+-- the dealership's lot): a parked car in every way, by the rules above (locked, the alarm, a
+-- pick, hot-wired, the chop spot), and gone with the rest at clear(). `paved`: it stands on
+-- paving or a floor, so no ground is bared under it. Its model and its FreeCar, or nil (no
+-- job on, no such kind, no template).
+function Parked.stand(kind: string, cf: CFrame, house: any?, paved: boolean?): (Model?, any?)
+	if not folder then
+		return nil, nil
+	end
+	local e = spawnAt(kind, cf, house, paved)
+	if not e then
+		return nil, nil
+	end
+	return e.model, e.car
 end
 
 -- Studio --------------------------------------------------------------------------------------------

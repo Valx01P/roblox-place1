@@ -865,6 +865,22 @@ local RULES: { [string]: { Rule } } = {
 		{ room = "kitchen", on = "register", fill = 1, straight = true, stock = TILL },
 		{ room = "kitchen", stock = { SportsDrinks = 5, EnergyDrinks = 4, Snacks = 3 } },
 	},
+	-- The car dealership (2026-12-18, Neighborhood/Dealership): no till. What a sales floor has
+	-- on its desks, the manager's desk as a shop's back office, the service bay's tools and car
+	-- things; its money is the safe's takings.
+	Dealership = {
+		{ room = "showroom", on = "table", fill = 0.5, stock = { Phone = 2, Wallet = 2, Tablet = 1 } },
+		{
+			room = "showroom",
+			stock = { Laptop = 4, Tablet = 4, Phone = 3, Wallet = 2, CashEnvelope = 2, Headphones = 1 },
+		},
+		{ room = "office", stock = OFFICE },
+		{ room = "service", on = "bench", stock = { Toolbox = 5, Drill = 4, ToolSet = 4, JumperCables = 2 } },
+		{
+			room = "service",
+			stock = { MotorOil = 5, ToolSet = 3, JumperCables = 3, Batteries = 3, Toolbox = 2, Extinguisher = 1 },
+		},
+	},
 	-- The field by the lay-by (2026-12-16, the owner: "it'd be nice if there was some loot there
 	-- as well though", "instead of just an empty field"; Neighborhood/Field's FIELD_LOOT makes the
 	-- spots and marks what each stands on). What a farm yard has lying about: tools, car things,
@@ -1071,6 +1087,7 @@ local TAKINGS: Stock = { DepositBag = 4, CashStack = 3, Cash = 4 }
 local SAFES: { [string]: Stock } = {
 	GasStation = TAKINGS,
 	BurgerPlace = TAKINGS,
+	Dealership = TAKINGS, -- (Neighborhood/Dealership: the sales manager's safe)
 	Boutique = TAKINGS,
 	TechShop = TAKINGS,
 	Bank = { CashStack = 6, GoldBar = 2, DepositBag = 3, Cash = 1 }, -- (the manager's safe and the vault's two)
