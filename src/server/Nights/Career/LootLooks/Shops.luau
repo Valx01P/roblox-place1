@@ -5,9 +5,9 @@
 -- ServerStorage.CreatorStore.Loot). The shops' flat things (the boxed phone, the gift cards, the
 -- evening dress) are parts: LootLooks/Flat.
 --
--- The projector is not listed: the owner asked for it to stay exactly as it was, so it keeps
--- its old build of parts. A generated one is in the store as `Projector`: add "Projector" to
--- this list to wear it.
+-- The projector wears its generated mesh since 2026-12-18 (the owner: "make a better projector
+-- model, it looks lazy right now"); till then it kept its old build of three parts. Take
+-- "Projector" off this list for the old one.
 
 return {
 	meshes = {
@@ -22,5 +22,6 @@ return {
 		"Batteries",
 		"MotorOil",
 		"Till",
+		"Projector",
 	},
 }
