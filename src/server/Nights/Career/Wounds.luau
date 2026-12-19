@@ -52,6 +52,7 @@ local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: a round off the health bar)
 
 local Server = script.Parent.Parent.Parent
 local Dodge = require(Server.Dodge) -- (the dodge roll: a round or a blade at someone rolling does nothing)
@@ -84,6 +85,16 @@ local TEST_BAR_ROUNDS = true
 -- TestHealth's 2000 is forty of them: thirty-nine come off the bar, the next one wounds and the
 -- one after that downs (seen: `night career shoot 60` from a full bar).
 local TEST_ROUND = 50
+-- The endgame perks (Shared.CareerPerks, 2026-12-18, the owner: "armor or hp perks that can scale
+-- to a crazy amount given enough money, so that eventually you can be almost invincible"). A
+-- round was never health (the note above), so more health alone stopped no more rounds. With
+-- any level of its Health or its Armor a body's bar takes rounds as a tester's does: a round
+-- that gets through, past the car, the nitrogen and the plates as ever, costs its Armor.Round
+-- health × the share Armor leaves (Perks.taken) and does nothing else while the body has more
+-- than that left; with that or less left it's a round again: wounded, then down. Wounds.shot
+-- answers "Bar" for it. Armor's share comes off a tester's TEST_ROUND the same way. Nobody
+-- without the perks changes: two rounds, as it was. Never in a town brawl (Perks.level is 0
+-- there, and a brawl's rounds don't come through here). The switch is Perks.ENDGAME_PERKS.
 -- A wound heals when you're let be (2026-12-16, the owner: "it'd be nice if player health slowly
 -- regenerated if they're not in combat", "the player hp bar is separate and slowly recovers when
 -- not in combat, perks can upgrade its recovery speed"). true: WOUND_REST seconds after the last
@@ -724,11 +735,20 @@ function Wounds.shot(player: Player, from: Vector3?, cause: string?): string
 		return "Armor"
 	end
 	Net.Event:FireClient(player, "Bitten", at, 30)
-	if TEST_BAR_ROUNDS and h.Health > TEST_ROUND then
+	local testRound = Perks.taken(player, TEST_ROUND) -- (Armor's share off it; TEST_ROUND with none)
+	if TEST_BAR_ROUNDS and h.Health > testRound then
 		-- (A tester's big bar, Config.TestHealth: the round comes off it and that's all it does.)
 		local gear = G().CareerGear
 		if gear and gear.testHealth and gear.testHealth(player) then
-			h.Health -= TEST_ROUND
+			h.Health -= testRound
+			return "Bar"
+		end
+	end
+	if Perks.bar(player) then
+		-- (The endgame perks, above: the round comes off the bar while there's more than it costs.)
+		local cost = Perks.taken(player, Perks.Rows.Armor.Round)
+		if h.Health > cost then
+			h.Health -= cost
 			return "Bar"
 		end
 	end

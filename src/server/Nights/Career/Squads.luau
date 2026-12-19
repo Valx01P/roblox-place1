@@ -145,6 +145,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a bottle's splash misses someone mid-roll)
 
 local Armed = require(script.Parent.Armed)
@@ -713,10 +714,11 @@ local function burst(at: Vector3, row: any)
 			and (r.Position - at).Magnitude <= row.reach
 			and not Dodge.refuse(p, "Fire") -- (mid dodge roll, server/Dodge)
 		then
-			if row.splash >= h.Health then
+			local splash = Perks.taken(p, row.splash) -- (Shared.CareerPerks' Armor: its share off it)
+			if splash >= h.Health then
 				p:SetAttribute("DeathCause", "Burned")
 			end
-			h:TakeDamage(row.splash)
+			h:TakeDamage(splash)
 			T.used("molotovs that caught someone")
 		end
 	end

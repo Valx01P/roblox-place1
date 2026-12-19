@@ -53,6 +53,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a blast does nothing to someone mid-roll)
 local Harm = require(script.Parent.Parent.Parent.Harm) -- (whose blast lands on a player: friendly fire)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
@@ -397,7 +398,8 @@ function Grenades.explode(pos: Vector3, by: Player?, opts: { [string]: any }?)
 				if h.SeatPart then
 					amount *= 0.35
 				end
-				amount = math.floor(amount + 0.5)
+				-- (Shared.CareerPerks: Health's extra isn't counted in the share, and Armor's comes off.)
+				amount = math.floor(Perks.takenOfMax(p, amount) + 0.5)
 				-- (A car going up, Wreck.NoKill: thrown as far as ever, by what it would have taken,
 				-- and all but the last of their health at the most.)
 				local full = amount

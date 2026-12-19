@@ -33,6 +33,8 @@
 -- night", so every price is a fifth: a pistol is one such night, the AK-47 two and a half, the
 -- dearest things twelve.)
 
+local Perks = require(script.Parent.CareerPerks) -- (the endgame perks' ladders: it requires nothing)
+
 local Economy = {}
 
 -- The prices below over the game's own. `false`: every price exactly as it was (each row's own
@@ -330,6 +332,17 @@ local UPGRADES: { [string]: { number } } = {
 	Scanner = { 5000 },
 	Insulated = { 7500 },
 }
+-- (2026-12-18, new: the endgame perks, Shared.CareerPerks, where the owner's words and each
+-- ladder are. Its prices are the dollars charged; here on the 2026-12-16 scale like the rest, so
+-- PRICES_EASY brings them back to what that file says. The early levels are a good night's
+-- money; the top of a ladder is tens of nights, or what a bank, the lab or the casino pays.)
+for _, row in Perks.Rows :: { [string]: any } do
+	local list = {}
+	for i, price in row.Prices do
+		list[i] = price * 5
+	end
+	UPGRADES[row.Perk] = list
+end
 -- PRICE_AUDIT: what's laid over the tables above, by the table and the id (2026-12-14's → the
 -- audit's). The damage a second is a round's Damage over the seconds between two with the button
 -- down, then with its reloads counted (measured from the rows as played, 2026-12-15).

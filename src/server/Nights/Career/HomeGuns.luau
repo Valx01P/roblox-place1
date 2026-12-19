@@ -63,6 +63,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Server = script.Parent.Parent.Parent
 local Dodge = require(Server.Dodge)
 local Armed = require(script.Parent.Armed)
@@ -371,7 +372,8 @@ local function land(p: Player, from: Vector3, gun: string, dist: number): string
 		Net.Event:FireClient(p, "CareerWounds", "plate", from)
 		return "Armor"
 	end
-	local dmg = h.MaxHealth * share(gun, dist)
+	-- (Shared.CareerPerks: Health's extra isn't counted in the share, and Armor's comes off.)
+	local dmg = Perks.takenOfMax(p, h.MaxHealth * share(gun, dist))
 	if h.Health - dmg > 1 then
 		Net.Event:FireClient(p, "Bitten", from, 30)
 		h:TakeDamage(dmg)

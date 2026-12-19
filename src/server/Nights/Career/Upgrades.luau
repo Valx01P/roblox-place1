@@ -35,6 +35,10 @@
 --            Config.LightSteps F steps the headlamp and the flashlight too: GunLightLow,
 --            server/Gun.setLight.)
 --   Heavy    CareerHeavy = the level (1-2): the heavy carry reads it
+--   The endgame perks (Shared.CareerPerks, 2026-12-18: Vitality, Plating, Pouches, QuickHands,
+--            Trigger, Multishot): the level itself ("Career<Id>"), read through that module's
+--            functions by what each changes. Vitality is also the body's MaxHealth, over
+--            Conditioning's (Upgrades.applyHealth). `night career perks` sets and prints them.
 --   Locksmith  the level itself (CareerLocksmith, 1-2; Shared.pickTime): the lockpick's hold on a
 --            door or a parked car is half at 1, none at 2 (server Career/Tools and Career/Parked
 --            check the hold by it; client Career/Carry sets the prompt's on that player's screen)
@@ -56,6 +60,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks, 2026-12-18)
 
 local Upgrades = {}
 
@@ -221,7 +226,9 @@ function Upgrades.applyHealth(player: Player)
 		return
 	end
 	local base = Upgrades.testHealth(player) or BASE_HEALTH
-	local max = base + Upgrades.level(player, "Health") * (byId.Health.health or 0)
+	-- (Shared.CareerPerks' Health, "Iron constitution", on top: nothing with its switch off, and
+	-- nothing in a town brawl, where the health is the brawl's.)
+	local max = base + Upgrades.level(player, "Health") * (byId.Health.health or 0) + Perks.health(player)
 	local old = h.MaxHealth
 	if math.abs(old - max) < 0.01 then
 		return
@@ -810,6 +817,332 @@ end
 -- (what you've got) · `night career locksmith [0|1|2]` (the Locksmith perk's level) ·
 -- `night career spotter [0|1]` (the Camera sense perk's).
 function Upgrades.debug(d: { [string]: any })
+	-- `career perks [...]`: the endgame perks (Shared.CareerPerks), set for this player and read
+	-- back as the game uses them.
+	--   perks                     the levels and what they come to: max health, the share of
+	--                             damage that lands and what a round costs the bar, each bullet
+	--                             gun's magazine / carried / reload / gaps (tap, held, the server's)
+	--                             / projectiles a pull, and what Multishot has cast since `reset`
+	--   perks max | none          every one to its top / to 0
+	--   perks <n>                 every one to level n (as far as each goes)
+	--   perks <Key>=<n>           one of them: Health, Armor, Ammo, Reload, Rate, Multi (or its id)
+	--   perks prices              each ladder: every level's price and the sum
+	--   perks round [police|guard] [n]   n rounds (1) land on you through Career/Wounds.shot:
+	--                             what each did and the health they took
+	--   perks reset               Multishot's counts from nought
+	--   perks fire <Gun> [seconds]   the gun in your hands and its trigger held for that long (3)
+	--                             through server/Gun.use, at the pace the client's held button
+	--                             keeps (Config.holdGap in your hands, a frame at the quickest):
+	--                             pulls sent, the ones the server took and how many a second,
+	--                             rounds before and after, what Multishot cast and sent, the
+	--                             server's own time in those calls, and the frame and the
+	--                             kilobits a second sent while it ran beside a second before it
+	--   perks reload <Gun>        its magazine emptied and changed (Gun.reload): the seconds it took
+	-- A level set here is set as a purchase sets it (Data.setCareerLevel), and is put to work at
+	-- once. In a session that's saved it would be saved: Studio's test places aren't.
+	d.perks = function(player: Player, arg: any): string
+		local words = string.split(tostring(arg or ""), " ")
+		local what = string.lower(words[1] or "")
+		local KEYS = { "Health", "Armor", "Ammo", "Reload", "Rate", "Multi" }
+		local R: any = Perks.Rows
+		local function set(key: string, n: number)
+			local row = R[key]
+			Game.Data.setCareerLevel(player, row.Perk, math.clamp(math.floor(n), 0, row.Levels))
+		end
+		local function body(): (number, number)
+			local h = humanoidOf(player)
+			return if h then h.Health else 0, if h then h.MaxHealth else 0
+		end
+		if what == "prices" then
+			local out = {}
+			for _, key in KEYS do
+				local row = R[key]
+				local u = byId[row.Perk]
+				local sum, list = 0, {}
+				for _, price in u.prices do
+					sum += price
+					table.insert(list, Config.money(price))
+				end
+				table.insert(
+					out,
+					string.format(
+						"%s (%s, %d levels, %s): %s | all of it %s",
+						row.Name,
+						row.Perk,
+						#u.prices,
+						if u.unsold then "not sold" else "sold",
+						table.concat(list, ", "),
+						Config.money(sum)
+					)
+				)
+			end
+			return table.concat(out, "\n")
+		elseif what == "round" then
+			local W = Game.CareerWounds
+			if not W then
+				return "perks round: no Career/Wounds"
+			end
+			local who = string.lower(words[2] or "police")
+			local n = math.clamp(math.floor(tonumber(words[3]) or tonumber(words[2]) or 1), 1, 2000)
+			local cause = if who == "guard" then "Shot by a guard" else "Shot by the police"
+			local c = player.Character
+			local root = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local from = if root then root.Position + root.CFrame.LookVector * 30 else nil
+			local before = body()
+			local did: { [string]: number } = {}
+			for _ = 1, n do
+				local res = W.shot(player, from, cause)
+				did[res] = (did[res] or 0) + 1
+			end
+			local list = {}
+			for res, count in did do
+				table.insert(list, res .. " x" .. count)
+			end
+			table.sort(list)
+			local after, max = body()
+			return string.format(
+				"%d round%s (%s): %s · health %.1f -> %.1f / %.0f (%.2f off) · plates left %s",
+				n,
+				if n == 1 then "" else "s",
+				cause,
+				table.concat(list, ", "),
+				before,
+				after,
+				max,
+				before - after,
+				tostring(player:GetAttribute("CareerArmor") or 0)
+			)
+		elseif what == "fire" or what == "reload" then
+			local gun = Config.Guns[words[2] or ""]
+			if not gun or not Game.Data.ownsGear(player, gun.Id) then
+				return "perks " .. what .. " <Gun>: a gun of yours (Pistol, Rifle, Shotgun, Minigun ...)"
+			end
+			local RunService = game:GetService("RunService")
+			local Stats = game:GetService("Stats")
+			Game.Items.equip(player, gun.Id)
+			task.wait(0.4)
+			if Game.Items.equipped(player) ~= gun.Id then
+				return "perks " .. what .. ": couldn't take the " .. gun.Id .. " in hand"
+			end
+			if what == "reload" then
+				if not Config.reloadable(player, gun) then
+					return gun.Id .. ": nothing to change in these hands (endless, or no magazine)"
+				end
+				player:SetAttribute(Config.magAttr(gun), 0)
+				local t0 = os.clock()
+				Game.Gun.reload(player)
+				while os.clock() - t0 < 8 and (Config.magRounds(player, gun) or 0) <= 0 do
+					RunService.Heartbeat:Wait()
+				end
+				return string.format(
+					"%s: magazine changed in %.2f s (the row's %s, Quick hands makes it %.2f) · %d in it now",
+					gun.Id,
+					os.clock() - t0,
+					tostring(gun.Reload or 1.4),
+					Perks.reload(player, gun.Reload or 1.4),
+					Config.magRounds(player, gun) or -1
+				)
+			end
+			local seconds = math.clamp(tonumber(words[3]) or 3, 0.2, 20)
+			local gap = Config.holdGap(gun.Id, player) or Config.useGap(gun.Id, player)
+			local c = player.Character
+			local head = c and c:FindFirstChild("Head") :: BasePart?
+			if not head then
+				return "perks fire: no body"
+			end
+			-- (A second of nothing first: the frame and the send rate to compare with.)
+			local function sample(span: number, each: (() -> ())?): (number, number, number)
+				local frames, kbps, worst = 0, 0, 0
+				local t0 = os.clock()
+				while os.clock() - t0 < span do
+					local dt = RunService.Heartbeat:Wait()
+					frames += 1
+					kbps += Stats.DataSendKbps
+					worst = math.max(worst, dt)
+					if each then
+						each()
+					end
+				end
+				return (os.clock() - t0) / math.max(frames, 1) * 1000, kbps / math.max(frames, 1), worst * 1000
+			end
+			local idleMs, idleKbps, idleWorst = sample(1, nil)
+			local stats = Game.Gun.multiStats
+			stats.pulls, stats.want, stats.rays, stats.drawn, stats.since = 0, 0, 0, 0, os.clock()
+			local had = Game.Gun.rounds(player, gun.Id)
+			local sent, spent, last = 0, 0, -1
+			local began = os.clock()
+			local ms, kbps, worst = sample(seconds, function()
+				local t = os.clock()
+				if t - last >= gap then
+					last = t
+					sent += 1
+					Game.Gun.use(player, gun.Id, head.CFrame.LookVector, head.Position)
+					spent += os.clock() - t
+				end
+			end)
+			local span = os.clock() - began
+			local took = Game.Gun.rates(player, span).Accepted[gun.Id] or 0
+			local left = Game.Gun.rounds(player, gun.Id)
+			return string.format(
+				"%s held %.1f s at a gap of %.3f s: %d pulls sent, %d taken by the server (%.1f a s; its own gap %.3f)"
+					.. " · rounds %d -> %d (%d used%s) · multishot: %d pulls, %d projectiles asked, %d lines cast (%.0f a s),"
+					.. " %d sent to be drawn (%.0f a s) · the server's time in those calls %.2f ms in all, %.3f ms a pull,"
+					.. " %.2f ms a second · frame %.2f ms (worst %.1f) against %.2f (worst %.1f) idle"
+					.. " · sent %.1f kbps against %.1f idle",
+				gun.Id,
+				span,
+				gap,
+				sent,
+				took,
+				took / span,
+				Config.serverGap(gun.Id, player),
+				had,
+				left,
+				had - left,
+				if Config.endless(player, gun) then ", endless in these hands" else "",
+				stats.pulls,
+				stats.want,
+				stats.rays,
+				stats.rays / span,
+				stats.drawn,
+				stats.drawn / span,
+				spent * 1000,
+				spent * 1000 / math.max(sent, 1),
+				spent * 1000 / span,
+				ms,
+				worst,
+				idleMs,
+				idleWorst,
+				kbps,
+				idleKbps
+			)
+		elseif what == "reset" then
+			local stats = Game.Gun.multiStats
+			stats.pulls, stats.want, stats.rays, stats.drawn, stats.since = 0, 0, 0, 0, os.clock()
+		elseif what == "max" or what == "none" or tonumber(what) then
+			for _, key in KEYS do
+				set(key, if what == "max" then 99 elseif what == "none" then 0 else tonumber(what) :: number)
+			end
+		elseif what ~= "" then
+			local id, lv = string.match(words[1], "^(%a+)=(%d+)$")
+			local done = false
+			for _, key in KEYS do
+				if id and (string.lower(id) == string.lower(key) or string.lower(id) == string.lower(R[key].Perk)) then
+					set(key, tonumber(lv) or 0)
+					done = true
+				end
+			end
+			if not done then
+				return "perks [max | none | <n> | <Health|Armor|Ammo|Reload|Rate|Multi>=<n> | prices | round [police|guard] [n]"
+					.. " | fire <Gun> [seconds] | reload <Gun> | reset]"
+			end
+		end
+		local gs = ReplicatedStorage:FindFirstChild("GameState")
+		if what ~= "" and gs and gs:GetAttribute("Mode") == "Career" then
+			Upgrades.apply(player)
+			if Game.Gun and typeof(Game.Gun.topUp) == "function" then
+				Game.Gun.topUp(player)
+			end
+		end
+		local levels = {}
+		for _, key in KEYS do
+			table.insert(
+				levels,
+				string.format(
+					"%s %d/%d (works as %d)",
+					key,
+					Upgrades.level(player, R[key].Perk),
+					R[key].Levels,
+					Perks.level(player, key)
+				)
+			)
+		end
+		local health, max = body()
+		local out = {
+			string.format(
+				"ENDGAME_PERKS %s · in a brawl %s · %s",
+				tostring(Perks.ENDGAME_PERKS),
+				tostring(player:GetAttribute("Brawl") == true),
+				table.concat(levels, " · ")
+			),
+			string.format(
+				"health %.1f / %.0f (the perk's share of it +%d) · damage that lands x %.4f (%.1f%% off)"
+					.. " · a round through costs %s · a blast worth 70 of a body's 100 takes %.2f",
+				health,
+				max,
+				Perks.health(player),
+				Perks.share(player),
+				(1 - Perks.share(player)) * 100,
+				if Perks.bar(player)
+					then string.format("%.2f health off the bar", Perks.taken(player, R.Armor.Round))
+					else "a wound (no bar: two put you down)",
+				Perks.takenOfMax(player, 0.7 * max)
+			),
+		}
+		for _, id in { "Pistol", "Rifle", "Shotgun", "Minigun" } do
+			local gun = Config.Guns[id]
+			if gun then
+				local have, mag = 0, nil
+				if Game.Data.ownsGear(player, id) then
+					have, mag = Game.Gun.rounds(player, id)
+				end
+				local base = if gun.Shot then gun.Shot else math.max(1, gun.Pellets or 1)
+				table.insert(
+					out,
+					string.format(
+						"%s: magazine %s (row %s) · carries %s (row %s) · has %d%s · reload %.2f s (row %s)"
+							.. " · gap tap %.3f held %.3f server %.3f (row tap %.3f held %.3f)"
+							.. " · %d projectile%s a pull for %d round%s%s",
+						id,
+						tostring(if typeof(gun.Mag) == "number" then Config.magSize(player, gun) else "-"),
+						tostring(gun.Mag or "-"),
+						tostring(Config.carries(player, gun) or "-"),
+						tostring(gun.Cap or "-"),
+						have,
+						if mag then string.format(" (%d in the magazine)", mag) else "",
+						Perks.reload(player, gun.Reload or 1.4),
+						tostring(gun.Reload or "-"),
+						Config.useGap(id, player),
+						Config.holdGap(id, player) or 0,
+						Config.serverGap(id, player),
+						Config.useGap(id),
+						Config.holdGap(id) or 0,
+						base * Perks.shots(player, gun),
+						if base * Perks.shots(player, gun) == 1 then "" else "s",
+						if gun.Shot then 1 else base,
+						if (if gun.Shot then 1 else base) == 1 then "" else "s",
+						if base * Perks.shots(player, gun) > R.Multi.PullRays
+							then string.format(
+								" (cast as %d lines, each worth %.2f)",
+								R.Multi.PullRays,
+								base * Perks.shots(player, gun) / R.Multi.PullRays
+							)
+							else ""
+					)
+				)
+			end
+		end
+		local stats = Game.Gun.multiStats
+		local span = math.max(os.clock() - stats.since, 0.001)
+		table.insert(
+			out,
+			string.format(
+				"multishot since reset (%.1f s): %d pulls · %d projectiles asked · %d lines cast (%.0f a s)"
+					.. " · %d lines sent to be drawn (%.0f a s) · rules: %d a pull, %d a second, %d drawn a second",
+				span,
+				stats.pulls,
+				stats.want,
+				stats.rays,
+				stats.rays / span,
+				stats.drawn,
+				stats.drawn / span,
+				R.Multi.PullRays,
+				R.Multi.SecondRays,
+				R.Multi.Tracers
+			)
+		)
+		return table.concat(out, "\n")
+	end
 	-- `career locksmith [0 | 1 | 2]`: the Locksmith perk's level (as bought: it's saved with the
 	-- rest), at work on the next lock. Says where it stands: the level, and what it makes of the
 	-- lockpick's hold (× 1 plain, × 0.5, × 0: a press). A tester isn't given the perk (Data.

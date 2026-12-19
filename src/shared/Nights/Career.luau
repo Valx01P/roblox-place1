@@ -17,6 +17,7 @@ local Economy = require(script.Parent.Parent.Economy)
 local Haul = require(script.Parent.Parent.CareerHaul)
 -- (And Shared.CareerDefenses: the spike strips, the police scanner and the insulated vest, 2026-12-18.)
 local Defenses = require(script.Parent.Parent.CareerDefenses)
+local Perks = require(script.Parent.Parent.CareerPerks) -- (the endgame perks: ENDGAME_PERKS, the ladders)
 
 -- The scooter's tricks, made simple (2026-12-14, the owner: "for the skate board tricks, there
 -- shouldn't be all these other commands, its just you press space while you're already up and you
@@ -2696,6 +2697,62 @@ table.insert(UPGRADES, {
 	prices = { Defenses.Insulated.Price },
 	unsold = if Defenses.INSULATED then nil else true,
 })
+-- (2026-12-18, the owner: "maybe we could have armor or hp perks that can scale to a crazy amount
+-- given enough money, so that eventually you can be almost invincible ... or maybe perks to
+-- increase ammo capacity for all guns, reload time, or shot speed or amount shot". Shared.
+-- CareerPerks' ENDGAME_PERKS, where the rest of his words, each ladder's numbers and what reads
+-- them are. Bought a level at a time like the shoes; the prices here are the ladders' own and
+-- Shared.Economy lays the same over them. With the switch off the rows stay, since a record may
+-- hold their levels, and aren't sold: `unsold`.)
+do
+	local R = Perks.Rows
+	local function pct(x: number): number
+		return math.floor(x * 100 + 0.5)
+	end
+	local lines: { [string]: string } = {
+		Health = string.format(
+			"%d more health a level, on top of More health: %d more at the top. From the first level "
+				.. "a bullet that gets through comes off your health bar instead of wounding you.",
+			R.Health.Each,
+			R.Health.Each * R.Health.Levels
+		),
+		Armor = string.format(
+			"Every level takes %d%% off what's left of the damage from bullets, blasts and fire: "
+				.. "%d%% off at the top. Works under your plates.",
+			pct(1 - R.Armor.Each),
+			pct(1 - math.max(R.Armor.Least, R.Armor.Each ^ R.Armor.Levels))
+		),
+		Ammo = string.format(
+			"Every gun's magazine and the rounds it carries: %d%% more a level, %s times as many at the top.",
+			pct(R.Ammo.Each),
+			tostring(1 + R.Ammo.Each * R.Ammo.Levels)
+		),
+		Reload = string.format(
+			"Change a magazine %d%% faster a level: about a quarter of the time at the top.",
+			pct(1 - R.Reload.Each)
+		),
+		Rate = string.format(
+			"Every gun fires %d%% sooner after its last shot, a level: about twice as fast at the top.",
+			pct(1 - R.Rate.Each)
+		),
+		Multi = string.format(
+			"One more bullet for every round you fire, a level, in a tight spread round your aim: %d at "
+				.. "the top, for the one round. Bullet guns: the pistol, the AK-47, the shotgun's pellets, the minigun.",
+			R.Multi.Levels + 1
+		),
+	}
+	for _, key in { "Health", "Armor", "Ammo", "Reload", "Rate", "Multi" } do
+		local row = (R :: any)[key]
+		table.insert(UPGRADES, {
+			id = row.Perk,
+			name = row.Name,
+			desc = lines[key],
+			prices = table.clone(row.Prices),
+			endgame = key, -- (Shared.CareerPerks' row: Perks.level(player, key))
+			unsold = if Perks.ENDGAME_PERKS then nil else true,
+		})
+	end
+end
 
 if Economy.HEARTS_FROM_ONE then
 	-- (2026-12-15, the owner: "you can buy hp, starting from 1 hp, to the max of 5hp". Shared.

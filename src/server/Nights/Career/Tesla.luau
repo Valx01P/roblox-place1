@@ -41,6 +41,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: a bolt's touch or a stun does nothing to someone mid-roll)
 
 local Tesla = {}
@@ -143,7 +144,7 @@ function Tesla.touched(p: Player): boolean
 	end
 	T.used("tesla touches")
 	p:SetAttribute("DeathCause", "Shot by the police")
-	h:TakeDamage(h.MaxHealth * TESLA_SHARE)
+	h:TakeDamage(Perks.takenOfMax(p, h.MaxHealth * TESLA_SHARE)) -- (Shared.CareerPerks: Armor's share off it)
 	if Tesla.stun(p, TESLA_STUN) then
 		T.used("tesla stuns")
 	end

@@ -50,6 +50,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Flame = require(script.Parent.Flame)
 local Harm = require(script.Parent.Harm) -- (whose round lands on a player: friendly fire)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: rounds carried, reload, pace, Multishot)
 
 local Gun = {}
 
@@ -117,7 +118,8 @@ end
 function Gun.fillBelts(player: Player, id: string?)
 	for _, gun in Config.Gear do
 		if gun.AmmoAttr and (id == nil or gun.Id == id) and Game.Data.ownsGear(player, gun.Id) then
-			local full = gun.Belt or gun.Rounds or 0
+			-- (Shared.CareerPerks' Ammo: all it carries in these hands.)
+			local full = if gun.Belt then Perks.rounds(player, gun.Belt) else gun.Rounds or 0
 			if typeof(gun.Loaded) == "number" then
 				local have = player:GetAttribute(gun.AmmoAttr)
 				full = math.max(gun.Loaded, if typeof(have) == "number" then have else 0)
@@ -141,7 +143,8 @@ end
 
 local function setRounds(player: Player, gun, n: number)
 	if gun.AmmoAttr then
-		player:SetAttribute(gun.AmmoAttr, math.clamp(math.floor(n), 0, gun.Belt or math.huge))
+		-- (At most its Belt, and Shared.CareerPerks' Ammo over that: "Deep pockets".)
+		player:SetAttribute(gun.AmmoAttr, math.clamp(math.floor(n), 0, Perks.rounds(player, gun.Belt or math.huge)))
 	else
 		Game.Data.setAmmo(player, n)
 	end
@@ -194,7 +197,7 @@ local function fromTruck(player: Player, id: string?): number
 		if (id == nil or gun.Id == id) and typeof(gun.Cap) == "number" and Game.Data.ownsGear(player, gun.Id) then
 			local stock = Config.reserve(player, gun)
 			local have = roundsOf(player, gun)
-			local n = math.min(stock, gun.Cap - have)
+			local n = math.min(stock, (Config.carries(player, gun) or gun.Cap) - have)
 			if n > 0 then
 				setRounds(player, gun, have + n)
 				n = roundsOf(player, gun) - have -- (what went in)
@@ -246,7 +249,8 @@ function Gun.restock(player: Player)
 	Gun.topUp(player, nil, true)
 	for _, gun in Config.Gear do
 		if typeof(gun.Mag) == "number" and Game.Data.ownsGear(player, gun.Id) then
-			local least = math.min(gun.Cap or gun.Mag, gun.Mag * E.FreeMags)
+			local mag = Config.magSize(player, gun)
+			local least = math.min(Config.carries(player, gun) or mag, mag * E.FreeMags)
 			if roundsOf(player, gun) < least then
 				setRounds(player, gun, least)
 				player:SetAttribute(Config.magAttr(gun), nil) -- (in the gun, not beside it)
@@ -276,7 +280,7 @@ local reloads: { [Player]: number } = {} -- player → this change's number, whi
 local reloadSeq = 0
 
 local function setMag(player: Player, gun, n: number)
-	player:SetAttribute(Config.magAttr(gun), math.clamp(math.floor(n), 0, gun.Mag))
+	player:SetAttribute(Config.magAttr(gun), math.clamp(math.floor(n), 0, Config.magSize(player, gun)))
 end
 
 function Gun.reload(player: Player)
@@ -296,7 +300,7 @@ function Gun.reload(player: Player)
 	local c = player.Character
 	local head = c and c:FindFirstChild("Head") :: BasePart?
 	local mag = Config.magRounds(player, gun)
-	if not head or (mag and mag >= math.min(gun.Mag, roundsOf(player, gun))) then
+	if not head or (mag and mag >= math.min(Config.magSize(player, gun), roundsOf(player, gun))) then
 		return -- (full already, or nothing left to put in it)
 	end
 	reloadSeq += 1
@@ -313,7 +317,8 @@ function Gun.reload(player: Player)
 			swapped:Disconnect()
 		end
 	end)
-	task.delay(gun.Reload or 1.4, function()
+	-- (Shared.CareerPerks' Reload, "Quick hands": the change is that much shorter; client/Gun's too.)
+	task.delay(Perks.reload(player, gun.Reload or 1.4), function()
 		if swapped then
 			swapped:Disconnect()
 		end
@@ -322,7 +327,7 @@ function Gun.reload(player: Player)
 		end
 		reloads[player] = nil
 		if player.Parent and Items.equipped(player) == id and Config.magRounds(player, gun) then
-			setMag(player, gun, math.min(gun.Mag, roundsOf(player, gun)))
+			setMag(player, gun, math.min(Config.magSize(player, gun), roundsOf(player, gun)))
 		end
 	end)
 end
@@ -1595,6 +1600,66 @@ end
 -- (Studio, `night career shotgun`: the last shell's account, a line a pellet.)
 Gun.lastShell = nil :: { [string]: any }?
 
+-- Multishot (Shared.CareerPerks' Multi, 2026-12-18: "you shoot two bullets at once they make a
+-- spread though, so not same direction, but close ... maybe to even 10 shots per shot, and it
+-- still costs only 1 bullet"). A pull that would fire `base` lines fires `want` = base × the
+-- perk's projectiles. What that costs is held down here: a pull casts PullRays lines at the most
+-- and a player SecondRays a second (a bank that fills at that rate, half a second of it at the
+-- most), never fewer than `base`; when fewer than `want` go, each line carries the damage of the
+-- ones that didn't (`fold`: the row with its Damage, HeadDamage and StunHit × want / lines, named
+-- for whoever asks which gun it was, as the shotgun's faded pellets are), so a pull can do what
+-- it would have. The lines drawn are cut before the damage is: Tracers a second (multiTracers).
+local MULTI = Perks.Rows.Multi
+local rayBank: { [Player]: { at: number, left: number } } = setmetatable({}, { __mode = "k" }) :: any
+local function multiRays(player: Player, base: number, want: number, t: number): number
+	if want <= base then
+		return want
+	end
+	local bank = rayBank[player]
+	if not bank then
+		bank = { at = t, left = MULTI.SecondRays * 0.5 }
+		rayBank[player] = bank
+	end
+	bank.left = math.min(MULTI.SecondRays * 0.5, bank.left + (t - bank.at) * MULTI.SecondRays)
+	bank.at = t
+	local rays = math.max(base, math.min(want, MULTI.PullRays, math.floor(bank.left)))
+	bank.left = math.max(0, bank.left - rays)
+	return rays
+end
+
+local folded: { [any]: { [number]: any } } = setmetatable({}, { __mode = "k" }) :: any
+local function fold(gun: any, k: number): any
+	local key = math.floor(k * 100 + 0.5)
+	if key <= 100 then
+		return gun
+	end
+	local rows = folded[gun]
+	if not rows then
+		rows = {}
+		folded[gun] = rows
+	end
+	local row = rows[key]
+	if not row then
+		row = table.clone(gun)
+		row.Damage = (gun.Damage or 0) * k
+		row.HeadDamage = (gun.HeadDamage or 0) * k
+		if typeof(gun.StunHit) == "number" then
+			row.StunHit = gun.StunHit * k
+		end
+		rows[key] = row
+	end
+	return row
+end
+
+-- How many of a multiplied pull's lines are sent to be drawn: Tracers a second at the gun's own
+-- pace in these hands, three at the least and twelve at the most.
+local function multiTracers(player: Player, gun: any): number
+	local gap = Config.holdGap(gun.Id, player) or Config.useGap(gun.Id, player)
+	return math.clamp(math.floor(MULTI.Tracers * gap), 3, 12)
+end
+-- (Studio, `night career perks`: what multishot has cast and sent since `perks reset`.)
+Gun.multiStats = { pulls = 0, want = 0, rays = 0, drawn = 0, since = os.clock() }
+
 -- (Career/Arsenal: a charge called off gives `n` rounds back to the gun's cell and magazine.)
 function Gun.refund(player: Player, gun, n: number)
 	if Config.endless(player, gun) then
@@ -1730,7 +1795,9 @@ function Gun.use(player: Player, id: string, lookValue: any, originValue: any)
 		return
 	end
 	-- (One gun in hand at a time, so one clock; a fast gun's slack is held to a share of its own.)
-	nextShot[player] = t + Config.serverGap(id)
+	-- (`player`: Shared.CareerPerks' Rate, "Hair trigger": a quicker gun in these hands is held to
+	-- its own quicker gap, so the shots the perk bought aren't turned away here.)
+	nextShot[player] = t + Config.serverGap(id, player)
 	noteUse(player, id)
 	if Game.Brawl then
 		Game.Brawl.attacked(player) -- (a town brawl: firing ends the protection you came back with)
@@ -1809,6 +1876,9 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 		end
 		n = took
 	end
+	-- (Shared.CareerPerks' Multi: projectiles for each round taken. 1 with none of the perk, for
+	-- every gun that doesn't fire rounds or pellets, and in a town brawl.)
+	local multi = Perks.shots(player, gun)
 	if gun.Arsenal then
 		local fire = Gun.arsenalFor[gun.Arsenal] or Gun.arsenal
 		if fire then
@@ -1821,20 +1891,32 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 		end
 		return
 	end
-	if gun.Pellets or gun.SpinUp or gun.Shot then
+	local burstGun = if gun.Pellets or gun.SpinUp or gun.Shot then true else false
+	if burstGun or multi > 1 then
 		-- A burst gun: every round of the tick on its own line, one event for all of them.
 		-- (The shotgun, .Shot: one shell was taken, and it's that many pellets. Each lands as a
 		-- round of its row as it is that far out, `fade`, named for whoever asks which gun it
 		-- was: an officer's plate, Career/CopTiers, would read the whole row in their hands.)
+		-- (Multishot, above: `want` lines for the rounds taken, `rays` of them cast, each worth
+		-- `worth` of a line. A gun that fires one round a pull, the pistol and the AK-47, comes
+		-- here with the perk: its first line is the aim itself and goes out as the "GunFx" it
+		-- always was, the rest fan round it and go as a "GunBurst" marked 2: lines only.)
+		local base = if gun.Shot then gun.Shot else n
+		local want = base * multi
+		local rays = multiRays(player, base, want, t)
+		local worth = want / rays
+		local fanned = multi > 1
 		local hits = {}
 		local shell: { any }? = if gun.Shot and STUDIO then {} else nil
 		-- (Whoever a pellet of this shell has struck: one it kills is no longer a person to the
 		-- pellets behind it, and they'd each leave a bullet hole on the body as on a wall.)
 		local struck: { [Instance]: boolean } = {}
-		for _ = 1, if gun.Shot then gun.Shot else n do
-			local dir = spread(look, gun.Spread or 0)
+		for i = 1, rays do
+			local straight = not burstGun and i == 1
+			local dir = if straight then look else spread(look, if burstGun then gun.Spread or 0 else MULTI.Spread)
 			local hit = cast(player, from, dir * gun.Range)
 			local row = if gun.Shot and hit then fade(gun, (hit.position - from).Magnitude) else gun
+			row = fold(row, worth)
 			local what: string, victimName: string? = "Miss", nil
 			local onBody = false
 			if gun.Shot and hit and hit.kind == "World" then
@@ -1860,8 +1942,36 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 				else
 					warn("[Gun] a pellet of the " .. id .. " failed:", a)
 				end
+			elseif row ~= gun then
+				-- (A folded line: named, as a pellet is, so its damage is the row's and not the
+				-- gun's in their hands.)
+				local was = Gun.mounted
+				Gun.mounted = row
+				local ok, a, b = pcall(resolve, player, row, hit, dir, from, inRound, burstGun or i > 1)
+				Gun.mounted = was
+				if ok then
+					what, victimName = a, b
+				else
+					warn("[Gun] a round of the " .. id .. " failed:", a)
+				end
 			else
-				what, victimName = resolve(player, gun, hit, dir, from, inRound, true)
+				what, victimName = resolve(player, gun, hit, dir, from, inRound, burstGun or i > 1)
+			end
+			if straight then
+				-- (The pull's own round, as it always went out: client/Gun and Career/People read it.)
+				local to = if hit then hit.position else from + dir * gun.Range
+				Net.Event:FireAllClients(
+					"GunFx",
+					player,
+					id,
+					from,
+					to,
+					what,
+					hit and hit.normal,
+					victimName,
+					if hit and what == "World" then hit.part else nil
+				)
+				continue
 			end
 			if shell then
 				table.insert(shell, {
@@ -1883,8 +1993,29 @@ shoot = function(player: Player, gun: any, from: Vector3, look: Vector3, inRound
 		if shell then
 			Gun.lastShell = { by = player.Name, at = os.clock(), pellets = shell }
 		end
-		Net.Event:FireAllClients("GunBurst", player, id, from, hits)
-		if inRound and t >= (nextNoise[player] or 0) then
+		if fanned then
+			-- (The lines drawn are cut first: the damage above is whole whatever is sent.)
+			local keep = multiTracers(player, gun)
+			for i = #hits, keep + 1, -1 do
+				hits[i] = nil
+			end
+			local stats = Gun.multiStats
+			stats.pulls += 1
+			stats.want += want
+			stats.rays += rays
+			stats.drawn += #hits + (if burstGun then 0 else 1)
+		end
+		-- (The fifth word, client/Gun: 1 a multiplied burst, a line for every hit sent; 2 the fan
+		-- round a single round that has gone out as its own "GunFx": lines only.)
+		Net.Event:FireAllClients(
+			"GunBurst",
+			player,
+			id,
+			from,
+			hits,
+			if not fanned then nil elseif burstGun then 1 else 2
+		)
+		if inRound and (not burstGun or t >= (nextNoise[player] or 0)) then
 			nextNoise[player] = t + (gun.NoiseGap or 0)
 			Game.Noise.emit(from, gun.Noise, "Gunshot", player)
 		end
@@ -2088,9 +2219,9 @@ function Gun.rates(player: Player, seconds: number?): { [string]: any }
 		if weapons[id] == nil and Config.isWeapon(id) then
 			weapons[id] = string.format(
 				"tap %.2f · hold %.2f · server %.2f",
-				Config.useGap(id),
-				Config.holdGap(id) or 0,
-				Config.serverGap(id)
+				Config.useGap(id, player),
+				Config.holdGap(id, player) or 0,
+				Config.serverGap(id, player)
 			)
 		end
 	end
@@ -2511,6 +2642,8 @@ function Gun.init(game_)
 				Gun.topUp(p)
 			end
 			p:GetAttributeChangedSignal("AtComputer"):Connect(fillAll)
+			-- (Shared.CareerPerks' Ammo bought: every gun carries more from this moment.)
+			p:GetAttributeChangedSignal("Career" .. Perks.Rows.Ammo.Perk):Connect(fillAll)
 			p:GetAttributeChangedSignal("Status"):Connect(fillAll)
 			fillAll()
 		end

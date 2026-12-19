@@ -53,6 +53,7 @@ local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's shot is drawn from the clone)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: Quick hands' reload)
 local Controls = require(script.Parent.Controls)
 local Flame = require(script.Parent.Flame)
 local Trails = require(script.Parent.Trails) -- (GUN_TRAILS: the line a shot leaves in the air)
@@ -153,7 +154,7 @@ local function magNow(gun): number?
 	return m
 end
 
-local function reloadSound(gun, at: Vector3?, still: (() -> boolean)?)
+local function reloadSound(gun, at: Vector3?, still: (() -> boolean)?, who: Player?)
 	local function click(pitch: number, volume: number)
 		if at then
 			deps.Audio.playAt("GunDry", at, { Volume = volume * 0.6, PlaybackSpeed = pitch, RollOffMaxDistance = 40 })
@@ -162,7 +163,9 @@ local function reloadSound(gun, at: Vector3?, still: (() -> boolean)?)
 		end
 	end
 	click(0.82, 0.7)
-	task.delay(math.max(0.2, (gun.Reload or 1.4) - 0.3), function()
+	-- (Shared.CareerPerks' Reload, "Quick hands": the change is that much shorter, as the server's.)
+	local seconds = Perks.reload(who or player, gun.Reload or 1.4)
+	task.delay(math.max(math.min(0.2, seconds * 0.6), seconds - 0.3), function()
 		if not still or still() then
 			click(1.22, 0.8)
 		end
@@ -175,7 +178,7 @@ function Gun.isReloading(id: string): boolean
 end
 
 local function beginReload(id: string, gun)
-	local till = os.clock() + (gun.Reload or 1.4)
+	local till = os.clock() + Perks.reload(player, gun.Reload or 1.4)
 	reloading.id, reloading.till = id, till
 	reloadSound(gun, nil, function()
 		return reloading.id == id and reloading.till == till
@@ -200,7 +203,7 @@ function Gun.reload(id: string): boolean
 		return false
 	end
 	local mag = magNow(gun)
-	if mag and mag >= math.min(gun.Mag, rounds(gun)) then
+	if mag and mag >= math.min(Config.magSize(player, gun), rounds(gun)) then
 		return false
 	end
 	beginReload(id, gun)
@@ -945,7 +948,7 @@ local function onFx(shooter: any, id: any, from: any, to: any, what: any, normal
 		-- (Yours began on the key; the server's own start, a click that got to it on an empty
 		-- magazine, begins it here too.)
 		if not mine then
-			reloadSound(gun, muzzleOf(shooter, id) or from)
+			reloadSound(gun, muzzleOf(shooter, id) or from, nil, shooter)
 		elseif not Gun.isReloading(id) then
 			beginReload(id, gun)
 		end
@@ -1001,7 +1004,10 @@ end
 -- victim?, part? } }): for everyone else the flash, the shot, a streak per round and the motor;
 -- for you the streaks over the shoulder only. One puff a tick, where the first round struck
 -- something; a hole for every round that struck the world.
-local function onBurst(shooter: any, id: any, from: any, hits: any)
+-- `fan` (Shared.CareerPerks' Multishot, server/Gun): 1, a multiplied burst: a line for every hit
+-- sent (the server sends only as many as may be drawn). 2, the fan round a single round whose own
+-- "GunFx" has said the shot already: lines, puffs and holes only, no second flash or report.
+local function onBurst(shooter: any, id: any, from: any, hits: any, fan: any)
 	local gun = Config.Guns[id]
 	if
 		typeof(shooter) ~= "Instance"
@@ -1016,7 +1022,7 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 	local muzzle = muzzleOf(shooter, id)
 	-- (OWN_SHOT_ORIGIN: yours from your muzzle wherever the server has you.)
 	local start = if muzzle and ((mine and OWN_SHOT_ORIGIN) or (muzzle - from).Magnitude < 6) then muzzle else from
-	if not mine then
+	if not mine and fan ~= 2 then
 		local first = hits[1]
 		local to = if typeof(first) == "table" then first.to else nil
 		local dir = if typeof(to) == "Vector3" and (to - start).Magnitude > 0.1
@@ -1048,7 +1054,7 @@ local function onBurst(shooter: any, id: any, from: any, hits: any)
 		if typeof(h) ~= "table" or typeof(h.to) ~= "Vector3" then
 			continue
 		end
-		if streaks and Trails.On and (not lined or gun.Shot) then
+		if streaks and Trails.On and (not lined or gun.Shot or fan) then
 			-- (client/Trails' GUN_TRAILS: one line a tick, short-lived: it fires 25 times a second.
 			-- The shotgun, .Shot: a line a pellet, one shell a second.)
 			lined = true

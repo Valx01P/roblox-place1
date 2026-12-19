@@ -50,6 +50,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: being alight takes nothing while they roll)
 
 local Lasers = {}
@@ -126,7 +127,8 @@ local function burn()
 					continue
 				end
 				-- (Its own seconds and no more: the last tick takes only what's left of them.)
-				local amount = rate * math.max(math.min(now, a.till) - a.at, 0)
+				-- (Shared.CareerPerks' Armor: its share off the burn.)
+				local amount = Perks.taken(p, rate * math.max(math.min(now, a.till) - a.at, 0))
 				a.at = now
 				-- (Mid dodge roll, server/Dodge: these seconds of it take nothing.)
 				if not Dodge.refuse(p, "Fire", true) then
@@ -196,7 +198,7 @@ local function through(p: Player, L: any, result: string)
 	if not h or h.Health <= 0 then
 		return
 	end
-	local amount = h.MaxHealth * L.sear
+	local amount = Perks.takenOfMax(p, h.MaxHealth * L.sear) -- (Shared.CareerPerks: Armor's share off it)
 	if amount >= h.Health then
 		p:SetAttribute("DeathCause", "Shot by the police")
 	end

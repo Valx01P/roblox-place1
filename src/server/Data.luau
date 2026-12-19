@@ -14,6 +14,7 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
+local CareerPerks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: rounds a gun carries)
 
 local Data = {}
 
@@ -235,6 +236,9 @@ function Data.load(player: Player)
 		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
 		player:SetAttribute(CareerShared.startAttr("Bat"), nil)
 		Data.loadCareer(player, saved.Career)
+		-- (The pocket again, now the perks' levels are read: Shared.CareerPerks' Ammo lets it hold
+		-- more than loadGear's first count allowed. The same number for anyone without the perk.)
+		Data.setAmmo(player, tonumber(saved.Ammo) or 0)
 		Data.loadPurchases(player, saved.Purchases)
 		Data.loadOrders(player, saved.Orders)
 		if player:GetAttribute("Brightness") == nil then -- (unless they changed it while this loaded)
@@ -743,7 +747,9 @@ function Data.ammo(player: Player): number
 end
 
 function Data.setAmmo(player: Player, n: number)
-	n = math.clamp(math.floor(n), 0, Config.MaxAmmo)
+	-- (The pocket holds Config.MaxAmmo, and more with Shared.CareerPerks' Ammo, "Deep pockets":
+	-- Config.carries, the one formula.)
+	n = math.clamp(math.floor(n), 0, Config.carries(player, Config.Guns.Pistol) or Config.MaxAmmo)
 	player:SetAttribute(Config.AmmoAttr, if n > 0 then n else nil)
 end
 
@@ -918,7 +924,11 @@ function Data.loadCareer(player: Player, saved: any)
 		for _, gun in Config.Gear do
 			local n = tonumber(rounds[gun.Id])
 			if gun.AmmoAttr and n and Data.ownsGear(player, gun.Id) then
-				player:SetAttribute(gun.AmmoAttr, math.clamp(math.floor(n), 0, gun.Belt or gun.Cap or 0))
+				-- (Shared.CareerPerks' Ammo: what it carries in these hands. The levels are read above.)
+				player:SetAttribute(
+					gun.AmmoAttr,
+					math.clamp(math.floor(n), 0, CareerPerks.rounds(player, gun.Belt or gun.Cap or 0))
+				)
 			end
 		end
 	end
@@ -1094,6 +1104,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
 		player:SetAttribute(CareerShared.startAttr("Bat"), nil)
 		Data.loadCareer(player, saved.Career)
+		Data.setAmmo(player, tonumber(saved.Ammo) or 0) -- (the pocket again, with the perks read: Data.load)
 	elseif coins then
 		coins.Value = Config.StartingCoins
 	end

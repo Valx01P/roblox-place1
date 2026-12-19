@@ -711,9 +711,10 @@ local function attempt(how: string)
 		end
 		-- The bat, a punch, a troll, or a night item with a server-side use (Items.registerUse):
 		-- tapped, as fast as its Cooldown; held down, a weapon's own slower pace.
-		local gap = Config.useGap(item)
+		-- (`player`: Shared.CareerPerks' Rate, "Hair trigger": a gun's pace in these hands.)
+		local gap = Config.useGap(item, player)
 		if how == "hold" then
-			gap = Config.holdGap(item) or gap
+			gap = Config.holdGap(item, player) or gap
 		end
 		local t = os.clock()
 		local wait = lastUse + gap - t
@@ -1254,7 +1255,7 @@ local function bind()
 			return
 		end
 		local item = Hotbar.equipped()
-		local gap = Config.holdGap(item)
+		local gap = Config.holdGap(item, player)
 		if not gap then
 			setHeld(false)
 			queuedAt = nil

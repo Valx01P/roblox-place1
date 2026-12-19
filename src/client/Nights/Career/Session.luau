@@ -2095,7 +2095,7 @@ local function buildShop()
 						else "A box: %d shots, about %d seconds of the trigger held. It carries %d.",
 					box.Count,
 					Config.Economy.BoxSeconds,
-					gun.Cap
+					Config.carries(player, gun) or gun.Cap -- (Shared.CareerPerks' Ammo: more with "Deep pockets")
 				),
 				icon = if unit then nil else Config.IconImages.Ammo,
 				model = if unit then (gun.AmmoModel or gun.Id) else nil,
@@ -2120,7 +2120,7 @@ local function buildShop()
 					return
 				end
 				local have = tonumber(player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)) or 0
-				c.status.Text = string.format("Have %d / %d", have, gun.Cap)
+				c.status.Text = string.format("Have %d / %d", have, Config.carries(player, gun) or gun.Cap)
 				local n, price = Config.ammoOffer(player, gun)
 				orderButton(c.button, price, "FULL", n)
 			end, function()

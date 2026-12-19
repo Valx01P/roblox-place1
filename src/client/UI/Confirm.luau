@@ -207,7 +207,7 @@ local function bulkView(): View?
 	end
 	local count = Config.thousands(n)
 	local extra = if free > 0 then string.format(" %s more come free.", Config.thousands(free)) else ""
-	local carry = string.format(" You carry %d; the rest waits in the truck.", gun.Cap)
+	local carry = string.format(" You carry %d; the rest waits in the truck.", Config.carries(player, gun) or gun.Cap)
 	if coins() < price then
 		return withRobux(
 			withOffer({

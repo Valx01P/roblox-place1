@@ -3,6 +3,9 @@
 
 -- (Plain numbers that require nothing: the economy's prices, laid over the game's own at the foot.)
 local Economy = require(script.Parent.Economy)
+-- (The endgame perks, 2026-12-18: what a player's levels make of a magazine, a count of rounds and
+-- the seconds between two shots. It requires nothing.)
+local Perks = require(script.Parent.CareerPerks)
 
 local Config = {}
 
@@ -1325,6 +1328,14 @@ Config.IconImages = {
 	Tinderbox = "rbxassetid://76564808299847",
 	TruckKeys = "rbxassetid://106532725574769",
 } :: { [string]: string }
+-- (2026-12-18, the endgame perks, Shared.CareerPerks: no new picture was uploaded for them. Four
+-- borrow one that's already up and says the same thing; the other two, Quick hands and Hair
+-- trigger, have none, so the store shows their name in the picture's place, as it does for any
+-- row without one.)
+Config.IconImages.CareerVitality = Config.IconImages.CareerHealth
+Config.IconImages.CareerPlating = Config.IconImages.CareerArmor
+Config.IconImages.CareerPouches = Config.IconImages.Ammo
+Config.IconImages.CareerMultishot = Config.IconImages.Minigun
 
 -- Hotbar --------------------------------------------------------------------------
 -- Slots 1-2 are always the flashlight and the bat, then the pistol and the rifle while you own
@@ -1503,7 +1514,7 @@ function Config.ammoOffer(player: Instance, gun: any): (number?, number?)
 		return nil, nil
 	end
 	local v = player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)
-	local n = math.min(box.Count, gun.Cap - (if typeof(v) == "number" then v else 0))
+	local n = math.min(box.Count, Config.carries(player, gun) - (if typeof(v) == "number" then v else 0))
 	if n <= 0 then
 		return nil, nil
 	end
@@ -1558,6 +1569,17 @@ function Config.magAttr(gun: any): string
 	return "Mag_" .. gun.Id
 end
 
+-- What `gun`'s magazine holds in `player`'s hands, and the most of its rounds they carry (its
+-- Cap; nil for a row with none): the row's own, and more with the endgame perk for it (Shared.
+-- CareerPerks' Ammo, "Deep pockets"). One formula for server/Gun, server/Data and the store.
+function Config.magSize(player: Instance, gun: any): number
+	return Perks.rounds(player, gun.Mag)
+end
+
+function Config.carries(player: Instance, gun: any): number?
+	return if typeof(gun.Cap) == "number" then Perks.rounds(player, gun.Cap) else nil
+end
+
 -- Rounds in `gun`'s magazine in `player`'s hands: never more than the magazine holds or the pocket
 -- has (the pocket's count includes them). Nil for a gun without one, and for one that never runs
 -- out in these hands (Config.endless): nothing to change.
@@ -1567,10 +1589,11 @@ function Config.magRounds(player: Instance, gun: any): number?
 	end
 	local pocket = player:GetAttribute(gun.AmmoAttr or Config.AmmoAttr)
 	local v = player:GetAttribute(Config.magAttr(gun))
+	local size = Config.magSize(player, gun)
 	return math.clamp(
-		if typeof(v) == "number" then v else gun.Mag,
+		if typeof(v) == "number" then v else size,
 		0,
-		math.min(gun.Mag, if typeof(pocket) == "number" then pocket else 0)
+		math.min(size, if typeof(pocket) == "number" then pocket else 0)
 	)
 end
 
@@ -1585,7 +1608,9 @@ function Config.isWeapon(item: string?): boolean
 end
 
 -- The least seconds between two uses of `item` (a tap as fast as you can).
-function Config.useGap(item: string): number
+-- `player` (2026-12-18, Shared.CareerPerks' Rate, "Hair trigger"): whose hands it's in. A gun's
+-- gap is shorter with that perk; given nobody, and for anything that isn't a gun, the row's own.
+function Config.useGap(item: string, player: Instance?): number
 	if item == "Bat" then
 		return Config.BatCooldown
 	elseif item == Config.Hands then
@@ -1594,15 +1619,16 @@ function Config.useGap(item: string): number
 	local gun = Config.Guns[item]
 	local info = Config.Items[item]
 	local gap = (gun and gun.Cooldown) or (info and info.Cooldown)
-	return if typeof(gap) == "number" then gap else 0.5
+	gap = if typeof(gap) == "number" then gap else 0.5
+	return if gun and player then Perks.gap(player, gap) else gap
 end
 
 -- Seconds between uses while it's held down; nil for anything that isn't a weapon (it doesn't repeat).
-function Config.holdGap(item: string): number?
+function Config.holdGap(item: string, player: Instance?): number?
 	if not Config.isWeapon(item) then
 		return nil
 	end
-	local gap = Config.useGap(item)
+	local gap = Config.useGap(item, player)
 	local gun = Config.Guns[item]
 	local info = Config.Items[item]
 	local hold = if item == "Bat"
@@ -1610,17 +1636,17 @@ function Config.holdGap(item: string): number?
 		elseif item == Config.Hands then Config.Punch.Hold
 		else (gun and gun.Hold) or (info and info.Hold)
 	if typeof(hold) == "number" then
-		return math.max(gap, hold)
+		return math.max(gap, if gun and player then Perks.gap(player, hold) else hold)
 	elseif gun and gun.Auto then
 		return gap
 	end
-	return math.max(gap * 2, Config.HoldMin)
+	return math.max(gap * 2, if gun and player then Perks.gap(player, Config.HoldMin) else Config.HoldMin)
 end
 
 -- What the server holds `item` to (server/Gun, server/Items): a weapon's Cooldown less the slack;
 -- anything else its Cooldown as it is.
-function Config.serverGap(item: string): number
-	local gap = Config.useGap(item)
+function Config.serverGap(item: string, player: Instance?): number
+	local gap = Config.useGap(item, player)
 	if not Config.isWeapon(item) then
 		return gap
 	end

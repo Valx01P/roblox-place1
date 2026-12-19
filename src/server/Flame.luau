@@ -58,6 +58,7 @@ local CareerShared = require(ReplicatedStorage.Shared.Nights.Career)
 local Clones = require(ReplicatedStorage.Shared.BrawlClones) -- (the clone ring: a clone's glob bursts as the clone's)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local Dodge = require(script.Parent.Dodge) -- (the dodge roll: fire takes nothing off someone mid-roll)
 
@@ -650,7 +651,7 @@ local function scorch(p: Patch)
 		end
 		-- (Not someone mid dodge roll, server/Dodge: they go through it.)
 		if inPatch(p, r.Position, 2, 6) and not Dodge.refuse(pl, "Fire", true) then
-			local amount = PLAYER_BURN * 0.25
+			local amount = Perks.taken(pl, PLAYER_BURN * 0.25) -- (Shared.CareerPerks' Armor: its share off it)
 			if amount >= h.Health then
 				pl:SetAttribute("DeathCause", "Burned")
 			end
@@ -1396,10 +1397,11 @@ local function policeBurn(a: Vector3, b: Vector3, reach: number, flare: number, 
 			and not Dodge.refuse(pl, "Fire", true) -- (mid dodge roll, server/Dodge)
 		then
 			n += 1
-			if amount >= h.Health then
+			local took = Perks.taken(pl, amount) -- (Shared.CareerPerks' Armor: its share off it)
+			if took >= h.Health then
 				pl:SetAttribute("DeathCause", "Burned")
 			end
-			h:TakeDamage(amount)
+			h:TakeDamage(took)
 		end
 	end
 	return n

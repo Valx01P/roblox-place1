@@ -89,6 +89,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: plasma fire takes nothing off someone mid-roll)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 
@@ -654,7 +655,7 @@ local function burnFields(now: number)
 					and off.X * off.X + off.Z * off.Z < BOMB_FIRE_SPOT * BOMB_FIRE_SPOT
 					and not Dodge.refuse(p, "Fire", true) -- (mid dodge roll, server/Dodge)
 				then
-					local amount = rate * dt
+					local amount = Perks.taken(p, rate * dt) -- (Shared.CareerPerks' Armor: its share off it)
 					if amount >= h.Health then
 						p:SetAttribute("DeathCause", "Burned")
 					end

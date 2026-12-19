@@ -80,6 +80,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks: what Armor leaves of this)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: no beam, burst or lance lands on someone mid-roll)
 
 local Tesla = require(script.Parent.Tesla)
@@ -252,7 +253,7 @@ local function hurt(p: Player, share: number): boolean
 		return false -- (nobody, or mid dodge roll: server/Dodge)
 	end
 	p:SetAttribute("DeathCause", "Shot by the police")
-	h:TakeDamage(h.MaxHealth * share)
+	h:TakeDamage(Perks.takenOfMax(p, h.MaxHealth * share)) -- (Shared.CareerPerks: Armor's share off it)
 	return true
 end
 
