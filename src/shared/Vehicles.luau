@@ -196,16 +196,23 @@ local BLAST_NEVER_KILLS_IN_BRAWL = false
 -- drive (no FreeCar). false: each ground's own top speed, as it was.
 local OFFROAD_AS_ROAD = true
 
+-- Reverse is twice as fast (2026-12-18, the owner: "backup speed should be faster"). 30 studs/s
+-- flat out backwards (22 mph on the speedo) where it was 15, and it pulls away backwards about
+-- twice as hard (22 studs/s² for 10), so it's near its top in the same two seconds. Braking,
+-- and S while rolling forward, are as they were. The moped's reverse is its own (Career's
+-- Moped.Tune). false: 15 and 10, as it was.
+local REVERSE_FAST = true
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
 Vehicles.Car = {
 	-- (MaxSpeed, Accel, AccelFade, Brake: the switch at the top of this file, CAR_QUICK.)
 	MaxSpeed = if CAR_QUICK then 90 else 62, -- top speed on asphalt (FreeCar.spawn opts.maxSpeed)
-	ReverseSpeed = 15,
+	ReverseSpeed = if REVERSE_FAST then 30 else 15, -- (the switch at the top of this file)
 	Accel = if CAR_QUICK then 35 else 17, -- from rest; it fades toward the surface's top speed...
 	AccelFade = if CAR_QUICK then 4 else 2, -- ...by 1 - (speed / top) ^ this (reverse: the square)
-	ReverseAccel = 10,
+	ReverseAccel = if REVERSE_FAST then 22 else 10,
 	Brake = if CAR_QUICK then 65 else 40, -- S while rolling forward (or W while rolling back)
 	-- What carries the body to where the sim has the car (FreeCar/Rig's AlignPosition): a spring
 	-- this responsive, since a rigid one tops out at about 72 studs/s. nil: rigid, as it was.
