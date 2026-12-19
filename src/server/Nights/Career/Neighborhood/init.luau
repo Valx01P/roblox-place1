@@ -2595,7 +2595,8 @@ end
 
 -- The plots as agent L gets them (docs/CAREER.md "T + L → everyone"; "As built (phase 2, T)"):
 -- Mansion, Police, Apartments, Shop (`kind` = `variant` = TechShop | JewelryStore | Boutique),
--- Abandoned, GasStation.
+-- Abandoned, GasStation; and with Layout.ALL_SHOPS / Layout.BANK: Shop2, Shop3 (the other two
+-- variants) and Bank.
 local function makePlots(town: Town): { [string]: any }
 	local G = town.G
 	local plots: { [string]: any } = {}
@@ -2814,6 +2815,7 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 		seed = seed,
 		sites = plan.sites,
 		shop = plan.shopKind,
+		shops = plan.shops, -- ({ plot, kind } each: every shop of this town, the seed's own first)
 		roads = roadNames,
 		houses = #plan.lots,
 		vacant = #plan.vacants,
@@ -2894,6 +2896,10 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 		table.insert(sites, kind .. " " .. id)
 	end
 	table.sort(sites)
+	local shopNames = {}
+	for _, sh in plan.shops or {} do
+		table.insert(shopNames, tostring(sh.kind))
+	end
 	local counts = { Home = 0, Hood = 0, Rich = 0, Party = 0 }
 	local basements = 0
 	for _, lot in plan.lots do
@@ -2905,7 +2911,7 @@ function Neighborhood.build(root: Instance, out: { [string]: any }, opts: { seed
 			"[Career] town seed %d: %s · shop %s · %d houses (%d home, %d hood, %d rich, %d party; %d basements), %d vacant, park %s",
 			seed,
 			table.concat(sites, ", "),
-			tostring(plan.shopKind),
+			if #shopNames > 0 then table.concat(shopNames, " + ") else tostring(plan.shopKind),
 			#plan.lots,
 			counts.Home,
 			counts.Hood,

@@ -7,6 +7,10 @@
 --     JewelryStore or Boutique, a third each), the gas station and the Abandoned house each take
 --     one of their 2–3 sites (SITES), and so does the park (built by Neighborhood/init, not L).
 --     The roads a site needs come with it.
+--   • Every shop, and the bank (2026-12-18, Layout.ALL_SHOPS and Layout.BANK): the two shops the
+--     seed did not pick and the bank each take one of EXTRA_SITES, after the roads are settled
+--     and before the lots, on dice of their own, apart from each other (EXTRAS, below: where one
+--     more roadside building goes).
 --   • Optional roads (Main Street, Pine Court, Elm Court, Rail Street) are added at random when
 --     they're clear of the plots. The dead-end lanes (Hollow Lane, Quarry Road, Rail Street's
 --     long run past the tracks) only come with the abandoned house: lit until their last stretch,
@@ -395,6 +399,7 @@ local SIZES = {
 	Police = V2(120, 90),
 	Apartments = V2(70, 50),
 	Shop = V2(80, 60),
+	Bank = V2(84, 66), -- (Neighborhood/Bank: a 52 x 36 building behind its lot)
 	Abandoned = V2(90, 70),
 	GasStation = V2(76, 54), -- (was 70 × 50: the shop grew from 30 × 18 to 36 × 22, Neighborhood/GasStation)
 }
@@ -435,6 +440,78 @@ local SITES: { [string]: { Site } } = {
 		{ id = "K2", rect = { x0 = -95, x1 = 95, z0 = MILL_Z + 16, z1 = LZ1 - 14 } },
 	},
 }
+-- Every shop in every town, and the bank (2026-12-18, the owner: "you can add the clothing, tech,
+-- and jewelery store all in town at the same time instead of them spawning in only one of them,
+-- so all at once over town" and "there should be like some bank in town that you can break
+-- into"). The seed's own shop stays on its plot, "Shop", exactly as it was; the other two take
+-- the plots "Shop2" and "Shop3", and the bank "Bank", each on one of EXTRA_SITES.
+--   Layout.ALL_SHOPS = false: one shop a town, as before (no Shop2 / Shop3).
+--   Layout.BANK = false: no bank.
+-- With both off the plan is the old one to the last lot. On, the roads, the old landmarks and
+-- the park are still where the seed put them (the extra plots are picked after them, on a copy
+-- of the dice); the lots are dealt again round the new plots, so a seed's houses differ.
+Layout.ALL_SHOPS = true
+Layout.BANK = true
+
+-- Where an extra plot may go: mostly the loop's inside east and west sides, which no house slot
+-- uses, then Mill Road and the loop's north and south sides inside, County Road 9 and Main
+-- Street (only when the town has it). A plot takes the first, in shuffled order, that is clear of
+-- the roads, the fixed ground and every other plot, and that lies EXTRA_APART from the other
+-- shops and the bank (then nearer, when nothing so far apart is free).
+local EXTRA_SITES: { Site } = {
+	{ id = "X1", rp = V2(LX1, 100), f = V2(1, 0) }, -- the loop's east side, inside
+	{ id = "X2", rp = V2(LX1, -110), f = V2(1, 0) },
+	{ id = "X3", rp = V2(LX0, 100), f = V2(-1, 0) }, -- its west side, inside
+	{ id = "X4", rp = V2(LX0, -110), f = V2(-1, 0) },
+	{ id = "X5", rp = V2(150, MILL_Z), f = V2(0, 1) }, -- Mill Road, north side
+	{ id = "X6", rp = V2(-150, MILL_Z), f = V2(0, 1) },
+	{ id = "X7", rp = V2(150, MILL_Z), f = V2(0, -1) }, -- Mill Road, south side
+	{ id = "X8", rp = V2(-150, MILL_Z), f = V2(0, -1) },
+	{ id = "X9", rp = V2(170, LZ0), f = V2(0, -1) }, -- the loop's north side, inside
+	{ id = "X10", rp = V2(-170, LZ0), f = V2(0, -1) },
+	{ id = "X11", rp = V2(170, LZ1), f = V2(0, 1) }, -- its south side, inside
+	{ id = "X12", rp = V2(-170, LZ1), f = V2(0, 1) },
+	{ id = "X13", county = 480 }, -- County Road 9, north side
+	{ id = "X14", county = 750, south = true }, -- County Road 9, south side, past the field
+	{ id = "X15", needs = { main = "any" }, rp = V2(-430, MILL_Z), f = V2(0, 1) }, -- Main Street
+	{ id = "X16", needs = { main = "any" }, rp = V2(-380, MILL_Z), f = V2(0, -1) },
+}
+local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and the bank's middles
+
+-- The extra plots, in the order they pick their sites. `size`: a key of SIZES; `shop`: takes one
+-- of the shop variants the seed did not pick; `on`: its switch.
+--   ONE MORE ROADSIDE BUILDING (a fast food place, about the gas station's 76 x 54) goes here as
+--   one row, e.g. { name = "Burger", size = "GasStation", on = function() return true end }:
+--   it gets `plan.plots.Burger` (kind "Burger", `storefront` so no lamp post stands on its
+--   frontage, `site` X1..X16), Neighborhood/init's makePlots hands it to the builders as
+--   `plots.Burger` like any other, and Landmarks' ORDER needs the matching row
+--   { plot = "Burger", module = "BurgerPlace" }. `apart = false` lets it stand near the shops.
+local EXTRAS: { { name: string, size: string, shop: boolean?, apart: boolean?, on: () -> boolean } } = {
+	{
+		name = "Bank",
+		size = "Bank",
+		on = function()
+			return Layout.BANK
+		end,
+	},
+	{
+		name = "Shop2",
+		size = "Shop",
+		shop = true,
+		on = function()
+			return Layout.ALL_SHOPS
+		end,
+	},
+	{
+		name = "Shop3",
+		size = "Shop",
+		shop = true,
+		on = function()
+			return Layout.ALL_SHOPS
+		end,
+	},
+}
+
 local LANDMARKS = { "Abandoned", "Mansion", "Police", "Shop", "Apartments", "GasStation", "Park" }
 local DEFAULT_SITES =
 	{ Mansion = "M1", Police = "P1", Apartments = "W1", Shop = "S1", Abandoned = "A1", GasStation = "G1", Park = "K2" }
@@ -815,6 +892,75 @@ function Layout.plan(rng: any, sizes: { [string]: Vector2 }, canBasement: (strin
 	plan.sites = {}
 	for kind, s in chosen do
 		plan.sites[kind] = s.id
+	end
+	plan.shops = { { plot = "Shop", kind = shopKind } }
+
+	-- The other two shops and the bank (ALL_SHOPS, BANK; EXTRAS): each on one of EXTRA_SITES, on
+	-- a copy of the dice so that nothing drawn here moves what is drawn after it.
+	local dice = rng
+	if typeof(rng) == "Random" then
+		dice = rng:Clone()
+	end
+	local trade: { Vector2 } = { plotDefs.Shop.box.c } -- (the shops' and the bank's middles)
+	local others: { string } = {}
+	for _, v in shuffle(dice, SHOPS) do
+		if v ~= shopKind then
+			table.insert(others, v)
+		end
+	end
+	plan.extras = {}
+	for _, e in EXTRAS do
+		if not e.on() then
+			continue
+		end
+		local picked: { [string]: any }? = nil
+		local order = shuffle(dice, EXTRA_SITES)
+		for _, apart in (if e.apart == false then { 0 } else EXTRA_APART) do
+			for _, s in order do
+				local ok = true
+				for id in s.needs or {} do
+					ok = ok and present[id] ~= nil
+				end
+				if not ok then
+					continue
+				end
+				local p = sitePlot(e.size, s)
+				local b = plotBox(p)
+				ok = fixedClear(b.aabb, 8) and boxClear(b, plan.segs, plan.courts)
+				for _, o in plotBoxes do
+					ok = ok and not overlap(b.aabb, o.aabb, 8)
+				end
+				for _, c in trade do
+					ok = ok and (c - b.c).Magnitude >= apart
+				end
+				if ok then
+					p.site = s.id
+					p.box = b
+					picked = p
+					break
+				end
+			end
+			if picked then
+				break
+			end
+		end
+		if picked then
+			local kind = if e.shop then table.remove(others, 1) else e.name
+			picked.name = e.name
+			picked.kind = kind
+			picked.variant = if e.shop then kind else nil
+			picked.storefront = true -- (cars drive onto its lot: no lamp post on its frontage)
+			plots[e.name] = picked
+			table.insert(plotBoxes, picked.box)
+			plan.sites[e.name] = picked.site
+			table.insert(plan.extras, e.name)
+			if e.apart ~= false then
+				table.insert(trade, picked.box.c)
+			end
+			if e.shop then
+				table.insert(plan.shops, { plot = e.name, kind = kind })
+			end
+		end
 	end
 
 	-- Lots: the big kinds first, each on a random slot it fits.
@@ -1267,7 +1413,7 @@ function Layout.lights(plan: Plan)
 				a = mid - b.r * b.hw,
 				b = mid + b.r * b.hw,
 				toRoad = p.f,
-				all = name == "Shop" or name == "GasStation",
+				all = name == "Shop" or name == "GasStation" or p.storefront == true,
 				gates = gates,
 			})
 		end

@@ -9,6 +9,9 @@
 --   • The shop's plot: `plots.Shop` (its `variant` or `kind` "TechShop" | "JewelryStore" |
 --     "Boutique", default the tech shop), else the variant's own key: `plots.Boutique`,
 --     `plots.JewelryStore` or `plots.TechShop` (the first there).
+--   • Every shop (2026-12-18, Layout.ALL_SHOPS): `plots.Shop2` and `plots.Shop3` carry the other
+--     two variants and are built the same way, each by its own module. Without them, one shop.
+--   • The bank: `plots.Bank` (Layout.BANK; Neighborhood/Bank).
 --   • The gas station: `plots.GasStation` (76 × 54, on a through road).
 --   • Every building's record goes on `out.Houses` (the phase-2 house fields).
 --   • The station's lot also sets `out.PoliceStation = { house, bays, exit }`.
@@ -27,6 +30,9 @@ local ORDER = {
 	{ plot = "Mansion", module = "Mansion" },
 	{ plot = "Abandoned", module = "Abandoned" },
 	{ plot = "GasStation", module = "GasStation" },
+	{ plot = "Bank", module = "Bank" },
+	-- (One more roadside building: its row here, e.g. { plot = "Burger", module = "BurgerPlace" },
+	-- and its row in Layout's EXTRAS, which reserves `plots.Burger`.)
 }
 -- The shop slot's variants (each its own module of that name), in the order their keys are tried.
 local SHOPS = { "Boutique", "JewelryStore", "TechShop" }
@@ -68,6 +74,14 @@ function Landmarks.build(root: Instance, out: { [string]: any }, plots: { [strin
 	local shopPlot, shopModule = shopOf(plots)
 	if shopPlot and shopModule then
 		table.insert(order, { plot = shopModule, module = shopModule, at = shopPlot })
+	end
+	-- (The other two shops, Layout.ALL_SHOPS: each plot names its own variant.)
+	for _, key in { "Shop2", "Shop3" } do
+		local p = plots[key]
+		local v = p and (p.variant or p.kind)
+		if p and typeof(v) == "string" and table.find(SHOPS, v) and v ~= shopModule then
+			table.insert(order, { plot = v, module = v, at = p })
+		end
 	end
 	for _, entry in ORDER do
 		table.insert(order, { plot = entry.plot, module = entry.module, at = plots[entry.plot] })
