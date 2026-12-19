@@ -217,6 +217,15 @@ Cops.VsMonsters = require(script.Parent.CopMonsters)
 -- switch false none of them does anything.
 Cops.Answer = require(script.Parent.CopAnswer)
 
+-- 2026-12-18: the ground units act on the helicopter's light (Career/Pursuit; the owner: "i'd
+-- expect them to at least go in there cars to try and catch me, even if it's off the road"). Its
+-- switch, SPOTLIGHT_PURSUIT, and its numbers are at that file's top. A field, as Tiers is. Its
+-- hooks here: redeploy (the run off the road), fleet.back (back down that run to the road, for
+-- redeploy and homeLegs), officerTick's Return (at a run for the doors), Cops.Weight.one (its
+-- extra pair is a call of its own), init, clear, debug. With the switch false none of them does
+-- anything (a unit's `chase` and `offRun` are never set).
+Cops.Pursuit = require(script.Parent.Pursuit)
+
 -- Tunables ---------------------------------------------------------------------------------------------
 
 local POOL = 5 -- police vehicles a night
@@ -1751,6 +1760,36 @@ function fleet.watch(u: Unit, s: number, t: number, dt: number): string?
 	)
 end
 
+-- SPOTLIGHT_PURSUIT (Career/Pursuit): a car that left the road for someone in the helicopter's
+-- light stands at the end of a run it drove over open ground (u.offRun: its points, from the road
+-- out). Before it drives anywhere by road it backs down that run to where it left the road: the
+-- leg for that, and the point of the road it ends at. nil: it's on the road (or not on its run:
+-- as before this, it sets out from where it stands).
+function fleet.back(u: Unit, pivot: CFrame): (Leg?, Vector3?)
+	local run = (u :: any).offRun :: { Vector3 }?
+	if not run or #run < 2 then
+		return nil, nil
+	end
+	local p = pivot.Position
+	local best, bestD = 1, math.huge
+	for i, q in run do
+		local d = flat(q - p).Magnitude
+		if d < bestD then
+			best, bestD = i, d
+		end
+	end
+	if best <= 1 or bestD > 14 or flat(run[1] - p).Magnitude < 8 then
+		(u :: any).offRun = nil
+		return nil, nil
+	end
+	local pts = { p }
+	for i = best - 1, 1, -1 do
+		table.insert(pts, run[i])
+	end
+	local N = Cops.Pursuit.N
+	return { pts = pts, reverse = true, speed = N.BACK_SPEED, accel = N.BACK_ACCEL }, run[1]
+end
+
 -- The cars -----------------------------------------------------------------------------------------
 
 -- A bay's parking spot: on the ground, nose toward the lot's exit.
@@ -2040,6 +2079,18 @@ end
 local function homeLegs(u: Unit): { Leg }
 	local car = u.car :: Model
 	local pivot = car:GetPivot()
+	-- (SPOTLIGHT_PURSUIT: off the road at the end of a run, it backs down that to the road first.)
+	local back, onRoad = fleet.back(u, pivot)
+	if back and onRoad then
+		local legs = fleet.homeFrom(u, CFrame.new(onRoad) * pivot.Rotation)
+		table.insert(legs, 1, back)
+		return legs
+	end
+	return fleet.homeFrom(u, pivot)
+end
+
+-- (homeLegs' own, from `pivot`: where the car is, or the point of the road it backs down to.)
+function fleet.homeFrom(u: Unit, pivot: CFrame): { Leg }
 	local v = u.vehicle
 	local exitCF = if v then exitOf(v) else nil
 	if v and v.bay and exitCF then
@@ -4352,9 +4403,57 @@ local function redeploy(u: Unit)
 	dropCarPrompts(u)
 	Net.Event:FireAllClients("Sfx", "CareerCarDoor", car:GetPivot().Position, { Volume = 0.8 })
 	local pivot = car:GetPivot()
-	local at, cross = fleet.spot(car, roadPoint(pos) or pos, nil, pivot.Position) -- (a spot no other car's on, or bound for)
-	u.park, u.cross = at, cross
-	startDrive(u, { forwardLeg(roadRoute(pivot.Position, at.Position, flatUnit(pivot.LookVector), at.LookVector)) })
+	-- (SPOTLIGHT_PURSUIT, Career/Pursuit: after someone in the helicopter's light it may leave the
+	-- road for them, and a car that already has backs down its run to the road first.)
+	local any: any = u
+	local chase = any.chase == true and Cops.Pursuit.ON
+	any.chase = nil
+	local plan = if chase then Cops.Pursuit.route(u, pivot, pos) else nil
+	local legs: { Leg } = {}
+	local from, ahead: Vector3?, old = pivot.Position, flatUnit(pivot.LookVector), any.offRun
+	if not (plan and plan.direct) then
+		local back, onRoad = fleet.back(u, pivot)
+		if back and onRoad then
+			table.insert(legs, back)
+			from, ahead = onRoad, nil
+		end
+	end
+	local P = Cops.Pursuit.N
+	if plan and plan.direct then
+		-- (Off the road already and the line to them is open: straight on. Its way back to the
+		-- road is the run it came by, then this one.)
+		local run = if old then table.clone(old) else {}
+		for _, q in plan.run do
+			table.insert(run, q)
+		end
+		any.offRun = run
+		table.insert(legs, { pts = plan.run, reverse = false, speed = P.SPEED, accel = P.ACCEL })
+	elseif plan and plan.road then
+		-- (The road to where it leaves it, then the run: one leg, the corner between them rounded.)
+		local pts = {}
+		for _, q in roadRoute(from, plan.road, ahead) do
+			table.insert(pts, ground(q))
+		end
+		for i = 2, #plan.run do
+			table.insert(pts, plan.run[i])
+		end
+		any.offRun = plan.run
+		table.insert(legs, { pts = chaikin(pts), reverse = false, speed = P.SPEED, accel = P.ACCEL })
+	else
+		local at, cross = fleet.spot(car, roadPoint(pos) or pos, nil, from) -- (a spot no other car's on, or bound for)
+		u.park, u.cross = at, cross
+		local leg = forwardLeg(roadRoute(from, at.Position, ahead, at.LookVector))
+		if chase then
+			leg.speed, leg.accel = P.SPEED, P.ACCEL
+		end
+		table.insert(legs, leg)
+	end
+	if plan then
+		local run = plan.run
+		local last = run[#run]
+		u.park, u.cross = CFrame.lookAt(last, last + flatUnit(last - run[#run - 1])), nil
+	end
+	startDrive(u, legs)
 	Police.siren(car, true) -- (on to the news, as fast as it goes)
 	u.state = "Drive"
 	fleet.stamp = -1 -- (its spot's taken from now)
@@ -4837,7 +4936,8 @@ local function officerTick(o: Officer, t: number, dt: number)
 			o.model:Destroy()
 			return
 		end
-		moveTo(o, home, if dist > 60 then HUNT else WALK, t)
+		-- (SPOTLIGHT_PURSUIT: for the doors at a run, after someone in the helicopter's light.)
+		moveTo(o, home, if u.chase then o.spec.pursue or PURSUE elseif dist > 60 then HUNT else WALK, t)
 		return
 	end
 	if st == "Post" then
@@ -5399,7 +5499,13 @@ function Cops.Weight.one(house: any, why: string?, who: Player?): boolean
 	end
 	local t = now()
 	-- (A unit's already coming or there: it stays longer. Not a heavy call's later pairs, Cops.Weight.)
-	if reason ~= "backup" and reason ~= "swat" and not (Cops.Weight.now and Cops.Weight.now.more) then
+	-- (Nor SPOTLIGHT_PURSUIT's extra pair, Career/Pursuit: more of them, to where units already are.)
+	if
+		reason ~= "backup"
+		and reason ~= "swat"
+		and reason ~= "spotlight"
+		and not (Cops.Weight.now and Cops.Weight.now.more)
+	then
 		for _, u in units do
 			if not u.station and (u.state == "Wait" or u.state == "Drive" or u.state == "Scene") then
 				local same = (house ~= nil and u.house == house)
@@ -5715,6 +5821,7 @@ function Cops.clear()
 		Cops.Tiers.clear()
 	end
 	Cops.Intercept.clear()
+	Cops.Pursuit.clear()
 	Cops.VsMonsters.clear()
 	Cops.Answer.clear()
 	Bystanders.clear(GROUP)
@@ -6452,6 +6559,7 @@ function Cops.debug(d: { [string]: any })
 	-- killcop [gun] [head] | squad | track [secs] | heli [call|here|hit n|shoot gun|down|off] |
 	-- throwback [n] | fear.)
 	Cops.Tiers.debug(d)
+	Cops.Pursuit.debug(d) -- (Career/Pursuit's own: pursuit [on | off | route | time | state])
 	Cops.Intercept.debug(d) -- (Career/Intercept's own: intercept [on | off | kill [s] | forget | log])
 	Cops.VsMonsters.debug(d) -- (Career/CopMonsters' own: copmonsters [on | off | reset])
 	Cops.Answer.debug(d) -- (Career/CopAnswer's own: answer [on | off | reset | log | where | shoot station|car|cop [n]])
@@ -6533,6 +6641,11 @@ function Cops.init(a: any, b: any?)
 				return heat[p] ~= nil
 			end,
 			roadPoint = roadPoint,
+			-- (Career/Pursuit: the road's graph, and half its width.)
+			road = function(): any
+				return map and map.Road
+			end,
+			ROAD = fleet.ROAD,
 			setState = setState,
 			sibling = sibling,
 			dispatch = Cops.dispatch,

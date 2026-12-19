@@ -90,6 +90,10 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Dodge = require(script.Parent.Parent.Parent.Dodge) -- (the dodge roll: the gunship's bolt takes nothing off someone mid-roll)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+-- 2026-12-18: the ground units act on its light (Career/Pursuit: its own file, switch,
+-- SPOTLIGHT_PURSUIT, and numbers). Its hooks here: `know` (a unit it has running for its car is
+-- left to it; its own word after this file's), bind, the debug word `heli light`.
+local Pursuit = require(script.Parent.Pursuit)
 
 local Server = script.Parent.Parent.Parent
 
@@ -751,6 +755,10 @@ local function know(c: Craft, t: number)
 		end
 		u.searchUntil = math.max(u.searchUntil, t + 40)
 		u.afoot = nil
+		if Pursuit.taken(u) then
+			coming = true -- (SPOTLIGHT_PURSUIT: running for its car, after the one in the light)
+			continue
+		end
 		local car = u.car
 		if not u.strong or not car or not car.Parent then
 			continue
@@ -828,6 +836,11 @@ local function know(c: Craft, t: number)
 	elseif litAt and lit and t >= c.nextSend then
 		c.nextSend = t + HELI_SEND
 		K.dispatch(litAt, "backup", lit)
+	end
+	-- (SPOTLIGHT_PURSUIT: what the units do about the one in its light. Career/Pursuit.)
+	local ok, err = pcall(Pursuit.know, lit, litAt, t, c)
+	if not ok then
+		warn("[Helicopter] pursuit: " .. tostring(err))
 	end
 end
 
@@ -1397,6 +1410,7 @@ end
 
 function Helicopter.bind(kit: any)
 	K = kit
+	Pursuit.bind(kit)
 	local G = kit.game and kit.game()
 	GunMod = G and G.Gun
 	if not GunMod then
@@ -1458,6 +1472,7 @@ end
 -- Night debug (`career heli <what>`):
 --   (nothing)   where it is and what it's doing, its hp, how many were sent and shot down tonight
 --   call        one now (no waiting for tier 3, the delay or the gap after the last)
+--   light       you're wanted and one is called if none is up: its light on you
 --   here        one hung 26 studs in front of you, to look at (career heli off to be rid of it)
 --   hit <n>     n off it (10), as your own weapon's
 --   shoot <gun> that gun's rounds into its hull (pistol, rifle, minigun: each through server/Gun's
@@ -1488,6 +1503,19 @@ function Helicopter.debug(d: { [string]: any })
 			calledAt = t
 			launch(t, nil, if a == "gunship" then true else nil)
 			return "called: in the air " .. HELI_FROM .. " studs off"
+		elseif a == "light" then
+			-- (Its light on you: wanted as `career wanted` makes you, and one called if none is up.)
+			local r = K.rootOf(player)
+			if not r then
+				return "no character"
+			end
+			K.want(player, r.Position)
+			if not c then
+				calledAt = t
+				launch(t, nil, nil)
+			end
+			return "you're wanted, and one is "
+				.. (if c then "up already" else "on its way in: its light finds you in a few seconds")
 		elseif a == "here" or a == "gunhere" then
 			local r = K.rootOf(player)
 			if not r then
