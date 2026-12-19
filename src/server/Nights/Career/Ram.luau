@@ -214,7 +214,9 @@
 --   much hp left, 5 if not said) · `night ram pump` (the nearest whole pump, as if a car had hit
 --   it; on a job) · `night ramcar <car|cop|old|bench> [studs/s]` (the crew's car, you at the wheel,
 --   sent into the nearest of those: what it had and has, what the car has) · `night prop "break
---   Bench"` (the nearest standing one of a kind).
+--   Bench"` (the nearest standing one of a kind) · `night drive "<throttle> <steer> <seconds> [x z heading]
+--   [straight]"` (the crew's car driven by the test for some seconds: how fast it got, on what, how
+--   tight it turned).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -2048,6 +2050,118 @@ function Ram.debug(d: { [string]: any })
 			mine0,
 			(car.hp() or 0) * (car.hpMax() or 0),
 			tostring(K.RamHurts)
+		)
+	end
+	-- `night drive "<throttle> <steer> <seconds> [x z heading] [straight]"`: the crew's car, you at
+	-- its wheel, with the pedal (-1 to 1) and the wheel (-1 left to 1 right) held that long, from
+	-- where it stands or set down at x, z facing `heading` degrees (0 is -Z, 90 is -X); `straight`:
+	-- the wheel's turned only after that many seconds. Says the fastest it went, how fast it was
+	-- going at the end, what it was on, and how tight it was turning: when the wheel first reached
+	-- full lock and at a few speeds passed at full lock (the sim's own: its speed over its yaw
+	-- rate, and what it was on), and over the last second (measured: the way gone over the angle
+	-- turned).
+	d.drive = function(player: Player, arg: any): string
+		local w: { number } = {}
+		for word in string.gmatch(tostring(arg or ""), "%S+") do
+			table.insert(w, tonumber(word) or 0)
+		end
+		local car = ctx and typeof(ctx.car) == "function" and ctx.car() or nil
+		if not rootOf(player) or not FreeCar or not car or not car.Model or not car.Model.Parent then
+			return "no character, or no car on this job"
+		elseif #w < 3 or typeof(car.hold) ~= "function" then
+			return "drive <throttle> <steer> <seconds> [x z heading]"
+		end
+		local throttle, steer, seconds = w[1], w[2], math.clamp(w[3], 0.2, 30)
+		if w[4] and w[5] then
+			local a = math.rad(w[6] or 0)
+			local from = Vector3.new(w[4], groundY() + 3, w[5])
+			for _, p in car.occupants() do
+				pcall(car.unboard, p)
+			end
+			car.teleport(CFrame.lookAt(from, from + Vector3.new(-math.sin(a), 0, -math.cos(a))))
+			task.wait(1.2) -- (settled on its wheels)
+		end
+		car.setLocked(false)
+		car.setEngine(true)
+		local sat = car.driver() == player or car.board(player, 1)
+		task.wait(0.3)
+		local straight = math.clamp(w[7] or 0, 0, seconds)
+		car.hold(throttle, if straight > 0 then 0 else steer, seconds)
+		local marks = { 0, 8, 20, 45, 70 } -- (0: the wheel's first moment at full lock)
+		local radii: { [number]: string } = {}
+		local on: { [string]: number } = {}
+		local fastest, prev = 0, car.simState()
+		local trail: { { t: number, p: Vector3, yaw: number } } = {}
+		local t0 = os.clock()
+		while os.clock() - t0 < seconds do
+			task.wait()
+			if straight > 0 and os.clock() - t0 >= straight then
+				straight = 0
+				car.hold(throttle, steer, seconds - (os.clock() - t0))
+			end
+			local st = car.simState()
+			fastest = math.max(fastest, math.abs(st.vF))
+			on[st.surface] = (on[st.surface] or 0) + 1
+			for _, m in marks do
+				if
+					not radii[m]
+					and math.abs(st.steer) > 0.99
+					and (m == 0 or (math.abs(prev.vF) - m) * (math.abs(st.vF) - m) <= 0)
+					and math.abs(st.yawRate) > 1e-3
+				then
+					radii[m] = string.format(
+						"%.1f studs at %.1f studs/s (lock %.1f°, on %s)",
+						math.abs(st.vF / st.yawRate),
+						math.abs(st.vF),
+						math.deg(math.abs(st.steerAngle)),
+						tostring(st.surface)
+					)
+				end
+			end
+			prev = st
+			table.insert(trail, { t = os.clock() - t0, p = car.position(), yaw = st.yaw })
+		end
+		-- (The last second: how far it went over how far it turned.)
+		local way, turned = 0, 0
+		for i = #trail, 2, -1 do
+			if trail[#trail].t - trail[i - 1].t > 1 then
+				break
+			end
+			way += ((trail[i].p - trail[i - 1].p) * Vector3.new(1, 0, 1)).Magnitude
+			turned += math.abs(trail[i].yaw - trail[i - 1].yaw)
+		end
+		local grounds: { string } = {}
+		for name, n in on do
+			table.insert(grounds, string.format("%s %.0f%%", name, n / math.max(1, #trail) * 100))
+		end
+		table.sort(grounds)
+		local turns: { string } = {}
+		for _, m in marks do
+			if radii[m] then
+				table.insert(turns, radii[m])
+			end
+		end
+		local at = car.position()
+		return string.format(
+			"%s · pedal %.1f wheel %.1f for %.1f s: fastest %.1f studs/s, at the end %.1f (%.0f mph) on %s (top × %.2f, grip %.1f, drag %.1f) · over %s · turning: %s · the last second: %.1f studs round %.1f°%s · now at %.0f, %.0f",
+			if sat then "you at the wheel" else "nobody at the wheel",
+			throttle,
+			steer,
+			seconds,
+			fastest,
+			prev.vF,
+			math.abs(prev.vF) * Vehicles.SpeedScale,
+			tostring(prev.surface),
+			prev.speedMult,
+			prev.grip,
+			prev.drag,
+			table.concat(grounds, ", "),
+			if #turns > 0 then table.concat(turns, "; ") else "none",
+			way,
+			math.deg(turned),
+			if turned > 0.05 then string.format(", a radius of %.1f", way / turned) else "",
+			at.X,
+			at.Z
 		)
 	end
 	-- `night ram`: the last wall a car broke · `night ram hp [percent]`: the nearest car you're not

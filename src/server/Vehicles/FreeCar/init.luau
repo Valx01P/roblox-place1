@@ -2024,6 +2024,15 @@ local function stepCar(c: any, dt: number)
 	local handbrake = live and inp.handbrake
 	local horn = live and inp.horn
 	c.live = live
+	-- (Debug, api.hold: the pedals and the wheel held by a test for some seconds, whoever's sat in it.)
+	local hold = c.hold
+	if hold then
+		if now < hold.till and c.enabled and not c.sinking then
+			throttle, steer, handbrake = hold.throttle, hold.steer, hold.handbrake
+		else
+			c.hold = nil
+		end
+	end
 
 	-- Turning the key: W with the engine off.
 	local gas = throttle > 0.5
@@ -2659,7 +2668,38 @@ local function makeApi(c: any): Car
 		local fwd = Sim.pose(s).LookVector
 		s.vel = Vector3.new(fwd.X, 0, fwd.Z).Unit * speed
 	end
-	-- (Debug: `player` gets out as their E would have it, whatever the car's doing: rolling, a jump.)
+	-- (Debug: the pedals and the wheel held for `seconds`, as a driver's input: throttle and steer
+	-- -1 to 1. Career/Ram's `night career drive`.)
+	function api.hold(throttle: number, steer: number, seconds: number, handbrake: boolean?)
+		if not c.alive or c.burnt or not c.enabled then
+			return
+		end
+		c.hold = {
+			throttle = math.clamp(throttle, -1, 1),
+			steer = math.clamp(steer, -1, 1),
+			handbrake = handbrake == true,
+			till = os.clock() + math.clamp(seconds, 0, 60),
+		}
+		wake(c)
+	end
+	-- (Debug: what the sim has: its speed along its nose, how fast it's turning, what it's on.)
+	function api.simState(): { [string]: any }
+		local s = c.sim
+		return {
+			vF = s.vF,
+			yawRate = s.yawRate,
+			yaw = s.yaw,
+			steerAngle = s.steerAngle,
+			steer = s.steer,
+			surface = s.surface,
+			speedMult = s.speedMult,
+			grip = s.grip,
+			drag = s.drag,
+			air = s.air,
+			base = s.spec.base,
+			maxSpeed = s.maxSpeed,
+		}
+	end
 	function api.bail(player: Player)
 		requestExit(c, player)
 	end
@@ -2746,7 +2786,11 @@ function FreeCar.spawn(template: Model, at: CFrame, opts: Opts?): Car
 		end
 	end
 	local spec = Sim.spec(rig.SimWheels, rig.BoxMin, rig.BoxMax, rig.Radius, T)
-	local s = Sim.new(spec, Vehicles, start, { maxSpeed = o.maxSpeed, offroad = offroad })
+	-- (Shared.Vehicles' OFFROAD_AS_ROAD: a car is as fast off the road as on it. Every FreeCar
+	-- that handles as a car: the crew's, one stolen off a drive, a police car a player's driven
+	-- off, a brawl's. Not one with handling of its own, `tune`: Career/Moped's.)
+	local flat = T.OffroadAsRoad == true and typeof(o.tune) ~= "table"
+	local s = Sim.new(spec, Vehicles, start, { maxSpeed = o.maxSpeed, offroad = offroad, flat = flat })
 	if typeof(o.tune) == "table" then
 		s.T = o.tune -- (its own handling, in Shared.Vehicles.Car's shape: Career/Moped's)
 	end

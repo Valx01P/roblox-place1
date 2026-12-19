@@ -138,6 +138,8 @@ function Sim.new(spec: Spec, data: any, cf: CFrame, overrides: { [string]: any }
 		surfaces = data.Surfaces,
 		maxSpeed = o.maxSpeed or data.Car.MaxSpeed,
 		offroad = o.offroad or {},
+		-- (Shared.Vehicles' OFFROAD_AS_ROAD, FreeCar.spawn: every ground's top speed is the road's.)
+		flat = o.flat == true,
 		pos = cf.Position,
 		yaw = Sim.yawOf(cf),
 		pitch = 0,
@@ -251,7 +253,7 @@ local function probe(s: { [string]: any }, world: World, up: number, down: numbe
 			local m = mat or "Default"
 			s.wheelMat[i] = m
 			local surf = surfaceOf(s, m)
-			speedSum += s.offroad[m] or surf.speed
+			speedSum += if s.flat and m ~= "Water" then 1 else (s.offroad[m] or surf.speed)
 			gripSum += surf.grip
 			dragSum += surf.drag
 			roughSum += surf.rough
@@ -614,7 +616,9 @@ function Sim.step(s: { [string]: any }, input: { [string]: any }, world: World, 
 		accel *= traction
 		vF += accel * dt
 		local driving = accel ~= 0 and not braking
-		local resist = if driving then drag * 0.15 else drag
+		-- (s.flat: under power no ground holds it back, as asphalt doesn't, so it gets to its top
+		-- speed as fast as on the road. Lifting off, the ground's drag is the ground's still.)
+		local resist = if driving then (if s.flat then 0 else drag * 0.15) else drag
 		if not driving then
 			resist += T.Coast
 			-- (Not a runaway, its driver gone out of the door at speed: nobody lifted off. It keeps

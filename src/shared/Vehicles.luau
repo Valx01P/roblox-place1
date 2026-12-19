@@ -183,6 +183,19 @@ local BLAST_NEVER_KILLS = true
 -- fighter).
 local BLAST_NEVER_KILLS_IN_BRAWL = false
 
+-- A car is as fast off the road as on it (2026-12-18, the owner: "the car should drive as fast
+-- as it does off road as it does on road"). Grass, dirt, leaves, a lot's paving, a pavement: every
+-- ground's top speed is asphalt's (it was 0.55 to 0.95 of it by Surfaces below: 54 studs/s on
+-- grass where the road gave 90), reverse with it, and under power no ground holds it back, so it
+-- gets there as fast as on the road. What a ground still is: its grip (grass slides more, and
+-- turns a little wider), its drag once you lift off, its sound and its ride; and shallow water
+-- still slows it (Water.ShallowMult). Read as Vehicles.Car.OffroadAsRoad by server
+-- Vehicles/FreeCar (spawn) for every FreeCar that handles as a car: the crew's, one stolen off a
+-- drive, a police car a player has driven off, a brawl's. The moped (its own handling, Career/
+-- Moped) and the scooter (the client's) are as they were, and so is a police car the police
+-- drive (no FreeCar). false: each ground's own top speed, as it was.
+local OFFROAD_AS_ROAD = true
+
 local Vehicles = {}
 
 -- Driving ---------------------------------------------------------------------------------------
@@ -203,6 +216,7 @@ Vehicles.Car = {
 	OverCapDrag = 1.7, -- /s: how fast you bleed down to a slower surface's top speed
 	SteerLock = math.rad(40), -- full lock at a crawl: a ~14-stud turning radius
 	SteerFalloff = 27, -- studs/s where the lock has halved (steering weakens with speed)
+	OffroadAsRoad = OFFROAD_AS_ROAD, -- (the switch at the top of this file)
 	SteerRate = 4.5, -- how fast the wheel turns toward the input (per second, of full lock)
 	SteerReturn = 7, -- ...and back to centre
 	DriftYaw = 1.5, -- handbrake: how much more the tail swings round
