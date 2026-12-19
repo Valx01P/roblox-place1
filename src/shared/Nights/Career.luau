@@ -2867,6 +2867,26 @@ local function locksmithLevel(player: Instance): number
 end
 
 -- Seconds the lockpick takes `player` on a lock whose own hold is `base` (0: a press).
+-- A flame or a beam cuts steel as the blowtorch does (2026-12-18, the owner: "you should be able
+-- to use a flamer / napalm or laser weapon to open safes, even if you dont have a blowtorch, i
+-- mean, it just makes sense"). With one of these in their hands a player has the blowtorch's
+-- prompts, on a safe and on a steel or a vault door, at the blowtorch's own time and noise (server
+-- Career/Tools; client Carry shows them). HOT_CUTS = false: the blowtorch alone, as it was.
+local HOT_CUTS = true
+local HOT = { "Flame", "Napalm", "FireStaff", "Laser" } -- (in the gun's id: the V2s and the laser guns too)
+local function hotCuts(player: Instance): boolean
+	local e = player:GetAttribute("Equipped")
+	if not HOT_CUTS or typeof(e) ~= "string" then
+		return false
+	end
+	for _, word in HOT do
+		if string.find(e, word, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local function pickTime(player: Instance, base: number): number
 	local lv = locksmithLevel(player)
 	return if lv > 0 then base * LOCKSMITH[lv] else base
@@ -3188,6 +3208,7 @@ return {
 	-- The Locksmith perk: your level, and the lockpick's hold at it (LOCKSMITH above).
 	locksmithLevel = locksmithLevel,
 	pickTime = pickTime,
+	hotCuts = hotCuts,
 	-- The store's rule: in a Career round, only at the truck's computer (inRound, atStore above).
 	inRound = inRound,
 	atStore = atStore,

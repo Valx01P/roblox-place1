@@ -1196,6 +1196,9 @@ local function fixTool(p: Instance)
 	end
 	local on = here() and p:GetAttribute("On") == true
 	local have = hasTool(p:GetAttribute("Tool"))
+	if not have and p:GetAttribute("Tool") == "Blowtorch" then
+		have = Shared.hotCuts(player) -- (a flame or a beam in your hands cuts as it does)
+	end
 	local need = p:GetAttribute("Need")
 	local unless = p:GetAttribute("Unless")
 	local show = on and (have or typeof(need) == "string") and not handsOff()

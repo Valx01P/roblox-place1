@@ -644,6 +644,11 @@ local function chips(at: Vector3, away: Vector3, color: Color3, material: Enum.M
 end
 
 -- A tool prompt (see the header): `opts` = { action, object, hold, tool, need?, unless?, over? }.
+-- The blowtorch, or a flame or a beam in their hands (Shared.hotCuts).
+local function canTorch(player: Player): boolean
+	return Storage.hasGear(player, "Blowtorch") or Shared.hotCuts(player)
+end
+
 local function toolPrompt(parent: Instance, opts: { [string]: any }): ProximityPrompt
 	local p = Instance.new("ProximityPrompt")
 	p.Name = opts.tool .. "Prompt"
@@ -870,7 +875,7 @@ local function torchDoor(e: Door)
 	local leaf = e.leaf
 	CollectionService:AddTag(e.model, TORCHABLE_TAG)
 	p.PromptButtonHoldBegan:Connect(function(player)
-		if not e.state.locked or e.broken or not canUse(player, leaf) or not Storage.hasGear(player, "Blowtorch") then
+		if not e.state.locked or e.broken or not canUse(player, leaf) or not canTorch(player) then
 			return
 		end
 		local t0 = os.clock()
@@ -903,7 +908,7 @@ local function torchDoor(e: Door)
 		if not e.state.locked or e.broken or not canUse(player, leaf) then
 			return
 		end
-		if not Storage.hasGear(player, "Blowtorch") then
+		if not canTorch(player) then
 			notify(player, "You need a BLOWTORCH.", "doortorch")
 			return
 		end
@@ -1337,7 +1342,7 @@ local function addSafe(model: Instance)
 	safes[model] = s
 	-- The flame: a hiss everyone near hears, sparks and a flicker (client Throw), noise each second.
 	prompt.PromptButtonHoldBegan:Connect(function(player)
-		if s.opened or not canUse(player, body) or not Storage.hasGear(player, "Blowtorch") then
+		if s.opened or not canUse(player, body) or not canTorch(player) then
 			return
 		end
 		local t0 = os.clock()
@@ -1368,7 +1373,7 @@ local function addSafe(model: Instance)
 		if s.opened or not canUse(player, body) then
 			return
 		end
-		if not Storage.hasGear(player, "Blowtorch") then
+		if not canTorch(player) then
 			notify(player, "You need a BLOWTORCH.", "safe")
 			sfx("CareerClank", body.Position, { Volume = 0.3, PlaybackSpeed = 1.3, RollOffMaxDistance = 30 })
 			return
@@ -2438,6 +2443,15 @@ function Tools.debug(d: { [string]: any })
 				end
 			end
 			return string.format("%d safes, %d open", n, open)
+		elseif what == "can" then
+			-- (what cuts for you now: the blowtorch you brought, or a flame or a beam in your hands)
+			return string.format(
+				"can cut: %s · blowtorch %s · in hand %s (hot: %s)",
+				tostring(canTorch(player)),
+				tostring(Storage.hasGear(player, "Blowtorch")),
+				tostring(player:GetAttribute("Equipped")),
+				tostring(Shared.hotCuts(player))
+			)
 		elseif what == "open" then
 			local best, bestD = nil, math.huge
 			for _, s in safes do
