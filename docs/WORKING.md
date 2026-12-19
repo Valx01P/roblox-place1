@@ -564,6 +564,9 @@ Limits on content:
   box's face. Look at the fitted piece before trusting the box.
 - A wait in a test (`time.sleep`) does not count while the Mac sleeps: if a step is still
   "running" long after it should have ended, look at its process before starting another.
+- Debug words for the revive paths: `night econ out`, `night econ "revive spot"`,
+  `night econ "revive mate [cash|medkit]"` (the tester stands in for the mate),
+  `night career down` then `night career selfkit [key|click]`.
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.

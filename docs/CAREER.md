@@ -9716,3 +9716,31 @@ switch.
   whiteboard's frame strips and the lettered sign plates, the abandoned house's loose dust,
   debris and board slabs, the apartments' rugs. The store's camera also carries a small foot
   of its own that touches no wall (as it always did).
+- **2026-12-18. The bat is free, downed bodies do not block, a crew mate revives the dead,
+  the fee is $500, and a medkit works on yourself while you bleed out.** The owner, after
+  testing: "players should start with the bat for free as well"; "the collision for knocked
+  out bodies of npcs should not interfere with the player, so they wont block doorways";
+  "if a player is dead, then the medkit should still possibly work, or they can go up to your
+  body to pay the 1k"; "cost to revive should be lowered to 500 dollars"; "the medkit should
+  be able to be self-usable when you're bleeding out, as well as being able to help your
+  friend whose bleeding out". By an agent, four commits, four switches. `BAT_START`
+  (`Shared.Nights.Career`): the bat is everyone's as the scooter is, marked as the game's
+  (`CareerStart_Bat`), the record written as it would have been (no key renamed or dropped;
+  a bat lost on a job is back the next time). `BODIES_PASS` (`Bystanders`): a body on the
+  floor is in collision group `DownBody`, players in `CrewBody`, the two do not meet; toward
+  everything else both are as before. A tied NPC who sits awake still blocks. `Economy.
+  ReviveFee` 5000 to 2500, which the easy prices make $500 (then $1,000, $2,000).
+  `Economy.REVIVE_BY_MATE`: where a player out of hearts fell, a prompt for the crew (E held
+  3 s within 9 studs) spends one of the mate's medkits, else the dead player's fee from the
+  mate's cash; they stand up there with 1 heart; a medkit revive does not raise the next fee.
+  `DOWN_SELF_MEDKIT` (`Wounds`): down with a medkit, the H key or a USE MEDKIT button spends
+  one after 3 s and stands you up wounded at half health; alone with a medkit you now bleed
+  for the usual time instead of dying at once. A mate's patch-up of a bleeding friend was
+  already in the game (hold E 5 s) and is unchanged. The agent's checks (its report): a
+  walk across a knocked-out body, 10.2 of 11 studs with the root rising 0.01 (old group: it
+  climbed over, 1.03); records load and save back identical; the button by a click. Seen by
+  the lead after the merge, in the lead's muted window: `econ out` "fee $500"; the spot
+  "[Revive] ... a medkit, or $500 · hold 3s · reach 9"; `econ "revive mate cash"` up with 1
+  heart of 3; `down` then `selfkit key`: "not down · health 1000 / 2000 · medkits 3 to 2".
+  Not tried: two players (the real prompt, a mate's checks), a body in a real doorway, a
+  phone, a real data store.
