@@ -80,6 +80,7 @@ local POLICY: { [string]: Policy } = {
 	TechShop = DARK_HOME, -- (closed: dark inside, its sign still lit outside)
 	JewelryStore = DARK_HOME,
 	Boutique = DARK_HOME,
+	Bank = DARK_HOME, -- (Neighborhood/Bank: shut for the night)
 	GasStation = OPEN_ALL_NIGHT,
 	Police = OPEN_ALL_NIGHT,
 	Abandoned = { on = false, plates = false, adopt = false }, -- (no power: its rooms are only known to be dark)

@@ -2622,6 +2622,7 @@ local function picksFor(house: any, spots: { CFrame }): { Pick }
 		kind == "TechShop"
 		or kind == "JewelryStore"
 		or kind == "Boutique"
+		or kind == "Bank"
 		or kind == "Police"
 		or kind == "Abandoned"
 	then

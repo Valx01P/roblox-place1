@@ -522,6 +522,37 @@ local RULES: { [string]: { Rule } } = {
 			},
 		},
 	},
+	-- (Neighborhood/Bank, 2026-12-18: the tellers' drawers hold a till's worth each; the vault
+	-- holds far more: duffels on the cart and the shelves' low deck, banded stacks and bars on
+	-- the table and the shelves, and on the ledges what people keep in a safe-deposit box.)
+	Bank = {
+		{ room = "teller", on = "drawer", fill = 1, stock = { Cash = 5, CashStack = 3, DepositBag = 3 } },
+		{ room = "teller", stock = { Cash = 4, CashEnvelope = 3, DepositBag = 2 } },
+		{ room = "banking hall", stock = { CashEnvelope = 3, Laptop = 2, Phone = 2, Tablet = 1, Wallet = 2 } },
+		{ room = "back office", stock = OFFICE },
+		{ room = "counting", on = "table", fill = 1, stock = { CashStack = 5, DepositBag = 4, Cash = 3 } },
+		{ room = "counting", stock = { DepositBag = 5, CashStack = 2, Cash = 3, CashEnvelope = 2 } },
+		{ room = "vault", on = "cart", fill = 1, straight = true, stock = { CashBag = 1 } },
+		{ room = "vault", on = "duffel", fill = 1, straight = true, stock = { CashBag = 1 } },
+		{ room = "vault", on = "table", fill = 1, stock = { CashStack = 6, GoldBar = 3 } },
+		{
+			room = "vault",
+			on = "boxes",
+			fill = 0.85,
+			stock = {
+				JewelryBox = 4,
+				Ring = 3,
+				Pearls = 2,
+				LuxWatch = 2,
+				Watch = 2,
+				GoldChain = 2,
+				Diamonds = 1,
+				CashEnvelope = 3,
+				GoldBar = 1,
+			},
+		},
+		{ room = "vault", fill = 1, stock = { CashStack = 6, GoldBar = 3, DepositBag = 2 } },
+	},
 	JewelryStore = {
 		{
 			room = "display cases",
@@ -590,7 +621,7 @@ local RULES: { [string]: { Rule } } = {
 		{ room = "sales floor", on = "register", fill = 1, straight = true, stock = TILL },
 		{ room = "sales floor", stock = { PhoneCharger = 4, Earbuds = 2, GiftCards = 2, Batteries = 2 } }, -- (the checkout)
 		-- (the stock room: boxed stock on the racks, the big boxes on the bottom shelves and pallets)
-		{ room = "stock room", on = "shelfrack/big", fill = 0.4, stock = { TV = 4, GamingPC = 4, Monitor = 3 } },
+		{ room = "stock room", on = "duffel", fill = 0.4, stock = { TV = 4, GamingPC = 4, Monitor = 3 } },
 		{ room = "stock room", on = "pallet", fill = 0.4, stock = { TV = 4, GamingPC = 3, Console = 2 } },
 		{
 			room = "stock room",
@@ -658,7 +689,7 @@ local RULES: { [string]: { Rule } } = {
 		},
 		-- (the ready room: the kit on its rack and by the wall, the break table)
 		{ room = "ready", on = "floor", fill = 0.6, straight = true, stock = { RiotShield = 1 } },
-		{ room = "ready", on = "shelfrack/big", fill = 0.5, stock = { BodyArmor = 3, RiotHelmet = 2, Toolbox = 1 } },
+		{ room = "ready", on = "duffel", fill = 0.5, stock = { BodyArmor = 3, RiotHelmet = 2, Toolbox = 1 } },
 		{ room = "ready", on = "sofa", stock = { Phone = 4, Wallet = 3, Headphones = 2, Tablet = 2, PoliceRadio = 2 } },
 		{
 			room = "ready",
@@ -681,7 +712,7 @@ local RULES: { [string]: { Rule } } = {
 			},
 		},
 		-- (the evidence room: what was seized, boxed and bagged; the big bags on the bottom shelves)
-		{ room = "evidence", on = "shelfrack/big", fill = 1, stock = { CashBag = 2, EvidenceBox = 6 } },
+		{ room = "evidence", on = "duffel", fill = 1, stock = { CashBag = 2, EvidenceBox = 6 } },
 		{
 			room = "evidence",
 			fill = 1,
@@ -700,7 +731,7 @@ local RULES: { [string]: { Rule } } = {
 	Mansion = {
 		-- (the pedestals of the hall, the gallery and the vault: the show pieces)
 		{ room = "vault", on = "pedestal", fill = 1, straight = true, stock = { Statue = 3, RareVase = 2 } },
-		{ room = "vault", on = "shelfrack/big", fill = 1, straight = true, stock = { CashBag = 3, FineArt = 2 } },
+		{ room = "vault", on = "duffel", fill = 1, straight = true, stock = { CashBag = 3, FineArt = 2 } },
 		{
 			room = "vault",
 			fill = 1,
@@ -748,7 +779,7 @@ local RULES: { [string]: { Rule } } = {
 		},
 		{
 			room = "basement storage",
-			on = "shelfrack/big",
+			on = "duffel",
 			fill = 0.5,
 			stock = { Painting = 2, Toolbox = 3, Cooler = 2, Speaker = 2 },
 		},
@@ -835,6 +866,7 @@ local SAFES: { [string]: Stock } = {
 	GasStation = TAKINGS,
 	Boutique = TAKINGS,
 	TechShop = TAKINGS,
+	Bank = { CashStack = 6, GoldBar = 2, DepositBag = 3, Cash = 1 }, -- (the manager's safe and the vault's two)
 	JewelryStore = {
 		Diamonds = 2,
 		GoldBar = 0.6,

@@ -63,6 +63,7 @@ local TIER = {
 	GasStation = 0.4, -- (the lead: "probably would have pretty bad loot there")
 	Boutique = 3,
 	JewelryStore = 4,
+	Bank = 4, -- (Neighborhood/Bank: its drawers, and far more in its vault)
 	Police = 3,
 	Abandoned = 4,
 	Mansion = 5,

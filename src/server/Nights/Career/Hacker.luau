@@ -82,7 +82,7 @@ local GAP = 0.02 -- off the wall
 local PROBE_Y = { 0.8, 2.4, 4.0, 5.5, 6.4 } -- heights up the wall it must be solid at
 local PROBE_X = { -1.0, 0, 1.0 } -- ...and across
 -- The town's stores (house.kind) an ATM stands outside.
-local STORES = { GasStation = true, TechShop = true, JewelryStore = true, Boutique = true }
+local STORES = { GasStation = true, TechShop = true, JewelryStore = true, Boutique = true, Bank = true }
 -- A town short of cards (MIN_CARDS): the kind a house of that kind gets, by weight.
 local TOP_UP: { [string]: { [string]: number } } = {
 	Hood = { DebitCard = 1 },

@@ -21,6 +21,13 @@
 --   It sets itself again REARM seconds after it stops ringing, once nobody is inside.
 -- The guards and the cameras are as they were: this is one more thing, not instead of them.
 -- Ordinary houses have none.
+-- The bank (2026-12-18, the owner: "some bank in town that you can break into, but doing so
+-- instantly triggers alarms and so you have to be quick, since police will come"): its box is
+-- KINDS.Bank's. No entry delay: the moment anyone is inside, a break-in noise is made on its
+-- property or one of its doors is forced (a pick, a torch, an axe: Tools.onForced), it rings and
+-- the police are called. And it is wired in: no "Cut the alarm", a rock does nothing to it and a
+-- blast doesn't quiet it. ShopAlarm.BANK_AT_ONCE = false: the bank's box is a shop's (8 s, and
+-- it can be cut or smashed).
 --
 -- ShopAlarm.ON = false: no box is stood and nothing here runs: the shops as they were.
 --
@@ -41,11 +48,20 @@ local ShopAlarm = {}
 
 -- The switch (the header). false: the shops have no alarm, as before 2026-12-18.
 ShopAlarm.ON = true
+-- The bank's alarm rings at once and can't be cut (the header). false: as a shop's.
+ShopAlarm.BANK_AT_ONCE = true
 
 -- Tunables ---------------------------------------------------------------------------------------------
 
-local KINDS: { [string]: boolean } = { TechShop = true, JewelryStore = true, Boutique = true }
 local ENTRY = 8 -- seconds from the break-in to the alarm going off
+-- Whose front wall has a box, by the building's kind. `entry`: its own delay (ENTRY); `fixed`:
+-- it can't be cut or smashed; `what`: how the crime reads.
+local KINDS: { [string]: { entry: number?, fixed: boolean?, what: string? } } = {
+	TechShop = {},
+	JewelryStore = {},
+	Boutique = {},
+	Bank = { entry = 0, fixed = true, what = "set off the bank's alarm" },
+}
 local CUT = 3 -- seconds of E on the box
 local RING = 40 -- seconds the siren and the strobe go
 local REARM = 90 -- seconds after that before it's set again
@@ -94,11 +110,15 @@ type Box = {
 	nextSiren: number,
 	how: string?, -- "cut" | "smashed"
 	touch: RBXScriptConnection?,
+	entry: number, -- seconds from the break-in to its ringing (ENTRY; the bank's 0)
+	fixed: boolean, -- wired in: no cutting it, no smashing it (the bank's)
+	what: string, -- the crime it is to set it off
 }
 
 local Game: any = nil
 local map: any = nil
 local started = false
+local hooked = false -- (Tools.onForced is listened to)
 local live = false
 local boxes: { Box } = {}
 local folder: Folder? = nil
@@ -267,6 +287,9 @@ local function build(house: any, at: CFrame): Box
 		nextSiren = 0,
 		how = nil,
 		touch = nil,
+		entry = ENTRY,
+		fixed = false,
+		what = "set off a shop's alarm",
 	}
 end
 
@@ -292,10 +315,10 @@ local function look(b: Box)
 	elseif s == "Set" or s == "Rung" then
 		b.lens.Color, b.lens.Material = IDLE, Enum.Material.Glass
 		b.led.Color, b.led.Material = if s == "Set" then GREEN else AMBER, Enum.Material.Neon
-		b.prompt.Enabled = true
+		b.prompt.Enabled = not b.fixed
 	else
 		b.led.Color, b.led.Material = RED, Enum.Material.Neon
-		b.prompt.Enabled = true
+		b.prompt.Enabled = not b.fixed
 	end
 end
 
@@ -307,8 +330,8 @@ end
 
 -- Dead for the night (cut: quiet; smashed: its own crack).
 local function kill(b: Box, how: string, by: Player?)
-	if b.state == "Cut" then
-		return
+	if b.state == "Cut" or b.fixed then
+		return -- (dead already, or the bank's: wired in)
 	end
 	quiet(b)
 	b.how = how
@@ -322,19 +345,6 @@ local function kill(b: Box, how: string, by: Player?)
 	end
 end
 
--- The break-in's begun: the entry delay.
-local function trip(b: Box, who: Player?, where: Vector3?, why: string)
-	if b.state ~= "Set" then
-		if b.state == "Entry" and who and not b.who then
-			b.who, b.where = who, where
-		end
-		return
-	end
-	b.who, b.where, b.why = who, where, why
-	b.nextChirp = 0
-	set(b, "Entry")
-end
-
 -- It goes off: the siren, the strobe, the police and the guards.
 local function ring(b: Box)
 	set(b, "Ringing")
@@ -346,11 +356,27 @@ local function ring(b: Box)
 	if r then
 		where = r.Position
 	end
-	kit.crime(who, "set off a shop's alarm", false, b.house)
+	kit.crime(who, b.what, false, b.house)
 	kit.dispatch(b.house, "alarm", who)
 	local guards = kit.part("Guards")
 	if guards and type(guards.alert) == "function" and where then
 		pcall(guards.alert, b.house, where, who, "alarm")
+	end
+end
+
+-- The break-in's begun: the entry delay (none at the bank: it rings now).
+local function trip(b: Box, who: Player?, where: Vector3?, why: string)
+	if b.state ~= "Set" then
+		if b.state == "Entry" and who and not b.who then
+			b.who, b.where = who, where
+		end
+		return
+	end
+	b.who, b.where, b.why = who, where, why
+	b.nextChirp = 0
+	set(b, "Entry")
+	if b.entry <= 0 then
+		ring(b)
 	end
 end
 
@@ -377,7 +403,7 @@ local function tick(b: Box, t: number)
 			trip(b, p, at, "someone inside")
 		end
 	elseif s == "Entry" then
-		local left = ENTRY - (t - b.at)
+		local left = b.entry - (t - b.at)
 		if left <= 0 then
 			ring(b)
 			return
@@ -466,6 +492,15 @@ function ShopAlarm.start(out: any?)
 			local at = mount(house)
 			if at then
 				local b = build(house, at)
+				local rule = KINDS[house.kind]
+				if rule.what then
+					b.what = rule.what
+				end
+				if ShopAlarm.BANK_AT_ONCE then
+					b.entry = rule.entry or ENTRY
+					b.fixed = rule.fixed == true
+				end
+				b.model:SetAttribute("Fixed", b.fixed)
 				b.prompt.Triggered:Connect(function(p: Player)
 					kill(b, "cut", p)
 				end)
@@ -503,7 +538,7 @@ function ShopAlarm.describe(): string
 		local s = b.state
 		local more = ""
 		if s == "Entry" then
-			more = string.format(" %.1f s left of %d (%s)", ENTRY - (t - b.at), ENTRY, tostring(b.why))
+			more = string.format(" %.1f s left of %d (%s)", b.entry - (t - b.at), b.entry, tostring(b.why))
 		elseif s == "Ringing" then
 			more = string.format(" %.0f s left of %d (%s)", RING - (t - b.at), RING, tostring(b.why))
 		elseif s == "Rung" then
@@ -511,15 +546,79 @@ function ShopAlarm.describe(): string
 		elseif s == "Cut" then
 			more = " (" .. tostring(b.how) .. ")"
 		end
+		if b.fixed then
+			more ..= " [no delay, can't be cut]"
+		end
 		table.insert(rows, string.format("%s %s: %s%s", tostring(b.house.kind), tostring(b.house.id), s, more))
 	end
 	return table.concat(rows, " · ")
+end
+
+-- night career bank [go | door | hall | tellers | vaultdoor | vault | office | counting | back]:
+-- no word, where the bank is and how it stands (its rooms' loot spots, its doors, its safes, its
+-- alarm); a word, you stood there (Neighborhood/Bank's house.stand). Here because the alarm is
+-- the bank's own rule; the building is Neighborhood/Bank.
+local function bankDebug(player: Player?, arg: any): string
+	local bank: any = nil
+	for _, house in (map and map.Houses) or {} do
+		if type(house) == "table" and house.kind == "Bank" then
+			bank = house
+			break
+		end
+	end
+	if not bank then
+		return "no bank in this town (Layout.BANK, or no site fitted)"
+	end
+	local a = string.lower(tostring(arg or ""))
+	local stand = type(bank.stand) == "table" and bank.stand[a]
+	if a ~= "" then
+		if typeof(stand) ~= "CFrame" or not (player and player.Character) then
+			return "bank [go | door | hall | tellers | vaultdoor | vault | office | counting | back]"
+		end
+		player.Character:PivotTo(stand)
+		return "at the bank: " .. a .. " · alarm " .. tostring(ShopAlarm.state(bank) or "none")
+	end
+	local rooms = {}
+	for _, r in bank.rooms or {} do
+		table.insert(rooms, string.format("%s %d", tostring(r.name), #(r.loot or {})))
+	end
+	local locked, open = 0, 0
+	for _, s in bank.doorStates or {} do
+		if type(s) == "table" then
+			locked += if s.locked then 1 else 0
+			open += if s.open then 1 else 0
+		end
+	end
+	local f = bank.front
+	local parts = 0
+	if typeof(bank.model) == "Instance" then
+		for _, x in bank.model:GetDescendants() do
+			parts += if x:IsA("BasePart") then 1 else 0
+		end
+	end
+	return string.format(
+		"the bank at %.0f, %.0f (tier %s, %d parts) · loot spots: %s · doors %d (%d locked, %d open) · windows %d · safes %d · cameras %d · guard routes %d · alarm %s",
+		if typeof(f) == "CFrame" then f.Position.X else 0,
+		if typeof(f) == "CFrame" then f.Position.Z else 0,
+		tostring(bank.tier),
+		parts,
+		table.concat(rooms, ", "),
+		#(bank.doors or {}),
+		locked,
+		open,
+		#(bank.windows or {}),
+		#(bank.safes or {}),
+		#(bank.cameras or {}),
+		#(bank.guardRoutes or {}),
+		tostring(ShopAlarm.state(bank) or "none")
+	)
 end
 
 -- night career alarm: every box and how it stands. `go`: stands you in front of the nearest box.
 -- `trip`: its entry delay starts as if you'd broken in. `ring`: it goes off now. `cut`: as the
 -- prompt. `fix`: every box new and set.
 function ShopAlarm.debug(d: { [string]: any })
+	d.bank = bankDebug
 	d.alarm = function(player: Player?, arg: any): string
 		local a = string.lower(tostring(arg or ""))
 		if a == "fix" then
@@ -582,10 +681,28 @@ function ShopAlarm.init(a: any, o: any?)
 				if b.state == "Cut" then
 					continue
 				end
-				if kind == "Explosion" and (b.body.Position - pos).Magnitude <= BLAST then
+				if kind == "Explosion" and (b.body.Position - pos).Magnitude <= BLAST and not b.fixed then
 					kill(b, "smashed", source)
 				elseif b.state == "Set" and (kit.inHouse(b.house, pos) or kit.atBuilding(b.house, pos, 3)) then
 					trip(b, source, pos, string.lower(kind))
+				end
+			end
+		end)
+	end
+	-- (A door of the bank's forced, quietly or not: Career/Tools tells. A shop's lock picked is
+	-- still nothing until someone is inside.)
+	local tools = kit.part("Tools")
+	if not hooked and tools and type(tools.onForced) == "function" then
+		hooked = true
+		tools.onForced(function(what: string, model: Instance, house: any, by: Player?, how: string)
+			if not live or what ~= "door" then
+				return
+			end
+			for _, b in boxes do
+				local same = b.house == house or (type(house) == "table" and house.id == b.house.id)
+				if b.entry <= 0 and b.state == "Set" and same then
+					local at = if model:IsA("PVInstance") then model:GetPivot().Position else nil
+					trip(b, by, at, "a door forced (" .. tostring(how) .. ")")
 				end
 			end
 		end)
