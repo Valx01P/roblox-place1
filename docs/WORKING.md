@@ -570,6 +570,9 @@ Limits on content:
 - Flying the helicopter in a test: `night career chopper key`, `chopper sit`,
   `chopper "hold <forward> <slide> <up> <seconds>"`, `chopper fly` (its numbers), `chopper out`
   (as E in the seat), `chopper lost` (the last one left in the air), `chopper state`.
+- Ramming in a test: `night career ramcar "<car|cop|old|bench> [studs/s]"` drives the crew's
+  car into the nearest of that kind and answers both cars' hp; `night career prop` counts
+  the breakable props by kind, `prop "break Bench"` breaks one kind.
 - For pictures of a piece from set angles, clone the parts near it into `ViewportFrame`s on
   the test window's Client with a camera each (no streaming in a test window, so no need to
   stand there). Size the frames from `CurrentCamera.ViewportSize`, not a fixed width.

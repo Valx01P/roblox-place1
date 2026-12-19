@@ -9775,3 +9775,28 @@ switch.
   picture of the new spot; a console with only the three known lines. Not tried: a passenger
   aboard, a pilot dying in the seat, the stick retaken in the fall, the brawl's helicopter,
   the 5 s wait and the audit again by the lead, the new loot picked up by hand.
+- **2026-12-18. The trucks' faces no longer fight, a car knocks benches over, its crash is
+  heard at half, and a hard ram hurts the other car.** The owner, after testing: "there's some
+  clipping for the truck like the stuff outside of it and its interior, like the surface of
+  the truck"; "the car should break benches as well"; "the sound effect for the crash should
+  be 50% quieter"; "ensure that the brown car we're driving, if it crashes hard into another
+  car it does that other car damage, and that other car can explode, any of the other cars in
+  the game, tho the brown car we have still takes no damage". By an agent, four commits, four
+  switches. `TruckLook.CLEAN_FACES` (`Map/TruckLook`, `YardLook`, `TruckLobby`, `Base`'s
+  truck): faces of different looks in one plane stand 0.03 to 0.07 studs apart; the agent's
+  count of fighting pairs, crew's truck 55 to 0, each lobby truck 35 to 0. `BENCHES_BREAK`
+  (`Shared.Vehicles`): the park benches are breakable props of kind `Bench`; a car loses 15%
+  of its speed on one. `CRASH_HALF`: the car's Crash and Bump at half on the client, and a
+  car-against-car crash sound once per 0.35 s a car (it fired every frame). `RAM_HURTS_CARS`:
+  a car with a player at the wheel into another at `Knock.RamHard` 27 studs/s (20 mph) or
+  more takes the crash wear off the car it hit, once per ram, and at 0 that car goes up by
+  its own rules; nothing comes off the rammer, the crew's car or a car someone sits in. A
+  police car now needs that speed and a driver (it took wear from 13 studs/s before), and
+  ramming one is still the crime it was. Seen by the lead after the merge, in the lead's
+  muted window (`night career ramcar "<car|cop|old|bench> [studs/s]"`): a parked pickup at 20
+  studs/s 100 to 100; at 45 three times 100, 59, 17, "0 of 100 hp (it went up)"; the crew's
+  car 100 to 100 each time; a bench at 30 "whole" to "down", `prop` "Bench 7 standing, 1
+  down". The agent's further runs (its report): a police car gone on the second 45 ram, an
+  old car 100% to 36%. Not tried by the lead: the trucks' faces looked at, the sound's
+  volume, a police car. Not tried at all: mopeds and stolen cars as targets, two players,
+  loot stacked in the truck against its walls.
