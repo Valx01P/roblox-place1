@@ -2168,6 +2168,30 @@ local function stepCar(c: any, dt: number)
 	end
 end
 
+-- Wreck.Knock.RamHurts (Shared.Vehicles' RAM_HURTS_CARS, 2026-12-18: "if it crashes hard into
+-- another car it does that other car damage, and that other car can explode ... tho the brown
+-- car we have still takes no damage"): whose attack on `c` it is that `other` was driven into it,
+-- `theirs` studs/s of the closing speed being the other's. The player at the other's wheel (or
+-- who jumped out of it), when it brought Knock.RamHard or more; nobody when `c` is the crew's own
+-- car, has somebody sat in it or has no health to lose, and once in RAM_GAP seconds a car.
+local RAM_PROOF = "CareerCar" -- (Career/Session's tag for the crew's car)
+local RAM_GAP = 1.5 -- (one ram is one hit, however long the two are pressed together)
+local function rammedBy(c: any, other: any, theirs: number): Player?
+	if not (WR.OnlyAttacks and WR.Knock.RamHurts) or not c.hpMax or c.burnt or theirs < WR.Knock.RamHard then
+		return nil
+	end
+	local who = driverOf(other)
+	if not who or c.jumper or next(c.seatPlayers) ~= nil or CollectionService:HasTag(c.model, RAM_PROOF) then
+		return nil
+	end
+	local now = os.clock()
+	if now - (c.ramAt or 0) < RAM_GAP then
+		return nil
+	end
+	c.ramAt = now
+	return who
+end
+
 -- Car against car (after every car has moved): pushed apart, a crash if it was fast.
 local function resolvePairs()
 	for i = 1, #cars do
@@ -2234,7 +2258,12 @@ local function resolvePairs()
 					-- (Wreck.OnlyAttacks: a car driven into is no attack on it. Neither takes anything,
 					-- and the one run into never goes up of it: wear refuses both.)
 					local cost = math.max(crashDamage(closing), WR.Knock.RamMin)
-					if
+					-- (Wreck.Knock.RamHurts: unless the other was a player's, driven hard into this one.
+					-- Then it's their attack on it, a weapon's: off its health, and out of it, it goes up.)
+					local rammer = rammedBy(c, other, theirs)
+					if rammer then
+						weaponHurt(c, cost, rammer, "a car driven into it")
+					elseif
 						not WR.OnlyAttacks
 						and c.hpMax
 						and theirs >= closing * WR.Knock.RamShare

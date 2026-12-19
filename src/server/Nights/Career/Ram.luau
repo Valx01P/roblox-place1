@@ -82,6 +82,13 @@
 --     for how hard, Knock.RamMin at the least, once in COP_GAP s a car; out of hp it goes up by
 --     its own rules, and the car that hit it takes that blast as any. It's a wall to that car,
 --     as ever. (Car against car, both FreeCars, is FreeCar's own: resolvePairs.)
+--     Since 2026-12-18 (Shared.Vehicles' RAM_HURTS_CARS, Knock.RamHurts; the owner: "if it
+--     crashes hard into another car it does that other car damage, and that other car can
+--     explode, any of the other cars in the game"): only a car with a player at its wheel (or
+--     one they jumped out of), and only going Knock.RamHard or more against it; the wear is
+--     that player's attack on it, handed over as a weapon's is (server/Gun.carHit: a police
+--     car's carHurt, an old car's hurtOld, which Shared.Vehicles' ONLY_ATTACKS had refusing a
+--     car driven into it). Slower, or with nobody's hand in it, nothing. Off: as above.
 --   • A building (what Career/Demolish calls one: the town's houses and landmarks, their fences,
 --     porches and garages with them): met at Knock.Wall or more against the face, the part it
 --     met breaks: Demolish.blast, a bite (no blast), centred Knock.Back behind where the body met
@@ -205,7 +212,9 @@
 --   a bin's thrown, and a bin still) · `night ram` (the last wall a car broke: how fast, how many
 --   pieces, how fast it came out) · `night ram hp [percent]` (the nearest car you're not in: that
 --   much hp left, 5 if not said) · `night ram pump` (the nearest whole pump, as if a car had hit
---   it; on a job).
+--   it; on a job) · `night ramcar <car|cop|old|bench> [studs/s]` (the crew's car, you at the wheel,
+--   sent into the nearest of those: what it had and has, what the car has) · `night prop "break
+--   Bench"` (the nearest standing one of a kind).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -1224,10 +1233,15 @@ end
 
 -- A car that's no FreeCar hit by `car` going `into` against it: a crash's wear, for its own hp to
 -- take, `give`'s to hand it (next thing this frame: what goes up isn't the middle of the car's
--- step). Not under a crash's speed, and once in COP_GAP a car.
-local function hitCar(car: Model, into: number, give: (amount: number) -> ())
+-- step). Not under a crash's speed, and once in COP_GAP a car. With Knock.RamHurts (the header):
+-- only `by`'s doing, and not under Knock.RamHard.
+local RAM_WORD = "a car driven into it" -- (the hit car's own account: `night career carlog`)
+local RAM_GAP = 1.5 -- s (Knock.RamHurts: one ram is one hit, however long the car's pressed against it)
+local function hitCar(car: Model, into: number, by: Player?, give: (amount: number) -> ())
 	local now = os.clock()
-	if into < Vehicles.Car.CrashSpeed or now - (carAt[car] or 0) < COP_GAP then
+	local least = if K.RamHurts then K.RamHard else Vehicles.Car.CrashSpeed
+	local gap = if K.RamHurts then RAM_GAP else COP_GAP
+	if into < least or (K.RamHurts and not by) or now - (carAt[car] or 0) < gap then
 		return
 	end
 	carAt[car] = now
@@ -1524,8 +1538,8 @@ local function onKnock(
 	if tagged(part, COP_TAG) then
 		local Gun = gun()
 		if Gun and typeof(Gun.carHit) == "function" then
-			hitCar(car, into, function(amount: number)
-				Gun.carHit(part, amount, by)
+			hitCar(car, into, by, function(amount: number)
+				Gun.carHit(part, amount, by, if K.RamHurts then RAM_WORD else nil)
 			end)
 		end
 		return nil
@@ -1533,8 +1547,15 @@ local function onKnock(
 	local Wrecks = sibling("Wrecks")
 	if Wrecks and typeof(Wrecks.oldCar) == "function" and typeof(Wrecks.hurtOld) == "function" then
 		if (Wrecks.oldCar(part)) ~= nil then
-			hitCar(car, into, function(amount: number)
-				Wrecks.hurtOld(part, amount, by)
+			hitCar(car, into, by, function(amount: number)
+				-- (Knock.RamHurts: a player's attack on it, a weapon's way in: Wrecks.hurtOld is the
+				-- wear's, which Shared.Vehicles' ONLY_ATTACKS refuses.)
+				local Gun = if K.RamHurts then gun() else nil
+				if Gun and typeof(Gun.carHit) == "function" then
+					Gun.carHit(part, amount, by, RAM_WORD)
+				else
+					Wrecks.hurtOld(part, amount, by)
+				end
 			end)
 			return nil
 		end
@@ -1869,6 +1890,164 @@ function Ram.debug(d: { [string]: any })
 			LOOSE_MAX,
 			#rolling,
 			if near then string.format(" · nearest: a %s, %.0f studs off, %s", near.kind, nearD, near.state) else ""
+		)
+	end
+	-- `night ramcar <car|cop|old|bench> [studs/s]`: the crew's car, you at its wheel, set down 40
+	-- studs from the nearest parked or stolen car (`car`), police car (`cop`), rusty old car
+	-- (`old`) or standing bench (`bench`) on a line with nothing between, and sent into it at
+	-- that pace (45 studs/s if not said), let go 12 studs short so it's one hit. Says what the
+	-- thing had before and after, and what the crew's car has (Knock.RamHurts, Knock.Bench).
+	d.ramcar = function(player: Player, arg: any): string
+		local what, n = string.match(string.lower(tostring(arg or "")), "^(%S*)%s*(%S*)")
+		local speed = tonumber(n) or 45
+		local r = rootOf(player)
+		local car = ctx and typeof(ctx.car) == "function" and ctx.car() or nil
+		if not r or not FreeCar or not car or not car.Model or not car.Model.Parent then
+			return "no character, or no car on this job"
+		elseif not heist() then
+			return "only on a job (career phase Heist)"
+		end
+		local Wrecks = sibling("Wrecks")
+		-- The thing: its model, where it is, and what it has left (a line of words).
+		local model: Model?, at: Vector3?, left: (() -> string)? = nil, nil, nil
+		local bestD = math.huge
+		local function take(m: Model, pos: Vector3, say: () -> string)
+			local dist = (pos - r.Position).Magnitude
+			if dist < bestD then
+				model, at, left, bestD = m, pos, say, dist
+			end
+		end
+		if what == "car" then
+			for _, other in FreeCar.all() do
+				if other ~= car and other.hpMax() and not other.isBurnt() then
+					take(other.Model, other.position(), function(): string
+						return string.format(
+							"%.0f of %.0f hp%s",
+							(other.hp() or 0) * (other.hpMax() or 0),
+							other.hpMax() or 0,
+							if other.isBurnt() then " (it went up)" else ""
+						)
+					end)
+				end
+			end
+		elseif what == "cop" then
+			-- (one standing unused at the station, if any: one on a call drives off meanwhile)
+			local parked = false
+			for _, m in CollectionService:GetTagged(COP_TAG) do
+				parked = parked or (m:IsDescendantOf(workspace) and m:GetAttribute("Unit") == nil)
+			end
+			for _, m in CollectionService:GetTagged(COP_TAG) do
+				if m:IsA("Model") and m:IsDescendantOf(workspace) and (not parked or m:GetAttribute("Unit") == nil) then
+					take(m, m:GetPivot().Position, function(): string
+						if not m.Parent or not CollectionService:HasTag(m, COP_TAG) then
+							return "gone (it went up, or it's no police car now)"
+						end
+						return "CarHP " .. tostring(m:GetAttribute("CarHP") or "whole")
+					end)
+				end
+			end
+		elseif what == "old" then
+			for _, m in CollectionService:GetTagged("CareerOldCar") do
+				if m:IsA("Model") and m:IsDescendantOf(workspace) and Wrecks then
+					local _, frac = Wrecks.oldCar(m)
+					if frac and frac > 0 then
+						take(m, m:GetPivot().Position, function(): string
+							local _, now = Wrecks.oldCar(m)
+							return string.format("%.0f%% left", (now or 0) * 100)
+						end)
+					end
+				end
+			end
+		elseif what == "bench" then
+			for _, m in CollectionService:GetTagged(TAG) do
+				if m:IsA("Model") and m:IsDescendantOf(workspace) and m:GetAttribute("Prop") == "Bench" then
+					local p = know(m)
+					if p and standing(p) then
+						take(m, p.main.Position, function(): string
+							return p.state
+						end)
+					end
+				end
+			end
+		else
+			return "ramcar <car|cop|old|bench> [studs/s]"
+		end
+		if not model or not at or not left then
+			return "no such thing standing in this town"
+		end
+		-- A line to it with nothing between: the first of eight ways round it.
+		local y = groundY() + 3
+		local to = Vector3.new(at.X, y, at.Z)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { car.Model, model, player.Character :: Model }
+		local from: Vector3? = nil
+		for i = 0, 7 do
+			local a = i * math.pi / 4
+			local start = to + Vector3.new(math.cos(a), 0, math.sin(a)) * 40
+			-- (ground to drive on under the start and half way: not off the map's edge, not water)
+			local clear = true
+			for _, along in { 0, 0.5 } do
+				local over = start:Lerp(to, along) + Vector3.new(0, 30, 0)
+				local hit = workspace:Raycast(over, Vector3.new(0, -60, 0), params)
+				if not hit or hit.Material == Enum.Material.Water or math.abs(hit.Position.Y - (y - 3)) > 2 then
+					clear = false
+				end
+			end
+			for _, side in { -3.5, 0, 3.5 } do
+				if not clear then
+					break
+				end
+				local off = Vector3.new(-math.sin(a), 0, math.cos(a)) * side
+				if workspace:Raycast(start + off, to - start, params) then
+					clear = false
+					break
+				end
+			end
+			if clear then
+				from = start
+				break
+			end
+		end
+		if not from then
+			return "no clear line to it from 40 studs off, any of eight ways"
+		end
+		for _, p in car.occupants() do
+			pcall(car.unboard, p)
+		end
+		car.teleport(CFrame.lookAt(from, to))
+		car.setLocked(false)
+		car.setEngine(true)
+		task.wait(1.2) -- (settled on its wheels)
+		local sat = car.board(player, 1)
+		task.wait(0.3)
+		local before, mine0 = left(), (car.hp() or 0) * (car.hpMax() or 0)
+		local t0 = os.clock()
+		local fastest = 0
+		while os.clock() - t0 < 2 do
+			local gap = (car.position() - to) * Vector3.new(1, 0, 1)
+			if gap.Magnitude < 12 then
+				break
+			end
+			car.push(speed)
+			task.wait(0.03)
+			fastest = math.max(fastest, car.speed())
+		end
+		task.wait(1.5)
+		return string.format(
+			"%s %.0f studs off, the crew's car (%s) into it at %.0f studs/s (%.0f mph; hard is %.0f, %.0f mph): it had %s, has %s · the crew's car %.0f → %.0f hp · RamHurts %s",
+			model.Name,
+			bestD,
+			if sat then "you at the wheel" else "nobody at the wheel",
+			fastest,
+			fastest * Vehicles.SpeedScale,
+			K.RamHard,
+			K.RamHard * Vehicles.SpeedScale,
+			before,
+			left(),
+			mine0,
+			(car.hp() or 0) * (car.hpMax() or 0),
+			tostring(K.RamHurts)
 		)
 	end
 	-- `night ram`: the last wall a car broke · `night ram hp [percent]`: the nearest car you're not

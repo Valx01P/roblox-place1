@@ -145,6 +145,23 @@ local CAR_QUICK = true
 -- a rider costs the car 4 hp).
 local ONLY_ATTACKS = true
 
+-- A car driven hard into another car hurts that car (2026-12-18, the owner: "ensure that the
+-- brown car we're driving, if it crashes hard into another car it does that other car damage,
+-- and that other car can explode, any of the other cars in the game, tho the brown car we have
+-- still takes no damage"). ONLY_ATTACKS above made every crash free for both cars. With this on,
+-- a car with a player at its wheel (or one they jumped out of) that goes Knock.RamHard studs/s
+-- or more into another car is that player's attack on the car it hit: the car hit takes a
+-- crash's wear for the speed, as a weapon's (its bar shows, and out of health it goes up by its
+-- own rules: a parked car, a stolen one, a moped, a police car, a rusty old one). The car that
+-- did the ramming takes nothing, as ONLY_ATTACKS has it, and nothing comes off the crew's own
+-- car (tag "CareerCar") or a car somebody is sat in, whoever rams it. Slower than RamHard, a
+-- bump is a bump: nothing off either. Read as Vehicles.Wreck.Knock.RamHurts by server
+-- Vehicles/FreeCar (car against car: resolvePairs) and Career/Ram (its hit on a police
+-- car and on a rusty old one, which are no FreeCars). `night career ramcar` tries it.
+-- false: no crash takes anything off any car, as ONLY_ATTACKS left it (a police car still takes
+-- a crash's wear from 13 studs/s, as it did).
+local RAM_HURTS_CARS = true
+
 -- A car going up never kills a player (2026-12-17, the owner, of a car a player has attacked:
 -- "and if they do, the explosion wont kill them"). Whoever blew it, and wherever they are, sat in
 -- it or stood beside it: they're thrown, knocked flat and lose the health they lost before, but
@@ -426,6 +443,10 @@ Vehicles.Wreck = {
 		-- engine was dead already. A police car (not a FreeCar: its own hp) takes the same.
 		RamMin = 6,
 		RamShare = 0.25,
+		-- (The switch at the top of this file, RAM_HURTS_CARS: a player's car going RamHard studs/s
+		-- or more into another car, 20 on the speedo, is their attack on it.)
+		RamHurts = RAM_HURTS_CARS,
+		RamHard = 27,
 	},
 	ChainDelay = { 0.15, 0.35 }, -- s from a blast to the car beside it going up (Career/Wrecks)
 	-- Players' weapons (FreeCar.weaponHit): past the hp it goes up; on a dead engine, at once.
