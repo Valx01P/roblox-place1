@@ -963,6 +963,7 @@ local function throwFrom(
 	-- few studs before it goes off, and its blast is still aimed at that car. Career/Wrecks.)
 	local struck: Model? = nil
 	local t0 = os.clock()
+	local lastT = t0 -- (a bottle's last frame: its knock, below)
 	local fuse = if toss and typeof(toss.fuse) == "number" then toss.fuse else G.Fuse or 2.5
 	local blast = if toss and typeof(toss.blast) == "function" then toss.blast else nil
 	if not smoke and not molotov then
@@ -984,7 +985,11 @@ local function throwFrom(
 			local t = os.clock()
 			local age = t - t0
 			local pane = if vel.Magnitude > 2 then Handling.sweepPanes(prev, now, vel, player) else nil
-			local knock = (vel - lastVel).Magnitude > MOLOTOV_KNOCK
+			-- (Career/Gang, 2026-12-18: less what gravity alone did since the last frame. On a server
+			-- at 30 frames a second that is 6.5 studs/s, and one slow frame broke a bottle in the air.)
+			local fell = Vector3.new(0, -workspace.Gravity * math.min(t - lastT, 0.25), 0)
+			lastT = t
+			local knock = (vel - lastVel - fell).Magnitude > MOLOTOV_KNOCK
 			if pane or (age >= MOLOTOV_ARM and (knock or vel.Magnitude < 2 or age >= SMOKE_FLIGHT)) then
 				conn:Disconnect()
 				if not pane and knock and lastVel.Magnitude > 2 then

@@ -74,6 +74,7 @@ local C = Theme.Colors
 local K = Crew.Colors
 local GROUND = Color3.fromRGB(21, 24, 22)
 local PARK = Color3.fromRGB(32, 44, 34)
+local BLOCK = Color3.fromRGB(70, 28, 26) -- (the Block, Career/Gang's street: a dull red under its road and roofs)
 local PAVED = Color3.fromRGB(50, 49, 48)
 local ROAD = Color3.fromRGB(72, 70, 68)
 local BUILDING = Color3.fromRGB(132, 122, 108)
@@ -309,6 +310,9 @@ local function draw(parent: Instance, view: View, named: boolean)
 	end
 	if typeof(d.park) == "table" and #d.park >= 5 then
 		slab(parent, view, d.park[1], d.park[2], d.park[3], d.park[4], d.park[5], PARK, 1)
+	end
+	if typeof(d.block) == "table" and #d.block >= 5 then
+		slab(parent, view, d.block[1], d.block[2], d.block[3], d.block[4], d.block[5], BLOCK, 1)
 	end
 	slabs(parent, view, d.pads, PAVED, 2)
 	if typeof(d.roads) == "table" then

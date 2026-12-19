@@ -231,6 +231,10 @@ local function picture(): { [string]: any }
 	if typeof(plan.park) == "table" and typeof(plan.park.box) == "table" then
 		pic.park = planBox(plan.park.box)
 	end
+	-- (the Block, Career/Gang's: { x, z, width, depth, turn } like the park's, tinted as a warning)
+	if typeof(out.Block) == "table" and typeof(out.Block.map) == "table" then
+		pic.block = out.Block.map
+	end
 	return pic
 end
 

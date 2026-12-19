@@ -2651,6 +2651,9 @@ type Pick = { cf: CFrame, role: string, name: string }
 local function picksFor(house: any, spots: { CFrame }): { Pick }
 	local kind = house.kind or "Home"
 	local out: { Pick } = {}
+	if house.block then
+		return out -- (a house on the Block: Career/Gang's own people live there)
+	end
 	local function take(list: { CFrame }, n: number, role: string, first: string, rest: string)
 		for i = 1, math.min(n, #list) do
 			table.insert(out, { cf = list[i], role = role, name = if #out == 0 then first else rest })

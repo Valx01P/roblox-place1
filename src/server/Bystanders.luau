@@ -28,6 +28,9 @@
 --       stagger = seconds,           -- a bat blow (a bonk with no impulse: Items' swing) first only
 --                                    -- knocks them over this long; a second within STAGGER_WINDOW
 --                                    -- knocks them out (downTime). Without it every bonk knocks out.
+--       tough = true,                -- (with `stagger`) any blow on their feet only knocks them
+--                                    -- over, whatever it was (a throw, a car, the axe): only a blow
+--                                    -- while they're still on the floor knocks them out
 --       scripted = true,             -- a night's own code moves them: no wandering, no turning to
 --                                    -- face whoever walks up (still bonkable, shootable, animated)
 --       onShot = (player?, from, impulse) -> boolean,  -- a bullet hit them (server/Gun): true =
@@ -173,6 +176,7 @@ type B = {
 	onShot: ((Player?, Vector3, Vector3?) -> boolean)?,
 	downTime: number,
 	stagger: number?,
+	tough: boolean,
 	staggeredAt: number,
 	within: ((Vector3) -> boolean)?,
 	scripted: boolean,
@@ -1249,7 +1253,9 @@ function Bystanders.bonk(model: Model, from: Vector3, by: Player?, impulse: Vect
 		return false
 	end
 	local now = os.clock()
-	local soft = not finish and b.stagger ~= nil and impulse == nil and now - b.staggeredAt > STAGGER_WINDOW
+	local soft = not finish
+		and b.stagger ~= nil
+		and (b.tough or (impulse == nil and now - b.staggeredAt > STAGGER_WINDOW))
 	b.staggeredAt = if soft then now else -math.huge
 	b.bonks += 1
 	b.out = not soft
@@ -1512,6 +1518,7 @@ function Bystanders.spawn(cf: CFrame, opts: { [string]: any }): Model?
 		onShot = opts.onShot,
 		downTime = opts.downTime or DOWN_TIME,
 		stagger = if type(opts.stagger) == "number" then opts.stagger else nil,
+		tough = opts.tough == true,
 		staggeredAt = -math.huge,
 		within = if type(opts.within) == "function" then opts.within else nil,
 		scripted = opts.scripted == true,
