@@ -399,7 +399,7 @@ local FILLS: { [string]: number } = {
 -- A furnished room's bare-floor and bottom-shelf spots the builder kept apart (room.big, not in
 -- room.loot): in these places they're spots too, so the big things have a floor to stand on.
 -- (A television stand is a spot everywhere.)
-local FLOORS = set({ "Mansion", "Police" })
+local FLOORS = set({ "Mansion", "Police", "Casino" })
 -- × every unruled spot's chance in a kind of place: what keeps the place paying what it paid
 -- (Career/LootAudit). The audit's "tune" sets one for a look without a restart.
 Places.TUNE = { Home = 1.08, Party = 1.15, Apartment = 0.94 } :: { [string]: number }
@@ -986,6 +986,35 @@ local RULES: { [string]: { Rule } } = {
 		},
 	},
 }
+-- The casino (Neighborhood/Casino, 2026-12-18): the tills and the float in the cashier's cage, the
+-- day's takings in the count room, and the house's reserve in its three vaults, which is where
+-- the money is. Out on the floor only what a guest left on a table.
+RULES.Casino = {
+	{ room = "cage", on = "register", fill = 1, straight = true, stock = TILL },
+	{ room = "cage", fill = 1, stock = { CashStack = 6, DepositBag = 4, CashBox = 3, Cash = 3 } },
+	{ room = "count", on = "shelfrack/big", fill = 0.8, straight = true, stock = { CashBag = 1 } },
+	{ room = "count", fill = 1, stock = { CashStack = 7, DepositBag = 4, CashBox = 2 } },
+	{ room = "vault", on = "shelfrack/big", fill = 1, straight = true, stock = { CashBag = 1 } },
+	{ room = "vault", fill = 1, stock = { GoldBar = 5, CashStack = 6, Diamonds = 3, DepositBag = 2 } },
+	{ room = "security", stock = { Laptop = 3, Phone = 2, Tablet = 2, Wallet = 2, CashEnvelope = 1 } },
+	{
+		room = "manager",
+		stock = { CashBox = 3, CashEnvelope = 3, Laptop = 2, LuxWatch = 2, Tablet = 1, Phone = 1 },
+	},
+	{ room = "high-limit", fill = 0.9, stock = { CashStack = 4, LuxWatch = 3, Wallet = 2, Phone = 2 } },
+	{
+		room = "lounge",
+		fill = 0.6,
+		stock = { Wallet = 4, Phone = 4, Purse = 3, Handbag = 2, Sunglasses = 2, Tablet = 1 },
+	},
+	{ room = "gaming floor", fill = 0.7, stock = { Wallet = 4, Purse = 3, Phone = 3, Cash = 3 } },
+	{
+		room = "service",
+		fill = 0.5,
+		stock = { ToolSet = 3, Snacks = 3, EnergyDrinks = 3, SportsDrinks = 3, Extinguisher = 1 },
+	},
+	{ room = "", fill = 0.3, stock = { Wallet = 2, Phone = 2 } },
+}
 -- The kinds of place stocked from RULES whatever the switch says: every spot of theirs has a rule.
 Places.OWN = { Farm = true } :: { [string]: boolean }
 
@@ -1010,6 +1039,8 @@ local SAFES: { [string]: Stock } = {
 	},
 	-- (the lab's: the director's and the vault's. Prototypes' cells, the drives, and money)
 	Lab = { PowerCell = 4, ResearchDrive = 4, GoldBar = 2, Diamonds = 1, CashStack = 3, Cash = 2 },
+	-- (the casino's: the cage's and the count room's floats, the vaults' reserve, the manager's)
+	Casino = { GoldBar = 2, Diamonds = 2, CashStack = 5, DepositBag = 4, LuxWatch = 1 },
 }
 
 -- Reading it --------------------------------------------------------------------------------------

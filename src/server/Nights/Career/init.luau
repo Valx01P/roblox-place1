@@ -576,6 +576,19 @@ d.lab = function(player: Player, arg: any): any
 		{ root = ctx.root, out = out, mods = mods, phase = Session.phase() }
 	)
 end
+-- (`night career casino [stand | go <where> | clear]`: the casino stood on open ground in the town
+-- that is up, Career/CasinoStand. Loaded when asked for.)
+d.casino = function(player: Player, what: any, arg: any): any
+	return require(script.CasinoStand).run(player, what, arg, {
+		root = ctx.root,
+		out = out,
+		phase = ctx.phase,
+		refresh = function()
+			eachPart("clear")
+			eachPart("rebuild", out)
+		end,
+	})
+end
 -- (`night career looks ["old <kind,kind,...>" | new]`: for this Studio session, the kinds
 -- Shared.CareerLooks keeps old (its OLD_PROPS), to see a look beside the build it replaced and to
 -- time the two in one playtest: `old` keeps these and no others, `new` none, no word says what's

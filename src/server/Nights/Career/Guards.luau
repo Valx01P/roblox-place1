@@ -178,6 +178,7 @@ local SITES: { [string]: SiteRow } = {
 	JewelryStore = { gun = "Rifle", count = 4, health = 2 }, -- (2 before) AK-47s
 	Mansion = { gun = "Rifle", count = 7, health = 3 }, -- (6 before) five on the grounds, two in the hall
 	Bank = { gun = "Rifle", count = 5, health = 3, aggro = 100 },
+	Casino = { gun = "Rifle", count = 10, health = 3, aggro = 100 }, -- (Neighborhood/Casino: seven routes, the rest walk them again)
 	Lab = { gun = { "LaserRifle", "Caster" }, count = 6, health = 6, armor = "Prism", aggro = 120 },
 }
 -- How each gun fires. gap: seconds between pulls of the trigger. shot: what the clients draw and

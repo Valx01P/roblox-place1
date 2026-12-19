@@ -157,12 +157,14 @@ local SAW = { violence = true, knockdown = true, fright = true, debug = true }
 -- "ideally if you go in the gas station cops wont be called on you also, since it should be open
 -- at night"). The other shops are shut for the night: theirs is the common rule.
 -- (2026-12-18: and the burger place, Neighborhood/BurgerPlace, which is open at night too.)
-local OPEN = { GasStation = true, BurgerPlace = true }
+local OPEN = { GasStation = true, BurgerPlace = true, Casino = true }
 -- The open places' staff: how many, at the map's posts (house.posts), and what each is called.
 local STAFF: { [string]: { n: number, name: string } } = {
 	GasStation = { n = 1, name = "the clerk" },
 	BurgerPlace = { n = 2, name = "the cashier" },
 }
+-- (The casino, 2026-12-18, the owner: "in the casino no one is hostile to you until you start going
+-- crazy or robbing the place". Its staff's rooms aren't the public's: kit.staffOnly.)
 
 -- Free Roblox-made catalog items (verified with MarketplaceService:GetProductInfo for Night 4's locals).
 local SHIRT = {
@@ -938,6 +940,9 @@ function kit.suspicion(p: Player, pos: Vector3, house: any, guarded: boolean?, u
 		if crime and (violent or (kind ~= "Party" and doing)) then
 			return "alarm", crime, violent
 		end
+		if kit.staffOnly(house, pos) then
+			return "alarm", "in a staff-only room", false
+		end
 		return nil, if kind == "Party" then "a guest at the party" else "a customer", false
 	end
 	if crime then
@@ -997,6 +1002,13 @@ local function boxAttr(house: any, p: Vector3, name: string): any
 		end
 	end
 	return loose
+end
+
+-- Whether a point in an open place is somewhere the public isn't let (its inside boxes' Staff:
+-- the casino's cage, count room, vaults and offices). Being seen there is being seen in a shut
+-- building.
+function kit.staffOnly(house: any, p: Vector3): boolean
+	return boxAttr(house, p, "Staff") == true
 end
 
 -- Floors: the storey of a point in `house` (its inside boxes' Floor: -1 the basement, 0 the
@@ -2658,6 +2670,16 @@ local function picksFor(house: any, spots: { CFrame }): { Pick }
 		for i = 1, math.min(n, #list) do
 			table.insert(out, { cf = list[i], role = role, name = if #out == 0 then first else rest })
 		end
+	end
+	if typeof(house.crowd) == "table" then
+		-- (A place that says who is in it and where: the casino's dealers, cashier, barman and
+		-- guests, each { cf, role, name }. Neighborhood/Casino.)
+		for _, pick in house.crowd do
+			if typeof(pick) == "table" and typeof(pick.cf) == "CFrame" then
+				table.insert(out, { cf = pick.cf, role = pick.role or "guest", name = pick.name or "a guest" })
+			end
+		end
+		return out
 	end
 	if
 		kind == "TechShop"
