@@ -628,6 +628,11 @@ walkParams.IgnoreWater = true
 local baseList: { Instance } = {}
 local baseAt = -10
 
+-- (Career/Jail's hook: what else sight goes through tonight. The prison's bars, chain link,
+-- tier rails and tower glass are solid to a body and nothing to an eye or a round: a guard on the
+-- ground floor sees and shoots someone in a cell on the third tier. Empty with no prison.)
+kit.seeThrough = {} :: { Instance }
+
 local function refreshFilters()
 	local t = os.clock()
 	if t - baseAt < 0.5 then
@@ -649,6 +654,9 @@ local function refreshFilters()
 	walkParams.FilterDescendantsInstances = list
 	local all = table.clone(list)
 	for _, w in CollectionService:GetTagged("CareerWindow") do
+		table.insert(all, w)
+	end
+	for _, w in kit.seeThrough do -- (Career/Jail: the prison's bars and mesh)
 		table.insert(all, w)
 	end
 	baseList = all

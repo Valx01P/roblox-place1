@@ -32,6 +32,7 @@ local ORDER = {
 	{ plot = "GasStation", module = "GasStation" },
 	{ plot = "Bank", module = "Bank" },
 	{ plot = "Lab", module = "Lab" },
+	{ plot = "Prison", module = "Prison" }, -- (Neighborhood/Prison: where an arrest ends up, Career/Jail)
 	{ plot = "Burger", module = "BurgerPlace" },
 	{ plot = "Casino", module = "Casino" }, -- (Layout.CASINO; Neighborhood/Casino's own switch, Casino.ON)
 	{ plot = "Dealership", module = "Dealership" },

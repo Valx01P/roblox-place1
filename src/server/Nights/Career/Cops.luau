@@ -3446,6 +3446,20 @@ local function arrest(o: Officer, player: Player)
 	if not c or not h or h.Health <= 0 or not r then
 		return
 	end
+	-- (Career/Jail, 2026-12-18, the owner: "if your character gets arrested, they dont lost their
+	-- life just yet, they end up in the prison". With a prison in town Jail.take puts them in a
+	-- cell and that's the arrest done. Its switch is Shared.Prison.ARREST_TO_PRISON: false, no
+	-- prison or no Jail part, take says no and everything below is as it always was.)
+	local jail = script.Parent:FindFirstChild("Jail")
+	if jail and jail:IsA("ModuleScript") then
+		local ok, J = pcall(require, jail)
+		if ok and type(J) == "table" and type(J.take) == "function" then
+			local fine, took = pcall(J.take, player)
+			if fine and took == true then
+				return
+			end
+		end
+	end
 	local lives = player:GetAttribute("Lives") or 1
 	Net.Event:FireClient(player, "CareerCops", "arrest")
 	Net.Event:FireClient(

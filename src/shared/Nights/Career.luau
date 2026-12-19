@@ -2486,10 +2486,58 @@ local function droppable(player: Instance, gid: string): boolean
 	return false
 end
 
+-- The prison (2026-12-18, the owner: "another cool place to add might be a prison, so if your
+-- character gets arrested, they dont lost their life just yet, they end up in the prison ...
+-- your player spawns inside a jail cell but with all their gear, the door is locked though, in
+-- front of them is a guard with the key that they can reach and pickpocket, and then they can
+-- potentially escape ... the other prisoner in the jail aren't aggressive until you attack
+-- them, they have prison shivs, if you kill a prisoner you get their shiv and unlock it as a
+-- permanent item for yourself in the nightshift mode, brawl mode does not have shivs"). The
+-- building is Neighborhood/Prison (its own switch, Prison.ON, and Layout.PRISON for its plot);
+-- what happens in it is server Career/Jail. The two switches here:
+--   ARREST_TO_PRISON  false: an arrest is exactly what it was (cuffed, into the car, a life),
+--                     prison in town or not.
+--   SHIV              false: no shiv: killing a prisoner gives nothing, nobody's hotbar has one
+--                     and the click does nothing. A record that has one keeps it (Data's `Shiv`,
+--                     only ever written true), and it's back when this is.
+local PRISON = {
+	ARREST_TO_PRISON = true,
+	SHIV = true,
+	Key = "Key_CareerCell", -- the guards' keys: the cells' doors, the yard's gate, the gatehouse
+	Ring = 5, -- how many locks a ring taken off a guard opens (a key's used up in its lock)
+	Take = 1.2, -- seconds E is held to lift the ring
+	TakeReach = 8, -- studs
+	Shiv = "CareerShiv", -- the hotbar item
+	ShivAttr = "CareerShiv", -- player attribute: true once it's theirs (saved: Data's `Shiv`)
+	ShivReach = 5.5, -- studs (the bat's is 7.5)
+	ShivDamage = 12, -- off a prisoner's health from the front (ShivHealth: three, from the front)
+	ShivBehind = 0.35, -- from behind: the stabbed one's facing · the way to them, at least this
+	Prisoners = 12,
+	PrisonerHealth = 30, -- a pistol round is 8
+	Stab = 0.08, -- a prisoner's stab: this share of your max health (never the last of it: Wounds)
+	StabGap = 1.3, -- seconds between a prisoner's stabs
+	StabReach = 5,
+	Sight = 34, -- studs a prisoner sees one beside him attacked, by a clear line
+	Lose = 8, -- seconds out of his sight before a prisoner gives it up
+}
+
+-- The shiv is in reach in a heist, never in a town brawl (the owner: "brawl mode does not have
+-- shivs"), and never with its switch off.
+local function shivInReach(player: Instance): boolean
+	if not PRISON.SHIV or player:GetAttribute(BRAWL.Attr) == true then
+		return false
+	end
+	local state = game:GetService("ReplicatedStorage"):FindFirstChild("GameState")
+	return not (state and state:GetAttribute("CareerBrawl") == true)
+end
+
 -- Config.itemInReach's rule in a Career round (Config: a night's `inReach`): the flashlight, the
 -- bat, the guns and the gear's own hotbar items only while you bring them (left at base, dropped
 -- or lost: out of reach). Nil for any other item (Config decides).
 local function inReach(player: Instance, item: string): boolean?
+	if item == PRISON.Shiv then
+		return shivInReach(player)
+	end
 	local gid = ITEM_GEAR[item]
 	if not gid then
 		return nil
@@ -3180,6 +3228,27 @@ return {
 				Only = "Career",
 			}
 			else nil,
+		-- The prison's keys (PRISON above; server Career/Jail: lifted off the guard on the cells'
+		-- walkway, taken back at 7 AM). Held as any key is.
+		Key_CareerCell = {
+			Icon = "🗝️",
+			Name = "PRISON KEYS",
+			Hint = "E at a locked door in the prison · each lock keeps one",
+			Only = "Career",
+		},
+		-- The shiv (PRISON above; server Career/Jail gives it and makes its stab). Not gear: it's
+		-- never sold, lent, dropped or lost, and a town brawl has none (inReach above: with
+		-- PRISON.SHIV off it's in nobody's reach, so the row is on no hotbar).
+		CareerShiv = {
+			Icon = "🔪",
+			Name = "SHIV",
+			Hint = "Click: stab · quiet · from behind it puts them down for good",
+			Attr = PRISON.ShivAttr,
+			Only = "Career",
+			Use = true,
+			Swing = true,
+			Cooldown = 0.35,
+		},
 	}),
 	ItemOrder = packOrder({
 		"CareerAxe",
@@ -3193,6 +3262,8 @@ return {
 		"CareerSpellBook",
 		"CareerScooter",
 		"CareerSkimmer",
+		"Key_CareerCell",
+		"CareerShiv",
 		if HELI_STEAL then "Key_CareerHeli" else nil,
 	}),
 
@@ -3276,6 +3347,7 @@ return {
 	ScooterGuns = SCOOTER_GUNS, -- (a gun held and fired from it: server and client Career/Scooter)
 	Chopper = CHOPPER, -- (the station's helicopter, stolen and flown: HELI_STEAL above)
 	Moped = if MOPEDS then MOPED else nil, -- (mopeds by the houses, ridden and sold: MOPEDS above)
+	Prison = PRISON, -- (the prison: an arrest's cell, its keys, the shiv; server Career/Jail)
 	PoliceTasers = POLICE_TASERS, -- (tiers 1 and 2 carry a taser: server Career/Taser)
 	Town = TOWN, -- (the night's own ground: the box a flight is kept in)
 	walled = walled,

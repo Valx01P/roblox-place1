@@ -93,6 +93,7 @@ local PARTS = {
 	"Wounds", -- (before Guards and Cops: they shoot through it)
 	"Guards",
 	"Gang", -- (the Block: a run-down street held by an armed gang; after Residents, whose kit it uses, and Wounds)
+	"Jail", -- (the prison, 2026-12-18: an arrest ends in a cell, the keys, the other prisoners, the shiv; after Guards, whose men they are)
 	"Cameras",
 	"ShopAlarm", -- (the shops' burglar alarm, 2026-12-18: after Residents, whose kit it uses, and Guards, whom it sends)
 	"ZipTies",

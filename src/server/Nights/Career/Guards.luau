@@ -170,7 +170,29 @@ local SITE_KIT = true
 -- Before they're after you they see as any guard (SIGHT). AGGRO_EYES = false: FIGHT_SIGHT and
 -- FIRE_RANGE for every guard, as it was.
 local AGGRO_EYES = true
-type SiteRow = { gun: string | { string }, count: number?, health: number, armor: string?, aggro: number? }
+-- The prison's own (2026-12-18, the owner: "the guards are much more aware here and see better
+-- since its a prison ... the prison is very visible to guards, like a real one, so a guard on
+-- the first floor with good aim could in theory shoot you on the third floor"; Neighborhood/
+-- Prison, Career/Jail). All four are nil for every other kind, which is then exactly as it was:
+--   sight   the studs a guard there sees someone he isn't after yet (SIGHT for everyone else).
+--   post    a guard whose round is one point (a tower, the control booth) holds it: he never
+--           walks further than this from it, whatever he's seen. `postSight`: his `sight`.
+--   open    a floor between him and you doesn't shorten how far he sees: the block is one hall
+--           open from the ground to the roof, and only a true line decides.
+--   jail    its prisoners are its own business: Career/Jail's `calm` says who is left alone (a
+--           prisoner in a cell or walking where prisoners may) and who is shot on sight.
+type SiteRow = {
+	gun: string | { string },
+	count: number?,
+	health: number,
+	armor: string?,
+	aggro: number?,
+	sight: number?,
+	post: number?,
+	postSight: number?,
+	open: boolean?,
+	jail: boolean?,
+}
 local SITES: { [string]: SiteRow } = {
 	Rich = { gun = "Pistol", health = 1 }, -- 1–2 (the map's)
 	TechShop = { gun = "Pistol", count = 3, health = 1.5 }, -- (2 before)
@@ -181,6 +203,17 @@ local SITES: { [string]: SiteRow } = {
 	Dealership = { gun = "Pistol", count = 2, health = 1.5 }, -- (the night watchmen of Neighborhood/Dealership)
 	Casino = { gun = "Rifle", count = 10, health = 3, aggro = 100 }, -- (Neighborhood/Casino: seven routes, the rest walk them again)
 	Lab = { gun = { "LaserRifle", "Caster" }, count = 6, health = 6, armor = "Prism", aggro = 120 },
+	-- (AK-47s; as many as the map has rounds and posts, one each: Neighborhood/Prison)
+	Prison = {
+		gun = "Rifle",
+		health = 3,
+		aggro = 150,
+		sight = 60,
+		post = 3,
+		postSight = 110,
+		open = true,
+		jail = true,
+	},
 }
 -- How each gun fires. gap: seconds between pulls of the trigger. shot: what the clients draw and
 -- play it as (client Career/Cops' SHOT; nil: the pistol's, client Career/People).
@@ -329,6 +362,7 @@ type Guard = {
 	hits: number,
 	last: string?,
 	sureUntil: number, -- (career guards fire sure: his rounds land, the burst's rule aside)
+	hold: { center: Vector3, radius: number }?, -- (SITES' `post`: the spot he never leaves)
 }
 
 local Game: any = nil
@@ -998,7 +1032,7 @@ local function investigate(g: Guard, pos: Vector3, t: number)
 	-- (The question once, then not for a while, from him or his partners: kit.maySay. He goes to
 	-- look every time.)
 	line(g, WHAT, t, 5)
-	g.goal = standAt(kit.clampLeash(g.site.leash, pos, 2))
+	g.goal = standAt(kit.clampLeash(g.hold or g.site.leash, pos, 2))
 	g.searchUntil = t + SEARCH_TIME + 12 -- (the walk there, then a look round)
 	setState(g, "Investigate")
 end
@@ -1119,7 +1153,8 @@ local function inView(o: Guard, at: Vector3, reach: number): boolean
 		return false
 	end
 	local eye = (o.head or o.root).Position
-	local across = kit.floorsApart(o.site.house, eye, at)
+	local row = rowOf(o.site.house)
+	local across = not (row and row.open) and kit.floorsApart(o.site.house, eye, at) -- (SITES' `open`)
 	if (eye - at).Magnitude >= (if across then reach * kit.FLOOR_SIGHT else reach) then
 		return false
 	end
@@ -1171,6 +1206,10 @@ local function sees(g: Guard, p: Player, pr: BasePart, hostile: boolean): string
 	local off = at - eye
 	local d = off.Magnitude
 	local base = if g.state == "Fight" and g.target == p then FIGHT_SIGHT else SIGHT
+	local row = rowOf(g.site.house)
+	if row and row.sight then -- (SITES' `sight`: the prison's guards see further, the towers' further still)
+		base = math.max(base, if g.hold and row.postSight then row.postSight else row.sight)
+	end
 	local keen = keenOf(g, p, hostile) -- (AGGRO_EYES: his place's `aggro`, once they're after you)
 	if keen then
 		base = keen
@@ -1179,7 +1218,7 @@ local function sees(g: Guard, p: Player, pr: BasePart, hostile: boolean): string
 		return nil -- (kit.sightRange's most: the rest is for someone who might be seen)
 	end
 	-- (A floor between them: not as far, only the way he faces, and only by a true line.)
-	local across = kit.floorsApart(g.site.house, eye, at)
+	local across = not (row and row.open) and kit.floorsApart(g.site.house, eye, at) -- (SITES' `open`)
 	if across then
 		base *= kit.FLOOR_SIGHT
 	end
@@ -1197,9 +1236,25 @@ local function sees(g: Guard, p: Player, pr: BasePart, hostile: boolean): string
 		end
 	end
 	-- (Whoever he's watching or after already he knows as far as he can see them.)
-	local what = if hostile
-		then "help"
-		else kit.notice(p, at, g.site.house, d <= range * kit.PLAIN or g.target == p, true)
+	local what: string? = nil
+	if hostile then
+		what = "help"
+	else
+		-- (SITES' `jail`: a prisoner where prisoners may be is nobody's business, one anywhere
+		-- else or with something in his hand is shot on sight. nil: not a prisoner, the usual.)
+		local jail = if row and row.jail then kit.part("Jail") else nil
+		local calm: boolean? = nil
+		if jail and type(jail.calm) == "function" then
+			calm = jail.calm(g.site.house, p, at)
+		end
+		if calm == true then
+			return nil
+		elseif calm == false then
+			what = "help"
+		else
+			what = kit.notice(p, at, g.site.house, d <= range * kit.PLAIN or g.target == p, true)
+		end
+	end
 	if not what then
 		return nil
 	end
@@ -1449,7 +1504,7 @@ local function guardTick(g: Guard, t: number, dt: number, look: boolean)
 		st = g.state
 	end
 	-- Out past the grounds somehow (knocked flying, pushed): straight back.
-	local l = site.leash
+	local l = g.hold or site.leash -- (SITES' `post`: a tower's guard stays in his tower)
 	if l and flat(g.root.Position - l.center).Magnitude > l.radius + 4 and st ~= "Return" and st ~= "Fight" then
 		backToRoute(g)
 		st = g.state
@@ -1794,6 +1849,7 @@ local function spawnGuard(site: Site, route: { Vector3 }, ri: number, mine: numb
 		hits = 0,
 		last = nil,
 		sureUntil = 0,
+		hold = if row and row.post and #route == 1 then { center = route[1], radius = row.post } else nil,
 	}
 	-- His gun, put away: the pistol in the holster, a long one slung (Career/Armed).
 	arm(me, gun)
@@ -1911,6 +1967,11 @@ function Guards.onPlayerDied(player: Player)
 		for _, g in site.guards do
 			if g.bonkedBy == player then
 				g.bonkedBy = nil -- (he wakes to search, not to hunt the new face)
+			end
+			if g.seen == player then
+				-- (what he saw of them a tick ago isn't them now: Career/Jail's arrest leaves them
+				-- standing on the property, and a stale sighting would be shot at)
+				g.seen, g.seenPos = nil, nil
 			end
 			if g.target == player then
 				local st = g.state

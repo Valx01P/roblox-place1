@@ -392,6 +392,7 @@ type Site = {
 	side: Vector2?,
 	mouth: number?,
 	rect: Rect?,
+	gap: number?, -- (a county-road site's own distance back from the road, in place of PLOT_GAP)
 }
 
 local SIZES = {
@@ -405,6 +406,7 @@ local SIZES = {
 	Burger = V2(80, 60), -- (Neighborhood/BurgerPlace's SIZE: the lot and the drive-thru lane)
 	Casino = V2(220, 200), -- (Neighborhood/Casino's SIZE: a 140 x 100 building behind its forecourt)
 	Dealership = V2(150, 104), -- (Neighborhood/Dealership's SIZE: the showroom behind two rows of cars)
+	Prison = V2(200, 176), -- (Neighborhood/Prison's SIZE: the cell block inside its double fence)
 	Abandoned = V2(90, 70),
 	GasStation = V2(76, 54), -- (was 70 × 50: the shop grew from 30 × 18 to 36 × 22, Neighborhood/GasStation)
 }
@@ -473,6 +475,13 @@ Layout.BURGER = true
 -- The car dealership (2026-12-18, Neighborhood/Dealership: a showroom and lots full of cars).
 -- false: no plot for it, and the town as it was without it.
 Layout.DEALERSHIP = true
+-- The prison (2026-12-18, the owner: "another cool place to add might be a prison";
+-- Neighborhood/Prison, where an arrest ends up: Career/Jail). Far too big for any of EXTRA_SITES,
+-- so it has one site of its own (PRISON_SITES: the county road's south side past the field, out
+-- of town) and takes it before the others pick, with no dice drawn: every other plot is where
+-- its seed put it, but that none takes X14 (the same stretch of road). false: no plot for it, the
+-- town as it was without it, and an arrest is the arrest it was.
+Layout.PRISON = true
 
 -- Where an extra plot may go: mostly the loop's inside east and west sides, which no house slot
 -- uses, then Mill Road and the loop's north and south sides inside, County Road 9 and Main
@@ -511,6 +520,11 @@ local CASINO_SITES: { Site } = {
 	{ id = "C5", rp = V2(210, LZ1), f = V2(0, -1) }, -- outside its south side
 	{ id = "C6", rp = V2(-210, LZ1), f = V2(0, -1) },
 }
+local PRISON_SITES: { Site } = {
+	-- County Road 9, south side, between the field and the town's edge (200 wide: set back a
+	-- little further, the road bends toward it past x = 850)
+	{ id = "XP", county = 818, south = true, gap = 24 },
+}
 local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and the bank's middles
 
 -- The extra plots, in the order they pick their sites. `size`: a key of SIZES; `shop`: takes one
@@ -521,8 +535,18 @@ local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and 
 --   frontage, `site` X1..X16), Neighborhood/init's makePlots hands it to the builders as
 --   `plots.Burger` like any other, and Landmarks' ORDER needs the matching row
 --   { plot = "Burger", module = "BurgerPlace" }. `apart = false` lets it stand near the shops.
+--   `sites`: its own sites (the casino's, shuffled on dice of its own; the prison's one).
 local EXTRAS: { { name: string, size: string, small: string?, shop: boolean?, apart: boolean?, sites: { Site }?, on: () -> boolean } } =
 	{
+		{
+			name = "Prison",
+			size = "Prison",
+			apart = false,
+			sites = PRISON_SITES,
+			on = function()
+				return Layout.PRISON
+			end,
+		},
 		{
 			name = "Casino",
 			size = "Casino",
@@ -601,7 +625,7 @@ local function sitePlot(kind: string, s: Site): { [string]: any }
 	elseif s.county then
 		local rp, dir = countyAt(s.county)
 		local f = if s.south then V2(dir.Y, -dir.X) else V2(-dir.Y, dir.X)
-		return { rp = rp, f = f, size = size, gap = PLOT_GAP }
+		return { rp = rp, f = f, size = size, gap = s.gap or PLOT_GAP }
 	end
 	return { rp = s.rp, f = s.f, size = size, gap = PLOT_GAP }
 end

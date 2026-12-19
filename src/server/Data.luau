@@ -326,6 +326,7 @@ function Data.save(player: Player): boolean
 	end
 	key ..= if payload.Career.Heli then "|H" else ""
 	key ..= if payload.Career.Moped then "|M" else ""
+	key ..= if payload.Career.Shiv then "|S" else ""
 	for _, gun in Config.Gear do -- (the rounds left in each gun: Career.Rounds)
 		local n = if type(payload.Career.Rounds) == "table" then payload.Career.Rounds[gun.Id] else nil
 		key ..= "|" .. tostring(n or "")
@@ -860,6 +861,9 @@ end
 -- `Moped = true` (2026-12-15): they've ridden a town's moped off, so one's theirs by the crew's car
 -- (Career/Moped; the attribute "CareerMoped", Shared.Moped.Attr). The same rule: only ever true.
 -- Kept with Shared's MOPEDS switch off too, so a record that has it never loses it.
+-- `Shiv = true` (2026-12-18): they've killed a prisoner in the town's prison and taken his shiv,
+-- so it's theirs in every heist from then on (Career/Jail; the attribute Shared.Prison.ShivAttr).
+-- The same rule: only ever true, and kept with Shared.Prison.SHIV off.
 -- (What's dropped tonight, CareerOut_<Id>, is never saved: a save mid-job still has it yours.)
 function Data.loadCareer(player: Player, saved: any)
 	if type(saved) ~= "table" then
@@ -912,6 +916,9 @@ function Data.loadCareer(player: Player, saved: any)
 	end
 	if saved.Moped == true then
 		player:SetAttribute("CareerMoped", true)
+	end
+	if saved.Shiv == true then -- (the prison's shiv: never taken back by a load)
+		player:SetAttribute(CareerShared.Prison.ShivAttr, true)
 	end
 	-- `Rounds = { Rifle = 90, TeslaGun = 36 }` (2026-12-14, Shared.Economy's AMMO: rounds are bought,
 	-- so what's left in each gun is kept): the rounds in each gun of theirs that counts its own (a
@@ -994,6 +1001,9 @@ function Data.careerPayload(player: Player): { [string]: any }
 	end
 	if player:GetAttribute("CareerMoped") == true then
 		out.Moped = true
+	end
+	if player:GetAttribute(CareerShared.Prison.ShivAttr) == true then
+		out.Shiv = true
 	end
 	-- (The rounds left in each gun that's really theirs: see Data.loadCareer. With the AMMO switch
 	-- off nothing counts them, and what the record held is written back untouched.)
@@ -1087,6 +1097,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 	player:SetAttribute("TestTester", nil) -- (Data.debugTester's)
 	player:SetAttribute(CareerShared.Chopper.Attr, nil)
 	player:SetAttribute("CareerMoped", nil)
+	player:SetAttribute(CareerShared.Prison.ShivAttr, nil)
 	keptTrolls[player] = nil
 	Data.loadPurchases(player, if type(saved) == "table" then saved.Purchases else nil)
 	Data.loadOrders(player, if type(saved) == "table" then saved.Orders else nil)
