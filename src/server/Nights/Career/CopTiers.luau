@@ -197,6 +197,7 @@ local Tesla = require(script.Parent.Tesla)
 local Prism = require(script.Parent.Prism)
 local Lasers = require(script.Parent.Lasers)
 local Launchers = require(script.Parent.Launchers)
+local Badges = require(script.Parent.Badges) -- (the CleanSweep badge: told of the dead by tier, and of tier 5 beaten)
 
 local CopTiers = {}
 
@@ -1143,6 +1144,7 @@ function CopTiers.fallen(o: any)
 	local tier = (o.spec and o.spec.tier) or 1
 	kills[tier] = (kills[tier] or 0) + 1
 	resp.dead += 1
+	Badges.officers(tier, 1)
 	CopTiers.Squads.fallen(o) -- (PAIRS: a patrolman down, and two more regular cars come while the trucks are on their way)
 end
 
@@ -1150,6 +1152,7 @@ function CopTiers.lost(v: any, n: number)
 	local tier = v.tier or 1
 	kills[tier] = (kills[tier] or 0) + n
 	resp.dead += n
+	Badges.officers(tier, n)
 end
 
 -- How far he sees `p` (Cops' sees: `range` is its own, lit or dark, chase and all): his tier's
@@ -2323,6 +2326,7 @@ local function respTick()
 				local n = #resp.five
 				resp.lock, resp.quiet, resp.quietAt = true, true, t
 				resp.beaten += 1
+				Badges.fiveBeaten()
 				table.clear(resp.five)
 				resp.fiveDeadAt = nil
 				for _, u in K.units do
@@ -2523,6 +2527,7 @@ function CopTiers.bind(kit: any)
 end
 
 function CopTiers.clear()
+	Badges.night()
 	table.clear(kills)
 	for i = 1, #TIERS + 1 do
 		kills[i] = 0

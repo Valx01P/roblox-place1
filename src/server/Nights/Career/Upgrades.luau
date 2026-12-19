@@ -61,6 +61,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Shared = require(ReplicatedStorage.Shared.Nights.Career)
 local Perks = require(ReplicatedStorage.Shared.CareerPerks) -- (the endgame perks, 2026-12-18)
+local Badges = require(script.Parent.Badges) -- (Roblox badges: Badges.init, and its debug word)
 
 local Upgrades = {}
 
@@ -807,6 +808,7 @@ function Upgrades.init(game_, context: any?)
 		order = Upgrades.order,
 		gift = Upgrades.gift, -- (a Robux order's delivery: server/Trolls.processReceipt)
 	}
+	Badges.init(Game)
 	game:GetService("Players").PlayerRemoving:Connect(function(p)
 		nextBuy[p] = nil
 		gifting[p] = nil
@@ -817,6 +819,7 @@ end
 -- (what you've got) · `night career locksmith [0|1|2]` (the Locksmith perk's level) ·
 -- `night career spotter [0|1]` (the Camera sense perk's).
 function Upgrades.debug(d: { [string]: any })
+	Badges.debug(d) -- (`career badges`)
 	-- `career perks [...]`: the endgame perks (Shared.CareerPerks), set for this player and read
 	-- back as the game uses them.
 	--   perks                     the levels and what they come to: max health, the share of
