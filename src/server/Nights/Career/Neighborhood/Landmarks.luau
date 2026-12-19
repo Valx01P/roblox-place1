@@ -31,6 +31,8 @@ local ORDER = {
 	{ plot = "Abandoned", module = "Abandoned" },
 	{ plot = "GasStation", module = "GasStation" },
 	{ plot = "Bank", module = "Bank" },
+	{ plot = "Lab", module = "Lab" },
+	{ plot = "Burger", module = "BurgerPlace" },
 	-- (One more roadside building: its row here, e.g. { plot = "Burger", module = "BurgerPlace" },
 	-- and its row in Layout's EXTRAS, which reserves `plots.Burger`.)
 }

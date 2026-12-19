@@ -573,7 +573,7 @@ Cops.Weight = {
 		Shop = { tier = 2, pairs = 1 },
 		Bank = { tier = 3, pairs = 2 },
 	} :: { [string]: { tier: number, pairs: number } },
-	OF = { TechShop = "Shop", JewelryStore = "Shop", Boutique = "Shop", Bank = "Bank" },
+	OF = { TechShop = "Shop", JewelryStore = "Shop", Boutique = "Shop", Bank = "Bank", Lab = "Bank" }, -- (the lab: the bank's)
 	GAP = 5,
 	now = nil :: { tier: number, pairs: number, more: boolean? }?, -- (the call being sent)
 }

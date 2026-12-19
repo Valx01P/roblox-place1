@@ -61,6 +61,7 @@ local KINDS: { [string]: { entry: number?, fixed: boolean?, what: string? } } = 
 	JewelryStore = {},
 	Boutique = {},
 	Bank = { entry = 0, fixed = true, what = "set off the bank's alarm" },
+	Lab = { what = "set off the lab's alarm" }, -- (a shop's box: 8 s, and it can be cut)
 }
 local CUT = 3 -- seconds of E on the box
 local RING = 40 -- seconds the siren and the strobe go

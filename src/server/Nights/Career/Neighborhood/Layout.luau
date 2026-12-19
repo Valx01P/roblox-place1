@@ -400,6 +400,8 @@ local SIZES = {
 	Apartments = V2(70, 50),
 	Shop = V2(80, 60),
 	Bank = V2(84, 66), -- (Neighborhood/Bank: a 52 x 36 building behind its lot)
+	Lab = V2(120, 100), -- (Neighborhood/Lab's SIZE: a 64 x 44 building in a fenced plot)
+	Burger = V2(80, 60), -- (Neighborhood/BurgerPlace's SIZE: the lot and the drive-thru lane)
 	Abandoned = V2(90, 70),
 	GasStation = V2(76, 54), -- (was 70 × 50: the shop grew from 30 × 18 to 36 × 22, Neighborhood/GasStation)
 }
@@ -452,6 +454,11 @@ local SITES: { [string]: { Site } } = {
 -- of the dice); the lots are dealt again round the new plots, so a seed's houses differ.
 Layout.ALL_SHOPS = true
 Layout.BANK = true
+-- Two more roadside buildings (2026-12-18): the research lab (Neighborhood/Lab, the town's
+-- hardest job) and the burger place (Neighborhood/BurgerPlace, open all night). false: no plot
+-- for it, and the town as it was without it.
+Layout.LAB = true
+Layout.BURGER = true
 
 -- Where an extra plot may go: mostly the loop's inside east and west sides, which no house slot
 -- uses, then Mill Road and the loop's north and south sides inside, County Road 9 and Main
@@ -495,6 +502,13 @@ local EXTRAS: { { name: string, size: string, shop: boolean?, apart: boolean?, o
 		end,
 	},
 	{
+		name = "Lab",
+		size = "Lab",
+		on = function()
+			return Layout.LAB
+		end,
+	},
+	{
 		name = "Shop2",
 		size = "Shop",
 		shop = true,
@@ -508,6 +522,14 @@ local EXTRAS: { { name: string, size: string, shop: boolean?, apart: boolean?, o
 		shop = true,
 		on = function()
 			return Layout.ALL_SHOPS
+		end,
+	},
+	{
+		name = "Burger",
+		size = "Burger",
+		apart = false,
+		on = function()
+			return Layout.BURGER
 		end,
 	},
 }
