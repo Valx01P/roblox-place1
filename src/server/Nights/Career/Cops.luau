@@ -3073,6 +3073,9 @@ end
 -- The one they were after is done for (arrested, shot down, caught by something, back at the
 -- truck): nobody else to chase, so it's back to the car and away, no hanging round the scene.
 local function wrapUp(u: Unit)
+	if (u :: any).block and (u :: any).block.posted then
+		return -- (LOCKDOWN: a posted roadblock has nobody to give up)
+	end
 	u.redeployTo = nil
 	u.hunting = nil
 	u.searchUntil = 0
@@ -4275,6 +4278,10 @@ end
 local function arrive(u: Unit)
 	local car = u.car :: Model
 	local v = u.vehicle :: Vehicle
+	if (u :: any).block and (u :: any).block.going then
+		slate.posted(u, nil) -- (LOCKDOWN: a roadblock's car, back at its place)
+		return
+	end
 	stopDrive(u)
 	Police.setCollide(car, true)
 	u.state = "Scene"
@@ -4370,6 +4377,9 @@ local function finish(u: Unit)
 end
 
 local function leave(u: Unit)
+	if (u :: any).block and slate.blockHome(u) then
+		return -- (LOCKDOWN: a roadblock's crew goes back to its place, not home)
+	end
 	u.state = "Leave"
 	local car = u.car
 	if not car or not car.Parent then
@@ -4457,6 +4467,254 @@ local function redeploy(u: Unit)
 	Police.siren(car, true) -- (on to the news, as fast as it goes)
 	u.state = "Drive"
 	fleet.stamp = -1 -- (its spot's taken from now)
+end
+
+-- LOCKDOWN (Career/Lockdown: its switch, its numbers `B`, who goes where and when) ----------------------
+-- A roadblock is a unit like any other, at its scene from the first: a car of the pool's that
+-- never came from the station, beside the road, and its crew stood by it. `u.block`: `at` where
+-- its car stands, `posted` while its crew keeps its place (a search with no end), `going` while
+-- the car drives back there. These are on `slate`: this chunk is at Luau's limit of 200 locals.
+
+-- Every place a roadblock may stand: each stretch of road's points `step` studs apart, a
+-- corner's length clear of its ends. `q` on the road's middle, `e` along it.
+function slate.stretches(step: number): { any }
+	local out = {}
+	local nodes = map and map.Road and map.Road.nodes
+	if not nodes then
+		return out
+	end
+	local clear = fleet.CORNER + 6
+	for a, ns in graph do
+		for _, b in ns do
+			local A, B = nodes[a], nodes[b]
+			local ab = if b > a and A and B then flat(B - A) else Vector3.zero
+			local len = ab.Magnitude
+			if len >= clear * 2 + 8 then
+				local n = math.max(1, math.floor((len - clear * 2) / step))
+				for i = 1, n do
+					local k = (clear + (len - clear * 2) * (i - 0.5) / n) / len
+					table.insert(out, { q = A:Lerp(B, k), e = ab.Unit })
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Where a crew of `n` stands by its car at `cf`: off its ends, on the road's side of it when it's
+-- on the shoulder, on the curb's when it's in a lane. `inward`: toward the road's middle, if known.
+function slate.posts(cf: CFrame, n: number, inward: Vector3?): ({ Vector3 }, Vector3)
+	local at = cf.Position
+	local q = roadPoint(at)
+	local off = if q then flat(q - at) else Vector3.zero
+	local inn = inward or (if off.Magnitude > 1 then off.Unit else -flatUnit(cf.RightVector))
+	local onRoad = inward == nil and off.Magnitude < 5
+	local e = flatUnit(cf.LookVector)
+	local side = if onRoad then -inn * 6.5 else inn * 3
+	local rows = if onRoad
+		then { e * 13 + side, -e * 13 + side, e * 17 + side, -e * 17 + side }
+		else { e * 13 + side, -e * 13 + side, e * 13 - side, -e * 13 - side }
+	local pts = {}
+	for i = 1, n do
+		table.insert(pts, ground(at + rows[(i - 1) % #rows + 1]))
+	end
+	return pts, if onRoad then -inn else inn
+end
+
+-- A roadblock's crew out of its car and at its places (as it stands up, and when its car is back).
+function slate.posted(u: any, inward: Vector3?)
+	local car, v, b = u.car :: Model, u.vehicle, u.block
+	stopDrive(u)
+	Police.setCollide(car, true)
+	Police.siren(car, false)
+	car:SetAttribute("Lights", true)
+	u.state = "Scene"
+	u.arrivedAt = now()
+	u.searchUntil = math.huge
+	u.sirenUntil = nil
+	u.target, u.hunting, u.redeployTo, u.chase = nil, nil, nil, nil
+	b.going, b.posted, b.at = false, true, car:GetPivot()
+	u.officers = {}
+	local pivot = car:GetPivot()
+	local kind = (CREW[v.kind or "Cruiser"] or CREW.Cruiser).kind
+	local doors = Police.doors(v.kind or "Cruiser")
+	local crew = {}
+	for _, m in v.crew do
+		if not m.dead then
+			table.insert(crew, m)
+		end
+	end
+	local posts, facing = slate.posts(pivot, #crew, inward)
+	for i, m in crew do
+		local post, door = posts[i], pivot * doors[(i - 1) % #doors + 1]
+		task.spawn(function()
+			spawnOfficer(u, m, m.kind or kind, CFrame.lookAt(post, post + facing), { post }, nil)
+			for _, o in u.officers do
+				if o.member == m then
+					o.door = door -- (back to the car is back to its door, not to where he stood)
+				end
+			end
+		end)
+	end
+end
+
+-- A roadblock: a car of `tier` beside the road at `q` (`e` along it) with `n` officers. Nil when
+-- neither shoulder has the room (a house, a tree, a drop, water).
+function slate.block(q: Vector3, e: Vector3, tier: number, n: number, B: any): any
+	ensurePool()
+	local side = Vector3.new(-e.Z, 0, e.X)
+	local road = ground(q)
+	local over = OverlapParams.new()
+	over.FilterType = Enum.RaycastFilterType.Exclude
+	over.FilterDescendantsInstances = bodies()
+	over.RespectCanCollide = true
+	local wet = RaycastParams.new()
+	wet.FilterType = Enum.RaycastFilterType.Exclude
+	wet.FilterDescendantsInstances = bodies()
+	local first = if rng:NextNumber() < 0.5 then 1 else -1
+	local cf: CFrame?, inward: Vector3? = nil, nil
+	-- (Where it is, then a little either way along the road; each side of it; nose in on the
+	-- shoulder, then close along the road's edge where that has no room.)
+	for _, shift in { 0, B.SHIFT, -B.SHIFT } do
+		for _, s in { first, -first } do
+			for _, row in { { B.SHOULDER, math.rad(B.ANGLE) }, { B.EDGE, 0 } } do
+				local pos = ground(q + e * shift + side * (s * row[1]))
+				local hit = workspace:Raycast(pos + Vector3.new(0, 30, 0), Vector3.new(0, -60, 0), wet)
+				local c = CFrame.lookAt(pos, pos + e * math.cos(row[2]) - side * (s * math.sin(row[2])))
+				if
+					math.abs(pos.Y - road.Y) <= B.RISE
+					and not (hit and hit.Material == Enum.Material.Water)
+					and #workspace:GetPartBoundsInBox(
+							c * CFrame.new(0, 1.5 + B.TALL / 2, 0),
+							Vector3.new(B.WIDE, B.TALL, B.LONG),
+							over
+						)
+						== 0
+				then
+					cf, inward = c, -side * s
+					break
+				end
+			end
+			if cf then
+				break
+			end
+		end
+		if cf then
+			break
+		end
+	end
+	if not cf then
+		return nil
+	end
+	local v: any = {
+		id = #pool + 1,
+		kind = if tier <= 1 then "Cruiser" else "SUV",
+		state = "Out",
+		crew = {},
+		bay = nil,
+		model = nil,
+		trips = 1,
+		searched = false,
+		stolen = false,
+		tier = tier,
+		block = true,
+	}
+	v.crew = if Cops.Tiers.ON then Cops.Tiers.crew(v) else makeCrew(v.kind)
+	while #v.crew > n do
+		table.remove(v.crew)
+	end
+	table.insert(pool, v)
+	swapModel(v)
+	local car = v.model :: Model
+	nextId += 1
+	local t = now()
+	local u: any = {
+		id = nextId,
+		vehicle = v,
+		station = false,
+		strong = false, -- (not `intel`'s to move: Career/Lockdown says when it goes, and where)
+		house = nil,
+		spot = q,
+		why = "lockdown",
+		target = nil,
+		hunting = nil,
+		suspects = {},
+		center = q,
+		state = "Scene",
+		readyAt = t,
+		quick = nil,
+		calledAt = t,
+		took = 0,
+		car = car,
+		root = car.PrimaryPart,
+		legs = {},
+		route = nil,
+		cum = nil,
+		length = 0,
+		reverse = false,
+		speed = DRIVE_SPEED,
+		accel = DRIVE_ACCEL,
+		t0 = 0,
+		lastSync = 0,
+		arrivedAt = t,
+		searchUntil = math.huge,
+		redeployTo = nil,
+		redeploys = 0,
+		officers = {},
+		eta = nil,
+		sirenUntil = nil,
+		prompts = {},
+		park = cf,
+		block = { at = cf, going = false, posted = false },
+	}
+	if u.root then
+		u.root.CFrame = cf
+	else
+		car:PivotTo(cf)
+	end
+	car:SetAttribute("Unit", u.id)
+	Police.headlights(car, true)
+	table.insert(units, u)
+	slate.posted(u, inward)
+	return u
+end
+
+-- Its crew is all back in: the car is at its place (out they get again), or it drives back there
+-- by the road (down its run to the road first, if it left it) and they get out when it's in.
+-- False: no car, or nobody left: Cops' own leaving.
+function slate.blockHome(u: any): boolean
+	local b, car, v = u.block, u.car, u.vehicle
+	if not b or not car or not car.Parent or not v or crewAlive(v) == 0 or v.stolen then
+		return false
+	end
+	for _, o in u.officers do
+		if o.state ~= "Dead" and o.model.Parent then
+			o.model:Destroy()
+		end
+	end
+	dropCarPrompts(u)
+	u.redeployTo, u.hunting, u.target, u.chase = nil, nil, nil, nil
+	local pivot = car:GetPivot()
+	if flat(pivot.Position - b.at.Position).Magnitude < 8 then
+		slate.posted(u, nil)
+		return true
+	end
+	local legs: { Leg } = {}
+	local from, ahead: Vector3? = pivot.Position, flatUnit(pivot.LookVector)
+	local back, onRoad = fleet.back(u, pivot)
+	if back and onRoad then
+		table.insert(legs, back)
+		from, ahead = onRoad, nil
+	end
+	local at, cross = fleet.spot(car, roadPoint(b.at.Position) or b.at.Position, nil, from)
+	u.park, u.cross = at, cross
+	table.insert(legs, forwardLeg(roadRoute(from, at.Position, ahead, at.LookVector)))
+	b.going, b.posted = true, false
+	u.officers = {}
+	startDrive(u, legs)
+	u.state = "Drive"
+	fleet.stamp = -1 -- (its spot's taken from now)
+	return true
 end
 
 local function abandon(u: Unit)
@@ -5205,6 +5463,9 @@ local function unitTick(u: Unit, t: number, dt: number)
 				Police.siren(u.car, false)
 			end
 		end
+		if (u :: any).block and (u :: any).block.posted then
+			u.arrivedAt = math.max(u.arrivedAt, t - 20) -- (LOCKDOWN: posted for the night, never "long enough")
+		end
 		local alive, out = 0, 0
 		for _, o in u.officers do
 			officerTick(o, t, dt)
@@ -5504,6 +5765,7 @@ function Cops.Weight.one(house: any, why: string?, who: Player?): boolean
 		reason ~= "backup"
 		and reason ~= "swat"
 		and reason ~= "spotlight"
+		and reason ~= "lockdown" -- (nor a lockdown's wave, Career/Lockdown: sent to them wherever they are)
 		and not (Cops.Weight.now and Cops.Weight.now.more)
 	then
 		for _, u in units do
@@ -5718,7 +5980,8 @@ Cops.cameraAlert = Cops.alarm -- (P's Cameras look for this name)
 function Cops.hurt(model: Model, damage: number, by: Player?, from: Vector3?, cause: string?): boolean
 	local o = officers[model]
 	if not o then
-		return false
+		-- (LOCKDOWN's jetpack officers aren't this file's: Career/Lockdown says if it's one.)
+		return Cops.Tiers.ON and Cops.Tiers.Lockdown.hurt(model, damage, by, from, cause)
 	end
 	hurt(o, damage, by, from or o.root.Position, nil, cause or "Hit")
 	return true
@@ -5899,6 +6162,9 @@ end
 -- Called off: the one its call was about is in cuffs (or dead) and nobody else is there. A car
 -- that hasn't pulled out stays home; one on the road turns for home, lights and siren off.
 function slate.standDown(u: Unit)
+	if (u :: any).block then
+		return -- (LOCKDOWN: a roadblock's car isn't called off: it looks, and goes back to its place)
+	end
 	u.eta = nil
 	u.hunting, u.target, u.redeployTo = nil, nil, nil
 	if u.state == "Wait" then
@@ -6646,6 +6912,29 @@ function Cops.init(a: any, b: any?)
 				return map and map.Road
 			end,
 			ROAD = fleet.ROAD,
+			-- (Career/Lockdown: the roadblocks, below; the map; someone just back on their feet,
+			-- whom nobody sees yet; an officer killed outright, for its debug word.)
+			block = slate.block,
+			stretches = slate.stretches,
+			repost = function(u: any)
+				for _, o in u.officers do
+					if o.state ~= "Dead" and o.model.Parent then
+						o.model:Destroy()
+					end
+				end
+				slate.posted(u, nil)
+			end,
+			map = function(): any
+				return map
+			end,
+			grace = function(p: Player): boolean
+				return (slate.grace[p] or 0) > now()
+			end,
+			slay = function(o: any)
+				if o.state ~= "Dead" then
+					died(o, nil, o.root.Position, nil)
+				end
+			end,
 			setState = setState,
 			sibling = sibling,
 			dispatch = Cops.dispatch,

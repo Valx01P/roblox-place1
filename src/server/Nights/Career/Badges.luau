@@ -34,6 +34,7 @@ local Badges = {}
 -- Badge ids, by key. 0: not made yet, nothing is called.
 Badges.IDS = {
 	CleanSweep = 0,
+	Lockdown = 0, -- (Career/Lockdown: the whole of a lockdown's roster dead)
 	HighRoller = 0,
 }
 

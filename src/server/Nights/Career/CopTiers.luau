@@ -197,6 +197,7 @@ local Tesla = require(script.Parent.Tesla)
 local Prism = require(script.Parent.Prism)
 local Lasers = require(script.Parent.Lasers)
 local Launchers = require(script.Parent.Launchers)
+local Lockdown = require(script.Parent.Lockdown) -- (the town on lockdown once tier 5 is beaten: its own file and switch)
 local Badges = require(script.Parent.Badges) -- (the CleanSweep badge: told of the dead by tier, and of tier 5 beaten)
 
 local CopTiers = {}
@@ -736,6 +737,10 @@ local function earned(): number
 end
 
 function CopTiers.tier(): number
+	local wave = Lockdown.tier() -- (LOCKDOWN: the wave it's sending just now)
+	if wave then
+		return wave
+	end
 	if forced then
 		return forced
 	end
@@ -862,6 +867,10 @@ end
 function CopTiers.pick(pool: { any }, strong: boolean, own: (boolean) -> any?, why: string?, paired: boolean?): any?
 	-- (Career/Squads' PAIRS: a response is two vehicles. Which calls send one is its to say, and it
 	-- comes back here, `paired`, for the car itself. false: all of it as below.)
+	-- (LOCKDOWN, Career/Lockdown: on, or over, every car out is its own to send. Nobody else's call.)
+	if Lockdown.on() then
+		return Lockdown.pick(pool, why)
+	end
 	if CopTiers.Squads.PAIRS and not paired then
 		return CopTiers.Squads.pick(pool, strong, own, why, CopTiers.pick)
 	end
@@ -2342,6 +2351,7 @@ local function respTick()
 						if n == 1 then "" else "s"
 					)
 				)
+				Lockdown.begin("tier 5 beaten") -- (LOCKDOWN: the roads, the waves, the air. Career/Lockdown.)
 			end
 		end
 	end
@@ -2474,6 +2484,8 @@ end
 
 -- A heist ---------------------------------------------------------------------------------------------
 
+CopTiers.Lockdown = Lockdown
+
 function CopTiers.bind(kit: any)
 	K = kit
 	kit.tier = CopTiers.tier
@@ -2524,6 +2536,14 @@ function CopTiers.bind(kit: any)
 	theirs.tier, theirs.crew, theirs.spec = CopTiers.tier, CopTiers.crew, CopTiers.spec
 	theirs.alive, theirs.spareCar, theirs.hand, theirs.arc = alive, spareCar, hand, arc
 	CopTiers.Squads.bind(theirs)
+	-- (Career/Lockdown and its jetpack officers: these besides.)
+	theirs.armor, theirs.dress = CopTiers.armor, CopTiers.dress
+	theirs.launch, theirs.splash = Prism.launch, Prism.splash
+	theirs.dismiss, theirs.award = Helicopter.dismiss, Badges.award
+	theirs.jetFallen = function()
+		Badges.officers(5, 1)
+	end
+	Lockdown.bind(theirs)
 end
 
 function CopTiers.clear()
@@ -2558,6 +2578,7 @@ function CopTiers.clear()
 	Lasers.clear()
 	CopTiers.Taser.clear()
 	CopTiers.Squads.clear()
+	Lockdown.clear()
 	if eliteConn then
 		eliteConn:Disconnect()
 		eliteConn = nil
@@ -2580,6 +2601,7 @@ function CopTiers.start()
 					try("the response", respTick)
 				end
 				try("the squads", CopTiers.Squads.tick) -- (a response over; a lancer's gun put away)
+				try("the lockdown", Lockdown.tick) -- (LOCKDOWN: its crews' eyes, its waves, its end)
 			end
 		end)
 	end
@@ -2707,6 +2729,7 @@ function CopTiers.debug(d: { [string]: any })
 	Lasers.debug(d) -- (career laser)
 	CopTiers.Taser.debug(d) -- (career taser)
 	CopTiers.Squads.debug(d) -- (career squads)
+	Lockdown.debug(d) -- (career lockdown)
 	-- (Cops' career police, and after it the tiers' own state.)
 	local police = d.police
 	if typeof(police) == "function" then
