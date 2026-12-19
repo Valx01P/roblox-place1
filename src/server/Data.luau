@@ -84,6 +84,16 @@ local function theirGear(player: Player, id: string): boolean
 		and not player:GetAttribute("Test_" .. id)
 end
 
+-- Config.BareStart: a bat that isn't theirs, the record's own word for it (CareerLost_Bat) till
+-- they buy one. With Shared.Nights.Career's BAT_START it's in their hands all the same, as
+-- everyone's: marked as the game's (startAttr), so the record is still written as it would have
+-- been and the switch off leaves every record what it was.
+function Data.bareBat(player: Player)
+	local start = CareerShared.starts("Bat")
+	player:SetAttribute(CareerShared.startAttr("Bat"), if start then true else nil)
+	player:SetAttribute(CareerShared.lostAttr("Bat"), if start then nil else true)
+end
+
 function Data.load(player: Player)
 	local ls = Instance.new("Folder")
 	ls.Name = "leaderstats"
@@ -101,7 +111,7 @@ function Data.load(player: Player)
 	-- (Config.BareStart: nobody starts with the bat. Till a record says otherwise, below, it isn't
 	-- theirs: a new player, a session with no data store, a read that failed.)
 	if Config.BareStart then
-		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
+		Data.bareBat(player)
 	end
 	-- (Shared.Nights.Career's SCOOTER_START: what everyone has from the first minute is on them
 	-- before any record is read, and whatever becomes of the read. Data.loadCareer says the same
@@ -223,6 +233,7 @@ function Data.load(player: Player)
 		-- (Config.BareStart: a record that exists keeps its bat, unless it says it was lost: one from
 		-- before the store has no Career table at all, and always had the bat.)
 		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
+		player:SetAttribute(CareerShared.startAttr("Bat"), nil)
 		Data.loadCareer(player, saved.Career)
 		Data.loadPurchases(player, saved.Purchases)
 		Data.loadOrders(player, saved.Orders)
@@ -865,7 +876,12 @@ function Data.loadCareer(player: Player, saved: any)
 		elseif g.kind == "basic" then
 			-- (the flashlight, the bat: yours unless lost on a job, brought unless left at base)
 			player:SetAttribute("Test_Career_" .. g.id, nil) -- (the save's word, not testUnlock's)
-			player:SetAttribute(CareerShared.lostAttr(g.id), if lost[g.id] == true then true else nil)
+			-- (Shared's BAT_START: a bat everyone has. One the record calls not theirs is on them
+			-- all the same, marked as the game's: careerPayload writes the record's word back.)
+			local gone = lost[g.id] == true
+			local start = gone and CareerShared.starts(g.id)
+			player:SetAttribute(CareerShared.startAttr(g.id), if start then true else nil)
+			player:SetAttribute(CareerShared.lostAttr(g.id), if gone and not start then true else nil)
 			player:SetAttribute(CareerShared.kitAttr(g.id), if kit[g.id] == false then false else nil)
 		else
 			local owned = tools[g.id] == true
@@ -940,6 +956,7 @@ function Data.careerPayload(player: Player): { [string]: any }
 			if
 				player:GetAttribute(CareerShared.lostAttr(g.id)) == true
 				or player:GetAttribute("Test_Career_" .. g.id)
+				or player:GetAttribute(CareerShared.startAttr(g.id)) == true -- (BAT_START: the record's word kept)
 			then
 				out.Lost[g.id] = true
 			end
@@ -1065,7 +1082,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 	Data.loadOrders(player, if type(saved) == "table" then saved.Orders else nil)
 	Data.loadCareer(player, {}) -- (no tool, no pack, nothing lost, every box ticked)
 	if Config.BareStart then
-		player:SetAttribute(CareerShared.lostAttr("Bat"), true)
+		Data.bareBat(player)
 	end
 	local coins = stat(player, "Coins")
 	if type(saved) == "table" then
@@ -1075,6 +1092,7 @@ function Data.debugReload(player: Player, saved: any): boolean
 		Data.loadTrolls(player, saved.Trolls)
 		Data.loadGear(player, saved.Gear, saved.Ammo)
 		player:SetAttribute(CareerShared.lostAttr("Bat"), nil)
+		player:SetAttribute(CareerShared.startAttr("Bat"), nil)
 		Data.loadCareer(player, saved.Career)
 	elseif coins then
 		coins.Value = Config.StartingCoins

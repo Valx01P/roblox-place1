@@ -72,6 +72,14 @@ local SCOOTER_GUNS = true
 -- `startAttr`) and never writes it down as bought, so with this off every record is exactly
 -- what it was. `false`: the scooter is bought at the truck's computer, as it was.
 local SCOOTER_START = true
+-- The bat from the first minute (2026-12-18, the owner: "also players should start with the bat
+-- for free as well"). true: everyone has the bat, a brand-new player and one whose record never
+-- bought it (or lost one) alike, in the lobby, at base camp and on a job; its "Bring tonight" box
+-- is still theirs. As the scooter's, it's the game's and not the record's: server Data marks it
+-- (`startAttr`) and writes the record as it would have been, so with this off every record is
+-- exactly what it was. `false`: a new player buys the bat at the truck's computer (Config.
+-- BareStart), as it was.
+local BAT_START = true
 local SCOOTER_GUN_DESC = if SCOOTER_GUNS then ", and your guns shoot from it" else ""
 
 -- The rotor pack (2026-12-14, the owner: "also another cool thing the player might buy, like the
@@ -2193,7 +2201,7 @@ end
 -- SCOOTER_START: the gear everyone has without buying it, and the attribute server Data marks
 -- such a piece with on a player whose record didn't buy it (true: it's the game's, not theirs
 -- to be saved as bought).
-local START_GEAR: { [string]: boolean } = { Scooter = SCOOTER_START }
+local START_GEAR: { [string]: boolean } = { Scooter = SCOOTER_START, Bat = BAT_START }
 local function starts(gid: string): boolean
 	return START_GEAR[gid] == true
 end
