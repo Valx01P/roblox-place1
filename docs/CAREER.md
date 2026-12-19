@@ -9835,3 +9835,24 @@ switch.
   s; the vest "no stun". Not tried: a shotgun fired, the alarm on the tech shop and the
   jeweller's (the town had the boutique), a real rock at the box, the alarm's sound, a
   phone, two players, each switch off.
+- 2026-12-18, the owner: "tied npcs should be walkable as well, as well as knocked out and dead
+  ones", "also make a better projector model, it looks lazy right now", "also ensure headshots
+  on cops do more damage, though im sure that's already a mechanic", "whether an npc has a gone
+  or not should just be random, maybe some nights you'll get lucky and not encounter many with
+  or you'll get bad rng and lots though, and if you get even worse rng those guns will be a
+  shotgun".
+  - Tied (`TIED_PASS`, Career/ZipTies; `Bystanders.pass`): someone tied is in the bodies' group
+    from the tie till it gives, awake and sat as much as out cold. In the lead's window: a clerk
+    knocked out and tied, 16 parts in `DownBody`; awake and sat 22 s on, still 16 in `DownBody`;
+    the tie given, 16 in `Default`. Knocked out and dead were so already (`BODIES_PASS`).
+  - Armed owners (`NIGHT_DICE`, Career/HomeGuns): every town built rolls the night's two shares:
+    homes armed, none to 60% (24% on average, the same for every kind of home), and of those
+    the shotguns, none to 85% (28% on average). The yard sign and the rest are as they were.
+    Seen: "tonight's luck: 4% of homes armed, 2% of those shotguns · 1 armed". false: the lot's
+    own dice and the shares by kind of home, as first built.
+  - The projector wears its generated mesh (LootLooks/Shops' list; off the list: the three
+    parts). This replaces the owner's 2026-12-14 word that it stay as it was. Seen in the loot
+    gallery beside the old one: a lens in a ring, vents, feet.
+  - Headshots on the police: nothing changed. An ordinary officer dies of one round anywhere;
+    a plated one (tier 3 up) takes the gun's HeadDamage, twice its Damage. `killcop` on tier 3:
+    the pistol 8 rounds to the body, 3 to the head (hp 16 and 12); the AK-47 12 and 6.
