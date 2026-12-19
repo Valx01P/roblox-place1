@@ -2095,7 +2095,8 @@ function Loot.tierOf(house: any): number
 	if typeof(house) ~= "table" then
 		return 1
 	end
-	return tonumber(house.tier) or TIER[house.kind or "Home"] or 1
+	-- (× Places.worth: Career/LootPlaces' RICHER_HOMES, 1 with it off and for a place nobody lives in)
+	return (tonumber(house.tier) or TIER[house.kind or "Home"] or 1) * Places.worth(house.kind)
 end
 
 -- A loot model with its base centre on `cf` (front -Z). `item`: a LootId, or an entry

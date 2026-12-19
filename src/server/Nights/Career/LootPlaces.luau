@@ -351,6 +351,101 @@ local FLOORS = set({ "Mansion", "Police" })
 -- × every unruled spot's chance in a kind of place: what keeps the place paying what it paid
 -- (Career/LootAudit). The audit's "tune" sets one for a look without a restart.
 Places.TUNE = { Home = 1.08, Party = 1.15, Apartment = 0.94 } :: { [string]: number }
+
+-- THE SWITCH (2026-12-18, the owner: "the houses should have better loot, like is everyone in
+-- the town broke?"). What the places people live in hold (RICH.Places: a home, a hood house, an
+-- apartment, the party house, a rich house; not a shop, the station, the mansion, the abandoned
+-- house or the field), four ways, all in RICH below:
+--   Weight   × a kind's weight there: jewellery, money and electronics turn up more often (and
+--            the little safe, the loot kind), the cheapest things less.
+--   Also     kinds that were never found there now are, at this share of their weight: rings,
+--            bracelets, earrings and a gold chain, a stack of cash; and the rare finds, a luxury
+--            watch, loose diamonds, a gold bar.
+--   Tune     Places.TUNE's numbers instead: fewer bare spots.
+--   Worth    × the place's tier (Career/Loot's tierOf: what a piece is worth there, and what a
+--            rich house's safe spills): a rich house stays clearly richer than a home.
+-- Measured by Career/LootAudit on seeds 101 and 103 (`night career loot audit`): a home's
+-- expected take about 1.7 times what it was. No dice are drawn that weren't.
+-- `false`: every weight, place, chance and tier as they were on 2026-12-17.
+local RICHER_HOMES = true
+local RICH = {
+	Places = set({ "Home", "Hood", "Apartment", "Party", "Rich" }),
+	Weight = {
+		-- jewellery
+		JewelryBox = 4,
+		Pearls = 3,
+		Watch = 2.5,
+		Smartwatch = 2,
+		Ring = 1.5,
+		Diamonds = 1.5,
+		LuxWatch = 1.5,
+		-- money
+		Cash = 4,
+		CashEnvelope = 4,
+		CashBox = 5,
+		CashStack = 2,
+		GoldBar = 1.5,
+		CoinJar = 1.5,
+		Safe = 5,
+		-- electronics
+		Laptop = 2.2,
+		Console = 2,
+		Tablet = 2,
+		Phone = 1.6,
+		TV = 1.8,
+		GamingPC = 2,
+		VRHeadset = 2,
+		Drone = 2,
+		Monitor = 1.6,
+		-- the good furniture
+		Painting = 1.3,
+		Vase = 1.3,
+		Guitar = 1.3,
+		Mirror = 1.3,
+		-- the cheapest things
+		OldRadio = 0.4,
+		LooseCash = 0.5,
+		Snacks = 0.4,
+		SportsDrinks = 0.4,
+		Extinguisher = 0.4,
+		OldBooks = 0.5,
+		Basketball = 0.5,
+		MotorOil = 0.5,
+		Wallet = 0.7,
+		Sneakers = 0.6,
+		PhoneCharger = 0.6,
+		Teddy = 0.6,
+		MokaPot = 0.7,
+		Lamp = 0.7,
+		Perfume = 0.8,
+	} :: { [string]: number },
+	Also = {
+		Ring = { Home = 0.35, Apartment = 0.35, Party = 0.3, Hood = 0.15 },
+		Bracelet = { Home = 0.35, Apartment = 0.35, Party = 0.3, Hood = 0.15 },
+		Earrings = { Home = 0.35, Apartment = 0.35, Party = 0.3, Hood = 0.15 },
+		GoldChain = { Home = 0.3, Apartment = 0.3, Hood = 0.3 },
+		CashStack = { Home = 0.35, Apartment = 0.3, Party = 0.3 },
+		LuxWatch = { Home = 0.2, Apartment = 0.15, Party = 0.15 },
+		Diamonds = { Home = 0.12, Apartment = 0.1 },
+		GoldBar = { Home = 0.12, Apartment = 0.1 },
+	} :: { [string]: { [string]: number } },
+	-- (Where one of those is kept in a home, where the catalogue's rooms are a mansion's.)
+	Rooms = {
+		CashStack = { "bed", "office", "study" },
+		GoldBar = { "bed", "office", "study", "vault" },
+	} :: { [string]: { string } },
+	Tune = { Home = 1.2, Party = 1.2, Apartment = 1.05, Hood = 1.1, Rich = 1.1 } :: { [string]: number },
+	Worth = { Home = 1.2, Hood = 1.2, Apartment = 1.2, Party = 1.2, Rich = 1.3 } :: { [string]: number },
+}
+Places.RICHER = Places.ON and RICHER_HOMES
+if Places.RICHER then
+	Places.TUNE = table.clone(RICH.Tune)
+end
+
+-- × a place's tier (Career/Loot's tierOf). 1 with the switch off, and for every other place.
+function Places.worth(place: any): number
+	return if Places.RICHER and typeof(place) == "string" then RICH.Worth[place] or 1 else 1
+end
 -- A floor spot few kinds can stand on is mostly bare (× its chance, by how many kinds: a kitchen's
 -- two floor spots don't both hold a fire extinguisher).
 local FEW = { 0.4, 0.7 }
@@ -832,10 +927,18 @@ end
 -- How much a kind belongs in this kind of place: only where it's at home (Career/Loot's
 -- placeWeight without the 3% anywhere else).
 local function placeFit(k: any, place: string): number
-	if not (placeSet[k] and placeSet[k][place]) then
-		return 0
-	end
 	local w = 1
+	if not (placeSet[k] and placeSet[k][place]) then
+		-- (RICHER_HOMES: a few kinds are found where people live too, at a share of their weight.)
+		local also = if Places.RICHER and RICH.Places[place] then RICH.Also[k.id] else nil
+		if not (also and also[place]) then
+			return 0
+		end
+		w = also[place]
+	end
+	if Places.RICHER and RICH.Places[place] then
+		w *= RICH.Weight[k.id] or 1
+	end
 	if k.boost and k.boost[place] then
 		w *= k.boost[place]
 	end
@@ -862,7 +965,8 @@ local function homeWeight(k: any, as: string, place: string, on: string): number
 		return k.weight * fit * (made[id] or 0)
 	end
 	local room = 0
-	for _, tag in homeRooms[id] or k.rooms do
+	local rooms = if Places.RICHER and RICH.Places[place] then RICH.Rooms[id] else nil
+	for _, tag in rooms or homeRooms[id] or k.rooms do
 		if string.find(as, tag, 1, true) then
 			room = 1
 			break
