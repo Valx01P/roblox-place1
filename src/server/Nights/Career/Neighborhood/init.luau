@@ -27,6 +27,7 @@ local HttpService = game:GetService("HttpService")
 local Parts = require(script.Parts)
 local Houses = require(script.Houses)
 local OutLooks = require(script.OutLooks)
+local HomeGuns = require(script.Parent.HomeGuns) -- (an armed owner's yard sign, and which lots have one)
 local GreenLooks = require(script.GreenLooks)
 local Furniture = require(script.Furniture)
 local Layout = require(script.Layout)
@@ -1425,6 +1426,13 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		mb.Position + Vector3.new(0, 2.7, 0) + mb.LookVector * 0.12
 	)
 	Parts.breakable(mail, "Mailbox")
+	-- (2026-12-18, Career/HomeGuns: about one home in four has an armed owner, by the lot's own
+	-- dice, and says so on a small sign staked beside the mailbox, facing the road. Nothing of it
+	-- collides. HomeGuns.ON off: no house is armed and no sign is stood.)
+	house.armed = HomeGuns.roll(lot.seed, kind)
+	if house.armed then
+		HomeGuns.sign(yard, frame * CFrame.new(dx + (if kind == "Rich" then 8.4 else 6) + 2.6, gy, edge + 1.6))
+	end
 	if kind ~= "Rich" then
 		Parts.breakable(storeProp("TrashCan", yard, frame * CFrame.new(dx - 6.5, gy, edge + 2), 3.6, 3), "Bin")
 	end
@@ -1546,6 +1554,7 @@ local function buildLot(town: Town, parent: Instance, lot, out): Rect
 		drive = house.drive, -- (frame-aligned, on the ground, mid-driveway: its Z runs up it)
 		driveTaken = house.driveTaken, -- (an old car's parked there already)
 		garageBay = house.garageBay, -- (a garage home's: the middle of its garage's bay, on the slab; the same axes)
+		armed = house.armed, -- ("Pistol" | "Shotgun": its owner has one, Career/HomeGuns; nil: nobody there is armed)
 	})
 	house.model:SetAttribute("HouseKind", kind)
 

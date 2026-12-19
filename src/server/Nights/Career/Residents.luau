@@ -70,6 +70,8 @@ local Net = require(ReplicatedStorage.Shared.Net)
 
 local Server = script.Parent.Parent.Parent
 local Bystanders = require(Server.Bystanders)
+-- (Homeowners with a gun, 2026-12-18: the switch, the numbers and the shooting are Career/HomeGuns'.)
+local HomeGuns = require(script.Parent.HomeGuns)
 
 local Residents = {}
 
@@ -298,7 +300,8 @@ export type Person = {
 	role: string, -- "resident" | "guest"
 	unit: any?, -- (a tenant's own apartment: kit.unitOf; nil where the whole building's theirs)
 	calmPose: string,
-	state: string, -- Calm | Return | Flee | Cower | Frozen | Down (a first blow) | Out | Tied | Dead
+	state: string, -- Calm | Return | Flee | Cower | Frozen | Down (a first blow) | Out | Tied | Dead | Armed (HomeGuns)
+	gun: string?, -- (an armed homeowner's, Career/HomeGuns: "Pistol" | "Shotgun")
 	dialing: boolean,
 	phoneOut: boolean,
 	callAt: number,
@@ -1761,6 +1764,9 @@ local function dropPhone(r: Person)
 end
 
 local function refreshPose(r: Person)
+	if r.gun and r.state ~= "Armed" then
+		HomeGuns.holster(r) -- (an armed homeowner's is away whatever else they're doing; down, it stays as they fell)
+	end
 	if r.state == "Tied" or r.state == "Out" or r.state == "Down" or r.state == "Dead" then
 		showPhone(r, false) -- (ZipTies poses the tied; the rest lie limp)
 		return
@@ -1817,6 +1823,8 @@ local function releaseCorner(r: Person)
 		r.cornerI = nil
 	end
 end
+
+HomeGuns.bind(kit, { releaseCorner = releaseCorner })
 
 -- The nearest corner away from the trouble, on their own floor, not too crowded.
 local function pickCorner(r: Person, from: Vector3?): Vector3?
@@ -2235,12 +2243,18 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 		r.state = "Return" -- (as if calm: alarm gives the cry and tells the housemates)
 		alarm(r, r.intruder, r.threatAt, true)
 		r.calmAt = t + CALM_AFTER
+		if r.intruder and HomeGuns.ready(r) then
+			-- (An armed homeowner, HomeGuns: up from a first blow the gun comes up again.)
+			cancelDial(r, false)
+			HomeGuns.confront(r, r.intruder, t)
+		end
 		st = r.state
 	elseif st == "Out" then
 		-- (Up again, shaken: they hide where they are, and if you're still there they dial again.)
 		Bystanders.setScripted(r.model, true)
 		r.calmAt = t + 25
 		r.corner = nil
+		HomeGuns.shaken(r) -- (an armed homeowner who's been out cold has had enough of it)
 		cower(r)
 		st = r.state
 	end
@@ -2286,6 +2300,11 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 				Residents.scatter(r.home.house, r.seenAt, seen, "violence")
 				r.nextLine = 0
 				line(r, HELP, t, HELP_GAP)
+			elseif HomeGuns.ready(r) then
+				-- (An armed homeowner, HomeGuns: the cry and the housemates as ever, but they
+				-- stand where they are and the gun comes up. The phone is for when they lose you.)
+				alarm(r, seen, r.seenAt, false)
+				HomeGuns.confront(r, seen, t)
 			else
 				alarm(r, seen, r.seenAt, true)
 			end
@@ -2306,10 +2325,30 @@ local function personTick(r: Person, t: number, here: { Player }, look: boolean,
 		end
 		return
 	end
+	if st == "Armed" then
+		-- (An armed homeowner with the gun up, HomeGuns. Lost you: a corner and the phone, as anyone.)
+		if HomeGuns.step(r, t) == "lost" then
+			r.calmAt = t + CALM_AFTER
+			r.fleeUntil = t + FLEE_MAX
+			r.state = "Flee"
+			r.corner = pickCorner(r, r.threatAt)
+			refreshPose(r)
+			if canDial(r, t) then
+				startDial(r, t)
+			end
+		end
+		return
+	end
 	if st == "Flee" or st == "Cower" then
 		local threat = threatClose(r, here, FREEZE_NEAR)
 		if threat then
 			freeze(r, threat, t)
+			return
+		end
+		if seen and HomeGuns.ready(r) then
+			-- (Hiding, and there you are again: an armed homeowner's gun comes up again.)
+			cancelDial(r, false)
+			HomeGuns.confront(r, seen, t)
 			return
 		end
 		if seen then
@@ -2778,6 +2817,9 @@ local function spawnOne(home: Home, pick: Pick, mine: number)
 	}
 	me = r
 	byModel[model] = r
+	if pick.name == "the homeowner" and type(home.house.armed) == "string" then
+		HomeGuns.arm(r, home.house.armed) -- (this house's owner has a gun: Career/HomeGuns, by the lot's own dice)
+	end
 	model:SetAttribute("Resident", home.house.id)
 	model:SetAttribute("Role", pick.role)
 	table.insert(home.people, r)
@@ -2814,6 +2856,7 @@ local function spawnOne(home: Home, pick: Pick, mine: number)
 			if r.state ~= "Tied" then
 				return
 			end
+			HomeGuns.shaken(r) -- (an armed homeowner who's been tied has had enough of it)
 			kit.cameRound(r) -- ("Help!" is theirs to cry at once)
 			Bystanders.setScripted(model, true)
 			r.calmAt = os.clock() + 25
@@ -2913,6 +2956,16 @@ end
 -- `career residents hear` makes a sprint's noise where you stand (nobody hears one any more:
 -- that they don't is the check).
 function Residents.debug(d: { [string]: any })
+	-- (night career homeguns: the armed homeowners, Career/HomeGuns.)
+	HomeGuns.debug(d, function(): { any }
+		local all = {}
+		for _, home in homes do
+			for _, r in home.people do
+				table.insert(all, r)
+			end
+		end
+		return all
+	end)
 	d.residents = function(player: Player?, arg: any): string
 		local a = string.lower(tostring(arg or ""))
 		if a == "hear" then

@@ -376,14 +376,17 @@ local function fxPart(cf: CFrame, size: Vector3): Part
 	return p
 end
 
-local function shot(from: any, to: any, hit: any)
+-- `extra` (a homeowner's shotgun, server Career/HomeGuns): { Speed = the report's pitch, More =
+-- { Vector3 }: where the rest of its pattern went, a line each }.
+local function shot(from: any, to: any, hit: any, extra: any)
 	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then
 		return
 	end
+	local pitch = if typeof(extra) == "table" and typeof(extra.Speed) == "number" then extra.Speed else 1
 	if Audio then
 		Audio.playAt("PistolShot", from, {
 			Volume = 1,
-			PlaybackSpeed = 0.96 + math.random() * 0.08,
+			PlaybackSpeed = (0.96 + math.random() * 0.08) * pitch,
 			PlaybackRegionsEnabled = true,
 			PlaybackRegion = NumberRange.new(0, PISTOL_END),
 			RollOffMinDistance = 20,
@@ -410,6 +413,22 @@ local function shot(from: any, to: any, hit: any)
 		task.delay(0.15, function()
 			tracer:Destroy()
 		end)
+	end
+	if typeof(extra) == "table" and typeof(extra.More) == "table" then
+		for i, at in extra.More do
+			local far = if typeof(at) == "Vector3" then (at - from).Magnitude else 0
+			if i > 8 or far <= 1 then
+				continue
+			end
+			local line = fxPart(CFrame.lookAt(from, at) * CFrame.new(0, 0, -far / 2), Vector3.new(0.04, 0.04, far))
+			line.Material = Enum.Material.Neon
+			line.Color = Color3.fromRGB(255, 226, 170)
+			line.Transparency = 0.7
+			TweenService:Create(line, TweenInfo.new(0.12), { Transparency = 1 }):Play()
+			task.delay(0.15, function()
+				line:Destroy()
+			end)
+		end
 	end
 	if hit ~= true and Audio then
 		-- (A miss: something nearby takes it.)
@@ -1168,7 +1187,7 @@ end
 
 function People.init(ctx)
 	Audio = ctx.Audio
-	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any)
+	Net.Event.OnClientEvent:Connect(function(kind: string, what: any, a: any, b: any, c: any, d: any)
 		if kind ~= "CareerPeople" then
 			return
 		end
@@ -1176,7 +1195,7 @@ function People.init(ctx)
 			if what == "say" then
 				say(a, b, c)
 			elseif what == "shot" then
-				shot(a, b, c)
+				shot(a, b, c, d)
 			elseif what == "cuff" then
 				cuff(a)
 			elseif what == "arrest" then

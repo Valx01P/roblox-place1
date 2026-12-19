@@ -57,7 +57,8 @@
 --   Armed.equip(model, gun, rest, second?) -> boolean   gun "Pistol" | "Rifle" | "Minigun" |
 --                                    "Flamethrower" | "NapalmLauncher" | "Tesla" | "Scatter" |
 --                                    "Caster" | "Lance" | "Rocket" | "Bomb" | "LaserMinigun" |
---                                    "LaserRifle" | "Taser";
+--                                    "LaserRifle" | "Taser" | "Shotgun" (a homeowner's
+--                                    pump shotgun, Career/HomeGuns: built here);
 --                                    rest { part = "LowerTorso", at = CFrame }:
 --                                    where its grip frame (barrel -Z, top +Y) sits when it's
 --                                    away, in that body part's space (at the body's scale 1).
@@ -97,6 +98,7 @@ local LENGTH: { [string]: number } = {
 	LaserMinigun = 3.7,
 	LaserRifle = 3.2,
 	Taser = 1.2,
+	Shotgun = 3.3,
 }
 -- The ones only `built` makes (no store model, none of the players'): its own length, at k = 1.
 local BUILT: { [string]: number } = {
@@ -109,6 +111,7 @@ local BUILT: { [string]: number } = {
 	LaserMinigun = 3.05,
 	LaserRifle = 3.2,
 	Taser = 1.05,
+	Shotgun = 3.3,
 }
 -- Where the right hand holds a store model: this share of its length in from its back end, this
 -- far under the bore (a pistol's grip is at the back; a rifle's pistol grip a third along).
@@ -131,6 +134,7 @@ local HOLD: { [string]: CFrame } = {
 	LaserMinigun = CFrame.new(0.75, -2.15, -0.45), -- at the hip, as the minigun
 	LaserRifle = CFrame.new(0.3, -0.95, -0.95), -- shouldered, as the rifle
 	Taser = CFrame.new(0.1, -0.7, -1.75), -- arms out straight, both hands on it, as the pistol
+	Shotgun = CFrame.new(0.3, -0.95, -0.95), -- shouldered, as the rifle
 }
 -- (The long ones: the left hand under them, along toward the muzzle. A pistol's is cupped.)
 local LONG: { [string]: number } = {
@@ -146,6 +150,7 @@ local LONG: { [string]: number } = {
 	Bomb = 0.5,
 	LaserMinigun = 0.46,
 	LaserRifle = 0.3,
+	Shotgun = 0.34, -- (the left hand on the pump)
 }
 -- The elbows go this way (aim space: +X right, +Y up): down and out, as client/Avatar's.
 local POLE_RIGHT = Vector3.new(0.6, -1, 0)
@@ -171,6 +176,7 @@ local HEAT = Color3.fromRGB(255, 140, 50) -- (the laser guns' lit parts: client 
 local OLIVE = Color3.fromRGB(64, 70, 52)
 local YELLOW = Color3.fromRGB(238, 194, 32) -- (the taser's body: not a gun, and seen to be none)
 local CERAMIC = Color3.fromRGB(206, 210, 222)
+local WALNUT = Color3.fromRGB(96, 62, 38) -- (a shotgun's stock and pump)
 local METAL = Enum.Material.Metal
 local POLYMER = Enum.Material.SmoothPlastic
 local ALONG = CFrame.Angles(0, math.rad(90), 0) -- a cylinder's axis (local X) down the barrel
@@ -802,6 +808,66 @@ local function built(kind: string, k: number): (Model, BasePart, Vector3)
 		part("GuardFront", Vector3.new(0.035, 0.1, 0.03), CFrame.new(0, 0.1, -0.27), BLACK, POLYMER)
 		part("Trigger", Vector3.new(0.03, 0.09, 0.035), CFrame.new(0, 0.11, -0.1), DARK, METAL)
 		tip = Vector3.new(0, 0.31, -0.79) * k
+	elseif kind == "Shotgun" then
+		-- (A homeowner's pump shotgun, Career/HomeGuns: a walnut stock and pump, a long barrel over
+		-- its magazine tube, a bead at the muzzle. The grip frame is at the stock's wrist.)
+		part(
+			"Wrist",
+			Vector3.new(0.13, 0.3, 0.34),
+			CFrame.new(0, -0.02, 0.1) * CFrame.Angles(math.rad(-24), 0, 0),
+			WALNUT,
+			Enum.Material.Wood
+		)
+		part("Receiver", Vector3.new(0.16, 0.26, 0.74), CFrame.new(0, 0.2, -0.3), STEEL, METAL)
+		part("Port", Vector3.new(0.165, 0.09, 0.3), CFrame.new(0.004, 0.24, -0.3), DARK, METAL)
+		part(
+			"Stock",
+			Vector3.new(0.13, 0.3, 0.72),
+			CFrame.new(0, 0.04, 0.6) * CFrame.Angles(math.rad(-7), 0, 0),
+			WALNUT,
+			Enum.Material.Wood
+		)
+		part("ButtPad", Vector3.new(0.14, 0.4, 0.07), CFrame.new(0, 0.0, 0.98), BLACK, Enum.Material.Rubber)
+		part(
+			"Barrel",
+			Vector3.new(1.62, 0.085, 0.085),
+			CFrame.new(0, 0.27, -1.48) * ALONG,
+			DARK,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		part(
+			"Magazine",
+			Vector3.new(1.3, 0.09, 0.09),
+			CFrame.new(0, 0.16, -1.32) * ALONG,
+			STEEL,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		part(
+			"MagazineCap",
+			Vector3.new(0.06, 0.11, 0.11),
+			CFrame.new(0, 0.16, -2.0) * ALONG,
+			DARK,
+			METAL,
+			Enum.PartType.Cylinder
+		)
+		part("Pump", Vector3.new(0.19, 0.17, 0.62), CFrame.new(0, 0.15, -1.2), WALNUT, Enum.Material.Wood)
+		for i = 0, 3 do -- (the pump's grooves)
+			part(
+				"PumpGroove",
+				Vector3.new(0.195, 0.1, 0.03),
+				CFrame.new(0, 0.15, -0.98 - i * 0.14),
+				DARK,
+				Enum.Material.Wood
+			)
+		end
+		part("BarrelBand", Vector3.new(0.11, 0.24, 0.05), CFrame.new(0, 0.215, -1.95), STEEL, METAL)
+		part("Bead", Vector3.new(0.03, 0.05, 0.03), CFrame.new(0, 0.335, -2.24), CERAMIC, METAL)
+		part("Guard", Vector3.new(0.035, 0.03, 0.24), CFrame.new(0, 0.03, -0.16), DARK, METAL)
+		part("GuardFront", Vector3.new(0.035, 0.08, 0.03), CFrame.new(0, 0.06, -0.28), DARK, METAL)
+		part("Trigger", Vector3.new(0.03, 0.09, 0.035), CFrame.new(0, 0.07, -0.12), DARK, METAL)
+		tip = Vector3.new(0, 0.27, -2.29) * k
 	elseif kind == "Rifle" then
 		part(
 			"Grip",
