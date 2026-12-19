@@ -10110,3 +10110,33 @@ switch.
   Roadblocks stand beside the road, not across it (a car across the lane stalls other
   police cars). Not tried: the whole roster killed by play, real gunfire at a jet, two
   players, jets over tall buildings.
+- 2026-12-18, the owner: "another cool place to add might be a prison, so if your character
+  gets arrested, they dont lost their life just yet, they end up in the prison ... your player
+  spawns inside a jail cell but with all their gear, the door is locked though, in front of
+  them is a guard with the key that they can reach and pickpocket ... the other prisoner in
+  the jail aren't aggressive until you attack them, they have prison shivs, if you kill a
+  prisoner you get their shiv and unlock it as a permanent item for yourself in the
+  nightshift mode, brawl mode does not have shivs ... guards in prison dont rearrest you,
+  they shoot to kill". The prison (`Neighborhood/Prison`, `PrisonLooks`; `Prison.ON`,
+  `Layout.PRISON`; a 200 x 176 plot of its own on County Road 9's south side, about 7,500
+  parts): a double chain-link fence with wire coils, four corner towers, a gatehouse and
+  sally port, a yard, and a three-storey cell block open down the middle (36 barred cells,
+  railed tiers looking down to the floor). `ARREST_TO_PRISON` (Shared's `Prison` table;
+  `Career/Jail`; false, or a town without the prison, or a brawl: the arrest it was): an
+  arrest puts the player in a locked cell with gear and bag, wanted state cleared. The
+  walkway guard's key ring is a hold-E "Take the keys" (1.2 s): from behind or beside, five
+  keys; from in front he notices and the prison turns on you. Past the fence you are free;
+  police come only if the prison was after you. Guards (`SITES.Prison`: rifles, long sight,
+  towers and booth held, sight and fire across the tiers and through bars) leave a calm,
+  unarmed prisoner alone in the block, mess hall and yard; a weapon in hand, a forced door or
+  staff ground gets you shot, never re-arrested. Twelve prisoners, calm until one is attacked
+  in their sight, then they stab (8% of health a stab). Killing one gives the shiv (`SHIV`;
+  saved as the new Data key `Shiv`, nothing renamed): quiet, a kill from behind on any NPC,
+  out of reach in a brawl. The agent's checks: seven seeds, the real cuff path, both key
+  cases, a calm walk, fire across tiers and from towers, both ways out, a death, a prisoner
+  killed for the shiv, a brawl, 7 AM in a cell, a tower demolished, the car through the
+  gates. In the lead's window with every other landmark in town ("all 50064 parts, 377
+  lights, 1.44s"): `jail arrest` → "jailed: ... cell 13 calm keys 0", `jail "take behind"` →
+  "taken", `jail door` → "cell 13: unlocked, open · keys left 4"; console clean. Not tried:
+  the prompts by a real key, picking or cutting a cell door, two players, the shiv after a
+  rejoin, its look in hand, blasts on the block.
