@@ -301,6 +301,7 @@ local gettingUp: { [Player]: number } = {} -- (the fall, respawnPending's serial
 local respawnSerial = 0
 -- Attacked with a life to spare: where they fell (they come to there).
 local fellAt: { [Player]: Vector3 } = {}
+local raisedBy: { [Player]: string } = {} -- (Round.buyBack's `by`: who is standing them up, for the line they read)
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Exclude
 groundParams.IgnoreWater = false
@@ -382,6 +383,7 @@ local function clearRespawn(p: Player)
 	respawnPending[p] = nil
 	gettingUp[p] = nil
 	fellAt[p] = nil
+	raisedBy[p] = nil
 	if p.Parent == Players then
 		p:SetAttribute("Respawning", nil)
 		p:SetAttribute("RespawnAt", nil)
@@ -403,6 +405,8 @@ local function respawn(player: Player, serial: number): boolean?
 	-- Left for dead: where they fell, if there's ground to stand on there. Else the safest spawn.
 	local fell = fellAt[player]
 	fellAt[player] = nil
+	local raiser = raisedBy[player]
+	raisedBy[player] = nil
 	local cameTo = if fell then groundAt(fell) else nil
 	local ok, cf = true, cameTo
 	if not cf then
@@ -457,7 +461,10 @@ local function respawn(player: Player, serial: number): boolean?
 	end
 	local left = player:GetAttribute("Lives") or 1
 	local livesLeft = if left <= 1 then "Last life." else string.format("%d lives left.", left)
-	if cameTo then
+	if raiser then
+		-- (Round.buyBack's `by`: a crew mate got them up, where they fell if there's ground there)
+		Net.Event:FireClient(player, "Notify", raiser .. " got you back up. " .. livesLeft, WARM)
+	elseif cameTo then
 		Net.Event:FireClient(player, "Notify", "Something attacked you. " .. livesLeft, WARM)
 		Net.Event:FireClient(player, "Thought", "It thought I was dead. It just left me here.")
 	else
@@ -557,13 +564,17 @@ end
 -- again from this moment (Round.inPlay), on their feet once the body's loaded: it yields for
 -- that. True if they're up; false if they weren't out, or the body didn't load (then they're out
 -- again, with no life).
-function Round.buyBack(player: Player, lives: number?): boolean
+-- (`at` and `by`, Shared.Economy's REVIVE_BY_MATE: a crew mate stands them up where they fell,
+-- `at`, if there's ground to stand on there, and `by` is the name in the line they read.)
+function Round.buyBack(player: Player, lives: number?, at: Vector3?, by: string?): boolean
 	if not Round.isOut(player) then
 		return false
 	end
 	respawnSerial += 1
 	local serial = respawnSerial
 	respawnPending[player] = serial
+	fellAt[player] = at
+	raisedBy[player] = by
 	player:SetAttribute("Lives", math.max(1, math.floor(lives or 1)))
 	if respawn(player, serial) == true then
 		return true

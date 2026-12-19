@@ -28,11 +28,22 @@
 --               and the wait's off; nobody, and the truck pulls out as it always did. With time
 --               up it holds on while one of them has Roblox's purchase open (server/Trolls.
 --               buying), Economy.ReviveBuyWait seconds more at the most.
+--   a crew      Economy.REVIVE_BY_MATE (2026-12-18, the owner: "if a player is dead, then the
+--   mate        medkit should still possibly work, or they can go up to your body to pay the
+--               1k"): where they fell stands a spot with a prompt (CareerReviveSpot, "Revive"),
+--               for anyone else on their feet in the job, E held Economy.ReviveMateHold seconds.
+--               Revive.byMate: one of the mate's medkits if they carry one (no paid revive: the
+--               fee stays where it was), else the dead player's fee from the mate's cash (a paid
+--               revive of the dead player's, as their own button's). Up where they fell
+--               (Round.buyBack's `at`; no ground there: the truck) with Economy.ReviveHearts
+--               hearts. The body didn't load: the medkit or the cash is given back. The spot
+--               goes when they're up, by any way, and at the job's end.
 -- Switch off: none of it. The requests are refused, no attribute is set, and Session.allOut sends
 -- the truck home at once.
 --
 -- Studio: `night career econ "revive [state | fee | pay | forge | robux | order | prompt [off] |
--- key | cash | click-robux]"`, `econ "out"`, `econ "down"` (Revive.debug, laid over Upgrades' `econ`).
+-- key | cash | click-robux | spot | mate [cash | medkit]]"`, `econ "out"`, `econ "down"`
+-- (Revive.debug, laid over Upgrades' `econ`).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -47,9 +58,15 @@ local COUNT = "CareerRevives" -- player: paid revives this job (Config.reviveFee
 local FROM = "CareerReviveFrom" -- player: server time from which the fee is taken
 local ENDS = "CareerReviveEnds" -- GameState: server time the truck leaves, everybody out (nil: no wait)
 
+local SPOT = "CareerReviveSpot" -- the part where someone out of hearts fell (REVIVE_BY_MATE)
+local WARM = Color3.fromRGB(255, 214, 160)
+
+type Spot = { part: BasePart, at: Vector3 }
+
 local Game: any = nil
 local gs = Net.gameState()
 local busy: { [Player]: boolean } = {} -- (being stood up right now)
+local spots: { [Player]: Spot } = {} -- (REVIVE_BY_MATE: where each player who's out fell)
 local holdSerial = 0
 
 local function saveSoon(player: Player)
@@ -66,9 +83,10 @@ function Revive.can(player: Player): boolean
 end
 
 -- Up, as a heart stands them up. Yields while the body loads. False: they're out again.
-local function standUp(player: Player): boolean
+-- (`at`, `by`: REVIVE_BY_MATE, where they fell and who is doing it.)
+local function standUp(player: Player, at: Vector3?, by: string?): boolean
 	busy[player] = true
-	local ok, up = pcall(Game.Round.buyBack, player, E.ReviveHearts)
+	local ok, up = pcall(Game.Round.buyBack, player, E.ReviveHearts, at, by)
 	busy[player] = nil
 	if not ok then
 		warn("[Revive] standing them up failed:", up)
@@ -127,6 +145,134 @@ function Revive.gift(player: Player, order: { [string]: any }): boolean
 		end
 	end)
 	return true
+end
+
+-- A crew mate (Economy.REVIVE_BY_MATE) ------------------------------------------------------------
+
+local function dropSpot(player: Player)
+	local spot = spots[player]
+	spots[player] = nil
+	if spot then
+		spot.part:Destroy()
+	end
+end
+
+local function humanoidOf(p: Player): Humanoid?
+	return p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+end
+
+-- `by` brings `player` back at their spot: a medkit of theirs, else the fee from their cash.
+-- Returns what it did, for the debug hook. `how`: "medkit" / "cash" only (the hook); `test`: the
+-- hook's, `by` needn't be on their feet beside the spot (a test place has one player).
+function Revive.byMate(by: Player, player: Player, how: string?, test: boolean?): string
+	local spot = spots[player]
+	if not E.REVIVE_BY_MATE or not spot then
+		return "refused: nobody to bring back there"
+	elseif not Revive.can(player) then
+		dropSpot(player)
+		return "refused: they aren't out of hearts on a job"
+	end
+	if not test then
+		local h = humanoidOf(by)
+		local root = by.Character and by.Character:FindFirstChild("HumanoidRootPart")
+		if
+			by == player
+			or by.Parent ~= Players
+			or not Game.Survivors.inMatch(by)
+			or by:GetAttribute("Status") ~= "Alive"
+			or by:GetAttribute("CareerDowned")
+			or not h
+			or h.Health <= 0
+			or not root
+			or not root:IsA("BasePart")
+			or (root.Position - spot.at).Magnitude > E.ReviveMateReach + 4
+		then
+			return "refused: not a crew mate on their feet beside them"
+		end
+	end
+	local fee, nth = Config.reviveFee(player)
+	if not fee or not nth then
+		return "refused: no fee"
+	end
+	local gear = Game.CareerGear
+	local paid: string
+	if how ~= "cash" and gear and (gear.count(by, "Medkit") or 0) > 0 and gear.spend(by, "Medkit") then
+		paid = "medkit"
+	elseif how ~= "medkit" and Game.Data.spend(by, fee) then
+		paid = "cash"
+	else
+		Game.Nights.notify(by, "You need a MEDKIT or " .. Config.money(fee) .. ".", WARM)
+		return "refused: no medkit, and not enough cash for " .. Config.money(fee)
+	end
+	if not standUp(player, spot.at, by.DisplayName) then
+		if by.Parent == Players then -- (no body: nothing was bought)
+			if paid == "medkit" then
+				gear.give(by, "Medkit", 1)
+			else
+				Game.Data.addCoins(by, fee)
+			end
+		end
+		return "failed: the " .. paid .. " is given back"
+	end
+	if paid == "cash" then
+		player:SetAttribute(COUNT, nth)
+		saveSoon(by)
+	end
+	Game.Nights.notify(by, "You got " .. player.DisplayName .. " back up.", WARM)
+	return if paid == "cash"
+		then string.format("up for %s of %s's cash (paid revive %d of this job)", Config.money(fee), by.Name, nth)
+		else string.format("up on one of %s's medkits (no paid revive)", by.Name)
+end
+
+-- Out of hearts: the spot where they fell, on the floor under it, and its prompt.
+local function makeSpot(player: Player, pos: Vector3?)
+	dropSpot(player)
+	local fee = Config.reviveFee(player)
+	if not E.REVIVE_BY_MATE or not fee or typeof(pos) ~= "Vector3" then
+		return
+	end
+	local ignore: { Instance } = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(pos + Vector3.new(0, 3, 0), Vector3.new(0, -80, 0), params)
+	local at = if hit then hit.Position + Vector3.new(0, 1.5, 0) else pos
+	local part = Instance.new("Part")
+	part.Name = SPOT
+	part.Size = Vector3.new(1, 1, 1)
+	part.Transparency = 1
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CFrame = CFrame.new(at)
+	part:SetAttribute("UserId", player.UserId)
+	local pr = Instance.new("ProximityPrompt")
+	pr.Name = "CareerRevive"
+	pr.ActionText = "Revive"
+	pr.ObjectText = string.format("%s · a medkit, or %s", player.DisplayName, Config.money(fee))
+	pr.HoldDuration = E.ReviveMateHold
+	pr.MaxActivationDistance = E.ReviveMateReach
+	pr.RequiresLineOfSight = false
+	pr.Style = Enum.ProximityPromptStyle.Default
+	pr.Triggered:Connect(function(by: Player)
+		Revive.byMate(by, player)
+	end)
+	pr.Parent = part
+	part.Parent = workspace
+	spots[player] = { part = part, at = at }
+end
+
+local function dropSpots()
+	for p in table.clone(spots) do
+		dropSpot(p)
+	end
 end
 
 local function anyoneInPlay(): boolean
@@ -214,6 +360,7 @@ function Revive.init(game_: any, _out: any, _ctx: any)
 	Game.CareerRevive = Revive -- (Career/Upgrades.gift: a Robux order's delivery)
 	Players.PlayerRemoving:Connect(function(p)
 		busy[p] = nil
+		dropSpot(p)
 	end)
 end
 
@@ -221,20 +368,28 @@ end
 function Revive.start(_out: any)
 	endHold()
 	clearPlayers()
+	dropSpots()
 end
 
 -- 7 AM (and the truck gone home early), and a session's end.
 function Revive.clear()
 	endHold()
 	clearPlayers()
+	dropSpots()
 end
 Revive.stop = Revive.clear
 
+-- Up again, by any way (their own button, a mate, the morning): nobody to bring back there.
+function Revive.onPlayerRespawned(player: Player)
+	dropSpot(player)
+end
+
 -- (Every catch, after server/Round has taken the life off.) Out of hearts: the fee is theirs to
 -- pay from Config.RespawnMin on, as a heart's GET BACK UP is.
-function Revive.onPlayerDied(player: Player, _pos: any?)
+function Revive.onPlayerDied(player: Player, pos: any?)
 	if E.REVIVE_FEE and player.Parent == Players and Config.reviveFee(player) ~= nil and Game.Round.isOut(player) then
 		player:SetAttribute(FROM, workspace:GetServerTimeNow() + Config.RespawnMin)
+		makeSpot(player, pos) -- (REVIVE_BY_MATE: the rest of the crew's way to bring them back)
 	end
 end
 
@@ -368,6 +523,47 @@ function Revive.debug(d: { [string]: any })
 			return Game.Trolls.debugPrompt(player, words[3] ~= "off") .. " || " .. state(player)
 		elseif sub == "order" then
 			return Game.Trolls.debugOrder(player, "Revive", "Revive")
+		elseif sub == "spot" then
+			-- (REVIVE_BY_MATE: every spot that stands, whose, where, what its prompt reads)
+			local out = {}
+			for p, spot in spots do
+				local pr = spot.part:FindFirstChildOfClass("ProximityPrompt")
+				table.insert(
+					out,
+					string.format(
+						"%s at %.0f, %.0f, %.0f: [%s] %s · hold %gs · reach %g",
+						p.Name,
+						spot.at.X,
+						spot.at.Y,
+						spot.at.Z,
+						if pr then pr.ActionText else "no prompt",
+						if pr then pr.ObjectText else "",
+						if pr then pr.HoldDuration else 0,
+						if pr then pr.MaxActivationDistance else 0
+					)
+				)
+			end
+			return string.format(
+				"REVIVE_BY_MATE %s · %s",
+				tostring(E.REVIVE_BY_MATE),
+				if #out > 0 then table.concat(out, " | ") else "no spot"
+			)
+		elseif sub == "mate" then
+			-- (a test place has one player: they stand in for the mate, their own medkit or cash,
+			-- through Revive.byMate with the mate's own checks skipped)
+			local before = state(player)
+			local how = if words[3] == "cash" or words[3] == "medkit" then words[3] else nil
+			local gear = Game.CareerGear
+			local kits = gear.count(player, "Medkit") or 0
+			local answer = Revive.byMate(player, player, how, true)
+			return string.format(
+				"%s || medkits %d → %d || before: %s || after: %s",
+				answer,
+				kits,
+				gear.count(player, "Medkit") or 0,
+				before,
+				state(player)
+			)
 		elseif sub == "key" or sub == "cash" or sub == "click-robux" then
 			Net.Event:FireClient(player, "HotbarKey", "revive-" .. sub)
 			task.wait(1.5)

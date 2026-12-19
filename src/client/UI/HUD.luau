@@ -1260,7 +1260,10 @@ function HUD.init(
 			elseif typeof(from) == "number" and t < from then
 				respawnText = "You're down.   Out of hearts"
 			else
-				respawnText = "Out of hearts   ·   pay to get back up"
+				-- (Economy.REVIVE_BY_MATE: the rest of the crew can do it too, where they fell)
+				respawnText = if Config.Economy.REVIVE_BY_MATE
+					then "Out of hearts   ·   pay to get back up, or a crew mate revives you where you fell"
+					else "Out of hearts   ·   pay to get back up"
 			end
 		end
 		if respawnLabel.Text ~= respawnText then

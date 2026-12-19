@@ -141,7 +141,7 @@ Economy.PRICES_OWNER = true
 -- gets you up (Space, Enter, a pad's A) pays the cash one with enough cash and opens the Robux
 -- purchase without. Paid, they stand up exactly as a heart stands them up (in the back of the
 -- truck) with ReviveHearts hearts. The fee is ReviveFee for a player's first paid revive of a job
--- and ReviveGrowth times the one before for each after it ($5,000, $10,000, $20,000 ...); the
+-- and ReviveGrowth times the one before for each after it ($2,500, $5,000, $10,000 ...); the
 -- next job starts from ReviveFee again. Its price in Robux is the rule's from that cash
 -- (robuxFor: 12, 12, 24, 49, 199, then 299 for every one after; with ROBUX_TOP_299 off: 12, 24,
 -- 49, 99, 299, then 399). And with the whole crew out the
@@ -153,7 +153,10 @@ Economy.PRICES_OWNER = true
 -- `false`: out of hearts is out till the truck's home, and the truck leaves as soon as the last
 -- of the crew is out, as it was.
 Economy.REVIVE_FEE = true
-Economy.ReviveFee = 5000 -- dollars: a player's first paid revive of a job
+-- (2026-12-18, the owner: "cost to revive should be lowered to 500 dollars". On the 2026-12-16
+-- scale, as every price here: PRICES_EASY makes it $500, then $1,000, $2,000 ... It was 5000,
+-- $1,000 at the easy prices.)
+Economy.ReviveFee = 2500 -- dollars: a player's first paid revive of a job
 Economy.ReviveGrowth = 2 -- × the one before, for each paid revive after it in that job
 Economy.ReviveHearts = 1 -- hearts they stand up with
 Economy.ReviveWait = 20 -- seconds the truck waits when the whole crew is out
@@ -161,6 +164,17 @@ Economy.ReviveWait = 20 -- seconds the truck waits when the whole crew is out
 -- their screen, or bought and its receipt on the way): a revive paid for in the last seconds
 -- still stands them up, where the truck gone would turn it into its fee in cash.
 Economy.ReviveBuyWait = 30
+-- A crew mate brings you back (2026-12-18, the owner: "if a player is dead, then the medkit
+-- should still possibly work, or they can go up to your body to pay the 1k"). true: where a
+-- player out of hearts fell there is a prompt for the rest of the crew, E held ReviveMateHold
+-- seconds: it spends one of the mate's medkits if they carry one, else it takes the dead
+-- player's fee (Config.reviveFee, the one their own button asks) out of the mate's cash. Either
+-- way they stand up where they fell with ReviveHearts hearts, as their own button stands them
+-- up in the truck. A medkit is no paid revive: only the cash one makes the next fee dearer.
+-- Needs REVIVE_FEE. `false`: only the player's own two buttons, as it was.
+Economy.REVIVE_BY_MATE = true
+Economy.ReviveMateHold = 3 -- seconds of E on the body
+Economy.ReviveMateReach = 9 -- studs from where they fell
 
 -- The orbital strike (Shared.Nights.Career's ORBITAL_STRIKE; 2026-12-15, the owner: "so you buy
 -- the controllers, and each orbital strike "ammo" costs 10k each, the controller itself costs
@@ -432,7 +446,7 @@ end
 Economy.Easy.Fees =
 	{ Revive = Economy.ReviveFee, OrbitController = Economy.Orbit.Controller, OrbitBeacon = Economy.Orbit.Beacon }
 if Economy.PRICES_EASY then
-	Economy.ReviveFee = eased(Economy.ReviveFee) -- $5,000 → $1,000 (then $2,000, $4,000 ...)
+	Economy.ReviveFee = eased(Economy.ReviveFee) -- $2,500 → $500 (then $1,000, $2,000 ...)
 	Economy.Orbit.Controller = eased(Economy.Orbit.Controller) -- $50,000 → $10,000
 	Economy.Orbit.Beacon = eased(Economy.Orbit.Beacon) -- $2,000 → $400 a strike
 end
