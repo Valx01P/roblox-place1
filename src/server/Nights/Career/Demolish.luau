@@ -101,6 +101,24 @@ local UNIT_MAX = 18 -- studs across: a model this size or less goes as one piece
 -- Studio session.
 local RIGID_COST = 16
 local HUGE = 60 -- studs: a part longer than this never moves
+-- A long wall breaks where a car goes through it (2026-12-18, the owner: "i remember a stone
+-- fence, like cobblestone fence, that when rammed with the car, it didnt seem to break apart,
+-- though we could go thru it"). Seen in Studio, the crew's car at 45 studs/s: a rich lot's brick
+-- wall along its side and its back (91 and 86 studs), the mansion's estate wall (78 and 156) and
+-- the mansion's back wall (138) were longer than HUGE, so no piece of any building, and nothing
+-- ever broke them: a car's punch found nothing to cut, Career/Ram let the car through as it
+-- lets it through whatever a hit leaves, and the wall stood whole behind it with its coping.
+-- (The same lot's 23 and 40 stud walls by the gate broke as they should.) With this on, one
+-- plain block longer than HUGE that stands off the ground (a wall, its coping, a rail along it)
+-- is a piece all the same, marked `long`: a car's punch cuts the car's own gap out of it, as it
+-- cuts any wall band (LONG.thin through at the most), and what's left either side stands on. A
+-- blast, a bite and the cave-in leave one be, as they always have, and so does a punch that
+-- can't cut it; a stub a cut leaves that's still longer than HUGE is `long` too, and a shorter
+-- one is a piece like any other (a blast can take it) that a car cuts again the same way. The
+-- coping goes with the wall under it and stands on either side of the gap. false: a part
+-- longer than HUGE is no piece, as it was (a car goes through it and it stays whole).
+local LONG_WALLS_CUT = true
+local LONG = { thin = 2.5 } -- studs through at the most (the estate wall's coping is 2)
 local BIG = 24 -- studs: one longer than this only from close in...
 local BIG_REACH = 0.7 -- ...within this share of the radius (0.45 till 2026-12-13: roofs outlived their houses)
 -- The cave-in (header): seconds between passes, passes after the last hit, parts dropped a pass at
@@ -244,6 +262,8 @@ type Unit = {
 	kind: string, -- "piece" | "door" | "pane" | "camera" | "speaker"
 	big: boolean,
 	low: boolean?, -- (lowThing: a car's punch only)
+	long: boolean?, -- (LONG_WALLS_CUT: longer than HUGE, a car's punch only, and only cut)
+	wall: boolean?, -- (LONG_WALLS_CUT: a long wall or what a cut left of one: a band up to LONG.thin through)
 	state: string, -- "whole" | "loose" | "settled" | "gone"
 	saved: { [BasePart]: Saved }?,
 	welds: { Instance }?,
@@ -458,18 +478,32 @@ local function footprint(cf: CFrame, size: Vector3): (number, number)
 	return a * b, math.min(a, b)
 end
 
--- Stays put: the ground's own (flat and low), under it, huge, or nothing to see.
-local function fixed(cf: CFrame, size: Vector3, G: number): boolean
+-- The ground's own (flat and low), or under it.
+local function grounded(cf: CFrame, size: Vector3, G: number): boolean
 	local h = halfOf(cf, size)
 	local bottom, top = cf.Position.Y - h.Y, cf.Position.Y + h.Y
 	if top < G + 0.3 then
 		return true -- (a basement's)
 	end
 	local area = if CLEAN then (footprint(cf, size)) else (h.X * 2) * (h.Z * 2)
-	if bottom < G + GROUND_SLACK and h.Y * 2 < FLAT and area > FLAT_AREA then
-		return true -- (a foundation, a ground floor, a porch, a lot)
-	end
-	return math.max(size.X, size.Y, size.Z) > HUGE
+	return bottom < G + GROUND_SLACK and h.Y * 2 < FLAT and area > FLAT_AREA -- (a foundation, a ground floor, a porch, a lot)
+end
+
+-- Stays put: the ground's own (flat and low), under it, huge, or nothing to see.
+local function fixed(cf: CFrame, size: Vector3, G: number): boolean
+	return grounded(cf, size, G) or math.max(size.X, size.Y, size.Z) > HUGE
+end
+
+-- One of the things `fixed` keeps for its length alone that a car's punch can cut (the switch at
+-- the top of this file, LONG_WALLS_CUT): one plain block, off the ground.
+local function longThing(cf: CFrame, size: Vector3, G: number, parts: { BasePart }): boolean
+	local w = parts[1]
+	return LONG_WALLS_CUT
+		and CLEAN
+		and #parts == 1
+		and w:IsA("Part")
+		and w.Shape == Enum.PartType.Block
+		and not grounded(cf, size, G)
 end
 
 -- One of the things `fixed` calls the ground that's no ground: low, wide furniture standing on a
@@ -561,12 +595,15 @@ local function index(b: Building)
 		if key:IsA("Model") and (key :: Model).PrimaryPart and table.find(parts, (key :: Model).PrimaryPart) then
 			main = (key :: Model).PrimaryPart :: BasePart
 		end
-		local low = false
+		local low, long = false, false
 		if g.kind == "piece" and fixed(cf, size, G) then
-			if not lowThing(cf, size, G, #parts) then
+			if lowThing(cf, size, G, #parts) then
+				low = true -- (a long low table: a car's punch takes it, and nothing else does)
+			elseif longThing(cf, size, G, parts) then
+				low, long = true, true -- (a long wall: a car's punch cuts it, and nothing else moves it)
+			else
 				continue
 			end
-			low = true -- (a long low table: a car's punch takes it, and nothing else does)
 		end
 		local u: Unit = {
 			parts = parts,
@@ -576,6 +613,8 @@ local function index(b: Building)
 			kind = g.kind,
 			big = math.max(size.X, size.Y, size.Z) > BIG,
 			low = if low then true else nil,
+			long = if long then true else nil,
+			wall = if long then true else nil,
 			state = "whole",
 			t0 = 0,
 			count = 0,
@@ -902,8 +941,8 @@ end
 -- width, `lo`..`hi` its height (from cf), `deep` how far on it reaches, `speed` the car's.
 type Hole = { cf: CFrame, half: number, lo: number, hi: number, deep: number, speed: number }
 
--- Is the box `cf`, `size` in the hole (by more than a graze)?
-local function inHole(cf: CFrame, size: Vector3, h: Hole): boolean
+-- Is the box `cf`, `size` in the hole (by more than a graze)? (`over`: or this far over its top.)
+local function inHole(cf: CFrame, size: Vector3, h: Hole, over: number?): boolean
 	local rel = h.cf:ToObjectSpace(cf)
 	local r, u, l = rel.RightVector, rel.UpVector, rel.LookVector
 	local ex = (math.abs(r.X) * size.X + math.abs(u.X) * size.Y + math.abs(l.X) * size.Z) / 2
@@ -913,7 +952,7 @@ local function inHole(cf: CFrame, size: Vector3, h: Hole): boolean
 	local g = PUNCH.graze
 	return p.X - ex < h.half - g
 		and p.X + ex > -h.half + g
-		and p.Y - ey < h.hi - g
+		and p.Y - ey < h.hi + (over or 0) - g
 		and p.Y + ey > h.lo + g
 		and p.Z - ez < PUNCH.back - g -- (hole space: the car's way is -Z)
 		and p.Z + ez > -h.deep + g
@@ -942,7 +981,7 @@ local function bandAxes(u: Unit): (number?, number?)
 	if s[thin] > s[long] then
 		thin, long = long, thin
 	end
-	if s[thin] > SHATTER.thin then
+	if s[thin] > (if u.wall then LONG.thin else SHATTER.thin) then
 		return nil, nil
 	end
 	-- (Short along the wall: a bit of wall, thrown whole. But a tall one, PUNCH.post or more, is
@@ -1002,8 +1041,9 @@ local function cut(u: Unit, b: Building, h: Hole, thin: number, long: number): b
 		s[up] = c1 - c0
 		return cf + L * ((a0 + a1) / 2) + U * ((c0 + c1) / 2), Vector3.new(s[1], s[2], s[3])
 	end
-	local function leave(a0: number, a1: number, c0: number, c1: number, least: number)
-		if a1 - a0 < least or c1 - c0 < least then
+	-- (`high`: how tall it must be, `least` if not said.)
+	local function leave(a0: number, a1: number, c0: number, c1: number, least: number, high: number?)
+		if a1 - a0 < least or c1 - c0 < (high or least) then
 			return
 		end
 		local stub = w:Clone()
@@ -1017,6 +1057,9 @@ local function cut(u: Unit, b: Building, h: Hole, thin: number, long: number): b
 		stub.CFrame = at
 		stub.Anchored = true
 		stub.Parent = w.Parent
+		-- (LONG_WALLS_CUT: what's left of a long wall that's still longer than HUGE is as it was:
+		-- a car's punch only. Shorter, it's a piece like any other, and a band to cut still.)
+		local far = u.long == true and math.max(size.X, size.Y, size.Z) > HUGE
 		local su: Unit = {
 			parts = { stub },
 			main = stub,
@@ -1024,6 +1067,9 @@ local function cut(u: Unit, b: Building, h: Hole, thin: number, long: number): b
 			size = size,
 			kind = "piece",
 			big = math.max(size.X, size.Y, size.Z) > BIG,
+			low = if far then true else nil,
+			long = if far then true else nil,
+			wall = u.wall,
 			state = "whole",
 			t0 = 0,
 			count = 0,
@@ -1034,8 +1080,11 @@ local function cut(u: Unit, b: Building, h: Hole, thin: number, long: number): b
 		unitOf[stub] = su
 		table.insert(stubs, { p = stub, u = su, b = b })
 	end
-	leave(-len / 2, t0, -tall / 2, tall / 2, PUNCH.stub)
-	leave(t1, len / 2, -tall / 2, tall / 2, PUNCH.stub)
+	-- (LONG_WALLS_CUT: a long wall's coping, 0.3 high, stands on either side of the gap as the
+	-- wall under it does. Any other band lower than PUNCH.stub leaves nothing, as it always has.)
+	local high = if u.wall then 0 else nil
+	leave(-len / 2, t0, -tall / 2, tall / 2, PUNCH.stub, high)
+	leave(t1, len / 2, -tall / 2, tall / 2, PUNCH.stub, high)
 	leave(t0, t1, v1, tall / 2, 0.3)
 	local at, size = box(t0, t1, -tall / 2, v1)
 	local speed = math.max(PUNCH.least, h.speed * PUNCH.carry)
@@ -1418,7 +1467,7 @@ local function cavePass(b: Building, by: Player?): number
 	local parts = 0
 	local more = false
 	for _, u in units do
-		if u.state == "whole" and u.main.Parent then
+		if u.state == "whole" and u.main.Parent and not u.long then
 			local c, h = u.cf.Position, halfOf(u.cf, u.size)
 			if
 				c.X + h.X >= lo.X
@@ -1561,7 +1610,9 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 				if u.state == "whole" then
 					local d = boxDist(u.cf, u.size, pos)
 					if hole then
-						if inHole(u.cf, u.size, hole) then
+						-- (LONG_WALLS_CUT: a long wall's coping lies just over the hole's top, and the
+						-- wall under it is cut right up to it, PUNCH.lintel: it goes with the wall.)
+						if inHole(u.cf, u.size, hole, if u.wall then PUNCH.lintel + PUNCH.graze else nil) then
 							table.insert(cands, { u = u, d = d, b = b })
 						end
 					elseif u.low then
@@ -1605,6 +1656,8 @@ function Demolish.blast(pos: Vector3, by: Player?, opts: { [string]: any }?): nu
 			end
 			if hole and thin and long and cut(u, c.b, hole, thin, long) then
 				k = 1 -- (a band cut: the one part it was)
+			elseif u.long then
+				k = 0 -- (LONG_WALLS_CUT: cut or left be, never thrown whole)
 			else
 				local smash = if not hole and smashed < SHATTER.walls then "throw" else nil
 				-- (A punch's: the car's way and out to the side it's on, at about the car's speed.)

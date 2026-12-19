@@ -216,7 +216,8 @@
 --   sent into the nearest of those: what it had and has, what the car has) · `night prop "break
 --   Bench"` (the nearest standing one of a kind) · `night drive "<throttle> <steer> <seconds> [x z heading]
 --   [straight]"` (the crew's car driven by the test for some seconds: how fast it got, on what, how
---   tight it turned).
+--   tight it turned) · `night ramat "<x> <z> <tx> <tz> [studs/s]"` (the crew's car set down at one
+--   place and sent at another: how fast it went in, where it stopped, what the hit broke).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -2162,6 +2163,74 @@ function Ram.debug(d: { [string]: any })
 			if turned > 0.05 then string.format(", a radius of %.1f", way / turned) else "",
 			at.X,
 			at.Z
+		)
+	end
+	-- `night ramat "<x> <z> <tx> <tz> [studs/s]"`: the crew's car, you at its wheel, set down at x, z
+	-- facing tx, tz and sent at it at that pace (45 if not said), let go 12 studs short. Says how
+	-- fast it went in, where it ended up (how far past the mark, on its line), how fast it was
+	-- going a moment after, and what the hit broke (`night ram`'s line).
+	d.ramat = function(player: Player, arg: any): string
+		local w: { number } = {}
+		for word in string.gmatch(tostring(arg or ""), "%S+") do
+			table.insert(w, tonumber(word) or 0)
+		end
+		local car = ctx and typeof(ctx.car) == "function" and ctx.car() or nil
+		if not rootOf(player) or not FreeCar or not car or not car.Model or not car.Model.Parent then
+			return "no character, or no car on this job"
+		elseif not heist() then
+			return "only on a job (career phase Heist)"
+		elseif #w < 4 then
+			return "ramat <x> <z> <tx> <tz> [studs/s]"
+		end
+		local speed = if w[5] and w[5] > 0 then w[5] else 45
+		local y = groundY() + 3
+		local from, to = Vector3.new(w[1], y, w[2]), Vector3.new(w[3], y, w[4])
+		local dir = (to - from).Unit
+		for _, p in car.occupants() do
+			pcall(car.unboard, p)
+		end
+		last = nil
+		car.teleport(CFrame.lookAt(from, to))
+		car.setLocked(false)
+		car.setEngine(true)
+		task.wait(1.2) -- (settled on its wheels)
+		local sat = car.board(player, 1)
+		task.wait(0.3)
+		local t0 = os.clock()
+		local fastest = 0
+		while os.clock() - t0 < 4 do
+			local gap = (car.position() - to) * Vector3.new(1, 0, 1)
+			if gap.Magnitude < 12 then
+				break
+			end
+			car.push(speed)
+			task.wait(0.03)
+			fastest = math.max(fastest, car.speed())
+		end
+		task.wait(0.5)
+		local soon = car.speed()
+		task.wait(1.5)
+		local past = (car.position() - to):Dot(dir)
+		local l = last
+		return string.format(
+			"the crew's car (%s) sent at %.0f, %.0f at %.0f studs/s (%.0f mph): half a second on it was doing %.0f, and it stands %.1f studs %s the mark · %s",
+			if sat then "you at the wheel" else "nobody at the wheel",
+			to.X,
+			to.Z,
+			fastest,
+			fastest * Vehicles.SpeedScale,
+			soon,
+			math.abs(past),
+			if past >= 0 then "past" else "short of",
+			if l
+				then string.format(
+					"the hit: %d pieces in %d bites, into the face at %.0f, paid %s",
+					l.parts,
+					l.bites,
+					l.into,
+					tostring(l.paid)
+				)
+				else "nothing of a building gave"
 		)
 	end
 	-- `night ram`: the last wall a car broke · `night ram hp [percent]`: the nearest car you're not
