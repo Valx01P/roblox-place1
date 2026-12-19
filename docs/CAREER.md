@@ -10140,3 +10140,29 @@ switch.
   "taken", `jail door` → "cell 13: unlocked, open · keys left 4"; console clean. Not tried:
   the prompts by a real key, picking or cutting a cell door, two players, the shiv after a
   rejoin, its look in hand, blasts on the block.
+- 2026-12-18, the owner: "maybe you can add another apartment somewhere, and this is like a
+  rich person hotal, three floors, and maybe another place which is like a motel, two floors,
+  another thing, maybe you could have another gas station somewhere on the map, a bigger one,
+  and it has like a 7/11 like convenience store with it, like a classic gas station". Three
+  buildings, each behind its switch (false = no plot), all with invented names:
+  the hotel (`Layout.HOTEL`, Neighborhood/Hotel, "The Brass Heron": three storeys, an open
+  lobby with a night clerk and a till, a soft-drinks lounge, real stairs, rooms and suites,
+  two penthouses, five safes, three pistol guards (`SITES.Hotel`), about 4,200 parts, loot
+  about $9,200 plus $3,900 in safes); the motel (`Layout.MOTEL`, Neighborhood/Motel,
+  "Moonpine Motel": two storeys of six rooms off a railed balcony with outdoor stairs, an
+  office with neon OFFICE and VACANCY signs, a pool, about 2,970 parts, loot about $1,200);
+  the truck stop (`Layout.TRUCKSTOP`, Neighborhood/TruckStop, "County 9 Travel Stop": a canopy
+  over six pumps that blow as the small station's do, a car wash bay, a shop with aisles,
+  coolers, a coffee counter and two registers, open all night with two clerks; the small gas
+  station stays). `Career/Lodging` holds their rule: a lobby, an office and the ground out of
+  doors are anybody's, a room is its guest's, the hotel's upstairs halls are trespass. A clerk
+  held up at the truck stop and the hotel handed the register over (the agent's run).
+- 2026-12-19: room for all of it. With the prison, casino, dealership, truck stop, motel and
+  hotel all wanting plots, Layout's EXTRA_SITES ran out (offline over 400 towns: the hotel
+  placed in 212, the dealership 302, the motel 303, the truck stop 313). `MORE_SITES` (Y1 to
+  Y11: outside the loop's north and south sides and further along County Road 9) is tried
+  after EXTRA_SITES with no dice drawn: every extra then placed in 400 of 400. In the lead's
+  window all 17 landmarks built in the opening town and on seeds 101, 555 and 41432
+  ("all 60358 parts, 448 lights"; `town 101` "84341 parts · 683 lights · 6.31s"), three Hotel
+  guards, heartbeat 1.1 ms; console clean. The town has grown from about 55,000 parts to
+  about 86,000 this week: frame rate on a phone is not measured.

@@ -1086,6 +1086,20 @@ Places.OWN = { Farm = true } :: { [string]: boolean }
 local TAKINGS: Stock = { DepositBag = 4, CashStack = 3, Cash = 4 }
 local SAFES: { [string]: Stock } = {
 	GasStation = TAKINGS,
+	TruckStop = TAKINGS,
+	Motel = TAKINGS,
+	-- (Neighborhood/Hotel: the office's safe, and the suites' and the penthouses' own)
+	Hotel = {
+		CashStack = 4,
+		LuxWatch = 3,
+		JewelryBox = 3,
+		Ring = 3,
+		Pearls = 2,
+		Diamonds = 1,
+		GoldBar = 0.6,
+		DepositBag = 2,
+		Cash = 2,
+	},
 	BurgerPlace = TAKINGS,
 	Dealership = TAKINGS, -- (Neighborhood/Dealership: the sales manager's safe)
 	Boutique = TAKINGS,
@@ -1105,6 +1119,143 @@ local SAFES: { [string]: Stock } = {
 	Lab = { PowerCell = 4, ResearchDrive = 4, GoldBar = 2, Diamonds = 1, CashStack = 3, Cash = 2 },
 	-- (the casino's: the cage's and the count room's floats, the vaults' reserve, the manager's)
 	Casino = { GoldBar = 2, Diamonds = 2, CashStack = 5, DepositBag = 4, LuxWatch = 1 },
+}
+
+-- (Neighborhood/TruckStop, 2026-12-18: the big gas station's shop is the small one's, larger.)
+RULES.TruckStop = RULES.GasStation
+-- (Neighborhood/Motel, 2026-12-18: the office's till and what's on its counter, the back room's
+-- desk, and in a room what a traveller has with them: pockets' worth on the nightstand and the
+-- dresser, a little more by an open case.)
+RULES.Motel = {
+	{ room = "office", on = "register", fill = 1, straight = true, stock = TILL },
+	{ room = "office", stock = { GiftCards = 2, PhoneCharger = 3, Batteries = 2, Snacks = 3, Sunglasses = 1 } },
+	{
+		room = "back room",
+		on = "desk",
+		stock = { CashBox = 3, CashEnvelope = 3, LooseCash = 3, Phone = 2, Wallet = 2 },
+	},
+	{ room = "back room", stock = { Snacks = 3, Batteries = 2, ToolSet = 2, PhoneCharger = 2, Headphones = 1 } },
+	{
+		room = "room",
+		on = "suitcase",
+		fill = 0.7,
+		stock = {
+			Camera = 2,
+			Laptop = 2,
+			Tablet = 2,
+			Headphones = 3,
+			Sunglasses = 3,
+			Sneakers = 3,
+			Perfume = 2,
+			Cash = 2,
+		},
+	},
+	{
+		room = "room",
+		fill = 0.5,
+		stock = {
+			Wallet = 5,
+			Phone = 4,
+			Watch = 3,
+			Cash = 3,
+			LooseCash = 4,
+			Sunglasses = 2,
+			Headphones = 2,
+			PhoneCharger = 3,
+		},
+	},
+}
+
+-- (Neighborhood/Hotel, 2026-12-18: richer guests, room by room: the rooms, then the suites, then
+-- the penthouses; the luggage room's cases; the office; the desk's drawer is a till.)
+RULES.Hotel = {
+	{ room = "lobby", on = "register", fill = 1, straight = true, stock = TILL },
+	{ room = "lobby", stock = { Phone = 3, Wallet = 3, Sunglasses = 2, Tablet = 1, GiftCards = 1 } },
+	{ room = "lounge", stock = { Wallet = 4, Phone = 4, Purse = 3, Handbag = 2, Sunglasses = 2, Watch = 2 } },
+	{
+		room = "luggage",
+		stock = {
+			Camera = 3,
+			Laptop = 3,
+			Tablet = 2,
+			Handbag = 3,
+			DesignerJacket = 2,
+			Heels = 2,
+			Dress = 2,
+			Perfume = 2,
+			Headphones = 2,
+			Sneakers = 2,
+		},
+	},
+	{ room = "office", stock = OFFICE },
+	{ room = "service", stock = { ToolSet = 3, Batteries = 2, Snacks = 2, PhoneCharger = 2 } },
+	{
+		room = "penthouse",
+		stock = {
+			LuxWatch = 3,
+			Laptop = 3,
+			Tablet = 2,
+			JewelryBox = 3,
+			Pearls = 2,
+			Ring = 2,
+			GoldChain = 2,
+			Handbag = 3,
+			Camera = 2,
+			CashStack = 2,
+			Perfume = 2,
+			Smartwatch = 2,
+			Wallet = 2,
+			Phone = 2,
+		},
+	},
+	{
+		room = "suite",
+		stock = {
+			Watch = 3,
+			LuxWatch = 1,
+			Laptop = 3,
+			Tablet = 3,
+			JewelryBox = 2,
+			Handbag = 3,
+			Camera = 2,
+			Perfume = 3,
+			Wallet = 4,
+			Phone = 4,
+			Smartwatch = 2,
+			Cash = 3,
+			Earrings = 2,
+			Bracelet = 2,
+		},
+	},
+	{
+		room = "room",
+		on = "suitcase",
+		stock = {
+			Camera = 2,
+			Laptop = 3,
+			Tablet = 2,
+			Handbag = 2,
+			Heels = 2,
+			DesignerJacket = 2,
+			Perfume = 2,
+			Headphones = 2,
+		},
+	},
+	{
+		room = "room",
+		stock = {
+			Wallet = 5,
+			Phone = 4,
+			Watch = 3,
+			Laptop = 2,
+			Tablet = 2,
+			Cash = 3,
+			Perfume = 2,
+			Sunglasses = 2,
+			Smartwatch = 2,
+			Headphones = 2,
+		},
+	},
 }
 
 -- Reading it --------------------------------------------------------------------------------------

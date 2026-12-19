@@ -89,6 +89,7 @@ local PARTS = {
 	"Oxygen", -- (100% oxygen: the mask, flight, fire from the fingertips; after Demolish and Grenades)
 	"Residents",
 	"Diner", -- (the burger place's counter and pick-up window, 2026-12-18: after Residents, whose staff sell)
+	"Lodging", -- (the hotel's, the motel's and the truck stop's Studio words, 2026-12-18: after Residents and Loot)
 	"Party",
 	"Wounds", -- (before Guards and Cops: they shoot through it)
 	"Guards",

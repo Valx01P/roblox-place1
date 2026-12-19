@@ -157,11 +157,21 @@ local SAW = { violence = true, knockdown = true, fright = true, debug = true }
 -- "ideally if you go in the gas station cops wont be called on you also, since it should be open
 -- at night"). The other shops are shut for the night: theirs is the common rule.
 -- (2026-12-18: and the burger place, Neighborhood/BurgerPlace, which is open at night too.)
-local OPEN = { GasStation = true, BurgerPlace = true, Casino = true }
+local OPEN = { GasStation = true, BurgerPlace = true, Casino = true, TruckStop = true } -- (TruckStop: Neighborhood/TruckStop)
 -- The open places' staff: how many, at the map's posts (house.posts), and what each is called.
 local STAFF: { [string]: { n: number, name: string } } = {
 	GasStation = { n = 1, name = "the clerk" },
 	BurgerPlace = { n = 2, name = "the cashier" },
+	TruckStop = { n = 2, name = "the clerk" },
+}
+-- Lodging (2026-12-18, Neighborhood/Motel and Neighborhood/Hotel): a place with rooms to let. Its `staff` stands at the
+-- map's post (house.posts) in its open part, which is anybody's as the apartments' halls are
+-- (the inside boxes' Unit "core": kit.sharedHall), and so is its ground out of doors, where its
+-- guests come and go; a room is its guest's own, as an apartment is its tenant's (the room's
+-- `unit`). `full`: the chance that a room has somebody in it tonight.
+local LODGING: { [string]: { staff: string, full: number } } = {
+	Motel = { staff = "the night manager", full = 0.35 },
+	Hotel = { staff = "the night clerk", full = 0.6 }, -- (Neighborhood/Hotel: the lobby and the lounge are its open part)
 }
 -- (The casino, 2026-12-18, the owner: "in the casino no one is hostile to you until you start going
 -- crazy or robbing the place". Its staff's rooms aren't the public's: kit.staffOnly.)
@@ -928,7 +938,7 @@ function kit.sharedHall(house: any, pos: Vector3): boolean
 	return RL ~= nil
 		and RL.APARTMENT_OPEN == true
 		and house ~= nil
-		and house.kind == "Apartment"
+		and (house.kind == "Apartment" or LODGING[house.kind] ~= nil)
 		and kit.unitOf(house, pos) == "core"
 end
 
@@ -967,6 +977,8 @@ function kit.suspicion(p: Player, pos: Vector3, house: any, guarded: boolean?, u
 		return nil, "in a car", false
 	elseif kit.onRoad(pos) then
 		return nil, "on the road", false
+	elseif LODGING[kind] then
+		return nil, "outside, where its guests come and go", false
 	elseif kit.atBuilding(house, pos, HOME_NEAR) then
 		if unit ~= nil then
 			return "wary", "outside the block", false
@@ -2033,7 +2045,9 @@ end
 -- they were making is dropped), and from there Holdup has them till its robbers have gone.
 Holdup.bind(kit, {
 	staff = function(r: Person): boolean
-		return STAFF[r.home.kind] ~= nil and r.role == "resident"
+		-- (a lodging's: whoever is at its desk, not a guest in a room)
+		return r.role == "resident"
+			and (STAFF[r.home.kind] ~= nil or (LODGING[r.home.kind] ~= nil and r.unit == "core"))
 	end,
 	hold = function(r: Person, by: Player, t: number)
 		if r.state == "Calm" or r.state == "Return" then
@@ -2711,6 +2725,23 @@ local function picksFor(house: any, spots: { CFrame }): { Pick }
 			at = spots
 		end
 		take(at, STAFF[kind].n, "resident", STAFF[kind].name, STAFF[kind].name)
+	elseif LODGING[kind] then
+		-- Whoever's on the desk tonight, and a guest in some of the rooms (a room with a `unit`
+		-- of its own and a place to be).
+		for _, cf in house.posts or {} do
+			if typeof(cf) == "CFrame" then
+				table.insert(out, { cf = cf, role = "resident", name = LODGING[kind].staff })
+				break
+			end
+		end
+		for _, room in house.rooms or {} do
+			local cf = room.people and room.people[1]
+			if room.unit ~= nil and room.unit ~= "core" and typeof(cf) == "CFrame" then
+				if rng:NextNumber() < LODGING[kind].full then
+					table.insert(out, { cf = cf, role = "resident", name = "a guest" })
+				end
+			end
+		end
 	elseif kind == "Party" then
 		local n = rng:NextInteger(12, 18)
 		local pool = shuffle(spots)

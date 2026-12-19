@@ -36,6 +36,9 @@ local ORDER = {
 	{ plot = "Burger", module = "BurgerPlace" },
 	{ plot = "Casino", module = "Casino" }, -- (Layout.CASINO; Neighborhood/Casino's own switch, Casino.ON)
 	{ plot = "Dealership", module = "Dealership" },
+	{ plot = "TruckStop", module = "TruckStop" },
+	{ plot = "Motel", module = "Motel" },
+	{ plot = "Hotel", module = "Hotel" },
 	-- (One more roadside building: its row here, e.g. { plot = "Burger", module = "BurgerPlace" },
 	-- and its row in Layout's EXTRAS, which reserves `plots.Burger`.)
 }

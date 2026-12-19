@@ -409,6 +409,9 @@ local SIZES = {
 	Prison = V2(200, 176), -- (Neighborhood/Prison's SIZE: the cell block inside its double fence)
 	Abandoned = V2(90, 70),
 	GasStation = V2(76, 54), -- (was 70 × 50: the shop grew from 30 × 18 to 36 × 22, Neighborhood/GasStation)
+	Hotel = V2(88, 66), -- (Neighborhood/Hotel's SIZE: a 64 x 34 building behind its forecourt)
+	Motel = V2(94, 64), -- (Neighborhood/Motel's SIZE: the row of rooms, the office, the lot and the pool)
+	TruckStop = V2(94, 72), -- (Neighborhood/TruckStop's SIZE: the canopy, the shop and the car wash bay)
 }
 
 local SITES: { [string]: { Site } } = {
@@ -482,6 +485,15 @@ Layout.DEALERSHIP = true
 -- its seed put it, but that none takes X14 (the same stretch of road). false: no plot for it, the
 -- town as it was without it, and an arrest is the arrest it was.
 Layout.PRISON = true
+-- The truck stop (2026-12-18: Neighborhood/TruckStop, the big gas station with its shop, open
+-- all night; the small station stays where it was). false: no plot for it.
+Layout.TRUCKSTOP = true
+-- The motel (2026-12-18: Neighborhood/Motel, two storeys of rooms off a balcony). false: no
+-- plot for it.
+Layout.MOTEL = true
+-- The hotel (2026-12-18: Neighborhood/Hotel, three storeys, the lobby open at night). false:
+-- no plot for it.
+Layout.HOTEL = true
 
 -- Where an extra plot may go: mostly the loop's inside east and west sides, which no house slot
 -- uses, then Mill Road and the loop's north and south sides inside, County Road 9 and Main
@@ -525,6 +537,24 @@ local PRISON_SITES: { Site } = {
 	-- little further, the road bends toward it past x = 850)
 	{ id = "XP", county = 818, south = true, gap = 24 },
 }
+-- More room (2026-12-19: a prison, a casino, a dealership, a truck stop, a motel and a hotel
+-- joined the extras, and EXTRA_SITES ran out in a town in four). These are tried after
+-- EXTRA_SITES, in this order with no dice drawn, so a plot that found a site before is where it
+-- was: outside the loop's north and south sides (where the casino's sites are; it takes one)
+-- and further along County Road 9.
+local MORE_SITES: { Site } = {
+	{ id = "Y1", rp = V2(210, LZ0), f = V2(0, 1) }, -- outside the loop's north side
+	{ id = "Y2", rp = V2(-210, LZ0), f = V2(0, 1) },
+	{ id = "Y3", rp = V2(210, LZ1), f = V2(0, -1) }, -- outside its south side
+	{ id = "Y4", rp = V2(-210, LZ1), f = V2(0, -1) },
+	{ id = "Y5", rp = V2(70, LZ0), f = V2(0, 1) },
+	{ id = "Y6", rp = V2(-70, LZ0), f = V2(0, 1) },
+	{ id = "Y7", rp = V2(70, LZ1), f = V2(0, -1) },
+	{ id = "Y8", rp = V2(-70, LZ1), f = V2(0, -1) },
+	{ id = "Y9", county = 590 }, -- County Road 9, north side
+	{ id = "Y10", county = 700 },
+	{ id = "Y11", county = 600, south = true }, -- its south side
+}
 local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and the bank's middles
 
 -- The extra plots, in the order they pick their sites. `size`: a key of SIZES; `shop`: takes one
@@ -536,7 +566,18 @@ local EXTRA_APART = { 230, 170, 110, 0 } -- studs between two of the shops' and 
 --   `plots.Burger` like any other, and Landmarks' ORDER needs the matching row
 --   { plot = "Burger", module = "BurgerPlace" }. `apart = false` lets it stand near the shops.
 --   `sites`: its own sites (the casino's, shuffled on dice of its own; the prison's one).
-local EXTRAS: { { name: string, size: string, small: string?, shop: boolean?, apart: boolean?, sites: { Site }?, on: () -> boolean } } =
+local EXTRAS: {
+	{
+		name: string,
+		size: string,
+		small: string?,
+		shop: boolean?,
+		apart: boolean?,
+		far: string?,
+		sites: { Site }?,
+		on: () -> boolean,
+	}
+} =
 	{
 		{
 			name = "Prison",
@@ -601,6 +642,30 @@ local EXTRAS: { { name: string, size: string, small: string?, shop: boolean?, ap
 			apart = false,
 			on = function()
 				return Layout.DEALERSHIP
+			end,
+		},
+		{
+			name = "TruckStop",
+			size = "TruckStop",
+			far = "GasStation", -- (and apart from the small station as from the shops)
+			on = function()
+				return Layout.TRUCKSTOP
+			end,
+		},
+		{
+			name = "Motel",
+			size = "Motel",
+			apart = false,
+			on = function()
+				return Layout.MOTEL
+			end,
+		},
+		{
+			name = "Hotel",
+			size = "Hotel",
+			apart = false,
+			on = function()
+				return Layout.HOTEL
 			end,
 		},
 	}
@@ -1012,6 +1077,10 @@ function Layout.plan(rng: any, sizes: { [string]: Vector2 }, canBasement: (strin
 			else shuffle(dice, EXTRA_SITES)
 		-- (A plot with a smaller one to fall back to, the bank's: the big one at every distance
 		-- first, then the small one. One size otherwise.)
+		if not e.sites then
+			order = table.clone(order)
+			table.move(MORE_SITES, 1, #MORE_SITES, #order + 1, order) -- (after EXTRA_SITES: see MORE_SITES)
+		end
 		local tries = { e.size }
 		if e.small then
 			tries = if Layout.BANK_COMPOUND then { e.size, e.small } else { e.small }
@@ -1037,6 +1106,10 @@ function Layout.plan(rng: any, sizes: { [string]: Vector2 }, canBasement: (strin
 					end
 					for _, c in trade do
 						ok = ok and (c - b.c).Magnitude >= apart
+					end
+					local farOf = e.far and plotDefs[e.far] -- (EXTRAS' `far`: a plot to keep as far from)
+					if farOf and farOf.box then
+						ok = ok and (farOf.box.c - b.c).Magnitude >= apart
 					end
 					if ok then
 						p.site = s.id
